@@ -7272,9 +7272,9 @@ void OfflineSession::update(uint32_t nowMs) {
     const int32_t powerBefore = beforeRegen ? beforeRegen->power : 0;
     const uint32_t maxHpBefore = beforeRegen ? beforeRegen->maxHp : 0;
     const uint32_t maxPowerBefore = beforeRegen ? beforeRegen->maxPower : 0;
+    world_.setPlayerInvulnerable(godMode_);
     world_.step(nowMs);    ++stats.steps;
     if (!world_.diag.empty()) { if (trace) for (const std::string& d : world_.diag) trace(d); world_.diag.clear(); }
-    if (godMode_) if (Entity* gp = world_.player(); gp && gp->alive()) gp->hp = (int32_t)gp->maxHp;
     if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends
         const uint64_t was = controlSent_, now = world_.steered();
         controlSent_ = now;

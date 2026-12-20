@@ -288,6 +288,10 @@ int main(int argc, char** argv) {
         require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
 #endif
     }
+    require(!gameUiHandleLocalCommand(".not-a-command"), "unrelated dot commands remain server commands");
+    require(gameUiHandleLocalCommand(".clearhud"), ".clearhud is consumed locally");
+    require(gameUiTakeClearHud(), ".clearhud raises one hide request");
+    require(!gameUiTakeClearHud(), "the hide request is one-shot");
     return 0;
 }
 

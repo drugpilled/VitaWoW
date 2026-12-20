@@ -10,7 +10,14 @@
 
 // 6.46: "/gputest" typed in the chat (main.cpp asks with gameUiTakeGpuTest)
 static bool g_gpuTestAsk = false;
+static bool g_clearHudAsk = false;
 bool gameUiTakeGpuTest() { const bool r = g_gpuTestAsk; g_gpuTestAsk = false; return r; }
+bool gameUiTakeClearHud() { const bool r = g_clearHudAsk; g_clearHudAsk = false; return r; }
+bool gameUiHandleLocalCommand(const std::string& text) {
+    if (text != ".clearhud") return false;
+    g_clearHudAsk = true;
+    return true;
+}
 
 #include <math.h>
 #include <stdio.h>
@@ -620,6 +627,7 @@ void GameUi::openChat(w3n::GameSession& g, const Input& in, Output& out, const s
     askText(in, hint, "", false,
             [pre, link](w3n::GameSession& gg, uint32_t now, const std::string& text) {
                 if (text.empty() && link.empty()) return;
+                if (link.empty() && gameUiHandleLocalCommand(text)) return;
                 if (link.empty() && text == "/gputest") { g_gpuTestAsk = true; return; }   // 6.46: the GPU test (main.cpp), never sent
                 if (link.empty() && text == "/unstuck home") { g_unstuckHome = true; return; }
                 if (link.empty() && text == "/unstuck") { g_unstuckRequest = true; return; }   // WoWVita: the Unstuck (main.cpp), never sent

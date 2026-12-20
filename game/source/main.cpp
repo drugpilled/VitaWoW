@@ -1488,6 +1488,7 @@ int main() {
     float portalHold = 0;   // seconds the portal has been closed without a new map
     HudList hud;   // top-screen game HUD (stage 5.9), rebuilt every frame while online
     HudList hudTouch;   // WoWVita: the top screen's touch buttons (micro menu, L2 / R2) on their own scale
+    bool clearHud = false, clearHudSelect = false;   // .clearhud: clean world view until Select
     // 7.04: intro cinematics (sound/cinematics.txt of w3dconv --sound): the camera flies the intro's path, the narration plays,
     // A or B skips; the server hears CMSG_COMPLETE_CINEMATIC when it ends. Without the file the intro is answered at once.
     cine::Table cineTable;
@@ -1693,10 +1694,13 @@ int main() {
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
+        // A Select press restores a .clearhud view and is consumed through release, so it cannot also open the target menu.
+        if (clearHud && (down & KEY_SELECT)) { clearHud = false; clearHudSelect = true; }
+        if (clearHudSelect) { down &= ~KEY_SELECT; held &= ~KEY_SELECT; }
         const bool revisionInputBlocked = revisionWarning();
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked;
+        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked && !clearHud;
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -1959,6 +1963,11 @@ int main() {
             down |= latched & ~latchedBefore;
 #endif
             u32 upKeys = revisionInputBlocked ? 0 : hidKeysUp();
+            if (clearHudSelect) {
+                const bool selectReleased = (upKeys & KEY_SELECT) != 0;
+                down &= ~KEY_SELECT; held &= ~KEY_SELECT; upKeys &= ~KEY_SELECT;
+                if (selectReleased) clearHudSelect = false;
+            }
 #if defined(W3D_COMPAT)
             // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
             // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
@@ -4195,6 +4204,12 @@ int main() {
             rendererPosesStart(cam, prs, &creatures);
         }
         perf::mark("HUD lists");
+        if (gameUiTakeClearHud()) {
+            clearHud = true;
+#if defined(W3D_COMPAT)
+            compatPanelClose();
+#endif
+        }
         // --- top-screen HUD: unit frames, minimap, name plates, cast bar, chat
         if (online && !bench.running) {
             HudInput hi;
@@ -4397,6 +4412,7 @@ int main() {
             hudTouch.clear();
         }
         portal.build(hud, hudW(), hudH());
+        if (clearHud) { hud.clear(); hudTouch.clear(); }
         perf::lap(perf::kHud);
         perf::mark("touch screen list");
 

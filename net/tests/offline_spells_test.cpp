@@ -418,6 +418,24 @@ int main(int argc, char** argv) {
         h.run(1000);
         Entity* p = w.player();
         CHECK(w.useSpellEngine(), "the engine is on");
+        {   // .dbg god: immunity is authoritative, not a heal on the next server step.
+            Entity attacker{};
+            attacker.used = true; attacker.guid = 0xF1300000DEAD0001ULL; attacker.objType = 3; attacker.level = p->level;
+            attacker.hp = attacker.maxHp = 100; attacker.faction = 14;
+            const int32_t full = p->hp;
+            w.setPlayerInvulnerable(true);
+            w.applyDamage(attacker, *p, std::max(1, full / 2), 0, 0, h.now);
+            CHECK(p->hp == full, "god mode rejects direct melee damage before health changes");
+            w.applyDamage(attacker, *p, std::max(1, full / 2), 133, 2, h.now);
+            CHECK(p->hp == full, "god mode rejects spell and periodic damage at the common damage layer");
+            w.environmentalDamage(1, std::max(1, full / 2), h.now);
+            CHECK(p->hp == full, "god mode rejects drowning and other environmental damage");
+            CHECK(!w.fallDamage(100.0f, h.now) && p->hp == full, "god mode rejects lethal fall damage");
+            w.setPlayerInvulnerable(false);
+            w.applyDamage(attacker, *p, 1, 0, 0, h.now);
+            CHECK(p->hp == full - 1, "turning god mode off restores ordinary damage");
+            p->hp = full;
+        }
         CHECK(w.knowsWholeSpell(78), "the warrior knows Heroic Strike (book %zu)", w.spellBook().size());
         CHECK(h.gs.knowsSpell(78), "the client's book has Heroic Strike (%zu spells)", h.gs.spells.size());
         CHECK(w.spellState(*p).form == 17, "the warrior is in Battle Stance (form %u)", w.spellState(*p).form);

@@ -1116,7 +1116,10 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         say("full health and power");
     } else if (cmd == "god") {
         godMode_ = !godMode_;
-        say(godMode_ ? "god mode on (health restored every step)" : "god mode off");
+        world_.setPlayerInvulnerable(godMode_);
+        if (godMode_) p->hp = (int32_t)p->maxHp;
+        sendSelfFields();
+        say(godMode_ ? "god mode on (all damage prevented)" : "god mode off");
     } else if (cmd == "skill") {   // every skill you have to its maximum (the weapon, defense and class lines of your level)
         world_.dbgMaxSkills();
         sendSelfFields();

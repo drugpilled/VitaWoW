@@ -2441,14 +2441,15 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         const bool farSkel = unitLod >= W3D_MODEL_LODS && subLods && h->farPalette && h->farPalette <= h->paletteCount;
         for (u32 i = 0; i < h->submeshCount; ++i) {
             const W3dSkinSubmesh& m = sm[i];
-            // WoWVita: the Voidwalker's model (display 1132 / 1130) carries a second pair of bracers (parts 3 and 4, 153 indices
-            // each) that the game never shows - they hung over its head; skipped here so no re-conversion is needed
-            if (d->model && d->model->id == 2362184539u && (i == 3 || i == 4) && m.indexCount == 153) continue;
-            // (and by shape, in case the model's id is not that one - another display, another pack: a 153-index part that repeats an
-            // earlier part's geoset and size is the same duplicate bracer)
-            if (m.indexCount == 153 && i >= 2) {
+            // WoWVita: the Voidwalker's model (display 1132 / 1130) carries a second pair of bracers
+            // that the game never shows - they float behind/above it. The original skip required a
+            // 153-index count that no longer matches after re-conversion, so the pair came back.
+            // Skip the later pair for this model regardless of index count, and by shape for any pack.
+            if (d->model && d->model->id == 2362184539u && (i == 3 || i == 4)) continue;
+            if (i >= 2) {
                 bool dup = false;
-                for (u32 j = 0; j < i && !dup; ++j) dup = sm[j].indexCount == 153 && sm[j].geoset == m.geoset && sm[j].texSlot == m.texSlot;
+                for (u32 j = 0; j < i && !dup; ++j)
+                    dup = sm[j].geoset == m.geoset && sm[j].texSlot == m.texSlot && sm[j].indexCount == m.indexCount && m.indexCount > 0;
                 if (dup) continue;
             }
             if (d->d.geosetCount) {

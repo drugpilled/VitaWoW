@@ -155,6 +155,8 @@ int main(int argc,char** argv) {
         check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
         check("upper layer selected when descending from above",streamerSupportBelow(3,3,13,&support,&building)&&building&&std::fabs(support-12)<0.02f);
         check("lower layer selected when below upper floor",streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        check("station query accepts loaded static floor",streamerStationarySupport(3,3,10,&support)&&std::fabs(support-10)<0.02f);
+        check("station query rejects distant floor",!streamerStationarySupport(3,3,20,&support));
         check("exact terrain below both floors selected",streamerSupportBelow(3,3,9,&support,&building)&&!building&&std::fabs(support)<0.02f);
         check("terrain above the descent limit not used",!streamerSupportBelow(3,3,-1,&support,&building));
         check("arrival rejects nonfinite feet",!streamerArrivalSupport(3,3,std::numeric_limits<float>::infinity(),&support));
@@ -202,6 +204,8 @@ int main(int argc,char** argv) {
         check("real streamer path rejects crossing disconnected floors",
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
         check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
+        check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true)==TerrainCoverage::Covered);
+        check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true)==TerrainCoverage::Gap);
         check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);
         const float a[3]={2.1f,0.5f,12},b[3]={5.5f,0.5f,9};
         TerrainSweepHit hit;
@@ -224,6 +228,8 @@ int main(int argc,char** argv) {
                 streamerObjWmoPlace(w,pos,0,1,25);
                 float z=0;bool building=false;
                 check("placed object supports exact floor",streamerSupportBelow(20,20,16,&z,&building)&&building&&std::fabs(z-15)<0.02f);
+                check("moving carriage cannot masquerade as stationary support",!streamerStationarySupport(20,20,15,&z));
+                check("stationary chord ignores moving object collision",streamerTransportSupportCorridor(19.5f,20,20.5f,20,16,1,0,true)==TerrainCoverage::Gap);
                 check("placed object provides continuous support",streamerSupportCorridor(19.5f,20,20.5f,20,16)==TerrainCoverage::Covered);
                 const float a[3]={18.5f,20,18},b[3]={21.5f,20,12};
                 TerrainSweepHit hit;

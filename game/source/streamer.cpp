@@ -3632,10 +3632,10 @@ static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* 
         terrain_guard::addSupport(candidate, zMax, found, best);
         if (better && found && best == candidate) building = isBuilding;
     };
-    if (t->grnd && !streamerGroundIsStandIn(wx, wy)) {
+    if (t->grnd) {
         W3dGroundHit hit{};
         if (w3d_ground_at(t->grnd, wx, wy, &hit) && !hit.hole) add(hit.z, false);
-    } else if (!t->grnd && t->th->vertexCount > 4) { // genuine legacy terrain only
+    } else if (t->th->vertexCount > 4) { // genuine legacy terrain only
         bool hole = false;
         if (streamerGroundHeightEx(wx, wy, &z, &hole) && !hole) add(z, false);
     }
@@ -3714,7 +3714,7 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
     }
     for(unsigned i=0;i<n;++i){
         const Tile* t=tiles[i];
-        if(t->grnd){if(t->th->vertexCount>4 && !terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
+        if(t->grnd){if(!terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
         else if(t->th->vertexCount>4)legacy=true;
     }
     if(done())return true; // ordinary solid terrain needs no additional COLL scan

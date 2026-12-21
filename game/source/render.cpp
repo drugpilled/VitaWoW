@@ -2501,12 +2501,11 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             lightObj[1] = R[1] * kSun[0] + R[4] * kSun[1] + R[7] * kSun[2];
             lightObj[2] = R[2] * kSun[0] + R[5] * kSun[1] + R[8] * kSun[2];
         } else {
+            // furbolg.m2's correction is a local model-axis rotation. It must precede
+            // world yaw; applying it after yaw leaves the walk cycle's forward axis sideways.
+            if (furbolg) Mtx_RotateY(&mv, 1.5707963f, true);
             Mtx_RotateZ(&mv, ci.yaw, true);
         }
-        // Gnarlpine Ursa and other furbolg.m2 users: bind pose is authored lying on its side.
-        // Keep the correction outside the yaw/full-rotation split so animated movement cannot
-        // fall back to the pre-fix orientation path.
-        if (furbolg) Mtx_RotateY(&mv, 1.5707963f, true);
         Mtx_Scale(&mv, s, s, s);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_skinSh.uMV, &mv);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLight, lightObj[0], lightObj[1], lightObj[2], 0);

@@ -2971,6 +2971,13 @@ int main() {
                         if (onF) *onF=true;
                         return true;
                     }
+                    if (!airborne && (!w || held || *g>zref+kStepHeight || *g<zref-terrain_guard::walkJointHeight)) {
+                        float verified=0;bool building=false;
+                        if (streamerWalkSupport(x,y,zref,&verified,&building) &&
+                            verified>=zref-terrain_guard::walkJointHeight) {
+                            *g=verified;if(onF)*onF=building;return true;
+                        }
+                    }
                     return w;
                 };
                 // Water walking (ghosts, the spell): the surface of a liquid is a floor to walk on (stage 5.26).
@@ -3022,9 +3029,11 @@ int main() {
                 auto verifiedWalkSupport = [&](float x, float y, float floor) {
                     float z = 0;
                     bool building = false;
-                    return std::isfinite(floor) &&
-                           supportBelow(x, y, floor + terrain_guard::landingTolerance, &z, &building) &&
-                           std::fabs(z-floor) <= 0.1f;
+                    if (!std::isfinite(floor)) return false;
+                    if (supportBelow(x, y, floor + terrain_guard::landingTolerance, &z, &building) &&
+                        std::fabs(z-floor)<=0.1f) return true;
+                    return !airborne && !ride.guid &&
+                           streamerWalkSupport(x,y,floor,&z,&building) && std::fabs(z-floor)<=0.1f;
                 };
                 // UI stage 9: following another unit (the target menu's Follow): the client runs after it; any move,
                 // jump or turn of our own, death, a taxi or a loading screen ends it (like the original's auto-follow)
@@ -3221,6 +3230,7 @@ int main() {
                 // can project it onto a different chord; that chord needs a fresh wall
                 // sweep. Reject conflicting constraints rather than commit an unchecked
                 // axis or alternate path. No extra geometry query on an unchanged path.
+                unsigned localClipCauses=0;
                 auto clipLocal = [&](float fx, float fy, float z, float& tx, float& ty, bool slope) {
                     float checkedX = 0, checkedY = 0;
                     bool checked = false, available = false;
@@ -3237,6 +3247,7 @@ int main() {
                         const float wantedX=tx, wantedY=ty;
                         const bool wall = streamerCollideMove(fx, fy, z, &tx, &ty);
                         wallHit |= wall;
+                        if(wall)localClipCauses|=1;
                         // Stair risers and raised cellar thresholds can be
                         // flagged as walls. Try the actual reachable floor
                         // height with a full headroom and wall check before
@@ -3269,10 +3280,15 @@ int main() {
                         }
                         if (!ready()) return false;
                         const float wx = tx, wy = ty;
-                        if (!doorBoxes.empty())
-                            wallHit |= w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, &tx, &ty, kWalkerRadius) != 0;
+                        if (!doorBoxes.empty()) {
+                            const bool door=w3d_block_boxes_move(doorBoxes.data(), (int)doorBoxes.size(), fx, fy, z, &tx, &ty, kWalkerRadius) != 0;
+                            wallHit |= door;if(door)localClipCauses|=2;
+                        }
                         if (!ready()) return false;
-                        if (slope) wallHit |= streamerSlopeMove(fx, fy, z, &tx, &ty, airborne ? 2.4f : -1.0f);
+                        if (slope) {
+                            const bool blockedSlope=streamerSlopeMove(fx,fy,z,&tx,&ty,airborne?2.4f:-1.0f);
+                            wallHit|=blockedSlope;if(blockedSlope)localClipCauses|=4;
+                        }
                         if (!ready()) return false;
                         if (wx == tx && wy == ty) return true;
                         // Validate the changed path without adopting another projection,
@@ -3470,22 +3486,24 @@ int main() {
                         if(!acceptedStep){++rejectedWalkFrames;wallHit=true;}
                     } else {
                         const float liftMax = kStepHeight + 1.0f;
+                        unsigned rejectedReasons=0;
                         auto acceptable = [&](float x, float y) {
-                            if (!collisionCorridor(pl[0], pl[1], x, y)) return false;
-                            if(airborne&&!sweptBodyClear(pl[0],pl[1],pl[2],x,y,pl[2]+(plVz-19.291105f*dt)*dt))return false;
+                            if (!collisionCorridor(pl[0], pl[1], x, y)) { rejectedReasons|=1;return false; }
+                            if(airborne&&!sweptBodyClear(pl[0],pl[1],pl[2],x,y,pl[2]+(plVz-19.291105f*dt)*dt)){rejectedReasons|=2;return false;}
                             float candidateGround = 0;
                             const bool supported = terrain_guard::sampleSupportPath(pl[0], pl[1], x, y, [&](float px, float py) {
                                 return floorW(px, py, pl[2], &candidateGround) && std::isfinite(candidateGround) &&
                                     candidateGround <= pl[2] + liftMax && (!airborne || candidateGround <= pl[2] + terrain_guard::landingTolerance) &&
                                     verifiedWalkSupport(px, py, candidateGround);
                             });
-                            if (!supported) return false;
+                            if (!supported) { rejectedReasons|=4;return false; }
                             // Exact interval coverage catches sub-probe cracks on
                             // GRND/COLL/OWMO. Legacy terrain, authored rectangular
                             // decks and water keep their existing sampled proof.
                             const float upper=pl[2]+(airborne?terrain_guard::landingTolerance:liftMax);
-                            const auto coverage=streamerSupportCorridor(pl[0],pl[1],x,y,upper);
-                            if (coverage==TerrainCoverage::Unavailable) return false;
+                            const auto coverage=airborne ? streamerSupportCorridor(pl[0],pl[1],x,y,upper)
+                                : streamerWalkSupportCorridor(pl[0],pl[1],x,y,pl[2]);
+                            if (coverage==TerrainCoverage::Unavailable) { rejectedReasons|=8;return false; }
                             if (coverage==TerrainCoverage::Gap) {
                                 bool alternate=false;
                                 if (waterWalker) {
@@ -3512,13 +3530,21 @@ int main() {
                                         streamerTransportSupportCorridor(pl[0],pl[1],x,y,upper,ds.lo,ds.hi,true,pl[2]-0.6f)==TerrainCoverage::Covered)
                                         alternate=true;
                                 }
-                                if(!alternate&&!escaping)return false;
+                                if(!alternate&&!escaping){rejectedReasons|=16;return false;}
                             }
                             ground = candidateGround;
                             return true;
                         };
                         const auto step = terrain_guard::chooseStep(pl[0], pl[1], nx, ny, 8.0f,
-                            [&](float& x, float& y) { return clipLocal(pl[0], pl[1], pl[2], x, y, true); },
+                            [&](float& x, float& y) {
+                                const float wantedX=x,wantedY=y;
+                                if(!clipLocal(pl[0],pl[1],pl[2],x,y,true)){rejectedReasons|=32;return false;}
+                                if(std::hypot(x-pl[0],y-pl[1])<0.005f &&
+                                   std::hypot(wantedX-pl[0],wantedY-pl[1])>=0.005f) {
+                                    rejectedReasons|=64;return false;
+                                }
+                                return true;
+                            },
                             acceptable);
                         nx = step.x; ny = step.y; acceptedStep = step.accepted;
                         if (!acceptedStep) {
@@ -3527,7 +3553,11 @@ int main() {
                             static uint32_t lastLiftLog = 0;
                             if (netMs - lastLiftLog > 3000) {
                                 lastLiftLog = netMs;
-                                perf::event("terrain prevention: rejected all swept step candidates near %.1f %.1f %.1f", pl[0], pl[1], pl[2]);
+                                perf::event("collision blocked map %lu at %.3f %.3f %.3f toward %.3f %.3f: readiness=%d body=%d floor=%d query=%d gap=%d clip=%d noProgress=%d wall=%d door=%d slope=%d",
+                                    (unsigned long)curMap,pl[0],pl[1],pl[2],attemptedX,attemptedY,
+                                    !!(rejectedReasons&1),!!(rejectedReasons&2),!!(rejectedReasons&4),
+                                    !!(rejectedReasons&8),!!(rejectedReasons&16),!!(rejectedReasons&32),!!(rejectedReasons&64),
+                                    !!(localClipCauses&1),!!(localClipCauses&2),!!(localClipCauses&4));
                             }
                         }
                     }

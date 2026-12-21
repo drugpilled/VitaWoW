@@ -49,6 +49,19 @@ Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, 
 // still make one endpoint query). This samples the chord, not a continuous
 // capsule proof: cracks smaller than the spacing require geometric checks.
 constexpr float supportSpacing = 0.35f;
+// A walker can straddle a narrow joint between authored floor meshes.
+// Keep the bound below the diameter of the player's collision footprint.
+constexpr float walkJointProbe = 0.16f;
+constexpr float walkJointMaxGap = 0.25f;
+constexpr float walkJointHeight = 0.30f;
+inline bool walkJointHeightAt(float a, float b, float upper, bool haveA, bool haveB,
+                              bool buildingA, bool buildingB, float& out) {
+    if (!haveA || !haveB || !(buildingA || buildingB) ||
+        !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(upper) ||
+        a > upper || b > upper || std::fabs(a-b) > walkJointHeight) return false;
+    out = std::min(a,b);
+    return true;
+}
 constexpr float maxWalkStep = 8.0f;
 template<class Probe>
 bool sampleSupportPath(float x, float y, float nx, float ny, Probe probe) {

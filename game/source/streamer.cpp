@@ -3599,11 +3599,9 @@ int streamerFloorsAt(float wx, float wy, int max, float* zs, uint16_t* flags) { 
 static bool buildingFloorNear(const uint8_t* coll, float x, float y, float zFeet) {
     static const float kOff[9][2] = {{0, 0}, {2.5f, 0}, {-2.5f, 0}, {0, 2.5f}, {0, -2.5f}, {1.8f, 1.8f}, {-1.8f, 1.8f}, {1.8f, -1.8f}, {-1.8f, -1.8f}};
     for (const auto& o : kOff) {
-        float fz[16];
-        uint16_t ff[16];
-        const int n = w3d_coll_floors_at(coll, x + o[0], y + o[1], 16, fz, ff);
-        for (int i = 0; i < n; ++i)
-            if (!(ff[i] & W3D_COLL_M2) && fz[i] > zFeet - 3.0f && fz[i] <= zFeet + kStepHeight) return true;
+        float below=0,above=0;
+        if ((w3d_coll_query_filtered(coll,x+o[0],y+o[1],zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
+            below>zFeet-3.0f) return true;
     }
     return false;
 }
@@ -3658,7 +3656,8 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
     return true;
 }
 
-static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* onFloor, bool includeObjects = true) {
+static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* onFloor, bool includeObjects = true,
+                              bool skipDoodads = false) {
     if (!std::isfinite(zMax) || !streamerCollisionReadyAt(wx, wy)) return false;
     Tile* t = tileAt(wx, wy);
     bool found = false, building = false;
@@ -3676,7 +3675,7 @@ static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* 
         if (streamerGroundHeightEx(wx, wy, &z, &hole) && !hole) add(z, false);
     }
     float above = 0;
-    if (t->coll && (w3d_coll_query(t->coll, wx, wy, zMax, &z, &above) & 1)) add(z, true);
+    if (t->coll && (w3d_coll_query_filtered(t->coll, wx, wy, zMax, &z, &above, skipDoodads ? W3D_COLL_M2 : 0) & 1)) add(z, true);
     if (includeObjects) for (const objcoll::Placed& obj : g_objPlaced)
         if (objcoll::floorAt(obj, wx, wy, zMax, 0.0f, &z)) add(z, true);
     if (!found) return false;
@@ -3731,6 +3730,36 @@ bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
         !terrain_guard::arrivalFloor(feet, z, true, false, false, false, kStepHeight)) return false;
     *out=z;
     return true;
+}
+
+// Only static building/terrain joints are repairable. The two probes must
+// independently lie on compatible surfaces within the walker footprint.
+static bool walkJoint(float x,float y,float feet,float* out) {
+    const float upper=feet+kStepHeight;
+    constexpr float d=terrain_guard::walkJointProbe, diag=d*0.70710678f;
+    const float axes[4][2]={{d,0},{0,d},{diag,diag},{diag,-diag}};
+    for (const auto& off:axes) {
+        float a=0,b=0,z=0;bool af=false,bf=false;
+        const bool ha=supportBelowPoint(x-off[0],y-off[1],upper,&a,&af,false,true);
+        const bool hb=supportBelowPoint(x+off[0],y+off[1],upper,&b,&bf,false,true);
+        if (terrain_guard::walkJointHeightAt(a,b,upper,ha,hb,af,bf,z) &&
+            z>=feet-terrain_guard::walkJointHeight) {
+            *out=z;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
+    if (!std::isfinite(feet) || !streamerCollisionReadyAt(x,y)) return false;
+    float exact=0,joint=0;bool building=false;
+    const bool found=streamerSupportBelow(x,y,feet+kStepHeight,&exact,&building);
+    if ((!found || exact<feet-terrain_guard::walkJointHeight) && walkJoint(x,y,feet,&joint)) {
+        *out=joint;if(onFloor)*onFloor=true;return true;
+    }
+    if (!found) return false;
+    *out=exact;if(onFloor)*onFloor=building;return true;
 }
 
 // Query all intersected terrain tiles and placed object floors. The work
@@ -3802,6 +3831,27 @@ TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float 
 
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper) {
     return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false,0);
+}
+
+TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,float feet) {
+    using namespace terrain_sweep;
+    Point a{x,y,feet+kStepHeight},b{nx,ny,feet+kStepHeight};
+    Coverage c;bool legacy=false;
+    if (!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},
+                          [&]{return c.covered();}) || !c.complete) return TerrainCoverage::Unavailable;
+    if (c.covered()) return TerrainCoverage::Covered;
+    const double length=std::hypot(nx-x,ny-y);
+    // All gaps must be narrow and proved at the edges and midpoint. In
+    // particular, a supported endpoint alone never permits crossing a void.
+    if (c.verifyGaps([&](double lo,double hi) {
+        if ((hi-lo)*length>terrain_guard::walkJointMaxGap) return false;
+        for(double t:{lo,(lo+hi)*0.5,hi}) {
+            float z=0;
+            if (!walkJoint(float(x+(nx-x)*t),float(y+(ny-y)*t),feet,&z)) return false;
+        }
+        return true;
+    })) return TerrainCoverage::Covered;
+    return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
 }
 
 bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {
@@ -3928,6 +3978,10 @@ bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float*
             float below=0, above=0;
             if ((w3d_coll_query_filtered(tb->coll,*toX,*toY,zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
                 below > zFeet-3.0f) return false;
+            // At a room joint there may be no triangle at the exact center
+            // but independently verified floor on both sides of the feet.
+            float joint=0;
+            if (walkJoint(*toX,*toY,zFeet,&joint)) return false;
         }
     }
     Tile* ta = tileAt(fromX, fromY);

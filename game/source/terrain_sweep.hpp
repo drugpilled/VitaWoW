@@ -90,6 +90,18 @@ public:
         spans_[i]=s;
     }
     bool covered()const{return complete&&n_==1&&spans_[0].lo<=1e-6&&spans_[0].hi>=1-1e-6;}
+    // Visit the uncovered intervals without relaxing the exact proof used by
+    // airborne descent, arrivals or transport disembarkation.
+    template<class Verify>
+    bool verifyGaps(Verify verify) const {
+        if (!complete) return false;
+        double start=0;
+        for (unsigned i=0;i<n_;++i) {
+            if (spans_[i].lo>start+1e-6 && !verify(start,spans_[i].lo)) return false;
+            start=std::max(start,spans_[i].hi);
+        }
+        return start>=1-1e-6 || verify(start,1.0);
+    }
 };
 inline void support(Point a,Point b,Point u,Point v,Point w,Coverage& c) {
     Span s;double za,zb;

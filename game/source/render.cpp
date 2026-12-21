@@ -35,6 +35,7 @@
 #include "fx_shbin.h"
 #include "shadow_shbin.h"
 #include "fx.hpp"
+#include "fx_order.hpp"
 #include "perflog.hpp"
 #include "static_batch.hpp"
 #include "char_light.hpp"
@@ -2665,6 +2666,8 @@ C3D_Tex g_fxDot;                 // the built-in soft dot (glows, particles with
 bool g_fxDotOk = false;
 std::vector<fx::Source> g_fxSources;
 std::vector<fx::Quad> g_fxQuads;
+fx::DrawOrder<kFxMaxQuads> g_fxOrder;
+static const fx::Quad& orderedQuad(size_t i) { return g_fxQuads[g_fxOrder.index[i]]; }
 float g_fxLastTime = -1.0f;
 
 uint32_t morton8(uint32_t x, uint32_t y) {
@@ -2737,12 +2740,12 @@ static void fxSimulate(const Camera& cam, const C3D_Mtx& view, const RenderSetti
             const float ox = std::max(fabsf(cam.pos[0] - cx) - kTileSize * 0.5f, 0.0f);
             const float oy = std::max(fabsf(cam.pos[1] - cy) - kTileSize * 0.5f, 0.0f);
             if (ox * ox + oy * oy > range * range) continue;
-            for (const Instance& in : t->instances) {
+            auto collect = [&](const Instance& in) {
                 const Model* m = in.model;
-                if (!m->fx || !m->drawable) continue;
-                if (in.owner && in.owner <= t->bldgs.size() && !t->bldgs[in.owner - 1].open) continue;   // 6.33: lamps' flames with their building
+                if (!m->fx || !m->drawable) return;
+                if (in.owner && in.owner <= t->bldgs.size() && !t->bldgs[in.owner - 1].open) return;   // 6.33: lamps' flames with their building
                 const float dx = in.pos[0] - cam.pos[0], dy = in.pos[1] - cam.pos[1], dz = in.pos[2] - cam.pos[2];
-                if (dx * dx + dy * dy + dz * dz > range * range) continue;
+                if (dx * dx + dy * dy + dz * dz > range * range) return;
                 fx::Source s;
                 s.key = &in;
                 s.owner = m;
@@ -2753,6 +2756,12 @@ static void fxSimulate(const Camera& cam, const C3D_Mtx& view, const RenderSetti
                 memcpy(s.rot, in.rot, sizeof s.rot);
                 s.scale = in.scale;
                 g_fxSources.push_back(s);
+            };
+            // While models stream in, later arrivals can still introduce emitters.
+            if (t->complete) {
+                for (uint32_t id : t->lists.emitters) collect(t->instances[id]);
+            } else {
+                for (const Instance& in : t->instances) collect(in);
             }
         }
         // stage 6.13: creatures and game objects with emitters (braziers, forges): their fire from the unit's position and turn
@@ -2794,13 +2803,7 @@ static void fxSimulate(const Camera& cam, const C3D_Mtx& view, const RenderSetti
                 g_fxSources.push_back(s);
             }
         sys.frame(dt, rs.timeSec, cam.pos, rows, g_fxSources, g_fxQuads);
-        if ((int)g_fxQuads.size() > kFxMaxQuads) g_fxQuads.resize(kFxMaxQuads);
-        // alpha-blended back to front, then the additive ones by texture
-        std::stable_sort(g_fxQuads.begin(), g_fxQuads.end(), [](const fx::Quad& a, const fx::Quad& b) {
-            if (a.blend != b.blend) return a.blend == W3D_BLEND_ALPHA;
-            if (a.blend == W3D_BLEND_ALPHA) return a.c[2] < b.c[2];
-            return a.tex < b.tex;
-        });
+        g_fxOrder.build(g_fxQuads);
     }
 }
 
@@ -2824,7 +2827,7 @@ void drawFx(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs, Fr
     g_fxRing = (g_fxRing + 1) % kFxBuffers;
     if (!vb) return;
     for (size_t i = 0; i < g_fxQuads.size(); ++i) {
-        const fx::Quad& q = g_fxQuads[i];
+        const fx::Quad& q = orderedQuad(i);
         const uint8_t r = (uint8_t)(q.color & 255), g = (uint8_t)((q.color >> 8) & 255), b = (uint8_t)((q.color >> 16) & 255),
                       a = (uint8_t)(q.color >> 24);
         FxVertex* v = vb + i * 4;
@@ -2857,9 +2860,9 @@ void drawFx(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs, Fr
     const void* boundTex = (const void*)1;
     for (size_t i = 0; i <= g_fxQuads.size(); ++i) {
         const bool end = i == g_fxQuads.size();
-        if (!end && i > run && g_fxQuads[i].tex == g_fxQuads[run].tex && g_fxQuads[i].blend == g_fxQuads[run].blend) continue;
+        if (!end && i > run && orderedQuad(i).tex == orderedQuad(run).tex && orderedQuad(i).blend == orderedQuad(run).blend) continue;
         if (i > run) {
-            const fx::Quad& q = g_fxQuads[run];
+            const fx::Quad& q = orderedQuad(run);
             if (q.blend != boundBlend) {
                 boundBlend = q.blend;
                 if (q.blend == W3D_BLEND_ADD) {

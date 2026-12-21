@@ -128,6 +128,9 @@ struct Instance {
     float lightModel[3];
     uint32_t animMs = 0;             // stage 5.35: age of an animated effect (Model::fxAnim)
     uint8_t lod = 0;                 // stage 6.12: the level drawn this frame (renderer; 0 = full)
+    uint8_t lodFrom = 0;               // 7.06: previous level during a cross-fade
+    float lodBlend = 1.0f;             // 0 = previous level, 1 = current level
+    uint32_t lodChangeMs = 0;          // 7.06: start of the current LOD cross-fade
     int16_t grassYaw = -1;           // 0..255 for generated grass, otherwise use rot directly
     int32_t sgroup = -1;             // 6.44: index in Tile::sgroups (a small static doodad merged with its neighbours), -1: drawn alone
     int32_t pnode = -1;              // 6.42: index in Tile::pnodes (a building group of a tile with portals), -1: none
@@ -455,6 +458,7 @@ void streamerTestCollisionNormalAllocFail(bool fail);
 void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations);
 #endif
 constexpr uint32_t kFadeMs = 500;        // an object appears over this long (6.12: 0.3 s read as a pop on the console)
+constexpr uint32_t kLodFadeMs = 300;       // 7.06: overlap adjacent meshes instead of hard LOD cuts
 constexpr uint32_t kBldgWaitMs = 2500;   // a building waits for its lagging groups this long
 
 bool streamerInit(PackIndex* index, char* err, size_t errLen);

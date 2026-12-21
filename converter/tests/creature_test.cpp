@@ -139,8 +139,36 @@ static glm::vec3 apply(const W3dMat34& M, const glm::vec3& p) {
             a[8] * p.x + a[9] * p.y + a[10] * p.z + a[11]};
 }
 
+static bool playerJumpVariations() {
+    M2Model m=makeModel(1);
+    const uint32_t ids[]={37,37,38,38,39,39,0};
+    for (size_t i=0;i<m.sequences.size();++i) {
+        auto& s=m.sequences[i];
+        s.id=ids[i];s.variationIndex=(i<6 && i%2==0)?1:0;
+        s.flags=0;s.frequency=(i<6 && i%2==0)?8192:24575;
+    }
+    w3d::CreatureBuildInfo info;
+    auto blob=w3d::buildCreatureBlob(m,0,[](const std::string&,bool){return 0u;},info,1,true);
+    if (blob.empty()) return false;
+    const auto* h=w3d_creature(blob.data());
+    const auto* seq=(const W3dAnimSeq*)(blob.data()+h->offSeqs);
+    if (h->seqCount!=m.sequences.size()) return false;
+    for (uint16_t id:{uint16_t(37),uint16_t(38),uint16_t(39)}) {
+        int base=w3d_find_seq(blob.data(),id);
+        int alt=w3d_pick_variant(blob.data(),base,0.1f);
+        if (base<0 || alt<0 || alt==base || seq[alt].animId!=(id|W3D_ANIM_VARIANT) ||
+            std::fabs(seq[alt].moveSpeed-0.25f)>0.001f ||
+            w3d_pick_variant(blob.data(),base,0.3f)!=base) return false;
+    }
+    return true;
+}
+
 int main() {
     int bad = 0;
+    if (!playerJumpVariations()) {
+        std::printf("player jump variations lost during complete retention\n");
+        ++bad;
+    }
     if (!w3d::creatureAnimEssential(W3D_ANIM_ATTACK_BOW) || !w3d::creatureAnimEssential(W3D_ANIM_FIRE_BOW)) {
         std::printf("bow draw/release animations are not budget-essential\\n");
         ++bad;

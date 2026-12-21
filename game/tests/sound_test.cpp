@@ -90,6 +90,16 @@ int main(int argc, char** argv) {
     CHECK(d.area() == 87, "an area border is not followed at once");
     d.update(mt, 1519, false, 12100);
     CHECK(d.ambience().empty() && !d.music().empty(), "Stormwind: own music, no ambience");
+    // A city below the terrain must use the city's music and ambience, and restore the surface on exit.
+    snd::Director city(7);
+    city.update(mt, 12, false, 1000);
+    CHECK(!city.ambience().empty(), "surface ambience");
+    city.update(mt, 12, false, 1100, 1519);
+    city.update(mt, 12, false, 2200, 1519);
+    CHECK(city.area() == 1519 && city.ambience().empty() && !city.music().empty(), "city overrides terrain");
+    city.update(mt, 12, false, 2300);
+    city.update(mt, 12, false, 3400);
+    CHECK(city.area() == 12 && !city.ambience().empty(), "surface restored on exit");
 
     // streams
     snd::Stream s;

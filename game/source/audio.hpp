@@ -12,7 +12,8 @@ void shutdown();
 void play(const char* event);                       // "click", "open", "coin", "levelup", ... (audio_core.cpp)
 void setVolumes(int music, int sfx, int ambience);  // 0..10 each
 // Where the player is (the zone picks music and ambience); inWorld false fades both out (login, loading).
-void setPlace(uint32_t map, float x, float y, bool inWorld);
+// musicArea overrides the terrain area for cities whose elevation differs from the terrain.
+void setPlace(uint32_t map, float x, float y, bool inWorld, uint32_t musicArea = 0);
 // World sounds (world.w3ds, by SoundEntries id): positioned against the listener (our character, the camera's
 // facing). self: our own sound, centred. tag: a precast loop that stopTag(tag) ends early.
 void setListener(float x, float y, float z, float yaw);

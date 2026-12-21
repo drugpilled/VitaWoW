@@ -82,7 +82,8 @@ class Director {
 public:
     explicit Director(uint32_t seed = 1) : rng_(seed) {}
     // Every frame (cheap): the current zone and whether it is night.
-    void update(const MusicTable& t, uint32_t area, bool night, uint32_t nowMs);
+    // A city override is used when the terrain grid describes the surface above or below it.
+    void update(const MusicTable& t, uint32_t area, bool night, uint32_t nowMs, uint32_t cityArea = 0);
     const std::string& music() const { return music_; }       // file to play now ("" = silence)
     const std::string& ambience() const { return ambience_; }
     float musicVolume() const { return musicVol_; }

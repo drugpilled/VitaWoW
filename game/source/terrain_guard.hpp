@@ -50,6 +50,13 @@ Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, 
     return {x, y, false};
 }
 
+// Emergency rollback of support-based XY vetoes. A clipped step is a
+// horizontal decision only: no proof of floor continuity is required.
+template<class Clip>
+Step chooseWallStep(float x,float y,float nx,float ny,Clip clip) {
+    return chooseStep(x,y,nx,ny,8.0f,clip,[](float,float){return true;});
+}
+
 // Bound extra floor queries to longer moves (ordinary short walking frames
 // still make one endpoint query). This samples the chord, not a continuous
 // capsule proof: cracks smaller than the spacing require geometric checks.

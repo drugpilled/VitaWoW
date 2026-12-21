@@ -3714,8 +3714,7 @@ static bool supportBelowPoint(float wx, float wy, float zMax, float* out, bool* 
 // Only packed terrain and WMO collision: no moving or unclassified placed objects.
 bool streamerStationarySupport(float wx, float wy, float feet, float* out) {
     if (!std::isfinite(wx) || !std::isfinite(wy) || !std::isfinite(feet) ||
-        !terrain_guard::corridorReady(wx,wy,wx,wy,kWalkerRadius,W3D_GROUND_TILE_SIZE,streamerCollisionReadyAt) ||
-        !streamerDynamicCorridorReady(wx,wy,wx,wy,kWalkerRadius)) return false;
+        !streamerCollisionReadyAt(wx,wy)) return false;
     float z=0;
     if (!supportBelowPoint(wx,wy,feet+kStepHeight,&z,nullptr,false) || z<feet-0.6f) return false;
     *out=z;
@@ -4058,27 +4057,15 @@ bool streamerGroundHeight(float wx, float wy, float* out) { return streamerGroun
 bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float step) {
     Tile* tb = tileAt(*toX, *toY);
     if (!tb || !tb->grnd) return false;
-    // 7.12: walking on a building's floor (a cave's, a crypt's) under the terrain: the hill over the way in is not climbed, it is
-    // over our heads. Near the mouth the feet are only a little under the terrain (w3d_slope_move's depth rule does not hold yet),
-    // so: terrain above the feet and a floor of the building under them here -> no slope limit.
-    // (Only a building's floor: the rocks half buried in a hillside are doodads with floors too, they must not open steep slopes.)
-    if (tb->coll) {
-        W3dGroundHit b;
-        if (w3d_ground_at(tb->grnd, *toX, *toY, &b) && b.z > zFeet + 0.25f) {
-            // A crypt can have many overlapping roof and floor faces. A
-            // truncated list can omit the actual basement floor, causing the
-            // terrain above it to block the entrance. Query the reachable
-            // building layer directly, excluding doodad floors.
-            float below=0, above=0;
-            if ((w3d_coll_query_filtered(tb->coll,*toX,*toY,zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
-                below > zFeet-3.0f) return false;
-            // At a room joint there may be no triangle at the exact center
-            // but independently verified floor on both sides of the feet.
-            float joint=0;
-            if (walkJoint(*toX,*toY,zFeet,&joint)) return false;
-        }
-    }
+    // A terrain slope is only a barrier when the player is on actual
+    // terrain. Overhead terrain and unproven floors do not create walls.
     Tile* ta = tileAt(fromX, fromY);
+    W3dGroundHit source{};
+    if (!ta || !ta->grnd || !w3d_ground_at(ta->grnd,fromX,fromY,&source) ||
+        source.hole || std::fabs(source.z-zFeet)>0.25f) return false;
+    float floor=0,above=0;
+    if (ta->coll && (w3d_coll_query_filtered(ta->coll,fromX,fromY,zFeet+0.1f,&floor,&above,W3D_COLL_M2)&1) &&
+        std::fabs(floor-zFeet)<=0.1f) return false;
     return w3d_slope_move(ta ? ta->grnd : nullptr, tb->grnd, fromX, fromY, zFeet, step >= 0 ? step : kStepHeight, toX, toY) != 0;
 }
 

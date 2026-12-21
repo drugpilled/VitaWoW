@@ -64,7 +64,7 @@ Result step(State& s, const World& w, const Input& in) {
     }
     float ground;
     bool haveGround = w.floor(nx, ny, std::max(z, in.pos[2]), &ground);
-    if (!haveGround || ground > std::max(z, in.pos[2]) + kStep) {   // not loaded, or a bank too steep: stay
+    if (haveGround && ground > std::max(z, in.pos[2]) + kStep) {   // verified bank too steep: stay
         if (nx != in.pos[0] || ny != in.pos[1]) r.blocked = true;
         nx = in.pos[0];
         ny = in.pos[1];
@@ -78,6 +78,7 @@ Result step(State& s, const World& w, const Input& in) {
         return r;
     }
     z = std::min(z, levelHere - W3D_SWIM_DEPTH);
+    if (!haveGround && z < in.pos[2]) { z=in.pos[2]; s.vz=0; } // unknown bottom: retain height, allow XY
     if (haveGround && z < ground) {
         z = ground;
         if (s.vz < 0) s.vz = 0;

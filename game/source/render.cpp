@@ -1307,6 +1307,18 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
     const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);   // (collectInstance: a doodad dissolves past 75% of its distance)
     if (dist + g.radius > solid) return;
+    // A merged group has one mesh and one LOD for all members. Near an LOD boundary,
+    // keep it unmerged for the short overlap so each member can cross-fade its
+    // adjacent meshes instead of the whole batch snapping at once.
+    if (g_fadeOn && !g.members.empty()) {
+        const Model* gm = t->instances[g.members.front()].model;
+        if (gm && gm->lods) {
+            const float dn = std::max(0.0f, dist - g.radius);
+            const float r = std::max(0.5f, g.maxR);
+            const float band = 4.0f;
+            if (std::fabs(dn - r * 12.0f) < band || std::fabs(dn - r * 30.0f) < band) return;
+        }
+    }
     if (g.state == 0) {
         if (g_staticBuildsLeft <= 0 || g_staticBytes >= kStaticCapBytes) return;
         --g_staticBuildsLeft;

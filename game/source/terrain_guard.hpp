@@ -68,6 +68,10 @@ bool sampleSupportPath(float x, float y, float nx, float ny, Probe probe) {
 // The small shared tolerance accommodates quantisation at existing contact,
 // not the ordinary walker's step-up allowance.
 constexpr float landingTolerance = 0.03f;
+inline bool reachableStepUp(float feet, float floor, float step) {
+    return std::isfinite(feet) && std::isfinite(floor) && std::isfinite(step) &&
+           floor > feet + landingTolerance && floor <= feet + step && step > 0;
+}
 inline void addSupport(float candidate, float upper, bool& found, float& best) {
     if (std::isfinite(candidate) && std::isfinite(upper) && candidate <= upper &&
         (!found || candidate > best)) { found = true; best = candidate; }

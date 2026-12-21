@@ -141,6 +141,10 @@ static glm::vec3 apply(const W3dMat34& M, const glm::vec3& p) {
 
 int main() {
     int bad = 0;
+    if (!w3d::creatureAnimEssential(W3D_ANIM_ATTACK_BOW) || !w3d::creatureAnimEssential(W3D_ANIM_FIRE_BOW)) {
+        std::printf("bow draw/release animations are not budget-essential\\n");
+        ++bad;
+    }
     double worstSample = 0, worstBetween = 0, worstSkin2 = 0, worst4vs2 = 0;
     size_t models = 0, verts = 0, palettes = 0, uploads = 0, pieces = 0, farModels = 0, farVerts = 0;
     for (int seed = 1; seed <= 150; ++seed) {

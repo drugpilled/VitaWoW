@@ -2705,14 +2705,9 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
 
 
 // ------------------------------------------------------------------ Transmog: standalone wardrobe
-// Pick who to dress (you or a companion), a slot, and one of the appearances unlocked on this character; save the outfit to one of
-// ten presets (1 gold) and apply a preset to the target (1 gold). Display only: no gear or stat changes. Needs a Transmogrifier near.
+// Pick who to dress (you or a companion), a slot, and one of the appearances unlocked on this character. Online
+// transmog is local-only and free; single-player uses the server-side outfit prices. No gear or stats change.
 void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
-    if (!in.offline) {
-        list_.text(8, kTop + 32, tr("The Transmogrifier is available in single player.", "Трансмогрификатор доступен в одиночной игре."),
-                   kGrey, true, Font::Small);
-        return;
-    }
     const w3n::WardrobeView& wv = g.wardrobe;
     if (!wv.loaded) {
         list_.text(8, kTop + 56, tr("Loading wardrobe...", "Загрузка гардероба..."), kGrey, true, Font::Small);
@@ -2808,11 +2803,13 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     btn(4, gridY + 76, 122, 16, "Use real item", Act::LookPick, 0, Style::Normal, Font::Small);
     // the actions
     const int by = kTabY - 26;
-    const bool near = wv.nearNpc;
-    char b[40];
-    snprintf(b, sizeof b, "%s %d (1g)", tr("Save", "Сохр."), lookPreset_ + 1);
+    const bool near = !in.offline || wv.nearNpc;
+    const std::string saveCost = w3n::moneyText(g.wardrobeCost(lookDraft_, true));
+    const std::string applyCost = w3n::moneyText(g.wardrobeCost(lookDraft_, false));
+    char b[64];
+    snprintf(b, sizeof b, "%s %d (%s)", tr("Save", "Сохр."), lookPreset_ + 1, saveCost.c_str());
     btn(2, by, 76, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
-    snprintf(b, sizeof b, "%s %d (1g)", tr("Apply", "Надеть"), lookPreset_ + 1);
+    snprintf(b, sizeof b, "%s %d (%s)", tr("Apply", "Надеть"), lookPreset_ + 1, applyCost.c_str());
     btn(80, by, 76, 18, b, Act::LookApply, 0, near && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_] ? Style::Primary : Style::Disabled, Font::Small);
     btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
     const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :

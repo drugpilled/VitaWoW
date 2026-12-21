@@ -125,6 +125,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     newMail = false;
     auction = AuctionWindow();
     trade = TradeState();
+    wardrobe = WardrobeView();
     mailTextAsked_.clear();
     for (MirrorTimer& m : mirror) m = MirrorTimer();
     envDamageTaken = lastEnvDamageMs = 0;
@@ -169,6 +170,7 @@ void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
 
 void GameSession::update(uint32_t nowMs) {
     now_ = nowMs;
+    if (wc_ && !wc_->packetSink) updateLocalWardrobe();   // online transmog is local and follows acquired items
     for (OutPacket& p : mover.queue()) send(p.opcode, p.data, nowMs);
     mover.queue().clear();
     sendQueries(nowMs);
@@ -354,16 +356,119 @@ void GameSession::companionLootGive(uint64_t guid, uint8_t lootSlot, bool wear, 
     send(CMSG_VITA_COMPANION_GEAR, w.b, nowMs);
 }
 
-void GameSession::requestWardrobe(uint32_t nowMs) { Writer w; w.u8(0); send(0x7FF2, w.b, nowMs); }
+namespace {
+int clientTransmogSlot(uint32_t inv) {
+    switch (inv) {
+        case 1: return 0; case 3: return 2; case 4: return 3; case 5: case 20: return 4; case 6: return 5;
+        case 7: return 6; case 8: return 7; case 9: return 8; case 10: return 9; case 16: return 14; case 19: return 18;
+        case 13: case 17: case 21: return 15; case 14: case 22: case 23: return 16; case 15: case 25: case 26: return 17;
+        default: return -1;
+    }
+}
+bool clientSlotTakes(int slot, uint32_t inv) {
+    const int s = clientTransmogSlot(inv);
+    if (s == slot) return true;
+    if (slot == 16 && (inv == 13 || inv == 17 || inv == 21)) return inv == 13;
+    if (slot == 15 && inv == 13) return true;
+    if (slot == 16 && inv == 14) return true;
+    return false;
+}
+}
+void GameSession::updateLocalWardrobe() {
+    if (!wc_ || wc_->packetSink || !selfObject()) return;
+    const WorldObject* me = selfObject();
+    WardrobeView::Target* target = nullptr;
+    for (auto& t : wardrobe.targets) if (t.guid == self_) { target = &t; break; }
+    if (!target) {
+        wardrobe.targets.push_back(WardrobeView::Target());
+        target = &wardrobe.targets.back();
+        target->guid = self_;
+        target->name = selfName;
+    }
+    for (int slot = 0; slot < 19; ++slot) {
+        const uint16_t field = (uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot);
+        const uint32_t entry = me->fields.size() > field ? me->field(field) : 0;
+        target->real[(size_t)slot] = entry;
+        if (!target->active) target->look[(size_t)slot] = entry;
+        if (!entry) continue;
+        const ItemInfo* info = itemInfoIfKnown(entry);
+        if (!info) { itemInfo(entry); continue; }
+        if ((info->cls != 2 && info->cls != 4) || clientTransmogSlot(info->inventoryType) < 0) continue;
+        if (std::find(wardrobe.items.begin(), wardrobe.items.end(), entry) == wardrobe.items.end()) {
+            wardrobe.items.insert(std::lower_bound(wardrobe.items.begin(), wardrobe.items.end(), entry), entry);
+        }
+    }
+    for (const InvItem& it : inventory()) {
+        if (!it.entry) continue;
+        const ItemInfo* info = itemInfoIfKnown(it.entry);
+        if (!info) { itemInfo(it.entry); continue; }
+        if ((info->cls != 2 && info->cls != 4) || clientTransmogSlot(info->inventoryType) < 0) continue;
+        if (std::find(wardrobe.items.begin(), wardrobe.items.end(), it.entry) == wardrobe.items.end())
+            wardrobe.items.insert(std::lower_bound(wardrobe.items.begin(), wardrobe.items.end(), it.entry), it.entry);
+    }
+    wardrobe.loaded = true;
+}
+void GameSession::openLocalWardrobe(uint32_t nowMs) {
+    if (wc_ && wc_->packetSink) { requestWardrobe(nowMs); return; }
+    updateLocalWardrobe();
+    wardrobe.status = 0;
+    wardrobe.nearNpc = true;
+    wardrobe.npc = self_;
+    ++wardrobe.revision;
+}
+uint32_t GameSession::wardrobeCost(const std::array<uint32_t, 19>& items, bool save) const {
+    if (wc_ && !wc_->packetSink) return 0;   // online appearance changes are entirely free
+    uint64_t total = 0;
+    for (uint32_t entry : items) {
+        if (const ItemInfo* i = itemInfoIfKnown(entry)) total += i->buyPrice;
+    }
+    const uint64_t adjusted = save ? total * 75 / 100 : total + total / 10;
+    return (uint32_t)std::min<uint64_t>(10000, adjusted);
+}
+void GameSession::requestWardrobe(uint32_t nowMs) {
+    if (wc_ && !wc_->packetSink) { openLocalWardrobe(nowMs); return; }
+    Writer w; w.u8(0); send(0x7FF2, w.b, nowMs);
+}
 void GameSession::wardrobeApply(uint8_t preset, uint64_t target, uint32_t nowMs) {
+    if (!wc_ || !wc_->packetSink) {
+        updateLocalWardrobe();
+        WardrobeView::Target* t = nullptr;
+        for (auto& x : wardrobe.targets) if (x.guid == target) { t = &x; break; }
+        if (!t || preset >= 10 || !(wardrobe.used & (1u << preset))) { wardrobe.status = 4; return; }
+        if (wardrobeCost(wardrobe.outfits[(size_t)preset], false) > money()) { wardrobe.status = 1; return; }
+        t->active = true; t->look = wardrobe.outfits[(size_t)preset]; wardrobe.status = 0; return;
+    }
     Writer w; w.u8(1); w.u8(preset); w.u64(target); send(0x7FF2, w.b, nowMs);
 }
 void GameSession::wardrobeSave(uint8_t preset, const std::array<uint32_t, 19>& items, uint32_t nowMs) {
+    if (!wc_ || !wc_->packetSink) {
+        updateLocalWardrobe();
+        bool ok = preset < 10;
+        for (int slot = 0; ok && slot < 19; ++slot) {
+            const uint32_t entry = items[(size_t)slot];
+            if (!entry) continue;
+            const ItemInfo* info = itemInfoIfKnown(entry);
+            if (!info || std::find(wardrobe.items.begin(), wardrobe.items.end(), entry) == wardrobe.items.end() ||
+                !clientSlotTakes(slot, info->inventoryType)) ok = false;
+        }
+        if (!ok) { wardrobe.status = 3; return; }
+        if (wardrobeCost(items, true) > money()) { wardrobe.status = 1; return; }
+        wardrobe.outfits[(size_t)preset] = items;
+        wardrobe.used |= (uint16_t)(1u << preset);
+        wardrobe.status = 0;
+        return;
+    }
     Writer w; w.u8(2); w.u8(preset);
     for (uint32_t e : items) w.u32(e);
     send(0x7FF2, w.b, nowMs);
 }
-void GameSession::wardrobeClear(uint64_t target, uint32_t nowMs) { Writer w; w.u8(3); w.u64(target); send(0x7FF2, w.b, nowMs); }
+void GameSession::wardrobeClear(uint64_t target, uint32_t nowMs) {
+    if (!wc_ || !wc_->packetSink) {
+        for (auto& t : wardrobe.targets) if (t.guid == target) { t.active = false; t.look = t.real; wardrobe.status = 0; break; }
+        return;
+    }
+    Writer w; w.u8(3); w.u64(target); send(0x7FF2, w.b, nowMs);
+}
 
 bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     if (op == 0x7FF2) {

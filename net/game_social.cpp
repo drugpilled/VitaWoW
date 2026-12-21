@@ -453,6 +453,7 @@ bool GameSession::sendTyped(const std::string& lineIn, uint32_t nowMs) {
         if (!row.empty()) addLocal(row, nowMs);
         return true;
     }
+    if (cmd == "transmog" || cmd == "tm") { openLocalWardrobe(nowMs); return true; }
     if (cmd == "export") { exportCharacter(nullptr, nowMs); return true; }
     if (cmd == "dbg") { sendChat(Chat::Say, ".dbg" + (rest.empty() ? std::string() : " " + rest), "", nowMs); return true; }   // (offline test mode: "/dbg help" as well as ".dbg help")
     if (cmd == "help" || cmd == "?") { for (const std::string& h : commandHelp()) addLocal(h, nowMs); return true; }

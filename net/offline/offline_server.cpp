@@ -5325,11 +5325,18 @@ void OfflineSession::companionTick(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- transmog (appearance only)
 // The wardrobe belongs to the character: a visible piece of gear unlocks the first time the character holds it (worn, bags,
-// bank, mail) and stays unlocked. Ten saved outfits (slot -> item entry); saving one and applying one cost 1 gold each. An
+// bank, mail) and stays unlocked. Ten saved outfits (slot -> item entry); single-player save/apply costs are derived from the
+// outfit's item values and capped at 1 gold. An
 // outfit is shown on the player or any companion in the party (hired ones too) and changes no gear and no stats. The
 // Transmogrifier is a tabard specialist, not every guild NPC.
 namespace {
-constexpr uint32_t kTransmogCost = 10000;
+uint32_t transmogOutfitCost(const WorldData* data, const std::array<uint32_t, 19>& items, bool save) {
+    uint64_t total = 0;
+    if (data) for (uint32_t entry : items)
+        if (const ItemTemplate* t = data->item(entry)) total += t->buyPrice;
+    const uint64_t adjusted = save ? total * 75 / 100 : total + total / 10;
+    return (uint32_t)std::min<uint64_t>(10000, adjusted);
+}
 // InventoryType -> the equipment slot an appearance goes in (-1: not a visible slot we transmog)
 int transmogSlotFor(uint32_t inv) {
     switch (inv) {
@@ -5417,10 +5424,11 @@ void OfflineSession::handleTransmog(const Bytes& data, uint32_t nowMs) {
     const uint8_t a = save_.active;
     uint8_t status = 0;
     unlockAppearances();
-    auto charge = [&]() {
+    auto charge = [&](const std::array<uint32_t, 19>& items, bool save) {
         Entity* p = world_.player();
-        if (p->money < kTransmogCost) return false;
-        p->money -= kTransmogCost;
+        const uint32_t cost = transmogOutfitCost(data_, items, save);
+        if (p->money < cost) return false;
+        p->money -= cost;
         world_.syncMoney();
         return true;
     };
@@ -5441,7 +5449,7 @@ void OfflineSession::handleTransmog(const Bytes& data, uint32_t nowMs) {
         int bs = -1;
         CharacterProfile* t = targetProfile(guid, &bs);
         if (r.bad || preset >= 10 || !(save_.rosterOutfitUsed[a] & (1u << preset)) || !t) status = 4;
-        else if (!charge()) status = 1;
+        else if (!charge(save_.rosterOutfits[a][preset], false)) status = 1;
         else {
             t->appearanceActive = true;
             t->appearanceEquipment = save_.rosterOutfits[a][preset];
@@ -5460,7 +5468,7 @@ void OfflineSession::handleTransmog(const Bytes& data, uint32_t nowMs) {
             if (!t || !std::binary_search(wd.begin(), wd.end(), items[(size_t)s]) || !slotTakes(s, t->inventoryType)) ok = false;
         }
         if (!ok) status = 3;
-        else if (!charge()) status = 1;
+        else if (!charge(items, true)) status = 1;
         else {
             save_.rosterOutfits[a][preset] = items;
             save_.rosterOutfitUsed[a] |= (uint16_t)(1u << preset);

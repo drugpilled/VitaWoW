@@ -306,6 +306,20 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
                       ? ((g.mover.info().flags & w3n::MoveFlag::MaskMoving) ? g.mover.speeds.forFlags(g.mover.info().flags) : 0.0f)
                       : o.groundSpeedAt(nowMs);
         fillUnitState(g, o, nowMs, c);   // the animation stage: everything the unit is doing
+        // Online /transmog is a render-only override: the server's real equipment fields remain untouched.
+        if (o.self) {
+            for (const auto& t : g.wardrobe.targets) if (t.guid == o.guid && t.active) {
+                for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {
+                    const uint32_t entry = t.look[(size_t)slot];
+                    if (!entry) { c.equip[slot] = 0; c.equipInv[slot] = 0; continue; }
+                    if (const w3n::ItemInfo* item = g.itemInfo(entry)) {
+                        c.equip[slot] = item->displayId;
+                        c.equipInv[slot] = (uint8_t)item->inventoryType;
+                    }
+                }
+                break;
+            }
+        }
         if (!o.self && o.type == w3n::ObjType::Unit && !snapToGround(o, c, nowMs)) continue;   // 6.83
         // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
         if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;

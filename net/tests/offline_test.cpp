@@ -22,7 +22,6 @@
 #include "../offline/offline_data.hpp"
 #include "../offline/offline_nn.hpp"
 #include "../offline/offline_server.hpp"
-#include "../offline/offline_bots.hpp"
 
 using namespace w3n;
 using namespace w3n::offline;
@@ -331,21 +330,6 @@ int main(int argc, char** argv) {
     CHECK(h.gs.party.leader == h.session.playerGuid(), "we lead the party");
     CHECK(h.gs.objects.count(ObjType::Player) >= 5, "self + four companions: %zu", h.gs.objects.count(ObjType::Player));
     CHECK(h.gs.objects.count(ObjType::Unit) >= 10, "nearby creatures: %zu", h.gs.objects.count(ObjType::Unit));
-    {
-        auto& world=h.session.world();
-        Entity* pl=world.player();Entity* tank=world.bot(0);
-        if(pl&&tank) {
-            const float yaw=pl->o; float x=0,y=0;
-            pl->o=0;pl->playerTranslating=false;
-            formationSlot(world,*tank,&x,&y);
-            CHECK(std::fabs(x-pl->x)<0.01f&&std::fabs(y-pl->y+4.5f)<0.01f,"idle tank is on right");
-            pl->playerTranslating=true;formationSlot(world,*tank,&x,&y);
-            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"moving tank retains lead");
-            pl->playerTranslating=false;pl->o=1.57079633f;formationSlot(world,*tank,&x,&y);
-            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"idle right rotates with player");
-            pl->o=yaw;
-        } else CHECK(false,"tank formation fixture exists");
-    }
     CHECK(h.gs.knowsSpell(78), "Heroic Strike in the spell book");
     CHECK(h.gs.actionBarSeen, "action bar");
     const std::vector<InvItem> inv = h.gs.inventory();

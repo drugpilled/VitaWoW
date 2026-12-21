@@ -190,7 +190,8 @@ static int replayCapture(const char* dir,const char* capture,const float* pos) {
     check("captured start has real floor",streamerSupportBelow(pos[0],pos[1],pos[2]+kStepHeight,&za,&ba));
     check("captured endpoint has real floor",streamerSupportBelow(x,y,pos[2]+kStepHeight,&zb,&bb));
     std::printf("captured floor heights %.6f -> %.6f, strict coverage %d\n",za,zb,int(streamerSupportCorridor(pos[0],pos[1],x,y,pos[2]+kStepHeight)));
-    check("captured exact movement now walkable",streamerWalkSupportCorridor(pos[0],pos[1],x,y,pos[2])==TerrainCoverage::Covered);
+    const bool loggedAirborne=pos[2]>za+terrain_guard::landingTolerance;
+    check("captured exact movement now walkable",streamerWalkSupportCorridor(pos[0],pos[1],x,y,pos[2],loggedAirborne,zb)==TerrainCoverage::Covered);
     check("captured reverse path now walkable",streamerWalkSupportCorridor(x,y,pos[0],pos[1],zb)==TerrainCoverage::Covered);
     check("captured airborne horizontal crossing now walkable",streamerWalkSupportCorridor(pos[0],pos[1],x,y,pos[2]+1,true,zb)==TerrainCoverage::Covered);
     // Walk through in tiny increments as well. A slow frame may finish
@@ -350,6 +351,10 @@ int main(int argc,char** argv) {
               (streamerWalkSupportCorridor(end,0.05f,start,0.05f,9.61f)==TerrainCoverage::Covered)==(mode==8));
         check("grounded point in microscopic seam maintains verified floor",
               (streamerWalkSupport((left+right)*0.5f,0.05f,10,&floor)&&std::fabs(floor-9.61f)<0.02f)==(mode==8));
+        check("grazing step crossing respects physical rather than chord gap width",
+              (streamerWalkSupportCorridor(start,0.05f,end,0.25f,10)==TerrainCoverage::Covered)==(mode==8));
+        check("grazing step crossing works while airborne but not over wide stepped void",
+              (streamerWalkSupportCorridor(start,0.05f,end,0.25f,11,true,10)==TerrainCoverage::Covered)==(mode==8));
         check("arrival remains strict inside microscopic gap",!streamerArrivalSupport((left+right)*0.5f,0.05f,10,&floor));
         stop();
     }

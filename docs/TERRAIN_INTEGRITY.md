@@ -393,7 +393,10 @@ all passed; the exact centreline support union rejected the tiny gap.
 The grounded seam check now brackets every missing interval against actual
 triangle coverage and tests both adjacent floor heights. For gaps no wider
 than 0.025 yd, ordinary step-height differences are valid; wider joints retain
-the previous 0.30 yd height agreement and 0.25 yd width limit. Flying or
+the previous 0.30 yd height agreement and 0.25 yd width limit. Grazing
+a crack may produce a longer gap along the movement chord; in that case
+closely spaced interior points must independently prove a transverse seam
+with the same width and height bounds. Flying or
 falling into an unverified floor is still rejected: only horizontal movement
 across a verified seam is repaired, not vertical landing or arrival queries.
 

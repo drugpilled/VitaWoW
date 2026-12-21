@@ -3760,7 +3760,7 @@ bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
 }
 
 // Defined after the shared triangle visitor below.
-static bool walkJoint(float x,float y,float feet,float* out);
+static bool walkJoint(float x,float y,float feet,float* out,float upper=INFINITY);
 
 bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
     if (!std::isfinite(feet) || !streamerCollisionReadyAt(x,y)) return false;
@@ -3856,11 +3856,11 @@ static bool bracketWalkRange(float x,float y,float nx,float ny,float dx,float dy
     return true;
 }
 
-static bool walkJoint(float x,float y,float feet,float* out) {
+static bool walkJoint(float x,float y,float feet,float* out,float upper) {
     constexpr float d=0.70710678f;
     const float axes[4][2]={{1,0},{0,1},{d,d},{d,-d}};
     for(const auto& axis:axes)
-        if(bracketWalkRange(x,y,x,y,axis[0],axis[1],feet,feet+kStepHeight,out))return true;
+        if(bracketWalkRange(x,y,x,y,axis[0],axis[1],feet,std::min(upper,feet+kStepHeight),out))return true;
     return false;
 }
 
@@ -3916,16 +3916,22 @@ TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,fl
     const float length=std::hypot(nx-x,ny-y);
     if(length>1e-5f && bracketWalkRange(x,y,nx,ny,(nx-x)/length,(ny-y)/length,reference,upper))
         return TerrainCoverage::Covered;
-    // A diagonal path can run along an otherwise narrow joint. Every
-    // unsupported interval must still be short and locally bracketed.
-    if (!airborne && c.verifyGaps([&](double lo,double hi) {
-        if ((hi-lo)*length>terrain_guard::walkJointMaxGap) return false;
-        for(double t:{lo,(lo+hi)*0.5,hi}) {
+    // Grazing a quantized stair edge can make its interval along the
+    // movement chord wider than the physical crack. Prove the crack across
+    // the path instead, independently at tightly spaced interior points.
+    // The actual vertical floor change is still limited by the perpendicular
+    // seam width; both ends must be real or independently bracketed.
+    if (c.verifyGaps([&](double lo,double hi) {
+        const double width=(hi-lo)*length;
+        if (width>terrain_guard::walkJointMaxGap) return false;
+        const int segments=std::max(2,int(std::ceil(width/terrain_guard::walkQuantizedGap)));
+        for(int i=0;i<=segments;++i) {
+            const double t=lo+(hi-lo)*i/segments;
             const float px=float(x+(nx-x)*t),py=float(y+(ny-y)*t);
             float z=0;bool building=false;
-            if (t!=(lo+hi)*0.5 && supportBelowPoint(px,py,upper,&z,&building,false,true)&&
-                z>=reference-terrain_guard::walkJointHeight) continue;
-            if (!walkJoint(px,py,reference,&z)) return false;
+            if ((i==0||i==segments) && supportBelowPoint(px,py,upper,&z,&building,false,true)&&
+                z>=reference-kStepHeight) continue;
+            if (!walkJoint(px,py,reference,&z,upper)) return false;
         }
         return true;
     })) return TerrainCoverage::Covered;

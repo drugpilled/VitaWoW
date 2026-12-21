@@ -374,6 +374,15 @@ int main(int argc,char** argv) {
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
         check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
         check("walking never bridges wide unsupported gap",streamerWalkSupportCorridor(1,0.5f,5,0.5f,10)==TerrainCoverage::Gap);
+        // Missing support stays a vertical concern. The production XY policy
+        // must not use that result as permission to move.
+        const auto free=terrain_guard::chooseWallStep(1,0.5f,3,0.5f,[&](float& x,float& y){
+            streamerCollideMove(1,0.5f,10,&x,&y);return true;
+        });
+        check("wall-free missing floor cannot block horizontal movement",free.accepted&&free.x==3);
+        const auto descent=terrain_guard::resolveDescent(10,0,-1,0.1f,0,false,false);
+        check("unsupported destination cannot drop vertically",descent.held&&descent.z==10&&!descent.landed);
+
         check("one-sided ledge cannot provide phantom floor",!streamerWalkSupport(3,0.5f,10,&z));
         check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true,9.4f)==TerrainCoverage::Covered);
         check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true,9.4f)==TerrainCoverage::Gap);

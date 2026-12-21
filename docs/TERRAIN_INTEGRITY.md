@@ -408,3 +408,25 @@ capture with positional arguments, without committing user data:
 ```
 It verifies the actual captured COLL/GRND in the production streamer,
 including reverse traversal, an airborne crossing and slow sub-frame steps.
+
+
+### Emergency rollback — horizontal movement permission
+
+The strict continuous support, intermediate support, and speculative
+readiness gates are disabled for ordinary player XY movement globally.
+Only actual loaded walls, doors, and confirmed terrain slopes constrain
+movement. Missing floor data holds height instead of refusing movement;
+incomplete continuous vertical queries hold Z without undoing XY. Normal
+arrivals no longer require floor proof after the correct map finishes
+loading. Swimming can cross missing-bottom patches and leave water at
+retained height; established transports still require actual endpoint
+deck/station ownership, but no continuous floor corridor.
+
+Trade-off: a player can cross a real unsupported opening at retained
+height and may pass geometry that has not loaded yet. Validation, priority
+streaming, actual collision, verified floor height selection, genuine
+floor/ceiling sweeps, and recovery points remain enabled. Do not re-enable
+horizontal support vetoes until a replacement has broad regression coverage
+and device-level tests across interior and exterior routes.
+
+Reconvert needed: no.

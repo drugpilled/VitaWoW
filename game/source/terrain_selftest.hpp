@@ -145,6 +145,13 @@ TestResult runSelfTest(Report report) {
     check("reject nonfinite corrected coordinate",!invalid.accepted);
     invalid=chooseStep(0,0,1,0,8,[](float& x,float&){x=90;return true;},clearAccept);
     check("reject overlong corrected coordinate",!invalid.accepted);
+    // The emergency XY policy deliberately has no support/coverage callback.
+    const auto free=chooseWallStep(0,0,1,1,clearClip);
+    check("wall-only motion accepts the intended path without floor proof",free.accepted&&free.x==1&&free.y==1);
+    const auto clipped=chooseWallStep(0,0,1,1,[](float& x,float&){x=0;return true;});
+    check("wall-only motion respects wall projection",clipped.accepted&&clipped.x==0&&clipped.y==1);
+    check("wall-only motion rejects nonfinite coordinates",!chooseWallStep(0,0,nan,0,clearClip).accepted);
+    check("wall-only motion rejects unbounded steps",!chooseWallStep(0,0,9,0,clearClip).accepted);
     using terrain_guard::addSupport;
     using terrain_guard::crossedSupport;
     bool found=false; float best=0;

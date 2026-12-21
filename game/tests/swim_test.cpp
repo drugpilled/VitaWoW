@@ -299,6 +299,22 @@ int main() {
     // ---- G: the stroke pitch: level within the dead zone, up to 1.4 rad
     check(swim::strokePitch(-0.1f) == 0.0f && swim::strokePitch(0.2f) == 0.0f, "G: dead zone");
     check(std::fabs(swim::strokePitch(-1.4f) + 1.4f) < 1e-4f && swim::strokePitch(0.8f) > 0.5f, "G: full range");
+    // Missing bottom does not create a horizontal barrier or allow descent.
+    {
+        swim::World w;
+        w.floor=[](float,float,float,float*){return false;};
+        w.liquid=[](float,float,float,float* z,uint8_t* flags){*z=10;*flags=0;return true;};
+        w.walls=[](float,float,float,float*,float*){};
+        swim::State state;
+        swim::Input in{};
+        in.dt=0.1f;in.pos[2]=5;in.dir=MoveFlag::Forward;in.speed=4;in.camPitch=-0.8f;
+        const auto r=swim::step(state,w,in);
+        check(r.pos[0]>0&&!r.blocked,"unknown bottom does not block horizontal swim");
+        check(r.pos[2]==in.pos[2],"unknown bottom prevents vertical dive");
+        w.liquid=[](float x,float,float,float* z,uint8_t* flags){*z=10;*flags=0;return x<=0;};
+        const auto exit=swim::step(state,w,in);
+        check(exit.stop&&exit.pos[0]>0&&exit.pos[2]==in.pos[2],"unproven shore allows exit at retained height");
+    }
     std::printf("SWIM: %s (%d checks, %d failed)\n", g_fail ? "FAIL" : "PASS", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

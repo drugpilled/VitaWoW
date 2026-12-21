@@ -2982,7 +2982,7 @@ int main() {
                     if (!airborne && (!w || held || *g>zref+kStepHeight || *g<zref-terrain_guard::walkJointHeight)) {
                         float verified=0;bool building=false;
                         if (streamerWalkSupport(x,y,zref,&verified,&building) &&
-                            verified>=zref-terrain_guard::walkJointHeight) {
+                            verified>=zref-kStepHeight) {
                             *g=verified;if(onF)*onF=building;return true;
                         }
                     }
@@ -3510,8 +3510,7 @@ int main() {
                             // GRND/COLL/OWMO. Legacy terrain, authored rectangular
                             // decks and water keep their existing sampled proof.
                             const float upper=pl[2]+(airborne?terrain_guard::landingTolerance:liftMax);
-                            const auto coverage=airborne ? streamerSupportCorridor(pl[0],pl[1],x,y,upper)
-                                : streamerWalkSupportCorridor(pl[0],pl[1],x,y,pl[2]);
+                            const auto coverage=streamerWalkSupportCorridor(pl[0],pl[1],x,y,pl[2],airborne,candidateGround);
                             if (coverage==TerrainCoverage::Unavailable) { rejectedReasons|=8;return false; }
                             if (coverage==TerrainCoverage::Gap) {
                                 bool alternate=false;

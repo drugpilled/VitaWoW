@@ -56,14 +56,22 @@ Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, 
 constexpr float supportSpacing = 0.35f;
 // A walker can straddle a narrow joint between authored floor meshes.
 // Keep the bound below the diameter of the player's collision footprint.
-constexpr float walkJointProbe = 0.16f;
+// A centreline gap may be spanned only if both sides are within the
+// physical radius of the walker and are independently real floor surfaces.
 constexpr float walkJointMaxGap = 0.25f;
 constexpr float walkJointHeight = 0.30f;
+// Independently quantized WMO edges can be separated by a few code units.
+// A microscopic seam may connect ordinary steps, but a wider open gap
+// must still connect nearly level surfaces.
+constexpr float walkQuantizedGap = 0.025f;
+inline float jointHeightLimit(double gap,float step) {
+    return gap<=walkQuantizedGap ? step : walkJointHeight;
+}
 inline bool walkJointHeightAt(float a, float b, float upper, bool haveA, bool haveB,
-                              bool buildingA, bool buildingB, float& out) {
+                              bool buildingA, bool buildingB, float& out,float maxHeight=walkJointHeight) {
     if (!haveA || !haveB || !(buildingA || buildingB) ||
         !std::isfinite(a) || !std::isfinite(b) || !std::isfinite(upper) ||
-        a > upper || b > upper || std::fabs(a-b) > walkJointHeight) return false;
+        a > upper || b > upper || std::fabs(a-b) > maxHeight) return false;
     out = std::min(a,b);
     return true;
 }

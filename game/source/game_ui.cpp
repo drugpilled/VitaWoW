@@ -857,7 +857,8 @@ void GameUi::mapTap(const Input& in) {
     mapPanned_ = false;
 }
 
-bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing) {
+bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing, bool* turnIn) {
+    if (turnIn) *turnIn = false;
     if (!compassQuest_) return false;
     if (!qdbTried_) { qdbTried_ = true;
         if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
@@ -869,6 +870,28 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
     for (const auto& e : log) if (e.id == compassQuest_) { le = &e; break; }
     if (!le) { compassQuest_ = 0; return false; }
     const auto* qi = g.questInfoIfKnown(compassQuest_);
+
+    // The server's complete bit is authoritative when present, but item objectives can
+    // reach their required count before the next quest-log refresh. Resolve that edge
+    // locally so the marker switches to the turn-in point immediately.
+    bool readyToTurnIn = !le->failed && le->complete;
+    if (!readyToTurnIn && !le->failed && qi) {
+        bool hasObjectives = false;
+        bool allComplete = true;
+        for (int j = 0; j < 4; ++j) {
+            const auto& so = qi->obj[j];
+            if (so.item && so.itemCount) {
+                hasObjectives = true;
+                allComplete = allComplete && g.itemCount(so.item) >= so.itemCount;
+            } else if (so.creatureOrGo && so.count) {
+                hasObjectives = true;
+                allComplete = allComplete && le->kills[j] >= so.count;
+            }
+        }
+        readyToTurnIn = hasObjectives && allComplete;
+    }
+    if (turnIn) *turnIn = readyToTurnIn;
+
     float best = 1e30f;
     bool found = false;
     auto consider = [&](float x, float y) {
@@ -886,16 +909,16 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
         }
         consider(x, y);
     };
-    // Prefer incomplete objective blobs on this map
-    bool specific = false;
-    if (!le->complete && qi) {
+
+    // Only incomplete objectives may supply an objective marker. Once complete,
+    // never search objective blobs again: route directly to the quest end point.
+    if (!readyToTurnIn && qi) {
         for (int j = 0; j < 4; ++j) {
             const auto& so = qi->obj[j];
             for (int kind : {0, 1, 2, 3}) {
                 const bool item = kind == questdb::kItem;
                 const bool go = (so.creatureOrGo & 0x80000000u) != 0;
                 if (kind == questdb::kExplore) {
-                    // explore: any explore blobs
                     for (const auto& ob : q->obj) if (ob.kind == questdb::kExplore)
                         for (const auto& b : ob.blobs) considerPt(b.area, b.x, b.y);
                     continue;
@@ -909,18 +932,18 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
                 }
             }
         }
-        specific = found;
     }
-    // Fallback: any objective blob, then end, then start, on this map
-    if (!found) {
+    if (!found && !readyToTurnIn)
         for (const auto& ob : q->obj)
             for (const auto& b : ob.blobs) considerPt(b.area, b.x, b.y);
-    }
+
     if (!found) {
-        const auto& pts = le->complete ? q->end : (q->end.empty() ? q->start : q->end);
+        const auto& pts = readyToTurnIn ? q->end : (q->end.empty() ? q->start : q->end);
         for (const auto& p : pts) considerPt(p.area, p.x, p.y);
-        if (!found)
-            for (const auto& p : (le->complete ? q->start : q->end)) considerPt(p.area, p.x, p.y);
+        if (!found) {
+            const auto& fallback = readyToTurnIn ? q->start : q->end;
+            for (const auto& p : fallback) considerPt(p.area, p.x, p.y);
+        }
     }
     return found;
 }

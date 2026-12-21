@@ -7,6 +7,6 @@ static constexpr ChangelogEntry kChangelog[] = {
     {"Complete player animations", "Player race models now retain every source animation sequence instead of budget-dropping emotes, combat states or other animations. Reconvert required."},
     {"World and audio performance", "Speed up lighting, shadows, tile loading, quest tracking, spell effects and sound mixing. No reconvert needed."},
     {"Online transmog", "Use /transmog to preview and apply acquired appearances locally without a fee; single-player outfit prices now scale with outfit value."},
-    {"Large hotbar windows", "The large-window button now actually enlarges every hotbar page and submenu using the same layout path as the Keyboard menu. No reconvert needed."},
+    {"Clean compass quest markers", "Compass quest and turn-in markers now use layered grey-outline and gold geometric glyphs over the cardinal indicators instead of pixel-font artwork. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

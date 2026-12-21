@@ -1594,16 +1594,31 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             if (in.compassHasQuest) {
                 const float a = remainderf(in.compassBearing - in.camYaw, 6.2831853f);
                 const int x = cx - (int)lroundf(std::clamp(a, -1.48f, 1.48f) * 52);
-                // Quest marker sits on the compass baseline: a vertical gold diamond.
+                // Quest glyphs are drawn as layered geometric bands after the cardinal marks:
+                // grey silhouette first, gold inset second. They sit on the same compass
+                // height and never fall back to the pixel font.
+                const uint32_t edge = hudRgba(176, 184, 190);
+                const uint32_t fill = kGold;
+                auto bands = [&](int top, const int* widths, int n, uint32_t color) {
+                    for (int i = 0; i < n; ++i)
+                        if (widths[i] > 0) l.rect(x - widths[i] / 2, top + i, widths[i], 1, color);
+                };
                 if (in.compassQuestTurnIn) {
-                    l.textCentered(x, y + 4, "?", kGold, true, ui::Font::Normal);
+                    static const int qOuter[] = {8, 12, 14, 14, 12, 10, 8, 6, 5, 4, 4, 4, 4, 0, 0, 5, 5, 5, 5};
+                    static const int qInner[] = {4, 8, 10, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3};
+                    bands(y - 3, qOuter, (int)(sizeof(qOuter) / sizeof(qOuter[0])), edge);
+                    bands(y - 3, qInner, (int)(sizeof(qInner) / sizeof(qInner[0])), fill);
                 } else {
-                    const int cy = y + 12;
-                    l.rect(x - 1, cy - 8, 2, 3, kGold);
-                    l.rect(x - 3, cy - 5, 6, 2, kGold);
-                    l.rect(x - 5, cy - 3, 10, 2, kGold);
-                    l.rect(x - 3, cy + 1, 6, 2, kGold);
-                    l.rect(x - 1, cy + 3, 2, 3, kGold);
+                    static const int arrowOuter[] = {
+                        2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 30,
+                        28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2
+                    };
+                    static const int arrowInner[] = {
+                        0, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 26,
+                        24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0, 0
+                    };
+                    bands(y - 8, arrowOuter, (int)(sizeof(arrowOuter) / sizeof(arrowOuter[0])), edge);
+                    bands(y - 8, arrowInner, (int)(sizeof(arrowInner) / sizeof(arrowInner[0])), fill);
                 }
             }
         }

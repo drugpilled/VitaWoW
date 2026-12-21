@@ -496,6 +496,28 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
             essential.push_back(true);
             variantShare.push_back(-1.0f);
         }
+        // Retaining all sequences must also preserve the jump variations.
+        // Put the primary sequence first for each id, then tag the other
+        // playable sequences with their original M2 frequency.
+        for (uint16_t id : {uint16_t(37),uint16_t(38),uint16_t(39)}) {
+            size_t first=chosen.size(), best=chosen.size();
+            float total=0.0f;
+            for (size_t i=0;i<chosen.size();++i) {
+                const auto& sq=m.sequences[chosen[i]];
+                if (sq.id!=id) continue;
+                if (first==chosen.size()) first=i;
+                if ((sq.flags & 0x40) || !sq.duration) continue;
+                total+=(float)std::max<int16_t>(0,sq.frequency);
+                if (best==chosen.size() || sq.variationIndex<m.sequences[chosen[best]].variationIndex) best=i;
+            }
+            if (best==chosen.size()) continue;
+            std::swap(chosen[first],chosen[best]);
+            for (size_t i=0;i<chosen.size();++i) {
+                const auto& sq=m.sequences[chosen[i]];
+                if (i!=first && sq.id==id && !(sq.flags & 0x40) && sq.duration && sq.frequency>0 && total>0)
+                    variantShare[i]=(float)sq.frequency/total;
+            }
+        }
     } else {
     for (uint16_t id : creatureAnimIds()) {
                 int best = -1;

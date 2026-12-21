@@ -126,6 +126,15 @@ public:
     const std::array<uint32_t, 19>& wardrobeDraft() const { return lookDraft_; }
     bool companionResizeAvailable(bool offline) const { return offline && tab_ == Tab::Social && subSocial_ == 5; }
     bool windowEnlarged() const { return windowEnlarged_; }
+    // The button and the platform layout use the same gate: only hotbar pages and the
+    // companion gear pages may enlarge; NPC dialogs stay at their normal size.
+    bool largeWindowActive(const w3n::GameSession& g, bool offline) const {
+        const Panel p = panel(g);
+        const bool hotbar = p == Panel::Tabs || p == Panel::Keyboard || p == Panel::ItemInfo || p == Panel::SpellInfo;
+        const bool companion = companionResizeAvailable(offline) &&
+                               (p == Panel::Tabs || p == Panel::ItemInfo || p == Panel::Confirm);
+        return windowEnlarged_ && (hotbar || companion);
+    }
     bool companionEnlarged(bool offline) const { return companionResizeAvailable(offline) && windowEnlarged_; }
     bool pinned() const { return pinned_; }
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none

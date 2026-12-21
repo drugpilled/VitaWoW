@@ -1604,21 +1604,23 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
                         if (widths[i] > 0) l.rect(x - widths[i] / 2, top + i, widths[i], 1, color);
                 };
                 if (in.compassQuestTurnIn) {
-                    static const int qOuter[] = {8, 12, 14, 14, 12, 10, 8, 6, 5, 4, 4, 4, 4, 0, 0, 5, 5, 5, 5};
-                    static const int qInner[] = {4, 8, 10, 10, 8, 6, 4, 2, 1, 0, 0, 0, 0, 0, 0, 3, 3, 3, 3};
-                    bands(y - 3, qOuter, (int)(sizeof(qOuter) / sizeof(qOuter[0])), edge);
-                    bands(y - 3, qInner, (int)(sizeof(qInner) / sizeof(qInner[0])), fill);
+                    // Keep the turn-in mark legible but subordinate to the compass: roughly one
+                    // quarter of the old glyph's footprint.
+                    static const int qOuter[] = {3, 5, 7, 7, 5, 3, 0, 3, 3, 3};
+                    static const int qInner[] = {1, 3, 5, 5, 3, 1, 0, 1, 1, 1};
+                    bands(y - 4, qOuter, (int)(sizeof(qOuter) / sizeof(qOuter[0])), edge);
+                    bands(y - 4, qInner, (int)(sizeof(qInner) / sizeof(qInner[0])), fill);
                 } else {
-                    static const int arrowOuter[] = {
-                        2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 30,
-                        28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2
+                    // Requested objective silhouette: a small upper diamond flowing into a
+                    // downward V/chevron. The previous 30 px arrow was four times too large.
+                    static const int objectiveOuter[] = {
+                        2, 4, 6, 4, 2, 4, 6, 8, 6, 4, 2, 0
                     };
-                    static const int arrowInner[] = {
-                        0, 0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 26,
-                        24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0, 0
+                    static const int objectiveInner[] = {
+                        0, 2, 4, 2, 0, 2, 4, 6, 4, 2, 0, 0
                     };
-                    bands(y - 8, arrowOuter, (int)(sizeof(arrowOuter) / sizeof(arrowOuter[0])), edge);
-                    bands(y - 8, arrowInner, (int)(sizeof(arrowInner) / sizeof(arrowInner[0])), fill);
+                    bands(y - 5, objectiveOuter, (int)(sizeof(objectiveOuter) / sizeof(objectiveOuter[0])), edge);
+                    bands(y - 5, objectiveInner, (int)(sizeof(objectiveInner) / sizeof(objectiveInner[0])), fill);
                 }
             }
         }

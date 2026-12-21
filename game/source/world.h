@@ -534,6 +534,7 @@ bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
 // Exact descending floor intersection, ordered by time along the XYZ chord.
 struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0, x=0, y=0; };
 bool streamerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
+bool streamerWalkerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
 bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
 bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };

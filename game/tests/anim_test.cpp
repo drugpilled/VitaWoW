@@ -525,6 +525,30 @@ static void brokenSequences() {
     CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "a keyless looping emote: Stand");
 }
 
+// Upper-body-only bow tracks must survive the general posed-bone heuristic.
+static void sparseBowDraw() {
+    const uint16_t ids[]={W3D_ANIM_STAND,W3D_ANIM_ATTACK_BOW,W3D_ANIM_ATTACK_BOW,W3D_ANIM_FIRE_BOW,W3D_ANIM_READY_BOW};
+    constexpr uint32_t nb=8, count=5;
+    const uint32_t bones=sizeof(W3dCreatureHeader), seqs=bones+nb*sizeof(W3dBone), channels=seqs+count*sizeof(W3dAnimSeq);
+    std::vector<uint8_t> b(channels+count*nb*12,0);
+    auto* h=(W3dCreatureHeader*)b.data();
+    h->boneCount=nb;h->seqCount=count;h->offBones=bones;h->offSeqs=seqs;h->seatBone=-1;h->transScale=1;
+    auto* sq=(W3dAnimSeq*)(b.data()+seqs);
+    auto* ch=(uint32_t*)(b.data()+channels);
+    for(uint32_t i=0;i<count;++i) {
+        sq[i].animId=ids[i];sq[i].frames=1;sq[i].durationMs=1000;sq[i].offChannels=channels+i*nb*12;
+        for(uint32_t j=0;j<nb*3;++j) ch[i*nb*3+j]=W3D_CHAN_NONE;
+    }
+    for(uint32_t j=0;j<nb;++j) ch[j*3]=0;
+    sq[2].frames=20;ch[2*nb*3]=W3D_CHAN_ANIM;
+    for(uint32_t j=0;j<nb;++j) ch[3*nb*3+j*3]=0;
+    CHECK(w3d_seq_broken(b.data(),2)&&w3d_seq_animated(b.data(),2),"sparse draw is genuinely animated");
+    Clock k{UnitAnimator(),b.data()};
+    CreatureSeen c{};c.inCombat=true;c.rangedStance=CastLook::Bow;
+    k.step(c);c.castGoMs=k.now+10;c.castGoLook=CastLook::Bow;
+    CHECK(k.step(c).seq==2,"animated draw beats keyless duplicate and release-only sequence");
+}
+
 // 6.64: smoothing under ping
 static void pingSmoothing() {
     std::vector<uint16_t> all;
@@ -740,6 +764,7 @@ int main(int argc, char** argv) {
     pingSmoothing();
     actionPriority();
     brokenSequences();
+    sparseBowDraw();
     if (!(argc > 1 && std::string(argv[1]) == "--synthetic"))
         sessionSide(argc > 1 ? argv[1] : "/tmp/w3d_stage5/fight.w3dl");
     std::printf("ANIM: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");

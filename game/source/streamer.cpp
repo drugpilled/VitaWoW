@@ -3921,11 +3921,13 @@ bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float*
     if (tb->coll) {
         W3dGroundHit b;
         if (w3d_ground_at(tb->grnd, *toX, *toY, &b) && b.z > zFeet + 0.25f) {
-            float fz[16];
-            uint16_t ff[16];
-            const int nf = w3d_coll_floors_at(tb->coll, *toX, *toY, 16, fz, ff);
-            for (int i = 0; i < nf; ++i)
-                if (!(ff[i] & W3D_COLL_M2) && fz[i] <= zFeet + kStepHeight && fz[i] > zFeet - 3.0f) return false;
+            // A crypt can have many overlapping roof and floor faces. A
+            // truncated list can omit the actual basement floor, causing the
+            // terrain above it to block the entrance. Query the reachable
+            // building layer directly, excluding doodad floors.
+            float below=0, above=0;
+            if ((w3d_coll_query_filtered(tb->coll,*toX,*toY,zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
+                below > zFeet-3.0f) return false;
         }
     }
     Tile* ta = tileAt(fromX, fromY);

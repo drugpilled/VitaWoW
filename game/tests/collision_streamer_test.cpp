@@ -42,6 +42,11 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     auto* v=&at<W3dTerrainVertex>(t,h.offVertices);
     v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
     at<W3dGroundHeader>(g).origin[2]=0;
+    if (supportMode==5) {
+        // An underground room: the ADT surface is far above the WMO floor.
+        h.origin[2]=100;
+        at<W3dGroundHeader>(g).origin[2]=100;
+    }
     for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).flags=W3D_GROUND_CHUNK_PRESENT;
     // Overlapping lower and upper building floors: the first triangle covers
     // a small area near (3,3) and is two yards above the larger triangle.
@@ -187,6 +192,22 @@ int main(int argc,char** argv) {
             check("reproduced legacy walk-height membrane false positive",
                   streamerFloorHeight(3,3,5,&support,&floor,&held)&&!floor&&!held&&std::fabs(support)<0.02f);
         }
+        stop();
+    }
+    writePack(path,0,false,false,false,5);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("underground fixture publishes",until(ready));
+        float z=0;bool building=false,held=false;
+        check("underground floor wins over terrain overhead",
+              streamerSupportBelow(3,3,11,&z,&building)&&building&&std::fabs(z-10)<0.02f);
+        check("underground walk height uses floor",
+              streamerFloorHeight(3,3,10,&z,&building,&held)&&building&&!held&&std::fabs(z-10)<0.02f);
+        check("underground corridor is continuously supported",
+              streamerSupportCorridor(3,3,4,3,11.5f)==TerrainCoverage::Covered);
+        float x=4,y=3;
+        streamerSlopeMove(3,3,10,&x,&y);
+        check("surface slope does not block underground movement",std::fabs(x-4)<0.01f&&std::fabs(y-3)<0.01f);
         stop();
     }
     writePack(path,0,false,false,false,4);

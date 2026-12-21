@@ -26,6 +26,10 @@ jobs:
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_guard_test.cpp -o /tmp/terrain_guard_test
           /tmp/terrain_guard_test
+      - name: Test dense underground wall sweeps
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/underground_collision_test.cpp -o /tmp/underground_collision_test
+          /tmp/underground_collision_test
       - name: Test actual movement packet contract
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_packet_test.cpp net/movement.cpp -o /tmp/terrain_packet_test

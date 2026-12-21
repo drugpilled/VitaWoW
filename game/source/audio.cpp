@@ -60,6 +60,7 @@ Voice g_voice[2];
 int g_nextSfx = kSfxCh0;
 // set by the main thread (under g_lock)
 uint32_t g_map = 0;
+uint32_t g_musicArea = 0;
 float g_x = 0, g_y = 0;
 bool g_inWorld = false;
 float g_musicVol = 0.6f, g_sfxVol = 0.8f, g_ambVol = 0.5f;
@@ -268,6 +269,7 @@ void threadMain(void*) {
         const u64 busy0 = svcGetSystemTick();
         LightLock_Lock(&g_lock);
         const uint32_t map = g_map;
+        const uint32_t musicArea = g_musicArea;
         const float x = g_x, y = g_y, mv = g_musicVol, av = g_ambVol;
         const bool inWorld = g_inWorld;
         const float sfxVol = g_sfxVol;
@@ -291,7 +293,7 @@ void threadMain(void*) {
             const bool night = lt && (lt->tm_hour < 6 || lt->tm_hour >= 21);
             const uint32_t area = inWorld ? g_music.areaAt(map, x, y) : 0;
             g_area = area;
-            g_dir.update(g_music, area, night, now);
+            g_dir.update(g_music, area, night, now, inWorld ? musicArea : 0);
             Voice& m = g_voice[0];
             Voice& a = g_voice[1];
             m.wanted = inWorld && mv > 0 ? g_dir.music() : std::string();
@@ -436,10 +438,11 @@ void setVolumes(int music, int sfx, int ambience) {
     LightLock_Unlock(&g_lock);
 }
 
-void setPlace(uint32_t map, float x, float y, bool inWorld) {
+void setPlace(uint32_t map, float x, float y, bool inWorld, uint32_t musicArea) {
     if (!g_ok) return;
     LightLock_Lock(&g_lock);
     g_map = map;
+    g_musicArea = musicArea;
     g_x = x;
     g_y = y;
     g_inWorld = inWorld;

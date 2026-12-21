@@ -899,6 +899,17 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         const W3dTerrainHeader* h = t->th;
         const uint16_t* tex2 = (g_gtOff & kGtTerrainLayers) ? nullptr : w3d_terrain_tex2(h, t->terr);
         setTerrainEnv((g_gtOff & kGtTerrainLayers) ? 1 : tex2 ? 3 : 2);
+        const uint32_t tileAge = g_nowMs - t->readyMs;
+        const float tileFade = g_fadeOn && t->readyMs && tileAge < kFadeMs
+            ? (float)tileAge / (float)kFadeMs : 1.0f;
+        {
+            C3D_TexEnv* terrainEnv = C3D_GetTexEnv(0);
+            const u32 terrainAlpha = (u32)(std::max(0.0f, std::min(1.0f, tileFade)) * 255.0f + 0.5f) << 24 | 0x00FFFFFFu;
+            C3D_TexEnvColor(terrainEnv, terrainAlpha);
+            C3D_DirtyTexEnv(terrainEnv);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, tileFade < 1.0f ? GPU_SRC_ALPHA : GPU_ONE,
+                           tileFade < 1.0f ? GPU_ONE_MINUS_SRC_ALPHA : GPU_ZERO, GPU_ONE, GPU_ZERO);
+        }
         if (g_terrainSh.uShadow >= 0) {
             const bool has = w3d_terrain_shadows(h) >= 3 && g_sunShadowW[3] > 0.0f;
             C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uShadow, has ? g_sunShadowW[0] : 0.0f, has ? g_sunShadowW[1] : 0.0f,
@@ -953,6 +964,12 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             }
         }
         flushTerrain();
+        if (tileFade < 1.0f) {
+            C3D_TexEnv* terrainEnv = C3D_GetTexEnv(0);
+            C3D_TexEnvColor(terrainEnv, 0xFFFFFFFFu);
+            C3D_DirtyTexEnv(terrainEnv);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        }
     }
     // WoWVita: the shadows - the same ground once more (shadow.v.pica: the same positions, a hair nearer), multiplied by
     // 1 - k * (1 - mask); the depth test keeps it on the ground that was drawn, it writes no depth
@@ -1305,8 +1322,17 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     if (og && !og->open) return;
     const float dx = g.center[0] - fr.cam[0], dy = g.center[1] - fr.cam[1], dz = g.center[2] - fr.cam[2];
     const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-    const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);   // (collectInstance: a doodad dissolves past 75% of its distance)
+    const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);
     if (dist + g.radius > solid) return;
+    if (g_fadeOn && !g.members.empty()) {
+        const Model* gm = t->instances[g.members.front()].model;
+        if (gm && gm->lods) {
+            const float dn = std::max(0.0f, dist - g.radius);
+            const float r = std::max(0.5f, g.maxR);
+            const float band = 4.0f;
+            if (std::fabs(dn - r * 12.0f) < band || std::fabs(dn - r * 30.0f) < band) return;
+        }
+    }
     if (g.state == 0) {
         if (g_staticBuildsLeft <= 0 || g_staticBytes >= kStaticCapBytes) return;
         --g_staticBuildsLeft;
@@ -1408,7 +1434,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (d2 > maxD * maxD) { if (smallD) ++g_sd.far; ND_MISS(kNdFar); }
     if (!fr.sphere(in.pos, in.radius)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }
     float fade = 1.0f;
-    if (g_fadeOn && !m->interior && !m->fx && !m->fxAnim.a) {
+    if (g_fadeOn) {
         uint32_t born = laterMs(m->drawableMs, t->readyMs);
         if (bg) born = laterMs(born, bg->openMs);
         if (og) born = laterMs(born, og->openMs);   // (6.33: fades in with its building)
@@ -1429,14 +1455,35 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     }
     in.fade = fade;
     if (fade < 1.0f) { ++m->fadeCount; ++fc.fading; }
-    if (m->lods && rs.forceLod >= 0)      // 6.47: the GPU test's "lightest LOD everywhere" (it reached only terrain and merged doodads)
-        in.lod = (uint8_t)std::min(rs.forceLod, 2);
-    else if (m->lods && m->lodErr[0] > 0) {   // 6.47: a building group's levels by its error's size on the screen
+    uint8_t wantLod = 0;
+    if (m->lods && rs.forceLod >= 0)
+        wantLod = (uint8_t)std::min(rs.forceLod, 2);
+    else if (m->lods && m->lodErr[0] > 0) {
         const float dn = std::max(0.0f, sqrtf(d2) - in.radius);
-        in.lod = w3d_lod_for_error(dn, m->lodErr, in.scale > 0 ? in.scale : 1.0f, rs);
-        ++fc.bldgLod[in.lod];
+        wantLod = w3d_lod_for_error(dn, m->lodErr, in.scale > 0 ? in.scale : 1.0f, rs);
+        ++fc.bldgLod[wantLod];
     } else
-        in.lod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);   // stage 6.12: by the size on the screen (6.84: foliage nearer)
+        wantLod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);
+    if (!g_fadeOn || !m->lods) {
+        in.lod = wantLod;
+        in.lodFrom = wantLod;
+        in.lodBlend = 1.0f;
+    } else {
+        if (wantLod != in.lod) {
+            in.lodFrom = in.lod;
+            in.lod = wantLod;
+            in.lodChangeMs = g_nowMs;
+            in.lodBlend = 0.0f;
+        }
+        const uint32_t lodAge = g_nowMs - in.lodChangeMs;
+        in.lodBlend = in.lodFrom == in.lod ? 1.0f : std::min(1.0f, (float)lodAge / (float)kLodFadeMs);
+        if (in.lodBlend < 1.0f) {
+            ++m->fadeCount;
+            ++fc.fading;
+        } else {
+            in.lodFrom = in.lod;
+        }
+    }
     if (m->visible.empty()) g_activeModels.push_back(m);
     m->visible.push_back(&in);
     if (smallD) ++g_sd.drawn;
@@ -1614,7 +1661,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (foldMv.size() < nv) { foldMv.resize(nv); foldMvp.resize(nv); }
             const vsfold::M4 P = toM4(g_mvs.proj);
             for (size_t vi = 0; vi < nv; ++vi) {
-                if ((!blendedPass || !m->passes.end[1]) && (m->visible[vi]->fade < 1.0f) != blendedPass) continue;
+                const Instance* ii = m->visible[vi];
+                const bool iiLodFade = ii->lodBlend < 1.0f && ii->lodFrom != ii->lod;
+                if ((!blendedPass || !m->passes.end[1]) && ((ii->fade < 1.0f || iiLodFade) != blendedPass)) continue;
                 const vsfold::M4 f = vsfold::foldScaleOffset(toM4(mvs0[vi]), g_mvs.scale, g_mvs.off);
                 foldMv[vi] = fromM4(f);
                 foldMvp[vi] = fromM4(vsfold::mul(P, f));
@@ -1677,7 +1726,8 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
                 const Instance* in = m->visible[vi];
-                if (in->fade < 1.0f ? !blendedPass : fadeOnly) continue;   // (fading ones are drawn in the transparent pass only)
+                const bool lodFade = in->lodBlend < 1.0f && in->lodFrom != in->lod;
+                if ((in->fade < 1.0f || lodFade) ? !blendedPass : fadeOnly) continue;   // LOD and availability fades use the transparent pass
                 const bool authored = in->hasAuthoredLight && !colored;
                 // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
                 const bool roomLit = g_clRoom && !m->building && !bakedInterior && !colored && !in->hasAuthoredLight;
@@ -1703,49 +1753,54 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     Mtx_Multiply(&out, &mv, &bm);
                     mv = out;
                 }
-                if (m->fxAnim.tint && s < m->fxAnim.a->subCount) {   // 5.35j: the part's colour and opacity now
-                    float c[4];
-                    w3d_fx_anim_tint(&m->fxAnim, (int)s, in->animMs, c);
-                    if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) c[k] *= c[3];   // additive: fades by darkening
-                    if (sm.blend == W3D_BLEND_ADD && c[0] + c[1] + c[2] < 0.01f) continue;   // invisible now
-                    if (sm.blend == W3D_BLEND_ALPHA && c[3] < 0.01f) continue;
-                    const u32 rgba = applyAuthored((u32)(c[0] * 255.0f + 0.5f) | (u32)(c[1] * 255.0f + 0.5f) << 8 | (u32)(c[2] * 255.0f + 0.5f) << 16 |
-                                     (u32)(c[3] * 255.0f + 0.5f) << 24);
-                    if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
-                } else {
-                    // stage 6.11: a fading instance - opacity in the constant's alpha (the blend multiplies the colour by it)
-                    const u32 want = applyAuthored(in->fade < 1.0f ? (0x00FFFFFFu | (u32)(in->fade * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
-                    if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
-                }
-                if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]);
-                else mvsMV(mv);
-                if (!lastLight || memcmp(lastLight, in->lightModel, sizeof in->lightModel) != 0) {   // (the same rotation: the same light)
-                    mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
-                    lastLight = in->lightModel;
-                }
-                draws::Range range;
-                if (command) {
-                    range = command->range;
-                    fc.joinedDraws += command->joined;
-                    ++fc.cityCommands;
-                } else {
-                    range = join ? draws::combine(m->subs, m->lods, cursor, stop, in->lod)
-                                 : draws::select(sm, m->lods, s, in->lod);
-                    fc.joinedDraws += cursor - s;
-                }
-                const uint32_t first = range.first, count = range.count;
-                drawFlush();
-                C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);
-                ++fc.drawCalls;
-                ++fc.lodDraws[in->lod < 3 ? in->lod : 2];
-                fc.tris += count / 3;
-                if (vcopy) fc.vramTris += count / 3;   // 6.52
-                if (!m->building) {   // 6.51: the doodads by blend and size
-                    const int bi = sm.blend == W3D_BLEND_OPAQUE ? 0 : sm.blend == W3D_BLEND_ALPHAKEY ? 1 : 2;
-                    const int ci = in->radius < 1.5f ? 0 : in->radius < 4.0f ? 1 : in->radius < 12.0f ? 2 : 3;
-                    fc.dTris[bi][ci] += count / 3;
-                    ++fc.dDraws[bi][ci];
-                }
+                auto drawLevel = [&](uint8_t level, float opacity) {
+                    if (opacity < 0.03f) return;
+                    if (m->fxAnim.tint && s < m->fxAnim.a->subCount) {
+                        float cc[4];
+                        w3d_fx_anim_tint(&m->fxAnim, (int)s, in->animMs, cc);
+                        cc[3] *= opacity;
+                        if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) cc[k] *= cc[3];
+                        if (sm.blend == W3D_BLEND_ADD && cc[0] + cc[1] + cc[2] < 0.01f) return;
+                        if (sm.blend == W3D_BLEND_ALPHA && cc[3] < 0.01f) return;
+                        const u32 rgba = applyAuthored((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
+                                                       (u32)(cc[2] * 255.0f + 0.5f) << 16 | (u32)(cc[3] * 255.0f + 0.5f) << 24);
+                        if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
+                    } else {
+                        const u32 want = applyAuthored(opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
+                        if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
+                    }
+                    if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]); else mvsMV(mv);
+                    if (!lastLight || memcmp(lastLight, in->lightModel, sizeof in->lightModel) != 0) {
+                        mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
+                        lastLight = in->lightModel;
+                    }
+                    draws::Range range;
+                    if (command) {
+                        range = command->range;
+                        fc.joinedDraws += command->joined;
+                        ++fc.cityCommands;
+                    } else {
+                        range = join ? draws::combine(m->subs, m->lods, cursor, stop, level)
+                                     : draws::select(sm, m->lods, s, level);
+                        fc.joinedDraws += cursor - s;
+                    }
+                    const uint32_t first = range.first, count = range.count;
+                    drawFlush();
+                    C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);
+                    ++fc.drawCalls;
+                    ++fc.lodDraws[level < 3 ? level : 2];
+                    fc.tris += count / 3;
+                    if (vcopy) fc.vramTris += count / 3;
+                    if (!m->building) {
+                        const int bi = sm.blend == W3D_BLEND_OPAQUE ? 0 : sm.blend == W3D_BLEND_ALPHAKEY ? 1 : 2;
+                        const int ci = in->radius < 1.5f ? 0 : in->radius < 4.0f ? 1 : in->radius < 12.0f ? 2 : 3;
+                        fc.dTris[bi][ci] += count / 3;
+                        ++fc.dDraws[bi][ci];
+                    }
+                };
+                const bool cross = lodFade && m->lods;
+                if (cross) drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
+                drawLevel(in->lod, in->fade * (cross ? in->lodBlend : 1.0f));
             }
         }
     }

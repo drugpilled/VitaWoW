@@ -94,7 +94,7 @@ public:
     // Call every frame while online.
     Output update(w3n::GameSession& g, const Input& in, bool walking);
     // 6.63: the followed quests (the top screen's tracker reads them)
-    bool questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing);
+    bool questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing, bool* turnIn = nullptr);
     const std::vector<uint32_t>& followedQuests() const { return watch_.ids(); }
     // Rebuilds the touch screen's draw list when something changed (or every 250 ms); true when it did (draw it).
     bool draw(w3n::GameSession& g, const Input& in, float fps, uint32_t latencyMs);

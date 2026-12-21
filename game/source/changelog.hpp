@@ -7,6 +7,6 @@ static constexpr ChangelogEntry kChangelog[] = {
     {"World and audio performance", "Speed up lighting, shadows, tile loading, quest tracking, spell effects and sound mixing. No reconvert needed."},
     {"Online transmog", "Use /transmog to preview and apply acquired appearances locally without a fee; single-player outfit prices now scale with outfit value."},
     {"Crowds and streaming", "Reuse bone data and speed up worn gear, spell attachment points and nearby asset loading. No reconvert needed."},
-    {"Cities and crowds", "Reuse draw commands for static buildings and pick nearby characters without sorting the entire crowd. No reconvert needed."},
+    {"Quest compass tracking", "Quest markers now sit on the compass, use a compass quest button, and switch to turn-in guidance when objectives are complete. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

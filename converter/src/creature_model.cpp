@@ -98,7 +98,7 @@ Influence reduceWeights(const wowee::pipeline::M2Vertex& v, size_t boneCount) {
 
 std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int maxTris,
                                        const std::function<uint32_t(const std::string&, bool)>& fixedTex,
-                                       CreatureBuildInfo& info, size_t animBudgetBytes) {
+                                       CreatureBuildInfo& info, size_t animBudgetBytes, bool retainAllAnimations) {
     using wowee::pipeline::M2Model;
     if (m.vertices.empty() || m.indices.empty() || m.batches.empty()) { info.error = "no geometry"; return {}; }
     const size_t boneCount = std::max<size_t>(1, m.bones.size());
@@ -488,28 +488,39 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
     std::vector<int> chosen;
     std::vector<bool> essential;
     std::vector<float> variantShare;   // (< 0: the first variation; else a variant's chance)
-    for (uint16_t id : creatureAnimIds()) {
-        int best = -1;
-        for (size_t s = 0; s < m.sequences.size(); ++s)
-            if (m.sequences[s].id == id && (best < 0 || m.sequences[s].variationIndex < m.sequences[best].variationIndex))
-                best = (int)s;
-        if (best >= 0) {
-            chosen.push_back(best);
-            essential.push_back(creatureAnimEssential(id));
+    if (retainAllAnimations) {
+        // Player race models are the source of the complete animation set. Keep every
+        // sequence, including non-gameplay emotes and model-specific variations.
+        for (size_t s = 0; s < m.sequences.size(); ++s) {
+            chosen.push_back((int)s);
+            essential.push_back(true);
             variantShare.push_back(-1.0f);
-            // issue #50: the jump's other variations (a night elf's somersault), each with its share of the M2 frequency
-            if (id == 37 || id == 38 || id == 39) {
-                float total = 0.0f;
-                for (const auto& v : m.sequences) if (v.id == id && !(v.flags & 0x40)) total += (float)std::max<int16_t>(0, v.frequency);
-                for (size_t s = 0; s < m.sequences.size() && total > 0.0f; ++s) {
-                    const auto& v = m.sequences[s];
-                    if ((int)s == best || v.id != id || (v.flags & 0x40) || v.frequency <= 0 || !v.duration) continue;   // (0x40: an alias, no keys)
-                    chosen.push_back((int)s);
-                    essential.push_back(false);
-                    variantShare.push_back((float)v.frequency / total);
+        }
+    } else {
+    for (uint16_t id : creatureAnimIds()) {
+                int best = -1;
+                for (size_t s = 0; s < m.sequences.size(); ++s)
+                    if (m.sequences[s].id == id && (best < 0 || m.sequences[s].variationIndex < m.sequences[best].variationIndex))
+                        best = (int)s;
+                if (best >= 0) {
+                    chosen.push_back(best);
+                    essential.push_back(creatureAnimEssential(id));
+                    variantShare.push_back(-1.0f);
+                    // issue #50: the jump's other variations (a night elf's somersault), each with its share of the M2 frequency
+                    if (id == 37 || id == 38 || id == 39) {
+                        float total = 0.0f;
+                        for (const auto& v : m.sequences) if (v.id == id && !(v.flags & 0x40)) total += (float)std::max<int16_t>(0, v.frequency);
+                        for (size_t s = 0; s < m.sequences.size() && total > 0.0f; ++s) {
+                            const auto& v = m.sequences[s];
+                            if ((int)s == best || v.id != id || (v.flags & 0x40) || v.frequency <= 0 || !v.duration) continue;   // (0x40: an alias, no keys)
+                            chosen.push_back((int)s);
+                            essential.push_back(false);
+                            variantShare.push_back((float)v.frequency / total);
+                        }
+                    }
                 }
             }
-        }
+        
     }
     struct Sampled { std::vector<glm::quat> r; std::vector<glm::vec3> t, s; };
     std::vector<std::vector<Sampled>> samples(chosen.size(), std::vector<Sampled>(boneCount));

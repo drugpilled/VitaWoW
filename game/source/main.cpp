@@ -2122,8 +2122,10 @@ int main() {
                     if (!p || p == zone) break;
                     zone = p;
                 }
+                const uint32_t terrainZone = zone;
                 zone = undercityFix(g_login.mapId(), zone, pl, audio::area() == ~0u ? 0 : audio::area());
                 zone = ironforgeFix(g_login.mapId(), zone, pl);
+                audio::setPlace(g_login.mapId(), pl[0], pl[1], true, zone != terrainZone ? zone : 0);
                 uiIn.zone = zone;
                 g_climateZone = zone;
                 uiIn.zoneAtPoint = zoneAtPoint;
@@ -2209,7 +2211,6 @@ int main() {
             if (uiOut.placing && padCfg.scheme == PadScheme::Old3DS) { po.dir = 0; po.turn = 0; }   // the Circle Pad aims, not walks
             for (const char* e : uiOut.sounds) audio::play(e);
             if (uiOut.soundChanged) audio::setVolumes(padCfg.musicVol, padCfg.sfxVol, padCfg.ambVol);
-            audio::setPlace(g_login.mapId(), pl[0], pl[1], true);
             {   // stage 5.45: the zone banner and the names of explored areas (glue.txt "Z" lines, AreaTable)
                 if (!gs.areaName) gs.areaName = zoneNameOf;
                 if (!gs.objectBounds)   // issue #28: game objects are reached at their model's box

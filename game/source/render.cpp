@@ -899,6 +899,23 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         const W3dTerrainHeader* h = t->th;
         const uint16_t* tex2 = (g_gtOff & kGtTerrainLayers) ? nullptr : w3d_terrain_tex2(h, t->terr);
         setTerrainEnv((g_gtOff & kGtTerrainLayers) ? 1 : tex2 ? 3 : 2);
+        // Terrain used to appear as a complete opaque tile the instant its
+        // height/texture buffers became ready. Apply the same availability
+        // fade as streamed objects, including the alpha produced by all layer
+        // stages in the terrain shader.
+        const uint32_t tileAge = g_nowMs - t->readyMs;
+        const float tileFade = g_fadeOn && t->readyMs && tileAge < kFadeMs
+            ? (float)tileAge / (float)kFadeMs : 1.0f;
+        {
+            C3D_TexEnv* terrainEnv = C3D_GetTexEnv(0);
+            const u32 terrainAlpha = (u32)(std::max(0.0f, std::min(1.0f, tileFade)) * 255.0f + 0.5f) << 24 | 0x00FFFFFFu;
+            C3D_TexEnvColor(terrainEnv, terrainAlpha);
+            C3D_DirtyTexEnv(terrainEnv);
+            if (tileFade < 1.0f)
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
+            else
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        }
         if (g_terrainSh.uShadow >= 0) {
             const bool has = w3d_terrain_shadows(h) >= 3 && g_sunShadowW[3] > 0.0f;
             C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uShadow, has ? g_sunShadowW[0] : 0.0f, has ? g_sunShadowW[1] : 0.0f,
@@ -953,6 +970,14 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             }
         }
         flushTerrain();
+        // Leave the terrain state opaque for far ground, shadows and the next
+        // tile; the next tile sets its own availability alpha above.
+        if (tileFade < 1.0f) {
+            C3D_TexEnv* terrainEnv = C3D_GetTexEnv(0);
+            C3D_TexEnvColor(terrainEnv, 0xFFFFFFFFu);
+            C3D_DirtyTexEnv(terrainEnv);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+        }
     }
     // WoWVita: the shadows - the same ground once more (shadow.v.pica: the same positions, a hair nearer), multiplied by
     // 1 - k * (1 - mask); the depth test keeps it on the ground that was drawn, it writes no depth

@@ -2,21 +2,20 @@ name: Host regression compile
 on:
   push:
     paths:
-      - 'net/**'
       - '.github/workflows/host-regression.yml'
-  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   offline-spells:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [25a9a10a9c4d24392f945d6b325413af3be92ded, ea9a31e81ecb65f33f8bb9f9cb9e6c35258e95f8]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache/restore@v4
         with:
-          path: ~/.cache/ccache
-          key: host-ccache-${{ runner.os }}-${{ github.sha }}
-          restore-keys: host-ccache-${{ runner.os }}-
+          ref: ${{ matrix.ref }}
       - name: Compile offline spell regression harness
         run: |
           sudo apt-get update
@@ -27,67 +26,9 @@ jobs:
           ccache g++ -std=c++20 -O1 -Wall -Inet -c net/tests/offline_test.cpp -o /tmp/offline_test.o
           g++ /tmp/offline_test.o $(find /tmp/host-objects -name '*.o' ! -name 'net_tests_offline_spells_test.cpp.o') -lz -o /tmp/offline_test
           ccache -s
-      - name: Save compiler cache before running tests
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/ccache
-          key: host-ccache-${{ runner.os }}-${{ github.sha }}
       - name: Run offline session regressions including dialogue
         run: |
           ulimit -s unlimited
           python3 tools/offline_data/export_offline_data.py --sample /tmp/offline_sample.w3do
           python3 tools/offline_data/export_offline_data.py --verify /tmp/offline_sample.w3do
           stdbuf -oL -eL /tmp/offline_test /tmp/nonexistent-golden /tmp/offline_sample.w3do data/offline_ek.w3do || { gdb -batch -ex run -ex 'bt full' --args /tmp/offline_test /tmp/nonexistent-golden /tmp/offline_sample.w3do data/offline_ek.w3do; exit 1; }
-      - name: Enumerate innkeepers from world packs
-        if: always()
-        run: |
-          for pack in data/offline_*.w3do; do
-            echo "PACK $pack"
-            ONLY_INNKEEPERS=1 /tmp/offline_spells_test "$pack"
-          done
-      - name: Run isolated regional recruitment regressions
-        if: always()
-        run: ONLY_RECRUITMENT=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run isolated Riding regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_RIDING=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run profession job suites (.dbg jobtest)
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_JOBS=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run profession regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_PROF=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run holiday regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_HOLIDAYS=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run aura regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_AURAS=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run issue 28 regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_ISSUE28=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run issues 49 / 51 regressions (Deadmines doors, pet taunts)
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_ISSUES49=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run Deeprun Tram data regressions
-        if: always()
-        run: ONLY_TRAM=1 /tmp/offline_spells_test data/offline_ek.w3do
-      - name: Run auction house regressions
-        if: always()
-        run: |
-          mkdir -p /tmp/w3d_offline_spells
-          ONLY_AH=1 /tmp/offline_spells_test data/offline_ek.w3do

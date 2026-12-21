@@ -1594,34 +1594,12 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             if (in.compassHasQuest) {
                 const float a = remainderf(in.compassBearing - in.camYaw, 6.2831853f);
                 const int x = cx - (int)lroundf(std::clamp(a, -1.48f, 1.48f) * 52);
-                // Quest glyphs are drawn as layered geometric bands after the cardinal marks:
-                // grey silhouette first, gold inset second. They sit on the same compass
-                // height and never fall back to the pixel font.
-                const uint32_t edge = hudRgba(176, 184, 190);
-                const uint32_t fill = kGold;
-                auto bands = [&](int top, const int* widths, int n, uint32_t color) {
-                    for (int i = 0; i < n; ++i)
-                        if (widths[i] > 0) l.rect(x - widths[i] / 2, top + i, widths[i], 1, color);
-                };
-                if (in.compassQuestTurnIn) {
-                    // Keep the turn-in mark legible but subordinate to the compass: roughly one
-                    // quarter of the old glyph's footprint.
-                    static const int qOuter[] = {3, 5, 7, 7, 5, 3, 0, 3, 3, 3};
-                    static const int qInner[] = {1, 3, 5, 5, 3, 1, 0, 1, 1, 1};
-                    bands(y - 4, qOuter, (int)(sizeof(qOuter) / sizeof(qOuter[0])), edge);
-                    bands(y - 4, qInner, (int)(sizeof(qInner) / sizeof(qInner[0])), fill);
-                } else {
-                    // Requested objective silhouette: a small upper diamond flowing into a
-                    // downward V/chevron. The previous 30 px arrow was four times too large.
-                    static const int objectiveOuter[] = {
-                        2, 4, 6, 4, 2, 4, 6, 8, 6, 4, 2, 0
-                    };
-                    static const int objectiveInner[] = {
-                        0, 2, 4, 2, 0, 2, 4, 6, 4, 2, 0, 0
-                    };
-                    bands(y - 5, objectiveOuter, (int)(sizeof(objectiveOuter) / sizeof(objectiveOuter[0])), edge);
-                    bands(y - 5, objectiveInner, (int)(sizeof(objectiveInner) / sizeof(objectiveInner[0])), fill);
-                }
+                // Restore the original compass glyph at the current marker height.
+                // Bearings outside the visible arc use the original direction arrows.
+                const char* glyph = fabsf(a) > 1.48f ? (a > 0 ? "<" : ">") :
+                                    in.compassQuestTurnIn ? "?" : "!";
+                const int top = y - HudList::lineHeight(ui::Font::Normal) / 2;
+                l.textCentered(x, top, glyph, kGold, true, ui::Font::Normal);
             }
         }
     }

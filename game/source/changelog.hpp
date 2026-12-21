@@ -3,7 +3,7 @@
 // Keep at most five entries; CI-only rebuilds do not count.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Particle performance", "Speed up particle sorting and reduce CPU work around fires, smoke and spells. No reconvert needed."},
+    {"Bow draw animation", "Bow shots now retain and play the full draw-and-release animation for Night Elf and other player models. Reconvert required."},
     {"Capital city music", "Undercity and Ironforge now use their city music and ambience when inside the city. No reconvert needed."},
     {"World and audio performance", "Speed up lighting, shadows, tile loading, quest tracking, spell effects and sound mixing. No reconvert needed."},
     {"Online transmog", "Use /transmog to preview and apply acquired appearances locally without a fee; single-player outfit prices now scale with outfit value."},

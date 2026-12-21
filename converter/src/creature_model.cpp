@@ -14,7 +14,7 @@
 namespace w3d {
 
 // AnimationData.dbc ids in the order they are kept (see creature_model.h).
-static const uint16_t kEssential[] = {0, 1, 4, 5, 16, 17, 18, 19, 41, 42};
+static const uint16_t kEssential[] = {0, 1, 4, 5, 16, 17, 18, 19, 29, 41, 42, 46, 47, 48, 49, 107, 108};
 const std::vector<uint16_t>& creatureAnimIds() {
     static const std::vector<uint16_t> ids = {
         // stand, move, fight, die, swim: every unit needs these

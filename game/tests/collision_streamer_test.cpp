@@ -1,3 +1,4 @@
+#include "../source/npc_grounding.hpp"
 // Real streamer worker/publication test: no player save or external assets.
 #include "../source/world.h"
 #include "../source/terrain_guard.hpp"
@@ -247,6 +248,11 @@ int main(int argc,char** argv) {
         check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
         check("upper layer selected when descending from above",streamerSupportBelow(3,3,13,&support,&building)&&building&&std::fabs(support-12)<0.02f);
         check("lower layer selected when below upper floor",streamerSupportBelow(3,3,11,&support,&building)&&building&&std::fabs(support-10)<0.02f);
+        float grounded=0;
+        bool verified=streamerSupportBelow(3,3,14.75f,&support,&building);
+        check("floating NPC snaps to real upper floor, not lower storey",npc_grounding::target(14,support,verified,true,grounded)&&std::fabs(grounded-12)<0.02f);
+        verified=streamerSupportBelow(3,3,10.75f,&support,&building);
+        check("NPC below ceiling stays on lower floor",npc_grounding::target(10,support,verified,true,grounded)&&std::fabs(grounded-10)<0.02f);
         check("station query accepts loaded static floor",streamerStationarySupport(3,3,10,&support)&&std::fabs(support-10)<0.02f);
         check("station query rejects distant floor",!streamerStationarySupport(3,3,20,&support));
         check("exact terrain below both floors selected",streamerSupportBelow(3,3,9,&support,&building)&&!building&&std::fabs(support)<0.02f);

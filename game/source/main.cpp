@@ -21,6 +21,7 @@
 #include "audio_core.hpp"
 #include "cinematic.hpp"
 #include "unit_state.hpp"
+#include "npc_grounding.hpp"
 #include "w3d_worldobj.h"
 #include "sound_world.hpp"
 #include "voice.hpp"
@@ -204,7 +205,7 @@ static float farFadeAt(float d2) {
 // transport, riders, or where the floor is far from the server's Z (caves, cities inside mountains: the server is right there).
 // A new unit whose tile is not loaded yet is not drawn for up to 2.5 s instead of appearing at a wrong height and jumping.
 struct GroundMemo {
-    float z = 0, target = 0, tx = 0, ty = 0;
+    float z = 0, target = 0, tx = 0, ty = 0, tz = 0;
     uint32_t seenMs = 0, queryMs = 0, firstMs = 0, frame = 0;
     bool have = false, init = false, noData = false;
 };
@@ -222,35 +223,23 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
     m.seenMs = nowMs ? nowMs : 1;
     m.frame = g_groundFrame;
     const uint32_t kNoSnap = w3n::MoveFlag::Flying | w3n::MoveFlag::CanFly | w3n::MoveFlag::Levitating | w3n::MoveFlag::Swimming |
-                             w3n::MoveFlag::FixedZ | w3n::MoveFlag::OnTransport;
+                             w3n::MoveFlag::FixedZ | w3n::MoveFlag::OnTransport | w3n::MoveFlag::Jumping | w3n::MoveFlag::FallingFar | w3n::MoveFlag::Hover;
     if (o.carried || o.taxiFlight() || (o.mv.flags & kNoSnap) || (o.pathActive && o.pathSmooth) || c.swimming || c.flying ||
-        c.mountDisplay) {
+        c.mountDisplay || (c.standState >= 2 && c.standState <= 6)) {
         m.have = m.init = false;
         m.queryMs = 0;
         return true;
     }
     const float x = c.pos[0], y = c.pos[1];
     const float mx = x - m.tx, my = y - m.ty;
-    if (!m.queryMs || mx * mx + my * my > 0.36f || nowMs - m.queryMs > 400) {
+    if (!m.queryMs || mx * mx + my * my > 0.36f || std::fabs(c.pos[2]-m.tz)>0.5f || nowMs - m.queryMs > 400) {
         float g = 0;
-        bool onF = false, held = false;
-        const bool ok = streamerFloorHeight(x, y, c.pos[2] + 1.0f, &g, &onF, &held) && !held;
-        m.queryMs = nowMs ? nowMs : 1;
-        m.tx = x; m.ty = y;
-        // 6.99: a unit standing still is not pulled DOWN more than a little: its Z is the spawn's, taken from the real game, and a
-        // floor of ours far below it means it stands on something we have no floor for (Turtle WoW's new platforms, tents,
-        // decks - their doodads carry no collision here): pulled down onto the terrain under them it sank to the waist, its
-        // selection circle (at the server's Z) round its middle. Walking ones still follow our ground (a path's straight line).
         const bool still = !o.pathActive;
-        if (ok && still && g < c.pos[2] - 0.75f) {
-            m.target = c.pos[2]; m.have = true; m.noData = false;
-        } else if (ok && std::fabs(g - c.pos[2]) <= 15.0f) {
-            m.target = g; m.have = true; m.noData = false;
-        } else {
-            float tg;
-            m.have = false;
-            m.noData = !ok && !held && !streamerGroundHeight(x, y, &tg);
-        }
+        const bool ok = streamerSupportBelow(x,y,c.pos[2]+(still?0.75f:2.5f),&g);
+        m.queryMs=nowMs?nowMs:1;
+        m.tx=x;m.ty=y;m.tz=c.pos[2];
+        m.have=npc_grounding::target(c.pos[2],g,ok,still,m.target);
+        m.noData=!streamerCollisionReadyAt(x,y);
     }
     if (!m.have) {
         m.init = false;
@@ -1616,7 +1605,7 @@ int main() {
         const u64 perfT0 = svcGetSystemTick();
         char oldPath[128];
         snprintf(oldPath, sizeof oldPath, "%s", index.path);
-        creatureView.clear(); wardrobeView.clear(); wardrobeInstances.clear(); wardrobeSeen.clear();
+        creatureView.clear(); g_groundMemo.clear(); wardrobeView.clear(); wardrobeInstances.clear(); wardrobeSeen.clear();
         spellView.clear();
         spellModels.clear();
         streamerShutdown();

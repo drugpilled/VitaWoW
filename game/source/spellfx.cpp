@@ -11,6 +11,7 @@ namespace sfx {
 
 bool Table::load(const uint8_t* blob, uint32_t size) {
     h_ = nullptr;
+    for (auto& entry : lookup_) entry = {};
     data_.assign(blob, blob + size);
     if (size < sizeof(W3dSpellFxHeader)) return false;
     const W3dSpellFxHeader* h = (const W3dSpellFxHeader*)data_.data();
@@ -26,9 +27,16 @@ bool Table::load(const uint8_t* blob, uint32_t size) {
 const W3dSpellVisual* Table::visualOf(uint32_t spell, float* speed) const {
     if (!h_) return nullptr;
     const W3dSpellRef* r = (const W3dSpellRef*)(data_.data() + h_->offSpells);
-    const W3dSpellRef* end = r + h_->spellCount;
-    const W3dSpellRef* it = std::lower_bound(r, end, spell, [](const W3dSpellRef& a, uint32_t s) { return a.spell < s; });
-    if (it == end || it->spell != spell || it->visual >= h_->visualCount) return nullptr;
+    auto& entry = lookup_[(spell * 2654435761u) >> 24];
+    if (!spell || entry.spell != spell) {
+        const auto* end = r+h_->spellCount;
+        const auto* found = std::lower_bound(r,end,spell,[](const W3dSpellRef& a,uint32_t id){return a.spell<id;});
+        entry.spell = spell;
+        entry.index = found!=end && found->spell==spell && found->visual<h_->visualCount
+            ? uint32_t(found-r) : UINT32_MAX;
+    }
+    if (entry.index==UINT32_MAX) return nullptr;
+    const auto* it = r+entry.index;
     if (speed) *speed = it->speed;
     return (const W3dSpellVisual*)(data_.data() + h_->offVisuals) + it->visual;
 }

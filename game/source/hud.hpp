@@ -88,6 +88,7 @@ struct HudList {
 
     // WoWVita: text at k times the font's size (k < 1: smaller, placed to the sub-pixel); width and line height scale alike
     int textScaled(int x, int y, const std::string& s, uint32_t color, float k, bool shadow = true, ui::Font f = ui::Font::Small);
+    static int fitTracker(std::string& text, int limit);
     static int widthScaled(const std::string& s, float k, ui::Font f = ui::Font::Small);
 
     // low level: one quad, clipped and faded

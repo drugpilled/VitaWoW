@@ -6,6 +6,7 @@
 #include <3ds.h>
 
 #include <cmath>
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 
@@ -41,12 +42,52 @@ inline float sampleAt(const ndspWaveBuf* b, u16 fmt, u32 i, int c) {
     return b->data_pcm16[i * chans + c] / 32768.0f;
 }
 
+#if (defined(__vita__) && defined(__ARM_NEON)) || defined(W3D_TEST_MIX)
+#define W3D_VECTOR_MIX 1
+using Four = float __attribute__((vector_size(16)));
+using Samples = s16 __attribute__((vector_size(8)));
+
+// Four whole PCM16 frames at the output rate. Stop at every buffer edge
+// so the normal queue/loop handling advances statuses at the same sample.
+static void mixPcm16(float* dst,const s16* in,int count,bool stereo,float gl,float gr) {
+    const Four gain={gl,gr,gl,gr};
+    auto add=[&](float* out,Samples samples) {
+        Four before;
+        memcpy(&before,out,sizeof before);
+        const Four pcm=__builtin_convertvector(samples,Four)*(1.0f/32768.0f);
+        const Four after=before+pcm*gain;
+        memcpy(out,&after,sizeof after);
+    };
+    for (int i=0;i<count;i+=4) {
+        Samples a,b;
+        memcpy(&a,in,sizeof a);
+        if (stereo) {
+            memcpy(&b,in+4,sizeof b);
+            add(dst,a);
+            add(dst+4,b);
+            in+=8;
+        } else {
+            add(dst,Samples{a[0],a[0],a[1],a[1]});
+            add(dst+4,Samples{a[2],a[2],a[3],a[3]});
+            in+=4;
+        }
+        dst+=8;
+    }
+}
+#endif
+
 // Mixes `frames` stereo frames at `outRate` Hz into out (interleaved float), adding.
 void mixChannel(Chn& ch, float* out, int frames, int outRate) {
     if (!ch.playing || ch.paused) return;
     const double step = ch.rate / outRate;
     const bool stereo = (ch.format & 3) == 2;
     const float gl = ch.mix[0] * g_master, gr = ch.mix[1] * g_master;
+#ifdef W3D_VECTOR_MIX
+    const bool pcm16 = ((ch.format>>2)&3)==NDSP_ENCODING_PCM16;
+    const bool direct = step==1.0 && ch.pos==std::floor(ch.pos) && pcm16;
+    const bool resample = pcm16 && !stereo && step>0 && ch.interp!=NDSP_INTERP_NONE;
+    const Four gain={gl,gr,gl,gr};
+#endif
     for (int f = 0; f < frames; ++f) {
         ndspWaveBuf* b = ch.head;
         while (b && ch.pos >= b->nsamples) {
@@ -62,6 +103,39 @@ void mixChannel(Chn& ch, float* out, int frames, int outRate) {
             return;
         }
         const u32 i = (u32)ch.pos;
+#ifdef W3D_VECTOR_MIX
+        if (direct) {
+            const int n = int(std::min<u32>(frames-f,b->nsamples-i)) & ~3;
+            if (n) {
+                mixPcm16(out+2*f,b->data_pcm16+i*(stereo?2:1),n,stereo,gl,gr);
+                ch.pos+=n;
+                f+=n-1;
+                continue;
+            }
+        }
+        else if (resample && frames-f>=4) {
+            // Preserve scalar double stepping and stop before the loop edge.
+            const double a=ch.pos, c=a+step, d=c+step, e=d+step;
+            if (e+1.0<b->nsamples) {
+                const u32 ia=u32(a), ic=u32(c), id=u32(d), ie=u32(e);
+                const Four t={float(a-ia),float(c-ic),float(d-id),float(e-ie)};
+                const auto* x=b->data_pcm16;
+                const Four left={float(x[ia]),float(x[ic]),float(x[id]),float(x[ie])};
+                const Four right={float(x[ia+1]),float(x[ic+1]),float(x[id+1]),float(x[ie+1])};
+                const Four mono=(left+(right-left)*t)*(1.0f/32768.0f);
+                Four lo,hi;
+                memcpy(&lo,out+2*f,sizeof lo);
+                memcpy(&hi,out+2*f+4,sizeof hi);
+                lo+=Four{mono[0],mono[0],mono[1],mono[1]}*gain;
+                hi+=Four{mono[2],mono[2],mono[3],mono[3]}*gain;
+                memcpy(out+2*f,&lo,sizeof lo);
+                memcpy(out+2*f+4,&hi,sizeof hi);
+                ch.pos=e+step;
+                f+=3;
+                continue;
+            }
+        }
+#endif
         const float t = ch.interp == NDSP_INTERP_NONE ? 0.0f : (float)(ch.pos - i);
         const u32 j = i + 1 < b->nsamples ? i + 1 : (b->looping ? 0 : i);
         float l = sampleAt(b, ch.format, i, 0), r = stereo ? sampleAt(b, ch.format, i, 1) : l;
@@ -90,7 +164,19 @@ void render(s16* out, int frames, int rate) {
         cb = g_cb;
         cbData = g_cbData;
     }
-    for (int i = 0; i < 2 * frames; ++i) {
+    int i=0;
+#ifdef W3D_VECTOR_MIX
+    const Four one={1,1,1,1};
+    for (; i+4<=2*frames; i+=4) {
+        Four v;
+        memcpy(&v,g_mixBuf+i,sizeof v);
+        v=v>one ? one : v;
+        v=v< -one ? -one : v;
+        const Samples packed=__builtin_convertvector(v*32767.0f,Samples);
+        memcpy(out+i,&packed,sizeof packed);
+    }
+#endif
+    for (; i < 2 * frames; ++i) {
         float v = g_mixBuf[i];
         v = v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
         out[i] = (s16)(v * 32767.0f);

@@ -33,6 +33,9 @@ struct Table {
     uint16_t bullet() const { return h_ && h_->offEffects >= sizeof(W3dSpellFxHeader) ? h_->bullet : W3D_SFX_NONE; }
     uint32_t spellCount() const { return h_ ? h_->spellCount : 0; }
 private:
+    // Table-local direct map caches misses too. Store indices, never pointers.
+    struct Lookup { uint32_t spell=0, index=UINT32_MAX; };
+    mutable Lookup lookup_[256]{};
     std::vector<uint8_t> data_;
     const W3dSpellFxHeader* h_ = nullptr;
 };

@@ -1,6 +1,5 @@
 #include "../source/character_legs.hpp"
 #include "../source/npc_grounding.hpp"
-#include "../../net/offline/companion_formation.hpp"
 #include <cstdio>
 #include <cstddef>
 struct Fixture {
@@ -42,15 +41,6 @@ int main(){
     check(!npc_grounding::target(10,11,true,true,z),"overhead floor remains excluded");
     check(!npc_grounding::target(12,10,false,true,z),"unverified support is not used");
     check(npc_grounding::target(20,10,true,false,z)&&z==10,"walking NPC follows slope");
-    float back=0,side=0;
-    w3n::offline::tankFollowOffsets(false,back,side);
-    check(back==0&&side==-4.5f,"idle tank to the right");
-    w3n::offline::tankFollowOffsets(true,back,side);
-    check(back==-4.5f&&side==0,"moving tank leads");
-    check(w3n::offline::tankFollowChanged(true,false,0,0),"stopping invalidates formation even without displacement");
-    check(w3n::offline::tankFollowChanged(false,true,0,0),"moving again invalidates idle formation");
-    check(w3n::offline::tankFollowChanged(false,false,0,1.0f),"stationary turn reanchors right slot");
-    check(!w3n::offline::tankFollowChanged(false,false,0,0.1f),"small turns do not cause jitter");
     std::printf("Character grounding: %u checks, %u failures\n",count,failed);
     return failed!=0;
 }

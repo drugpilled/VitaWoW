@@ -11,11 +11,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [25a9a10a9c4d24392f945d6b325413af3be92ded, ea9a31e81ecb65f33f8bb9f9cb9e6c35258e95f8]
+        formation: [original, modified]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
+          ref: ea9a31e81ecb65f33f8bb9f9cb9e6c35258e95f8
+      - name: Restore original formation for control
+        if: matrix.formation == 'original'
+        run: |
+          git fetch --depth=1 origin 25a9a10a9c4d24392f945d6b325413af3be92ded
+          git checkout FETCH_HEAD -- net/offline/offline_bots.cpp net/offline/offline_core.hpp net/offline/offline_server.cpp
+      - name: Use identical original combat assertions in both variants
+        run: |
+          git fetch --depth=1 origin 25a9a10a9c4d24392f945d6b325413af3be92ded
+          git checkout FETCH_HEAD -- net/tests/offline_test.cpp
       - name: Compile offline spell regression harness
         run: |
           sudo apt-get update

@@ -1,3 +1,7 @@
+#include "character_legs.hpp"
+#ifndef W3D_PC_TEST
+#include "perflog.hpp"
+#endif
 #include "w3d_pack_reader.hpp"
 // streamer.cpp — background tile streaming.
 //
@@ -1123,6 +1127,22 @@ void pumpPlayers() {
         for (u32 i = 0; i < d->model->h->submeshCount; ++i) all.push_back(sm[i].geoset);
         d->d.geosetCount = (uint16_t)w3d_humanoid_geosets(all.data(), (int)all.size(), b->look.race, b->scalp, b->f100,
                                                           b->f200, b->f300, &b->eqGeo, d->d.geosets, W3D_DISPLAY_GEOSETS);
+        if (b->look.race==5 && b->look.sex==1) {
+            const uint16_t repaired=character_legs::repair(*d->model->h,d->model->blob,b->eqGeo,
+                d->d.geosets,d->d.geosetCount,W3D_DISPLAY_GEOSETS);
+#ifndef W3D_PC_TEST
+            char selected[192]{}, available[256]{};
+            size_t sn=0,an=0;
+            for(unsigned i=0;i<d->d.geosetCount && sn+8<sizeof selected;++i)
+                sn+=std::snprintf(selected+sn,sizeof selected-sn," %u",d->d.geosets[i]);
+            std::sort(all.begin(),all.end());all.erase(std::unique(all.begin(),all.end()),all.end());
+            for(uint16_t id:all)if(an+8<sizeof available)
+                an+=std::snprintf(available+an,sizeof available-an," %u",id);
+            perf::event("undead female model %u leg repair %u; selected:%s available:%s",d->model->id,repaired,selected,available);
+#else
+            (void)repaired;
+#endif
+        }
         d->tex[3] = compositeBody(b);
         composed = true;
         g_stats.composites++;

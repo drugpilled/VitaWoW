@@ -22,6 +22,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test character mesh and NPC grounding policies
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined game/tests/character_grounding_test.cpp -o /tmp/character_grounding_test
+          /tmp/character_grounding_test
       - name: Test movement corridor
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/terrain_guard_test.cpp -o /tmp/terrain_guard_test

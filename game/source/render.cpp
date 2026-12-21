@@ -577,6 +577,7 @@ Model* g_skyModel = nullptr;
 bool g_cloudsOn = true;
 float g_cloudCover = 0.35f;   // WoWVita: the in-house clouds (rendererSetCelestial)
 static uint32_t g_nowMs = 0;
+static bool g_fadeOn = true; // build-order declaration; behavior unchanged
 void setModelBlend(uint8_t blend, bool twoSided, bool noCullAll);
 void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
     Model* m = g_skyModel;
@@ -1062,7 +1063,6 @@ std::vector<Model*> g_activeModels;   // models with visible instances this fram
 // opened. Wrap-safe (ms clock of the streamer).
 static inline uint32_t laterMs(uint32_t a, uint32_t b) { return (int32_t)(a - b) >= 0 ? a : b; }
 
-static bool g_fadeOn = true;
 static const float kBldgFarBand = 24.0f;   // WoWVita: yards over which a building dissolves into the horizon
 
 // One instance: drawn this frame?

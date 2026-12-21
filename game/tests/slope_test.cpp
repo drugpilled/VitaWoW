@@ -178,8 +178,15 @@ int main() {
     for(auto& x : dt[W3D_WALL_MAX_CANDS].x)x=q(11.0f);
     const uint8_t* dc[]={dense.bytes};
     wx=12.0f;wy=5.0f;
-    CHECK(w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f) && wx<=10.0f,
-          "saturated wall broad phase let an unchecked move through: x %.3f",wx);
+    W3dWallMoveTrace trace;
+    CHECK(w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f,0,&trace) && wx>10.0f && wx<11.0f &&
+          trace.expanded && !trace.exhausted && trace.candidates==W3D_WALL_MAX_CANDS+1,
+          "dense wall sweep did not resolve the last wall: x %.3f",wx);
+    walls(dense,9.5f,W3D_WALL_MAX_CANDS+1);
+    wx=12.0f;wy=5.0f;
+    CHECK(!w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f,0,&trace) && wx==12.0f &&
+          trace.expanded && !trace.exhausted,
+          "dense nonblocking walls created an invisible barrier");
     walls(dense,9.5f,W3D_WALL_MAX_CANDS);
     wx=12.0f;wy=5.0f;
     CHECK(!w3d_collide_move(dc,1,10.0f,5.0f,0.0f,&wx,&wy,0.35f) && wx==12.0f,

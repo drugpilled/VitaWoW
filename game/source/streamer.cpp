@@ -34,6 +34,7 @@
 #include "crash.hpp"
 
 #include <fcntl.h>
+#include <cstdio>
 #include <malloc.h>
 #include <math.h>
 #include <stdlib.h>
@@ -3584,6 +3585,32 @@ bool streamerCollisionReadyAt(float wx, float wy) {
     return t->coll || !t->collisionEntry;
 }
 
+bool streamerDumpCollisionTile(float wx,float wy,const char* path) {
+    const Tile* t=tileAt(wx,wy);
+    if (!path || !t || !streamerCollisionReadyAt(wx,wy) || !t->coll || !t->collSize) return false;
+    // No visual assets, character information or other tiles are copied.
+    const uint32_t count=t->grnd && t->grndSize ? 2u : 1u;
+    const uint32_t offset=sizeof(W3dPackHeader);
+    const uint64_t indexOffset=uint64_t(offset)+t->collSize+(count==2?t->grndSize:0);
+    if (indexOffset+count*sizeof(W3dEntry)>UINT32_MAX) return false;
+    const W3dPackHeader h{W3DP_MAGIC,W3DP_VERSION,count,uint32_t(indexOffset)};
+    const uint32_t id=w3d_tile_id(t->tx,t->ty);
+    const W3dEntry entries[]={{W3D_ENTRY_COLLISION,id,offset,t->collSize},
+                              {W3D_ENTRY_GROUND,id,offset+t->collSize,t->grndSize}};
+    const std::string tmp=std::string(path)+".tmp";
+    FILE* f=std::fopen(tmp.c_str(),"wb");
+    if (!f) return false;
+    const bool ok=std::fwrite(&h,sizeof h,1,f)==1 &&
+        std::fwrite(t->coll,t->collSize,1,f)==1 &&
+        (count==1 || std::fwrite(t->grnd,t->grndSize,1,f)==1) &&
+        std::fwrite(entries,sizeof(W3dEntry),count,f)==count;
+    const bool closed=std::fclose(f)==0;
+    if (!ok || !closed || std::rename(tmp.c_str(),path)!=0) {
+        std::remove(tmp.c_str()); return false;
+    }
+    return true;
+}
+
 bool streamerTileReadyAt(float wx, float wy) {
     Tile* t = tileAt(wx, wy);
     return t && t->state == TileState::Ready;
@@ -3854,7 +3881,7 @@ TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,fl
     return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
 }
 
-bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight) {
+bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight, CollisionMoveTrace* trace) {
     // Walls are clipped per tile: take every ready tile under the move's box (at most 4
     // unless the move is longer than a tile, which only a teleport does).
     const float r = kWalkerRadius;
@@ -3878,10 +3905,20 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
         const float ex = fromX - 935.9f, ey = fromY - 686.4f;
         g_w3dWallSkipM2 = (ex * ex + ey * ey < 14.0f * 14.0f) ? 1 : 0;
     }
-    bool changed = n && w3d_collide_move(colls, n, fromX, fromY, zFeet, toX, toY, r,extraHeight) != 0;
+    W3dWallMoveTrace wallTrace;
+    bool changed = n && w3d_collide_move(colls, n, fromX, fromY, zFeet, toX, toY, r,extraHeight,trace?&wallTrace:nullptr) != 0;
     g_w3dWallSkipM2 = 0;
-    for (const objcoll::Placed& pl : g_objPlaced)   // 6.59: the walls of game objects that are buildings
-        changed = objcoll::collideMove(pl, fromX, fromY, zFeet, r, toX, toY,extraHeight) || changed;
+    if (trace) {
+        trace->candidates = std::max(trace->candidates,wallTrace.candidates);
+        trace->expanded |= wallTrace.expanded;
+        trace->exhausted |= wallTrace.exhausted;
+        trace->staticHit |= changed;
+    }
+    for (const objcoll::Placed& pl : g_objPlaced) {  // 6.59: the walls of game objects that are buildings
+        const bool hit = objcoll::collideMove(pl, fromX, fromY, zFeet, r, toX, toY,extraHeight);
+        if (trace) trace->objectHit |= hit;
+        changed |= hit;
+    }
     return changed;
 }
 

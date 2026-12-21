@@ -6,11 +6,11 @@
 
 // Dense, unrelated wall faces in the corners of a diagonal sweep's AABB
 // used to exhaust the candidate list and freeze the walker in place.
-static std::vector<uint8_t> walls(bool doorwayWall, bool upperOnly) {
+static std::vector<uint8_t> walls(bool doorwayWall, bool upperOnly, unsigned faces=300) {
     W3dCollHeader h{};
     h.gridN = 1;
     h.zScale = 0.01f;
-    h.triCount = h.indexCount = 300 + (doorwayWall ? 1 : 0);
+    h.triCount = h.indexCount = faces + (doorwayWall ? 1 : 0);
     std::vector<W3dCollTri> tris(h.triCount);
     std::vector<uint32_t> indices(h.triCount);
     auto q = [](float x) { return uint16_t(std::lround(x / W3D_COLL_XY_SCALE)); };
@@ -18,7 +18,7 @@ static std::vector<uint8_t> walls(bool doorwayWall, bool upperOnly) {
         auto& t = tris[i];
         indices[i] = i;
         t.flags = W3D_COLL_WALL;
-        const bool real = i == 300;
+        const bool real = i == faces;
         float x = real ? 1.0f : 1.8f, y = real ? 0.0f : 0.05f;
         t.x[0] = t.x[1] = t.x[2] = q(x);
         t.y[0] = t.y[2] = q(y);
@@ -51,6 +51,15 @@ int main() {
     test(false, false, false);
     test(true, false, true);
     test(true, true, false);
+
+    // A genuine larger-than-ordinary broad phase must still be bounded.
+    auto saturated=walls(false,false,W3D_WALL_DENSE_CANDS+1);
+    const uint8_t* ptr=saturated.data();
+    float x=3,y=0.1f;
+    W3dWallMoveTrace trace;
+    assert(w3d_collide_move(&ptr,1,2.3f,0.1f,-10,&x,&y,0.35f,0,&trace));
+    assert(trace.expanded && trace.exhausted && std::fabs(x-2.3f)<0.001f);
+
 
     // The first 16 faces are overhead. The reachable building floor follows
     // them in the cell, after a doodad floor that must not override it.

@@ -355,3 +355,31 @@ intersection during changing rotation or scale fails closed, since its curved
 relative trajectory cannot be certified by a straight chord. Once the pose
 stabilizes, exact sweeps resume. This deliberately favors prevention over
 smooth airborne contact with turning/scaling objects.
+
+### Replaying constrained walking
+
+The normal wall sweep uses a 256-candidate scratch buffer. A saturated
+sweep is retried with a lazily allocated, reusable 4096-candidate buffer.
+A second overflow or allocation failure still holds movement rather than
+accepting a partially checked path. The diagnostic records both cases and
+also records successfully accepted axis fallbacks or wall slides that did
+not reach the intended endpoint.
+
+At a persistent obstruction, use the client-only command
+`.dbg collisiondump` to save `collision_probe.w3dp` next to the perf log.
+This deliberately contains only the currently resident tile's static
+collision and exact-ground payloads (if present), not textures, character
+data, or moving objects. It is a debugging capture, not a playable pack.
+The map and feet position are recorded in `perf_events.txt`. To reproduce
+a static collision query on a host, use the feet and attempted coordinates
+from a nearby `collision constrained` line:
+
+```sh
+c++ -std=c++20 -O2 tools/perflog/replay_collision.cpp -o replay_collision
+./replay_collision collision_probe.w3dp X Y Z TARGET_X TARGET_Y
+```
+
+The replay prints static wall adjustments, overflow, point floor heights,
+terrain heights and the exact centerline support result. Dynamic objects,
+door boxes, and complete client movement transactions are not replayed by
+this static tool; compare those flags in the log separately.

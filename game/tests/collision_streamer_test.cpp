@@ -43,7 +43,7 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     auto* v=&at<W3dTerrainVertex>(t,h.offVertices);
     v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
     at<W3dGroundHeader>(g).origin[2]=0;
-    if (supportMode==5 || supportMode==6) {
+    if (supportMode==5 || supportMode==6 || supportMode==7 || supportMode==8 || supportMode==9) {
         // An underground room: the ADT surface is far above the WMO floor.
         h.origin[2]=100;
         at<W3dGroundHeader>(g).origin[2]=100;
@@ -54,17 +54,28 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     auto& upper=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris);
     upper.z[0]=upper.z[1]=upper.z[2]=200;
     if(supportMode==1 || supportMode==4) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
-    if(supportMode==4 || supportMode==6) {
+    if(supportMode==4 || supportMode==6 || supportMode==7 || supportMode==8 || supportMode==9) {
         // Two genuine disconnected floor patches about 4 yd apart,
         // above an authored terrain hole; both endpoint heights are valid.
         auto& second=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris+sizeof(W3dCollTri));
         upper={}; second={};
         upper.x[1]=246; upper.y[2]=246;
         second.x[0]=492; second.x[1]=738; second.x[2]=492; second.y[2]=246;
-        if(supportMode==6) {
+        if(supportMode==6 || supportMode==7) {
             // Two independently exported triangles at a room threshold
             // with a small gap between their edges at y=0.05.
-            second.x[0]=256; second.x[1]=502; second.x[2]=256;
+            const uint16_t edge=supportMode==7?264:256;
+            second.x[0]=edge; second.x[1]=edge+246; second.x[2]=edge;
+        }
+        if(supportMode==8 || supportMode==9) {
+            // Synthetic model of the logged failure: adjacent, quantized
+            // floor edges with an ordinary 0.39 yd step down. Mode 9 opens
+            // a wider gap to verify that the step exception stays microscopic.
+            upper.x[0]=upper.x[1]=246;upper.x[2]=0;
+            upper.y[0]=upper.y[2]=0;upper.y[1]=246;
+            const uint16_t edge=supportMode==8?247:270;
+            second.x[0]=second.x[2]=edge;second.x[1]=edge+246;
+            second.z[0]=second.z[1]=second.z[2]=-39;
         }
         // Both patches only overlap the first grid cell.
         auto& h=at<W3dCollHeader>(c);
@@ -134,7 +145,76 @@ static void stop() {
     check("all textures freed",stubTexturesLive()==0);
 }
 
+// Optional replay of a user's local diagnostic capture. Supply the log's
+// blocked start and endpoint; never add the captured data to the repository.
+static int replayCapture(const char* dir,const char* capture,const float* pos) {
+    std::vector<W3dEntry> entries;
+    W3dPackInfo info{};char err[256]{};
+    if(!readPackIndex(capture,entries,&info,err,sizeof err))return 2;
+    std::ifstream input(capture,std::ios::binary);
+    std::vector<uint8_t> pack(sizeof(W3dPackHeader));
+    std::vector<W3dEntry> index;
+    uint32_t tile=UINT32_MAX;
+    for(const auto& e:entries) {
+        if(e.type!=W3D_ENTRY_COLLISION&&e.type!=W3D_ENTRY_GROUND)continue;
+        if(e.size>64u*1024u*1024u||(tile!=UINT32_MAX&&tile!=e.id))return 2;
+        tile=e.id;
+        std::vector<uint8_t> bytes(e.size);
+        input.seekg(e.offset);
+        if(!input.read(reinterpret_cast<char*>(bytes.data()),e.size))return 2;
+        const uint32_t off=append(pack,bytes.data(),bytes.size());
+        index.push_back({e.type,e.id,off,e.size});
+    }
+    if(tile>=4096)return 2;
+    // The renderer needs a TERR entry, but all floor/wall queries use the
+    // captured real COLL/GRND. This quad is only a synthetic stream anchor.
+    auto t=terrainFixture();
+    auto& th=at<W3dTerrainHeader>(t);th.tileX=tile/64;th.tileY=tile%64;
+    th.origin[0]=(31.0f-th.tileY)*kTileSize;th.origin[1]=(31.0f-th.tileX)*kTileSize;
+    th.origin[2]=pos[2]+100;
+    th.posScale[0]=th.posScale[1]=kTileSize/32767.0f;
+    auto* v=&at<W3dTerrainVertex>(t,th.offVertices);
+    v[1].x=v[2].x=32767;v[2].y=v[3].y=32767;
+    uint32_t offset=append(pack,t.data(),t.size());
+    index.push_back({W3D_ENTRY_TERRAIN,tile,offset,uint32_t(t.size())});
+    const uint32_t indexOffset=append(pack,index.data(),index.size());
+    at<W3dPackHeader>(pack)={W3DP_MAGIC,W3DP_VERSION,uint32_t(index.size()),indexOffset};
+    const std::string path=std::string(dir)+"/capture-replay-temp.w3dp";
+    {std::ofstream f(path,std::ios::binary);if(!f.write(reinterpret_cast<const char*>(pack.data()),pack.size()))return 2;}
+    PackIndex idx;if(!start(idx,path))return 2;
+    const auto end=steady_clock::now()+milliseconds(5000);
+    while(steady_clock::now()<end&&!streamerCollisionReadyAt(pos[0],pos[1]))frame(pos);
+    check("captured tile ready",streamerCollisionReadyAt(pos[0],pos[1]));
+    float x=pos[3],y=pos[4],za=0,zb=0;bool ba=false,bb=false;
+    check("captured movement has no wall",!streamerCollideMove(pos[0],pos[1],pos[2],&x,&y));
+    check("captured start has real floor",streamerSupportBelow(pos[0],pos[1],pos[2]+kStepHeight,&za,&ba));
+    check("captured endpoint has real floor",streamerSupportBelow(x,y,pos[2]+kStepHeight,&zb,&bb));
+    std::printf("captured floor heights %.6f -> %.6f, strict coverage %d\n",za,zb,int(streamerSupportCorridor(pos[0],pos[1],x,y,pos[2]+kStepHeight)));
+    check("captured exact movement now walkable",streamerWalkSupportCorridor(pos[0],pos[1],x,y,pos[2])==TerrainCoverage::Covered);
+    check("captured reverse path now walkable",streamerWalkSupportCorridor(x,y,pos[0],pos[1],zb)==TerrainCoverage::Covered);
+    check("captured airborne horizontal crossing now walkable",streamerWalkSupportCorridor(pos[0],pos[1],x,y,pos[2]+1,true,zb)==TerrainCoverage::Covered);
+    // Walk through in tiny increments as well. A slow frame may finish
+    // inside the quantization seam instead of on the far floor.
+    float px=pos[0],py=pos[1],feet=za;bool slow=true;
+    for(int i=1;i<=64&&slow;++i) {
+        const float t=i/64.0f,nx=pos[0]+(x-pos[0])*t,ny=pos[1]+(y-pos[1])*t;
+        float next=0;
+        slow=streamerWalkSupportCorridor(px,py,nx,ny,feet)==TerrainCoverage::Covered &&
+             streamerWalkSupport(nx,ny,feet,&next);
+        if(slow){px=nx;py=ny;feet=next;}
+    }
+    check("captured slow walking crosses every sub-frame",slow);
+    stop();std::remove(path.c_str());
+    std::printf("Captured collision: %d checks, %d failures\n",checks,failures);
+    return failures!=0;
+}
+
 int main(int argc,char** argv) {
+    if(argc==8) {
+        float pos[5]{};
+        for(int i=0;i<5;++i){char* end=nullptr;pos[i]=std::strtof(argv[i+3],&end);if(*end||!std::isfinite(pos[i]))return 2;}
+        return replayCapture(argv[1],argv[2],pos);
+    }
     if(argc!=2)return 2;
     std::string path=std::string(argv[1])+"/collision-fixture.w3dp";
     for(int mutation=0;mutation<3;++mutation) {
@@ -238,6 +318,39 @@ int main(int argc,char** argv) {
         check("room entry passes grounded coverage",
               streamerWalkSupportCorridor(2.2f,0.05f,1.85f,0.05f,10)==TerrainCoverage::Covered);
         check("arrival remains strict at room joint",!streamerArrivalSupport(2.02f,0.05f,10,&z));
+        stop();
+    }
+    writePack(path,0,false,false,false,7);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("wide room threshold fixture ready",until(ready));
+        float z=0;bool building=false;
+        check("room threshold start floor is real",streamerSupportBelow(1.94f,0.05f,11,&z,&building)&&building);
+        check("room threshold end floor is real",streamerSupportBelow(2.174f,0.05f,11,&z,&building)&&building);
+        check("strict coverage sees threshold crack",streamerSupportCorridor(1.94f,0.05f,2.174f,0.05f,11.5f)==TerrainCoverage::Gap);
+        check("wall-free grounded 0.234 yd frame crosses bracketed joint",
+              streamerWalkSupportCorridor(1.94f,0.05f,2.174f,0.05f,10)==TerrainCoverage::Covered);
+        check("reverse frame crosses bracketed joint",
+              streamerWalkSupportCorridor(2.174f,0.05f,1.94f,0.05f,10)==TerrainCoverage::Covered);
+        check("airborne frame crosses verified short joint",
+              streamerWalkSupportCorridor(1.94f,0.05f,2.174f,0.05f,11,true,10)==TerrainCoverage::Covered);
+        stop();
+    }
+    for(int mode:{8,9}) {
+        writePack(path,0,false,false,false,mode);
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("stepped threshold fixture publishes",until(ready));
+        const float left=246*W3D_COLL_XY_SCALE, right=(mode==8?247:270)*W3D_COLL_XY_SCALE;
+        const float start=left-0.015f,end=right+0.015f;
+        float floor=0;
+        check("step seam strict query sees uncovered interval",streamerSupportCorridor(start,0.05f,end,0.05f,11.5f)==TerrainCoverage::Gap);
+        check("only microscopic stepped seam is traversable downward",
+              (streamerWalkSupportCorridor(start,0.05f,end,0.05f,10)==TerrainCoverage::Covered)==(mode==8));
+        check("only microscopic stepped seam is traversable upward",
+              (streamerWalkSupportCorridor(end,0.05f,start,0.05f,9.61f)==TerrainCoverage::Covered)==(mode==8));
+        check("grounded point in microscopic seam maintains verified floor",
+              (streamerWalkSupport((left+right)*0.5f,0.05f,10,&floor)&&std::fabs(floor-9.61f)<0.02f)==(mode==8));
+        check("arrival remains strict inside microscopic gap",!streamerArrivalSupport((left+right)*0.5f,0.05f,10,&floor));
         stop();
     }
     writePack(path,0,false,false,false,4);

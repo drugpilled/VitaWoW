@@ -383,3 +383,25 @@ The replay prints static wall adjustments, overflow, point floor heights,
 terrain heights and the exact centerline support result. Dynamic objects,
 door boxes, and complete client movement transactions are not replayed by
 this static tool; compare those flags in the log separately.
+
+### Quantized stepped room seams
+
+The captured underground blockage was an approximately one-code-unit
+horizontal gap between two real floor patches at different, reachable
+walking heights. Wall clipping, point-floor queries and tile readiness
+all passed; the exact centreline support union rejected the tiny gap.
+The grounded seam check now brackets every missing interval against actual
+triangle coverage and tests both adjacent floor heights. For gaps no wider
+than 0.025 yd, ordinary step-height differences are valid; wider joints retain
+the previous 0.30 yd height agreement and 0.25 yd width limit. Flying or
+falling into an unverified floor is still rejected: only horizontal movement
+across a verified seam is repaired, not vertical landing or arrival queries.
+
+The real-streamer host regression executable additionally accepts a local
+capture with positional arguments, without committing user data:
+```sh
+/tmp/w3d_collision_streamer/collision_streamer /tmp/w3d_collision_streamer \
+    collision_probe.w3dp X Y Z TARGET_X TARGET_Y
+```
+It verifies the actual captured COLL/GRND in the production streamer,
+including reverse traversal, an airborne crossing and slow sub-frame steps.

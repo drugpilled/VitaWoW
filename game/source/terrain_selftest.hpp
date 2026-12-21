@@ -48,6 +48,10 @@ TestResult runSelfTest(Report report) {
     check("terrain-only cracks are not repaired as room joints",!walkJointHeightAt(10,10.1f,11.5f,true,true,false,false,joint));
     check("separate floor levels cannot bridge a gap",!walkJointHeightAt(10,9,11.5f,true,true,true,true,joint));
     check("missing opposing support cannot bridge a gap",!walkJointHeightAt(10,10,11.5f,true,false,true,true,joint));
+    check("quantized step joint permits ordinary step",walkJointHeightAt(10,9.61f,11.5f,true,true,true,true,joint,jointHeightLimit(0.008,1.5f)));
+    check("same step across wider open gap remains blocked",!walkJointHeightAt(10,9.61f,11.5f,true,true,true,true,joint,jointHeightLimit(0.2,1.5f)));
+    check("quantized joint cannot bridge a separate storey",!walkJointHeightAt(10,8,11.5f,true,true,true,true,joint,jointHeightLimit(0.008,1.5f)));
+
     check("reject NaN", !step(-1, -1, nan, 1));
     check("reject infinity", !step(-1, -1, inf, 1));
     using terrain_guard::arrivalFloor;
@@ -233,6 +237,11 @@ TestResult runSelfTest(Report report) {
         Coverage c;
         c.add({0,0.49});c.add({0.51,1});
         check("continuous union rejects sub-probe gap",!c.covered());
+        check("bracketed interval repairs only checked inner gap",c.bracketedRange(0.25,0.75,[](Span a,Span b){return b.lo-a.hi<0.03;}));
+        check("bracketed interval rejects unverified gap",!c.bracketedRange(0.25,0.75,[](Span,Span){return false;}));
+        Coverage oneSide;oneSide.add({0,0.49});
+        check("one-sided ledge cannot bracket target",!oneSide.bracketedRange(0.25,0.75,[](Span,Span){return true;}));
+
         c.add({0.48,0.52});
         check("continuous union joins overlapping supports",c.covered());
         Coverage exact;

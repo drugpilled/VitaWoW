@@ -90,6 +90,18 @@ public:
         spans_[i]=s;
     }
     bool covered()const{return complete&&n_==1&&spans_[0].lo<=1e-6&&spans_[0].hi>=1-1e-6;}
+    // Prove a subrange using real spans plus explicitly checked, bounded
+    // gaps between consecutive spans. No extrapolation at either outer end.
+    template<class Verify>
+    bool bracketedRange(double lo,double hi,Verify verify) const {
+        if(!complete||!n_||lo>hi||lo<spans_[0].lo-1e-6||hi>spans_[n_-1].hi+1e-6)return false;
+        for(unsigned i=1;i<n_;++i) {
+            const Span& a=spans_[i-1];const Span& b=spans_[i];
+            if(a.hi>=hi||b.lo<=lo)continue;
+            if(!verify(a,b))return false;
+        }
+        return true;
+    }
     // Visit the uncovered intervals without relaxing the exact proof used by
     // airborne descent, arrivals or transport disembarkation.
     template<class Verify>
@@ -117,7 +129,7 @@ inline void supportBand(Point a,Point b,Point u,Point v,Point w,float lower,Cove
 // Bounding cells of the segment, not only the endpoint cell. Saturation is
 // explicit and fail-closed; duplicate references do not change earliest hit.
 template<class Visit>
-bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit) {
+bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit,uint16_t skipFlags=0) {
     const auto& h=*reinterpret_cast<const W3dCollHeader*>(blob);
     const int n=int(h.gridN);
     const float ts=W3D_GROUND_TILE_SIZE;
@@ -132,7 +144,7 @@ bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit) {
         for(uint32_t i=starts[y*n+x];i<starts[y*n+x+1];++i){
             if(++work>8192)return false;
             const auto& tr=tris[indices[i]];
-            if(tr.flags&W3D_COLL_WALL)continue;
+            if(tr.flags&(W3D_COLL_WALL|skipFlags))continue;
             Point p[3];
             for(int k=0;k<3;++k)p[k]={h.origin[0]+tr.x[k]*W3D_COLL_XY_SCALE,
                 h.origin[1]+tr.y[k]*W3D_COLL_XY_SCALE,h.origin[2]+tr.z[k]*h.zScale};

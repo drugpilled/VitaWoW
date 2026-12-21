@@ -3759,24 +3759,8 @@ bool streamerArrivalSupport(float wx, float wy, float feet, float* out) {
     return true;
 }
 
-// Only static building/terrain joints are repairable. The two probes must
-// independently lie on compatible surfaces within the walker footprint.
-static bool walkJoint(float x,float y,float feet,float* out) {
-    const float upper=feet+kStepHeight;
-    constexpr float d=terrain_guard::walkJointProbe, diag=d*0.70710678f;
-    const float axes[4][2]={{d,0},{0,d},{diag,diag},{diag,-diag}};
-    for (const auto& off:axes) {
-        float a=0,b=0,z=0;bool af=false,bf=false;
-        const bool ha=supportBelowPoint(x-off[0],y-off[1],upper,&a,&af,false,true);
-        const bool hb=supportBelowPoint(x+off[0],y+off[1],upper,&b,&bf,false,true);
-        if (terrain_guard::walkJointHeightAt(a,b,upper,ha,hb,af,bf,z) &&
-            z>=feet-terrain_guard::walkJointHeight) {
-            *out=z;
-            return true;
-        }
-    }
-    return false;
-}
+// Defined after the shared triangle visitor below.
+static bool walkJoint(float x,float y,float feet,float* out);
 
 bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
     if (!std::isfinite(feet) || !streamerCollisionReadyAt(x,y)) return false;
@@ -3792,7 +3776,7 @@ bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
 // Query all intersected terrain tiles and placed object floors. The work
 // budget is shared across assets; an incomplete result is never permission.
 template<class Visit,class Done>
-static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true) {
+static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true,uint16_t skipFlags=0) {
     if(!terrain_sweep::finite(a)||!terrain_sweep::finite(b)||std::hypot(b.x-a.x,b.y-a.y)>terrain_guard::maxWalkStep||
        !streamerDynamicCorridorReady(a.x,a.y,b.x,b.y,kWalkerRadius))return false;
     const float xs[]={std::min(a.x,b.x)-0.03f,std::max(a.x,b.x)+0.03f};
@@ -3811,7 +3795,7 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
     }
     if(done())return true; // ordinary solid terrain needs no additional COLL scan
     for(unsigned i=0;i<n;++i)if(tiles[i]->coll) {
-        if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit))return false;
+        if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit,skipFlags))return false;
         if(done())return true;
     }
     if(objects)for(const auto& p:g_objPlaced)
@@ -3820,6 +3804,66 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
         }))return false;
     return true;
 }
+// Measure a floor seam from the actual triangle intervals on an extended
+// chord. The earlier fixed-radius point probes could miss the opposite floor
+// at the edge of a perfectly bridgeable gap. Here every missing interval
+// must have a real floor on BOTH sides, within the walker's footprint.
+static bool bracketWalkRange(float x,float y,float nx,float ny,float dx,float dy,
+                             float reference,float upper,float* jointZ=nullptr) {
+    using namespace terrain_sweep;
+    constexpr float reach=kWalkerRadius;
+    static_assert(terrain_guard::walkJointMaxGap<=reach,"seam must fit the walker footprint");
+    const float length=std::hypot(nx-x,ny-y);
+    if(!std::isfinite(length)||!std::isfinite(reference)||!std::isfinite(upper)||
+       upper<reference||length+2*reach>terrain_guard::maxWalkStep)return false;
+    Point a{x-dx*reach,y-dy*reach,upper},b{nx+dx*reach,ny+dy*reach,upper};
+    const double extended=std::hypot(b.x-a.x,b.y-a.y);
+    if(extended<=0)return false;
+    const float lower=reference-kStepHeight;
+    Coverage c;bool legacy=false;
+    // Doodads and moving/unknown objects must not create synthetic support.
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){supportBand(a,b,u,v,w,lower,c);},
+                         [&]{return c.covered();},false,W3D_COLL_M2)||!c.complete)return false;
+    const double ex=double(b.x)-a.x,ey=double(b.y)-a.y;
+    auto fraction=[&](float px,float py) {return ((double(px)-a.x)*ex+(double(py)-a.y)*ey)/(ex*ex+ey*ey);};
+    const double lo=std::clamp(fraction(x,y),0.0,1.0),hi=std::clamp(fraction(nx,ny),0.0,1.0);
+    bool bridged=false;
+    float height=reference;
+    const bool covered=c.bracketedRange(lo,hi,[&](Span left,Span right) {
+        const double width=(right.lo-left.hi)*extended;
+        if(width>terrain_guard::walkJointMaxGap+0.001)return false;
+        // Query just INSIDE each real interval; not a fixed distance from
+        // the gap itself. Tiny intervals are sampled at their midpoint.
+        auto existing=[&](Span span,bool end,float& z,bool& building) {
+            const double inset=std::min((span.hi-span.lo)*0.5,0.002/extended);
+            const double t=end?span.hi-inset:span.lo+inset;
+            return supportBelowPoint(float(a.x+(b.x-a.x)*t),float(a.y+(b.y-a.y)*t),
+                                     upper,&z,&building,false,true)&&z>=lower;
+        };
+        float za=0,zb=0,z=0;bool ba=false,bb=false;
+        const bool ha=existing(left,true,za,ba),hb=existing(right,false,zb,bb);
+        const float heightLimit=terrain_guard::jointHeightLimit(width,kStepHeight);
+        if(!terrain_guard::walkJointHeightAt(za,zb,upper,ha,hb,ba,bb,z,heightLimit)||
+           z<reference-heightLimit)return false;
+        height=bridged?std::min(height,z):z;bridged=true;return true;
+    });
+    if(!covered)return false;
+    if(jointZ){
+        // An exact supported point isn't a synthesized seam.
+        if(!bridged)return false;
+        *jointZ=height;
+    }
+    return true;
+}
+
+static bool walkJoint(float x,float y,float feet,float* out) {
+    constexpr float d=0.70710678f;
+    const float axes[4][2]={{1,0},{0,1},{d,d},{d,-d}};
+    for(const auto& axis:axes)
+        if(bracketWalkRange(x,y,x,y,axis[0],axis[1],feet,feet+kStepHeight,out))return true;
+    return false;
+}
+
 bool streamerMovingCollision(){return g_movingCollision;}
 static bool sweepTerrainAndObjects(const float from[3],const float to[3],TerrainSweepHit* hit,bool rising) {
     using namespace terrain_sweep;
@@ -3860,21 +3904,28 @@ TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float 
     return streamerTransportSupportCorridor(x,y,nx,ny,upper,1,0,false,0);
 }
 
-TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,float feet) {
+TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,float feet,bool airborne,float floorReference) {
     using namespace terrain_sweep;
-    Point a{x,y,feet+kStepHeight},b{nx,ny,feet+kStepHeight};
+    const float upper=feet+(airborne?terrain_guard::landingTolerance:kStepHeight);
+    const float reference=airborne?floorReference:feet;
+    Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
     if (!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},
                           [&]{return c.covered();}) || !c.complete) return TerrainCoverage::Unavailable;
     if (c.covered()) return TerrainCoverage::Covered;
-    const double length=std::hypot(nx-x,ny-y);
-    // All gaps must be narrow and proved at the edges and midpoint. In
-    // particular, a supported endpoint alone never permits crossing a void.
-    if (c.verifyGaps([&](double lo,double hi) {
+    const float length=std::hypot(nx-x,ny-y);
+    if(length>1e-5f && bracketWalkRange(x,y,nx,ny,(nx-x)/length,(ny-y)/length,reference,upper))
+        return TerrainCoverage::Covered;
+    // A diagonal path can run along an otherwise narrow joint. Every
+    // unsupported interval must still be short and locally bracketed.
+    if (!airborne && c.verifyGaps([&](double lo,double hi) {
         if ((hi-lo)*length>terrain_guard::walkJointMaxGap) return false;
         for(double t:{lo,(lo+hi)*0.5,hi}) {
-            float z=0;
-            if (!walkJoint(float(x+(nx-x)*t),float(y+(ny-y)*t),feet,&z)) return false;
+            const float px=float(x+(nx-x)*t),py=float(y+(ny-y)*t);
+            float z=0;bool building=false;
+            if (t!=(lo+hi)*0.5 && supportBelowPoint(px,py,upper,&z,&building,false,true)&&
+                z>=reference-terrain_guard::walkJointHeight) continue;
+            if (!walkJoint(px,py,reference,&z)) return false;
         }
         return true;
     })) return TerrainCoverage::Covered;

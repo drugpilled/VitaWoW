@@ -1,3 +1,4 @@
+#include <functional>
 #include "hud.hpp"
 
 #include <algorithm>
@@ -100,6 +101,35 @@ void HudList::quadF(float x0, float y0, float x1, float y1, float u0, float v0, 
 void HudList::imagePartF(float x, float y, float w, float h, const ui::Image& im, float fx0, float fy0, float fx1, float fy1, uint32_t color) {
     if (!im.ok()) return;
     quadF(x, y, x + w, y + h, im.x + im.w * fx0, im.y + im.h * fy0, im.x + im.w * fx1, im.y + im.h * fy1, color, im.tex, kHudImage);
+}
+
+// Cache by the current text, font and available width, never by quest ID.
+// Refit at codepoint boundaries so UTF-8 labels are never cut mid-glyph.
+int HudList::fitTracker(std::string& text, int limit) {
+    const auto& font = ui::assets().font(ui::Font::Small);
+    struct Entry {
+        std::string source;
+        const W3dUiGlyph* glyphs = nullptr;
+        size_t bytes = 0;
+        int limit = 0, width = 0;
+    };
+    static Entry cache[64];
+    auto& e = cache[(std::hash<std::string>{}(text)^size_t(limit))%64];
+    if (e.limit!=limit || e.glyphs!=font.glyphs || e.source!=text) {
+        e.source=text; e.limit=limit; e.glyphs=font.glyphs;
+        e.bytes=0;
+        float w=0;
+        for (size_t i=0; i<text.size();) {
+            const auto* g=glyphOf(font,ui::Font::Small,ui::nextCodepoint(text,i)).g;
+            const float next=w+(g ? g->advance*0.82f : 0.0f);
+            if (e.bytes && next>limit) break;
+            w=next;
+            e.bytes=i;
+        }
+        e.width=(int)std::ceil(w);
+    }
+    text.resize(e.bytes);
+    return e.width;
 }
 
 int HudList::widthScaled(const std::string& s, float k, ui::Font f) {

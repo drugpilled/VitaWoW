@@ -95,9 +95,7 @@ void oriented(float out[4][2], float cx, float cy, float ax, float ay, float la,
 
 bool isTree(const Model* m, float scale, float* height, float* radius, float* cz) {
     if (!m || m->building || !m->h || !m->subs || !m->drawable) return false;
-    bool keyed = m->foliage;
-    for (uint32_t i = 0; i < m->h->submeshCount && !keyed; ++i) keyed = m->subs[i].blend == W3D_BLEND_ALPHAKEY;
-    if (!keyed) return false;
+    if (!m->cutout) return false;
     const float h = (m->h->bmax[2] - m->h->bmin[2]) * scale;
     if (h < 2.5f) return false;   // (grass, bushes: no shadow of their own)
     const float rx = (m->h->bmax[0] - m->h->bmin[0]) * 0.5f * scale, ry = (m->h->bmax[1] - m->h->bmin[1]) * 0.5f * scale;
@@ -208,7 +206,7 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
     if (level >= 2 && sunUp) {
         for (Tile* t : streamerReadyTiles()) {
             if (!room(2)) break;
-            spatial::shadowCandidates(*t, cx, cy, half + 10.0f, [&](const Instance& in) {
+            auto caster = [&](const Instance& in) {
                 if (!room(2)) return false;
                 const float x = in.pos[0], y = in.pos[1];
                 if (std::fabs(x - cx) > half + 10.0f || std::fabs(y - cy) > half + 10.0f) return true;
@@ -243,7 +241,10 @@ void build(int level, const Camera& cam, const Sun& sun, const std::vector<Creat
                 }
                 ++s_stats.trees;
                 return true;
-            });
+            };
+            if (t->complete) {
+                for (auto i : t->lists.trees) if (!caster(t->instances[i])) break;
+            } else spatial::shadowCandidates(*t,cx,cy,half+10.0f,caster);
         }
     }
     const int crownStart = (int)(o - base);

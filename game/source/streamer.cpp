@@ -3768,6 +3768,25 @@ bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
     if ((!found || exact<feet-terrain_guard::walkJointHeight) && walkJoint(x,y,feet,&joint)) {
         *out=joint;if(onFloor)*onFloor=true;return true;
     }
+    // The feet have a radius. A narrow overlap with a building floor can
+    // support the walker even when the centre has crossed its edge.
+    // Only accept nearby height matches, so a lower floor cannot pull the
+    // walker through the edge or an upper storey catch them from below.
+    if (!found || exact < feet - 0.15f) {
+        constexpr float r = kWalkerRadius * 0.75f;
+        const float offsets[8][2]={{r,0},{-r,0},{0,r},{0,-r},
+            {r*0.70710678f,r*0.70710678f},{r*0.70710678f,-r*0.70710678f},
+            {-r*0.70710678f,r*0.70710678f},{-r*0.70710678f,-r*0.70710678f}};
+        float edge=0; bool supported=false;
+        for (const auto& off:offsets) {
+            float z=0; bool floor=false;
+            if (streamerSupportBelow(x+off[0],y+off[1],feet+0.03f,&z,&floor) &&
+                floor && z>=feet-0.15f && (!supported || z>edge)) {
+                edge=z; supported=true;
+            }
+        }
+        if (supported) { *out=edge; if(onFloor)*onFloor=true; return true; }
+    }
     if (!found) return false;
     *out=exact;if(onFloor)*onFloor=building;return true;
 }
@@ -3775,7 +3794,7 @@ bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
 // Query all intersected terrain tiles and placed object floors. The work
 // budget is shared across assets; an incomplete result is never permission.
 template<class Visit,class Done>
-static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true,uint16_t skipFlags=0) {
+static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true,uint16_t skipFlags=0,bool ground=true) {
     if(!terrain_sweep::finite(a)||!terrain_sweep::finite(b)||std::hypot(b.x-a.x,b.y-a.y)>terrain_guard::maxWalkStep||
        !streamerDynamicCorridorReady(a.x,a.y,b.x,b.y,kWalkerRadius))return false;
     const float xs[]={std::min(a.x,b.x)-0.03f,std::max(a.x,b.x)+0.03f};
@@ -3789,7 +3808,7 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
     }
     for(unsigned i=0;i<n;++i){
         const Tile* t=tiles[i];
-        if(t->grnd){if(!terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
+        if(ground && t->grnd){if(!terrain_sweep::visitGround(t->grnd,a,b,work,visit))return false;}
         else if(t->th->vertexCount>4)legacy=true;
     }
     if(done())return true; // ordinary solid terrain needs no additional COLL scan
@@ -3884,6 +3903,31 @@ static bool sweepTerrainAndObjects(const float from[3],const float to[3],Terrain
 }
 bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,false);
+}
+// Sweep the walking footprint across real surfaces. Offset contacts are
+// expressed in foot-centre coordinates so the caller never teleports sideways.
+bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+    if (!streamerFloorSweep(from,to,hit)) return false;
+    constexpr float r=kWalkerRadius*0.75f;
+    const float offsets[8][2]={{r,0},{-r,0},{0,r},{0,-r},
+        {r*0.70710678f,r*0.70710678f},{r*0.70710678f,-r*0.70710678f},
+        {-r*0.70710678f,r*0.70710678f},{-r*0.70710678f,-r*0.70710678f}};
+    for (const auto& off:offsets) {
+        using namespace terrain_sweep;
+        const Point a{from[0]+off[0],from[1]+off[1],from[2]};
+        const Point b{to[0]+off[0],to[1]+off[1],to[2]};
+        Hit h; bool legacy=false;
+        // Terrain is already covered by the centre sweep. Probe collision
+        // meshes only for the additional footprint samples.
+        if (visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
+                if(building) descending(a,b,u,v,w,true,h);
+            },[]{return false;},false,0,false) && h.found && (!hit->found || h.t<hit->t)) {
+            hit->found=true;hit->building=true;hit->t=float(h.t);hit->z=h.z;
+            hit->x=from[0]+(to[0]-from[0])*hit->t;
+            hit->y=from[1]+(to[1]-from[1])*hit->t;
+        }
+    }
+    return true;
 }
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,true);

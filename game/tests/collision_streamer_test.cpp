@@ -387,6 +387,15 @@ int main(int argc,char** argv) {
         check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true,9.4f)==TerrainCoverage::Covered);
         check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true,9.4f)==TerrainCoverage::Gap);
         check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);
+        // The centre misses the edge of the first triangle, but the
+        // walker's footprint still overlaps it.
+        const float edgeA[3]={1.06f,1.06f,11},edgeB[3]={1.06f,1.06f,9};
+        TerrainSweepHit edgeHit;
+        check("centre misses the floor edge",streamerFloorSweep(edgeA,edgeB,&edgeHit)&&!edgeHit.found);
+        check("footprint catches the floor edge without shifting the centre",
+              streamerWalkerFloorSweep(edgeA,edgeB,&edgeHit)&&edgeHit.found&&edgeHit.building&&
+              std::fabs(edgeHit.z-10)<0.02f&&std::fabs(edgeHit.x-1.06f)<0.01f&&std::fabs(edgeHit.y-1.06f)<0.01f);
+        check("footprint retains nearby floor support",streamerWalkSupport(1.06f,1.06f,10,&z)&&std::fabs(z-10)<0.02f);
         const float a[3]={2.1f,0.5f,12},b[3]={5.5f,0.5f,9};
         TerrainSweepHit hit;
         check("actual floor crossed between XYZ endpoints",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-10)<0.02f);

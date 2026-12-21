@@ -81,12 +81,33 @@ int reactSeq(const uint8_t* blob, uint8_t react, CreatureWeapon w) {
     }
 }
 
+// Some player models animate only the upper body during a shot. A real
+// keyed draw may have fewer posed bones than Stand, so the general bind-pose
+// heuristic cannot decide whether this sequence is usable.
+int shotSeq(const uint8_t* blob, std::initializer_list<uint16_t> ids) {
+    const W3dCreatureHeader* h=w3d_creature(blob);
+    const W3dAnimSeq* seq=(const W3dAnimSeq*)(blob+h->offSeqs);
+    for (uint16_t id:ids) {
+        int still=-1, sparse=-1;
+        for (uint32_t i=0;i<h->seqCount;++i) {
+            if (seq[i].animId!=id || !seq[i].durationMs) continue;
+            if (w3d_seq_animated(blob,(int)i)) {
+                if (!w3d_seq_broken(blob,(int)i)) return (int)i;
+                if (sparse<0) sparse=(int)i;
+            } else if (!w3d_seq_broken(blob,(int)i) && still<0) still=(int)i;
+        }
+        if (sparse>=0) return sparse;
+        if (still>=0) return still;
+    }
+    return -1;
+}
+
 int castGoSeq(const uint8_t* blob, CastLook look, bool directed) {
     switch (look) {
         // issue #69: AttackBow (46) is the whole shot - the string drawn back to the cheek, then loosed. FireBow (47) alone is
         // only the loosing: played first, nobody ever saw the bow drawn (the shots of Auto Shot have no aiming phase to show it)
-        case CastLook::Bow: return findSeq(blob, {W3D_ANIM_ATTACK_BOW, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_RIFLE});
-        case CastLook::Rifle: return findSeq(blob, {W3D_ANIM_ATTACK_RIFLE, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW});
+        case CastLook::Bow: return shotSeq(blob, {W3D_ANIM_ATTACK_BOW, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_RIFLE});
+        case CastLook::Rifle: return shotSeq(blob, {W3D_ANIM_ATTACK_RIFLE, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW});
         case CastLook::Thrown: return findSeq(blob, {W3D_ANIM_ATTACK_THROWN, W3D_ANIM_ATTACK_1H});
         default:
             return directed ? findSeq(blob, {W3D_ANIM_SPELL_CAST_DIRECTED, W3D_ANIM_SPELL_CAST, W3D_ANIM_SPELL_CAST_OMNI})

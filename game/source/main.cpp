@@ -3691,13 +3691,13 @@ int main() {
                         plVz = descent.velocity;
                         landed = descent.landed;
                         heldVertical = descent.held;
-                        // During an existing fall, the foot follows the XYZ
-                        // chord, not "horizontal then vertical". Hit thin floors
-                        // between endpoints before any packet can see penetration.
-                        if(wasAirborneAtStep && (frameFeet[0]!=pl[0]||frameFeet[1]!=pl[1]||streamerMovingCollision())) {
+                        // Sweep the footprint on the first falling frame too.
+                        // The centre may already be outside a building floor
+                        // while the edge of the feet still overlaps it.
+                        if(oldVz-19.291105f*dt < 0) {
                             const float end[3]={pl[0],pl[1],oldZ+(oldVz-19.291105f*dt)*dt};
                             TerrainSweepHit hit;
-                            if(!streamerFloorSweep(frameFeet,end,&hit)) {
+                            if(!streamerWalkerFloorSweep(frameFeet,end,&hit)) {
                                 pl[2]=frameFeet[2];
                                 plVz=0;heldVertical=true;landed=false;
                             } else if(hit.found) {

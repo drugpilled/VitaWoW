@@ -1027,7 +1027,8 @@ public:
     std::string questTitle(uint32_t id);                // "A Threat Within" or "Quest 783"
     // One line per objective: "Kobold Vermin slain: 3/10", "Linen Cloth: 2/6"; "(complete)" when done.
     std::vector<std::string> questProgress(const QuestLogEntry& e);
-    std::vector<std::string> questProgressKnown(const QuestLogEntry& e) const;   // without asking (the HUD tracker)
+    struct QuestFrame { std::vector<InvItem> bag; bool loaded=false; };
+    std::vector<std::string> questProgressKnown(const QuestLogEntry& e, QuestFrame* frame=nullptr) const;   // without asking (the HUD tracker)
     std::string questTitleKnown(uint32_t id) const;
     void abandonQuest(uint8_t slot, uint32_t nowMs);    // CMSG_QUESTLOG_REMOVE_QUEST
     uint32_t questsAccepted = 0, questsCompleted = 0, questQueries = 0, questUpdates = 0;

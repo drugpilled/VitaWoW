@@ -1075,6 +1075,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     // ---- player frame and target frame (UI stage 8: the original's unit frames - portrait, level, name, bars), our auras
     // as icons on the right, the target's under its frame
     const bool rest = in.dim && !g.inCombat() && !g.cast.active && !tgt;
+    size_t trackerBuffs=0;
     l.fade = rest ? 150 : 255;
     if (me) {
         unitFrame(l, in, *me, true, kPlayerFrameX, kFrameY);
@@ -1084,6 +1085,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             l.textCentered(kZoomX + k * 17 + 7, kZoomY + 2, k ? "-" : "+", kGold, false);
         }
         std::vector<w3n::AuraView> av = g.auras(*me, now);
+        trackerBuffs=std::min<size_t>(av.size(),8);
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
             const w3n::AuraView& a = av[i];
@@ -1158,14 +1160,14 @@ void hudBuildGame(HudList& l, const HudInput& in) {
 
     // ---- quest tracker (stage 5.14, 6.63): the followed quests under the minimap like the original's quest watch (up to five,
     // each with the colour its area has on the map)
-    if (in.questTracker && in.followed) {
+    if (in.questTracker && in.followed && !in.followed->empty()) {
         // WoWVita: high on the right, just under our buffs (at the top when there are none), in smaller text (kQt of the small
         // font, placed to the sub-pixel), down to the L2 / R2 buttons
         constexpr float kQt = 0.82f;
         const int lh = (int)std::ceil(HudList::lineHeight() * kQt) - 1;
         std::vector<w3n::QuestLogEntry> log = g.questLog();
-        size_t buffs = 0;
-        if (me) buffs = std::min<size_t>(g.auras(*me, now).size(), 8);
+        const size_t buffs=trackerBuffs;
+        w3n::GameSession::QuestFrame frame;
         const int x = kHudW - 128, yMax = kHudH - 92;
         int y = std::max(buffs ? 4 + (int)((buffs + 1) / 2) * 22 : 4, miniBottom(in) + 2), slot = 0;   // (under the minimap too)
         for (uint32_t qid : *in.followed) {
@@ -1174,11 +1176,11 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const int mySlot = slot++;
             if (!ep) continue;
             const w3n::QuestLogEntry& e = *ep;
-            std::vector<std::string> lines = g.questProgressKnown(e);
+            std::vector<std::string> lines = g.questProgressKnown(e,&frame);
             if (y + lh * (1 + (int)std::min<size_t>(lines.size(), 3)) > yMax) break;
             std::string t = ascii(g.questTitleKnown(e.id));
-            while (t.size() > 1 && HudList::widthScaled(t, kQt) > 116) t.pop_back();
-            l.rect(x - 2, y, HudList::widthScaled(t, kQt) + 12, lh, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
+            const int tWidth = HudList::fitTracker(t,116);
+            l.rect(x - 2, y, tWidth + 12, lh, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
             l.rect(x, y + 2, 5, 5, questSlotColor(mySlot));
             l.textScaled(x + 8, y, t, e.failed ? hudRgba(255, 70, 70) : e.complete ? hudRgba(80, 230, 80) : kGold, kQt);
             y += lh;
@@ -1186,10 +1188,10 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             for (const std::string& line : lines) {
                 if (k++ >= 3 || line == "(complete)" || line == "(failed)") continue;
                 std::string tl = " - " + ascii(line);
-                while (tl.size() > 1 && HudList::widthScaled(tl, kQt) > 124) tl.pop_back();
+                const int tlWidth = HudList::fitTracker(tl,124);
                 size_t slash = line.rfind('/');
                 bool done = slash != std::string::npos && line.substr(line.rfind(' ') + 1, slash - line.rfind(' ') - 1) == line.substr(slash + 1);
-                l.rect(x - 2, y, HudList::widthScaled(tl, kQt) + 4, lh, hudRgba(0, 0, 0, 80));
+                l.rect(x - 2, y, tlWidth + 4, lh, hudRgba(0, 0, 0, 80));
                 l.textScaled(x, y, tl, done ? hudRgba(150, 150, 150) : kWhite, kQt);
                 y += lh;
             }

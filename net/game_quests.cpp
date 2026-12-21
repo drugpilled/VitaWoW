@@ -174,11 +174,12 @@ std::vector<std::string> GameSession::questProgress(const QuestLogEntry& e) {
     return questProgressKnown(e);
 }
 
-std::vector<std::string> GameSession::questProgressKnown(const QuestLogEntry& e) const {
+std::vector<std::string> GameSession::questProgressKnown(const QuestLogEntry& e, QuestFrame* frame) const {
     std::vector<std::string> out;
     const QuestInfo* q = questInfoIfKnown(e.id);
     if (!q) return out;
-    std::vector<InvItem> inv = inventory();
+    QuestFrame local;
+    if (!frame) frame=&local;
     for (int k = 0; k < 4; ++k) {
         const QuestInfo::Objective& o = q->obj[k];
         if (o.creatureOrGo && o.count) {
@@ -196,7 +197,8 @@ std::vector<std::string> GameSession::questProgressKnown(const QuestLogEntry& e)
     for (int k = 0; k < 4; ++k) {
         const QuestInfo::Objective& o = q->obj[k];
         if (o.item && o.itemCount) {
-            uint32_t have = std::min<uint32_t>(countItem(inv, o.item), o.itemCount);
+            if (!frame->loaded) { frame->bag=inventory(); frame->loaded=true; }
+            uint32_t have = std::min<uint32_t>(countItem(frame->bag, o.item), o.itemCount);
             const ItemInfo* ii = itemInfoIfKnown(o.item);
             std::string nm = ii && !ii->name.empty() ? ii->name : "Item " + std::to_string(o.item);
             out.push_back(nm + ": " + std::to_string(have) + "/" + std::to_string(o.itemCount));

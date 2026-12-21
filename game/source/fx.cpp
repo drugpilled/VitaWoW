@@ -142,12 +142,13 @@ void System::frame(float dt, float timeSec, const float cam[3], const float view
         const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
         const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
         ++stats_.sources;
+        const bool emits = h->emitterCount && maxP>0 && (dist<budget_.emitRange || (s.priority && dist<80.0f));
+        const bool shines = h->glowCount && glows<budget_.maxGlows && dist<budget_.glowRange;
+        if (!emits && !shines) continue;
         float R[3][3];
         rotation(s.rot, R);
         const W3dFxEmitter* em = (const W3dFxEmitter*)(s.blob + h->offEmitters);
-        bool fire = false;
-        for (unsigned k = 0; k < h->emitterCount; ++k) fire |= (em[k].flags & W3D_FXF_FIRE) != 0;
-        if (h->emitterCount && maxP > 0 && (dist < budget_.emitRange || (s.priority && dist < 80.0f))) {
+        if (emits) {
             EmitterState& st = state_[s.key];
             st.frame = frame_;
             // farther away: fewer (a third at the edge of the range); a filling pool thins every emitter alike
@@ -162,16 +163,23 @@ void System::frame(float dt, float timeSec, const float cam[3], const float view
                 if (e.flags & W3D_FXF_FIRE) rate = std::max(rate, 8.0f / std::max(e.life, 0.1f));
                 st.acc[k] = std::min(st.acc[k] + rate * f * dt, 3.0f);
                 const void* tex = e.tex < h->texCount && s.tex ? s.tex[e.tex] : nullptr;
+                float bm[12];
+                bool matrixReady = false;
                 while (st.acc[k] >= 1.0f) {
                     st.acc[k] -= 1.0f;
                     if ((int)parts_.size() >= maxP) { ++stats_.dropped; continue; }
-                    float bm[12];
-                    if (s.anim.a) w3d_fx_anim_matrix(&s.anim, k < s.anim.a->emitterCount ? s.anim.emitterBone[k] : -1, s.animMs, bm);
+                    if (s.anim.a && !matrixReady) {
+                        w3d_fx_anim_matrix(&s.anim, k < s.anim.a->emitterCount ? s.anim.emitterBone[k] : -1, s.animMs, bm);
+                        matrixReady = true;
+                    }
                     emit(s, e, R, s.scale, tex, s.anim.a ? bm : nullptr);
                 }
             }
         }
-        if (h->glowCount && glows < budget_.maxGlows && dist < budget_.glowRange) {
+        if (shines) {
+            bool fire = false;
+            for (unsigned k=0; k<h->emitterCount && !fire; ++k) fire = (em[k].flags & W3D_FXF_FIRE)!=0;
+            const float flick = fire ? 0.9f + 0.1f * sinf(timeSec * 11.0f + (float)((uintptr_t)s.key % 97)) : 1.0f;
             const W3dFxGlow* g = (const W3dFxGlow*)(s.blob + h->offGlows);
             const float fade = 1.0f - std::clamp((dist - budget_.glowRange * 0.75f) / (budget_.glowRange * 0.25f), 0.0f, 1.0f);
             for (unsigned k = 0; k < h->glowCount && glows < budget_.maxGlows; ++k) {
@@ -189,8 +197,6 @@ void System::frame(float dt, float timeSec, const float cam[3], const float view
                 q.half = g[k].size * s.scale * 1.5f;
                 if (!inView(q.c, q.half)) continue;
                 q.c[2] += q.half * 0.6f;   // a little toward the camera: not cut by the lamp's own glass
-                float flick = 1.0f;
-                if (fire) flick = 0.9f + 0.1f * sinf(timeSec * 11.0f + (float)((uintptr_t)s.key % 97));
                 const float nearFade = std::clamp((-q.c[2] - 0.4f) / 1.6f, 0.0f, 1.0f);
                 q.color = scaleColor(g[k].color, flick * nearFade, 0.85f * fade * nearFade);
                 q.u0 = 0; q.v0 = 0; q.u1 = 1; q.v1 = 1;

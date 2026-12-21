@@ -1316,7 +1316,7 @@ void buildChunks(Tile* t) {
         }
         return c[1] * kN + c[0];
     };
-    std::stable_sort(v.begin(), v.end(), [&](const Instance& a, const Instance& b) { return cell(a) < cell(b); });
+    work::groupCells(v,cell);
     for (uint32_t i = 0; i < v.size();) {
         const int c = cell(v[i]);
         Tile::Chunk ch;
@@ -1470,6 +1470,7 @@ void onJobDone(Job* j) {
             for (uint32_t k = 0; k < m->h->submeshCount; ++k) {
                 W3dSubmesh& sm = const_cast<W3dSubmesh&>(m->subs[k]);
                 m->passes.add(k, sm);
+                m->cutout |= sm.blend == W3D_BLEND_ALPHAKEY;
                 if (sm.tex != W3D_NO_TEXTURE && sm.tex >= m->h->texCount) {
                     sm.tex = W3D_NO_TEXTURE;
                     ++g_stats.badModelTex;
@@ -1841,8 +1842,9 @@ void uploadTextures(double budgetMs, int maxCopies) {
     // Re-sort immediately for new arrivals, and every four frames to follow
     // camera movement while keeping near-first priority current.
     if (g_uploads.size() > 1 && (g_uploadOrderDirty || (u32)(g_frame - g_uploadLastSort) >= 4)) {
+        for (GpuTex* t : g_uploads) t->uploadKey = readKey(t->anchor,t->cls);
         std::stable_sort(g_uploads.begin(), g_uploads.end(), [](const GpuTex* a, const GpuTex* b) {
-            return readKey(a->anchor, a->cls) < readKey(b->anchor, b->cls);
+            return a->uploadKey < b->uploadKey;
         });
         g_uploadLastSort = g_frame;
         g_uploadOrderDirty = false;
@@ -2419,7 +2421,10 @@ size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
     const float r2 = radius * radius;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
-        for (const Instance& in : t->instances) {
+        const auto& ids = t->lists.room;
+        const size_t count = t->complete ? ids.size() : t->instances.size();
+        for (size_t j=0; j<count; ++j) {
+            const Instance& in = t->instances[t->complete ? ids[j] : j];
             if (!in.model || !in.hasAuthoredLight || in.model->vertexColors) continue;
             const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
             const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
@@ -2443,7 +2448,10 @@ bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
     double sum[3] = {0, 0, 0}, wsum = 0;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
-        for (const Instance& in : t->instances) {
+        const auto& ids = t->lists.floor;
+        const size_t count = t->complete ? ids.size() : t->instances.size();
+        for (size_t j=0; j<count; ++j) {
+            const Instance& in = t->instances[t->complete ? ids[j] : j];
             const Model* m = in.model;
             if (!m || !m->building || (!m->interior && !covered) || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
             const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
@@ -2459,12 +2467,19 @@ bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
             const W3dModelHeader* h = m->h;
             if (!h->offVertices || (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) > m->size) continue;
             const W3dModelVertex* v = (const W3dModelVertex*)(m->blob + h->offVertices);
-            const float r = reach / in.scale;
+            const float r = reach / in.scale, above = 0.5f/in.scale, below = -2.5f/in.scale;
+            auto& blocks = in.model->floorBlocks;
+            if (blocks.empty() && h->vertexCount >= 256) work::FloorBlock::build(blocks,v,*h);
             for (uint32_t i = 0; i < h->vertexCount; ++i) {
+                if (!blocks.empty() && i%work::FloorBlock::length==0 &&
+                    blocks[i/work::FloorBlock::length].outside(local,r,below,above)) {
+                    i += work::FloorBlock::length-1;
+                    continue;
+                }
                 const float vx = v[i].x * h->posScale[0] + h->posOffset[0] - local[0];
                 const float vy = v[i].y * h->posScale[1] + h->posOffset[1] - local[1];
                 const float vz = v[i].z * h->posScale[2] + h->posOffset[2] - local[2];
-                if (fabsf(vx) > r || fabsf(vy) > r || vz > 0.5f / in.scale || vz < -2.5f / in.scale) continue;   // the floor: at or just under the feet
+                if (fabsf(vx) > r || fabsf(vy) > r || vz > above || vz < below) continue;   // the floor: at or just under the feet
                 const float w = 1.0f / (1.0f + sqrtf(vx * vx + vy * vy) + 0.5f * fabsf(vz));
                 const uint8_t* c = m->vertexColors + (size_t)i * 4;
                 for (int k = 0; k < 3; ++k) sum[k] += w * c[k] / 255.0;
@@ -2539,24 +2554,25 @@ static void localLightView(uint32_t id, const float p[3], LocalLightView& v) {
     v.dist = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
-// Debug only: a linear scan of the catalog (Phase 5 brings the spatial index). Active lights within radius, nearest first.
+// Walk active IDs in catalog order so equal distances retain the original tie break.
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max) {
     if (!max) return 0;
     size_t n = 0;
     const float r2 = radius * radius;
-    for (uint32_t id = 0; id < g_localLights.size(); ++id) {
+    g_localLights.eachActive([&](uint32_t id) {
         const W3dLocalLight* l = g_localLights.active(id);
-        if (!l) continue;
+        if (!l) return;
         const float d[3] = {l->pos[0] - p[0], l->pos[1] - p[1], l->pos[2] - p[2]};
         const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-        if (dd > r2) continue;
+        if (dd > r2) return;
+        if (n==max && sqrtf(dd)>=out[n-1].dist) return;
         LocalLightView v;
         localLightView(id, p, v);
         if (n < max) out[n++] = v;
         else if (v.dist < out[n - 1].dist) out[n - 1] = v;
-        else continue;
+        else return;
         for (size_t i = n - 1; i > 0 && out[i].dist < out[i - 1].dist; --i) std::swap(out[i], out[i - 1]);
-    }
+    });
     return n;
 }
 
@@ -2818,6 +2834,7 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
             t->waterReady = w;
         }
         if (tileDepsReady(t)) {
+            t->lists.build(t->instances);
             t->complete = true;
             double ms = ticksToMs(svcGetSystemTick() - t->requestTick);
             g_stats.tileFullLoads++;

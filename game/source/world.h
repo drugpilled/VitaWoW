@@ -14,6 +14,7 @@
 #include "crowd_render.hpp"
 #include "skin_work.hpp"
 #include "draw_ranges.hpp"
+#include "world_work.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
@@ -64,6 +65,7 @@ struct PackIndex {
 enum class AssetState : uint8_t { Loading, Uploading, Ready };
 
 struct GpuTex {
+    float uploadKey = 0;
     uint32_t id = 0;
     int refs = 0;
     AssetState state = AssetState::Loading;
@@ -108,6 +110,8 @@ struct Model {
     const W3dPortalTable* portals = nullptr;   // 6.42: the portals of a WMO group (its doors to the neighbouring groups), null: none in this pack
     const W3dUvAnimTable* uva = nullptr;   // 6.41: moving textures of its submeshes (M2 texture transforms), null: none
     const W3dSubLod* lods = nullptr; // stage 6.12: lighter versions of the submeshes (null: none in this pack)
+    bool cutout = false;
+    std::vector<work::FloorBlock> floorBlocks;
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock
@@ -262,6 +266,7 @@ struct Tile {
     std::vector<uint8_t> grassBuilt;
     std::vector<uint32_t> grassBuiltMs;   // streamerNowMs() the chunk was built (fade-in start, like a doodad's drawableMs)
     std::vector<Instance> instances;
+    work::TileLists lists;
     std::vector<int32_t> plToInst;   // 6.54: PLCM index -> index in 'instances' (-1: no model); the PVS names doodads by PLCM index
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS covers this tile this frame
     std::vector<uint32_t> pvsTerr;   // 6.54: per ground batch, = pvsStamp when it can be seen

@@ -17,7 +17,8 @@ int main() {
             q.color=i;
             q.tex=random()%4 ? &textures[random()%8] : nullptr;
             q.blend=(frame%5==0 || (frame%5!=1 && random()%2)) ? W3D_BLEND_ALPHA : W3D_BLEND_ADD;
-            q.c[2]=-float(random()%24);
+            q.c[2]=frame%3 ? -float(random()%24) : float(int(random()%200001)-100000)/7.0f;
+            if (i%17==0) q.c[2]=i%2 ? -0.0f : 0.0f;
             quads.push_back(q);
         }
         auto reference=quads;

@@ -1,6 +1,7 @@
 #pragma once
 // Newest meaningful updates first. Add an entry here when shipping player-facing changes.
 // Keep at most five entries; CI-only rebuilds do not count.
+// Build-only renderer declarations may be recorded without adding a player-facing entry.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
     {"World fade and LOD transitions", "Streamed terrain, world objects, effects and LOD changes now cross-fade instead of appearing or switching abruptly. No reconvert needed."},

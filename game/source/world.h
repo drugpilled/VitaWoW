@@ -523,6 +523,9 @@ bool streamerFloorHeight(float wx, float wy, float zFeet, float* out, bool* onFl
 // Highest genuine support at or below zMax. No step-up, held height, stand-in
 // quad, or filled ADT hole; exact ground never falls back to its visual mesh.
 bool streamerSupportBelow(float wx, float wy, float zMax, float* out, bool* onFloor = nullptr);
+// Grounded walking may use a narrow joint with independently verified
+// support on opposite sides. Arrival and falling retain exact support.
+bool streamerWalkSupport(float wx,float wy,float feet,float* out,bool* onFloor=nullptr);
 // Arrival proof uses genuine support, never the walk-height membrane or fallback.
 bool streamerStationarySupport(float wx, float wy, float feet, float* out);
 bool streamerArrivalSupport(float wx, float wy, float feet, float* out);
@@ -533,6 +536,7 @@ bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHi
 bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };
 TerrainCoverage streamerSupportCorridor(float x,float y,float nx,float ny,float upper);
+TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,float feet);
 TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float ny,float upper, double deckFrom,double deckTo,bool stationaryOnly,float lower);
 bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius);
 // Walls (stage 5, COLL triangles flagged W3D_COLL_WALL): moves a walker (cylinder radius

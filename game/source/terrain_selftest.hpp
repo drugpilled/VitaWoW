@@ -42,6 +42,12 @@ TestResult runSelfTest(Report report) {
     check("overheight wall cannot be stepped", !terrain_guard::reachableStepUp(10,12,1.5f));
     check("level wall cannot be stepped", !terrain_guard::reachableStepUp(10,10,1.5f));
     check("invalid step cannot be used", !terrain_guard::reachableStepUp(10,nan,1.5f));
+    float joint=0;
+    check("matching room floors permit a narrow joint",walkJointHeightAt(10,10.1f,11.5f,true,true,true,true,joint)&&joint==10);
+    check("building to terrain threshold permits a narrow joint",walkJointHeightAt(10,10.1f,11.5f,true,true,true,false,joint));
+    check("terrain-only cracks are not repaired as room joints",!walkJointHeightAt(10,10.1f,11.5f,true,true,false,false,joint));
+    check("separate floor levels cannot bridge a gap",!walkJointHeightAt(10,9,11.5f,true,true,true,true,joint));
+    check("missing opposing support cannot bridge a gap",!walkJointHeightAt(10,10,11.5f,true,false,true,true,joint));
     check("reject NaN", !step(-1, -1, nan, 1));
     check("reject infinity", !step(-1, -1, inf, 1));
     using terrain_guard::arrivalFloor;

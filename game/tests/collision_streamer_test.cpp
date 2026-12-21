@@ -42,7 +42,7 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     auto* v=&at<W3dTerrainVertex>(t,h.offVertices);
     v[1].x=v[2].x=32767; v[2].y=v[3].y=32767;
     at<W3dGroundHeader>(g).origin[2]=0;
-    if (supportMode==5) {
+    if (supportMode==5 || supportMode==6) {
         // An underground room: the ADT surface is far above the WMO floor.
         h.origin[2]=100;
         at<W3dGroundHeader>(g).origin[2]=100;
@@ -53,13 +53,18 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
     auto& upper=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris);
     upper.z[0]=upper.z[1]=upper.z[2]=200;
     if(supportMode==1 || supportMode==4) for(int i=0;i<256;++i) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk)).holes=0xffff;
-    if(supportMode==4) {
+    if(supportMode==4 || supportMode==6) {
         // Two genuine disconnected floor patches about 4 yd apart,
         // above an authored terrain hole; both endpoint heights are valid.
         auto& second=at<W3dCollTri>(c,at<W3dCollHeader>(c).offTris+sizeof(W3dCollTri));
         upper={}; second={};
         upper.x[1]=246; upper.y[2]=246;
         second.x[0]=492; second.x[1]=738; second.x[2]=492; second.y[2]=246;
+        if(supportMode==6) {
+            // Two independently exported triangles at a room threshold
+            // with a small gap between their edges at y=0.05.
+            second.x[0]=256; second.x[1]=502; second.x[2]=256;
+        }
         // Both patches only overlap the first grid cell.
         auto& h=at<W3dCollHeader>(c);
         h.indexCount=2;
@@ -210,6 +215,23 @@ int main(int argc,char** argv) {
         check("surface slope does not block underground movement",std::fabs(x-4)<0.01f&&std::fabs(y-3)<0.01f);
         stop();
     }
+    writePack(path,0,false,false,false,6);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("room joint fixture ready",until(ready));
+        float z=0;bool building=false;
+        check("strict floor has genuine gap",!streamerSupportBelow(2.02f,0.05f,11,&z,&building));
+        check("grounded walker straddles narrow room joint",
+              streamerWalkSupport(2.02f,0.05f,10,&z,&building)&&building&&std::fabs(z-10)<0.02f);
+        check("strict movement coverage exposes room joint",
+              streamerSupportCorridor(1.85f,0.05f,2.2f,0.05f,11.5f)==TerrainCoverage::Gap);
+        check("room exit passes grounded coverage",
+              streamerWalkSupportCorridor(1.85f,0.05f,2.2f,0.05f,10)==TerrainCoverage::Covered);
+        check("room entry passes grounded coverage",
+              streamerWalkSupportCorridor(2.2f,0.05f,1.85f,0.05f,10)==TerrainCoverage::Covered);
+        check("arrival remains strict at room joint",!streamerArrivalSupport(2.02f,0.05f,10,&z));
+        stop();
+    }
     writePack(path,0,false,false,false,4);
     {
         PackIndex idx;if(!start(idx,path))return 2;
@@ -225,6 +247,8 @@ int main(int argc,char** argv) {
         check("real streamer path rejects crossing disconnected floors",
               !terrain_guard::sampleSupportPath(1,0.5f,5,0.5f,support));
         check("continuous real floors reject disconnected chord",streamerSupportCorridor(1,0.5f,5,0.5f,11)==TerrainCoverage::Gap);
+        check("walking never bridges wide unsupported gap",streamerWalkSupportCorridor(1,0.5f,5,0.5f,10)==TerrainCoverage::Gap);
+        check("one-sided ledge cannot provide phantom floor",!streamerWalkSupport(3,0.5f,10,&z));
         check("deck interval bridges only exact gap between station floors",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.8,true,9.4f)==TerrainCoverage::Covered);
         check("partial deck interval cannot bridge remaining gap",streamerTransportSupportCorridor(1,0.5f,5,0.5f,11,0.1,0.5,true,9.4f)==TerrainCoverage::Gap);
         check("continuous same floor chord covered",streamerSupportCorridor(0.5f,0.5f,1,0.5f,11)==TerrainCoverage::Covered);

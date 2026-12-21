@@ -205,8 +205,16 @@ static inline int w3d_humanoid_geosets(const uint16_t* all, int n, uint32_t race
     if (!eq->gloves) pick[np++] = W3D_PICK(801 + eq->sleeves, 801);
     if (eq->kneepads) pick[np++] = W3D_PICK(901 + eq->kneepads, 0); // no fallback cuff
     {   // legs: trousers, a robe's kilt over them
+        // 1301 is the common connector, but it is not present on every playable
+        // model. Keep the model's actual group-13 baseline or the upper legs
+        // disappear when the selector emits no leg mesh.
         uint16_t p = W3D_PICK(1301 + eq->legs, 1301);
-        if (eq->robe) p = W3D_PICK(1301 + eq->robe, p ? p : 1301);
+        if (!p) p = lowest[13];
+        if (eq->robe) {
+            uint16_t robe = W3D_PICK(1301 + eq->robe, 1301);
+            if (!robe) robe = lowest[13];
+            if (robe) p = robe;
+        }
         pick[np++] = p;
     }
     if (eq->tabard) pick[np++] = W3D_PICK(1201, 1201);

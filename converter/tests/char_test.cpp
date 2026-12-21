@@ -76,6 +76,19 @@ static int footwear_tests(bool strict) {
     check("gnome missing 501", 7, {0, 1, 502, 503}, 0, 502, true);
     check("tauren only 505", 6, {0, 1, 505}, 0, 505, true);
     check("no shin group", 4, {0, 1, 1301}, 0, 0, true);
+    // A female Undead model may omit 1301 while retaining its valid baseline
+    // group-13 mesh; selecting that model mesh prevents missing upper legs.
+    {
+        const std::vector<uint16_t> undeadFemale{0, 1, 501, 1302};
+        W3dEquipResolved er;
+        w3d_equip_resolve(worn, 1, &er);
+        uint16_t g[W3D_DISPLAY_GEOSETS];
+        int n = w3d_humanoid_geosets(undeadFemale.data(), (int)undeadFemale.size(), 5,
+                                    1, 0, 0, 0, &er.geo, g, W3D_DISPLAY_GEOSETS);
+        const bool ok = w3d_geoset_has(g, n, 1302) && !w3d_geoset_has(g, n, 1301);
+        std::printf("%s undead female leg baseline\\n", ok ? "ok  " : "FAIL");
+        bad += !ok;
+    }
     // Leg armor GG2 controls group 9 independently of footwear GG1.
     // Synthetic fixture; mapping still requires Vanilla asset verification.
     const std::vector<uint16_t> legModel{0, 1, 501, 502, 902, 903, 1301};

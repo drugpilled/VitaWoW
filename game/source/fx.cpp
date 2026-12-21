@@ -214,7 +214,7 @@ void System::frame(float dt, float timeSec, const float cam[3], const float view
     // ---- move, age, draw
     size_t w = 0;
     for (size_t i = 0; i < parts_.size(); ++i) {
-        Particle p = parts_[i];
+        Particle& p = parts_[i];
         p.age += dt;
         if (p.age >= p.life) continue;
         const W3dFxEmitter& e = *p.e;
@@ -224,7 +224,8 @@ void System::frame(float dt, float timeSec, const float cam[3], const float view
             for (int c = 0; c < 3; ++c) p.v[c] *= k;
         }
         for (int c = 0; c < 3; ++c) p.p[c] += p.v[c] * dt;
-        parts_[w++] = p;
+        if (w != i) parts_[w] = p;
+        ++w;
         const float t = p.age / p.life;
         float size;
         uint32_t col;

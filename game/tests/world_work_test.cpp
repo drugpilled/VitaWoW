@@ -20,8 +20,8 @@ int main() {
     }
     W3dModelHeader h{};
     h.bmax[2]=5;
-    struct Model { bool building,vertexColors,cutout; W3dModelHeader* h; };
-    Model tree{false,false,true,&h}, floor{true,true,false,&h};
+    struct Model { bool building,vertexColors,cutout; W3dModelHeader* h; bool fx=false; };
+    Model tree{false,false,true,&h,true}, floor{true,true,false,&h};
     struct Placement { Model* model; bool hasAuthoredLight; float scale; };
     Placement placements[]={{nullptr,false,1},{&tree,true,1},{&floor,true,1},{&tree,false,.49f},{&tree,true,.5f}};
     work::TileLists lists;
@@ -29,6 +29,10 @@ int main() {
     assert((lists.room==std::vector<uint32_t>{1,4}));
     assert((lists.trees==std::vector<uint32_t>{1,4}));
     assert((lists.floor==std::vector<uint32_t>{2}));
+
+    assert((lists.emitters==std::vector<uint32_t>{1,3,4}));
+    lists.build(std::vector<Placement>{placements[2]});
+    assert(lists.emitters.empty());
 
     h.vertexCount=333;
     h.posScale[0]=.25f; h.posScale[1]=-.5f; h.posScale[2]=1;

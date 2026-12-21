@@ -22,7 +22,8 @@
 // (*above, returns bit 2). 0 = no floor triangle covers the point.
 // set by the caller around a move at a spot whose doodads' collision boxes are known to be wrong (streamer.cpp)
 static int g_w3dWallSkipM2 = 0;
-static inline int w3d_coll_query(const uint8_t* blob, float x, float y, float zMax, float* below, float* above) {
+static inline int w3d_coll_query_filtered(const uint8_t* blob, float x, float y, float zMax, float* below, float* above,
+                                          uint16_t skipFlags) {
     const W3dCollHeader* h = (const W3dCollHeader*)blob;
     float lx = x - h->origin[0], ly = y - h->origin[1];
     const float ts = 533.33333f;
@@ -38,7 +39,7 @@ static inline int w3d_coll_query(const uint8_t* blob, float x, float y, float zM
     const float qx = lx / W3D_COLL_XY_SCALE, qy = ly / W3D_COLL_XY_SCALE;   // point in quantised units
     for (uint32_t k = cells[cy * n + cx]; k < cells[cy * n + cx + 1]; ++k) {
         const W3dCollTri* t = &tris[index[k]];
-        if (t->flags & W3D_COLL_WALL) continue;   // walls never hold you up
+        if (t->flags & (W3D_COLL_WALL | skipFlags)) continue;   // walls never hold you up
         float ax = t->x[0], ay = t->y[0], bx = t->x[1], by = t->y[1], ccx = t->x[2], ccy = t->y[2];
         float den = (by - ccy) * (ax - ccx) + (ccx - bx) * (ay - ccy);
         if (fabsf(den) < 1e-3f) continue;   // degenerate in 2D (vertical piece)
@@ -57,6 +58,10 @@ static inline int w3d_coll_query(const uint8_t* blob, float x, float y, float zM
         }
     }
     return found;
+}
+
+static inline int w3d_coll_query(const uint8_t* blob, float x, float y, float zMax, float* below, float* above) {
+    return w3d_coll_query_filtered(blob, x, y, zMax, below, above, 0);
 }
 
 // Diagnostics (6.19b): every floor triangle over (x, y): its height at the point and flags (W3D_COLL_M2: a doodad). Up to 'max'.
@@ -224,7 +229,8 @@ typedef struct {
 // render space) and the height slab, relative to (ox, oy). Skips triangles already listed
 // (a triangle sits in every grid cell it overlaps). Returns the new count (<= cap).
 static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float x1, float y1, float zLow, float zHigh,
-                                  float ox, float oy, W3dWallCand* out, uint32_t* ids, int count, int cap) {
+                                  float ox, float oy, float moveX, float moveY, float margin,
+                                  W3dWallCand* out, uint32_t* ids, int count, int cap) {
     const W3dCollHeader* h = (const W3dCollHeader*)blob;
     const float ts = 533.33333f, S = W3D_COLL_XY_SCALE;
     float lx0 = x0 - h->origin[0], lx1 = x1 - h->origin[0], ly0 = y0 - h->origin[1], ly1 = y1 - h->origin[1];
@@ -267,8 +273,8 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
                 int dup = 0;
                 for (int i = first; i < count && !dup; ++i) dup = ids[i] == id;
                 if (dup) continue;
-                if (count >= cap) return -1; // distinct candidate omitted: sweep is not proven
-                W3dWallCand* c = &out[count];
+                W3dWallCand candidate{};
+                W3dWallCand* c = &candidate;
                 for (int i = 0; i < 3; ++i) {
                     c->x[i] = t->x[i] * S + dx;
                     c->y[i] = t->y[i] * S + dy;
@@ -279,6 +285,26 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
                 float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z;
                 float nl = sqrtf(nx * nx + ny * ny);
                 if (nl < 1e-9f) continue;   // flat after quantisation: not a wall any more
+                // The axis-aligned broad phase includes the corners of a
+                // diagonal move and triangles outside the body's height.
+                // Reject those before consuming the bounded candidate array.
+                // The margin also covers displacement from wall sliding.
+                float px[W3D_WALL_MAX_POLY], py[W3D_WALL_MAX_POLY];
+                int pn = w3d_clip_slab(c->x, c->y, c->z, zLow, zHigh, px, py);
+                if (pn < 2) continue;
+                float len = sqrtf(moveX * moveX + moveY * moveY);
+                if (len > 1e-6f) {
+                    float ux = moveX / len, uy = moveY / len;
+                    float amin = 3.4e38f, amax = -3.4e38f, bmin = 3.4e38f, bmax = -3.4e38f;
+                    for (int i = 0; i < pn; ++i) {
+                        float along = px[i] * ux + py[i] * uy;
+                        float across = -px[i] * uy + py[i] * ux;
+                        amin = fminf(amin, along); amax = fmaxf(amax, along);
+                        bmin = fminf(bmin, across); bmax = fmaxf(bmax, across);
+                    }
+                    if (amax < -margin || amin > len + margin || bmax < -margin || bmin > margin) continue;
+                }
+                if (count >= cap) return -1; // distinct candidate omitted: sweep is not proven
                 c->nx = nx / nl;
                 c->ny = ny / nl;
                 c->bx0 = xmin * S + dx; c->bx1 = xmax * S + dx;
@@ -289,6 +315,7 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
                     if (u < c->umin) c->umin = u;
                     if (u > c->umax) c->umax = u;
                 }
+                out[count] = candidate;
                 ids[count++] = id;
             }
     return count;
@@ -387,7 +414,8 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
         bool seen = false;
         for (int i = 0; i < c; ++i) if (colls[i] == colls[c]) { seen = true; break; }
         if (seen) continue;
-        count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY, cand, ids, count, W3D_WALL_MAX_CANDS);
+        count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY,
+                                dx, dy, 2.0f * r, cand, ids, count, W3D_WALL_MAX_CANDS);
         if (count < 0) { *toX = fromX; *toY = fromY; return 1; } // no truncated collision authority
     }
     if (!count) return 0;

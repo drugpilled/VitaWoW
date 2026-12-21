@@ -1408,7 +1408,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (d2 > maxD * maxD) { if (smallD) ++g_sd.far; ND_MISS(kNdFar); }
     if (!fr.sphere(in.pos, in.radius)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }
     float fade = 1.0f;
-    if (g_fadeOn && !m->interior && !m->fx && !m->fxAnim.a) {
+    if (g_fadeOn) {
         uint32_t born = laterMs(m->drawableMs, t->readyMs);
         if (bg) born = laterMs(born, bg->openMs);
         if (og) born = laterMs(born, og->openMs);   // (6.33: fades in with its building)
@@ -1429,14 +1429,35 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     }
     in.fade = fade;
     if (fade < 1.0f) { ++m->fadeCount; ++fc.fading; }
+    uint8_t wantLod = 0;
     if (m->lods && rs.forceLod >= 0)      // 6.47: the GPU test's "lightest LOD everywhere" (it reached only terrain and merged doodads)
-        in.lod = (uint8_t)std::min(rs.forceLod, 2);
+        wantLod = (uint8_t)std::min(rs.forceLod, 2);
     else if (m->lods && m->lodErr[0] > 0) {   // 6.47: a building group's levels by its error's size on the screen
         const float dn = std::max(0.0f, sqrtf(d2) - in.radius);
-        in.lod = w3d_lod_for_error(dn, m->lodErr, in.scale > 0 ? in.scale : 1.0f, rs);
-        ++fc.bldgLod[in.lod];
+        wantLod = w3d_lod_for_error(dn, m->lodErr, in.scale > 0 ? in.scale : 1.0f, rs);
+        ++fc.bldgLod[wantLod];
     } else
-        in.lod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);   // stage 6.12: by the size on the screen (6.84: foliage nearer)
+        wantLod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);   // stage 6.12: by the size on the screen (6.84: foliage nearer)
+    if (!g_fadeOn || !m->lods) {
+        in.lod = wantLod;
+        in.lodFrom = wantLod;
+        in.lodBlend = 1.0f;
+    } else {
+        if (wantLod != in.lod) {
+            in.lodFrom = in.lod;
+            in.lod = wantLod;
+            in.lodChangeMs = g_nowMs;
+            in.lodBlend = 0.0f;
+        }
+        const uint32_t lodAge = g_nowMs - in.lodChangeMs;
+        in.lodBlend = in.lodFrom == in.lod ? 1.0f : std::min(1.0f, (float)lodAge / (float)kLodFadeMs);
+        if (in.lodBlend < 1.0f) {
+            ++m->fadeCount;
+            ++fc.fading;
+        } else {
+            in.lodFrom = in.lod;
+        }
+    }
     if (m->visible.empty()) g_activeModels.push_back(m);
     m->visible.push_back(&in);
     if (smallD) ++g_sd.drawn;

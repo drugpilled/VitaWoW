@@ -118,6 +118,7 @@ TestResult runSelfTest(Report report) {
     auto clearAccept = [](float, float) { return true; };
     auto direct = chooseStep(0,0,1,1,8,clearClip,clearAccept);
     check("transaction commits direct candidate", direct.accepted && direct.x==1 && direct.y==1);
+    check("unconstrained movement does not trigger diagnostics", !constrainedStep(1,1,direct));
     int clipCalls=0;
     auto alternate = chooseStep(0,0,1,1,8,[&](float& x,float& y) {
         ++clipCalls;
@@ -127,8 +128,11 @@ TestResult runSelfTest(Report report) {
     },[](float x,float y){return x!=2&&y!=2;});
     check("rejected corrected diagonal does not leak coordinates", alternate.accepted&&alternate.x==0&&alternate.y==1);
     check("alternate axes independently swept", clipCalls==3);
+    check("accepted axis fallback still reports blocked direction",constrainedStep(1,1,alternate));
+    check("accepted partial wall slide still reports blocked direction",constrainedStep(1,1,{0.8f,1,true}));
     auto blocked = chooseStep(0,0,1,1,8,clearClip,[](float,float){return false;});
     check("all rejected paths leave player unchanged", !blocked.accepted&&blocked.x==0&&blocked.y==0);
+    check("fully blocked movement reports diagnostic",constrainedStep(1,1,blocked));
     auto invalid = chooseStep(0,0,nan,1,8,clearClip,clearAccept);
     check("reject nonfinite source request", !invalid.accepted);
     invalid=chooseStep(0,0,9,1,8,clearClip,clearAccept);

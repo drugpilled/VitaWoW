@@ -2,6 +2,8 @@
 #pragma once
 #include <math.h>
 #include <stdint.h>
+#include <memory>
+#include <new>
 
 #include "w3d_format.h"
 
@@ -155,6 +157,7 @@ static inline int w3d_hole_terrain_usable(const uint8_t* coll, float x, float y,
 
 #define W3D_WALL_MAX_POLY 8
 #define W3D_WALL_MAX_CANDS 256
+#define W3D_WALL_DENSE_CANDS 4096
 
 // Clips the triangle to zLow <= z <= zHigh; returns the vertex count (0 if it misses).
 static inline int w3d_clip_slab(const float* tx, const float* ty, const float* tz, float zLow, float zHigh,
@@ -326,14 +329,13 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
 // (px, py) = where the walker came from: picks the side when it is on or inside a (sloped) wall.
 // Returns the number of walls that moved it.
 static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, float* y, float prevX, float prevY,
-                                float zLow, float zHigh, float r) {
+                                float zLow, float zHigh, float r, int* pending) {
     float lx = *x, ly = *y;
     int pushes = 0;
     // 6.18b: two phases. A wall made of many small coplanar triangles (an unsimplified fence, a building's panels) has seams the
     // walker can touch beyond the extent of one triangle but inside its neighbour's: pushing away from the seam's end point first
     // shoved the walker sideways (0.3 yd off the line of a straight walk into the fence). Pushes along the normal come first, they
     // put the walker clear of the whole plane; the pushes from real ends (corners) only act on what is still too close afterwards.
-    int pending[W3D_WALL_MAX_CANDS];
     int npending = 0;
     for (int phase = 0; phase < 2; ++phase) {
         const int n = phase == 0 ? count : npending;
@@ -393,10 +395,27 @@ static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, f
 #define W3D_WALL_RADIUS 0.35f
 #define W3D_WALL_SLAB_LOW 0.75f
 #define W3D_WALL_SLAB_HIGH 2.0f
+struct W3dWallMoveTrace {
+    unsigned candidates = 0;
+    bool expanded = false, exhausted = false;
+};
+template<int Capacity> struct W3dWallScratch {
+    W3dWallCand cand[Capacity];
+    uint32_t ids[Capacity];
+    int pending[Capacity];
+};
 static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float fromX, float fromY, float zFeet,
-                                   float* toX, float* toY, float r, float extraHeight = 0.0f) {
-    static W3dWallCand cand[W3D_WALL_MAX_CANDS];
-    static uint32_t ids[W3D_WALL_MAX_CANDS];
+                                   float* toX, float* toY, float r, float extraHeight = 0.0f,
+                                   W3dWallMoveTrace* trace = nullptr) {
+    if (trace) *trace = {};
+    static W3dWallScratch<W3D_WALL_MAX_CANDS> fast;
+    // Only allocate on a dense sweep, and retain the buffer for reuse. The
+    // old 256-entry limit used to silently stop valid walking at detailed
+    // room thresholds, instead of testing the remaining faces.
+    static std::unique_ptr<W3dWallScratch<W3D_WALL_DENSE_CANDS>> dense;
+    W3dWallCand* cand = fast.cand;
+    uint32_t* ids = fast.ids;
+    int* pending = fast.pending;
     if (ncoll <= 0) return 0;
     float dx = *toX - fromX, dy = *toY - fromY;
     float len = sqrtf(dx * dx + dy * dy);
@@ -408,16 +427,33 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
     float m = 2.0f * r;
     float bx0 = fminf(fromX, *toX) - m, bx1 = fmaxf(fromX, *toX) + m;
     float by0 = fminf(fromY, *toY) - m, by1 = fmaxf(fromY, *toY) + m;
-    int count = 0;
-    for (int c = 0; c < ncoll; ++c) {
-        if (!colls[c]) continue;
-        bool seen = false;
-        for (int i = 0; i < c; ++i) if (colls[i] == colls[c]) { seen = true; break; }
-        if (seen) continue;
-        count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY,
-                                dx, dy, 2.0f * r, cand, ids, count, W3D_WALL_MAX_CANDS);
-        if (count < 0) { *toX = fromX; *toY = fromY; return 1; } // no truncated collision authority
+    auto gather = [&](int capacity) {
+        int count = 0;
+        for (int c = 0; c < ncoll; ++c) {
+            if (!colls[c]) continue;
+            bool seen = false;
+            for (int i = 0; i < c; ++i) if (colls[i] == colls[c]) { seen = true; break; }
+            if (seen) continue;
+            count = w3d_wall_gather(colls[c], bx0, by0, bx1, by1, zl, zh, fromX, fromY,
+                                    dx, dy, 2.0f * r, cand, ids, count, capacity);
+            if (count < 0) break;
+        }
+        return count;
+    };
+    int count = gather(W3D_WALL_MAX_CANDS);
+    if (count < 0) {
+        if (trace) trace->expanded = true;
+        if (!dense) dense.reset(new(std::nothrow) W3dWallScratch<W3D_WALL_DENSE_CANDS>);
+        if (dense) {
+            cand = dense->cand; ids = dense->ids; pending = dense->pending;
+            count = gather(W3D_WALL_DENSE_CANDS);
+        }
+        if (count < 0) {
+            if (trace) trace->exhausted = true;
+            *toX = fromX; *toY = fromY; return 1; // never use truncated collision authority
+        }
     }
+    if (trace) trace->candidates = static_cast<unsigned>(count);
     if (!count) return 0;
     float x = 0, y = 0;   // relative to (fromX, fromY)
     int hit = 0;
@@ -426,7 +462,7 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
         x = px + dx / steps;
         y = py + dy / steps;
         for (int pass = 0; pass < 4; ++pass) {
-            if (!w3d_wall_push(cand, count, &x, &y, px, py, zl, zh, r)) break;
+            if (!w3d_wall_push(cand, count, &x, &y, px, py, zl, zh, r, pending)) break;
             hit = 1;
         }
     }

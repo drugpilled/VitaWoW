@@ -164,8 +164,8 @@ uint32_t GameSession::chatLanguage() const {
 }
 
 void GameSession::sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs) {
-    if (text == ".dbg terraintest" || text == ".dbg terrainstats") {
-        terrainDbgRequest |= text == ".dbg terraintest" ? 1 : 2;
+    if (text == ".dbg terraintest" || text == ".dbg terrainstats" || text == ".dbg collisiondump") {
+        terrainDbgRequest |= text == ".dbg terraintest" ? 1 : text == ".dbg terrainstats" ? 2 : 4;
         return; // purely client-side: never sends a chat/movement packet
     }
     if (text.rfind(".dbg profiler", 0) == 0 || text.rfind(".profiler", 0) == 0) {   // the profiler's tour: the client's own (the main loop flies it)

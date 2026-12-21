@@ -2,6 +2,7 @@
 #include "../source/world.h"
 #include "../source/terrain_guard.hpp"
 #include "collision_fixtures.hpp"
+#include "../../common/w3d_pack_reader.hpp"
 #include <chrono>
 #include <thread>
 #include <fstream>
@@ -203,6 +204,13 @@ int main(int argc,char** argv) {
     {
         PackIndex idx;if(!start(idx,path))return 2;
         check("underground fixture publishes",until(ready));
+        const std::string capture=path+".probe";
+        check("debug capture only saves resident geometry",streamerDumpCollisionTile(3,3,capture.c_str()));
+        std::vector<W3dEntry> probeEntries;
+        W3dPackInfo probeInfo{};char probeError[128]{};
+        check("collision capture has valid pack index",readPackIndex(capture.c_str(),probeEntries,&probeInfo,probeError,sizeof probeError));
+        check("capture contains only collision and exact ground",probeEntries.size()==2 &&
+              probeEntries[0].type==W3D_ENTRY_COLLISION && probeEntries[1].type==W3D_ENTRY_GROUND);
         float z=0;bool building=false,held=false;
         check("underground floor wins over terrain overhead",
               streamerSupportBelow(3,3,11,&z,&building)&&building&&std::fabs(z-10)<0.02f);

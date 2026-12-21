@@ -2284,6 +2284,14 @@ int main() {
             const uint8_t request = game->terrainDbgRequest;
             game->terrainDbgRequest = 0;
             char message[240];
+            if (request & 4) {
+                const std::string path=std::string(kOutDir)+"/collision_probe.w3dp";
+                const bool ok=streamerDumpCollisionTile(pl[0],pl[1],path.c_str());
+                game->addSystem(ok ? "Collision tile saved to collision_probe.w3dp" :
+                                      "Collision dump unavailable: wait for collision to load and retry",netMs);
+                perf::event("collision dump %s map %lu at %.3f %.3f %.3f",ok?"saved":"failed",
+                            (unsigned long)curMap,pl[0],pl[1],pl[2]);
+            }
             if (request & 1) {
                 const auto test = terrain_guard::runSelfTest([&](const char* failure) {
                     game->addSystem(std::string("Terrain test FAIL: ") + failure, netMs);
@@ -3231,6 +3239,7 @@ int main() {
                 // sweep. Reject conflicting constraints rather than commit an unchecked
                 // axis or alternate path. No extra geometry query on an unchanged path.
                 unsigned localClipCauses=0;
+                CollisionMoveTrace localWallTrace;
                 auto clipLocal = [&](float fx, float fy, float z, float& tx, float& ty, bool slope) {
                     float checkedX = 0, checkedY = 0;
                     bool checked = false, available = false;
@@ -3245,7 +3254,7 @@ int main() {
                     const u64 w0 = svcGetSystemTick();
                     auto clip = [&]() {
                         const float wantedX=tx, wantedY=ty;
-                        const bool wall = streamerCollideMove(fx, fy, z, &tx, &ty);
+                        const bool wall = streamerCollideMove(fx, fy, z, &tx, &ty,0,&localWallTrace);
                         wallHit |= wall;
                         if(wall)localClipCauses|=1;
                         // Stair risers and raised cellar thresholds can be
@@ -3271,7 +3280,7 @@ int main() {
                                 }
                                 float sx=wantedX,sy=wantedY;
                                 if (clear) {
-                                    streamerCollideMove(fx,fy,stepZ,&sx,&sy);
+                                    streamerCollideMove(fx,fy,stepZ,&sx,&sy,0,&localWallTrace);
                                     if (std::hypot(sx-wantedX,sy-wantedY)<=0.005f) {
                                         tx=wantedX; ty=wantedY;
                                     }
@@ -3294,7 +3303,7 @@ int main() {
                         // Validate the changed path without adopting another projection,
                         // which would need yet another round of constraint solving.
                         float vx = tx, vy = ty;
-                        streamerCollideMove(fx, fy, z, &vx, &vy);
+                        streamerCollideMove(fx, fy, z, &vx, &vy,0,&localWallTrace);
                         if (!std::isfinite(vx) || !std::isfinite(vy) || std::hypot(vx - tx, vy - ty) > 0.005f) return false;
                         if (!doorBoxes.empty()) {
                             vx = tx; vy = ty;
@@ -3550,14 +3559,20 @@ int main() {
                         if (!acceptedStep) {
                             ++rejectedWalkFrames;
                             wallHit = true;
+                        }
+                        // A valid tangent/axis step can still mask a blocked
+                        // requested direction. Record it even when accepted.
+                        if (terrain_guard::constrainedStep(attemptedX,attemptedY,step) || localWallTrace.exhausted) {
                             static uint32_t lastLiftLog = 0;
-                            if (netMs - lastLiftLog > 3000) {
+                            if (netMs - lastLiftLog > 1000) {
                                 lastLiftLog = netMs;
-                                perf::event("collision blocked map %lu at %.3f %.3f %.3f toward %.3f %.3f: readiness=%d body=%d floor=%d query=%d gap=%d clip=%d noProgress=%d wall=%d door=%d slope=%d",
-                                    (unsigned long)curMap,pl[0],pl[1],pl[2],attemptedX,attemptedY,
+                                perf::event("collision constrained map %lu at %.3f %.3f %.3f toward %.3f %.3f accepted=%d corrected %.3f %.3f: readiness=%d body=%d floor=%d query=%d gap=%d clip=%d noProgress=%d wall=%d door=%d slope=%d static=%d object=%d candidates=%u expanded=%d exhausted=%d",
+                                    (unsigned long)curMap,pl[0],pl[1],pl[2],attemptedX,attemptedY,acceptedStep,nx,ny,
                                     !!(rejectedReasons&1),!!(rejectedReasons&2),!!(rejectedReasons&4),
                                     !!(rejectedReasons&8),!!(rejectedReasons&16),!!(rejectedReasons&32),!!(rejectedReasons&64),
-                                    !!(localClipCauses&1),!!(localClipCauses&2),!!(localClipCauses&4));
+                                    !!(localClipCauses&1),!!(localClipCauses&2),!!(localClipCauses&4),
+                                    localWallTrace.staticHit,localWallTrace.objectHit,localWallTrace.candidates,
+                                    localWallTrace.expanded,localWallTrace.exhausted);
                             }
                         }
                     }

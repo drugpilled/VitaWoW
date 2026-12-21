@@ -22,6 +22,11 @@ bool corridorReady(float x, float y, float nx, float ny, float radius, float til
 // coordinate from a rejected/corrected path as though it had been swept on a
 // different path. Callbacks see local candidate coordinates, never player state.
 struct Step { float x, y; bool accepted; };
+// Even successful axis fallbacks and wall slides can conceal a failed
+// intended direction. The intended endpoint, not merely accepted, is key.
+inline bool constrainedStep(float wantedX,float wantedY,const Step& step) {
+    return !step.accepted || std::hypot(wantedX-step.x,wantedY-step.y)>0.005f;
+}
 template<class Clip, class Accept>
 Step chooseStep(float x, float y, float nx, float ny, float maxStep, Clip clip, Accept accept) {
     auto bounded = [&](float tx, float ty) {

@@ -497,6 +497,8 @@ bool streamerTileReadyAt(float wx, float wy);
 // Validated TERR and any indexed GRND/COLL/LIQD are published, independent
 // of visual texture/placement readiness; collision is retained near the feet.
 bool streamerCollisionReadyAt(float wx, float wy);
+// Debug-only capture of the resident collision and exact ground payload for one tile.
+bool streamerDumpCollisionTile(float wx,float wy,const char* path);
 // Ground height (bilinear) at a render-space position; false if no ready tile there.
 bool streamerGroundHeight(float wx, float wy, float* out);
 // The same; inHole (6.17): the point is in an ADT hole - the height there is filled in from the edges, not ground.
@@ -544,7 +546,12 @@ bool streamerDynamicCorridorReady(float x,float y,float nx,float ny,float radius
 // and sliding along them (w3d_collide_move over every ready tile the move touches).
 // Returns true if a wall changed the target.
 static constexpr float kWalkerRadius = 0.35f;
-bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight=0);
+struct CollisionMoveTrace {
+    unsigned candidates = 0;
+    bool expanded = false, exhausted = false, staticHit = false, objectHit = false;
+};
+bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float extraHeight=0,
+                         CollisionMoveTrace* trace=nullptr);
 // 6.42: the walker's head is kHeadHeight over the feet; streamerCeilingAbove() gives the lowest collision face over (wx, wy) higher
 // than zFrom (feet + kCeilingFrom: what is lower belongs to the floor under the feet), so a jump stops under a low roof.
 static constexpr float kHeadHeight = 2.0f;

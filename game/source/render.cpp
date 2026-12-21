@@ -2434,6 +2434,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         camRelative(&mv, view, ci.pos, cam.pos);
         float cy = cosf(-ci.yaw), sy = sinf(-ci.yaw);
         float lightObj[3] = {kSun[0] * cy - kSun[1] * sy, kSun[0] * sy + kSun[1] * cy, kSun[2]};   // the sun in the object's frame
+        const bool furbolg = d && d->model && d->model->id == 4150306629u;
         if (ci.tilted) {   // stage 5.41: an object standing at an angle (GAMEOBJECT_ROTATION), the full rotation instead of the yaw
             const float* R = ci.rot;
             C3D_Mtx rm, tmp;
@@ -2446,12 +2447,11 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             lightObj[2] = R[2] * kSun[0] + R[5] * kSun[1] + R[8] * kSun[2];
         } else {
             Mtx_RotateZ(&mv, ci.yaw, true);
-            // Gnarlpine Ursa and other furbolg.m2 users: bind pose is authored lying on its side.
-            // Model ID is FNV-1a of "creature/furbolg/furbolg.m2" (see pack.keyId / w3d_fnv1a).
-            // Rx rolled them in place; Ry stands them upright.
-            if (d && d->model && d->model->id == 4150306629u)
-                Mtx_RotateY(&mv, 1.5707963f, true);
         }
+        // Gnarlpine Ursa and other furbolg.m2 users: bind pose is authored lying on its side.
+        // Keep the correction outside the yaw/full-rotation split so animated movement cannot
+        // fall back to the pre-fix orientation path.
+        if (furbolg) Mtx_RotateY(&mv, 1.5707963f, true);
         Mtx_Scale(&mv, s, s, s);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_skinSh.uMV, &mv);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLight, lightObj[0], lightObj[1], lightObj[2], 0);

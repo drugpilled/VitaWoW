@@ -196,7 +196,7 @@ int inspectHumanOutfits(const DataDir& data) {
                 CreatureBuildInfo info;
                 auto blob = buildCreatureBlob(elf, budget,
                     [](const std::string&, bool) -> uint32_t { return 1; },
-                    info, (size_t)Options{}.playerAnimKb * 1024);
+                    info, (size_t)Options{}.playerAnimKb * 1024, true);
                 std::printf("\nConverted Night Elf female: budget=%d bytes=%zu\n",budget,blob.size());
                 if (!w3d_creature_valid(blob.data(), (uint32_t)blob.size())) {
                     std::printf(" INVALID CMDL: %s\n",info.error.c_str()); return 1;

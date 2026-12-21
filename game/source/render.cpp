@@ -1324,15 +1324,6 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
     const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);
     if (dist + g.radius > solid) return;
-    if (g_fadeOn && !g.members.empty()) {
-        const Model* gm = t->instances[g.members.front()].model;
-        if (gm && gm->lods) {
-            const float dn = std::max(0.0f, dist - g.radius);
-            const float r = std::max(0.5f, g.maxR);
-            const float band = 4.0f;
-            if (std::fabs(dn - r * 12.0f) < band || std::fabs(dn - r * 30.0f) < band) return;
-        }
-    }
     if (g.state == 0) {
         if (g_staticBuildsLeft <= 0 || g_staticBytes >= kStaticCapBytes) return;
         --g_staticBuildsLeft;
@@ -1440,16 +1431,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         if (og) born = laterMs(born, og->openMs);   // (6.33: fades in with its building)
         const uint32_t age = g_nowMs - born;
         if (age < kFadeMs) fade = (float)age * (1.0f / (float)kFadeMs);
-        if (!m->building) {   // a small doodad dissolves over the last 25% of its distance instead of popping out
-            const float lim = maxD * 0.75f;
-            if (d2 > lim * lim) fade = std::min(fade, (maxD - sqrtf(d2)) / (maxD - lim));
-        }
-        else if (rs.hlodSwitch > 0.0f && rs.hlodSwitch + kBldgFarBand <= fr.maxDist) {
-            // WoWVita: a building dissolves over its last kBldgFarBand yd when the horizon already stands under it (the same
-            // place, simplified): it fades into its stand-in instead of popping out (and in)
-            const float lim = maxD - kBldgFarBand;
-            if (d2 > lim * lim) fade = std::min(fade, (maxD - sqrtf(d2)) / kBldgFarBand);
-        }
+        // Distance-based opacity is intentionally not applied here. Recomputing it every
+        // frame made nearby moving cameras repeatedly cross the dissolve boundary, causing
+        // world objects to flicker in and out. The streamer still provides a one-time fade-in
+        // when an asset becomes drawable; range culling remains hard and stable.
         if (fade < 0.03f) return;
         if (fade >= 0.97f) fade = 1.0f;
     }
@@ -1464,26 +1449,11 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         ++fc.bldgLod[wantLod];
     } else
         wantLod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);
-    if (!g_fadeOn || !m->lods) {
-        in.lod = wantLod;
-        in.lodFrom = wantLod;
-        in.lodBlend = 1.0f;
-    } else {
-        if (wantLod != in.lod) {
-            in.lodFrom = in.lod;
-            in.lod = wantLod;
-            in.lodChangeMs = g_nowMs;
-            in.lodBlend = 0.0f;
-        }
-        const uint32_t lodAge = g_nowMs - in.lodChangeMs;
-        in.lodBlend = in.lodFrom == in.lod ? 1.0f : std::min(1.0f, (float)lodAge / (float)kLodFadeMs);
-        if (in.lodBlend < 1.0f) {
-            ++m->fadeCount;
-            ++fc.fading;
-        } else {
-            in.lodFrom = in.lod;
-        }
-    }
+    // Keep LOD selection discrete. The previous cross-fade restarted whenever a
+    // moving camera crossed a threshold, making the object look as if it vanished.
+    in.lod = wantLod;
+    in.lodFrom = wantLod;
+    in.lodBlend = 1.0f;
     if (m->visible.empty()) g_activeModels.push_back(m);
     m->visible.push_back(&in);
     if (smallD) ++g_sd.drawn;

@@ -577,7 +577,7 @@ Model* g_skyModel = nullptr;
 bool g_cloudsOn = true;
 float g_cloudCover = 0.35f;   // WoWVita: the in-house clouds (rendererSetCelestial)
 static uint32_t g_nowMs = 0;
-static bool g_fadeOn = true;
+static bool g_fadeOn = true; // build-order declaration; behavior unchanged
 void setModelBlend(uint8_t blend, bool twoSided, bool noCullAll);
 void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& fc) {
     Model* m = g_skyModel;

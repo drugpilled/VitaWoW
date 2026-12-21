@@ -1635,7 +1635,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (foldMv.size() < nv) { foldMv.resize(nv); foldMvp.resize(nv); }
             const vsfold::M4 P = toM4(g_mvs.proj);
             for (size_t vi = 0; vi < nv; ++vi) {
-                if ((!blendedPass || !m->passes.end[1]) && (m->visible[vi]->fade < 1.0f) != blendedPass) continue;
+                const Instance* ii = m->visible[vi];
+                const bool iiLodFade = ii->lodBlend < 1.0f && ii->lodFrom != ii->lod;
+                if ((!blendedPass || !m->passes.end[1]) && ((ii->fade < 1.0f || iiLodFade) != blendedPass)) continue;
                 const vsfold::M4 f = vsfold::foldScaleOffset(toM4(mvs0[vi]), g_mvs.scale, g_mvs.off);
                 foldMv[vi] = fromM4(f);
                 foldMvp[vi] = fromM4(vsfold::mul(P, f));
@@ -1698,7 +1700,8 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
                 const Instance* in = m->visible[vi];
-                if (in->fade < 1.0f ? !blendedPass : fadeOnly) continue;   // (fading ones are drawn in the transparent pass only)
+                const bool lodFade = in->lodBlend < 1.0f && in->lodFrom != in->lod;
+                if ((in->fade < 1.0f || lodFade) ? !blendedPass : fadeOnly) continue;   // fades, including LOD overlap, use the transparent pass
                 const bool authored = in->hasAuthoredLight && !colored;
                 // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
                 const bool roomLit = g_clRoom && !m->building && !bakedInterior && !colored && !in->hasAuthoredLight;
@@ -1724,49 +1727,55 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     Mtx_Multiply(&out, &mv, &bm);
                     mv = out;
                 }
-                if (m->fxAnim.tint && s < m->fxAnim.a->subCount) {   // 5.35j: the part's colour and opacity now
-                    float c[4];
-                    w3d_fx_anim_tint(&m->fxAnim, (int)s, in->animMs, c);
-                    if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) c[k] *= c[3];   // additive: fades by darkening
-                    if (sm.blend == W3D_BLEND_ADD && c[0] + c[1] + c[2] < 0.01f) continue;   // invisible now
-                    if (sm.blend == W3D_BLEND_ALPHA && c[3] < 0.01f) continue;
-                    const u32 rgba = applyAuthored((u32)(c[0] * 255.0f + 0.5f) | (u32)(c[1] * 255.0f + 0.5f) << 8 | (u32)(c[2] * 255.0f + 0.5f) << 16 |
-                                     (u32)(c[3] * 255.0f + 0.5f) << 24);
-                    if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
-                } else {
-                    // stage 6.11: a fading instance - opacity in the constant's alpha (the blend multiplies the colour by it)
-                    const u32 want = applyAuthored(in->fade < 1.0f ? (0x00FFFFFFu | (u32)(in->fade * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
-                    if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
-                }
-                if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]);
-                else mvsMV(mv);
-                if (!lastLight || memcmp(lastLight, in->lightModel, sizeof in->lightModel) != 0) {   // (the same rotation: the same light)
-                    mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
-                    lastLight = in->lightModel;
-                }
-                draws::Range range;
-                if (command) {
-                    range = command->range;
-                    fc.joinedDraws += command->joined;
-                    ++fc.cityCommands;
-                } else {
-                    range = join ? draws::combine(m->subs, m->lods, cursor, stop, in->lod)
-                                 : draws::select(sm, m->lods, s, in->lod);
-                    fc.joinedDraws += cursor - s;
-                }
-                const uint32_t first = range.first, count = range.count;
-                drawFlush();
-                C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);
-                ++fc.drawCalls;
-                ++fc.lodDraws[in->lod < 3 ? in->lod : 2];
-                fc.tris += count / 3;
-                if (vcopy) fc.vramTris += count / 3;   // 6.52
-                if (!m->building) {   // 6.51: the doodads by blend and size
-                    const int bi = sm.blend == W3D_BLEND_OPAQUE ? 0 : sm.blend == W3D_BLEND_ALPHAKEY ? 1 : 2;
-                    const int ci = in->radius < 1.5f ? 0 : in->radius < 4.0f ? 1 : in->radius < 12.0f ? 2 : 3;
-                    fc.dTris[bi][ci] += count / 3;
-                    ++fc.dDraws[bi][ci];
-                }
+                auto drawLevel = [&](uint8_t level, float opacity) {
+                    if (opacity < 0.03f) return;
+                    if (m->fxAnim.tint && s < m->fxAnim.a->subCount) {   // 5.35j: the part's colour and opacity now
+                        float cc[4];
+                        w3d_fx_anim_tint(&m->fxAnim, (int)s, in->animMs, cc);
+                        cc[3] *= opacity;
+                        if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) cc[k] *= cc[3];   // additive: fades by darkening
+                        if (sm.blend == W3D_BLEND_ADD && cc[0] + cc[1] + cc[2] < 0.01f) return;
+                        if (sm.blend == W3D_BLEND_ALPHA && cc[3] < 0.01f) return;
+                        const u32 rgba = applyAuthored((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
+                                                       (u32)(cc[2] * 255.0f + 0.5f) << 16 | (u32)(cc[3] * 255.0f + 0.5f) << 24);
+                        if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
+                    } else {
+                        const u32 want = applyAuthored(opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
+                        if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
+                    }
+                    if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]);
+                    else mvsMV(mv);
+                    if (!lastLight || memcmp(lastLight, in->lightModel, sizeof in->lightModel) != 0) {
+                        mvsLight(in->lightModel[0], in->lightModel[1], in->lightModel[2], 0);
+                        lastLight = in->lightModel;
+                    }
+                    draws::Range range;
+                    if (command) {
+                        range = command->range;
+                        fc.joinedDraws += command->joined;
+                        ++fc.cityCommands;
+                    } else {
+                        range = join ? draws::combine(m->subs, m->lods, cursor, stop, level)
+                                     : draws::select(sm, m->lods, s, level);
+                        fc.joinedDraws += cursor - s;
+                    }
+                    const uint32_t first = range.first, count = range.count;
+                    drawFlush();
+                    C3D_DrawElements(GPU_TRIANGLES, count, C3D_UNSIGNED_SHORT, idx + first);
+                    ++fc.drawCalls;
+                    ++fc.lodDraws[level < 3 ? level : 2];
+                    fc.tris += count / 3;
+                    if (vcopy) fc.vramTris += count / 3;
+                    if (!m->building) {
+                        const int bi = sm.blend == W3D_BLEND_OPAQUE ? 0 : sm.blend == W3D_BLEND_ALPHAKEY ? 1 : 2;
+                        const int ci = in->radius < 1.5f ? 0 : in->radius < 4.0f ? 1 : in->radius < 12.0f ? 2 : 3;
+                        fc.dTris[bi][ci] += count / 3;
+                        ++fc.dDraws[bi][ci];
+                    }
+                };
+                const bool cross = lodFade && m->lods;
+                if (cross) drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
+                drawLevel(in->lod, in->fade * (cross ? in->lodBlend : 1.0f));
             }
         }
     }

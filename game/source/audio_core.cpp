@@ -300,7 +300,8 @@ std::string Director::pickFrom(const MusicTable& t, const SoundSet* s) {
     return p;
 }
 
-void Director::update(const MusicTable& t, uint32_t area, bool night, uint32_t nowMs) {
+void Director::update(const MusicTable& t, uint32_t area, bool night, uint32_t nowMs, uint32_t cityArea) {
+    if (cityArea) area = cityArea;
     // stage 5.43: standing on an area border made the music jump between two zones' tracks and cut every one short; the
     // music follows an area only after it held for a second (the first area at once)
     if (area != cand_) { cand_ = area; candMs_ = nowMs; }

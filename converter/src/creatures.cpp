@@ -645,7 +645,7 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
         // character (race) models carry every emote players use: a larger animation budget than creatures
         const bool character = key.rfind("character/", 0) == 0;
         auto blob = buildCreatureBlob(m, character ? o.playerTris : o.creatureTris, fixedTex, mi.info,
-                                      (size_t)(character ? o.playerAnimKb : o.creatureAnimKb) * 1024);
+                                      (size_t)(character ? o.playerAnimKb : o.creatureAnimKb) * 1024, character);
         st.creatureSec += std::chrono::duration<double>(std::chrono::steady_clock::now() - tb).count() -
                           (textureTiming().readDecodeSec + textureTiming().encodeSec - texBefore);
         if (blob.empty()) {

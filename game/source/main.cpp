@@ -3234,7 +3234,39 @@ int main() {
                     if (!ready()) { reportCollisionHold(); return false; }
                     const u64 w0 = svcGetSystemTick();
                     auto clip = [&]() {
-                        wallHit |= streamerCollideMove(fx, fy, z, &tx, &ty);
+                        const float wantedX=tx, wantedY=ty;
+                        const bool wall = streamerCollideMove(fx, fy, z, &tx, &ty);
+                        wallHit |= wall;
+                        // Stair risers and raised cellar thresholds can be
+                        // flagged as walls. Try the actual reachable floor
+                        // height with a full headroom and wall check before
+                        // accepting the ordinary wall projection.
+                        if (wall && slope && !airborne) {
+                            float stepZ=0;
+                            if (floorW(wantedX,wantedY,z,&stepZ) &&
+                                terrain_guard::reachableStepUp(z,stepZ,kStepHeight) &&
+                                verifiedWalkSupport(wantedX,wantedY,stepZ) &&
+                                collisionCorridor(fx,fy,wantedX,wantedY)) {
+                                bool clear=true;
+                                const float offsets[5][2]={{0,0},{kWalkerRadius,0},{-kWalkerRadius,0},
+                                                          {0,kWalkerRadius},{0,-kWalkerRadius}};
+                                for (const auto& off:offsets) {
+                                    const float a[3]={fx+off[0],fy+off[1],z+kHeadHeight};
+                                    const float b[3]={a[0],a[1],stepZ+kHeadHeight};
+                                    const float c[3]={wantedX+off[0],wantedY+off[1],stepZ+kHeadHeight};
+                                    TerrainSweepHit hit;
+                                    if (!streamerCeilingSweep(a,b,&hit) || hit.found ||
+                                        !streamerCeilingSweep(b,c,&hit) || hit.found) { clear=false; break; }
+                                }
+                                float sx=wantedX,sy=wantedY;
+                                if (clear) {
+                                    streamerCollideMove(fx,fy,stepZ,&sx,&sy);
+                                    if (std::hypot(sx-wantedX,sy-wantedY)<=0.005f) {
+                                        tx=wantedX; ty=wantedY;
+                                    }
+                                }
+                            }
+                        }
                         if (!ready()) return false;
                         const float wx = tx, wy = ty;
                         if (!doorBoxes.empty())

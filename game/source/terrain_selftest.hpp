@@ -38,6 +38,10 @@ TestResult runSelfTest(Report report) {
     check("reject long move outside corner proof", !step(-1, -1, T + 1, -1));
     const float nan = std::numeric_limits<float>::quiet_NaN();
     const float inf = std::numeric_limits<float>::infinity();
+    check("reachable stair riser", terrain_guard::reachableStepUp(10,10.8f,1.5f));
+    check("overheight wall cannot be stepped", !terrain_guard::reachableStepUp(10,12,1.5f));
+    check("level wall cannot be stepped", !terrain_guard::reachableStepUp(10,10,1.5f));
+    check("invalid step cannot be used", !terrain_guard::reachableStepUp(10,nan,1.5f));
     check("reject NaN", !step(-1, -1, nan, 1));
     check("reject infinity", !step(-1, -1, inf, 1));
     using terrain_guard::arrivalFloor;

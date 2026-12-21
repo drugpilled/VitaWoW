@@ -167,6 +167,14 @@ int main() {
                 std::printf("seed %d: budget kept %u sequences, dropped %zu\n", seed, h2->seqCount, i2.droppedSeqs);
                 ++bad;
             }
+            w3d::CreatureBuildInfo i3;
+            auto b3 = w3d::buildCreatureBlob(m, 0, [](const std::string&, bool) { return 0u; }, i3, 1, true);
+            const W3dCreatureHeader* h3 = w3d_creature(b3.data());
+            if (h3->seqCount != m.sequences.size() || i3.droppedSeqs != 0) {
+                std::printf("seed %d: complete player retention kept %u/%zu sequences, dropped %zu\n",
+                            seed, h3->seqCount, m.sequences.size(), i3.droppedSeqs);
+                ++bad;
+            }
         }
         if (h->seatBone >= (int)h->boneCount) { std::printf("seed %d: seat bone %d\n", seed, h->seatBone); ++bad; }
         std::vector<W3dMat34> pose(h->boneCount);

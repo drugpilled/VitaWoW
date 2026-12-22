@@ -15,7 +15,7 @@
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
-#include <cpu_affinity.h>   // WoWVita: fourth CPU core status (Settings > Navigation / more)
+#include "../../platform/include/cpu_affinity.h"   // WoWVita: fourth CPU core status (Settings > Navigation / more)
 
 using namespace ui;
 

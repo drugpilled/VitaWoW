@@ -58,7 +58,7 @@
 #include "crash.hpp"
 #include "profiler.hpp"
 #include "perflog.hpp"
-#include <cpu_affinity.h>   // WoWVita: optional fourth CPU core (CapUnlocker)
+#include "../../platform/include/cpu_affinity.h"   // WoWVita: optional fourth CPU core (CapUnlocker)
 #include "pvs.hpp"
 #include "sky.hpp"
 #include "hlod.hpp"

@@ -113,5 +113,19 @@ bool threadInfo(int index, ThreadInfo* out);
 // after suspend/resume, where the system may reclaim core 3). Returns repairs made.
 int reverify();
 
+#if defined(__GNUC__) && !defined(W3D_CPU_AFFINITY_IMPLEMENTATION)
+// Weak fallbacks so host harnesses that compile game sources without linking ctru_common.cpp
+// (render/item-tooltip test rigs) still link: they report "no fourth core", which is the truth
+// off Vita. noinline keeps callers going through the symbol, so when ctru_common.cpp IS linked
+// its strong definitions win. ctru_common.cpp defines W3D_CPU_AFFINITY_IMPLEMENTATION to skip
+// these and provide the real ones.
+__attribute__((weak, noinline)) bool probeFourthCore() { return false; }
+__attribute__((weak, noinline)) void setFourthCoreEnabled(bool) {}
+__attribute__((weak, noinline)) Status status() { return Status{}; }
+__attribute__((weak, noinline)) int threadCount() { return 0; }
+__attribute__((weak, noinline)) bool threadInfo(int, ThreadInfo*) { return false; }
+__attribute__((weak, noinline)) int reverify() { return 0; }
+#endif
+
 }  // namespace cpu
 }  // namespace compat

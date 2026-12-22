@@ -2,7 +2,7 @@
 // fallback logic against stubbed backends, and the fourthcore setting's persistence.
 // The matrix that matters: every configuration except available+enabled must produce
 // bit-identical masks to the three-core placement that predates the feature.
-#include <cpu_affinity.h>
+#include "../../platform/include/cpu_affinity.h"
 
 #include <cstdio>
 #include <string>

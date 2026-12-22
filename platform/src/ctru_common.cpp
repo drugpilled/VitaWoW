@@ -13,7 +13,8 @@
 #include <mutex>
 #include <vector>
 
-#include <cpu_affinity.h>
+#define W3D_CPU_AFFINITY_IMPLEMENTATION   // real definitions below; skip the header's weak fallbacks
+#include "../include/cpu_affinity.h"
 #include <unistd.h>
 
 #if defined(__vita__)

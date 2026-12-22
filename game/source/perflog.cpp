@@ -13,7 +13,7 @@
 #include <vector>
 
 #include "audio.hpp"
-#include <cpu_affinity.h>   // WoWVita: fourth-core status in the header / settings line
+#include "../../platform/include/cpu_affinity.h"   // WoWVita: fourth-core status in the header / settings line
 #include "fx.hpp"
 #include "perf_core.hpp"
 #include "profiler.hpp"

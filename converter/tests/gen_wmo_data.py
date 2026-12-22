@@ -315,7 +315,7 @@ def box_tris(lo, hi):                         # the 12 triangles box_group write
 floors = []
 for lo, hi, fl in house_groups: floors += world_tris(house_pos, house_rot, box_tris(lo, hi))
 floors += world_tris(tower_pos, (0, 0, 0), box_tris(*tower_groups[0][:2]))
-floors += world_tris(stairs_pos, stairs_rot, box_tris(*stairs_groups[0][:2]) + [t for t, f in ramp])   # carpet excluded
+floors += world_tris(stairs_pos, stairs_rot, box_tris(*stairs_groups[0][:2]) + [t for t, f in ramp])   # carpet bakes floor-only (2b) but never outranks the platform 1 yd under it
 def floor_at(x, y, zfeet, step=1.5, terrain=80.0):
     zs = []
     for w in floors:

@@ -62,7 +62,7 @@ int main(int argc,char** argv) {
     using namespace terrain_sweep;
     Point p{a[0],a[1],a[2]+1.5f},q{a[3],a[4],a[2]+1.5f};
     Coverage coverage;unsigned work=0;
-    auto visit=[&](Point u,Point v,Point w,bool){support(p,q,u,v,w,coverage);};
+    auto visit=[&](Point u,Point v,Point w,bool,bool){support(p,q,u,v,w,coverage);};
     const bool complete=(!g||visitGround(g,p,q,work,visit))&&visitColl(c,p,q,work,visit)&&coverage.complete;
     std::printf("exact static floor corridor=%s (%u faces examined)\n",!complete?"unavailable":coverage.covered()?"covered":"gap",work);
     return 0;

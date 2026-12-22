@@ -465,3 +465,34 @@ almost all steep/decorative with kept floors underneath — then stage 2b inclus
 anchored arbitration / miss-only probes (2c) come first.
 
 Reconvert needed: yes (data revision 21; behaviour identical, metadata only).
+
+### Floor-collision stage 2b — floor-permissive inclusion (WoWee study)
+
+The stage 2a audit on real data confirmed the hypothesis: 63.73% of walkable-slope WMO faces
+(3,533,528 of 5,544,642, all detail-flagged) were dropped by the wall inclusion union - 182,917 in
+Orgrimmar alone. Stage 2b bakes **every** such face as floor-only (`W3D_COLL_FLOOR_ONLY`), with no
+coverage selection (a smart selection can only be so smart, and guessing wrong is how the holes got
+there); the only removal is exact duplicates (same quantised triangle and flags) at emit. Steep
+faces outside the union stay dropped: they are not floors, and baking decoration as walls would
+create invisible walls. A detail face steepened past walkable by a placement rotation is dropped,
+never walled. Object (OWMO) collision excludes floor-only faces - it has no flag channel - so
+object buildings keep pre-2b collision (known gap).
+
+Runtime arbitration is conditional, in both the endpoint query (`w3d_coll_query_filtered`) and the
+descending sweep (`terrain_sweep::resolveFloorOnly`, centre + footprint offsets): a floor-only face
+supports only when no regular floor is within a step height (1.5 yd) underneath it. Carpet/trim
+lying on a real floor therefore never captures a walker or outranks the floor; a detail deck or
+bridge well above the next regular surface catches falls and holds a walker. Floor-only faces are
+never reported above the feet, so they cannot act as ceilings or snap a walker up onto an overhead
+detail face; the wall gather and line-of-sight ignore them entirely, so XY movement is never gated
+by them. Drift-under rejection (stage 1) applies to both tiers. Anchored arbitration against
+last-ground height remains stage 2c and can refine the step-height tolerance.
+
+Size: at the audit counts, 3.53M added faces x (20 B triangle + 4 B metadata) is about 85 MB before
+grid index references (roughly 4 B per cell reference, most detail faces touching one cell), spread
+across all packs and duplicated per tile placement; conversion prints floor-only pieces, exact
+duplicates removed, and total COLL MB so the real delta is measured per conversion. Query cost:
+floor-only faces share the grid, so candidate counts per cell rise; the 8192 work cap and its
+Z-hold (never XY block) are unchanged.
+
+Reconvert needed: yes (data revision 22).

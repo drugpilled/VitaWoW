@@ -57,6 +57,15 @@ int main() {
         corrupt("COLL metadata range",cm,C,[](auto& b){at<W3dCollHeader>(b).offMeta=UINT32_MAX-3;});
         corrupt("COLL metadata overlap",cm,C,[](auto& b){auto& h=at<W3dCollHeader>(b);h.offMeta=h.offTris;});
         corrupt("COLL metadata without version",c,C,[](auto& b){at<W3dCollHeader>(b).offMeta=64;});
+        {   // stage 2b floor-only flag: valid alone, never combined with wall/doodad
+            auto cf=cm; at<W3dCollTri>(cf,at<W3dCollHeader>(cf).offTris).flags=W3D_COLL_FLOOR_ONLY;
+            check("valid COLL with floor-only triangle",C(cf)==Error::None);
+            check("floor-only counted",w3d_coll_meta_counts(cf.data()).floorOnly==1);
+        }
+        corrupt("COLL floor-only wall flag combo",cm,C,[](auto& b){
+            at<W3dCollTri>(b,at<W3dCollHeader>(b).offTris).flags=uint16_t(W3D_COLL_WALL|W3D_COLL_FLOOR_ONLY);});
+        corrupt("COLL floor-only doodad flag combo",cm,C,[](auto& b){
+            at<W3dCollTri>(b,at<W3dCollHeader>(b).offTris).flags=uint16_t(W3D_COLL_M2|W3D_COLL_FLOOR_ONLY);});
     }
     corrupt("GRND wrong tile",g,G,[](auto& b){at<W3dGroundHeader>(b).tileY=30;});
     corrupt("GRND inf scale",g,G,[&](auto& b){at<W3dGroundHeader>(b).zScale=inf;});

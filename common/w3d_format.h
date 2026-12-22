@@ -77,11 +77,12 @@ typedef struct {
 // Increment only when a content change requires reconversion.
 // Revision 21: COLL entries carry per-triangle source metadata (MOPY flags/material, WMO group, BSP
 //              membership) for the floor-collision work; collision behaviour unchanged (stage 2a).
+// Revision 22: detail-flagged walkable WMO faces baked as floor-only COLL triangles (stage 2b).
 // Revision 20: player-model animation variations tagged, primary sequence first.
 // Revision 19: no terrain skirt or grass cells across ADT holes (building interiors).
 // Revision 18: bow drawn-pose models and quiver/ammo-pouch models in ITEM entries (issue #148).
-#define W3D_DATA_REVISION 21u   // 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 21u
+#define W3D_DATA_REVISION 22u   // 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 22u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
@@ -531,6 +532,10 @@ typedef struct {
 } W3dCollTri;                     // 20 bytes
 #define W3D_COLL_WALL 1u          // steep face: not a floor, blocks horizontal movement
 #define W3D_COLL_M2   2u          // from a doodad (M2) rather than a building (statistics only)
+#define W3D_COLL_FLOOR_ONLY 4u    // revision 22 (stage 2b): detail-flagged walkable WMO face. It may catch a
+                                  // fall / hold a walker up only when no regular floor is within a step height
+                                  // underneath it; it never blocks horizontal movement, never acts as a ceiling,
+                                  // and never lifts a walker up onto itself from below (w3d_collision.h).
 
 typedef struct {
     uint32_t tileX, tileY;

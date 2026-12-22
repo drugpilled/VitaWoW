@@ -18,6 +18,12 @@
 //  * body: a cylinder of radius 0.35 (WoWee feetCross(0.35)); vMaNGOS agentRadius 0.2..0.3.
 #define W3D_WALK_MAX_SLOPE_DEG 50.0f
 #define W3D_WALK_MIN_NZ 0.64278761f   /* cos(50 degrees) */
+// Stage 2b: a floor-only (detail) face wins over a regular floor only when it is more than a step
+// height above that floor - i.e. it is a distinct deck/storey, not decoration lying on the floor
+// (carpet/trim). Within the tolerance the regular floor always wins, so decoration can neither
+// capture a walker stepping up nor hold one above the real floor. Anchored arbitration (stage 2c)
+// can refine this; until then the bound is the step height itself.
+#define W3D_COLL_FLOOR_ONLY_TOLERANCE 1.5f
 
 // Heights of the floor triangles under (x, y) in render space. Reports the highest
 // one at or below zMax (*below, returns bit 1) and the lowest one above zMax
@@ -38,6 +44,8 @@ static inline int w3d_coll_query_filtered(const uint8_t* blob, float x, float y,
     const uint32_t* index = (const uint32_t*)(blob + h->offIndex);
     const W3dCollTri* tris = (const W3dCollTri*)(blob + h->offTris);
     int found = 0;
+    float floorOnlyBelow = 0;
+    int haveFloorOnly = 0;
     const float qx = lx / W3D_COLL_XY_SCALE, qy = ly / W3D_COLL_XY_SCALE;   // point in quantised units
     for (uint32_t k = cells[cy * n + cx]; k < cells[cy * n + cx + 1]; ++k) {
         const W3dCollTri* t = &tris[index[k]];
@@ -51,6 +59,13 @@ static inline int w3d_coll_query_filtered(const uint8_t* blob, float x, float y,
         const float eps = -1e-4f;            // include edges: no cracks between neighbours
         if (w0 < eps || w1 < eps || w2 < eps) continue;
         float z = h->origin[2] + (w0 * t->z[0] + w1 * t->z[1] + w2 * t->z[2]) * h->zScale;
+        if (t->flags & W3D_COLL_FLOOR_ONLY) {
+            // Stage 2b: floor-only faces only ever support from below. They are never reported as
+            // "above", so they cannot act as a ceiling or snap a walker up onto an overhead detail
+            // face (walk height's under-everything branch reads *above).
+            if (z <= zMax && (!haveFloorOnly || z > floorOnlyBelow)) { floorOnlyBelow = z; haveFloorOnly = 1; }
+            continue;
+        }
         if (z <= zMax) {
             if (!(found & 1) || z > *below) *below = z;
             found |= 1;
@@ -58,6 +73,12 @@ static inline int w3d_coll_query_filtered(const uint8_t* blob, float x, float y,
             if (!(found & 2) || z < *above) *above = z;
             found |= 2;
         }
+    }
+    // Decoration never outranks a real floor within a step height underneath it; a floor-only deck
+    // higher than that (or with no regular floor under it at all) is the support.
+    if (haveFloorOnly && (!(found & 1) || floorOnlyBelow > *below + W3D_COLL_FLOOR_ONLY_TOLERANCE)) {
+        *below = floorOnlyBelow;
+        found |= 1;
     }
     return found;
 }
@@ -100,13 +121,18 @@ static inline int w3d_coll_floors_at(const uint8_t* blob, float x, float y, int 
 // Diagnostics (revision 21, floor-collision stage 2a): source-metadata tallies of one COLL blob. Movement
 // never reads metadata; this exists so logs/tests can prove what a pack carries. All zero for legacy blobs.
 typedef struct {
-    uint32_t tris, withMeta, detail, collisionOnly, bsp, interior, exterior;
+    uint32_t tris, withMeta, detail, collisionOnly, bsp, interior, exterior, floorOnly;
 } W3dCollMetaCounts;
 static inline W3dCollMetaCounts w3d_coll_meta_counts(const uint8_t* blob) {
     W3dCollMetaCounts c = {};
     if (!blob) return c;
     const W3dCollHeader* h = (const W3dCollHeader*)blob;
     c.tris = h->triCount;
+    {
+        const W3dCollTri* tris = (const W3dCollTri*)(blob + h->offTris);
+        for (uint32_t i = 0; i < h->triCount; ++i)
+            if (tris[i].flags & W3D_COLL_FLOOR_ONLY) ++c.floorOnly;
+    }
     for (uint32_t i = 0; i < h->triCount; ++i) {
         const uint32_t m = w3d_coll_meta_at(blob, i);
         if (!(m & W3D_COLL_META_VALID)) continue;
@@ -282,7 +308,7 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
         for (int cx = cx0; cx <= cx1; ++cx)
             for (uint32_t k = cells[cy * n + cx]; k < cells[cy * n + cx + 1]; ++k) {
                 const W3dCollTri* t = &tris[index[k]];
-                if (!(t->flags & W3D_COLL_WALL)) continue;
+                if (!(t->flags & W3D_COLL_WALL) || (t->flags & W3D_COLL_FLOOR_ONLY)) continue;   // floor-only never blocks XY
                 if (g_w3dWallSkipM2 && (t->flags & W3D_COLL_M2)) continue;   // (a spot where a doodad's box is bigger than the model)
                 int zmin = t->z[0], zmax = t->z[0], xmin = t->x[0], xmax = t->x[0], ymin = t->y[0], ymax = t->y[0];
                 for (int i = 1; i < 3; ++i) {
@@ -526,6 +552,7 @@ static inline int w3d_coll_segment_hits(const uint8_t* blob, const float a[3], c
         lastCell = c;
         for (uint32_t k = cells[c]; k < cells[c + 1]; ++k) {
             const W3dCollTri* t = &tris[index[k]];
+            if (t->flags & W3D_COLL_FLOOR_ONLY) continue;   // stage 2b: decoration does not block sight (it was absent before)
             if (skipM2 && (t->flags & W3D_COLL_M2)) continue;   // (a doodad's bounding box is bigger than what you see)
             float v[3][3];
             for (int i = 0; i < 3; ++i) {

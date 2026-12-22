@@ -94,6 +94,23 @@ inline bool mergeOffsetHit(Hit& best,bool complete,const Hit& off) {
     }
     return true;
 }
+// Stage 2b: choose between the regular-surface sweep and the floor-only (detail) sweep of the
+// same chord. Decoration never outranks a real floor within a step height underneath it; a
+// floor-only deck higher than that - or the only surface crossed - catches the fall. Diagnostics
+// from both sweeps are summed so fall verdicts still see every candidate.
+inline Hit resolveFloorOnly(const Hit& regular,const Hit& floorOnly) {
+    Hit chosen = regular;
+    if(floorOnly.found && (!regular.found || floorOnly.z > regular.z + W3D_COLL_FLOOR_ONLY_TOLERANCE))
+        chosen = floorOnly;
+    chosen.considered = regular.considered + floorOnly.considered;
+    chosen.filtered = regular.filtered + floorOnly.filtered;
+    chosen.noSpan = regular.noSpan + floorOnly.noSpan;
+    chosen.underside = regular.underside + floorOnly.underside;
+    chosen.noCrossing = regular.noCrossing + floorOnly.noCrossing;
+    chosen.lostArbitration = regular.lostArbitration + floorOnly.lostArbitration;
+    chosen.complete = regular.complete && floorOnly.complete;
+    return chosen;
+}
 // Sorted union of support intervals. A tiny gap allowance is only numerical
 // (sub-millimetre over the legal chord), not the old 0.35 yd sample spacing.
 class Coverage {
@@ -179,7 +196,7 @@ bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit,ui
             Point p[3];
             for(int k=0;k<3;++k)p[k]={h.origin[0]+tr.x[k]*W3D_COLL_XY_SCALE,
                 h.origin[1]+tr.y[k]*W3D_COLL_XY_SCALE,h.origin[2]+tr.z[k]*h.zScale};
-            visit(p[0],p[1],p[2],true);
+            visit(p[0],p[1],p[2],true,(tr.flags&W3D_COLL_FLOOR_ONLY)!=0);
         }
     }
     return true;
@@ -211,7 +228,7 @@ bool visitGround(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit)
             Point m=p(r+0.5f,c+0.5f,rr*17+9+cc),
                 u=p(r,c,rr*17+cc),v=p(r,c+1,rr*17+cc+1),
                 w=p(r+1,c+1,(rr+1)*17+cc+1),z=p(r+1,c,(rr+1)*17+cc);
-            visit(m,u,v,false);visit(m,v,w,false);visit(m,w,z,false);visit(m,z,u,false);
+            visit(m,u,v,false,false);visit(m,v,w,false,false);visit(m,w,z,false,false);visit(m,z,u,false,false);
         }
     return true;
 }

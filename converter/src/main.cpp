@@ -584,12 +584,12 @@ int main(int argc, char** argv) {
                     "          to tiles, COLL %.1f MB (largest tile %.0f KB)\n",
                     st.collSource, st.collWalkable, st.collWalls, st.m2CollModels, st.m2CollSimplified, st.m2CollPlaced, st.m2CollSource,
                     st.m2CollWalkable, st.m2CollWalls, st.collPieces, st.collBytes / 1048576.0, st.collMaxTileBytes / 1024.0);
-    if (st.caTris)   // stage 2a: what the MOPY filter drops (distinct buildings converted this run)
-        std::printf("  collision metadata audit: %zu building faces: kept %zu floors + %zu walls; dropped %zu walkable-slope "
-                    "(%zu detail-flagged) + %zu steep; %zu detail-only groups, %zu groups with dropped floors and no kept floor, "
-                    "%zu buildings warned; COLL triangles carry source metadata (inclusion unchanged)\n",
+    if (st.caTris)   // stage 2b inclusion split (distinct buildings converted this run)
+        std::printf("  collision audit: %zu building faces: regular %zu floors + %zu walls; floor-only %zu walkable-slope "
+                    "(%zu detail-flagged), dropped %zu steep; %zu detail-only groups, %zu groups whose only floors are floor-only, "
+                    "%zu buildings warned; %zu floor-only pieces baked, %zu exact duplicates removed\n",
                     st.caTris, st.caKeptFloor, st.caKeptWall, st.caDroppedFloor, st.caDroppedFloorDetail, st.caDroppedWall,
-                    st.caDetailOnlyGroups, st.caZeroKeptFloorGroups, st.caRootsWarned);
+                    st.caDetailOnlyGroups, st.caZeroKeptFloorGroups, st.caRootsWarned, st.collFloorOnlyPieces, st.collDupRemoved);
     if (st.collSource || st.m2CollSource)   // 6.14 audit: what is solid
         std::printf("  collision audit: %zu of %zu models have a collision mesh (the rest are not solid in the game either: grass, banners,\n"
                     "          flowers), %zu of them invisible walls / floors kept as stand-ins; %zu transport decks (%zu from the drawn mesh),\n"

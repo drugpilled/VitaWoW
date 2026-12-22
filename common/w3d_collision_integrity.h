@@ -62,8 +62,10 @@ inline Error collision(const uint8_t* b, size_t size, uint32_t tile) {
     if (start[0] || start[count] != h.indexCount) return Error::Grid;
     for (uint32_t c = 0; c < count; ++c)
         if (start[c] > start[c+1] || start[c+1] > h.indexCount) return Error::Grid;
-    for (uint32_t i = 0; i < h.triCount; ++i)
-        if (tri[i].flags & ~(W3D_COLL_WALL | W3D_COLL_M2)) return Error::Flags;
+    for (uint32_t i = 0; i < h.triCount; ++i) {
+        if (tri[i].flags & ~(W3D_COLL_WALL | W3D_COLL_M2 | W3D_COLL_FLOOR_ONLY)) return Error::Flags;
+        if ((tri[i].flags & W3D_COLL_FLOOR_ONLY) && (tri[i].flags & (W3D_COLL_WALL | W3D_COLL_M2))) return Error::Flags;
+    }
     // Converter appends ascending triangle IDs to each cell; enforce that
     // ordering and reject references outside the triangle's quantised bounds.
     // Two code units of tolerance cover rounding across cell seams.

@@ -3837,8 +3837,8 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
         if(done())return true;
     }
     if(objects)for(const auto& p:g_objPlaced)
-        if(!objcoll::visitFloors(p,a,b,work,&visit,[](void* ctx,terrain_sweep::Point u,terrain_sweep::Point v,terrain_sweep::Point w,bool building){
-            (*static_cast<Visit*>(ctx))(u,v,w,building);
+        if(!objcoll::visitFloors(p,a,b,work,&visit,[](void* ctx,terrain_sweep::Point u,terrain_sweep::Point v,terrain_sweep::Point w,bool building,bool floorOnly){
+            (*static_cast<Visit*>(ctx))(u,v,w,building,floorOnly);
         }))return false;
     return true;
 }
@@ -3860,7 +3860,7 @@ static bool bracketWalkRange(float x,float y,float nx,float ny,float dx,float dy
     const float lower=reference-kStepHeight;
     Coverage c;bool legacy=false;
     // Doodads and moving/unknown objects must not create synthetic support.
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){supportBand(a,b,u,v,w,lower,c);},
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool,bool){supportBand(a,b,u,v,w,lower,c);},
                          [&]{return c.covered();},false,W3D_COLL_M2)||!c.complete)return false;
     const double ex=double(b.x)-a.x,ey=double(b.y)-a.y;
     auto fraction=[&](float px,float py) {return ((double(px)-a.x)*ex+(double(py)-a.y)*ey)/(ex*ex+ey*ey);};
@@ -3906,10 +3906,15 @@ bool streamerMovingCollision(){return g_movingCollision;}
 static bool sweepTerrainAndObjects(const float from[3],const float to[3],TerrainSweepHit* hit,bool rising) {
     using namespace terrain_sweep;
     Point a{from[0],from[1],from[2]},b{to[0],to[1],to[2]};
-    Hit h;bool legacy=false;
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
-        if(rising)ascending(a,b,u,v,w,building,h);else descending(a,b,u,v,w,building,h);
+    Hit h,fo;bool legacy=false;
+    // Stage 2b: floor-only (detail) faces sweep separately and only win when no regular surface
+    // is within a step height underneath (resolveFloorOnly); rising, they are ignored entirely -
+    // decoration is never a ceiling.
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building,bool floorOnly){
+        if(rising){if(!floorOnly)ascending(a,b,u,v,w,building,h);}
+        else descending(a,b,u,v,w,building,floorOnly?fo:h);
     },[]{return false;},false,0,true,&h.filtered))return false;
+    if(!rising)h=resolveFloorOnly(h,fo);
     Point contact{a.x+(b.x-a.x)*float(h.t),a.y+(b.y-a.y)*float(h.t),h.z};
     unsigned work=0;
     for(size_t i=0;i<g_objPlaced.size();++i){
@@ -3936,12 +3941,13 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
         using namespace terrain_sweep;
         const Point a{from[0]+off[0],from[1]+off[1],from[2]};
         const Point b{to[0]+off[0],to[1]+off[1],to[2]};
-        Hit h; bool legacy=false;
+        Hit h,fo; bool legacy=false;
         // Terrain is already covered by the centre sweep. Probe collision
         // meshes only for the additional footprint samples.
-        const bool complete = visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
-                if(building) descending(a,b,u,v,w,true,h);
+        const bool complete = visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building,bool floorOnly){
+                if(building) descending(a,b,u,v,w,true,floorOnly?fo:h);
             },[]{return false;},false,0,false,&h.filtered);
+        h=resolveFloorOnly(h,fo);   // stage 2b: decoration never outranks a real floor on this chord
         // Stage 1 (#170): an incomplete offset sweep fails the whole sweep;
         // the caller holds Z (never XY) instead of falling on partial data.
         Hit merged; merged.found=hit->found; merged.building=hit->building; merged.t=hit->t; merged.z=hit->z;
@@ -3967,7 +3973,7 @@ TerrainCoverage streamerTransportSupportCorridor(float x,float y,float nx,float 
     Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
     if(deckFrom>=0 && deckTo<=1 && deckFrom<=deckTo)c.add({deckFrom,deckTo});
-    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){if(stationaryOnly)supportBand(a,b,u,v,w,lower,c);else support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
+    if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool,bool){if(stationaryOnly)supportBand(a,b,u,v,w,lower,c);else support(a,b,u,v,w,c);},[&]{return c.covered();},!stationaryOnly)||!c.complete)
         return TerrainCoverage::Unavailable;
     if(c.covered())return TerrainCoverage::Covered;
     return legacy?TerrainCoverage::Legacy:TerrainCoverage::Gap;
@@ -3983,7 +3989,7 @@ TerrainCoverage streamerWalkSupportCorridor(float x,float y,float nx,float ny,fl
     const float reference=airborne?floorReference:feet;
     Point a{x,y,upper},b{nx,ny,upper};
     Coverage c;bool legacy=false;
-    if (!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);},
+    if (!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool,bool){support(a,b,u,v,w,c);},
                           [&]{return c.covered();}) || !c.complete) return TerrainCoverage::Unavailable;
     if (c.covered()) return TerrainCoverage::Covered;
     const float length=std::hypot(nx-x,ny-y);

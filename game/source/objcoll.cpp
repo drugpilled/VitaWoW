@@ -135,7 +135,7 @@ bool collideMove(const Placed& p, float fromX, float fromY, float zFeet, float r
 }
 
 bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b, unsigned& work,
-                 void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool)) {
+                 void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool,bool)) {
     using terrain_sweep::Point;
     if(!p.coll||!std::isfinite(p.scale)||p.scale<=0||!std::isfinite(p.yaw))return false;
     if(!near(p,a.x,a.y,std::hypot(b.x-a.x,b.y-a.y)+0.1f))return true;
@@ -143,8 +143,8 @@ bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b
     toLocal(p,a.x,a.y,&la.x,&la.y);toLocal(p,b.x,b.y,&lb.x,&lb.y);
     la.z=(a.z-p.pos[2])/p.scale;lb.z=(b.z-p.pos[2])/p.scale;
     auto world=[&](Point v){Point w{};toWorld(p,v.x,v.y,&w.x,&w.y);w.z=p.pos[2]+v.z*p.scale;return w;};
-    return terrain_sweep::visitColl(p.coll,la,lb,work,[&](Point u,Point v,Point w,bool){
-        visit(context,world(u),world(v),world(w),true);
+    return terrain_sweep::visitColl(p.coll,la,lb,work,[&](Point u,Point v,Point w,bool,bool floorOnly){
+        visit(context,world(u),world(v),world(w),true,floorOnly);
     });
 }
 
@@ -166,7 +166,7 @@ bool motionSweep(const Placed& prev,const Placed& cur,terrain_sweep::Point a,ter
     // be proven clear, refuse the potentially intersecting frame.
     if(std::fabs(std::remainder(cur.yaw-prev.yaw,6.2831853f))>1e-6f||cur.scale!=prev.scale)return false;
     Hit local;
-    if(!visitColl(cur.coll,la,lb,work,[&](Point u,Point v,Point w,bool){
+    if(!visitColl(cur.coll,la,lb,work,[&](Point u,Point v,Point w,bool,bool){
         if(rising)ascending(la,lb,u,v,w,true,local);
         else descending(la,lb,u,v,w,true,local);
     }))return false;

@@ -499,6 +499,22 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (nowId == W3D_ANIM_LOAD_BOW || nowId == W3D_ANIM_LOAD_RIFLE || nowId == W3D_ANIM_LOAD_THROWN) a.loop = false;
         if (nowId == W3D_ANIM_ATTACK_BOW || nowId == W3D_ANIM_ATTACK_RIFLE) { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs * 0.6f; }
         if (aimClamp) a.loop = false;
+        // The draw sound rides the animation (Classic's $BWP pull event inside LoadBow), not the spell
+        // packets: Auto Shot's SPELL_START only arrives on activation, so a packet-triggered draw sounded
+        // once and never again. Sound once per load cycle as the pull passes LoadBow's midpoint (reach and
+        // notch first); the Attack loose ends the cycle and re-arms it for the next load. A model without
+        // LoadBow (clamped AttackBow fallback) sounds on entering the drawn clamp instead.
+        if (c.rangedStance == CastLook::Bow && !bowPullFired_) {
+            const uint32_t dur = seqAt(blob, s)->durationMs;
+            if ((nowId == W3D_ANIM_LOAD_BOW && (float)(nowMs - aimLoadStartMs_) >= (float)dur * 0.5f) ||
+                nowId == W3D_ANIM_HOLD_BOW ||   // a frame hitch skipped past the load: sound at the hold
+                (nowId == W3D_ANIM_ATTACK_BOW && aimClamp)) {
+                a.bowPull = true;
+                bowPullFired_ = true;
+            }
+        }
+    } else {
+        bowPullFired_ = false;   // loose / move / stance end: the next load sounds again
     }
     a.seq = s;
     if (s != seq_) {
@@ -848,6 +864,12 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             out.push_back(mi);
         }
         AnimChoice a = u.anim.update(blob, c, riding, nowMs);
+        if (a.bowPull && !c.dead) {
+            BowPull p;
+            p.guid = c.guid;
+            p.pos[0] = c.pos[0]; p.pos[1] = c.pos[1]; p.pos[2] = c.pos[2];
+            bowPulls_.push_back(p);
+        }
         notePlay(c, blob, a, riding);
         u.last = a;
         u.lastBlob = blob;
@@ -934,5 +956,6 @@ void CreatureView::clear() {
         for (UnitWorn& w : u.worn) releaseWorn(w);
     }
     units_.clear();
+    bowPulls_.clear();
     ready_ = 0;
 }

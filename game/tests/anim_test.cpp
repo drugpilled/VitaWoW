@@ -178,6 +178,28 @@ static void stateMachine() {
         CHECK(aim.id(u) == W3D_ANIM_ATTACK_2H, "Raptor Strike: the 2H swing, not spell hands");
         CHECK(aim.id(u, 1100) == W3D_ANIM_HOLD_BOW, "melee special: one swing only, no replay");
     }
+    {   // the draw sound rides LoadBow: once per load cycle at the pull, again after each loose, never
+        // in Hold, and not for a gun. (Packet triggers only fired on Auto Shot activation.)
+        Clock snd{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Bow; u.aiming = true;
+        int pulls = 0;
+        for (int i = 0; i < 60; ++i) pulls += snd.step(u, 50).bowPull ? 1 : 0;   // load (1 s) then hold
+        CHECK(pulls == 1, "draw sound once in the first load+hold (%d)", pulls);
+        u.aiming = false; u.castGoLook = CastLook::Bow; u.castGoMs = snd.now + 10;
+        CHECK(!snd.step(u).bowPull, "no draw sound on the loose itself");
+        pulls = 0;
+        for (int i = 0; i < 80; ++i) pulls += snd.step(u, 50).bowPull ? 1 : 0;   // attack ends, load again, hold
+        CHECK(pulls == 1, "draw sound again on the next load (%d)", pulls);
+        u.rangedStance = CastLook::Rifle;
+        pulls = 0;
+        for (int i = 0; i < 60; ++i) pulls += snd.step(u, 50).bowPull ? 1 : 0;
+        CHECK(pulls == 0, "no bow draw sound for a gun (%d)", pulls);
+        u.rangedStance = CastLook::Spell;   // auto-repeat off: no further loads, no sound
+        pulls = 0;
+        for (int i = 0; i < 60; ++i) pulls += snd.step(u, 50).bowPull ? 1 : 0;
+        CHECK(pulls == 0, "no draw sound once the stance ends (%d)", pulls);
+    }
     {   // aiming a gun loads and holds the same way; a model without Load/Hold (an NPC archer's pack) falls
         // back to AttackBow clamped at its drawn point
         Clock gun{UnitAnimator(), hum.data()};

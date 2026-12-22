@@ -28,6 +28,7 @@ bool gameUiHandleLocalCommand(const std::string& text) {
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
+#include "save_paths.h"
 
 bool g_unstuckRequest = false;   // WoWVita: the Setup's Unstuck (main.cpp reads it)
 bool g_unstuckHome = false;      // WoWVita: /unstuck home - the hearthstone at once, cooldown ignored offline (main.cpp)
@@ -775,10 +776,10 @@ GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking
 // saved when it changes. One file for each character (the file used to be shared, so a second character wiped the first one's
 // followed quests), and an empty log only counts as real once it has stayed empty for a while (a character's object is empty for
 // a moment on entering the world, on a teleport, on a switch: that used to wipe the followed quests and save the wipe).
-static const char* kWatchFileOld = "sdmc:/3ds/w3dproto/quests_followed.txt";
+static const char* kWatchFileOld = "sdmc:/3ds/w3dproto/quests_followed.txt";   // pre-saves/ shared file, read as fallback
 static std::string watchFileOf(uint64_t guid) {
     char b[96];
-    snprintf(b, sizeof b, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)guid);
+    snprintf(b, sizeof b, "sdmc:/3ds/w3dproto/saves/quests_followed_%llx.txt", (unsigned long long)guid);
     return b;
 }
 static bool readWatch(const char* path, std::string* out) {
@@ -796,6 +797,11 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
     if (!me) { watchEmptyMs_ = 0; return; }   // not in the world: nothing is learned, wiped or saved
     if (me != watchGuid_) {                   // a (different) character: its own followed quests
         watchGuid_ = me;
+        {   // saves/: adopt this character's pre-consolidation watch file from the data root
+            char legacy[96];
+            snprintf(legacy, sizeof legacy, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)me);
+            savepaths::migrateSaveFile(watchFileOf(me), legacy);
+        }
         watch_.clear();
         std::string text;
         if (readWatch(watchFileOf(me).c_str(), &text) || readWatch(kWatchFileOld, &text)) watch_.parse(text);   // (the old shared file: pruned to this log below)
@@ -1989,7 +1995,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)
-            const char* path = "sdmc:/3ds/w3dproto/offline_party.txt";
+            const char* path = "sdmc:/3ds/w3dproto/saves/offline_party.txt";
+            savepaths::ensureSaveDir();
             if (companionsFileOn()) remove(path);
             else if (FILE* f = fopen(path, "wb")) fclose(f);
             companionSent_ = companionsFileOn() ? tr("companions on - from the next time you enter the world", "союзники вкл")
@@ -2478,6 +2485,6 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
 }
 
 bool companionsFileOn() {   // WoWVita
-    if (FILE* f = fopen("sdmc:/3ds/w3dproto/offline_party.txt", "rb")) { fclose(f); return true; }
+    if (FILE* f = fopen("sdmc:/3ds/w3dproto/saves/offline_party.txt", "rb")) { fclose(f); return true; }
     return false;
 }

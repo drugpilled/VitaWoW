@@ -40,6 +40,7 @@
 #include "charsheet.hpp"
 #include "zone_banner.hpp"
 #include "pad.hpp"
+#include "save_paths.h"
 #include "pacer.hpp"
 #include "autodetail.hpp"
 #include "stick_cal.hpp"
@@ -1308,8 +1309,9 @@ int main() {
         if (!isNew) padCfg.scheme = PadScheme::Old3DS;
     }
 #endif
+    savepaths::migrateKnownSaveFiles();   // layouts/saves/settings into saves/ (one folder to back up)
     char padPath[96];
-    snprintf(padPath, sizeof padPath, "%s/pad.txt", kOutDir);
+    snprintf(padPath, sizeof padPath, "%s/pad.txt", savepaths::saveDir().c_str());
     padCfg.load(padPath);
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
@@ -1814,11 +1816,14 @@ int main() {
             // Per-character UI state is keyed by scoped identity, not name alone (#151: a same-named
             // online/offline character shared hotbars). A legacy name-only file is adopted once by
             // the first character to log in, then no longer shared.
-            barsPath = std::string(kOutDir) + "/bars_" + g_login.characterKey() + ".txt";
+            barsPath = savepaths::saveFile("bars_" + g_login.characterKey() + ".txt");
+            savepaths::migrateSaveFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterKey() + ".txt");
             migrateLegacyCharFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt");
             bars.clear();
             bars.load(barsPath.c_str());
-            compKeysPath = std::string(kOutDir) + "/companion_keys_" + g_login.characterKey() + ".txt";
+            compKeysPath = savepaths::saveFile("companion_keys_" + g_login.characterKey() + ".txt");
+            savepaths::migrateSaveFile(compKeysPath,
+                                       std::string(kOutDir) + "/companion_keys_" + g_login.characterKey() + ".txt");
             migrateLegacyCharFile(compKeysPath,
                                   std::string(kOutDir) + "/companion_keys_" + g_login.characterName() + ".txt");
             compKeys.load(compKeysPath.c_str());

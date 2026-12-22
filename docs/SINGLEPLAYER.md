@@ -95,7 +95,7 @@ Completed quest history, bound hearthstone and discovered flight paths are not a
 
 ## Saves and development status
 
-Offline progression is stored locally. Back up `ux0:data/wowvita/offline/` before updating or replacing data.
+Offline progression is stored locally. Back up `ux0:data/wowvita/saves/` before updating or replacing data — it holds the offline saves, hotbar layouts and settings in one folder.
 
 This guide describes features present in the current source, not a promise that every feature has passed physical Vita testing. Named quest-companion recruitment, simulated independent players roaming the world, and expanded mercenary dialogue are not advertised as available features. They remain separate development work.
 

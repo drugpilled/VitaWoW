@@ -42,7 +42,7 @@ The first time you visit a place, the game compiles shaders and caches them in `
 
 ## Updating an existing installation
 
-Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `offline/` subfolder, before updating.
+Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `saves/` subfolder (hotbar layouts, offline saves and settings, all in one place), before updating.
 
 You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the updated output into the existing data folder, replacing converted files while preserving your saves and settings. Regenerate optional horizon meshes and city visibility lists if you use them.
 

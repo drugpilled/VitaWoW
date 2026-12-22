@@ -6,6 +6,7 @@
 #include <memory>
 #include "offline_server.hpp"
 #include "offline_options.hpp"
+#include "save_paths.h"
 
 #include <algorithm>
 #include <tuple>
@@ -852,7 +853,8 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
 }
 
 int OfflineSession::importExports(std::vector<std::string>* names) {
-    const std::string dir = "sdmc:/3ds/w3dproto/export/";
+    savepaths::migrateKnownSaveFiles();   // adopt pre-saves/ exports (index + listed .wchar files)
+    const std::string dir = "sdmc:/3ds/w3dproto/saves/export/";
     std::string idx;
     if (FILE* r = fopen((dir + "index.txt").c_str(), "rb")) {
         char buf[512];

@@ -1,6 +1,8 @@
 // offline_options.cpp — WoWVita: the single-player realm's rules (Settings > Realm, offline_realm.conf).
 #include "offline_options.hpp"
 
+#include "save_paths.h"
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -123,6 +125,7 @@ void realmResetDefaults() {
 }
 
 bool realmLoad(const char* path) {
+    if (path == kRealmConfPath) savepaths::migrateKnownSaveFiles();   // adopt pre-saves/ realm rules + switch files
     realmResetDefaults();
     g_legacyCompanionAutoGear = true;
     FILE* f = std::fopen(path, "rb");
@@ -170,6 +173,7 @@ bool realmLoad(const char* path) {
 }
 
 bool realmSave(const char* path) {
+    if (path == kRealmConfPath) savepaths::ensureSaveDir();
     FILE* f = std::fopen(path, "wb");
     if (!f) return false;
     std::fputs("# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"

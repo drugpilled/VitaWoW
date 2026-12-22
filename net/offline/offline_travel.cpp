@@ -120,18 +120,70 @@ void World::trackMasks(uint32_t* creatures, uint32_t* resources) const {
         }
 }
 
-uint32_t World::mountDisplay() const {
-    if (!player_ || !data_) return 0;
-    if (flightActive_) return flightMount_;
-    const UnitSpellState* st = spellStateIf(*player_);
+uint32_t World::mountDisplayOf(const Entity& e) const {
+    if (!data_) return 0;
+    const UnitSpellState* st = spellStateIf(e);
     if (!st) return 0;
     for (int i = 0; i < st->auraCount; ++i)
         for (int k = 0; k < 3; ++k)
-            if (st->auras[i].type[k] == kAuraMounted) {
+            if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == kAuraMounted) {
                 auto it = data_->mountDisplays.find((uint32_t)st->auras[i].misc[k]);
                 if (it != data_->mountDisplays.end()) return it->second;
             }
     return 0;
+}
+
+uint32_t World::mountDisplay() const {
+    if (!player_ || !data_) return 0;
+    if (flightActive_) return flightMount_;
+    return mountDisplayOf(*player_);
+}
+
+// The basic racial mount of each 1.12 race (the same table the .dbg mount command uses).
+// A race without one (or an unknown race) returns 0: that companion simply stays on foot.
+uint32_t World::racialMountSpell(uint8_t race) {
+    switch (race) {
+        case 1: return 458;    // Human: Brown Horse
+        case 2: return 580;    // Orc: Timber Wolf
+        case 3: return 6899;   // Dwarf: Gray Ram
+        case 4: return 8394;   // Night Elf: Striped Nightsaber
+        case 5: return 8980;   // Undead: Skeletal Horse
+        case 6: return 18990;  // Tauren: Kodo
+        case 7: return 10793;  // Gnome: Mechanostrider
+        case 8: return 8395;   // Troll: Raptor
+        default: return 0;
+    }
+}
+
+// #145: when the player rides, companions summon their own race's mount; when the player
+// dismounts (or the companion enters combat), they come down too. Reconciled every bot tick,
+// so hiring/summoning/map transfer while the player is already mounted all settle by themselves:
+// a fresh companion has no mount aura and summons one, a transferred one keeps its aura.
+void World::syncCompanionMount(Entity& bot, uint32_t nowMs) {
+    if (!bot.bot || !data_ || !useSpellEngine()) return;
+    const bool mounted = entityMounted(bot);
+    // A taxi flight is not riding: companions stay on the ground (they rejoin at the landing).
+    const bool playerRiding = player_ && player_->alive() && !flightActive_ && entityMounted(*player_);
+    const bool combat = bot.victim != 0 || inCombatWith(bot);
+    if (!bot.alive() || combat || !playerRiding || bot.tacticalMode == 2 || bot.tacticalMode == 3) {
+        if (mounted) dismount(bot, nowMs);
+        return;
+    }
+    if (mounted || busyCasting(bot) || nowMs < bot.companionMountRetryMs) return;
+    if (companionSitting(bot)) companionStand(bot);   // eating/drinking: up and ride
+    if (disallowedMountForm(formOf(bot))) {           // bear/cat/moonkin: the rotation leaves the form out of combat
+        bot.companionMountRetryMs = nowMs + 3000;
+        return;
+    }
+    const uint32_t spell = racialMountSpell(profileOf(bot).race);
+    if (!spell || !data_->spellInfo(spell)) {         // no racial mount in this pack: stay on foot, don't retry often
+        bot.companionMountRetryMs = nowMs + 30000;
+        return;
+    }
+    // The ordinary cast path: its cast time, not-in-combat and shapeshift rules all apply.
+    // A refusal (form, silence, ...) is retried on a slow cadence, never spammed.
+    bot.companionMountRetryMs = nowMs + 3000;
+    if (castSpell(bot, spell, bot.guid, nullptr, nowMs, false, 0) == 0) bot.moving = false;
 }
 
 uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* npc, uint32_t nowMs) {

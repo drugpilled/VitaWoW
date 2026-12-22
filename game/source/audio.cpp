@@ -429,6 +429,39 @@ void play(const char* event) {
     ndspChnWaveBufAdd(ch, &w);
 }
 
+// Issue #148: play() at a world position. Same sfx channels; the mix comes from the listener spatializer
+// (full within 8 yd, silent past 45 yd - estimates for a weapon sound, to validate on device).
+void playEventAt(const char* event, float x, float y, float z, float gain) {
+    (void)z;
+    if (!g_ok || g_sfxVol <= 0) return;
+    float l = 0, r = 0;
+    if (!snd::spatialize(x, y, g_lx, g_ly, g_lyaw, 8.0f, 45.0f, &l, &r)) return;
+    const snd::Clip* c = g_sfx.pick(event);
+    if (!c) return;
+    static ndspWaveBuf wb[kSfxChN];
+    int ch = -1;
+    for (int k = 0; k < kSfxChN - kSfxCh0 && ch < 0; ++k) {
+        int cand = kSfxCh0 + (g_nextSfx - kSfxCh0 + k) % (kSfxChN - kSfxCh0);
+        if (!ndspChnIsPlaying(cand)) ch = cand;
+    }
+    if (ch < 0) ch = g_nextSfx;
+    g_nextSfx = kSfxCh0 + (ch - kSfxCh0 + 1) % (kSfxChN - kSfxCh0);
+    ndspChnWaveBufClear(ch);
+    ndspChnReset(ch);
+    ndspChnSetInterp(ch, NDSP_INTERP_LINEAR);
+    ndspChnSetRate(ch, (float)c->rate);
+    ndspChnSetFormat(ch, NDSP_FORMAT_MONO_PCM16);
+    float mix[12] = {};
+    mix[0] = g_sfxVol * c->volume * gain * l;
+    mix[1] = g_sfxVol * c->volume * gain * r;
+    ndspChnSetMix(ch, mix);
+    ndspWaveBuf& w = wb[ch];
+    memset(&w, 0, sizeof w);
+    w.data_vaddr = c->pcm;
+    w.nsamples = c->samples;
+    ndspChnWaveBufAdd(ch, &w);
+}
+
 void setVolumes(int music, int sfx, int ambience) {
     if (!g_ok) return;
     LightLock_Lock(&g_lock);

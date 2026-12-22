@@ -14,6 +14,7 @@ constexpr uint32_t kAggroRepeatMs = 15000;
 
 void SoundWorld::reset() {
     units_.clear();
+    bowCycles_.clear();
     havePos_ = false;
     stepDist_ = 0;
 }
@@ -78,6 +79,23 @@ void SoundWorld::at(const GameSession& g, uint64_t guid, uint32_t sound, const c
     if (o && o->hasPos) {
         float p[3];
         o->positionAt(now_, p, nullptr);   // along its spline when it walks
+        r.x = p[0];
+        r.y = p[1];
+        r.z = p[2];
+    }
+    r.self = guid == g.selfGuid() || !o;
+    out.push_back(r);
+}
+
+void SoundWorld::eventAt(const GameSession& g, uint64_t guid, const char* event, const char* what, std::vector<SoundReq>& out) {
+    if (!event) return;
+    const WorldObject* o = g.objects.find(guid);
+    SoundReq r;
+    r.event = event;
+    r.what = what;
+    if (o && o->hasPos) {
+        float p[3];
+        o->positionAt(now_, p, nullptr);
         r.x = p[0];
         r.y = p[1];
         r.z = p[2];
@@ -175,6 +193,11 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
             case GameSession::WorldSound::SpellStart: {
                 const snd::SpellSounds* ss = tables_.spell(w.spell);
                 if (ss && w.castMs) at(g, w.src, ss->precast, "precast", out, w.src | 1, w.castMs);
+                // Issue #148: aiming a bow shot draws the string now.
+                if (src) {
+                    const char* shot = shotEvent(g, *src, w.spell);
+                    if (shot && std::strcmp(shot, "shoot_bow") == 0) eventAt(g, w.src, "shoot_bow_draw", "bowdraw", out);
+                }
                 break;
             }
             case GameSession::WorldSound::SpellGo: {
@@ -186,14 +209,23 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                 // 6.39: our own spell without a sound of its own (this client's data gave none) still goes off with a built-in one
                 const bool mine = w.src == me && me != 0;
                 const bool noData = !ss || (!ss->cast && !ss->missile && !ss->impact);
-                if (mine && src) {   // 7.03: our shot: the weapon's sound (a wand only when its spell has none of its own)
+                if (src) {   // 7.03 + #148: a shot's weapon sound, ours centred, anyone else's positional
+                             // (a wand only when its spell has none of its own)
                     const char* shot = shotEvent(g, *src, w.spell);
                     if (shot && (noData || std::strcmp(shot, "shoot_wand") != 0)) {
-                        SoundReq r;
-                        r.event = shot;
-                        r.self = true;
-                        r.what = "shot";
-                        out.push_back(r);
+                        eventAt(g, w.src, shot, "shot", out);
+                        if (std::strcmp(shot, "shoot_bow") == 0) {
+                            // #148: schedule the next draw from this shooter's shot interval (Auto Shot has
+                            // no cast start). A stale pending draw is dropped; the estimate is clamped.
+                            BowCycle& bc = bowCycles_[w.src];
+                            bc.drawAtMs = 0;
+                            if (bc.lastGoMs) {
+                                const uint32_t interval = nowMs - bc.lastGoMs;
+                                if (interval >= 800 && interval <= 4500)
+                                    bc.drawAtMs = nowMs + interval - 600;
+                            }
+                            bc.lastGoMs = nowMs;
+                        }
                         if (noData) break;   // (no placeholder blip for it)
                     }
                 }
@@ -234,6 +266,17 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
         }
     }
     g.worldSounds.clear();
+
+    // Issue #148: bow draws scheduled from the previous shot interval come due.
+    for (auto& [guid, bc] : bowCycles_) {
+        if (!bc.drawAtMs || nowMs < bc.drawAtMs) continue;
+        bc.drawAtMs = 0;
+        const WorldObject* o = g.objects.find(guid);
+        if (o && o->hasPos && !o->dead()) eventAt(g, guid, "shoot_bow_draw", "bowdraw", out);
+    }
+    if (bowCycles_.size() > 64)
+        for (auto it = bowCycles_.begin(); it != bowCycles_.end();)
+            it = nowMs - it->second.lastGoMs > 30000 ? bowCycles_.erase(it) : std::next(it);
 
     // ---- deaths and aggro of the units around
     for (const auto& [guid, o] : g.objects.all()) {

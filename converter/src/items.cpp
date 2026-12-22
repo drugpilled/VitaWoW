@@ -567,9 +567,26 @@ bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvS
                 m2 = findModel(weaponName, "Shield");
                 if (!m2.empty()) tex = findTexture(weaponTex, "Shield");
             }
+            // Issue #148: a quiver / ammo pouch display. Which ObjectComponents directory holds its model is
+            // unverified (no game data here): try the plausible names after Weapon/Shield, so a display whose
+            // model lives in one of them is packed instead of dropped. A miss is harmless (no entry, as before).
+            if (m2.empty()) {
+                for (const char* dir : {"Quiver", "AmmoPouch", "Pouch", "Ammo"}) {
+                    m2 = findModel(weaponName, dir);
+                    if (!m2.empty()) { tex = findTexture(weaponTex, dir); break; }
+                }
+            }
             if (!m2.empty()) {
                 d.model[0] = addItemModel(pack, data, m2, tex, o, st);
                 any |= d.model[0] != 0;
+                // Issue #148: a bow (model names carry the type: Bow_..., Crossbow_...; the display row alone does
+                // not say the inventory type) also gets its drawn pose in model[1], unused for ranged displays.
+                // The name heuristic is unverified against real data; a bow named otherwise just keeps the old
+                // static model, and a non-bow with "bow" in its name only wastes one extra MODL if it animates.
+                std::string lowerName = weaponName;
+                for (char& ch : lowerName) ch = (char)std::tolower((unsigned char)ch);
+                if (d.model[0] && lowerName.find("bow") != std::string::npos)
+                    d.model[1] = addItemModelDrawn(pack, data, m2, tex, o, st);
             } else {
                 // shoulders: left and right models, never racial in vanilla (the Human male one is the fallback)
                 for (int side = 0; side < 2; ++side) {

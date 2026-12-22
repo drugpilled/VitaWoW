@@ -133,7 +133,7 @@ Please [open an issue](../../issues/new/choose) and keep **bug reports and featu
 
 For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. State whether your game data is stored on SD2Vita (yes or no). Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
 
-For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate.
+For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate. Please make feature requests as either "QOL" or "Parity"
 
 Do not attach or link Blizzard game files.
 

@@ -35,7 +35,7 @@ bool collideMove(const Placed& p, float fromX, float fromY, float zFeet, float r
 // Visit exact collision triangles in the current world pose, including a
 // rotated/scaled platform. The caller shares the bounded work counter.
 bool visitFloors(const Placed& p, terrain_sweep::Point a, terrain_sweep::Point b, unsigned& work,
-                 void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool));
+                 void* context, void(*visit)(void*,terrain_sweep::Point,terrain_sweep::Point,terrain_sweep::Point,bool,bool));
 // Sweep in relative object space between authoritative frame poses. Pure
 // translation is exact. Rotation/scale changes with a possible contact
 // conservatively return incomplete, rather than claim an unchecked crossing.

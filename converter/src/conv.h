@@ -387,9 +387,10 @@ struct ConvStats {
     std::vector<FarObjSrc> farObjs;
     size_t farObjects = 0, farShellsOut = 0, farShellTris = 0, farObjBytes = 0;
     size_t collSource = 0, collWalkable = 0, collWalls = 0, collPieces = 0, collBytes = 0, collMaxTileBytes = 0;
-    // Floor-collision stage 2a audit (distinct WMO roots, counted once at load): what the MOPY inclusion
-    // filter keeps vs what a floor-permissive bake would add. Dropped = not collidable under the current
-    // union (0x08 || (0x20 && !0x04)); floor candidate = walkable slope (|normal.z| >= cos 50 degrees).
+    size_t collFloorOnly = 0, collFloorOnlyPieces = 0, collDupRemoved = 0;   // stage 2b
+    // Floor-collision audit (distinct WMO roots, counted once at load). Stage 2b: walkable-slope faces
+    // outside the wall union (0x08 || (0x20 && !0x04)) now bake as floor-only instead of dropping;
+    // caDroppedFloor counts those floor-only faces, caDroppedWall the steep faces still dropped.
     size_t caTris = 0, caKeptFloor = 0, caKeptWall = 0, caDroppedFloor = 0, caDroppedFloorDetail = 0,
            caDroppedWall = 0, caCollisionOnly = 0, caDroppedFloorCollisionOnly = 0, caBspKept = 0,
            caBspDroppedFloor = 0, caGroups = 0, caGroupsNoMobr = 0, caDetailOnlyGroups = 0,

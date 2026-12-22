@@ -66,19 +66,20 @@ int main(int argc, char** argv) {
     }
     std::printf("FLOORS: %s (%d checks, %d failed)\n", bad ? "FAIL" : "PASS", n, bad);
 
-    // Stage 2a metadata: every COLL entry carries the sidecar; the stairs ramp (F_COLLISION, material 0xFF,
-    // MOBR-referenced) must show up as collision-only + BSP, and no kept triangle is detail-flagged (the
-    // carpet is still dropped: inclusion unchanged).
+    // Stage 2a/2b metadata: every COLL entry carries the sidecar; the stairs ramp (F_COLLISION, material
+    // 0xFF, MOBR-referenced) must show up as collision-only + BSP, and the detail carpet now bakes as
+    // floor-only triangles (detail metadata present, FLOOR_ONLY flag set) while the walk expectations
+    // above still land on the platform under it.
     {
         W3dCollMetaCounts tot{};
         for (auto& [id, blob] : coll) {
             W3dCollMetaCounts c = w3d_coll_meta_counts(blob);
             tot.tris += c.tris; tot.withMeta += c.withMeta; tot.detail += c.detail;
-            tot.collisionOnly += c.collisionOnly; tot.bsp += c.bsp; tot.interior += c.interior; tot.exterior += c.exterior;
+            tot.collisionOnly += c.collisionOnly; tot.bsp += c.bsp; tot.interior += c.interior; tot.exterior += c.exterior; tot.floorOnly += c.floorOnly;
         }
-        bool ok = tot.withMeta > 0 && tot.collisionOnly > 0 && tot.bsp > 0 && tot.detail == 0 && tot.interior > 0;
-        std::printf("META: %s (%u tris, %u with metadata, %u collision-only, %u BSP, %u interior, %u detail)\n",
-                    ok ? "PASS" : "FAIL", tot.tris, tot.withMeta, tot.collisionOnly, tot.bsp, tot.interior, tot.detail);
+        bool ok = tot.withMeta > 0 && tot.collisionOnly > 0 && tot.bsp > 0 && tot.detail > 0 && tot.floorOnly > 0 && tot.interior > 0;
+        std::printf("META: %s (%u tris, %u with metadata, %u collision-only, %u BSP, %u interior, %u detail, %u floor-only)\n",
+                    ok ? "PASS" : "FAIL", tot.tris, tot.withMeta, tot.collisionOnly, tot.bsp, tot.interior, tot.detail, tot.floorOnly);
         bad += !ok; ++n;
     }
 

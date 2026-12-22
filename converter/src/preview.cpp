@@ -386,7 +386,10 @@ static int previewCollision(const std::vector<uint8_t>& b, const W3dEntry& e, co
             float P[3][2];
             for (int k = 0; k < 3; ++k) toImg(t[i].x[k] * S, t[i].y[k] * S, P[k]);
             if (!wall) {
+                // blue = regular floors, teal = floor-only detail floors (stage 2b)
+                const bool fo = (t[i].flags & W3D_COLL_FLOOR_ONLY) != 0;
                 uint8_t col[3][3] = {{60, 110, 220}, {60, 110, 220}, {60, 110, 220}};
+                if (fo) for (auto& c : col) { c[0] = 40; c[1] = 200; c[2] = 190; }
                 cv.tri(P, col, 0.5f);
             } else {
                 ++walls;
@@ -398,7 +401,7 @@ static int previewCollision(const std::vector<uint8_t>& b, const W3dEntry& e, co
     char name[512];
     std::snprintf(name, sizeof name, "%s/coll_%u_%u.png", outDir.c_str(), h.tileX, h.tileY);
     stbi_write_png(name, cv.W, cv.H, 3, cv.rgb.data(), cv.W * 3);
-    std::printf("wrote %s: %u triangles, %u walls (red = buildings, orange = doodads, blue = floors)\n", name,
+    std::printf("wrote %s: %u triangles, %u walls (red = buildings, orange = doodads, blue = floors, teal = floor-only)\n", name,
                 h.triCount, walls);
     return 0;
 }

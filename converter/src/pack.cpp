@@ -650,9 +650,9 @@ int printPackInfo(const std::string& path) {
                 fromM2 += (ct[k].flags & W3D_COLL_M2) != 0;
             }
             const W3dCollMetaCounts mc = w3d_coll_meta_counts(p);
-            std::printf("  floors+walls %u_%u: %u triangles (%u walls, %u from doodads), grid %u, %u cell refs, "
+            std::printf("  floors+walls %u_%u: %u triangles (%u walls, %u floor-only, %u from doodads), grid %u, %u cell refs, "
                         "source metadata on %u (%u collision-only, %u BSP, %u interior)\n", c.tileX,
-                        c.tileY, c.triCount, walls, fromM2, c.gridN, c.indexCount,
+                        c.tileY, c.triCount, walls, mc.floorOnly, fromM2, c.gridN, c.indexCount,
                         mc.withMeta, mc.collisionOnly, mc.bsp, mc.interior);
         } else if (e[i].type == W3D_ENTRY_CREATURE) {
             W3dCreatureHeader c; std::memcpy(&c, p, sizeof c);

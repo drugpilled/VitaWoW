@@ -295,7 +295,7 @@ TestResult runSelfTest(Report report) {
             Point b=alongX?Point{seam+0.15f,-100,1}:Point{-100,seam+0.15f,1};
             auto covered=[&](const std::vector<uint8_t>& right) {
                 Coverage c; unsigned work=0;
-                auto visit=[&](Point u,Point v,Point w,bool){support(a,b,u,v,w,c);};
+                auto visit=[&](Point u,Point v,Point w,bool,bool){support(a,b,u,v,w,c);};
                 return visitGround(aTile.data(),a,b,work,visit)&&visitGround(right.data(),a,b,work,visit)&&c.covered();
             };
             if (!covered(bTile)) ++blocked;
@@ -410,6 +410,87 @@ TestResult runSelfTest(Report report) {
         {
             Hit ceil; ascending({0,0,0},{0,0,3},{-1,-1,2.2f},{1,-1,2.2f},{1,1,2.2f},true,ceil);
             check("low ceiling stops rise at doorway", ceil.found && std::fabs(ceil.z-2.2f)<1e-4);
+        }
+    }
+    {   // Stage 2b: floor-only (detail) faces catch falls, never outrank real floors, never block XY.
+        using namespace terrain_sweep;
+        auto quadHit=[&](float deckZ,float realZ,bool haveReal){
+            Hit reg,fo;
+            descending({0,0,30},{0,0,0},{-2,-2,deckZ},{2,-2,deckZ},{2,2,deckZ},true,fo);
+            descending({0,0,30},{0,0,0},{-2,-2,deckZ},{2,2,deckZ},{-2,2,deckZ},true,fo);
+            if(haveReal){
+                descending({0,0,30},{0,0,0},{-2,-2,realZ},{2,-2,realZ},{2,2,realZ},true,reg);
+                descending({0,0,30},{0,0,0},{-2,-2,realZ},{2,2,realZ},{-2,2,realZ},true,reg);
+            }
+            return resolveFloorOnly(reg,fo);
+        };
+        check("detail bridge deck catches fall with no regular floor under it",
+              quadHit(10,0,false).found && quadHit(10,0,false).z==10);
+        check("carpet over real floor: real floor wins the fall",
+              quadHit(10.2f,10,true).found && quadHit(10.2f,10,true).z==10);
+        check("detail deck a step above real floor still yields to it",
+              quadHit(11.4f,10,true).z==10);
+        check("detail deck well above real floor is a storey and catches",
+              quadHit(14,10,true).z==14);
+        check("detail face under real floor never wins",
+              quadHit(9,10,true).z==10);
+        // Endpoint query on a synthetic COLL blob: regular floor z=10, carpet z=10.2,
+        // detail deck z=20 (same XY), detail ceiling face z=25.
+        std::vector<uint8_t> blob;
+        {
+            W3dCollHeader h{}; h.tileX=h.tileY=31; h.origin[2]=0; h.zScale=0.01f; h.gridN=1;
+            auto tri=[&](float z,uint16_t flags){
+                W3dCollTri t{}; const int16_t qz=int16_t(z/0.01f);
+                t.x[0]=0;t.y[0]=0;t.x[1]=2000;t.y[1]=0;t.x[2]=2000;t.y[2]=2000;
+                t.z[0]=t.z[1]=t.z[2]=qz; t.flags=flags; return t;
+            };
+            W3dCollTri tris[4]={tri(10,0),tri(10.2f,W3D_COLL_FLOOR_ONLY),
+                                tri(20,W3D_COLL_FLOOR_ONLY),tri(25,W3D_COLL_FLOOR_ONLY)};
+            uint32_t starts[2]={0,4}, ix[4]={0,1,2,3};
+            h.triCount=4; h.indexCount=4;
+            blob.resize(sizeof h);
+            auto append=[&](const void* p,size_t n){
+                while(blob.size()%4)blob.push_back(0);
+                uint32_t off=uint32_t(blob.size());
+                const auto* b=static_cast<const uint8_t*>(p);
+                blob.insert(blob.end(),b,b+n); return off;
+            };
+            h.offCells=append(starts,sizeof starts);
+            h.offIndex=append(ix,sizeof ix);
+            h.offTris=append(tris,sizeof tris);
+            std::memcpy(blob.data(),&h,sizeof h);
+        }
+        const float px=1000*W3D_COLL_XY_SCALE, py=500*W3D_COLL_XY_SCALE;
+        float below=0,above=0;
+        check("endpoint: carpet does not outrank real floor",
+              (w3d_coll_query(blob.data(),px,py,11,&below,&above)&1) && std::fabs(below-10)<0.01f);
+        below=above=0;
+        check("endpoint: detail deck supports when it is the surface at the feet",
+              (w3d_coll_query(blob.data(),px,py,21,&below,&above)&1) && std::fabs(below-20)<0.01f);
+        below=above=0;
+        const int f=w3d_coll_query(blob.data(),px,py,5,&below,&above);
+        check("endpoint: overhead detail never reported above (no snap-up, no ceiling)",
+              (f&2) && std::fabs(above-10)<0.01f);
+        float ceil=0;
+        check("ceiling query ignores detail faces",
+              w3d_ceiling_above(blob.data(),px,py,21,&ceil)==0);
+        // Anti-invisible-wall: a floor-only face flagged (wrongly) as a wall still cannot block XY,
+        // and an ordinary floor-only deck across the path does not stop a walk under/over it.
+        {
+            std::vector<uint8_t> wb=blob;
+            auto* tris=reinterpret_cast<W3dCollTri*>(wb.data()+reinterpret_cast<W3dCollHeader*>(wb.data())->offTris);
+            tris[1].flags=uint16_t(W3D_COLL_WALL|W3D_COLL_FLOOR_ONLY);
+            const uint8_t* colls[1]={wb.data()};
+            float tx=px+2,ty=py;
+            check("floor-only face never blocks horizontal movement",
+                  !w3d_collide_move(colls,1,px-2,py,10,&tx,&ty,0.35f) && tx==px+2);
+        }
+        // Drift-under a detail deck still never teleports up (underside rejection applies to both tiers).
+        {
+            Hit fo;
+            descending({-3,0,19},{3,0,15},{0,-2,20},{2,-2,20},{2,2,20},true,fo);
+            descending({-3,0,19},{3,0,15},{0,-2,20},{2,2,20},{0,2,20},true,fo);
+            check("drift-under detail deck rejected", !resolveFloorOnly(Hit{},fo).found);
         }
     }
     alignas(128) uint8_t reserveBacking[1024]{};

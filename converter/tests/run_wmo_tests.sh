@@ -4,7 +4,7 @@
 #      doodad sets with quaternions, one group with reversed winding) + BLP texture
 #   2. w3dconv over the region, --dump-placements; check_wmo_dump.py compares positions/rotations/scales
 #      with the maths done independently in Python; check_pack_models.py checks indices and winding in the pack
-#   3. coll_test: floor heights (ramp across a tile border, two floors, a detail face that must not count),
+#   3. coll_test: floor heights (ramp across a tile border, two floors, a detail carpet that must not outrank the platform),
 #      walls (hut with a door, M2 fence with collision, fence across a tile border, jump over it),
 #      random walks checked independently by check_walls.py
 #   4. w3dpreview draws the buildings into region.png
@@ -19,14 +19,14 @@ grep -q "4 duplicate placements skipped" "$OUT/conv.log"   # house, stairs, lamp
 grep -q "1 WMO submeshes flipped" "$OUT/conv.log"
 grep -q "2 models with" "$OUT/conv.log" && grep -q "collision (0 simplified)" "$OUT/conv.log"   # 6.18b: no limit on doodad collision triangles any more (the fence keeps all 432); the invisible wall
 grep -q "1 of them invisible walls" "$OUT/conv.log"   # 6.14: no drawn batch, still solid
-# stage 2a: the quick audit finds the detail-only bridge (4 dropped walkable-slope faces) + stairs carpet (2),
+# stage 2b: the quick audit finds the detail-only bridge (4 floor-only walkable-slope faces) + stairs carpet (2),
 # and the normal run reports the same counts for the buildings it converted (bridge is unplaced: carpet only)
 "$B/w3dconv" --data "$OUT/Data" --audit-collision | tee "$OUT/audit.log" | grep -E "collision audit|COLLISION"
-grep -q "dropped 6 walkable-slope (6 detail-flagged" "$OUT/audit.log"
+grep -q "floor-only 6 walkable-slope (6 detail-flagged" "$OUT/audit.log"
 grep -q "1 detail-only" "$OUT/audit.log"
 grep -q "0x24=6" "$OUT/audit.log"
-"$B/w3dconv" --data "$OUT/Data" --audit-collision bridge | grep -q "dropped 4 walkable-slope"
-grep -q "collision metadata audit: .* dropped 2 walkable-slope (2 detail-flagged)" "$OUT/conv.log"
+"$B/w3dconv" --data "$OUT/Data" --audit-collision bridge | grep -q "floor-only 4 walkable-slope"
+grep -q "collision audit: .* floor-only 2 walkable-slope (2 detail-flagged)" "$OUT/conv.log"
 python3 "$T/check_wmo_dump.py" "$OUT/dump.txt" "$OUT/expect.json"
 python3 "$T/check_pack_models.py" "$OUT/wmo.w3dp"
 "$B/w3dconv" --info "$OUT/wmo.w3dp" | grep -E "floors|^OK"

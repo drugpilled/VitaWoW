@@ -477,7 +477,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
                             oneSeq_ < 0 && !moving && !riding && s >= 0 && seqAt(blob, s);
     bool aimClamp = false;
     float aimClampMs = 0;
-    if (moving || !c.aiming) aimLoaded_ = false;
+    if (moving || !c.aiming) { aimLoaded_ = false; aimRate_ = 1.0f; }
     if (aimingShot) {
         if (aimLoaded_) {   // idleSeq names Load first; this aim already loaded, so stay at full draw
             const int hold = shotSeq(blob, {c.rangedStance == CastLook::Bow ? W3D_ANIM_HOLD_BOW : W3D_ANIM_HOLD_RIFLE});
@@ -485,8 +485,18 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         }
         const uint16_t id = seqAt(blob, s)->animId;
         const bool load = id == W3D_ANIM_LOAD_BOW || id == W3D_ANIM_LOAD_RIFLE;
-        if (load && s != seq_) aimLoadStartMs_ = nowMs;
-        if (load && s == seq_ && nowMs - aimLoadStartMs_ >= seqAt(blob, s)->durationMs) {
+        if (load && s != seq_) {
+            aimLoadStartMs_ = nowMs;
+            // A cast shorter than the Load sequence (Auto Shot's 0.5 s wind-up, if the model's Load runs
+            // longer) must not truncate the reach/notch/pull at the loose: play the whole Load faster so it
+            // completes inside the cast. A longer cast (Aimed Shot) keeps natural speed, then Hold.
+            const uint32_t dur = seqAt(blob, s)->durationMs;
+            aimRate_ = c.aimRemainMs && dur > c.aimRemainMs
+                           ? std::min(3.0f, (float)dur / (float)c.aimRemainMs)
+                           : 1.0f;
+        }
+        if (load) a.rate = aimRate_;
+        if (load && s == seq_ && (float)(nowMs - aimLoadStartMs_) * aimRate_ >= (float)seqAt(blob, s)->durationMs) {
             aimLoaded_ = true;
             const int hold = shotSeq(blob, {c.rangedStance == CastLook::Bow ? W3D_ANIM_HOLD_BOW : W3D_ANIM_HOLD_RIFLE});
             if (hold >= 0) s = hold;   // drawn: hold it (the clock resets on the sequence change below)

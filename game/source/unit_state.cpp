@@ -196,6 +196,9 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
         const CastState cs = g.castOf(o.guid, nowMs);
         const bool aiming = cs.active && rangedSpell(g, cs.spell) && (c.casting == 1 || c.casting == 2);
         c.aiming = aiming;   // #148: the bow string is held drawn while aiming
+        // How much of the cast is left, so the animator can fit LoadBow/LoadRifle into a short wind-up
+        // (Auto Shot's 0.5 s) instead of truncating the reach at the loose.
+        c.aimRemainMs = aiming && cs.durMs && nowMs - cs.startMs < cs.durMs ? cs.durMs - (nowMs - cs.startMs) : 0;
         if (!goRanged && meleeSpell(g, o.castGoSpell)) c.castGoLook = CastLook::Melee;
         if (goRanged || aiming) {
             const CastLook look = rangedLook(g, o);

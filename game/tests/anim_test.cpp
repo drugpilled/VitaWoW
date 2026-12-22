@@ -190,6 +190,30 @@ static void stateMachine() {
         fb.step(u, 2000);
         CHECK(fb.a.timeMs() <= 600.0f, "no Load/Hold: held at the drawn point (%f)", fb.a.timeMs());
     }
+    {   // Load timing vs cast length (all fixture sequences are 1000 ms): a cast shorter than Load
+        // (Auto Shot's 0.5 s wind-up) speeds the whole reach/notch/pull to finish inside it; a longer
+        // cast (Aimed Shot) plays Load at natural speed, then Hold; unknown remaining time: natural.
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Bow; u.aiming = true;
+        Clock fast{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 500;
+        AnimChoice ch = fast.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 2.0f,
+              "short cast: Load sped up to fit (rate %f)", ch.rate);
+        CHECK(fast.id(u, 500) == W3D_ANIM_HOLD_BOW, "short cast: Load complete at the loose, not truncated");
+        Clock slow{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 3000;
+        ch = slow.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 1.0f,
+              "long cast: Load at natural speed (rate %f)", ch.rate);
+        CHECK(slow.id(u, 500) == W3D_ANIM_LOAD_BOW, "long cast: still loading halfway");
+        CHECK(slow.id(u, 600) == W3D_ANIM_HOLD_BOW, "long cast: Hold after the full Load");
+        Clock unknown{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 0;
+        ch = unknown.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 1.0f,
+              "unknown cast length: Load at natural speed (rate %f)", ch.rate);
+    }
     c.rangedStance = CastLook::Thrown;
     CHECK(k.id(c) == W3D_ANIM_READY_THROWN, "a throwing weapon ready");
     c.rangedStance = CastLook::Spell;

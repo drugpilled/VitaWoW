@@ -1,4 +1,5 @@
 // offline_bots.cpp — Party Director + deterministic Utility AI (teacher) + neural policy arbitration.
+#include "companion_formation.hpp"
 #include "offline_bots.hpp"
 #include "offline_options.hpp"
 
@@ -233,7 +234,9 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
         *y = p->y - s * back + c * side;
         return;
     }
-    if (role == (uint8_t)Role::Tank) { back = -4.5f; side = 0.0f; }          // ahead
+    if (role == (uint8_t)Role::Tank) {
+        tankFollowOffsets(p->playerTranslating,back,side); // right when idle
+    }
     else if (role == (uint8_t)Role::Healer) { back = 7.5f; side = 2.0f; }
     else if (bot.botIndex == 2) { back = 6.0f; side = -3.5f; }
     else { back = 6.0f; side = 3.5f; }
@@ -374,12 +377,15 @@ void followSlot(World& w, Entity& bot, uint32_t nowMs) {
     const Entity* pl = w.player();
     if (!pl) { bot.moving = false; return; }
     const float dPl = dist2d(bot.x, bot.y, pl->x, pl->y);
+    const bool tank = bot.botRole == (uint8_t)Role::Tank && bot.botIndex < kRaidAlly0;
     const bool changed = !bot.followAnchorValid ||
+        (tank && tankFollowChanged(bot.followAnchorLeading,pl->playerTranslating,bot.followAnchorYaw,pl->o)) ||
         dist2d(pl->x, pl->y, bot.followAnchorX, bot.followAnchorY) > 3.0f ||
         std::fabs(pl->z - bot.followAnchorZ) > 3.0f;
     if (changed) {
         bot.followAnchorValid = true;
         bot.followAnchorX = pl->x; bot.followAnchorY = pl->y; bot.followAnchorZ = pl->z;
+        bot.followAnchorLeading=pl->playerTranslating;bot.followAnchorYaw=pl->o;
         formationSlot(w, bot, &bot.followGoalX, &bot.followGoalY);
         bot.followSettled = false;
         bot.followSinceMs = bot.followRetryMs = 0;

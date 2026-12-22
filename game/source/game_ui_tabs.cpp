@@ -1867,18 +1867,18 @@ void GameUi::drawSettings(const Input& in) {
             y += 19;
         }
     } else if (subSettings_ == 2) {
-        y -= 4;   // 8 rows (6.34b: the horizon)
+        y -= 4;   // 8 rows (6.34b: the horizon); WoWVita: 19px rows so the last (Companions / names) clears the pinned Navigation button
         label(tr("Language", "Язык"));
         opt(120, 150, ui::languageName(c.lang), true, 100);   // 7.15: tap to cycle English / Русский / Español / Deutsch / Français
-        y += 20;
+        y += 19;
         label(tr("Text size", "Размер текста"));
         opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 110);
         opt(220, 96, tr("Large", "Крупный"), c.bigText, 110);
-        y += 20;
+        y += 19;
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
         opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120);
         opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), c.chatBubbles, 121);   // 6.67
-        y += 20;
+        y += 19;
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
 #if defined(W3D_COMPAT)
@@ -1887,14 +1887,14 @@ void GameUi::drawSettings(const Input& in) {
         list_.textCentered(263, y + 4, b, kText);
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
 #endif
-        y += 20;
+        y += 19;
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
         label(tr("Show", "Показывать"));   // each button toggles; lit = shown
         opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
         opt(186, 64, tr("Minimap", "Карта"), c.minimap, 254);
         opt(252, 64, "FPS", c.showStats, 182);
-        y += 20;
+        y += 19;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
         snprintf(b, sizeof b, "%d%%", (int)lroundf(c.uiScale * 100));
@@ -1904,16 +1904,16 @@ void GameUi::drawSettings(const Input& in) {
         snprintf(b, sizeof b, "%d%%", (int)lroundf(c.touchScale * 100));
         list_.textCentered(271, y + 4, b, kText);
         btn(294, y, 24, bh, "+", Act::Setting, 253, Style::Normal);
-        y += 20;
+        y += 19;
 #else
         label(tr("Quest on top", "Квест сверху"));
         opt(120, 96, tr("On", "Вкл"), c.questTracker, 60);
         opt(220, 96, tr("Off", "Выкл"), !c.questTracker, 61);
-        y += 20;
+        y += 19;
         label(tr("FPS / ping", "FPS / пинг"));   // 5.35e: small, at the bottom of the top screen
         opt(120, 96, tr("On", "Вкл"), c.showStats, 180);
         opt(220, 96, tr("Off", "Выкл"), !c.showStats, 181);
-        y += 20;
+        y += 19;
 #endif
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
@@ -1928,7 +1928,7 @@ void GameUi::drawSettings(const Input& in) {
         opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);   // 6.71
 #endif
 #if !defined(W3D_COMPAT)   // (WoWVita: on the World page - this one ran past the tabs)
-        y += 20;
+        y += 19;   // WoWVita: seven rows at 19px so the last clears the pinned Navigation button belowy += 19;
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);

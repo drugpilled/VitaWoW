@@ -310,7 +310,9 @@ private:
     uint64_t aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const;
     void faceTarget(const w3n::GameSession& g, const Input& in, Output& out) const;
     std::vector<w3n::InvItem> listed(const w3n::GameSession& g) const;   // items of the current tab
-    std::vector<uint32_t> bookSpells(const w3n::GameSession& g) const;    // the Spells tab
+    // the Spells tab's Book page (#175): recipes live in the Crafting tab and never list here;
+    // showAllRanks off keeps only the highest known rank of each spell
+    std::vector<uint32_t> bookSpells(const w3n::GameSession& g, bool showAllRanks) const;
     std::vector<w3n::InvItem> sellable(const w3n::GameSession& g) const;   // bags, not equipped, for the vendor
     void questPrimary(w3n::GameSession& g, const Input& in);              // Accept / Continue / Complete
     std::vector<int> trainerRows(const w3n::GameSession& g) const;   // indices into trainer.spells shown now

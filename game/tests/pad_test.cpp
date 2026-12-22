@@ -499,6 +499,25 @@ int main() {
         CHECK(bad.minimapZoom == 1.0f, "out-of-range minizoom ignored");
         std::remove("/tmp/w3d_minizoom_test.txt");
     }
+    {   // #175: the spellbook's "All ranks" choice persists in pad.txt; an old file without the key
+        // keeps the original game's behaviour (every rank shown)
+        PadConfig pc;
+        CHECK(pc.spellAllRanks, "all ranks shown by default");
+        pc.spellAllRanks = false;
+        CHECK(pc.text().find("spellranks 0") != std::string::npos, "spellranks written");
+        FILE* mf = std::fopen("/tmp/w3d_spellranks_test.txt", "w");
+        std::fputs("minimap 1\nspellranks 0\n", mf);
+        std::fclose(mf);
+        PadConfig loaded;
+        CHECK(loaded.load("/tmp/w3d_spellranks_test.txt") && !loaded.spellAllRanks, "spellranks 0 loads");
+        mf = std::fopen("/tmp/w3d_spellranks_test.txt", "w");
+        std::fputs("minimap 1\n", mf);
+        std::fclose(mf);
+        PadConfig old;
+        old.load("/tmp/w3d_spellranks_test.txt");
+        CHECK(old.spellAllRanks, "old pad.txt without spellranks keeps all ranks");
+        std::remove("/tmp/w3d_spellranks_test.txt");
+    }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

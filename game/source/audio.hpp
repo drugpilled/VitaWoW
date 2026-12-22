@@ -10,6 +10,8 @@ namespace audio {
 bool init(const char* soundDir);                    // false: no DSP firmware (silent)
 void shutdown();
 void play(const char* event);                       // "click", "open", "coin", "levelup", ... (audio_core.cpp)
+// Issue #148: an event sound at a world position (another unit's shot / bow draw), spatialized like a world sound.
+void playEventAt(const char* event, float x, float y, float z, float gain = 1.0f);
 void setVolumes(int music, int sfx, int ambience);  // 0..10 each
 // Where the player is (the zone picks music and ambience); inWorld false fades both out (login, loading).
 // musicArea overrides the terrain area for cities whose elevation differs from the terrain.

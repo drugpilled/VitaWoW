@@ -51,6 +51,10 @@ struct PadConfig {
     bool companionClassIcons = false;
     bool companionKeys = false;       // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 / R2, both = L2+R2;
                                       // companion_keys.hpp). Held, never toggled; while held they take the D-pad and face buttons
+    bool npcNames = true;             // WoWVita: NPC/mob nameplates (pad.txt 'npcnames'; on = the old system, every name shown.
+                                      // Off: only the target / aimed / interact unit shows its name; player names unaffected)
+    bool l2r2Names = true;            // WoWVita: holding L2 or R2 (rear touchpad) shows NPC/mob names again while held
+                                      // (pad.txt 'l2r2names'; additive only, never touches the companion hotkey sets)
     int barOpacity = 75;              // WoWVita: how solid a folded window's bar stays, 25..100 %
 #if defined(W3D_COMPAT)
     int layout = 3;
@@ -158,6 +162,8 @@ struct PadOut {
     // 3 both) - it takes priority over the hotbar sets - and the companion slot pressed this frame (companion_keys.hpp)
     int compSet = 0;
     int compSlot = -1;
+    int rearHeld = 0;                 // WoWVita: rear touchpad halves held (1 L2, 2 R2), reported whether or not the
+                                      // companion keys are on, so holding L2/R2 can reveal NPC names (nameplates.hpp)
     int set = 0;                      // the set the modifiers select (New 3DS) or X chose (Old 3DS); bars highlight it
     int pageDelta = 0;
     // targeting modes

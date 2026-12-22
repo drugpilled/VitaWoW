@@ -5,6 +5,7 @@
 
 #include "movement.hpp"
 #include "companion_keys.hpp"
+#include "nameplates.hpp"
 #include "pad.hpp"
 #include "minimap_zoom.hpp"
 #include "stick_cal.hpp"
@@ -318,6 +319,7 @@ int main() {
         Pad p0;
         PadOut o = rearPress(p0, off, 1, 0, KEY_DUP);
         CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "setting off: the rear touchpad does nothing");
+        CHECK(o.rearHeld == 1, "rear hold still reported with companion keys off (L2/R2 name reveal)");
         PadConfig on;
         on.companionKeys = true;
         Pad pc;
@@ -339,6 +341,7 @@ int main() {
         CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "rear let go: a hold, not a toggle - the hotbar is back");
         o = rearPress(pc, on, 1, 0, 0);
         CHECK(o.compSet == 1 && o.compSlot < 0, "held without a button: the set shows, nothing pressed");
+        CHECK(o.rearHeld == 1 && rearPress(pc, on, 0, 0, 0).rearHeld == 0, "rearHeld follows the hold, companion set untouched");
         {   // a Triangle that went down before the hold is no "next enemy" when it comes up during it
             Pad px;
             rearPress(px, on, 0, 0, KEY_X);
@@ -401,6 +404,27 @@ int main() {
         CompanionKeys none;
         CHECK(!none.load("/tmp/w3d_no_such_compkeys.txt") && none.empty(), "no file: empty");
         std::remove("/tmp/w3d_compkeys_test.txt");
+    }
+    {   // WoWVita: NPC/mob name toggle matrix (showNames x revealed x l2r2Show x l2r2Held)
+        for (int m = 0; m < 16; ++m) {
+            const bool show = m & 1, rev = m & 2, opt = m & 4, held = m & 8;
+            CHECK(npcNameVisible(show, rev, opt, held) == (show || rev || (opt && held)),
+                  "name matrix %d", m);
+        }
+        // settings: defaults preserve the old system; missing keys keep defaults; round trip
+        PadConfig d;
+        CHECK(d.npcNames && d.l2r2Names, "defaults: names shown, L2/R2 reveal on");
+        FILE* f = std::fopen("/tmp/w3d_names_test.txt", "w");
+        std::fputs("music 4\n", f);
+        std::fclose(f);
+        PadConfig old;
+        CHECK(old.load("/tmp/w3d_names_test.txt") && old.npcNames && old.l2r2Names, "old pad.txt: defaults kept");
+        d.npcNames = false;
+        d.l2r2Names = false;
+        CHECK(d.save("/tmp/w3d_names_test.txt"), "save names settings");
+        PadConfig q;
+        CHECK(q.load("/tmp/w3d_names_test.txt") && !q.npcNames && !q.l2r2Names, "names settings round trip");
+        std::remove("/tmp/w3d_names_test.txt");
     }
 
     {   // WoWVita: hold the minimap a second for the zoom slider, hold again to close (minimap_zoom.hpp)

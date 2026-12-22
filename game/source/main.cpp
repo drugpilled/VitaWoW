@@ -4420,6 +4420,9 @@ int main() {
             hi.questKillEntries = &qKills;
             hi.dim = padCfg.dimHud;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
+            hi.npcNames = padCfg.npcNames;         // WoWVita: NPC/mob nameplates
+            hi.l2r2Names = padCfg.l2r2Names;
+            hi.l2r2Held = po.rearHeld != 0;        // additive: companion sets arm exactly as before
             hi.selfVisible = !walk || camDist >= 0.8f;   // 6.89: our own bubble over our head, or at the top in first person
             hi.showStats = padCfg.showStats;
             hi.fps = fps;

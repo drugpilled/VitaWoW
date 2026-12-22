@@ -3303,6 +3303,51 @@ companions:
             for (int i = 0; i < kMaxParty; ++i) if (const Entity* b = h2.session.world().bot(i)) printf("    slot %d: %s cls %u engine %d\n", i, h2.session.world().botProfile(i).name.c_str(), h2.session.world().botProfile(i).cls, (int)h2.session.world().engineBot(*b));
             CHECK(h2.session.world().bot(0) && h2.session.world().bestCompanionSpell(*h2.session.world().bot(0), "Taunt"), "the book is rebuilt");
         }
+        // #145: companions ride their race's mount while the player rides
+        {
+            for (Entity* e : {war, mag, pri, p}) { e->hp = (int32_t)e->maxHp; e->power = (int32_t)e->maxPower; }
+            w.setAllPartyCommands(0, h.now);   // follow
+            w.botProfile(2).race = 4;          // the mage rides as a Night Elf for this check
+            w.botProfile(1).race = 9;          // a race with no basic mount: stays on foot, no crash
+            CHECK(World::racialMountSpell(1) == 458 && World::racialMountSpell(4) == 8394 &&
+                  World::racialMountSpell(9) == 0 && World::racialMountSpell(0) == 0,
+                  "racial mount table: human/night-elf spells, unknown race none");
+            w.learnSpell(458, true);
+            CHECK(w.castSpell(*p, 458, p->guid, nullptr, h.now, false, 0) == 0, "the player mounts (Brown Horse)");
+            h.run(12000);   // the player's cast, then each companion's own summon cast
+            CHECK(w.entityMounted(*p), "the player is mounted");
+            CHECK(w.hasAura(*war, 458) && w.entityMounted(*war), "the human companion summoned its Brown Horse");
+            CHECK(w.hasAura(*mag, 8394) && w.entityMounted(*mag), "the night-elf companion summoned its Striped Nightsaber");
+            CHECK(!w.entityMounted(*pri), "the companion with no racial mount stays on foot");
+            const WorldObject* warObj = h.gs.objects.find(war->guid);
+            CHECK(warObj && warObj->field(UF::UNIT_MOUNTDISPLAYID) == w.mountDisplayOf(*war) && w.mountDisplayOf(*war) != 0,
+                  "the client sees the companion's mount (display %u)", warObj ? warObj->field(UF::UNIT_MOUNTDISPLAYID) : 0);
+            CHECK(war->speed > 10.5f, "the mounted companion moves at mount speed (%.1f)", war->speed);
+            // combat entry dismounts the companion; it remounts once the fight is over
+            Entity* foe = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*war, *e)) { foe = e; break; } }
+            CHECK(foe, "something for the tank to fight");
+            if (foe) {
+                foe->maxHp = foe->hp = 60000; foe->x = war->x + 3; foe->y = war->y; foe->z = war->z; foe->moving = false;
+                CHECK(w.startAttack(*war, foe->guid, h.now), "the tank engages");
+                h.run(500);
+                CHECK(!w.entityMounted(*war), "combat dismounts the companion");
+                w.applyDamage(*p, *foe, foe->hp + 1000, 0, 0, h.now);
+                w.stopAttack(*war, h.now);
+                h.run(12000);
+                CHECK(w.entityMounted(*war), "the companion remounts after combat while the player still rides");
+            }
+            // the player dismounts: everyone comes down
+            w.removeSpellAura(*p, 458, 0);
+            h.run(1500);
+            CHECK(!w.entityMounted(*p) && !w.entityMounted(*war) && !w.entityMounted(*mag),
+                  "the companions dismount with the player");
+            warObj = h.gs.objects.find(war->guid);
+            CHECK(warObj && !warObj->field(UF::UNIT_MOUNTDISPLAYID), "the client sees the companion dismounted");
+            w.botProfile(2).race = 1;
+            w.botProfile(1).race = 1;
+            for (Entity* e : {war, mag, pri, p}) { e->hp = (int32_t)e->maxHp; e->power = (int32_t)e->maxPower; }
+        }
     }
 parity:
     {

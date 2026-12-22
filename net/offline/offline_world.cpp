@@ -645,7 +645,7 @@ bool World::startAttack(Entity& actor, uint64_t targetGuid, uint32_t nowMs) {
     Entity* t = entity(targetGuid);
     if (!t || !t->alive() || t->guid == actor.guid) return false;
     if (actor.standState && (actor.self || actor.bot)) setStandState(actor, 0);   // (bug pass: attacking stands you up)
-    if (actor.self && !flightActive_ && useSpellEngine()) dismount(actor, nowMs);   // starting an attack while mounted: down you come
+    if ((actor.self || actor.bot) && !flightActive_ && useSpellEngine()) dismount(actor, nowMs);   // starting an attack while mounted: down you come
     if (actor.bot || actor.self) {
         if (!canAttack(actor, *t)) return false;
         if (useSpellEngine()) removeAurasByInterrupt(actor, 0x1000u);   // AURA_INTERRUPT_FLAG_MELEE_ATTACK (stealth, food ...)
@@ -925,7 +925,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     emit(SimEvent::Damage, src.guid, dst.guid, spell, dmg, school);
     // vMaNGOS Unit::RollDazeOutcome: damaging rear melee hits by unowned creatures.
     if (useSpellEngine() && &src != &dst && !(dst.self && flightActive_)) {
-        if (dst.self && dst.hp <= 0) dismount(dst, nowMs);
+        if ((dst.self || dst.bot) && dst.hp <= 0) dismount(dst, nowMs);
         else if (dst.hp > 0 && !spell && src.objType == 3 && !src.self && !src.bot &&
                  !src.playerLike && !src.petOwner && !src.charmedBy && !(dst.self && testUnkillable_) &&
                  (src.x-dst.x)*std::cos(dst.o) + (src.y-dst.y)*std::sin(dst.o) < 0.0f) {
@@ -2688,13 +2688,23 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
         }
         return;
     }
+    syncCompanionMount(e, nowMs);   // #145: ride while the player rides, down for combat
     if (e.nextDecisionMs > nowMs) return;
     e.nextDecisionMs = nowMs + 200;
     botThink(*this, e, nowMs);
     // Rejoin if the party has been left far behind: run faster first, teleport only when it is really lost.
     if (player_) {
         const float d = dist2d(e.x, e.y, player_->x, player_->y);
-        e.speed = (d > 28.0f && !e.victim) ? 9.5f : 7.0f;
+        // #145: a mounted companion moves at its mount's speed (the aura's, via recalcStats), and
+        // at least the player's mounted speed, so a basic racial mount keeps up with an epic one.
+        const UnitSpellState* bst = spellStateIf(e);
+        float speed = bst ? 7.0f * bst->speedMult : 7.0f;
+        if (!flightActive_ && entityMounted(*player_)) {
+            const UnitSpellState* pst = spellStateIf(*player_);
+            const float playerSpeed = pst ? 7.0f * pst->speedMult : 7.0f;
+            if (entityMounted(e) || d > 28.0f) speed = std::max(speed, playerSpeed);
+        }
+        e.speed = (d > 28.0f && !e.victim) ? std::max(9.5f, speed) : speed;
         if (d > 90.0f) {
             e.x = player_->x + 2.0f;
             e.y = player_->y + 2.0f;

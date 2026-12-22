@@ -321,7 +321,7 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
 }
 
 // A companion's create block (at login, and when one is hired later: WoWVita)
-void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr) {
+void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr, uint32_t mountDisplay = 0) {
     FieldSet f;
     f.set(UF::OBJECT_GUID, (uint32_t)b.guid);
     f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(b.guid >> 32));
@@ -344,6 +344,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr)
     f.set(UF::PLAYER_BYTES_2, (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16));
     for (int slot = 0; slot < 19; ++slot)
         f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleItem(pr, slot));
+    if (mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, mountDisplay);   // #145: hired/transferred while riding
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
@@ -3965,7 +3966,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     }
     // ---- the companions
     for (int i = 0; i < kMaxGroup; ++i)
-        if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i));
+        if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i), world_.mountDisplayOf(*b));
     // ---- nearby creatures
     float px = p->x, py = p->y;
     for (int i = 0; i < kMaxEntities; ++i) {
@@ -3990,6 +3991,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         sendPartyStats();
     }
     mountSent_ = unitFlagsSent_ = 0xFFFFFFFFu;   // WoWVita step 5
+    for (uint32_t& m : botMountSent_) m = 0xFFFFFFFFu;   // #145
     trackSent_[0] = trackSent_[1] = 0;
     for (Ship& sh : ships_) sh.sent = false;
     corpseSent_ = false;
@@ -4475,7 +4477,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     sendSelfFields();
     const Entity* b = world_.bot(slot);
     UpdateBuilder u;
-    addBotCreate(u, *b, world_.botProfile(slot));
+    addBotCreate(u, *b, world_.botProfile(slot), world_.mountDisplayOf(*b));
     sendUpdateObject(u.finish());
     sendPartyList();
     sendPartyStats();
@@ -7669,6 +7671,20 @@ void OfflineSession::travelTick(uint32_t nowMs) {
             sendUpdateObject(u.finish());
             unitFlagsSent_ = flags;
             mountSent_ = mount;
+        }
+    }
+    {   // #145: the companions' mounts (UNIT_MOUNTDISPLAYID, as the player's above)
+        for (int i = 0; i < kMaxGroup; ++i) {
+            const Entity* b = world_.bot(i);
+            const uint32_t mount = b ? world_.mountDisplayOf(*b) : 0;
+            if (mount == botMountSent_[i]) continue;
+            botMountSent_[i] = mount;
+            if (!b) continue;
+            FieldSet f;
+            f.set(UF::UNIT_MOUNTDISPLAYID, mount);
+            UpdateBuilder u;
+            addValues(u, b->guid, f);
+            sendUpdateObject(u.finish());
         }
     }
     {   // batch L: tracking (Find Herbs / Minerals / Treasure, Track Beasts ...): the client marks them on the minimap

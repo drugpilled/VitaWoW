@@ -361,6 +361,7 @@ private:
     uint64_t controlSent_ = 0;        // the unit SMSG_CLIENT_CONTROL_UPDATE gave the client (0: itself)
     float shipOffset_[4] = {0, 0, 0, 0};
     uint32_t mountSent_ = 0xFFFFFFFFu, unitFlagsSent_ = 0xFFFFFFFFu, nextShipTick_ = 0;
+    uint32_t botMountSent_[kMaxGroup];   // #145: each companion's UNIT_MOUNTDISPLAYID as last sent (0xFFFFFFFF: unsent)
     uint32_t trackSent_[2] = {0, 0};   // batch L
 public:
     size_t shipCount() const { return ships_.size(); }

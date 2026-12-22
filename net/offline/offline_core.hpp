@@ -814,6 +814,7 @@ struct Entity {
     float followBestDistance = 0;
     bool followAnchorValid = false, followSettled = false;
     uint32_t followRetryMs = 0;
+    uint32_t companionMountRetryMs = 0;   // #145: next time a companion may retry summoning its mount
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
@@ -2381,6 +2382,10 @@ public:
     bool takeTeleport(Teleport* out) { if (!teleport_.pending) return false; *out = teleport_; teleport_.pending = false; return true; }
     void changeMap(uint32_t map, float x, float y, float z, float o, uint32_t nowMs);   // everything of the old continent goes
     uint32_t mountDisplay() const;                         // the player's mount (SPELL_AURA_MOUNTED), 0 = none
+    uint32_t mountDisplayOf(const Entity& e) const;        // any unit's mount display from its SPELL_AURA_MOUNTED aura, 0 = none
+    bool entityMounted(const Entity& e) const { return mountDisplayOf(e) != 0; }
+    static uint32_t racialMountSpell(uint8_t race);        // the race's basic mount spell, 0 = none known
+    void syncCompanionMount(Entity& bot, uint32_t nowMs);  // #145: companions ride their racial mount while the player rides
     // ---- WoWVita step 7 (offline_reputation.cpp): vMaNGOS ReputationMgr
     struct RepState { int32_t standing = 0; uint8_t flags = 0; bool known = false; };   // standing: on top of the base
     std::array<RepState, kRepListMax> rep{};

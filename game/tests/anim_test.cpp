@@ -158,6 +158,62 @@ static void stateMachine() {
     CHECK(k.id(c, 1100) == W3D_ANIM_READY_RIFLE, "back to the gun ready stance");
     c.rangedStance = CastLook::Bow;
     CHECK(k.id(c) == W3D_ANIM_READY_BOW, "a bow ready");
+    // Aiming (Aimed Shot): the full Classic draw - LoadBow once (reach, notch, pull), then HoldBow looped at
+    // full draw, never looping back to reaching; the loose is FireBow alone, and a melee special swings once.
+    {
+        Clock aim{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.inCombat = true; u.weapon = CreatureWeapon::TwoHand; u.rangedStance = CastLook::Bow; u.aiming = true;
+        CHECK(aim.id(u) == W3D_ANIM_LOAD_BOW, "aiming: reach, notch, pull (LoadBow)");
+        CHECK(!aim.step(u).loop, "aiming: the load does not loop");
+        CHECK(aim.id(u, 2000) == W3D_ANIM_HOLD_BOW, "aiming: held at full draw (HoldBow)");
+        CHECK(aim.step(u).loop, "aiming: the hold loops");
+        CHECK(aim.id(u, 2000) == W3D_ANIM_HOLD_BOW, "aiming: still holding, no second reach");
+        u.aiming = false; u.castGoLook = CastLook::Bow; u.castGoMs = aim.now + 10;
+        CHECK(aim.id(u) == W3D_ANIM_FIRE_BOW, "aimed shot loosed: FireBow, no second draw");
+        aim.step(u, 1100);
+        u.castGoLook = CastLook::Melee; u.castGoMs = aim.now + 10; u.swingMs = u.castGoMs;
+        CHECK(aim.id(u) == W3D_ANIM_ATTACK_2H, "Raptor Strike: the 2H swing, not spell hands");
+        CHECK(aim.id(u, 1100) == W3D_ANIM_READY_BOW, "melee special: one swing only, no replay");
+    }
+    {   // aiming a gun loads and holds the same way; a model without Load/Hold (an NPC archer's pack) falls
+        // back to AttackBow clamped at its drawn point
+        Clock gun{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Rifle; u.aiming = true;
+        CHECK(gun.id(u) == W3D_ANIM_LOAD_RIFLE, "aiming a gun: LoadRifle");
+        CHECK(gun.id(u, 2000) == W3D_ANIM_HOLD_RIFLE, "aiming a gun: HoldRifle");
+        std::vector<uint8_t> npc = makeModel({0, 29, 46, 47});
+        Clock fb{UnitAnimator(), npc.data()};
+        u.rangedStance = CastLook::Bow;
+        CHECK(fb.id(u) == W3D_ANIM_ATTACK_BOW, "no Load/Hold: AttackBow fallback");
+        fb.step(u, 2000);
+        CHECK(fb.a.timeMs() <= 600.0f, "no Load/Hold: held at the drawn point (%f)", fb.a.timeMs());
+    }
+    {   // Load timing vs cast length (all fixture sequences are 1000 ms): a cast shorter than Load
+        // (Auto Shot's 0.5 s wind-up) speeds the whole reach/notch/pull to finish inside it; a longer
+        // cast (Aimed Shot) plays Load at natural speed, then Hold; unknown remaining time: natural.
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Bow; u.aiming = true;
+        Clock fast{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 500;
+        AnimChoice ch = fast.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 2.0f,
+              "short cast: Load sped up to fit (rate %f)", ch.rate);
+        CHECK(fast.id(u, 500) == W3D_ANIM_HOLD_BOW, "short cast: Load complete at the loose, not truncated");
+        Clock slow{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 3000;
+        ch = slow.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 1.0f,
+              "long cast: Load at natural speed (rate %f)", ch.rate);
+        CHECK(slow.id(u, 500) == W3D_ANIM_LOAD_BOW, "long cast: still loading halfway");
+        CHECK(slow.id(u, 600) == W3D_ANIM_HOLD_BOW, "long cast: Hold after the full Load");
+        Clock unknown{UnitAnimator(), hum.data()};
+        u.aimRemainMs = 0;
+        ch = unknown.step(u);
+        CHECK(idOf(hum.data(), ch.seq) == W3D_ANIM_LOAD_BOW && ch.rate == 1.0f,
+              "unknown cast length: Load at natural speed (rate %f)", ch.rate);
+    }
     c.rangedStance = CastLook::Thrown;
     CHECK(k.id(c) == W3D_ANIM_READY_THROWN, "a throwing weapon ready");
     c.rangedStance = CastLook::Spell;

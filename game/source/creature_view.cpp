@@ -102,11 +102,17 @@ int shotSeq(const uint8_t* blob, std::initializer_list<uint16_t> ids) {
     return -1;
 }
 
-int castGoSeq(const uint8_t* blob, CastLook look, bool directed) {
+int castGoSeq(const uint8_t* blob, CastLook look, bool directed, CreatureWeapon weapon, bool releaseOnly) {
     switch (look) {
+        // A melee special (Raptor Strike, Heroic Strike, Sinister Strike ...): the weapon swing itself, not the
+        // spell-casting hands its SPELL_GO used to pick.
+        case CastLook::Melee: return attackSeq(blob, weapon, false);
         // issue #69: AttackBow (46) is the whole shot - the string drawn back to the cheek, then loosed. FireBow (47) alone is
-        // only the loosing: played first, nobody ever saw the bow drawn (the shots of Auto Shot have no aiming phase to show it)
-        case CastLook::Bow: return shotSeq(blob, {W3D_ANIM_ATTACK_BOW, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_RIFLE});
+        // only the loosing: played first, nobody ever saw the bow drawn (the shots of Auto Shot have no aiming phase to show it).
+        // After an aimed cast the draw is already held (idleSeq), so that shot's release is FireBow alone.
+        case CastLook::Bow:
+            return releaseOnly ? shotSeq(blob, {W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW, W3D_ANIM_ATTACK_RIFLE})
+                               : shotSeq(blob, {W3D_ANIM_ATTACK_BOW, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_RIFLE});
         case CastLook::Rifle: return shotSeq(blob, {W3D_ANIM_ATTACK_RIFLE, W3D_ANIM_FIRE_BOW, W3D_ANIM_ATTACK_BOW});
         case CastLook::Thrown: return findSeq(blob, {W3D_ANIM_ATTACK_THROWN, W3D_ANIM_ATTACK_1H});
         default:
@@ -120,8 +126,18 @@ int idleSeq(const uint8_t* blob, const CreatureSeen& c) {
     int s = -1;
     if (c.rangedStance != CastLook::Spell && !c.casting) {   // 6.87: aiming / between shots: the ranged ready stance
         switch (c.rangedStance) {
-            case CastLook::Bow: s = findSeq(blob, {W3D_ANIM_READY_BOW, W3D_ANIM_READY_RIFLE}); break;
-            case CastLook::Rifle: s = findSeq(blob, {W3D_ANIM_READY_RIFLE, W3D_ANIM_READY_BOW}); break;
+            // Aiming (Aimed Shot): the full Classic draw - LoadBow (reach to the quiver, notch, pull back), then
+            // HoldBow at full draw for the rest of the cast (UnitAnimator steps Load -> Hold; player models retain
+            // both sequences). Models without them fall back to AttackBow held at its drawn point, never ReadyBow,
+            // whose arm never draws. Between shots: ready.
+            case CastLook::Bow:
+                s = c.aiming ? shotSeq(blob, {W3D_ANIM_LOAD_BOW, W3D_ANIM_HOLD_BOW, W3D_ANIM_ATTACK_BOW, W3D_ANIM_READY_BOW})
+                             : findSeq(blob, {W3D_ANIM_READY_BOW, W3D_ANIM_READY_RIFLE});
+                break;
+            case CastLook::Rifle:
+                s = c.aiming ? shotSeq(blob, {W3D_ANIM_LOAD_RIFLE, W3D_ANIM_HOLD_RIFLE, W3D_ANIM_READY_RIFLE, W3D_ANIM_READY_BOW})
+                             : findSeq(blob, {W3D_ANIM_READY_RIFLE, W3D_ANIM_READY_BOW});
+                break;
             case CastLook::Thrown: s = findSeq(blob, {W3D_ANIM_READY_THROWN, W3D_ANIM_READY_1H}); break;
             default: break;
         }
@@ -353,8 +369,18 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (pendCast_ && !moving) {
             const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ > kPrioCast;
             if (!blocked) {
-                int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END}) : castGoSeq(blob, c.castGoLook, c.castGoDirected);
-                if (s >= 0) startOneShot(blob, s, kPrioCast, nowMs, age(pendCast_));
+                // The loose of an aimed shot: aiming ended with this SPELL_GO, the draw was already held.
+                const bool releaseOnly = c.castGoLook == CastLook::Bow && !c.aiming &&
+                                         (wasAiming_ || (aimEndedMs_ && nowMs - aimEndedMs_ < 500));
+                int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END})
+                                       : castGoSeq(blob, c.castGoLook, c.castGoDirected, c.weapon, releaseOnly);
+                // A bow / melee shot starts at its first frame: the ping catch-up skip ate the draw's start.
+                const uint32_t skip = c.castGoLook == CastLook::Bow || c.castGoLook == CastLook::Melee ? 0 : age(pendCast_);
+                if (s >= 0) startOneShot(blob, s, kPrioCast, nowMs, skip);
+                // A melee special's blow also arrives as a swing (SMSG_ATTACKERSTATEUPDATE): one swing, not two.
+                if (c.castGoLook == CastLook::Melee && pendSwing_ &&
+                    (pendSwing_ > pendCast_ ? pendSwing_ - pendCast_ : pendCast_ - pendSwing_) < 250)
+                    pendSwing_ = 0;
                 pendCast_ = 0;
             }
         }
@@ -388,6 +414,8 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     lastHit_ = c.hitMs;
     lastEmote_ = c.emoteMs;
     wasAirborne_ = airborne;
+    if (wasAiming_ && !c.aiming) aimEndedMs_ = nowMs;
+    wasAiming_ = c.aiming;
     if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned)) oneSeq_ = -1;
 
     // ---- 6.93: drawing / sheathing the weapons. The reach animation is the same both ways (89 for a weapon on the back, 90 for the
@@ -441,6 +469,44 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     } else {
         s = idleSeq(blob, c);
     }
+    // Aiming: LoadBow/LoadRifle plays once (reach, notch, pull), then HoldBow/HoldRifle loops at full draw for
+    // as long as the cast runs - the load must not loop back to reaching again. A model without Load/Hold falls
+    // back to AttackBow clamped at its drawn point (the loose is at ~65%, as bowDrawn assumes), never looping
+    // back to an undrawn arm or playing through the release.
+    const bool aimingShot = c.aiming && (c.rangedStance == CastLook::Bow || c.rangedStance == CastLook::Rifle) &&
+                            oneSeq_ < 0 && !moving && !riding && s >= 0 && seqAt(blob, s);
+    bool aimClamp = false;
+    float aimClampMs = 0;
+    if (moving || !c.aiming) { aimLoaded_ = false; aimRate_ = 1.0f; }
+    if (aimingShot) {
+        if (aimLoaded_) {   // idleSeq names Load first; this aim already loaded, so stay at full draw
+            const int hold = shotSeq(blob, {c.rangedStance == CastLook::Bow ? W3D_ANIM_HOLD_BOW : W3D_ANIM_HOLD_RIFLE});
+            if (hold >= 0) s = hold;
+        }
+        const uint16_t id = seqAt(blob, s)->animId;
+        const bool load = id == W3D_ANIM_LOAD_BOW || id == W3D_ANIM_LOAD_RIFLE;
+        if (load && s != seq_) {
+            aimLoadStartMs_ = nowMs;
+            // A cast shorter than the Load sequence (Auto Shot's 0.5 s wind-up, if the model's Load runs
+            // longer) must not truncate the reach/notch/pull at the loose: play the whole Load faster so it
+            // completes inside the cast. A longer cast (Aimed Shot) keeps natural speed, then Hold.
+            const uint32_t dur = seqAt(blob, s)->durationMs;
+            aimRate_ = c.aimRemainMs && dur > c.aimRemainMs
+                           ? std::min(3.0f, (float)dur / (float)c.aimRemainMs)
+                           : 1.0f;
+        }
+        if (load) a.rate = aimRate_;
+        if (load && s == seq_ && (float)(nowMs - aimLoadStartMs_) * aimRate_ >= (float)seqAt(blob, s)->durationMs) {
+            aimLoaded_ = true;
+            const int hold = shotSeq(blob, {c.rangedStance == CastLook::Bow ? W3D_ANIM_HOLD_BOW : W3D_ANIM_HOLD_RIFLE});
+            if (hold >= 0) s = hold;   // drawn: hold it (the clock resets on the sequence change below)
+            else { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs; }   // no Hold: stay at full draw
+        }
+        const uint16_t nowId = seqAt(blob, s)->animId;
+        if (nowId == W3D_ANIM_LOAD_BOW || nowId == W3D_ANIM_LOAD_RIFLE) a.loop = false;
+        if (nowId == W3D_ANIM_ATTACK_BOW) { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs * 0.6f; }
+        if (aimClamp) a.loop = false;
+    }
     a.seq = s;
     if (s != seq_) {
         // A unit first seen dead lies at the end of its death animation.
@@ -450,6 +516,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         timeMs_ += dt * a.rate;
         if (a.loop && timeMs_ > 1e7f) timeMs_ = 0;   // keep float precision
     }
+    if (aimClamp && timeMs_ > aimClampMs) timeMs_ = aimClampMs;
     if (!c.dead) firstSeenDead_ = false;
     wasDead_ = c.dead;
     if (const W3dAnimSeq* sq = seqAt(blob, s)) a.animId = sq->animId;
@@ -458,16 +525,19 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
 
 namespace {
 
-// Issue #148: is the bow string drawn right now? While aiming (Aimed Shot) it is held at full draw; during the
-// AttackBow one-shot it is drawn for roughly the first two thirds, then loosed. The 65% split is an estimate to
-// validate on device - the character animation, not this swap, carries the exact loose moment.
+// Issue #148: is the bow string drawn right now? HoldBow is full draw; LoadBow reaches it near its end (the
+// reach/notch comes first, so the string model must not show drawn from the first frame); during the AttackBow
+// one-shot it is drawn for roughly the first two thirds, then loosed. The splits are estimates to validate on
+// device - the character animation, not this swap, carries the exact loose moment.
 bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& a, float timeMs) {
-    if (c.aiming && c.rangedStance == CastLook::Bow) return true;
-    if (a.animId != W3D_ANIM_ATTACK_BOW && a.animId != W3D_ANIM_ATTACK_RIFLE) return false;
+    if (a.animId == W3D_ANIM_HOLD_BOW) return true;
     const W3dCreatureHeader* h = w3d_creature(blob);
     if (a.seq < 0 || (uint32_t)a.seq >= h->seqCount) return false;
     const W3dAnimSeq* seq = (const W3dAnimSeq*)(blob + h->offSeqs);
     const uint32_t dur = seq[a.seq].durationMs;
+    if (a.animId == W3D_ANIM_LOAD_BOW) return dur && timeMs >= (float)dur * 0.75f;
+    if (c.aiming && c.rangedStance == CastLook::Bow) return true;   // AttackBow-clamp fallback: held drawn
+    if (a.animId != W3D_ANIM_ATTACK_BOW && a.animId != W3D_ANIM_ATTACK_RIFLE) return false;
     return dur && timeMs < (float)dur * 0.65f;
 }
 

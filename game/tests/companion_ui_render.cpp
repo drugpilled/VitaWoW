@@ -199,6 +199,25 @@ int main(int argc, char** argv) {
     for (int arg : {240, 241, 242, 243}) require(!has(arg), "unsupported layout action visible");
     for (int arg : {70, 71, 72, 73, 140, 141}) require(has(arg), "supported graphics/audio control missing");
     require(cfg.scheme == PadScheme::New3DS && cfg.l2r2 == 2 && cfg.layout == 3, "supported configuration retained");
+    ui.subSettings_ = 2;   // Interface: the NPC-names toggle must be fully visible and tappable
+    shot("12_interface");
+    {
+        bool found = false;
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 279) {
+                found = true;
+                fprintf(stderr, "NPC names button: x=%d y=%d w=%d h=%d (nav button at y=%d)\n",
+                        b.x, b.y, b.w, b.h, GameUi::kTabY - 20);
+                require(b.x >= 0 && b.x + b.w <= kTouchW && b.y >= 0, "NPC names button on screen");
+                require(b.y + b.h <= GameUi::kTabY - 20, "NPC names button clears the Navigation button");
+            }
+        require(found, "NPC names toggle is on the Interface page");
+        require(has(274), "companion icons option still on the Interface page");
+    }
+    ui.doAction(s, in, GameUi::Act::Setting, 279, out);
+    require(!cfg.npcNames && out.configChanged, "NPC names toggle works");
+    ui.doAction(s, in, GameUi::Act::Setting, 279, out);
+    require(cfg.npcNames, "NPC names toggle back on");
     ui.subSettings_ = 4;
     ui.realmPage_ = 0;
     std::set<int> seen;
@@ -284,6 +303,13 @@ int main(int argc, char** argv) {
                 require(b.y + b.h <= GameUi::kTabY - 20, "the back touch option clears the page's bottom button");
             }
         require(found, "the back touch option is on the Navigation page");
+        bool names = false;
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 280) {
+                names = true;
+                require(b.y + b.h <= GameUi::kTabY - 20, "L2/R2 names button clears the page's bottom button");
+            }
+        require(names, "L2/R2 names toggle is on the Navigation page");
         ui.doAction(s, in, GameUi::Act::Setting, 277, o3);
         require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
 #endif

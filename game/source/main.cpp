@@ -30,6 +30,7 @@
 #include "world.h"
 #include "w3d_collision.h"
 #include "terrain_guard.hpp"
+#include "fall_diag.hpp"   // WoWVita: stage 0 fall trajectory diagnostics (#170)
 #include "terrain_selftest.hpp"
 #include "vram_guard.hpp"
 #include "glue_data.hpp"
@@ -1224,6 +1225,7 @@ int main() {
     // Online character state (stage 5): feet position, jump, last held direction.
     float pl[3] = {0, 0, 0}, plVz = 0;
     float fallFromZ = 0; bool airborne = false, jumped = false, wasOnlineWalk = false, onFloor = false, wasServerMove = false, wasServerMoveSent = false;
+    fall_diag::Ring fallRing;   // stage 0 (#170): airborne trajectory, dumped on long falls
     swim::State swimState;           // stage 5.26: momentum of a plunge, floating back up
     bool wallHit = false;          // a wall stopped/deflected this frame's step (HUD)
     std::vector<W3dBlockBox> doorBoxes;   // stage 5.41: closed doors near us
@@ -3453,6 +3455,7 @@ int main() {
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                         game->mover.jump(netMs);
                         airborne = jumped = true;
+                        fallFromZ = pl[2]; fallRing.clear();
                         plVz = 7.9555473f;
                         heldDir = dir;
                     } else {
@@ -3461,7 +3464,7 @@ int main() {
                             game->mover.stopSwim(netMs);
                             ground = exitSupported ? exitFloor : pl[2];
                             if (exitSupported && ground < pl[2] - 1.0f) {
-                                airborne = true; jumped = false; plVz = 0;
+                                airborne = true; jumped = false; plVz = 0; fallFromZ = pl[2]; fallRing.clear();
                                 game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                                 game->mover.fall(netMs);
                             }
@@ -3691,6 +3694,7 @@ int main() {
                     game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                     game->mover.jump(netMs);
                     airborne = jumped = true;
+                    fallFromZ = pl[2]; fallRing.clear();
                     plVz = 7.9555473f;
                 }
                 // 6.22: the ground under the feet may drop away for a frame or two while climbing - the seam between two stair
@@ -3722,7 +3726,7 @@ int main() {
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
                         game->mover.fall(netMs);
                     }
-                    fallFromZ = pl[2];
+                    fallFromZ = pl[2]; fallRing.clear();
                     perf::event("fall: off a ledge at z %.1f (ground below %.1f), sent=%d", pl[2], ground, (int)game->mover.airborne());
                 }
                 // Into the water (stage 5.26): feet deeper than W3D_SWIM_DEPTH under a surface - walking down a lake's
@@ -3732,7 +3736,13 @@ int main() {
                     return !ride.guid && !loadingWorld && !waterWalker && !game->mover.rooted() &&
                            streamerLiquidAt(pl[0], pl[1], pl[2], &lq) && swim::deepEnough(lq.level, pl[2]);
                 };
+                fall_diag::Frame fallFrame;
+                fallFrame.ms = netMs; fallFrame.x = frameFeet[0]; fallFrame.y = frameFeet[1]; fallFrame.z = frameFeet[2];
+                fallFrame.dir = dir; fallFrame.speed = speed; fallFrame.vz = plVz;
+                if (ride.guid) fallFrame.bypass |= fall_diag::kRide;
                 if (airborne && !streamerCollisionReadyAt(pl[0], pl[1]) && !haveGround) {
+                    fallFrame.held = true; fallFrame.reject |= fall_diag::kIncomplete;
+                    fallFrame.endZ = pl[2]; fallRing.push(fallFrame);
                     plVz = 0;   // stage 5.28: the data under us is not loaded (yet): hang here instead of dropping through the world
                 } else if (airborne) {
                     const float oldVz = plVz;
@@ -3744,6 +3754,7 @@ int main() {
                         // descent, not a step-up surface above the feet. Clamp before
                         // any packet can observe a position past the first crossing.
                         haveGround = supportBelow(pl[0], pl[1], oldZ + terrain_guard::landingTolerance, &ground, &onFloor);
+                        fallFrame.supportFound = haveGround; fallFrame.supportZ = ground; fallFrame.supportBuilding = onFloor;
                         LiquidHere landingLiquid{};
                         const bool canEnterWater = !haveGround && !waterWalker && !game->mover.rooted() &&
                             streamerLiquidAt(pl[0], pl[1], oldZ, &landingLiquid);
@@ -3761,7 +3772,16 @@ int main() {
                         if(oldVz-19.291105f*dt < 0) {
                             const float end[3]={pl[0],pl[1],oldZ+(oldVz-19.291105f*dt)*dt};
                             TerrainSweepHit hit;
-                            if(!streamerWalkerFloorSweep(frameFeet,end,&hit)) {
+                            const bool sweepComplete = streamerWalkerFloorSweep(frameFeet,end,&hit);
+                            fallFrame.sweepFound = hit.found; fallFrame.sweepZ = hit.z; fallFrame.considered = hit.considered;
+                            if (!hit.considered && !hit.filtered) fallFrame.reject |= fall_diag::kNeverConsidered;
+                            if (hit.filtered && !hit.considered) fallFrame.reject |= fall_diag::kFiltered;
+                            if (hit.noSpan) fallFrame.reject |= fall_diag::kNoSpan;
+                            if (hit.underside) fallFrame.reject |= fall_diag::kUnderside;
+                            if (hit.noCrossing) fallFrame.reject |= fall_diag::kNoCrossing;
+                            if (hit.lostArbitration) fallFrame.reject |= fall_diag::kLostArbitration;
+                            if (!sweepComplete) fallFrame.reject |= fall_diag::kIncomplete;
+                            if(!sweepComplete) {
                                 pl[2]=frameFeet[2];
                                 plVz=0;heldVertical=true;landed=false;
                             } else if(hit.found) {
@@ -3834,6 +3854,7 @@ int main() {
                         game->mover.descend(netMs);
                     }
                     if (deepWater()) {
+                        fallFrame.bypass |= fall_diag::kLiquid;
                         swimState = swim::State();
                         swimState.vz = std::max(plVz * 0.5f, -12.0f);   // the plunge carries on a little
                         swimState.surfacing = true;
@@ -3857,16 +3878,36 @@ int main() {
                         }   // (6.18d: a fall off a ledge too)
                         if (sendLand && fallFromZ - ground > 8.0f)
                             perf::event("land: fell %.1f yd (z %.1f -> %.1f), FALL_LAND sent", fallFromZ - ground, fallFromZ, ground);
-                        if (fallFromZ - ground > 8.0f) {   // WoWVita: where a long fall ended - on a floor or on the terrain, and what floors were there (the fell-through-the-floor reports)
+                        {   // WoWVita stage 0 (#170): where a fall ended, what floors were there, and the
+                            // airborne trajectory that got here - one repro must distinguish drift-under
+                            // a floor from sweep rejection from a bypass state.
                             float fz2[8]; uint16_t ff2[8];
                             const int nf2 = streamerFloorsAt(pl[0], pl[1], 8, fz2, ff2);
-                            char fb2[200]; int o2 = 0;
-                            for (int i = 0; i < nf2 && o2 < 170; ++i) o2 += snprintf(fb2 + o2, sizeof fb2 - o2, " %.1f%s", fz2[i], (ff2[i] & W3D_COLL_M2) ? "(doodad)" : "(building)");
-                            perf::event("land: ended on %s at %.1f %.1f z %.2f, collision %s, floors here:%s", onFloor ? "a floor" : "the terrain",
-                                        pl[0], pl[1], ground, streamerCollisionReadyAt(pl[0], pl[1]) ? "ready" : "not ready", nf2 ? fb2 : " none");
+                            float floorAbove = NAN;
+                            for (int i = 0; i < nf2; ++i)
+                                if (fz2[i] > ground + 1.0f && (!std::isfinite(floorAbove) || fz2[i] < floorAbove)) floorAbove = fz2[i];
+                            if (fallFromZ - ground > 8.0f || std::isfinite(floorAbove)) {
+                                char fb2[200]; int o2 = 0;
+                                for (int i = 0; i < nf2 && o2 < 170; ++i) o2 += snprintf(fb2 + o2, sizeof fb2 - o2, " %.1f%s", fz2[i], (ff2[i] & W3D_COLL_M2) ? "(doodad)" : "(building)");
+                                perf::event("land: ended on %s at %.1f %.1f z %.2f, collision %s, floors here:%s", onFloor ? "a floor" : "the terrain",
+                                            pl[0], pl[1], ground, streamerCollisionReadyAt(pl[0], pl[1]) ? "ready" : "not ready", nf2 ? fb2 : " none");
+                                fallFrame.endZ = pl[2]; fallFrame.landed = true;
+                                fallRing.push(fallFrame);
+                                perf::event("land: trajectory verdict %s (%u frames, floor above %.2f)",
+                                            fall_diag::verdictName(fall_diag::classify(fallRing, ground, floorAbove)),
+                                            (unsigned)fallRing.size(), floorAbove);
+                                for (std::size_t i = 0; i < fallRing.size(); ++i) {
+                                    char line[320];
+                                    fall_diag::formatFrame(fallRing.at(i), line, sizeof line);
+                                    perf::event("%s", line);
+                                }
+                                fallRing.clear();
+                            } else fallRing.clear();
                         }
                         jumped = false;
                     }
+                    fallFrame.endZ = pl[2]; fallFrame.held = heldVertical; fallFrame.landed = landed;
+                    if (!landed) fallRing.push(fallFrame);   // landed frames were pushed (and dumped) above
                 } else if (haveGround && !holdLedge) {
                     pl[2] = ground;
                     if (deepWater()) {   // waded in deep enough: float up to the surface

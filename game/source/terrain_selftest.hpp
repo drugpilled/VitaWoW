@@ -1,5 +1,7 @@
 #pragma once
 #include "terrain_guard.hpp"
+#include "fall_diag.hpp"
+#include <cstring>
 #include "terrain_sweep.hpp"
 #include "../../common/w3d_worldobj.h"
 #include "../../common/w3d_transport_deck.h"
@@ -304,6 +306,29 @@ TestResult runSelfTest(Report report) {
         }
         check("independently rounded tile seams remain traversable",gaps>0&&blocked==0);
         check("tile seam correction never fills actual holes",gaps>0&&falseHoles==0);
+    }
+    {   // Stage 0 (#170): fall trajectory ring, format and verdicts.
+        using namespace fall_diag;
+        Ring ring;
+        for (int i = 0; i < 300; ++i) { Frame f; f.ms = i; f.z = 60.4f - i * 0.2f; ring.push(f); }
+        check("fall ring wraps at capacity", ring.size() == Ring::kCapacity && ring.at(0).ms == 44 && ring.at(255).ms == 299);
+        Frame f; f.ms = 7; f.x = 1655.6f; f.y = -4349.1f; f.z = 30; f.endZ = 28.3f; f.dir = 1; f.speed = 14;
+        f.vz = -35.2f; f.supportFound = true; f.supportZ = 28.3f; f.supportBuilding = true;
+        f.considered = 12; f.reject = kUnderside | kNoCrossing;
+        char line[320]; formatFrame(f, line, sizeof line);
+        check("fall frame format carries trajectory fields",
+              std::strstr(line, "1655.60 -4349.10 30.00") && std::strstr(line, "support=28.30(building)") &&
+              std::strstr(line, "reject=underside+no-crossing") && std::strstr(line, "speed=14.00"));
+        Ring drift; Frame d; d.z = 40; d.supportFound = true; d.supportZ = -2.83f; drift.push(d);
+        check("floor overhead never seen while above it: drift-under suspect",
+              classify(drift, -2.83f, 28.3f) == Verdict::DriftUnderSuspect);
+        Ring rej; Frame r; r.z = 40; r.supportFound = true; r.supportZ = 28.3f; rej.push(r);
+        check("floor seen in support while above it: sweep/support rejected",
+              classify(rej, -2.83f, 28.3f) == Verdict::SweepRejected);
+        Ring byp; Frame b; b.z = 40; b.bypass = kRide; byp.push(b);
+        check("ride frame: bypass verdict", classify(byp, -2.83f, 28.3f) == Verdict::BypassState);
+        Ring plain; Frame q; q.z = 10; plain.push(q);
+        check("no floor above: unknown verdict", classify(plain, 0, NAN) == Verdict::Unknown);
     }
     alignas(128) uint8_t reserveBacking[1024]{};
     terrain_guard::CollisionReserve reserve;

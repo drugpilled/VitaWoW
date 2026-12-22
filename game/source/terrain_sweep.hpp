@@ -9,7 +9,9 @@
 namespace terrain_sweep {
 struct Point { float x,y,z; };
 struct Span { double lo=0,hi=1; };
-struct Hit { bool complete=true, found=false, building=false; double t=1; float z=0; };
+struct Hit { bool complete=true, found=false, building=false; double t=1; float z=0;
+    // Stage 0 diagnostics (#170): candidate accounting, never a gate.
+    unsigned considered=0, filtered=0, noSpan=0, underside=0, noCrossing=0, lostArbitration=0; };
 inline bool finite(Point p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z); }
 inline bool clipPositive(double a,double b,Span& s) {
     // Keep t where a+(b-a)*t >= 0.
@@ -46,21 +48,27 @@ inline bool span(Point a,Point b,Point u,Point v,Point w,Span& s,double& za,doub
     return std::isfinite(za)&&std::isfinite(zb);
 }
 inline void descending(Point a,Point b,Point u,Point v,Point w,bool building,Hit& best) {
+    ++best.considered;
     Span s;double za,zb;
-    if(!span(a,b,u,v,w,s,za,zb))return;
+    if(!span(a,b,u,v,w,s,za,zb)){++best.noSpan;return;}
     const double da=a.z-za,db=b.z-zb;
-    if(db>=da||da< -0.03)return; // no rising/underside intersection
+    if(db>=da){++best.noCrossing;return;}
+    if(da< -0.03){++best.underside;return;} // no rising/underside intersection
     const double t=da<=0?0:da/(da-db);
-    if(t<s.lo||t>s.hi||t>1||t<0|| (best.found&&t>=best.t))return;
+    if(t<s.lo||t>s.hi||t>1||t<0){++best.noCrossing;return;}
+    if(best.found&&t>=best.t){++best.lostArbitration;return;}
     best.found=true;best.t=t;best.z=float(za+(zb-za)*t);best.building=building;
 }
 inline void ascending(Point a,Point b,Point u,Point v,Point w,bool building,Hit& best) {
+    ++best.considered;
     Span s;double za,zb;
-    if(!span(a,b,u,v,w,s,za,zb))return;
+    if(!span(a,b,u,v,w,s,za,zb)){++best.noSpan;return;}
     const double da=za-a.z,db=zb-b.z;
-    if(db>=da||da< -0.03)return;
+    if(db>=da){++best.noCrossing;return;}
+    if(da< -0.03){++best.underside;return;}
     const double t=da<=0?0:da/(da-db);
-    if(t<s.lo||t>s.hi||t>1||t<0||(best.found&&t>=best.t))return;
+    if(t<s.lo||t>s.hi||t>1||t<0){++best.noCrossing;return;}
+    if(best.found&&t>=best.t){++best.lostArbitration;return;}
     best.found=true;best.t=t;best.z=float(za+(zb-za)*t);best.building=building;
 }
 // Sorted union of support intervals. A tiny gap allowance is only numerical
@@ -129,7 +137,7 @@ inline void supportBand(Point a,Point b,Point u,Point v,Point w,float lower,Cove
 // Bounding cells of the segment, not only the endpoint cell. Saturation is
 // explicit and fail-closed; duplicate references do not change earliest hit.
 template<class Visit>
-bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit,uint16_t skipFlags=0) {
+bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit,uint16_t skipFlags=0,unsigned* filtered=nullptr) {
     const auto& h=*reinterpret_cast<const W3dCollHeader*>(blob);
     const int n=int(h.gridN);
     const float ts=W3D_GROUND_TILE_SIZE;
@@ -144,7 +152,7 @@ bool visitColl(const uint8_t* blob,Point a,Point b,unsigned& work,Visit visit,ui
         for(uint32_t i=starts[y*n+x];i<starts[y*n+x+1];++i){
             if(++work>8192)return false;
             const auto& tr=tris[indices[i]];
-            if(tr.flags&(W3D_COLL_WALL|skipFlags))continue;
+            if(tr.flags&(W3D_COLL_WALL|skipFlags)){if(filtered)++*filtered;continue;}
             Point p[3];
             for(int k=0;k<3;++k)p[k]={h.origin[0]+tr.x[k]*W3D_COLL_XY_SCALE,
                 h.origin[1]+tr.y[k]*W3D_COLL_XY_SCALE,h.origin[2]+tr.z[k]*h.zScale};

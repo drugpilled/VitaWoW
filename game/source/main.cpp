@@ -46,6 +46,7 @@
 #include "portal.hpp"
 #include "swim.hpp"
 #include "action_layout.hpp"
+#include "char_key.hpp"
 #include "companion_keys.hpp"
 #include "ui_style.hpp"
 #include "ui_assets.hpp"
@@ -1810,10 +1811,16 @@ int main() {
             perf::event("login spawn: map %lu at %.1f %.1f %.1f, facing %.2f", (unsigned long)g_login.mapId(),
                         p[0], p[1], p[2], g_login.orientation());
             pad.reset();
-            barsPath = std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt";
+            // Per-character UI state is keyed by scoped identity, not name alone (#151: a same-named
+            // online/offline character shared hotbars). A legacy name-only file is adopted once by
+            // the first character to log in, then no longer shared.
+            barsPath = std::string(kOutDir) + "/bars_" + g_login.characterKey() + ".txt";
+            migrateLegacyCharFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt");
             bars.clear();
             bars.load(barsPath.c_str());
-            compKeysPath = std::string(kOutDir) + "/companion_keys_" + g_login.characterName() + ".txt";
+            compKeysPath = std::string(kOutDir) + "/companion_keys_" + g_login.characterKey() + ".txt";
+            migrateLegacyCharFile(compKeysPath,
+                                  std::string(kOutDir) + "/companion_keys_" + g_login.characterName() + ".txt");
             compKeys.load(compKeysPath.c_str());
             airborne = false;
             heldDir = 0;

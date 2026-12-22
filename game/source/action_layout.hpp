@@ -1,5 +1,5 @@
 // action_layout.hpp — the controller hotbars (stage 5.11): pages x 32 slots (pad.hpp addressing, 28 bindable),
-// each a spell or an item. Kept per character on the SD card (bars_<name>.txt), because the server's 120-slot
+// each a spell or an item. Kept per character on the SD card (bars_<charKey>.txt, char_key.hpp), because the server's 120-slot
 // action bar is laid out for a keyboard. A new character's layout is filled from the server bar / spell book.
 #pragma once
 #include <stdint.h>

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 
+#include "char_key.hpp"
 #include "glue_data.hpp"
 #include "perflog.hpp"
 #include "ui_style.hpp"
@@ -308,6 +309,7 @@ void LoginFlow::selectByName(const std::string& name) {
 void LoginFlow::enterWorld() {
     const w3n::Character& c = world_.characters()[(size_t)ui_.character];
     charName_ = c.name;
+    charKey_ = makeCharKey(false, server_, lastRealm_, account_, c.name, c.race, c.cls);
     lastChar_ = c.name;
     saveConfig();
     world_.login(c.guid);
@@ -528,6 +530,7 @@ void LoginFlow::enterWorldOffline() {
     if (ui_.character < 0 || ui_.character >= (int)cs.size()) return;
     offlineTrace("enterWorldOffline: %s", cs[(size_t)ui_.character].name.c_str());
     charName_ = cs[(size_t)ui_.character].name;
+    charKey_ = makeCharKey(true, "", "", "", charName_, cs[(size_t)ui_.character].race, cs[(size_t)ui_.character].cls);
     lastChar_ = charName_;
     saveConfig();
     phase_ = Phase::EnteringWorld;

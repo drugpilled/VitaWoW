@@ -4,7 +4,7 @@
 //
 // Addressing matches the hotbar's buttons: slot = (set - 1) * 8 + button, set 1 L2, 2 R2, 3 L2+R2; button 0..3 = D-pad up,
 // right, down, left; 4..7 = face X (top), A (right), B (bottom), Y (left). Every one of the 24 slots is bindable (the
-// companion sets have no fixed actions). Saved per character as companion_keys_<name>.txt, one "slot cmd filter" line each.
+// companion sets have no fixed actions). Saved per character as companion_keys_<charKey>.txt (char_key.hpp), one "slot cmd filter" line each.
 #pragma once
 #include <stdint.h>
 

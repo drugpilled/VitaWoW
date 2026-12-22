@@ -2,6 +2,7 @@
 #include <string.h>
 #include "hud_game.hpp"
 #include "buttons.hpp"
+#include "nameplates.hpp"   // WoWVita: toggleable NPC/mob names
 
 #include <ctype.h>
 #include <math.h>
@@ -894,6 +895,13 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // target and for units close enough to read it
             std::string sub;
             if (isT || pl.dist <= 25.0f) sub = ascii(g.unitSubtitle(o));
+            // WoWVita: NPC/mob names toggle. Only Unit plates are governed (player names always show);
+            // the target, the C-Stick aim and the soft interact unit reveal their name, and holding
+            // L2/R2 reverts to the old system while held. Health/cast bars and quest marks stay.
+            const bool nameShown = o.type != ObjType::Unit ||
+                npcNameVisible(in.npcNames, isT || (in.pad && (in.pad->aim == o.guid || in.pad->soft == o.guid)),
+                               in.l2r2Names, in.l2r2Held);
+            if (!nameShown) sub.clear();
             const int subH = sub.empty() ? 0 : 10;
             bool hurt = o.maxHealth() && o.health() < o.maxHealth() && !o.dead();
             if (isT || hurt || o.meleeVictim) {   // health bar for the target and units in a fight
@@ -923,7 +931,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 if (ti.ok()) { l.image((int)pl.sx - 9, y - 21 - markUp, 18, 18, ti); markUp += 18; }
                 else nm = "> " + nm + " <";
             }
-            l.textCentered((int)pl.sx, y - 1, nm, isT || aimed ? kWhite : unitColor(g, o));
+            if (nameShown) l.textCentered((int)pl.sx, y - 1, nm, isT || aimed ? kWhite : unitColor(g, o));
             if (!sub.empty())
                 l.textCentered((int)pl.sx, y + 9, HudList::fit(sub, 150), o.type == ObjType::Player ? hudRgba(120, 230, 120) : hudRgba(235, 215, 140));
             // quest giver mark (stage 5.14): yellow ! = a quest for us, yellow ? = one to hand in, grey = not yet

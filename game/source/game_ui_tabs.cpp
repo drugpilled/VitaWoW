@@ -1917,8 +1917,9 @@ void GameUi::drawSettings(const Input& in) {
 #endif
 #if defined(W3D_COMPAT)
         // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
-        label(tr("Companion icons", "Иконки спутников"));
-        opt(120, 196, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        label(tr("Companions / names", "Спутники / имена"));
+        opt(120, 96, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
+        opt(220, 96, c.npcNames ? tr("NPC names: on", "Имена NPC: вкл") : tr("NPC names: off", "Имена NPC: выкл"), c.npcNames, 279);   // WoWVita
         btn(2, kTabY - 20, 314, 19, tr("Navigation / more >", "Навигация / ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
 #else
         label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));
@@ -1946,8 +1947,10 @@ void GameUi::drawSettings(const Input& in) {
         y += 26;
         // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 left, R2 right); bind them on the Orders page
         label(tr("Back touch", "Задняя панель"));
-        opt(120, 196, c.companionKeys ? tr("L2/R2 companion keys: on", "L2/R2 спутники: вкл") : tr("L2/R2 companion keys: off", "L2/R2 спутники: выкл"),
+        opt(120, 96, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
             c.companionKeys, 277);
+        opt(220, 96, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
+            c.l2r2Names, 280);   // WoWVita: hold L2/R2 to show NPC/mob names (additive, companion keys untouched)
         y += 26;
         // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
         // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).

@@ -28,9 +28,12 @@ int main(){
     uint16_t ids[24]={0,501,1301};uint16_t n=3;
     check(repair(ids,n)==1101&&n==3&&ids[2]==1101,"empty selected group 13 replaced by real upper-leg group 11");
     ids[2]=1301;f.sub[1].indexCount=6;
-    check(repair(ids,n)==0&&ids[2]==1301,"working group 13 retained; no overlapping pants");
-    f.sub[1].indexCount=0;eq.robe=1;
-    check(repair(ids,n)==0,"never replace equipped robe");
+    check(repair(ids,n)==1101&&ids[2]==1101,"group 11 trousers win deterministically; no overlapping pants");
+    ids[2]=1301;f.sub[1].indexCount=0;eq.robe=1;
+    check(repair(ids,n)==1101&&n==4,"empty robe kilt gains trousers underneath");
+    n=3;ids[2]=1301;f.sub[1].indexCount=6;
+    check(repair(ids,n)==0&&n==3,"robe kilt with geometry is not overridden");
+    f.sub[1].indexCount=0;
     eq.robe=0;f.sub[0].indexCount=3;
     check(repair(ids,n)==0,"one-sided mesh is not a full leg replacement");
     f.sub[0].indexCount=6;n=2;

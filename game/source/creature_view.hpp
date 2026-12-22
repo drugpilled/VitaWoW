@@ -106,6 +106,8 @@ private:
     bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
     bool wasAiming_ = false;     // aiming a bow last frame: its release is FireBow, the draw is already held
     uint32_t aimEndedMs_ = 0;    // when aiming last ended (a release just after it is that shot's loose)
+    uint32_t aimLoadStartMs_ = 0;   // when the LoadBow/LoadRifle draw started (then HoldBow/HoldRifle)
+    bool aimLoaded_ = false;        // this aim's load finished: stay in Hold, do not reach again
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)

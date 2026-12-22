@@ -158,22 +158,37 @@ static void stateMachine() {
     CHECK(k.id(c, 1100) == W3D_ANIM_READY_RIFLE, "back to the gun ready stance");
     c.rangedStance = CastLook::Bow;
     CHECK(k.id(c) == W3D_ANIM_READY_BOW, "a bow ready");
-    // Aiming (Aimed Shot): the arm draws and holds - AttackBow clamped at its drawn point, never looping undrawn;
-    // the loose at the end of the cast is FireBow alone, and a melee special swings the weapon, once.
+    // Aiming (Aimed Shot): the full Classic draw - LoadBow once (reach, notch, pull), then HoldBow looped at
+    // full draw, never looping back to reaching; the loose is FireBow alone, and a melee special swings once.
     {
         Clock aim{UnitAnimator(), hum.data()};
         CreatureSeen u;
         u.inCombat = true; u.weapon = CreatureWeapon::TwoHand; u.rangedStance = CastLook::Bow; u.aiming = true;
-        CHECK(aim.id(u) == W3D_ANIM_ATTACK_BOW, "aiming: the arm draws");
-        CHECK(!aim.step(u).loop, "aiming: the draw does not loop");
-        aim.step(u, 2000);
-        CHECK(aim.a.timeMs() <= 600.0f, "aiming: held at the drawn point (%f)", aim.a.timeMs());
+        CHECK(aim.id(u) == W3D_ANIM_LOAD_BOW, "aiming: reach, notch, pull (LoadBow)");
+        CHECK(!aim.step(u).loop, "aiming: the load does not loop");
+        CHECK(aim.id(u, 2000) == W3D_ANIM_HOLD_BOW, "aiming: held at full draw (HoldBow)");
+        CHECK(aim.step(u).loop, "aiming: the hold loops");
+        CHECK(aim.id(u, 2000) == W3D_ANIM_HOLD_BOW, "aiming: still holding, no second reach");
         u.aiming = false; u.castGoLook = CastLook::Bow; u.castGoMs = aim.now + 10;
         CHECK(aim.id(u) == W3D_ANIM_FIRE_BOW, "aimed shot loosed: FireBow, no second draw");
         aim.step(u, 1100);
         u.castGoLook = CastLook::Melee; u.castGoMs = aim.now + 10; u.swingMs = u.castGoMs;
         CHECK(aim.id(u) == W3D_ANIM_ATTACK_2H, "Raptor Strike: the 2H swing, not spell hands");
         CHECK(aim.id(u, 1100) == W3D_ANIM_READY_BOW, "melee special: one swing only, no replay");
+    }
+    {   // aiming a gun loads and holds the same way; a model without Load/Hold (an NPC archer's pack) falls
+        // back to AttackBow clamped at its drawn point
+        Clock gun{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.inCombat = true; u.rangedStance = CastLook::Rifle; u.aiming = true;
+        CHECK(gun.id(u) == W3D_ANIM_LOAD_RIFLE, "aiming a gun: LoadRifle");
+        CHECK(gun.id(u, 2000) == W3D_ANIM_HOLD_RIFLE, "aiming a gun: HoldRifle");
+        std::vector<uint8_t> npc = makeModel({0, 29, 46, 47});
+        Clock fb{UnitAnimator(), npc.data()};
+        u.rangedStance = CastLook::Bow;
+        CHECK(fb.id(u) == W3D_ANIM_ATTACK_BOW, "no Load/Hold: AttackBow fallback");
+        fb.step(u, 2000);
+        CHECK(fb.a.timeMs() <= 600.0f, "no Load/Hold: held at the drawn point (%f)", fb.a.timeMs());
     }
     c.rangedStance = CastLook::Thrown;
     CHECK(k.id(c) == W3D_ANIM_READY_THROWN, "a throwing weapon ready");

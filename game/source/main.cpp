@@ -201,8 +201,9 @@ static float farFadeAt(float d2) {
 }
 // 6.83: creatures stand on OUR ground. The server's Z comes from its own height maps (or, without them, from a straight line between
 // two path points), which is not the ground the client draws: mobs hung in the air or sank on slopes. A walking creature is put on the
-// floor the client knows under it (terrain, building floors, platforms); its height eases there. Not for flyers, swimmers, units on a
-// transport, riders, or where the floor is far from the server's Z (caves, cities inside mountains: the server is right there).
+// floor the client knows under it (terrain, building floors, platforms); its height eases there. Riders included: the unit Z is
+// the ground under the mount and the seat is an offset above it, so mount and rider move together. Not for flyers, taxi flights,
+// swimmers, units on a transport, or where the floor is far from the server's Z (caves, cities inside mountains: the server is right there).
 // A new unit whose tile is not loaded yet is not drawn for up to 2.5 s instead of appearing at a wrong height and jumping.
 struct GroundMemo {
     float z = 0, target = 0, tx = 0, ty = 0, tz = 0;
@@ -224,8 +225,8 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
     m.frame = g_groundFrame;
     const uint32_t kNoSnap = w3n::MoveFlag::Flying | w3n::MoveFlag::CanFly | w3n::MoveFlag::Levitating | w3n::MoveFlag::Swimming |
                              w3n::MoveFlag::FixedZ | w3n::MoveFlag::OnTransport | w3n::MoveFlag::Jumping | w3n::MoveFlag::FallingFar | w3n::MoveFlag::Hover;
-    if (o.carried || o.taxiFlight() || (o.mv.flags & kNoSnap) || (o.pathActive && o.pathSmooth) || c.swimming || c.flying ||
-        c.mountDisplay || (c.standState >= 2 && c.standState <= 6)) {
+    if (!npc_grounding::eligible(o.carried, o.taxiFlight(), (o.mv.flags & kNoSnap) != 0,
+                                  o.pathActive && o.pathSmooth, c.swimming, c.flying, c.standState)) {
         m.have = m.init = false;
         m.queryMs = 0;
         return true;

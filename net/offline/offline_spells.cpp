@@ -2903,7 +2903,7 @@ void World::engineRegen(Entity& e, uint32_t nowMs) {
 
 void World::engineCastTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
-    if ((e.self || e.bot) && e.alive()) refreshPetAuras(e, nowMs);
+    if ((e.self || e.bot || e.petKind == 3) && e.alive()) refreshPetAuras(e, nowMs);   // (#152: totems spread their area aura)
     if (st.castSpell && nowMs >= st.castEndMs) finishSpellCast(e, nowMs);
     if (st.channelSpell && nowMs >= st.channelEndMs) {
         // batch B: a taming rod's channel ran its course (Aura::HandleAuraDummy, SPECIAL_TAMING_FLAG): the tame spell,
@@ -3008,7 +3008,9 @@ bool World::isBinarySpell(const SpellInfo& s) {
 // vMaNGOS pet_auras (Master Demonologist, Spirit Bond: SPELL_EFFECT_APPLY_AREA_AURA_PET) and Leader of the Pack's
 // party aura: kept up while their condition holds (checked once a second)
 void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
-    if (!data_ || !engineChar(o)) return;
+    // (#152: a totem is not an engine character, but its area aura - Strength of Earth, Healing Stream ... - must still
+    // reach the owner's party; without this the aura sat on the totem alone and no buff showed beside the minimap)
+    if (!data_ || (!engineChar(o) && o.petKind != 3)) return;
     UnitSpellState& st = spellState(o);
     if (nowMs < st.petAuraMs) return;
     st.petAuraMs = nowMs + 1000;
@@ -3026,7 +3028,7 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             if (si->effect[k] == 119 || si->effect[k] == E_APPLY_AURA || si->effect[k] == E_AREA_AURA_PARTY)
                 addEngineAura(o, t, *si, k, effectValue(o, *si, k, 0), nowMs);
     };
-    Entity* pet = petOf(o);
+    Entity* pet = engineChar(o) ? petOf(o) : nullptr;
     if (pet && pet->alive()) {
         // the auras this pet should carry now; the ones of an earlier talent rank (or of a talent since unlearned) are taken off below
         std::set<uint32_t> want, universe;

@@ -458,12 +458,25 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
 
 namespace {
 
+// Issue #148: is the bow string drawn right now? While aiming (Aimed Shot) it is held at full draw; during the
+// AttackBow one-shot it is drawn for roughly the first two thirds, then loosed. The 65% split is an estimate to
+// validate on device - the character animation, not this swap, carries the exact loose moment.
+bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& a, float timeMs) {
+    if (c.aiming && c.rangedStance == CastLook::Bow) return true;
+    if (a.animId != W3D_ANIM_ATTACK_BOW && a.animId != W3D_ANIM_ATTACK_RIFLE) return false;
+    const W3dCreatureHeader* h = w3d_creature(blob);
+    if (a.seq < 0 || (uint32_t)a.seq >= h->seqCount) return false;
+    const W3dAnimSeq* seq = (const W3dAnimSeq*)(blob + h->offSeqs);
+    const uint32_t dur = seq[a.seq].durationMs;
+    return dur && timeMs < (float)dur * 0.65f;
+}
+
 // ------------------------------------------------------------------ worn items (stage 5.19)
 // Where an item hangs on its bearer: attachment candidates in order (W3dAttachId); none = not drawn.
 // Players sheathe their weapons out of combat (hip, back) and draw them in combat; creatures always hold theirs.
 // side: shoulders 0 = left, 1 = right. shooting: a bow / gun / throw is being fired (the ranged weapon is in hand).
 int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool drawn, int out[3]) {
-    const int inv = c.equipInv[slot];
+    const int inv = slot < W3D_EQ_SLOTS ? c.equipInv[slot] : 0;   // slot == W3D_EQ_SLOTS: the quiver / pouch (#148)
     const bool player = c.look != 0;
     const bool handsFree = !player || drawn || c.wardrobePreview;   // weapons in hand (6.93: players' follow the reach animation, not the flag)
     int n = 0;
@@ -495,6 +508,11 @@ int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool dr
             else if (inv == 15 || (inv == 26 && !player)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }   // bows, guns on the back
             else if (inv == 26 || (c.wardrobePreview && inv == 25)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }
             break;
+        case W3D_EQ_SLOTS:   // issue #148: quiver on the back, ammo pouch on the hip. Attachment orientation is
+                             // unverified against game data; fallbacks keep it visible if the first point is absent.
+            if (c.quiverKind == 1) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_LEFT); add(W3D_ATT_LARGE_RIGHT); }
+            else if (c.quiverKind == 2) { add(W3D_ATT_HIP_RIGHT); add(W3D_ATT_HIP_LEFT); add(W3D_ATT_BACK); }
+            break;
         default: break;
     }
     return n;
@@ -515,7 +533,8 @@ bool findAttach(const uint8_t* blob, const int* ids, int n, CreatureInstance::Wo
     return false;
 }
 
-constexpr int kWornEq[5] = {W3D_EQ_HEAD, W3D_EQ_SHOULDERS, W3D_EQ_MAINHAND, W3D_EQ_OFFHAND, W3D_EQ_RANGED};
+constexpr int kWornEq[6] = {W3D_EQ_HEAD, W3D_EQ_SHOULDERS, W3D_EQ_MAINHAND, W3D_EQ_OFFHAND, W3D_EQ_RANGED,
+                            W3D_EQ_SLOTS};   // last: the quiver / ammo pouch (#148), not an equipment slot
 
 void releaseWorn(UnitWorn& w) {
     for (Model*& m : w.model) if (m) { streamerReleaseItemModel(m); m = nullptr; }
@@ -525,7 +544,7 @@ void releaseWorn(UnitWorn& w) {
 
 // Models of the item in 'slot' of a unit: acquired once its ITEM entry is in. Helmets are per race / sex.
 void updateWorn(UnitWorn& w, const CreatureSeen& c, int slot) {
-    const uint32_t want = c.equip[slot];
+    const uint32_t want = slot < W3D_EQ_SLOTS ? c.equip[slot] : c.quiverDisp;   // #148
     if (w.disp != want) {
         releaseWorn(w);
         w.disp = want;
@@ -541,6 +560,9 @@ void updateWorn(UnitWorn& w, const CreatureSeen& c, int slot) {
     } else if (slot == W3D_EQ_SHOULDERS) {
         id[0] = d.model[0] ? d.model[0] : d.model[1];
         id[1] = d.model[1] ? d.model[1] : d.model[0];
+    } else if (slot == W3D_EQ_RANGED) {
+        id[0] = d.model[0];
+        id[1] = d.model[1];   // #148: the drawn pose, swapped in while the string is pulled (0 = none baked)
     } else {
         id[0] = d.model[0];
     }
@@ -778,13 +800,27 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             UnitWorn& w = u.worn[k];
             updateWorn(w, c, slot);
             if (!w.resolved) continue;
+            // Issue #148: the quiver / pouch shows only with a matching ranged weapon equipped (bow / crossbow
+            // for a quiver, gun / crossbow for a pouch; inventory type 26 covers both, so either may show).
+            if (slot == W3D_EQ_SLOTS) {
+                const int rinv = c.equipInv[W3D_EQ_RANGED];
+                const bool match = c.equip[W3D_EQ_RANGED] &&
+                                   ((c.quiverKind == 1 && (rinv == 15 || rinv == 26)) ||
+                                    (c.quiverKind == 2 && rinv == 26));
+                if (!match) continue;
+            }
             for (int side = 0; side < (slot == W3D_EQ_SHOULDERS ? 2 : 1); ++side) {
-                if (!w.model[side] || w.model[side]->state != AssetState::Ready || !w.model[side]->h ||
+                // Issue #148: while the string is drawn, the ranged slot draws its drawn-pose model instead.
+                Model* model = w.model[side];
+                if (slot == W3D_EQ_RANGED && w.model[1] && w.model[1]->state == AssetState::Ready && w.model[1]->h &&
+                    bowDrawn(blob, c, a, u.anim.timeMs()))
+                    model = w.model[1];
+                if (!model || model->state != AssetState::Ready || !model->h ||
                     ci.wornCount >= CreatureInstance::kMaxWorn) continue;
                 int cand[4];
                 int n = wornAttach(c, slot, side, shooting, u.anim.weaponsDrawn(), cand);
                 CreatureInstance::Worn wi{};
-                wi.model = w.model[side];
+                wi.model = model;
                 if (n && findAttach(blob, cand, n, &wi)) {
                     if (slot == W3D_EQ_OFFHAND) wi.backFix = 0;   // a shield on the back keeps the bone's orientation (as WoWee)
                     ci.worn[ci.wornCount++] = wi;

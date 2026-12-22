@@ -1060,19 +1060,18 @@ static void fxFadeAt(const wowee::pipeline::M2Model& m, const FxFade& f, int seq
 // bone tag | fade index << 8 (fades[0] = none). Empty: nothing moves and nothing fades.
 // 6.45: the vertices in the pose of the model's Stand (first variation, first frame) - skinned by up to four bones as the game does.
 // Returns false (nothing changed) when the model has no skeleton / no sequence, or the pose differs from the bind pose by under a centimetre.
-bool poseDoodad(const wowee::pipeline::M2Model& m, ModelSource& src) {
-    if (m.bones.empty() || m.sequences.empty() || src.verts.size() != m.vertices.size()) return false;
-    int seq = -1;
-    for (size_t i = 0; i < m.sequences.size(); ++i)
-        if (m.sequences[i].id == 0 && (seq < 0 || m.sequences[i].variationIndex < m.sequences[seq].variationIndex)) seq = (int)i;
-    if (seq < 0) seq = 0;
+// Issue #148: poseModelPeak generalises this to the most-displaced frame of one of the given animation ids (a bow's
+// AttackBow), so a second static MODL can carry the drawn bowstring. Which sequence id a bow M2 uses for its draw is
+// NOT verified against game data (none available here); callers try the plausible ids and fall back to no drawn pose.
+static bool poseModelAt(const wowee::pipeline::M2Model& m, ModelSource& src, int seq, float tms) {
+    if (m.bones.empty() || seq < 0 || (size_t)seq >= m.sequences.size() || src.verts.size() != m.vertices.size()) return false;
     using namespace wowee::rendering::m2_track;
     std::vector<glm::mat4> M(m.bones.size());
     for (size_t i = 0; i < m.bones.size(); ++i) {
         const auto& b = m.bones[i];
-        glm::vec3 tr = sampleVec3(b.translation, seq, 0.0f, 0.0f, m.globalSequenceDurations, glm::vec3(0.0f));
-        glm::quat q = sampleQuat(b.rotation, seq, 0.0f, 0.0f, m.globalSequenceDurations);
-        glm::vec3 sc = sampleVec3(b.scale, seq, 0.0f, 0.0f, m.globalSequenceDurations, glm::vec3(1.0f));
+        glm::vec3 tr = sampleVec3(b.translation, seq, tms, tms, m.globalSequenceDurations, glm::vec3(0.0f));
+        glm::quat q = sampleQuat(b.rotation, seq, tms, tms, m.globalSequenceDurations);
+        glm::vec3 sc = sampleVec3(b.scale, seq, tms, tms, m.globalSequenceDurations, glm::vec3(1.0f));
         if (sc.x < 0.001f) sc.x = 1; if (sc.y < 0.001f) sc.y = 1; if (sc.z < 0.001f) sc.z = 1;
         glm::mat4 l = glm::translate(glm::mat4(1.0f), b.pivot);
         l = glm::translate(l, tr);
@@ -1108,6 +1107,49 @@ bool poseDoodad(const wowee::pipeline::M2Model& m, ModelSource& src) {
     if (!(moved > 0.01f) || !std::isfinite(moved)) return false;
     src.verts.swap(out);
     return true;
+}
+
+bool poseDoodad(const wowee::pipeline::M2Model& m, ModelSource& src) {
+    if (m.bones.empty() || m.sequences.empty()) return false;
+    int seq = -1;
+    for (size_t i = 0; i < m.sequences.size(); ++i)
+        if (m.sequences[i].id == 0 && (seq < 0 || m.sequences[i].variationIndex < m.sequences[seq].variationIndex)) seq = (int)i;
+    if (seq < 0) seq = 0;
+    return poseModelAt(m, src, seq, 0.0f);
+}
+
+// Issue #148: pose src at the frame of the first present animation id (in the caller's priority order) whose vertices
+// move farthest from the bind pose - for a bow that is the string at full draw, wherever in the sequence it peaks.
+// Sampling the whole sequence avoids assuming a peak fraction. False (src unchanged) when no listed sequence exists
+// or none moves anything by over a centimetre: the caller then simply has no drawn pose and the client falls back.
+bool poseModelPeak(const wowee::pipeline::M2Model& m, ModelSource& src, std::initializer_list<uint16_t> animIds) {
+    if (m.bones.empty() || m.sequences.empty() || src.verts.size() != m.vertices.size()) return false;
+    for (uint16_t want : animIds) {
+        int seq = -1;
+        for (size_t i = 0; i < m.sequences.size(); ++i)
+            if (m.sequences[i].id == want && m.sequences[i].duration > 0 &&
+                (seq < 0 || m.sequences[i].variationIndex < m.sequences[seq].variationIndex)) seq = (int)i;
+        if (seq < 0) continue;
+        const float dur = (float)m.sequences[seq].duration;
+        ModelSource best;
+        float bestMoved = 0.01f;
+        bool have = false;
+        for (int k = 0; k <= 24; ++k) {
+            ModelSource trial = src;
+            if (!poseModelAt(m, trial, seq, dur * (float)k / 24.0f)) continue;
+            float moved = 0;
+            for (size_t i = 0; i < trial.verts.size(); ++i) {
+                const float dx = trial.verts[i].p[0] - src.verts[i].p[0];
+                const float dy = trial.verts[i].p[1] - src.verts[i].p[1];
+                const float dz = trial.verts[i].p[2] - src.verts[i].p[2];
+                moved = std::max(moved, std::sqrt(dx * dx + dy * dy + dz * dz));
+            }
+            if (moved > bestMoved) { bestMoved = moved; best = std::move(trial); have = true; }
+        }
+        if (have) { src.verts.swap(best.verts); return true; }
+        // The sequence exists but does not move the mesh: a later id is unlikely to be the draw either, but try anyway.
+    }
+    return false;
 }
 
 static std::vector<uint8_t> bakeFxAnim(const wowee::pipeline::M2Model& m, const std::vector<int>& used,
@@ -1736,11 +1778,12 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     return id;
 }
 
-uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& m2PathIn, const std::string& texPath,
-                      const Options& o, ConvStats& st) {
+static uint32_t addItemModelImpl(PackWriter& pack, const DataDir& data, const std::string& m2PathIn, const std::string& texPath,
+                                 const Options& o, ConvStats& st, bool drawn) {
     using wowee::pipeline::M2Model;
     std::string m2Path = wowee::pipeline::modelPathToM2(m2PathIn);
-    const std::string key = DataDir::normalize(m2Path) + "|" + DataDir::normalize(texPath);
+    // Issue #148: the drawn pose is a second MODL of the same M2 + texture, keyed apart from the bind pose.
+    const std::string key = DataDir::normalize(m2Path) + "|" + DataDir::normalize(texPath) + (drawn ? "|drawn148" : "");
     uint32_t id = pack.keyId(W3D_ENTRY_MODEL, key);
     if (pack.has(W3D_ENTRY_MODEL, id)) return id;
     std::vector<uint8_t> bytes;
@@ -1808,6 +1851,15 @@ uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& 
         src.subs.push_back(std::move(s));
     }
     if (src.subs.empty()) { ++st.itemModelsFailed; return 0; }
+    if (drawn) {
+        // Issue #148: bake the string at full draw. AttackBow (46) is the character's whole shot; whether a bow M2
+        // carries its draw under the same id is unverified (no game data here), so ReadyBow (29) and FireBow (47)
+        // are tried next, and a model with none of them moving simply gets no drawn pose (return 0, not a failure).
+        if (!poseModelPeak(mdl, src, {46, 29, 47})) {
+            if (o.verbose) std::printf("  item model %-56s no drawn pose (no moving 46/29/47 sequence)\n", m2Path.c_str());
+            return 0;
+        }
+    }
     size_t tris = 0;
     int flipped = 0;
     auto blob = buildModelBlob(src, o.itemModelTris, &tris, &flipped);
@@ -1815,8 +1867,19 @@ uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& 
     pack.add(W3D_ENTRY_MODEL, id, std::move(blob));
     ++st.itemModels;
     st.itemModelTris += tris;
-    if (o.verbose) std::printf("  item model %-56s %4zu tris, texture %s\n", m2Path.c_str(), tris, texPath.c_str());
+    if (o.verbose) std::printf("  item model %-56s %4zu tris, texture %s%s\n", m2Path.c_str(), tris, texPath.c_str(),
+                               drawn ? " (drawn pose)" : "");
     return id;
+}
+
+uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& m2Path, const std::string& texPath,
+                      const Options& o, ConvStats& st) {
+    return addItemModelImpl(pack, data, m2Path, texPath, o, st, false);
+}
+
+uint32_t addItemModelDrawn(PackWriter& pack, const DataDir& data, const std::string& m2Path, const std::string& texPath,
+                           const Options& o, ConvStats& st) {
+    return addItemModelImpl(pack, data, m2Path, texPath, o, st, true);
 }
 
 }  // namespace w3d

@@ -11,6 +11,10 @@
 #include <ctime>
 #include <malloc.h>
 #include <mutex>
+#include <vector>
+
+#define W3D_CPU_AFFINITY_IMPLEMENTATION   // real definitions below; skip the header's weak fallbacks
+#include "../include/cpu_affinity.h"
 #include <unistd.h>
 
 #if defined(__vita__)
@@ -137,43 +141,198 @@ struct Thread_tag {
     std::atomic<bool> finished{false};
     int rc = 0;
     int core = -1, prio = 0x30;   // as the game asked (3DS: core 0 the game's, 1 the system's, 2 the New 3DS's own)
+    uint32_t cpuId = 0;           // WoWVita: SceUID, for the CPU affinity registry (cpu_affinity.h)
 };
-
-#if defined(__vita__)
-// WoWVita: the Vita has three cores for the game. The main thread gets core 0 to itself; a thread the game put on the
-// New 3DS's core 2 at the main thread's priority (the animation poses, which the frame waits for) gets core 2; every other
-// thread (loading, logs, the watchdog) runs on cores 1-2 just below the main thread, so it never takes time from a frame.
-static int g_mainPrio = -1;
-static void vitaPlaceThread(int core, int prio) {
-    if (g_mainPrio < 0) return;
-    const SceUID self = sceKernelGetThreadId();
-    const bool poses = core == 2 && prio == 0x30;
-    sceKernelChangeThreadCpuAffinityMask(self, poses ? SCE_KERNEL_CPU_MASK_USER_2 : (SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2));
-    int d = prio - 0x30;   // 3DS: a larger number is a lower priority (the Vita too)
-    d = poses ? 0 : d < 1 ? 1 : d > 8 ? 8 : d;
-    sceKernelChangeThreadPriority(self, g_mainPrio + d);
-}
-#endif
 
 extern "C++" {
 namespace compat {
+
+// WoWVita: CPU placement and the optional fourth core (cpu_affinity.h). The Vita has three cores for the game:
+// the main thread gets core 0 to itself; a thread the game put on the New 3DS's core 2 at the main thread's priority
+// (the animation poses, which the frame waits for) gets core 2; every other thread (streaming, loading, logs, the
+// watchdog) runs on cores 1-2 just below the main thread, so it never takes time from a frame. With the Fourth CPU
+// Core setting on and CapUnlocker detected, background workers' masks expand to cores 1-3; nothing else changes.
+namespace {
+std::mutex g_cpuMutex;
+cpu::Status g_cpuStatus;
+std::vector<cpu::ThreadInfo> g_cpuThreads;   // registered workers (pose included), for live toggle / diagnostics
+#if defined(__vita__)
+int g_mainPrio = -1;
+
+uint32_t vitaGetMask(SceUID id) { return (uint32_t)sceKernelGetThreadCpuAffinityMask(id); }
+int vitaSetMask(SceUID id, uint32_t mask) { return sceKernelChangeThreadCpuAffinityMask(id, (int)mask); }
+
+// Assign one registered thread its desired mask, verified by read-back. Caller holds g_cpuMutex.
+void cpuApplyLocked(cpu::ThreadInfo& t) {
+    const uint32_t want = cpu::desiredMask(t.cls, g_cpuStatus.available, g_cpuStatus.enabled);
+    const SceUID id = (SceUID)t.id;
+    const cpu::ApplyResult r = cpu::applyMask([&] { return vitaGetMask(id); },
+                                              [&](uint32_t m) { return vitaSetMask(id, m); }, want, cpu::baseMask(t.cls));
+    t.requested = r.requested;
+    t.actual = r.actual;
+    if (r.fellBack) {
+        ++g_cpuStatus.fallbacks;
+        fprintf(stderr, "cpu: thread %u affinity 0x%x fell back to 0x%x\n", t.id, r.requested, r.actual);
+    }
+}
+void cpuRefreshLocked() {
+    g_cpuStatus.workers = 0;
+    g_cpuStatus.utilized = false;
+    for (const cpu::ThreadInfo& t : g_cpuThreads) {
+        if (t.cls != cpu::ThreadClass::Worker) continue;
+        ++g_cpuStatus.workers;
+        if (t.actual & cpu::kMaskSystem) g_cpuStatus.utilized = true;
+    }
+}
+int cpuProbeEntry(SceSize, void*) {
+    const SceUID self = sceKernelGetThreadId();
+    g_cpuStatus.probe = cpu::runProbe([&] { return vitaGetMask(self); },
+                                      [&](uint32_t m) { return vitaSetMask(self, m); });
+    return 0;
+}
+// Caller holds g_cpuMutex. The probe runs on its own short-lived thread (never the main thread),
+// tries the core-3 bit, reads the mask back, restores, and exits: non-destructive either way.
+bool cpuProbeLocked() {
+    if (g_cpuStatus.probed) return g_cpuStatus.available;
+    g_cpuStatus.probed = true;
+    const int prio = g_mainPrio >= 0 ? g_mainPrio + 8 : 0x10000100;
+    const SceUID th = sceKernelCreateThread("w3d_cpu_probe", cpuProbeEntry, prio, 16 * 1024, 0,
+                                            (int)cpu::kMaskUser1, nullptr);
+    if (th < 0 || sceKernelStartThread(th, 0, nullptr) < 0) {
+        g_cpuStatus.probe.rc = (int)th;
+        if (th >= 0) sceKernelDeleteThread(th);
+        fprintf(stderr, "cpu: fourth-core probe thread failed (%d); staying on three cores\n", (int)th);
+        return false;
+    }
+    sceKernelWaitThreadEnd(th, nullptr, nullptr);
+    sceKernelDeleteThread(th);
+    g_cpuStatus.available = g_cpuStatus.probe.available;
+    fprintf(stderr, "cpu: fourth core %s (probe rc %d, mask 0x%x -> 0x%x)\n",
+            g_cpuStatus.available ? "available (CapUnlocker)" : "unavailable",
+            g_cpuStatus.probe.rc, g_cpuStatus.probe.original, g_cpuStatus.probe.readback);
+    return g_cpuStatus.available;
+}
+#endif  // __vita__
+}  // namespace
+
 void pinMainThread() {
 #if defined(__vita__)
     if (g_mainPrio >= 0) return;
     const SceUID self = sceKernelGetThreadId();
     g_mainPrio = sceKernelGetThreadCurrentPriority();
-    sceKernelChangeThreadCpuAffinityMask(self, SCE_KERNEL_CPU_MASK_USER_0);
+    const cpu::ApplyResult r = cpu::applyMask([&] { return vitaGetMask(self); },
+                                              [&](uint32_t m) { return vitaSetMask(self, m); },
+                                              cpu::kMaskUser0, cpu::kMaskUser0);
+    (void)r;   // if even core 0 is refused there is nothing better to fall back to
 #endif
 }
-}  // namespace compat
+
+namespace cpu {
+
+bool probeFourthCore() {
+#if defined(__vita__)
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    return cpuProbeLocked();
+#else
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    g_cpuStatus.probed = true;   // host / 3DS: no fourth core to unlock
+    return false;
+#endif
 }
+
+void setFourthCoreEnabled(bool on) {
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    if (on == g_cpuStatus.enabled && (!on || g_cpuStatus.probed)) return;
+    g_cpuStatus.enabled = on;
+#if defined(__vita__)
+    if (on) cpuProbeLocked();
+    for (cpu::ThreadInfo& t : g_cpuThreads) cpuApplyLocked(t);   // live toggle: expand or restore, verified
+    cpuRefreshLocked();
+    fprintf(stderr, "cpu: fourth core %s (available %s, utilized %s, %d workers)\n", on ? "enabled" : "disabled",
+            g_cpuStatus.available ? "yes" : "no", g_cpuStatus.utilized ? "yes" : "no", g_cpuStatus.workers);
+#endif
+}
+
+Status status() {
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    return g_cpuStatus;
+}
+int threadCount() {
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    return (int)g_cpuThreads.size();
+}
+bool threadInfo(int index, ThreadInfo* out) {
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    if (!out || index < 0 || index >= (int)g_cpuThreads.size()) return false;
+    *out = g_cpuThreads[(size_t)index];
+    return true;
+}
+int reverify() {
+    int repairs = 0;
+#if defined(__vita__)
+    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    for (cpu::ThreadInfo& t : g_cpuThreads) {
+        const uint32_t now = vitaGetMask((SceUID)t.id);
+        const uint32_t want = cpu::desiredMask(t.cls, g_cpuStatus.available, g_cpuStatus.enabled);
+        t.actual = now;
+        if (now != want) {   // drifted (suspend/resume, system reclaim): put it back, verified
+            cpuApplyLocked(t);
+            ++repairs;
+        }
+    }
+    if (repairs) cpuRefreshLocked();
+#endif
+    return repairs;
+}
+
+}  // namespace cpu
+}  // namespace compat
+}  // extern "C++"
+
+#if defined(__vita__)
+// Place a new worker (trampoline entry, on the worker itself) and register it for live toggling.
+static void vitaPlaceThread(Thread_tag* t) {
+    if (compat::g_mainPrio < 0) return;
+    const SceUID self = sceKernelGetThreadId();
+    t->cpuId = (uint32_t)self;
+    const bool poses = t->core == 2 && t->prio == 0x30;
+    {
+        std::lock_guard<std::mutex> lock(compat::g_cpuMutex);
+        compat::cpu::ThreadInfo info;
+        info.id = (uint32_t)self;
+        info.core = t->core;
+        info.prio = t->prio;
+        info.cls = poses ? compat::cpu::ThreadClass::Pose : compat::cpu::ThreadClass::Worker;
+        info.original = compat::vitaGetMask(self);
+        compat::g_cpuThreads.push_back(info);
+        compat::cpuApplyLocked(compat::g_cpuThreads.back());
+        compat::cpuRefreshLocked();
+    }
+    int d = t->prio - 0x30;   // 3DS: a larger number is a lower priority (the Vita too)
+    d = poses ? 0 : d < 1 ? 1 : d > 8 ? 8 : d;
+    sceKernelChangeThreadPriority(self, compat::g_mainPrio + d);
+}
+static void vitaUnplaceThread(Thread_tag* t) {
+    if (!t->cpuId) return;
+    std::lock_guard<std::mutex> lock(compat::g_cpuMutex);
+    for (size_t i = 0; i < compat::g_cpuThreads.size(); ++i)
+        if (compat::g_cpuThreads[i].id == t->cpuId) {
+            compat::g_cpuThreads.erase(compat::g_cpuThreads.begin() + (long)i);
+            break;
+        }
+    compat::cpuRefreshLocked();
+}
+#endif
 
 static void* threadTrampoline(void* p) {
     Thread_tag* t = (Thread_tag*)p;
 #if defined(__vita__)
-    vitaPlaceThread(t->core, t->prio);
+    vitaPlaceThread(t);
 #endif
     t->entry(t->arg);
+#if defined(__vita__)
+    vitaUnplaceThread(t);
+#endif
     t->finished = true;
     if (t->detached) delete t;
     return nullptr;

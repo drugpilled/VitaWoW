@@ -372,8 +372,13 @@ bool audioStart(AudioRender render) {
     int vol[2] = {SCE_AUDIO_VOLUME_0DB, SCE_AUDIO_VOLUME_0DB};
     sceAudioOutSetVolume(g_audioPort, (SceAudioOutChannelFlag)(SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH), vol);
     g_audioRun = true;
-    // above the game's threads (lower number = higher priority) so the mixer is never starved
-    g_audioThread = sceKernelCreateThread("w3d_audio", audioThread, 0x10000100 - 20, 0x10000, 0, 0, nullptr);
+    // above the game's threads (lower number = higher priority) so the mixer is never starved.
+    // Explicit mask: 0 would inherit the caller's (the main thread's core 0, pinned by pinMainThread),
+    // putting the highest-priority thread on the frame's core. Cores 1-2 like the other workers;
+    // never core 3 (system bursts there could starve the grain feeder, and audio is not the
+    // fourth-core feature's workload).
+    g_audioThread = sceKernelCreateThread("w3d_audio", audioThread, 0x10000100 - 20, 0x10000, 0,
+                                          SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2, nullptr);
     if (g_audioThread < 0 || sceKernelStartThread(g_audioThread, 0, nullptr) < 0) {
         g_audioRun = false;
         sceAudioOutReleasePort(g_audioPort);

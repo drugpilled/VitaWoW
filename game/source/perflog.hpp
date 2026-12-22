@@ -102,6 +102,7 @@ struct Context {
     bool gpuKick = false;           // stage 6.3: the early GPU kick is on (the setting)
     bool fadeIn = true;             // stage 6.11: objects fade in (the setting)
     bool vsync = false;             // stage 6.4: waiting for a vertical blank before every frame (the setting)
+    bool cpu4Available = false, cpu4Enabled = false, cpu4Utilized = false;   // WoWVita: fourth core (CapUnlocker)
     // units and effects
     int unitsSeen = 0, unitsDrawn = 0, unitsReady = 0, unitsTracked = 0, markers = 0;
     int spellActive = 0, spellModels = 0, auras = 0, channels = 0;

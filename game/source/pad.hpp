@@ -80,6 +80,8 @@ struct PadConfig {
     // 1 straight at the target when there is one in range (like a [@target] macro), else aim
     int groundCast = 0;
     bool perfLog = true;             // stage 6: perf.csv / perf_events.txt (a row a second)
+    bool fourthCore = false;         // WoWVita: optional fourth CPU core via CapUnlocker (pad.txt 'fourthcore';
+                                     // off by default, never required - cpu_affinity.h)
     bool gpuKick = true;             // stage 6.3: the GPU starts on the ground / opaque models before the frame is built
                                      // (with VSync off: Stormwind 44.5 -> 57 FPS). 6f/6g froze with it - the lists' last words were
                                      // not flushed (fixed in 6.8): on by default again (6.9). pad.txt key 'gpuearly'.

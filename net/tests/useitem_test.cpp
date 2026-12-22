@@ -283,6 +283,51 @@ int main() {
         s.useItemOnItem(bait, pole, 210);   // the picked target (the touch-screen item list)
         CHECK(sent.size() == 1 && sent[0].size() > 5 && sent[0][3] == 0x10 && sent[0][4] == 0x00, "useItemOnItem -> 0x10");
     }
+    {   // WoWVita (#152 follow-up): temporary weapon enchantments for the HUD tiles - main-hand imbue and
+        // off-hand poison, counting down locally, gone on expiry / unequip. Fresh session, fields set directly.
+        GameSession s2;
+        const uint64_t me2 = 0x88, mh = 0x400000000000C001ull, oh = 0x400000000000C002ull;
+        auto create2 = [&](uint64_t guid, uint8_t type, bool self) {
+            Writer w;
+            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
+            if (type == 4) {
+                w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+                for (int k = 0; k < 6; ++k) w.f32(7);
+                w.u32(1);
+            } else { w.u8(0x10); w.u32(1); }
+            w.u8(1); w.u32(0xF);
+            w.u32((uint32_t)guid); w.u32((uint32_t)(guid >> 32)); w.u32(type == 4 ? 0x19u : 0x21u); w.u32(0);
+            s2.handle(0x0A9, w.b, 1);
+        };
+        create2(me2, 4, true); create2(mh, 1, false); create2(oh, 1, false);
+        s2.objects.setSelf(me2);
+        auto setF2 = [](WorldObject* o, uint16_t f, uint32_t v) { if (o->fields.size() <= f) o->fields.resize(f + 1u, 0); o->fields[f] = v; };
+        WorldObject* p2 = s2.objects.find(me2);
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 15, (uint32_t)mh);
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 15 + 1, (uint32_t)(mh >> 32));
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 16, (uint32_t)oh);
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 16 + 1, (uint32_t)(oh >> 32));
+        s2.spellNames.addEnchant(5001, "Rockbiter Weapon");
+        s2.spellNames.addEnchant(5002, "Instant Poison");
+        // temporary slot (1): id, duration at apply, charges
+        setF2(s2.objects.find(mh), UF::ITEM_FIELD_ENCHANTMENT + 3, 5001);
+        setF2(s2.objects.find(mh), UF::ITEM_FIELD_ENCHANTMENT + 4, 1800000);   // 30 min snapshot
+        setF2(s2.objects.find(oh), UF::ITEM_FIELD_ENCHANTMENT + 3, 5002);
+        setF2(s2.objects.find(oh), UF::ITEM_FIELD_ENCHANTMENT + 4, 1800000);
+        setF2(s2.objects.find(oh), UF::ITEM_FIELD_ENCHANTMENT + 5, 40);        // poison charges
+        auto te = s2.tempEnchants(100000);
+        CHECK(te.size() == 2 && te[0].equipSlot == 15 && te[1].equipSlot == 16, "MH imbue + OH poison tiles");
+        CHECK(te.size() == 2 && te[0].iconSpell == 8017 && te[1].iconSpell == 8680, "imbue/poison icon spells");
+        CHECK(te.size() == 2 && te[1].charges == 40 && te[0].leftMs == 1800000, "charges and time at apply");
+        te = s2.tempEnchants(100000 + 600000);   // 10 min later, field snapshot unchanged (offline)
+        CHECK(te.size() == 2 && te[0].leftMs == 1200000, "tile counts down locally (%d)", te.empty() ? -1 : te[0].leftMs);
+        setF2(s2.objects.find(mh), UF::ITEM_FIELD_ENCHANTMENT + 3, 0);   // imbue replaced/expired: field clears
+        te = s2.tempEnchants(700000);
+        CHECK(te.size() == 1 && te[0].equipSlot == 16, "cleared imbue tile goes");
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 16, 0);         // off hand unequipped
+        setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 16 + 1, 0);
+        CHECK(s2.tempEnchants(700000).empty(), "unequip removes the tile");
+    }
     std::printf("USE ITEM ON TARGET: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;
 }

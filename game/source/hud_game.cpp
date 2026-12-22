@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "charsheet.hpp"
+#include "minimap_zoom.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
 
@@ -560,7 +561,7 @@ static void drawMicroMenu(HudList& l, const HudInput& in) {
 // ---- WoWVita: the minimap, top right like the original's: the zone map around us (north up), quest givers, party members,
 // our target, our corpse while dead, us as the arrow in the middle; the zone's name under it. A tap opens the Map (main.cpp).
 constexpr float kMiniR = 34.0f;        // radius on the HUD canvas
-constexpr float kMiniYards = 110.0f;   // yards from the middle to the edge
+// yards from the middle to the edge: 110 at zoom 1, scaled by the zoom slider (minimap_zoom.hpp)
 static float miniCx() { return kHudW - 4 - kMiniR; }
 static float miniCy() { return 4 + kMiniR; }
 static int miniBottom(const HudInput& in) { return in.minimap ? (int)(4 + 2 * kMiniR) + (in.zoneName.empty() ? 4 : 14) : 0; }
@@ -578,6 +579,7 @@ static void discF(HudList& l, float cx, float cy, float r, uint32_t color) {
 static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
     const w3n::GameSession& g = *in.game;
     const float cx = miniCx(), cy = miniCy(), R = kMiniR;
+    const float kMiniYards = minimapzoom::yards(in.minimapZoom);
     l.fade = 255;
     discF(l, cx, cy, R + 2.0f, hudRgba(150, 120, 50));   // the ring
     discF(l, cx, cy, R + 0.75f, hudRgba(10, 10, 10));
@@ -709,6 +711,26 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
     }
 }
 
+
+// WoWVita: the minimap zoom slider, middle of the screen while it is up (hold the minimap a second;
+// minimap_zoom.hpp owns the geometry and the hold logic, main.cpp the touches).
+static void drawMinimapZoomSlider(HudList& l, const HudInput& in) {
+    const minimapzoom::Geo g = minimapzoom::geo(kHudW, kHudH);
+    l.fade = 255;
+    panel(l, g.x, g.y, g.w, g.h);
+    char b[64];
+    snprintf(b, sizeof b, "%s  x%.2f", ui::tr("Minimap zoom", "Масштаб миникарты"), (double)minimapzoom::clampZoom(in.minimapZoom));
+    l.textCentered(kHudW / 2, g.y + 4, b, kGold);
+    l.textCentered(g.x + 11, g.trackY - 5, "-", kWhite, true, ui::Font::Large);
+    l.textCentered(g.x + g.w - 11, g.trackY - 5, "+", kWhite, true, ui::Font::Large);
+    l.rect(g.trackX, g.trackY - 1, g.trackW, 3, hudRgba(60, 60, 70));
+    const int kx = minimapzoom::xForZoom(g, in.minimapZoom);
+    l.rect(g.trackX, g.trackY - 1, kx - g.trackX, 3, hudAlpha(kGold, 180));
+    l.rect(kx - 3, g.trackY - 7, 7, 15, hudRgba(200, 170, 80));
+    l.outline(kx - 3, g.trackY - 7, 7, 15, kBorder);
+    l.textCentered(kHudW / 2, g.y + g.h - 13, ui::tr("Hold the minimap to close", "Удерживайте миникарту, чтобы закрыть"), kGrey);
+}
+
 // UI stage 14: the character window, the top screen while the Equipment tab is open (like the original's character frame):
 // the figure drawn from the model, the average item level of the worn gear, the stats in two columns. The slots are on the
 // touch screen. (Replaces the HUD while it is shown.)
@@ -817,7 +839,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.textCentered(kHudW / 2, kHudH - 14, "L / R: rotate", kGrey);
         return;
     }
-    if (in.charSheet) { drawCharSheet(l, in); return; }   // UI stage 14: the character window instead of the HUD
+    if (in.charSheet) { drawCharSheet(l, in); return; }
+// UI stage 14: the character window instead of the HUD
     const w3n::GameSession& g = *in.game;
     const uint32_t now = in.nowMs;
     const WorldObject* me = g.objects.find(g.objects.self());
@@ -1165,6 +1188,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     }
 
     if (in.minimap) drawMinimap(l, in, mv.x, mv.y);   // WoWVita
+    if (in.minimap && in.minimapZoomSlider) drawMinimapZoomSlider(l, in);   // WoWVita: over the world, under the death dialog
 
     // ---- quest tracker (stage 5.14, 6.63): the followed quests under the minimap like the original's quest watch (up to five,
     // each with the colour its area has on the map)

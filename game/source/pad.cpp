@@ -53,6 +53,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "compass")) compass = v != 0;
         else if (!strcmp(key, "compassquest")) compassQuest = v != 0;
         else if (!strcmp(key, "minimap")) minimap = v != 0;   // WoWVita
+        else if (!strcmp(key, "minizoom") && v >= 0.5f && v <= 3.0f) minimapZoom = v;   // WoWVita: missing key (old files) stays 1
         else if (!strcmp(key, "tapportrait")) tapPortrait = v != 0;   // WoWVita
         else if (!strcmp(key, "tapclear")) tapClear = v != 0;
         else if (!strcmp(key, "touchscale") && v >= 0.79f && v <= 1.31f) touchScale = v;
@@ -129,7 +130,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\n", compass ? 1 : 0, compassQuest ? 1 : 0);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nl2r2names %d\n", npcNames ? 1 : 0, l2r2Names ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);

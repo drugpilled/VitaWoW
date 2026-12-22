@@ -103,6 +103,8 @@ struct HudInput {
     bool compass = false, compassHasQuest = false, compassQuestTurnIn = false;
     float compassBearing = 0;
     bool minimap = true;
+    float minimapZoom = 1.0f;   // WoWVita: minimap zoom 0.5..3 (1 = 110 yd to the edge; minimap_zoom.hpp)
+    bool minimapZoomSlider = false;   // WoWVita: the zoom slider is up (hold the minimap)
     uint32_t mapId = 0, zone = 0;
     float selfYaw = 0;
     std::string zoneName;

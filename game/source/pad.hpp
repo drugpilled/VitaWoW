@@ -46,6 +46,7 @@ struct PadConfig {
     bool tapPortrait = true;          // WoWVita: a tap on your own portrait targets yourself
     bool compass = false, compassQuest = true;
     bool minimap = true;              // WoWVita: the minimap at the top right
+    float minimapZoom = 1.0f;         // WoWVita: minimap zoom (pad.txt 'minizoom', 0.5..3; hold the minimap for the slider)
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     bool companionClassIcons = false;
     bool companionKeys = false;       // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 / R2, both = L2+R2;

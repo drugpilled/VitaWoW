@@ -45,6 +45,7 @@ int g_worldX = 0, g_worldY = 0;
 bool g_tapPending = false; // a touch on the scene is down: it becomes a tap on release unless it moved
 bool g_tapMoved = false;
 int g_tapX = 0, g_tapY = 0;
+int g_tapCurX = 0, g_tapCurY = 0;   // where the scene finger is now (compatSceneTouch: the minimap hold)
 bool g_custom = false;     // mode 3: the window was dragged: it stays where it was put (until the layout changes)
 int g_px = 0, g_py = 0;    // ... its top left corner
 bool g_hidden = false;     // mode 3: the window is folded away, only its bar is left
@@ -98,8 +99,8 @@ void worldTap(int dx, int dy) {
 void pendTap(int dx, int dy) {
     g_tapPending = true;
     g_tapMoved = false;
-    g_tapX = dx;
-    g_tapY = dy;
+    g_tapX = g_tapCurX = dx;
+    g_tapY = g_tapCurY = dy;
 }
 
 }  // namespace
@@ -219,6 +220,7 @@ bool layoutTouch(bool down, int dx, int dy, int* tx, int* ty) {
         if (!g_gameTouch) pendTap(dx, dy);   // modes 0 / 1 / 3: a touch on the top screen's picture (mode 3: the game
                                              // closes an open panel on that tap's release, or switches it - main.cpp)
     }
+    if (g_tapPending) { g_tapCurX = dx; g_tapCurY = dy; }
     if (g_tapPending && (abs(dx - g_tapX) > kTapSlop || abs(dy - g_tapY) > kTapSlop)) g_tapMoved = true;
     if (!g_gameTouch) return false;
     // a drag that leaves the touch screen stays on its edge, as on the 3DS
@@ -227,6 +229,17 @@ bool layoutTouch(bool down, int dx, int dy, int* tx, int* ty) {
 }
 
 }  // namespace compat
+
+// game/source/main.cpp: the finger on the scene right now (top-screen pixels), 0 when none. A pending
+// scene touch only: touches inside the touch-screen panel are the game's, not the scene's.
+extern "C" int compatSceneTouch(int* x, int* y) {
+    if (!compat::g_tapPending) return 0;
+    const compat::Rect t = compat::layoutTop();
+    if (t.w <= 0 || t.h <= 0) return 0;
+    *x = (compat::g_tapCurX - t.x) * 400 / t.w;
+    *y = (compat::g_tapCurY - t.y) * 240 / t.h;
+    return 1;
+}
 
 // game/source/main.cpp: the last tap on the scene, once (top-screen pixels)
 extern "C" int compatWorldTap(int* x, int* y) {

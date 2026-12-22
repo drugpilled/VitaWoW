@@ -37,6 +37,7 @@
 #include "creature_view.hpp"
 #include "game_ui.hpp"
 #include "hud_game.hpp"
+#include "minimap_zoom.hpp"   // WoWVita: hold the minimap for its zoom slider
 #include "charsheet.hpp"
 #include "zone_banner.hpp"
 #include "pad.hpp"
@@ -912,6 +913,7 @@ static void fail(const char* msg) {
 #if defined(W3D_COMPAT)
 // WoWVita (platform/src/layout.cpp): a tap on the scene, in top-screen pixels (400x240); 1 once per tap
 extern "C" int compatWorldTap(int* x, int* y);
+extern "C" int compatSceneTouch(int* x, int* y);   // the finger on the scene now (the minimap hold)
 #if defined(W3D_COMPAT)
 // WoWVita (platform layout.cpp): the screen layout, its menu window (mode 3 / 2) and where L2 / R2 come from
 extern "C" int compatLayoutMode(void);
@@ -1311,6 +1313,8 @@ int main() {
     }
 #endif
     savepaths::migrateKnownSaveFiles();   // layouts/saves/settings into saves/ (one folder to back up)
+    minimapzoom::Slider miniSlider;   // WoWVita: the minimap zoom slider (hold the minimap; minimap_zoom.hpp)
+    bool g_miniZoomSlider = false;    // ... and whether it is up, for the HUD
     char padPath[96];
     snprintf(padPath, sizeof padPath, "%s/pad.txt", savepaths::saveDir().c_str());
     padCfg.load(padPath);
@@ -1699,7 +1703,7 @@ int main() {
         const bool revisionInputBlocked = revisionWarning();
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        const bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked && !clearHud;
+        bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked && !clearHud;
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -1880,6 +1884,7 @@ int main() {
             netNote = note;
             eyeValid = false;
             gameUi.reset();
+            miniSlider.close(); g_miniZoomSlider = false;
             soundWorld.reset();
             voices.reset();
             consoleClear();
@@ -1906,6 +1911,22 @@ int main() {
             touchPosition tp{};
             if (held & KEY_TOUCH) hidTouchRead(&tp);
 #if defined(W3D_COMPAT)
+            {   // WoWVita: hold the minimap a second for its zoom slider (minimap_zoom.hpp); hold again to close.
+                // A short tap still opens the Map tab below. The slider closes itself when a window opens,
+                // the minimap is off, or we die; combat and zone changes leave it up.
+                int sx = 0, sy = 0;
+                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !revisionInputBlocked && !clearHud;
+                const int hx = sx * hudW() / kHudW, hy = sy * hudH() / kHudH;
+                const bool onMini = finger && padCfg.minimap && compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
+                                    hudMinimapHit(hx, hy);
+                if (compatPanelIsOpen() || !padCfg.minimap || gs.life() != w3n::Life::Alive) miniSlider.close();
+                const minimapzoom::Out mo = miniSlider.update(g_login.sessionMs(), finger, hx, hy, onMini,
+                                                              hudW(), hudH(), padCfg.minimapZoom);
+                if (mo.suppressTap) worldTap = false;   // the long press / slider drag never reaches the world
+                if (mo.toggled) perf::event("input: minimap zoom slider %s", miniSlider.open() ? "open" : "closed");
+                if (mo.released) uiWriteFileAsync(padPath, padCfg.text());   // zoom persists (pad.txt minizoom)
+                g_miniZoomSlider = miniSlider.open();
+            }
             // WoWVita: the hotbar sets' L2 / R2 (ZL / ZR) are touch buttons over the bars (hud_game.cpp): a tap latches
             // the button on, the next tap off - no rear touch, no finger held on the screen
             static bool latchZL = false, latchZR = false;
@@ -4359,6 +4380,8 @@ int main() {
             if (game) w3n::computeDurabilityParts(*game, hi.durParts, &hi.durOffWeapon);
             hi.questTracker = padCfg.questTracker;
             hi.minimap = padCfg.minimap;   // WoWVita
+            hi.minimapZoom = padCfg.minimapZoom;
+            hi.minimapZoomSlider = g_miniZoomSlider;
             hi.mapId = g_login.mapId();
             hi.selfYaw = charYaw;
             {

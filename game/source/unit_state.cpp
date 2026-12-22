@@ -82,9 +82,24 @@ constexpr uint32_t kPlayerHideHelm = 0x400, kPlayerHideCloak = 0x800;   // PLAYE
 constexpr int kEquipSlots[] = {W3D_EQ_HEAD, W3D_EQ_SHOULDERS, W3D_EQ_SHIRT, W3D_EQ_CHEST, W3D_EQ_WAIST, W3D_EQ_LEGS, W3D_EQ_FEET,
                                W3D_EQ_WRISTS, W3D_EQ_HANDS, W3D_EQ_BACK, W3D_EQ_MAINHAND, W3D_EQ_OFFHAND, W3D_EQ_RANGED, W3D_EQ_TABARD};
 
-void fillEquipment(GameSession& g, const WorldObject& o, CreatureSeen& c) {
+void fillEquipment(GameSession& g, const WorldObject& o, CreatureSeen& c, bool self) {
     for (uint32_t& e : c.equip) e = 0;
     for (uint8_t& e : c.equipInv) e = 0;
+    c.quiverDisp = 0;
+    c.quiverKind = 0;
+    if (self && o.type == ObjType::Player) {
+        // Issue #148: the quiver / ammo pouch in a worn bag slot (19..22). Class 11 subclass 2 = quiver,
+        // subclass 3 = ammo pouch (net/offline/offline_world.cpp). Only our own bags are visible to the
+        // client, so other players and companions get no quiver model.
+        for (const InvItem& it : g.inventory()) {
+            if (!it.isBagSlot() || !it.entry) continue;
+            const ItemInfo* info = g.itemInfo(it.entry);
+            if (!info || info->missing || info->cls != 11 || (info->subclass != 2 && info->subclass != 3)) continue;
+            c.quiverDisp = info->displayId;
+            c.quiverKind = info->subclass == 2 ? 1 : 2;
+            break;
+        }
+    }
     if (o.type == ObjType::Player) {
         const uint32_t flags = o.field(UF::PLAYER_FLAGS);
         for (int slot : kEquipSlots) {
@@ -161,10 +176,12 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     c.castGoObject = o.castGoAtObject;
     c.castGoLook = CastLook::Spell;
     c.rangedStance = CastLook::Spell;
+    c.aiming = false;
     {
         const bool goRanged = rangedSpell(g, o.castGoSpell);
         const CastState cs = g.castOf(o.guid, nowMs);
         const bool aiming = cs.active && rangedSpell(g, cs.spell) && (c.casting == 1 || c.casting == 2);
+        c.aiming = aiming;   // #148: the bow string is held drawn while aiming
         if (goRanged || aiming) {
             const CastLook look = rangedLook(g, o);
             if (goRanged) c.castGoLook = look;
@@ -177,7 +194,7 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     }
     c.mountDisplay = o.field(UF::UNIT_MOUNTDISPLAYID);
     c.flying = o.taxiFlight();
-    fillEquipment(g, o, c);
+    fillEquipment(g, o, c, self);
 }
 
 void fillGameObjectState(const WorldObject& o, CreatureSeen& c) {
@@ -209,6 +226,9 @@ bool fillCorpse(const WorldObject& o, CreatureSeen& c) {
     const uint32_t flags = o.corpseFlags();
     for (uint32_t& e : c.equip) e = 0;
     for (uint8_t& e : c.equipInv) e = 0;
+    c.quiverDisp = 0;
+    c.quiverKind = 0;
+    c.aiming = false;
     for (int slot = 0; slot < W3D_EQ_SLOTS; ++slot) {   // slots 0..18 are the inventory slots, like PLAYER_VISIBLE_ITEM
         const uint32_t v = o.field((uint16_t)(UF::CORPSE_FIELD_ITEM + slot));
         if (!v) continue;

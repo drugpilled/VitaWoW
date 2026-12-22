@@ -36,12 +36,18 @@ public:
     void reset();
 private:
     void at(const w3n::GameSession& g, uint64_t guid, uint32_t sound, const char* what, std::vector<SoundReq>& out, uint64_t tag = 0, uint32_t loopMs = 0);
+    // Issue #148: an sfx event at a unit (a shot / bow draw): centred for us, positional for anyone else.
+    void eventAt(const w3n::GameSession& g, uint64_t guid, const char* event, const char* what, std::vector<SoundReq>& out);
     const snd::CreatureSounds* soundsOf(const w3n::WorldObject& o) const;
     uint32_t weaponSubclass(w3n::GameSession& g, const w3n::WorldObject& o) const;   // ~0u: no weapon
     const char* shotEvent(w3n::GameSession& g, const w3n::WorldObject& o, uint32_t spell) const;   // 7.03: sfx event of a shot
     snd::SoundTables tables_;
     std::minstd_rand rng_{99};
     struct UnitState { bool dead = false; uint64_t target = 0; uint32_t aggroMs = 0; uint32_t seenMs = 0; };
+    // Issue #148: Auto Shot has no per-shot cast start, so the bow draw is scheduled from the previous shot's
+    // interval: last bow release and when the next draw should sound (0 = none scheduled).
+    struct BowCycle { uint32_t lastGoMs = 0; uint32_t drawAtMs = 0; };
+    std::unordered_map<uint64_t, BowCycle> bowCycles_;
     std::unordered_map<uint64_t, UnitState> units_;
     float stepDist_ = 0, lastPos_[3] = {0, 0, 0};
     uint32_t strokeMs_ = 0, biteMs_ = 0, castBlipMs_ = 0, failBlipMs_ = 0, dotMs_ = 0;

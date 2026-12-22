@@ -74,9 +74,9 @@ typedef struct {
     uint32_t reserved[2];
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
-// Revision 17 preserves player jump variation frequencies.
-#define W3D_DATA_REVISION 17u   // 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 17u
+// Revision 18: bow drawn-pose models and quiver/ammo-pouch models in ITEM entries (issue #148).
+#define W3D_DATA_REVISION 18u   // 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 18u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
@@ -820,7 +820,8 @@ typedef struct {
     uint32_t img[2][W3D_ITEM_REGIONS];   // [sex][region] CIMG ids (0 = none): <name>_M / _F, else _U, else the bare name
     uint32_t cape[2];             // TEX ids of the cloak texture [sex] (0 = none)
     uint32_t model[2];            // MODL ids: [0] the weapon / shield / left shoulder (the left model, else the right),
-                                  // [1] the right shoulder
+                                  // [1] the right shoulder; for a bow display (issue #148) the drawn pose of [0]
+                                  // (string at full draw, 0 = the M2 had no moving draw sequence)
     uint32_t helm[W3D_ITEM_HELMS];   // MODL ids of the helmet per race / sex (0 = no model for that body)
 } W3dItemDisplay;                 // 148 bytes
 

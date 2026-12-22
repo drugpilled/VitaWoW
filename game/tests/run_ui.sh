@@ -31,6 +31,8 @@ fi
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/tests/ui_stub" -I"$N" -I"$P/source" "$P/tests/pad_test.cpp" \
     "$P/source/pad.cpp" "$P/source/companion_keys.cpp" "$P/source/buttons.cpp" "$P/tests/stub/buttons_stub.cpp" -o "$OUT/pad_test"
 "$OUT/pad_test"
+g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/source" "$P/tests/spellbook_filter_test.cpp" -o "$OUT/spellbook_filter_test"
+"$OUT/spellbook_filter_test"
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -Wall -I"$P/source" -I"$P/../common" "$P/tests/lang_test.cpp" "$P/source/ui_style.cpp" -o "$OUT/lang_test"
 "$OUT/lang_test" "$P/romfs/lang_esES.txt"
 "$OUT/ui_test" "$LOG" "$FIGHT" "$OUT" "$TRADE" "$P/../net/tests/data/factions_test.txt" "$PARTY"

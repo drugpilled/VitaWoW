@@ -496,34 +496,48 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
             essential.push_back(true);
             variantShare.push_back(-1.0f);
         }
-        // Retaining all sequences must also preserve the jump variations.
-        // Put the primary sequence first for each id, then tag the other
-        // playable sequences with their original M2 frequency.
-        for (uint16_t id : {uint16_t(37),uint16_t(38),uint16_t(39)}) {
-            size_t first=chosen.size(), best=chosen.size();
-            float total=0.0f;
-            for (size_t i=0;i<chosen.size();++i) {
-                const auto& sq=m.sequences[chosen[i]];
-                if (sq.id!=id) continue;
-                if (first==chosen.size()) first=i;
-                if ((sq.flags & 0x40) || !sq.duration) continue;
-                total+=(float)std::max<int16_t>(0,sq.frequency);
-                if (best==chosen.size() || sq.variationIndex<m.sequences[chosen[best]].variationIndex) best=i;
-            }
-            if (best==chosen.size()) continue;
-            std::swap(chosen[first],chosen[best]);
-            for (size_t i=0;i<chosen.size();++i) {
-                const auto& sq=m.sequences[chosen[i]];
-                if (i!=first && sq.id==id && !(sq.flags & 0x40) && sq.duration && sq.frequency>0 && total>0)
-                    variantShare[i]=(float)sq.frequency/total;
+        // The client resolves an animation id through the model's lookup / variation chain, not by taking
+        // the first sequence in file order. Put each id's primary sequence (lowest variation index, not an
+        // alias) first and tag the other playable sequences as variations with their M2 frequency share, so
+        // runtime lookup by id always lands on the primary (the jump's somersault is then picked by chance).
+        // Alias sequences (0x40, no keys of their own) are tagged too: lookup must never land on one.
+        {
+            std::vector<uint16_t> ids;
+            for (const auto& sq : m.sequences)
+                if (std::find(ids.begin(), ids.end(), (uint16_t)sq.id) == ids.end()) ids.push_back((uint16_t)sq.id);
+            for (uint16_t id : ids) {
+                size_t first=chosen.size(), best=chosen.size();
+                float total=0.0f;
+                for (size_t i=0;i<chosen.size();++i) {
+                    const auto& sq=m.sequences[chosen[i]];
+                    if (sq.id!=id) continue;
+                    if (first==chosen.size()) first=i;
+                    if ((sq.flags & 0x40) || !sq.duration) continue;
+                    total+=(float)std::max<int16_t>(0,sq.frequency);
+                    if (best==chosen.size() || sq.variationIndex<m.sequences[chosen[best]].variationIndex) best=i;
+                }
+                if (best==chosen.size()) continue;   // only aliases / empty sequences: leave as-is
+                std::swap(chosen[first],chosen[best]);
+                for (size_t i=0;i<chosen.size();++i) {
+                    const auto& sq=m.sequences[chosen[i]];
+                    if (i!=first && sq.id==id)
+                        variantShare[i]=(!(sq.flags & 0x40) && sq.duration && sq.frequency>0 && total>0)
+                                            ? (float)sq.frequency/total : 0.0f;
+                }
             }
         }
     } else {
     for (uint16_t id : creatureAnimIds()) {
                 int best = -1;
-                for (size_t s = 0; s < m.sequences.size(); ++s)
-                    if (m.sequences[s].id == id && (best < 0 || m.sequences[s].variationIndex < m.sequences[best].variationIndex))
+                for (size_t s = 0; s < m.sequences.size(); ++s) {
+                    const auto& sq = m.sequences[s];
+                    if (sq.id != id) continue;
+                    const bool playable = !(sq.flags & 0x40) && sq.duration;
+                    const bool bestPlayable = best >= 0 && !(m.sequences[best].flags & 0x40) && m.sequences[best].duration;
+                    if (best < 0 || (playable && !bestPlayable) ||
+                        (playable == bestPlayable && sq.variationIndex < m.sequences[best].variationIndex))
                         best = (int)s;
+                }
                 if (best >= 0) {
                     chosen.push_back(best);
                     essential.push_back(creatureAnimEssential(id));

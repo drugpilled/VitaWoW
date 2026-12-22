@@ -14,7 +14,6 @@ constexpr uint32_t kAggroRepeatMs = 15000;
 
 void SoundWorld::reset() {
     units_.clear();
-    bowCycles_.clear();
     havePos_ = false;
     stepDist_ = 0;
 }
@@ -193,11 +192,6 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
             case GameSession::WorldSound::SpellStart: {
                 const snd::SpellSounds* ss = tables_.spell(w.spell);
                 if (ss && w.castMs) at(g, w.src, ss->precast, "precast", out, w.src | 1, w.castMs);
-                // Issue #148: aiming a bow shot draws the string now.
-                if (src) {
-                    const char* shot = shotEvent(g, *src, w.spell);
-                    if (shot && std::strcmp(shot, "shoot_bow") == 0) eventAt(g, w.src, "shoot_bow_draw", "bowdraw", out);
-                }
                 break;
             }
             case GameSession::WorldSound::SpellGo: {
@@ -214,18 +208,6 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                     const char* shot = shotEvent(g, *src, w.spell);
                     if (shot && (noData || std::strcmp(shot, "shoot_wand") != 0)) {
                         eventAt(g, w.src, shot, "shot", out);
-                        if (std::strcmp(shot, "shoot_bow") == 0) {
-                            // #148: schedule the next draw from this shooter's shot interval (Auto Shot has
-                            // no cast start). A stale pending draw is dropped; the estimate is clamped.
-                            BowCycle& bc = bowCycles_[w.src];
-                            bc.drawAtMs = 0;
-                            if (bc.lastGoMs) {
-                                const uint32_t interval = nowMs - bc.lastGoMs;
-                                if (interval >= 800 && interval <= 4500)
-                                    bc.drawAtMs = nowMs + interval - 600;
-                            }
-                            bc.lastGoMs = nowMs;
-                        }
                         if (noData) break;   // (no placeholder blip for it)
                     }
                 }
@@ -266,17 +248,6 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
         }
     }
     g.worldSounds.clear();
-
-    // Issue #148: bow draws scheduled from the previous shot interval come due.
-    for (auto& [guid, bc] : bowCycles_) {
-        if (!bc.drawAtMs || nowMs < bc.drawAtMs) continue;
-        bc.drawAtMs = 0;
-        const WorldObject* o = g.objects.find(guid);
-        if (o && o->hasPos && !o->dead()) eventAt(g, guid, "shoot_bow_draw", "bowdraw", out);
-    }
-    if (bowCycles_.size() > 64)
-        for (auto it = bowCycles_.begin(); it != bowCycles_.end();)
-            it = nowMs - it->second.lastGoMs > 30000 ? bowCycles_.erase(it) : std::next(it);
 
     // ---- deaths and aggro of the units around
     for (const auto& [guid, o] : g.objects.all()) {

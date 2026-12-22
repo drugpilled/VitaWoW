@@ -163,8 +163,43 @@ static bool playerJumpVariations() {
     return true;
 }
 
+// A retained player model: lookup by id must land on the primary variation even when the M2 lists a
+// variation (or an alias) first - e.g. LoadBow, whose wrong variation read as a bag swap on device.
+static bool playerPrimaryVariations() {
+    M2Model m=makeModel(1);
+    const uint32_t ids[]={105,105,105,109,0};
+    m.sequences.resize(5);
+    for (size_t i=0;i<m.sequences.size();++i) {
+        auto& s=m.sequences[i];
+        s.id=ids[i];s.duration=1000;s.flags=0;s.frequency=16384;
+    }
+    m.sequences[0].variationIndex=1;                 // a variation listed first
+    m.sequences[1].variationIndex=0;                 // the primary
+    m.sequences[2].variationIndex=0;                 // an alias of the primary (no keys)
+    m.sequences[2].flags=0x40;
+    m.sequences[3].variationIndex=0;
+    m.sequences[4].variationIndex=0;
+    w3d::CreatureBuildInfo info;
+    auto blob=w3d::buildCreatureBlob(m,0,[](const std::string&,bool){return 0u;},info,1,true);
+    if (blob.empty()) return false;
+    const auto* h=w3d_creature(blob.data());
+    const auto* seq=(const W3dAnimSeq*)(blob.data()+h->offSeqs);
+    int base=w3d_find_seq(blob.data(),105);
+    if (base<0 || seq[base].animId!=105) return false;
+    int plain=0, tagged=0;
+    for (uint32_t i=0;i<h->seqCount;++i) {
+        if (seq[i].animId==105) ++plain;
+        if (seq[i].animId==(105|W3D_ANIM_VARIANT)) ++tagged;
+    }
+    return plain==1 && tagged==2 && w3d_find_seq(blob.data(),109)>=0;
+}
+
 int main() {
     int bad = 0;
+    if (!playerPrimaryVariations()) {
+        std::printf("player primary variations not selected during complete retention\n");
+        ++bad;
+    }
     if (!playerJumpVariations()) {
         std::printf("player jump variations lost during complete retention\n");
         ++bad;

@@ -107,6 +107,24 @@ Tap the menu buttons along the bottom of the screen to open windows such as bags
 
 **Screen layouts** (**Settings → Graphics → Layout**): **WoW** (default, world fills the screen), **Panel**, **Split** and **Corner**.
 
+## Optional: fourth CPU core (CapUnlocker)
+
+The Vita reserves its fourth CPU core for system processes. The [CapUnlocker](https://github.com/GrapheneCt/CapUnlocker)
+kernel plugin (installed under `*KERNEL` in your taiHEN config, like other kernel plugins) unlocks it for games.
+WoWVita can use it, but **never requires it**:
+
+- Enable **Settings → Interface → Navigation / more → Fourth core**. It is **off by default** and takes effect
+  immediately; turning it off restores the original scheduling.
+- When active, background work (world streaming, loading) may also run on core 3. The main game thread and
+  animation stay where they were, and nothing depends exclusively on core 3.
+- Without CapUnlocker — or if it is installed but not working — the game detects that at startup and simply
+  runs on three cores exactly as before. The settings page says so, and nothing else changes.
+- `.dbg cpu` in chat and the `cpu:` lines in `perf_events.txt` show whether the fourth core is available,
+  enabled, and actually in use.
+
+Whether it helps depends on where your bottleneck is: expect steadier streaming in busy areas rather than a
+large average-FPS jump, and slightly higher battery use while active.
+
 ## Reporting bugs and requesting features
 
 **All bug reports must be written in English**, including the issue title, description and steps to reproduce. If English is not your first language, please use a translation tool before submitting your report.

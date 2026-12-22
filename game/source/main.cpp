@@ -58,6 +58,7 @@
 #include "crash.hpp"
 #include "profiler.hpp"
 #include "perflog.hpp"
+#include "../../platform/include/cpu_affinity.h"   // WoWVita: optional fourth CPU core (CapUnlocker)
 #include "pvs.hpp"
 #include "sky.hpp"
 #include "hlod.hpp"
@@ -1323,7 +1324,17 @@ int main() {
     rendererSetProjection(cam.drawDist);
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
+    compat::cpu::probeFourthCore();   // WoWVita: CapUnlocker? (probe thread, read-back; changes no worker's mask)
+    compat::cpu::setFourthCoreEnabled(padCfg.fourthCore);   // live-applied to registered workers; fallback is structural
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt
+    {
+        const compat::cpu::Status cs = compat::cpu::status();
+        perf::event("cpu: fourth core available=%s enabled=%s utilized=%s (%d workers, %d fallbacks)",
+                    cs.available ? "yes" : "no", cs.enabled ? "yes" : "no", cs.utilized ? "yes" : "no",
+                    cs.workers, cs.fallbacks);
+        if (padCfg.fourthCore && !cs.available)
+            perf::event("cpu: Fourth CPU Core is on but CapUnlocker was not detected; running on three cores");
+    }
     if (FILE* lr = fopen("sdmc:/3ds/w3dproto/last_run.txt", "w")) {   // which build ran last, and whether its log files could be written
         fprintf(lr, "WoWVita build %d, compiled %s %s\n%s\n", (int)W3D_BUILD_NUM, __DATE__, __TIME__, perf::status());
         fclose(lr);
@@ -2213,6 +2224,13 @@ int main() {
             }
             if (uiOut.keyboardShown) lastTick = svcGetSystemTick();   // the keyboard took seconds: no huge dt
             if (uiOut.configChanged) { uiWriteFileAsync(padPath, padCfg.text()); perf::setEnabled(padCfg.perfLog); }   // (6.5: in the background)
+            if (compat::cpu::status().enabled != padCfg.fourthCore) {   // WoWVita: Fourth CPU Core toggle, applied live
+                compat::cpu::setFourthCoreEnabled(padCfg.fourthCore);
+                const compat::cpu::Status cs = compat::cpu::status();
+                perf::event("cpu: fourth core %s by the setting (available=%s utilized=%s, %d workers, %d fallbacks)",
+                            padCfg.fourthCore ? "enabled" : "disabled", cs.available ? "yes" : "no",
+                            cs.utilized ? "yes" : "no", cs.workers, cs.fallbacks);
+            }
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
@@ -3061,6 +3079,29 @@ int main() {
                         prof::request(st, game->profilerFast);
                         game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 5 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
+                }
+                if (game->cpuDbgRequest) {   // WoWVita: `.dbg cpu` - fourth-core diagnostics
+                    game->cpuDbgRequest = false;
+                    const compat::cpu::Status cs = compat::cpu::status();
+                    char ln[320];
+                    snprintf(ln, sizeof ln, ".dbg: cpu fourth core available=%s enabled=%s utilized=%s (probe rc %d, mask 0x%x -> 0x%x; %d workers, %d fallbacks)",
+                             cs.available ? "yes" : "no", cs.enabled ? "yes" : "no", cs.utilized ? "yes" : "no",
+                             cs.probe.rc, cs.probe.original, cs.probe.readback, cs.workers, cs.fallbacks);
+                    game->addSystem(ln, netMs);
+                    if (cs.enabled && !cs.available)
+                        game->addSystem(".dbg: cpu warning: setting is on but CapUnlocker was not detected; three-core fallback", netMs);
+                    for (int i = 0, n = compat::cpu::threadCount(); i < n; ++i) {
+                        compat::cpu::ThreadInfo ti;
+                        if (!compat::cpu::threadInfo(i, &ti)) continue;
+                        snprintf(ln, sizeof ln, ".dbg: cpu thread %u %s (asked core %d prio 0x%x): original 0x%x requested 0x%x actual 0x%x",
+                                 ti.id, ti.cls == compat::cpu::ThreadClass::Pose ? "pose" : "worker", ti.core, ti.prio,
+                                 ti.original, ti.requested, ti.actual);
+                        game->addSystem(ln, netMs);
+                    }
+                    const StreamStats& ss = streamerStats();
+                    snprintf(ln, sizeof ln, ".dbg: cpu streamer: queue %d (max %d), tiles loading %d, io reads %lu, io read %.0f ms, io cpu %.0f ms",
+                             ss.jobsQueued, ss.maxQueued, ss.tilesLoading, (unsigned long)ss.ioReads, ss.ioReadMs, ss.ioCpuMs);
+                    game->addSystem(ln, netMs);
                 }
                 if (game->lightsDbgRequest) {   // lighting phase 4: `.dbg lights [near|markers|radius|off]`
                     game->lightsDbgRequest = false;
@@ -5448,6 +5489,10 @@ int main() {
             pc.slider = osGet3DSliderState();
             pc.stereo = topModeNow == 2 && topRight && pc.slider > 0.02f;
             pc.gpuKick = padCfg.gpuKick;
+            {
+                const compat::cpu::Status cs = compat::cpu::status();
+                pc.cpu4Available = cs.available; pc.cpu4Enabled = cs.enabled; pc.cpu4Utilized = cs.utilized;
+            }
             pc.vsync = padCfg.vsync;
             pc.fadeIn = padCfg.fadeIn;
             pc.unitsSeen = (int)seen.size();
@@ -5488,6 +5533,8 @@ int main() {
             pc.vramPortraits = portrait::vramBytes();   // 6.98: what is really held (was the full size even when off)
             pc.cmdBufBytes = C3D_DEFAULT_CMDBUF_SIZE * 8;
             perf::second(pc);
+            if (const int repairs = compat::cpu::reverify())   // WoWVita: masks drifted (suspend/resume?): repaired, verified
+                perf::event("cpu: affinity reverify repaired %d thread mask(s)", repairs);
 #if defined(W3D_COMPAT)
             {   // Lite hotfix: the touch panel's state once a minute (platform_vita.cpp), for "the touch screen went dead"
                 static int touchDiagAge = 0;

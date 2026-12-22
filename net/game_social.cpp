@@ -183,6 +183,10 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
         lightsDbg = " char" + (text.size() > 14 ? text.substr(14) : std::string());
         return;
     }
+    if (text.rfind(".dbg cpu", 0) == 0) {   // fourth-core diagnostics: the client's own (the main loop answers)
+        cpuDbgRequest = true;
+        return;
+    }
     if (text.rfind(".dbg lights", 0) == 0) {   // lighting phase 4: the client's own (the main loop answers from the streamer)
         lightsDbgRequest = true;
         lightsDbg = text.size() > 11 ? text.substr(11) : std::string();

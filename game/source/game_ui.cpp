@@ -1787,6 +1787,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 275: in.cfg->compass = !in.cfg->compass; break;
                 case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
                 case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita: rear touchpad L2 / R2 companion keys
+                case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you

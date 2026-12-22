@@ -5843,7 +5843,16 @@ naxx:
             CHECK(count(16124) >= 1, "his trainees come (%d)", count(16124));
             for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16124) { kill(x); break; } }
             CHECK(count(16127) >= 1, "a dead trainee rises on the other side (%d)", count(16127));
-            for (int t = 0; t < 600 && n.gothPhase == 0; ++t) safe(500);
+            // The waves' timers are the test, not surviving them: safe()'s 50M maxHp is
+            // wiped by recalcStats whenever a buff lands/expires, so the adds can kill the
+            // whole party between heals and the (correct) wipe reset restarts the waves
+            // past this loop's budget. Pause the adds and stand the party back up.
+            for (int t = 0; t < 600 && n.gothPhase == 0; ++t) {
+                for (uint64_t a : n.gothAdds) if (Entity* e = w.entity(a)) { e->pausedUntilMs = 0xFFFFFFFFu; e->victim = 0; }
+                if (!p->alive()) w.revive(*p, 100, h.now);
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (!b->alive()) w.revive(*b, 100, h.now);
+                safe(500);
+            }
             CHECK(n.gothPhase == 1 && !(g->unitFlags & 0x02000000u), "the waves over: Gothik himself");
             kill(g);
         } else CHECK(false, "Gothik");

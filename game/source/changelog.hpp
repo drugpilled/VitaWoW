@@ -4,10 +4,10 @@
 // Build-only renderer declarations may be recorded without adding a player-facing entry.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Companion tank positioning", "Idle tank companions now stand to your right instead of in front of you, keeping the camera clear; they still lead while you move. No reconvert needed."},
     {"Companion mounts", "When you mount up, your companions summon their own race's mount and ride with you, keeping up even on an epic mount. They dismount when you do, and when combat starts. No reconvert needed."},
     {"Bowstring, quiver and draw sound", "Bows now show the string drawn while aiming and shooting, your quiver or ammo pouch is worn with a matching ranged weapon, and drawing a bow makes its pullback sound. Other shooters' shots are heard positionally. Reconvert required."},
     {"Mounted NPC grounding", "NPCs on mounts now stand on the real floor like other NPCs instead of floating above it. No reconvert needed."},
     {"Character grounding", "Undead female legs use a verified alternate trousers mesh when upper-leg geometry is absent. Nearby stationary NPCs recover from floating above real floors. No reconvert needed."},
-    {"Original compass quest marker", "Restored the original gold quest glyph at the current compass marker position. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

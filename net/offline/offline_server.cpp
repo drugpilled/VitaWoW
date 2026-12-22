@@ -4086,6 +4086,7 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         b->netMoveState = 1;
     }
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
+    p->playerTranslating = (m.flags & MoveFlag::MaskMoving) != 0;
     if (world_.useSpellEngine()) {   // Unit::HandleInterruptsOnMovement: turning (0x10); entering water (0x80) and leaving it (0x100), Player::SetInWater
         if (turned > 0.001f && turned < 6.28f) world_.removeAurasByInterrupt(*p, 0x10u);
         if (op == MoveOp::StartSwim) world_.removeAurasByInterrupt(*p, 0x80u);

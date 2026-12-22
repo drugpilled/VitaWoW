@@ -62,6 +62,20 @@ bool rangedSpell(GameSession& g, uint32_t spell) {
     }
 }
 
+// A melee special fired with the main-hand weapon (Raptor Strike and the other next-swing abilities, Sinister
+// Strike ...): its release is the weapon swing, not the spell-casting hands. @combat kind 1 marks them in
+// spells.txt; the next-swing ids are listed too, as their target column need not mark them melee there.
+bool meleeSpell(GameSession& g, uint32_t spell) {
+    switch (spell) {
+        case 2973: case 14260: case 14261: case 14262: case 14263: case 14264: case 14265: case 14266:   // Raptor Strike
+        case 78: case 284: case 285: case 1604: case 11564: case 11565: case 11566: case 11567: case 25286:   // Heroic Strike
+        case 6807: case 6808: case 6809: case 8972: case 9745: case 9880: case 9881:   // Maul
+        case 845: case 7369: case 11608: case 11609: case 20569:   // Cleave
+            return true;
+        default: return spell && (g.spellNames.combat(spell) & SpellNames::kCombatMelee) != 0;
+    }
+}
+
 }  // namespace
 
 int rangedAmmoKind(GameSession& g, const WorldObject& o, uint32_t spell) {
@@ -182,6 +196,10 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
         const CastState cs = g.castOf(o.guid, nowMs);
         const bool aiming = cs.active && rangedSpell(g, cs.spell) && (c.casting == 1 || c.casting == 2);
         c.aiming = aiming;   // #148: the bow string is held drawn while aiming
+        // How much of the cast is left, so the animator can fit LoadBow/LoadRifle into a short wind-up
+        // (Auto Shot's 0.5 s) instead of truncating the reach at the loose.
+        c.aimRemainMs = aiming && cs.durMs && nowMs - cs.startMs < cs.durMs ? cs.durMs - (nowMs - cs.startMs) : 0;
+        if (!goRanged && meleeSpell(g, o.castGoSpell)) c.castGoLook = CastLook::Melee;
         if (goRanged || aiming) {
             const CastLook look = rangedLook(g, o);
             if (goRanged) c.castGoLook = look;

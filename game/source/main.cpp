@@ -4041,6 +4041,17 @@ int main() {
                 if (rs.effects > 0) spellView.update(*game, netMs, cam.pos, spellModels);   // before the sounds take the events
                 else spellModels.clear();
                 perf::lap(perf::kSpells);
+                // Bow draws sounded by the LoadBow animation itself (last frame's pulls): once per load
+                // cycle, ours centred, anyone else's positional. Packet triggers only fired on Auto Shot
+                // activation (its SPELL_START), never on the draws after.
+                for (const auto& p : creatureView.takeBowPulls()) {
+                    SoundReq r;
+                    r.event = "shoot_bow_draw";
+                    r.what = "bowdraw";
+                    r.x = p.pos[0]; r.y = p.pos[1]; r.z = p.pos[2];
+                    r.self = p.guid == game->selfGuid();
+                    soundReqs.push_back(r);
+                }
                 soundWorld.update(*game, pl, dir != 0, !airborne, po.walk, netMs, soundReqs, inWater);
                 voices.update(*game, soundWorld.tables(), netMs, soundReqs);   // UI stage 8: NPC greetings, our error lines, emotes
                 for (const SoundReq& q : soundReqs) {

@@ -52,8 +52,6 @@ struct CreatureSeen {
     // Shot): the unit holds the bow / gun / throwing weapon in its ready stance instead of its melee one. Spell = none.
     CastLook rangedStance = CastLook::Spell;
     bool aiming = false;         // issue #148: a ranged spell is being aimed right now (the bow is held drawn)
-    uint32_t aimRemainMs = 0;    // of that aim's cast, how much is left (0 = unknown): a Load longer than the
-                                 // cast (Auto Shot's 0.5 s wind-up) is sped up to finish before the loose
     // Issue #148: the local player's quiver / ammo pouch (ItemDisplayInfo id, 0 = none) and its kind
     // (1 = quiver, class 11 subclass 2; 2 = ammo pouch, subclass 3). Only the local player's worn bags are
     // visible to the client, so other units keep 0.
@@ -83,7 +81,8 @@ int creaturePickSeq(const uint8_t* blob, bool dead, float speed, bool swimming, 
 
 // One unit's animation over time: events (swings, hits, casts, emotes, sitting down, jumping) start one-shot
 // animations, the state (moving, casting, sitting, in combat ...) picks the loop under them.
-struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0; };
+struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0;
+                    bool bowPull = false; };   // this frame the LoadBow pull passes its midpoint: sound the draw once
 class UnitAnimator {
 public:
     // blob = the unit's model; riding = drawn on a mount (rider pose). Returns the sequence to draw now.
@@ -106,11 +105,9 @@ private:
     float timeMs_ = 0;
     uint32_t lastMs_ = 0;
     bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
-    bool wasAiming_ = false;     // aiming a bow last frame: its release is FireBow, the draw is already held
-    uint32_t aimEndedMs_ = 0;    // when aiming last ended (a release just after it is that shot's loose)
     uint32_t aimLoadStartMs_ = 0;   // when the LoadBow/LoadRifle draw started (then HoldBow/HoldRifle)
-    float aimRate_ = 1.0f;          // Load playback rate: > 1 only when the cast is shorter than the sequence
-    bool aimLoaded_ = false;        // this aim's load finished: stay in Hold, do not reach again
+    bool aimLoaded_ = false;        // this cycle's load finished: stay in Hold until the Attack re-picks Load
+    bool bowPullFired_ = false;     // this load cycle's draw sound already sounded (once per Load, as $BWP)
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)
@@ -148,6 +145,10 @@ public:
     // 6.44c: one line on what a drawn unit plays (perf log "unit near"): animation, frames, bones it poses against Stand; false: not drawn
     bool describeUnit(uint64_t guid, char* buf, size_t n) const;
     std::vector<std::string> takeDiag() { std::vector<std::string> d; d.swap(diag_); return d; }
+    // Bow draws whose pull sounded since the last drain (guid + position): the caller plays shoot_bow_draw.
+    // Driven by the LoadBow animation itself, so every Auto Shot / Aimed Shot load sounds exactly once.
+    struct BowPull { uint64_t guid = 0; float pos[3] = {0, 0, 0}; };
+    std::vector<BowPull> takeBowPulls() { std::vector<BowPull> p; p.swap(bowPulls_); return p; }
     int tracked() const { return (int)units_.size(); }
     int ready() const { return ready_; }
     // Where a mount's rider sits (world space) at this pose; false without a seat.
@@ -177,6 +178,7 @@ private:
     };
     std::unordered_map<uint64_t, Unit> units_;
     std::vector<std::string> diag_;
+    std::vector<BowPull> bowPulls_;
     std::unordered_set<const uint8_t*> noted_;
     static void equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs);
     void noteModel(const uint8_t* blob, uint32_t displayId);

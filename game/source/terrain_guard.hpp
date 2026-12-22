@@ -114,6 +114,39 @@ inline bool crossedSupport(float from, float to, float support, bool found) {
            to < from && support <= from + landingTolerance && to <= support;
 }
 
+// Classic gravity and terminal velocity (AzerothCore MovementUtil:
+// gravity 19.291105, terminalVelocity 60.148003 yd/s). The cap bounds
+// per-frame dz on hitches and keeps fall timing Classic-like.
+constexpr float kGravity = 19.291105f;
+constexpr float kTerminalVelocity = 60.148003f;
+inline float applyGravity(float velocity, float dt) {
+    if (!std::isfinite(velocity) || !std::isfinite(dt) || dt <= 0) return velocity;
+    return std::max(velocity - kGravity * dt, -kTerminalVelocity);
+}
+// Liquid may carry a descent only if deep water is actually reached this
+// frame and no floor crossing comes first: a floor above the deep-water
+// threshold is landed on, never plunged through.
+inline bool liquidReachableBeforeFloor(float fromZ, float nextZ, float level, float swimDepth,
+                                       bool supportFound, float supportZ) {
+    if (!std::isfinite(fromZ) || !std::isfinite(nextZ) || !std::isfinite(level) ||
+        !std::isfinite(swimDepth) || swimDepth < 0) return false;
+    const float deep = level - swimDepth;
+    if (nextZ >= deep) return false;              // not deep enough this frame
+    if (supportFound && std::isfinite(supportZ) && supportZ > deep &&
+        supportZ <= fromZ + landingTolerance) return false;   // floor first
+    return true;
+}
+// Teleport/spline arrival: release on proof (support anywhere below, deep
+// liquid, or deck), hold briefly while data settles, then release anyway
+// so a permanently missing floor cannot soft-lock the player.
+enum class ArrivalDecision { Hold, ReleaseProof, ReleaseTimeout };
+inline ArrivalDecision arrivalDecision(bool proof, float heldSeconds, float timeoutSeconds) {
+    if (proof) return ArrivalDecision::ReleaseProof;
+    if (std::isfinite(heldSeconds) && std::isfinite(timeoutSeconds) &&
+        timeoutSeconds > 0 && heldSeconds >= timeoutSeconds) return ArrivalDecision::ReleaseTimeout;
+    return ArrivalDecision::Hold;
+}
+
 struct Descent { float z, velocity; bool landed, held; };
 inline Descent resolveDescent(float z, float oldVelocity, float nextVelocity, float dt,
                               float support, bool supported, bool liquid) {

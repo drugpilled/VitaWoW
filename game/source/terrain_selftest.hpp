@@ -330,6 +330,88 @@ TestResult runSelfTest(Report report) {
         Ring plain; Frame q; q.z = 10; plain.push(q);
         check("no floor above: unknown verdict", classify(plain, 0, NAN) == Verdict::Unknown);
     }
+    {   // Stage 1 (#170): vertical-only floor catch, no XY vetoes.
+        using namespace terrain_sweep;
+        // Long fall onto a building floor at the #170 height, 20 fps steps:
+        // every frame's chord either lands or stays above, never tunnels.
+        {
+            float z = 60.4f, vz = 0; bool landed = false;
+            for (int i = 0; i < 200 && !landed; ++i) {
+                const float nextVz = terrain_guard::applyGravity(vz, 0.05f);
+                Hit h; descending({1655.6f,-4349.1f,z},{1655.6f,-4349.1f,z+nextVz*0.05f},
+                                  {1650,-4355,28.3f},{1661,-4355,28.3f},{1661,-4343,28.3f},true,h);
+                descending({1655.6f,-4349.1f,z},{1655.6f,-4349.1f,z+nextVz*0.05f},
+                           {1650,-4355,28.3f},{1661,-4343,28.3f},{1650,-4343,28.3f},true,h);
+                if (h.found) { landed = true; z = h.z; }
+                else { z += nextVz * 0.05f; vz = nextVz; }
+                check("long fall never below Orgrimmar floor before landing", z >= 28.3f - 0.001f);
+            }
+            check("long fall lands on building floor", landed && std::fabs(z - 28.3f) < 0.01f);
+        }
+        // Sloped floor side entry: feet a hair below the plane at footprint
+        // entry land at the edge; deeper drift-under never teleports up.
+        {
+            // Plane z = 10 - x over x in [0,2] (two triangles); chord enters at x=0.
+            Point u{0,-1,10}, v{2,-1,8}, w{2,1,8}, u2{0,1,10};
+            auto quad=[&](Point a,Point b,Hit& h){ descending(a,b,u,v,w,true,h); descending(a,b,u,w,u2,true,h); };
+            Hit edge; quad({-1,0,11.9f},{1,0,7.9f},edge);
+            check("sloped side entry within tolerance lands at edge",
+                  edge.found && std::fabs(edge.t-0.5)<1e-6 && std::fabs(edge.z-10)<1e-4);
+            Hit under; quad({-1,0,11.0f},{1,0,7.0f},under);
+            check("drift-under deeper than tolerance never teleports up", !under.found && under.underside > 0);
+            Hit slope; quad({1,0,20},{1.5f,0,0},slope);
+            check("fall onto slope lands on plane", slope.found && slope.z > 8 && slope.z < 10);
+        }
+        // Incomplete offset sweep fails the merge; complete offset wins.
+        {
+            Hit best; best.found = true; best.t = 0.8; best.z = 5;
+            Hit off; off.found = true; off.t = 0.3; off.z = 9; off.considered = 4;
+            check("incomplete offset sweep fails merge", !mergeOffsetHit(best, false, off) && !best.complete);
+            Hit best2; best2.found = true; best2.t = 0.8; best2.z = 5;
+            check("earlier offset hit wins merge", mergeOffsetHit(best2, true, off) && best2.t == 0.3 && best2.z == 9 && best2.considered == 4);
+        }
+        // Terminal velocity cap.
+        {
+            float vz = 0;
+            for (int i = 0; i < 1000; ++i) vz = terrain_guard::applyGravity(vz, 0.05f);
+            check("fall speed capped at terminal velocity", vz == -terrain_guard::kTerminalVelocity);
+            check("gravity unchanged below cap",
+                  std::fabs(terrain_guard::applyGravity(0, 0.05f) + terrain_guard::kGravity*0.05f) < 1e-6f);
+        }
+        // Liquid only when deep water is reached before any floor crossing.
+        check("plunge into deep water allowed", terrain_guard::liquidReachableBeforeFloor(20, 10, 12, 1.45f, false, 0));
+        check("floor above deep threshold lands first", !terrain_guard::liquidReachableBeforeFloor(20, 10, 12, 1.45f, true, 15));
+        check("floor below deep threshold does not block plunge", terrain_guard::liquidReachableBeforeFloor(20, 10, 12, 1.45f, true, 5));
+        check("shallow reach is not a plunge", !terrain_guard::liquidReachableBeforeFloor(20, 11, 12, 1.45f, false, 0));
+        // Arrival proof-or-bounded-hold.
+        check("arrival releases on proof", terrain_guard::arrivalDecision(true, 0, 3) == terrain_guard::ArrivalDecision::ReleaseProof);
+        check("arrival holds briefly without proof", terrain_guard::arrivalDecision(false, 1, 3) == terrain_guard::ArrivalDecision::Hold);
+        check("arrival timeout cannot soft-lock", terrain_guard::arrivalDecision(false, 3, 3) == terrain_guard::ArrivalDecision::ReleaseTimeout);
+        // Anti-invisible-wall regression: XY step acceptance has no floor
+        // proof input at all - narrow joints and tile edges walk through.
+        const auto joint = chooseWallStep(0, 0, 0.4f, 0, clearClip);
+        check("narrow indoor joint XY never vetoed by floor proof", joint.accepted && joint.x == 0.4f);
+        const auto sawmill = chooseWallStep(-0.2f, 0, 0.2f, 0, clearClip);
+        check("tile-edge XY never vetoed by floor proof", sawmill.accepted && sawmill.x == 0.2f);
+        // Stairs at 20 fps: descent onto each tread lands, never tunnels.
+        {
+            bool ok = true;
+            for (int tread = 0; tread < 8; ++tread) {
+                const float floorZ = 10.0f - tread * 0.5f;
+                auto d = terrain_guard::resolveDescent(floorZ + 0.4f, -2, -3, 0.05f, floorZ, true, false);
+                // 0.4 above, falling 0.15/frame: three frames to land.
+                for (int i = 0; i < 4 && !d.landed; ++i)
+                    d = terrain_guard::resolveDescent(d.z, d.velocity, d.velocity - 1, 0.05f, floorZ, true, false);
+                ok &= d.landed && d.z == floorZ;
+            }
+            check("stairs descent lands on every tread at 20 fps", ok);
+        }
+        // Doorway threshold + low ceiling: ceiling sweep still stops rise.
+        {
+            Hit ceil; ascending({0,0,0},{0,0,3},{-1,-1,2.2f},{1,-1,2.2f},{1,1,2.2f},true,ceil);
+            check("low ceiling stops rise at doorway", ceil.found && std::fabs(ceil.z-2.2f)<1e-4);
+        }
+    }
     alignas(128) uint8_t reserveBacking[1024]{};
     terrain_guard::CollisionReserve reserve;
     reserve.reset(reserveBacking,sizeof reserveBacking);

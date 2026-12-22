@@ -3942,10 +3942,17 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
         const bool complete = visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
                 if(building) descending(a,b,u,v,w,true,h);
             },[]{return false;},false,0,false,&h.filtered);
-        hit->considered+=h.considered;hit->filtered+=h.filtered;hit->noSpan+=h.noSpan;
-        hit->underside+=h.underside;hit->noCrossing+=h.noCrossing;hit->lostArbitration+=h.lostArbitration;
-        if (complete && h.found && (!hit->found || h.t<hit->t)) {
-            hit->found=true;hit->building=true;hit->t=float(h.t);hit->z=h.z;
+        // Stage 1 (#170): an incomplete offset sweep fails the whole sweep;
+        // the caller holds Z (never XY) instead of falling on partial data.
+        Hit merged; merged.found=hit->found; merged.building=hit->building; merged.t=hit->t; merged.z=hit->z;
+        merged.considered=hit->considered; merged.filtered=hit->filtered; merged.noSpan=hit->noSpan;
+        merged.underside=hit->underside; merged.noCrossing=hit->noCrossing; merged.lostArbitration=hit->lostArbitration;
+        const bool mergedOk = mergeOffsetHit(merged, complete, h);
+        hit->considered=merged.considered; hit->filtered=merged.filtered; hit->noSpan=merged.noSpan;
+        hit->underside=merged.underside; hit->noCrossing=merged.noCrossing; hit->lostArbitration=merged.lostArbitration;
+        if (!mergedOk) return false;
+        if (merged.found && (!hit->found || merged.t < hit->t)) {
+            hit->found=true;hit->building=true;hit->t=float(merged.t);hit->z=merged.z;
             hit->x=from[0]+(to[0]-from[0])*hit->t;
             hit->y=from[1]+(to[1]-from[1])*hit->t;
         }

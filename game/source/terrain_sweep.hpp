@@ -47,15 +47,23 @@ inline bool span(Point a,Point b,Point u,Point v,Point w,Span& s,double& za,doub
     zb=u.z+jb*(double(v.z)-u.z)+kb*(double(w.z)-u.z);
     return std::isfinite(za)&&std::isfinite(zb);
 }
+// Stage 1 (#170): judge underside at footprint entry, not by extrapolating
+// the plane to a start point outside the triangle. A sloped floor entered
+// from the side with feet a hair below its plane (footprint already
+// overlapping the edge) lands at the entry point; deeper than the bound is
+// drift-under and must never teleport up onto the floor.
+constexpr double kSideEntryTolerance = 0.25;
 inline void descending(Point a,Point b,Point u,Point v,Point w,bool building,Hit& best) {
     ++best.considered;
     Span s;double za,zb;
     if(!span(a,b,u,v,w,s,za,zb)){++best.noSpan;return;}
     const double da=a.z-za,db=b.z-zb;
     if(db>=da){++best.noCrossing;return;}
-    if(da< -0.03){++best.underside;return;} // no rising/underside intersection
-    const double t=da<=0?0:da/(da-db);
-    if(t<s.lo||t>s.hi||t>1||t<0){++best.noCrossing;return;}
+    const double dLo=da+(db-da)*s.lo;
+    if(dLo< -kSideEntryTolerance){++best.underside;return;}
+    double t=da<=0?s.lo:da/(da-db);
+    if(t<s.lo)t=s.lo;   // crossing extrapolated before entry: land at entry
+    if(t>s.hi||t>1||t<0){++best.noCrossing;return;}
     if(best.found&&t>=best.t){++best.lostArbitration;return;}
     best.found=true;best.t=t;best.z=float(za+(zb-za)*t);best.building=building;
 }
@@ -65,11 +73,26 @@ inline void ascending(Point a,Point b,Point u,Point v,Point w,bool building,Hit&
     if(!span(a,b,u,v,w,s,za,zb)){++best.noSpan;return;}
     const double da=za-a.z,db=zb-b.z;
     if(db>=da){++best.noCrossing;return;}
-    if(da< -0.03){++best.underside;return;}
-    const double t=da<=0?0:da/(da-db);
-    if(t<s.lo||t>s.hi||t>1||t<0){++best.noCrossing;return;}
+    const double dLo=da+(db-da)*s.lo;
+    if(dLo< -kSideEntryTolerance){++best.underside;return;}
+    double t=da<=0?s.lo:da/(da-db);
+    if(t<s.lo)t=s.lo;
+    if(t>s.hi||t>1||t<0){++best.noCrossing;return;}
     if(best.found&&t>=best.t){++best.lostArbitration;return;}
     best.found=true;best.t=t;best.z=float(za+(zb-za)*t);best.building=building;
+}
+// Merge one footprint-offset sweep into the centre result. An incomplete
+// offset sweep is a failed sweep (caller holds Z), never silently ignored.
+inline bool mergeOffsetHit(Hit& best,bool complete,const Hit& off) {
+    best.considered+=off.considered;best.filtered+=off.filtered;best.noSpan+=off.noSpan;
+    best.underside+=off.underside;best.noCrossing+=off.noCrossing;best.lostArbitration+=off.lostArbitration;
+    if(!complete){best.complete=false;return false;}
+    if(off.found&&(!best.found||off.t<best.t)){
+        const unsigned c=best.considered,f=best.filtered,n=best.noSpan,un=best.underside,nc=best.noCrossing,la=best.lostArbitration;
+        best=off;
+        best.considered=c;best.filtered=f;best.noSpan=n;best.underside=un;best.noCrossing=nc;best.lostArbitration=la;
+    }
+    return true;
 }
 // Sorted union of support intervals. A tiny gap allowance is only numerical
 // (sub-millimetre over the legal chord), not the old 0.35 yd sample spacing.

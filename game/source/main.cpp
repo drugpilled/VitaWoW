@@ -1523,6 +1523,7 @@ int main() {
     // until the ground and the collision under it are ready, so nobody falls through floors that are not streamed yet.
     bool loadingWorld = false;
     bool destinationPending = false; // map transfer / transport arrival latch
+    float arrivalHoldSeconds = 0;   // stage 1 (#170): bounded arrival proof hold
     float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
     int lightDbgMode = 0;   // lighting phase 4: `.dbg lights markers` (1) / `radius` (2) over the scene
     std::vector<HudLightMarker> lightMarkers;
@@ -2782,11 +2783,26 @@ int main() {
                     }
                 }
             }
-            // A missing floor must not imprison an ordinary arrival. The
-            // correct map and loading screen still gate transfer; height is
-            // independently protected by the normal vertical support checks.
-            if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active)
-                destinationPending = false;
+            // Stage 1 (#170): teleport/spline arrival releases on floor proof
+            // (support anywhere below, deep liquid, or deck), holds briefly
+            // while data settles, then releases anyway - a permanently
+            // missing floor must not soft-lock the player.
+            if (onlineWalk && destinationPending && !loadingWorld && !serverMoveNow && !wrongMap && !ride.guid && !pendingTransport.active) {
+                float proofZ = 0; bool proofBuilding = false;
+                LiquidHere proofLiquid{};
+                const bool proof = streamerSupportBelow(pl[0], pl[1], pl[2] + terrain_guard::landingTolerance, &proofZ, &proofBuilding) ||
+                    terrain_guard::arrivalLiquid(pl[2], proofLiquid.level,
+                        streamerLiquidAt(pl[0], pl[1], pl[2], &proofLiquid), W3D_SWIM_DEPTH);
+                arrivalHoldSeconds += dt;
+                const auto decision = terrain_guard::arrivalDecision(proof, arrivalHoldSeconds, 3.0f);
+                if (decision != terrain_guard::ArrivalDecision::Hold) {
+                    if (decision == terrain_guard::ArrivalDecision::ReleaseTimeout)
+                        perf::event("terrain arrival released without floor proof after %.1f s at %.1f %.1f %.1f",
+                                    arrivalHoldSeconds, pl[0], pl[1], pl[2]);
+                    destinationPending = false;
+                    arrivalHoldSeconds = 0;
+                }
+            } else if (!destinationPending) arrivalHoldSeconds = 0;
             const w3n::TransportPose* ridePose = onlineWalk && ride.guid ? game->objects.transportPose(ride.guid) : nullptr;
             const w3n::WorldObject* rideObject = ridePose ? game->objects.find(ride.guid) : nullptr;
             const bool transportMapWait = onlineWalk && (pendingTransport.active ||
@@ -3498,7 +3514,17 @@ int main() {
                     float nx = pl[0] + cosf(a) * speed * dt, ny = pl[1] + sinf(a) * speed * dt;
                     const float attemptedX = nx, attemptedY = ny;
                     bool acceptedStep = false;
-                    if (ride.guid) {
+                    if (ride.guid && airborne) {
+                        // Stage 1 (#170): airborne off the deck, XY is wall-clipped
+                        // only; the vertical support/sweep decides the landing.
+                        const auto step = terrain_guard::chooseWallStep(pl[0], pl[1], nx, ny,
+                            [&](float& x, float& y) {
+                                wallHit |= streamerCollideMove(pl[0],pl[1],pl[2],&x,&y);
+                                if (!doorBoxes.empty()) wallHit |= w3d_block_boxes_move(doorBoxes.data(),(int)doorBoxes.size(),pl[0],pl[1],pl[2],&x,&y,kWalkerRadius)!=0;
+                                return true;
+                            });
+                        nx = step.x; ny = step.y; acceptedStep = step.accepted;
+                    } else if (ride.guid) {
                         // Ship motion is server-authoritative. Local walking clips walls
                         // and confirms endpoint deck or stationary support.
                         auto acceptRide=[&](float x,float y){
@@ -3746,18 +3772,23 @@ int main() {
                     plVz = 0;   // stage 5.28: the data under us is not loaded (yet): hang here instead of dropping through the world
                 } else if (airborne) {
                     const float oldVz = plVz;
-                    plVz -= 19.291105f * dt;   // the client's gravity
+                    plVz = terrain_guard::applyGravity(plVz, dt);   // Classic gravity + terminal velocity
                     const float oldZ = pl[2];
                     bool landed = false, heldVertical = false;
-                    if (plVz < 0 && !ride.guid) {
+                    if (plVz < 0) {
+                        // Stage 1 (#170): a rider who lost deck contact falls
+                        // through the same support/sweep path as everyone else.
                         // Select the highest actual floor below the *start* of the
                         // descent, not a step-up surface above the feet. Clamp before
                         // any packet can observe a position past the first crossing.
                         haveGround = supportBelow(pl[0], pl[1], oldZ + terrain_guard::landingTolerance, &ground, &onFloor);
                         fallFrame.supportFound = haveGround; fallFrame.supportZ = ground; fallFrame.supportBuilding = onFloor;
                         LiquidHere landingLiquid{};
-                        const bool canEnterWater = !haveGround && !waterWalker && !game->mover.rooted() &&
-                            streamerLiquidAt(pl[0], pl[1], oldZ, &landingLiquid);
+                        const bool canEnterWater = !waterWalker && !game->mover.rooted() && !ride.guid &&
+                            streamerLiquidAt(pl[0], pl[1], oldZ, &landingLiquid) &&
+                            terrain_guard::liquidReachableBeforeFloor(oldZ, oldZ + plVz * dt,
+                                landingLiquid.level, W3D_SWIM_DEPTH, haveGround, ground);
+                        if (canEnterWater) fallFrame.bypass |= fall_diag::kLiquid;
                         // A ready tile can still contain a geometric void. Do
                         // not integrate an unproven column or accumulate velocity
                         // while held. A verified adjacent step or home can exit.
@@ -3769,8 +3800,8 @@ int main() {
                         // Sweep the footprint on the first falling frame too.
                         // The centre may already be outside a building floor
                         // while the edge of the feet still overlaps it.
-                        if(oldVz-19.291105f*dt < 0) {
-                            const float end[3]={pl[0],pl[1],oldZ+(oldVz-19.291105f*dt)*dt};
+                        if(plVz < 0) {
+                            const float end[3]={pl[0],pl[1],oldZ+plVz*dt};
                             TerrainSweepHit hit;
                             const bool sweepComplete = streamerWalkerFloorSweep(frameFeet,end,&hit);
                             fallFrame.sweepFound = hit.found; fallFrame.sweepZ = hit.z; fallFrame.considered = hit.considered;
@@ -3802,7 +3833,7 @@ int main() {
                                     }else{
                                         pl[0]=hit.x;pl[1]=hit.y;
                                         pl[2]=ground=hit.z;onFloor=hit.building;
-                                        landed=true;heldVertical=false;plVz=oldVz-19.291105f*dt;
+                                        landed=true;heldVertical=false;
                                     }
                                 }
                             }

@@ -473,6 +473,17 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     // short Auto Shot wind-up simply interrupts it with Attack), then Hold loops at full draw until the
     // Attack ends the cycle and the next Load is re-picked. A model without Load/Hold falls back to
     // AttackBow clamped at its drawn point, never looping back to an undrawn arm.
+    // The draw sound sounds ONCE per activation, immediately: when the bow stance starts being aimed
+    // (Auto Shot switched on; the stance then persists between shots, so later loads stay silent) and
+    // once per non-auto-repeat ranged cast (Aimed Shot, via aimCastMs, even mid-stance). Instant shots
+    // never aim, so they never sound it. No waiting for the Load midpoint.
+    if (c.rangedStance != CastLook::Bow) bowStanceSounded_ = false;
+    if (!c.dead && c.rangedStance == CastLook::Bow &&
+        ((c.aiming && !bowStanceSounded_) || (c.aimCastMs && c.aimCastMs != lastAimCastMs_))) {
+        a.bowPull = true;
+        bowStanceSounded_ = true;
+        if (c.aimCastMs) lastAimCastMs_ = c.aimCastMs;
+    }
     const bool rangedCycle = (c.rangedStance == CastLook::Bow || c.rangedStance == CastLook::Rifle ||
                               c.rangedStance == CastLook::Thrown) &&
                              oneSeq_ < 0 && !moving && !riding && s >= 0 && seqAt(blob, s);
@@ -499,22 +510,6 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (nowId == W3D_ANIM_LOAD_BOW || nowId == W3D_ANIM_LOAD_RIFLE || nowId == W3D_ANIM_LOAD_THROWN) a.loop = false;
         if (nowId == W3D_ANIM_ATTACK_BOW || nowId == W3D_ANIM_ATTACK_RIFLE) { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs * 0.6f; }
         if (aimClamp) a.loop = false;
-        // The draw sound rides the animation (Classic's $BWP pull event inside LoadBow), not the spell
-        // packets: Auto Shot's SPELL_START only arrives on activation, so a packet-triggered draw sounded
-        // once and never again. Sound once per load cycle as the pull passes LoadBow's midpoint (reach and
-        // notch first); the Attack loose ends the cycle and re-arms it for the next load. A model without
-        // LoadBow (clamped AttackBow fallback) sounds on entering the drawn clamp instead.
-        if (c.rangedStance == CastLook::Bow && !bowPullFired_) {
-            const uint32_t dur = seqAt(blob, s)->durationMs;
-            if ((nowId == W3D_ANIM_LOAD_BOW && (float)(nowMs - aimLoadStartMs_) >= (float)dur * 0.5f) ||
-                nowId == W3D_ANIM_HOLD_BOW ||   // a frame hitch skipped past the load: sound at the hold
-                (nowId == W3D_ANIM_ATTACK_BOW && aimClamp)) {
-                a.bowPull = true;
-                bowPullFired_ = true;
-            }
-        }
-    } else {
-        bowPullFired_ = false;   // loose / move / stance end: the next load sounds again
     }
     a.seq = s;
     if (s != seq_) {

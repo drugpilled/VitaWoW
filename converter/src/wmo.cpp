@@ -45,6 +45,7 @@ struct WmoAsset {
     std::vector<uint8_t> lightRefsValid;
     std::vector<Group> groups;
     std::vector<glm::vec3> coll;               // collidable triangles (WMO space), 3 vertices each
+    std::vector<uint32_t> collMeta;            // packed source metadata per coll triangle (stage 2a; 0 = unknown)
     struct Doodad { std::string path; glm::mat4 local; glm::vec4 authoredLight; uint32_t sourceIndex; bool indoorLight; glm::vec3 ambient; };
     std::vector<std::vector<Doodad>> sets;     // per doodad set
     // Liquids (stage 5.26): wet MLIQ cells of every group, WMO space, corners in order, with their kind.
@@ -54,6 +55,115 @@ struct WmoAsset {
     bool hasShell = false;
     ConvStats::FarShellSrc shell;
 };
+
+// ---------------------------------------------------------------- floor-collision stage 2a
+// The converter bakes WoWee's WALL inclusion union (collidable iff MOPY 0x08 || (0x20 && !0x04)) for every
+// collision face, floors included, so detail-flagged floors never reach COLL. Stage 2a changes no
+// inclusion: it preserves each kept face's source metadata (MOPY flags/material, group, BSP membership)
+// in the pack and counts what the filter drops, so stage 2b can be sized from real data first.
+// MOPY (flags byte + material byte per face) and MOBR (u16 BSP face references) are read from the raw
+// group file here; WoWee's loader keeps only the flags byte and never parses the BSP.
+struct GroupCollSource {
+    std::vector<uint8_t> mopyFlags;      // per face, aligned with the loader's triFlags when sizes match
+    std::vector<uint8_t> mopyMaterial;   // per face (0xFF = collision-only, in no render batch)
+    std::vector<char> bsp;               // per face: referenced by MOBR (empty when the group has no MOBR)
+    bool hasMobr = false;
+};
+GroupCollSource groupCollSource(const std::vector<uint8_t>& b) {
+    GroupCollSource s;
+    for (size_t p = 0; p + 8 <= b.size();) {
+        uint32_t len;
+        std::memcpy(&len, &b[p + 4], 4);
+        const bool isGroup = !std::memcmp(&b[p], "PGOM", 4);
+        if (len > b.size() - p - 8) {
+            if (!isGroup) return s;
+            len = uint32_t(b.size() - p - 8);   // clamped MOGP (Undercity group 144), as the other readers
+        }
+        if (isGroup) {
+            if (len < 68) return s;
+            const size_t end = p + 8 + len;
+            std::vector<uint16_t> mobr;
+            for (size_t q = p + 8 + 68; q + 8 <= end;) {
+                uint32_t n;
+                std::memcpy(&n, &b[q + 4], 4);
+                if (n > end - q - 8) break;     // truncated tail: keep what was read whole
+                if (!std::memcmp(&b[q], "YPOM", 4) && !(n % 2)) {
+                    s.mopyFlags.resize(n / 2);
+                    s.mopyMaterial.resize(n / 2);
+                    for (size_t i = 0; i < n / 2; ++i) {
+                        s.mopyFlags[i] = b[q + 8 + i * 2];
+                        s.mopyMaterial[i] = b[q + 8 + i * 2 + 1];
+                    }
+                } else if (!std::memcmp(&b[q], "RBOM", 4) && !(n % 2)) {
+                    s.hasMobr = true;
+                    mobr.resize(n / 2);
+                    for (size_t i = 0; i < n / 2; ++i)
+                        mobr[i] = uint16_t(b[q + 8 + i * 2]) | (uint16_t(b[q + 8 + i * 2 + 1]) << 8);
+                }
+                q += 8 + n;
+            }
+            if (s.hasMobr && !s.mopyFlags.empty()) {
+                s.bsp.assign(s.mopyFlags.size(), 0);
+                for (uint16_t f : mobr)
+                    if (f < s.bsp.size()) s.bsp[f] = 1;
+            }
+            return s;
+        }
+        p += 8 + len;
+    }
+    return s;
+}
+
+// Counts for one building (or one group): current inclusion vs floor-permissive inclusion.
+struct CollAudit {
+    size_t tris = 0, keptFloor = 0, keptWall = 0, droppedFloor = 0, droppedFloorDetail = 0, droppedWall = 0;
+    size_t collisionOnly = 0, droppedFloorCollisionOnly = 0, bspKept = 0, bspDroppedFloor = 0;
+    size_t degenerate = 0;
+    size_t droppedFloorByFlags[256] = {};
+    void add(const CollAudit& o) {
+        tris += o.tris; keptFloor += o.keptFloor; keptWall += o.keptWall; droppedFloor += o.droppedFloor;
+        droppedFloorDetail += o.droppedFloorDetail; droppedWall += o.droppedWall;
+        collisionOnly += o.collisionOnly; droppedFloorCollisionOnly += o.droppedFloorCollisionOnly;
+        bspKept += o.bspKept; bspDroppedFloor += o.bspDroppedFloor; degenerate += o.degenerate;
+        for (int i = 0; i < 256; ++i) droppedFloorByFlags[i] += o.droppedFloorByFlags[i];
+    }
+};
+// Classifies every face of one loaded group. src may be empty/misaligned (raw MOPY unreadable): flags then
+// come from the loader and material/BSP are unknown, counted as such by the caller via metaOk.
+CollAudit auditGroupFaces(const wowee::pipeline::WMOGroup& g, const GroupCollSource& src, bool* metaOk) {
+    CollAudit a;
+    const size_t nTri = std::min(g.triFlags.size(), g.indices.size() / 3);
+    const bool aligned = src.mopyFlags.size() == g.triFlags.size();
+    if (metaOk) *metaOk = aligned;
+    for (size_t t = 0; t < nTri; ++t) {
+        const uint8_t f = g.triFlags[t];
+        const uint16_t i0 = g.indices[t * 3], i1 = g.indices[t * 3 + 1], i2 = g.indices[t * 3 + 2];
+        if (i0 >= g.vertices.size() || i1 >= g.vertices.size() || i2 >= g.vertices.size()) continue;
+        ++a.tris;
+        const glm::vec3& v0 = g.vertices[i0].position;
+        const glm::vec3 n = glm::cross(g.vertices[i1].position - v0, g.vertices[i2].position - v0);
+        const float len = glm::length(n);
+        if (!(len > 1e-6f)) { ++a.degenerate; continue; }
+        const bool floorCand = std::fabs(n.z) / len >= W3D_WALK_MIN_NZ;
+        const bool collidable = (f & 0x08) || ((f & 0x20) && !(f & 0x04));
+        const bool matFF = aligned && src.mopyMaterial[t] == 0xFF;
+        const bool inBsp = t < src.bsp.size() && src.bsp[t];
+        if (matFF) ++a.collisionOnly;
+        if (collidable) {
+            if (floorCand) ++a.keptFloor; else ++a.keptWall;
+            if (inBsp) ++a.bspKept;
+        } else if (floorCand) {
+            ++a.droppedFloor;
+            ++a.droppedFloorByFlags[f];
+            if (f & 0x04) ++a.droppedFloorDetail;
+            if (matFF) ++a.droppedFloorCollisionOnly;
+            if (inBsp) ++a.bspDroppedFloor;
+        } else {
+            ++a.droppedWall;
+        }
+    }
+    return a;
+}
 
 // Root MOHD fields the WoWee loader does not keep: flags (u16 at +60) and the WMO id (u32 at +32).
 void rootHeader(const std::vector<uint8_t>& b, uint32_t* flags, uint32_t* id) {
@@ -221,6 +331,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     a.lightRefs.resize(w.nGroups);
     a.lightRefsValid.resize(w.nGroups);
     std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
+    std::vector<GroupCollSource> groupColl(w.nGroups);   // stage 2a: raw MOPY/MOBR per group
     std::vector<uint8_t> membership(w.doodads.size(), 0);
     bool membershipComplete = true;
     for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
@@ -252,6 +363,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             }
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
+            groupColl[gi] = groupCollSource(gb);
             ++st.mdGroups;
             if ((groupFlagsOf(gb) & 0x4) && (gi >= groupColors.size() || groupColors[gi].empty())) {
                 ++st.mdColorsLost;
@@ -317,17 +429,59 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
 
     // Collision faces (MOPY, wowdev): collidable = F_COLLISION (0x08) or a render face
     // (F_RENDER 0x20 without F_DETAIL 0x04). Collision-only faces are in MOVI but in no batch.
-    for (const auto& g : w.groups) {
-        size_t nTri = std::min(g.triFlags.size(), g.indices.size() / 3);
-        for (size_t t = 0; t < nTri; ++t) {
-            uint8_t f = g.triFlags[t];
-            bool collidable = (f & 0x08) || ((f & 0x20) && !(f & 0x04));
-            if (!collidable) continue;
-            uint16_t i0 = g.indices[t * 3], i1 = g.indices[t * 3 + 1], i2 = g.indices[t * 3 + 2];
-            if (i0 >= g.vertices.size() || i1 >= g.vertices.size() || i2 >= g.vertices.size()) continue;
-            a.coll.push_back(g.vertices[i0].position);
-            a.coll.push_back(g.vertices[i1].position);
-            a.coll.push_back(g.vertices[i2].position);
+    // Stage 2a: inclusion is unchanged; each kept face also carries its source metadata into COLL, and
+    // the faces this filter drops are counted (audit + warnings) instead of vanishing silently.
+    {
+        CollAudit root;
+        size_t detailOnlyGroups = 0, zeroBlockingGroups = 0, zeroKeptFloorGroups = 0;
+        for (uint32_t gi = 0; gi < w.groups.size(); ++gi) {
+            const auto& g = w.groups[gi];
+            static const GroupCollSource kNoSource;
+            const GroupCollSource& src = gi < groupColl.size() ? groupColl[gi] : kNoSource;
+            bool metaOk = false;
+            const CollAudit ga = auditGroupFaces(g, src, &metaOk);
+            root.add(ga);
+            ++st.caGroups;
+            if (!src.hasMobr) ++st.caGroupsNoMobr;
+            if (!metaOk && ga.tris) ++st.caMetaMismatchGroups;
+            const bool detailOnly = ga.tris && !ga.keptFloor && !ga.keptWall && ga.droppedFloorDetail == ga.droppedFloor && ga.droppedFloor;
+            if (detailOnly) { ++detailOnlyGroups; ++st.caDetailOnlyGroups; }
+            if (ga.tris && !ga.keptFloor && !ga.keptWall) { ++zeroBlockingGroups; ++st.caZeroBlockingGroups; }
+            if (ga.droppedFloor && !ga.keptFloor) { ++zeroKeptFloorGroups; ++st.caZeroKeptFloorGroups; }
+            const uint32_t metaFlags = ((g.flags & 0x2000) ? W3D_COLL_META_INTERIOR : 0u) |
+                                       ((g.flags & 0x8) ? W3D_COLL_META_EXTERIOR : 0u);
+            size_t nTri = std::min(g.triFlags.size(), g.indices.size() / 3);
+            for (size_t t = 0; t < nTri; ++t) {
+                uint8_t f = g.triFlags[t];
+                bool collidable = (f & 0x08) || ((f & 0x20) && !(f & 0x04));
+                if (!collidable) continue;
+                uint16_t i0 = g.indices[t * 3], i1 = g.indices[t * 3 + 1], i2 = g.indices[t * 3 + 2];
+                if (i0 >= g.vertices.size() || i1 >= g.vertices.size() || i2 >= g.vertices.size()) continue;
+                a.coll.push_back(g.vertices[i0].position);
+                a.coll.push_back(g.vertices[i1].position);
+                a.coll.push_back(g.vertices[i2].position);
+                // Metadata only when the raw MOPY lines up with the loader's faces; a mismatch is counted
+                // above and the triangle carries no metadata rather than a guessed one.
+                a.collMeta.push_back(metaOk ? w3d_coll_meta_pack(f, src.mopyMaterial[t], gi,
+                                                                 metaFlags | ((t < src.bsp.size() && src.bsp[t]) ? W3D_COLL_META_BSP : 0u))
+                                            : 0u);
+            }
+        }
+        st.caTris += root.tris; st.caKeptFloor += root.keptFloor; st.caKeptWall += root.keptWall;
+        st.caDroppedFloor += root.droppedFloor; st.caDroppedFloorDetail += root.droppedFloorDetail;
+        st.caDroppedWall += root.droppedWall; st.caCollisionOnly += root.collisionOnly;
+        st.caDroppedFloorCollisionOnly += root.droppedFloorCollisionOnly;
+        st.caBspKept += root.bspKept; st.caBspDroppedFloor += root.bspDroppedFloor;
+        if (zeroKeptFloorGroups || detailOnlyGroups) {
+            ++st.caRootsWarned;
+            std::printf("  collision audit: %s: %zu walkable-slope faces dropped by the MOPY filter (%zu detail-flagged), "
+                        "%zu groups with dropped floors and no kept floor, %zu detail-only groups, %zu groups with no "
+                        "collidable faces at all (stage 2a counts only; inclusion unchanged)\n",
+                        path.c_str(), root.droppedFloor, root.droppedFloorDetail, zeroKeptFloorGroups,
+                        detailOnlyGroups, zeroBlockingGroups);
+        } else if (o.verbose && root.droppedFloor) {
+            std::printf("  collision audit: %s: %zu walkable-slope faces dropped by the MOPY filter (%zu detail-flagged) "
+                        "of %zu kept floors\n", path.c_str(), root.droppedFloor, root.droppedFloorDetail, root.keptFloor);
         }
     }
 
@@ -708,7 +862,7 @@ static std::vector<glm::vec3> clipToRect(const glm::vec3* tri, float x0, float y
 // Classifies collision triangles (local space, 3 vertices each) placed by W as floors or
 // walls and clips them into every tile of the region they touch.
 static void addCollisionTris(const Options& o, ConvStats& st, const glm::vec3* src, size_t vertCount,
-                             const glm::mat4& W, bool fromM2) {
+                             const glm::mat4& W, bool fromM2, const uint32_t* meta = nullptr) {
     const float TS = 533.33333f;
     for (size_t i = 0; i + 2 < vertCount; i += 3) {
         glm::vec3 v[3];
@@ -738,7 +892,8 @@ static void addCollisionTris(const Options& o, ConvStats& st, const glm::vec3* s
                 auto& dst = st.collTris[w3d_tile_id(tx, ty)];
                 for (size_t k = 1; k + 1 < poly.size(); ++k) {
                     ConvStats::CollTri t = {{poly[0].x, poly[0].y, poly[0].z, poly[k].x, poly[k].y, poly[k].z,
-                                             poly[k + 1].x, poly[k + 1].y, poly[k + 1].z}, flags};
+                                             poly[k + 1].x, poly[k + 1].y, poly[k + 1].z}, flags,
+                                            meta ? meta[i / 3] : 0u};
                     dst.push_back(t);
                     ++st.collPieces;
                 }
@@ -818,8 +973,14 @@ void emitCollision(const Options& o, PackWriter& pack, ConvStats& st) {
         b.align(4);
         size_t offT = b.putArray(q);
         b.align(4);
+        // Stage 2a: per-triangle source metadata sidecar (movement never reads it; see w3d_format.h).
+        std::vector<uint32_t> meta(tris.size());
+        for (size_t i = 0; i < tris.size(); ++i) meta[i] = tris[i].meta;
+        size_t offM = b.putArray(meta);
+        b.align(4);
         auto* hp = b.at<W3dCollHeader>(0);
         hp->offCells = (uint32_t)offC; hp->offIndex = (uint32_t)offI; hp->offTris = (uint32_t)offT;
+        hp->offMeta = (uint32_t)offM; hp->metaVersion = W3D_COLL_META_VERSION;
         st.collBytes += b.data.size();
         st.collMaxTileBytes = std::max(st.collMaxTileBytes, b.data.size());
         size_t walls = 0;
@@ -892,7 +1053,8 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
         f.tile = o.tileY * 64 + o.tileX;   // the tile being converted writes the groups (also for a building whose origin is outside the region)
         st.farObjs.push_back(f);
     }
-    if (!o.noFloors) addCollisionTris(o, st, a.coll.data(), a.coll.size(), W, false);
+    if (!o.noFloors) addCollisionTris(o, st, a.coll.data(), a.coll.size(), W, false,
+                                      a.collMeta.size() * 3 == a.coll.size() ? a.collMeta.data() : nullptr);
     // liquids: each cell goes to the tile under its centre (inside the region)
     for (const auto& c : a.liquid) {
         ConvStats::LiquidQuad q;
@@ -1106,6 +1268,98 @@ int auditWmos(const DataDir& data) {
     std::printf("WMO audit: problems: %zu groups without a file, %zu doodad lists unreadable, %zu vertex-colour groups unreadable, %zu lamp-reference lists unreadable\n", noFile, memberBad, colorsBad, refsBad);
     std::printf("WMO audit: %zu group files padded (a few bytes short of their declared size), %zu groups the geometry loader rejects\n", repaired, loaderBad);
     std::printf("WMO audit: %zu doodads in all: %zu indoor-only, %zu exterior-only, %zu shared / undecided, %zu referenced by no group\n", doodads, dIndoor, dExterior, dMixed, dUnref);
+    return 0;
+}
+
+// --audit-collision [substring]: the quick stage-2a sizing run. Reads every WMO root + group (geometry and
+// raw MOPY/MOBR only: no textures, models or conversion) and reports what the MOPY inclusion filter drops.
+// A dropped walkable-slope face is a floor that does not exist in COLL at all; the totals say whether the
+// detail-flagged-floor class is big enough to explain fall-through reports before stage 2b changes inclusion.
+int auditCollision(const DataDir& data, const std::string& filter) {
+    std::vector<std::string> names = data.listFiles(".wmo");
+    std::vector<std::string> roots;
+    for (const std::string& n : names) {
+        const size_t dot = n.size() - 4;
+        const bool group = dot >= 4 && n[dot - 4] == '_' && std::isdigit((unsigned char)n[dot - 3]) && std::isdigit((unsigned char)n[dot - 2]) && std::isdigit((unsigned char)n[dot - 1]);
+        if (!group && (filter.empty() || DataDir::normalize(n).find(DataDir::normalize(filter)) != std::string::npos))
+            roots.push_back(n);
+    }
+    std::printf("collision audit: %zu .wmo names in the archives, %zu roots to scan%s%s\n", names.size(), roots.size(),
+                filter.empty() ? "" : " matching ", filter.c_str());
+    if (roots.empty()) { std::printf("collision audit: nothing to scan (no (listfile), or the filter matches no root)\n"); return 1; }
+    CollAudit total;
+    size_t rootsRead = 0, rootsBad = 0, groups = 0, groupsNoMobr = 0, detailOnlyGroups = 0,
+           zeroBlockingGroups = 0, zeroKeptFloorGroups = 0, metaMismatchGroups = 0;
+    std::vector<std::pair<size_t, std::string>> worst;   // dropped floors, path
+    for (const std::string& path : roots) {
+        std::vector<uint8_t> bytes;
+        if (!data.read(path, bytes)) continue;
+        wowee::pipeline::WMOModel w = wowee::pipeline::WMOLoader::load(bytes);
+        if (w.nGroups == 0 || w.nGroups > 4096) { ++rootsBad; continue; }
+        ++rootsRead;
+        CollAudit root;
+        size_t rootZeroKept = 0, rootDetailOnly = 0;
+        for (uint32_t gi = 0; gi < w.nGroups; ++gi) {
+            GroupCollSource src;
+            for (const std::string& gp : wowee::pipeline::wmoGroupCandidates(path, gi)) {
+                std::vector<uint8_t> gb;
+                if (!data.read(gp, gb)) continue;
+                repairCutGroup(gb);
+                src = groupCollSource(gb);
+                wowee::pipeline::WMOLoader::loadGroup(gb, w, gi);
+                break;
+            }
+            if (gi >= w.groups.size()) continue;
+            bool metaOk = false;
+            const CollAudit ga = auditGroupFaces(w.groups[gi], src, &metaOk);
+            if (!ga.tris && w.groups[gi].indices.empty()) continue;
+            ++groups;
+            if (!src.hasMobr) ++groupsNoMobr;
+            if (!metaOk && ga.tris) ++metaMismatchGroups;
+            if (ga.tris && !ga.keptFloor && !ga.keptWall && ga.droppedFloor && ga.droppedFloorDetail == ga.droppedFloor)
+                { ++detailOnlyGroups; ++rootDetailOnly; }
+            if (ga.tris && !ga.keptFloor && !ga.keptWall) ++zeroBlockingGroups;
+            if (ga.droppedFloor && !ga.keptFloor) { ++zeroKeptFloorGroups; ++rootZeroKept; }
+            root.add(ga);
+        }
+        total.add(root);
+        if (root.droppedFloor) worst.push_back({root.droppedFloor, path});
+        if (rootZeroKept || rootDetailOnly)
+            std::printf("  COLLISION %s: %zu dropped walkable-slope faces (%zu detail-flagged), %zu kept floors, "
+                        "%zu groups with dropped floors and no kept floor, %zu detail-only groups\n",
+                        path.c_str(), root.droppedFloor, root.droppedFloorDetail, root.keptFloor,
+                        rootZeroKept, rootDetailOnly);
+    }
+    std::sort(worst.begin(), worst.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::printf("collision audit: %zu roots read (%zu unreadable), %zu groups (%zu without MOBR, %zu raw-MOPY mismatches)\n",
+                rootsRead, rootsBad, groups, groupsNoMobr, metaMismatchGroups);
+    std::printf("collision audit: %zu faces: kept %zu floors + %zu walls; dropped %zu walkable-slope (%zu detail-flagged, "
+                "%zu material-0xFF) + %zu steep; %zu collision-only (material 0xFF) faces in all\n",
+                total.tris, total.keptFloor, total.keptWall, total.droppedFloor, total.droppedFloorDetail,
+                total.droppedFloorCollisionOnly, total.droppedWall, total.collisionOnly);
+    if (total.keptFloor + total.droppedFloor)
+        std::printf("collision audit: dropped share of walkable-slope faces: %.2f%% (%zu of %zu)\n",
+                    100.0 * double(total.droppedFloor) / double(total.keptFloor + total.droppedFloor),
+                    total.droppedFloor, total.keptFloor + total.droppedFloor);
+    std::printf("collision audit: BSP (MOBR) references %zu kept faces and %zu dropped walkable-slope faces\n",
+                total.bspKept, total.bspDroppedFloor);
+    std::printf("collision audit: groups: %zu detail-only, %zu with no collidable faces, %zu with dropped floors and no kept floor\n",
+                detailOnlyGroups, zeroBlockingGroups, zeroKeptFloorGroups);
+    // Which MOPY flag bytes the dropped floors carry (the stage-2b inclusion question, by the numbers).
+    std::vector<std::pair<size_t, int>> byFlags;
+    for (int i = 0; i < 256; ++i) if (total.droppedFloorByFlags[i]) byFlags.push_back({total.droppedFloorByFlags[i], i});
+    std::sort(byFlags.begin(), byFlags.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    if (!byFlags.empty()) {
+        std::printf("collision audit: dropped walkable-slope faces by MOPY flags:");
+        for (size_t i = 0; i < byFlags.size() && i < 8; ++i)
+            std::printf(" 0x%02x=%zu", byFlags[i].second, byFlags[i].first);
+        std::printf("\n");
+    }
+    if (!worst.empty()) {
+        std::printf("collision audit: most dropped walkable-slope faces:\n");
+        for (size_t i = 0; i < worst.size() && i < 25; ++i)
+            std::printf("  %8zu  %s\n", worst[i].first, worst[i].second.c_str());
+    }
     return 0;
 }
 

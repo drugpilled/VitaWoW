@@ -36,7 +36,7 @@ offs[0] = len(hdr) + 64 + 64 + 1024; sizes[0] = len(pix)
 write("Textures/Test/Wall.blp", hdr + struct.pack("<16I", *offs) + struct.pack("<16I", *sizes) + pal + pix)
 
 # ------------------------------------------------------------ WMO writer
-def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(0, 0)):
+def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(0, 0), tri_flag=0x20, mobr=()):
     """Axis-aligned box (12 tris), one batch with material 'mat'. reverse = clockwise winding.
     quads: render these (a, b, c, d, normal) quads instead of the box (lo/hi stay the group bounds)."""
     (x0, y0, z0), (x1, y1, z1) = lo, hi
@@ -52,7 +52,7 @@ def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(
         V += [a, b, c, d]; N += [n] * 4; T += [(0, 0), (1, 0), (1, 1), (0, 1)]
         I += [base, base + 2, base + 1, base, base + 3, base + 2] if reverse else [base, base + 1, base + 2, base, base + 2, base + 3]
     render_tris = len(I) // 3
-    tri_flags = [0x20] * render_tris           # F_RENDER: visible and collidable
+    tri_flags = [tri_flag] * render_tris       # default F_RENDER: visible and collidable
     for verts, fl in extra:                     # extra triangles outside the render batch
         base = len(V)
         V += list(verts); N += [(0, 0, 1)] * 3; T += [(0, 0)] * 3
@@ -65,6 +65,8 @@ def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(
     sub += chunk("MONR", b"".join(struct.pack("<fff", *n) for n in N))
     sub += chunk("MOTV", b"".join(struct.pack("<ff", *t) for t in T))
     sub += chunk("MOBA", struct.pack("<6hIHHHBB", 0, 0, 0, 0, 0, 0, 0, render_tris * 3, 0, len(V) - 1, 0, mat))
+    if mobr:   # BSP face references (stage 2a metadata): u16 face indices
+        sub += chunk("MOBR", struct.pack(f"<{len(mobr)}H", *mobr))
     mogp = struct.pack("<III", 0, 0, flags) + struct.pack("<6f", *lo, *hi) + struct.pack("<HHHHHH", portals[0], portals[1], 0, 0, 1, 0)
     mogp += bytes(4) + struct.pack("<III", 0, 0, 0) + bytes(4)
     assert len(mogp) == 68, len(mogp)
@@ -117,7 +119,10 @@ ramp = [(((0, -2, 0), (8, -2, 4.5), (8, 2, 4.5)), 0x08), (((0, -2, 0), (8, 2, 4.
 carpet = [(((9, -1, 5.5), (15, -1, 5.5), (15, 1, 5.5)), 0x24), (((9, -1, 5.5), (15, 1, 5.5), (9, 1, 5.5)), 0x24)]
 stairs_groups = [((8, -3, 0), (16, 3, 4.5), 0x8)]
 write("World/wmo/Test/Stairs.wmo", wmo_root(stairs_groups, "Textures\\Test\\Wall.blp", [], [("Set_$DefaultGlobal", 0, 0)]))
-write("World/wmo/Test/Stairs_000.wmo", box_group(*stairs_groups[0][:2], 0x8, 0, extra=ramp + carpet))
+write("World/wmo/Test/Stairs_000.wmo", box_group(*stairs_groups[0][:2], 0x8, 0, extra=ramp + carpet, mobr=(12, 13)))
+bridge_groups = [((-6, -2, 0), (6, 2, 0.5), 0x8)]
+write("World/wmo/Test/Bridge.wmo", wmo_root(bridge_groups, "Textures\\Test\\Wall.blp", [], [("Set_$DefaultGlobal", 0, 0)]))
+write("World/wmo/Test/Bridge_000.wmo", box_group(*bridge_groups[0][:2], 0x8, 0, tri_flag=0x24))
 write("World/wmo/Test/Tower.wmo", wmo_root(tower_groups, "Textures\\Test\\Wall.blp", [], [("Set_$DefaultGlobal", 0, 0)]))
 write("World/wmo/Test/Tower_000.wmo", box_group(*tower_groups[0][:2], 0x8, 0, reverse=True))   # converter must flip it
 

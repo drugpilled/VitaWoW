@@ -371,8 +371,9 @@ struct ConvStats {
     // Placements repeat in every ADT they overlap (same uniqueId): emit each once.
     std::unordered_set<uint32_t> seenDoodadUid, seenWmoUid;
     FILE* dump = nullptr;       // --dump-placements
-    // Collision triangles (render space) per tile id, clipped to the tile: 9 coords + flags.
-    struct CollTri { float v[9]; uint16_t flags; };
+    // Collision triangles (render space) per tile id, clipped to the tile: 9 coords + flags + source
+    // metadata word (w3d_coll_meta_pack; 0 = doodad/unknown). Metadata is carried, never filtered on (2a).
+    struct CollTri { float v[9]; uint16_t flags; uint32_t meta; };
     std::unordered_map<uint32_t, std::vector<CollTri>> collTris;
     // 6.24: the far ground (farlod.cpp): per converted tile its chunk-corner heights and chunk colours, written by emitFarLod()
     struct FarSrc { float h[289]; float rgb[256][3]; bool haveColor = false; };
@@ -386,6 +387,13 @@ struct ConvStats {
     std::vector<FarObjSrc> farObjs;
     size_t farObjects = 0, farShellsOut = 0, farShellTris = 0, farObjBytes = 0;
     size_t collSource = 0, collWalkable = 0, collWalls = 0, collPieces = 0, collBytes = 0, collMaxTileBytes = 0;
+    // Floor-collision stage 2a audit (distinct WMO roots, counted once at load): what the MOPY inclusion
+    // filter keeps vs what a floor-permissive bake would add. Dropped = not collidable under the current
+    // union (0x08 || (0x20 && !0x04)); floor candidate = walkable slope (|normal.z| >= cos 50 degrees).
+    size_t caTris = 0, caKeptFloor = 0, caKeptWall = 0, caDroppedFloor = 0, caDroppedFloorDetail = 0,
+           caDroppedWall = 0, caCollisionOnly = 0, caDroppedFloorCollisionOnly = 0, caBspKept = 0,
+           caBspDroppedFloor = 0, caGroups = 0, caGroupsNoMobr = 0, caDetailOnlyGroups = 0,
+           caZeroBlockingGroups = 0, caZeroKeptFloorGroups = 0, caMetaMismatchGroups = 0, caRootsWarned = 0;
     // M2 bounding (collision) triangles in model space, 3 vertices x 3 floats each, by model id.
     std::unordered_map<uint32_t, std::vector<float>> m2Coll;
     size_t m2CollOnly = 0, m2CollModels = 0, m2CollSimplified = 0, m2CollPlaced = 0, m2CollSource = 0, m2CollWalkable = 0, m2CollWalls = 0;
@@ -550,6 +558,9 @@ uint32_t addItemModelDrawn(PackWriter& pack, const DataDir& data, const std::str
 int inspectHumanOutfits(const DataDir& data);
 // --audit-wmo: reads every building (WMO root + groups) of the game files with the doodad / vertex-colour / lamp readers, no conversion.
 int auditWmos(const DataDir& data);
+// --audit-collision [substring]: read-only scan of every building's collision faces (stage 2a): how many
+// walkable-slope faces the MOPY inclusion filter drops, per building and in total. No conversion, no -o.
+int auditCollision(const DataDir& data, const std::string& filter);
 bool convertItems(const Options& o, const DataDir& data, PackWriter& pack, ConvStats& st);
 
 // Creatures: CMDL/CDSP entries for CreatureDisplayInfo (o.creatures).

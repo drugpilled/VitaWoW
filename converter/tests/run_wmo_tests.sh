@@ -19,6 +19,14 @@ grep -q "4 duplicate placements skipped" "$OUT/conv.log"   # house, stairs, lamp
 grep -q "1 WMO submeshes flipped" "$OUT/conv.log"
 grep -q "2 models with" "$OUT/conv.log" && grep -q "collision (0 simplified)" "$OUT/conv.log"   # 6.18b: no limit on doodad collision triangles any more (the fence keeps all 432); the invisible wall
 grep -q "1 of them invisible walls" "$OUT/conv.log"   # 6.14: no drawn batch, still solid
+# stage 2a: the quick audit finds the detail-only bridge (4 dropped walkable-slope faces) + stairs carpet (2),
+# and the normal run reports the same counts for the buildings it converted (bridge is unplaced: carpet only)
+"$B/w3dconv" --data "$OUT/Data" --audit-collision | tee "$OUT/audit.log" | grep -E "collision audit|COLLISION"
+grep -q "dropped 6 walkable-slope (6 detail-flagged" "$OUT/audit.log"
+grep -q "1 detail-only" "$OUT/audit.log"
+grep -q "0x24=6" "$OUT/audit.log"
+"$B/w3dconv" --data "$OUT/Data" --audit-collision bridge | grep -q "dropped 4 walkable-slope"
+grep -q "collision metadata audit: .* dropped 2 walkable-slope (2 detail-flagged)" "$OUT/conv.log"
 python3 "$T/check_wmo_dump.py" "$OUT/dump.txt" "$OUT/expect.json"
 python3 "$T/check_pack_models.py" "$OUT/wmo.w3dp"
 "$B/w3dconv" --info "$OUT/wmo.w3dp" | grep -E "floors|^OK"
@@ -34,7 +42,7 @@ g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/wmo_c
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/portal_pack_test.cpp" -o "$OUT/portal_pack_test"
 "$OUT/portal_pack_test" "$OUT/wmo.w3dp"
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$T/../../common" "$T/coll_test.cpp" -o "$OUT/coll_test"
-"$OUT/coll_test" "$OUT/wmo.w3dp" "$OUT/expect.json" "$OUT/walks.txt" | grep -E "FAIL|FLOORS|wall case|random|WALLS"
+"$OUT/coll_test" "$OUT/wmo.w3dp" "$OUT/expect.json" "$OUT/walks.txt" | grep -E "FAIL|FLOORS|META|wall case|random|WALLS"
 python3 "$T/check_walls.py" "$OUT/expect.json" "$OUT/walks.txt"
 # --no-walls: floors only, every wall case except the free ones must now fail to stop
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 -o "$OUT/nowalls.w3dp" --no-walls > "$OUT/nowalls.log"

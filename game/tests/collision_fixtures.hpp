@@ -28,6 +28,25 @@ std::vector<uint8_t> collFixture() {
     at<W3dCollHeader>(b)=h;
     return b;
 }
+// Revision 21: same blob plus the per-triangle metadata sidecar.
+std::vector<uint8_t> collMetaFixture() {
+    auto b=collFixture();
+    uint32_t meta[2]={w3d_coll_meta_pack(0x08,0xFF,3,W3D_COLL_META_BSP|W3D_COLL_META_INTERIOR),
+                      w3d_coll_meta_pack(0x20,0,0,W3D_COLL_META_EXTERIOR)};
+    at<W3dCollHeader>(b).offMeta=append(b,meta,2);
+    at<W3dCollHeader>(b).metaVersion=W3D_COLL_META_VERSION;
+    return b;
+}
+// Pre-revision-21 blob: 48-byte header, sections start at byte 48 (where offMeta now sits).
+std::vector<uint8_t> collLegacyFixture() {
+    auto b=collFixture();
+    auto h=at<W3dCollHeader>(b);
+    const size_t drop=2*sizeof(uint32_t);
+    b.erase(b.begin()+48,b.begin()+48+drop);
+    h.offCells-=uint32_t(drop); h.offIndex-=uint32_t(drop); h.offTris-=uint32_t(drop);
+    std::memcpy(b.data(),&h,48);
+    return b;
+}
 std::vector<uint8_t> groundFixture() {
     std::vector<uint8_t> b(groundSize);
     auto& h=at<W3dGroundHeader>(b);

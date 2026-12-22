@@ -17,6 +17,7 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #define W3D_FOURCC(a, b, c, d) \
     ((uint32_t)(a) | ((uint32_t)(b) << 8) | ((uint32_t)(c) << 16) | ((uint32_t)(d) << 24))
@@ -74,11 +75,13 @@ typedef struct {
     uint32_t reserved[2];
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
+// Revision 21: COLL entries carry per-triangle source metadata (MOPY flags/material, WMO group, BSP
+//              membership) for the floor-collision work; collision behaviour unchanged (stage 2a).
 // Revision 20: player-model animation variations tagged, primary sequence first.
 // Revision 19: no terrain skirt or grass cells across ADT holes (building interiors).
 // Revision 18: bow drawn-pose models and quiver/ammo-pouch models in ITEM entries (issue #148).
-#define W3D_DATA_REVISION 20u   // 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 20u
+#define W3D_DATA_REVISION 21u   // 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 21u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
@@ -538,7 +541,43 @@ typedef struct {
     uint32_t offCells;            // uint32_t[gridN * gridN + 1]
     uint32_t offIndex;            // uint32_t[indexCount]
     uint32_t offTris;             // W3dCollTri[triCount]
-} W3dCollHeader;
+    uint32_t offMeta;             // uint32_t[triCount] packed source metadata (below); 0 = none
+    uint32_t metaVersion;         // 0 = no metadata (legacy packs, runtime-built object collision), 1 = packed words
+} W3dCollHeader;                  // 56 bytes (48 before revision 21: offCells then pointed at byte 48)
+
+// Per-triangle source metadata (revision 21, floor-collision stage 2a): where a COLL triangle came from,
+// preserved so later stages can filter walls selectively without dropping floors at bake time. Nothing in
+// the movement queries reads it yet; it is diagnostics/filter input only. One packed word per triangle:
+//   bits  0.. 7  MOPY flags byte of the source WMO face (0x04 detail, 0x08 collision, 0x20 render, ...)
+//   bits  8..15  MOPY material byte (0xFF = collision-only face, in no render batch)
+//   bits 16..27  WMO group index within its root (clamped to 0xFFF; ambiguous across buildings on a tile)
+//   bits 28..31  W3D_COLL_META_* flags
+// A zero word (doodad triangles, unknown source) has no VALID bit and means "no metadata".
+#define W3D_COLL_META_VALID    0x10000000u   // word describes a WMO source face
+#define W3D_COLL_META_INTERIOR 0x20000000u   // source group is flagged interior (MOGP 0x2000)
+#define W3D_COLL_META_BSP      0x40000000u   // source face is referenced by the group's BSP (MOBR)
+#define W3D_COLL_META_EXTERIOR 0x80000000u   // source group is flagged exterior (MOGP 0x8)
+#define W3D_COLL_META_VERSION  1u
+static inline uint32_t w3d_coll_meta_pack(uint32_t mopyFlags, uint32_t material, uint32_t group, uint32_t metaFlags) {
+    return (mopyFlags & 0xFFu) | ((material & 0xFFu) << 8) | ((group > 0xFFFu ? 0xFFFu : group) << 16) |
+           (metaFlags & 0xF0000000u) | W3D_COLL_META_VALID;
+}
+static inline uint32_t w3d_coll_meta_mopy(uint32_t m) { return m & 0xFFu; }
+static inline uint32_t w3d_coll_meta_material(uint32_t m) { return (m >> 8) & 0xFFu; }
+static inline uint32_t w3d_coll_meta_group(uint32_t m) { return (m >> 16) & 0xFFFu; }
+// Metadata word of triangle i of a COLL blob, or 0 when the blob carries none. Legacy (pre-21) blobs have a
+// 48-byte header, so their first cell word sits where offMeta now is: offCells below the new header size is
+// the tell, and such blobs report no metadata instead of reading cell data as metadata. Callers must only
+// pass blobs that passed validation (or were built by this code); no size is available here to re-check.
+static inline uint32_t w3d_coll_meta_at(const uint8_t* blob, uint32_t i) {
+    if (!blob) return 0;
+    const W3dCollHeader* h = (const W3dCollHeader*)blob;
+    if (h->metaVersion != W3D_COLL_META_VERSION || h->offCells < sizeof(W3dCollHeader) || !h->offMeta || i >= h->triCount)
+        return 0;
+    uint32_t m;
+    memcpy(&m, blob + h->offMeta + (size_t)i * 4, 4);
+    return m;
+}
 
 // ---------------------------------------------------------------- creatures (stage 5.3/5.4)
 // Skinned model: bind-pose vertices with up to 2 bone influences, drawn in

@@ -4,10 +4,10 @@
 // Build-only renderer declarations may be recorded without adding a player-facing entry.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Converted data update", "Converted building collision now records where each floor and wall came from, so future floor fixes can tell real floors from decoration. No gameplay change yet. Reconvert required."},
     {"Building floors catch falls", "Falling onto building floors is more reliable: sloped floor edges catch at the footprint, incomplete floor checks hold your height instead of dropping you, falls cap at the original terminal velocity, and leaving a transport deck, plunging into water, and teleport arrivals all check the floor below first. Long falls now record their trajectory in the perf log. No reconvert needed."},
     {"Bow load animation", "Shooting a bow or gun now follows the original cycle - reach for the arrow, notch and pull, hold at full draw, loose, then load again - instead of a weapon-swap reach covering the load. The bow draw sound now plays on every draw, not just when Auto Shot is switched on. Reconvert required."},
     {"NPC name toggle", "Settings > Interface > NPC names (bottom row, beside Class icons) turns NPC and mob names off; your target still shows its name, and holding L2 or R2 brings all names back while held (Settings > Interface > Navigation / more > L2/R2 names). Player names are unaffected. No reconvert needed."},
     {"Undead female upper legs", "Undead female characters no longer render with missing thighs: their trousers mesh is now selected directly instead of through a coverage check that could leave the upper legs out. No reconvert needed."},
-    {"Terrain indoors fixed", "Terrain edges no longer clip through building interiors such as the Brill basement and the Ruins of Lordaeron, and grass no longer grows inside them. Reconvert required."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

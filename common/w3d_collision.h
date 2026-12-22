@@ -97,6 +97,29 @@ static inline int w3d_coll_floors_at(const uint8_t* blob, float x, float y, int 
     return c;
 }
 
+// Diagnostics (revision 21, floor-collision stage 2a): source-metadata tallies of one COLL blob. Movement
+// never reads metadata; this exists so logs/tests can prove what a pack carries. All zero for legacy blobs.
+typedef struct {
+    uint32_t tris, withMeta, detail, collisionOnly, bsp, interior, exterior;
+} W3dCollMetaCounts;
+static inline W3dCollMetaCounts w3d_coll_meta_counts(const uint8_t* blob) {
+    W3dCollMetaCounts c = {};
+    if (!blob) return c;
+    const W3dCollHeader* h = (const W3dCollHeader*)blob;
+    c.tris = h->triCount;
+    for (uint32_t i = 0; i < h->triCount; ++i) {
+        const uint32_t m = w3d_coll_meta_at(blob, i);
+        if (!(m & W3D_COLL_META_VALID)) continue;
+        ++c.withMeta;
+        if (w3d_coll_meta_mopy(m) & 0x04u) ++c.detail;
+        if (w3d_coll_meta_material(m) == 0xFFu) ++c.collisionOnly;
+        if (m & W3D_COLL_META_BSP) ++c.bsp;
+        if (m & W3D_COLL_META_INTERIOR) ++c.interior;
+        if (m & W3D_COLL_META_EXTERIOR) ++c.exterior;
+    }
+    return c;
+}
+
 // Ground for a walker whose feet are at zFeet: the highest surface (terrain or
 // floor) it can step onto (<= zFeet + step); if it is below everything, the
 // lowest surface. haveTerrain/terrainZ = the heightfield sample.

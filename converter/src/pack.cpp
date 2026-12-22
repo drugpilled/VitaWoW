@@ -1,5 +1,6 @@
 #include <cmath>
 #include "conv.h"
+#include "w3d_collision.h"
 #include "w3d_liquid.h"
 #include "w3d_ground.h"
 #include "w3d_fx.h"
@@ -632,6 +633,10 @@ int printPackInfo(const std::string& path) {
             uint64_t cells = (uint64_t)c.gridN * c.gridN + 1;
             if (c.gridN == 0 || c.gridN > 256 || c.offCells + cells * 4 > e[i].size || c.offIndex + (uint64_t)c.indexCount * 4 > e[i].size ||
                 c.offTris + (uint64_t)c.triCount * sizeof(W3dCollTri) > e[i].size) return fail("collision range");
+            // Stage 2a metadata sidecar: only claimed by a full-size (revision 21) header; legacy packs have none.
+            const bool hasMeta = c.offCells >= sizeof(W3dCollHeader) && c.metaVersion == W3D_COLL_META_VERSION;
+            if (c.offCells >= sizeof(W3dCollHeader) && c.metaVersion != 0 && !hasMeta) return fail("collision metadata version");
+            if (hasMeta && c.offMeta + (uint64_t)c.triCount * 4 > e[i].size) return fail("collision metadata range");
             const uint32_t* cs = reinterpret_cast<const uint32_t*>(p + c.offCells);
             const uint32_t* ix = reinterpret_cast<const uint32_t*>(p + c.offIndex);
             for (uint64_t k = 0; k + 1 < cells; ++k) if (cs[k] > cs[k + 1]) return fail("collision cells not monotonic");
@@ -644,8 +649,11 @@ int printPackInfo(const std::string& path) {
                 walls += (ct[k].flags & W3D_COLL_WALL) != 0;
                 fromM2 += (ct[k].flags & W3D_COLL_M2) != 0;
             }
-            std::printf("  floors+walls %u_%u: %u triangles (%u walls, %u from doodads), grid %u, %u cell refs\n", c.tileX,
-                        c.tileY, c.triCount, walls, fromM2, c.gridN, c.indexCount);
+            const W3dCollMetaCounts mc = w3d_coll_meta_counts(p);
+            std::printf("  floors+walls %u_%u: %u triangles (%u walls, %u from doodads), grid %u, %u cell refs, "
+                        "source metadata on %u (%u collision-only, %u BSP, %u interior)\n", c.tileX,
+                        c.tileY, c.triCount, walls, fromM2, c.gridN, c.indexCount,
+                        mc.withMeta, mc.collisionOnly, mc.bsp, mc.interior);
         } else if (e[i].type == W3D_ENTRY_CREATURE) {
             W3dCreatureHeader c; std::memcpy(&c, p, sizeof c);
             auto in = [&](uint64_t off, uint64_t n) { return off + n <= e[i].size; };

@@ -203,6 +203,17 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     return p;
 }
 
+// A cosmetic companion toggles: asking for the same one again dismisses it, another replaces it.
+bool World::toggleCosmeticCompanion(Entity& owner, uint32_t entry, uint32_t durationMs, uint32_t nowMs) {
+    if (!entry || !data_ || !data_->creature(entry)) return false;
+    bool toggle = false;
+    for (Entity& p : pool_) if (p.used && p.petOwner == owner.guid && p.petKind == 4) {
+        toggle = toggle || p.entry == entry;
+        despawnSummon(p, nowMs);
+    }
+    return toggle || summonFor(owner, entry, 4, durationMs, -1, nowMs) != nullptr;
+}
+
 void World::despawnSummon(Entity& p, uint32_t nowMs) {
     (void)nowMs;
     if (!p.used) return;
@@ -290,16 +301,9 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
     const uint32_t entry = (uint32_t)std::max<int32_t>(0, s.miscValue[k]);
     const uint32_t dur = data_ ? (uint32_t)std::max<int32_t>(0, data_->durationMs(s, caster.level)) : 0;
     switch (eff) {
-        case 97: { // SUMMON_CRITTER: independent cosmetic companion
-            if (!entry || !data_ || !data_->creature(entry)) return true;
-            bool toggle = false;
-            for (Entity& p : pool_) if (p.used && p.petOwner == caster.guid && p.petKind == 4) {
-                toggle = toggle || p.entry == entry;
-                despawnSummon(p, nowMs);
-            }
-            if (!toggle) summonFor(caster, entry, 4, dur, -1, nowMs);
+        case 97: // SUMMON_CRITTER: independent cosmetic companion
+            toggleCosmeticCompanion(caster, entry, dur, nowMs);
             return true;
-        }
         case 56: {   // SUMMON_PET: a demon, or (entry 0) Call Pet
             if (!entry) {
                 if (!petOf(caster) && !callHunterPet(caster, nowMs))   // (no pet / dead: SMSG_PET_TAME_FAILURE NOPETAVAILABLE / DEAD)

@@ -4271,6 +4271,14 @@ void OfflineSession::handleChat(const Bytes& data, uint32_t nowMs) {
     if (type == 6 || type == 14) { to = r.cstr(); text = r.cstr(); }
     else text = r.cstr();
     if (r.bad) return;
+    {   // a developer command (offline only; the client never sends it to a remote world)
+        std::string dev;
+        for (char c : text) if (c != ' ' && c != '\t') dev += (char)std::tolower((unsigned char)c);
+        if (dev == ".devtreatbunny") {
+            if (Entity* pl = world_.player()) world_.toggleCosmeticCompanion(*pl, 721, 0, nowMs);
+            return;
+        }
+    }
     // WoWVita: Microbot WoW's ".z" commands (the game's Allies page sends them on a server too)
     if (text.rfind(".z", 0) == 0 && (text.size() == 2 || text[2] == ' ')) {
         companionCommand(text.size() > 3 ? text.substr(3) : "", nowMs);

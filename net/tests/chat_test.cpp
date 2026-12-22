@@ -134,6 +134,10 @@ int main() {
     CHECK(op("/sh hey") && sent.size() == 1 && Reader(sent[0].second).u32() == Chat::Yell, "/sh = yell");
     CHECK(op("/afk gone fishing") && sent.size() == 1 && Reader(sent[0].second).u32() == Chat::Afk, "/afk");
     CHECK(op("just talking") && sent.size() == 1 && Reader(sent[0].second).u32() == Chat::Say, "plain text = say");
+    CHECK(op(".devtreat bunny") && sent.empty(), "a local developer command is not sent to a remote world");
+    s.localWorld = true;
+    CHECK(op(".devtreat bunny") && sent.size() == 1, "a local developer command reaches the local world");
+    s.localWorld = false;
     CHECK(!op("/s") && sent.empty(), "/s needs text");
 
     CHECK(op("/join MyChan secret") && sent.size() == 1 && sent[0].first == 0x097 && cstrAt(sent[0].second, 0) == "MyChan" && cstrAt(sent[0].second, 7) == "secret", "/join with password");

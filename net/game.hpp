@@ -610,6 +610,7 @@ public:
     bool lightsDbgRequest = false;
     bool cpuDbgRequest = false;   // `.dbg cpu` (the main loop answers from the affinity manager)
     bool dbgFly = false, dbgNoclip = false;   // .dbg fly / .dbg noclip (offline test mode, client side)
+    bool localWorld = false;   // the world is the built-in offline one, not a remote server
     // Hooks WorldClient::onPacket. Position/orientation from SMSG_LOGIN_VERIFY_WORLD.
     void attach(WorldClient& wc, uint32_t nowMs);
     void detach();

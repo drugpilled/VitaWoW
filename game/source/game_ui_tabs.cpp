@@ -15,6 +15,7 @@
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
+#include <cpu_affinity.h>   // WoWVita: fourth CPU core status (Settings > Navigation / more)
 
 using namespace ui;
 
@@ -1947,6 +1948,21 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Back touch", "Задняя панель"));
         opt(120, 196, c.companionKeys ? tr("L2/R2 companion keys: on", "L2/R2 спутники: вкл") : tr("L2/R2 companion keys: off", "L2/R2 спутники: выкл"),
             c.companionKeys, 277);
+        y += 26;
+        // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
+        // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
+        label(tr("Fourth core", "4-е ядро"));
+        opt(120, 196, c.fourthCore ? tr("Fourth CPU core: on", "4-е ядро CPU: вкл") : tr("Fourth CPU core: off", "4-е ядро CPU: выкл"),
+            c.fourthCore, 278);
+        {
+            const compat::cpu::Status cs = compat::cpu::status();
+            const char* note = cs.utilized ? tr("Active: background work also runs on core 3.", "Активно: фоновая работа также на ядре 3.")
+                               : c.fourthCore && cs.probed && !cs.available
+                                   ? tr("CapUnlocker not detected: using three cores.", "CapUnlocker не найден: работают три ядра.")
+                               : cs.available ? tr("CapUnlocker detected. Off: three cores.", "CapUnlocker найден. Выкл: три ядра.")
+                                              : tr("Needs the CapUnlocker plugin; optional.", "Нужен плагин CapUnlocker; необязательно.");
+            list_.textFit(120, y + 21, note, 196, kGrey, false, Font::Small);
+        }
         btn(2, kTabY - 20, 314, 19, tr("< Interface", "< Интерфейс"), Act::SubView, 2, Style::Normal, Font::Small);
     } else if (subSettings_ == 3) {   // WoWVita: the World page - the far scenery and the speed-up files
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "audio.hpp"
+#include <cpu_affinity.h>   // WoWVita: fourth-core status in the header / settings line
 #include "fx.hpp"
 #include "perf_core.hpp"
 #include "profiler.hpp"
@@ -250,6 +251,13 @@ void writeHeader() {
              (unsigned long)(vramSpaceFree() / 1024), (unsigned long)(vramLargest() / 1024));
     h += b;
     h += "launch: VPK (LiveArea bubble; packs, settings and logs in ux0:data/wowvita)\n";
+    {   // WoWVita: fourth core - available (CapUnlocker probe) / enabled (setting) / utilized (a worker really on core 3)
+        const compat::cpu::Status cs = compat::cpu::status();
+        snprintf(b, sizeof b, "cpu: fourth core available=%s enabled=%s utilized=%s (probe rc %d, mask 0x%x -> 0x%x; %d workers, %d fallbacks)\n",
+                 cs.available ? "yes" : "no", cs.enabled ? "yes" : "no", cs.utilized ? "yes" : "no",
+                 cs.probe.rc, cs.probe.original, cs.probe.readback, cs.workers, cs.fallbacks);
+        h += b;
+    }
     (void)n3ds; (void)cpuLimit;
 #else
     snprintf(b, sizeof b, "== w3dproto perf log, %s\nconsole: %s; core 1 time limit %lu%%; perf writer on core %d\n", when,
@@ -314,6 +322,12 @@ std::string settingsLine(const Context& c) {
              c.topMode == 1 ? "800x240" : c.topMode == 2 ? "3D" : "400x240", c.scheme ? "Old 3DS" : "New 3DS", c.gpuKick ? "early" : "at end");
 #endif
     if (strlen(b) + 12 < sizeof b) strcat(b, c.vsync ? ", vsync" : ", no vsync");
+    if (strlen(b) + 48 < sizeof b) {
+        char cb[64];
+        snprintf(cb, sizeof cb, ", cpu4 %s/%s/%s", c.cpu4Available ? "avail" : "unavail",
+                 c.cpu4Enabled ? "on" : "off", c.cpu4Utilized ? "used" : "unused");
+        strcat(b, cb);
+    }
     return b;
 }
 

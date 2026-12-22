@@ -191,6 +191,7 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     c.castGoLook = CastLook::Spell;
     c.rangedStance = CastLook::Spell;
     c.aiming = false;
+    c.aimCastMs = 0;
     {
         const bool goRanged = rangedSpell(g, o.castGoSpell);
         const CastState cs = g.castOf(o.guid, nowMs);
@@ -200,6 +201,11 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
         const bool aiming = (cs.active && rangedSpell(g, cs.spell) && (c.casting == 1 || c.casting == 2)) ||
                             (chanSpell && rangedSpell(g, chanSpell) && (c.casting == 3 || c.casting == 4));
         c.aiming = aiming;   // #148: the bow string is held drawn while aiming
+        // A cast-time ranged spell that is not auto-repeat (Aimed Shot; Auto Shot/Shoot/Throw are
+        // 75/3018/2764): its start is an activation for the once-only bow draw sound. Auto-repeat
+        // activations are the stance start instead, so their per-shot wind-ups never re-sound it.
+        if (aiming && cs.active && cs.spell != 75 && cs.spell != 3018 && cs.spell != 2764)
+            c.aimCastMs = cs.startMs ? cs.startMs : 1;
         if (!goRanged && meleeSpell(g, o.castGoSpell)) c.castGoLook = CastLook::Melee;
         if (goRanged || aiming) {
             const CastLook look = rangedLook(g, o);

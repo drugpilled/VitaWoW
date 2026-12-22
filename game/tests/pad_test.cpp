@@ -6,6 +6,7 @@
 #include "movement.hpp"
 #include "companion_keys.hpp"
 #include "pad.hpp"
+#include "minimap_zoom.hpp"
 #include "stick_cal.hpp"
 
 static int fails = 0, checks = 0;
@@ -400,6 +401,79 @@ int main() {
         CompanionKeys none;
         CHECK(!none.load("/tmp/w3d_no_such_compkeys.txt") && none.empty(), "no file: empty");
         std::remove("/tmp/w3d_compkeys_test.txt");
+    }
+
+    {   // WoWVita: hold the minimap a second for the zoom slider, hold again to close (minimap_zoom.hpp)
+        using namespace minimapzoom;
+        CHECK(clampZoom(0.1f) == kZoomMin && clampZoom(9.0f) == kZoomMax && clampZoom(1.5f) == 1.5f, "zoom clamps");
+        CHECK(yards(1.0f) == 110.0f && yards(2.0f) == 55.0f && yards(0.5f) == 220.0f, "yards scale with zoom");
+        const Geo g = geo(400, 240);
+        CHECK(g.x + g.w / 2 == 200 && g.y + g.h / 2 == 120, "slider centred");
+        CHECK(zoomAtX(g, g.trackX - 50) == kZoomMin && zoomAtX(g, g.trackX + g.trackW + 50) == kZoomMax, "track ends clamp");
+        CHECK(std::fabs(zoomAtX(g, xForZoom(g, 1.0f)) - 1.0f) < 0.02f, "x/zoom round trip at 1");
+        CHECK(std::fabs(zoomAtX(g, xForZoom(g, 2.5f)) - 2.5f) < 0.05f, "x/zoom round trip at 2.5");
+
+        Slider sl;
+        float zoom = 1.0f;
+        // short tap on the minimap: nothing of ours, tap not suppressed (it opens the Map tab)
+        Out o = sl.update(0, true, 362, 38, true, 400, 240, zoom);
+        o = sl.update(200, false, 362, 38, true, 400, 240, zoom);
+        CHECK(!sl.open() && !o.suppressTap && !o.toggled, "short tap: no slider, tap passes");
+        // hold 1 s: opens at the second, not before; release tap suppressed (no Map tab)
+        sl.update(1000, true, 362, 38, true, 400, 240, zoom);
+        o = sl.update(1999, true, 362, 38, true, 400, 240, zoom);
+        CHECK(!sl.open() && !o.toggled, "999 ms: still closed");
+        o = sl.update(2000, true, 362, 38, true, 400, 240, zoom);
+        CHECK(sl.open() && o.toggled, "1000 ms: slider opens");
+        o = sl.update(3500, true, 362, 38, true, 400, 240, zoom);
+        CHECK(sl.open() && !o.toggled, "same press does not re-toggle");
+        o = sl.update(3600, false, 362, 38, true, 400, 240, zoom);
+        CHECK(sl.open() && o.suppressTap, "release after long press: tap suppressed, slider stays");
+        // drag on the slider: live zoom, tap suppressed, persist on release
+        sl.update(4000, true, g.trackX + g.trackW, g.trackY, false, 400, 240, zoom);
+        CHECK(zoom == kZoomMax, "drag to the right end: max zoom, got %.2f", zoom);
+        o = sl.update(4100, true, g.trackX, g.trackY, false, 400, 240, zoom);
+        CHECK(zoom == kZoomMin && o.zoomChanged, "drag to the left end: min zoom");
+        o = sl.update(4200, false, g.trackX, g.trackY, false, 400, 240, zoom);
+        CHECK(o.suppressTap && o.released && sl.open(), "drag release: suppressed, persist, still open");
+        // a tap elsewhere while open reaches nothing
+        sl.update(5000, true, 100, 200, false, 400, 240, zoom);
+        o = sl.update(5100, false, 100, 200, false, 400, 240, zoom);
+        CHECK(o.suppressTap && sl.open(), "tap while open: suppressed, slider stays");
+        // hold the minimap again: closes
+        sl.update(6000, true, 362, 38, true, 400, 240, zoom);
+        o = sl.update(7000, true, 362, 38, true, 400, 240, zoom);
+        CHECK(!sl.open() && o.toggled, "second hold closes");
+        o = sl.update(7100, false, 362, 38, true, 400, 240, zoom);
+        CHECK(o.suppressTap, "closing release: tap suppressed");
+        // sliding off the minimap before the second cancels the hold
+        sl.update(8000, true, 362, 38, true, 400, 240, zoom);
+        sl.update(8500, true, 200, 120, false, 400, 240, zoom);
+        o = sl.update(9500, true, 362, 38, true, 400, 240, zoom);
+        CHECK(!sl.open() && !o.toggled, "slid off and back: no long press");
+        sl.update(9600, false, 362, 38, true, 400, 240, zoom);
+        // press starting off the minimap never opens it, however long
+        sl.update(10000, true, 200, 120, false, 400, 240, zoom);
+        o = sl.update(12000, true, 362, 38, true, 400, 240, zoom);
+        CHECK(!sl.open() && !o.toggled, "press from elsewhere: no slider");
+        sl.update(12100, false, 362, 38, true, 400, 240, zoom);
+        // zoom persists in pad.txt; an old file without the key keeps 1
+        PadConfig pc;
+        CHECK(pc.minimapZoom == 1.0f, "default zoom 1");
+        pc.minimapZoom = 1.75f;
+        CHECK(pc.text().find("minizoom 1.75") != std::string::npos, "minizoom written");
+        FILE* mf = std::fopen("/tmp/w3d_minizoom_test.txt", "w");
+        std::fputs("minimap 1\nminizoom 2.50\n", mf);
+        std::fclose(mf);
+        PadConfig loaded;
+        CHECK(loaded.load("/tmp/w3d_minizoom_test.txt") && loaded.minimapZoom == 2.5f, "minizoom loads");
+        mf = std::fopen("/tmp/w3d_minizoom_test.txt", "w");
+        std::fputs("minimap 1\nminizoom 99\n", mf);
+        std::fclose(mf);
+        PadConfig bad;
+        bad.load("/tmp/w3d_minizoom_test.txt");
+        CHECK(bad.minimapZoom == 1.0f, "out-of-range minizoom ignored");
+        std::remove("/tmp/w3d_minizoom_test.txt");
     }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

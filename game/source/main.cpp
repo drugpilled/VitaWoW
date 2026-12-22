@@ -40,7 +40,7 @@
 #include "charsheet.hpp"
 #include "zone_banner.hpp"
 #include "pad.hpp"
-#include "save_paths.h"
+#include "../../common/save_paths.h"
 #include "pacer.hpp"
 #include "autodetail.hpp"
 #include "stick_cal.hpp"

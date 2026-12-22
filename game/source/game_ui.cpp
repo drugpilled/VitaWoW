@@ -28,7 +28,7 @@ bool gameUiHandleLocalCommand(const std::string& text) {
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
-#include "save_paths.h"
+#include "../../common/save_paths.h"
 
 bool g_unstuckRequest = false;   // WoWVita: the Setup's Unstuck (main.cpp reads it)
 bool g_unstuckHome = false;      // WoWVita: /unstuck home - the hearthstone at once, cooldown ignored offline (main.cpp)

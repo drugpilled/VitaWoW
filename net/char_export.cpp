@@ -26,7 +26,7 @@
 #include <vector>
 
 #include "game.hpp"
-#include "save_paths.h"
+#include "../common/save_paths.h"
 #include "objects.hpp"
 
 namespace w3n {

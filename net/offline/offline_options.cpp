@@ -1,7 +1,7 @@
 // offline_options.cpp — WoWVita: the single-player realm's rules (Settings > Realm, offline_realm.conf).
 #include "offline_options.hpp"
 
-#include "save_paths.h"
+#include "../../common/save_paths.h"
 
 #include <cmath>
 #include <cstdio>

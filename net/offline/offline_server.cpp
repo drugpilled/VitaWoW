@@ -6,7 +6,7 @@
 #include <memory>
 #include "offline_server.hpp"
 #include "offline_options.hpp"
-#include "save_paths.h"
+#include "../../common/save_paths.h"
 
 #include <algorithm>
 #include <tuple>

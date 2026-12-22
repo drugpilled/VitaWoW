@@ -10,7 +10,7 @@
 #include <algorithm>
 
 #include "char_key.hpp"
-#include "save_paths.h"
+#include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
 #include "ui_style.hpp"

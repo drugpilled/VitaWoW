@@ -3307,7 +3307,8 @@ static void grassBuildChunk(Tile* t, int ci) {
             g.m = m;
             g.pos[0] = minX + (1.0f - gX / 128.0f) * kTileSize;
             g.pos[1] = minY + (1.0f - gY / 128.0f) * kTileSize;
-            if (!streamerGroundHeight(g.pos[0], g.pos[1], &g.pos[2])) { ++g_gdNoGround; continue; }
+            bool inHole = false;
+            if (!streamerGroundHeightEx(g.pos[0], g.pos[1], &g.pos[2], &inHole) || inHole) { ++g_gdNoGround; continue; }   // a terrain hole is a building interior: no grass there
             ++g_gdPlaced;
             g.yaw = (uint8_t)(h & 255);
             g.scale = 0.8f + (float)((h >> 4) & 15) * (0.5f / 15.0f);

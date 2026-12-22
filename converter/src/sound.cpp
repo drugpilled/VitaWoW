@@ -76,10 +76,16 @@ const std::vector<std::pair<std::string, std::vector<std::string>>> kDefaultEven
     // whose file path has it (the folder Sound\Item\Weapons\Gun\ ...), "@file" = that file; the log says which one it took.
     // The last resort is a weapon whoosh (it exists in every 1.12 client) rather than the built-in blip.
     {"shoot_gun", {"*gunfire", "%gunfire", "%gunshot", "%weapons\\gun\\", "*rifle", "@Sound\\Item\\Weapons\\WeaponSwings\\mWooshMedium1.wav"}},
-    {"shoot_bow", {"*bowrelease", "%bowrelease", "%arrowrelease", "%bowshoot", "%bowfire", "%weapons\\bow\\",
+    // Issue #148: no generic "%weapons\bow\" folder pattern for the release - it could match the pullback file
+    // (alphabetically first in the folder), which is the draw sound below, not the release.
+    {"shoot_bow", {"*bowrelease", "%bowrelease", "%arrowrelease", "%bowshoot", "%bowfire",
                    "@Sound\\Item\\Weapons\\WeaponSwings\\mWooshMedium1.wav"}},
+    // Issue #148: the bowstring being drawn. The file/entry names are unverified (no game data here); no whoosh
+    // fallback, so a client without a pullback sound stays silent instead of whooshing before every shot.
+    {"shoot_bow_draw", {"*bowpullback", "%bowpullback", "*bowdraw", "%bowdraw",
+                        "@Sound\\Item\\Weapons\\Bow\\BowPullback.wav"}},
     {"shoot_crossbow", {"*crossbowshoot", "*crossbowfire", "%crossbowshoot", "%crossbowfire", "%weapons\\crossbow\\", "*bowrelease",
-                        "%bowrelease", "%weapons\\bow\\", "@Sound\\Item\\Weapons\\WeaponSwings\\mWooshMedium1.wav"}},
+                        "%bowrelease", "@Sound\\Item\\Weapons\\WeaponSwings\\mWooshMedium1.wav"}},
     {"shoot_wand", {"*wandshoot", "*wandfire", "%wand", "@Sound\\Spells\\Arcane_Form_Precast.wav"}},
     {"shoot_throw", {"*throwrelease", "%thrown", "%throw", "@Sound\\Item\\Weapons\\WeaponSwings\\mWooshSmall1.wav"}},
     // 7.07: the fight's sounds the 3DS played as built-in blips when the pack had none (it now plays nothing then): a miss / dodge /

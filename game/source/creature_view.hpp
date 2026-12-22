@@ -51,6 +51,12 @@ struct CreatureSeen {
     // 6.87: shooting - a ranged attack went off a moment ago (Auto Shot repeats every 2-3 s) or one is being aimed (Aimed
     // Shot): the unit holds the bow / gun / throwing weapon in its ready stance instead of its melee one. Spell = none.
     CastLook rangedStance = CastLook::Spell;
+    bool aiming = false;         // issue #148: a ranged spell is being aimed right now (the bow is held drawn)
+    // Issue #148: the local player's quiver / ammo pouch (ItemDisplayInfo id, 0 = none) and its kind
+    // (1 = quiver, class 11 subclass 2; 2 = ammo pouch, subclass 3). Only the local player's worn bags are
+    // visible to the client, so other units keep 0.
+    uint32_t quiverDisp = 0;
+    uint8_t quiverKind = 0;
     uint32_t mountDisplay = 0;   // UNIT_FIELD_MOUNTDISPLAYID: riding (the mount is drawn under the unit)
     bool flying = false;         // on a taxi flight (UNIT_FLAG_TAXI_FLIGHT): the mount flies
     bool veiled = false;         // stealth / invisibility (UNIT_FIELD_BYTES_1 byte 3, UNIT_VIS_FLAGS_CREEP): drawn translucent
@@ -114,7 +120,7 @@ struct UnitWorn {
     uint32_t disp = 0;                      // ItemDisplayInfo id wanted
     ItemDisplay* item = nullptr;
     bool resolved = false;                  // models taken from the ITEM entry
-    Model* model[2] = {nullptr, nullptr};   // shoulders: left, right; the others: [0]
+    Model* model[2] = {nullptr, nullptr};   // shoulders: left, right; ranged: [0] bind pose, [1] drawn pose (#148); else [0]
 };
 
 class CreatureView {
@@ -142,7 +148,7 @@ public:
                              float scale, float out[3]);
 
 private:
-    static constexpr int kWornSlots = 5;
+    static constexpr int kWornSlots = 6;   // + the quiver / ammo pouch (#148)
     struct Unit {
         CreatureDisplay* disp = nullptr;
         CreatureDisplay* next = nullptr;        // armour changed: the new display is built while the old one is drawn
@@ -150,7 +156,7 @@ private:
         uint64_t eqFailedKey = 0;   // the armour state whose replacement display failed to build (retried later, never per frame)
         uint32_t eqRetryMs = 0;     // not before this time
         uint8_t eqFails = 0;
-        UnitWorn worn[kWornSlots];   // helmet, shoulders, main hand, off hand, ranged
+        UnitWorn worn[kWornSlots];   // helmet, shoulders, main hand, off hand, ranged, quiver / pouch
         CreatureDisplay* mount = nullptr;
         uint32_t displayId = 0, mountDisplay = 0;
         uint64_t look = 0;

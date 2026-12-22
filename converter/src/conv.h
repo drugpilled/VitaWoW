@@ -12,6 +12,7 @@
 #include <cstring>
 #include <array>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <string>
@@ -285,6 +286,8 @@ struct ModelSource {               // engine-neutral mesh before packing
 bool orientByNormals(const ModelSource& m, std::vector<uint32_t>& idx);
 // 6.45: a doodad's vertices in its Stand pose (first frame) instead of the bind pose; false: no skeleton / no difference (model.cpp)
 bool poseDoodad(const wowee::pipeline::M2Model& m, ModelSource& src);
+// Issue #148: vertices at the most-displaced frame of the first present animation id (a bow's draw); false: none / no movement.
+bool poseModelPeak(const wowee::pipeline::M2Model& m, ModelSource& src, std::initializer_list<uint16_t> animIds);
 // Also normalises winding: CCW seen from the vertex normals' side (flippedOut = submeshes flipped).
 // maxErrYd > 0 (6.19b): the simplified surface stays within that many yards of the original (floors the walker stands on
 // are the exact ones: a ground drawn a yard above them buried the feet); 0 = 2% of the mesh size only.
@@ -538,6 +541,11 @@ std::vector<uint32_t> uiCodepoints();   // Latin, Cyrillic, the signs the UI dra
 // Returns the MODL id (hash of model + texture) or 0.
 uint32_t addItemModel(PackWriter& pack, const DataDir& data, const std::string& m2Path, const std::string& texPath,
                       const Options& o, ConvStats& st);
+// Issue #148: the same item model baked at its drawn pose (peak of AttackBow 46, else ReadyBow 29 / FireBow 47 -
+// unverified against game data), for W3dItemDisplay.model[1] of a ranged display. 0 when the M2 has no such moving
+// sequence: the client then keeps the bind-pose model, exactly as before.
+uint32_t addItemModelDrawn(PackWriter& pack, const DataDir& data, const std::string& m2Path, const std::string& texPath,
+                           const Options& o, ConvStats& st);
 // ITEM entries for every ItemDisplayInfo row: body layers per sex, geoset groups, cloak, models (items.cpp).
 int inspectHumanOutfits(const DataDir& data);
 // --audit-wmo: reads every building (WMO root + groups) of the game files with the doodad / vertex-colour / lamp readers, no conversion.

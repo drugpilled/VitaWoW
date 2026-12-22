@@ -43,6 +43,21 @@ int main() {
     corrupt("COLL wrong spatial cell",c,C,[](auto& b){at<uint32_t>(b,at<W3dCollHeader>(b).offIndex+16)=0;});
     corrupt("COLL omitted referenced cell",c,C,[](auto& b){auto& h=at<W3dCollHeader>(b);at<uint32_t>(b,h.offCells+8)=2;});
     corrupt("COLL unknown flags",c,C,[](auto& b){at<W3dCollTri>(b,at<W3dCollHeader>(b).offTris).flags=0x8000;});
+    {   // stage 2a metadata sidecar + legacy header
+        const auto cm=collMetaFixture(), cl=collLegacyFixture();
+        check("valid COLL with metadata",C(cm)==Error::None);
+        check("legacy COLL header (48 bytes, no metadata)",C(cl)==Error::None);
+        check("metadata word 0",w3d_coll_meta_at(cm.data(),0)==w3d_coll_meta_pack(0x08,0xFF,3,W3D_COLL_META_BSP|W3D_COLL_META_INTERIOR));
+        check("metadata fields",w3d_coll_meta_mopy(w3d_coll_meta_at(cm.data(),0))==0x08 &&
+              w3d_coll_meta_material(w3d_coll_meta_at(cm.data(),0))==0xFF &&
+              w3d_coll_meta_group(w3d_coll_meta_at(cm.data(),0))==3);
+        check("legacy blob reports no metadata",w3d_coll_meta_at(cl.data(),0)==0 && w3d_coll_meta_at(cl.data(),1)==0);
+        check("metadata out of range",w3d_coll_meta_at(cm.data(),2)==0);
+        corrupt("COLL metadata version",cm,C,[](auto& b){at<W3dCollHeader>(b).metaVersion=99;});
+        corrupt("COLL metadata range",cm,C,[](auto& b){at<W3dCollHeader>(b).offMeta=UINT32_MAX-3;});
+        corrupt("COLL metadata overlap",cm,C,[](auto& b){auto& h=at<W3dCollHeader>(b);h.offMeta=h.offTris;});
+        corrupt("COLL metadata without version",c,C,[](auto& b){at<W3dCollHeader>(b).offMeta=64;});
+    }
     corrupt("GRND wrong tile",g,G,[](auto& b){at<W3dGroundHeader>(b).tileY=30;});
     corrupt("GRND inf scale",g,G,[&](auto& b){at<W3dGroundHeader>(b).zScale=inf;});
     corrupt("GRND NaN height",g,G,[&](auto& b){at<W3dGroundHeader>(b).origin[2]=nan;});

@@ -41,11 +41,21 @@ inline Error collision(const uint8_t* b, size_t size, uint32_t tile) {
         !finiteHeight(h.origin[2] + 32767.0 * h.zScale)) return Error::Transform;
     if (!h.gridN || h.gridN > 256 || !h.triCount || !h.indexCount) return Error::Grid;
     const uint32_t count = h.gridN * h.gridN;
-    Range cells, index, tris;
-    if (!section(h.offCells, count + 1, sizeof(uint32_t), alignof(uint32_t), sizeof h, size, cells) ||
-        !section(h.offIndex, h.indexCount, sizeof(uint32_t), alignof(uint32_t), sizeof h, size, index) ||
-        !section(h.offTris, h.triCount, sizeof(W3dCollTri), alignof(W3dCollTri), sizeof h, size, tris) ||
-        overlaps(cells,index) || overlaps(cells,tris) || overlaps(index,tris)) return Error::Layout;
+    // Revision 21 appended offMeta/metaVersion to the header (48 -> 56 bytes). A legacy blob's cells start
+    // at byte 48, inside the new header: it has no metadata, and the words read as offMeta/metaVersion are
+    // cell data. Only a blob whose sections start past the full new header may claim metadata.
+    const bool legacyHeader = h.offCells < sizeof h;
+    const size_t header = legacyHeader ? sizeof h - 2 * sizeof(uint32_t) : sizeof h;
+    const bool hasMeta = !legacyHeader && h.metaVersion == W3D_COLL_META_VERSION;
+    if (!legacyHeader && h.metaVersion != 0 && !hasMeta) return Error::Header;
+    if (!legacyHeader && !hasMeta && h.offMeta) return Error::Header;
+    Range cells, index, tris, meta{};
+    if (!section(h.offCells, count + 1, sizeof(uint32_t), alignof(uint32_t), header, size, cells) ||
+        !section(h.offIndex, h.indexCount, sizeof(uint32_t), alignof(uint32_t), header, size, index) ||
+        !section(h.offTris, h.triCount, sizeof(W3dCollTri), alignof(W3dCollTri), header, size, tris) ||
+        (hasMeta && !section(h.offMeta, h.triCount, sizeof(uint32_t), alignof(uint32_t), header, size, meta)) ||
+        overlaps(cells,index) || overlaps(cells,tris) || overlaps(index,tris) ||
+        (hasMeta && (overlaps(cells,meta) || overlaps(index,meta) || overlaps(tris,meta)))) return Error::Layout;
     const auto* start = reinterpret_cast<const uint32_t*>(b + h.offCells);
     const auto* ix = reinterpret_cast<const uint32_t*>(b + h.offIndex);
     const auto* tri = reinterpret_cast<const W3dCollTri*>(b + h.offTris);

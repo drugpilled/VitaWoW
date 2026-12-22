@@ -430,3 +430,38 @@ horizontal support vetoes until a replacement has broad regression coverage
 and device-level tests across interior and exterior routes.
 
 Reconvert needed: no.
+
+### Floor-collision stage 2a — source metadata + dropped-floor audit (WoWee study)
+
+WoWee's floor query is unfiltered and its wall query selective; VitaWoW's converter instead baked the
+wall inclusion union (MOPY `0x08 || (0x20 && !0x04)`) for every collision face, so detail-flagged floors
+never reach COLL and no runtime check can catch a fall through a triangle that was never baked. Stage 2a
+changes **no inclusion and no movement behaviour**. It preserves each kept COLL triangle's source
+metadata (MOPY flags + material bytes, WMO group index, interior/exterior group flags, BSP/MOBR
+membership; one packed word per triangle, `w3d_coll_meta_pack`) and counts what the filter drops.
+
+Quick sizing run (no conversion, no output pack; optional path substring):
+
+```sh
+w3dconv --data <game data dir> --audit-collision            # every building
+w3dconv --data <game data dir> --audit-collision orgrimmar  # one city/building family
+```
+
+It prints per-building lines for groups with dropped floors and no kept floor (and detail-only groups),
+totals, the dropped share of walkable-slope faces, dropped faces by MOPY flag byte, BSP cross-counts,
+and the 25 buildings with the most dropped walkable-slope faces. A normal conversion prints the same
+totals for the buildings it converted and warns per building in the same classes. `--info` on a pack
+reports metadata coverage per COLL tile.
+
+Format: `W3dCollHeader` grew 48 -> 56 bytes (`offMeta`, `metaVersion`); the metadata sidecar is
+`uint32_t[triCount]` after the triangles. Legacy 48-byte headers still validate and report no metadata
+(their cells start where `offMeta` now sits). Doodad triangles and runtime-built object collision carry
+no metadata (zero word / version 0). Movement queries do not read metadata yet.
+
+What would confirm the hypothesis: a material dropped share of walkable-slope faces, concentrated in
+detail-flagged (`0x24`) faces and in buildings named in fall-through reports, especially groups with
+dropped floors and no kept floor. What would refute it: a near-zero dropped share, or dropped faces
+almost all steep/decorative with kept floors underneath — then stage 2b inclusion is not the lever and
+anchored arbitration / miss-only probes (2c) come first.
+
+Reconvert needed: yes (data revision 21; behaviour identical, metadata only).

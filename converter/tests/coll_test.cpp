@@ -66,6 +66,22 @@ int main(int argc, char** argv) {
     }
     std::printf("FLOORS: %s (%d checks, %d failed)\n", bad ? "FAIL" : "PASS", n, bad);
 
+    // Stage 2a metadata: every COLL entry carries the sidecar; the stairs ramp (F_COLLISION, material 0xFF,
+    // MOBR-referenced) must show up as collision-only + BSP, and no kept triangle is detail-flagged (the
+    // carpet is still dropped: inclusion unchanged).
+    {
+        W3dCollMetaCounts tot{};
+        for (auto& [id, blob] : coll) {
+            W3dCollMetaCounts c = w3d_coll_meta_counts(blob);
+            tot.tris += c.tris; tot.withMeta += c.withMeta; tot.detail += c.detail;
+            tot.collisionOnly += c.collisionOnly; tot.bsp += c.bsp; tot.interior += c.interior; tot.exterior += c.exterior;
+        }
+        bool ok = tot.withMeta > 0 && tot.collisionOnly > 0 && tot.bsp > 0 && tot.detail == 0 && tot.interior > 0;
+        std::printf("META: %s (%u tris, %u with metadata, %u collision-only, %u BSP, %u interior, %u detail)\n",
+                    ok ? "PASS" : "FAIL", tot.tris, tot.withMeta, tot.collisionOnly, tot.bsp, tot.interior, tot.detail);
+        bad += !ok; ++n;
+    }
+
     // ---- walls: same tile gathering as streamerCollideMove (every tile under the move's box)
     const float R = W3D_WALL_RADIUS;
     auto collideMove = [&](float fx, float fy, float zf, float& tx, float& ty) {

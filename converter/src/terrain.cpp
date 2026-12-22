@@ -625,6 +625,12 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
                 for (int e = 0; e < 4; ++e) {
                     if (!onBorder[e]) continue;
                     for (int k = 0; k + s < g; k += s) {
+                        // No skirt across a hole: the hole is where a building opens into the ground, and a
+                        // textured curtain there hangs through the interior (Brill basement, Lordaeron ruins).
+                        bool hole = false;
+                        for (int q = k * step; q < (k + s) * step && !hole; ++q)
+                            hole = e == 0 ? ch.isHole(0, q) : e == 1 ? ch.isHole(7, q) : e == 2 ? ch.isHole(q, 0) : ch.isHole(q, 7);
+                        if (hole) continue;
                         uint32_t e0 = edgeVert(e, k), e1 = edgeVert(e, k + s);
                         uint32_t b0 = skirtBase[e] + k, b1 = skirtBase[e] + k + s;
                         // both windings: a skirt must be visible from either side

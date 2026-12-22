@@ -3814,7 +3814,7 @@ bool streamerWalkSupport(float x,float y,float feet,float* out,bool* onFloor) {
 // Query all intersected terrain tiles and placed object floors. The work
 // budget is shared across assets; an incomplete result is never permission.
 template<class Visit,class Done>
-static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true,uint16_t skipFlags=0,bool ground=true) {
+static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool& legacy,Visit visit,Done done,bool objects=true,uint16_t skipFlags=0,bool ground=true,unsigned* filtered=nullptr) {
     if(!terrain_sweep::finite(a)||!terrain_sweep::finite(b)||std::hypot(b.x-a.x,b.y-a.y)>terrain_guard::maxWalkStep||
        !streamerDynamicCorridorReady(a.x,a.y,b.x,b.y,kWalkerRadius))return false;
     const float xs[]={std::min(a.x,b.x)-0.03f,std::max(a.x,b.x)+0.03f};
@@ -3833,7 +3833,7 @@ static bool visitTerrainChord(terrain_sweep::Point a,terrain_sweep::Point b,bool
     }
     if(done())return true; // ordinary solid terrain needs no additional COLL scan
     for(unsigned i=0;i<n;++i)if(tiles[i]->coll) {
-        if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit,skipFlags))return false;
+        if(!terrain_sweep::visitColl(tiles[i]->coll,a,b,work,visit,skipFlags,filtered))return false;
         if(done())return true;
     }
     if(objects)for(const auto& p:g_objPlaced)
@@ -3909,7 +3909,7 @@ static bool sweepTerrainAndObjects(const float from[3],const float to[3],Terrain
     Hit h;bool legacy=false;
     if(!visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
         if(rising)ascending(a,b,u,v,w,building,h);else descending(a,b,u,v,w,building,h);
-    },[]{return false;},false))return false;
+    },[]{return false;},false,0,true,&h.filtered))return false;
     Point contact{a.x+(b.x-a.x)*float(h.t),a.y+(b.y-a.y)*float(h.t),h.z};
     unsigned work=0;
     for(size_t i=0;i<g_objPlaced.size();++i){
@@ -3918,7 +3918,7 @@ static bool sweepTerrainAndObjects(const float from[3],const float to[3],Terrain
             if(g_objPrevOwner[j]==g_objOwner[i]&&g_objPrevious[j].coll==p.coll){prev=&g_objPrevious[j];break;}
         if(!objcoll::motionSweep(*prev,p,a,b,rising,work,h,contact))return false;
     }
-    *hit={h.found,h.building,float(h.t),h.z,contact.x,contact.y};
+    *hit={h.found,h.building,float(h.t),h.z,contact.x,contact.y,h.considered,h.filtered,h.noSpan,h.underside,h.noCrossing,h.lostArbitration};
     return true;
 }
 bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
@@ -3939,10 +3939,20 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
         Hit h; bool legacy=false;
         // Terrain is already covered by the centre sweep. Probe collision
         // meshes only for the additional footprint samples.
-        if (visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
+        const bool complete = visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building){
                 if(building) descending(a,b,u,v,w,true,h);
-            },[]{return false;},false,0,false) && h.found && (!hit->found || h.t<hit->t)) {
-            hit->found=true;hit->building=true;hit->t=float(h.t);hit->z=h.z;
+            },[]{return false;},false,0,false,&h.filtered);
+        // Stage 1 (#170): an incomplete offset sweep fails the whole sweep;
+        // the caller holds Z (never XY) instead of falling on partial data.
+        Hit merged; merged.found=hit->found; merged.building=hit->building; merged.t=hit->t; merged.z=hit->z;
+        merged.considered=hit->considered; merged.filtered=hit->filtered; merged.noSpan=hit->noSpan;
+        merged.underside=hit->underside; merged.noCrossing=hit->noCrossing; merged.lostArbitration=hit->lostArbitration;
+        const bool mergedOk = mergeOffsetHit(merged, complete, h);
+        hit->considered=merged.considered; hit->filtered=merged.filtered; hit->noSpan=merged.noSpan;
+        hit->underside=merged.underside; hit->noCrossing=merged.noCrossing; hit->lostArbitration=merged.lostArbitration;
+        if (!mergedOk) return false;
+        if (merged.found && (!hit->found || merged.t < hit->t)) {
+            hit->found=true;hit->building=true;hit->t=float(merged.t);hit->z=merged.z;
             hit->x=from[0]+(to[0]-from[0])*hit->t;
             hit->y=from[1]+(to[1]-from[1])*hit->t;
         }

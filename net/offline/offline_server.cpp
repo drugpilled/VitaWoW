@@ -6146,6 +6146,19 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(0x103, w.b);
                 break;
             }
+            case SimEvent::TextEmote: {   // SMSG_TEXT_EMOTE: u64 who, u32 text emote, u32 emote num, u32 name len, name
+                if (!a) break;
+                const Entity* tgt = e.b ? world_.entity(e.b) : nullptr;
+                const std::string nm = tgt ? (tgt->self ? playerName_ : tgt->bot ? world_.profileOf(*tgt).name
+                                                           : tgt->objType == 3 ? creatureName(*tgt) : std::string())
+                                           : std::string();
+                Writer w;
+                w.u64(a->guid); w.u32(e.spell); w.u32(0xFFFFFFFFu);
+                w.u32((uint32_t)nm.size() + 1);
+                w.raw(Bytes(nm.begin(), nm.end())); w.u8(0);
+                send(0x105, w.b);
+                break;
+            }
             case SimEvent::AiReaction: {   // SMSG_AI_REACTION: u64 guid, u32 reaction (0: alert - a stealthed player was noticed)
                 if (!a) break;
                 Writer w;
@@ -7019,6 +7032,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 send(0x105, w.b);
                 world_.removeAurasByInterrupt(*pl, 0x20u);   // ANIM_CANCELS (HandleTextEmoteOpcode)
                 world_.receiveEmote(*pl, te, tg, nowMs);
+                world_.companionPlayerTextEmote(te, nowMs);   // companions mirror wave/bow/salute/kneel/dance
                 break;
             }
             case 0x101: {   // CMSG_STANDSTATECHANGE: standing up ends what needs sitting (food, drink)
@@ -7029,6 +7043,7 @@ void OfflineSession::update(uint32_t nowMs) {
                     world_.removeAurasByInterrupt(*pl, 0x20u);   // ANIM_CANCELS (Feign Death ends when you change the stand state)
                     if (st == 0) world_.removeAurasByInterrupt(*pl, 0x40000u);
                     if (st <= 8 && pl->alive()) world_.setStandState(*pl, (uint8_t)st);
+                    if (st <= 8 && pl->alive()) world_.companionPlayerStandState((uint8_t)st, nowMs);   // companions sit/sleep/stand with you
                 }
                 break;
             }

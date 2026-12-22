@@ -1155,7 +1155,7 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
         if (lowHp) ok = w.companionEat(bot, false, nowMs) || ok;
         if (ok) return true;
     }
-    if (sitting) w.companionStand(bot);
+    if (sitting && !w.companionMirroringStand()) w.companionStand(bot);   // mirrored sit/sleep stays down with the player
     return false;
 }
 }  // namespace
@@ -1182,6 +1182,7 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
         if (combat || (pl && dist2d(bot.x, bot.y, pl->x, pl->y) > 30.0f)) w.companionStand(bot);
         else { outOfCombat(w, bot, nowMs); return; }
     }
+    if (!combat && w.companionMirroringStand() && bot.standState != 0) { bot.moving = false; return; }   // sit/sleep with the player
     // stance / form
     uint8_t form = 0;
     if (const uint32_t fs = wantedForm(w, bot, &form, combat))
@@ -1193,7 +1194,8 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
             for (const char* n : {"Bear Form", "Dire Bear Form", "Cat Form", "Moonkin Form"})
                 if (const uint32_t s = w.bestCompanionSpell(bot, n)) w.removeSpellAura(bot, s, 0);
         }
-        if (bot.tacticalMode != 2) followSlot(w, bot, nowMs);
+        if (w.companionMirroringDance() && w.companionCanEmote(bot)) bot.moving = false;   // dancing with the player, not following
+        else if (bot.tacticalMode != 2) followSlot(w, bot, nowMs);
         else bot.moving = false;
         if (bot.victim) w.stopAttack(bot, nowMs);
         return;

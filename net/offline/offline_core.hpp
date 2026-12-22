@@ -991,6 +991,7 @@ struct SimEvent {
         // (spell = emote id), changes a field the client shows (spell = field, value = the new value)
         MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, ItemConsumed = 28, // b: item entry; spell: old bag count; flags: 0 bag, 1 ranged slot
         AiReaction = 29,   // SMSG_AI_REACTION (spell = the reaction: 0 alert)
+        TextEmote = 30,    // SMSG_TEXT_EMOTE (spell = TextEmotes.dbc id, a = who, b = target guid): voice + text
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -2387,6 +2388,22 @@ public:
     bool entityMounted(const Entity& e) const { return mountDisplayOf(e) != 0; }
     static uint32_t racialMountSpell(uint8_t race);        // the race's basic mount spell, 0 = none known
     void syncCompanionMount(Entity& bot, uint32_t nowMs);  // #145: companions ride their racial mount while the player rides
+    // Companion contextual emotes (offline_companion_emotes.cpp): mirror the player's
+    // sit/sleep/dance/wave/bow/salute/kneel, cheer a level-up, cry after a battle a fellow
+    // companion died in, roar occasionally after battle. One-shot animations ride
+    // SimEvent::Emote, voices/text SimEvent::TextEmote, states standState/emoteState.
+    void companionPlayerTextEmote(uint32_t textEmote, uint32_t nowMs);
+    void companionPlayerStandState(uint8_t state, uint32_t nowMs);
+    void companionPlayerLeveled(uint32_t nowMs);
+    void tickCompanionEmotes(uint32_t nowMs);
+    bool companionCanEmote(const Entity& bot) const;
+    bool companionMirroringStand() const { return compEmote_.mirrorStand != 0; }
+    bool companionMirroringDance() const { return compEmote_.mirrorDance; }
+    void scheduleCompanionEmote(Entity& bot, uint32_t nowMs, uint32_t anim, uint32_t text, uint8_t stand = 0xFF, uint32_t loop = 0xFFFFFFFFu);
+    void companionEmoteAll(uint32_t nowMs, uint32_t anim, uint32_t text, uint8_t stand = 0xFF, uint32_t loop = 0xFFFFFFFFu);
+    // Test hooks: force the post-battle roar roll, count scheduled companion emotes.
+    void setCompanionRoarChanceForTest(int pct) { compEmote_.roarChancePct = pct; }
+    int companionEmotesPendingForTest() const { return (int)compEmote_.pending.size(); }
     // ---- WoWVita step 7 (offline_reputation.cpp): vMaNGOS ReputationMgr
     struct RepState { int32_t standing = 0; uint8_t flags = 0; bool known = false; };   // standing: on top of the base
     std::array<RepState, kRepListMax> rep{};
@@ -2803,6 +2820,17 @@ private:
     Entity pool_[kMaxEntities];
     Entity* player_ = nullptr;
     Entity* bots_[kMaxGroup] = {};
+    struct CompanionEmoteState {
+        struct Pending { uint64_t guid = 0; uint32_t atMs = 0; uint32_t anim = 0; uint32_t text = 0; uint8_t stand = 0xFF; uint32_t loop = 0xFFFFFFFFu; };
+        std::vector<Pending> pending;          // staggered reactions waiting their moment
+        uint8_t mirrorStand = 0;               // the player's sit/sleep the companions mirror (0 none, 1 sit, 3 sleep)
+        bool mirrorDance = false;              // the player is dancing; companions dance until they stop/move
+        bool partyWasInCombat = false;         // combat edge detection for cry/roar
+        bool companionDiedInCombat = false;    // a companion died while the party was fighting
+        uint32_t deadAtCombatStart = 0;        // companion slots already dead when the fight began (not mourned again)
+        uint32_t roarCooldownUntilMs = 0;
+        int roarChancePct = 25;                // "on occasion": one post-battle roar roll in four
+    } compEmote_;
     CharacterProfile profiles_[kMaxGroup + 1];
     std::vector<QuestLogEntry> questLog_;
     std::vector<uint32_t> questsDone_;   // sorted

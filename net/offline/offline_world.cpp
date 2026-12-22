@@ -1964,6 +1964,7 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint3
     if (e.self && !e.alive()) return;            // (Player::GiveXP: the dead gain nothing)
     xp += rested;
     e.levelXp += xp;
+    const uint8_t levelBefore = e.level;
     emit(SimEvent::XpGain, e.guid, victim, rested, (int32_t)xp, victim ? 0 : 1);   // (school: 0 a kill, 1 anything else)
     while (e.nextLevelXp && e.levelXp >= e.nextLevelXp && e.level < kMaxLevel) {
         e.levelXp -= e.nextLevelXp;
@@ -1986,6 +1987,7 @@ void World::addXp(Entity& e, uint32_t xp, uint32_t nowMs, uint64_t victim, uint3
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
         petOwnerLeveled(e, 0);
     }
+    if (e.self && e.level > levelBefore) companionPlayerLeveled(nowMs);   // companions cheer
     CharacterProfile& p = profiles_[0];
     p.level = e.level;
     p.xp = e.levelXp;
@@ -2282,6 +2284,7 @@ void World::step(uint32_t nowMs) {
         pathSearches_ = 0;
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
+        tickCompanionEmotes(now_);   // companions mirror emotes / cheer / cry / roar
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);

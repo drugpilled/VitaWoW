@@ -27,7 +27,24 @@ const char* onlineCommand(int cmd) {
     }
 }
 bool filtered(int cmd) { return cmd >= 4 && cmd <= 9; }   // the orders that take Microbot's role filter
+// The Chat > More > Emotes page, in its order (game_ui_tabs.cpp): TextEmotes.dbc ids, sit/sleep as 1000/1003.
+const int kEmoteIds[kCompEmoteCount] = {101, 17, 21, 34, 60, 72, 78, 75, 31, 59, 1003, 1000};
+const char* const kEmoteNames[kCompEmoteCount] = {"Wave", "Bow", "Cheer", "Dance", "Laugh", "Point",
+                                                  "Salute", "Roar", "Cry", "Kneel", "Sleep", "Sit"};
 }  // namespace
+
+int companionEmoteId(int emoteIndex) {
+    return emoteIndex >= 0 && emoteIndex < kCompEmoteCount ? kEmoteIds[emoteIndex] : 0;
+}
+int companionEmoteIndexForId(int emoteId) {
+    if (emoteId == 999) emoteId = 1000;   // the page's "Stand" button binds Sit (a toggle when pressed)
+    for (int i = 0; i < kCompEmoteCount; ++i)
+        if (kEmoteIds[i] == emoteId) return i;
+    return -1;
+}
+const char* companionEmoteName(int emoteIndex) {
+    return emoteIndex >= 0 && emoteIndex < kCompEmoteCount ? kEmoteNames[emoteIndex] : "";
+}
 
 std::string companionCommand(int cmd, int filter, bool offline) {
     if (cmd < 0 || cmd >= kCompCmdCount) return std::string();
@@ -46,6 +63,7 @@ const char* companionCommandName(int cmd) { return cmd >= 0 && cmd < kCompCmdCou
 
 std::string companionKeyLabel(const CompanionKey& k) {
     if (k.empty()) return std::string();
+    if (k.emote()) return companionEmoteName(k.cmd - kCompCmdCount);
     std::string s = companionCommandName(k.cmd);
     if (filtered(k.cmd) && k.filter > 0 && k.filter < kCompFilterCount) s = s + ": " + kFilterName[k.filter];
     else if ((k.cmd == 18 || k.cmd == 19) && k.filter > 0 && k.filter <= 8) {
@@ -77,7 +95,7 @@ const CompanionKey& CompanionKeys::at(int slot) const {
 
 void CompanionKeys::bind(int slot, CompanionKey k) {
     if (slot < 0 || slot >= kCompKeySlots) return;
-    if (k.cmd < 0 || k.cmd >= kCompCmdCount) k = CompanionKey();
+    if (k.cmd < 0 || k.cmd >= kCompKeyCmdCount) k = CompanionKey();
     if (!(filtered(k.cmd) || k.cmd == 18 || k.cmd == 19) || k.filter > 8) k.filter = 0;
     slots_[slot] = k;
 }
@@ -109,7 +127,7 @@ bool CompanionKeys::load(const char* path) {
     while (fgets(line, sizeof line, f)) {
         int slot = -1, cmd = -1, filter = 0;
         if (sscanf(line, "%d %d %d", &slot, &cmd, &filter) < 2) continue;   // (the "companionkeys 1" header has no numbers)
-        if (slot < 0 || slot >= kCompKeySlots || cmd < 0 || cmd >= kCompCmdCount) continue;
+        if (slot < 0 || slot >= kCompKeySlots || cmd < 0 || cmd >= kCompKeyCmdCount) continue;
         CompanionKey k;
         k.cmd = (int8_t)cmd;
         k.filter = (uint8_t)(filter >= 0 && filter <= 8 ? filter : 0);

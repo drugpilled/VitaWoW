@@ -13,12 +13,24 @@
 constexpr int kCompKeySets = 3, kCompKeyButtons = 8, kCompKeySlots = kCompKeySets * kCompKeyButtons;
 constexpr int kCompCmdCount = 21;      // the companions page's ".z" orders (companionCommand)
 constexpr int kCompFilterCount = 5;    // the page's "Who" row: all, tank, healer, melee, ranged
+// The Chat > More > Emotes page's emotes are bindable too: cmd kCompCmdCount + index into
+// companionEmoteId's list (same file format, so old saves load unchanged and an old build
+// simply drops emote slots it does not know).
+constexpr int kCompEmoteCount = 12;
+constexpr int kCompKeyCmdCount = kCompCmdCount + kCompEmoteCount;
 
 struct CompanionKey {
-    int8_t cmd = -1;                   // index into companionCommand's list, -1 = empty
+    int8_t cmd = -1;                   // order index, or kCompCmdCount + emote index; -1 = empty
     uint8_t filter = 0;                // the "Who" filter at the time it was bound (only orders 4..9 use it)
     bool empty() const { return cmd < 0; }
+    bool emote() const { return cmd >= kCompCmdCount && cmd < kCompKeyCmdCount; }
 };
+
+// The emote a key performs: a TextEmotes.dbc id, or 1000 sit / 1003 sleep (stand-state toggles,
+// the Emotes page's ids). 0 when the key is not an emote. Index form for the binding UI.
+int companionEmoteId(int emoteIndex);
+int companionEmoteIndexForId(int emoteId);   // -1: not on the Emotes page
+const char* companionEmoteName(int emoteIndex);
 
 // The ".z" chat line of an order (the server's / single player's companions read it); "" when out of range.
 std::string companionCommand(int cmd, int filter, bool offline = true);

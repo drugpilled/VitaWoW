@@ -1260,8 +1260,18 @@ void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Out
     }
     const CompanionKey& k = in.compKeys->at(slot);
     if (k.empty()) {
-        hint(tr("Empty companion key: hold L2 / R2 on the Orders page, tap an order, press a button",
-                "Пустая клавиша: удерживайте L2 / R2 на странице приказов, выберите приказ, нажмите кнопку"), in.nowMs);
+        hint(tr("Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button",
+                "Пустая клавиша: удерживайте L2 / R2 на странице приказов (или Чат > Ещё > Эмоции), выберите, нажмите кнопку"), in.nowMs);
+        return;
+    }
+    if (k.emote()) {   // an emote bound like an order: performed as the Emotes page performs it
+        const int id = companionEmoteId(k.cmd - kCompCmdCount);
+        if (id >= 1000) {   // sit / sleep toggle, as on the page
+            const w3n::WorldObject* me = g.selfObject();
+            const bool down = me && me->standState() != 0;
+            g.setStandState(down ? 0 : id == 1003 ? 3 : 1, in.nowMs);
+        } else if (id > 0) g.textEmote((uint32_t)id, in.nowMs);
+        dirty_ = true;
         return;
     }
     const std::string cmd = companionCommand(k.cmd, k.filter, in.offline);
@@ -2116,6 +2126,17 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::ChatPhrases: phrases_ = !phrases_; break;
         case Act::EmotePick:   // 2000 / 2001 the popup's pages, 999 stand up, 1000 sit, 1003 lie down, else a text emote
             if (arg >= 2000) { phrasePage_ = arg - 2000; break; }
+            if (in.pad && in.pad->compSet && in.compKeys) {   // L2 / R2 held: pick the emote for a companion key, like an order
+                const int idx = companionEmoteIndexForId(arg);
+                if (idx >= 0) {
+                    compBindCmd_ = kCompCmdCount + idx;
+                    compBindFilter_ = 0;
+                    CompanionKey k;
+                    k.cmd = (int8_t)compBindCmd_;
+                    hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+                    break;
+                }
+            }
             if (arg >= 999) g.setStandState(arg == 999 ? 0 : arg == 1003 ? 3 : 1, now);
             else g.textEmote((uint32_t)arg, now);
             phrases_ = false;

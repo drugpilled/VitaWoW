@@ -158,6 +158,7 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                 }
                 const size_t al = ofsAlpha ? p + ofsAlpha + 8 : 0;
                 const uint64_t off = (uint64_t)rd32(b, c + 80) | ((uint64_t)rd32(b, c + 84) << 32);   // noEffectDoodad: 1 = no effect in this cell
+                const uint32_t holes = c + 62 <= b.size() ? (uint32_t)b[c + 60] | ((uint32_t)b[c + 61] << 8) : 0;   // MCNK hole mask (0x3C): no terrain, no grass
                 auto alphaAt = [&](uint32_t k, int x, int y) -> int {   // 0..255; layers 1.. have 4-bit 64 x 64 maps
                     if (k == 0) return 0;
                     if (!(flags[k] & 0x100) || !al) return 0;
@@ -169,6 +170,7 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                 for (int cy = 0; cy < 8; ++cy)
                     for (int cx = 0; cx < 8; ++cx) {
                         if ((off >> (cy * 8 + cx)) & 1) continue;
+                        if ((holes >> ((cy / 2) * 4 + cx / 2)) & 1) continue;   // in a terrain hole (a building interior): no ground effect
                         int w[4] = {0, 0, 0, 0}, sum = 0;
                         for (uint32_t k = 1; k < nLayers; ++k) { w[k] = alphaAt(k, cx * 8 + 4, cy * 8 + 4); sum += w[k]; }
                         w[0] = std::max(0, 255 - sum);

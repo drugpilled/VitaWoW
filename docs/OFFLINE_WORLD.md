@@ -29,7 +29,7 @@ vendor opens its list, buying and selling change the backpack and the money, and
 (`CMSG_AUTOEQUIP_ITEM`: weapon damage and armour follow). No buyback, repairs or bags yet.
 
 No companions: the upstream core gives the player four AI party members; WoWVita leaves them out. An empty
-`ux0:data/wowvita/offline_party.txt` brings them back.
+`ux0:data/wowvita/saves/offline_party.txt` brings them back.
 
 Quests (WoWVita): the `QST2` section holds every quest a player can finish on the map - given and taken by
 creatures spawned there, killing creatures spawned there, gathering items their loot (`QLOT`: quest-only drops,

@@ -17,7 +17,7 @@
 //   quest id k0 k1 k2 k3 complete
 //   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   pethp percent   demon entry
 //             cd spell leftMs   catcd category leftMs
-// <name>.wchar is written to sdmc:/3ds/w3dproto/export/ and the name is added to export/index.txt, which the offline
+// <name>.wchar is written to sdmc:/3ds/w3dproto/saves/export/ and the name is added to saves/export/index.txt, which the offline
 // character screen reads (the game has no folder listing).
 #include <algorithm>
 #include <cstdio>
@@ -26,12 +26,21 @@
 #include <vector>
 
 #include "game.hpp"
+#include "../common/save_paths.h"
 #include "objects.hpp"
 
 namespace w3n {
 
 namespace {
-const char* kExportDir = "sdmc:/3ds/w3dproto/export";
+const char* kExportDir = "sdmc:/3ds/w3dproto/saves/export";   // saves/: layouts, offline saves, settings in one folder
+const char* kLegacyExportDir = "sdmc:/3ds/w3dproto/export";
+// Adopt this character's pre-saves/ export files (rewarded quests, known taxi paths, the export itself).
+void migrateExportFiles(const std::string& name) {
+    savepaths::ensureExportDir();
+    for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"})
+        savepaths::migrateSaveFile(std::string(kExportDir) + "/" + name + ext,
+                                   std::string(kLegacyExportDir) + "/" + name + ext);
+}
 std::string rewardedPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".rewarded"; }
 std::string taxiPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".taxi"; }
 }
@@ -39,6 +48,7 @@ std::string taxiPath(const std::string& name) { return std::string(kExportDir) +
 std::vector<uint32_t> GameSession::rewardedQuestIds() const {
     std::vector<uint32_t> out;
     if (selfName.empty()) return out;
+    migrateExportFiles(selfName);
     if (FILE* f = fopen(rewardedPath(selfName).c_str(), "rb")) {
         unsigned v = 0;
         while (fscanf(f, "%u", &v) == 1) if (v) out.push_back(v);
@@ -51,9 +61,7 @@ void GameSession::noteRewardedQuest(uint32_t id) {
     if (!id || selfName.empty()) return;
     const std::vector<uint32_t> have = rewardedQuestIds();
     if (std::find(have.begin(), have.end(), id) != have.end()) return;
-    mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/w3dproto", 0777);
-    mkdir(kExportDir, 0777);
+    savepaths::ensureExportDir();
     if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) { fprintf(f, "%u\n", id); fclose(f); }
 }
 
@@ -74,9 +82,7 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
 // the flight paths are only ever told to the client by a flight master's window: kept per character so a relog does not lose them
 void GameSession::saveKnownTaxi() {
     if (!knownTaxiSet || selfName.empty()) return;
-    mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/w3dproto", 0777);
-    mkdir(kExportDir, 0777);
+    savepaths::ensureExportDir();
     if (FILE* f = fopen(taxiPath(selfName).c_str(), "wb")) {
         for (uint32_t m : knownTaxi) fprintf(f, "%u ", m);
         fprintf(f, "\n");
@@ -86,6 +92,7 @@ void GameSession::saveKnownTaxi() {
 
 bool GameSession::loadKnownTaxi() {
     if (selfName.empty()) return false;
+    migrateExportFiles(selfName);
     bool any = false;
     if (FILE* f = fopen(taxiPath(selfName).c_str(), "rb")) {
         uint32_t m[8] = {};
@@ -212,9 +219,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         for (const auto& c : activeSpellCooldowns(nowMs)) { snprintf(b, sizeof b, "cd %u %u\n", c.first, c.second); t += b; }
         for (const auto& c : activeCategoryCooldowns(nowMs)) { snprintf(b, sizeof b, "catcd %u %u\n", c.first, c.second); t += b; }
     }
-    mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/w3dproto", 0777);
-    mkdir(kExportDir, 0777);
+    savepaths::ensureExportDir();
     const std::string file = selfName + ".wchar";
     FILE* f = fopen((std::string(kExportDir) + "/" + file).c_str(), "wb");
     if (!f) { addLocal("Export: cannot write the file.", nowMs); return false; }
@@ -233,7 +238,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         if (FILE* w = fopen(ip.c_str(), "ab")) { fputs((file + "\n").c_str(), w); fclose(w); }
     }
     if (outName) *outName = file;
-    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to export/" + file +
+    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/export/" + file +
              ". Start offline mode and it appears on the character screen.", nowMs);
     return true;
 }

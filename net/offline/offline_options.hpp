@@ -47,10 +47,10 @@ inline RealmRules g_realm;
 // written back unchanged) so a save older than version 29 can carry it over to its companions once.
 inline bool g_legacyCompanionAutoGear = true;
 
-constexpr const char* kRealmConfPath = "sdmc:/3ds/w3dproto/offline_realm.conf";
+constexpr const char* kRealmConfPath = "sdmc:/3ds/w3dproto/saves/offline_realm.conf";   // saves/: one folder for player files
 // (the first two switches' old files: present = off; read when there is no offline_realm.conf yet)
-constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/offline_social_aggro_off.txt";
-constexpr const char* kDurabilityOffPath = "sdmc:/3ds/w3dproto/offline_durability_off.txt";
+constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/saves/offline_social_aggro_off.txt";
+constexpr const char* kDurabilityOffPath = "sdmc:/3ds/w3dproto/saves/offline_durability_off.txt";
 
 // The options as a list (for the Realm page): a name, the value as text, a short help line; cycle() steps the value.
 int realmOptionCount();

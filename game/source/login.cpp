@@ -9,23 +9,25 @@
 
 #include <algorithm>
 
+#include "char_key.hpp"
+#include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
 #include "ui_style.hpp"
 #include "world.h"
 
-static const char* kCfgPath = "sdmc:/3ds/w3dproto/login.cfg";
+static const char* kCfgPath = "sdmc:/3ds/w3dproto/saves/login.cfg";   // saves/: layouts, offline saves, settings in one folder
 static const char* kGluePath = "sdmc:/3ds/w3dproto/glue.txt";
-static const char* kOfflineDir = "sdmc:/3ds/w3dproto/offline";
+static const char* kOfflineDir = "sdmc:/3ds/w3dproto/saves";
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
 static const char* kOfflineBundledPath = "romfs:/offline_ek.w3do";   // WoWVita: Eastern Kingdoms with quests, in the VPK
 #ifdef W3D_LITE   // WoWVita Lite: its own characters (the full game's single-player saves are never touched)
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/offline/profile_lite.w3d";
+static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile_lite.w3d";
 #else
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/offline/profile.w3d";
+static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile.w3d";
 #endif
-static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/offline/party.w3nn";
+static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/saves/party.w3nn";
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
 static const char* kOfflineAutoPath = "sdmc:/3ds/w3dproto/offline_start.txt";
 static const char* kOfflineBuildTag = "offline-2026-11-17-b";
@@ -51,6 +53,7 @@ static void offlineTrace(const char* fmt, ...) {
 }
 
 void LoginFlow::init() {
+    savepaths::migrateKnownSaveFiles();   // old scattered saves/settings into saves/ before anything reads them
     remove(kOfflineTracePath);
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
     FILE* f = fopen(kCfgPath, "r");
@@ -89,8 +92,7 @@ void LoginFlow::init() {
 }
 
 void LoginFlow::saveConfig() {
-    mkdir("sdmc:/3ds", 0777);
-    mkdir("sdmc:/3ds/w3dproto", 0777);
+    savepaths::ensureSaveDir();
     FILE* f = fopen(kCfgPath, "w");
     if (!f) return;
     // The password is never stored.
@@ -308,6 +310,7 @@ void LoginFlow::selectByName(const std::string& name) {
 void LoginFlow::enterWorld() {
     const w3n::Character& c = world_.characters()[(size_t)ui_.character];
     charName_ = c.name;
+    charKey_ = makeCharKey(false, server_, lastRealm_, account_, c.name, c.race, c.cls);
     lastChar_ = c.name;
     saveConfig();
     world_.login(c.guid);
@@ -467,7 +470,7 @@ bool LoginFlow::startOffline() {
         return true;
     };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
-    offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/offline_party.txt"));
+    offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/saves/offline_party.txt"));
     // WoWVita: the realm's rules (Settings > Realm; offline_realm.conf, or the old switch files before it exists)
     w3n::offline::realmLoad();
     offlineSession_.trace = [](const std::string& line) {
@@ -528,6 +531,7 @@ void LoginFlow::enterWorldOffline() {
     if (ui_.character < 0 || ui_.character >= (int)cs.size()) return;
     offlineTrace("enterWorldOffline: %s", cs[(size_t)ui_.character].name.c_str());
     charName_ = cs[(size_t)ui_.character].name;
+    charKey_ = makeCharKey(true, "", "", "", charName_, cs[(size_t)ui_.character].race, cs[(size_t)ui_.character].cls);
     lastChar_ = charName_;
     saveConfig();
     phase_ = Phase::EnteringWorld;

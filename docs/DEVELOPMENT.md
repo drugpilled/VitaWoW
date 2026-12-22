@@ -134,6 +134,6 @@ the larger bitmap (`hud.cpp`), sampled with linear filtering (`ui_render.cpp`). 
 
 Every build makes two VPKs: **WoWVita** (title `WOWV00001`, online play and the single-player world) and **WoWVita
 Lite** (`WOWV00002`, online play with only the small built-in offline sample; no world pack in the VPK, it never reads
-`offline.w3do`, its offline characters are its own: `offline/profile_lite.w3d`). Both share `ux0:data/wowvita/`. CI
+`offline.w3do`, its offline characters are its own: `saves/profile_lite.w3d`). Both share `ux0:data/wowvita/`. CI
 builds Lite on a manual run of the Vita workflow (`inputs.lite=true`), which also builds the full VPK. Locally:
 `-DW3D_LITE=ON`.

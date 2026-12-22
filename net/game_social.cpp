@@ -164,6 +164,11 @@ uint32_t GameSession::chatLanguage() const {
 }
 
 void GameSession::sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs) {
+    if (!localWorld) {   // a developer command for the offline world: never broadcast it
+        std::string dev;
+        for (char c : text) if (c != ' ' && c != '\t') dev += (char)tolower((unsigned char)c);
+        if (dev.rfind(".devtreat", 0) == 0) return;
+    }
     if (text == ".dbg terraintest" || text == ".dbg terrainstats" || text == ".dbg collisiondump") {
         terrainDbgRequest |= text == ".dbg terraintest" ? 1 : text == ".dbg terrainstats" ? 2 : 4;
         return; // purely client-side: never sends a chat/movement packet
@@ -459,6 +464,7 @@ bool GameSession::sendTyped(const std::string& lineIn, uint32_t nowMs) {
     }
     if (cmd == "transmog" || cmd == "tm") { openLocalWardrobe(nowMs); return true; }
     if (cmd == "export") { exportCharacter(nullptr, nowMs); return true; }
+    if (cmd == "devtreat") { sendChat(Chat::Say, ".devtreat" + (rest.empty() ? std::string() : " " + rest), "", nowMs); return true; }
     if (cmd == "dbg") { sendChat(Chat::Say, ".dbg" + (rest.empty() ? std::string() : " " + rest), "", nowMs); return true; }   // (offline test mode: "/dbg help" as well as ".dbg help")
     if (cmd == "help" || cmd == "?") { for (const std::string& h : commandHelp()) addLocal(h, nowMs); return true; }
     // social lists

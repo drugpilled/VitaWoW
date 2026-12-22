@@ -1959,6 +1959,7 @@ public:
     void petStatsForLevel(Entity& p, uint32_t level);
     void petLearnSpells(Entity& p);
     Entity* summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t durationMs, int totemSlot, uint32_t nowMs);
+    bool toggleCosmeticCompanion(Entity& owner, uint32_t entry, uint32_t durationMs, uint32_t nowMs);
     void despawnSummon(Entity& p, uint32_t nowMs);
     void unsummonPet(Entity& owner, bool store, uint32_t nowMs);
     bool tamePet(Entity& owner, Entity& beast, uint32_t nowMs);

@@ -703,6 +703,7 @@ void LoginFlow::network() {
                     game_.tap = nullptr;
                 }
                 loadDataTables();
+                game_.localWorld = false;
                 game_.attach(world_, sessionMs());
                 phase_ = Phase::InWorld;
                 entered_ = true;
@@ -783,6 +784,7 @@ void LoginFlow::networkOffline() {
             loadDataTables();
             offlineTrace("networkOffline: tables loaded");
             game_.tap = nullptr;
+            game_.localWorld = true;
             game_.attach(world_, 0);
             offlineTrace("networkOffline: attached");
             offlineSimTicks_ = offlineSimMaxTicks_ = 0;

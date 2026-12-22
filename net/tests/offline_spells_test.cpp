@@ -3348,6 +3348,67 @@ companions:
             w.botProfile(1).race = 1;
             for (Entity* e : {war, mag, pri, p}) { e->hp = (int32_t)e->maxHp; e->power = (int32_t)e->maxPower; }
         }
+        // companion contextual emotes: mirror sit/dance/wave, cheer a level-up, cry for a
+        // fallen companion after battle, roar (forced chance) after a clean win
+        {
+            for (Entity* e : {war, mag, pri, p}) { e->hp = (int32_t)e->maxHp; e->power = (int32_t)e->maxPower; e->victim = 0; }
+            w.setAllPartyCommands(0, h.now);
+            h.run(1000);
+            auto objOf = [&](Entity* e) { return h.gs.objects.find(e->guid); };
+            h.gs.textEmote(101, h.now);   // /wave
+            h.run(2500);
+            CHECK(objOf(war) && objOf(war)->emote == 3, "companions wave back (emote %u)", objOf(war) ? objOf(war)->emote : 0);
+            h.gs.setStandState(1, h.now);   // /sit
+            h.run(2500);
+            CHECK(war->standState == 1 && mag->standState == 1, "companions sit with the player");
+            CHECK(objOf(war) && objOf(war)->standState() == 1, "the client sees the companion sitting");
+            h.gs.setStandState(0, h.now);
+            h.run(2500);
+            CHECK(war->standState == 0 && mag->standState == 0, "companions stand with the player");
+            h.gs.textEmote(34, h.now);   // /dance
+            h.run(2500);
+            CHECK(war->emoteState == 10 && mag->emoteState == 10, "companions dance with the player");
+            CHECK(objOf(war) && objOf(war)->emoteState() == 10, "the client sees the companion dancing");
+            h.gs.setStandState(0, h.now);
+            h.run(2500);
+            CHECK(war->emoteState == 0, "the dance ends when the player stands");
+            const uint8_t lvl = p->level;
+            w.addXp(*p, p->nextLevelXp, h.now);
+            CHECK(p->level == lvl + 1, "the player levels up");
+            h.run(2500);
+            CHECK(objOf(war) && objOf(war)->emote == 4, "companions cheer the level-up (emote %u)", objOf(war) ? objOf(war)->emote : 0);
+            // a battle a companion dies in: survivors cry afterwards, no roar
+            w.setCompanionRoarChanceForTest(0);
+            Entity* foe = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*war, *e)) { foe = e; break; } }
+            CHECK(foe, "something for the party to fight (cry)");
+            if (foe) {
+                foe->maxHp = foe->hp = 60000; foe->x = war->x + 3; foe->y = war->y; foe->z = war->z; foe->moving = false;
+                CHECK(w.startAttack(*war, foe->guid, h.now), "the tank engages (cry)");
+                h.run(1000);
+                for (int k = 0; k < 8 && pri->alive(); ++k) w.applyDamage(*foe, *pri, pri->hp + 1000, 0, 0, h.now);   // through shields/absorbs
+                CHECK(!pri->alive(), "the priest falls in the battle");
+                w.applyDamage(*p, *foe, foe->hp + 1000, 0, 0, h.now);
+                w.stopAttack(*war, h.now);
+                h.run(4000);
+                CHECK(objOf(war) && objOf(war)->emote == 18, "survivors cry for the fallen companion (emote %u)", objOf(war) ? objOf(war)->emote : 0);
+            }
+            // a clean win with the roar roll forced: survivors roar
+            w.setCompanionRoarChanceForTest(100);
+            foe = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e->alive() && e != inn && w.canAttack(*war, *e)) { foe = e; break; } }
+            CHECK(foe, "something for the party to fight (roar)");
+            if (foe) {
+                foe->maxHp = foe->hp = 60000; foe->x = war->x + 3; foe->y = war->y; foe->z = war->z; foe->moving = false;
+                CHECK(w.startAttack(*war, foe->guid, h.now), "the tank engages (roar)");
+                h.run(1000);
+                w.applyDamage(*p, *foe, foe->hp + 1000, 0, 0, h.now);
+                w.stopAttack(*war, h.now);
+                h.run(4000);
+                CHECK(objOf(war) && objOf(war)->emote == 15, "companions roar after the win (emote %u)", objOf(war) ? objOf(war)->emote : 0);
+            }
+            w.setCompanionRoarChanceForTest(25);
+        }
     }
 parity:
     {

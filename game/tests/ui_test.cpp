@@ -1461,6 +1461,50 @@ int main(int argc, char** argv) {
                    std::to_string(onPage) + std::to_string(listed) + std::to_string(made) + std::to_string(all) + std::to_string(stopped) +
                    std::to_string(enchPick) + std::to_string(enchSent) + ")");
     }
+    {   // #175: the Book tab - recipes live in the Crafting tab, "All ranks" toggles lower ranks
+        Rig q;
+        q.dir = dir;
+        q.replay(fight, [](GameSession&) { return false; });
+        q.in.nowMs += 300;
+        FILE* f = fopen("/tmp/w3d_ui/recipes.txt", "w");
+        fprintf(f, "# test\nR\t185\t2538\t1\t20\t60\t0\t2679\t1\t-\t2672:1\n");
+        fclose(f);
+        q.s.recipes.load("/tmp/w3d_ui/recipes.txt");
+        q.s.spellNames.add(133, "Fireball", "Rank 1");
+        q.s.spellNames.add(143, "Fireball", "Rank 2");
+        q.s.spellNames.add(116, "Frostbolt", "Rank 1");
+        q.s.spellNames.add(2538, "Charred Wolf Meat", "");
+        q.s.spellNames.add(13262, "Disenchant", "");
+        q.s.spells = {133, 143, 116, 2538, 13262};
+        auto bookHas = [&](uint32_t spell) {
+            q.scratch();
+            for (const GameUi::Button& b : q.ui.buttons())
+                if (b.act == GameUi::Act::BindSpell && b.arg == (int)spell) return true;
+            return false;
+        };
+        q.tap(GameUi::Act::Tab, (int)GameUi::Tab::Spells);
+        q.tap(GameUi::Act::SubView, 0);
+        q.draw("book_ranks_on");
+        // the toggle sits on the bottom row, fully on screen and clear of the spell rows above it
+        bool toggleSeen = false, toggleFits = false;
+        q.scratch();
+        for (const GameUi::Button& b : q.ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 281) {
+                toggleSeen = true;
+                toggleFits = b.x >= 0 && b.y >= 172 && b.x + b.w <= 320 && b.y + b.h <= 196 && b.w >= 90 && b.h >= 20;
+            }
+        const bool allShown = bookHas(133) && bookHas(143) && bookHas(116);
+        const bool recipeHidden = !bookHas(2538) && bookHas(13262);   // recipe out, Disenchant stays
+        const bool tappedOff = q.tap(GameUi::Act::Setting, 281) && !q.cfg.spellAllRanks;
+        q.draw("book_ranks_off");
+        const bool topOnly = !bookHas(133) && bookHas(143) && bookHas(116) && !bookHas(2538) && bookHas(13262);
+        const bool tappedOn = q.tap(GameUi::Act::Setting, 281) && q.cfg.spellAllRanks && bookHas(133);
+        result("book_ranks", toggleSeen && toggleFits && allShown && recipeHidden && tappedOff && topOnly && tappedOn,
+               "Book: recipe hidden, Disenchant shown; All ranks toggle (bottom row, tappable) hides lower ranks and back (" +
+                   std::to_string(toggleSeen) + std::to_string(toggleFits) + std::to_string(allShown) +
+                   std::to_string(recipeHidden) + std::to_string(tappedOff) + std::to_string(topOnly) +
+                   std::to_string(tappedOn) + ")");
+    }
     {   // 6.20: spell descriptions (spelldesc.bin) in the spell window and in the Use: lines of an item
         Rig q;
         q.dir = dir;

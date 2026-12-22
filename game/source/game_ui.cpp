@@ -6,6 +6,7 @@
 #include <cmath>
 #include <ctime>
 #include "game_ui.hpp"
+#include "spellbook_filter.hpp"
 #include "ui_render.hpp"
 
 // 6.46: "/gputest" typed in the chat (main.cpp asks with gameUiTakeGpuTest)
@@ -235,7 +236,7 @@ std::vector<w3n::InvItem> GameUi::sellable(const w3n::GameSession& g) const {
     return out;
 }
 
-std::vector<uint32_t> GameUi::bookSpells(const w3n::GameSession& g) const {
+std::vector<uint32_t> GameUi::bookSpells(const w3n::GameSession& g, bool showAllRanks) const {
     std::vector<uint32_t> out{w3n::kSpellAttack};
     // 6.95: spells without an icon are internal (triggers, effects, ranks the game never shows): hidden, except those drawn
     // with the weapon in hand; only judged when the pack has the icons at all
@@ -247,10 +248,28 @@ std::vector<uint32_t> GameUi::bookSpells(const w3n::GameSession& g) const {
             out.push_back(s);
     std::sort(out.begin() + 1, out.end(), [&](uint32_t a, uint32_t b) {
         std::string na = g.spellNames.name(a), nb = g.spellNames.name(b);
-        return na != nb ? na < nb : g.spellNames.rank(a) < g.spellNames.rank(b);
+        if (na != nb) return na < nb;
+        // by rank number, not rank text: "Rank 10" sorts before "Rank 2" as text
+        const int ra = spellbook::rankNumber(g.spellNames.rank(a)), rb = spellbook::rankNumber(g.spellNames.rank(b));
+        return ra != rb ? ra < rb : a < b;
     });
     out.erase(std::unique(out.begin(), out.end()), out.end());
-    return out;
+    // #175: crafting recipes belong to the Crafting tab, not the Book; and with "All ranks" off each
+    // spell keeps only its highest known rank. A spell is a recipe exactly when the Crafting tab
+    // lists it (recipes.txt), so Disenchant and the profession openers stay here.
+    std::vector<spellbook::Entry> entries;
+    entries.reserve(out.size());
+    for (uint32_t s : out) {
+        spellbook::Entry e;
+        e.id = s;
+        e.name = g.spellNames.name(s);
+        e.rank = spellbook::rankNumber(g.spellNames.rank(s));
+        e.passive = g.spellNames.passive(s);
+        e.recipe = g.recipes.find(s) != nullptr;
+        e.pinned = s == w3n::kSpellAttack;
+        entries.push_back(e);
+    }
+    return spellbook::filter(entries, showAllRanks);
 }
 
 // ------------------------------------------------------------------ targeting helpers
@@ -1790,6 +1809,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)
                 case 279: in.cfg->npcNames = !in.cfg->npcNames; break;       // WoWVita: NPC/mob nameplates
                 case 280: in.cfg->l2r2Names = !in.cfg->l2r2Names; break;     // WoWVita: hold L2/R2 to show NPC/mob names
+                case 281: in.cfg->spellAllRanks = !in.cfg->spellAllRanks; page_ = 0; break;   // WoWVita (#175): Book tab all ranks / highest only
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you

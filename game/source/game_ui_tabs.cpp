@@ -980,9 +980,11 @@ void GameUi::spellTabs(int active) {
 
 void GameUi::drawSpells(w3n::GameSession& g, const Input& in) {
     spellTabs(0);   // (7.03: the bar page is written on the bottom row - up here the Crafting tab covered it)
-    std::vector<uint32_t> sp = bookSpells(g);
+    const bool allRanks = !in.cfg || in.cfg->spellAllRanks;   // #175: default on, like the original game
+    std::vector<uint32_t> sp = bookSpells(g, allRanks);
     const bool roomy = windowEnlarged();
-    const int per = 10, rowH = roomy ? 29 : 25, top = kTop + 22;
+    // enlarged rows are taller: 8 a page, or the fifth row slides under the bottom buttons (#175)
+    const int per = roomy ? 8 : 10, rowH = roomy ? 29 : 25, top = kTop + 22;
     const int pages = std::max(1, ((int)sp.size() + per - 1) / per);
     page_ = std::min(page_, pages - 1);
     const Font f = listFont();
@@ -1007,11 +1009,15 @@ void GameUi::drawSpells(w3n::GameSession& g, const Input& in) {
         if (!pass) { b.dragKind = 1; b.dragId = s; }   // 6.95: no dragging a passive onto a bar
     }
     const int by = kTabY - 24;
-    btn(2, by, 120, 22, tr("Clear a button", "Очистить кнопку"), Act::ClearSlot, 0, Style::Normal, Font::Small);
+    btn(2, by, 84, 22, tr("Clear button", "Очистить"), Act::ClearSlot, 0, Style::Normal, Font::Small);
+    // #175: every rank of a spell, or only the highest known one. Bottom row, clear of the spell
+    // rows above (they end at by - 7) and of the pager at the right (x 228..316 when pages > 1).
+    btn(90, by, 108, 22, allRanks ? tr("All ranks: on", "Все ранги: вкл") : tr("All ranks: off", "Все ранги: выкл"),
+        Act::Setting, 281, allRanks ? Style::ToggleOn : Style::Toggle, Font::Small);
     if (barsView_) {
         char b[48];
         snprintf(b, sizeof b, "%s %d/%d", tr("bar", "панель"), barsView_->page + 1, ActionLayout::kPages);
-        list_.textCentered(pages > 1 ? 175 : 220, by + 6, b, kGrey);
+        list_.textCentered(pages > 1 ? 213 : 257, by + 6, b, kGrey);
     }
     pager(by, page_, pages);
 }

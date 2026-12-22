@@ -15,7 +15,7 @@
 // Weapon in the main hand: picks the attack, ready, parry animations.
 enum class CreatureWeapon : uint8_t { Unarmed = 0, OneHand, TwoHand, TwoHandLoose, Bow, Rifle, Thrown };
 // What a spell release looks like: a spell (hands), or a shot / throw.
-enum class CastLook : uint8_t { Spell = 0, Bow, Rifle, Thrown };
+enum class CastLook : uint8_t { Spell = 0, Bow, Rifle, Thrown, Melee };
 
 struct CreatureSeen {
     uint64_t guid = 0;
@@ -52,6 +52,8 @@ struct CreatureSeen {
     // Shot): the unit holds the bow / gun / throwing weapon in its ready stance instead of its melee one. Spell = none.
     CastLook rangedStance = CastLook::Spell;
     bool aiming = false;         // issue #148: a ranged spell is being aimed right now (the bow is held drawn)
+    uint32_t aimRemainMs = 0;    // of that aim's cast, how much is left (0 = unknown): a Load longer than the
+                                 // cast (Auto Shot's 0.5 s wind-up) is sped up to finish before the loose
     // Issue #148: the local player's quiver / ammo pouch (ItemDisplayInfo id, 0 = none) and its kind
     // (1 = quiver, class 11 subclass 2; 2 = ammo pouch, subclass 3). Only the local player's worn bags are
     // visible to the client, so other units keep 0.
@@ -104,6 +106,11 @@ private:
     float timeMs_ = 0;
     uint32_t lastMs_ = 0;
     bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
+    bool wasAiming_ = false;     // aiming a bow last frame: its release is FireBow, the draw is already held
+    uint32_t aimEndedMs_ = 0;    // when aiming last ended (a release just after it is that shot's loose)
+    uint32_t aimLoadStartMs_ = 0;   // when the LoadBow/LoadRifle draw started (then HoldBow/HoldRifle)
+    float aimRate_ = 1.0f;          // Load playback rate: > 1 only when the cast is shorter than the sequence
+    bool aimLoaded_ = false;        // this aim's load finished: stay in Hold, do not reach again
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)

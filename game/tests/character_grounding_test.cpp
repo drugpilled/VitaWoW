@@ -51,6 +51,18 @@ int main(){
     check(w3n::offline::tankFollowChanged(false,true,0,0),"moving again invalidates idle formation");
     check(w3n::offline::tankFollowChanged(false,false,0,1.0f),"stationary turn reanchors right slot");
     check(!w3n::offline::tankFollowChanged(false,false,0,0.1f),"small turns do not cause jitter");
+    // Mounted NPCs ground like unmounted ones (mountDisplay is not an input):
+    // only airborne/transport/seated states are excluded.
+    check(npc_grounding::eligible(false,false,false,false,false,false,0),"mounted NPC is grounded");
+    check(npc_grounding::eligible(false,false,false,false,false,false,1),"sitting rider is grounded");
+    check(!npc_grounding::eligible(true,false,false,false,false,false,0),"carried unit excluded");
+    check(!npc_grounding::eligible(false,true,false,false,false,false,0),"taxi flight excluded");
+    check(!npc_grounding::eligible(false,false,true,false,false,false,0),"flying/hover/transport flags excluded");
+    check(!npc_grounding::eligible(false,false,false,true,false,false,0),"smooth spline path excluded");
+    check(!npc_grounding::eligible(false,false,false,false,true,false,0),"swimming excluded");
+    check(!npc_grounding::eligible(false,false,false,false,false,true,0),"flying excluded");
+    check(!npc_grounding::eligible(false,false,false,false,false,false,3),"sleeping stand state excluded");
+    check(npc_grounding::eligible(false,false,false,false,false,false,7),"dead stand state grounds like a corpse");
     std::printf("Character grounding: %u checks, %u failures\n",count,failed);
     return failed!=0;
 }

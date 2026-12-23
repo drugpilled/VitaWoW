@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ui_shbin.h"
+#include "../../common/save_paths.h"
 
 namespace {
 
@@ -132,11 +133,9 @@ std::vector<Loaded> g_lDone;                          // guarded
 std::deque<std::pair<std::string, std::string>> g_lWrites;   // stage 6.5: (path, contents) to write, guarded
 
 bool writeFile(const std::string& path, const std::string& data) {
-    FILE* f = fopen(path.c_str(), "w");
-    if (!f) return false;
-    const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
-    fclose(f);
-    return ok;
+    // pad.txt / quest-watch writes: checked and atomic, so an interrupted background
+    // write cannot truncate the player's settings or followed quests.
+    return savepaths::writeFileAtomic(path, data);
 }
 uint32_t g_gen = 1;                                   // bumped when the textures are dropped (uiReloadTextures)
 bool g_arrived = false;

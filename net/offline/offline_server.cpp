@@ -855,44 +855,61 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
 int OfflineSession::importExports(std::vector<std::string>* names) {
     savepaths::migrateKnownSaveFiles();   // adopt pre-saves/ exports (index + listed .wchar files)
     const std::string dir = savepaths::versionExportDir() + "/";   // per-version exports (classic offline)
+    savepaths::recoverAtomicWrite(dir + "index.txt");
     std::string idx;
-    if (FILE* r = fopen((dir + "index.txt").c_str(), "rb")) {
-        char buf[512];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx.append(buf, n);
-        fclose(r);
+    if (savepaths::fileExists(dir + "index.txt") && !savepaths::readWholeFile(dir + "index.txt", idx))
+        return 0;   // unreadable index: import nothing rather than a truncated subset
+    if (idx.empty()) {
+        // An empty/missing index strands any .wchar beside it (no directory listing to
+        // rediscover them). The legacy indexes may still name them: merge those in.
+        savepaths::migrateExportFolder(dir.substr(0, dir.size() - 1), savepaths::exportDir());
+        savepaths::migrateExportFolder(dir.substr(0, dir.size() - 1), "sdmc:/3ds/w3dproto/export");
+        if (!savepaths::readWholeFile(dir + "index.txt", idx) || idx.empty()) return 0;
     }
-    if (idx.empty()) return 0;
     int done = 0;
     std::string left;
-    size_t at = 0;
-    while (at < idx.size()) {
-        size_t e = idx.find('\n', at);
-        if (e == std::string::npos) e = idx.size();
-        std::string file = idx.substr(at, e - at);
-        at = e + 1;
-        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
-        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
+    size_t dropped = 0;
+    for (const std::string& file : savepaths::exportIndexEntries(idx, &dropped)) {
         std::string text;
-        if (FILE* r = fopen((dir + file).c_str(), "rb")) {
-            char buf[1024];
-            size_t n;
-            while ((n = fread(buf, 1, sizeof buf, r)) > 0 && text.size() < (1u << 20)) text.append(buf, n);
-            fclose(r);
-        } else continue;   // gone: drop it from the index
+        if (!savepaths::readWholeFile(dir + file, text)) {
+            if (savepaths::fileExists(dir + file)) left += file + "\n";   // unreadable: keep listed, retry
+            continue;   // gone: drop it from the index
+        }
+        if (text.size() > (1u << 20)) text.resize(1u << 20);
         std::string nm;
         const int rc = importCharacter(text, &nm);
+        // Retire the export under a name that overwrites nothing: an earlier .done/.bad
+        // copy is the player's only record of that export.
+        auto retire = [&](const char* suffix) {
+            std::string to = dir + file + suffix;
+            for (int n = 1; savepaths::fileExists(to); ++n)
+                to = dir + file + suffix + "." + std::to_string(n);
+            if (rename((dir + file).c_str(), to.c_str()) != 0) left += file + "\n";
+        };
         if (rc == CHAR_CREATE_SUCCESS) {
             ++done;
             if (names) names->push_back(nm);
-            rename((dir + file).c_str(), (dir + file + ".done").c_str());
+            retire(".done");
         } else if (rc == 0x35) {
             left += file + "\n";   // the roster is full: wait for a free slot
         } else {
-            rename((dir + file).c_str(), (dir + file + ".bad").c_str());
+            retire(".bad");
         }
     }
-    if (FILE* w = fopen((dir + "index.txt").c_str(), "wb")) { fwrite(left.data(), 1, left.size(), w); fclose(w); }
+    if (dropped) {
+        // Lines that are not plain file names stay in the index rather than being
+        // silently dropped with the rewrite.
+        for (size_t at = 0; at < idx.size();) {
+            size_t e = idx.find('\n', at);
+            if (e == std::string::npos) e = idx.size();
+            std::string line = idx.substr(at, e - at);
+            at = e + 1;
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+            if (!line.empty() && (line.find('/') != std::string::npos || line.find("..") != std::string::npos))
+                left += line + "\n";
+        }
+    }
+    savepaths::writeFileAtomic(dir + "index.txt", left);
     if (done) save(nullptr);
     return done;
 }

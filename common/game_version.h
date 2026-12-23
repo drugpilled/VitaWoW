@@ -103,6 +103,19 @@ struct Found {
                                    // an error only when nothing usable remains
     bool folderUnreadable = false; // classic/map0.w3dp or wrath/map0.w3dp exists but unreadable
     Slot unreadableSlot = Slot::None;
+    // Every copy that did not win its version, so startup can name it instead of silently
+    // shadowing it: a second classic/wrath copy, a second unknown tag, a second unreadable
+    // folder pack. (Root+classic/ classic is classicShadowed above, the documented case;
+    // these cover wrath in classic/+wrath/, classic in wrath/ beside another classic, and
+    // duplicates generally.) Capped at the three probe slots.
+    struct Shadow { uint32_t version = 0; Slot slot = Slot::None; Slot winnerSlot = Slot::None; };
+    Shadow shadowed[3];
+    size_t shadowedCount = 0;
+    struct UnknownCopy { uint32_t tag = 0; Slot slot = Slot::None; };
+    UnknownCopy unknowns[3];
+    size_t unknownCount = 0;
+    Slot unreadableSlots[3];       // every present-but-unreadable probe slot, root included
+    size_t unreadableCount = 0;
     bool rootPresent = false;      // a root map pack was there at all (readable or not)
     uint32_t rootTag = 0;          // its game-version tag when readable (legacy reads classic;
                                    // an unknown tag stays raw); 0 when absent or unreadable.
@@ -118,11 +131,23 @@ struct Probe {
     bool readable = true;
 };
 
-// Fold probe results into what is installed. Precedence, plainly: for each version the first
-// copy in probe order wins, and startup probes root, then classic/, then wrath/ — so a legacy
+// Which copy of a version runs first when several are on the card. Classic keeps the
+// documented legacy rule (root wins over classic/, so existing installs behave exactly as
+// before; a copy misplaced in wrath/ is last). Wrath has no legacy root install to
+// protect, so its canonical folder wins over a copy in classic/ or loose in the root —
+// first-probe-wins there would run whichever folder happened to be probed first.
+inline int slotRank(uint32_t version, Slot slot) {
+    if (version == W3D_GAME_WRATH)
+        return slot == Slot::WrathFolder ? 0 : slot == Slot::Root ? 1 : slot == Slot::ClassicFolder ? 2 : 3;
+    return slot == Slot::Root ? 0 : slot == Slot::ClassicFolder ? 1 : slot == Slot::WrathFolder ? 2 : 3;
+}
+
+// Fold probe results into what is installed. Precedence, plainly: each version's canonical
+// copy wins (slotRank above; startup probes root, then classic/, then wrath/) — so a legacy
 // root classic install keeps running exactly as before even if a classic/ copy also exists
-// (delete the root packs to switch to the foldered copy), and foldered classic/ + wrath/ with
-// no root data is the both-versions install the picker chooses between.
+// (delete the root packs to switch to the foldered copy), Wrath in wrath/ wins over a copy
+// in classic/, and foldered classic/ + wrath/ with no root data is the both-versions
+// install the picker chooses between. Every losing copy is recorded in shadowed[].
 inline Found resolveProbes(const Probe* probes, size_t count) {
     Found found;
     bool classicInRoot = false, classicInFolder = false;
@@ -133,6 +158,7 @@ inline Found resolveProbes(const Probe* probes, size_t count) {
             if (probes[i].readable) found.rootTag = probes[i].tag;
         }
         if (!probes[i].readable) {
+            if (found.unreadableCount < 3) found.unreadableSlots[found.unreadableCount++] = probes[i].slot;
             if (probes[i].slot == Slot::Root) found.rootUnreadable = true;
             else if (!found.folderUnreadable) {
                 found.folderUnreadable = true;
@@ -141,24 +167,79 @@ inline Found resolveProbes(const Probe* probes, size_t count) {
             continue;
         }
         const uint32_t v = probes[i].tag;
-        if (v == W3D_GAME_CLASSIC) {
-            if (probes[i].slot == Slot::Root) classicInRoot = true;
-            if (probes[i].slot == Slot::ClassicFolder) classicInFolder = true;
-            if (!found.classic) {
-                found.classic = true;
-                found.classicSlot = probes[i].slot;
+        if (v == W3D_GAME_CLASSIC || v == W3D_GAME_WRATH) {
+            if (v == W3D_GAME_CLASSIC) {
+                if (probes[i].slot == Slot::Root) classicInRoot = true;
+                if (probes[i].slot == Slot::ClassicFolder) classicInFolder = true;
             }
-        } else if (v == W3D_GAME_WRATH && !found.wrath) {
-            found.wrath = true;
-            found.wrathSlot = probes[i].slot;
-        } else if (!w3d_game_version_known(v) && !found.unknown) {
-            found.unknown = true;
-            found.unknownTag = v;
-            found.unknownSlot = probes[i].slot;
+            bool& have = v == W3D_GAME_CLASSIC ? found.classic : found.wrath;
+            Slot& winner = v == W3D_GAME_CLASSIC ? found.classicSlot : found.wrathSlot;
+            if (!have) {
+                have = true;
+                winner = probes[i].slot;
+            } else {
+                // A duplicate copy of a version already found: the canonical copy wins
+                // (slotRank), the other is recorded — never silently shadowed.
+                Slot loser = probes[i].slot;
+                if (slotRank(v, probes[i].slot) < slotRank(v, winner)) {
+                    loser = winner;
+                    winner = probes[i].slot;
+                }
+                if (found.shadowedCount < 3)
+                    found.shadowed[found.shadowedCount++] = {v, loser, winner};
+            }
+        } else if (!w3d_game_version_known(v)) {
+            if (found.unknownCount < 3) found.unknowns[found.unknownCount++] = {v, probes[i].slot};
+            if (!found.unknown) {
+                found.unknown = true;
+                found.unknownTag = v;
+                found.unknownSlot = probes[i].slot;
+            }
         }
     }
     found.classicShadowed = classicInRoot && classicInFolder;
     return found;
+}
+
+// The preference file's first token, exactly "classic" or "wrath" (case-sensitive).
+// A UTF-8 BOM and a UTF-16 file (what Notepad writes) are read as the word they hold;
+// anything else non-empty — wrong case, garbage — is reported as unrecognised so startup
+// can name the file instead of silently defaulting. Returns the version, or 0 with
+// *unrecognised set when the file held something that is not a version word. An empty
+// file is unrecognised too (it holds no choice); no file at all is the caller's case.
+inline uint32_t parsePreference(const char* data, size_t size, bool* unrecognised) {
+    if (unrecognised) *unrecognised = false;
+    char token[32] = {0};
+    size_t n = 0;
+    auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
+    if (size >= 2 && (((unsigned char)data[0] == 0xFF && (unsigned char)data[1] == 0xFE) ||
+                      ((unsigned char)data[0] == 0xFE && (unsigned char)data[1] == 0xFF))) {
+        const bool littleEndian = (unsigned char)data[0] == 0xFF;
+        for (size_t i = 2; i + 1 < size && n + 1 < sizeof token; i += 2) {
+            const unsigned char lo = (unsigned char)data[littleEndian ? i : i + 1];
+            const unsigned char hi = (unsigned char)data[littleEndian ? i + 1 : i];
+            if (hi != 0) break;   // not an ASCII word: unrecognised below
+            const char c = (char)lo;
+            if (!n && blank(c)) continue;
+            if (blank(c)) break;
+            token[n++] = c;
+        }
+    } else {
+        size_t i = 0;
+        if (size >= 3 && (unsigned char)data[0] == 0xEF && (unsigned char)data[1] == 0xBB &&
+            (unsigned char)data[2] == 0xBF)
+            i = 3;   // UTF-8 BOM
+        while (i < size && blank(data[i])) ++i;
+        while (i < size && !blank(data[i]) && data[i] && n + 1 < sizeof token) token[n++] = data[i++];
+        // A token cut short by the buffer, or one holding NULs (UTF-16 without a BOM),
+        // is not the exact word: leave it unrecognised rather than guessing.
+        if (i < size && !blank(data[i]) && data[i]) n = 0;
+    }
+    token[n] = 0;
+    if (!strcmp(token, "classic")) return W3D_GAME_CLASSIC;
+    if (!strcmp(token, "wrath")) return W3D_GAME_WRATH;
+    if (unrecognised) *unrecognised = true;
+    return 0;
 }
 
 // Pick which version to run. A saved preference (saves/game_version.txt: exactly "classic" or
@@ -239,14 +320,16 @@ inline CandidateOrder orderCandidates(const Probe* probes, size_t count, const c
     if (!order.choice.version) return order;
     auto supported = [&](uint32_t id) { return id == W3D_GAME_CLASSIC ? classicSupported : wrathSupported; };
     for (int pass = 0; pass < 2; ++pass)
-        for (size_t i = 0; i < count && order.count < 8; ++i) {
-            if (!probes[i].present || !probes[i].readable) continue;
-            const uint32_t v = probes[i].tag;
-            if (v != W3D_GAME_CLASSIC && v != W3D_GAME_WRATH) continue;
-            const bool chosenVersion = v == order.choice.version;
-            if (pass == 0 ? !chosenVersion : (chosenVersion || !supported(v))) continue;
-            order.candidates[order.count++] = {v, probes[i].slot, i};
-        }
+        for (int rank = 0; rank < 4; ++rank)
+            for (size_t i = 0; i < count && order.count < 8; ++i) {
+                if (!probes[i].present || !probes[i].readable) continue;
+                const uint32_t v = probes[i].tag;
+                if (v != W3D_GAME_CLASSIC && v != W3D_GAME_WRATH) continue;
+                if (slotRank(v, probes[i].slot) != rank) continue;
+                const bool chosenVersion = v == order.choice.version;
+                if (pass == 0 ? !chosenVersion : (chosenVersion || !supported(v))) continue;
+                order.candidates[order.count++] = {v, probes[i].slot, i};
+            }
     return order;
 }
 inline CandidateOrder orderCandidates(const Probe* probes, size_t count, const char* preference) {

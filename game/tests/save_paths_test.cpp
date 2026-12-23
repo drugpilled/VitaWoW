@@ -276,6 +276,106 @@ int main() {
         setChosenVersion("classic");
     }
 
+
+    // Hardening: atomic writes, empty-destination adoption, shadow reporting, export
+    // index safety, side-file types, transport cache migration.
+    {
+        const std::string r2 = "save_paths_harden_tmp";
+        mkdir(r2.c_str(), 0777);
+        mkdir((r2 + "/saves").c_str(), 0777);
+        mkdir((r2 + "/saves/classic").c_str(), 0777);
+        mkdir((r2 + "/saves/classic/export").c_str(), 0777);
+        mkdir((r2 + "/export").c_str(), 0777);
+        mkdir((r2 + "/classic").c_str(), 0777);
+        for (const char* pth : {"/saves/classic/login.cfg", "/saves/login.cfg", "/saves/classic/profile.w3d",
+                                "/saves/profile.w3d", "/saves/transport_cache.txt",
+                                "/saves/classic/transport_cache.txt", "/transport_cache.txt",
+                                "/export/index.txt", "/export/A.wchar", "/export/B.wchar",
+                                "/saves/classic/export/index.txt", "/saves/classic/export/A.wchar",
+                                "/saves/classic/export/B.wchar", "/atomic.txt", "/atomic.txt.tmp",
+                                "/atomic.txt.old", "/classic/ui.w3dp", "/classic/sound"})
+            remove((r2 + pth).c_str());
+        rmdir((r2 + "/classic/ui.w3dp").c_str());
+        rmdir((r2 + "/classic/sound").c_str());
+
+        // Atomic write: replaces whole, checked, leaves no temp; recovery restores .old.
+        check(writeFileAtomic(r2 + "/atomic.txt", "one\n"), "atomic write creates");
+        check(writeFileAtomic(r2 + "/atomic.txt", "two\n"), "atomic write replaces");
+        check(readFile(r2 + "/atomic.txt") == "two\n" && !fileExists(r2 + "/atomic.txt.tmp"),
+              "atomic write content, no temp left");
+        check(writeFile(r2 + "/atomic.txt.old", "old\n"), "stepped-aside fixture");
+        check(writeFile(r2 + "/atomic.txt", ""), "empty shell fixture");
+        recoverAtomicWrite(r2 + "/atomic.txt");
+        check(readFile(r2 + "/atomic.txt") == "old\n", "recovery restores stepped-aside file");
+        check(!writeFileAtomic(r2 + "/classic", "x"), "atomic write refuses a folder");
+
+        // Empty destination does not shadow a good legacy file.
+        check(writeFile(r2 + "/saves/classic/login.cfg", ""), "empty login fixture");
+        check(writeFile(r2 + "/saves/login.cfg", "server=good\n"), "flat login fixture");
+        check(migrateSaveFile(r2 + "/saves/classic/login.cfg", r2 + "/saves/login.cfg"),
+              "empty destination adopts legacy");
+        check(readFile(r2 + "/saves/classic/login.cfg") == "server=good\n", "adopted login content");
+        // Differing destination shadows, but is reported.
+        const size_t problemsBefore = migrationProblems().size();
+        check(writeFile(r2 + "/saves/classic/profile.w3d", "NEW"), "dest profile fixture");
+        check(writeFile(r2 + "/saves/profile.w3d", "OLDER-BUT-DIFFERENT"), "flat profile fixture");
+        check(!migrateSaveFile(r2 + "/saves/classic/profile.w3d", r2 + "/saves/profile.w3d"),
+              "differing destination wins");
+        check(migrationProblems().size() > problemsBefore, "shadowed legacy reported");
+        check(readFile(r2 + "/saves/profile.w3d") == "OLDER-BUT-DIFFERENT", "shadowed legacy kept");
+
+        // Transport cache: flat saves/ and root both adopt into saves/classic/.
+        check(writeFile(r2 + "/saves/transport_cache.txt", "S 1\n"), "flat transport fixture");
+        migrateKnownSaveFiles(r2);
+        check(readFile(r2 + "/saves/classic/transport_cache.txt") == "S 1\n",
+              "flat transport cache adopted");
+        remove((r2 + "/saves/classic/transport_cache.txt").c_str());
+        check(writeFile(r2 + "/transport_cache.txt", "S 2\n"), "root transport fixture");
+        migrateKnownSaveFiles(r2);
+        check(readFile(r2 + "/saves/classic/transport_cache.txt") == "S 2\n",
+              "root transport cache adopted");
+
+        // Export index: a listed file blocked by a different destination keeps the
+        // legacy index (and file) for a retry; identical destination settles.
+        check(writeFile(r2 + "/saves/classic/export/index.txt", "A.wchar\n"), "dest index fixture");
+        check(writeFile(r2 + "/saves/classic/export/A.wchar", "DEST"), "dest export fixture");
+        check(writeFile(r2 + "/export/index.txt", "A.wchar\nB.wchar\n"), "legacy index fixture");
+        check(writeFile(r2 + "/export/A.wchar", "NEWER-LEGACY"), "blocked export fixture");
+        check(writeFile(r2 + "/export/B.wchar", "B"), "moving export fixture");
+        migrateExportFolder(r2 + "/saves/classic/export", r2 + "/export");
+        check(fileExists(r2 + "/export/index.txt"), "blocked export keeps legacy index");
+        check(readFile(r2 + "/export/A.wchar") == "NEWER-LEGACY", "blocked export kept");
+        check(readFile(r2 + "/saves/classic/export/B.wchar") == "B", "unblocked export moved");
+        check(writeFile(r2 + "/export/A.wchar", "DEST"), "identical export fixture");
+        migrateExportFolder(r2 + "/saves/classic/export", r2 + "/export");
+        check(!fileExists(r2 + "/export/index.txt"), "identical export settles, index retired");
+        // Invalid index lines are counted and keep the legacy index.
+        size_t dropped = 0;
+        check(exportIndexEntries("A.wchar\n../evil.wchar\nsub/B.wchar\n", &dropped).size() == 1 &&
+              dropped == 2, "invalid index lines counted");
+        check(writeFile(r2 + "/export/index.txt", "../evil.wchar\n"), "invalid legacy index fixture");
+        migrateExportFolder(r2 + "/saves/classic/export", r2 + "/export");
+        check(fileExists(r2 + "/export/index.txt"), "invalid line keeps legacy index");
+        remove((r2 + "/export/index.txt").c_str());
+
+        // Side-file types: a folder where ui.w3dp belongs and a file where sound/
+        // belongs are plain problems, not silent degradation.
+        mkdir((r2 + "/classic/ui.w3dp").c_str(), 0777);
+        check(writeFile(r2 + "/classic/sound", "not a folder"), "sound-as-file fixture");
+        const auto typeProblems = datapaths::validateSideFiles(r2 + "/classic", "classic", "", r2);
+        bool uiType = false, soundType = false;
+        for (const auto& pr : typeProblems) {
+            uiType |= pr.file == "ui.w3dp" && pr.wrongType;
+            soundType |= pr.file == "sound" && pr.wrongType;
+        }
+        check(uiType, "ui.w3dp folder named as wrong type");
+        check(soundType, "sound file named as wrong type");
+        rmdir((r2 + "/classic/ui.w3dp").c_str());
+        remove((r2 + "/classic/sound").c_str());
+        datapaths::setChosenData(kDataRoot, "classic", "");
+        setChosenVersion("classic");
+    }
+
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;
 }

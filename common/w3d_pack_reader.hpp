@@ -1,12 +1,20 @@
 #pragma once
 #include "w3d_format.h"
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
-inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info, char* err, size_t errLen) {
-    FILE* f = fopen(p, "rb");
-    if (!f) { snprintf(err, errLen, "cannot open %s", p); return false; }
-    W3dPackHeader h;
+// A data revision is a small per-version counter (classic is at 24, Wrath at 1). Anything
+// wildly beyond that is not a newer conversion, it is a corrupt or hand-edited PINF — and
+// trusting it would suppress the reconvert notice forever (a revision of 0xFFFFFFFF reads
+// as "newer than required" on every future build). Bound it generously and refuse beyond.
+constexpr uint32_t W3D_MAX_SANE_DATA_REVISION = 10000u;
+inline bool w3dRevisionSane(uint32_t revision) { return revision <= W3D_MAX_SANE_DATA_REVISION; }
+
+// Header + index bounds shared by the full read and the streaming probe: the entry count
+// is capped by the file's own size before anything is allocated from it, so a header
+// claiming two million entries in a small file is refused, not allocated.
+inline bool readPackHeader(FILE* f, const char* p, W3dPackHeader& h, char* err, size_t errLen) {
     bool ok = fread(&h, 1, sizeof h, f) == sizeof h && h.magic == W3DP_MAGIC;
     if (!ok) snprintf(err, errLen, "%s: not a W3DP pack", p);
     else if (h.version != W3DP_VERSION) {
@@ -21,17 +29,51 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
         const uint64_t indexEnd = uint64_t(h.indexOffset) + uint64_t(h.entryCount) * sizeof(W3dEntry);
         constexpr uint32_t maxEntries = 2000000; // 32 MB of index alone; beyond Vita's practical budget
         ok = length >= 0 && h.indexOffset >= sizeof(W3dPackHeader) &&
-             h.entryCount <= maxEntries && indexEnd <= uint64_t(length);
+             h.entryCount <= maxEntries && indexEnd <= uint64_t(length) &&
+             uint64_t(h.entryCount) <= (uint64_t(length) - h.indexOffset) / sizeof(W3dEntry);
+        if (!ok) snprintf(err, errLen, "%s: bad pack index or entry range", p);
+    }
+    return ok;
+}
+
+inline bool packEntryRangeOk(const W3dPackHeader& h, const W3dEntry& e) {
+    return e.offset >= sizeof(W3dPackHeader) && uint64_t(e.offset) + e.size <= h.indexOffset &&
+           !((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION ||
+              e.type == W3D_ENTRY_LIQUID) && e.id >= 4096);
+}
+
+// The PINF itself, once read: kind in range, revision sane. An update overlay must also
+// name a real base revision it applies from (reserved[0] >= 1, below the revision it
+// brings): reserved[0] == 0 would lay it over any base, however old.
+inline bool packInfoSane(const W3dPackInfo& info) {
+    if (info.kind > W3D_PACK_UPDATE || !w3dRevisionSane(info.dataRevision)) return false;
+    if (info.kind == W3D_PACK_UPDATE &&
+        (info.reserved[0] == 0 || info.reserved[0] >= info.dataRevision ||
+         !w3dRevisionSane(info.reserved[0])))
+        return false;
+    return true;
+}
+
+inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info, char* err, size_t errLen) {
+    FILE* f = fopen(p, "rb");
+    if (!f) { snprintf(err, errLen, "cannot open %s", p); return false; }
+    W3dPackHeader h;
+    bool ok = readPackHeader(f, p, h, err, errLen);
+    if (ok) {
+        out.resize(h.entryCount);
+        ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
+        if (ok) for (const auto& e : out)
+            if (!packEntryRangeOk(h, e)) { ok = false; break; }
         if (ok) {
-            out.resize(h.entryCount);
-            ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
-        }
-        if (ok) for (const auto& e : out) {
-            if (e.offset < sizeof(W3dPackHeader) || uint64_t(e.offset) + e.size > h.indexOffset ||
-                ((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION || e.type == W3D_ENTRY_LIQUID) && e.id >= 4096)) {
-                ok = false;
-                break;
-            }
+            // The writer refuses a second entry under one (type, id), so a duplicate in the
+            // file is corruption or a hand edit. First-wins would silently pick one of two
+            // different blobs; refuse plainly instead (PINF included: one pack, one PINF).
+            std::vector<uint64_t> keys;
+            keys.reserve(out.size());
+            for (const auto& e : out) keys.push_back((uint64_t(e.type) << 32) | e.id);
+            std::sort(keys.begin(), keys.end());
+            for (size_t i = 1; i < keys.size(); ++i)
+                if (keys[i] == keys[i - 1]) { ok = false; break; }
         }
         if (!ok) { out.clear(); snprintf(err, errLen, "%s: bad pack index or entry range", p); }
     }
@@ -42,13 +84,44 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
             if (e.type == W3D_ENTRY_PACKINFO) {
                 if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
                     fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
-                    info->kind > W3D_PACK_UPDATE) {
+                    !packInfoSane(*info)) {
                     snprintf(err, errLen, "%s: malformed PINF metadata", p);
                     ok = false;
                     break;
                 }
                 seenInfo = true;
             }
+    fclose(f);
+    return ok;
+}
+
+// Startup probing only needs the PINF (which game, which revision): stream the index one
+// entry at a time instead of allocating it whole, so probing a pack whose header claims
+// two million entries costs no 32 MB allocation. Entry ranges and a duplicate PINF are
+// still refused; duplicate ordinary entries are caught by the full open that follows.
+inline bool readPackInfo(const char* p, W3dPackInfo* info, char* err, size_t errLen) {
+    FILE* f = fopen(p, "rb");
+    if (!f) { snprintf(err, errLen, "cannot open %s", p); return false; }
+    W3dPackHeader h;
+    bool ok = readPackHeader(f, p, h, err, errLen);
+    *info = W3dPackInfo{};
+    bool seenInfo = false;
+    if (ok && fseek(f, h.indexOffset, SEEK_SET) != 0) ok = false;
+    for (uint32_t i = 0; ok && i < h.entryCount; ++i) {
+        W3dEntry e;
+        if (fread(&e, sizeof e, 1, f) != 1 || !packEntryRangeOk(h, e)) { ok = false; break; }
+        if (e.type != W3D_ENTRY_PACKINFO) continue;
+        const long next = ftell(f);
+        if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
+            fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
+            !packInfoSane(*info) || next < 0 || fseek(f, next, SEEK_SET) != 0) {
+            snprintf(err, errLen, "%s: malformed PINF metadata", p);
+            fclose(f);
+            return false;
+        }
+        seenInfo = true;
+    }
+    if (!ok) snprintf(err, errLen, "%s: bad pack index or entry range", p);
     fclose(f);
     return ok;
 }
@@ -63,12 +136,17 @@ inline bool w3dMatchingPool(const W3dPackInfo& map, const W3dPackInfo& pool) {
 }
 
 // A small-reconvert update overlay (commonu.w3dp / map<ID>u.w3dp) applies on top of a base conversion when the
-// base is at least the revision the overlay was made from (reserved[0]) and no newer than the overlay itself.
+// base is at least the revision the overlay was made from (reserved[0]) and older than the overlay itself.
 // That is what lets a player update one data category without reconverting everything, while a player several
 // revisions behind still gets the "please reconvert" notice instead of silently skipping the revisions between.
+// Strictly older: a base already at the overlay's revision is a full reconvert that left the overlay behind,
+// and re-applying it would lay the older category data back over the fresh conversion. reserved[0] must be a
+// real revision (never 0, which would apply over any base), and both revisions must be sane (above).
 inline bool w3dUpdateApplies(uint32_t baseRevision, const W3dPackInfo& update) {
-    return update.kind == W3D_PACK_UPDATE && baseRevision >= update.reserved[0] &&
-           update.dataRevision >= baseRevision;
+    return update.kind == W3D_PACK_UPDATE && w3dRevisionSane(baseRevision) &&
+           w3dRevisionSane(update.dataRevision) && update.reserved[0] >= 1 &&
+           update.reserved[0] < update.dataRevision && baseRevision >= update.reserved[0] &&
+           update.dataRevision > baseRevision;
 }
 // As above, and the overlay must belong to the same game version as the base conversion:
 // revision numbers are per-version, so a wrath overlay's "revision 2" must never lay over
@@ -79,4 +157,12 @@ inline bool w3dUpdateApplies(uint32_t baseRevision, uint32_t baseGameVersion, co
 // The revision the client counts as installed once an applicable overlay is laid over the base conversion.
 inline uint32_t w3dEffectiveRevision(uint32_t baseRevision, const W3dPackInfo& update) {
     return w3dUpdateApplies(baseRevision, update) ? update.dataRevision : baseRevision;
+}
+// An overlay's buildId: the update scripts write 0 (unbound — made from game data, not from
+// the player's own conversion, so it cannot name their build), and that must keep working
+// (revision 23 base + revision 24 overlay). A non-zero buildId is a claim to belong to one
+// conversion, and then it must be this one; anything else is another conversion's overlay
+// left in the folder and must not replace entries here.
+inline bool w3dUpdateBuildOk(uint32_t baseBuildId, const W3dPackInfo& update) {
+    return update.buildId == 0 || update.buildId == baseBuildId;
 }

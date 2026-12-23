@@ -73,8 +73,9 @@ ux0:data/wowvita/
   Nobody is forced to move anything to keep playing.
 - At startup the client probes `map0.w3dp` in the root, then `classic/`, then `wrath/`, reads
   each pack's tag, and picks a version: a saved preference (`saves/game_version.txt`; the first
-  whitespace-separated token, exactly `classic` or `wrath`, case-sensitive — anything else is
-  ignored) wins when that version's data is present **and this build can run it**. Otherwise
+  whitespace-separated token, exactly `classic` or `wrath`, case-sensitive — a UTF-8 BOM or a
+  UTF-16 file is read as the word it holds, anything else is ignored **with a login-screen
+  notice naming the file**) wins when that version's data is present **and this build can run it**. Otherwise
   classic when present, else Wrath. **Only one version's data present: that one runs
   automatically**, whatever a stale preference says. A preference this build cannot honour
   (data absent, present but unsupported — e.g. Wrath saved, then a downgrade — or present but
@@ -82,8 +83,11 @@ ux0:data/wowvita/
   trapping the player on an error screen. **Precedence when both root and `classic/` classic
   exist: the root copy wins**, so an existing install behaves exactly as before even if a
   foldered copy also exists — and startup says so on the login screen instead of shadowing
-  silently; delete the root packs to switch to the foldered copy. With no root data,
-  `classic/` + `wrath/` is the both-versions install.
+  silently; delete the root packs to switch to the foldered copy. Duplicate copies generally
+  are never silent: Wrath's canonical `wrath/` copy wins over one in `classic/` or loose in
+  the root, every losing copy (and every second unknown-tagged or unreadable copy) is named
+  in a notice, and a Wrath copy this build cannot run yet gets a notice saying why its picker
+  button is disabled. With no root data, `classic/` + `wrath/` is the both-versions install.
 - **Broken data does not brick startup while usable data is on the card.** Candidates are
   tried in order — every readable copy of the chosen version first (so a broken loose root
   classic falls back to the `classic/` copy before switching versions), then the other
@@ -118,7 +122,9 @@ ux0:data/wowvita/
   borrowed across versions.** A known side file missing from the chosen folder but present in
   the root or the other version's folder is an error naming the file and both folders —
   borrowing it would mask exactly the missing or misplaced file that needs fixing, and most
-  side files carry no version tag to prove they belong to the running version. At startup
+  side files carry no version tag to prove they belong to the running version. A side file
+  present but the wrong kind of thing — a folder where `ui.w3dp` belongs, a plain file where
+  the `sound/` folder belongs — is the same plain error, not silent degradation. At startup
   that error steps over to the other usable version when there is one (with a notice), and
   otherwise stops startup plainly. A file absent everywhere is not this error: several tables
   are optional and their absence already shows at their use site. The one allowed borrow is
@@ -176,7 +182,7 @@ ux0:data/wowvita/
 | Both, `classic/` + `wrath/` | Both selectable in the picker (subject to build support); preference file persists the choice, default classic. |
 | Root classic + `classic/` classic | The root copy wins (existing behaviour) and startup says so; delete the root packs to use the foldered copy. If the root copy is broken, the `classic/` copy runs instead, with a notice. |
 | Mixed in one folder (classic map + Wrath pool, applicable wrong-version update overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". If the other version's data is present and usable, it runs instead and the refusal is the login-screen notice; alone, it is the fail screen. A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
-| Wrong-version extras overlay (`commonx.w3dp`/`map<ID>x.w3dp`) | Ignored and logged, like a stale overlay: extras only add entries the pack lacks, so ignoring loses grass/skies while refusing would brick startup over a leftover file. |
+| Wrong-version extras overlay (`commonx.w3dp`/`map<ID>x.w3dp`) | Ignored and named in a login-screen notice, like a stale overlay: extras only add entries the pack lacks, so ignoring loses grass/skies while refusing would brick startup over a leftover file. A corrupt update/extras overlay is ignored the same way, named, never silently skipped. An update overlay applies only over a strictly older base at or past its from-revision (a stale equal-revision overlay left by a full reconvert does not re-apply), with sane revision numbers; the update scripts' unbound overlay (buildId 0) still applies, one bound to another conversion does not. Pool parts must be the set they claim (part number, agreed part count, no extra part), a map pack's PINF must name the map its filename claims, and duplicate entries in a pack refuse plainly. |
 | Unknown future tag, alone | Refused, naming the tag number. |
 | Unknown future tag beside usable classic | Classic runs; the unknown data is ignored with a login-screen notice naming its folder and tag. |
 | Corrupt/unreadable root `map0.w3dp` | Beside usable foldered (or test) data: that data runs, with a notice naming the broken root pack. Alone: plain error naming the file. Never a silent fall-through. |

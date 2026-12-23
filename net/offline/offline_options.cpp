@@ -176,25 +176,26 @@ bool realmLoad(const char* path) {
 bool realmSave(const char* path) {
     const std::string def = savepaths::versionFile("offline_realm.conf");
     if (!path) { savepaths::ensureVersionSaveDir(); path = def.c_str(); }
-    FILE* f = std::fopen(path, "wb");
-    if (!f) return false;
-    std::fputs("# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"
-               "# Switches: 1 on, 0 off. Beneficial XP and drop rates: maximum 2 (1 = stock vMaNGOS).\n\n", f);
-    std::fprintf(f, "# Old realm-wide companion AutoGear switch: now each companion's own setting; kept only to carry it over from an older save.\n"
-                    "Companion.AutoGear = %d\n\n", g_legacyCompanionAutoGear ? 1 : 0);
+    std::string text =
+        "# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"
+        "# Switches: 1 on, 0 off. Beneficial XP and drop rates: maximum 2 (1 = stock vMaNGOS).\n\n";
+    text += "# Old realm-wide companion AutoGear switch: now each companion's own setting; kept only to carry it over from an older save.\n"
+            "Companion.AutoGear = " + std::to_string(g_legacyCompanionAutoGear ? 1 : 0) + "\n\n";
     int n = 0;
     Opt* t = table(n);
+    char line[512];
     for (int i = 0; i < n; ++i) {
-        std::fprintf(f, "# %s\n", t[i].help);
-        if (t[i].b) std::fprintf(f, "%s = %d\n\n", t[i].key, *t[i].b ? 1 : 0);
+        snprintf(line, sizeof line, "# %s\n", t[i].help);
+        text += line;
+        if (t[i].b) snprintf(line, sizeof line, "%s = %d\n\n", t[i].key, *t[i].b ? 1 : 0);
         else {
             const bool rate = t[i].choices == kRates || t[i].choices == kRest;
             const float value = *t[i].f;
-            std::fprintf(f, "%s = %g\n\n", t[i].key, (double)(rate && value > 2.0f ? 2.0f : value));
+            snprintf(line, sizeof line, "%s = %g\n\n", t[i].key, (double)(rate && value > 2.0f ? 2.0f : value));
         }
+        text += line;
     }
-    std::fclose(f);
-    return true;
+    return savepaths::writeFileAtomic(path, text);
 }
 
 }  // namespace offline

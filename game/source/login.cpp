@@ -57,8 +57,9 @@ void LoginFlow::init() {
     savepaths::migrateKnownSaveFiles();   // old scattered saves/settings into saves/ before anything reads them
     remove(kOfflineTracePath);
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
-    FILE* f = fopen(cfgPath().c_str(), "r");
-    if (f) {
+    savepaths::recoverAtomicWrite(cfgPath());
+    auto readConfig = [&](FILE* f) {
+        bool any = false;
         char line[256];
         while (fgets(line, sizeof line, f)) {
             std::string s(line);
@@ -66,15 +67,30 @@ void LoginFlow::init() {
             size_t eq = s.find('=');
             if (eq == std::string::npos) continue;
             std::string k = s.substr(0, eq), v = s.substr(eq + 1);
-            if (k == "server") server_ = v;
-            else if (k == "account") account_ = v;
+            if (k == "server") { server_ = v; any = true; }
+            else if (k == "account") { account_ = v; any = true; }
             else if (k == "protocol") protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
             else if (k == "client") turtle_ = v == "turtle";   // 6.58
             else if (k == "log") logOn_ = atoi(v.c_str()) != 0;
-            else if (k == "realm") lastRealm_ = v;
-            else if (k == "character") lastChar_ = v;
+            else if (k == "realm") { lastRealm_ = v; any = true; }
+            else if (k == "character") { lastChar_ = v; any = true; }
         }
         fclose(f);
+        return any;
+    };
+    bool haveConfig = false;
+    if (FILE* f = fopen(cfgPath().c_str(), "r")) haveConfig = readConfig(f);
+    if (!haveConfig && savepaths::runningClassic()) {
+        // The destination is missing, empty or corrupt while a legacy login.cfg still
+        // holds the player's server/account: read that instead of defaults, so the first
+        // saveConfig() copies real values across rather than sealing a failed migration
+        // with blanks. Classic only: flat/root files are classic's, never a Wrath run's.
+        FILE* f = fopen(savepaths::saveFile("login.cfg").c_str(), "r");
+        if (!f) f = fopen("sdmc:/3ds/w3dproto/login.cfg", "r");
+        if (f) {
+            perf::event("login.cfg read from its legacy location; migration will retry next start");
+            readConfig(f);
+        }
     }
     texts_.load(gluePath().c_str());   // optional: the game's own texts, clothes of new characters, zone names
     phase_ = Phase::Menu;
@@ -106,12 +122,14 @@ void LoginFlow::showStartupNotice(const std::string& text) {
 
 void LoginFlow::saveConfig() {
     savepaths::ensureVersionSaveDir();
-    FILE* f = fopen(cfgPath().c_str(), "w");
-    if (!f) return;
-    // The password is never stored.
-    fprintf(f, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n", server_.c_str(), account_.c_str(),
-            protocol_, turtle_ ? "turtle" : "vanilla", logOn_ ? 1 : 0, lastRealm_.c_str(), lastChar_.c_str());
-    fclose(f);
+    // The password is never stored. Checked and atomic: a failed write keeps the
+    // previous login.cfg instead of truncating it.
+    char buf[1024];
+    snprintf(buf, sizeof buf, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n",
+             server_.c_str(), account_.c_str(), protocol_, turtle_ ? "turtle" : "vanilla",
+             logOn_ ? 1 : 0, lastRealm_.c_str(), lastChar_.c_str());
+    if (!savepaths::writeFileAtomic(cfgPath(), buf))
+        perf::event("login.cfg could not be written; previous settings kept");
 }
 
 bool LoginFlow::editText(const char* hint, std::string& value, bool password, int maxLen) {
@@ -202,13 +220,11 @@ void LoginFlow::act(GlueAction a) {
                                              : false;
             if (!text || (v != gameVersion_ && !selectable)) break;
             savepaths::ensureSaveDir();
-            FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "w");
-            if (!f) {
+            if (!savepaths::writeFileAtomic(savepaths::saveFile("game_version.txt"),
+                                            std::string(text) + "\n")) {
                 message(tr("Could not save the game version choice.", "Не удалось сохранить выбор версии игры."));
                 break;
             }
-            fprintf(f, "%s\n", text);
-            fclose(f);
             if (v == gameVersion_)
                 message(v == 2 ? tr("Wrath of the Lich King is already running, and will run next time you start the game.",
                                     "Wrath of the Lich King уже запущен и запустится при следующем старте игры.")
@@ -538,11 +554,28 @@ bool LoginFlow::startOffline() {
     };
     offlineTrace("startOffline: setup done");
     if (!offlineSession_.open(err)) {
-        // A corrupt save must not lock the player out: move it aside and start a fresh profile.
+        // A corrupt save must not lock the player out: move it aside (never over an
+        // earlier .corrupt copy — each is kept, numbered) and try again. Before a fresh
+        // profile, a good legacy flat/root save gets its chance: a corrupt destination
+        // must not shadow it forever.
         const std::string first = err;
         const std::string sp = offlineSavePath();   // (Lite: its own file, never the full game's)
-        rename(sp.c_str(), (sp + ".corrupt").c_str());
-        rename((sp + ".bak").c_str(), (sp + ".corrupt.bak").c_str());
+        auto moveAsideUnique = [](const std::string& from, const std::string& base) {
+            if (!savepaths::fileExists(from)) return;
+            std::string to = base;
+            for (int n = 1; savepaths::fileExists(to); ++n) to = base + "." + std::to_string(n);
+            rename(from.c_str(), to.c_str());
+        };
+        moveAsideUnique(sp, sp + ".corrupt");
+        moveAsideUnique(sp + ".bak", sp + ".corrupt.bak");
+        moveAsideUnique(sp + ".tmp", sp + ".corrupt.tmp");
+        if (savepaths::runningClassic()) {
+            const std::string name = sp.substr(sp.rfind('/') + 1);
+            savepaths::migrateSaveFile(sp, savepaths::saveFile(name));
+            savepaths::migrateSaveFile(sp, "sdmc:/3ds/w3dproto/offline/" + name);
+            savepaths::migrateSaveFile(sp + ".bak", savepaths::saveFile(name + ".bak"));
+            savepaths::migrateSaveFile(sp + ".bak", "sdmc:/3ds/w3dproto/offline/" + name + ".bak");
+        }
         if (!offlineSession_.open(err)) {
             offlineTrace("startOffline: open failed %s / %s", first.c_str(), err.c_str());
             message(std::string(tr("Offline profile: ", "Офлайн-профиль: ")) + first + " / " + err);

@@ -472,6 +472,121 @@ int main(int argc, char** argv) {
         check("standalone opens with no running version set", index.open((dir + "/map999.w3dp").c_str(), err, sizeof err));
     }
 
+
+    // Duplicate copies: canonical copy wins, every loser is recorded for a notice;
+    // second unknown/unreadable copies are recorded too, not dropped.
+    {
+        using gamever::Slot;
+        const gamever::Probe wrathDup[] = {{Slot::ClassicFolder, W3D_GAME_WRATH},
+                                           {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::Found f = gamever::resolveProbes(wrathDup, 2);
+        check("wrath duplicate: wrath/ copy wins", f.wrathSlot == Slot::WrathFolder);
+        check("wrath duplicate: classic/ copy recorded shadowed",
+              f.shadowedCount == 1 && f.shadowed[0].slot == Slot::ClassicFolder &&
+              f.shadowed[0].winnerSlot == Slot::WrathFolder);
+        const gamever::CandidateOrder co = gamever::orderCandidates(wrathDup, 2, nullptr, true, true);
+        check("wrath duplicate: candidate order canonical first",
+              co.count == 2 && co.candidates[0].slot == Slot::WrathFolder &&
+              co.candidates[1].slot == Slot::ClassicFolder);
+        const gamever::Probe classicDup[] = {{Slot::WrathFolder, W3D_GAME_CLASSIC},
+                                             {Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                             {Slot::Root, W3D_GAME_CLASSIC}};
+        const gamever::Found cf = gamever::resolveProbes(classicDup, 3);
+        check("classic duplicates: root wins, both losers recorded",
+              cf.classicSlot == Slot::Root && cf.shadowedCount == 2);
+        const gamever::Probe unknowns[] = {{Slot::Root, 99}, {Slot::ClassicFolder, 100},
+                                           {Slot::WrathFolder, W3D_GAME_CLASSIC}};
+        const gamever::Found uf = gamever::resolveProbes(unknowns, 3);
+        check("two unknown copies both recorded",
+              uf.unknownCount == 2 && uf.unknowns[0].tag == 99 && uf.unknowns[1].tag == 100);
+        const gamever::Probe unreadable[] = {{Slot::Root, 0, true, false},
+                                             {Slot::ClassicFolder, 0, true, false},
+                                             {Slot::WrathFolder, W3D_GAME_CLASSIC}};
+        const gamever::Found rf = gamever::resolveProbes(unreadable, 3);
+        check("two unreadable copies both recorded",
+              rf.unreadableCount == 2 && rf.rootUnreadable && rf.folderUnreadable);
+    }
+    // Preference file parsing: exact word, BOM and UTF-16 read as the word they hold,
+    // wrong case / garbage / empty reported unrecognised instead of silently defaulting.
+    {
+        bool bad = false;
+        check("preference classic", gamever::parsePreference("classic\n", 8, &bad) == W3D_GAME_CLASSIC && !bad);
+        check("preference wrath with blanks", gamever::parsePreference("  wrath \n", 9, &bad) == W3D_GAME_WRATH && !bad);
+        check("preference wrong case unrecognised", gamever::parsePreference("Wrath\n", 6, &bad) == 0 && bad);
+        check("preference garbage unrecognised", gamever::parsePreference("banana", 6, &bad) == 0 && bad);
+        check("preference empty unrecognised", gamever::parsePreference("", 0, &bad) == 0 && bad);
+        const char bom[] = "\xEF\xBB\xBFwrath\n";
+        check("preference UTF-8 BOM", gamever::parsePreference(bom, sizeof bom - 1, &bad) == W3D_GAME_WRATH && !bad);
+        const char utf16[] = "\xFF\xFEw\0r\0a\0t\0h\0\r\0\n\0";
+        check("preference UTF-16LE", gamever::parsePreference(utf16, sizeof utf16 - 1, &bad) == W3D_GAME_WRATH && !bad);
+        const char utf16be[] = "\xFE\xFF\0c\0l\0a\0s\0s\0i\0c\0";
+        check("preference UTF-16BE", gamever::parsePreference(utf16be, sizeof utf16be - 1, &bad) == W3D_GAME_CLASSIC && !bad);
+    }
+    // Pool integrity: part/partCount must describe the set on disk, the map pack's PINF
+    // must name the map its filename claims, duplicates and absurd revisions refuse.
+    {
+        PackIndex index;
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        W3dPackInfo pool = info(W3D_PACK_POOL, 24, W3D_GAME_CLASSIC);
+        pool.part = 1; pool.partCount = 2;   // common.w3dp claiming to be part 1
+        writePack(dir + "/common.w3dp", pool, {{W3D_ENTRY_CREATURE, 42, "old"}});
+        check("pool part mismatch refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("pool part message plain", std::strstr(err, "part 1 of 2") != nullptr);
+        pool.part = 0; pool.partCount = 2;
+        writePack(dir + "/common.w3dp", pool, {{W3D_ENTRY_CREATURE, 42, "old"}});
+        pool.part = 1; pool.partCount = 3;   // parts disagree on the count
+        writePack(dir + "/common1.w3dp", pool, {{W3D_ENTRY_CREATURE, 43, "x"}});
+        check("pool partCount disagreement refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        pool.partCount = 2;
+        writePack(dir + "/common1.w3dp", pool, {{W3D_ENTRY_CREATURE, 43, "x"}});
+        check("two-part pool opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err) &&
+              index.find(W3D_ENTRY_CREATURE, 43) != nullptr);
+        writePack(dir + "/common2.w3dp", pool, {{W3D_ENTRY_CREATURE, 44, "y"}});
+        check("extra part beyond count refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        std::remove((dir + "/common1.w3dp").c_str());
+        std::remove((dir + "/common2.w3dp").c_str());
+        // Map pack whose PINF names another map than its filename.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        W3dPackInfo map = info(W3D_PACK_MAP, 24, W3D_GAME_CLASSIC);
+        map.mapId = 1;
+        writePack(dir + "/map0.w3dp", map, {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        check("mapId/filename mismatch refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("mapId message plain", std::strstr(err, "holds map 1") != nullptr);
+        // Duplicate (type, id) entries in one pack: corruption, not first-wins.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        writePack(dir + "/common.w3dp", info(W3D_PACK_POOL, 24, W3D_GAME_CLASSIC),
+                  {{W3D_ENTRY_CREATURE, 42, "old"}, {W3D_ENTRY_CREATURE, 42, "new!"}});
+        check("duplicate entries refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        // Absurd revision: refused, never "newer than required" forever.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 0xFFFFFFFFu);
+        check("huge revision refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        // Corrupt overlay/extras: ignored, but named in warnings, never silent.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        { FILE* f = std::fopen((dir + "/commonu.w3dp").c_str(), "wb"); std::fputs("junk", f); std::fclose(f); }
+        { FILE* f = std::fopen((dir + "/commonx.w3dp").c_str(), "wb"); std::fputs("junk", f); std::fclose(f); }
+        check("corrupt overlays do not brick open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("corrupt update overlay named", index.warnings.find("commonu.w3dp") != std::string::npos);
+        check("corrupt extras named", index.warnings.find("commonx.w3dp") != std::string::npos);
+        std::remove((dir + "/commonu.w3dp").c_str());
+        std::remove((dir + "/commonx.w3dp").c_str());
+        // Exactly ten pool parts still leaves room for both overlays and both extras.
+        writePack(dir + "/map0.w3dp", info(W3D_PACK_MAP, 24, W3D_GAME_CLASSIC),
+                  {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        for (int k = 0; k < 10; ++k) {
+            W3dPackInfo part = info(W3D_PACK_POOL, 24, W3D_GAME_CLASSIC);
+            part.part = (uint16_t)k; part.partCount = 10;
+            writePack(dir + (k ? "/common" + std::to_string(k) + ".w3dp" : "/common.w3dp"), part,
+                      {{W3D_ENTRY_CREATURE, (uint32_t)(42 + k), "old"}});
+        }
+        writePack(dir + "/commonu.w3dp", info(W3D_PACK_UPDATE, 25, W3D_GAME_CLASSIC, 24),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        check("ten-part pool + overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        const W3dEntry* e42 = index.find(W3D_ENTRY_CREATURE, 42);
+        check("overlay applies over ten parts", e42 && e42->size == 4 && index.dataRevision == 25);
+        for (int k = 1; k < 10; ++k) std::remove((dir + "/common" + std::to_string(k) + ".w3dp").c_str());
+        std::remove((dir + "/commonu.w3dp").c_str());
+    }
+
     std::printf("game_version_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

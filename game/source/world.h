@@ -44,7 +44,7 @@ struct PackIndex {
     int minTileX = 99, minTileY = 99, maxTileX = -1, maxTileY = -1;
     // Stage 5.27: a map pack of 'w3dconv --all' takes its assets from the pool next to it (common.w3dp, common1.w3dp
     // ...): the entries of every file in one index, fileOf[i] = the file of entries[i] (files[0] = the map pack).
-    static constexpr int kMaxFiles = 11;   // map + pool parts + extras overlays (x) + update overlays (u)
+    static constexpr int kMaxFiles = 15;   // map + up to 10 pool parts + extras overlays (x) + update overlays (u)
     char files[kMaxFiles][128] = {};
     int fileCount = 0;
     std::vector<uint8_t> fileOf;
@@ -52,6 +52,9 @@ struct PackIndex {
     int poolParts = 0;
     uint32_t dataRevision = 0;
     uint32_t gameVersion = W3D_GAME_CLASSIC;   // W3dGameVersion of the opened set (legacy packs: classic)
+    std::string warnings;   // non-fatal pack trouble found at open (a corrupt update/extras
+                            // overlay ignored, a wrong-version extras file): named for the
+                            // login-screen notice and the log, never silently skipped
     // Revisions are numbered per game version, so the minimum comes from the version's profile.
     bool needsReconversion() const;
     uint32_t minDataRevision() const;

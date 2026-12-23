@@ -73,7 +73,11 @@ void GameSession::noteRewardedQuest(uint32_t id) {
     const std::vector<uint32_t> have = rewardedQuestIds();
     if (std::find(have.begin(), have.end(), id) != have.end()) return;
     savepaths::ensureVersionExportDir();
-    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) { fprintf(f, "%u\n", id); fclose(f); }
+    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) {
+        fprintf(f, "%u\n", id);
+        fflush(f);
+        fclose(f);
+    }
 }
 
 std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeSpellCooldowns(uint32_t nowMs) const {
@@ -94,11 +98,10 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
 void GameSession::saveKnownTaxi() {
     if (!knownTaxiSet || selfName.empty()) return;
     savepaths::ensureVersionExportDir();
-    if (FILE* f = fopen(taxiPath(selfName).c_str(), "wb")) {
-        for (uint32_t m : knownTaxi) fprintf(f, "%u ", m);
-        fprintf(f, "\n");
-        fclose(f);
-    }
+    std::string text;
+    for (uint32_t m : knownTaxi) text += std::to_string(m) + " ";
+    text += "\n";
+    savepaths::writeFileAtomic(taxiPath(selfName), text);
 }
 
 bool GameSession::loadKnownTaxi() {
@@ -232,21 +235,30 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     }
     savepaths::ensureVersionExportDir();
     const std::string file = selfName + ".wchar";
-    FILE* f = fopen((exportDirPath() + "/" + file).c_str(), "wb");
-    if (!f) { addLocal("Export: cannot write the file.", nowMs); return false; }
-    fwrite(t.data(), 1, t.size(), f);
-    fclose(f);
-    // the index the offline character screen reads: add the file once
-    const std::string ip = exportDirPath() + "/index.txt";
-    std::string idx;
-    if (FILE* r = fopen(ip.c_str(), "rb")) {
-        char buf[512];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx.append(buf, n);
-        fclose(r);
+    // Checked and atomic: a failed export never truncates the previous good one, and
+    // success is only reported once the file is actually in place.
+    if (!savepaths::writeFileAtomic(exportDirPath() + "/" + file, t)) {
+        addLocal("Export: cannot write the file.", nowMs);
+        return false;
     }
-    if (idx.find(file + "\n") == std::string::npos) {
-        if (FILE* w = fopen(ip.c_str(), "ab")) { fputs((file + "\n").c_str(), w); fclose(w); }
+    // the index the offline character screen reads: add the file once, as an exact line
+    // (a substring match would treat "Ann.wchar" as listed by "Joann.wchar"), keeping a
+    // missing trailing newline from gluing the new entry onto the last line
+    const std::string ip = exportDirPath() + "/index.txt";
+    savepaths::recoverAtomicWrite(ip);
+    std::string idx;
+    const bool haveIndex = savepaths::readWholeFile(ip, idx);
+    bool listed = false;
+    if (haveIndex)
+        for (const std::string& entry : savepaths::exportIndexEntries(idx)) listed |= entry == file;
+    if (!listed) {
+        std::string next = haveIndex ? idx : "";
+        if (!next.empty() && next.back() != '\n') next += '\n';
+        next += file + "\n";
+        if (!savepaths::writeFileAtomic(ip, next)) {
+            addLocal("Export: the file was written but could not be listed in index.txt.", nowMs);
+            return false;
+        }
     }
     if (outName) *outName = file;
     addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/" +

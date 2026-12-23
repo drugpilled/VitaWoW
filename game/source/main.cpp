@@ -760,8 +760,10 @@ static gamever::Found g_probeFound;    // the map0 probes, for notices/errors (p
 static gamever::Choice g_choice;       // preference + first-choice version (before any fallback)
 static std::string g_rootVersionWord;  // root packs' version: "classic"/"wrath"/"unknown"/"" (none)
 static std::string g_rootUnreadableWhy, g_folderUnreadableWhy, g_rootPoolUnreadableWhy;
+static std::string g_unreadableWhy[3];   // per probe slot (root, classic/, wrath/)
 static std::string g_unreadableTest, g_unreadableTestWhy;
 static uint32_t g_unknownTestTag = 0;
+static bool g_preferenceUnrecognised = false;   // game_version.txt held no usable word
 static bool g_probed = false;
 
 static void addPackNotice(const std::string& line) {
@@ -826,10 +828,9 @@ static std::string probeRootVersionWord(const gamever::Found& found) {
     FILE* present = fopen(pool.c_str(), "rb");
     if (!present) return "";
     fclose(present);
-    std::vector<W3dEntry> entries;
     W3dPackInfo info;
     char e[160] = {0};
-    if (!readPackIndex(pool.c_str(), entries, &info, e, sizeof e)) {
+    if (!readPackInfo(pool.c_str(), &info, e, sizeof e)) {
         g_rootPoolUnreadableWhy = e;
         return "unknown";
     }
@@ -857,10 +858,9 @@ static const char* findPack() {
         FILE* present = fopen(c.path.c_str(), "rb");
         if (!present) continue;   // absent: not this one
         fclose(present);
-        std::vector<W3dEntry> entries;
         W3dPackInfo info;
         char e[160] = {0};
-        const bool readable = readPackIndex(c.path.c_str(), entries, &info, e, sizeof e);
+        const bool readable = readPackInfo(c.path.c_str(), &info, e, sizeof e);
         probes[probeCount] = {c.slot, readable ? w3d_pack_game_version(&info) : 0u, true, readable};
         probePaths[probeCount] = c.path;
         probeErrors[probeCount] = e;
@@ -871,6 +871,7 @@ static const char* findPack() {
     g_versionsFound = found;
     for (size_t i = 0; i < probeCount; ++i) {
         if (probes[i].readable) continue;
+        g_unreadableWhy[(size_t)probes[i].slot - 1] = probeErrors[i];
         if (probes[i].slot == gamever::Slot::Root) g_rootUnreadableWhy = probeErrors[i];
         else if (probes[i].slot == found.unreadableSlot) g_folderUnreadableWhy = probeErrors[i];
     }
@@ -881,21 +882,20 @@ static const char* findPack() {
     // versions: a stale preference for absent, unsupported or broken data falls back to the
     // one usable version, with a notice.
     char preference[32] = {0};
-    if (FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "rb")) {
-        char buf[1024] = {0};
-        const size_t got = fread(buf, 1, sizeof buf - 1, f);
-        buf[got] = 0;
-        const char* p = buf;
-        if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;   // BOM
-        auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
-        while (*p && blank(*p)) ++p;
-        size_t n = 0;
-        while (p[n] && !blank(p[n]) && n + 1 < sizeof preference) {
-            preference[n] = p[n];
-            ++n;
+    {
+        const std::string prefPath = savepaths::saveFile("game_version.txt");
+        savepaths::recoverAtomicWrite(prefPath);
+        std::string text;
+        if (savepaths::pathIsDirectory(prefPath)) {
+            g_preferenceUnrecognised = true;   // a folder where the preference belongs
+        } else if (savepaths::readWholeFile(prefPath, text)) {
+            bool unrecognised = false;
+            const uint32_t v = gamever::parsePreference(text.data(), text.size(), &unrecognised);
+            g_preferenceUnrecognised = unrecognised;
+            if (v) snprintf(preference, sizeof preference, "%s", gamever::preferenceText(v));
+        } else if (savepaths::fileExists(prefPath)) {
+            g_preferenceUnrecognised = true;   // there, but unreadable
         }
-        preference[n] = 0;
-        fclose(f);
     }
     const char* pref = preference[0] ? preference : nullptr;
     const gamever::CandidateOrder order = gamever::orderCandidates(probes, probeCount, pref);
@@ -925,10 +925,9 @@ static const char* findPack() {
         FILE* present = fopen(c.path, "rb");
         if (!present) continue;
         fclose(present);
-        std::vector<W3dEntry> entries;
         W3dPackInfo info;
         char e[160] = {0};
-        if (!readPackIndex(c.path, entries, &info, e, sizeof e)) {
+        if (!readPackInfo(c.path, &info, e, sizeof e)) {
             if (g_unreadableTest.empty()) { g_unreadableTest = c.path; g_unreadableTestWhy = e; }
             continue;
         }
@@ -992,38 +991,47 @@ static const char* findPack() {
 
 // Notices for a startup that did start: what was skipped and why (broken candidates the
 // auto-switch stepped over, unreadable/unknown packs beside usable data), a preference
-// that could not be honoured, and a shadowed classic/ copy. Composed once the running
-// candidate is known, so nothing here claims a skipped copy is the one running.
+// that could not be honoured, duplicate copies, and pack warnings from the open (corrupt
+// overlays ignored). Composed once the running candidate is known, so nothing here claims
+// a skipped copy is the one running.
 static void addStartupNotices(const StartupCandidate& running,
-                              const std::vector<std::string>& failures) {
+                              const std::vector<std::string>& failures,
+                              const std::string& packWarnings) {
     for (const std::string& failure : failures)
         addPackNotice(failure + "\nSo " + describeCandidate(running) + " is running instead.");
+    if (!packWarnings.empty()) addPackNotice(packWarnings);
     const gamever::Found& found = g_probeFound;
-    if (found.rootUnreadable)
-        addPackNotice("The map pack loose in ux0:data/wowvita/ (map0.w3dp) cannot be read (" +
-                      g_rootUnreadableWhy + ") and was ignored. Replace it with a complete "
-                      "conversion or delete it.");
-    if (found.folderUnreadable)
-        addPackNotice(std::string("The map pack in ") + slotFolderName(found.unreadableSlot) +
-                      " cannot be read (corrupt or partly copied?) and was ignored.");
+    for (size_t i = 0; i < found.unreadableCount; ++i) {
+        const gamever::Slot slot = found.unreadableSlots[i];
+        addPackNotice(std::string("The map pack in ") +
+                      (slot == gamever::Slot::Root ? "ux0:data/wowvita/ (map0.w3dp)"
+                                                   : std::string("ux0:data/wowvita/") + slotFolderName(slot)) +
+                      " cannot be read (" + g_unreadableWhy[(size_t)slot - 1] +
+                      ") and was ignored. Replace it with a complete conversion or delete it.");
+    }
     if (!g_rootPoolUnreadableWhy.empty())
         addPackNotice("The pool pack loose in ux0:data/wowvita/ (common.w3dp) cannot be read (" +
                       g_rootPoolUnreadableWhy + ") and was ignored.");
-    if (found.unknown)
-        addPackNotice(std::string("Data in ") + slotFolderName(found.unknownSlot) +
+    for (size_t i = 0; i < found.unknownCount; ++i)
+        addPackNotice(std::string("Data in ") + slotFolderName(found.unknowns[i].slot) +
                       " is from a game version this build does not know (tag " +
-                      std::to_string(found.unknownTag) + ") and was ignored.");
+                      std::to_string(found.unknowns[i].tag) + ") and was ignored.");
     if (g_unknownTestTag)
         addPackNotice("A test pack here is from a game version this build does not know (tag " +
                       std::to_string(g_unknownTestTag) + ") and was ignored.");
     if (!g_unreadableTest.empty())
         addPackNotice("A test pack here (" + displayDataPath(g_unreadableTest) +
                       ") cannot be read and was ignored.");
+    if (g_preferenceUnrecognised)
+        addPackNotice("Your saved game version in ux0:data/wowvita/saves/game_version.txt could not "
+                      "be read (it must hold exactly \"classic\" or \"wrath\"), so it was ignored. "
+                      "Pick a version on the login screen, or edit/delete that file.");
     // A preference for absent/unsupported data: the failure notices above already cover a
     // preferred version that was present but broken, so only add this when it never got
     // as far as being tried.
     bool preferredTried = false;
     for (const StartupCandidate& c : g_candidates) preferredTried |= c.version == g_choice.preferred;
+    bool preferenceNoticeShown = false;
     if (g_choice.preferenceFellBack && running.version != g_choice.preferred && !preferredTried) {
         const gamever::Profile* pref = gamever::profile(g_choice.preferred);
         const gamever::Profile* run = gamever::profile(running.version);
@@ -1034,12 +1042,35 @@ static void addStartupNotices(const StartupCandidate& running,
                       ", so " + run->name + " is running instead. To keep " + run->name +
                       ", pick it on the login screen; or edit/delete "
                       "ux0:data/wowvita/saves/game_version.txt.");
+        preferenceNoticeShown = true;
     }
-    if (found.classicShadowed && running.version == W3D_GAME_CLASSIC &&
-        running.slot == gamever::Slot::Root)
-        addPackNotice("Classic data was found both loose in ux0:data/wowvita/ and in classic/. "
-                      "The loose copy is running and the classic/ copy is ignored; delete the loose "
-                      "packs to use the classic/ copy.");
+    // Wrath data present but not runnable in this build: say why its picker button is
+    // disabled, instead of leaving a greyed-out control with no reason on screen.
+    if (!preferenceNoticeShown && g_versionsFound.wrath && running.version != W3D_GAME_WRATH &&
+        !gamever::profile(W3D_GAME_WRATH)->supportedInBuild)
+        addPackNotice("Wrath of the Lich King data was found, but this build does not include Wrath "
+                      "support yet, so the Wrath button is disabled and Classic is running.");
+    // Duplicate copies of one version: the canonical copy runs (or the fallback that
+    // worked), every other copy is named instead of silently shadowed.
+    for (size_t i = 0; i < found.shadowedCount; ++i) {
+        const gamever::Found::Shadow& sh = found.shadowed[i];
+        const gamever::Profile* prof = gamever::profile(sh.version);
+        if (sh.version == W3D_GAME_CLASSIC && sh.slot == gamever::Slot::ClassicFolder &&
+            running.version == W3D_GAME_CLASSIC && running.slot == gamever::Slot::Root) {
+            addPackNotice("Classic data was found both loose in ux0:data/wowvita/ and in classic/. "
+                          "The loose copy is running and the classic/ copy is ignored; delete the loose "
+                          "packs to use the classic/ copy.");
+            continue;
+        }
+        addPackNotice(std::string(prof ? prof->name : "Unknown-version") + " data was also found in " +
+                      (sh.slot == gamever::Slot::Root ? "ux0:data/wowvita/ (loose)"
+                                                     : std::string("ux0:data/wowvita/") + slotFolderName(sh.slot)) +
+                      " and is ignored while the copy in " +
+                      (sh.winnerSlot == gamever::Slot::Root
+                           ? "ux0:data/wowvita/ (loose)"
+                           : std::string("ux0:data/wowvita/") + slotFolderName(sh.winnerSlot)) +
+                      " is there; delete one copy to use the other.");
+    }
 }
 
 static void writeReport(const Bench* b, float drawDist, const RenderSettings& rs) {
@@ -1320,8 +1351,10 @@ static bool cacheApplied = false, cacheTrusted = true;
 static void loadTransportCache() {
     cacheLines.clear();
     cacheSavedAt = 0;
-    if (savepaths::runningClassic())
+    if (savepaths::runningClassic()) {
+        savepaths::migrateSaveFile(transportCachePath(), savepaths::saveFile("transport_cache.txt"));
         savepaths::migrateSaveFile(transportCachePath(), "sdmc:/3ds/w3dproto/transport_cache.txt");
+    }
     FILE* f = fopen(transportCachePath().c_str(), "rb");
     if (!f) return;
     char line[200];
@@ -1345,12 +1378,15 @@ static void saveTransportCache(w3n::GameSession* g) {
     const auto items = g->objects.transportMemory(g_login.sessionMs());
     if (items.empty()) return;   // a failed login must not wipe what we remember
     savepaths::ensureVersionSaveDir();
-    FILE* f = fopen(transportCachePath().c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "S %u\n", (unsigned)time(nullptr));
-    for (const auto& m : items) fprintf(f, "R %u %u %u %llx\n", (unsigned)m.entry, (unsigned)m.display,
-                                      (unsigned)m.progress, (unsigned long long)m.guid);
-    fclose(f);
+    std::string text = "S " + std::to_string((unsigned)time(nullptr)) + "\n";
+    char line[96];
+    for (const auto& m : items) {
+        snprintf(line, sizeof line, "R %u %u %u %llx\n", (unsigned)m.entry, (unsigned)m.display,
+                 (unsigned)m.progress, (unsigned long long)m.guid);
+        text += line;
+    }
+    if (!savepaths::writeFileAtomic(transportCachePath(), text))
+        perf::event("transport cache could not be written");
 }
 
 // 6.59: game objects whose model is a building (OWMO entries: Turtle WoW's houses, towers, ruins) - their parts (groups and furniture)
@@ -1503,26 +1539,38 @@ int main() {
             // candidate is only reached when no supported version's data is present, so there
             // is nothing to fall back to.
             snprintf(err, sizeof err,
-                     "%s (%s) data found in %s, but this build does not include %s support yet.\n"
+                     "%s (%s) data found in %s, but this build does not include %s support yet.%s\n"
                      "Classic (1.12.1) data runs as before; keep each version in its own folder (classic/ or wrath/).",
                      g_gameProfile->name, g_gameProfile->clientVersion,
-                     displayDataPath(g_packDir).c_str(), g_gameProfile->name);
+                     displayDataPath(g_packDir).c_str(), g_gameProfile->name,
+                     g_choice.preferred == cand.version
+                         ? " Your saved game version (ux0:data/wowvita/saves/game_version.txt) asks for it; "
+                           "with no usable Classic data on the card there is nothing to fall back to."
+                         : "");
             break;
         }
         const std::vector<datapaths::SideFileProblem> sideProblems = datapaths::validateSideFiles();
         if (!sideProblems.empty()) {
             const datapaths::SideFileProblem& first = sideProblems[0];
-            std::string failure = describeCandidate(cand) + " could not be used: side file " +
-                first.file + " is in " + displayDataPath(first.foundIn) + "/ but missing from " +
-                displayDataPath(first.expectedDir) + "/. Each version's side files must stay in "
-                "its own folder; they are never borrowed from the other version.";
+            std::string failure = describeCandidate(cand) + " could not be used: " +
+                (first.wrongType
+                     ? first.file + " in " + displayDataPath(first.foundIn) + "/ is " +
+                           (datapaths::sideFileIsFolder(first.file)
+                                ? "a plain file, but it must be a folder"
+                                : "a folder, but it must be a plain file") +
+                           ". Replace it with the real " + first.file + " from the conversion."
+                     : "side file " + first.file + " is in " + displayDataPath(first.foundIn) +
+                           "/ but missing from " + displayDataPath(first.expectedDir) +
+                           "/. Each version's side files must stay in its own folder; they are "
+                           "never borrowed from the other version.");
             if (sideProblems.size() > 1) {
                 failure += " (" + std::to_string(sideProblems.size() - 1) + " more in the wrong folder:";
                 for (size_t k = 1; k < sideProblems.size() && k < 4; ++k)
                     failure += (k > 1 ? ", " : " ") + sideProblems[k].file;
                 failure += ")";
             }
-            failure += " Copy or move the file(s) into " + displayDataPath(first.expectedDir) + "/.";
+            if (!first.wrongType)
+                failure += " Copy or move the file(s) into " + displayDataPath(first.expectedDir) + "/.";
             candidateFailures.push_back(failure);
             perf::event("game version candidate failed: %s", candidateFailures.back().c_str());
             index = PackIndex();
@@ -1530,18 +1578,25 @@ int main() {
         }
         ok = true;
         packPath = g_initialPack.c_str();
-        addStartupNotices(cand, candidateFailures);
+        addStartupNotices(cand, candidateFailures, index.warnings);
     }
     if (!ok && !candidateFailures.empty()) {
         std::string all = "No usable game data could be started.";
         for (const std::string& failure : candidateFailures) all += "\n" + failure;
-        if (g_probeFound.rootUnreadable)
-            all += "\nThe map pack loose in ux0:data/wowvita/ (map0.w3dp) also cannot be read (" +
-                   g_rootUnreadableWhy + ").";
-        if (g_probeFound.unknown)
-            all += std::string("\nData in ") + slotFolderName(g_probeFound.unknownSlot) +
+        for (size_t i = 0; i < g_probeFound.unreadableCount; ++i) {
+            const gamever::Slot slot = g_probeFound.unreadableSlots[i];
+            all += std::string("\nThe map pack in ") +
+                   (slot == gamever::Slot::Root ? "ux0:data/wowvita/ (map0.w3dp)"
+                                                : std::string("ux0:data/wowvita/") + slotFolderName(slot)) +
+                   " also cannot be read (" + g_unreadableWhy[(size_t)slot - 1] + ").";
+        }
+        for (size_t i = 0; i < g_probeFound.unknownCount; ++i)
+            all += std::string("\nData in ") + slotFolderName(g_probeFound.unknowns[i].slot) +
                    " is from a game version this build does not know (tag " +
-                   std::to_string(g_probeFound.unknownTag) + ").";
+                   std::to_string(g_probeFound.unknowns[i].tag) + ").";
+        if (g_preferenceUnrecognised)
+            all += "\nYour saved game version in ux0:data/wowvita/saves/game_version.txt could not be "
+                   "read (it must hold exactly \"classic\" or \"wrath\") and was ignored.";
         // The other version present but not runnable in this build is named too, so the
         // player can tell "broken" from "not in this build yet".
         for (uint32_t id : {(uint32_t)W3D_GAME_CLASSIC, (uint32_t)W3D_GAME_WRATH}) {
@@ -1632,6 +1687,10 @@ int main() {
     g_login.setGameVersions(g_versionsFound.classic, g_versionsFound.wrath,
                             g_gameProfile ? (int)g_gameProfile->id : (int)W3D_GAME_CLASSIC);
     g_login.init();
+    for (const std::string& problem : savepaths::migrationProblems()) {
+        perf::event("save migration: %s", problem.c_str());
+        addPackNotice("A saved file could not be moved into place: " + displayDataPath(problem));
+    }
     if (!g_packNotice.empty()) g_login.showStartupNotice(g_packNotice);
     std::string netNote;
 
@@ -1735,7 +1794,12 @@ int main() {
     bool g_miniZoomSlider = false;    // ... and whether it is up, for the HUD
     char padPath[96];
     snprintf(padPath, sizeof padPath, "%s/pad.txt", savepaths::saveDir().c_str());
-    padCfg.load(padPath);
+    if (!padCfg.load(padPath)) {
+        // Migration could not move a legacy pad.txt: read it where it is, so the first
+        // settings write copies real values instead of sealing defaults over them.
+        savepaths::recoverAtomicWrite(padPath);
+        if (!padCfg.load(padPath)) padCfg.load("sdmc:/3ds/w3dproto/pad.txt");
+    }
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
@@ -2050,6 +2114,10 @@ int main() {
         index = PackIndex();
         char e[256];
         bool good = index.open(path, e, sizeof e) && streamerInit(&index, e, sizeof e);
+        if (good && !index.warnings.empty()) {
+            perf::event("pack warning: %s", index.warnings.c_str());
+            netNote = index.warnings;
+        }
         if (!good) {   // go back to the previous map's pack
             index = PackIndex();
             char e2[160];

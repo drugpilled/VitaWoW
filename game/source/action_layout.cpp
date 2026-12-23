@@ -3,6 +3,9 @@
 #include <stdio.h>
 
 #include <algorithm>
+#include <string>
+
+#include "../../common/save_paths.h"
 
 const char* padFixedName(int button, bool old3ds) {
     if (old3ds) {
@@ -89,14 +92,16 @@ bool ActionLayout::load(const char* path) {
 }
 
 bool ActionLayout::save(const char* path) const {
-    FILE* f = fopen(path, "w");
-    if (!f) return false;
+    std::string text;
+    char line[64];
     for (int p = 0; p < kPages; ++p)
         for (int s = 0; s < kPadSlots; ++s)
-            if (slots_[p][s].type != ActionSlot::Empty)
-                fprintf(f, "%d %d %d %lu\n", p, s, slots_[p][s].type, (unsigned long)slots_[p][s].id);
-    fclose(f);
-    return true;
+            if (slots_[p][s].type != ActionSlot::Empty) {
+                snprintf(line, sizeof line, "%d %d %d %lu\n", p, s, slots_[p][s].type,
+                         (unsigned long)slots_[p][s].id);
+                text += line;
+            }
+    return savepaths::writeFileAtomic(path, text);   // checked; a failed write keeps the old layout
 }
 
 bool ActionLayout::autofill(const w3n::GameSession& g) {

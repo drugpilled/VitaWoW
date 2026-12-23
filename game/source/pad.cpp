@@ -8,6 +8,7 @@
 #include <algorithm>
 
 #include "movement.hpp"
+#include "../../common/save_paths.h"
 
 extern "C" int compatEnterIsCircle(void);
 namespace {
@@ -140,12 +141,7 @@ std::string PadConfig::text() const {
 }
 
 bool PadConfig::save(const char* path) const {
-    FILE* f = fopen(path, "w");
-    if (!f) return false;
-    const std::string t = text();
-    const bool ok = fwrite(t.data(), 1, t.size(), f) == t.size();
-    fclose(f);
-    return ok;
+    return savepaths::writeFileAtomic(path, text());   // checked; never truncates the old pad.txt
 }
 
 // ------------------------------------------------------------------ schemes

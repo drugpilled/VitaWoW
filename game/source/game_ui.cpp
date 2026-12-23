@@ -828,9 +828,13 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
         }
         watch_.clear();
         std::string text;
-        if (readWatch(watchFileOf(me).c_str(), &text) ||
-            (savepaths::runningClassic() && readWatch(kWatchFileOld, &text)))
-            watch_.parse(text);   // (the old shared file, classic only: pruned to this log below)
+        // The old shared watch file is adopted by the first character who has no watch
+        // file of their own (moved, not read by every character in turn): reading it as
+        // a fallback for each character handed the same followed quests to all of them.
+        if (savepaths::runningClassic() && !savepaths::fileExists(watchFileOf(me)))
+            savepaths::migrateSaveFile(watchFileOf(me), kWatchFileOld);
+        if (readWatch(watchFileOf(me).c_str(), &text))
+            watch_.parse(text);
         watchLoaded_ = true;
         watchEmptyMs_ = 0;
         watchReadyMs_ = in.nowMs ? in.nowMs : 1;
@@ -2053,7 +2057,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)
             const std::string pathStr = savepaths::versionFile("offline_party.txt"); const char* path = pathStr.c_str();
-            savepaths::ensureSaveDir();
+            savepaths::ensureVersionSaveDir();   // the file lives in saves/<version>/, not flat saves/
             if (companionsFileOn()) remove(path);
             else if (FILE* f = fopen(path, "wb")) fclose(f);
             companionSent_ = companionsFileOn() ? tr("companions on - from the next time you enter the world", "союзники вкл")

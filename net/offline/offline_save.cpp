@@ -983,6 +983,17 @@ bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
     saveOfflineFlush();
     std::string first;
     if (loadFile(path, data, first)) return true;
+    // Power can die inside the journal rotation (writeSaveFile): the final file renamed
+    // to .bak, the new one still .tmp, nothing in place. The .tmp is then the newest
+    // complete save and .bak the previous good one — try both, newest first, instead of
+    // starting fresh and letting the next save destroy the backup. A .tmp that does not
+    // parse whole (checksummed) is simply not a save.
+    const std::string tmp = std::string(path) + ".tmp";
+    std::string tmpErr;
+    if (loadFile(tmp.c_str(), data, tmpErr)) {
+        err = "the main save was unreadable (" + first + "); restored the newest save";
+        return true;
+    }
     const std::string bak = std::string(path) + ".bak";
     std::string second;
     if (loadFile(bak.c_str(), data, second)) {
@@ -994,10 +1005,14 @@ bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
 }
 
 bool offlineSaveExists(const char* path) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
-    fclose(f);
-    return true;
+    // Any journal member counts: with the final file absent but .bak/.tmp present (power
+    // loss mid-rotation), the save exists and loadOffline recovers it — a fresh profile
+    // here would overwrite the backup on its first save.
+    for (const char* suffix : {"", ".bak", ".tmp"}) {
+        FILE* f = fopen((std::string(path) + suffix).c_str(), "rb");
+        if (f) { fclose(f); return true; }
+    }
+    return false;
 }
 
 bool deleteOfflineSave(const char* path, std::string& err) {

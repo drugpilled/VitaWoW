@@ -47,10 +47,9 @@ inline RealmRules g_realm;
 // written back unchanged) so a save older than version 29 can carry it over to its companions once.
 inline bool g_legacyCompanionAutoGear = true;
 
-constexpr const char* kRealmConfPath = "sdmc:/3ds/w3dproto/saves/offline_realm.conf";   // saves/: one folder for player files
+// Per-version (offline is classic-only): saves/classic/offline_realm.conf. nullptr path = that file.
 // (the first two switches' old files: present = off; read when there is no offline_realm.conf yet)
-constexpr const char* kSocialAggroOffPath = "sdmc:/3ds/w3dproto/saves/offline_social_aggro_off.txt";
-constexpr const char* kDurabilityOffPath = "sdmc:/3ds/w3dproto/saves/offline_durability_off.txt";
+
 
 // The options as a list (for the Realm page): a name, the value as text, a short help line; cycle() steps the value.
 int realmOptionCount();
@@ -60,8 +59,8 @@ const char* realmOptionValue(int i);   // "On" / "Off" / "x2" ...
 bool realmOptionIsDefault(int i);
 void realmOptionCycle(int i, int dir);  // +1 next value, -1 previous
 void realmResetDefaults();
-bool realmLoad(const char* path = kRealmConfPath);   // false: no file (the defaults, and the old switch files)
-bool realmSave(const char* path = kRealmConfPath);
+bool realmLoad(const char* path = nullptr);   // false: no file (the defaults, and the old switch files)
+bool realmSave(const char* path = nullptr);
 
 }  // namespace offline
 }  // namespace w3n

@@ -12,6 +12,14 @@
 // overwritten. Per-character files whose names are not known ahead of time (bars_<key>.txt,
 // quests_followed_<guid>.txt, export/<name>.*) migrate at their use site, since the platform has
 // no directory listing. Pure path logic + stdio, so the PC test drives it.
+//
+// Settings save where they apply (docs/GAME_VERSIONS.md): what means the same in both game
+// versions stays shared in saves/ (pad.txt — display/input/interface; game_version.txt — the
+// picker preference itself). What belongs to one version lives in saves/classic/ or
+// saves/wrath/: login.cfg (server/account/realm/character), per-character hotbars and quest
+// watch, and the offline world (classic-only: profile, party, realm rules, exports). Existing
+// flat saves/ files are all classic by construction and migrate into saves/classic/ the same
+// safe way; a Wrath install starts with its own saves/wrath/ and never reads classic's.
 #pragma once
 #include <cstdio>
 #include <string>
@@ -30,6 +38,40 @@ inline std::string exportFile(const std::string& name, const std::string& root =
     return exportDir(root) + "/" + name;
 }
 
+// Which game version is running, as the word its saves folder uses ("classic" / "wrath").
+// Startup records it once the data is detected (setChosenVersion); classic is the default, so
+// every existing install resolves exactly as before.
+inline std::string& chosenVersionWord() {
+    static std::string word = "classic";
+    return word;
+}
+inline void setChosenVersion(const std::string& word) {
+    if (word == "classic" || word == "wrath") chosenVersionWord() = word;
+}
+inline std::string versionSaveDirFor(const std::string& word, const std::string& root = kDataRoot) {
+    return saveDir(root) + "/" + word;
+}
+inline std::string versionSaveDir(const std::string& root = kDataRoot) {
+    return versionSaveDirFor(chosenVersionWord(), root);
+}
+// A per-version player file in the running version's folder: saves/classic/login.cfg etc.
+inline std::string versionFile(const std::string& name, const std::string& root = kDataRoot) {
+    return versionSaveDir(root) + "/" + name;
+}
+inline std::string versionExportDir(const std::string& root = kDataRoot) {
+    return versionSaveDir(root) + "/export";
+}
+
+// Settings save where they apply: shared files mean the same in both versions; everything
+// else belongs to the version that wrote it. Unknown names are per-version — the safe side,
+// since a version-specific file shared by accident corrupts the other version's state, while
+// a shared file split by accident only means setting it twice.
+enum class Scope { Shared, PerVersion };
+inline Scope classify(const std::string& name) {
+    if (name == "pad.txt" || name == "game_version.txt") return Scope::Shared;
+    return Scope::PerVersion;
+}
+
 inline bool fileExists(const std::string& path) {
     if (FILE* f = fopen(path.c_str(), "rb")) { fclose(f); return true; }
     return false;
@@ -45,6 +87,14 @@ inline void ensureSaveDir(const std::string& root = kDataRoot) {
 inline void ensureExportDir(const std::string& root = kDataRoot) {
     ensureSaveDir(root);
     mkdir(exportDir(root).c_str(), 0777);
+}
+inline void ensureVersionSaveDir(const std::string& root = kDataRoot) {
+    ensureSaveDir(root);
+    mkdir(versionSaveDir(root).c_str(), 0777);
+}
+inline void ensureVersionExportDir(const std::string& root = kDataRoot) {
+    ensureVersionSaveDir(root);
+    mkdir(versionExportDir(root).c_str(), 0777);
 }
 
 // Move one legacy file into place: only when the new file does not exist yet (new wins, old left
@@ -97,6 +147,39 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
         migrateSaveFile(exportFile(file + ".bad", root), root + "/export/" + file + ".bad");
     }
     migrateSaveFile(exportFile("index.txt", root), legacyIndex);
+    // Settings save where they apply: per-version files that used to sit flat in saves/ move
+    // into saves/classic/ — everything converted/written before the split is classic. Shared
+    // files (pad.txt) stay. Same safe rule: destination wins, nothing overwritten. This runs
+    // whichever version is starting, so a first Wrath start still files classic's saves away
+    // correctly and then writes its own under saves/wrath/.
+    ensureVersionSaveDir(root);   // (the running version's folder; classic/ is made by the moves)
+    const std::string classicDir = versionSaveDirFor("classic", root);
+    for (const char* name : {"login.cfg", "offline_realm.conf", "offline_social_aggro_off.txt",
+                             "offline_durability_off.txt", "offline_party.txt", "profile.w3d",
+                             "profile.w3d.bak", "profile.w3d.corrupt", "profile.w3d.corrupt.bak",
+                             "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.corrupt",
+                             "profile_lite.w3d.corrupt.bak", "party.w3nn"})
+        migrateSaveFile(classicDir + "/" + name, saveFile(name, root));
+    // Character exports are classic offline imports: saves/export/ -> saves/classic/export/.
+    std::string idx2;
+    if (FILE* r = fopen(exportFile("index.txt", root).c_str(), "rb")) {
+        char buf[512];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx2.append(buf, n);
+        fclose(r);
+    }
+    size_t at2 = 0;
+    while (at2 < idx2.size()) {
+        size_t e = idx2.find('\n', at2);
+        if (e == std::string::npos) e = idx2.size();
+        std::string file = idx2.substr(at2, e - at2);
+        at2 = e + 1;
+        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
+        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
+        for (const char* ext : {"", ".done", ".bad", ".rewarded", ".taxi"})
+            migrateSaveFile(classicDir + "/export/" + file + ext, exportFile(file + ext, root));
+    }
+    migrateSaveFile(classicDir + "/export/index.txt", exportFile("index.txt", root));
 }
 
 }  // namespace savepaths
@@ -107,7 +190,8 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
 // chosen version's packs were found in (setChosenDataDir); dataFile() then looks there first
 // and falls back to the root, so a foldered install whose side files are still in the root (or
 // the reverse) keeps working, and a legacy root install resolves exactly as before. Player
-// files are NOT here: saves/ stays shared at the root (see docs/GAME_VERSIONS.md).
+// files are NOT here: player files live under saves/ (shared settings) and
+// saves/classic|wrath/ (per-version) — see docs/GAME_VERSIONS.md.
 namespace datapaths {
 
 inline std::string& chosenDir() {

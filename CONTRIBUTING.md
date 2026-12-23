@@ -24,3 +24,11 @@ The offline world pack (`data/offline_ek.w3do`) ships with the game and is not c
 changelog entry but no reconvert.
 
 Check a range locally before pushing: `python3 tools/check_release_rules.py origin/main HEAD`.
+
+## Merging the Wrath version
+
+One VPK runs either classic (1.12.1) or Wrath (3.3.5a) data — see
+[docs/GAME_VERSIONS.md](docs/GAME_VERSIONS.md) for the design and
+[docs/WRATH_MERGE.md](docs/WRATH_MERGE.md) for how Wrath work lands: pull requests target
+the `wrath-merge` test branch first, one system or one shared change at a time, and the
+branch merges to `main` only when both versions pass.

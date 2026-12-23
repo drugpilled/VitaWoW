@@ -125,12 +125,13 @@ void realmResetDefaults() {
 }
 
 bool realmLoad(const char* path) {
-    if (path == kRealmConfPath) savepaths::migrateKnownSaveFiles();   // adopt pre-saves/ realm rules + switch files
+    const std::string def = savepaths::versionFile("offline_realm.conf");
+    if (!path) { savepaths::migrateKnownSaveFiles(); path = def.c_str(); }   // adopt old realm rules + switch files
     realmResetDefaults();
     g_legacyCompanionAutoGear = true;
     FILE* f = std::fopen(path, "rb");
     if (!f) {   // Only the legacy durability switch still counts.
-        g_durability = !fileExists(kDurabilityOffPath);
+        g_durability = !fileExists(savepaths::versionFile("offline_durability_off.txt").c_str());
         return false;
     }
     char line[256];
@@ -173,7 +174,8 @@ bool realmLoad(const char* path) {
 }
 
 bool realmSave(const char* path) {
-    if (path == kRealmConfPath) savepaths::ensureSaveDir();
+    const std::string def = savepaths::versionFile("offline_realm.conf");
+    if (!path) { savepaths::ensureVersionSaveDir(); path = def.c_str(); }
     FILE* f = std::fopen(path, "wb");
     if (!f) return false;
     std::fputs("# WoWVita single-player realm rules (like mangosd.conf). Settings > Realm changes them in game.\n"

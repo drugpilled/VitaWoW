@@ -854,7 +854,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
 
 int OfflineSession::importExports(std::vector<std::string>* names) {
     savepaths::migrateKnownSaveFiles();   // adopt pre-saves/ exports (index + listed .wchar files)
-    const std::string dir = "sdmc:/3ds/w3dproto/saves/export/";
+    const std::string dir = savepaths::versionExportDir() + "/";   // per-version exports (classic offline)
     std::string idx;
     if (FILE* r = fopen((dir + "index.txt").c_str(), "rb")) {
         char buf[512];

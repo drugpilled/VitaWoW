@@ -53,7 +53,7 @@ chooses:
 ux0:data/wowvita/
   classic/  map0.w3dp  common.w3dp  ui.w3dp  sound/  ...   classic data files
   wrath/    map0.w3dp  common.w3dp  ui.w3dp  sound/  ...   Wrath data files
-  saves/                          player files, shared (see below)
+  saves/                          player files: shared settings + classic/ + wrath/ (below)
   shaders/  perf_events.txt  ...  caches and logs, shared, at the root
 ```
 
@@ -91,12 +91,31 @@ ux0:data/wowvita/
   a file is only there — so a foldered install with side files still in the root (or the
   reverse) keeps working. Update scripts say "next to your packs" for the same reason:
   `classic/` for new installs, the root for legacy ones.
-- **Saves stay shared at the root: `ux0:data/wowvita/saves/`.** That is the least disruptive
-  choice and it is deliberate: settings, hotbar layouts and the version preference itself are
-  read before/without a version, existing players' files do not move, and one folder stays
-  the thing to back up. Characters are per-version by nature, so if per-version saves are
-  wanted later they split inside `saves/` (`saves/classic/`, `saves/wrath/`) during the merge —
-  flagged as an open decision in the PR; nothing here moves player files.
+- **Settings save where they apply.** Player files live under `saves/`, split by whether
+  they mean the same in both versions:
+
+  ```
+  saves/
+    pad.txt            shared: display / input / interface settings
+    game_version.txt   shared: the picker preference itself
+    classic/           classic's own files (below)
+    wrath/             Wrath's own files
+  ```
+
+  Shared: `pad.txt` (controller scheme, UI scale, minimap, nameplates — the same Vita,
+  the same hands, either game) and `game_version.txt`. Per-version, in
+  `saves/classic/` or `saves/wrath/`: `login.cfg` (server/account/realm/last character —
+  a Wrath realm list must never overwrite classic's), per-character hotbar layouts
+  (`bars_<key>.txt`) and quest watch (`quests_followed_<guid>.txt`), and the offline
+  world (classic-only: `profile.w3d`, `party.w3nn`, `offline_realm.conf`, the offline
+  switch files, character `export/`). The split is encoded in `savepaths::classify`
+  (`common/save_paths.h`); unknown names are per-version, the safe side — a version file
+  shared by accident corrupts the other version's state, a shared file split by accident
+  only means setting it twice. Existing installs migrate safely: flat `saves/` files are
+  all classic by construction and move into `saves/classic/` (destination wins, nothing
+  overwritten, per-character files at their use site), shared files stay put, and a first
+  Wrath start files classic's saves away correctly before writing its own under
+  `saves/wrath/`. One folder still backs everything up.
 
 ## What happens with each kind of data
 
@@ -272,6 +291,14 @@ reason: a Wrath overlay's "revision 2" must never lay over classic data because 
 line up. When a format change affects both versions, each side bumps its own sequence; the
 small-reconvert script rule applies per version, and its script writes into that version's
 folder.
+
+## Merging the Wrath side
+
+[WRATH_MERGE.md](WRATH_MERGE.md) is the practical guide for the Wrath developer: PRs
+target the long-lived `wrath-merge` test branch (same CI; both versions boot-tested
+there; merges to `main` only when classic and Wrath both pass), one system or one
+shared change per PR, stamping, side files, settings classification, and the release
+rules. This document stays the design record; that one is the how-to.
 
 ## Shared vs per-version (merge map)
 

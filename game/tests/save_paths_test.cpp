@@ -50,7 +50,11 @@ int main() {
                           "/export/index.txt", "/export/X.wchar", "/saves/pad.txt", "/saves/login.cfg",
                           "/saves/offline_realm.conf", "/saves/offline_party.txt", "/saves/profile.w3d",
                           "/saves/profile.w3d.bak", "/saves/party.w3nn", "/saves/export/index.txt",
-                          "/saves/export/X.wchar", "/saves/bars_offline_x_r5c9.txt", "/bars_offline_x_r5c9.txt"})
+                          "/saves/export/X.wchar", "/saves/bars_offline_x_r5c9.txt", "/bars_offline_x_r5c9.txt", "/saves/classic/login.cfg",
+                          "/saves/classic/profile.w3d", "/saves/classic/profile.w3d.bak", "/saves/classic/party.w3nn",
+                          "/saves/classic/offline_realm.conf", "/saves/classic/offline_party.txt",
+                          "/saves/classic/export/index.txt", "/saves/classic/export/X.wchar",
+                          "/saves/classic/bars_flat.txt", "/saves/bars_flat.txt", "/saves/wrath/login.cfg"})
         remove((root + p).c_str());
 
     check(writeFile(root + "/pad.txt", "lang=1\n"), "legacy pad fixture");
@@ -68,18 +72,27 @@ int main() {
     migrateKnownSaveFiles(root);
     check(readFile(saveFile("pad.txt", root)) == "lang=1\n", "pad.txt adopted with content");
     check(!fileExists(root + "/pad.txt"), "pad.txt moved, not copied");
-    check(readFile(saveFile("login.cfg", root)) == "server=s\n", "login.cfg adopted");
-    check(readFile(saveFile("profile.w3d", root)) == "PROFILE", "offline profile adopted");
-    check(readFile(saveFile("profile.w3d.bak", root)) == "BAK", "profile backup adopted");
-    check(readFile(saveFile("party.w3nn", root)) == "PARTY", "party model adopted");
-    check(readFile(exportFile("index.txt", root)) == "X.wchar\n", "export index adopted");
-    check(readFile(exportFile("X.wchar", root)) == "WCHAR", "listed export adopted");
-    check(readFile(saveFile("offline_realm.conf", root)) == "new\n", "new file wins over legacy");
+    // Settings save where they apply: shared stays in saves/, per-version files land in
+    // saves/classic/ (everything pre-split is classic), exports in saves/classic/export/.
+    check(classify("pad.txt") == Scope::Shared, "pad.txt shared");
+    check(classify("game_version.txt") == Scope::Shared, "picker preference shared");
+    check(classify("login.cfg") == Scope::PerVersion, "login per-version");
+    check(classify("bars_x.txt") == Scope::PerVersion, "hotbars per-version");
+    check(classify("profile.w3d") == Scope::PerVersion, "offline save per-version");
+    check(readFile(saveFile("pad.txt", root)) == "lang=1\n", "shared pad.txt stays in saves/");
+    check(readFile(versionSaveDirFor("classic", root) + "/login.cfg") == "server=s\n", "login.cfg in saves/classic/");
+    check(!fileExists(saveFile("login.cfg", root)), "login.cfg moved out of flat saves/");
+    check(readFile(versionSaveDirFor("classic", root) + "/profile.w3d") == "PROFILE", "offline profile in saves/classic/");
+    check(readFile(versionSaveDirFor("classic", root) + "/profile.w3d.bak") == "BAK", "profile backup adopted");
+    check(readFile(versionSaveDirFor("classic", root) + "/party.w3nn") == "PARTY", "party model adopted");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/index.txt") == "X.wchar\n", "export index in saves/classic/export/");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/X.wchar") == "WCHAR", "listed export adopted");
+    check(readFile(versionSaveDirFor("classic", root) + "/offline_realm.conf") == "new\n", "new file wins over legacy");
     check(readFile(root + "/offline_realm.conf") == "old\n", "legacy file left untouched when new exists");
 
     // Idempotent: a second pass changes nothing and loses nothing.
     migrateKnownSaveFiles(root);
-    check(readFile(saveFile("profile.w3d", root)) == "PROFILE", "second migration is a no-op");
+    check(readFile(versionSaveDirFor("classic", root) + "/profile.w3d") == "PROFILE", "second migration is a no-op");
 
     // Per-character layout adopted at its use site (scoped name in the old root).
     check(writeFile(root + "/bars_offline_x_r5c9.txt", "bar\n"), "legacy layout fixture");
@@ -88,6 +101,22 @@ int main() {
     check(readFile(saveFile("bars_offline_x_r5c9.txt", root)) == "bar\n", "layout content preserved");
     check(!migrateSaveFile(saveFile("bars_offline_x_r5c9.txt", root), root + "/bars_offline_x_r5c9.txt"),
           "layout adoption is one-time");
+
+    // Flat per-character file (pre-split) adopted into the version folder at its use site.
+    check(writeFile(saveFile("bars_flat.txt", root), "flat\n"), "flat layout fixture");
+    check(migrateSaveFile(versionSaveDirFor("classic", root) + "/bars_flat.txt", saveFile("bars_flat.txt", root)),
+          "flat layout adopted into saves/classic/");
+    // Wrath writes its own login; classic's is untouched, and vice versa.
+    setChosenVersion("wrath");
+    check(versionFile("login.cfg", root) == root + "/saves/wrath/login.cfg", "wrath login path");
+    ensureVersionSaveDir(root);
+    check(writeFile(versionFile("login.cfg", root), "server=w\n"), "wrath login fixture");
+    migrateKnownSaveFiles(root);   // a Wrath start must not disturb either version's files
+    check(readFile(root + "/saves/wrath/login.cfg") == "server=w\n", "wrath login untouched");
+    check(readFile(root + "/saves/classic/login.cfg") == "server=s\n", "classic login untouched");
+    check(readFile(saveFile("pad.txt", root)) == "lang=1\n", "shared pad.txt still shared");
+    setChosenVersion("classic");
+    check(versionFile("login.cfg", root) == root + "/saves/classic/login.cfg", "classic login path");
 
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;

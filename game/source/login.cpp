@@ -17,19 +17,18 @@
 #include "ui_style.hpp"
 #include "world.h"
 
-static const char* kCfgPath = "sdmc:/3ds/w3dproto/saves/login.cfg";   // saves/: layouts, offline saves, settings in one folder
+static std::string cfgPath() { return savepaths::versionFile("login.cfg"); }   // per-version: server/account/realm/character
 // glue.txt is converted data: it lives with the chosen version's packs (classic/ or the legacy root)
 static std::string gluePath() { return datapaths::dataFile("glue.txt"); }
-static const char* kOfflineDir = "sdmc:/3ds/w3dproto/saves";
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
 static const char* kOfflineBundledPath = "romfs:/offline_ek.w3do";   // WoWVita: Eastern Kingdoms with quests, in the VPK
 #ifdef W3D_LITE   // WoWVita Lite: its own characters (the full game's single-player saves are never touched)
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile_lite.w3d";
+static std::string offlineSavePath() { return savepaths::versionFile("profile_lite.w3d"); }
 #else
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile.w3d";
+static std::string offlineSavePath() { return savepaths::versionFile("profile.w3d"); }
 #endif
-static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/saves/party.w3nn";
+static std::string offlineModelPath() { return savepaths::versionFile("party.w3nn"); }
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
 static const char* kOfflineAutoPath = "sdmc:/3ds/w3dproto/offline_start.txt";
 static const char* kOfflineBuildTag = "offline-2026-11-17-b";
@@ -58,7 +57,7 @@ void LoginFlow::init() {
     savepaths::migrateKnownSaveFiles();   // old scattered saves/settings into saves/ before anything reads them
     remove(kOfflineTracePath);
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
-    FILE* f = fopen(kCfgPath, "r");
+    FILE* f = fopen(cfgPath().c_str(), "r");
     if (f) {
         char line[256];
         while (fgets(line, sizeof line, f)) {
@@ -102,8 +101,8 @@ void LoginFlow::setGameVersions(bool classicData, bool wrathData, int runningVer
 }
 
 void LoginFlow::saveConfig() {
-    savepaths::ensureSaveDir();
-    FILE* f = fopen(kCfgPath, "w");
+    savepaths::ensureVersionSaveDir();
+    FILE* f = fopen(cfgPath().c_str(), "w");
     if (!f) return;
     // The password is never stored.
     fprintf(f, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n", server_.c_str(), account_.c_str(),
@@ -356,7 +355,7 @@ bool LoginFlow::startOffline() {
     perf::event("offline: build %s", kOfflineBuildTag);
     mkdir("sdmc:/3ds", 0777);            // (bug pass: a fresh install has no game folder yet - the save needs both)
     mkdir("sdmc:/3ds/w3dproto", 0777);
-    mkdir(kOfflineDir, 0777);
+    savepaths::ensureVersionSaveDir();
     std::string err;
     offlineData_ = w3n::offline::WorldData();
     bool loaded = false;
@@ -464,7 +463,7 @@ bool LoginFlow::startOffline() {
         phase_ = Phase::Offline;   // fall back to the free-camera map flight
         return false;
     }
-    offlineSession_.setup(&offlineData_, kOfflineSavePath);
+    offlineSession_.setup(&offlineData_, offlineSavePath().c_str());
     offlineSession_.dialogueDisplayRace = streamerDisplayRace;
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
     offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {
@@ -500,7 +499,7 @@ bool LoginFlow::startOffline() {
         return true;
     };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
-    offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/saves/offline_party.txt"));
+    offlineSession_.setParty(fileExists(savepaths::versionFile("offline_party.txt").c_str()));
     // WoWVita: the realm's rules (Settings > Realm; offline_realm.conf, or the old switch files before it exists)
     w3n::offline::realmLoad();
     offlineSession_.trace = [](const std::string& line) {
@@ -516,7 +515,7 @@ bool LoginFlow::startOffline() {
     if (!offlineSession_.open(err)) {
         // A corrupt save must not lock the player out: move it aside and start a fresh profile.
         const std::string first = err;
-        const std::string sp = kOfflineSavePath;   // (Lite: its own file, never the full game's)
+        const std::string sp = offlineSavePath();   // (Lite: its own file, never the full game's)
         rename(sp.c_str(), (sp + ".corrupt").c_str());
         rename((sp + ".bak").c_str(), (sp + ".corrupt.bak").c_str());
         if (!offlineSession_.open(err)) {
@@ -529,7 +528,7 @@ bool LoginFlow::startOffline() {
                    "Файл сохранения повреждён: создан новый профиль (profile.w3d.corrupt)."));
     }
     offlineTrace("startOffline: open ok chars=%u", (unsigned)offlineSession_.characters().size());
-    offlinePolicyLoaded_ = offlinePolicy_.load(kOfflineModelPath);
+    offlinePolicyLoaded_ = offlinePolicy_.load(offlineModelPath().c_str());
     offlineTrace("startOffline: model=%d", offlinePolicyLoaded_ ? 1 : 0);
     w3n::offline::setNeuralPolicy(offlinePolicyLoaded_ ? &offlinePolicy_ : nullptr);
     offline_ = true;

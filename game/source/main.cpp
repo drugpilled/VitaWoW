@@ -778,6 +778,7 @@ static const char* findPack() {
         g_initialPack = chosen == W3D_GAME_WRATH ? wrathPath : classicPath;
         g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
         datapaths::setChosenDataDir(g_packDir);   // side files live with the chosen version's packs
+        savepaths::setChosenVersion(gamever::preferenceText(chosen));   // per-version saves folder
         g_gameProfile = gamever::profile(chosen);
         perf::event("game version: %s (%s, build %u) data in %s%s", g_gameProfile->name, g_gameProfile->clientVersion,
                     (unsigned)g_gameProfile->clientBuild, g_packDir.c_str(),
@@ -1929,7 +1930,8 @@ int main() {
             // Per-character UI state is keyed by scoped identity, not name alone (#151: a same-named
             // online/offline character shared hotbars). A legacy name-only file is adopted once by
             // the first character to log in, then no longer shared.
-            barsPath = savepaths::saveFile("bars_" + g_login.characterKey() + ".txt");
+            barsPath = savepaths::versionFile("bars_" + g_login.characterKey() + ".txt");   // per-version: hotbars belong to one version's character
+            savepaths::migrateSaveFile(barsPath, savepaths::saveFile("bars_" + g_login.characterKey() + ".txt"));   // flat saves/ (pre-split, classic)
             savepaths::migrateSaveFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterKey() + ".txt");
             migrateLegacyCharFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt");
             bars.clear();

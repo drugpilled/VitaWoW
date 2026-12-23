@@ -1,0 +1,142 @@
+# Merging the Wrath version in: a guide for the Wrath developer
+
+Welcome. This repo is becoming one game (one VPK) that runs either classic era (1.12.1,
+online + offline) or Wrath of the Lich King (3.3.5a, online) depending on which converted
+data the player supplies. Your Wrath work merges into it piece by piece. This page is
+everything you need to open those pull requests. The design behind it is in
+[GAME_VERSIONS.md](GAME_VERSIONS.md); the release rules every PR follows are in
+[AGENTS.md](../AGENTS.md) / [CONTRIBUTING.md](../CONTRIBUTING.md). If anything here
+contradicts those, those win — and tell us, so this page gets fixed.
+
+## The test branch: `wrath-merge`
+
+Integration happens on a long-lived test branch first, not on `main`:
+
+1. **Your PRs target `wrath-merge`**, not `main`. One system or one shared change per PR
+   (below), so each can be reviewed, tested, and reverted on its own.
+2. `wrath-merge` runs the same CI checks as `main`. Keep it green; fix failures on your
+   PR branch, never by weakening a check.
+3. Before a PR merges into `wrath-merge`, both versions must still boot: classic data
+   runs classic (online and offline), Wrath data runs Wrath. A change that fixes Wrath by
+   breaking classic is not done.
+4. When classic and Wrath both pass on `wrath-merge`, the branch merges to `main` as one
+   reviewed step. Until then, `main` stays the shippable classic game.
+5. Keep `wrath-merge` current: merge `main` into it regularly (or ask), so the final merge
+   is small. If your PR branch conflicts with `wrath-merge`, merge `wrath-merge` into
+   your branch and resolve there — same PR, never a recreated one.
+
+## How the game tells the versions apart (already built)
+
+- Every converted pack is stamped with its game version in the pack header (classic = 1,
+  Wrath = 2; unstamped legacy packs read as classic). **Your converter output must stamp
+  Wrath** — pass `--game-version wrath` or stamp it in your conversion paths. A pack
+  stamped with the wrong version is worse than an unstamped one.
+- Player layout: `ux0:data/wowvita/classic/` and `ux0:data/wowvita/wrath/`, side by side,
+  each holding that version's data files. Your converter should spit out a drop-in
+  `wrath/` folder, like classic's converter makes `classic/`. Loose data in the root is
+  auto-detected from its stamp either way, so nobody is forced into folders.
+- The login screen has a Classic | Wrath picker above the Changelog button. Wrath is
+  greyed out until your code lands and flips `supportedInBuild` in the Wrath profile
+  (`common/game_version.h`) — then the picker enables itself when Wrath data is present.
+  Switching applies on the next start.
+- Everything version-shaped reads the profile in `common/game_version.h`: protocol build
+  (5875 / 12340), data folder, minimum data revision, offline support, and the per-system
+  protocol variants. Add Wrath answers there instead of hard-coding Wrath anywhere else.
+- Mixed data (classic map beside a Wrath pool) is refused with a plain message. Keep it
+  that way: never make the client guess.
+
+## Your side files
+
+Everything converted lives with its version, under `wrath/`: map packs, `common.w3dp`,
+and the side files that are not packs (`ui.w3dp`, `questdb.bin`, spell/text tables,
+`sound/`, `sky.txt`, language tables, …). Read them through `datapaths::dataFile(name)`
+(`common/save_paths.h`) — it looks in the running version's folder first and falls back
+to the root, so half-moved installs keep working. Do not read converted files from a
+hard-coded root path: the same filename exists in both versions with different content.
+
+## Settings and saves: save where it applies
+
+Player files live under `ux0:data/wowvita/saves/`:
+
+```
+saves/
+  pad.txt            shared: display / input / interface settings
+  game_version.txt   shared: the picker preference
+  classic/           classic's own: login.cfg, hotbars, quest watch, offline saves
+  wrath/             Wrath's own: login.cfg, hotbars, quest watch, ...
+```
+
+The rule: **a setting that means the same in both versions is shared; anything belonging
+to one version goes in that version's folder.** Server/account/realm/last character
+(`login.cfg`), per-character hotbar layouts (`bars_<key>.txt`) and quest watch are
+per-version. The offline world is classic-only, so its saves live in `saves/classic/`.
+Use `savepaths::versionFile(name)` for per-version files and `savepaths::saveFile(name)`
+only for shared ones; `savepaths::classify(name)` encodes the split (unknown names are
+per-version — the safe side). Existing players' flat `saves/` files are all classic and
+migrate into `saves/classic/` automatically, nothing overwritten. Never read or write
+the other version's folder.
+
+## Protocol systems: one at a time, behind the seams
+
+Looting, trading, talking to NPCs (gossip) and questing all changed between 1.12.1 and
+3.3.5a. Each already has a seam: the profile declares which variant a system speaks, and
+a system declared Wrath is held back from the classic parsers until its Wrath handler
+lands. Land them **one PR each, in this order: gossip first** (it gates the others),
+then loot and trade, **questing last** (it changed the most). GAME_VERSIONS.md has the
+per-system table of what is known/likely/unverified to differ, and the checklist for
+telling a real protocol change from a tooling error — every changed line in your handler
+should map to that table or be explained in the PR. Prove packet layouts with a captured
+packet or a fixture test (bytes in, state out, like `net/tests/lootroll_test.cpp`)
+before wiring UI.
+
+Shared code (update-field tables, item query parsing, GUID reading) is where one wrong
+change breaks all four systems at once. **Shared-code changes land as their own PR,
+before the system that needs them, with their own tests** — never folded into a system
+PR. Classic and offline must behave exactly as before after a shared change; if a shared
+change needs a version branch, branch on the profile, not on a global flag.
+
+## What not to touch
+
+- Classic/offline behaviour. If your change alters what a classic player sees, it needs
+  its own justification and its own PR — "Wrath needed it" is handled by the profile.
+- The offline world (`net/offline/`, offline saves): classic-only. Offline stays disabled
+  for Wrath until someone builds a Wrath offline world; don't stub it into existence.
+- Data revision numbers of the other version (below).
+- The version detection, picker, and pack validation — extend through the profile
+  instead. If they genuinely block you, say so in the PR rather than routing around them.
+
+## Revisions, reconverts, changelog (the release rules)
+
+Full text in AGENTS.md; the parts that bite during the merge:
+
+- **Revisions are per-version.** Classic continues from 24; Wrath starts at 1. A revision
+  number means nothing without its version stamp. Changing what your converter writes
+  raises **Wrath's** revision (and its minimum), never classic's — and the reverse.
+- **Small reconverts ship an update script.** If a reconvert changes only one data
+  category, the same PR ships `tools/windows/update-<thing>-vita.cmd` that updates just
+  that data (usually an update overlay pack with only the changed entries, stating the
+  oldest base revision it applies on). Overlays are version-scoped and write into that
+  version's folder. A reconvert that changes everything says why instead.
+- **Changelog:** player-facing changes add/update an entry in
+  `game/source/changelog.hpp`, newest first, **exactly five entries** — this file
+  conflicts between parallel PRs by design; resolve by keeping your entry newest and
+  keeping merged entries. Invisible changes put `Changelog: none (<why>)` in the commit.
+- **Every PR description** carries one line, exactly: `Reconvert needed: yes` or
+  `Reconvert needed: no` — plus, when yes, one line `Reconvert scope: small (script:
+  tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`. CI checks
+  both, and checks the named script is actually in the PR.
+- Check before pushing: `python3 tools/check_release_rules.py origin/wrath-merge HEAD`.
+
+## Checklist for every PR
+
+- [ ] Targets `wrath-merge`; one system or one shared change, nothing else riding along.
+- [ ] Classic still boots and plays (online + offline); Wrath boots with Wrath data.
+- [ ] Converted output stamped `wrath`; side files read via `datapaths::dataFile`.
+- [ ] Player files via `savepaths::versionFile` / shared only where it applies.
+- [ ] Packet layouts proven by capture or fixture test; changed lines map to the
+      GAME_VERSIONS.md table or are explained.
+- [ ] Tests added for the new behaviour; existing classic tests still green.
+- [ ] Changelog entry (exactly five) or `Changelog: none (<why>)`.
+- [ ] `Reconvert needed: yes/no` line, and the scope line when yes.
+- [ ] PR description says plainly: what changed, what is deliberately left out, what is
+      unverified, and what to check on device.

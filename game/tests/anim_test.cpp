@@ -392,26 +392,148 @@ static void stateMachine() {
     }
 
     // #189: a jump's descent is not a far fall. The mover sets FallingFar at the apex; the
-    // animator must stay in Jump (not hard-cut to Fall, whose seat offset pops the rider back),
-    // and landing while moving still plays JumpEnd before Run.
+    // animator must stay in Jump (not hard-cut to Fall, whose seat offset pops the rider back).
+    // Landing follows the real client's table (round 2): no direction held -> JumpEnd,
+    // backwards or walk mode -> no landing animation, forward/strafe at a run ->
+    // JumpLandRun fitted to the ground speed; a movement-flag change re-picks at once.
+    // A creature blob has no JumpLandRun, so it lands straight into its gait.
     {
-        Clock j{UnitAnimator(), hum.data()};
-        CreatureSeen u;
-        u.speed = 14; u.moveFlags = 0x1;
-        CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mounted run");
-        u.moveFlags = 0x1 | 0x2000;
-        CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 moving jump goes straight to Jump (no JumpStart)");
-        CHECK(j.id(u, 1100) == W3D_ANIM_JUMP, "#189 jump loop");
-        u.moveFlags = 0x1 | 0x2000 | 0x4000;   // descent: FallingFar set by the mover
-        CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 descent stays Jump, not Fall");
-        u.moveFlags = 0x1;                      // landed, still moving
-        CHECK(j.id(u) == W3D_ANIM_JUMP_END, "#189 landing while moving plays JumpEnd");
-        CHECK(j.id(u, 1100) == W3D_ANIM_RUN, "#189 then Run");
+        // a player-like model: it carries JumpLandRun, authored at 7 yd/s
+        std::vector<uint8_t> pl = makeModel({W3D_ANIM_STAND, W3D_ANIM_WALK, W3D_ANIM_RUN, W3D_ANIM_SHUFFLE_LEFT,
+                                             W3D_ANIM_WALK_BACKWARDS, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP,
+                                             W3D_ANIM_JUMP_END, W3D_ANIM_FALL, W3D_ANIM_JUMP_LAND_RUN,
+                                             W3D_ANIM_FLY, W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM});
+        W3dAnimSeq* psq = (W3dAnimSeq*)(pl.data() + w3d_creature(pl.data())->offSeqs);
+        for (uint32_t i = 0; i < w3d_creature(pl.data())->seqCount; ++i)
+            if (psq[i].animId == W3D_ANIM_JUMP_LAND_RUN) psq[i].moveSpeed = 7.0f;
+        auto jump = [](Clock& k, CreatureSeen& u) {   // take off and come down, still holding u's direction
+            const uint32_t dir = u.moveFlags;
+            u.moveFlags = dir | 0x2000;
+            k.id(u);
+            u.moveFlags = dir | 0x2000 | 0x4000;   // descent: FallingFar set by the mover
+            const uint16_t air = k.id(u, 1100);    // (past a standing JumpStart)
+            u.moveFlags = dir;                     // touchdown
+            return air;
+        };
+        {   // forward at mount speed: JumpLandRun at twice its authored rate, then Run
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 14; u.moveFlags = 0x1;
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mounted run");
+            u.moveFlags = 0x1 | 0x2000;
+            CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 moving jump goes straight to Jump (no JumpStart)");
+            u.moveFlags = 0x1 | 0x2000 | 0x4000;
+            CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 descent stays Jump, not Fall");
+            u.moveFlags = 0x1;
+            AnimChoice land = j.step(u);
+            CHECK(idOf(pl.data(), land.seq) == W3D_ANIM_JUMP_LAND_RUN, "#189 forward landing plays JumpLandRun, not JumpEnd");
+            CHECK(std::fabs(land.rate - 2.0f) < 0.01f, "#189 landing fitted to ground speed (rate %.2f)", land.rate);
+            CHECK(j.id(u, 250) == W3D_ANIM_JUMP_LAND_RUN, "#189 landing still playing at 250 ms");
+            CHECK(j.a.timeMs() > 400.0f, "#189 landing clock runs at its rate (%.0f ms)", j.a.timeMs());
+            CHECK(j.id(u, 300) == W3D_ANIM_RUN, "#189 landing over after its fitted length, then Run");
+        }
+        {   // stopped: JumpEnd, and moving off cancels it at once
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            CHECK(j.id(u) == W3D_ANIM_STAND, "#189 standing before the jump");
+            CHECK(jump(j, u) == W3D_ANIM_JUMP, "#189 standing jump in the air");
+            CHECK(j.id(u) == W3D_ANIM_JUMP_END, "#189 touchdown with no direction plays JumpEnd");
+            CHECK(j.id(u) == W3D_ANIM_JUMP_END, "#189 JumpEnd plays on while still");
+            u.speed = 7; u.moveFlags = 0x1;
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 moving off cancels JumpEnd at once");
+        }
+        {   // backwards: no landing animation, the gait resumes
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 4.5f; u.moveFlags = 0x2;
+            CHECK(j.id(u) == W3D_ANIM_WALK_BACKWARDS, "#189 backing up");
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_WALK_BACKWARDS, "#189 backward landing plays no landing animation");
+        }
+        {   // walk mode: no landing animation either
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 2.5f; u.moveFlags = 0x1 | 0x100;
+            CHECK(j.id(u) == W3D_ANIM_WALK, "#189 walking");
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_WALK, "#189 walk-mode landing plays no landing animation");
+        }
+        {   // strafing at a run: JumpLandRun; stopping cancels it
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 7; u.moveFlags = 0x4;
+            j.id(u);
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "#189 strafe landing plays JumpLandRun");
+            u.speed = 0; u.moveFlags = 0;
+            CHECK(j.id(u) == W3D_ANIM_STAND, "#189 stopping cancels JumpLandRun at once");
+        }
+        {   // turning or changing direction mid-landing re-picks at once
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 7; u.moveFlags = 0x1;
+            j.id(u);
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "#189 forward landing again");
+            u.moveFlags = 0x1 | 0x10;   // turn left joins
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 turning cancels the landing");
+            u.moveFlags = 0x1;
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "#189 landing after the turn");
+            u.moveFlags = 0x4;          // direction changes to a strafe
+            CHECK(j.id(u) == W3D_ANIM_SHUFFLE_LEFT, "#189 direction change cancels the landing");
+        }
+        {   // no direction bits but moving (an NPC on a path): counts as forward;
+            // stopping cancels even though the flags never changed
+            Clock j{UnitAnimator(), pl.data()};
+            CreatureSeen u;
+            u.speed = 7; u.moveFlags = 0;
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 path movement runs");
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "#189 path landing counts as forward");
+            u.speed = 0;
+            CHECK(j.id(u) == W3D_ANIM_STAND, "#189 path stop cancels the landing");
+        }
+        {   // a creature blob without JumpLandRun: straight into the gait, no JumpEnd
+            std::vector<uint8_t> cr = makeModel({W3D_ANIM_STAND, W3D_ANIM_RUN, W3D_ANIM_JUMP, W3D_ANIM_JUMP_END, W3D_ANIM_FALL});
+            Clock j{UnitAnimator(), cr.data()};
+            CreatureSeen u;
+            u.speed = 14; u.moveFlags = 0x1;
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mount run");
+            jump(j, u);
+            CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mount landing without JumpLandRun goes straight to Run");
+        }
         // a genuine far fall (no jump start, FallingFar from the outset) still plays Fall
         Clock f{UnitAnimator(), hum.data()};
         CreatureSeen v;
         v.speed = 7; v.moveFlags = 0x1 | 0x4000;
         CHECK(f.id(v) == W3D_ANIM_FALL, "#189 far fall plays Fall");
+        // #189 round 2: the mount keeps its own flying/swimming (taxi Fly, mount Swim)
+        // while the rider's state stays out of it.
+        {
+            CreatureSeen r;
+            r.speed = 14; r.moveFlags = 0x1; r.flying = true; r.swimming = true;
+            r.stunned = true; r.looting = true; r.inCombat = true; r.casting = 1;
+            r.standState = 8; r.rangedStance = CastLook::Bow; r.aiming = true;
+            r.swingMs = r.hitMs = r.castGoMs = r.emoteMs = 5000; r.emoteAnim = 67; r.hitReact = 1;
+            CreatureSeen mc = mountSeen(r);
+            CHECK(mc.flying && mc.swimming && mc.speed == 14 && mc.moveFlags == 0x1,
+                  "#189 mount keeps flying/swimming and locomotion");
+            CHECK(!mc.stunned && !mc.looting && !mc.inCombat && !mc.casting && !mc.standState &&
+                  mc.rangedStance == CastLook::Spell && !mc.aiming && !mc.swingMs && !mc.hitMs &&
+                  !mc.castGoMs && !mc.emoteMs && !mc.emoteAnim && !mc.hitReact,
+                  "#189 rider state stays out of the mount");
+            Clock taxi{UnitAnimator(), pl.data()};
+            CreatureSeen t = mountSeen(r);
+            t.swimming = false;
+            CHECK(taxi.id(t) == W3D_ANIM_FLY, "#189 taxi mount flies");
+            Clock swim{UnitAnimator(), pl.data()};
+            CreatureSeen s = mountSeen(r);
+            s.flying = false;
+            CHECK(swim.id(s) == W3D_ANIM_SWIM, "#189 swimming mount swims");
+            s.speed = 0; s.moveFlags = 0;
+            CHECK(swim.id(s) == W3D_ANIM_SWIM_IDLE, "#189 swimming mount treads water");
+        }
     }
 
     // the mount seat: bone at rest, scaled 2x, turned 90 degrees

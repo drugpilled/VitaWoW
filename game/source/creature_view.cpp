@@ -35,7 +35,17 @@ float moveRate(const uint8_t* blob, int s, float speed) {
 }
 
 constexpr uint32_t kBackward = 0x2, kStrafeLeft = 0x4, kStrafeRight = 0x8, kForward = 0x1;
+constexpr uint32_t kTurnLeft = 0x10, kTurnRight = 0x20, kWalkMode = 0x100;
 constexpr uint32_t kJumping = 0x2000, kFallingFar = 0x4000;
+// The flags a landing is picked under (#189): direction, turning, walk mode. A unit moving
+// with no direction bits (an NPC on a path) counts as running forward, so starting or
+// stopping also changes the snapshot and re-picks, as a flag change does in the real client.
+constexpr uint32_t kLandFlagMask = kForward | kBackward | kStrafeLeft | kStrafeRight | kTurnLeft | kTurnRight | kWalkMode;
+uint32_t landFlags(const CreatureSeen& c) {
+    uint32_t f = c.moveFlags & kLandFlagMask;
+    if (!(f & (kForward | kBackward | kStrafeLeft | kStrafeRight)) && c.speed > 0.1f) f |= kForward;
+    return f;
+}
 constexpr uint32_t kLatchMs = 600, kCatchUpMs = 150;   // 6.64
 constexpr uint8_t kPrioReact = 1, kPrioEmote = 2, kPrioAttack = 3, kPrioCast = 4, kPrioTransition = 5;
 
@@ -237,8 +247,32 @@ int creaturePickSeq(const uint8_t* blob, bool dead, float speed, bool swimming, 
     return findSeq(blob, {W3D_ANIM_STAND});
 }
 
+CreatureSeen mountSeen(const CreatureSeen& c) {
+    // #189: the mount is not the rider. Clear everything that describes the rider's own
+    // state, or the mount inherits it: stunned/looting/ranged stance made it play Stun,
+    // kneel, or try LoadBow at idle. What remains is locomotion: speed, moveFlags, dead -
+    // and flying/swimming, which describe the mount itself (a taxi mount flies, a mount
+    // in deep water swims; clearing those in round 1 killed both).
+    CreatureSeen mc = c;
+    mc.inCombat = false;
+    mc.casting = 0;
+    mc.standState = 0;
+    mc.loopAnim = 0;
+    mc.swingMs = mc.hitMs = mc.castGoMs = mc.emoteMs = 0;
+    mc.emoteAnim = 0;
+    mc.stunned = false;
+    mc.looting = false;
+    mc.rangedStance = CastLook::Spell;
+    mc.aiming = false;
+    mc.aimCastMs = 0;
+    mc.weapon = CreatureWeapon::Unarmed;
+    mc.hitReact = 0;
+    return mc;
+}
+
 // ------------------------------------------------------------------ UnitAnimator
-void UnitAnimator::startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs) {
+void UnitAnimator::startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs,
+                                float rate, bool isLand, uint32_t landFlagSnapshot) {
     const W3dAnimSeq* sq = seqAt(blob, seq);
     if (!sq || !sq->durationMs) return;
     if (oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && prio < onePrio_) return;   // something more important plays
@@ -247,8 +281,13 @@ void UnitAnimator::startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint
     if (skipMs > sq->durationMs / 2) skipMs = sq->durationMs / 2;
     oneSkip_ = skipMs;
     oneStart_ = nowMs - skipMs;   // 6.64: the event is older than this frame by skipMs
-    oneDur_ = sq->durationMs;
+    oneRate_ = rate > 0.05f ? rate : 1.0f;
+    // Wall-clock length at this playback rate, so expiry lands when the animation does.
+    oneDur_ = (uint32_t)((float)sq->durationMs / oneRate_ + 0.5f);
+    if (!oneDur_) oneDur_ = 1;
     oneCancelOnMove_ = prio == kPrioReact || prio == kPrioEmote;
+    oneIsLand_ = isLand;
+    landFlags_ = landFlagSnapshot;
     seq_ = -4;   // restart the clock
 }
 
@@ -350,18 +389,35 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             airborneStartMs_ = nowMs;
             jumpStarted_ = (c.moveFlags & kJumping) != 0 && !(c.moveFlags & kFallingFar);
         }
-        if (airborne && !wasAirborne_ && !riding) {
+        if (airborne && !wasAirborne_ && !riding && !c.flying) {
             // #189 parity (WoWee/benilla): a moving jump goes straight to the Jump loop; JumpStart
             // is the standing take-off. Playing it at run speed hard-cut the seat offset twice.
             int s = moving ? -1 : w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
             jumpLoop_ = w3d_pick_variant(blob, w3d_find_seq(blob, W3D_ANIM_JUMP), roll());
-        } else if (!airborne && wasAirborne_ && !riding && !c.swimming) {
-            // #189: landing plays JumpEnd even while moving (a mounted landing especially: skipping
-            // it hard-cut Fall/Jump straight to Run and the seat popped to Run's offset at once).
-            int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
-            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+        } else if (!airborne && wasAirborne_ && !riding && !c.swimming && !c.flying) {
+            // #189 round 2, the real client's landing table (traced): touchdown with no
+            // direction held plays JumpEnd; landing backwards or in walk mode plays no
+            // landing at all, the gait just resumes; landing at a run (forward or
+            // strafing) plays JumpLandRun, fitted to the ground speed. Creature blobs
+            // do not carry JumpLandRun (it is not in the converter's creature list, and
+            // adding it would force a reconvert), so a mount or NPC lands straight into
+            // its gait, which is what the real client resolves it to for them; player
+            // models keep every sequence and do play it. Any later movement-flag
+            // change re-picks at once (the snapshot cancel below), so a landing never
+            // plays on over a stop, a turn or a direction change.
             jumpStarted_ = false;
+            const uint32_t dir = c.moveFlags & (kForward | kBackward | kStrafeLeft | kStrafeRight);
+            const bool backwards = (dir & kBackward) && !(dir & kForward);
+            int s = -1;
+            float rate = 1.0f;
+            if (!dir && !moving) {
+                s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
+            } else if (!backwards && !(c.moveFlags & kWalkMode)) {
+                s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_LAND_RUN}), roll());
+                if (s >= 0) rate = moveRate(blob, s, c.speed);
+            }
+            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs, 0, rate, true, landFlags(c));
         }
         // 6.64: smoothing under ping. An event is latched until it can play (the unit stands still, nothing of equal rank is
         // mid-swing) for up to kLatchMs, and starts as far in as it has aged (up to kCatchUpMs), so that a late packet
@@ -425,7 +481,14 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     lastHit_ = c.hitMs;
     lastEmote_ = c.emoteMs;
     wasAirborne_ = airborne;
-    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned)) oneSeq_ = -1;
+    // A landing ends the moment the movement flags it was picked under change (stop,
+    // start, turn, direction, walk mode): the real client re-picks then, it does not
+    // let the landing play out over the new gait.
+    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned ||
+                         (oneIsLand_ && landFlags(c) != landFlags_))) {
+        oneSeq_ = -1;
+        oneIsLand_ = false;
+    }
 
     // ---- 6.93: drawing / sheathing the weapons. The reach animation is the same both ways (89 for a weapon on the back, 90 for the
     // hip); the weapon changes place at the middle of it. No reach (moving, mounted, no such sequence, nothing to sheathe): at once.
@@ -470,6 +533,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     } else if (oneSeq_ >= 0) {
         s = oneSeq_;
         a.loop = false;
+        a.rate = oneRate_;   // a running landing plays fitted to the ground speed
     } else if (airborne) {
         // #189: a jump's descent (FallingFar set at the apex, airborne briefly, JumpStart played)
         // stays in the Jump loop; Fall is for a genuinely far fall.
@@ -962,27 +1026,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         bool riding = false;
         if (u.mount && u.mount->ready() && !c.dead) {
             const uint8_t* mb = u.mount->model->blob;
-            CreatureSeen mc = c;
-            // #189: the mount is not the rider. Clear everything that describes the rider's own
-            // state, or the mount inherits it: stunned/looting/ranged stance made it play Stun,
-            // kneel, or try LoadBow at idle; swimming suppressed its jump; flying (taxi) overrode
-            // takeoff/landing. What remains is locomotion: speed, moveFlags, dead.
-            mc.inCombat = false;
-            mc.casting = 0;
-            mc.standState = 0;
-            mc.loopAnim = 0;
-            mc.swingMs = mc.hitMs = mc.castGoMs = mc.emoteMs = 0;
-            mc.emoteAnim = 0;
-            mc.stunned = false;
-            mc.looting = false;
-            mc.swimming = false;
-            mc.flying = false;
-            mc.rangedStance = CastLook::Spell;
-            mc.aiming = false;
-            mc.aimCastMs = 0;
-            mc.weapon = CreatureWeapon::Unarmed;
-            mc.hitReact = 0;
-            AnimChoice ma = u.mountAnim.update(mb, mc, false, nowMs);
+            AnimChoice ma = u.mountAnim.update(mb, mountSeen(c), false, nowMs);
             CreatureInstance mi = ci;
             mi.mountedPair = true;   // #189: seat was computed at this exact pose; render must not share/memoize it
             ci.mountedPair = true;

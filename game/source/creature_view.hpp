@@ -85,6 +85,11 @@ struct CreatureSeen {
 // Sequence for a simple state (kept for the old callers and tests): death, attack, run / walk / swim, stand.
 int creaturePickSeq(const uint8_t* blob, bool dead, float speed, bool swimming, bool attacking, float* rate, bool* loop);
 
+// What the mount's animator sees of its rider: locomotion only (speed, movement flags, dead,
+// and whether the mount itself is flying on a taxi or swimming). The rider's own state -
+// stunned, looting, casting, aiming, stand state, swings - must not leak into the mount (#189).
+CreatureSeen mountSeen(const CreatureSeen& c);
+
 // One unit's animation over time: events (swings, hits, casts, emotes, sitting down, jumping) start one-shot
 // animations, the state (moving, casting, sitting, in combat ...) picks the loop under them.
 struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0;
@@ -101,12 +106,19 @@ public:
     // A game object: the sequence for its state (Closed / Opened, or the end of Close / Open), the transition while one plays.
     AnimChoice updateGo(const uint8_t* blob, const CreatureSeen& c, uint32_t nowMs);
 private:
-    void startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs = 0);
+    // rate: playback speed of the one-shot (a running landing is fitted to the ground speed);
+    // its wall-clock length shrinks by the same factor. landFlags: a landing one-shot, with
+    // the movement flags it landed under - any change to them re-picks at once (#189).
+    void startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs = 0,
+                      float rate = 1.0f, bool isLand = false, uint32_t landFlags = 0);
     uint32_t pendSwing_ = 0, pendHit_ = 0, pendCast_ = 0, pendEmote_ = 0, oneSkip_ = 0, seenAt_[4] = {0, 0, 0, 0};   // 6.64: events waiting to play
     int oneSeq_ = -1;            // one-shot playing (-1 none)
     uint8_t onePrio_ = 0;
-    uint32_t oneStart_ = 0, oneDur_ = 0;
+    uint32_t oneStart_ = 0, oneDur_ = 0;   // oneDur_: wall-clock length (already divided by oneRate_)
     bool oneCancelOnMove_ = false;
+    float oneRate_ = 1.0f;                 // playback rate of the one-shot (landings fitted to speed)
+    bool oneIsLand_ = false;               // the one-shot is a landing: cancelled by a movement-flag change
+    uint32_t landFlags_ = 0;               // direction / turn / walk-mode flags at touchdown
     int seq_ = -2;
     float timeMs_ = 0;
     uint32_t lastMs_ = 0;

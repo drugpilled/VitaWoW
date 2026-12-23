@@ -643,6 +643,7 @@ enum W3dAnimId {
     W3D_ANIM_STEALTH_WALK = 119, W3D_ANIM_STEALTH_STAND = 120,
     W3D_ANIM_CHANNEL_CAST_DIRECTED = 124, W3D_ANIM_CHANNEL_CAST_OMNI = 125,
     W3D_ANIM_SPAWN = 145, W3D_ANIM_CLOSE = 146, W3D_ANIM_CLOSED = 147, W3D_ANIM_OPEN = 148, W3D_ANIM_OPENED = 149,   // doors, chests (5.41)
+    W3D_ANIM_JUMP_LAND_RUN = 187,   // landing at a run (forward / strafe); player models carry it, creature blobs do not (#189)
 };
 
 typedef struct {

@@ -1,0 +1,39 @@
+#!/bin/sh
+# WoWVita: SMALL reconvert for data revision 24 (creature animation variations) - only the creature models whose
+# baked animation actually changed, as one small file (commonu.w3dp) that lies over the packs you already have.
+# No maps, no textures, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
+#   tools/update-creatures.sh "<WoW Data folder>" [w3dconv path]
+# Needs data converted at revision 23 (the previous reconvert). Older data still needs a full conversion.
+# Then copy commonu.w3dp to ux0:data/wowvita/ on the Vita (next to common.w3dp). Delete it there to go back.
+set -eu
+DATA=${1:-}
+CONV=${2:-}
+if [ -z "$DATA" ]; then
+    printf 'Path to your WoW 1.12.1 Data folder: '
+    read -r DATA
+fi
+if [ ! -f "$DATA/terrain.MPQ" ] && [ -f "$DATA/Data/terrain.MPQ" ]; then DATA="$DATA/Data"; fi
+if [ ! -f "$DATA/terrain.MPQ" ]; then
+    echo "Not found: $DATA/terrain.MPQ - choose the Data folder of a full WoW 1.12.1 client." >&2
+    exit 1
+fi
+if [ -z "$CONV" ]; then
+    if [ -x ./w3dconv ]; then CONV=./w3dconv;
+    elif command -v w3dconv >/dev/null 2>&1; then CONV=w3dconv;
+    else echo "w3dconv not found - build the converter or pass its path as the second argument." >&2; exit 1; fi
+fi
+OUT="$(dirname "$0")/wowvita-update"
+mkdir -p "$OUT"
+echo "Making the creature update (revision 23 data to revision 24) - log: $OUT/log_update_creatures.txt"
+if ! "$CONV" --data "$DATA" --vita --update-creatures --from-revision 23 -o "$OUT" > "$OUT/log_update_creatures.txt" 2>&1; then
+    echo "Failed - see $OUT/log_update_creatures.txt. Your existing packs were not touched." >&2
+    exit 1
+fi
+if [ ! -f "$OUT/commonu.w3dp" ]; then
+    echo "Failed - no commonu.w3dp was made. See $OUT/log_update_creatures.txt. Your existing packs were not touched." >&2
+    exit 1
+fi
+grep '^update-creatures:' "$OUT/log_update_creatures.txt" || true
+echo
+echo "Done. Copy $OUT/commonu.w3dp to ux0:data/wowvita/ on the Vita (next to common.w3dp)."
+echo "Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models."

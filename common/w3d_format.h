@@ -63,7 +63,16 @@ typedef struct {
 //   map<ID>.w3dp                    the map's tiles only: TERR, PLCM, WATR, LIQD, COLL
 // Each file carries a PINF entry; the client opening a map pack opens the pool parts next to it and checks that every
 // file comes from the same conversion (buildId). A pack without PINF (older converters) stands alone.
-enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2 };
+// A small reconvert (one data category, not the whole game) ships as an update overlay instead of a new pool:
+//   commonu.w3dp                    entries that REPLACE the pool's (shared assets), written by an update script
+//   map<ID>u.w3dp                   entries that replace one map pack's (tile data)
+// The overlay's PINF kind is W3D_PACK_UPDATE, its dataRevision is the revision it brings the data to, and
+// reserved[0] is the oldest base revision it applies on top of. The client lays an applicable overlay over the
+// conversion (its entries win ties) and counts its revision as installed; an overlay that does not apply (base
+// older than reserved[0], or the conversion already newer) is ignored, so a stale file can never regress data.
+// Unlike the extras overlays (map<ID>x.w3dp / commonx.w3dp, which only add what a pack lacks and lose ties), an
+// update overlay replaces. Deleting the overlay returns to the base conversion (and its revision).
+enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
 typedef struct {
     uint32_t buildId;             // the same in every file of one conversion
     uint16_t kind;                // W3dPackKind
@@ -71,8 +80,8 @@ typedef struct {
     uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
     uint16_t pad;
     uint32_t mapId;               // map: Map.dbc id
-    uint32_t dataRevision;        // zero: legacy unsigned content
-    uint32_t reserved[2];
+    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to
+    uint32_t reserved[2];         // update overlay: reserved[0] = oldest base revision it applies on top of
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
 // Revision 24: creature models bake the highest-frequency playable variation of each

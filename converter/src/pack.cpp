@@ -200,6 +200,14 @@ bool PackWriter::writeItems(const std::string& path, const std::vector<const Ite
     return ok;
 }
 
+bool PackWriter::writeOnly(const std::string& path, uint32_t type, const std::unordered_set<uint32_t>& ids) const {
+    textureFlush();
+    std::vector<const Item*> order;
+    for (const Item* it : fileOrder())
+        if (it->type == type && ids.count(it->id)) order.push_back(it);
+    return writeItems(path, order, haveInfo_ ? &info_ : nullptr);
+}
+
 bool PackWriter::write(const std::string& path) const {
     textureFlush();
     if (pool_) {   // a map pack: its tiles only, and the PINF naming the pool
@@ -389,9 +397,11 @@ int printPackInfo(const std::string& path) {
     if (const auto* pe = byKey.count({W3D_ENTRY_PACKINFO, 0}) ? byKey[{W3D_ENTRY_PACKINFO, 0}] : nullptr) {
         W3dPackInfo pi{};
         std::memcpy(&pi, b.data() + pe->offset, std::min<size_t>(sizeof pi, pe->size));
-        static const char* kKind[3] = {"standalone", "pool part", "map"};
-        std::printf("  PINF: %s, build %08x, part %u of %u, map %u, data revision %u\n", pi.kind < 3 ? kKind[pi.kind] : "?", pi.buildId, pi.part,
+        static const char* kKind[4] = {"standalone", "pool part", "map", "update overlay"};
+        std::printf("  PINF: %s, build %08x, part %u of %u, map %u, data revision %u", pi.kind < 4 ? kKind[pi.kind] : "?", pi.buildId, pi.part,
                     pi.partCount, pi.mapId, pi.dataRevision);
+        if (pi.kind == W3D_PACK_UPDATE) std::printf(" (applies on top of revision %u data)", pi.reserved[0]);
+        std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {
             const fs::path dir = fs::path(path).parent_path();
             auto readIndex = [&](const fs::path& p, std::vector<W3dEntry>& out, W3dPackInfo* info) -> bool {

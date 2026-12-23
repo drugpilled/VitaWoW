@@ -9,7 +9,10 @@
    Please reconvert". A converter change that leaves the output as it was says so with a "Reconvert: not needed (<why>)"
    line in each such commit's message.
 3. A pull request's description has a line "Reconvert needed: yes" or "Reconvert needed: no" (exactly one), and it
-   says yes when W3D_MIN_DATA_REVISION goes up.
+   says yes when W3D_MIN_DATA_REVISION goes up. A "yes" also carries exactly one scope line: a small reconvert
+   (one data category or a subset of the packs) ships an update script in the same PR and says
+   "Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)"; a reconvert that changes
+   everything says "Reconvert scope: full (<why>)" and needs no script.
 4. AGENTS.md and CLAUDE.md hold the same rules (agents read one or the other).
 
 Pull-request labels opt out like the commit lines: "no-player-impact" for rule 1, "no-reconvert" for rule 2.
@@ -91,6 +94,22 @@ def main():
                             "(see .github/pull_request_template.md)")
         elif min0 is not None and min1 is not None and min1 > min0 and answers[0].lower() != "yes":
             problems.append(f"W3D_MIN_DATA_REVISION went from {min0} to {min1}: the description must say 'Reconvert needed: yes'")
+        if len(answers) == 1 and answers[0].lower() == "yes":
+            scopes = re.findall(r"^\s*Reconvert scope:\s*(small|full)\b\s*(?:\(([^)]*)\))?", os.environ["PR_BODY"], re.M | re.I)
+            if len(scopes) != 1:
+                problems.append("the pull request needs a reconvert but does not say its scope: add exactly one line "
+                                "'Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)' (one data category "
+                                "or a subset of the packs, update script shipped in this PR) or "
+                                "'Reconvert scope: full (<why everything changes>)'")
+            elif scopes[0][0].lower() == "small":
+                m = re.search(r"script:\s*([\w./-]+)", scopes[0][1] or "")
+                if not m:
+                    problems.append("'Reconvert scope: small' must name the update script: "
+                                    "'Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)'")
+                elif subprocess.run(["git", "cat-file", "-e", f"{head}:{m.group(1)}"], capture_output=True).returncode:
+                    problems.append(f"the named update script {m.group(1)} is not in this pull request; ship it in the same PR")
+            elif not (scopes[0][1] or "").strip():
+                problems.append("'Reconvert scope: full' must say why everything changes: 'Reconvert scope: full (<why>)'")
     # 5. one set of rules for every agent
     try:
         if git("show", f"{head}:CLAUDE.md") != git("show", f"{head}:AGENTS.md"):

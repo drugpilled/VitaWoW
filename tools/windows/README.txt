@@ -8,6 +8,7 @@ lighting-check.cmd      Undercity lighting check: a minute, throwaway output, wr
 update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
 update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a minute)
+update-creatures-vita.cmd  SMALL reconvert for data revision 24: only the creature models whose baked animation changed (commonu.w3dp, copy it next to common.w3dp; needs revision 23 data)
 make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the wowvita folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city

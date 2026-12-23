@@ -128,6 +128,41 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     return 0;
 }
 
+// w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).
+// Only the creature/character/transport/game-object models whose baked variation actually changed go into
+// commonu.w3dp, an update overlay the client lays over the player's existing pool (its entries win; see
+// W3D_PACK_UPDATE in w3d_format.h). Everything else in the pool is byte-identical to revision 23's, so a
+// player on revision 23 updates in the time creatures take to convert, not the whole game. The overlay says
+// which base revisions it applies on top of (reserved[0]); older data still gets the reconvert notice.
+int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    Options o = oIn;
+    o.creatures = o.players = o.transports = true;   // the same creature set --all puts in the pool
+    o.dungeons = false;
+    PackWriter pool;
+    if (!pool.setSpillPath(folder + "commonu.spill")) {
+        std::fprintf(stderr, "cannot create %scommonu.spill\n", folder.c_str());
+        return 3;
+    }
+    W3dPackInfo info{};
+    info.kind = W3D_PACK_UPDATE;
+    info.dataRevision = W3D_DATA_REVISION;
+    info.reserved[0] = fromRevision;
+    pool.setInfo(info);
+    ConvStats st;
+    if (!convertCreatures(o, data, pool, st)) return 4;
+    const std::string file = folder + "commonu.w3dp";
+    if (!pool.writeOnly(file, W3D_ENTRY_CREATURE, st.variationChangedModels)) {
+        std::fprintf(stderr, "cannot write %s\n", file.c_str());
+        return 3;
+    }
+    std::printf("update-creatures: %zu of %zu creature models changed their baked animation variation; "
+                "commonu.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
+                st.variationChangedModels.size(), st.creatureModelsOk, fromRevision, (unsigned)W3D_DATA_REVISION);
+    return 0;
+}
+
 int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so) {
     auto t0 = std::chrono::steady_clock::now();
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;

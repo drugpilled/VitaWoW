@@ -20,3 +20,15 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
 4. **Opt-outs** are only for changes players cannot notice. In a pull request the labels `no-player-impact` (rule 1)
    and `no-reconvert` (rule 2) work like the commit-message lines. Check before pushing:
    `python3 tools/check_release_rules.py origin/main HEAD`.
+5. **Small reconverts ship an update script.** When a reconvert changes only one data category or a subset of the
+   packs (creature models, texts, maps, grass - not the whole world), the same pull request provides a script in
+   `tools/windows/` (named `update-<thing>-vita.cmd`, like the existing ones; a shell equivalent in `tools/` when
+   practical) that updates just that data: it finds the converter and the player's game data, runs only the partial
+   conversion into a new folder, touches nothing the player already has, says what it made and where to copy it, and
+   fails without corrupting existing packs. The usual mechanism is an update overlay (`commonu.w3dp` /
+   `map<ID>u.w3dp`, `W3D_PACK_UPDATE`): only the changed entries, laid over the existing conversion by the client,
+   stating the oldest base revision it applies on top of - mixed revisions then work, and older data still gets
+   the reconvert notice instead of silently skipping revisions. A reconvert that genuinely changes everything
+   (format change, every pack) needs no script. Either way the pull request description carries one line:
+   `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`
+   whenever it says `Reconvert needed: yes` (CI checks it).

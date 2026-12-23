@@ -683,6 +683,9 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
         }
         mi.id = pack.keyId(W3D_ENTRY_CREATURE, key);
         pack.add(W3D_ENTRY_CREATURE, mi.id, std::move(blob));
+        // The small-reconvert update (--update-creatures) ships only these models: every other CMDL is
+        // byte-identical to the previous revision's, so the player's existing pool already has it.
+        if (!mi.info.variationPicks.empty()) st.variationChangedModels.insert(mi.id);
         mi.ok = true;
         ++st.creatureModelsOk;
         st.creatureTris += mi.info.tris;

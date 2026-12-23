@@ -12,6 +12,7 @@
 #include <string>
 
 #include "conv.h"
+#include "grass_filter.hpp"
 #include "w3d_grass.h"
 #include "pipeline/m2_loader.hpp"
 
@@ -30,7 +31,8 @@ struct Tables {
     std::map<uint32_t, std::array<std::string, 4>> names;   // GroundEffectTexture id -> model names
     std::map<uint32_t, std::array<uint8_t, 4>> weights;
     std::map<uint32_t, uint8_t> amount;
-    std::map<uint32_t, EffectDef> built;                     // effect id -> models converted into the pool
+    std::map<uint32_t, EffectDef> built;                     // grassfilter::effectKey(id, filtered) -> models in the pool
+    std::map<uint32_t, uint32_t> areaParent;                 // AreaTable id -> parent area id (zone resolution)
 };
 
 uint32_t rd32(const std::vector<uint8_t>& b, size_t p) {
@@ -91,6 +93,11 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         }
         std::printf("  ground effects: GroundEffectTexture %u rows x %u fields, GroundEffectDoodad %u rows%s\n", gt.records, gt.fields, gd.records,
                     T.ok ? "" : " - not usable (no grass)");
+        DbcTable area;
+        if (area.load(data, "AreaTable.dbc") && area.fields >= 3)   // 1.12.1: ID, MapID, ParentArea, ...
+            for (uint32_t r = 0; r < area.records; ++r) T.areaParent[area.u32(r, 0)] = area.u32(r, 2);
+        std::printf("  ground effects: AreaTable %zu areas for zone filtering%s\n", T.areaParent.size(),
+                    T.areaParent.empty() ? " (missing: tile-range fallback)" : "");
     }
     if (!T.ok) return;
 
@@ -98,8 +105,9 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
     so.itemModelTris = 120;   // a clump is a few quads
     so.itemTex = std::min(o.itemTex, 128);
     so.verbose = true;   // (a missing grass model is reported: a pack without any grass models has no grass)
-    auto effectOf = [&](uint32_t id) -> const EffectDef* {
-        auto it = T.built.find(id);
+    auto effectOf = [&](uint32_t id, bool filtered) -> const EffectDef* {
+        const uint32_t key = grassfilter::effectKey(id, filtered);
+        auto it = T.built.find(key);
         if (it != T.built.end()) return it->second.models[0] || it->second.models[1] || it->second.models[2] || it->second.models[3] ? &it->second : nullptr;
         EffectDef d;
         bool any = false;
@@ -111,14 +119,14 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                     const std::string raw = n->second[(size_t)k];
                     size_t cut = raw.find_last_of("\\/");
                     const std::string base = cut == std::string::npos ? raw : raw.substr(cut + 1);
-                    // Silverpine Forest (Azeroth tiles roughly 33-42 x 19-28): the original client does not use
-                    // Elwynn-style bright grass there. Skip those models so the zone keeps its own darker cover.
-                    auto lower = [](std::string s) { for (char& c : s) c = (char)std::tolower((unsigned char)c); return s; };
-                    const std::string lb = lower(base);
-                    const bool silverpine = (o.map == "Azeroth" || o.map.empty()) &&
-                                            o.tileX >= 33 && o.tileX <= 42 && o.tileY >= 19 && o.tileY <= 28;
-                    if (silverpine && (lb.find("elwynn") != std::string::npos || lb.find("westfall") != std::string::npos))
+                    // Silverpine Forest: the original client does not use Elwynn-style bright grass there.
+                    // 'filtered' is decided per chunk by its area id (see grass_filter.hpp for why the
+                    // original tile-range test never matched Silverpine).
+                    if (filtered && grassfilter::isBrightGrassModel(base)) {
+                        static int skippedShown = 0;
+                        if (skippedShown < 40) { ++skippedShown; std::printf("  grass effect %u: skipping bright model '%s' in Silverpine\n", id, base.c_str()); }
                         continue;
+                    }
                     const std::string tries[3] = {raw, "World\\NoDXT\\Detail\\" + base, "World\\Detail\\" + base};
                     std::vector<uint8_t> probe;
                     std::string use = raw;
@@ -132,13 +140,13 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
             d.amount = T.amount[id];
             for (int k = 0; k < 4; ++k) d.weight[k] = T.weights[id][(size_t)k];
         }
-        T.built[id] = d;
-        return any ? &T.built[id] : nullptr;   // an effect without a single model draws nothing: no cells for it
+        T.built[key] = d;
+        return any ? &T.built[key] : nullptr;   // an effect without a single model draws nothing: no cells for it
     };
 
     // the cells: [chunk y * 16 + x][cell y * 8 + x] = 1 + index into 'defs', 0 = none
     std::vector<uint8_t> cells(256 * 64, 0);
-    std::vector<uint32_t> defIds;   // tile-local effect index -> effect id
+    std::vector<uint32_t> defIds;   // tile-local effect index -> effectKey(id, filtered)
     size_t used = 0;
     size_t p = 0;
     while (p + 8 <= b.size()) {
@@ -157,6 +165,13 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                     effect[k] = rd32(b, ly + k * 16 + 12);
                 }
                 const size_t al = ofsAlpha ? p + ofsAlpha + 8 : 0;
+                // Zone of this chunk (MCNK areaid at +52): Silverpine chunks drop bright Elwynn/Westfall
+                // grass models. Area data wins; the corrected tile rectangle is only a fallback.
+                const uint32_t areaId = rd32(b, c + 52);
+                const bool filtered = grassfilter::isAzerothMap(o.map) &&
+                                      (!T.areaParent.empty() && areaId
+                                           ? grassfilter::areaIsSilverpine(areaId, T.areaParent)
+                                           : grassfilter::silverpineTileFallback(o.tileX, o.tileY));
                 const uint64_t off = (uint64_t)rd32(b, c + 80) | ((uint64_t)rd32(b, c + 84) << 32);   // noEffectDoodad: 1 = no effect in this cell
                 const uint32_t holes = c + 62 <= b.size() ? (uint32_t)b[c + 60] | ((uint32_t)b[c + 61] << 8) : 0;   // MCNK hole mask (0x3C): no terrain, no grass
                 auto alphaAt = [&](uint32_t k, int x, int y) -> int {   // 0..255; layers 1.. have 4-bit 64 x 64 maps
@@ -178,13 +193,14 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                         for (uint32_t k = 1; k < nLayers; ++k) if (w[k] > w[best]) best = k;
                         const uint32_t eff = effect[best];
                         if (eff == 0 || eff == 0xFFFFFFFFu || eff > 0xFFFF) continue;
-                        const EffectDef* d = effectOf(eff);
+                        const EffectDef* d = effectOf(eff, filtered);
                         if (!d) continue;
+                        const uint32_t key = grassfilter::effectKey(eff, filtered);
                         size_t idx = 0;
-                        while (idx < defIds.size() && defIds[idx] != eff) ++idx;
+                        while (idx < defIds.size() && defIds[idx] != key) ++idx;
                         if (idx == defIds.size()) {
                             if (defIds.size() >= 255) continue;
-                            defIds.push_back(eff);
+                            defIds.push_back(key);
                         }
                         cells[(size_t)(iy * 16 + ix) * 64 + (size_t)(cy * 8 + cx)] = (uint8_t)(idx + 1);
                         ++used;

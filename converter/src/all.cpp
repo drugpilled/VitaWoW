@@ -373,8 +373,19 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("  big WMO groups (6.48): %zu outside groups cut into %zu pieces of about %.0f yd\n", st.wmoGroupsCut, st.wmoChunks, oIn.wmoChunk);
     printSimplifyReport();
     printHeavyGroups(20);
-    std::printf("  copy everything in %s to sdmc:/3ds/w3dproto/ (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
-                folder.c_str());
+    {   // The output folder is named for the game version: one drop-in folder per version.
+        const char* versionFolder = oIn.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic";
+        std::string base = folder;
+        while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+        const size_t slash = base.find_last_of("/\\");
+        if (slash != std::string::npos) base = base.substr(slash + 1);
+        if (base == versionFolder)
+            std::printf("  done: copy the %s folder itself into ux0:data/wowvita/ on the Vita (one folder per game version; map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        folder.c_str());
+        else
+            std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        folder.c_str(), versionFolder);
+    }
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());

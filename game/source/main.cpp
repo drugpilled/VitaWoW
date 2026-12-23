@@ -673,7 +673,7 @@ static uint32_t zoneParentOf(uint32_t id) { return g_login.glueTexts().zoneParen
 static snd::MusicTable g_mapAreas;
 static uint32_t zoneAtPoint(uint32_t mapId, float x, float y) {
     static bool tried = false, ok = false;
-    if (!tried) { tried = true; ok = g_mapAreas.load((std::string(kOutDir) + "/sound").c_str()); }
+    if (!tried) { tried = true; ok = g_mapAreas.load(datapaths::dataFile("sound").c_str()); }
     if (!ok) return 0;
     uint32_t a = g_mapAreas.areaAt(mapId, x, y);
     for (int i = 0; a && i < 3; ++i) {
@@ -723,11 +723,14 @@ static uint32_t ironforgeFix(uint32_t mapId, uint32_t zone, const float p[3]) {
 
 // Game-version detection (docs/GAME_VERSIONS.md): one VPK, either game's converted data. The tag
 // inside each pack (PINF reserved[1]; untagged legacy packs are classic) says which game the data
-// belongs to — filenames and map ids are the same in both versions, so they cannot. Classic data
-// may sit in the data root (every existing install) or in classic/; wrath data in wrath/, or in
-// the root when that is the only data copied over. Both present: saves/game_version.txt
-// ("classic" / "wrath") chooses, classic is the default. The chosen profile then drives the
-// protocol build, offline availability and the minimum data revision.
+// belongs to — filenames and map ids are the same in both versions, so they cannot. Canonical
+// layout: classic/ and wrath/ side by side under the data root, both installed at once, the
+// login picker chooses. Classic data in the root itself is the legacy layout and keeps working
+// untouched; if both root and classic/ classic exist the root copy wins (existing installs
+// behave exactly as before — delete the root packs to use the foldered copy). Both versions
+// present: saves/game_version.txt ("classic" / "wrath") chooses, classic is the default. The
+// chosen profile then drives the protocol build, offline availability and the minimum data
+// revision, and the chosen folder is where side files (ui.w3dp, texts, sound/) are read from.
 static std::string g_packDir = "sdmc:/3ds/w3dproto";   // folder holding the chosen version's packs
 static std::string g_initialPack;                      // its map0 pack (or a standalone test pack)
 static const gamever::Profile* g_gameProfile = nullptr;
@@ -736,20 +739,32 @@ static std::string g_packError;   // set when data was found but cannot be used 
 
 static const char* findPack() {
     if (!g_initialPack.empty()) return g_initialPack.c_str();
-    gamever::Found found;
-    std::string classicPath, wrathPath;
-    // Probe order: root first (existing installs win over a classic/ copy), then the subfolders.
-    static const char* candidates[] = {"sdmc:/3ds/w3dproto/map0.w3dp", "sdmc:/3ds/w3dproto/classic/map0.w3dp",
-                                       "sdmc:/3ds/w3dproto/wrath/map0.w3dp"};
-    for (const char* p : candidates) {
+    // Probe order: root first (a legacy root install wins over a classic/ copy), then the
+    // canonical classic/ and wrath/ folders. resolveProbes folds the tags into what is
+    // installed; the path kept per version is the first copy in this order.
+    static const struct { const char* path; gamever::Slot slot; } candidates[] = {
+        {"sdmc:/3ds/w3dproto/map0.w3dp", gamever::Slot::Root},
+        {"sdmc:/3ds/w3dproto/classic/map0.w3dp", gamever::Slot::ClassicFolder},
+        {"sdmc:/3ds/w3dproto/wrath/map0.w3dp", gamever::Slot::WrathFolder}};
+    gamever::Probe probes[3];
+    const char* probePaths[3];
+    size_t probeCount = 0;
+    for (const auto& c : candidates) {
         std::vector<W3dEntry> entries;
         W3dPackInfo info;
         char e[96];
-        if (!readPackIndex(p, entries, &info, e, sizeof e)) continue;   // absent or unreadable: not this one
-        const uint32_t v = w3d_pack_game_version(&info);
-        if (v == W3D_GAME_CLASSIC && !found.classic) { found.classic = true; classicPath = p; }
-        else if (v == W3D_GAME_WRATH && !found.wrath) { found.wrath = true; wrathPath = p; }
-        else if (!w3d_game_version_known(v) && !found.unknown) { found.unknown = true; found.unknownTag = v; }
+        if (!readPackIndex(c.path, entries, &info, e, sizeof e)) continue;   // absent or unreadable: not this one
+        probes[probeCount] = {c.slot, w3d_pack_game_version(&info)};
+        probePaths[probeCount] = c.path;
+        ++probeCount;
+    }
+    const gamever::Found found = gamever::resolveProbes(probes, probeCount);
+    std::string classicPath, wrathPath;
+    for (size_t i = 0; i < probeCount; ++i) {
+        if (probes[i].slot == found.classicSlot && probes[i].tag == W3D_GAME_CLASSIC && classicPath.empty())
+            classicPath = probePaths[i];
+        if (probes[i].slot == found.wrathSlot && probes[i].tag == W3D_GAME_WRATH && wrathPath.empty())
+            wrathPath = probePaths[i];
     }
     char preference[32] = {0};
     if (FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "rb")) {
@@ -762,6 +777,7 @@ static const char* findPack() {
     if (chosen) {
         g_initialPack = chosen == W3D_GAME_WRATH ? wrathPath : classicPath;
         g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
+        datapaths::setChosenDataDir(g_packDir);   // side files live with the chosen version's packs
         g_gameProfile = gamever::profile(chosen);
         perf::event("game version: %s (%s, build %u) data in %s%s", g_gameProfile->name, g_gameProfile->clientVersion,
                     (unsigned)g_gameProfile->clientBuild, g_packDir.c_str(),
@@ -1204,12 +1220,10 @@ int main() {
     uiRenderInit();
     fsrScene::init();   // 7.27: FSR-lite blit shader (no VRAM until a mode is chosen)
     portrait::init();   // UI stage 8: the unit frames' portraits (two 64x64 textures in VRAM, before the streamer fills it)
+    findPack();   // settle the game version first: ui.w3dp lives with the chosen version's packs
     {
-        char uiPath[96];
-        snprintf(uiPath, sizeof uiPath, "%s/ui.w3dp", kOutDir);
-        ui::assets().open(uiPath);
-        snprintf(uiPath, sizeof uiPath, "%s/ui_maps.w3dp", kOutDir);   // WoWVita: the maps alone, converted again without the rest
-        ui::assets().openMaps(uiPath);
+        ui::assets().open(datapaths::dataFile("ui.w3dp").c_str());
+        ui::assets().openMaps(datapaths::dataFile("ui_maps.w3dp").c_str());   // the maps alone, converted again without the rest
     }
     bool bottomGpu = false;   // the GPU drew the touch screen last (the console must clear it before printing)
 
@@ -1218,7 +1232,7 @@ int main() {
     g_report.appRegion = osGetMemRegionSize(MEMREGION_APPLICATION);
 
     PackIndex index;
-    char err[256] = "no game data found (copy a conversion into ux0:data/wowvita/, classic/ or wrath/)";
+    char err[256] = "no game data found (copy a classic conversion into ux0:data/wowvita/classic/ or a Wrath one into ux0:data/wowvita/wrath/)";
     const char* packPath = findPack();
     if (!packPath && !g_packError.empty()) snprintf(err, sizeof err, "%s", g_packError.c_str());
     bool ok = packPath && index.open(packPath, err, sizeof err);
@@ -1562,7 +1576,7 @@ int main() {
     applyTopMode(padCfg.topMode);
     fsrUpdate();
     // Sound: sdmc:/3ds/w3dproto/sound/ from w3dconv --sound (else built-in blips); the DSP firmware is OpenDSP, linked in
-    audio::init((std::string(kOutDir) + "/sound").c_str());
+    audio::init(datapaths::dataFile("sound").c_str());
     audio::setVolumes(padCfg.musicVol, padCfg.sfxVol, padCfg.ambVol);
     soundWorld.load(audio::soundsTxt());
     Pad pad;
@@ -1578,7 +1592,7 @@ int main() {
     // 7.04: intro cinematics (sound/cinematics.txt of w3dconv --sound): the camera flies the intro's path, the narration plays,
     // A or B skips; the server hears CMSG_COMPLETE_CINEMATIC when it ends. Without the file the intro is answered at once.
     cine::Table cineTable;
-    const bool haveCine = cineTable.load(std::string(kOutDir) + "/sound/cinematics.txt");
+    const bool haveCine = cineTable.load(datapaths::dataFile("sound/cinematics.txt"));
     perf::event("cinematics: %s", haveCine ? "sound/cinematics.txt read" : "no sound/cinematics.txt - intros are skipped");
     struct CinePlay { const cine::Sequence* s = nullptr; uint32_t id = 0, startMs = 0; size_t nextSound = 0; float yaw = 0, pitch = 0; };
     CinePlay cinPlay;
@@ -3189,7 +3203,7 @@ int main() {
                         profMask = 1;
                         for (uint32_t pm = 1; pm < 4; ++pm) {   // which maps have a pack (a leg without one is left out)
                             char pp[128];
-                            snprintf(pp, sizeof pp, "%s/map%lu.w3dp", kOutDir, (unsigned long)pm);
+                            snprintf(pp, sizeof pp, "%s/map%lu.w3dp", g_packDir.c_str(), (unsigned long)pm);
                             if (FILE* pf = fopen(pp, "rb")) { profMask |= 1u << pm; fclose(pf); }
                         }
                         char st[320];
@@ -4709,7 +4723,7 @@ int main() {
                 skyNextMs = nowS + 500;
                 if (!skyOpened) {
                     skyOpened = true;
-                    const bool ok = skyTab.open("sdmc:/3ds/w3dproto/sky.txt");
+                    const bool ok = skyTab.open(datapaths::dataFile("sky.txt").c_str());
                     perf::event("sky: %s", ok ? "sky.txt found" : "no sky.txt (the fixed sky; run w3dconv again)");
                 }
                 {   // 6.61: the sun and the moon follow the same hour whether or not there is a sky.txt

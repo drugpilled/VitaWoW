@@ -1,4 +1,5 @@
 #include "portrait.hpp"
+#include "../../common/save_paths.h"   // datapaths: side files live with the chosen version\'s packs
 // game_ui_tabs.cpp — the eight tabs of the touch screen (UI stages 3/4/6) and the START menu / target menu.
 #include <cstdio>
 #include <cmath>
@@ -358,7 +359,7 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
     // 6.63: the areas of the followed quests (Questie's data, questdb.bin): translucent discs in the quest's colour over what its
     // objectives ask for; a finished quest shows where to hand it in
     if (mapQuests_ && !watch_.ids().empty()) {
-        if (!qdbTried_) { qdbTried_ = true; qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"); }
+        if (!qdbTried_) { qdbTried_ = true; qdb_.open(datapaths::dataFile("questdb.bin").c_str()); }
         auto zoneToWorld = [&](const ui::MapView& zm, float px, float py, float* wx, float* wy) {
             *wy = zm.m->left - (px / 10000.0f) * (zm.m->left - zm.m->right);
             *wx = zm.m->top - (py / 10000.0f) * (zm.m->top - zm.m->bottom);

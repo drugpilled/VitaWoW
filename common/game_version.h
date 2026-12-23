@@ -38,8 +38,10 @@ struct Profile {
     const char* name;            // player-facing, e.g. "Wrath of the Lich King"
     const char* clientVersion;   // "1.12.1" / "3.3.5a"
     uint16_t clientBuild;        // login/world protocol build: 5875 / 12340
-    const char* subfolder;       // data subfolder under ux0:data/wowvita/ ("classic", "wrath");
-                                 // classic also accepts the data root itself (every existing install)
+    const char* subfolder;       // canonical data subfolder under ux0:data/wowvita/ ("classic",
+                                 // "wrath"): both versions installed side by side live there.
+                                 // Classic also accepts the data root itself (legacy layout,
+                                 // every existing install); root wins over classic/ (below)
     uint32_t minDataRevision;    // per-version revision numbering: classic continues from 24,
                                  // wrath starts at 1 — numbers never collide across versions
     bool offlineSupported;       // the built-in offline world (classic only for now)
@@ -67,16 +69,48 @@ inline const char* preferenceText(uint32_t id) {
     return id == W3D_GAME_CLASSIC ? "classic" : id == W3D_GAME_WRATH ? "wrath" : nullptr;
 }
 
-// What startup found on the card. Classic may sit in the data root (legacy layout, every existing
-// install) and/or in classic/; wrath sits in wrath/ — or in the root, if that is the only data a
-// player copied over. The tag inside the packs, not the folder, is the authority: a folder only
+// Canonical layout: ux0:data/wowvita/classic/<data files> and ux0:data/wowvita/wrath/<data
+// files>, both installed side by side, the login picker chooses. Classic data in the data root
+// itself is the legacy layout (every existing install) and keeps working untouched — nobody is
+// forced to move anything. Wrath data in the root is likewise recognised when it is the only
+// data copied over. The tag inside the packs, not the folder, is the authority: a folder only
 // says where to look.
+enum class Slot : uint8_t { None, Root, ClassicFolder, WrathFolder };
+
 struct Found {
     bool classic = false;        // a classic map pack was found (root or classic/)
     bool wrath = false;          // a wrath map pack was found (root or wrath/)
+    Slot classicSlot = Slot::None;   // where the classic set that will run sits
+    Slot wrathSlot = Slot::None;     // where the wrath set that will run sits
     bool unknown = false;        // a map pack tagged with a game version this build does not know
     uint32_t unknownTag = 0;
 };
+
+// One probed map0.w3dp: where it sat and the game-version tag inside it.
+struct Probe { Slot slot; uint32_t tag; };
+
+// Fold probe results into what is installed. Precedence, plainly: for each version the first
+// copy in probe order wins, and startup probes root, then classic/, then wrath/ — so a legacy
+// root classic install keeps running exactly as before even if a classic/ copy also exists
+// (delete the root packs to switch to the foldered copy), and foldered classic/ + wrath/ with
+// no root data is the both-versions install the picker chooses between.
+inline Found resolveProbes(const Probe* probes, size_t count) {
+    Found found;
+    for (size_t i = 0; i < count; ++i) {
+        const uint32_t v = probes[i].tag;
+        if (v == W3D_GAME_CLASSIC && !found.classic) {
+            found.classic = true;
+            found.classicSlot = probes[i].slot;
+        } else if (v == W3D_GAME_WRATH && !found.wrath) {
+            found.wrath = true;
+            found.wrathSlot = probes[i].slot;
+        } else if (!w3d_game_version_known(v) && !found.unknown) {
+            found.unknown = true;
+            found.unknownTag = v;
+        }
+    }
+    return found;
+}
 
 // Pick which version to run. A saved preference (saves/game_version.txt: "classic" / "wrath")
 // wins when that version's data is present; otherwise classic when present (existing installs

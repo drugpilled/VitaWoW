@@ -26,7 +26,9 @@ static void usage() {
         "                        sounds: interface + events (sfx.w3ds), zone music, ambience, zone grid\n"
         "options:\n"
         "  --game-version V      which game the source data is, stamped into every pack: classic (1.12.1, default)\n"
-        "                        or wrath (3.3.5a). The client uses the stamp to run the right game version.\n"
+        "                        or wrath (3.3.5a). The client uses the stamp to run the right game version, and\n"
+        "                        --all without -o writes into a folder named after it (classic/ or wrath/),\n"
+        "                        ready to drop into ux0:data/wowvita/ as-is. An explicit -o is used as given.\n"
         "  --locale CODE         game language of the DBC texts and the Data/<CODE>/ archives (default enUS):\n"
         "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS)\n"
         "  --tiles X0 Y0 X1 Y1   convert a rectangle of tiles into one pack (streaming test)\n"
@@ -377,7 +379,9 @@ int main(int argc, char** argv) {
     }
     if (allMode) {   // stage 5.27: everything, one shared asset pool
         if (o.synthetic) { std::fputs("--all needs --data\n", stderr); return 1; }
-        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        // No -o: write into a folder named for the game version (classic/ or wrath/), so the
+        // player drops that one folder into ux0:data/wowvita/ and both versions sit side by side.
+        ao.folder = o.out == "test.w3dp" ? std::string(o.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic") : o.out;
         std::error_code ec;
         std::filesystem::create_directories(ao.folder, ec);
         return convertAll(o, data, ao, uo, so);

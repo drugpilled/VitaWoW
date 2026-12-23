@@ -46,19 +46,33 @@ Consequences that matter:
 
 ## Folder layout and coexistence
 
+Canonical layout — both versions installed side by side, one folder each, the login picker
+chooses:
+
 ```
 ux0:data/wowvita/
-  map0.w3dp  common.w3dp  ...     classic data in the root (every existing install; still fine)
-  classic/  map0.w3dp  common.w3dp  ...   classic data, foldered (optional)
-  wrath/    map0.w3dp  common.w3dp  ...   Wrath data
+  classic/  map0.w3dp  common.w3dp  ui.w3dp  sound/  ...   classic data files
+  wrath/    map0.w3dp  common.w3dp  ui.w3dp  sound/  ...   Wrath data files
   saves/                          player files, shared (see below)
+  shaders/  perf_events.txt  ...  caches and logs, shared, at the root
 ```
 
+- The converter spits out exactly that folder: `--all` without `-o` writes into `classic/`
+  (or `wrath/` with `--game-version wrath`), the GUI and the convert scripts default to a
+  `classic` output folder, and the completion message says to copy the folder itself into
+  `ux0:data/wowvita/`. Drop in the one thing. An explicit `-o`/output path is still used as
+  given — then its contents belong in `ux0:data/wowvita/classic/` (or `wrath/`).
+- **No folders? The data itself decides.** Data copied loose into the root (every existing
+  install, and anyone who just drops files in) is auto-detected from its tag: classic root
+  data runs classic, Wrath-tagged root data is detected as Wrath (picker/message say so).
+  Nobody is forced to move anything to keep playing.
 - At startup the client probes `map0.w3dp` in the root, then `classic/`, then `wrath/`, reads
   each pack's tag, and picks a version: a saved preference (`saves/game_version.txt` containing
   `classic` or `wrath`) wins when that version's data is present; otherwise classic when
-  present, else Wrath. Root classic beats `classic/` classic, so an existing install behaves
-  exactly as before even if a foldered copy also exists.
+  present, else Wrath. **Precedence when both root and `classic/` classic exist: the root copy
+  wins**, so an existing install behaves exactly as before even if a foldered copy also exists
+  — delete the root packs to switch to the foldered copy. With no root data, `classic/` +
+  `wrath/` is the both-versions install.
 - **The picker:** the login screen carries a Classic | Wrath picker directly above the
   Changelog button (both screens; on the touch screen Offline moved to the empty middle slot
   of the bottom row). The running version is outlined gold. A version is selectable only when
@@ -71,22 +85,29 @@ ux0:data/wowvita/
 - The folder only says where to look; **the tag is the authority.** Wrath data copied into the
   root (the only data on the card) is detected as Wrath. Classic data in `wrath/` is detected
   as classic. Nobody has to rename anything to be understood.
-- Map packs for other maps load from the chosen version's folder. Side files that are not packs
-  (`ui.w3dp`, `questdb.bin`, `spelldesc.bin`, `sound/`, text tables, …) still live in the root
-  for classic. Wrath's side files belong in `wrath/` when that side lands — they are
-  version-shaped data with colliding names, same as the packs.
-- `saves/` stays shared for now. Per-version saves/settings (characters are per-version by
-  nature; hotbar layouts key on character identity) are a decision for the merge, flagged in
-  the PR; nothing here moves player files.
+- Everything converted lives with its version: map packs and the side files that are not packs
+  (`ui.w3dp`, `ui_maps.w3dp`, `questdb.bin`, `spelldesc.bin`, `sound/`, `sky.txt`, text tables,
+  language tables, …) are read from the chosen version's folder, falling back to the root when
+  a file is only there — so a foldered install with side files still in the root (or the
+  reverse) keeps working. Update scripts say "next to your packs" for the same reason:
+  `classic/` for new installs, the root for legacy ones.
+- **Saves stay shared at the root: `ux0:data/wowvita/saves/`.** That is the least disruptive
+  choice and it is deliberate: settings, hotbar layouts and the version preference itself are
+  read before/without a version, existing players' files do not move, and one folder stays
+  the thing to back up. Characters are per-version by nature, so if per-version saves are
+  wanted later they split inside `saves/` (`saves/classic/`, `saves/wrath/`) during the merge —
+  flagged as an open decision in the PR; nothing here moves player files.
 
 ## What happens with each kind of data
 
 | Supplied data | Result |
 |---|---|
-| Classic, untagged (existing install) | Runs classic, unchanged. |
+| Classic in `classic/` | Runs classic. |
+| Classic, untagged, loose in the root (existing install) | Auto-detected as classic from the data; runs unchanged, nothing to move. |
 | Classic, tagged | Runs classic. |
-| Wrath only | Detected and validated as Wrath. Until the Wrath code merges: a plain message naming the version and folder, then exit — never fed to the classic protocol/world code. |
-| Both, foldered | Preference file chooses; default classic. The login-screen picker above Changelog writes that file (applies next start). |
+| Wrath in `wrath/`, or Wrath-tagged loose in the root | Detected and validated as Wrath. Until the Wrath code merges: a plain message naming the version and folder, then exit — never fed to the classic protocol/world code. |
+| Both, `classic/` + `wrath/` | Both selectable in the picker (subject to build support); preference file persists the choice, default classic. |
+| Root classic + `classic/` classic | The root copy wins (existing behaviour); delete the root packs to use the foldered copy. |
 | Mixed in one folder (classic map + Wrath pool, wrong-version update/extras overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
 | Unknown future tag | Refused, naming the tag number. |
 | Nothing | Plain "no game data found" message naming the folders. |
@@ -111,7 +132,8 @@ classic. That is the seam the Wrath side plugs into:
    existing work, not new design). Loot/trade/gossip/quest land behind their profile variants
    one at a time — see "Protocol differences" below.
 3. Keep its side files under `wrath/` and its map packs loading from the profile's folder
-   (already wired: `g_packDir`).
+   (already wired: `g_packDir` + `datapaths::dataFile`, root as fallback). Its converter
+   output should be a drop-in `wrath/` folder, like classic's.
 4. Offline stays classic-only (`offlineSupported`) until someone builds a Wrath offline world;
    the login flow should hide/disable offline for Wrath rather than fail inside it.
 

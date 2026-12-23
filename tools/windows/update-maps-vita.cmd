@@ -2,7 +2,7 @@
 rem WoWVita: re-makes only the map pictures (world map, zone maps, minimap, loading screens) from your WoW data - a minute,
 rem nothing else is converted. Use it when a new build has better maps (full resolution, Undercity ...).
 rem   update-maps-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
-rem Then copy ui_maps.w3dp to ux0:data/wowvita/ on the Vita (next to ui.w3dp, which stays). The game lays it over the old maps.
+rem Then copy ui_maps.w3dp next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). The game lays it over the old maps.
 setlocal
 set "DATA=%~1"
 if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
@@ -24,5 +24,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Copy "%OUT%\ui_maps.w3dp" to ux0:data/wowvita/ on the Vita (next to ui.w3dp).
+echo Done. Copy "%OUT%\ui_maps.w3dp" next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are).
 pause

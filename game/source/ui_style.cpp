@@ -1,4 +1,5 @@
 #include "ui_style.hpp"
+#include "../../common/save_paths.h"   // datapaths: lang tables live with the chosen version's packs
 
 #include <stdio.h>
 #include <string.h>
@@ -56,8 +57,7 @@ void setLanguage(int lang) {
     g_tr.clear();
     if (lang <= 1) return;
     char path[128];
-    snprintf(path, sizeof path, "sdmc:/3ds/w3dproto/lang_%s.txt", kLangCodes[lang]);
-    if (loadLangFile(path)) return;
+    if (loadLangFile(datapaths::dataFile(std::string("lang_") + kLangCodes[lang] + ".txt").c_str())) return;
     snprintf(path, sizeof path, "romfs:/lang_%s.txt", kLangCodes[lang]);
     loadLangFile(path);   // no file: English texts, the chosen language is kept in pad.txt
 }

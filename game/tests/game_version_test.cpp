@@ -5,11 +5,13 @@
 #include "../source/world.h"
 #include "../../common/game_version.h"
 #include "../../common/w3d_pack_reader.hpp"
+#include "../../common/save_paths.h"
 #include "../../net/protocol_systems.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
+#include <cstdlib>
 
 void pcTestIoDelay(int, uint32_t, uint32_t) {}
 
@@ -117,6 +119,72 @@ int main(int argc, char** argv) {
         check("preference text unknown", gamever::preferenceText(99) == nullptr);
         // A pick round-trips: preferenceText written by the picker is what choose() reads back.
         check("picker pick round-trips", gamever::choose(both, gamever::preferenceText(W3D_GAME_CLASSIC)) == W3D_GAME_CLASSIC);
+    }
+
+    // Canonical layout: classic/ and wrath/ side by side, both installed, picker chooses.
+    // Legacy root classic keeps working and wins over a classic/ copy (existing installs
+    // behave exactly as before); the tag, not the folder, is the authority.
+    {
+        using gamever::Slot;
+        const gamever::Probe bothFoldered[] = {{Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                               {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::Found f = gamever::resolveProbes(bothFoldered, 2);
+        check("both foldered: both found", f.classic && f.wrath);
+        check("both foldered: slots", f.classicSlot == Slot::ClassicFolder && f.wrathSlot == Slot::WrathFolder);
+        check("both foldered: classic selectable", gamever::selectable(f, W3D_GAME_CLASSIC));
+        check("both foldered: preference picks wrath", gamever::choose(f, "wrath") == W3D_GAME_WRATH);
+        check("both foldered: preference persists classic", gamever::choose(f, "classic") == W3D_GAME_CLASSIC);
+
+        const gamever::Probe rootLegacy[] = {{Slot::Root, W3D_GAME_CLASSIC}};   // untagged legacy reads classic before probing
+        const gamever::Found r = gamever::resolveProbes(rootLegacy, 1);
+        check("root legacy: classic from root", r.classic && !r.wrath && r.classicSlot == Slot::Root);
+        check("root legacy: runs classic", gamever::choose(r, nullptr) == W3D_GAME_CLASSIC);
+
+        const gamever::Probe rootAndFolder[] = {{Slot::Root, W3D_GAME_CLASSIC},
+                                                {Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                                {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::Found rf = gamever::resolveProbes(rootAndFolder, 3);
+        check("root+classic/: root copy wins", rf.classicSlot == Slot::Root);
+        check("root+classic/: wrath still found", rf.wrath && rf.wrathSlot == Slot::WrathFolder);
+
+        const gamever::Probe wrathFolderOnly[] = {{Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::Found w = gamever::resolveProbes(wrathFolderOnly, 1);
+        check("wrath folder only", w.wrath && !w.classic && w.wrathSlot == Slot::WrathFolder);
+        check("wrath folder only: chosen", gamever::choose(w, nullptr) == W3D_GAME_WRATH);
+
+        // No folders at all: the tag in root data decides, either version.
+        const gamever::Probe rootWrath[] = {{Slot::Root, W3D_GAME_WRATH}};
+        const gamever::Found rw = gamever::resolveProbes(rootWrath, 1);
+        check("root wrath: detected as wrath", rw.wrath && !rw.classic && rw.wrathSlot == Slot::Root);
+        check("root wrath: chosen as wrath", gamever::choose(rw, nullptr) == W3D_GAME_WRATH);
+        check("root wrath: picker shows it, disabled until supported",
+              !gamever::selectable(rw, W3D_GAME_WRATH) && !gamever::selectable(rw, W3D_GAME_CLASSIC));
+
+        const gamever::Probe misplaced[] = {{Slot::WrathFolder, W3D_GAME_CLASSIC}};
+        const gamever::Found m = gamever::resolveProbes(misplaced, 1);
+        check("tag beats folder", m.classic && !m.wrath && m.classicSlot == Slot::WrathFolder);
+    }
+
+    // Side files follow the chosen version's folder, with the legacy root as fallback.
+    {
+        const std::string root = dir + "/layout";
+        const std::string classicDir = root + "/classic";
+        std::string cmd = "mkdir -p " + classicDir + " " + root + "/wrath";
+        check("layout dirs made", std::system(cmd.c_str()) == 0);
+        auto touch = [](const std::string& path) {
+            FILE* f = std::fopen(path.c_str(), "wb");
+            if (f) std::fclose(f);
+        };
+        touch(classicDir + "/ui.w3dp");
+        touch(root + "/questdb.bin");   // side file left in the root of a foldered install
+        datapaths::setChosenDataDir(classicDir);
+        check("side file from classic/", datapaths::dataFile("ui.w3dp", root) == classicDir + "/ui.w3dp");
+        check("side file falls back to root", datapaths::dataFile("questdb.bin", root) == root + "/questdb.bin");
+        check("missing side file names classic/", datapaths::dataFile("sky.txt", root) == classicDir + "/sky.txt");
+        datapaths::setChosenDataDir(root);   // legacy root install: exactly as before
+        check("legacy root side file", datapaths::dataFile("questdb.bin", root) == root + "/questdb.bin");
+        check("legacy root missing side file", datapaths::dataFile("ui.w3dp", root) == root + "/ui.w3dp");
+        datapaths::setChosenDataDir(savepaths::kDataRoot);
     }
 
     // Per-system protocol variants: classic runs all four classic; Wrath declares all four

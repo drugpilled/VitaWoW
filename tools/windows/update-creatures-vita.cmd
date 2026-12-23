@@ -5,7 +5,7 @@ rem baked animation actually changed, as one small file (commonu.w3dp) that lies
 rem No maps, no textures, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
 rem   update-creatures-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
 rem Needs data converted at revision 23 (the previous reconvert). Older data still needs convert-all-vita.cmd.
-rem Then copy commonu.w3dp to ux0:data/wowvita/ on the Vita (next to common.w3dp). Delete it there to go back.
+rem Then copy commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
 set "DATA=%~1"
 if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
@@ -38,6 +38,6 @@ if not exist "%OUT%\commonu.w3dp" (
 )
 findstr /b "update-creatures:" "%OUT%\log_update_creatures.txt"
 echo.
-echo Done. Copy "%OUT%\commonu.w3dp" to ux0:data/wowvita/ on the Vita (next to common.w3dp).
+echo Done. Copy "%OUT%\commonu.w3dp" next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are).
 echo Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models.
 pause

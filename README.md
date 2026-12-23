@@ -32,10 +32,10 @@ Nightly builds are development builds and may contain bugs.
 1. Transfer the full game's VPK to your Vita and install it using VitaShell.
 2. On your PC, open **`w3dvita.exe`** from the extracted converter folder. Keep the other executables and accompanying files in that folder.
 3. Drag your own WoW **1.12.1 Data folder** into the converter window, or use **Browse...**. The converter should report **Game data found.**
-4. Choose an output folder (the default is `wowvita` beside the converter).
+4. Choose an output folder (the default is `classic` beside the converter — a drop-in folder, see step 7).
 5. Select **Whole game** to convert both continents, dungeons, interface, sound and other game assets. Allow roughly 5 GB for the output; conversion time depends on your PC. **Quick test** is optional and converts only Elwynn Forest and Northshire, not the full playable world.
 6. Optionally enable the horizon meshes and city visibility lists before starting **Whole game**. These improve distant scenery and city rendering; visibility generation can take up to an additional hour. Leave the uncapped player model and animation options disabled for a normal installation.
-7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy its contents (except `log_*.txt`) into **`ux0:data/wowvita/`** on the Vita. Do not create a second nested `wowvita` folder.
+7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy the output folder itself — the **`classic`** folder, except any `log_*.txt` inside it — into **`ux0:data/wowvita/`** on the Vita, so the data sits at `ux0:data/wowvita/classic/`. One folder per game version: a Wrath conversion later goes in `wrath/` beside it, and the login-screen picker chooses between them. (Older installs with the files loose in `ux0:data/wowvita/` keep working — the game reads the version from the data itself — but new installs should use the folder.)
 8. Launch WoWVita. Choose **Offline** for single-player, or enter your compatible server and account details and choose **Login** for multiplayer.
 
 The first time you visit a place, the game compiles shaders and caches them in `ux0:data/wowvita/shaders/`. Later visits should load faster.
@@ -44,7 +44,7 @@ The first time you visit a place, the game compiles shaders and caches them in `
 
 Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `saves/` subfolder (hotbar layouts, offline saves and settings, all in one place), before updating.
 
-You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the updated output into the existing data folder, replacing converted files while preserving your saves and settings. Regenerate optional horizon meshes and city visibility lists if you use them.
+You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the updated output into the existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs), replacing converted files while preserving your saves and settings. Regenerate optional horizon meshes and city visibility lists if you use them.
 
 The converter also offers targeted updates for texts, grass and sky, map pictures, and horizon meshes. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
 

@@ -10,7 +10,7 @@ if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\
 if defined DATA set "DATA=%DATA:"=%"
 if not defined DATA set "DATA=none"
 set "OUT=%~2"
-if "%OUT%"=="" set "OUT=%~dp0wowvita"
+if "%OUT%"=="" set "OUT=%~dp0classic"
 cd /d "%~dp0"
 if not exist "%DATA%\terrain.MPQ" if exist "%DATA%\Data\terrain.MPQ" set "DATA=%DATA%\Data"
 if not exist "%DATA%\terrain.MPQ" (
@@ -29,7 +29,7 @@ w3dconv.exe --data "%DATA%" --sound -o "%OUT%\sound" > "%OUT%\log_sound.txt" 2>&
 echo [3/3] Elwynn Forest and Northshire with creatures and models (tens of minutes)...
 w3dconv.exe --data "%DATA%" --map Azeroth --tiles 30 46 34 50 --creatures --players --transports --vita -o "%OUT%\test.w3dp" > "%OUT%\log_map.txt" 2>&1 || goto fail
 echo.
-echo Done. Copy everything in "%OUT%" (except log_*.txt and preview) to ux0:data/wowvita/ on the Vita.
+echo Done. Copy the "%OUT%" folder itself (except log_*.txt and preview inside it) into ux0:data/wowvita/ on the Vita - one folder per game version.
 pause
 exit /b 0
 :fail

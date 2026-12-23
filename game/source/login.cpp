@@ -18,7 +18,8 @@
 #include "world.h"
 
 static const char* kCfgPath = "sdmc:/3ds/w3dproto/saves/login.cfg";   // saves/: layouts, offline saves, settings in one folder
-static const char* kGluePath = "sdmc:/3ds/w3dproto/glue.txt";
+// glue.txt is converted data: it lives with the chosen version's packs (classic/ or the legacy root)
+static std::string gluePath() { return datapaths::dataFile("glue.txt"); }
 static const char* kOfflineDir = "sdmc:/3ds/w3dproto/saves";
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
@@ -76,7 +77,7 @@ void LoginFlow::init() {
         }
         fclose(f);
     }
-    texts_.load(kGluePath);   // optional: the game's own texts, clothes of new characters, zone names
+    texts_.load(gluePath().c_str());   // optional: the game's own texts, clothes of new characters, zone names
     phase_ = Phase::Menu;
     offlineTrace("init done");
     // Debug hook (also used by the emulator tests): jump straight into offline mode, optionally world.
@@ -393,7 +394,7 @@ bool LoginFlow::startOffline() {
     // WoWVita: who is hostile comes from this game's own FactionTemplate (factions.txt, the converter's), not from the
     // table the pack was made with: the pack only needs each creature's faction template id
     if (loaded) {
-        if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
+        if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
         const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
         if (me && game_.factions.templateCount() > 100) {
             static const uint32_t kPlayerTemplates[8] = {1, 2, 3, 4, 5, 6, 115, 116};   // WoWVita step 2: every race's
@@ -425,9 +426,9 @@ bool LoginFlow::startOffline() {
     // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
     if (!offlineData_.spellInfos.empty()) {
         // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
-        const bool tal = offlineData_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
-        const bool skl = offlineData_.skillLines.load("sdmc:/3ds/w3dproto/skills.txt");
-        const bool lck = offlineData_.locks.load("sdmc:/3ds/w3dproto/locks.txt");   // step 4: herbs / ore / lock skills
+        const bool tal = offlineData_.talents.load(datapaths::dataFile("talents.txt").c_str());
+        const bool skl = offlineData_.skillLines.load(datapaths::dataFile("skills.txt").c_str());
+        const bool lck = offlineData_.locks.load(datapaths::dataFile("locks.txt").c_str());   // step 4: herbs / ore / lock skills
         perf::event("offline world: locks.txt %s, skinning %u, fishing tables %u", lck ? "loaded" : "MISSING (herbs / ore at skill 1)",
                     (unsigned)offlineData_.skinning.size(), (unsigned)offlineData_.fishLoot.size());
         perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
@@ -435,21 +436,21 @@ bool LoginFlow::startOffline() {
                     (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
                     (unsigned)offlineData_.skillBySpell.size());
         // WoWVita step 5: flight paths (TaxiPath.dbc: taxi.txt) and their points / the ships' paths (TaxiPathNode.dbc: transports.txt)
-        const bool txi = offlineData_.taxiPaths.load("sdmc:/3ds/w3dproto/taxi.txt");
-        const bool trn = offlineData_.pathNodes.load("sdmc:/3ds/w3dproto/transports.txt");
+        const bool txi = offlineData_.taxiPaths.load(datapaths::dataFile("taxi.txt").c_str());
+        const bool trn = offlineData_.pathNodes.load(datapaths::dataFile("transports.txt").c_str());
         perf::event("offline world: taxi.txt %s, transports.txt %s (%u paths), flight masters' nodes %u, ships %u, teleports %u, mounts %u",
                     txi ? "loaded" : "MISSING (no flights)", trn ? "loaded" : "MISSING (no flights, no ships)",
                     (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
                     (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
                     (unsigned)offlineData_.mountDisplays.size());
         // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
-        const bool sfl = offlineData_.loadSafeLocs("sdmc:/3ds/w3dproto/safelocs.txt");
+        const bool sfl = offlineData_.loadSafeLocs(datapaths::dataFile("safelocs.txt").c_str());
         perf::event("offline world: safelocs.txt %s (%u, repair cost levels %u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
                     sfl ? "loaded" : "MISSING (ghosts stay where they died, repairs free; re-run the converter)",
                     (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.durCosts.size(), (unsigned)offlineData_.graveyards.size(),
                     (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
                     (unsigned)offlineData_.exploreQuests.size());
-        const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
+        const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
         if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
@@ -586,21 +587,21 @@ void LoginFlow::leaveOffline() {
 }
 
 void LoginFlow::loadDataTables() {
-    if (game_.tooltipItemSets.empty()) game_.loadTooltipItemSets("sdmc:/3ds/w3dproto/safelocs.txt");
-    game_.spellNames.load("sdmc:/3ds/w3dproto/spells.txt");   // optional, from w3dconv
-    if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
-    if (!game_.talents.loaded()) game_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
-    if (!game_.spellDesc.loaded()) game_.spellDesc.load("sdmc:/3ds/w3dproto/spelldesc.bin");
+    if (game_.tooltipItemSets.empty()) game_.loadTooltipItemSets(datapaths::dataFile("safelocs.txt").c_str());
+    game_.spellNames.load(datapaths::dataFile("spells.txt").c_str());   // optional, from w3dconv
+    if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
+    if (!game_.talents.loaded()) game_.talents.load(datapaths::dataFile("talents.txt").c_str());
+    if (!game_.spellDesc.loaded()) game_.spellDesc.load(datapaths::dataFile("spelldesc.bin").c_str());
     perf::event("data: spells.txt %u spells (%u cast times, %u cooldowns), spelldesc.bin %u descriptions",   // WoWVita
                 (unsigned)game_.spellNames.size(), (unsigned)game_.spellNames.castMsCount(), (unsigned)game_.spellNames.cooldownCount(),
                 (unsigned)game_.spellDesc.size());
-    if (!game_.skills.loaded()) game_.skills.load("sdmc:/3ds/w3dproto/skills.txt");
-    if (!game_.recipes.loaded()) game_.recipes.load("sdmc:/3ds/w3dproto/recipes.txt");
-    if (!game_.taxiTable.loaded()) game_.taxiTable.load("sdmc:/3ds/w3dproto/taxi.txt");
-    if (!game_.locks.loaded()) game_.locks.load("sdmc:/3ds/w3dproto/locks.txt");
-    if (!game_.areaTriggers.loaded()) game_.areaTriggers.load("sdmc:/3ds/w3dproto/areatriggers.txt");
-    if (!game_.emotes.loaded()) game_.emotes.load("sdmc:/3ds/w3dproto/emotes.txt");
-    game_.objects.setTransportsFile("sdmc:/3ds/w3dproto/transports.txt");
+    if (!game_.skills.loaded()) game_.skills.load(datapaths::dataFile("skills.txt").c_str());
+    if (!game_.recipes.loaded()) game_.recipes.load(datapaths::dataFile("recipes.txt").c_str());
+    if (!game_.taxiTable.loaded()) game_.taxiTable.load(datapaths::dataFile("taxi.txt").c_str());
+    if (!game_.locks.loaded()) game_.locks.load(datapaths::dataFile("locks.txt").c_str());
+    if (!game_.areaTriggers.loaded()) game_.areaTriggers.load(datapaths::dataFile("areatriggers.txt").c_str());
+    if (!game_.emotes.loaded()) game_.emotes.load(datapaths::dataFile("emotes.txt").c_str());
+    game_.objects.setTransportsFile(datapaths::dataFile("transports.txt").c_str());
 }
 
 // ----------------------------------------------------------------- the network

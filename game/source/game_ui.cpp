@@ -886,7 +886,7 @@ bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const 
     if (turnIn) *turnIn = false;
     if (!compassQuest_) return false;
     if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
+        if (!qdb_.open(datapaths::dataFile("questdb.bin").c_str()))
             qdb_.open("romfs:/questdb.bin"); }
     const auto* q = questAreas(compassQuest_);
     if (!q) return false;
@@ -991,7 +991,7 @@ void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
         ids.push_back(compassQuest_);
     if (ids.empty()) return;
     if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
+        if (!qdb_.open(datapaths::dataFile("questdb.bin").c_str()))
             qdb_.open("romfs:/questdb.bin"); }
     const auto log = g.questLog();
     for (uint32_t qid : ids) {

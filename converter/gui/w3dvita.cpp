@@ -152,7 +152,7 @@ void loadSettings() {
             for (size_t i = 0; i < w3vita::languages().size(); ++i) if (code == w3vita::languages()[i].code) g_lang = (int)i;
         }
     }
-    if (out.empty()) out = narrow(g_exeDir) + "wowvita";
+    if (out.empty()) out = narrow(g_exeDir) + "classic";   // drop-in folder: copy it into ux0:data/wowvita/ as-is
     setText(ID_DATA, widen(data));
     setText(ID_OUT, widen(out));
     SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_SETCHECK, hz == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -371,7 +371,7 @@ void tick() {
         const std::wstring took = elapsed();
         if (failed < 0) { setText(ID_STATUS, TF("Cancelled after %1.", {narrow(took)})); addLine(T("Cancelled.")); }
         else if (failed == 0) {
-            setText(ID_STATUS, TF("Done in %1. Copy everything in the output folder (except log_*.txt) to ux0:data/wowvita/ on the Vita.", {narrow(took)}));
+            setText(ID_STATUS, TF("Done in %1. Copy the output folder itself (classic, except log_*.txt inside it) into ux0:data/wowvita/ on the Vita.", {narrow(took)}));
             addLine(TF("All done in %1.", {narrow(took)}));
         } else {
             setText(ID_STATUS, TF("Finished with errors after %1: see the log_*.txt files in the output folder.", {narrow(took)}));

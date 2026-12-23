@@ -100,3 +100,38 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
 }
 
 }  // namespace savepaths
+
+// Converted-data side files (ui.w3dp, questdb.bin, spells.txt, sound/, sky.txt, ...): they belong
+// with the chosen version's packs — ux0:data/wowvita/classic/ or .../wrath/ in the canonical
+// layout, the data root itself in a legacy classic install. Startup records the folder the
+// chosen version's packs were found in (setChosenDataDir); dataFile() then looks there first
+// and falls back to the root, so a foldered install whose side files are still in the root (or
+// the reverse) keeps working, and a legacy root install resolves exactly as before. Player
+// files are NOT here: saves/ stays shared at the root (see docs/GAME_VERSIONS.md).
+namespace datapaths {
+
+inline std::string& chosenDir() {
+    static std::string dir = savepaths::kDataRoot;
+    return dir;
+}
+inline void setChosenDataDir(const std::string& dir) { chosenDir() = dir; }
+
+inline bool pathExists(const std::string& path) {
+    struct stat st;
+    return stat(path.c_str(), &st) == 0;
+}
+
+// The path to read a converted-data file (or folder, e.g. "sound") from: the chosen version's
+// folder when the file is there, else the data root when it is there, else the chosen folder
+// (so "not found" messages name the canonical home).
+inline std::string dataFile(const std::string& name, const std::string& root = savepaths::kDataRoot) {
+    const std::string& dir = chosenDir();
+    if (dir == root) return root + "/" + name;
+    const std::string inVersion = dir + "/" + name;
+    if (pathExists(inVersion)) return inVersion;
+    const std::string inRoot = root + "/" + name;
+    if (pathExists(inRoot)) return inRoot;
+    return inVersion;
+}
+
+}  // namespace datapaths

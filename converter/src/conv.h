@@ -157,6 +157,9 @@ public:
     void setInfo(const W3dPackInfo& info) { info_ = info; haveInfo_ = true; }
     // False when it cannot write the file or the pack would pass 4 GiB (32-bit offsets, also the FAT32 file limit).
     bool write(const std::string& path) const;
+    // Only the entries of one type whose ids are in 'ids' (a small-reconvert update overlay: the changed
+    // entries alone, laid over the player's existing packs by the client). PINF is written as setInfo() set it.
+    bool writeOnly(const std::string& path, uint32_t type, const std::unordered_set<uint32_t>& ids) const;
     // The pool: split into parts of at most partBytes, base.w3dp, base1.w3dp, ... (part numbers in their PINF).
     // Returns the number of parts written, 0 on failure.
     int writeParts(const std::string& basePath, uint64_t partBytes) const;
@@ -355,6 +358,7 @@ struct ConvStats {
     size_t fxModels = 0, fxEmitters = 0, fxGlows = 0;   // stage 5.32
     size_t fxAnimated = 0, fxEmittersDropped = 0, fxParticleOnly = 0;   // 5.35f: emitters without a rate or a life                                // stage 5.35: effect models with baked bone animation
     size_t creatureModelsOk = 0, creatureModelsFailed = 0, displaysOk = 0, displaysFailed = 0, creatureTris = 0;
+    std::unordered_set<uint32_t> variationChangedModels;   // CMDL ids whose baked animation variation is not the lowest (revision 24)
     size_t creatureSeqs = 0, creatureKeyBytes = 0, creaturePalettes = 0, creatureBones = 0;
     size_t creatureSrcVerts = 0, creatureLossyVerts = 0;
     double creatureSec = 0;
@@ -697,6 +701,7 @@ struct AllOptions {
 };
 int convertAll(const Options& o, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so);
 int convertExtras(const Options& o, const DataDir& data, const AllOptions& ao);   // grass + animated skies only, as overlay files
+int convertUpdateCreatures(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 24 small reconvert: changed creature models only, as commonu.w3dp
 int  printPackInfo(const std::string& path);   // validator, returns 0 if pack is sound
 
 // Stage 6.13: particle emitters of an M2 (model.cpp; also used for creature / game object models: a brazier's fire) and the

@@ -323,7 +323,11 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
                 break;
             }
         }
+        c.serverZ = c.pos[2];   // grounding diagnostics for the IDLE LARGE log (creature_view.cpp)
+        c.pathActive = o.pathActive;
+        c.still = !o.pathActive;
         if (!o.self && o.type == w3n::ObjType::Unit && !snapToGround(o, c, nowMs)) continue;   // 6.83
+        c.snapDelta = c.pos[2] - c.serverZ;
         // 6.62: ghosts (PLAYER_FLAGS_GHOST: we ourselves, or another ghost we can see) and spirit healers / guides are translucent
         if (o.type == w3n::ObjType::Player) c.ghost = o.self ? g.life() == w3n::Life::Ghost : (o.field(w3n::UF::PLAYER_FLAGS) & 0x10) != 0;
         else c.ghost = (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && !o.dead();

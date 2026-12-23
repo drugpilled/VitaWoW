@@ -122,6 +122,35 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 if (e.type != W3D_ENTRY_PACKINFO) all.push_back({e, fi});
         }
         poolParts = parts;
+        // Small-reconvert update overlays (commonu.w3dp, map<ID>u.w3dp): one data category re-made by an update
+        // script instead of a full reconvert. Unlike extras below, an applicable overlay's entries WIN ties, and
+        // its revision counts as installed (w3dUpdateApplies: base at least the revision it was made from, no
+        // newer than the overlay). An overlay that does not apply is ignored whole, so a stale file left behind
+        // after a full reconvert can never regress the newer data.
+        {
+            char xp[128];
+            const size_t n = strlen(p);
+            std::vector<std::string> upd;
+            if (n > 5 && n + 2 < sizeof xp && !strcmp(p + n - 5, ".w3dp")) { snprintf(xp, sizeof xp, "%.*su.w3dp", (int)(n - 5), p); upd.push_back(xp); }
+            snprintf(xp, sizeof xp, "%scommonu.w3dp", dir);
+            upd.push_back(xp);
+            std::vector<Tagged> updateEntries;
+            for (const std::string& ex : upd) {
+                if (fileCount >= kMaxFiles) break;
+                std::vector<W3dEntry> part;
+                W3dPackInfo pi;
+                char e2[64];
+                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) continue;
+                if (!w3dUpdateApplies(info.dataRevision, pi)) continue;
+                const uint8_t fi = (uint8_t)fileCount;
+                snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());
+                for (const W3dEntry& e : part)
+                    if (e.type != W3D_ENTRY_PACKINFO) updateEntries.push_back({e, fi});
+                dataRevision = std::max(dataRevision, w3dEffectiveRevision(info.dataRevision, pi));
+            }
+            // first in the list wins a tie (stable sort below), so update entries go in front of map and pool
+            all.insert(all.begin(), updateEntries.begin(), updateEntries.end());
+        }
         // w3dconv --extras: what the pack was made without (grass, animated skies), laid over it; every entry the pack has wins a tie.
         // The map's own overlay (map0.w3dp -> map0x.w3dp) and the shared one (commonx.w3dp); both optional, neither checked against the build.
         {
@@ -144,7 +173,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             }
         }
     }
-    // sorted by (type, id); the map pack's own entry wins a tie (it comes first, the sort is stable)
+    // sorted by (type, id); the first entry wins a tie (update overlay, then map pack, then pool, then extras)
     std::stable_sort(all.begin(), all.end(), [](const Tagged& a, const Tagged& b) {
         return a.e.type != b.e.type ? a.e.type < b.e.type : a.e.id < b.e.id;
     });

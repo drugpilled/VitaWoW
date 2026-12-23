@@ -24,6 +24,11 @@ struct CreatureSeen {
     W3dLook lookParts{};         // valid when look != 0
     float pos[3] = {0, 0, 0};
     float yaw = 0;
+    // Grounding diagnostics (main.cpp, units only): the server's Z before snapToGround, how far the
+    // snap moved the drawn Z, and whether the unit is standing still / on a server path. Read only
+    // by the IDLE LARGE log line for huge stationary units.
+    float serverZ = 0, snapDelta = 0;
+    bool still = false, pathActive = false;
     float scale = 1;             // object scale (OBJECT_FIELD_SCALE_X)
     // what the unit is doing (main.cpp fills it from the session; creature_view.cpp picks the animation)
     float speed = 0;             // current ground speed, yd/s
@@ -186,7 +191,9 @@ private:
     void noteModel(const uint8_t* blob, uint32_t displayId);
     void noteUnit(const CreatureSeen& c);
     void notePlay(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, bool riding);   // 6.43c: what a model plays (log)
+    void noteIdleLarge(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, const W3dDisplay& disp);
     std::set<uint32_t> notedPlay_;
+    std::set<uint64_t> notedIdleLarge_;   // (display, seq) already logged
     std::unordered_set<uint32_t> notedDisplays_;
     uint32_t frame_ = 0;
     int ready_ = 0;

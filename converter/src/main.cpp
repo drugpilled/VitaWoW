@@ -62,6 +62,9 @@ static void usage() {
         "  --explain-spell L     print the Spell -> SpellVisual -> Kit -> EffectName chain of these spell ids (comma list)\n"
         "  --spell-fx            only the spell effects into -o pack (normally with the creatures / --all)\n"
         "  --extras              only what an older pack lacks: grass (map<ID>x.w3dp) and animated sky models (commonx.w3dp), sky.txt\n"
+        "  --update-creatures    small reconvert (revision 24): only the creature models whose baked animation variation\n"
+        "                        changed, as commonu.w3dp, an update overlay for the packs already converted\n"
+        "  --from-revision N     with --update-creatures: oldest data revision the overlay applies on top of (default: previous revision)\n"
         "  --skybox              only the sky models (LightSkybox.dbc) into -o pack (normally with the creatures / --all)\n"
         "  --doodad-coll-tris N  collision triangle budget per doodad model (default 0 = all; 96 was the limit before 6.18)\n"
         "  --no-exact-ground     no GRND entries (the ground to walk on = the old 129x129 grid of the drawn corners)\n"
@@ -124,6 +127,8 @@ int main(int argc, char** argv) {
     Options o;
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
+    bool updateCreaturesMode = false;
+    uint32_t fromRevision = W3D_DATA_REVISION - 1;
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
     std::string auditCollFilter;
     std::vector<uint32_t> explainIds;
@@ -266,6 +271,8 @@ int main(int argc, char** argv) {
         else if (a == "--spell-fx") spellFxMode = true;
         else if (a == "--skybox") skyboxMode = true;
         else if (a == "--extras") extrasMode = true;
+        else if (a == "--update-creatures") updateCreaturesMode = true;
+        else if (a == "--from-revision") fromRevision = (uint32_t)std::atoi(next());
         else if (a == "--explain-spell") {   // 5.35f: comma list of Spell.dbc ids
             for (const char* q = next(); *q;) {
                 char* e = nullptr;
@@ -351,6 +358,13 @@ int main(int argc, char** argv) {
         std::error_code ec;
         std::filesystem::create_directories(ao.folder, ec);
         return convertExtras(o, data, ao);
+    }
+    if (updateCreaturesMode) {   // small reconvert: changed creature models only, as a commonu.w3dp update overlay
+        if (o.synthetic) { std::fputs("--update-creatures needs --data\n", stderr); return 1; }
+        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        std::error_code ec;
+        std::filesystem::create_directories(ao.folder, ec);
+        return convertUpdateCreatures(o, data, ao, fromRevision);
     }
     if (allMode) {   // stage 5.27: everything, one shared asset pool
         if (o.synthetic) { std::fputs("--all needs --data\n", stderr); return 1; }

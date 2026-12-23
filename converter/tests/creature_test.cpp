@@ -194,8 +194,115 @@ static bool playerPrimaryVariations() {
     return plain==1 && tagged==2 && w3d_find_seq(blob.data(),109)>=0;
 }
 
+// A creature model keeps ONE sequence per animation id, so the baked one must be the variation the
+// game itself would usually play: the highest M2 frequency (tie / all zero: the lowest variation
+// index). A rare or never-played variation 0 with an offset root pose (the Ancient Protector idle:
+// sunk and off-centre standing still, fine walking) must not become the model's Stand forever.
+static bool creatureFrequencyVariations() {
+    struct Spec { uint32_t id; int var, freq; uint32_t flags, dur; glm::vec3 root; };
+    struct Built { std::vector<uint8_t> blob; w3d::CreatureBuildInfo info; };
+    auto build = [](const std::vector<Spec>& specs) {
+        M2Model m = makeModel(1);
+        m.sequences.clear();
+        for (const Spec& sp : specs) {
+            M2Sequence q{};
+            q.id = sp.id; q.variationIndex = (uint16_t)sp.var; q.frequency = (int16_t)sp.freq;
+            q.flags = sp.flags; q.duration = sp.dur; q.boundRadius = 2.0f;
+            m.sequences.push_back(q);
+        }
+        for (auto& bo : m.bones) { bo.translation = M2AnimationTrack{}; bo.rotation = M2AnimationTrack{}; bo.scale = M2AnimationTrack{}; }
+        m.bones[0].parentBone = -1;
+        m.bones[0].pivot = glm::vec3(0.0f);
+        auto& tr = m.bones[0].translation;
+        tr.interpolationType = 1; tr.globalSequence = -1;
+        tr.sequences.resize(specs.size());
+        for (size_t i = 0; i < specs.size(); ++i) {
+            tr.sequences[i].timestamps.push_back(0);
+            tr.sequences[i].vec3Values.push_back(specs[i].root);
+        }
+        Built b;
+        b.blob = w3d::buildCreatureBlob(m, 0, [](const std::string&, bool) { return 0u; }, b.info);
+        return b;
+    };
+    const glm::vec3 off(2.0f, -1.0f, -3.0f), zero(0.0f);
+    auto rootOf = [](const std::vector<uint8_t>& blob, int seq, uint32_t* dur) {
+        const auto* h = w3d_creature(blob.data());
+        const auto* sq = (const W3dAnimSeq*)(blob.data() + h->offSeqs);
+        if (dur) *dur = seq >= 0 ? sq[seq].durationMs : 0;
+        std::vector<W3dMat34> pose(h->boneCount);
+        w3d_anim_pose(blob.data(), seq, 0.0f, 1, pose.data());
+        return glm::vec3(pose[0].m[3], pose[0].m[7], pose[0].m[11]);
+    };
+    bool ok = true;
+    auto stand = [&](const char* what, const std::vector<Spec>& specs, uint32_t wantDur, const glm::vec3& wantRoot) {
+        Built b = build(specs);
+        uint32_t dur = 0;
+        glm::vec3 root = b.blob.empty() ? glm::vec3(99.0f) : rootOf(b.blob, w3d_find_seq(b.blob.data(), W3D_ANIM_STAND), &dur);
+        if (b.blob.empty() || dur != wantDur || glm::length(root - wantRoot) > 0.01f) {
+            std::printf("creature variation pick (%s): baked Stand %u ms root (%.2f,%.2f,%.2f), want %u ms root (%.2f,%.2f,%.2f)\n",
+                        what, dur, root.x, root.y, root.z, wantDur, wantRoot.x, wantRoot.y, wantRoot.z);
+            ok = false;
+        }
+        return b;
+    };
+    // The defect: variation 0 is never played (frequency 0) and stands offset; variation 1 is the
+    // idle the game plays. Listed variation 0 first, so file order cannot save it either.
+    {
+        Built b = stand("frequent variation wins", {{0, 0, 0, 0, 1111, off}, {0, 1, 24576, 0, 2222, zero}}, 2222, zero);
+        // ... and the pick is reported, so the reconvert log can name the model and animation.
+        const auto& picks = b.info.variationPicks;
+        if (picks.size() != 1 || picks[0].animId != 0 || picks[0].lowestVar != 0 || picks[0].lowestFreq != 0 ||
+            picks[0].bakedVar != 1 || picks[0].bakedFreq != 24576) {
+            std::printf("creature variation pick not reported (%zu picks)\n", picks.size());
+            ok = false;
+        }
+    }
+    // Tie at the top frequency: the lowest variation index among those tied.
+    stand("tie keeps lowest variation", {{0, 1, 100, 0, 1111, off}, {0, 0, 100, 0, 2222, zero}}, 2222, zero);
+    stand("tie above variation 0", {{0, 2, 200, 0, 3333, off}, {0, 1, 200, 0, 2222, zero}, {0, 0, 0, 0, 1111, off}}, 2222, zero);
+    // No frequencies at all: the old behaviour, lowest variation index.
+    {
+        Built b = stand("all zero frequency", {{0, 1, 0, 0, 1111, off}, {0, 0, 0, 0, 2222, zero}}, 2222, zero);
+        if (!b.info.variationPicks.empty()) { std::printf("all-zero frequencies reported a variation pick\n"); ok = false; }
+    }
+    // An alias (0x40, no keys of its own) never wins, however high its frequency.
+    stand("alias never wins", {{0, 0, 30000, 0x40, 1111, off}, {0, 1, 100, 0, 2222, zero}}, 2222, zero);
+    // Jump variations: unchanged when variation 0 is the frequent one (variant kept, share of the
+    // total frequency), and when variation 1 is frequent it becomes the primary and variation 0
+    // is the variant - the primary is never also kept as its own variant.
+    for (int flip = 0; flip < 2; ++flip) {
+        Built b = build({{0, 0, 24576, 0, 1000, zero},
+                         {38, 0, flip ? 8192 : 24576, 0, 1000, zero},
+                         {38, 1, flip ? 24576 : 8192, 0, 2000, off}});
+        const auto* h = b.blob.empty() ? nullptr : w3d_creature(b.blob.data());
+        const auto* sq = h ? (const W3dAnimSeq*)(b.blob.data() + h->offSeqs) : nullptr;
+        int plain = b.blob.empty() ? -1 : w3d_find_seq(b.blob.data(), 38), variant = -1, plains = 0;
+        for (uint32_t i = 0; h && i < h->seqCount; ++i) {
+            if (sq[i].animId == 38) ++plains;
+            if (sq[i].animId == (38 | W3D_ANIM_VARIANT)) variant = (int)i;
+        }
+        uint32_t plainDur = 0, varDur = 0;
+        glm::vec3 plainRoot = plain >= 0 ? rootOf(b.blob, plain, &plainDur) : glm::vec3(99.0f);
+        glm::vec3 varRoot = variant >= 0 ? rootOf(b.blob, variant, &varDur) : glm::vec3(99.0f);
+        const uint32_t wantPlainDur = flip ? 2000 : 1000, wantVarDur = flip ? 1000 : 2000;
+        const glm::vec3 wantPlainRoot = flip ? off : zero, wantVarRoot = flip ? zero : off;
+        if (!h || h->seqCount != 3 || plains != 1 || variant < 0 || plainDur != wantPlainDur || varDur != wantVarDur ||
+            glm::length(plainRoot - wantPlainRoot) > 0.01f || glm::length(varRoot - wantVarRoot) > 0.01f ||
+            std::fabs(sq[variant].moveSpeed - 0.25f) > 0.001f) {
+            std::printf("creature jump variations (flip %d): %u sequences, plain %u ms, variant %u ms share %.3f\n",
+                        flip, h ? h->seqCount : 0u, plainDur, varDur, variant >= 0 ? sq[variant].moveSpeed : -1.0f);
+            ok = false;
+        }
+    }
+    return ok;
+}
+
 int main() {
     int bad = 0;
+    if (!creatureFrequencyVariations()) {
+        std::printf("creature single-bake variation is not frequency-aware\n");
+        ++bad;
+    }
     if (!playerPrimaryVariations()) {
         std::printf("player primary variations not selected during complete retention\n");
         ++bad;

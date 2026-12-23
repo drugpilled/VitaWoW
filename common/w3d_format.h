@@ -63,7 +63,16 @@ typedef struct {
 //   map<ID>.w3dp                    the map's tiles only: TERR, PLCM, WATR, LIQD, COLL
 // Each file carries a PINF entry; the client opening a map pack opens the pool parts next to it and checks that every
 // file comes from the same conversion (buildId). A pack without PINF (older converters) stands alone.
-enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2 };
+// A small reconvert (one data category, not the whole game) ships as an update overlay instead of a new pool:
+//   commonu.w3dp                    entries that REPLACE the pool's (shared assets), written by an update script
+//   map<ID>u.w3dp                   entries that replace one map pack's (tile data)
+// The overlay's PINF kind is W3D_PACK_UPDATE, its dataRevision is the revision it brings the data to, and
+// reserved[0] is the oldest base revision it applies on top of. The client lays an applicable overlay over the
+// conversion (its entries win ties) and counts its revision as installed; an overlay that does not apply (base
+// older than reserved[0], or the conversion already newer) is ignored, so a stale file can never regress data.
+// Unlike the extras overlays (map<ID>x.w3dp / commonx.w3dp, which only add what a pack lacks and lose ties), an
+// update overlay replaces. Deleting the overlay returns to the base conversion (and its revision).
+enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
 typedef struct {
     uint32_t buildId;             // the same in every file of one conversion
     uint16_t kind;                // W3dPackKind
@@ -71,18 +80,21 @@ typedef struct {
     uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
     uint16_t pad;
     uint32_t mapId;               // map: Map.dbc id
-    uint32_t dataRevision;        // zero: legacy unsigned content
-    uint32_t reserved[2];
+    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to
+    uint32_t reserved[2];         // update overlay: reserved[0] = oldest base revision it applies on top of
 } W3dPackInfo;                    // 28 bytes
 // Increment only when a content change requires reconversion.
+// Revision 24: creature models bake the highest-frequency playable variation of each
+//              animation (ties / all-zero frequencies: the lowest variation index), not always
+//              the lowest variation.
 // Revision 21: COLL entries carry per-triangle source metadata (MOPY flags/material, WMO group, BSP
 //              membership) for the floor-collision work; collision behaviour unchanged (stage 2a).
 // Revision 22: detail-flagged walkable WMO faces baked as floor-only COLL triangles (stage 2b).
 // Revision 20: player-model animation variations tagged, primary sequence first.
 // Revision 19: no terrain skirt or grass cells across ADT holes (building interiors).
 // Revision 18: bow drawn-pose models and quiver/ammo-pouch models in ITEM entries (issue #148).
-#define W3D_DATA_REVISION 23u   // 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 23u
+#define W3D_DATA_REVISION 24u   // 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION 24u
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");

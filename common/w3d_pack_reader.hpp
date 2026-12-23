@@ -42,7 +42,7 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
             if (e.type == W3D_ENTRY_PACKINFO) {
                 if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
                     fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
-                    info->kind > W3D_PACK_MAP) {
+                    info->kind > W3D_PACK_UPDATE) {
                     snprintf(err, errLen, "%s: malformed PINF metadata", p);
                     ok = false;
                     break;
@@ -55,4 +55,17 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
 
 inline bool w3dMatchingPool(const W3dPackInfo& map, const W3dPackInfo& pool) {
     return pool.kind == W3D_PACK_POOL && pool.buildId == map.buildId && pool.dataRevision == map.dataRevision;
+}
+
+// A small-reconvert update overlay (commonu.w3dp / map<ID>u.w3dp) applies on top of a base conversion when the
+// base is at least the revision the overlay was made from (reserved[0]) and no newer than the overlay itself.
+// That is what lets a player update one data category without reconverting everything, while a player several
+// revisions behind still gets the "please reconvert" notice instead of silently skipping the revisions between.
+inline bool w3dUpdateApplies(uint32_t baseRevision, const W3dPackInfo& update) {
+    return update.kind == W3D_PACK_UPDATE && baseRevision >= update.reserved[0] &&
+           update.dataRevision >= baseRevision;
+}
+// The revision the client counts as installed once an applicable overlay is laid over the base conversion.
+inline uint32_t w3dEffectiveRevision(uint32_t baseRevision, const W3dPackInfo& update) {
+    return w3dUpdateApplies(baseRevision, update) ? update.dataRevision : baseRevision;
 }

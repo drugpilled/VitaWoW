@@ -405,6 +405,7 @@ struct Frustum {
     float d[6];
     float maxDist;
     float horizon;   // 6.34
+    float ground;    // how far the ground is drawn: past the horizon if need be (visibility::groundDist)
     void build(const Camera& c, float nearZ) {
         memcpy(cam, c.pos, sizeof cam);
         float f[3];
@@ -430,16 +431,19 @@ struct Frustum {
         d[5] = c.drawDist;
         maxDist = c.drawDist;
         horizon = std::max(c.drawDist, g_horizon);
+        ground = visibility::groundDist(c.drawDist, horizon);
     }
     // 6.34: the side planes and the horizon (the ground and the far shells)
-    bool sphereFar(const float c[3], float rad) const {
+    bool sphereDist(const float c[3], float rad, float dist) const {
         float p[3] = {c[0] - cam[0], c[1] - cam[1], c[2] - cam[2]};
-        float lim = horizon + rad;
+        float lim = dist + rad;
         if (p[0] * p[0] + p[1] * p[1] + p[2] * p[2] > lim * lim) return false;
         for (int i = 0; i < 5; ++i)
             if (n[i][0] * p[0] + n[i][1] * p[1] + n[i][2] * p[2] + d[i] < -rad) return false;
         return true;
     }
+    bool sphereFar(const float c[3], float rad) const { return sphereDist(c, rad, horizon); }
+    bool sphereGround(const float c[3], float rad) const { return sphereDist(c, rad, ground); }
     bool sphere(const float c[3], float rad) const {
         float p[3] = {c[0] - cam[0], c[1] - cam[1], c[2] - cam[2]};
         float lim = maxDist + rad;
@@ -763,13 +767,13 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         GpuTex* atlas = nullptr;
         const uint16_t* fidx = nullptr;
         float zs = 0.25f;
-        if (streamerFarDraws(cam.pos, fr.horizon, fr.maxDist, far, &atlas, &fidx, &zs)) {
+        if (streamerFarDraws(cam.pos, fr.ground, fr.maxDist, far, &atlas, &fidx, &zs)) {
             setTerrainEnv(2);
             bc.bind(0, atlas, fc);
             bc.bind(1, atlas, fc);
             for (const FarDraw& d : far) {
-                if (!fr.sphereFar(d.center, d.radius)) continue;
-                if (pvsFarSkip(rs, cam.pos, d.center, d.radius)) { ++fc.pvsFar; continue; }   // 6.54d
+                if (!fr.sphereGround(d.center, d.radius)) continue;
+                // (no PVS far-skip: the ground must stay under the buildings, see terrain_visibility.hpp)
                 C3D_BufInfo* buf = C3D_GetBufInfo();
                 BufInfo_Init(buf);
                 BufInfo_Add(buf, d.verts, sizeof(W3dTerrainVertex), 3, 0x210);
@@ -2632,7 +2636,7 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     for (Tile* tile : streamerReadyTiles()) {
         const W3dWaterHeader* h = tile->wh;
         if (!h || !tile->waterReady) continue;
-        if (tileBeyond(tile->tx, tile->ty, cam.pos, fr.maxDist)) continue;   // 6.34c: a tile drawn as far ground has no water drawn
+        if (tileBeyond(tile->tx, tile->ty, cam.pos, fr.ground)) continue;   // as far as its ground is drawn
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, tile->water + h->offVertices, sizeof(W3dTerrainVertex), 3, 0x210);
@@ -2651,7 +2655,7 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
                 float e = 0.5f * (b.bmax[k] - b.bmin[k]);
                 r2 += e * e;
             }
-            if (!fr.sphereFar(c, sqrtf(r2))) continue;   // (6.34: the loaded tiles' water to the horizon, as their ground)
+            if (!fr.sphereGround(c, sqrtf(r2))) continue;   // (the loaded tiles' water as far as their ground)
             u32 tex = b.tex;
             const bool animated = b.frames > 1;
             if (animated) {   // fewer frames than the original 30 (--water-frames) are shown longer each
@@ -3163,7 +3167,10 @@ void rendererSetProjection(float drawDist) {
     // 6.34: the far plane at the horizon (24-bit depth: ~0.1 yd steps at 1200 yd with the 1 yd near plane)
     const bool horizonOn = g_horizonWant > drawDist;
     g_horizon = horizonOn ? g_horizonWant : drawDist;
-    g_far = horizonOn ? g_horizon * 1.05f + 30.0f : drawDist * 1.15f + 30.0f;
+    // the far plane also covers the ground, which reaches past the draw distance even with the
+    // horizon off (visibility::groundDist) so drawn buildings never stand over a hole
+    g_far = std::max(horizonOn ? g_horizon * 1.05f + 30.0f : drawDist * 1.15f + 30.0f,
+                     visibility::groundDist(drawDist, g_horizon) * 1.05f + 30.0f);
     g_skyRadius = g_far * 0.9f;
     buildProj();
 
@@ -3239,6 +3246,7 @@ static void frameFrustum(const Camera& cam, const RenderSettings& rs, Frustum& f
         fr.maxDist = std::min(fr.maxDist, std::max(rs.waterFogEnd, 6.0f) + 8.0f);
         fr.d[5] = fr.maxDist;
         fr.horizon = fr.maxDist;
+        fr.ground = fr.maxDist;
     }
 }
 

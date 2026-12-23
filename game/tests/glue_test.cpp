@@ -119,8 +119,39 @@ int main(int argc, char** argv) {
     CHECK(r.step(START) == GlueAction::Quit);
     CHECK(r.step(0, 160, 24 + 2 * 34 + 10) == GlueAction::EditPassword);   // tap the password row
     CHECK(r.step(0, 160, 140) == GlueAction::Login);
-    CHECK(r.step(0, 50, 180) == GlueAction::Offline);
+    CHECK(r.step(0, 160, 220) == GlueAction::Offline);   // bottom row, middle slot (the picker took its old place)
     CHECK(r.step(0, 160, 180) == GlueAction::ToggleProtocol);
+    // The version picker above the Changelog button: placement, disabled states, selection.
+    {
+        Rig vp;
+        vp.dir = r.dir;
+        vp.m.screen = GlueScreen::Login;
+        vp.settle();
+        int vx, vy, vw, vh, cx, cy, cw, ch;
+        CHECK(vp.ui.versionRectForTest(1, vx, vy, vw, vh) && vp.ui.changelogRectForTest(cx, cy, cw, ch));
+        CHECK(vy + vh <= cy && vx >= cx && vx + vw <= cx + cw);   // above Changelog, same column, unoccluded
+        int wx, wy, ww, wh;
+        CHECK(vp.ui.versionRectForTest(2, wx, wy, ww, wh) && wy == vy && wx + ww <= cx + cw);
+        // Classic only on the card: Wrath is shown but not selectable, Classic is already running.
+        CHECK(vp.step(0, 83, 184) == GlueAction::None);            // tap Wrath (bottom picker, right half)
+        CHECK(vp.step(0, 32, 184) == GlueAction::None);            // tap Classic (already running)
+        vp.shot("login_picker_classic_only");
+        // Wrath data present but this build cannot run it yet: still disabled.
+        vp.m.wrathData = true;
+        vp.step();
+        CHECK(vp.step(0, 83, 184) == GlueAction::None);
+        vp.shot("login_picker_wrath_unsupported");
+        // Both present and supported: picking Wrath asks for the switch (applies next start).
+        vp.m.wrathSupported = true;
+        vp.step();
+        CHECK(vp.step(0, 83, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 2);
+        vp.shot("login_picker_both");
+        // Running Wrath: Classic is the selectable one, Offline is disabled (classic-only).
+        vp.m.gameVersion = 2;
+        vp.step();
+        CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
+        CHECK(vp.step(0, 160, 220) == GlueAction::None);           // Offline tap does nothing under Wrath
+    }
     // Changelog: modal input, scroll bounds, scrollbar and reopening.
     {
         Rig cl;

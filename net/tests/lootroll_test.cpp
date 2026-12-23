@@ -88,6 +88,26 @@ int main() {
     // a truncated packet is ignored
     { Writer w; w.u64(wolf); w.u32(3); s.handle(0x2A1, w.b, 71000); }
     CHECK(s.lootRolls.empty(), "short START_ROLL ignored");
+    // The per-system seam (docs/GAME_VERSIONS.md): loot declared Wrath is held back both ways —
+    // never parsed or sent with the classic layout — until its Wrath implementation lands.
+    {
+        gamever::Systems sys;
+        sys.loot = gamever::SystemProtocol::Wrath;
+        s.setSystemProtocols(sys);
+        const size_t outBefore = out.size();
+        const uint32_t heldBefore = s.stats.wrathSystemPackets;
+        start(3, 1959, false, 0, 72000);
+        CHECK(s.lootRolls.empty(), "wrath-declared loot not parsed as classic");
+        s.loot(wolf, 72100);
+        CHECK(out.size() == outBefore, "wrath-declared loot not sent as classic");
+        CHECK(s.stats.wrathSystemPackets == heldBefore + 2, "held packets counted");
+        // Other systems are untouched by the loot flag: a gossip hello still goes out.
+        s.talkTo(mate, 72200);
+        CHECK(out.size() == outBefore + 1 && out.back().first == 0x17B, "gossip unaffected by loot variant");
+        s.setSystemProtocols(gamever::Systems());
+        start(3, 1959, false, 0, 73000);
+        CHECK(s.lootRolls.size() == 1, "classic loot again after resetting variants");
+    }
     std::printf("LOOT ROLL: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }

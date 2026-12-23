@@ -17,7 +17,9 @@
 #include "client.hpp"
 #include "factions.hpp"
 #include "objects.hpp"
+#include "protocol_systems.hpp"
 #include "tables.hpp"
+#include "../common/game_version.h"
 
 namespace w3n {
 
@@ -663,7 +665,16 @@ public:
         uint32_t teleports = 0, newWorlds = 0, transportTransfersInferred = 0, speedChanges = 0, roots = 0, queries = 0, packetsOut = 0, flagAcks = 0, areaTriggers = 0;
         uint32_t addonMessages = 0;   // 6.99: SMSG_MESSAGECHAT in LANG_ADDON (not shown)
         uint32_t petTameFailures = 0;
+        uint32_t wrathSystemPackets = 0;   // loot/trade/gossip/quest packets held back: that system is declared
+                                           // Wrath in the profile but its Wrath implementation has not landed yet
     } stats;
+
+    // Per-system protocol variants from the chosen game version's profile (docs/GAME_VERSIONS.md).
+    // Default is all-classic, which is every session today, offline included. A system declared
+    // Wrath is routed away from the classic parsers/senders in handle()/send() until its Wrath
+    // implementation replaces that routing — the four systems land one at a time.
+    void setSystemProtocols(const gamever::Systems& s) { systems_ = s; }
+    const gamever::Systems& systemProtocols() const { return systems_; }
 
     // Packet tap (both directions) for recording sessions: dir 0 = server->client, 1 = client->server.
     std::function<void(uint32_t ms, int dir, uint16_t opcode, const Bytes& data)> tap;
@@ -1375,6 +1386,8 @@ private:
     struct AuraTime { uint32_t spell = 0, endMs = 0; };
     std::array<AuraTime, kAuraSlots> auraTime_{};          // our auras: SMSG_UPDATE_AURA_DURATION
     uint32_t gcdEnd_ = 0;
+    gamever::Systems systems_;   // loot/trade/gossip/quest protocol variants (all classic by default)
+    bool wrathSystem(ProtoSystem s) const;   // that system is declared Wrath: classic layouts must not touch it
     void send(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void sendActiveMover(uint32_t nowMs);   // CMSG_SET_ACTIVE_MOVER (self)
 public:

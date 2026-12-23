@@ -10,6 +10,7 @@
 #include <algorithm>
 
 #include "char_key.hpp"
+#include "../../common/game_version.h"
 #include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
@@ -89,6 +90,14 @@ void LoginFlow::init() {
             if (strstr(buf, "world")) enterWorldOffline();
         }
     }
+}
+
+void LoginFlow::setGameVersions(bool classicData, bool wrathData, int runningVersion) {
+    classicData_ = classicData;
+    wrathData_ = wrathData;
+    gameVersion_ = runningVersion == 2 ? 2 : 1;
+    if (const gamever::Profile* p = gamever::profile((uint32_t)gameVersion_))
+        game_.setSystemProtocols(p->systems);
 }
 
 void LoginFlow::saveConfig() {
@@ -176,6 +185,26 @@ void LoginFlow::act(GlueAction a) {
             logOn_ = !logOn_;
             saveConfig();
             break;
+        case GlueAction::SelectGameVersion: {
+            // The version is chosen once at startup, before the packs open, so a pick here is a
+            // preference for the next start — say so plainly instead of pretending to switch.
+            const int v = ui_.versionChoice;
+            const char* text = gamever::preferenceText((uint32_t)v);
+            if (!text || v == gameVersion_) break;
+            savepaths::ensureSaveDir();
+            FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "w");
+            if (!f) {
+                message(tr("Could not save the game version choice.", "Не удалось сохранить выбор версии игры."));
+                break;
+            }
+            fprintf(f, "%s\n", text);
+            fclose(f);
+            message(v == 2 ? tr("Wrath of the Lich King will run next time you start the game.\nRestart to switch.",
+                                "Wrath of the Lich King запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться.")
+                           : tr("Classic will run next time you start the game.\nRestart to switch.",
+                                "Classic запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться."));
+            break;
+        }
         case GlueAction::DismissMessage:
             model_.message.clear();
             break;
@@ -859,6 +888,10 @@ void LoginFlow::fillModel() {
     model_.chars = &world_.characters();
     model_.texts = &texts_;
     model_.offline = offline_;
+    model_.gameVersion = gameVersion_;
+    model_.classicData = classicData_;
+    model_.wrathData = wrathData_;
+    model_.wrathSupported = gamever::profile(W3D_GAME_WRATH)->supportedInBuild;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;
         uint32_t size = 0;

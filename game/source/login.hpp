@@ -22,6 +22,9 @@ public:
                        Offline };
 
     void init();                       // loads sdmc:/3ds/w3dproto/login.cfg and glue.txt
+    // Which game versions' data startup found, and which one is running (docs/GAME_VERSIONS.md):
+    // drives the login-screen picker above Changelog and the session's per-system protocols.
+    void setGameVersions(bool classicData, bool wrathData, int runningVersion);
     // This frame's buttons and touch. Returns true while the login screens own the screens and the buttons.
     bool update(u32 down, u32 held, bool touching, int tx, int ty, float dt);
     void shutdown();                   // sends logout, closes sockets
@@ -107,6 +110,8 @@ private:
     std::string server_ = "127.0.0.1:3724", account_, password_, charName_, charKey_, lastRealm_, lastChar_;
     int protocol_ = 3;
     bool turtle_ = false;   // 6.58: log in as the Turtle WoW 1.18.1 client (build 7272; world 5875)
+    int gameVersion_ = 1;   // running version: 1 classic, 2 Wrath (chosen once at startup)
+    bool classicData_ = true, wrathData_ = false;
     bool logOn_ = false;           // login.cfg "log=1": record packets to session.w3dl
     bool offline_ = false;         // the Offline local session is active
     w3n::offline::OfflineSession offlineSession_;

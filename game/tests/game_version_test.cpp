@@ -5,6 +5,7 @@
 #include "../source/world.h"
 #include "../../common/game_version.h"
 #include "../../common/w3d_pack_reader.hpp"
+#include "../../net/protocol_systems.hpp"
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -100,6 +101,44 @@ int main(int argc, char** argv) {
         check("wrath only, stale classic preference", gamever::choose(wrathOnly, "classic") == W3D_GAME_WRATH);
         gamever::Found none;
         check("nothing found", gamever::choose(none, nullptr) == 0);
+    }
+
+    // The login picker: selectable only with data present and supported in this build. Wrath
+    // data alone does not make Wrath selectable until its code merges (supportedInBuild).
+    {
+        gamever::Found both; both.classic = both.wrath = true;
+        check("picker: classic selectable with data", gamever::selectable(both, W3D_GAME_CLASSIC));
+        check("picker: wrath not selectable until supported", !gamever::selectable(both, W3D_GAME_WRATH));
+        gamever::Found wrathOnly; wrathOnly.wrath = true;
+        check("picker: classic not selectable without data", !gamever::selectable(wrathOnly, W3D_GAME_CLASSIC));
+        check("picker: unknown version not selectable", !gamever::selectable(both, 99));
+        check("preference text classic", std::strcmp(gamever::preferenceText(W3D_GAME_CLASSIC), "classic") == 0);
+        check("preference text wrath", std::strcmp(gamever::preferenceText(W3D_GAME_WRATH), "wrath") == 0);
+        check("preference text unknown", gamever::preferenceText(99) == nullptr);
+        // A pick round-trips: preferenceText written by the picker is what choose() reads back.
+        check("picker pick round-trips", gamever::choose(both, gamever::preferenceText(W3D_GAME_CLASSIC)) == W3D_GAME_CLASSIC);
+    }
+
+    // Per-system protocol variants: classic runs all four classic; Wrath declares all four
+    // Wrath so its packets are never fed to classic parsers while that side merges.
+    {
+        using gamever::SystemProtocol;
+        const gamever::Systems& c = gamever::profile(W3D_GAME_CLASSIC)->systems;
+        check("classic systems all classic", c.loot == SystemProtocol::Classic && c.trade == SystemProtocol::Classic &&
+              c.gossip == SystemProtocol::Classic && c.quest == SystemProtocol::Classic);
+        const gamever::Systems& w = gamever::profile(W3D_GAME_WRATH)->systems;
+        check("wrath systems all wrath", w.loot == SystemProtocol::Wrath && w.trade == SystemProtocol::Wrath &&
+              w.gossip == SystemProtocol::Wrath && w.quest == SystemProtocol::Wrath);
+        // Opcode classification for the seam (classic numbers from the handlers).
+        check("loot opcodes classified", w3n::protoSystemOf(0x15D) == w3n::ProtoSystem::Loot &&
+              w3n::protoSystemOf(0x160) == w3n::ProtoSystem::Loot && w3n::protoSystemOf(0x2A1) == w3n::ProtoSystem::Loot);
+        check("trade opcodes classified", w3n::protoSystemOf(0x116) == w3n::ProtoSystem::Trade &&
+              w3n::protoSystemOf(0x121) == w3n::ProtoSystem::Trade);
+        check("gossip opcodes classified", w3n::protoSystemOf(0x17B) == w3n::ProtoSystem::Gossip &&
+              w3n::protoSystemOf(0x17D) == w3n::ProtoSystem::Gossip);
+        check("quest opcodes classified", w3n::protoSystemOf(0x184) == w3n::ProtoSystem::Quest &&
+              w3n::protoSystemOf(0x05D) == w3n::ProtoSystem::Quest);
+        check("other opcodes unclassified", w3n::protoSystemOf(0x03E) == w3n::ProtoSystem::Other);
     }
 
     // Pool matching across the tag boundary: legacy pool + tagged classic map still match.

@@ -16,6 +16,21 @@
 
 namespace gamever {
 
+// Which protocol shape a system speaks. Looting, trading, NPC gossip and questing are the four
+// systems the Wrath side had to change when it switched to 3.3.5a, so each carries its own
+// variant in the profile: the Wrath implementation of a system plugs in behind its flag without
+// touching the classic path, and the systems can land one at a time. What is known to differ,
+// and what still has to be verified against the Wrath fork, is in docs/GAME_VERSIONS.md
+// ("Protocol differences: looting, trading, gossip, questing").
+enum class SystemProtocol : uint8_t { Classic, Wrath };
+
+struct Systems {
+    SystemProtocol loot = SystemProtocol::Classic;
+    SystemProtocol trade = SystemProtocol::Classic;
+    SystemProtocol gossip = SystemProtocol::Classic;
+    SystemProtocol quest = SystemProtocol::Classic;
+};
+
 // Everything that differs per game version, in one place. Adding a version (or turning Wrath on
 // when its code lands) is one row here plus the code behind the flags.
 struct Profile {
@@ -30,16 +45,26 @@ struct Profile {
     bool offlineSupported;       // the built-in offline world (classic only for now)
     bool supportedInBuild;       // false: data is recognised and named, but this build cannot run
                                  // it yet — the player gets a plain message, not garbage or a crash
+    Systems systems;             // per-system protocol variants (see SystemProtocol above)
 };
 
 inline const Profile* profile(uint32_t id) {
     static const Profile kClassic = {W3D_GAME_CLASSIC, "Classic", "1.12.1", 5875, "classic",
-                                     W3D_MIN_DATA_REVISION, true, true};
+                                     W3D_MIN_DATA_REVISION, true, true, {}};
     // Wrath: recognised, detected and validated today; gameplay arrives with the Wrath side's
-    // merge, which flips supportedInBuild and fills in its protocol/offline answers.
+    // merge, which flips supportedInBuild and fills in its protocol/offline answers. Its four
+    // changed systems already declare the Wrath variant, so a Wrath-shaped packet can never be
+    // fed to a classic parser by accident while that code is being merged.
     static const Profile kWrath = {W3D_GAME_WRATH, "Wrath of the Lich King", "3.3.5a", 12340, "wrath",
-                                   1u, false, false};
+                                   1u, false, false,
+                                   {SystemProtocol::Wrath, SystemProtocol::Wrath, SystemProtocol::Wrath,
+                                    SystemProtocol::Wrath}};
     return id == W3D_GAME_CLASSIC ? &kClassic : id == W3D_GAME_WRATH ? &kWrath : nullptr;
+}
+
+// The word saves/game_version.txt holds for a version (nullptr: not a version we know).
+inline const char* preferenceText(uint32_t id) {
+    return id == W3D_GAME_CLASSIC ? "classic" : id == W3D_GAME_WRATH ? "wrath" : nullptr;
 }
 
 // What startup found on the card. Classic may sit in the data root (legacy layout, every existing
@@ -64,6 +89,17 @@ inline uint32_t choose(const Found& found, const char* preference) {
     if (found.classic) return W3D_GAME_CLASSIC;
     if (found.wrath) return W3D_GAME_WRATH;
     return 0;
+}
+
+// The login-screen picker (above the Changelog button): a version is selectable only when its
+// data is on the card AND this build can run it. Wrath data present before the Wrath code
+// merges therefore shows as a disabled button — visible, named, not clickable into a dead end.
+// The version already running is shown selected; picking the other writes the preference file
+// and applies on the next start (the version is chosen once, before the packs open).
+inline bool selectable(const Found& found, uint32_t id) {
+    const Profile* p = profile(id);
+    if (!p || !p->supportedInBuild) return false;
+    return id == W3D_GAME_CLASSIC ? found.classic : found.wrath;
 }
 
 }  // namespace gamever

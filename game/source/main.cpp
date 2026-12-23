@@ -731,6 +731,7 @@ static uint32_t ironforgeFix(uint32_t mapId, uint32_t zone, const float p[3]) {
 static std::string g_packDir = "sdmc:/3ds/w3dproto";   // folder holding the chosen version's packs
 static std::string g_initialPack;                      // its map0 pack (or a standalone test pack)
 static const gamever::Profile* g_gameProfile = nullptr;
+static gamever::Found g_versionsFound;   // for the login-screen picker (which versions have data here)
 static std::string g_packError;   // set when data was found but cannot be used (unknown game version)
 
 static const char* findPack() {
@@ -756,6 +757,7 @@ static const char* findPack() {
             preference[strcspn(preference, " \t\r\n")] = 0;
         fclose(f);
     }
+    g_versionsFound = found;
     const uint32_t chosen = gamever::choose(found, preference[0] ? preference : nullptr);
     if (chosen) {
         g_initialPack = chosen == W3D_GAME_WRATH ? wrathPath : classicPath;
@@ -779,7 +781,7 @@ static const char* findPack() {
     static const char* fallbacks[] = {"sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp", "romfs:/synth.w3dp"};
     for (const char* p : fallbacks) {
         FILE* f = fopen(p, "rb");
-        if (f) { fclose(f); g_initialPack = p; g_gameProfile = gamever::profile(W3D_GAME_CLASSIC); return p; }
+        if (f) { fclose(f); g_initialPack = p; g_gameProfile = gamever::profile(W3D_GAME_CLASSIC); g_versionsFound.classic = true; return p; }
     }
     return nullptr;
 }
@@ -1293,6 +1295,8 @@ int main() {
     float ground = 0;   // (scratch, used further down)
     consoleClear();
 
+    g_login.setGameVersions(g_versionsFound.classic, g_versionsFound.wrath,
+                            g_gameProfile ? (int)g_gameProfile->id : (int)W3D_GAME_CLASSIC);
     g_login.init();
     std::string netNote;
 

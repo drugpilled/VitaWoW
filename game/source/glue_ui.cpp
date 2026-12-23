@@ -81,6 +81,11 @@ uint8_t fit(const std::vector<uint8_t>& v, uint8_t cur) {
     if (v.empty() || std::find(v.begin(), v.end(), cur) != v.end()) return cur;
     return v[0];
 }
+// The version picker: selectable only when that version's data is present and this build can
+// run it (Wrath shows disabled until its code merges, even with Wrath data on the card).
+bool versionSelectable(const GlueModel& m, int version) {
+    return version == 1 ? m.classicData : version == 2 ? (m.wrathData && m.wrathSupported) : false;
+}
 }  // namespace
 
 // =================================================================== state
@@ -198,6 +203,11 @@ void GlueUi::moveFocus(int dx, int dy) {
 GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     switch (w.kind) {
         case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; changelogBarDrag_ = false; ++rev_; return GlueAction::None;
+        case kVersionButton:
+            if (w.arg == m.gameVersion || !versionSelectable(m, w.arg)) return GlueAction::None;
+            versionChoice = w.arg;
+            ++rev_;
+            return GlueAction::SelectGameVersion;
         case kRace: selectRace((uint8_t)w.arg, m); return GlueAction::None;
         case kSex: if (create.sex != w.arg) { create.sex = (uint8_t)w.arg; create.face = create.hairStyle = create.hairColor = create.facial = 0; ++rev_; } return GlueAction::None;
         case kClass:
@@ -513,19 +523,34 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     }
     button(l, 150, 204, 100, 24, tr("Login", "Вход"), true, focused(kButton, GlueAction::Login, 0));
     addTop(150, 204, 100, 24, GlueAction::Login, 0, kButton);
-    button(l, 318, 186, 76, 20, tr("Offline", "Без сети"), true, focused(kButton, GlueAction::Offline, 0));
-    addTop(318, 186, 76, 20, GlueAction::Offline, 0, kButton);
+    button(l, 318, 186, 76, 20, tr("Offline", "Без сети"), m.gameVersion != 2, focused(kButton, GlueAction::Offline, 0));
+    addTop(318, 186, 76, 20, GlueAction::Offline, 0, kButton, m.gameVersion != 2);
     button(l, 318, 210, 76, 22, tr("Quit", "Выход"), true, focused(kButton, GlueAction::Quit, 0));
     addTop(318, 210, 76, 22, GlueAction::Quit, 0, kButton);
     // bottom left: the build number on the last line, the client version just above it (the Login button starts at x 150)
     const int lh = HudList::lineHeight(Font::Small);
     const int cy = kHudH - 2 * lh - 27;
+    // The version picker, directly above the Changelog button, same width and button style:
+    // Classic | Wrath, the running one outlined gold, a version without data (or not yet
+    // supported by this build) disabled. Picking the other applies on the next start.
+    for (int v = 1; v <= 2; ++v) {
+        const int x = v == 1 ? 4 : 55, y = cy - 24;
+        const bool current = m.gameVersion == v;
+        button(l, x, y, 49, 20, v == 1 ? "Classic" : "Wrath", current || versionSelectable(m, v),
+               focused(kVersionButton, GlueAction::SelectGameVersion, v));
+        if (current) {
+            l.outline(x - 1, y - 1, 51, 22, kGlueGold);
+            l.outline(x - 2, y - 2, 53, 24, hudRgba(255, 209, 0, 140));
+        }
+        addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, versionSelectable(m, v) && !current);
+    }
     button(l, 4, cy, 100, 20, "Changelog", true, focused(kChangelogButton, GlueAction::None, 0));
     addTop(4, cy, 100, 20, GlueAction::None, 0, kChangelogButton);
     char bn[32];
     snprintf(bn, sizeof bn, "build %d", (int)W3D_BUILD_NUM);
     l.text(4, kHudH - lh - 2, bn, kGlueDim, true, Font::Small);
-    l.text(4, kHudH - 2 * lh - 3, "Version 1.12.1 (5875)", kGlueDim, true, Font::Small);
+    l.text(4, kHudH - 2 * lh - 3, m.gameVersion == 2 ? "Version 3.3.5a (12340)" : "Version 1.12.1 (5875)", kGlueDim, true,
+           Font::Small);
 }
 
 void GlueUi::topRealms(HudList& l, const GlueModel& m) {
@@ -705,12 +730,24 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     if (m.turtle) snprintf(p, sizeof p, "Turtle 1.18");   // 6.58: Turtle WoW clones (build 7272)
     else snprintf(p, sizeof p, "%s %d", tr("Protocol", "Протокол"), m.protocol);
     snprintf(g, sizeof g, "%s %s", tr("Log", "Журнал"), m.packetLog ? tr("on", "вкл") : tr("off", "выкл"));
-    button(l, 8, 172, 98, 24, tr("Offline", "Без сети"), true, false);
-    addBottom(8, 172, 98, 24, GlueAction::Offline, 0, kButton);
+    // The version picker above the Changelog button, as on the top screen; Offline takes the
+    // empty middle slot of the bottom row so nothing shrinks.
+    for (int v = 1; v <= 2; ++v) {
+        const int x = v == 1 ? 8 : 59;
+        const bool current = m.gameVersion == v;
+        button(l, x, 172, 49, 24, v == 1 ? "Classic" : "Wrath", current || versionSelectable(m, v), false);
+        if (current) {
+            l.outline(x - 1, 171, 51, 26, kGlueGold);
+            l.outline(x - 2, 170, 53, 28, hudRgba(255, 209, 0, 140));
+        }
+        addBottom(x, 172, 49, 24, GlueAction::SelectGameVersion, v, kVersionButton);
+    }
     button(l, 111, 172, 98, 24, p, true, false);
     addBottom(111, 172, 98, 24, GlueAction::ToggleProtocol, 0, kButton);
     button(l, 214, 172, 98, 24, g, true, false);
     addBottom(214, 172, 98, 24, GlueAction::ToggleLog, 0, kButton);
+    button(l, 111, 208, 98, 24, tr("Offline", "Без сети"), m.gameVersion != 2, false);
+    if (m.gameVersion != 2) addBottom(111, 208, 98, 24, GlueAction::Offline, 0, kButton);
     button(l, 214, 208, 98, 24, tr("Quit", "Выход"), true, false);
     addBottom(214, 208, 98, 24, GlueAction::Quit, 0, kButton);
     button(l, 8, 208, 100, 24, "Changelog", true, false);
@@ -871,6 +908,17 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
         l.rect(kTouchW - 5, top, 3, trackH, hudRgba(60, 50, 30));
         l.rect(kTouchW - 5, by, 3, barH, kGlueGold);
     }
+}
+
+bool GlueUi::versionRectForTest(int version, int& x, int& y, int& w, int& h) const {
+    for (const Widget& wd : top_)
+        if (wd.kind == kVersionButton && wd.arg == version) { x = wd.x; y = wd.y; w = wd.w; h = wd.h; return true; }
+    return false;
+}
+bool GlueUi::changelogRectForTest(int& x, int& y, int& w, int& h) const {
+    for (const Widget& wd : top_)
+        if (wd.kind == kChangelogButton) { x = wd.x; y = wd.y; w = wd.w; h = wd.h; return true; }
+    return false;
 }
 
 void GlueUi::changelog(HudList& l, int w, int h) {

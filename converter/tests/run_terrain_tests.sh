@@ -17,4 +17,6 @@ python3 "$T/gen_terrain_layers.py" "$OUT/Seams" seams > /dev/null
 g++ -std=c++20 -O2 -g -fsanitize=address,undefined -I"$T/../../common" "$T/terrain_seam_test.cpp" -o "$OUT/seam_test"
 "$OUT/seam_test" "$OUT/s.w3dp" region
 "$OUT/seam_test" "$OUT/s.w3dp" batch expect-cracks
+g++ -std=c++17 -O2 -fsanitize=address,undefined "$T/grass_filter_test.cpp" -o "$OUT/grass_filter_test"
+"$OUT/grass_filter_test"
 echo "TERRAIN TESTS: PASS"

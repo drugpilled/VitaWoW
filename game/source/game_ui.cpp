@@ -1097,7 +1097,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     Output out;
     const w3n::Life life = g.life();
     out.blockMove = life == w3n::Life::Dead;
-    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
+    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; windowEnlarged_ = in.cfg->enlargedWindows; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
     if (g.wardrobe.revision != wardrobeSeen_) {
@@ -1344,7 +1344,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::Enlarge:
             // One switch controls the large layout for every hotbar page and its submenus.
+            // #184: it is a saved preference (pad.txt 'bigwindows'), not session state, so it
+            // survives logout to character select, re-entering the world, and restarts.
             windowEnlarged_ = !windowEnlarged_;
+            if (in.cfg) { in.cfg->enlargedWindows = windowEnlarged_; out.configChanged = true; }
             break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;

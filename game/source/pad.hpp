@@ -55,6 +55,8 @@ struct PadConfig {
                                       // Off: only the target / aimed / interact unit shows its name; player names unaffected)
     bool l2r2Names = true;            // WoWVita: holding L2 or R2 (rear touchpad) shows NPC/mob names again while held
                                       // (pad.txt 'l2r2names'; additive only, never touches the companion hotkey sets)
+    bool enlargedWindows = false;     // WoWVita (#184): enlarged in-game windows (pad.txt 'bigwindows'); a display
+                                      // preference, so it persists across logout/login and restarts like bigText
     bool spellAllRanks = true;        // WoWVita (#175): the spellbook's Book tab lists every rank of a spell, like the
                                       // original game (pad.txt 'spellranks'); off = only the highest known rank of each
     int barOpacity = 75;              // WoWVita: how solid a folded window's bar stays, 25..100 %

@@ -40,6 +40,7 @@ int main() {
         unsigned offset = 0;
         for (unsigned i=0; i<N; ++i) {
             auto& bone = f.bones[i];
+            bone.flags = (rng()%3==0) ? (uint16_t)(rng()%8) : 0;   // ignore-parent flags: scalar and vector must agree
             bone.parent = !i ? -1 : int(rng()%i);
             if (i == 5) bone.parent = 6; // forward references use the local transform
             for (float& p : bone.pivot) p = (int(rng()%100)-50)*0.125f;
@@ -62,6 +63,33 @@ int main() {
                     ++checked;
                 }
             }
+    }
+    // Ignore-parent semantics: a root bone translated down/sideways in the
+    // sequence must not drag a child that ignores parent translation (the
+    // idle treant sunk/off-centre), while an unflagged child follows it.
+    {
+        Fixture g{};
+        g.h.offBones = offsetof(Fixture,bones);
+        g.h.offSeqs = offsetof(Fixture,seq);
+        g.h.offKeys = offsetof(Fixture,keys);
+        g.h.boneCount = 3;
+        g.h.seqCount = 1;
+        g.h.transScale = 0.001f;
+        g.seq.offChannels = offsetof(Fixture,channels);
+        g.seq.durationMs = 1000;
+        g.seq.frames = 1;
+        for (auto& c : g.channels) c = W3D_CHAN_NONE;
+        g.bones[0].parent = -1;
+        g.bones[1].parent = 0; g.bones[1].flags = 0x1;   // ignores parent translation
+        g.bones[2].parent = 0;                            // follows the root
+        // Root translation channel: keys at offset 0, (2, -1, -3) yd.
+        g.channels[1] = 0;
+        g.keys[0] = 2000; g.keys[1] = -1000; g.keys[2] = -3000;
+        W3dMat34 out[3];
+        w3d_anim_pose(reinterpret_cast<const uint8_t*>(&g), 0, 0, 1, out);
+        assert(fabsf(out[0].m[3] - 2.0f) < 1e-4f && fabsf(out[0].m[7] + 1.0f) < 1e-4f && fabsf(out[0].m[11] + 3.0f) < 1e-4f);
+        assert(out[1].m[3] == 0.0f && out[1].m[7] == 0.0f && out[1].m[11] == 0.0f);
+        assert(fabsf(out[2].m[3] - 2.0f) < 1e-4f && fabsf(out[2].m[7] + 1.0f) < 1e-4f && fabsf(out[2].m[11] + 3.0f) < 1e-4f);
     }
     printf("Vector pose: %u matrix components match scalar animation\n",checked);
 }

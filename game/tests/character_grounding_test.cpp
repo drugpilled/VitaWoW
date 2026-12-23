@@ -45,6 +45,14 @@ int main(){
     check(!npc_grounding::target(10,11,true,true,z),"overhead floor remains excluded");
     check(!npc_grounding::target(12,10,false,true,z),"unverified support is not used");
     check(npc_grounding::target(20,10,true,false,z)&&z==10,"walking NPC follows slope");
+    // Still rescue: server Z under the terrain, narrow query found a lower floor.
+    check(npc_grounding::stillRescue(10,7,true,11,true,false,z)&&z==11,"terrain above server Z rescues sunk stationary guard");
+    check(npc_grounding::stillRescue(10,0,false,11.5f,true,false,z)&&z==11.5f,"missing low floor still rescues to terrain");
+    check(npc_grounding::stillRescue(10,7,true,11,true,true,z)&&z==11,"deck above server Z rescues over far-below floor");
+    check(!npc_grounding::stillRescue(10,9,true,11,true,false,z),"nearby low floor is the real ground, no rescue");
+    check(!npc_grounding::stillRescue(10,7,true,12,true,false,z),"terrain a storey up does not rescue");
+    check(!npc_grounding::stillRescue(10,7,true,10.5f,true,false,z),"terrain inside the narrow query needs no rescue");
+    check(!npc_grounding::stillRescue(10,7,true,11,false,false,z),"unverified terrain does not rescue");
     float back=0,side=0;
     w3n::offline::tankFollowOffsets(false,back,side);
     check(back==0&&side==-4.5f,"idle tank to the right");

@@ -16,6 +16,6 @@ echo == horizon
 w3docc.exe --hlod "%OUT%\map0.w3dp"
 if exist "%OUT%\map1.w3dp" w3docc.exe --hlod "%OUT%\map1.w3dp"
 echo.
-echo Done. Copy these from "%OUT%" next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are):
+echo Done. Partial update: merge/copy the new .hlod files from "%OUT%" into your existing classic folder, next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Do not replace the classic folder:
 dir /b "%OUT%\*.hlod" 2>nul
 pause

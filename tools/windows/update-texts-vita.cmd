@@ -24,6 +24,6 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Copy these from "%OUT%" next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are), replacing the old ones:
+echo Done. Partial update: merge/copy these files from "%OUT%" into your existing classic folder, next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are), replacing the old ones. Do not replace the classic folder:
 dir /b "%OUT%\*.txt" "%OUT%\*.bin" | findstr /v /b "log_"
 pause

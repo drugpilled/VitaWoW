@@ -1,6 +1,8 @@
 name: UI renders
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths:
       - 'game/source/game_ui*.cpp'
       - 'game/source/game_ui.hpp'

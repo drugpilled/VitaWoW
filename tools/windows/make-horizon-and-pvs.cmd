@@ -20,6 +20,6 @@ echo == capitals (Stormwind, Ironforge, Undercity / Orgrimmar, Thunder Bluff, Da
 w3docc.exe --pvs "%OUT%\map0.w3dp" --around -8700 700 550 --around -4840 -1000 300 --around 1630 240 250
 if exist "%OUT%\map1.w3dp" w3docc.exe --pvs "%OUT%\map1.w3dp" --around 1600 -4400 400 --around -1250 100 300 --around 9900 2300 400
 echo.
-echo Done. Copy these from "%OUT%" next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are):
+echo Done. Partial update: merge/copy the new .hlod and .pvs files from "%OUT%" into your existing classic folder, next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Do not replace the classic folder:
 dir /b "%OUT%\*.hlod" "%OUT%\*.pvs" 2>nul
 pause

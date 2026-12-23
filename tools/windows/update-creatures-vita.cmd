@@ -38,6 +38,6 @@ if not exist "%OUT%\commonu.w3dp" (
 )
 findstr /b "update-creatures:" "%OUT%\log_update_creatures.txt"
 echo.
-echo Done. Copy "%OUT%\commonu.w3dp" next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are).
+echo Done. Partial update: copy "%OUT%\commonu.w3dp" into your existing classic folder, next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Merge it in - do not replace the classic folder.
 echo Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models.
 pause

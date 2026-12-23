@@ -23,7 +23,8 @@ Every commit and pull request, by a person or an AI agent, follows the release r
 The offline world pack (`data/offline_ek.w3do`) ships with the game and is not converted data: changing it needs a
 changelog entry but no reconvert.
 
-Check a range locally before pushing: `python3 tools/check_release_rules.py origin/main HEAD`.
+Check a range locally before pushing: `python3 tools/check_release_rules.py <base> HEAD`, where
+`<base>` is `origin/main` for classic work or `upstream/wrath-merge` for Wrath work (below).
 
 ## Merging the Wrath version
 
@@ -37,15 +38,26 @@ branch merges to `main` only when both versions pass.
 
 You do not need write access to help. The flow is the usual fork flow:
 
-1. **Fork** this repository on GitHub, then clone your fork.
-2. **Branch from the right base:** classic/offline work branches from `main`; Wrath work
-   branches from `wrath-merge` (the test branch). Keep one system or one shared change
-   per branch — small PRs get reviewed, giant ones stall.
+1. **Fork** this repository on GitHub, then clone your fork. A fork only copies `main`
+   by default, so add this repo as `upstream`
+   (`git remote add upstream https://github.com/drugpilled/VitaWoW.git`) and fetch the
+   branch you need from it (`git fetch upstream main wrath-merge`).
+2. **Branch from the right base:** classic/offline work (including a classic bugfix in
+   shared code) branches from `upstream/main`; Wrath work and Wrath-enabling shared
+   changes branch from `upstream/wrath-merge` (the test branch) — but only once that
+   branch contains the version-detection groundwork (`common/game_version.h`); before
+   that it predates the foundation and must be updated from `main` first (see
+   docs/WRATH_MERGE.md). Keep one system or one shared change per branch — small PRs
+   get reviewed, giant ones stall.
 3. **Push to your fork and open a pull request** back here, targeting that same base
    (`main` for classic, `wrath-merge` for Wrath). The PR template asks which version
    the change is for and, for shared code, whether both versions were booted — answer
    plainly, including what you could not test.
-4. **CI runs on your PR** (see "Which checks a fork PR gets" below). The Release rules
+4. **CI runs on your PR** (see "Which checks a fork PR gets" below; a first-time
+   contributor's first PR waits for the maintainer to approve the workflow run).
+   Fork contributors cannot apply labels, so name the labels that apply in the PR
+   description and use the commit-message opt-out lines above instead of the
+   `no-player-impact`/`no-reconvert` labels. The Release rules
    check enforces the changelog/reconvert rules above; the other workflows build and test.
    Fix failures on your PR branch and push again — never weaken a check to get green. If a
    check fails on code you did not touch, say so in the PR and show it failing on the base

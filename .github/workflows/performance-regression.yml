@@ -1,6 +1,8 @@
 name: Performance regression
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths:
       - 'game/source/profiler*'
       - 'game/source/static_batch*'

@@ -3,7 +3,9 @@
 name: Vita build
 
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths-ignore:
       - 'net/tests/**'
       - '.github/workflows/host-regression.yml'

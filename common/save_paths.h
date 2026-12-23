@@ -11,7 +11,10 @@
 // Migration: a file still in its old location is moved into saves/ the first time it is needed
 // (migrateSaveFile / migrateKnownSaveFiles), following the legacy-adoption pattern of #151. If
 // both old and new exist, the new one wins and the old one is left untouched — nothing is ever
-// overwritten. Per-character files whose names are not known ahead of time (bars_<key>.txt,
+// overwritten. The one exception is the character-export index: when the destination index
+// already exists, the old index's entries are merged into it (deduplicated) and the old index
+// removed, so exports whose files were moved are never stranded unlisted. Per-character files
+// whose names are not known ahead of time (bars_<key>.txt,
 // quests_followed_<guid>.txt, export/<name>.*) migrate at their use site, since the platform has
 // no directory listing. Pure path logic + stdio, so the PC test drives it.
 //
@@ -26,6 +29,7 @@
 #include <cstdio>
 #include <string>
 #include <sys/stat.h>
+#include <vector>
 
 namespace savepaths {
 
@@ -119,6 +123,84 @@ inline bool migrateSaveFile(const std::string& newPath, const std::string& legac
     return rename(legacyPath.c_str(), newPath.c_str()) == 0;
 }
 
+inline bool readWholeFile(const std::string& path, std::string& out) {
+    FILE* r = fopen(path.c_str(), "rb");
+    if (!r) return false;
+    char buf[512];
+    size_t n;
+    out.clear();
+    while ((n = fread(buf, 1, sizeof buf, r)) > 0) out.append(buf, n);
+    return fclose(r) == 0;
+}
+
+// The valid entries of an export index (one file name per line), in order.
+inline std::vector<std::string> exportIndexEntries(const std::string& idx) {
+    std::vector<std::string> entries;
+    size_t at = 0;
+    while (at < idx.size()) {
+        size_t e = idx.find('\n', at);
+        if (e == std::string::npos) e = idx.size();
+        std::string file = idx.substr(at, e - at);
+        at = e + 1;
+        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
+        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
+        entries.push_back(file);
+    }
+    return entries;
+}
+
+// Move an export index into place, merging instead of stranding it when the destination index
+// already exists: destination-wins would move the listed export files but leave the old index
+// behind, so the destination index would never list them and the imports would be invisible.
+// Entries the destination does not list yet are appended (deduplicated, order kept; the
+// destination's own lines are untouched), then the old index is removed. On any read/write
+// failure the old index is left where it is, so a later run can retry the merge.
+inline bool migrateExportIndex(const std::string& newPath, const std::string& legacyPath) {
+    if (newPath == legacyPath || !fileExists(legacyPath)) return false;
+    if (!fileExists(newPath)) return migrateSaveFile(newPath, legacyPath);
+    std::string dest, legacy;
+    if (!readWholeFile(newPath, dest) || !readWholeFile(legacyPath, legacy)) return false;
+    std::vector<std::string> seen = exportIndexEntries(dest);
+    std::string additions;
+    for (const std::string& file : exportIndexEntries(legacy)) {
+        bool known = false;
+        for (const std::string& s : seen) known |= s == file;
+        if (known) continue;
+        seen.push_back(file);
+        additions += file + "\n";
+    }
+    if (!additions.empty()) {
+        FILE* w = fopen(newPath.c_str(), "ab");
+        if (!w) return false;
+        bool ok = true;
+        if (!dest.empty() && dest.back() != '\n') ok = fputc('\n', w) != EOF;
+        ok = ok && fwrite(additions.data(), 1, additions.size(), w) == additions.size();
+        ok = fclose(w) == 0 && ok;
+        if (!ok) return false;   // old index stays; the retry deduplicates what did land
+    }
+    return remove(legacyPath.c_str()) == 0;
+}
+
+// Move every export an index lists (plus its side files) from one export folder to another,
+// then the index itself (merged when the destination already has one, above).
+inline void migrateExportFolder(const std::string& destDir, const std::string& legacyDir) {
+    if (destDir == legacyDir) return;
+    std::string idx;
+    if (readWholeFile(legacyDir + "/index.txt", idx)) {
+        for (const std::string& file : exportIndexEntries(idx)) {
+            for (const char* ext : {"", ".done", ".bad"})
+                migrateSaveFile(destDir + "/" + file + ext, legacyDir + "/" + file + ext);
+            // Rewarded-quest and known-taxi side files are <name>.rewarded / <name>.taxi — NOT
+            // <name>.wchar.rewarded: the index lists <name>.wchar, so strip that suffix first.
+            std::string base = file;
+            if (base.size() > 6 && base.compare(base.size() - 6, 6, ".wchar") == 0) base.resize(base.size() - 6);
+            for (const char* ext : {".rewarded", ".taxi"})
+                migrateSaveFile(destDir + "/" + base + ext, legacyDir + "/" + base + ext);
+        }
+    }
+    migrateExportIndex(destDir + "/index.txt", legacyDir + "/index.txt");
+}
+
 // Every fixed-name player file, moved from its old location into saves/. Idempotent; call early
 // (before settings/saves are first read) and anywhere a category is first touched.
 inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
@@ -133,34 +215,9 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
                              "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.corrupt",
                              "profile_lite.w3d.corrupt.bak", "party.w3nn"})
         migrateSaveFile(saveFile(name, root), root + "/offline/" + name);
-    // Character exports: the index is fixed-name; the .wchar files it lists migrate with it.
-    const std::string legacyIndex = root + "/export/index.txt";
-    std::string idx;
-    if (FILE* r = fopen(legacyIndex.c_str(), "rb")) {
-        char buf[512];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx.append(buf, n);
-        fclose(r);
-    }
-    size_t at = 0;
-    while (at < idx.size()) {
-        size_t e = idx.find('\n', at);
-        if (e == std::string::npos) e = idx.size();
-        std::string file = idx.substr(at, e - at);
-        at = e + 1;
-        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
-        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
-        migrateSaveFile(exportFile(file, root), root + "/export/" + file);
-        migrateSaveFile(exportFile(file + ".done", root), root + "/export/" + file + ".done");
-        migrateSaveFile(exportFile(file + ".bad", root), root + "/export/" + file + ".bad");
-        // Rewarded-quest and known-taxi side files are <name>.rewarded / <name>.taxi — NOT
-        // <name>.wchar.rewarded: the index lists <name>.wchar, so strip that suffix first.
-        std::string base = file;
-        if (base.size() > 6 && base.compare(base.size() - 6, 6, ".wchar") == 0) base.resize(base.size() - 6);
-        migrateSaveFile(exportFile(base + ".rewarded", root), root + "/export/" + base + ".rewarded");
-        migrateSaveFile(exportFile(base + ".taxi", root), root + "/export/" + base + ".taxi");
-    }
-    migrateSaveFile(exportFile("index.txt", root), legacyIndex);
+    // Character exports: the index is fixed-name; the .wchar files it lists migrate with it
+    // (root export/ -> saves/export/, index merged if saves/export/ already has one).
+    migrateExportFolder(exportDir(root), root + "/export");
     // Settings save where they apply: per-version files that used to sit flat in saves/ move
     // into saves/classic/ — everything converted/written before the split is classic. Shared
     // files (pad.txt) stay. Same safe rule: destination wins, nothing overwritten. This runs
@@ -174,30 +231,9 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
                              "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.corrupt",
                              "profile_lite.w3d.corrupt.bak", "party.w3nn"})
         migrateSaveFile(classicDir + "/" + name, saveFile(name, root));
-    // Character exports are classic offline imports: saves/export/ -> saves/classic/export/.
-    std::string idx2;
-    if (FILE* r = fopen(exportFile("index.txt", root).c_str(), "rb")) {
-        char buf[512];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx2.append(buf, n);
-        fclose(r);
-    }
-    size_t at2 = 0;
-    while (at2 < idx2.size()) {
-        size_t e = idx2.find('\n', at2);
-        if (e == std::string::npos) e = idx2.size();
-        std::string file = idx2.substr(at2, e - at2);
-        at2 = e + 1;
-        while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
-        if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
-        for (const char* ext : {"", ".done", ".bad"})
-            migrateSaveFile(classicDir + "/export/" + file + ext, exportFile(file + ext, root));
-        std::string base = file;
-        if (base.size() > 6 && base.compare(base.size() - 6, 6, ".wchar") == 0) base.resize(base.size() - 6);
-        for (const char* ext : {".rewarded", ".taxi"})
-            migrateSaveFile(classicDir + "/export/" + base + ext, exportFile(base + ext, root));
-    }
-    migrateSaveFile(classicDir + "/export/index.txt", exportFile("index.txt", root));
+    // Character exports are classic offline imports: saves/export/ -> saves/classic/export/
+    // (index merged if saves/classic/export/ already has one, so moved exports stay listed).
+    migrateExportFolder(classicDir + "/export", exportDir(root));
 }
 
 }  // namespace savepaths

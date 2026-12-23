@@ -14,6 +14,8 @@
 #include <cstdlib>
 
 void pcTestIoDelay(int, uint32_t, uint32_t) {}
+// streamer.cpp: the running version PackIndex::open must match (main.cpp sets it at startup).
+void packIndexSetExpectedGameVersion(uint32_t version);
 
 static int checks = 0, failures = 0;
 static void check(const char* label, bool ok) {
@@ -143,6 +145,10 @@ int main(int argc, char** argv) {
         check("preference text unknown", gamever::preferenceText(99) == nullptr);
         // A pick round-trips: preferenceText written by the picker is what choose() reads back.
         check("picker pick round-trips", gamever::choose(both, gamever::preferenceText(W3D_GAME_CLASSIC)) == W3D_GAME_CLASSIC);
+        // Undo: tapping the running version writes its preferenceText over a stale Wrath
+        // choice, so the next start runs Classic directly with no fallback notice.
+        check("picker undo clears fallback",
+              !gamever::chooseWithFallback(both, gamever::preferenceText(W3D_GAME_CLASSIC)).preferenceFellBack);
     }
 
     // Canonical layout: classic/ and wrath/ side by side, both installed, picker chooses.
@@ -353,6 +359,35 @@ int main(int argc, char** argv) {
                   {{W3D_ENTRY_CREATURE, 44, "grass"}});
         check("unknown extras ignored, opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("unknown extras entries absent", index.find(W3D_ENTRY_CREATURE, 44) == nullptr);
+    }
+
+    {   // Standalone packs (a dungeon/test pack with everything inside, no pool beside it)
+        // skip the mixed-set checks, so the running-version guard is the only thing between
+        // a wrong-version pack in this folder and running it under the other version.
+        auto writeStandalone = [&](uint32_t tag, uint32_t revision) {
+            writePack(dir + "/map999.w3dp", info(W3D_PACK_STANDALONE, revision, tag),
+                      {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        };
+        PackIndex index;
+        packIndexSetExpectedGameVersion(W3D_GAME_CLASSIC);   // Classic is running
+        writeStandalone(W3D_GAME_WRATH, 1);
+        check("standalone wrath refused under classic", !index.open((dir + "/map999.w3dp").c_str(), err, sizeof err));
+        check("standalone refusal names both versions", std::strstr(err, "wrong game version") != nullptr &&
+              std::strstr(err, "wrath data") != nullptr && std::strstr(err, "classic is running") != nullptr);
+        writeStandalone(W3D_GAME_CLASSIC, 24);
+        check("standalone classic opens under classic", index.open((dir + "/map999.w3dp").c_str(), err, sizeof err));
+        writeStandalone(W3D_GAME_LEGACY, 24);   // untagged legacy standalone is classic
+        check("standalone legacy opens under classic", index.open((dir + "/map999.w3dp").c_str(), err, sizeof err) &&
+              index.gameVersion == W3D_GAME_CLASSIC);
+        packIndexSetExpectedGameVersion(W3D_GAME_WRATH);   // and the reverse once Wrath runs
+        writeStandalone(W3D_GAME_CLASSIC, 24);
+        check("standalone classic refused under wrath", !index.open((dir + "/map999.w3dp").c_str(), err, sizeof err));
+        writeStandalone(W3D_GAME_WRATH, 1);
+        check("standalone wrath opens under wrath", index.open((dir + "/map999.w3dp").c_str(), err, sizeof err) &&
+              index.gameVersion == W3D_GAME_WRATH);
+        packIndexSetExpectedGameVersion(0);   // no running profile: open-and-identify, as before
+        writeStandalone(W3D_GAME_CLASSIC, 24);
+        check("standalone opens with no running version set", index.open((dir + "/map999.w3dp").c_str(), err, sizeof err));
     }
 
     std::printf("game_version_test: %d checks, %d failures\n", checks, failures);

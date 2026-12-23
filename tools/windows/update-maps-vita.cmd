@@ -24,5 +24,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Copy "%OUT%\ui_maps.w3dp" next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are).
+echo Done. Partial update: copy "%OUT%\ui_maps.w3dp" into your existing classic folder, next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Merge it in - do not replace the classic folder.
 pause

@@ -192,9 +192,15 @@ void LoginFlow::act(GlueAction a) {
         case GlueAction::SelectGameVersion: {
             // The version is chosen once at startup, before the packs open, so a pick here is a
             // preference for the next start — say so plainly instead of pretending to switch.
+            // Picking the running version is meaningful too: it writes that version over a
+            // stale or changed-mind preference (e.g. Wrath saved while this build cannot run
+            // it yet, so Classic fell back at startup), which is the fallback notice's remedy.
             const int v = ui_.versionChoice;
             const char* text = gamever::preferenceText((uint32_t)v);
-            if (!text || v == gameVersion_) break;
+            const bool selectable = v == 1 ? (classicData_ && gamever::profile(W3D_GAME_CLASSIC)->supportedInBuild)
+                                    : v == 2 ? (wrathData_ && gamever::profile(W3D_GAME_WRATH)->supportedInBuild)
+                                             : false;
+            if (!text || (v != gameVersion_ && !selectable)) break;
             savepaths::ensureSaveDir();
             FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "w");
             if (!f) {
@@ -203,10 +209,16 @@ void LoginFlow::act(GlueAction a) {
             }
             fprintf(f, "%s\n", text);
             fclose(f);
-            message(v == 2 ? tr("Wrath of the Lich King will run next time you start the game.\nRestart to switch.",
-                                "Wrath of the Lich King запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться.")
-                           : tr("Classic will run next time you start the game.\nRestart to switch.",
-                                "Classic запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться."));
+            if (v == gameVersion_)
+                message(v == 2 ? tr("Wrath of the Lich King is already running, and will run next time you start the game.",
+                                    "Wrath of the Lich King уже запущен и запустится при следующем старте игры.")
+                               : tr("Classic is already running, and will run next time you start the game.",
+                                    "Classic уже запущена и запустится при следующем старте игры."));
+            else
+                message(v == 2 ? tr("Wrath of the Lich King will run next time you start the game.\nRestart to switch.",
+                                    "Wrath of the Lich King запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться.")
+                               : tr("Classic will run next time you start the game.\nRestart to switch.",
+                                    "Classic запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться."));
             break;
         }
         case GlueAction::DismissMessage:

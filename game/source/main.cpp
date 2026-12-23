@@ -747,6 +747,18 @@ static void addPackNotice(const std::string& line) {
 static const char* slotFolderName(gamever::Slot s) {
     return s == gamever::Slot::ClassicFolder ? "classic/" : s == gamever::Slot::WrathFolder ? "wrath/" : "the wowvita folder";
 }
+// Player-facing form of an internal data path: the platform layer maps sdmc:/3ds/w3dproto to
+// ux0:data/wowvita on the Vita, and that is the path players can actually find. Other paths
+// (romfs:) pass through unchanged.
+static std::string displayDataPath(const std::string& path) {
+    static const std::string internal = "sdmc:/3ds/w3dproto";
+    if (path.compare(0, internal.size(), internal) == 0 &&
+        (path.size() == internal.size() || path[internal.size()] == '/'))
+        return "ux0:data/wowvita" + path.substr(internal.size());
+    return path;
+}
+// streamer.cpp: the running version PackIndex::open must match (see there).
+void packIndexSetExpectedGameVersion(uint32_t version);
 // Record the chosen version everywhere it must agree: pack folder, side-file folder,
 // per-version saves folder, profile. One place, so map0 and test-pack starts cannot drift.
 static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
@@ -754,6 +766,7 @@ static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
     datapaths::setChosenDataDir(g_packDir);   // side files live with the chosen version's packs
     savepaths::setChosenVersion(gamever::preferenceText(chosen));   // per-version saves folder
+    packIndexSetExpectedGameVersion(chosen);   // later pack opens (dungeons) must match this version
     g_gameProfile = gamever::profile(chosen);
     perf::event("game version: %s (%s, build %u, data revision %u) data in %s%s", g_gameProfile->name,
                 g_gameProfile->clientVersion, (unsigned)g_gameProfile->clientBuild,
@@ -810,21 +823,23 @@ static const char* findPack() {
             wrathPath = probePaths[i];
     }
     // The preference file holds one word, "classic" or "wrath" (exact, case-sensitive; the
-    // first whitespace-separated token is read, anything else is ignored and the default runs).
+    // first whitespace-separated token in the file is read — leading blank lines included —
+    // anything else is ignored and the default runs).
     char preference[32] = {0};
     if (FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "rb")) {
-        char line[64] = {0};
-        if (fgets(line, sizeof line, f)) {
-            const char* p = line;
-            if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;   // BOM
-            while (*p == ' ' || *p == '\t') ++p;
-            size_t n = 0;
-            while (p[n] && p[n] != ' ' && p[n] != '\t' && p[n] != '\r' && p[n] != '\n' && n + 1 < sizeof preference) {
-                preference[n] = p[n];
-                ++n;
-            }
-            preference[n] = 0;
+        char buf[1024] = {0};
+        const size_t got = fread(buf, 1, sizeof buf - 1, f);
+        buf[got] = 0;
+        const char* p = buf;
+        if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;   // BOM
+        auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
+        while (*p && blank(*p)) ++p;
+        size_t n = 0;
+        while (p[n] && !blank(p[n]) && n + 1 < sizeof preference) {
+            preference[n] = p[n];
+            ++n;
         }
+        preference[n] = 0;
         fclose(f);
     }
     const gamever::Choice choice = gamever::chooseWithFallback(found, preference[0] ? preference : nullptr);
@@ -835,8 +850,9 @@ static const char* findPack() {
             const bool prefPresent = choice.preferred == W3D_GAME_CLASSIC ? found.classic : found.wrath;
             addPackNotice(std::string("Your saved game version is ") + pref->name + ", but " +
                           (prefPresent ? "this build cannot run it yet" : "its data was not found") +
-                          ", so " + run->name + " is running instead. To change this, pick a version on the "
-                          "login screen, or edit/delete ux0:data/wowvita/saves/game_version.txt.");
+                          ", so " + run->name + " is running instead. To keep " + run->name +
+                          ", pick it on the login screen; or edit/delete "
+                          "ux0:data/wowvita/saves/game_version.txt.");
         }
         if (found.classicShadowed && choice.version == W3D_GAME_CLASSIC)
             addPackNotice("Classic data was found both loose in ux0:data/wowvita/ and in classic/. "
@@ -902,13 +918,14 @@ static const char* findPack() {
         g_versionsFound = testFound;
         if (testChoice.preferenceFellBack)
             addPackNotice("Your saved game version could not run from the test data found, so the other "
-                          "version's test pack is running. Edit/delete ux0:data/wowvita/saves/game_version.txt "
+                          "version's test pack is running. Pick the running version on the login screen to "
+                          "keep it, or edit/delete ux0:data/wowvita/saves/game_version.txt "
                           "to clear the saved choice.");
         if (unknownTestTag)
             addPackNotice("A test pack here is from a game version this build does not know (tag " +
                           std::to_string(unknownTestTag) + ") and was ignored.");
         if (!unreadableTest.empty())
-            addPackNotice("A test pack here (" + unreadableTest + ") cannot be read and was ignored.");
+            addPackNotice("A test pack here (" + displayDataPath(unreadableTest) + ") cannot be read and was ignored.");
         return adoptChosenPack(testChoice.version == W3D_GAME_WRATH ? wrathTest : classicTest, testChoice.version);
     }
     if (unknownTestTag) {
@@ -918,7 +935,7 @@ static const char* findPack() {
         return nullptr;
     }
     if (!unreadableTest.empty()) {
-        g_packError = "The test pack " + unreadableTest + " is there but cannot be read (" + unreadableWhy +
+        g_packError = "The test pack " + displayDataPath(unreadableTest) + " is there but cannot be read (" + unreadableWhy +
                       ").\nIt is probably corrupt or only partly copied; replace it or delete it.";
         return nullptr;
     }
@@ -1374,7 +1391,7 @@ int main() {
         snprintf(err, sizeof err,
                  "%s (%s) data found in %s, but this build does not include %s support yet.\n"
                  "Classic (1.12.1) data runs as before; keep each version in its own folder (classic/ or wrath/).",
-                 g_gameProfile->name, g_gameProfile->clientVersion, g_packDir.c_str(), g_gameProfile->name);
+                 g_gameProfile->name, g_gameProfile->clientVersion, displayDataPath(g_packDir).c_str(), g_gameProfile->name);
         ok = false;
     }
     if (ok) ok = streamerInit(&index, err, sizeof err);

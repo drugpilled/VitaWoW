@@ -1,6 +1,8 @@
 name: Glue UI regression
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths:
       - 'game/source/**'
       - 'game/tests/**'
@@ -14,6 +16,7 @@ on:
       - 'game/tests/**'
       - 'common/**'
       - 'net/**'
+      - 'converter/extern/stb/**'
       - '.github/workflows/glue-regression.yml'
   workflow_dispatch:
 permissions:

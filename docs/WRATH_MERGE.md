@@ -12,11 +12,18 @@ contradicts those, those win — and tell us, so this page gets fixed.
 
 1. **Fork this repo** on GitHub and clone your fork. You do not need write access to
    submit work; if you are invited as a collaborator later, the flow stays the same
-   except you can also assign and label issues.
-2. **Branch from `wrath-merge`** for every piece of Wrath work (one system or one
-   shared change per branch), push to your fork, and open the PR targeting
-   `wrath-merge` — not `main`. The PR template walks you through the version and
-   reconvert questions; CONTRIBUTING.md has the general contributor flow.
+   except you can also assign and label issues. A fork only copies `main` by default,
+   so add this repo as `upstream` and fetch the test branch from it:
+   `git remote add upstream https://github.com/drugpilled/VitaWoW.git` then
+   `git fetch upstream wrath-merge`.
+2. **Hard gate first:** `wrath-merge` must contain the version-detection groundwork
+   (check `common/game_version.h` exists on it). The branch was created before that
+   groundwork merged to `main`; until `main` has been merged into `wrath-merge`,
+   do not base work on it — ask for it to be updated instead. Once it contains the
+   groundwork, **branch from `upstream/wrath-merge`** for every piece of Wrath work
+   (one system or one shared change per branch), push to your fork, and open the PR
+   targeting `wrath-merge` — not `main`. The PR template walks you through the
+   version and reconvert questions; CONTRIBUTING.md has the general contributor flow.
 3. **Labels:** `version: wrath` is yours, `version: classic` is the classic side,
    `area: protocol` for packet work, `needs: device test` when a fix needs a real
    Vita, `needs: reconvert check` when converter output changed and someone must
@@ -27,7 +34,9 @@ contradicts those, those win — and tell us, so this page gets fixed.
    label it `version: wrath`, and close it by linking the fixing PR — saying whether
    players need a reconvert or just a new VPK. A classic report that lands on you gets
    handed over with a comment, not closed.
-5. **CI** runs on every PR, including fork PRs (CONTRIBUTING.md lists exactly which checks
+5. **CI** runs on every PR, including fork PRs (a first-time contributor's first PR
+   waits for the maintainer to approve the workflow run — that approval is expected,
+   not a failure) (CONTRIBUTING.md lists exactly which checks
    a fork PR gets; the Vita/converter workflows are build-only there, publishing is gated to
    `main`). Fix failures on your branch; if a check fails on code you did not touch, show it
    failing on `wrath-merge` too and say so in the PR. Branch protection is **not enabled
@@ -42,18 +51,23 @@ Integration happens on a long-lived test branch first, not on `main`:
    (below), so each can be reviewed, tested, and reverted on its own.
 2. `wrath-merge` runs the same CI checks as `main`. Keep it green; fix failures on your
    PR branch, never by weakening a check.
-3. Before a PR merges into `wrath-merge`, both versions must still boot: classic data
-   runs classic (online and offline), Wrath data runs Wrath. A change that fixes Wrath by
-   breaking classic is not done.
+3. Before a PR merges into `wrath-merge`, classic must still boot and play (online and
+   offline) — a change that fixes Wrath by breaking classic is not done. Wrath itself
+   cannot boot from the picker until `supportedInBuild` flips last (below), so for the
+   per-system PRs before that flip: device-test your system by flipping
+   `supportedInBuild` locally, do not commit the flip, and say in the PR what you
+   tested that way (or check the template's could-not-test box and say why). Once the
+   flip has landed, both versions booting is the bar for every PR.
 4. When classic and Wrath both pass on `wrath-merge`, the branch merges to `main` as one
    reviewed step. Until then, `main` stays the shippable classic game.
 5. Keep `wrath-merge` current: merge `main` into it regularly (or ask), so the final merge
    is small. If your PR branch conflicts with `wrath-merge`, merge `wrath-merge` into
    your branch and resolve there — same PR, never a recreated one.
-6. Sequencing/bootstrap: the version-detection groundwork lands on `main` first (there is no
-   `wrath-merge` to target until it exists). `wrath-merge` is cut from `main` after that,
-   `main` is merged into it immediately and regularly after, and every Wrath PR targets
-   `wrath-merge` from then on. That first groundwork PR is the only bootstrap exception.
+6. Sequencing/bootstrap: the version-detection groundwork lands on `main` first.
+   `wrath-merge` already exists but predates that groundwork, so the hard gate in
+   Getting set up applies: `main` is merged into `wrath-merge` immediately after the
+   groundwork lands and regularly after, and every Wrath PR targets `wrath-merge`
+   from then on. That first groundwork PR is the only bootstrap exception.
 
 ## How the game tells the versions apart (already built)
 
@@ -206,12 +220,15 @@ Full text in AGENTS.md; the parts that bite during the merge:
   `Reconvert needed: no` — plus, when yes, one line `Reconvert scope: small (script:
   tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`. CI checks
   both, and checks the named script is actually in the PR.
-- Check before pushing: `python3 tools/check_release_rules.py origin/wrath-merge HEAD`.
+- Check before pushing: `python3 tools/check_release_rules.py upstream/wrath-merge HEAD`
+  (from a fork, `origin` is your fork and has no `wrath-merge` until you fetch it).
 
 ## Checklist for every PR
 
 - [ ] Targets `wrath-merge`; one system or one shared change, nothing else riding along.
-- [ ] Classic still boots and plays (online + offline); Wrath boots with Wrath data.
+- [ ] Classic still boots and plays (online + offline); Wrath tested as far as the
+      current build allows (local `supportedInBuild` flip, uncommitted, before the
+      flip lands; both booting after it).
 - [ ] Converted output stamped `wrath`; side files read via `datapaths::dataFile`.
 - [ ] Player files via `savepaths::versionFile` / shared only where it applies.
 - [ ] Packet layouts proven by capture or fixture test; changed lines map to the

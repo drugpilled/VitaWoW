@@ -57,7 +57,12 @@ int main() {
                           "/export/X.rewarded", "/export/X.taxi", "/saves/export/X.rewarded",
                           "/saves/export/X.taxi", "/saves/classic/export/X.rewarded",
                           "/saves/classic/export/X.taxi", "/saves/classic/export/X.wchar.rewarded",
-                          "/saves/classic/bars_flat.txt", "/saves/bars_flat.txt", "/saves/wrath/login.cfg"})
+                          "/saves/classic/bars_flat.txt", "/saves/bars_flat.txt", "/saves/wrath/login.cfg",
+                          "/export/Y.wchar", "/export/Z.wchar", "/export/Z.rewarded",
+                          "/saves/export/Y.wchar", "/saves/export/Y.rewarded", "/saves/export/Z.wchar",
+                          "/saves/export/Z.rewarded", "/saves/classic/export/Y.wchar",
+                          "/saves/classic/export/Y.rewarded", "/saves/classic/export/Z.wchar",
+                          "/saves/classic/export/Z.rewarded"})
         remove((root + p).c_str());
 
     check(writeFile(root + "/pad.txt", "lang=1\n"), "legacy pad fixture");
@@ -137,6 +142,31 @@ int main() {
     check(versionFile("transport_cache.txt", root) == root + "/saves/wrath/transport_cache.txt",
           "transport cache per-version path");
     setChosenVersion("classic");
+    // Destination index already exists: flat and root indexes must merge into it, not strand.
+    // Classic index has X (no trailing newline); flat lists X + Y (twice), root lists Z + X.
+    // The Y/Z files move, so the classic index must end up listing X, Y and Z exactly once,
+    // and neither old index may be left behind.
+    check(writeFile(versionSaveDirFor("classic", root) + "/export/index.txt", "X.wchar"), "classic index fixture");
+    check(writeFile(exportFile("index.txt", root), "X.wchar\nY.wchar\nY.wchar\n"), "flat index fixture");
+    check(writeFile(exportFile("Y.wchar", root), "YWCHAR"), "flat export fixture");
+    check(writeFile(exportFile("Y.rewarded", root), "5 6\n"), "flat rewarded fixture");
+    check(writeFile(root + "/export/index.txt", "Z.wchar\nX.wchar\n"), "root index fixture");
+    check(writeFile(root + "/export/Z.wchar", "ZWCHAR"), "root export fixture");
+    check(writeFile(root + "/export/Z.rewarded", "7 8\n"), "root rewarded fixture");
+    migrateKnownSaveFiles(root);
+    check(readFile(versionSaveDirFor("classic", root) + "/export/index.txt") == "X.wchar\nY.wchar\nZ.wchar\n",
+          "flat and root index entries merged into classic index, deduplicated");
+    check(!fileExists(exportFile("index.txt", root)), "flat index not left behind");
+    check(!fileExists(root + "/export/index.txt"), "root index not left behind");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/Y.wchar") == "YWCHAR", "flat export moved and listed");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/Z.wchar") == "ZWCHAR", "root export moved and listed");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/Y.rewarded") == "5 6\n", "flat rewarded moved with merge");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/Z.rewarded") == "7 8\n", "root rewarded moved with merge");
+    check(!fileExists(exportFile("Y.wchar", root)) && !fileExists(exportFile("Z.wchar", root)),
+          "merged exports not left in flat folder");
+    migrateKnownSaveFiles(root);
+    check(readFile(versionSaveDirFor("classic", root) + "/export/index.txt") == "X.wchar\nY.wchar\nZ.wchar\n",
+          "index merge is idempotent");
     // datapaths::pathExists sees files and folders (the side-file root fallback).
     check(datapaths::pathExists(root + "/saves/classic/login.cfg"), "pathExists file");
     check(datapaths::pathExists(root + "/saves/classic"), "pathExists folder");

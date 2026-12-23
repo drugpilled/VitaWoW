@@ -21,3 +21,8 @@
 /common/game_version.h @wowshub @drugpilled
 /docs/WRATH_MERGE.md   @wowshub @drugpilled
 /docs/GAME_VERSIONS.md @wowshub @drugpilled
+/platform/             @drugpilled @wowshub
+/tools/                @drugpilled @wowshub
+/game/tests/           @drugpilled @wowshub
+/converter/gui/        @drugpilled @wowshub
+/converter/tests/      @drugpilled @wowshub

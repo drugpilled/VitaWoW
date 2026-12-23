@@ -6,7 +6,9 @@
 name: Windows converter
 
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths: ["converter/**", "common/**", "tools/windows/**", ".gitattributes", ".github/workflows/converter.yml"]
   # Build-only on PRs (incl. forks): signing/publishing steps are gated to refs/heads/main,
   # and fork PRs receive no secrets and a read-only token.

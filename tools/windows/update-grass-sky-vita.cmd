@@ -27,6 +27,6 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
-echo Done. Copy these from "%OUT%" next to your map*.w3dp files (replace sky.txt):
+echo Done. Partial update: merge/copy these files from "%OUT%" into your existing classic folder, next to your map*.w3dp files: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Replace sky.txt there; do not replace the classic folder.
 dir /b "%OUT%\*.w3dp" "%OUT%\sky.txt"
 pause

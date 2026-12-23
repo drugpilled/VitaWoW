@@ -70,6 +70,15 @@ namespace {
 
 }  // namespace
 
+// The game version the running profile chose at startup (main.cpp records it once the data is
+// detected; declared there and in the PC test). PackIndex::open refuses a known-but-wrong
+// version against it: a standalone dungeon/test pack carries no pool, so the mixed-set checks
+// below never see it, and without this a Wrath pack dropped in the classic folder would open
+// and run under Classic (or the reverse). 0 = no running profile yet (PC tests and tools
+// opening a pack directly), which keeps the old open-and-identify behaviour there.
+static uint32_t g_expectedGameVersion = 0;
+void packIndexSetExpectedGameVersion(uint32_t version) { g_expectedGameVersion = version; }
+
 uint32_t PackIndex::minDataRevision() const {
     const gamever::Profile* prof = gamever::profile(gameVersion);
     return prof ? prof->minDataRevision : W3D_MIN_DATA_REVISION;
@@ -96,6 +105,12 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
     if (!w3d_game_version_known(gameVersion)) {
         snprintf(err, errLen, "%s is converted from a game version this build does not know (tag %u); update the game or reconvert",
                  p, (unsigned)gameVersion);
+        return false;
+    }
+    if (g_expectedGameVersion && gameVersion != g_expectedGameVersion) {
+        // Versions first, path last: the map-problem dialog truncates this line.
+        snprintf(err, errLen, "wrong game version: %s data but %s is running; keep each version's files in its own folder (classic/ or wrath/) (%s)",
+                 gamever::preferenceText(gameVersion), gamever::preferenceText(g_expectedGameVersion), p);
         return false;
     }
     snprintf(files[fileCount++], sizeof files[0], "%s", p);

@@ -205,7 +205,10 @@ GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     switch (w.kind) {
         case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; changelogBarDrag_ = false; ++rev_; return GlueAction::None;
         case kVersionButton:
-            if (w.arg == m.gameVersion || !versionSelectable(m, w.arg)) return GlueAction::None;
+            // The running version is pickable too: tapping it writes it as the preference,
+            // undoing a stale or changed-mind choice for the other version (the remedy the
+            // startup fallback notice names). Any other version needs data + support.
+            if (w.arg != m.gameVersion && !versionSelectable(m, w.arg)) return GlueAction::None;
             versionChoice = w.arg;
             ++rev_;
             return GlueAction::SelectGameVersion;
@@ -533,7 +536,8 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     const int cy = kHudH - 2 * lh - 27;
     // The version picker, directly above the Changelog button, same width and button style:
     // Classic | Wrath, the running one outlined gold, a version without data (or not yet
-    // supported by this build) disabled. Picking the other applies on the next start.
+    // supported by this build) disabled. Picking the other applies on the next start; picking
+    // the running one re-saves it as the preference (undoing a stale/changed-mind choice).
     for (int v = 1; v <= 2; ++v) {
         const int x = v == 1 ? 4 : 55, y = cy - 24;
         const bool current = m.gameVersion == v;
@@ -543,7 +547,7 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
             l.outline(x - 1, y - 1, 51, 22, kGlueGold);
             l.outline(x - 2, y - 2, 53, 24, hudRgba(255, 209, 0, 140));
         }
-        addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, versionSelectable(m, v) && !current);
+        addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, current || versionSelectable(m, v));
     }
     button(l, 4, cy, 100, 20, "Changelog", true, focused(kChangelogButton, GlueAction::None, 0));
     addTop(4, cy, 100, 20, GlueAction::None, 0, kChangelogButton);

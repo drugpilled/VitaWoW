@@ -55,10 +55,13 @@ struct MapView {
 
 class Assets {
 public:
-    // Opens ui.w3dp (the tables; textures stay in the file). False (and the stub skin) when missing / broken.
-    bool open(const char* path, char* err = nullptr, size_t errLen = 0);
-    // WoWVita: ui_maps.w3dp (w3dconv --ui-maps-only) lays its maps + loading screens over the ones of ui.w3dp. False when missing / unusable.
-    bool openMaps(const char* path);
+    // Opens ui.w3dp (the tables; textures stay in the file). False (and the stub skin) when
+    // missing / broken / converted from the other game version (PINF tag; a legacy ui pack
+    // with no PINF reads as classic, so it opens for classic only).
+    bool open(const char* path, char* err = nullptr, size_t errLen = 0, uint32_t expectedGameVersion = 1);
+    // WoWVita: ui_maps.w3dp (w3dconv --ui-maps-only) lays its maps + loading screens over the
+    // ones of ui.w3dp. False when missing / unusable / wrong game version.
+    bool openMaps(const char* path, uint32_t expectedGameVersion = 1);
     void close();
     bool loaded() const { return loaded_; }
     const std::string& path() const { return path_; }

@@ -17,8 +17,10 @@
 //   quest id k0 k1 k2 k3 complete
 //   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   pethp percent   demon entry
 //             cd spell leftMs   catcd category leftMs
-// <name>.wchar is written to sdmc:/3ds/w3dproto/saves/export/ and the name is added to saves/classic/export/index.txt, which the offline
-// character screen reads (the game has no folder listing).
+// <name>.wchar is written to saves/<version>/export/ (saves/classic/export/ for classic, the
+// only version with an offline world to import into) and the name is added to that folder's
+// index.txt, which the offline character screen reads (the game has no folder listing). The
+// rewarded-quest and known-taxi side files beside it are <name>.rewarded and <name>.taxi.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -34,12 +36,21 @@ namespace w3n {
 namespace {
 std::string exportDirPath() { return savepaths::versionExportDir(); }   // per-version: saves/classic/export/ (offline imports)
 const char* kLegacyExportDir = "sdmc:/3ds/w3dproto/export";
-// Adopt this character's pre-saves/ export files (rewarded quests, known taxi paths, the export itself).
+// Adopt this character's older export files (rewarded quests, known taxi paths, the export
+// itself) at the use site: flat saves/export/ first (pre-split), then the legacy root
+// export/. This must not rely on index.txt listing the character — <name>.rewarded/.taxi can
+// exist with no .wchar and no index entry, and the index names are <name>.wchar, so an
+// index-driven "<entry>.rewarded" would look for a file that never existed. Legacy files are
+// classic's: only a classic run adopts them.
 void migrateExportFiles(const std::string& name) {
     savepaths::ensureVersionExportDir();
-    for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"})
+    if (!savepaths::runningClassic()) return;
+    for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"}) {
+        savepaths::migrateSaveFile(exportDirPath() + "/" + name + ext,
+                                   savepaths::exportDir() + "/" + name + ext);
         savepaths::migrateSaveFile(exportDirPath() + "/" + name + ext,
                                    std::string(kLegacyExportDir) + "/" + name + ext);
+    }
 }
 std::string rewardedPath(const std::string& name) { return exportDirPath() + "/" + name + ".rewarded"; }
 std::string taxiPath(const std::string& name) { return exportDirPath() + "/" + name + ".taxi"; }
@@ -238,7 +249,8 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         if (FILE* w = fopen(ip.c_str(), "ab")) { fputs((file + "\n").c_str(), w); fclose(w); }
     }
     if (outName) *outName = file;
-    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/classic/export/" + file +
+    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/" +
+             savepaths::chosenVersionWord() + "/export/" + file +
              ". Start offline mode and it appears on the character screen.", nowMs);
     return true;
 }

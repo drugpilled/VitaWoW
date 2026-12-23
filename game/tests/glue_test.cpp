@@ -146,8 +146,10 @@ int main(int argc, char** argv) {
         vp.step();
         CHECK(vp.step(0, 83, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 2);
         vp.shot("login_picker_both");
-        // Running Wrath: Classic is the selectable one, Offline is disabled (classic-only).
+        // Running Wrath: Classic is the selectable one, Offline is disabled (classic-only,
+        // driven by the profile's offlineSupported, which login fills from the profile).
         vp.m.gameVersion = 2;
+        vp.m.offlineSupported = false;
         vp.step();
         CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
         CHECK(vp.step(0, 160, 220) == GlueAction::None);           // Offline tap does nothing under Wrath

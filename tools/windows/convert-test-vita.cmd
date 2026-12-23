@@ -29,7 +29,17 @@ w3dconv.exe --data "%DATA%" --sound -o "%OUT%\sound" > "%OUT%\log_sound.txt" 2>&
 echo [3/3] Elwynn Forest and Northshire with creatures and models (tens of minutes)...
 w3dconv.exe --data "%DATA%" --map Azeroth --tiles 30 46 34 50 --creatures --players --transports --vita -o "%OUT%\test.w3dp" > "%OUT%\log_map.txt" 2>&1 || goto fail
 echo.
+rem Basename-aware: only a folder named classic or wrath is copied as-is; anything else's
+rem contents belong in ux0:data/wowvita/classic/ (this converter makes classic data).
+if "%OUT:~-1%"=="\" set "OUT=%OUT:~0,-1%"
+for %%I in ("%OUT%") do set "OUTNAME=%%~nxI"
+if /i "%OUTNAME%"=="classic" goto copyfolder
+if /i "%OUTNAME%"=="wrath" goto copyfolder
+echo Done. Copy the contents of "%OUT%" (except log_*.txt and preview inside it) into ux0:data/wowvita/classic/ on the Vita.
+goto copied
+:copyfolder
 echo Done. Copy the "%OUT%" folder itself (except log_*.txt and preview inside it) into ux0:data/wowvita/ on the Vita - one folder per game version.
+:copied
 pause
 exit /b 0
 :fail

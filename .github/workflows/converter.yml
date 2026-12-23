@@ -8,6 +8,10 @@ name: Windows converter
 on:
   push:
     paths: ["converter/**", "common/**", "tools/windows/**", ".gitattributes", ".github/workflows/converter.yml"]
+  # Build-only on PRs (incl. forks): signing/publishing steps are gated to refs/heads/main,
+  # and fork PRs receive no secrets and a read-only token.
+  pull_request:
+    paths: ["converter/**", "common/**", "tools/windows/**", ".gitattributes", ".github/workflows/converter.yml"]
   workflow_dispatch:
 
 permissions:

@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
     bool updateCreaturesMode = false;
-    uint32_t fromRevision = W3D_DATA_REVISION - 1;
+    uint32_t fromRevision = 0;   // 0 = default: one below the chosen version's revision (set after parsing)
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
     std::string auditCollFilter;
     std::vector<uint32_t> explainIds;
@@ -314,6 +314,10 @@ int main(int argc, char** argv) {
         else if (a == "-v") o.verbose = true;
         else { usage(); return 1; }
     }
+    if (!fromRevision) {
+        const uint32_t rev = w3d_data_revision_for(o.gameVersion);
+        fromRevision = rev ? rev - 1 : 0;
+    }
     if (!info.empty()) return printPackInfo(info);
     if (o.grid != 9 && o.grid != 5 && o.grid != 3) { std::fputs("--grid must be 9, 5 or 3\n", stderr); return 1; }
     if (!pow2ok(o.terrainTex) || !pow2ok(o.modelTex) || !pow2ok(o.waterTex)) { std::fputs("texture sizes must be pow2 in 8..1024\n", stderr); return 1; }
@@ -322,7 +326,7 @@ int main(int argc, char** argv) {
     auto t0 = std::chrono::steady_clock::now();
     PackWriter pack;
     W3dPackInfo worldInfo{};
-    worldInfo.dataRevision = W3D_DATA_REVISION;
+    worldInfo.dataRevision = w3d_data_revision_for(o.gameVersion);
     worldInfo.reserved[1] = o.gameVersion;
     pack.setInfo(worldInfo);
     ConvStats st;
@@ -416,6 +420,7 @@ int main(int argc, char** argv) {
     if (uiMode) {   // UI stage 7: the interface pack (and the text files beside it)
         if (o.synthetic) { std::fputs("--ui needs --data\n", stderr); return 1; }
         uo.out = o.out == "test.w3dp" ? std::string(uo.mapsOnly ? "ui_maps.w3dp" : "ui.w3dp") : o.out;
+        uo.gameVersion = o.gameVersion;
         o.out = uo.out;
         bool ok = convertUi(uo, data, o.verbose);
         if (uo.mapsOnly) {   // the maps pack only: no text files

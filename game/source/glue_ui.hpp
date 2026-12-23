@@ -51,7 +51,9 @@ struct GlueModel {
     // Wrath yet. A version is selectable only with its data present and supported; the running
     // one shows selected. Picking the other applies on the next start.
     int gameVersion = 1;
-    bool classicData = true, wrathData = false, wrathSupported = false;
+    bool classicData = true, wrathData = false;
+    bool classicSupported = true, wrathSupported = false;
+    bool offlineSupported = true;   // running version's profile: offline is classic-only
 };
 
 struct GlueInput {

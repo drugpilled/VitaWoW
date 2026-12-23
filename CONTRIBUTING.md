@@ -9,7 +9,7 @@ Every commit and pull request, by a person or an AI agent, follows the release r
 | You changed | You must |
 |---|---|
 | Anything players get: `game/source`, `net` (not `net/tests`), `common`, `converter/src`, `data` | Add or update an entry in `game/source/changelog.hpp` (newest first, exactly five entries) |
-| What the converter writes: `converter/src`, `common/w3d_format.h` | Raise `W3D_DATA_REVISION` and `W3D_MIN_DATA_REVISION` in `common/w3d_format.h`, and nothing else: the client then shows "Your converted game data is outdated. Please reconvert with the latest converter." |
+| What the converter writes: `converter/src`, `common/w3d_format.h` | Raise both constants of the affected version's revision pair in `common/w3d_format.h` (classic: `W3D_CLASSIC_DATA_REVISION`/`W3D_CLASSIC_MIN_DATA_REVISION`; Wrath: `W3D_WRATH_DATA_REVISION`/`W3D_WRATH_MIN_DATA_REVISION`), and nothing else: the client then shows that version's players "Your converted game data is outdated. Please reconvert with the latest converter." |
 | Anything, in a pull request | Keep one line `Reconvert needed: yes` or `Reconvert needed: no` in the description (the template has it) |
 | A reconvert that changes only one data category or a subset of the packs (creature models, texts, maps, grass) | Ship an update script in the same PR (`tools/windows/update-<thing>-vita.cmd`, like the existing ones) that updates just that data - usually an update overlay (`commonu.w3dp` / `map<ID>u.w3dp`) with only the changed entries, stating the oldest base revision it applies on top of - and say `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)` in the description. A reconvert that changes everything says `Reconvert scope: full (<why>)` instead and needs no script |
 
@@ -45,18 +45,33 @@ You do not need write access to help. The flow is the usual fork flow:
    (`main` for classic, `wrath-merge` for Wrath). The PR template asks which version
    the change is for and, for shared code, whether both versions were booted — answer
    plainly, including what you could not test.
-4. **CI runs on your PR.** The Release rules check enforces the changelog/reconvert
-   rules above; the other workflows build and test. Fix failures on your PR branch and
-   push again — never weaken a check to get green. If a check fails on code you did not
-   touch, say so in the PR and show it failing on the base branch too.
+4. **CI runs on your PR** (see "Which checks a fork PR gets" below). The Release rules
+   check enforces the changelog/reconvert rules above; the other workflows build and test.
+   Fix failures on your PR branch and push again — never weaken a check to get green. If a
+   check fails on code you did not touch, say so in the PR and show it failing on the base
+   branch too.
 5. **Review:** the maintainer merges. If your branch conflicts after something else
    merges, merge the base branch into your branch and resolve there — same PR, never a
    recreated one. (The changelog holds exactly five entries, so parallel PRs conflict
    there by design; keep your entry newest and keep merged entries.)
 
 If you are invited as a collaborator, the same flow applies, except you may push
-branches here directly and assign/label issues (below). Branch protection still applies:
-nobody merges red CI.
+branches here directly and assign/label issues (below). Branch protection is **not enabled
+yet** (neither on `main` nor on `wrath-merge`), and CODEOWNERS review requests are advisory
+until it is: "nobody merges red CI" is the convention, enforced by the maintainer, not by
+GitHub. Say so plainly in PRs rather than assuming a required check will catch it.
+
+## Which checks a fork PR gets
+
+Every workflow except one runs on `pull_request` as well as `push`, path-filtered the same
+way, so a fork PR gets: Release rules, Vita build, Windows converter, host regression,
+glue/terrain/animation/footwear/lighting/performance regressions, item tooltip and UI
+renders (each only when its paths are touched). The Vita and converter workflows are
+build-only on PRs: their publishing/signing/release steps are gated to `refs/heads/main`,
+and fork PRs receive no secrets and a read-only token regardless of a workflow's
+`permissions:` block. The one exception is `tram-data.yml`: it is a data-candidate
+generator (downloads a world database, exports a candidate pack, publishes on `main`), not
+a check, so it deliberately has no PR trigger.
 
 ## Labels
 

@@ -25,6 +25,9 @@ public:
     // Which game versions' data startup found, and which one is running (docs/GAME_VERSIONS.md):
     // drives the login-screen picker above Changelog and the session's per-system protocols.
     void setGameVersions(bool classicData, bool wrathData, int runningVersion);
+    // A non-fatal startup notice (shadowed classic/, preference fallback, ...): shown as a
+    // login-screen message once, so it is seen instead of only logged.
+    void showStartupNotice(const std::string& text);
     // This frame's buttons and touch. Returns true while the login screens own the screens and the buttons.
     bool update(u32 down, u32 held, bool touching, int tx, int ty, float dt);
     void shutdown();                   // sends logout, closes sockets

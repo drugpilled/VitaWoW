@@ -71,6 +71,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_POOL;
+    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
     pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
@@ -98,6 +99,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
         W3dPackInfo mi{};
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
+        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
         mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
         Options m = o;
@@ -149,7 +151,7 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     }
     W3dPackInfo info{};
     info.kind = W3D_PACK_UPDATE;
-    info.dataRevision = W3D_DATA_REVISION;
+    info.dataRevision = w3d_data_revision_for(o.gameVersion);
     info.reserved[0] = fromRevision;
     info.reserved[1] = o.gameVersion;
     pool.setInfo(info);
@@ -162,7 +164,8 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     }
     std::printf("update-creatures: %zu of %zu creature models changed their baked animation variation; "
                 "commonu.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
-                st.variationChangedModels.size(), st.creatureModelsOk, fromRevision, (unsigned)W3D_DATA_REVISION);
+                st.variationChangedModels.size(), st.creatureModelsOk, fromRevision,
+                (unsigned)w3d_data_revision_for(o.gameVersion));
     return 0;
 }
 
@@ -179,6 +182,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     if (ao.ui) {
         std::printf("== interface (ui.w3dp) and texts\n");
         uo.out = folder + "ui.w3dp";
+        uo.gameVersion = o.gameVersion;
         if (!convertUi(uo, data, o.verbose)) ++problems;
     }
     {
@@ -216,7 +220,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     const uint32_t buildId = ((uint32_t)rd() ^ (uint32_t)std::chrono::system_clock::now().time_since_epoch().count()) | 1u;
     W3dPackInfo pinfo{};
     pinfo.buildId = buildId;
-    pinfo.dataRevision = W3D_DATA_REVISION;
+    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
     pinfo.kind = W3D_PACK_POOL;
     pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
@@ -259,7 +263,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (!mp.setSpillPath(file + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", file.c_str());
         W3dPackInfo mi{};
         mi.buildId = buildId;
-        mi.dataRevision = W3D_DATA_REVISION;
+        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
         mi.reserved[1] = o.gameVersion;

@@ -100,6 +100,10 @@ void LoginFlow::setGameVersions(bool classicData, bool wrathData, int runningVer
         game_.setSystemProtocols(p->systems);
 }
 
+void LoginFlow::showStartupNotice(const std::string& text) {
+    if (!text.empty() && model_.message.empty()) message(text);
+}
+
 void LoginFlow::saveConfig() {
     savepaths::ensureVersionSaveDir();
     FILE* f = fopen(cfgPath().c_str(), "w");
@@ -351,6 +355,15 @@ void LoginFlow::enterWorld() {
 // ----------------------------------------------------------------- offline
 bool LoginFlow::startOffline() {
     using ui::tr;
+    // The guard lives here, not only in the button state: the auto-start file and any future
+    // caller must not enter the classic offline world under a version that has none.
+    const gamever::Profile* prof = gamever::profile((uint32_t)gameVersion_);
+    if (!prof || !prof->offlineSupported) {
+        offlineTrace("startOffline: refused, offline not supported for game version %d", gameVersion_);
+        message(tr("Offline mode is classic-only for now; it is not available with this game version's data.",
+                   "Автономный режим пока только для classic; с данными этой версии игры он недоступен."));
+        return false;
+    }
     offlineTrace("startOffline: entry");
     perf::event("offline: build %s", kOfflineBuildTag);
     mkdir("sdmc:/3ds", 0777);            // (bug pass: a fresh install has no game folder yet - the save needs both)
@@ -891,7 +904,10 @@ void LoginFlow::fillModel() {
     model_.gameVersion = gameVersion_;
     model_.classicData = classicData_;
     model_.wrathData = wrathData_;
+    model_.classicSupported = gamever::profile(W3D_GAME_CLASSIC)->supportedInBuild;
     model_.wrathSupported = gamever::profile(W3D_GAME_WRATH)->supportedInBuild;
+    model_.offlineSupported = gamever::profile((uint32_t)gameVersion_) &&
+                              gamever::profile((uint32_t)gameVersion_)->offlineSupported;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;
         uint32_t size = 0;

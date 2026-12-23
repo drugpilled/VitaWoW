@@ -4,12 +4,16 @@
 1. Changelog: a change to what players get (game/source, net outside the tests, common, converter/src, data) updates
    game/source/changelog.hpp in the same push or pull request. A change players never see (a refactor, a tool or test
    fix) says so with a "Changelog: none (<why>)" line in each such commit's message.
-2. Reconversion: a change to the converter's output (converter/src, common/w3d_format.h) raises W3D_DATA_REVISION and
-   W3D_MIN_DATA_REVISION in common/w3d_format.h, so the client tells the player "Your converted game data is outdated.
-   Please reconvert". A converter change that leaves the output as it was says so with a "Reconvert: not needed (<why>)"
-   line in each such commit's message.
+2. Reconversion: a change to the converter's output (converter/src, common/w3d_format.h) raises both constants of the
+   affected game version's revision pair in common/w3d_format.h (classic: W3D_CLASSIC_DATA_REVISION /
+   W3D_CLASSIC_MIN_DATA_REVISION; Wrath: W3D_WRATH_DATA_REVISION / W3D_WRATH_MIN_DATA_REVISION), so the client tells
+   that version's players "Your converted game data is outdated. Please reconvert". Revisions are per-version: bump
+   only the version whose output changed (both pairs when both did). The checker cannot tell which version a converter
+   change affects, so it requires at least one pair to rise together; naming the right pair is on the author/reviewer.
+   A converter change that leaves the output as it was says so with a "Reconvert: not needed (<why>)" line in each such
+   commit's message.
 3. A pull request's description has a line "Reconvert needed: yes" or "Reconvert needed: no" (exactly one), and it
-   says yes when W3D_MIN_DATA_REVISION goes up. A "yes" also carries exactly one scope line: a small reconvert
+   says yes when either version's minimum revision goes up. A "yes" also carries exactly one scope line: a small reconvert
    (one data category or a subset of the packs) ships an update script in the same PR and says
    "Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)"; a reconvert that changes
    everything says "Reconvert scope: full (<why>)" and needs no script.
@@ -50,6 +54,23 @@ def revision(rev, name):
     return int(m.group(1)) if m else None
 
 
+# Per-version revision pairs. The classic pair falls back to the pre-split names so a base
+# from before the split still compares correctly; Wrath's pair simply does not exist there.
+REVISION_PAIRS = (
+    ("classic", ("W3D_CLASSIC_DATA_REVISION", "W3D_DATA_REVISION"),
+     ("W3D_CLASSIC_MIN_DATA_REVISION", "W3D_MIN_DATA_REVISION")),
+    ("wrath", ("W3D_WRATH_DATA_REVISION",), ("W3D_WRATH_MIN_DATA_REVISION",)),
+)
+
+
+def revision_pair(rev, names):
+    for name in names:
+        value = revision(rev, name)
+        if value is not None:
+            return value
+    return None
+
+
 def main():
     if len(sys.argv) != 3:
         print(__doc__)
@@ -77,23 +98,35 @@ def main():
         if unexplained:
             problems.append(f"player-facing files changed but {CHANGELOG} did not; add an entry, or put a 'Changelog: none (<why>)' line in "
                             "these commits' messages: " + ", ".join(c[:7] for c in unexplained))
-    # 2. the converted data's revision
-    rev0, rev1 = revision(base, "W3D_DATA_REVISION"), revision(head, "W3D_DATA_REVISION")
-    min0, min1 = revision(base, "W3D_MIN_DATA_REVISION"), revision(head, "W3D_MIN_DATA_REVISION")
-    if touches(changed, CONVERTER_OUTPUT) and (rev0 == rev1 or min0 == min1) and "no-reconvert" not in labels:
+    # 2. the converted data's revision, per game version: at least one version's pair must
+    # rise together (both constants), for the version whose converter output changed.
+    pairs = []
+    for version, rev_names, min_names in REVISION_PAIRS:
+        pairs.append((version, revision_pair(base, rev_names), revision_pair(head, rev_names),
+                      revision_pair(base, min_names), revision_pair(head, min_names)))
+    def pair_rose(pair):
+        _, rev0, rev1, min0, min1 = pair
+        return None not in (rev0, rev1, min0, min1) and rev1 > rev0 and min1 > min0
+    min_rose = [p for p in pairs if p[3] is not None and p[4] is not None and p[4] > p[3]]
+    if touches(changed, CONVERTER_OUTPUT) and not any(pair_rose(p) for p in pairs) and "no-reconvert" not in labels:
         unexplained = [c for c, msg in commits_touching(CONVERTER_OUTPUT) if not re.search(r"^Reconvert: not needed", msg, re.M)]
         if unexplained:
-            problems.append(f"converter output files changed but W3D_DATA_REVISION ({rev0}->{rev1}) and W3D_MIN_DATA_REVISION ({min0}->{min1}) did not both go up; raise W3D_DATA_REVISION and "
-                            "W3D_MIN_DATA_REVISION in common/w3d_format.h (the client then asks the player to reconvert), or put a "
-                            "'Reconvert: not needed (<why>)' line in these commits' messages: " + ", ".join(c[:7] for c in unexplained))
+            shown = "; ".join(f"{v} revision {r0}->{r1}, minimum {m0}->{m1}" for v, r0, r1, m0, m1 in pairs)
+            problems.append(f"converter output files changed but no game version's revision pair rose together ({shown}); "
+                            f"raise both constants of the affected version's pair in common/w3d_format.h (classic: "
+                            f"W3D_CLASSIC_DATA_REVISION/W3D_CLASSIC_MIN_DATA_REVISION, wrath: "
+                            f"W3D_WRATH_DATA_REVISION/W3D_WRATH_MIN_DATA_REVISION; the client then asks that version's "
+                            f"players to reconvert), or put a 'Reconvert: not needed (<why>)' line in these commits' "
+                            f"messages: " + ", ".join(c[:7] for c in unexplained))
     # 3. the pull request says whether a reconvert is needed
     if is_pr:
         answers = re.findall(r"^\s*Reconvert needed:\s*(yes|no)\b", os.environ["PR_BODY"], re.M | re.I)
         if len(answers) != 1:
             problems.append("the pull request description needs exactly one line 'Reconvert needed: yes' or 'Reconvert needed: no' "
                             "(see .github/pull_request_template.md)")
-        elif min0 is not None and min1 is not None and min1 > min0 and answers[0].lower() != "yes":
-            problems.append(f"W3D_MIN_DATA_REVISION went from {min0} to {min1}: the description must say 'Reconvert needed: yes'")
+        elif min_rose and answers[0].lower() != "yes":
+            shown = ", ".join(f"{v} minimum {m0}->{m1}" for v, _, _, m0, m1 in min_rose)
+            problems.append(f"a minimum data revision went up ({shown}): the description must say 'Reconvert needed: yes'")
         if len(answers) == 1 and answers[0].lower() == "yes":
             scopes = re.findall(r"^\s*Reconvert scope:\s*(small|full)\b\s*(?:\(([^)]*)\))?", os.environ["PR_BODY"], re.M | re.I)
             if len(scopes) != 1:

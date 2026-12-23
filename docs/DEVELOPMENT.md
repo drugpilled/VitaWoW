@@ -19,7 +19,7 @@ How the port works and how to build it. Day-to-day state and plans: [`../STATUS.
 ## Release rules
 
 Mandatory for every change, by anyone; CI checks them. See [CLAUDE.md](../CLAUDE.md): an in-game changelog entry
-(`game/source/changelog.hpp`) with every player-facing change, and a `W3D_DATA_REVISION` / `W3D_MIN_DATA_REVISION` bump
+(`game/source/changelog.hpp`) with every player-facing change, and a bump of the affected version's revision pair (`W3D_CLASSIC_*` / `W3D_WRATH_*` in `common/w3d_format.h`)
 (the client's "Your converted game data is outdated. Please reconvert" notice, announced in the changelog) with every
 change to the converter's output. Commit-message lines `Changelog: none (<why>)` and `Reconvert: not needed (<why>)`
 (or the pull-request labels `no-player-impact` and `no-reconvert`) mark the exceptions, and every pull request says

@@ -85,19 +85,43 @@ int main(int argc, char** argv) {
     check("classic profile", gamever::profile(W3D_GAME_CLASSIC)->clientBuild == 5875 &&
           gamever::profile(W3D_GAME_CLASSIC)->offlineSupported &&
           gamever::profile(W3D_GAME_CLASSIC)->supportedInBuild &&
-          gamever::profile(W3D_GAME_CLASSIC)->minDataRevision == W3D_MIN_DATA_REVISION);
+          gamever::profile(W3D_GAME_CLASSIC)->dataRevision == W3D_CLASSIC_DATA_REVISION &&
+          gamever::profile(W3D_GAME_CLASSIC)->minDataRevision == W3D_CLASSIC_MIN_DATA_REVISION);
     check("wrath profile", gamever::profile(W3D_GAME_WRATH)->clientBuild == 12340 &&
           !gamever::profile(W3D_GAME_WRATH)->offlineSupported &&
           !gamever::profile(W3D_GAME_WRATH)->supportedInBuild &&
-          gamever::profile(W3D_GAME_WRATH)->minDataRevision == 1);
+          gamever::profile(W3D_GAME_WRATH)->dataRevision == W3D_WRATH_DATA_REVISION &&
+          gamever::profile(W3D_GAME_WRATH)->minDataRevision == W3D_WRATH_MIN_DATA_REVISION);
+    // Per-version revision constants: classic 24, wrath 1, converter stamps by version.
+    check("revision constants", W3D_CLASSIC_DATA_REVISION == 24 && W3D_CLASSIC_MIN_DATA_REVISION == 24 &&
+          W3D_WRATH_DATA_REVISION == 1 && W3D_WRATH_MIN_DATA_REVISION == 1);
+    check("stamp by version", w3d_data_revision_for(W3D_GAME_CLASSIC) == 24 &&
+          w3d_data_revision_for(W3D_GAME_WRATH) == 1 &&
+          w3d_min_data_revision_for(W3D_GAME_CLASSIC) == 24 &&
+          w3d_min_data_revision_for(W3D_GAME_WRATH) == 1);
+    // Side-pack (ui.w3dp) tag matching: legacy/no PINF is classic only.
+    check("ui tag legacy classic", w3d_tag_matches_version(W3D_GAME_LEGACY, W3D_GAME_CLASSIC) &&
+          !w3d_tag_matches_version(W3D_GAME_LEGACY, W3D_GAME_WRATH));
+    check("ui tag wrath", w3d_tag_matches_version(W3D_GAME_WRATH, W3D_GAME_WRATH) &&
+          !w3d_tag_matches_version(W3D_GAME_WRATH, W3D_GAME_CLASSIC) &&
+          !w3d_tag_matches_version(99, W3D_GAME_CLASSIC));
     check("unknown profile is null", gamever::profile(99) == nullptr);
 
     // Startup choice: preference wins when present, classic default, wrath alone runs wrath.
     {
         gamever::Found both; both.classic = both.wrath = true;
         check("both: classic by default", gamever::choose(both, nullptr) == W3D_GAME_CLASSIC);
-        check("both: preference wrath", gamever::choose(both, "wrath") == W3D_GAME_WRATH);
+        // Preference wrath, but this build cannot run Wrath yet and classic is present:
+        // fall back to classic with the fallback reported, never trap on the error screen.
+        check("both: preference wrath falls back while unsupported",
+              gamever::choose(both, "wrath") == W3D_GAME_CLASSIC);
+        const gamever::Choice fb = gamever::chooseWithFallback(both, "wrath");
+        check("fallback reported", fb.preferenceFellBack && fb.preferred == W3D_GAME_WRATH &&
+              fb.version == W3D_GAME_CLASSIC);
         check("both: preference classic", gamever::choose(both, "classic") == W3D_GAME_CLASSIC);
+        check("preference parsing is exact", gamever::choose(both, "Wrath") == W3D_GAME_CLASSIC &&
+              !gamever::chooseWithFallback(both, "Wrath").preferenceFellBack &&
+              gamever::chooseWithFallback(both, "nonsense").preferred == 0);
         gamever::Found wrathOnly; wrathOnly.wrath = true;
         check("wrath only", gamever::choose(wrathOnly, nullptr) == W3D_GAME_WRATH);
         check("wrath only, stale classic preference", gamever::choose(wrathOnly, "classic") == W3D_GAME_WRATH);
@@ -132,7 +156,9 @@ int main(int argc, char** argv) {
         check("both foldered: both found", f.classic && f.wrath);
         check("both foldered: slots", f.classicSlot == Slot::ClassicFolder && f.wrathSlot == Slot::WrathFolder);
         check("both foldered: classic selectable", gamever::selectable(f, W3D_GAME_CLASSIC));
-        check("both foldered: preference picks wrath", gamever::choose(f, "wrath") == W3D_GAME_WRATH);
+        check("both foldered: wrath preference falls back until supported",
+              gamever::choose(f, "wrath") == W3D_GAME_CLASSIC &&
+              gamever::chooseWithFallback(f, "wrath").preferenceFellBack);
         check("both foldered: preference persists classic", gamever::choose(f, "classic") == W3D_GAME_CLASSIC);
 
         const gamever::Probe rootLegacy[] = {{Slot::Root, W3D_GAME_CLASSIC}};   // untagged legacy reads classic before probing
@@ -163,6 +189,26 @@ int main(int argc, char** argv) {
         const gamever::Probe misplaced[] = {{Slot::WrathFolder, W3D_GAME_CLASSIC}};
         const gamever::Found m = gamever::resolveProbes(misplaced, 1);
         check("tag beats folder", m.classic && !m.wrath && m.classicSlot == Slot::WrathFolder);
+
+        // Root classic shadows classic/: reported, root still wins.
+        check("root shadows classic/ reported", rf.classicShadowed);
+        check("no shadow without both", !f.classicShadowed && !r.classicShadowed);
+        // Unknown tag beside classic: classic is found/chosen, unknown is recorded for a notice.
+        const gamever::Probe unknownBeside[] = {{Slot::Root, W3D_GAME_CLASSIC}, {Slot::WrathFolder, 99}};
+        const gamever::Found ub = gamever::resolveProbes(unknownBeside, 2);
+        check("unknown beside classic recorded", ub.classic && ub.unknown && ub.unknownTag == 99 &&
+              ub.unknownSlot == Slot::WrathFolder);
+        check("unknown beside classic still runs classic", gamever::choose(ub, nullptr) == W3D_GAME_CLASSIC);
+        // Present-but-unreadable is not absent: root is a hard error, folder is recorded.
+        const gamever::Probe corruptRoot[] = {{Slot::Root, 0, true, false}, {Slot::ClassicFolder, W3D_GAME_CLASSIC}};
+        const gamever::Found cr = gamever::resolveProbes(corruptRoot, 2);
+        check("corrupt root recorded", cr.rootUnreadable && cr.classic);
+        const gamever::Probe corruptFolder[] = {{Slot::ClassicFolder, 0, true, false}};
+        const gamever::Found cf = gamever::resolveProbes(corruptFolder, 1);
+        check("corrupt folder recorded, nothing chosen", cf.folderUnreadable &&
+              cf.unreadableSlot == Slot::ClassicFolder && gamever::choose(cf, nullptr) == 0);
+        const gamever::Probe absent[] = {{Slot::Root, 0, false, false}};
+        check("absent is not unreadable", !gamever::resolveProbes(absent, 1).rootUnreadable);
     }
 
     // Side files follow the chosen version's folder, with the legacy root as fallback.
@@ -193,10 +239,12 @@ int main(int argc, char** argv) {
         using gamever::SystemProtocol;
         const gamever::Systems& c = gamever::profile(W3D_GAME_CLASSIC)->systems;
         check("classic systems all classic", c.loot == SystemProtocol::Classic && c.trade == SystemProtocol::Classic &&
-              c.gossip == SystemProtocol::Classic && c.quest == SystemProtocol::Classic);
+              c.gossip == SystemProtocol::Classic && c.quest == SystemProtocol::Classic &&
+              c.item == SystemProtocol::Classic);
         const gamever::Systems& w = gamever::profile(W3D_GAME_WRATH)->systems;
         check("wrath systems all wrath", w.loot == SystemProtocol::Wrath && w.trade == SystemProtocol::Wrath &&
-              w.gossip == SystemProtocol::Wrath && w.quest == SystemProtocol::Wrath);
+              w.gossip == SystemProtocol::Wrath && w.quest == SystemProtocol::Wrath &&
+              w.item == SystemProtocol::Wrath);
         // Opcode classification for the seam (classic numbers from the handlers).
         check("loot opcodes classified", w3n::protoSystemOf(0x15D) == w3n::ProtoSystem::Loot &&
               w3n::protoSystemOf(0x160) == w3n::ProtoSystem::Loot && w3n::protoSystemOf(0x2A1) == w3n::ProtoSystem::Loot);
@@ -206,6 +254,14 @@ int main(int argc, char** argv) {
               w3n::protoSystemOf(0x17D) == w3n::ProtoSystem::Gossip);
         check("quest opcodes classified", w3n::protoSystemOf(0x184) == w3n::ProtoSystem::Quest &&
               w3n::protoSystemOf(0x05D) == w3n::ProtoSystem::Quest);
+        check("item opcodes classified", w3n::protoSystemOf(0x056) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x058) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x166) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x19F) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x1A2) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x290) == w3n::ProtoSystem::Item &&
+              w3n::protoSystemOf(0x2A8) == w3n::ProtoSystem::Item);
+        check("open item is loot", w3n::protoSystemOf(0x0AC) == w3n::ProtoSystem::Loot);
         check("other opcodes unclassified", w3n::protoSystemOf(0x03E) == w3n::ProtoSystem::Other);
     }
 
@@ -278,16 +334,25 @@ int main(int argc, char** argv) {
         check("stale wrong-version update ignored", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("stale update not credited", index.dataRevision == 23);
     }
-    {   // wrong-version extras (classic grass over wrath, or the reverse): plain refusal
+    {   // wrong-version extras (classic grass over wrath, or the reverse): ignored + logged,
+        // like a stale update overlay — extras only add entries, so a leftover file must not
+        // brick startup. Its entries must not appear either.
         writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, 1);
         writePack(dir + "/commonx.w3dp", info(W3D_PACK_POOL, 0, W3D_GAME_LEGACY),
                   {{W3D_ENTRY_CREATURE, 43, "grass"}});
         PackIndex index;
-        check("legacy extras over wrath refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("extras mixed message", std::strstr(err, "mixed game versions") != nullptr);
+        check("legacy extras over wrath ignored, opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("ignored extras entries absent", index.find(W3D_ENTRY_CREATURE, 43) == nullptr);
         writePack(dir + "/commonx.w3dp", info(W3D_PACK_POOL, 0, W3D_GAME_WRATH),
                   {{W3D_ENTRY_CREATURE, 43, "grass"}});
         check("wrath extras over wrath opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("matching extras entries present", index.find(W3D_ENTRY_CREATURE, 43) != nullptr);
+        // Unknown-tag extras are ignored the same way.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        writePack(dir + "/commonx.w3dp", info(W3D_PACK_POOL, 0, 99),
+                  {{W3D_ENTRY_CREATURE, 44, "grass"}});
+        check("unknown extras ignored, opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("unknown extras entries absent", index.find(W3D_ENTRY_CREATURE, 44) == nullptr);
     }
 
     std::printf("game_version_test: %d checks, %d failures\n", checks, failures);

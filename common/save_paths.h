@@ -3,8 +3,10 @@
 // (pad.txt, login.cfg, realm rules). They used to be scattered over the data root
 // (ux0:data/wowvita/), an offline/ subfolder and an export/ subfolder, mixed in with the converted
 // game data packs, caches and logs — hard to back up and easy to delete by accident. Now they all
-// live under saves/ (ux0:data/wowvita/saves/, exports in saves/export/), and only player files go
-// there: converted data, caches, logs and diagnostics stay where they were.
+// live under saves/ (ux0:data/wowvita/saves/): shared settings flat in saves/, per-version files
+// in saves/classic/ or saves/wrath/ (classic exports in saves/classic/export/). Only player files
+// go there: converted data stays with its version's packs (datapaths below), logs and diagnostics
+// stay at the root.
 //
 // Migration: a file still in its old location is moved into saves/ the first time it is needed
 // (migrateSaveFile / migrateKnownSaveFiles), following the legacy-adoption pattern of #151. If
@@ -48,6 +50,10 @@ inline std::string& chosenVersionWord() {
 inline void setChosenVersion(const std::string& word) {
     if (word == "classic" || word == "wrath") chosenVersionWord() = word;
 }
+// Legacy flat/root player files are all classic by construction. Only a classic run adopts
+// them into saves/classic/; a Wrath run leaves them exactly where they are (they are not its
+// files, and adopting them would steal classic's state into the wrong version).
+inline bool runningClassic() { return chosenVersionWord() == "classic"; }
 inline std::string versionSaveDirFor(const std::string& word, const std::string& root = kDataRoot) {
     return saveDir(root) + "/" + word;
 }
@@ -69,6 +75,8 @@ inline std::string versionExportDir(const std::string& root = kDataRoot) {
 enum class Scope { Shared, PerVersion };
 inline Scope classify(const std::string& name) {
     if (name == "pad.txt" || name == "game_version.txt") return Scope::Shared;
+    // Per-version, for the record: login.cfg, bars_<key>.txt, companion_keys_<key>.txt,
+    // quests_followed_<guid>.txt, transport_cache.txt, the offline files, export/.
     return Scope::PerVersion;
 }
 
@@ -145,6 +153,12 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
         migrateSaveFile(exportFile(file, root), root + "/export/" + file);
         migrateSaveFile(exportFile(file + ".done", root), root + "/export/" + file + ".done");
         migrateSaveFile(exportFile(file + ".bad", root), root + "/export/" + file + ".bad");
+        // Rewarded-quest and known-taxi side files are <name>.rewarded / <name>.taxi — NOT
+        // <name>.wchar.rewarded: the index lists <name>.wchar, so strip that suffix first.
+        std::string base = file;
+        if (base.size() > 6 && base.compare(base.size() - 6, 6, ".wchar") == 0) base.resize(base.size() - 6);
+        migrateSaveFile(exportFile(base + ".rewarded", root), root + "/export/" + base + ".rewarded");
+        migrateSaveFile(exportFile(base + ".taxi", root), root + "/export/" + base + ".taxi");
     }
     migrateSaveFile(exportFile("index.txt", root), legacyIndex);
     // Settings save where they apply: per-version files that used to sit flat in saves/ move
@@ -176,8 +190,12 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
         at2 = e + 1;
         while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
         if (file.empty() || file.find('/') != std::string::npos || file.find("..") != std::string::npos) continue;
-        for (const char* ext : {"", ".done", ".bad", ".rewarded", ".taxi"})
+        for (const char* ext : {"", ".done", ".bad"})
             migrateSaveFile(classicDir + "/export/" + file + ext, exportFile(file + ext, root));
+        std::string base = file;
+        if (base.size() > 6 && base.compare(base.size() - 6, 6, ".wchar") == 0) base.resize(base.size() - 6);
+        for (const char* ext : {".rewarded", ".taxi"})
+            migrateSaveFile(classicDir + "/export/" + base + ext, exportFile(base + ext, root));
     }
     migrateSaveFile(classicDir + "/export/index.txt", exportFile("index.txt", root));
 }
@@ -189,7 +207,10 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
 // layout, the data root itself in a legacy classic install. Startup records the folder the
 // chosen version's packs were found in (setChosenDataDir); dataFile() then looks there first
 // and falls back to the root, so a foldered install whose side files are still in the root (or
-// the reverse) keeps working, and a legacy root install resolves exactly as before. Player
+// the reverse) keeps working, and a legacy root install resolves exactly as before. Caveat:
+// side files other than ui.w3dp/ui_maps.w3dp carry no version tag, so the root fallback is
+// folder-scoped, not tag-checked — a root side file left by the other version can be picked up
+// when the running version's folder lacks it (docs/GAME_VERSIONS.md). Player
 // files are NOT here: player files live under saves/ (shared settings) and
 // saves/classic|wrath/ (per-version) — see docs/GAME_VERSIONS.md.
 namespace datapaths {
@@ -200,7 +221,13 @@ inline std::string& chosenDir() {
 }
 inline void setChosenDataDir(const std::string& dir) { chosenDir() = dir; }
 
+// Does this converted-data file (or folder, e.g. "sound") exist? fopen first: on the Vita the
+// platform layer maps fopen/open/mkdir/remove/rename (and stat, platform/src/paths.cpp) from
+// the game's sdmc:/ paths to ux0:data/..., and a bare stat() here once bypassed that mapping,
+// which silently killed the root fallback for side files. fopen alone cannot prove a folder
+// exists on every libc, so stat (also wrapped) is the second check, for folders.
 inline bool pathExists(const std::string& path) {
+    if (FILE* f = fopen(path.c_str(), "rb")) { fclose(f); return true; }
     struct stat st;
     return stat(path.c_str(), &st) == 0;
 }

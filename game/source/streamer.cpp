@@ -184,7 +184,10 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
         }
         // w3dconv --extras: what the pack was made without (grass, animated skies), laid over it; every entry the pack has wins a tie.
         // The map's own overlay (map0.w3dp -> map0x.w3dp) and the shared one (commonx.w3dp); both optional, neither checked
-        // against the build — but both are checked against the game version: classic grass over a wrath map is mixed data.
+        // against the build. A wrong-version extras file is ignored and logged, like a stale update overlay: extras only
+        // ADD entries the pack lacks, so ignoring one loses grass/skies, while refusing it would brick startup over a
+        // leftover file. (An applicable wrong-version UPDATE overlay above still refuses: it replaces entries and
+        // claims a revision, so silently ignoring or applying it would both mislead.)
         {
             char xp[128];
             const size_t n = strlen(p);
@@ -199,9 +202,12 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 char e2[64];
                 if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) continue;
                 if (w3d_pack_game_version(&pi) != gameVersion) {
-                    snprintf(err, errLen, "mixed game versions: %s is %s data but the data here is %s; move it to that version's folder or delete it",
-                             ex.c_str(), w3d_game_version_name(w3d_pack_game_version(&pi)), w3d_game_version_name(gameVersion));
-                    return false;
+#ifndef W3D_PC_TEST
+                    perf::event("extras ignored: %s is %s data but the data here is %s (move it to that version's folder or delete it)",
+                                ex.c_str(), w3d_game_version_name(w3d_pack_game_version(&pi)),
+                                w3d_game_version_name(gameVersion));
+#endif
+                    continue;
                 }
                 const uint8_t fi = (uint8_t)fileCount;
                 snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());

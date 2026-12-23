@@ -105,6 +105,31 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
     return v;
 }
 
+// The last component of a path ("D:\\out\\classic" -> "classic"), for completion messages:
+// only an output folder actually named classic/ or wrath/ may be copied into ux0:data/wowvita/
+// as-is; any other name's CONTENTS belong in ux0:data/wowvita/classic/.
+inline std::string outputBasename(const std::string& out) {
+    const std::string p = stripSlash(out);
+    const size_t c = p.find_last_of("\\/");
+    return c == std::string::npos ? p : p.substr(c + 1);
+}
+inline bool isVersionFolderName(const std::string& out) {
+    std::string b = outputBasename(out);
+    for (char& ch : b) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    return b == "classic" || b == "wrath";
+}
+// Saved output from before the version folders: "...\\wowvita" was the old drop-in folder
+// name. Point it at the sibling "classic" folder instead, so the next conversion lands in a
+// folder that can be copied as-is. Only that exact basename is rewritten; a folder the user
+// named anything else is left alone.
+inline std::string migrateSavedOutput(const std::string& out) {
+    std::string b = outputBasename(out);
+    for (char& ch : b) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    if (b != "wowvita") return out;
+    const std::string p = stripSlash(out);
+    return p.substr(0, p.size() - outputBasename(out).size()) + "classic";
+}
+
 // Whether a preset needs the game's Data folder (the horizon step reads the packs only).
 inline bool needsData(Preset pr) { return pr != Preset::Horizon; }
 

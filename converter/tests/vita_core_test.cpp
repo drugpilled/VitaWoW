@@ -43,6 +43,15 @@ int main() {
         for (const auto& st : w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex))
             CHECK(std::find(st.args.begin(), st.args.end(), "--locale") == st.args.end());
     }
+    // Completion-message basename rule + saved-output migration.
+    CHECK(w3vita::outputBasename("D:\\out\\classic") == "classic");
+    CHECK(w3vita::outputBasename("D:\\out\\classic\\") == "classic");
+    CHECK(w3vita::isVersionFolderName("D:\\out\\classic") && w3vita::isVersionFolderName("D:/out/wrath"));
+    CHECK(!w3vita::isVersionFolderName("D:\\out\\wowvita") && !w3vita::isVersionFolderName("D:\\classic2"));
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita") == "D:\\games\\classic");
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita\\") == "D:\\games\\classic");
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\myfolder") == "D:\\games\\myfolder");
+    CHECK(w3vita::migrateSavedOutput("") == "");
     std::printf(bad ? "FAILED\n" : "vita_core ok\n");
     return bad != 0;
 }

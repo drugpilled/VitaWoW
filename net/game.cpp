@@ -169,16 +169,19 @@ bool GameSession::wrathSystem(ProtoSystem s) const {
         case ProtoSystem::Trade: return systems_.trade == SystemProtocol::Wrath;
         case ProtoSystem::Gossip: return systems_.gossip == SystemProtocol::Wrath;
         case ProtoSystem::Quest: return systems_.quest == SystemProtocol::Wrath;
+        case ProtoSystem::Item: return systems_.item == SystemProtocol::Wrath;
         default: return false;
     }
 }
 
 void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
-    // A loot/trade/gossip/quest system declared Wrath must not go out in the classic layout:
-    // hold the packet back (counted, so the gap is visible) until that system's Wrath sender
-    // lands behind this seam. Classic sessions — including offline — never take this branch.
-    if (wrathSystem(protoSystemOf(op))) { ++stats.wrathSystemPackets; return; }
+    // Tap first, exactly as handle() does: a held-back packet is still recorded, so a packet
+    // log shows what would have gone out (and the two directions stay symmetric).
     if (tap) tap(nowMs, 1, op, data);
+    // A system declared Wrath must not go out in the classic layout: hold the packet back
+    // (counted, so the gap is visible) until that system's Wrath sender lands behind this
+    // seam. Classic sessions — including offline — never take this branch.
+    if (wrathSystem(protoSystemOf(op))) { ++stats.wrathSystemPackets; return; }
     ++stats.packetsOut;
     if (wc_) wc_->send(op, data);
 }

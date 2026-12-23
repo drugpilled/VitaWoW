@@ -84,7 +84,8 @@ uint8_t fit(const std::vector<uint8_t>& v, uint8_t cur) {
 // The version picker: selectable only when that version's data is present and this build can
 // run it (Wrath shows disabled until its code merges, even with Wrath data on the card).
 bool versionSelectable(const GlueModel& m, int version) {
-    return version == 1 ? m.classicData : version == 2 ? (m.wrathData && m.wrathSupported) : false;
+    return version == 1 ? (m.classicData && m.classicSupported)
+                        : version == 2 ? (m.wrathData && m.wrathSupported) : false;
 }
 }  // namespace
 
@@ -523,8 +524,8 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     }
     button(l, 150, 204, 100, 24, tr("Login", "Вход"), true, focused(kButton, GlueAction::Login, 0));
     addTop(150, 204, 100, 24, GlueAction::Login, 0, kButton);
-    button(l, 318, 186, 76, 20, tr("Offline", "Без сети"), m.gameVersion != 2, focused(kButton, GlueAction::Offline, 0));
-    addTop(318, 186, 76, 20, GlueAction::Offline, 0, kButton, m.gameVersion != 2);
+    button(l, 318, 186, 76, 20, tr("Offline", "Без сети"), m.offlineSupported, focused(kButton, GlueAction::Offline, 0));
+    addTop(318, 186, 76, 20, GlueAction::Offline, 0, kButton, m.offlineSupported);
     button(l, 318, 210, 76, 22, tr("Quit", "Выход"), true, focused(kButton, GlueAction::Quit, 0));
     addTop(318, 210, 76, 22, GlueAction::Quit, 0, kButton);
     // bottom left: the build number on the last line, the client version just above it (the Login button starts at x 150)
@@ -746,8 +747,8 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     addBottom(111, 172, 98, 24, GlueAction::ToggleProtocol, 0, kButton);
     button(l, 214, 172, 98, 24, g, true, false);
     addBottom(214, 172, 98, 24, GlueAction::ToggleLog, 0, kButton);
-    button(l, 111, 208, 98, 24, tr("Offline", "Без сети"), m.gameVersion != 2, false);
-    if (m.gameVersion != 2) addBottom(111, 208, 98, 24, GlueAction::Offline, 0, kButton);
+    button(l, 111, 208, 98, 24, tr("Offline", "Без сети"), m.offlineSupported, false);
+    if (m.offlineSupported) addBottom(111, 208, 98, 24, GlueAction::Offline, 0, kButton);
     button(l, 214, 208, 98, 24, tr("Quit", "Выход"), true, false);
     addBottom(214, 208, 98, 24, GlueAction::Quit, 0, kButton);
     button(l, 8, 208, 100, 24, "Changelog", true, false);

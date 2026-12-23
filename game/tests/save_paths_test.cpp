@@ -54,6 +54,9 @@ int main() {
                           "/saves/classic/profile.w3d", "/saves/classic/profile.w3d.bak", "/saves/classic/party.w3nn",
                           "/saves/classic/offline_realm.conf", "/saves/classic/offline_party.txt",
                           "/saves/classic/export/index.txt", "/saves/classic/export/X.wchar",
+                          "/export/X.rewarded", "/export/X.taxi", "/saves/export/X.rewarded",
+                          "/saves/export/X.taxi", "/saves/classic/export/X.rewarded",
+                          "/saves/classic/export/X.taxi", "/saves/classic/export/X.wchar.rewarded",
                           "/saves/classic/bars_flat.txt", "/saves/bars_flat.txt", "/saves/wrath/login.cfg"})
         remove((root + p).c_str());
 
@@ -64,6 +67,9 @@ int main() {
     check(writeFile(root + "/offline/party.w3nn", "PARTY"), "legacy party fixture");
     check(writeFile(root + "/export/index.txt", "X.wchar\n"), "legacy export index fixture");
     check(writeFile(root + "/export/X.wchar", "WCHAR"), "legacy export fixture");
+    // Rewarded/taxi side files are <name>.rewarded / <name>.taxi, not <name>.wchar.*.
+    check(writeFile(root + "/export/X.rewarded", "1 2\n"), "legacy rewarded fixture");
+    check(writeFile(root + "/export/X.taxi", "3 4\n"), "legacy taxi fixture");
     // both exist: the new file must win and the old one stay untouched
     ensureSaveDir(root);
     check(writeFile(saveFile("offline_realm.conf", root), "new\n"), "new realm fixture");
@@ -79,6 +85,9 @@ int main() {
     check(classify("login.cfg") == Scope::PerVersion, "login per-version");
     check(classify("bars_x.txt") == Scope::PerVersion, "hotbars per-version");
     check(classify("profile.w3d") == Scope::PerVersion, "offline save per-version");
+    check(classify("companion_keys_x.txt") == Scope::PerVersion, "companion keys per-version");
+    check(classify("transport_cache.txt") == Scope::PerVersion, "transport cache per-version");
+    check(classify("quests_followed_1.txt") == Scope::PerVersion, "quest watch per-version");
     check(readFile(saveFile("pad.txt", root)) == "lang=1\n", "shared pad.txt stays in saves/");
     check(readFile(versionSaveDirFor("classic", root) + "/login.cfg") == "server=s\n", "login.cfg in saves/classic/");
     check(!fileExists(saveFile("login.cfg", root)), "login.cfg moved out of flat saves/");
@@ -87,6 +96,9 @@ int main() {
     check(readFile(versionSaveDirFor("classic", root) + "/party.w3nn") == "PARTY", "party model adopted");
     check(readFile(versionSaveDirFor("classic", root) + "/export/index.txt") == "X.wchar\n", "export index in saves/classic/export/");
     check(readFile(versionSaveDirFor("classic", root) + "/export/X.wchar") == "WCHAR", "listed export adopted");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/X.rewarded") == "1 2\n", "rewarded adopted by base name");
+    check(readFile(versionSaveDirFor("classic", root) + "/export/X.taxi") == "3 4\n", "taxi adopted by base name");
+    check(!fileExists(versionSaveDirFor("classic", root) + "/export/X.wchar.rewarded"), "no wchar.rewarded invented");
     check(readFile(versionSaveDirFor("classic", root) + "/offline_realm.conf") == "new\n", "new file wins over legacy");
     check(readFile(root + "/offline_realm.conf") == "old\n", "legacy file left untouched when new exists");
 
@@ -117,6 +129,18 @@ int main() {
     check(readFile(saveFile("pad.txt", root)) == "lang=1\n", "shared pad.txt still shared");
     setChosenVersion("classic");
     check(versionFile("login.cfg", root) == root + "/saves/classic/login.cfg", "classic login path");
+    check(runningClassic(), "classic run adopts legacy files");
+    setChosenVersion("wrath");
+    check(!runningClassic(), "wrath run leaves legacy files for classic");
+    check(versionFile("companion_keys_k.txt", root) == root + "/saves/wrath/companion_keys_k.txt",
+          "companion keys per-version path");
+    check(versionFile("transport_cache.txt", root) == root + "/saves/wrath/transport_cache.txt",
+          "transport cache per-version path");
+    setChosenVersion("classic");
+    // datapaths::pathExists sees files and folders (the side-file root fallback).
+    check(datapaths::pathExists(root + "/saves/classic/login.cfg"), "pathExists file");
+    check(datapaths::pathExists(root + "/saves/classic"), "pathExists folder");
+    check(!datapaths::pathExists(root + "/saves/classic/nope.txt"), "pathExists missing");
 
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;

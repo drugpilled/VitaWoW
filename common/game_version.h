@@ -8,7 +8,7 @@
 // reads from the profile instead of being hard-coded classic. See docs/GAME_VERSIONS.md.
 //
 // This header is pure logic (no IO) so the PC tests drive it directly; the probing itself lives
-// in game/source/main.cpp (findGameData) and pack-set validation in PackIndex::open.
+// in game/source/main.cpp (findPack) and pack-set validation in PackIndex::open.
 #pragma once
 #include "w3d_format.h"
 #include <stdint.h>
@@ -19,8 +19,11 @@ namespace gamever {
 // Which protocol shape a system speaks. Looting, trading, NPC gossip and questing are the four
 // systems the Wrath side had to change when it switched to 3.3.5a, so each carries its own
 // variant in the profile: the Wrath implementation of a system plugs in behind its flag without
-// touching the classic path, and the systems can land one at a time. What is known to differ,
-// and what still has to be verified against the Wrath fork, is in docs/GAME_VERSIONS.md
+// touching the classic path, and the systems can land one at a time. Item data (the item query
+// response every window displays items through, item push results, vendor lists) is a fifth,
+// cross-cutting system for the same reason: its layout grew by 3.3.5a, so a classic item parser
+// fed Wrath answers desyncs loot, trade and quest windows alike. What is known to differ, and
+// what still has to be verified against the Wrath fork, is in docs/GAME_VERSIONS.md
 // ("Protocol differences: looting, trading, gossip, questing").
 enum class SystemProtocol : uint8_t { Classic, Wrath };
 
@@ -29,6 +32,7 @@ struct Systems {
     SystemProtocol trade = SystemProtocol::Classic;
     SystemProtocol gossip = SystemProtocol::Classic;
     SystemProtocol quest = SystemProtocol::Classic;
+    SystemProtocol item = SystemProtocol::Classic;   // item query / push / vendor (cross-cutting)
 };
 
 // Everything that differs per game version, in one place. Adding a version (or turning Wrath on
@@ -42,8 +46,10 @@ struct Profile {
                                  // "wrath"): both versions installed side by side live there.
                                  // Classic also accepts the data root itself (legacy layout,
                                  // every existing install); root wins over classic/ (below)
-    uint32_t minDataRevision;    // per-version revision numbering: classic continues from 24,
-                                 // wrath starts at 1 — numbers never collide across versions
+    uint32_t dataRevision;       // revision the converter stamps for this version
+    uint32_t minDataRevision;    // oldest revision accepted without the reconvert notice.
+                                 // Per-version numbering: classic continues from 24, wrath
+                                 // starts at 1 — numbers never collide across versions
     bool offlineSupported;       // the built-in offline world (classic only for now)
     bool supportedInBuild;       // false: data is recognised and named, but this build cannot run
                                  // it yet — the player gets a plain message, not garbage or a crash
@@ -52,15 +58,18 @@ struct Profile {
 
 inline const Profile* profile(uint32_t id) {
     static const Profile kClassic = {W3D_GAME_CLASSIC, "Classic", "1.12.1", 5875, "classic",
-                                     W3D_MIN_DATA_REVISION, true, true, {}};
+                                     W3D_CLASSIC_DATA_REVISION, W3D_CLASSIC_MIN_DATA_REVISION,
+                                     true, true, {}};
     // Wrath: recognised, detected and validated today; gameplay arrives with the Wrath side's
-    // merge, which flips supportedInBuild and fills in its protocol/offline answers. Its four
-    // changed systems already declare the Wrath variant, so a Wrath-shaped packet can never be
-    // fed to a classic parser by accident while that code is being merged.
+    // merge, which fills in its protocol/offline answers and flips supportedInBuild LAST, once
+    // login/world routing and every system are in (docs/GAME_VERSIONS.md). Its changed systems
+    // already declare the Wrath variant, so a Wrath-shaped packet can never be fed to a classic
+    // parser by accident while that code is being merged.
     static const Profile kWrath = {W3D_GAME_WRATH, "Wrath of the Lich King", "3.3.5a", 12340, "wrath",
-                                   1u, false, false,
+                                   W3D_WRATH_DATA_REVISION, W3D_WRATH_MIN_DATA_REVISION,
+                                   false, false,
                                    {SystemProtocol::Wrath, SystemProtocol::Wrath, SystemProtocol::Wrath,
-                                    SystemProtocol::Wrath}};
+                                    SystemProtocol::Wrath, SystemProtocol::Wrath}};
     return id == W3D_GAME_CLASSIC ? &kClassic : id == W3D_GAME_WRATH ? &kWrath : nullptr;
 }
 
@@ -84,10 +93,23 @@ struct Found {
     Slot wrathSlot = Slot::None;     // where the wrath set that will run sits
     bool unknown = false;        // a map pack tagged with a game version this build does not know
     uint32_t unknownTag = 0;
+    Slot unknownSlot = Slot::None;
+    bool classicShadowed = false;  // classic in BOTH root and classic/: root runs, folder copy
+                                   // is shadowed (startup says so instead of hiding it)
+    bool rootUnreadable = false;   // root map0.w3dp exists but cannot be read (corrupt/truncated):
+                                   // a hard error, never a silent fall-through to other data
+    bool folderUnreadable = false; // classic/map0.w3dp or wrath/map0.w3dp exists but unreadable
+    Slot unreadableSlot = Slot::None;
 };
 
-// One probed map0.w3dp: where it sat and the game-version tag inside it.
-struct Probe { Slot slot; uint32_t tag; };
+// One probed map0.w3dp: where it sat, whether it was there at all, whether it could be read,
+// and the game-version tag inside it (meaningful only when readable).
+struct Probe {
+    Slot slot;
+    uint32_t tag = 0;
+    bool present = true;
+    bool readable = true;
+};
 
 // Fold probe results into what is installed. Precedence, plainly: for each version the first
 // copy in probe order wins, and startup probes root, then classic/, then wrath/ — so a legacy
@@ -96,33 +118,80 @@ struct Probe { Slot slot; uint32_t tag; };
 // no root data is the both-versions install the picker chooses between.
 inline Found resolveProbes(const Probe* probes, size_t count) {
     Found found;
+    bool classicInRoot = false, classicInFolder = false;
     for (size_t i = 0; i < count; ++i) {
+        if (!probes[i].present) continue;
+        if (!probes[i].readable) {
+            if (probes[i].slot == Slot::Root) found.rootUnreadable = true;
+            else if (!found.folderUnreadable) {
+                found.folderUnreadable = true;
+                found.unreadableSlot = probes[i].slot;
+            }
+            continue;
+        }
         const uint32_t v = probes[i].tag;
-        if (v == W3D_GAME_CLASSIC && !found.classic) {
-            found.classic = true;
-            found.classicSlot = probes[i].slot;
+        if (v == W3D_GAME_CLASSIC) {
+            if (probes[i].slot == Slot::Root) classicInRoot = true;
+            if (probes[i].slot == Slot::ClassicFolder) classicInFolder = true;
+            if (!found.classic) {
+                found.classic = true;
+                found.classicSlot = probes[i].slot;
+            }
         } else if (v == W3D_GAME_WRATH && !found.wrath) {
             found.wrath = true;
             found.wrathSlot = probes[i].slot;
         } else if (!w3d_game_version_known(v) && !found.unknown) {
             found.unknown = true;
             found.unknownTag = v;
+            found.unknownSlot = probes[i].slot;
         }
     }
+    found.classicShadowed = classicInRoot && classicInFolder;
     return found;
 }
 
-// Pick which version to run. A saved preference (saves/game_version.txt: "classic" / "wrath")
-// wins when that version's data is present; otherwise classic when present (existing installs
-// behave exactly as before), else wrath. Returns 0 when no usable data was found.
-inline uint32_t choose(const Found& found, const char* preference) {
+// Pick which version to run. A saved preference (saves/game_version.txt: exactly "classic" or
+// "wrath", case-sensitive; anything else is ignored) wins when that version's data is present
+// AND this build can run it. A preference this build cannot honour — the preferred data is
+// absent, or present but unsupported (Wrath before its code merges, e.g. after a downgrade) —
+// falls back to a supported version that is present instead of trapping the player on an error
+// screen; the fallback is reported (preferenceFellBack) so startup can say so and name the
+// preference file as the way back. With no supported version present the present-but-
+// unsupported version is still chosen, so its plain "not in this build yet" message shows.
+// Otherwise classic when present (existing installs behave exactly as before), else wrath.
+// Returns 0 when no usable data was found.
+struct Choice {
+    uint32_t version = 0;
+    uint32_t preferred = 0;          // version the preference file named (0: none/unrecognised)
+    bool preferenceFellBack = false; // preferred was named but another version will run
+};
+inline Choice chooseWithFallback(const Found& found, const char* preference) {
+    Choice c;
     if (preference) {
-        if (!strcmp(preference, "wrath") && found.wrath) return W3D_GAME_WRATH;
-        if (!strcmp(preference, "classic") && found.classic) return W3D_GAME_CLASSIC;
+        if (!strcmp(preference, "classic")) c.preferred = W3D_GAME_CLASSIC;
+        else if (!strcmp(preference, "wrath")) c.preferred = W3D_GAME_WRATH;
     }
-    if (found.classic) return W3D_GAME_CLASSIC;
-    if (found.wrath) return W3D_GAME_WRATH;
-    return 0;
+    auto present = [&](uint32_t id) { return id == W3D_GAME_CLASSIC ? found.classic : found.wrath; };
+    auto supported = [&](uint32_t id) {
+        const Profile* p = profile(id);
+        return p && p->supportedInBuild;
+    };
+    if (c.preferred && present(c.preferred) && supported(c.preferred)) {
+        c.version = c.preferred;
+        return c;
+    }
+    // Supported-and-present first (classic before wrath: the existing-install default), then
+    // present-but-unsupported so the player gets that version's named message, not "no data".
+    for (uint32_t id : {W3D_GAME_CLASSIC, W3D_GAME_WRATH})
+        if (present(id) && supported(id)) { c.version = id; break; }
+    if (!c.version)
+        for (uint32_t id : {W3D_GAME_CLASSIC, W3D_GAME_WRATH})
+            if (present(id)) { c.version = id; break; }
+    c.preferenceFellBack = c.preferred && c.version && c.version != c.preferred;
+    return c;
+}
+inline uint32_t choose(const Found& found, const char* preference) {
+    return chooseWithFallback(found, preference).version;
 }
 
 // The login-screen picker (above the Changelog button): a version is selectable only when its

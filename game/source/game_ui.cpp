@@ -816,17 +816,21 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
     if (!me) { watchEmptyMs_ = 0; return; }   // not in the world: nothing is learned, wiped or saved
     if (me != watchGuid_) {                   // a (different) character: its own followed quests
         watchGuid_ = me;
-        {   // saves/: adopt this character's pre-consolidation watch file from the data root
-            char legacy[96];
-            snprintf(legacy, sizeof legacy, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)me);
-            savepaths::migrateSaveFile(watchFileOf(me), legacy);
+        // Legacy watch files are classic's: only a classic run adopts them, flat saves/
+        // first, then the data root (same order as hotbars). A Wrath run leaves them be.
+        if (savepaths::runningClassic()) {
             char flat[96];   // flat saves/ (pre-split, classic)
             snprintf(flat, sizeof flat, "sdmc:/3ds/w3dproto/saves/quests_followed_%llx.txt", (unsigned long long)me);
             savepaths::migrateSaveFile(watchFileOf(me), flat);
+            char legacy[96];
+            snprintf(legacy, sizeof legacy, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)me);
+            savepaths::migrateSaveFile(watchFileOf(me), legacy);
         }
         watch_.clear();
         std::string text;
-        if (readWatch(watchFileOf(me).c_str(), &text) || readWatch(kWatchFileOld, &text)) watch_.parse(text);   // (the old shared file: pruned to this log below)
+        if (readWatch(watchFileOf(me).c_str(), &text) ||
+            (savepaths::runningClassic() && readWatch(kWatchFileOld, &text)))
+            watch_.parse(text);   // (the old shared file, classic only: pruned to this log below)
         watchLoaded_ = true;
         watchEmptyMs_ = 0;
         watchReadyMs_ = in.nowMs ? in.nowMs : 1;

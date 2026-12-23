@@ -1,4 +1,7 @@
 name: Deeprun Tram world data candidate
+# Deliberately no pull_request trigger: this is a data-candidate generator (downloads a world
+# database, exports a candidate pack, publishes on main), not a PR check. See CONTRIBUTING.md
+# ("Which checks a fork PR gets").
 on:
   workflow_dispatch:
   push:

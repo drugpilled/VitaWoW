@@ -4,6 +4,10 @@ on:
     paths:
       - 'net/**'
       - '.github/workflows/host-regression.yml'
+  pull_request:
+    paths:
+      - 'net/**'
+      - '.github/workflows/host-regression.yml'
   workflow_dispatch:
 permissions:
   contents: read

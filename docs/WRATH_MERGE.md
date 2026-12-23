@@ -27,9 +27,12 @@ contradicts those, those win — and tell us, so this page gets fixed.
    label it `version: wrath`, and close it by linking the fixing PR — saying whether
    players need a reconvert or just a new VPK. A classic report that lands on you gets
    handed over with a comment, not closed.
-5. **CI** runs on every PR, including the Release rules check (changelog exactly five,
-   reconvert lines). Fix failures on your branch; if a check fails on code you did not
-   touch, show it failing on `wrath-merge` too and say so in the PR.
+5. **CI** runs on every PR, including fork PRs (CONTRIBUTING.md lists exactly which checks
+   a fork PR gets; the Vita/converter workflows are build-only there, publishing is gated to
+   `main`). Fix failures on your branch; if a check fails on code you did not touch, show it
+   failing on `wrath-merge` too and say so in the PR. Branch protection is **not enabled
+   yet** on `main` or `wrath-merge`, and CODEOWNERS requests are advisory until it is —
+   green CI is a convention the maintainer enforces, not a GitHub gate.
 
 ## The test branch: `wrath-merge`
 
@@ -47,6 +50,10 @@ Integration happens on a long-lived test branch first, not on `main`:
 5. Keep `wrath-merge` current: merge `main` into it regularly (or ask), so the final merge
    is small. If your PR branch conflicts with `wrath-merge`, merge `wrath-merge` into
    your branch and resolve there — same PR, never a recreated one.
+6. Sequencing/bootstrap: the version-detection groundwork lands on `main` first (there is no
+   `wrath-merge` to target until it exists). `wrath-merge` is cut from `main` after that,
+   `main` is merged into it immediately and regularly after, and every Wrath PR targets
+   `wrath-merge` from then on. That first groundwork PR is the only bootstrap exception.
 
 ## How the game tells the versions apart (already built)
 
@@ -59,14 +66,19 @@ Integration happens on a long-lived test branch first, not on `main`:
   `wrath/` folder, like classic's converter makes `classic/`. Loose data in the root is
   auto-detected from its stamp either way, so nobody is forced into folders.
 - The login screen has a Classic | Wrath picker above the Changelog button. Wrath is
-  greyed out until your code lands and flips `supportedInBuild` in the Wrath profile
-  (`common/game_version.h`) — then the picker enables itself when Wrath data is present.
-  Switching applies on the next start.
+  greyed out until your code lands; flip `supportedInBuild` in the Wrath profile
+  (`common/game_version.h`) **last**, once login/world routing and every protocol system are
+  in and both versions boot — then the picker enables itself when Wrath data is present.
+  Switching applies on the next start. (A saved preference this build cannot run falls back
+  to the supported version with a notice, so flipping early/late cannot trap a player.)
 - Everything version-shaped reads the profile in `common/game_version.h`: protocol build
   (5875 / 12340), data folder, minimum data revision, offline support, and the per-system
   protocol variants. Add Wrath answers there instead of hard-coding Wrath anywhere else.
 - Mixed data (classic map beside a Wrath pool) is refused with a plain message. Keep it
-  that way: never make the client guess.
+  that way: never make the client guess. The one deliberate exception is a wrong-version
+  extras overlay (`commonx.w3dp`/`map<ID>x.w3dp`), which is ignored and logged like a stale
+  update overlay — extras only add entries, so ignoring loses grass/skies instead of
+  bricking startup.
 
 ## Your side files
 
@@ -76,6 +88,11 @@ and the side files that are not packs (`ui.w3dp`, `questdb.bin`, spell/text tabl
 (`common/save_paths.h`) — it looks in the running version's folder first and falls back
 to the root, so half-moved installs keep working. Do not read converted files from a
 hard-coded root path: the same filename exists in both versions with different content.
+Side files are folder-scoped, not tag-checked, except `ui.w3dp`/`ui_maps.w3dp`, which now
+carry a PINF tag the client checks at open (legacy, no PINF, reads as classic — so your
+converter must stamp `wrath` into its ui packs too). The root fallback caveat: a root side
+file left by the other version can be picked up when `wrath/` lacks it, because texts and
+sound carry no tag.
 
 ## Settings and saves: save where it applies
 
@@ -91,21 +108,27 @@ saves/
 
 The rule: **a setting that means the same in both versions is shared; anything belonging
 to one version goes in that version's folder.** Server/account/realm/last character
-(`login.cfg`), per-character hotbar layouts (`bars_<key>.txt`) and quest watch are
-per-version. The offline world is classic-only, so its saves live in `saves/classic/`.
-Use `savepaths::versionFile(name)` for per-version files and `savepaths::saveFile(name)`
-only for shared ones; `savepaths::classify(name)` encodes the split (unknown names are
+(`login.cfg`), per-character hotbar layouts (`bars_<key>.txt`), companion keys
+(`companion_keys_<key>.txt`), quest watch and the transport cache are per-version. The
+offline world is classic-only, so its saves live in `saves/classic/`. Use
+`savepaths::versionFile(name)` for per-version files and `savepaths::saveFile(name)` only
+for shared ones; `savepaths::classify(name)` encodes the split (unknown names are
 per-version — the safe side). Existing players' flat `saves/` files are all classic and
-migrate into `saves/classic/` automatically, nothing overwritten. Never read or write
-the other version's folder.
+migrate into `saves/classic/` automatically, nothing overwritten; per-character legacy
+files are adopted only by a classic run (flat `saves/` first, then the root), so a Wrath
+run never steals classic's state. Never read or write the other version's folder.
+Rollback note for players: an older build looks for flat `saves/` files and loose root
+data, so downgrading after migration means copying `saves/classic/*` back by hand.
 
 ## Protocol systems: one at a time, behind the seams
 
 Looting, trading, talking to NPCs (gossip) and questing all changed between 1.12.1 and
-3.3.5a. Each already has a seam: the profile declares which variant a system speaks, and
-a system declared Wrath is held back from the classic parsers until its Wrath handler
-lands. Land them **one PR each, in this order: gossip first** (it gates the others),
-then loot and trade, **questing last** (it changed the most). GAME_VERSIONS.md has the
+3.3.5a, and item data (item query response, item push, vendor lists) is a fifth,
+cross-cutting seam — `CMSG_OPEN_ITEM` rides with loot, since it opens a loot window. Each
+already has a seam: the profile declares which variant a system speaks, and a system
+declared Wrath is held back from the classic parsers until its Wrath handler lands. Land
+them **one PR each, in this order: gossip first** (it gates the others), then item, loot
+and trade, **questing last** (it changed the most). GAME_VERSIONS.md has the
 per-system table of what is known/likely/unverified to differ, and the checklist for
 telling a real protocol change from a tooling error — every changed line in your handler
 should map to that table or be explained in the PR. Prove packet layouts with a captured
@@ -113,10 +136,12 @@ packet or a fixture test (bytes in, state out, like `net/tests/lootroll_test.cpp
 before wiring UI.
 
 Shared code (update-field tables, item query parsing, GUID reading) is where one wrong
-change breaks all four systems at once. **Shared-code changes land as their own PR,
-before the system that needs them, with their own tests** — never folded into a system
-PR. Classic and offline must behave exactly as before after a shared change; if a shared
-change needs a version branch, branch on the profile, not on a global flag.
+change breaks every system at once. **Shared-code changes land as their own PR, before the
+system that needs them, with their own tests** — never folded into a system PR. Their base
+is `wrath-merge`, like every Wrath PR (the only exception was the bootstrap groundwork that
+created the branch, which landed on `main`). Classic and offline must behave exactly as
+before after a shared change; if a shared change needs a version branch, branch on the
+profile, not on a global flag.
 
 ## Login, character creation, and your converter
 
@@ -161,9 +186,13 @@ stays that way without saying so.
 
 Full text in AGENTS.md; the parts that bite during the merge:
 
-- **Revisions are per-version.** Classic continues from 24; Wrath starts at 1. A revision
-  number means nothing without its version stamp. Changing what your converter writes
-  raises **Wrath's** revision (and its minimum), never classic's — and the reverse.
+- **Revisions are per-version.** Classic continues from 24
+  (`W3D_CLASSIC_DATA_REVISION`/`W3D_CLASSIC_MIN_DATA_REVISION`); Wrath starts at 1
+  (`W3D_WRATH_DATA_REVISION`/`W3D_WRATH_MIN_DATA_REVISION`). A revision number means nothing
+  without its version stamp. Changing what your converter writes raises **Wrath's** pair,
+  never classic's — and the reverse. The converter stamps by `--game-version`, and the
+  release-rules checker checks both pairs (it cannot tell which version a change affects,
+  so naming the right pair is on you).
 - **Small reconverts ship an update script.** If a reconvert changes only one data
   category, the same PR ships `tools/windows/update-<thing>-vita.cmd` that updates just
   that data (usually an update overlay pack with only the changed entries, stating the

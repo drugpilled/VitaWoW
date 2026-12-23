@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "ui_font_builtin.h"
+#include "w3d_format.h"   // PINF game-version tag (W3dPackInfo, w3d_tag_matches_version)
 
 namespace ui {
 
@@ -14,6 +15,19 @@ Assets g_assets;
 
 void setErr(char* err, size_t n, const char* msg) {
     if (err && n) snprintf(err, n, "%s", msg);
+}
+
+// The pack's PINF game-version tag matches the running version? No PINF = legacy = classic.
+bool packVersionOk(FILE* f, const std::vector<W3dEntry>& idx, uint32_t expected) {
+    for (const W3dEntry& e : idx) {
+        if (e.type != W3D_ENTRY_PACKINFO) continue;
+        W3dPackInfo info{};
+        if (e.size < sizeof info || fseek(f, (long)e.offset, SEEK_SET) != 0 ||
+            fread(&info, sizeof info, 1, f) != 1)
+            return false;   // a PINF that cannot be read is not a pack to trust
+        return w3d_tag_matches_version(info.reserved[1], expected) != 0;
+    }
+    return w3d_tag_matches_version(W3D_GAME_LEGACY, expected) != 0;
 }
 
 template <class T>
@@ -94,7 +108,7 @@ void Assets::builtinFonts() {
     }
 }
 
-bool Assets::openMaps(const char* path) {
+bool Assets::openMaps(const char* path, uint32_t expectedGameVersion) {
     if (!loaded_) return false;
     FILE* f = fopen(path, "rb");
     if (!f) return false;
@@ -105,6 +119,7 @@ bool Assets::openMaps(const char* path) {
         idx.resize(ph.entryCount);
         ok = fseek(f, (long)ph.indexOffset, SEEK_SET) == 0 && fread(idx.data(), sizeof(W3dEntry), idx.size(), f) == idx.size();
     }
+    if (ok && !packVersionOk(f, idx, expectedGameVersion)) ok = false;   // other version's maps
     const W3dEntry* dirE = nullptr;
     if (ok)
         for (const W3dEntry& e : idx)
@@ -159,7 +174,7 @@ void Assets::close() {
     builtinFonts();
 }
 
-bool Assets::open(const char* path, char* err, size_t errLen) {
+bool Assets::open(const char* path, char* err, size_t errLen, uint32_t expectedGameVersion) {
     close();
     FILE* f = fopen(path, "rb");
     if (!f) { setErr(err, errLen, "no ui.w3dp (stub skin)"); return false; }
@@ -170,6 +185,11 @@ bool Assets::open(const char* path, char* err, size_t errLen) {
         idx.resize(ph.entryCount);
         ok = fseek(f, (long)ph.indexOffset, SEEK_SET) == 0 &&
              fread(idx.data(), sizeof(W3dEntry), idx.size(), f) == idx.size();
+    }
+    if (ok && !packVersionOk(f, idx, expectedGameVersion)) {
+        setErr(err, errLen, "ui.w3dp: converted from the other game version (stub skin)");
+        fclose(f);
+        return false;
     }
     const W3dEntry* dirE = nullptr;
     if (ok)

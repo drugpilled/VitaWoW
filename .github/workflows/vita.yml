@@ -7,6 +7,12 @@ on:
     paths-ignore:
       - 'net/tests/**'
       - '.github/workflows/host-regression.yml'
+  # Build-only on PRs (incl. forks): the builds-branch/release/VitaDB steps are gated to
+  # refs/heads/main, and fork PRs receive no secrets and a read-only token.
+  pull_request:
+    paths-ignore:
+      - 'net/tests/**'
+      - '.github/workflows/host-regression.yml'
   workflow_dispatch:
     inputs:
       lite:

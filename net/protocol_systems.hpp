@@ -1,7 +1,8 @@
 // protocol_systems.hpp — which of the four version-shaped systems an opcode belongs to.
 //
 // Looting, trading, NPC gossip and questing changed between 1.12.1 (build 5875) and 3.3.5a
-// (build 12340) — the Wrath side had to change all four to make them work. Each system therefore
+// (build 12340) — the Wrath side had to change all four to make them work. Item data is a fifth,
+// cross-cutting system (below). Each system therefore
 // has a protocol variant in the game-version profile (gamever::Systems), and GameSession routes
 // by this classification: a system declared Wrath is never parsed or sent with the classic
 // layouts below until its Wrath implementation lands behind the same seam, one system at a
@@ -17,11 +18,33 @@
 
 namespace w3n {
 
-enum class ProtoSystem : uint8_t { Other, Loot, Trade, Gossip, Quest };
+enum class ProtoSystem : uint8_t { Other, Loot, Trade, Gossip, Quest, Item };
 
 inline ProtoSystem protoSystemOf(uint16_t op) {
     switch (op) {
+        // Item data (game_items.cpp, game_vendor.cpp): the query every window displays items
+        // through, item push results, and the vendor block. The query response grew many
+        // fields by 3.3.5a (known), so it must never reach the classic parser under Wrath —
+        // that alone desyncs loot/trade/quest windows. Push results and vendor rows ride
+        // with it: vendor lists gained extended-cost fields (known shape, exact stride
+        // unverified), and push is item-shaped, not loot-shaped (unverified layout).
+        // CMSG_OPEN_ITEM is NOT here: opening a clam/lockbox opens a loot window, so it is
+        // classified Loot below and lands with that system.
+        case 0x056:  // CMSG_ITEM_QUERY_SINGLE
+        case 0x058:  // SMSG_ITEM_QUERY_SINGLE_RESPONSE
+        case 0x166:  // SMSG_ITEM_PUSH_RESULT
+        case 0x19E:  // CMSG_LIST_INVENTORY (vendor)
+        case 0x19F:  // SMSG_LIST_INVENTORY
+        case 0x1A0:  // CMSG_SELL_ITEM
+        case 0x1A1:  // SMSG_SELL_ITEM
+        case 0x1A2:  // CMSG_BUY_ITEM
+        case 0x1A4:  // SMSG_BUY_ITEM
+        case 0x1A5:  // SMSG_BUY_FAILED
+        case 0x290:  // CMSG_BUYBACK_ITEM
+        case 0x2A8:  // CMSG_REPAIR_ITEM
+            return ProtoSystem::Item;
         // Loot (game_items.cpp). CMSG_AUTOSTORE_LOOT_ITEM is the take-one-item packet.
+        case 0x0AC:  // CMSG_OPEN_ITEM (opens a loot window: lands with loot)
         case 0x108:  // CMSG_AUTOSTORE_LOOT_ITEM
         case 0x15D:  // CMSG_LOOT
         case 0x15E:  // CMSG_LOOT_MONEY

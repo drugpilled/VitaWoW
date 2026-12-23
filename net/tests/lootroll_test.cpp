@@ -15,7 +15,11 @@ static int g_fail = 0, g_ok = 0;
 int main() {
     GameSession s;
     std::vector<std::pair<uint16_t, Bytes>> out;
-    s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) { if (dir == 1) out.push_back({op, d}); };
+    std::vector<std::pair<int, uint16_t>> tapped;
+    s.tap = [&](uint32_t, int dir, uint16_t op, const Bytes& d) {
+        tapped.push_back({dir, op});
+        if (dir == 1) out.push_back({op, d});
+    };
     const uint64_t me = 0x77, mate = 0x88, wolf = 0xF130000045000101ull;
     {   // ourselves: the session learns its own guid from the object created with the SELF flag
         Writer w;
@@ -94,19 +98,44 @@ int main() {
         gamever::Systems sys;
         sys.loot = gamever::SystemProtocol::Wrath;
         s.setSystemProtocols(sys);
-        const size_t outBefore = out.size();
+        const uint32_t sentBefore = s.stats.packetsOut;
         const uint32_t heldBefore = s.stats.wrathSystemPackets;
         start(3, 1959, false, 0, 72000);
         CHECK(s.lootRolls.empty(), "wrath-declared loot not parsed as classic");
         s.loot(wolf, 72100);
-        CHECK(out.size() == outBefore, "wrath-declared loot not sent as classic");
+        // Held, not sent — but tapped (tap symmetry): the log shows what would have gone out.
+        CHECK(s.stats.packetsOut == sentBefore && !out.empty() && out.back().first == 0x15D,
+              "wrath-declared loot held but tapped");
         CHECK(s.stats.wrathSystemPackets == heldBefore + 2, "held packets counted");
         // Other systems are untouched by the loot flag: a gossip hello still goes out.
         s.talkTo(mate, 72200);
-        CHECK(out.size() == outBefore + 1 && out.back().first == 0x17B, "gossip unaffected by loot variant");
+        CHECK(s.stats.packetsOut == sentBefore + 1 && out.back().first == 0x17B, "gossip unaffected by loot variant");
         s.setSystemProtocols(gamever::Systems());
         start(3, 1959, false, 0, 73000);
         CHECK(s.lootRolls.size() == 1, "classic loot again after resetting variants");
+    }
+    // Item system + tap symmetry: item query held both ways under Wrath, and held packets
+    // are tapped in BOTH directions (a packet log shows what would have gone out).
+    {
+        gamever::Systems sys;
+        sys.item = gamever::SystemProtocol::Wrath;
+        s.setSystemProtocols(sys);
+        const size_t tappedBefore = tapped.size();
+        const uint32_t heldBefore = s.stats.wrathSystemPackets;
+        Writer w; w.u32(1959); w.u64(0);
+        s.handle(0x058, w.b, 74000);            // SMSG_ITEM_QUERY_SINGLE_RESPONSE, held
+        s.itemInfo(424242);                     // wants a query...
+        s.update(74001);                        // ...which sendItemQueries tries to send, held
+        CHECK(s.stats.wrathSystemPackets >= heldBefore + 2, "item packets held both ways (%u)",
+              s.stats.wrathSystemPackets - heldBefore);
+        bool tappedIn = false, tappedOut = false;
+        for (size_t i = tappedBefore; i < tapped.size(); ++i) {
+            if (tapped[i].first == 0 && tapped[i].second == 0x058) tappedIn = true;
+            if (tapped[i].first == 1 && tapped[i].second == 0x056) tappedOut = true;
+        }
+        CHECK(tappedIn, "held incoming packet tapped");
+        CHECK(tappedOut, "held outgoing packet tapped (tap symmetry)");
+        s.setSystemProtocols(gamever::Systems());
     }
     std::printf("LOOT ROLL: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;

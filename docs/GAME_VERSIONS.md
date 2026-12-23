@@ -39,7 +39,9 @@ Consequences that matter:
   legacy reading, and older clients ignore it — so tagged classic packs also work on older
   builds. (Release rule 2's opt-out applies; see the PR that introduced this.)
 - The converter stamps it everywhere PINF is written (`--all` pool + maps, `--extras`,
-  update overlays, standalone/dungeon packs). `w3dconv --info <pack>` prints it.
+  update overlays, standalone/dungeon packs, and the interface packs `ui.w3dp`/`ui_maps.w3dp`).
+  `w3dconv --info <pack>` prints it. The client checks the ui packs' tag at open and refuses a
+  wrong-version one (stub skin); a legacy ui pack with no PINF reads as classic.
   `w3dconv --game-version classic|wrath` selects the stamp; the default is classic because
   that is what this converter converts. The Wrath conversion must stamp `wrath` — a pack
   stamped with the wrong version is worse than an untagged one.
@@ -61,18 +63,33 @@ ux0:data/wowvita/
   (or `wrath/` with `--game-version wrath`), the GUI and the convert scripts default to a
   `classic` output folder, and the completion message says to copy the folder itself into
   `ux0:data/wowvita/`. Drop in the one thing. An explicit `-o`/output path is still used as
-  given — then its contents belong in `ux0:data/wowvita/classic/` (or `wrath/`).
+  given — completion messages are basename-aware: only a folder actually named `classic` or
+  `wrath` is copied as-is, any other folder's contents belong in `ux0:data/wowvita/classic/`
+  (or `wrath/`). A saved GUI output ending in `wowvita` (the old default) is migrated to the
+  sibling `classic` folder.
 - **No folders? The data itself decides.** Data copied loose into the root (every existing
   install, and anyone who just drops files in) is auto-detected from its tag: classic root
   data runs classic, Wrath-tagged root data is detected as Wrath (picker/message say so).
   Nobody is forced to move anything to keep playing.
 - At startup the client probes `map0.w3dp` in the root, then `classic/`, then `wrath/`, reads
-  each pack's tag, and picks a version: a saved preference (`saves/game_version.txt` containing
-  `classic` or `wrath`) wins when that version's data is present; otherwise classic when
-  present, else Wrath. **Precedence when both root and `classic/` classic exist: the root copy
-  wins**, so an existing install behaves exactly as before even if a foldered copy also exists
-  — delete the root packs to switch to the foldered copy. With no root data, `classic/` +
-  `wrath/` is the both-versions install.
+  each pack's tag, and picks a version: a saved preference (`saves/game_version.txt`; the first
+  whitespace-separated token, exactly `classic` or `wrath`, case-sensitive — anything else is
+  ignored) wins when that version's data is present **and this build can run it**. A preference
+  this build cannot honour (data absent, or present but unsupported — e.g. Wrath saved, then a
+  downgrade) falls back to a supported version that is present, with a login-screen notice
+  naming the preference file as the way back, instead of trapping the player on an error
+  screen. Otherwise classic when present, else Wrath. **Precedence when both root and
+  `classic/` classic exist: the root copy wins**, so an existing install behaves exactly as
+  before even if a foldered copy also exists — and startup now says so on the login screen
+  instead of shadowing silently; delete the root packs to switch to the foldered copy. With
+  no root data, `classic/` + `wrath/` is the both-versions install.
+- **Absent is not unreadable.** A root `map0.w3dp` that exists but cannot be read (corrupt or
+  partly copied) is a hard error naming the file — startup never silently falls through to a
+  test pack or the other version's data. An unreadable folder copy beside usable data is
+  ignored with a notice; alone, it gets the same plain error. With no `map0.w3dp` anywhere,
+  the quick-test packs are probed (`test.w3dp`/`synth.w3dp` in the root and in `classic/`/
+  `wrath/`, so the converter's drop-in `classic/test.w3dp` runs) and tag-checked like
+  everything else: a Wrath or unknown test pack never runs under classic.
 - **The picker:** the login screen carries a Classic | Wrath picker directly above the
   Changelog button (both screens; on the touch screen Offline moved to the empty middle slot
   of the bottom row). The running version is outlined gold. A version is selectable only when
@@ -81,7 +98,8 @@ ux0:data/wowvita/
   or hidden (a control nobody can find is its own bug). Picking the other version writes
   `saves/game_version.txt` and says plainly that it applies on the next start: the version is
   chosen once, before the packs open, and switching live would mean unloading the world.
-  Offline is disabled while Wrath is the running version (classic-only for now).
+  Offline is disabled while the running profile has no offline support (classic-only for
+  now) — in the button state and in `startOffline` itself, so no caller can enter it.
 - The folder only says where to look; **the tag is the authority.** Wrath data copied into the
   root (the only data on the card) is detected as Wrath. Classic data in `wrath/` is detected
   as classic. Nobody has to rename anything to be understood.
@@ -90,7 +108,12 @@ ux0:data/wowvita/
   language tables, …) are read from the chosen version's folder, falling back to the root when
   a file is only there — so a foldered install with side files still in the root (or the
   reverse) keeps working. Update scripts say "next to your packs" for the same reason:
-  `classic/` for new installs, the root for legacy ones.
+  `classic/` for new installs, the root for legacy ones. Side files are **folder-scoped, not
+  tag-checked**, with one exception: `ui.w3dp`/`ui_maps.w3dp` now carry a PINF tag and are
+  refused when it names the other version (legacy, no PINF, reads as classic). The rest
+  (texts, `sound/`, `questdb.bin`, …) carry no tag, so the root fallback can pick up a root
+  side file left by the other version when the running version's folder lacks it — keep each
+  version's side files in its folder to avoid that.
 - **Settings save where they apply.** Player files live under `saves/`, split by whether
   they mean the same in both versions:
 
@@ -106,16 +129,22 @@ ux0:data/wowvita/
   the same hands, either game) and `game_version.txt`. Per-version, in
   `saves/classic/` or `saves/wrath/`: `login.cfg` (server/account/realm/last character —
   a Wrath realm list must never overwrite classic's), per-character hotbar layouts
-  (`bars_<key>.txt`) and quest watch (`quests_followed_<guid>.txt`), and the offline
+  (`bars_<key>.txt`), companion keys (`companion_keys_<key>.txt`), quest watch
+  (`quests_followed_<guid>.txt`), the transport cache (`transport_cache.txt`), and the offline
   world (classic-only: `profile.w3d`, `party.w3nn`, `offline_realm.conf`, the offline
   switch files, character `export/`). The split is encoded in `savepaths::classify`
   (`common/save_paths.h`); unknown names are per-version, the safe side — a version file
   shared by accident corrupts the other version's state, a shared file split by accident
   only means setting it twice. Existing installs migrate safely: flat `saves/` files are
   all classic by construction and move into `saves/classic/` (destination wins, nothing
-  overwritten, per-character files at their use site), shared files stay put, and a first
-  Wrath start files classic's saves away correctly before writing its own under
-  `saves/wrath/`. One folder still backs everything up.
+  overwritten, per-character files at their use site — flat `saves/` first, then the legacy
+  root), shared files stay put, and a first Wrath start files classic's fixed-name saves away
+  correctly before writing its own under `saves/wrath/`. Per-character legacy files are
+  adopted only by a classic run; a Wrath run leaves them for classic. One folder still backs
+  everything up. **Rollback:** an older build knows none of this — it looks for loose root
+  data and flat `saves/` files, so after migrating, downgrading means copying
+  `saves/classic/*` back to `saves/` (and using root data) by hand; keep a backup of `saves/`
+  before switching builds if that matters.
 
 ## What happens with each kind of data
 
@@ -126,35 +155,47 @@ ux0:data/wowvita/
 | Classic, tagged | Runs classic. |
 | Wrath in `wrath/`, or Wrath-tagged loose in the root | Detected and validated as Wrath. Until the Wrath code merges: a plain message naming the version and folder, then exit — never fed to the classic protocol/world code. |
 | Both, `classic/` + `wrath/` | Both selectable in the picker (subject to build support); preference file persists the choice, default classic. |
-| Root classic + `classic/` classic | The root copy wins (existing behaviour); delete the root packs to use the foldered copy. |
-| Mixed in one folder (classic map + Wrath pool, wrong-version update/extras overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
-| Unknown future tag | Refused, naming the tag number. |
+| Root classic + `classic/` classic | The root copy wins (existing behaviour) and startup says so; delete the root packs to use the foldered copy. |
+| Mixed in one folder (classic map + Wrath pool, applicable wrong-version update overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
+| Wrong-version extras overlay (`commonx.w3dp`/`map<ID>x.w3dp`) | Ignored and logged, like a stale overlay: extras only add entries the pack lacks, so ignoring loses grass/skies while refusing would brick startup over a leftover file. |
+| Unknown future tag, alone | Refused, naming the tag number. |
+| Unknown future tag beside usable classic | Classic runs; the unknown data is ignored with a login-screen notice naming its folder and tag. |
+| Corrupt/unreadable root `map0.w3dp` | Plain error naming the file; never a silent fall-through to test/other data. |
+| Quick-test pack only (`classic/test.w3dp`, root `test.w3dp`, synth) | Runs its tagged version (side files read from its folder); Wrath/unknown test packs are never run as classic. |
+| Saved preference unsupported/absent, other version present | The supported version runs, with a notice naming `saves/game_version.txt` as the recovery. |
 | Nothing | Plain "no game data found" message naming the folders. |
 
-Validation lives in `PackIndex::open` (map vs pool parts vs update/extras overlays, all
-version-checked; extras were previously unchecked against anything) and the pure helpers in
-`common/w3d_pack_reader.hpp`. Startup probing and dispatch live in `findGameData`/`findPack`
-in `game/source/main.cpp`.
+Validation lives in `PackIndex::open` (map vs pool parts vs update overlays version-checked;
+wrong-version extras ignored and logged) and the pure helpers in
+`common/w3d_pack_reader.hpp`. Startup probing and dispatch live in `findPack` in
+`game/source/main.cpp`, over the pure probe/choice logic in `common/game_version.h`.
 
 ## The profile: where version-shaped answers hang
 
 `common/game_version.h` holds one `gamever::Profile` row per version: player-facing name,
-client version, protocol build (5875 / 12340), data subfolder, minimum data revision, offline
-support, whether this build can run it, and the per-system protocol variants (loot, trade,
-gossip, quest). Anything that differs per version reads the profile instead of hard-coding
-classic. That is the seam the Wrath side plugs into:
+client version, protocol build (5875 / 12340), data subfolder, data revision and minimum,
+offline support, whether this build can run it, and the per-system protocol variants (loot,
+trade, gossip, quest, item). Anything that differs per version reads the profile instead of
+hard-coding classic. Honestly, by field: name/client version/subfolder/revisions/
+offline/supported/systems are all read today (picker, probing, reconvert check, offline
+guard, protocol seam); `clientBuild` is logged today and becomes load-bearing when login/world
+routing lands — it is declared now so that routing has one place to read. That is the seam
+the Wrath side plugs into, in this order:
 
-1. Stamp `wrath` in its converter paths (or pass `--game-version wrath`).
-2. Flip `supportedInBuild` (the login picker enables Wrath by itself once that flips and Wrath
-   data is present) and route login/world on `clientBuild` (the classic protocol code
-   in `net/` is 1.12.1-shaped; Wrath needs its own or a versioned layer — that is the fork's
-   existing work, not new design). Loot/trade/gossip/quest land behind their profile variants
-   one at a time — see "Protocol differences" below.
-3. Keep its side files under `wrath/` and its map packs loading from the profile's folder
+1. Stamp `wrath` in its converter paths (or pass `--game-version wrath`); the converter stamps
+   Wrath's own revision pair from the same flag.
+2. Keep its side files under `wrath/` and its map packs loading from the profile's folder
    (already wired: `g_packDir` + `datapaths::dataFile`, root as fallback). Its converter
    output should be a drop-in `wrath/` folder, like classic's.
+3. Route login/world on `clientBuild` (the classic protocol code in `net/` is 1.12.1-shaped;
+   Wrath needs its own or a versioned layer — that is the fork's existing work, not new
+   design), and land loot/trade/gossip/quest/item behind their profile variants one at a
+   time — see "Protocol differences" below.
 4. Offline stays classic-only (`offlineSupported`) until someone builds a Wrath offline world;
-   the login flow should hide/disable offline for Wrath rather than fail inside it.
+   the login flow hides/disables offline for Wrath and `startOffline` refuses it.
+5. Flip `supportedInBuild` **last**, once routing and every system are in and both versions
+   boot on `wrath-merge` (the login picker then enables Wrath by itself when Wrath data is
+   present). Flipping it early would make the picker offer a version that cannot play.
 
 ## Protocol differences: looting, trading, gossip, questing
 
@@ -167,15 +208,26 @@ Nothing Wrath-shaped is implemented blind in this build; what exists is the rout
 the two apart until the real code merges.
 
 **The seam.** Each profile carries a per-system variant (`gamever::Systems` in
-`common/game_version.h`): loot, trade, gossip, quest — all Classic in the classic profile, all
-Wrath in the Wrath profile. `net/protocol_systems.hpp` classifies opcodes by system (classic
-numbers, from the handlers), and `GameSession::handle`/`send` route by it: a system declared
-Wrath is consumed/held back (counted in `stats.wrathSystemPackets`) and never parsed or sent
-with the classic layouts. Classic sessions, offline included, never take that branch. When a
-system's Wrath implementation merges, it replaces that routing for its opcodes only — the four
-systems land one at a time, and a half-merged Wrath build fails visibly per system instead of
-parsing garbage. The login flow feeds the chosen profile's variants into the session
+`common/game_version.h`): loot, trade, gossip, quest, item — all Classic in the classic
+profile, all Wrath in the Wrath profile. `net/protocol_systems.hpp` classifies opcodes by
+system (classic numbers, from the handlers), and `GameSession::handle`/`send` route by it: a
+system declared Wrath is consumed/held back (counted in `stats.wrathSystemPackets`, and still
+tapped in both directions so packet logs stay symmetric) and never parsed or sent with the
+classic layouts. Classic sessions, offline included, never take that branch. When a system's
+Wrath implementation merges, it replaces that routing for its opcodes only — the systems land
+one at a time, and a half-merged Wrath build fails visibly per system instead of parsing
+garbage. The login flow feeds the chosen profile's variants into the session
 (`LoginFlow::setGameVersions`).
+
+**Item data is its own system.** `CMSG_ITEM_QUERY_SINGLE`/`SMSG_ITEM_QUERY_SINGLE_RESPONSE`
+(0x056/0x058), `SMSG_ITEM_PUSH_RESULT` (0x166) and the vendor block (list/sell/buy/buyback/
+repair, 0x19E–0x1A5, 0x290, 0x2A8) are classified Item: the query response **known**-grew by
+3.3.5a, vendor rows gained extended-cost fields (**known** shape, exact stride
+**unverified**), and push results are item-shaped rather than loot-shaped (layout
+**unverified**). `CMSG_OPEN_ITEM` (0x0AC) is classified Loot instead: opening a clam or
+lockbox opens a loot window, so it lands with loot. Deciding these now means a Wrath session
+can never feed a grown item response to the classic parser while the four named systems are
+still being merged.
 
 **What differs, per system.** "Classic here" is proven from this repo's handlers. The Wrath
 column is protocol knowledge, marked: **known** (well-established 3.3.5a shape), **likely**
@@ -283,10 +335,16 @@ For each system, in this order (gossip first — it gates the other three; quest
 
 ## Data revisions are per-version
 
-Classic revisions continue from 24 upward under the existing rules (bump both constants,
-small reconverts ship an update script). Wrath revisions start at 1 in their own sequence.
-A revision number therefore means nothing without its version tag, and the client compares
-against the chosen profile's minimum only. Update overlays are version-scoped for the same
+Classic revisions continue from 24 upward under the existing rules (bump both constants of
+classic's pair, `W3D_CLASSIC_DATA_REVISION`/`W3D_CLASSIC_MIN_DATA_REVISION`; small reconverts
+ship an update script). Wrath revisions start at 1 in their own sequence
+(`W3D_WRATH_DATA_REVISION`/`W3D_WRATH_MIN_DATA_REVISION`). The converter stamps the pair
+belonging to `--game-version`; the profile's minimum comes from the same constants; and
+`tools/check_release_rules.py` checks both pairs (at least one must rise together for a
+converter-output change, and a rise in either minimum requires `Reconvert needed: yes` — the
+checker cannot tell which version a converter change affects, so naming the right pair is on
+the author). A revision number therefore means nothing without its version tag, and the
+client compares against the chosen profile's minimum only. Update overlays are version-scoped for the same
 reason: a Wrath overlay's "revision 2" must never lay over classic data because the numbers
 line up. When a format change affects both versions, each side bumps its own sequence; the
 small-reconvert script rule applies per version, and its script writes into that version's
@@ -296,7 +354,11 @@ folder.
 
 [WRATH_MERGE.md](WRATH_MERGE.md) is the practical guide for the Wrath developer: PRs
 target the long-lived `wrath-merge` test branch (same CI; both versions boot-tested
-there; merges to `main` only when classic and Wrath both pass), one system or one
+there; merges to `main` only when classic and Wrath both pass). Sequencing: this
+version-detection groundwork lands on `main` first (the bootstrap exception — there is no
+`wrath-merge` to target until it exists); `wrath-merge` is then cut from `main`, `main` is
+merged into it regularly (starting right after this lands), and Wrath PRs target it from
+then on. One system or one
 shared change per PR, stamping, side files, settings classification, and the release
 rules. This document stays the design record; that one is the how-to.
 

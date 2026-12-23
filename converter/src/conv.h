@@ -525,6 +525,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose);
 
 struct UiOptions {
     std::string out = "ui.w3dp";
+    uint32_t gameVersion = W3D_GAME_CLASSIC;   // PINF tag stamped into ui.w3dp / ui_maps.w3dp
     std::string skinConfig;          // file with the sprite list (default: the built-in list = converter/ui_skin.txt)
     std::string font;                // TTF for the normal / large sizes (default: Fonts\\FRIZQT__.TTF of the client)
     std::string fontSmall;           // TTF for the small size (default: none -> the 3DS built-in font)

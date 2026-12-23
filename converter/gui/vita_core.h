@@ -138,14 +138,14 @@ inline const char* completionMessage(Preset pr, const std::string& out) {
                    "(except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not copy it as wrath "
                    "or replace the classic folder.";
         return "Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your "
-               "existing ux0:data/wowvita/classic/ folder; do not replace that folder.";
+               "existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself for an older loose-file install; partial files anywhere else are ignored); do not replace that folder.";
     }
     if (isClassicFolderName(out))
         return "Done in %1. Copy the output folder itself (classic, except log_*.txt inside it) into ux0:data/wowvita/ on the Vita.";
     if (isWrathFolderName(out))
         return "Done in %1. WARNING: the output folder is named wrath, but this converter made classic data. "
                "Rename it to classic, then copy it into ux0:data/wowvita/; do not copy it as the wrath folder.";
-    return "Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita.";
+    return "Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu.w3dp/map*u.w3dp overlays after a full reconvert).";
 }
 // Saved output from before the version folders: "...\\wowvita" was the old drop-in folder
 // name. Point it at the sibling "classic" folder instead, so the next conversion lands in a

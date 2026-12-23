@@ -2,7 +2,7 @@
 
 Every commit and pull request, by a person or an AI agent, follows the release rules in [CLAUDE.md](CLAUDE.md)
 (the same text is in [AGENTS.md](AGENTS.md)). The **Release rules** workflow (`.github/workflows/release-rules.yml`,
-`tools/check_release_rules.py`) checks every push and pull request and fails when a rule is broken.
+`tools/check_release_rules.py`) checks pull requests and pushes to `main`/`wrath-merge` and fails when a rule is broken.
 
 ## In short
 

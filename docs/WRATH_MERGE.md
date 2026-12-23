@@ -31,7 +31,7 @@ contradicts those, those win — and tell us, so this page gets fixed.
 4. **Bug reports:** the report form asks for game version, online/offline, data
    revision and folder layout, so Wrath reports should be recognisable at a glance.
    Claim one by commenting (assign yourself if you are a collaborator) before digging,
-   label it `version: wrath`, and close it by linking the fixing PR — saying whether
+   ask for / apply (collaborators) the `version: wrath` label, and close it by linking the fixing PR — saying whether
    players need a reconvert or just a new VPK. A classic report that lands on you gets
    handed over with a comment, not closed.
 5. **CI** runs on every PR, including fork PRs (a first-time contributor's first PR

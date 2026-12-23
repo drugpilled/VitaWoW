@@ -5,6 +5,7 @@ name: Deeprun Tram world data candidate
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [".github/workflows/tram-data.yml", "tools/offline_data/merge_tram.py"]
 permissions:
   contents: write
@@ -68,7 +69,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Candidate identical to shipped pack; nothing to integrate"
           else
-            git commit -m "Integrate validated Deeprun Tram world data"
+            git commit -m "Integrate validated Deeprun Tram world data" -m "Changelog: none (tram records already announced; data-only integration)"
             git push origin HEAD:main
           fi
           git rev-parse HEAD

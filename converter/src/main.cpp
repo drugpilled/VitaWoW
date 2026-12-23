@@ -168,7 +168,7 @@ int main(int argc, char** argv) {
             if (o.tileY0 > o.tileY1) std::swap(o.tileY0, o.tileY1);
         }
         else if (a == "--world") { o.tileX0 = o.tileY0 = 0; o.tileX1 = o.tileY1 = 63; }
-        else if (a == "-o") o.out = next();
+        else if (a == "-o") { o.out = next(); if (o.out.empty()) { std::fprintf(stderr, "-o needs a non-empty output path\n"); return 1; } }
         else if (a == "--grid") o.grid = std::atoi(next());
         else if (a == "--terrain-tex") o.terrainTex = std::atoi(next());
         else if (a == "--vita") {   // WoWVita: packs for the Vita only - DXT textures at WoW's own sizes, finer meshes
@@ -282,7 +282,7 @@ int main(int argc, char** argv) {
         else if (a == "--skybox") skyboxMode = true;
         else if (a == "--extras") extrasMode = true;
         else if (a == "--update-creatures") updateCreaturesMode = true;
-        else if (a == "--from-revision") fromRevision = (uint32_t)std::atoi(next());
+        else if (a == "--from-revision") { const long v = std::atol(next()); if (v < 0 || v > 100000) { std::fprintf(stderr, "--from-revision must be between 0 and 100000\n"); return 1; } fromRevision = (uint32_t)v; }
         else if (a == "--explain-spell") {   // 5.35f: comma list of Spell.dbc ids
             for (const char* q = next(); *q;) {
                 char* e = nullptr;
@@ -393,6 +393,7 @@ int main(int argc, char** argv) {
     if (spellFxMode) {   // stage 5.33: a pack with the spell effects only (tests; --all puts them into the pool)
         if (o.synthetic) { std::fputs("--spell-fx needs --data\n", stderr); return 1; }
         PackWriter pack;
+        pack.setInfo(worldInfo);
         ConvStats st;
         if (!convertSpellEffects(o, data, pack, st)) return 4;
         if (!pack.write(o.out)) { std::fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 3; }
@@ -403,6 +404,7 @@ int main(int argc, char** argv) {
     if (skyboxMode) {   // 6.61: a pack with the sky models only (tests; --all puts them into the pool)
         if (o.synthetic) { std::fputs("--skybox needs --data\n", stderr); return 1; }
         PackWriter pack;
+        pack.setInfo(worldInfo);
         ConvStats st;
         if (!convertSkyboxes(o, data, pack, st)) return 4;
         if (!pack.write(o.out)) { std::fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 3; }
@@ -466,7 +468,8 @@ int main(int argc, char** argv) {
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
-        return spells || facts ? 0 : 4;
+        if (!spells || !facts) std::fprintf(stderr, "--texts-only: some text files failed to write; do not copy this set\n");
+        return spells && facts ? 0 : 4;
     }
     if (o.dungeons) {   // stage 5.24: one pack per instance map, same texture/creature options as the world run
         if (o.synthetic) { std::fputs("--dungeons needs --data\n", stderr); return 1; }

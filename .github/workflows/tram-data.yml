@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch pinned vMaNGOS world database
         run: |
-          curl -fL --retry 3 https://github.com/vmangos/core/releases/download/db_latest/db-89a0aef.zip -o /tmp/db.zip
+          curl -fL --retry 3 https://github.com/vmangos/core/releases/download/db_latest/db-a69907e.zip -o /tmp/db.zip
           unzip -l /tmp/db.zip
           mkdir -p /tmp/db
           unzip -q /tmp/db.zip -d /tmp/db

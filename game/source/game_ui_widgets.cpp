@@ -476,7 +476,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     dirty_ = false;
     lastChat_ = g.chatCount;
     lastDrawMs_ = in.nowMs;
-    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
+    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; windowEnlarged_ = in.cfg->enlargedWindows; }
     barsView_ = in.bars;
     list_.clear();
     buttons_.clear();

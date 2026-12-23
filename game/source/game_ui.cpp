@@ -1100,7 +1100,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     Output out;
     const w3n::Life life = g.life();
     out.blockMove = life == w3n::Life::Dead;
-    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; }
+    if (in.cfg) { ui::setLanguage(in.cfg->lang); bigText_ = in.cfg->bigText; windowEnlarged_ = in.cfg->enlargedWindows; }
     barsView_ = in.bars;
     craftTick(g, in);   // 6.38: Create All
     if (g.wardrobe.revision != wardrobeSeen_) {
@@ -1347,7 +1347,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::Enlarge:
             // One switch controls the large layout for every hotbar page and its submenus.
+            // #184: it is a saved preference (pad.txt 'bigwindows'), not session state, so it
+            // survives logout to character select, re-entering the world, and restarts.
             windowEnlarged_ = !windowEnlarged_;
+            if (in.cfg) { in.cfg->enlargedWindows = windowEnlarged_; out.configChanged = true; }
             break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
@@ -1588,18 +1591,18 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::TalentWipe: g.acceptTalentWipe(now); break;
         case Act::LogBack: logView_ = 0; page_ = 0; break;
         case Act::LogReputation: logView_ = 2; page_ = 0; break;
-        case Act::TrackQuest: {
+        case Act::TrackQuest: {   // Track/Untrack: tracker membership only (#185)
             std::vector<w3n::QuestLogEntry> log = g.questLog();
             if (logSel_ >= 0 && logSel_ < (int)log.size()) {
-                const uint32_t id = log[logSel_].id;
-                // Compass button sets the single quest the compass follows; also keep the multi-quest watch for map/minimap.
-                if (compassQuest_ == id) compassQuest_ = 0;
-                else compassQuest_ = id;
-                if (!watch_.tracked(id)) {
-                    if (!watch_.toggle(id))
-                        hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
-                }
+                if (!questwatch::toggleTracked(watch_, log[logSel_].id))
+                    hint(tr("Only 5 quests can be followed.", "Следить можно за 5 заданиями."), now);
             }
+            break;
+        }
+        case Act::CompassQuest: {   // compass button: the single compass target only, separate from tracking
+            std::vector<w3n::QuestLogEntry> log = g.questLog();
+            if (logSel_ >= 0 && logSel_ < (int)log.size())
+                questwatch::toggleCompass(compassQuest_, log[logSel_].id);
             break;
         }
         case Act::LogAbandon: {

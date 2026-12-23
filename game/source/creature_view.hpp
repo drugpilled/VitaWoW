@@ -120,6 +120,8 @@ private:
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)
     uint32_t lastSwing_ = 0, lastHit_ = 0, lastEmote_ = 0, lastCastGo_ = 0;
     int jumpLoop_ = -1;            // issue #50: the variation of the air loop picked at the take-off (-1: the first)
+    uint32_t airborneStartMs_ = 0; // #189: when this airborne stretch began (a jump's descent is not a far fall)
+    bool jumpStarted_ = false;     // #189: this airborne stretch began as a jump (JumpStart played)
     uint32_t rng_ = 0x2545F491u;   // (the variations' dice)
 public:
     float roll();                  // 0..1 (xorshift); seedRoll for tests
@@ -158,9 +160,12 @@ public:
     std::vector<BowPull> takeBowPulls() { std::vector<BowPull> p; p.swap(bowPulls_); return p; }
     int tracked() const { return (int)units_.size(); }
     int ready() const { return ready_; }
-    // Where a mount's rider sits (world space) at this pose; false without a seat.
+    // Where a mount's rider sits (world space) at this pose; false without a seat. When rot is
+    // given it receives the rider's model->world rotation (row-major): the seat bone's own
+    // rotation under the unit yaw, as the real client parents the rider frame to the seat bone
+    // (#189: position-only seating left the rider upright while the saddle rolled under them).
     static bool seatPosition(const uint8_t* mountBlob, int seq, float timeMs, bool loop, const float pos[3], float yaw,
-                             float scale, float out[3]);
+                             float scale, float out[3], float rot[9] = nullptr);
 
 private:
     static constexpr int kWornSlots = 6;   // + the quiver / ammo pouch (#148)
@@ -192,8 +197,10 @@ private:
     void noteUnit(const CreatureSeen& c);
     void notePlay(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, bool riding);   // 6.43c: what a model plays (log)
     void noteIdleLarge(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, const W3dDisplay& disp);
+    void noteMountSeat(const CreatureSeen& c, const uint8_t* mountBlob, const AnimChoice& ma, float scale);   // #189
     std::set<uint32_t> notedPlay_;
     std::set<uint64_t> notedIdleLarge_;   // (display, seq) already logged
+    std::set<uint64_t> notedMountSeat_;   // #189: (mount display, seq) already logged
     std::unordered_set<uint32_t> notedDisplays_;
     uint32_t frame_ = 0;
     int ready_ = 0;

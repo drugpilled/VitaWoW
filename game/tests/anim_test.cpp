@@ -320,7 +320,8 @@ static void stateMachine() {
     CHECK(k.id(c) == W3D_ANIM_JUMP_START, "jump start");
     CHECK(k.id(c, 1100) == W3D_ANIM_JUMP, "in the air");
     c.moveFlags = 0x4000;
-    CHECK(k.id(c) == W3D_ANIM_FALL, "falling far");
+    CHECK(k.id(c) == W3D_ANIM_JUMP, "descent of a jump stays Jump (#189)");
+    CHECK(k.id(c, 1100) == W3D_ANIM_FALL, "still airborne long after take-off: falling far");
     c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing");
     CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "landed");
@@ -390,6 +391,29 @@ static void stateMachine() {
         CHECK(w3d_seq_animated(m.data(), 0), "a keyed channel over several frames: animated");
     }
 
+    // #189: a jump's descent is not a far fall. The mover sets FallingFar at the apex; the
+    // animator must stay in Jump (not hard-cut to Fall, whose seat offset pops the rider back),
+    // and landing while moving still plays JumpEnd before Run.
+    {
+        Clock j{UnitAnimator(), hum.data()};
+        CreatureSeen u;
+        u.speed = 14; u.moveFlags = 0x1;
+        CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mounted run");
+        u.moveFlags = 0x1 | 0x2000;
+        CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 moving jump goes straight to Jump (no JumpStart)");
+        CHECK(j.id(u, 1100) == W3D_ANIM_JUMP, "#189 jump loop");
+        u.moveFlags = 0x1 | 0x2000 | 0x4000;   // descent: FallingFar set by the mover
+        CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 descent stays Jump, not Fall");
+        u.moveFlags = 0x1;                      // landed, still moving
+        CHECK(j.id(u) == W3D_ANIM_JUMP_END, "#189 landing while moving plays JumpEnd");
+        CHECK(j.id(u, 1100) == W3D_ANIM_RUN, "#189 then Run");
+        // a genuine far fall (no jump start, FallingFar from the outset) still plays Fall
+        Clock f{UnitAnimator(), hum.data()};
+        CreatureSeen v;
+        v.speed = 7; v.moveFlags = 0x1 | 0x4000;
+        CHECK(f.id(v) == W3D_ANIM_FALL, "#189 far fall plays Fall");
+    }
+
     // the mount seat: bone at rest, scaled 2x, turned 90 degrees
     std::vector<uint8_t> horse = makeModel({0, 4, 5}, true);
     float pos[3] = {100, 200, 10}, seat[3];
@@ -397,6 +421,12 @@ static void stateMachine() {
     CHECK(std::fabs(seat[0] - 100) < 1e-3f && std::fabs(seat[1] - 200.4f) < 1e-3f && std::fabs(seat[2] - 13) < 1e-3f,
           "seat at %.2f %.2f %.2f", seat[0], seat[1], seat[2]);
     CHECK(!CreatureView::seatPosition(wolf.data(), 0, 0, true, pos, 0, 1, seat), "no seat on a wolf");
+    // #189: the rider inherits the seat bone's rotation under the unit yaw (identity bone here,
+    // so the rotation is the yaw alone: turned 90 degrees, model +x faces world +y)
+    float rot[9];
+    CHECK(CreatureView::seatPosition(horse.data(), 0, 0, true, pos, 1.5707963f, 2.0f, seat, rot), "seat rot");
+    CHECK(std::fabs(rot[0]) < 1e-3f && std::fabs(rot[3] - 1.0f) < 1e-3f && std::fabs(rot[8] - 1.0f) < 1e-3f,
+          "seat rot is yaw for an identity seat bone (%.2f %.2f %.2f)", rot[0], rot[3], rot[8]);
 }
 
 // ------------------------------------------------------------------ the session's side

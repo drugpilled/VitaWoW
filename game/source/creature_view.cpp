@@ -342,13 +342,26 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             lastCasting_ = c.casting;
         }
         // issue #50: each of the jump's animations plays one of its variations, by the chance it has (a night elf's somersault)
+        // #189: track how this airborne stretch began. The mover sets FallingFar the moment a jump
+        // starts descending (for fall damage), so the flag alone cannot tell a jump's descent from a
+        // far fall - switching to Fall at the apex hard-cut the mount's pose and the seat (and rider
+        // with it) popped to Fall's seat offset, reading as the character reappearing further back.
+        if (airborne && !wasAirborne_) {
+            airborneStartMs_ = nowMs;
+            jumpStarted_ = (c.moveFlags & kJumping) != 0 && !(c.moveFlags & kFallingFar);
+        }
         if (airborne && !wasAirborne_ && !riding) {
-            int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
+            // #189 parity (WoWee/benilla): a moving jump goes straight to the Jump loop; JumpStart
+            // is the standing take-off. Playing it at run speed hard-cut the seat offset twice.
+            int s = moving ? -1 : w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
             jumpLoop_ = w3d_pick_variant(blob, w3d_find_seq(blob, W3D_ANIM_JUMP), roll());
-        } else if (!airborne && wasAirborne_ && !moving && !riding && !c.swimming) {
+        } else if (!airborne && wasAirborne_ && !riding && !c.swimming) {
+            // #189: landing plays JumpEnd even while moving (a mounted landing especially: skipping
+            // it hard-cut Fall/Jump straight to Run and the seat popped to Run's offset at once).
             int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+            jumpStarted_ = false;
         }
         // 6.64: smoothing under ping. An event is latched until it can play (the unit stands still, nothing of equal rank is
         // mid-swing) for up to kLatchMs, and starts as far in as it has aged (up to kCatchUpMs), so that a late packet
@@ -458,12 +471,20 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = oneSeq_;
         a.loop = false;
     } else if (airborne) {
-        s = (c.moveFlags & kFallingFar) ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
-        if (!(c.moveFlags & kFallingFar) && jumpLoop_ >= 0 && (uint32_t)jumpLoop_ < w3d_creature(blob)->seqCount) {   // (the take-off's pick)
+        // #189: a jump's descent (FallingFar set at the apex, airborne briefly, JumpStart played)
+        // stays in the Jump loop; Fall is for a genuinely far fall.
+        const bool farFall = (c.moveFlags & kFallingFar) &&
+                             !(jumpStarted_ && nowMs - airborneStartMs_ < 1500);
+        s = farFall ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
+        if (!farFall && jumpLoop_ >= 0 && (uint32_t)jumpLoop_ < w3d_creature(blob)->seqCount) {   // (the take-off's pick)
             const W3dAnimSeq* js = seqAt(blob, jumpLoop_);
             if (js && (js->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) s = jumpLoop_;
         }
         if (s < 0) s = moving ? moveSeq(blob, c, &a.rate) : idleSeq(blob, c);
+        // #189: Jump is an arc, not a loop - clamp at its end mid-air instead of repeating its
+        // root translation (each repeat snapped the seat, and rider, back). Fall loops.
+        if (const W3dAnimSeq* asq = seqAt(blob, s))
+            if ((asq->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) a.loop = false;
     } else if (moving) {
         s = moveSeq(blob, c, &a.rate);
     } else {
@@ -647,7 +668,7 @@ void updateWorn(UnitWorn& w, const CreatureSeen& c, int slot) {
 
 // ------------------------------------------------------------------ CreatureView
 bool CreatureView::seatPosition(const uint8_t* blob, int seq, float timeMs, bool loop, const float pos[3], float yaw,
-                                float scale, float out[3]) {
+                                float scale, float out[3], float rot[9]) {
     const W3dCreatureHeader* h = w3d_creature(blob);
     if (h->seatBone < 0 || (uint32_t)h->seatBone >= h->boneCount) return false;
     static std::vector<W3dMat34> pose;
@@ -660,6 +681,25 @@ bool CreatureView::seatPosition(const uint8_t* blob, int seq, float timeMs, bool
     out[0] = pos[0] + p[0] * cy - p[1] * sy;
     out[1] = pos[1] + p[0] * sy + p[1] * cy;
     out[2] = pos[2] + p[2];
+    if (rot) {
+        // #189: the rider inherits the seat bone's rotation (columns normalised: the bone
+        // matrix carries scale, the rider keeps its own), under the unit yaw. Without this the
+        // seat point rolls/pitches with the gallop and jump while the rider stays upright,
+        // translating across the saddle - the reported sway along the mount's side.
+        float n[3];
+        for (int c = 0; c < 3; ++c) {
+            n[c] = sqrtf(M[c] * M[c] + M[4 + c] * M[4 + c] + M[8 + c] * M[8 + c]);
+            if (n[c] < 1e-6f) n[c] = 1.0f;
+        }
+        float b[9];
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) b[r * 3 + c] = M[r * 4 + c] / n[c];
+        for (int c = 0; c < 3; ++c) {
+            rot[c]     = cy * b[c] - sy * b[3 + c];
+            rot[3 + c] = sy * b[c] + cy * b[3 + c];
+            rot[6 + c] = b[6 + c];
+        }
+    }
     return true;
 }
 
@@ -729,6 +769,41 @@ void CreatureView::notePlay(const CreatureSeen& c, const uint8_t* blob, const An
 // grounding only ever overwrites Z), how far grounding moved it from the server's Z, and how many
 // bones ignore part of their parent. Gated to height > 4 yd at speed <= 0.1 and logged once per
 // (display, seq), so the cost is a few flops for stationary units and nothing after the first line.
+// #189: one line per (mount display, sequence) with everything that decides where the rider sits:
+// the seat bone and its bind offset, and how far the seat point travels over the whole sequence
+// (fore/aft, side-to-side, up/down, in yards at draw scale). A seat that travels far sideways in
+// Run, or sits far back in Jump/Fall versus Run, is the sway / jump-back offset measured, not guessed.
+void CreatureView::noteMountSeat(const CreatureSeen& c, const uint8_t* mountBlob, const AnimChoice& ma, float scale) {
+    if (ma.seq < 0 || notedMountSeat_.size() >= 128 ||
+        !notedMountSeat_.insert(((uint64_t)c.mountDisplay << 32) | (uint32_t)ma.seq).second)
+        return;
+    const W3dCreatureHeader* h = w3d_creature(mountBlob);
+    const W3dAnimSeq* sq = seqAt(mountBlob, ma.seq);
+    float lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
+    bool have = false;
+    if (sq && sq->durationMs) {
+        const float pos[3] = {0, 0, 0};
+        for (int k = 0; k <= 16; ++k) {
+            float seat[3];
+            if (!seatPosition(mountBlob, ma.seq, (float)sq->durationMs * (float)k / 16.0f, true, pos, 0.0f, scale, seat)) break;
+            for (int j = 0; j < 3; ++j) {
+                if (!have || seat[j] < lo[j]) lo[j] = seat[j];
+                if (!have || seat[j] > hi[j]) hi[j] = seat[j];
+            }
+            have = true;
+        }
+    }
+    char buf[320];
+    snprintf(buf, sizeof buf,
+             "MOUNT SEAT mount display %lu rider display %lu: anim %d seq %d dur %lu ms seatBone %d seat (%.2f,%.2f,%.2f) "
+             "seat travel fore/aft %.2f side %.2f up/down %.2f yd, seat x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f",
+             (unsigned long)c.mountDisplay, (unsigned long)c.displayId, sq ? (int)sq->animId : -1, ma.seq,
+             sq ? (unsigned long)sq->durationMs : 0ul, (int)h->seatBone, h->seat[0], h->seat[1], h->seat[2],
+             have ? hi[0] - lo[0] : 0.0f, have ? hi[1] - lo[1] : 0.0f, have ? hi[2] - lo[2] : 0.0f,
+             lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]);
+    if (diag_.size() < 400) diag_.push_back(buf);
+}
+
 void CreatureView::noteIdleLarge(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, const W3dDisplay& disp) {
     if (c.isGo || c.dead || c.speed > 0.1f || a.seq < 0) return;
     const W3dCreatureHeader* h = w3d_creature(blob);
@@ -888,13 +963,29 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         if (u.mount && u.mount->ready() && !c.dead) {
             const uint8_t* mb = u.mount->model->blob;
             CreatureSeen mc = c;
+            // #189: the mount is not the rider. Clear everything that describes the rider's own
+            // state, or the mount inherits it: stunned/looting/ranged stance made it play Stun,
+            // kneel, or try LoadBow at idle; swimming suppressed its jump; flying (taxi) overrode
+            // takeoff/landing. What remains is locomotion: speed, moveFlags, dead.
             mc.inCombat = false;
             mc.casting = 0;
             mc.standState = 0;
             mc.loopAnim = 0;
             mc.swingMs = mc.hitMs = mc.castGoMs = mc.emoteMs = 0;
+            mc.emoteAnim = 0;
+            mc.stunned = false;
+            mc.looting = false;
+            mc.swimming = false;
+            mc.flying = false;
+            mc.rangedStance = CastLook::Spell;
+            mc.aiming = false;
+            mc.aimCastMs = 0;
+            mc.weapon = CreatureWeapon::Unarmed;
+            mc.hitReact = 0;
             AnimChoice ma = u.mountAnim.update(mb, mc, false, nowMs);
             CreatureInstance mi = ci;
+            mi.mountedPair = true;   // #189: seat was computed at this exact pose; render must not share/memoize it
+            ci.mountedPair = true;
             mi.disp = u.mount;
             mi.guid = 0;
             mi.seq = ma.seq;
@@ -902,10 +993,14 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             mi.loop = ma.loop;
             const float ms = w3d_unit_draw_scale(c.scale, &u.mount->d);
             float seat[3];
-            if (seatPosition(mb, ma.seq, mi.timeMs, ma.loop, c.pos, c.yaw, ms, seat)) {
+            float seatRot[9];
+            if (seatPosition(mb, ma.seq, mi.timeMs, ma.loop, c.pos, c.yaw, ms, seat, seatRot)) {
                 ci.pos[0] = seat[0]; ci.pos[1] = seat[1]; ci.pos[2] = seat[2];
+                ci.tilted = true;   // #189: rider frame parented to the seat bone, as the real client
+                for (int k = 0; k < 9; ++k) ci.rot[k] = seatRot[k];
                 riding = true;
             }
+            noteMountSeat(c, mb, ma, ms);
             out.push_back(mi);
         }
         AnimChoice a = u.anim.update(blob, c, riding, nowMs);

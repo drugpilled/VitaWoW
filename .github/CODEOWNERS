@@ -1,0 +1,25 @@
+# CODEOWNERS — template, not active yet.
+#
+# Every line below is a comment, so this file currently requests no reviews.
+# To turn it on, the maintainer replaces each placeholder with a real GitHub
+# username (e.g. @someuser) and removes the leading "# " from that line.
+# Owners must have write access to the repository, or GitHub ignores the line
+# (Settings -> Code owners shows any errors). Do not commit placeholder names
+# uncommented: GitHub would try to request reviews from users who do not exist.
+#
+# Classic / offline (maintainer):
+# /net/offline/          @CLASSIC-OWNER
+# /data/                 @CLASSIC-OWNER
+#
+# Wrath (Wrath developer — paths to confirm as that code lands; there is no
+# wrath-only directory yet, Wrath behaviour hangs off common/game_version.h):
+# /common/game_version.h @WRATH-OWNER @CLASSIC-OWNER
+# /docs/WRATH_MERGE.md   @WRATH-OWNER @CLASSIC-OWNER
+# /docs/GAME_VERSIONS.md @WRATH-OWNER @CLASSIC-OWNER
+#
+# Shared code both versions run (both owners review):
+# /common/               @CLASSIC-OWNER @WRATH-OWNER
+# /game/source/          @CLASSIC-OWNER @WRATH-OWNER
+# /net/                  @CLASSIC-OWNER @WRATH-OWNER
+# /converter/src/        @CLASSIC-OWNER @WRATH-OWNER
+# /.github/              @CLASSIC-OWNER @WRATH-OWNER

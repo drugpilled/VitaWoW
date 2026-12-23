@@ -2,6 +2,26 @@ name: Feature request
 description: An idea or something you would like to have
 labels: ["enhancement"]
 body:
+  - type: dropdown
+    id: game_version
+    attributes:
+      label: Game version
+      description: Which version is this idea for?
+      options:
+        - Classic (1.12.1)
+        - Wrath of the Lich King (3.3.5a)
+        - Both versions
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Online or offline?
+      options:
+        - Online
+        - Offline (single-player world)
+        - Both / not applicable
   - type: textarea
     id: idea
     attributes:

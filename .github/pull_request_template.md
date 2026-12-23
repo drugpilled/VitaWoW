@@ -1,6 +1,32 @@
 <!-- Release rules (CLAUDE.md / AGENTS.md / CONTRIBUTING.md). CI ("Release rules") fails the PR if these are missing. -->
 
+## Target branch
+
+<!-- Pick the base branch when you open the PR (GitHub lets you change it at the top):
+     - Classic / offline work -> main
+     - Wrath work -> wrath-merge (the test branch; it merges to main when both versions pass)
+     - Shared code both versions use -> wrath-merge if it exists for the Wrath merge, otherwise main;
+       say so below. See docs/WRATH_MERGE.md. -->
+
+- [ ] This PR targets the right branch (classic -> `main`, Wrath -> `wrath-merge`)
+
+## Game version
+
+- [ ] Classic (1.12.1)
+- [ ] Wrath of the Lich King (3.3.5a)
+- [ ] Both / shared code
+
+<!-- Shared code only: a change both versions run must be checked with both data sets.
+     Tick what you actually booted; say plainly what you could not test. -->
+
+- [ ] Shared code: booted classic data (online and offline) after this change
+- [ ] Shared code: booted Wrath data after this change
+- [ ] Not shared code, or a version above could not be tested (say which, and why, below)
+
 ## What changed
+
+<!-- Plainly: what changed, what is deliberately left out, what is unverified,
+     and what to check on device. -->
 
 ## Release rules (mandatory)
 

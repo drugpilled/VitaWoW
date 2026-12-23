@@ -8,6 +8,29 @@ everything you need to open those pull requests. The design behind it is in
 [AGENTS.md](../AGENTS.md) / [CONTRIBUTING.md](../CONTRIBUTING.md). If anything here
 contradicts those, those win — and tell us, so this page gets fixed.
 
+## Getting set up
+
+1. **Fork this repo** on GitHub and clone your fork. You do not need write access to
+   submit work; if you are invited as a collaborator later, the flow stays the same
+   except you can also assign and label issues.
+2. **Branch from `wrath-merge`** for every piece of Wrath work (one system or one
+   shared change per branch), push to your fork, and open the PR targeting
+   `wrath-merge` — not `main`. The PR template walks you through the version and
+   reconvert questions; CONTRIBUTING.md has the general contributor flow.
+3. **Labels:** `version: wrath` is yours, `version: classic` is the classic side,
+   `area: protocol` for packet work, `needs: device test` when a fix needs a real
+   Vita, `needs: reconvert check` when converter output changed and someone must
+   reconvert to confirm. Apply them to your PRs and to issues you triage.
+4. **Bug reports:** the report form asks for game version, online/offline, data
+   revision and folder layout, so Wrath reports should be recognisable at a glance.
+   Claim one by commenting (assign yourself if you are a collaborator) before digging,
+   label it `version: wrath`, and close it by linking the fixing PR — saying whether
+   players need a reconvert or just a new VPK. A classic report that lands on you gets
+   handed over with a comment, not closed.
+5. **CI** runs on every PR, including the Release rules check (changelog exactly five,
+   reconvert lines). Fix failures on your branch; if a check fails on code you did not
+   touch, show it failing on `wrath-merge` too and say so in the PR.
+
 ## The test branch: `wrath-merge`
 
 Integration happens on a long-lived test branch first, not on `main`:
@@ -94,6 +117,35 @@ change breaks all four systems at once. **Shared-code changes land as their own 
 before the system that needs them, with their own tests** — never folded into a system
 PR. Classic and offline must behave exactly as before after a shared change; if a shared
 change needs a version branch, branch on the profile, not on a global flag.
+
+## Login, character creation, and your converter
+
+Three more places where 3.3.5a is not just classic with a different build number.
+None of these is built yet; each lands as its own PR on `wrath-merge`, like the
+protocol systems.
+
+- **Auth and login.** Route on the profile's `clientBuild` (5875 / 12340), but expect
+  more than the number to differ: realm-list and session handling are not identical
+  between the versions. Say in the PR where your login flow first diverges from
+  classic's, and keep the classic path behaviour-identical when classic data is
+  running. Offline is hidden/disabled under Wrath, never entered and failed inside.
+- **Character creation.** The classic creation screen will happily offer options Wrath
+  does not have, and cannot offer ones it does (Death Knights, the newer races/classes,
+  different creation data). Gate creation options on the profile; do not special-case
+  them in shared UI code. Character list and creation packets are per-version, like
+  `login.cfg` already is.
+- **Converter input.** Wrath game data comes with a patch chain classic does not have
+  (base archives plus patch and locale archives, later ones winning). Your converter
+  paths must read the chain in the right order, stamp every output `wrath`, and spit
+  out the drop-in `wrath/` folder. If a file exists in both a base and a patch archive,
+  the patch copy is the one players see — converting the base copy ships stale data
+  that looks like a client bug.
+
+One cross-cutting warning, from GAME_VERSIONS.md: map, display, spell and item ids
+overlap between versions with different meanings. Any cache or table keyed by id alone
+must key on the version too, or be flushed on version change. Today the version is
+chosen once at startup, which keeps this simple; do not add a cache that assumes it
+stays that way without saying so.
 
 ## What not to touch
 

@@ -32,3 +32,58 @@ One VPK runs either classic (1.12.1) or Wrath (3.3.5a) data — see
 [docs/WRATH_MERGE.md](docs/WRATH_MERGE.md) for how Wrath work lands: pull requests target
 the `wrath-merge` test branch first, one system or one shared change at a time, and the
 branch merges to `main` only when both versions pass.
+
+## Contributing as a fork / outside contributor
+
+You do not need write access to help. The flow is the usual fork flow:
+
+1. **Fork** this repository on GitHub, then clone your fork.
+2. **Branch from the right base:** classic/offline work branches from `main`; Wrath work
+   branches from `wrath-merge` (the test branch). Keep one system or one shared change
+   per branch — small PRs get reviewed, giant ones stall.
+3. **Push to your fork and open a pull request** back here, targeting that same base
+   (`main` for classic, `wrath-merge` for Wrath). The PR template asks which version
+   the change is for and, for shared code, whether both versions were booted — answer
+   plainly, including what you could not test.
+4. **CI runs on your PR.** The Release rules check enforces the changelog/reconvert
+   rules above; the other workflows build and test. Fix failures on your PR branch and
+   push again — never weaken a check to get green. If a check fails on code you did not
+   touch, say so in the PR and show it failing on the base branch too.
+5. **Review:** the maintainer merges. If your branch conflicts after something else
+   merges, merge the base branch into your branch and resolve there — same PR, never a
+   recreated one. (The changelog holds exactly five entries, so parallel PRs conflict
+   there by design; keep your entry newest and keep merged entries.)
+
+If you are invited as a collaborator, the same flow applies, except you may push
+branches here directly and assign/label issues (below). Branch protection still applies:
+nobody merges red CI.
+
+## Labels
+
+| Label | Means |
+|---|---|
+| `version: classic` | Classic 1.12.1 (online or offline) |
+| `version: wrath` | Wrath of the Lich King 3.3.5a |
+| `area: protocol` | Network packets / server protocol (per-version differences live here) |
+| `needs: device test` | Code is in; someone must verify it on a real Vita |
+| `needs: reconvert check` | Converter output changed; someone must reconvert and confirm |
+| `no-player-impact` | PR opt-out: changelog rule does not apply (see above) |
+| `no-reconvert` | PR opt-out: converter touched, output unchanged (see above) |
+
+Bug and feature forms ask for the game version up front; whoever triages applies the
+matching `version:` label so reports reach the right person.
+
+## Responding to bug reports
+
+- **Claim before you dig:** comment on the issue that you are looking at it (and assign
+  yourself if you are a collaborator), so two people do not chase the same report.
+- **Label the version** (`version: classic` / `version: wrath`) from the report form,
+  plus `area: protocol` when it smells like packets, and `needs: device test` /
+  `needs: reconvert check` when verification needs hardware or a reconvert.
+- **Ask for the missing piece, not everything:** version, online vs offline, data
+  revision, folder layout, and the log files named in the form are what usually pin a
+  bug down. If the reporter is on the other game version, hand it over with a comment
+  rather than closing it.
+- **Close with the fix:** link the PR that fixes it (`Fixes #NNN` in the PR), and say
+  whether players need a reconvert or just a new VPK. If it cannot be reproduced, say
+  what was tried and what detail would pin it down instead of guessing.

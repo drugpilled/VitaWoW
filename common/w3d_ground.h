@@ -103,34 +103,110 @@ static inline int w3d_ground_height(const uint8_t* blob, float x, float y, float
     return 1;
 }
 
-// ---------------------------------------------------------------- slope limit (stage 6.18c)
-// The retail client does not let a walker climb ground steeper than 50 degrees (W3D_WALK_MIN_NZ, w3d_collision.h). A move that
-// ends on a steeper triangle of the terrain and goes uphill in it loses its uphill part: the walker slides along the slope
-// (the contour), never up it. Downhill and sideways are free (nobody gets stuck on a slope they stand on). Only the terrain
-// counts: feet more than 'step' above the ground there are on a floor or in the air, and the move is left alone.
-// gFrom / gTo = the GRND blobs of the tiles at the start and the end of the move (either may be null: no limit then).
+// ---------------------------------------------------------------- slope limit + terrain contact (stage 6.18c)
+// The retail client does not let a walker climb ground steeper than 50 degrees (W3D_WALK_MIN_NZ, w3d_collision.h). A move
+// uphill into steeper terrain loses its uphill part: the walker slides along the slope (the contour), never up it.
+// Downhill and sideways are free (nobody gets stuck on a slope they stand on).
+//
+// Hill clipping (2026-12-22): the old check looked only at the destination triangle, and production only called it when
+// the feet were within 0.25 yd of the source terrain - so it was off for most of a jump, and off again once the feet
+// had sunk into the hill. Jumping (or a fast/hitch frame) into an incline therefore entered the terrain, after which
+// support queries exclude the surface overhead and the walker kept going straight through. The check now samples the
+// whole chord (<=0.35 yd spacing) and treats actual terrain contact selectively:
+//   * steep sample + uphill move + feet within 'step' above it: lose the uphill part (slide), as before;
+//   * any sample whose surface rises above the feet by more than the contact allowance: the body would enter the
+//     hill, so lose the uphill part too. Grounded allowance is step+1 (the walk-height snap accepts ground that far
+//     above the feet, so ordinary climbing is untouched); airborne allowance is a quantisation tolerance, because
+//     landing only crosses support from above - a surface already over the feet can never be landed on.
+// This is blocking from actual steep/penetrating contact only, never a floor-proof veto: walkable slopes, stairs,
+// downhill and contour moves are untouched, and a cave (feet well under the source terrain) is exempt - the slope
+// overhead is its roof. Building-floor interiors are exempted by the caller, which can see COLL.
+// 'step' is kStepHeight (1.5) grounded and a jump's height (2.4) airborne; step > 1.5 selects the airborne allowance.
+// gFrom / gTo = the GRND blobs of the tiles at the start and the end of the move (either may be null).
 // Returns 1 if the target was changed.
+static inline int w3d_ground_at_either(const uint8_t* gFrom, const uint8_t* gTo, float x, float y, W3dGroundHit* out) {
+    if (gTo && w3d_ground_at(gTo, x, y, out)) return 1;
+    if (gFrom && w3d_ground_at(gFrom, x, y, out)) return 1;
+    return 0;
+}
 static inline int w3d_slope_move(const uint8_t* gFrom, const uint8_t* gTo, float fromX, float fromY, float zFeet, float step,
                                  float* toX, float* toY) {
-    if (!gTo) return 0;
-    W3dGroundHit b;
-    if (!w3d_ground_at(gTo, *toX, *toY, &b) || b.hole) return 0;
-    if (b.nz >= W3D_WALK_MIN_NZ) return 0;   // walkable
-    if (zFeet > b.z + step) return 0;          // standing on a floor or in the air above it
+    if (!gTo && !gFrom) return 0;
+    if (!(step > 0.0f) || !isfinite(zFeet) || !isfinite(*toX) || !isfinite(*toY)) return 0;
     // 7.12: feet well under the terrain where the walker stands = in a cave, a crypt, a cellar under the hill: the slope above is
     // its roof, not ground to climb. The limit blocked walking into a cave (the hill rises the way in) like an invisible wall.
-    // (Measured at the start of the move: at its end a very steep slope is already high over the feet after one step.)
     W3dGroundHit a;
-    const int haveA = gFrom && w3d_ground_at(gFrom, fromX, fromY, &a) && !a.hole;
-    if (zFeet < (haveA ? a.z : b.z) - W3D_SLOPE_UNDER_DEPTH) return 0;
-    float dx = *toX - fromX, dy = *toY - fromY;
-    float gl = sqrtf(b.gx * b.gx + b.gy * b.gy);
-    if (gl < 1e-6f) return 0;
-    const float ux = b.gx / gl, uy = b.gy / gl;          // uphill, horizontal
-    const float up = dx * ux + dy * uy;
-    if (up <= 1e-5f) return 0;                           // downhill or along the contour
-    if (haveA && a.z >= b.z - 0.001f) return 0;   // (not actually rising)
-    *toX = fromX + dx - up * ux;
-    *toY = fromY + dy - up * uy;
-    return 1;
+    const int haveA = w3d_ground_at_either(gFrom, gTo, fromX, fromY, &a) && !a.hole;
+    if (haveA && zFeet < a.z - W3D_SLOPE_UNDER_DEPTH) return 0;
+    const int airborne = step > 1.5f;
+    const float contactAllowance = airborne ? 0.03f : step + 1.0f;
+    int changed = 0;
+    // Project, then re-sample the projected chord: sliding along a curved hill can meet a new face.
+    for (int iter = 0; iter < 3; ++iter) {
+        const float dx = *toX - fromX, dy = *toY - fromY;
+        const float length = sqrtf(dx * dx + dy * dy);
+        if (length < 1e-6f) break;
+        int count = (int)ceilf(length / 0.35f);
+        if (count < 1) count = 1;
+        if (count > 23) count = 23;
+        // Already over every surface on the chord (flying/jumping over a crest): steep faces below
+        // the feet are not contact. Without this, the airborne step allowance blocks clearing a ledge.
+        float maxSampleZ = -1e30f;
+        int endpointWalkable = 0;
+        for (int i = 1; i <= count; ++i) {
+            const float t = (float)i / (float)count;
+            W3dGroundHit b;
+            if (w3d_ground_at_either(gFrom, gTo, i == count ? *toX : fromX + dx * t,
+                                     i == count ? *toY : fromY + dy * t, &b) && !b.hole) {
+                if (b.z > maxSampleZ) maxSampleZ = b.z;
+                if (i == count) endpointWalkable = b.nz >= W3D_WALK_MIN_NZ;
+            }
+        }
+        // (Endpoint still steep = the slope continues up: a jump over it must not climb it.)
+        const int overCrest = endpointWalkable && maxSampleZ <= zFeet + 0.03f;
+        int projected = 0;
+        for (int i = 1; i <= count; ++i) {
+            const float t = (float)i / (float)count;
+            const float sx = i == count ? *toX : fromX + dx * t;
+            const float sy = i == count ? *toY : fromY + dy * t;
+            W3dGroundHit b;
+            if (!w3d_ground_at_either(gFrom, gTo, sx, sy, &b) || b.hole) continue;
+            const int steep = b.nz < W3D_WALK_MIN_NZ;
+            const int penetrating = b.z > zFeet + contactAllowance;
+            if (!penetrating && !(steep && !overCrest && zFeet <= b.z + step)) continue;
+            float gx = b.gx, gy = b.gy;
+            float gl = sqrtf(gx * gx + gy * gy);
+            if (gl < 1e-6f && penetrating) {
+                // Flat top of a ledge: estimate uphill from the height field around the contact.
+                W3dGroundHit px, mx, py, my;
+                const float e = 0.35f;
+                if (w3d_ground_at_either(gFrom, gTo, sx + e, sy, &px) && w3d_ground_at_either(gFrom, gTo, sx - e, sy, &mx) &&
+                    w3d_ground_at_either(gFrom, gTo, sx, sy + e, &py) && w3d_ground_at_either(gFrom, gTo, sx, sy - e, &my)) {
+                    gx = (px.z - mx.z) / (2.0f * e);
+                    gy = (py.z - my.z) / (2.0f * e);
+                    gl = sqrtf(gx * gx + gy * gy);
+                }
+            }
+            if (gl < 1e-6f) {
+                if (!penetrating) continue;
+                // No uphill direction anywhere: stop at the last clear sample rather than enter the hill.
+                const float clearT = (float)(i - 1) / (float)count;
+                *toX = fromX + dx * clearT;
+                *toY = fromY + dy * clearT;
+                changed = 1;
+                projected = 1;
+                break;
+            }
+            const float ux = gx / gl, uy = gy / gl;          // uphill, horizontal
+            const float up = dx * ux + dy * uy;
+            if (up <= 0.002f * length) continue;              // downhill or along the contour (quantisation noise)
+            *toX = fromX + dx - up * ux;
+            *toY = fromY + dy - up * uy;
+            changed = 1;
+            projected = 1;
+            break;
+        }
+        if (!projected) break;
+    }
+    return changed;
 }

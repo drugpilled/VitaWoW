@@ -30,9 +30,9 @@ import re
 import subprocess
 import sys
 
-PLAYER_FACING = ("game/source/", "net/", "common/", "converter/src/", "data/")
+PLAYER_FACING = ("game/source/", "net/", "common/", "converter/src/", "converter/gui/", "tools/windows/", "platform/", "data/")
 NOT_PLAYER_FACING = ("net/tests/",)
-CONVERTER_OUTPUT = ("converter/src/", "common/w3d_format.h")
+CONVERTER_OUTPUT = ("converter/src/", "common/w3d_format.h", "common/w3d_ui.h")
 CHANGELOG = "game/source/changelog.hpp"
 FORMAT = "common/w3d_format.h"
 
@@ -108,6 +108,11 @@ def main():
         _, rev0, rev1, min0, min1 = pair
         return None not in (rev0, rev1, min0, min1) and rev1 > rev0 and min1 > min0
     min_rose = [p for p in pairs if p[3] is not None and p[4] is not None and p[4] > p[3]]
+    for version, rev0, rev1, min0, min1 in pairs:
+        if None not in (rev0, rev1) and rev1 < rev0:
+            problems.append(f"{version} data revision went down ({rev0}->{rev1}); revisions never decrease")
+        if None not in (min0, min1) and min1 < min0:
+            problems.append(f"{version} minimum data revision went down ({min0}->{min1}); revisions never decrease")
     if touches(changed, CONVERTER_OUTPUT) and not any(pair_rose(p) for p in pairs) and "no-reconvert" not in labels:
         unexplained = [c for c, msg in commits_touching(CONVERTER_OUTPUT) if not re.search(r"^Reconvert: not needed", msg, re.M)]
         if unexplained:
@@ -139,9 +144,11 @@ def main():
                 if not m:
                     problems.append("'Reconvert scope: small' must name the update script: "
                                     "'Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)'")
-                elif subprocess.run(["git", "cat-file", "-e", f"{head}:{m.group(1)}"], capture_output=True).returncode:
-                    problems.append(f"the named update script {m.group(1)} is not in this pull request; ship it in the same PR")
-            elif not (scopes[0][1] or "").strip():
+                elif not re.fullmatch(r"tools/windows/update-[\w-]+-vita\.cmd", m.group(1)):
+                    problems.append(f"the named update script {m.group(1)} must match tools/windows/update-<thing>-vita.cmd")
+                elif m.group(1) not in changed:
+                    problems.append(f"the named update script {m.group(1)} is not changed in this pull request; ship it in the same PR")
+            elif not (scopes[0][1] or "").strip() or "<" in (scopes[0][1] or "") or "why" in (scopes[0][1] or "").lower().split():
                 problems.append("'Reconvert scope: full' must say why everything changes: 'Reconvert scope: full (<why>)'")
     # 5. one set of rules for every agent
     try:

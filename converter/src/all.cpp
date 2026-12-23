@@ -186,11 +186,11 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (!convertUi(uo, data, o.verbose)) ++problems;
     }
     {
-        exportSpellNames(data, folder + "spells.txt", o.verbose);
+        if (!exportSpellNames(data, folder + "spells.txt", o.verbose)) ++problems;
         exportEnchants(data, folder + "spells.txt", o.verbose);
         exportRandProps(data, folder + "spells.txt", o.verbose);
         exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose);
-        exportFactions(data, folder + "factions.txt", o.verbose);
+        if (!exportFactions(data, folder + "factions.txt", o.verbose)) ++problems;
         exportTalents(data, folder + "talents.txt", o.verbose);
         exportSkills(data, folder + "skills.txt", o.verbose);
         exportRecipes(data, folder + "recipes.txt", o.verbose);
@@ -200,8 +200,8 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose);
         exportSafeLocs(data, folder + "safelocs.txt", o.verbose);
         exportEmotes(data, folder + "emotes.txt", o.verbose);
-        exportSky(data, folder + "sky.txt", o.verbose);
-        exportGlueTexts(data, folder + "glue.txt", o.verbose);
+        if (!exportSky(data, folder + "sky.txt", o.verbose)) ++problems;
+        if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) ++problems;
     }
     // ---- 2. sound
     if (ao.sound) {
@@ -383,13 +383,16 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
         const size_t slash = base.find_last_of("/\\");
         if (slash != std::string::npos) base = base.substr(slash + 1);
-        if (base == versionFolder)
+        if (problems)
+            std::printf("  NOT done: %d problem(s) above; do not copy this output to the Vita\n", problems);
+        else if (base == versionFolder)
             std::printf("  done: copy the %s folder itself into ux0:data/wowvita/ on the Vita (one folder per game version; map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
                         folder.c_str());
         else
             std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
                         folder.c_str(), versionFolder);
     }
+    std::printf("  note: if the Vita folder already has commonu.w3dp or map*u.w3dp update overlays from a small update, delete them after copying: they are stale over a full reconvert\n");
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());

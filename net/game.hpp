@@ -806,6 +806,17 @@ public:
     // Everything the character carries: equipped (bag 255, slots 0..18), bags (19..22), backpack (23..38) and the
     // contents of each bag, in that order. From PLAYER_FIELD_INV_SLOT_HEAD and the item/container objects.
     std::vector<InvItem> inventory() const;
+    // WoWVita (#152 follow-up): temporary weapon enchantments worn now (shaman imbues, poisons, stones, oils,
+    // lures) for the HUD tiles beside the minimap, as the original draws them. Main hand, off hand, ranged, in
+    // that order; leftMs counts down locally between server/offline snapshots. iconSpell is the applying spell
+    // whose icon the tile uses (0 = none known, the HUD falls back to initials).
+    struct TempEnchantView {
+        uint8_t equipSlot = 0;   // 15 main hand, 16 off hand, 17 ranged
+        uint32_t enchantId = 0, itemEntry = 0, iconSpell = 0, charges = 0;
+        int32_t leftMs = 0, totalMs = 0;   // totalMs: longest time seen (the hourglass fill's full length)
+        std::string name;
+    };
+    std::vector<TempEnchantView> tempEnchants(uint32_t nowMs) const;
     uint32_t money() const;                            // PLAYER_FIELD_COINAGE (copper)
     uint32_t freeBagSlots() const;
     void useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced = nullptr);   // forced: the object a quest item goes on (6.75)   // CMSG_USE_ITEM on self, or on the selected unit / object when its spell needs a target
@@ -1347,6 +1358,10 @@ private:
     // 7.16: SMSG_ITEM_ENCHANT_TIME_UPDATE: when a temporary item enchant ends (the item field holds the value at apply time)
     struct ItemEnchantTimer { uint64_t item = 0; uint8_t slot = 0; uint32_t id = 0, endMs = 0; };
     std::vector<ItemEnchantTimer> itemEnchantTimers_;
+    // WoWVita: temp-enchant tile countdown anchors (item guid + enchant id -> end time): the item field is a
+    // snapshot at apply/login (offline resends only on change), so the tile counts down from first sight.
+    struct TempEnchantAnchor { uint32_t endMs = 0; int32_t snapshotMs = 0, totalMs = 0; };
+    mutable std::unordered_map<uint64_t, TempEnchantAnchor> tempEnchantEnd_;
     int32_t enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs) const;
     uint32_t reclaimAt_ = 0, corpseAskedMs_ = 0;
     Life lastLife_ = Life::Alive;

@@ -215,8 +215,15 @@ bool World::toggleCosmeticCompanion(Entity& owner, uint32_t entry, uint32_t dura
 }
 
 void World::despawnSummon(Entity& p, uint32_t nowMs) {
-    (void)nowMs;
     if (!p.used) return;
+    if (p.petKind == 3)   // (#152: a totem's area aura leaves the party with the totem, not at its own duration)
+        for (auto& kv : spellState_) {
+            Entity* e = entity(kv.first);
+            if (!e || e == &p) continue;
+            for (int i = kv.second.auraCount - 1; i >= 0; --i)
+                if (kv.second.auras[i].caster == p.guid && !kv.second.auras[i].passive)
+                    removeEngineAura(*e, i, false, nowMs);
+        }
     for (auto& per : totemsOf_) for (uint64_t& g : per) if (g == p.guid) g = 0;
     for (uint64_t& g : petOf_) if (g == p.guid) { g = 0; petDirty_ = true; }
     emit(SimEvent::Vanish, p.guid, 0, 0, 0);

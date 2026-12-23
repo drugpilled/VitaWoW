@@ -1138,6 +1138,26 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
             if (a.stacks > 1) l.textRight(x + 12, y + 4, std::to_string(a.stacks), hudRgba(255, 230, 40));
         }
+        // WoWVita (#152 follow-up): temporary weapon enchantments (imbues, poisons, stones, oils) as their own
+        // column between the aura tiles and the minimap, drawn exactly like the aura tiles above - same 12 px
+        // see-through icon with the solid part draining as the time runs out (the hourglass), no text. Purple
+        // border so they read apart from buffs.
+        const std::vector<w3n::GameSession::TempEnchantView> te = g.tempEnchants(now);
+        trackerBuffs = std::max(trackerBuffs, std::min<size_t>(te.size(), 3) * 2);
+        for (size_t i = 0; i < te.size() && i < 3; ++i) {
+            const int x = kHudW - (in.minimap ? 87 : 26), y = 4 + (int)i * 22;
+            ui::Image ic = te[i].iconSpell ? ui::assets().spellIcon(te[i].iconSpell) : ui::Image();
+            const float frac = te[i].leftMs > 0 && te[i].totalMs > 0
+                                   ? std::min(1.0f, (float)te[i].leftMs / (float)te[i].totalMs) : 1.0f;
+            if (ic.ok()) {
+                l.image(x, y, 12, 12, ic, 0x55FFFFFFu);   // see-through, as the aura tiles
+                if (frac > 0.0f) l.imagePart(x, y + 12 - (int)(12 * frac + 0.5f), 12, (int)(12 * frac + 0.5f), ic, 0, 1.0f - frac, 1, 1);   // solid, draining
+            } else {
+                l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 120));
+                l.textCentered(x + 6, y + 2, auraInitials(te[i].name), kWhite, false);
+            }
+            l.outline(x - 1, y - 1, 14, 14, hudRgba(160, 90, 255));
+        }
     }
     // UI stage 12: cooldowns of actions that are not on the crossbars shown now, under the player frame: icon, clock, time
     for (size_t i = 0; i < in.cooldowns.size() && i < 6; ++i) {

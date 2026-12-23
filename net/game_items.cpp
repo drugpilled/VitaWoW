@@ -347,6 +347,61 @@ int32_t GameSession::enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uin
     return fieldMs <= 0x7FFFFFFFu ? (int32_t)fieldMs : 0;
 }
 
+// WoWVita (#152 follow-up): the applying spell for a temporary enchant's HUD icon, by enchant name family
+// (SpellItemEnchantment names: "Rockbiter Weapon", "Instant Poison", ...). 0 = no spell icon known.
+static uint32_t tempEnchantIconSpell(const std::string& name) {
+    static const struct { const char* family; uint32_t spell; } kFamilies[] = {
+        {"Rockbiter", 8017}, {"Flametongue", 8024}, {"Frostbrand", 8033}, {"Windfury", 8232},
+        {"Instant Poison", 8680}, {"Deadly Poison", 2823}, {"Crippling Poison", 3408},
+        {"Mind-numbing Poison", 5761}, {"Wound Poison", 13218},
+    };
+    for (const auto& f : kFamilies)
+        if (name.rfind(f.family, 0) == 0) return f.spell;
+    return 0;
+}
+
+std::vector<GameSession::TempEnchantView> GameSession::tempEnchants(uint32_t nowMs) const {
+    std::vector<TempEnchantView> out;
+    for (const InvItem& it : inventory()) {
+        if (!it.equipped() || it.slot < 15 || it.slot > 17) continue;   // main hand, off hand, ranged
+        // The temporary slot is 1; some servers put a timed lure in slot 0, so a timed slot 0 counts too.
+        const ItemEnchantView* e = it.enchant[1].id ? &it.enchant[1]
+                                 : (it.enchant[0].id && it.enchant[0].leftMs > 0) ? &it.enchant[0] : nullptr;
+        if (!e) continue;
+        TempEnchantView v;
+        v.equipSlot = it.slot;
+        v.enchantId = e->id;
+        v.itemEntry = it.entry;
+        v.charges = e->charges;
+        v.name = spellNames.enchantName(e->id);
+        if (v.name.empty()) v.name = "Enchant " + std::to_string(e->id);
+        v.iconSpell = tempEnchantIconSpell(v.name);
+        // Count down locally: anchor the end time at first sight (or when a snapshot jumps, e.g. re-applied),
+        // since the item field is the value at apply/login and offline resends only on change. Online, the
+        // SMSG_ITEM_ENCHANT_TIME_UPDATE timer already makes leftMs true; the anchor then just agrees with it.
+        const uint64_t key = it.guid ^ ((uint64_t)e->id << 1) ^ it.slot;
+        int32_t left = e->leftMs;
+        if (left > 0) {
+            TempEnchantAnchor& a = tempEnchantEnd_[key];
+            const int32_t anchored = a.endMs > nowMs ? (int32_t)(a.endMs - nowMs) : 0;
+            if (a.snapshotMs == left && anchored > 0) {
+                left = anchored;   // unchanged snapshot (offline): count down from the anchor
+            } else {
+                // First sight, a re-apply (snapshot jumped up), or a live timer (online): trust the snapshot.
+                a.endMs = nowMs + (uint32_t)left;
+                a.snapshotMs = left;
+            }
+            if (left > a.totalMs) a.totalMs = left;
+            v.totalMs = a.totalMs;
+            if (left <= 0) continue;   // ran out; the field clears soon
+        }
+        v.leftMs = left;
+        out.push_back(v);
+    }
+    std::sort(out.begin(), out.end(), [](const TempEnchantView& a, const TempEnchantView& b) { return a.equipSlot < b.equipSlot; });
+    return out;
+}
+
 bool GameSession::refreshItem(InvItem& it) const {
     if (!it.guid) return false;
     for (const InvItem& cur : inventory())

@@ -373,6 +373,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_BANK")) return bankTests(data);
     if (getenv("ONLY_EXPORT")) goto exportt;
     if (getenv("ONLY_AURAS")) goto auras;
+    if (getenv("ONLY_SHAMAN152")) goto shaman152;
     if (getenv("ONLY_RIDING")) goto riding;
     if (getenv("ONLY_PROF") || getenv("ONLY_JOBS")) goto prof;
     if (getenv("ONLY_TRAVEL")) goto travel;   // (step 5 alone)
@@ -608,6 +609,62 @@ int main(int argc, char** argv) {
         h.run(2500);
         CHECK(h.heals > hb && p->hp > 10, "Lesser Heal heals (hp %d)", p->hp);
     }
+shaman152:
+    // ================= 3b. a shaman (#152: offline buffs beside the minimap)
+    {
+        remove("/tmp/w3d_offline_spells/sh.w3d");
+        Harness h;
+        h.party = false;
+        CharCreateInfo ci; ci.name = "Storm"; ci.race = 2; ci.cls = 7;
+        if (!h.start(data, "/tmp/w3d_offline_spells/sh.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1000);
+        Entity* p = w.player();
+        p->level = 30; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        for (uint32_t sp : {324u, 8017u, 8024u, 8075u, 8071u, 5394u, 2645u, 131u, 546u}) w.learnSpell(sp, true);
+        for (uint32_t it : {5175u, 5176u, 5177u, 5178u}) w.addItemToPlayerForTest(it, 1, h.now);   // the four totems
+        h.run(200);
+        auto dumpAuras = [&](const char* when) {
+            const WorldObject* me = h.gs.objects.find(p->guid);
+            printf("  shaman auras %s:", when);
+            if (me) for (const AuraView& a : h.gs.auras(*me, h.now)) printf(" %u(slot %u left %u)", a.spell, a.slot, a.leftMs);
+            printf("\n");
+        };
+        h.gs.setTarget(p->guid, h.now);
+        h.gs.castSpell(324, h.now);   // Lightning Shield
+        h.run(800);
+        dumpAuras("after Lightning Shield");
+        CHECK(hasAura(h, p->guid, 324), "Lightning Shield shows on the offline shaman");
+        h.run(2000); h.gs.castSpell(8075, h.now);  // Strength of Earth Totem
+        h.run(3000);
+        dumpAuras("after Strength of Earth Totem");
+        CHECK(hasAura(h, p->guid, 8076), "Strength of Earth (totem aura) shows on the offline shaman");
+        h.gs.castSpell(5394, h.now);  // Healing Stream Totem
+        h.run(3000);
+        dumpAuras("after Healing Stream Totem");
+        CHECK(hasAura(h, p->guid, 5672), "Healing Stream (totem aura) shows on the offline shaman");
+        // Rockbiter Weapon on the main hand: an item-target cast, like the UI sends
+        uint64_t weaponGuid = 0;
+        for (const auto& kv : h.gs.objects.all())
+            if (kv.second.type == ObjType::Item) { weaponGuid = kv.first; break; }
+        printf("  shaman weapon item guid %llu equipment15 %u\n", (unsigned long long)weaponGuid, w.playerProfile().equipment[15]);
+        if (weaponGuid) {
+            h.gs.castSpellOnItem(8017, weaponGuid, h.now);
+            h.run(800);
+            dumpAuras("after Rockbiter Weapon");
+        }
+        h.run(2000); h.gs.castSpell(2645, h.now);  // Ghost Wolf (3s cast)
+        h.run(4000);
+        dumpAuras("after Ghost Wolf");
+        CHECK(hasAura(h, p->guid, 2645), "Ghost Wolf shows on the offline shaman");
+        // walking out of the totems' range takes their auras off again (no stuck buffs)
+        p->x += 60.0f;
+        h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+        h.run(3000);
+        dumpAuras("after walking away from the totems");
+        CHECK(!hasAura(h, p->guid, 8076) && !hasAura(h, p->guid, 5672), "totem auras leave out of range");
+    }
+    if (getenv("ONLY_SHAMAN152")) return fails ? 1 : 0;
     // ================= 4. an undead warlock (Horde, its own start)
     {
         remove("/tmp/w3d_offline_spells/u.w3d");

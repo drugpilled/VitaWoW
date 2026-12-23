@@ -65,8 +65,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/offline_ek.w3do
-          git commit -m "Integrate validated Deeprun Tram world data"
-          git push origin HEAD:main
+          if git diff --cached --quiet; then
+            echo "Candidate identical to shipped pack; nothing to integrate"
+          else
+            git commit -m "Integrate validated Deeprun Tram world data"
+            git push origin HEAD:main
+          fi
           git rev-parse HEAD
       - uses: actions/upload-artifact@v4
         if: always()

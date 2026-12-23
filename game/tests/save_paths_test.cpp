@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <string>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static bool writeFile(const std::string& path, const char* text) {
     FILE* f = fopen(path.c_str(), "wb");
@@ -171,6 +172,109 @@ int main() {
     check(datapaths::pathExists(root + "/saves/classic/login.cfg"), "pathExists file");
     check(datapaths::pathExists(root + "/saves/classic"), "pathExists folder");
     check(!datapaths::pathExists(root + "/saves/classic/nope.txt"), "pathExists missing");
+
+    // Side files: no silent borrowing across versions. A file missing from the chosen
+    // folder but present in the root or the other version's folder is a plain problem
+    // naming the file and both folders; absent everywhere is not (optional tables).
+    {
+        const std::string side = "save_paths_side_tmp";
+        const std::string classicDir = side + "/classic", wrathDir = side + "/wrath";
+        mkdir(side.c_str(), 0777);
+        mkdir(classicDir.c_str(), 0777);
+        mkdir(wrathDir.c_str(), 0777);
+        rmdir((wrathDir + "/sound").c_str());   // clean slate from any earlier run
+        for (const char* p : {"/questdb.bin", "/classic/questdb.bin", "/wrath/questdb.bin",
+                              "/classic/spells.txt", "/wrath/ui.w3dp", "/classic/spellidx.txt",
+                              "/spellidx.txt", "/lang_ruRU.txt", "/sound/cinematics.txt",
+                              "/classic/sound/cinematics.txt", "/wrath/sound/cinematics.txt"})
+            remove((side + p).c_str());
+        auto hasProblem = [](const std::vector<datapaths::SideFileProblem>& problems,
+                             const std::string& file, const std::string& foundIn) {
+            for (const auto& p : problems)
+                if (p.file == file && p.foundIn == foundIn) return true;
+            return false;
+        };
+        // Absent everywhere: no problems for either version, nothing borrowed.
+        check(datapaths::validateSideFiles(wrathDir, "wrath", "classic", side).empty(),
+              "absent side files are not problems (wrath)");
+        check(datapaths::validateSideFiles(classicDir, "classic", "wrath", side).empty(),
+              "absent side files are not problems (classic)");
+        check(!datapaths::rootBorrowAllowed("wrath", wrathDir, side, "wrath"),
+              "wrath never borrows from the root");
+        check(datapaths::rootBorrowAllowed("classic", classicDir, side, ""),
+              "classic borrows root with no root packs");
+        check(datapaths::rootBorrowAllowed("classic", classicDir, side, "classic"),
+              "classic borrows root with classic root packs");
+        check(!datapaths::rootBorrowAllowed("classic", classicDir, side, "wrath"),
+              "classic never borrows from a wrath root");
+        check(!datapaths::rootBorrowAllowed("classic", classicDir, side, "unknown"),
+              "classic never borrows from an unreadable/unknown root");
+        check(!datapaths::rootBorrowAllowed("classic", side, side, "classic"),
+              "root chosen is not a borrow");
+        // Wrath foldered: questdb only in the root, spells only in classic/ — both are
+        // named problems, and dataFile refuses both copies.
+        check(writeFile(side + "/questdb.bin", "Q"), "root questdb fixture");
+        check(writeFile(classicDir + "/spells.txt", "S"), "classic spells fixture");
+        check(writeFile(wrathDir + "/ui.w3dp", "U"), "wrath ui fixture");
+        datapaths::setChosenData(wrathDir, "wrath", "classic");
+        check(datapaths::dataFile("questdb.bin", side) == wrathDir + "/questdb.bin",
+              "wrath does not borrow root questdb");
+        check(datapaths::dataFile("ui.w3dp", side) == wrathDir + "/ui.w3dp",
+              "wrath reads its own ui.w3dp");
+        auto problems = datapaths::validateSideFiles(wrathDir, "wrath", "classic", side);
+        check(hasProblem(problems, "questdb.bin", side), "wrath: root questdb named as problem");
+        check(hasProblem(problems, "spells.txt", classicDir),
+              "wrath: classic spells named as problem");
+        check(!hasProblem(problems, "ui.w3dp", side), "wrath: own ui.w3dp is fine");
+        // spellidx.txt is classic-only (offline): classic's copy never faults Wrath.
+        check(writeFile(classicDir + "/spellidx.txt", "I"), "classic spellidx fixture");
+        problems = datapaths::validateSideFiles(wrathDir, "wrath", "classic", side);
+        check(!hasProblem(problems, "spellidx.txt", classicDir),
+              "wrath: classic-only spellidx is not a problem");
+        // Classic foldered with a Wrath root: root questdb refused and named; with no
+        // root packs (or classic root packs) the same file is the allowed legacy borrow.
+        datapaths::setChosenData(classicDir, "classic", "wrath");
+        check(datapaths::dataFile("questdb.bin", side) == classicDir + "/questdb.bin",
+              "classic does not borrow questdb from a wrath root");
+        check(hasProblem(datapaths::validateSideFiles(classicDir, "classic", "wrath", side),
+                         "questdb.bin", side),
+              "classic: wrath-root questdb named as problem");
+        datapaths::setChosenData(classicDir, "classic", "");
+        check(datapaths::dataFile("questdb.bin", side) == side + "/questdb.bin",
+              "classic borrows questdb with no root packs");
+        check(!hasProblem(datapaths::validateSideFiles(classicDir, "classic", "", side),
+                          "questdb.bin", side),
+              "classic: allowed borrow is not a problem");
+        datapaths::setChosenData(classicDir, "classic", "classic");
+        check(datapaths::dataFile("questdb.bin", side) == side + "/questdb.bin",
+              "classic borrows questdb with classic root packs");
+        // Legacy root chosen (either version): root files are its own; a file only in a
+        // version folder is still the wrong place and is named.
+        datapaths::setChosenData(side, "wrath", "wrath");
+        check(datapaths::dataFile("questdb.bin", side) == side + "/questdb.bin",
+              "wrath root install reads its own questdb");
+        check(hasProblem(datapaths::validateSideFiles(side, "wrath", "wrath", side),
+                         "spells.txt", classicDir),
+              "root chosen: folder-only side file named as problem");
+        // Nested and language files follow the same rule.
+        check(writeFile(side + "/lang_ruRU.txt", "L"), "root lang fixture");
+        check(hasProblem(datapaths::validateSideFiles(wrathDir, "wrath", "classic", side),
+                         "lang_ruRU.txt", side),
+              "wrath: root language table named as problem");
+        mkdir((classicDir + "/sound").c_str(), 0777);
+        check(writeFile(classicDir + "/sound/cinematics.txt", "C"), "classic cinematics fixture");
+        check(hasProblem(datapaths::validateSideFiles(wrathDir, "wrath", "classic", side),
+                         "sound/cinematics.txt", classicDir),
+              "wrath: classic cinematics named as problem");
+        check(hasProblem(datapaths::validateSideFiles(wrathDir, "wrath", "classic", side),
+                         "sound", classicDir),
+              "wrath: classic sound folder named as problem");
+        // The bundled test pack has no side files of its own: exempt from validation.
+        check(datapaths::validateSideFiles("romfs:", "classic", "", side).empty(),
+              "bundled pack exempt from side-file validation");
+        datapaths::setChosenData(kDataRoot, "classic", "");
+        setChosenVersion("classic");
+    }
 
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;

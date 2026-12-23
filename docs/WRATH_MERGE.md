@@ -83,8 +83,11 @@ Integration happens on a long-lived test branch first, not on `main`:
   greyed out until your code lands; flip `supportedInBuild` in the Wrath profile
   (`common/game_version.h`) **last**, once login/world routing and every protocol system are
   in and both versions boot — then the picker enables itself when Wrath data is present.
-  Switching applies on the next start. (A saved preference this build cannot run falls back
-  to the supported version with a notice, so flipping early/late cannot trap a player.)
+  Switching applies on the next start. (A saved preference this build cannot run — absent,
+  unsupported or broken data — falls back to the one usable version with a notice, and only
+  one version's data present runs automatically, so flipping early/late cannot trap a
+  player. Broken chosen data likewise steps over to the other usable version; startup stops
+  only when nothing usable remains, naming what was found and broken.)
 - Everything version-shaped reads the profile in `common/game_version.h`: protocol build
   (5875 / 12340), data folder, minimum data revision, offline support, and the per-system
   protocol variants. Add Wrath answers there instead of hard-coding Wrath anywhere else.
@@ -99,14 +102,21 @@ Integration happens on a long-lived test branch first, not on `main`:
 Everything converted lives with its version, under `wrath/`: map packs, `common.w3dp`,
 and the side files that are not packs (`ui.w3dp`, `questdb.bin`, spell/text tables,
 `sound/`, `sky.txt`, language tables, …). Read them through `datapaths::dataFile(name)`
-(`common/save_paths.h`) — it looks in the running version's folder first and falls back
-to the root, so half-moved installs keep working. Do not read converted files from a
-hard-coded root path: the same filename exists in both versions with different content.
-Side files are folder-scoped, not tag-checked, except `ui.w3dp`/`ui_maps.w3dp`, which now
-carry a PINF tag the client checks at open (legacy, no PINF, reads as classic — so your
-converter must stamp `wrath` into its ui packs too). The root fallback caveat: a root side
-file left by the other version can be picked up when `wrath/` lacks it, because texts and
-sound carry no tag.
+(`common/save_paths.h`) — it reads from the running version's folder. **Side files are
+never borrowed across versions:** a known side file missing from `wrath/` but present in
+the root or `classic/` is a startup error naming the file and both folders (the other
+usable version runs instead when there is one), because borrowing it would mask exactly
+the missing Wrath file that needs fixing. The one allowed borrow is the legacy half-moved
+classic install (classic from `classic/`, side files loose in the root, root packs classic
+or absent) — Wrath has no equivalent: your converter output must be a complete drop-in
+`wrath/` folder, side files included. A file absent everywhere is not that error (several
+tables are optional), but if classic's copy exists and Wrath's does not, that is the error
+working as intended: produce the Wrath file. Do not read converted files from a hard-coded
+root path: the same filename exists in both versions with different content. Side files are
+folder-scoped, not tag-checked, except `ui.w3dp`/`ui_maps.w3dp`, which carry a PINF tag the
+client checks at open (legacy, no PINF, reads as classic — so your converter must stamp
+`wrath` into its ui packs too). Bundled fallbacks obey the same rule: the VPK's
+`questdb.bin` and offline world are classic data and are never used under Wrath.
 
 ## Settings and saves: save where it applies
 

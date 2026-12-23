@@ -889,12 +889,28 @@ void GameUi::mapTap(const Input& in) {
     mapPanned_ = false;
 }
 
+// questdb.bin belongs to the running version: read it from that version's folder (never
+// borrowed from the other version — datapaths). The copy bundled in the VPK is classic
+// quest data, so it is a fallback for classic only; under Wrath a missing questdb.bin is
+// named in the log instead of silently showing classic quest areas.
+void GameUi::openQuestDb() {
+    if (qdbTried_) return;
+    qdbTried_ = true;
+    if (qdb_.open(datapaths::dataFile("questdb.bin").c_str())) return;
+    if (savepaths::runningClassic()) {
+        qdb_.open("romfs:/questdb.bin");
+    } else {
+        perf::event("questdb.bin missing from %s: quest areas unavailable (the bundled "
+                    "questdb.bin is classic data and is not used under %s)",
+                    datapaths::dataFile("questdb.bin").c_str(),
+                    savepaths::chosenVersionWord().c_str());
+    }
+}
+
 bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing, bool* turnIn) {
     if (turnIn) *turnIn = false;
     if (!compassQuest_) return false;
-    if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open(datapaths::dataFile("questdb.bin").c_str()))
-            qdb_.open("romfs:/questdb.bin"); }
+    openQuestDb();
     const auto* q = questAreas(compassQuest_);
     if (!q) return false;
     const auto log = g.questLog();
@@ -997,9 +1013,7 @@ void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
     if (compassQuest_ && std::find(ids.begin(), ids.end(), compassQuest_) == ids.end())
         ids.push_back(compassQuest_);
     if (ids.empty()) return;
-    if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open(datapaths::dataFile("questdb.bin").c_str()))
-            qdb_.open("romfs:/questdb.bin"); }
+    openQuestDb();
     const auto log = g.questLog();
     for (uint32_t qid : ids) {
         const auto* qd = questAreas(qid);

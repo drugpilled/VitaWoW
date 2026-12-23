@@ -11,6 +11,7 @@
 // in game/source/main.cpp (findPack) and pack-set validation in PackIndex::open.
 #pragma once
 #include "w3d_format.h"
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -84,7 +85,7 @@ inline const char* preferenceText(uint32_t id) {
 // forced to move anything. Wrath data in the root is likewise recognised when it is the only
 // data copied over. The tag inside the packs, not the folder, is the authority: a folder only
 // says where to look.
-enum class Slot : uint8_t { None, Root, ClassicFolder, WrathFolder };
+enum class Slot : uint8_t { None, Root, ClassicFolder, WrathFolder, Bundled };
 
 struct Found {
     bool classic = false;        // a classic map pack was found (root or classic/)
@@ -96,10 +97,16 @@ struct Found {
     Slot unknownSlot = Slot::None;
     bool classicShadowed = false;  // classic in BOTH root and classic/: root runs, folder copy
                                    // is shadowed (startup says so instead of hiding it)
-    bool rootUnreadable = false;   // root map0.w3dp exists but cannot be read (corrupt/truncated):
-                                   // a hard error, never a silent fall-through to other data
+    bool rootUnreadable = false;   // root map0.w3dp exists but cannot be read (corrupt/truncated).
+                                   // Not a hard error by itself: usable data elsewhere runs
+                                   // instead, with a notice naming the broken root pack; it is
+                                   // an error only when nothing usable remains
     bool folderUnreadable = false; // classic/map0.w3dp or wrath/map0.w3dp exists but unreadable
     Slot unreadableSlot = Slot::None;
+    bool rootPresent = false;      // a root map pack was there at all (readable or not)
+    uint32_t rootTag = 0;          // its game-version tag when readable (legacy reads classic;
+                                   // an unknown tag stays raw); 0 when absent or unreadable.
+                                   // Side-file borrowing keys on this (common/save_paths.h)
 };
 
 // One probed map0.w3dp: where it sat, whether it was there at all, whether it could be read,
@@ -121,6 +128,10 @@ inline Found resolveProbes(const Probe* probes, size_t count) {
     bool classicInRoot = false, classicInFolder = false;
     for (size_t i = 0; i < count; ++i) {
         if (!probes[i].present) continue;
+        if (probes[i].slot == Slot::Root) {
+            found.rootPresent = true;
+            if (probes[i].readable) found.rootTag = probes[i].tag;
+        }
         if (!probes[i].readable) {
             if (probes[i].slot == Slot::Root) found.rootUnreadable = true;
             else if (!found.folderUnreadable) {
@@ -165,17 +176,18 @@ struct Choice {
     uint32_t preferred = 0;          // version the preference file named (0: none/unrecognised)
     bool preferenceFellBack = false; // preferred was named but another version will run
 };
-inline Choice chooseWithFallback(const Found& found, const char* preference) {
+// The supported flags are parameters so the tests can drive the both-versions-supported
+// future (and the fallback ordering below) before supportedInBuild flips; the overload
+// without them reads the profiles, which is what startup uses.
+inline Choice chooseWithFallback(const Found& found, const char* preference,
+                                 bool classicSupported, bool wrathSupported) {
     Choice c;
     if (preference) {
         if (!strcmp(preference, "classic")) c.preferred = W3D_GAME_CLASSIC;
         else if (!strcmp(preference, "wrath")) c.preferred = W3D_GAME_WRATH;
     }
     auto present = [&](uint32_t id) { return id == W3D_GAME_CLASSIC ? found.classic : found.wrath; };
-    auto supported = [&](uint32_t id) {
-        const Profile* p = profile(id);
-        return p && p->supportedInBuild;
-    };
+    auto supported = [&](uint32_t id) { return id == W3D_GAME_CLASSIC ? classicSupported : wrathSupported; };
     if (c.preferred && present(c.preferred) && supported(c.preferred)) {
         c.version = c.preferred;
         return c;
@@ -190,8 +202,56 @@ inline Choice chooseWithFallback(const Found& found, const char* preference) {
     c.preferenceFellBack = c.preferred && c.version && c.version != c.preferred;
     return c;
 }
+inline Choice chooseWithFallback(const Found& found, const char* preference) {
+    return chooseWithFallback(found, preference, profile(W3D_GAME_CLASSIC)->supportedInBuild,
+                              profile(W3D_GAME_WRATH)->supportedInBuild);
+}
 inline uint32_t choose(const Found& found, const char* preference) {
     return chooseWithFallback(found, preference).version;
+}
+
+// Broken data must not brick startup when usable data is also on the card: if only one
+// version's data is present it runs regardless of a stale preference (chooseWithFallback
+// above), and when the chosen set turns out unusable — its map pack unreadable, its pack
+// set refused at open (mixed/corrupt pool), or its side files in the wrong folder —
+// startup tries the next candidate in this order and says plainly what was skipped and
+// why. The order: every readable copy of the chosen version first, in probe order (so a
+// broken loose root classic falls back to the classic/ copy before switching versions),
+// then every readable copy of the other version, but only when this build can run it —
+// an unsupported version is never a fallback, it only gets its named message when it is
+// the sole data present (then it is the chosen version and its copies are the candidates).
+// Unreadable and unknown-tagged packs are never candidates; they are reported from Found.
+struct Candidate {
+    uint32_t version = 0;
+    Slot slot = Slot::None;
+    size_t probeIndex = 0;   // index into the probes passed in (startup keeps the paths)
+};
+struct CandidateOrder {
+    Choice choice;
+    Candidate candidates[8];
+    size_t count = 0;
+};
+inline CandidateOrder orderCandidates(const Probe* probes, size_t count, const char* preference,
+                                      bool classicSupported, bool wrathSupported) {
+    CandidateOrder order;
+    order.choice = chooseWithFallback(resolveProbes(probes, count), preference,
+                                      classicSupported, wrathSupported);
+    if (!order.choice.version) return order;
+    auto supported = [&](uint32_t id) { return id == W3D_GAME_CLASSIC ? classicSupported : wrathSupported; };
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t i = 0; i < count && order.count < 8; ++i) {
+            if (!probes[i].present || !probes[i].readable) continue;
+            const uint32_t v = probes[i].tag;
+            if (v != W3D_GAME_CLASSIC && v != W3D_GAME_WRATH) continue;
+            const bool chosenVersion = v == order.choice.version;
+            if (pass == 0 ? !chosenVersion : (chosenVersion || !supported(v))) continue;
+            order.candidates[order.count++] = {v, probes[i].slot, i};
+        }
+    return order;
+}
+inline CandidateOrder orderCandidates(const Probe* probes, size_t count, const char* preference) {
+    return orderCandidates(probes, count, preference, profile(W3D_GAME_CLASSIC)->supportedInBuild,
+                           profile(W3D_GAME_WRATH)->supportedInBuild);
 }
 
 // The login-screen picker (above the Changelog button): a version is selectable only when its

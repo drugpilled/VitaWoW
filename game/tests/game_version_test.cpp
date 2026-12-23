@@ -127,6 +127,12 @@ int main(int argc, char** argv) {
         gamever::Found wrathOnly; wrathOnly.wrath = true;
         check("wrath only", gamever::choose(wrathOnly, nullptr) == W3D_GAME_WRATH);
         check("wrath only, stale classic preference", gamever::choose(wrathOnly, "classic") == W3D_GAME_WRATH);
+        // Only one version's data present: it runs automatically, whatever a stale
+        // preference says, and the fallback is reported for the notice.
+        gamever::Found classicOnly; classicOnly.classic = true;
+        const gamever::Choice stale = gamever::chooseWithFallback(classicOnly, "wrath");
+        check("classic only, stale wrath preference auto-runs classic",
+              stale.version == W3D_GAME_CLASSIC && stale.preferenceFellBack);
         gamever::Found none;
         check("nothing found", gamever::choose(none, nullptr) == 0);
     }
@@ -205,10 +211,14 @@ int main(int argc, char** argv) {
         check("unknown beside classic recorded", ub.classic && ub.unknown && ub.unknownTag == 99 &&
               ub.unknownSlot == Slot::WrathFolder);
         check("unknown beside classic still runs classic", gamever::choose(ub, nullptr) == W3D_GAME_CLASSIC);
-        // Present-but-unreadable is not absent: root is a hard error, folder is recorded.
+        // Present-but-unreadable is not absent: recorded for the notice/error, but usable
+        // data elsewhere still runs — a corrupt root pack must not brick startup.
         const gamever::Probe corruptRoot[] = {{Slot::Root, 0, true, false}, {Slot::ClassicFolder, W3D_GAME_CLASSIC}};
         const gamever::Found cr = gamever::resolveProbes(corruptRoot, 2);
         check("corrupt root recorded", cr.rootUnreadable && cr.classic);
+        check("corrupt root: root tag unknown", cr.rootPresent && cr.rootTag == 0);
+        check("root tag recorded", rf.rootPresent && rf.rootTag == W3D_GAME_CLASSIC &&
+              rw.rootTag == W3D_GAME_WRATH && !f.rootPresent);
         const gamever::Probe corruptFolder[] = {{Slot::ClassicFolder, 0, true, false}};
         const gamever::Found cf = gamever::resolveProbes(corruptFolder, 1);
         check("corrupt folder recorded, nothing chosen", cf.folderUnreadable &&
@@ -217,7 +227,66 @@ int main(int argc, char** argv) {
         check("absent is not unreadable", !gamever::resolveProbes(absent, 1).rootUnreadable);
     }
 
-    // Side files follow the chosen version's folder, with the legacy root as fallback.
+    // Candidate order for the startup auto-switch: broken chosen data falls through to the
+    // next usable copy instead of bricking startup. The supported flags are passed in so
+    // the both-supported future is covered before supportedInBuild flips.
+    {
+        using gamever::Slot;
+        // Corrupt root map pack beside usable foldered data: the foldered copy is the
+        // candidate, the broken root is reported from Found (notice), never tried.
+        const gamever::Probe corruptRoot[] = {{Slot::Root, 0, true, false},
+                                              {Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                              {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::CandidateOrder co = gamever::orderCandidates(corruptRoot, 3, nullptr);
+        check("corrupt root: foldered classic is the candidate",
+              co.count == 1 && co.candidates[0].version == W3D_GAME_CLASSIC &&
+              co.candidates[0].slot == Slot::ClassicFolder);
+        check("corrupt root: unsupported wrath is not a fallback", co.choice.version == W3D_GAME_CLASSIC);
+        // Both supported (simulated): the chosen version's copies first in probe order —
+        // a broken loose root classic falls back to classic/ before switching versions —
+        // then the other version, for when the chosen set is refused at open.
+        const gamever::Probe all[] = {{Slot::Root, W3D_GAME_CLASSIC},
+                                      {Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                      {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::CandidateOrder both = gamever::orderCandidates(all, 3, "classic", true, true);
+        check("both supported: chosen copies then other version",
+              both.count == 3 && both.candidates[0].slot == Slot::Root &&
+              both.candidates[1].slot == Slot::ClassicFolder &&
+              both.candidates[2].version == W3D_GAME_WRATH);
+        const gamever::CandidateOrder prefWrath = gamever::orderCandidates(all, 3, "wrath", true, true);
+        check("both supported: preference first, then fallback",
+              prefWrath.count == 3 && prefWrath.candidates[0].version == W3D_GAME_WRATH &&
+              prefWrath.candidates[1].version == W3D_GAME_CLASSIC &&
+              prefWrath.candidates[2].version == W3D_GAME_CLASSIC);
+        // Preference for broken-at-open data is just ordering: the preferred version is
+        // tried first and the other version is next, so startup can step over the failure.
+        const gamever::Probe foldered[] = {{Slot::ClassicFolder, W3D_GAME_CLASSIC},
+                                           {Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::CandidateOrder brokenPref =
+            gamever::orderCandidates(foldered, 2, "wrath", true, true);
+        check("broken preferred version steps over to the other",
+              brokenPref.count == 2 && brokenPref.candidates[0].version == W3D_GAME_WRATH &&
+              brokenPref.candidates[1].version == W3D_GAME_CLASSIC);
+        // Only one version present, stale preference: that version is the sole candidate.
+        const gamever::Probe classicOnly[] = {{Slot::ClassicFolder, W3D_GAME_CLASSIC}};
+        const gamever::CandidateOrder stale =
+            gamever::orderCandidates(classicOnly, 1, "wrath", true, true);
+        check("only classic present: auto-runs despite stale preference",
+              stale.count == 1 && stale.candidates[0].version == W3D_GAME_CLASSIC &&
+              stale.choice.preferenceFellBack);
+        // Unsupported sole data is still the candidate, so it gets its named message;
+        // unknown/unreadable packs are never candidates.
+        const gamever::Probe wrathOnly[] = {{Slot::WrathFolder, W3D_GAME_WRATH}};
+        const gamever::CandidateOrder unsupported = gamever::orderCandidates(wrathOnly, 1, nullptr);
+        check("unsupported wrath only: still the candidate",
+              unsupported.count == 1 && unsupported.candidates[0].version == W3D_GAME_WRATH);
+        const gamever::Probe junk[] = {{Slot::Root, 99}, {Slot::ClassicFolder, 0, true, false}};
+        check("unknown/unreadable: no candidates",
+              gamever::orderCandidates(junk, 2, nullptr, true, true).count == 0);
+    }
+
+    // Side files follow the chosen version's folder; the only root borrow is the legacy
+    // half-moved classic install (full matrix in save_paths_test).
     {
         const std::string root = dir + "/layout";
         const std::string classicDir = root + "/classic";
@@ -229,14 +298,27 @@ int main(int argc, char** argv) {
         };
         touch(classicDir + "/ui.w3dp");
         touch(root + "/questdb.bin");   // side file left in the root of a foldered install
-        datapaths::setChosenDataDir(classicDir);
+        // Legacy half-moved classic: no root packs, so the root copy may be borrowed.
+        datapaths::setChosenData(classicDir, "classic", "");
         check("side file from classic/", datapaths::dataFile("ui.w3dp", root) == classicDir + "/ui.w3dp");
-        check("side file falls back to root", datapaths::dataFile("questdb.bin", root) == root + "/questdb.bin");
+        check("legacy half-moved classic borrows root side file",
+              datapaths::dataFile("questdb.bin", root) == root + "/questdb.bin");
         check("missing side file names classic/", datapaths::dataFile("sky.txt", root) == classicDir + "/sky.txt");
-        datapaths::setChosenDataDir(root);   // legacy root install: exactly as before
+        check("allowed borrow is not a side-file problem",
+              datapaths::validateSideFiles(classicDir, "classic", "", root).empty());
+        // Root packs are Wrath's: the same root file must not be borrowed, and validation
+        // names it instead of masking the missing classic copy.
+        datapaths::setChosenData(classicDir, "classic", "wrath");
+        check("classic never borrows from a wrath root",
+              datapaths::dataFile("questdb.bin", root) == classicDir + "/questdb.bin");
+        const auto problems = datapaths::validateSideFiles(classicDir, "classic", "wrath", root);
+        check("wrong-folder side file is a named problem",
+              problems.size() == 1 && problems[0].file == "questdb.bin" &&
+              problems[0].foundIn == root && problems[0].expectedDir == classicDir);
+        datapaths::setChosenData(root, "classic", "classic");   // legacy root install: as before
         check("legacy root side file", datapaths::dataFile("questdb.bin", root) == root + "/questdb.bin");
         check("legacy root missing side file", datapaths::dataFile("ui.w3dp", root) == root + "/ui.w3dp");
-        datapaths::setChosenDataDir(savepaths::kDataRoot);
+        datapaths::setChosenData(savepaths::kDataRoot, "classic", "");
     }
 
     // Per-system protocol variants: classic runs all four classic; Wrath declares all four

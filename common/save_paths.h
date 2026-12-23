@@ -240,14 +240,23 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
 
 // Converted-data side files (ui.w3dp, questdb.bin, spells.txt, sound/, sky.txt, ...): they belong
 // with the chosen version's packs — ux0:data/wowvita/classic/ or .../wrath/ in the canonical
-// layout, the data root itself in a legacy classic install. Startup records the folder the
-// chosen version's packs were found in (setChosenDataDir); dataFile() then looks there first
-// and falls back to the root, so a foldered install whose side files are still in the root (or
-// the reverse) keeps working, and a legacy root install resolves exactly as before. Caveat:
-// side files other than ui.w3dp/ui_maps.w3dp carry no version tag, so the root fallback is
-// folder-scoped, not tag-checked — a root side file left by the other version can be picked up
-// when the running version's folder lacks it (docs/GAME_VERSIONS.md). Player
-// files are NOT here: player files live under saves/ (shared settings) and
+// layout, the data root itself in a legacy root install. Startup records the folder the chosen
+// version's packs were found in, which version that is, and which version the root packs belong
+// to (setChosenData); dataFile() then reads from the chosen folder.
+//
+// No silent borrowing across versions: a side file missing from the chosen folder but present
+// somewhere else is an error, never quietly used — borrowing it would mask exactly the missing
+// or misplaced file that needs fixing, and most side files carry no version tag to prove they
+// belong to the running version. The one allowed borrow is the legacy half-moved classic
+// install: classic chosen from classic/, side files still loose in the root, and the root
+// packs are classic-tagged or there are no root packs at all. Wrath never borrows from the
+// root or classic/; classic never borrows when the root packs are Wrath's (or unreadable /
+// unknown — unprovable is not classic). A legacy root install (either version) reads its own
+// root files, which is not borrowing. validateSideFiles() below is the startup check that
+// turns "exists in the wrong folder, missing from the chosen one" into a plain error naming
+// the file and both folders; a file absent everywhere is not an error here (several tables
+// are optional, and their absence already degrades visibly at their use site).
+// Player files are NOT here: player files live under saves/ (shared settings) and
 // saves/classic|wrath/ (per-version) — see docs/GAME_VERSIONS.md.
 namespace datapaths {
 
@@ -255,7 +264,32 @@ inline std::string& chosenDir() {
     static std::string dir = savepaths::kDataRoot;
     return dir;
 }
+// Which version the root packs belong to, as a word: "classic", "wrath", "unknown"
+// (unreadable or unknown-tagged root packs), or "" when there are no root packs.
+inline std::string& rootVersionWord() {
+    static std::string word;
+    return word;
+}
 inline void setChosenDataDir(const std::string& dir) { chosenDir() = dir; }
+// Record the chosen data in one place: its folder, its version ("classic" / "wrath", also
+// the per-version saves folder), and the root packs' version word (above).
+inline void setChosenData(const std::string& dir, const std::string& versionWord,
+                          const std::string& rootWord) {
+    chosenDir() = dir;
+    savepaths::setChosenVersion(versionWord);
+    rootVersionWord() = rootWord;
+}
+
+// May a foldered install read a side file loose in the root? Only the legacy half-moved
+// classic case above. Pure, so the tests drive the whole matrix.
+inline bool rootBorrowAllowed(const std::string& chosenVersion, const std::string& dir,
+                              const std::string& root, const std::string& rootVersion) {
+    if (dir == root) return false;   // root chosen: root files are its own, not a borrow
+    return chosenVersion == "classic" && (rootVersion.empty() || rootVersion == "classic");
+}
+inline bool rootBorrowAllowed(const std::string& root = savepaths::kDataRoot) {
+    return rootBorrowAllowed(savepaths::chosenVersionWord(), chosenDir(), root, rootVersionWord());
+}
 
 // Does this converted-data file (or folder, e.g. "sound") exist? fopen first: on the Vita the
 // platform layer maps fopen/open/mkdir/remove/rename (and stat, platform/src/paths.cpp) from
@@ -269,16 +303,71 @@ inline bool pathExists(const std::string& path) {
 }
 
 // The path to read a converted-data file (or folder, e.g. "sound") from: the chosen version's
-// folder when the file is there, else the data root when it is there, else the chosen folder
-// (so "not found" messages name the canonical home).
+// folder when the file is there, else the data root only when borrowing it is allowed
+// (above), else the chosen folder — so a refused borrow reads as "missing from its home"
+// and validateSideFiles() has already named the wrong-folder copy at startup.
 inline std::string dataFile(const std::string& name, const std::string& root = savepaths::kDataRoot) {
     const std::string& dir = chosenDir();
     if (dir == root) return root + "/" + name;
     const std::string inVersion = dir + "/" + name;
     if (pathExists(inVersion)) return inVersion;
-    const std::string inRoot = root + "/" + name;
-    if (pathExists(inRoot)) return inRoot;
+    if (rootBorrowAllowed(root)) {
+        const std::string inRoot = root + "/" + name;
+        if (pathExists(inRoot)) return inRoot;
+    }
     return inVersion;
+}
+
+// Every converted side file the client reads through dataFile() (keep in step with its call
+// sites). spellidx.txt is classic-only — it feeds the classic offline world, which Wrath
+// does not have — so a Wrath install is never faulted for lacking it beside classic's copy.
+inline std::vector<std::string> knownSideFiles(const std::string& chosenVersion) {
+    std::vector<std::string> files = {
+        "ui.w3dp", "ui_maps.w3dp", "questdb.bin", "glue.txt", "factions.txt", "talents.txt",
+        "skills.txt", "locks.txt", "taxi.txt", "transports.txt", "safelocs.txt", "spells.txt",
+        "spelldesc.bin", "recipes.txt", "areatriggers.txt", "emotes.txt", "sky.txt", "sound",
+        "sound/cinematics.txt", "lang_enUS.txt", "lang_ruRU.txt", "lang_esES.txt",
+        "lang_deDE.txt", "lang_frFR.txt"};
+    if (chosenVersion == "classic") files.push_back("spellidx.txt");
+    return files;
+}
+
+// One side file in the wrong place: present in foundIn, missing from expectedDir.
+struct SideFileProblem {
+    std::string file;
+    std::string foundIn;      // folder holding the copy that must not be borrowed
+    std::string expectedDir;  // the chosen version's folder, where it belongs
+};
+
+// The startup check: every known side file missing from the chosen folder (and not an
+// allowed root borrow) but present in the root, classic/ or wrath/ is a problem. Absent
+// everywhere is not. A chosen folder outside the data root (the bundled test pack) is
+// exempt: it has no side files of its own to be missing.
+inline std::vector<SideFileProblem> validateSideFiles(const std::string& dir,
+                                                      const std::string& chosenVersion,
+                                                      const std::string& rootVersion,
+                                                      const std::string& root = savepaths::kDataRoot) {
+    std::vector<SideFileProblem> problems;
+    const std::string places[] = {root, root + "/classic", root + "/wrath"};
+    bool chosenIsPlace = false;
+    for (const std::string& place : places) chosenIsPlace |= dir == place;
+    if (!chosenIsPlace) return problems;
+    const bool borrow = rootBorrowAllowed(chosenVersion, dir, root, rootVersion);
+    for (const std::string& file : knownSideFiles(chosenVersion)) {
+        if (pathExists(dir + "/" + file)) continue;
+        if (borrow && pathExists(root + "/" + file)) continue;   // legacy half-moved classic
+        for (const std::string& place : places) {
+            if (place == dir) continue;
+            if (pathExists(place + "/" + file)) {
+                problems.push_back({file, place, dir});
+                break;   // one wrong folder named per file is enough to fix it
+            }
+        }
+    }
+    return problems;
+}
+inline std::vector<SideFileProblem> validateSideFiles(const std::string& root = savepaths::kDataRoot) {
+    return validateSideFiles(chosenDir(), savepaths::chosenVersionWord(), rootVersionWord(), root);
 }
 
 }  // namespace datapaths

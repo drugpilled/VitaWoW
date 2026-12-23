@@ -74,22 +74,31 @@ ux0:data/wowvita/
 - At startup the client probes `map0.w3dp` in the root, then `classic/`, then `wrath/`, reads
   each pack's tag, and picks a version: a saved preference (`saves/game_version.txt`; the first
   whitespace-separated token, exactly `classic` or `wrath`, case-sensitive — anything else is
-  ignored) wins when that version's data is present **and this build can run it**. A preference
-  this build cannot honour (data absent, or present but unsupported — e.g. Wrath saved, then a
-  downgrade) falls back to a supported version that is present, with a login-screen notice
-  naming the preference file as the way back, instead of trapping the player on an error
-  screen. Otherwise classic when present, else Wrath. **Precedence when both root and
-  `classic/` classic exist: the root copy wins**, so an existing install behaves exactly as
-  before even if a foldered copy also exists — and startup now says so on the login screen
-  instead of shadowing silently; delete the root packs to switch to the foldered copy. With
-  no root data, `classic/` + `wrath/` is the both-versions install.
-- **Absent is not unreadable.** A root `map0.w3dp` that exists but cannot be read (corrupt or
-  partly copied) is a hard error naming the file — startup never silently falls through to a
-  test pack or the other version's data. An unreadable folder copy beside usable data is
-  ignored with a notice; alone, it gets the same plain error. With no `map0.w3dp` anywhere,
-  the quick-test packs are probed (`test.w3dp`/`synth.w3dp` in the root and in `classic/`/
-  `wrath/`, so the converter's drop-in `classic/test.w3dp` runs) and tag-checked like
-  everything else: a Wrath or unknown test pack never runs under classic.
+  ignored) wins when that version's data is present **and this build can run it**. Otherwise
+  classic when present, else Wrath. **Only one version's data present: that one runs
+  automatically**, whatever a stale preference says. A preference this build cannot honour
+  (data absent, present but unsupported — e.g. Wrath saved, then a downgrade — or present but
+  broken, below) falls back to the one usable version, with a login-screen notice, instead of
+  trapping the player on an error screen. **Precedence when both root and `classic/` classic
+  exist: the root copy wins**, so an existing install behaves exactly as before even if a
+  foldered copy also exists — and startup says so on the login screen instead of shadowing
+  silently; delete the root packs to switch to the foldered copy. With no root data,
+  `classic/` + `wrath/` is the both-versions install.
+- **Broken data does not brick startup while usable data is on the card.** Candidates are
+  tried in order — every readable copy of the chosen version first (so a broken loose root
+  classic falls back to the `classic/` copy before switching versions), then the other
+  version's copies when this build can run it. A candidate is stepped over, with a plain
+  login-screen notice naming what was skipped and why, when its map pack cannot be read
+  (corrupt or partly copied — including a corrupt root `map0.w3dp` beside usable foldered
+  data), when its pack set is refused at open (mixed versions, corrupt pool, …), or when
+  its side files are in the wrong folder (below). Startup stops only when nothing usable
+  remains, and then the fail screen names everything that was found and why it could not
+  run — broken, unknown-tagged, and present-but-unsupported data are told apart. With no
+  readable map pack of a known version anywhere, the quick-test packs are probed
+  (`test.w3dp`/`synth.w3dp` in the root and in `classic/`/`wrath/`, so the converter's
+  drop-in `classic/test.w3dp` runs) and tag-checked like everything else: a Wrath or unknown
+  test pack never runs under classic, and a broken map pack beside a usable test pack is
+  skipped with the same notice.
 - **The picker:** the login screen carries a Classic | Wrath picker directly above the
   Changelog button (both screens; on the touch screen Offline moved to the empty middle slot
   of the bottom row). The running version is outlined gold. A version is selectable only when
@@ -105,15 +114,25 @@ ux0:data/wowvita/
   as classic. Nobody has to rename anything to be understood.
 - Everything converted lives with its version: map packs and the side files that are not packs
   (`ui.w3dp`, `ui_maps.w3dp`, `questdb.bin`, `spelldesc.bin`, `sound/`, `sky.txt`, text tables,
-  language tables, …) are read from the chosen version's folder, falling back to the root when
-  a file is only there — so a foldered install with side files still in the root (or the
-  reverse) keeps working. Update scripts say "next to your packs" for the same reason:
-  `classic/` for new installs, the root for legacy ones. Side files are **folder-scoped, not
-  tag-checked**, with one exception: `ui.w3dp`/`ui_maps.w3dp` now carry a PINF tag and are
-  refused when it names the other version (legacy, no PINF, reads as classic). The rest
-  (texts, `sound/`, `questdb.bin`, …) carry no tag, so the root fallback can pick up a root
-  side file left by the other version when the running version's folder lacks it — keep each
-  version's side files in its folder to avoid that.
+  language tables, …) are read from the chosen version's folder. **Side files are never
+  borrowed across versions.** A known side file missing from the chosen folder but present in
+  the root or the other version's folder is an error naming the file and both folders —
+  borrowing it would mask exactly the missing or misplaced file that needs fixing, and most
+  side files carry no version tag to prove they belong to the running version. At startup
+  that error steps over to the other usable version when there is one (with a notice), and
+  otherwise stops startup plainly. A file absent everywhere is not this error: several tables
+  are optional and their absence already shows at their use site. The one allowed borrow is
+  the legacy half-moved classic install: classic chosen from `classic/`, side files still
+  loose in the root, and the root packs classic-tagged or absent. Wrath never borrows from
+  the root or `classic/`; classic never borrows when the root packs are Wrath's, unreadable,
+  or unknown-tagged. A legacy root install (either version) reads its own root files, which
+  is not borrowing. Update scripts say "next to your packs" for the same reason: `classic/`
+  for new installs, the root for legacy ones. `ui.w3dp`/`ui_maps.w3dp` also carry a PINF tag
+  and are refused when it names the other version (legacy, no PINF, reads as classic).
+  Bundled fallbacks obey the same rule: the `questdb.bin` in the VPK is classic quest data
+  and is used under classic only — under Wrath a missing `questdb.bin` is named in the log
+  instead; the bundled offline world is classic-only and unreachable under Wrath; the bundled
+  language tables are interface text, not game data, and stay a fallback for either version.
 - **Settings save where they apply.** Player files live under `saves/`, split by whether
   they mean the same in both versions:
 
@@ -155,20 +174,25 @@ ux0:data/wowvita/
 | Classic, tagged | Runs classic. |
 | Wrath in `wrath/`, or Wrath-tagged loose in the root | Detected and validated as Wrath. Until the Wrath code merges: a plain message naming the version and folder, then exit — never fed to the classic protocol/world code. |
 | Both, `classic/` + `wrath/` | Both selectable in the picker (subject to build support); preference file persists the choice, default classic. |
-| Root classic + `classic/` classic | The root copy wins (existing behaviour) and startup says so; delete the root packs to use the foldered copy. |
-| Mixed in one folder (classic map + Wrath pool, applicable wrong-version update overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
+| Root classic + `classic/` classic | The root copy wins (existing behaviour) and startup says so; delete the root packs to use the foldered copy. If the root copy is broken, the `classic/` copy runs instead, with a notice. |
+| Mixed in one folder (classic map + Wrath pool, applicable wrong-version update overlay) | Refused at open with "mixed game versions: … is classic (1.12.1) data but … is Wrath of the Lich King (3.3.5a); keep each version's files in its own folder". If the other version's data is present and usable, it runs instead and the refusal is the login-screen notice; alone, it is the fail screen. A stale wrong-version update overlay whose revisions do not apply anyway stays ignored, as stale overlays always have. |
 | Wrong-version extras overlay (`commonx.w3dp`/`map<ID>x.w3dp`) | Ignored and logged, like a stale overlay: extras only add entries the pack lacks, so ignoring loses grass/skies while refusing would brick startup over a leftover file. |
 | Unknown future tag, alone | Refused, naming the tag number. |
 | Unknown future tag beside usable classic | Classic runs; the unknown data is ignored with a login-screen notice naming its folder and tag. |
-| Corrupt/unreadable root `map0.w3dp` | Plain error naming the file; never a silent fall-through to test/other data. |
+| Corrupt/unreadable root `map0.w3dp` | Beside usable foldered (or test) data: that data runs, with a notice naming the broken root pack. Alone: plain error naming the file. Never a silent fall-through. |
+| Chosen version's pack set broken at open, other version usable | The other version runs automatically, with a notice naming the failure. Both broken: fail screen naming both. |
+| Side file in the wrong folder (missing from the chosen folder, present in the root or the other version's folder) | An error naming the file and both folders — never borrowed. The other usable version runs instead when there is one; otherwise startup stops plainly. Exception: legacy half-moved classic (side files loose in the root, root packs classic or absent) keeps working. |
 | Quick-test pack only (`classic/test.w3dp`, root `test.w3dp`, synth) | Runs its tagged version (side files read from its folder); Wrath/unknown test packs are never run as classic. |
-| Saved preference unsupported/absent, other version present | The supported version runs, with a notice naming `saves/game_version.txt` as the recovery. |
+| Saved preference unsupported/absent/broken, other version present | The usable version runs automatically, with a notice naming `saves/game_version.txt` as the recovery. |
+| Only one version's data present, stale preference for the other | The present version runs automatically, with a notice. |
 | Nothing | Plain "no game data found" message naming the folders. |
 
 Validation lives in `PackIndex::open` (map vs pool parts vs update overlays version-checked;
 wrong-version extras ignored and logged) and the pure helpers in
-`common/w3d_pack_reader.hpp`. Startup probing and dispatch live in `findPack` in
-`game/source/main.cpp`, over the pure probe/choice logic in `common/game_version.h`.
+`common/w3d_pack_reader.hpp`. Startup probing, candidate ordering and the trial-open loop
+live in `findPack` and `main` in `game/source/main.cpp`, over the pure probe/choice/
+candidate logic in `common/game_version.h`; the side-file borrowing rules and startup
+validation are `datapaths` in `common/save_paths.h`.
 
 ## The profile: where version-shaped answers hang
 
@@ -185,8 +209,9 @@ the Wrath side plugs into, in this order:
 1. Stamp `wrath` in its converter paths (or pass `--game-version wrath`); the converter stamps
    Wrath's own revision pair from the same flag.
 2. Keep its side files under `wrath/` and its map packs loading from the profile's folder
-   (already wired: `g_packDir` + `datapaths::dataFile`, root as fallback). Its converter
-   output should be a drop-in `wrath/` folder, like classic's.
+   (already wired: `g_packDir` + `datapaths::dataFile`; side files are never borrowed from
+   the root or `classic/` — a file in the wrong folder is a startup error naming it). Its
+   converter output should be a drop-in `wrath/` folder, like classic's.
 3. Route login/world on `clientBuild` (the classic protocol code in `net/` is 1.12.1-shaped;
    Wrath needs its own or a versioned layer — that is the fork's existing work, not new
    design), and land loot/trade/gossip/quest/item behind their profile variants one at a

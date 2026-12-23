@@ -728,16 +728,41 @@ static uint32_t ironforgeFix(uint32_t mapId, uint32_t zone, const float p[3]) {
 // login picker chooses. Classic data in the root itself is the legacy layout and keeps working
 // untouched; if both root and classic/ classic exist the root copy wins (existing installs
 // behave exactly as before — delete the root packs to use the foldered copy). Both versions
-// present: saves/game_version.txt ("classic" / "wrath") chooses, classic is the default. The
-// chosen profile then drives the protocol build, offline availability and the minimum data
-// revision, and the chosen folder is where side files (ui.w3dp, texts, sound/) are read from.
+// present: saves/game_version.txt ("classic" / "wrath") chooses, classic is the default. Only
+// one version's data present: that one runs, whatever a stale preference says. Broken chosen
+// data (unreadable map pack, pack set refused at open, side files in the wrong folder) never
+// bricks startup while usable data is on the card: the next candidate runs instead, with a
+// plain notice naming what was skipped. Side files are never borrowed across versions — a
+// file in the wrong folder is an error naming it, not a silent fallback (datapaths in
+// common/save_paths.h). The chosen profile then drives the protocol build, offline
+// availability and the minimum data revision.
 static std::string g_packDir = "sdmc:/3ds/w3dproto";   // folder holding the chosen version's packs
 static std::string g_initialPack;                      // its map0 pack (or a standalone test pack)
 static const gamever::Profile* g_gameProfile = nullptr;
 static gamever::Found g_versionsFound;   // for the login-screen picker (which versions have data here)
-static std::string g_packError;   // set when data was found but cannot be used (unknown/corrupt)
-static std::string g_packNotice;  // non-fatal startup notices for the login screen (shadowed
-                                  // classic/, preference fallback, ignored unknown/unreadable)
+static std::string g_packError;   // set when no usable data could be started (names what was found/broken)
+static std::string g_packNotice;  // non-fatal startup notices for the login screen (auto-switch
+                                  // past broken data, shadowed classic/, preference fallback,
+                                  // ignored unknown/unreadable)
+
+// Startup candidates in the order they will be tried (gamever::orderCandidates): the chosen
+// version's readable copies first, then the other version's when this build can run it. A
+// candidate that cannot be used (pack set refused at open, side files in the wrong folder)
+// falls through to the next with a plain notice; only when every candidate fails — or none
+// exists — does startup stop, naming what was found and what was broken.
+struct StartupCandidate {
+    uint32_t version = 0;
+    gamever::Slot slot = gamever::Slot::None;
+    std::string path;
+};
+static std::vector<StartupCandidate> g_candidates;
+static gamever::Found g_probeFound;    // the map0 probes, for notices/errors (picker uses above)
+static gamever::Choice g_choice;       // preference + first-choice version (before any fallback)
+static std::string g_rootVersionWord;  // root packs' version: "classic"/"wrath"/"unknown"/"" (none)
+static std::string g_rootUnreadableWhy, g_folderUnreadableWhy, g_rootPoolUnreadableWhy;
+static std::string g_unreadableTest, g_unreadableTestWhy;
+static uint32_t g_unknownTestTag = 0;
+static bool g_probed = false;
 
 static void addPackNotice(const std::string& line) {
     if (!g_packNotice.empty()) g_packNotice += "\n\n";
@@ -757,15 +782,27 @@ static std::string displayDataPath(const std::string& path) {
         return "ux0:data/wowvita" + path.substr(internal.size());
     return path;
 }
+// "Classic data in ux0:data/wowvita/classic/" / "... loose in ux0:data/wowvita/" — one plain
+// name for a candidate in notices and errors.
+static std::string describeCandidate(const StartupCandidate& c) {
+    const gamever::Profile* p = gamever::profile(c.version);
+    const std::string name = p ? p->name : "Unknown-version";
+    if (c.slot == gamever::Slot::Bundled) return "the bundled test pack (" + name + ")";
+    if (c.slot == gamever::Slot::Root) return name + " data loose in ux0:data/wowvita/";
+    return name + " data in ux0:data/wowvita/" + slotFolderName(c.slot);
+}
 // streamer.cpp: the running version PackIndex::open must match (see there).
 void packIndexSetExpectedGameVersion(uint32_t version);
-// Record the chosen version everywhere it must agree: pack folder, side-file folder,
-// per-version saves folder, profile. One place, so map0 and test-pack starts cannot drift.
+// Record the chosen version everywhere it must agree: pack folder, side-file folder and
+// borrowing rules, per-version saves folder, profile. One place, so map0 and test-pack
+// starts (and re-adopting a fallback candidate) cannot drift.
 static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     g_initialPack = path;
     g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
-    datapaths::setChosenDataDir(g_packDir);   // side files live with the chosen version's packs
-    savepaths::setChosenVersion(gamever::preferenceText(chosen));   // per-version saves folder
+    // Side files live with the chosen version's packs and are never borrowed across versions
+    // (datapaths in common/save_paths.h); the root packs' version decides the one allowed
+    // legacy borrow.
+    datapaths::setChosenData(g_packDir, gamever::preferenceText(chosen), g_rootVersionWord);
     packIndexSetExpectedGameVersion(chosen);   // later pack opens (dungeons) must match this version
     g_gameProfile = gamever::profile(chosen);
     perf::event("game version: %s (%s, build %u, data revision %u) data in %s%s", g_gameProfile->name,
@@ -775,22 +812,48 @@ static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     return g_initialPack.c_str();
 }
 
+// Which version the root packs belong to, for the side-file borrowing rules: the root map
+// pack's tag when readable; when there is no root map pack, the root pool's tag (a root
+// common.w3dp beside foldered data still says whose side files those are); "unknown" when
+// root packs are there but unreadable or unknown-tagged; "" when there are none.
+static std::string probeRootVersionWord(const gamever::Found& found) {
+    if (found.rootPresent) {
+        if (found.rootUnreadable) return "unknown";
+        return found.rootTag == W3D_GAME_CLASSIC ? "classic"
+               : found.rootTag == W3D_GAME_WRATH ? "wrath" : "unknown";
+    }
+    const std::string pool = "sdmc:/3ds/w3dproto/common.w3dp";
+    FILE* present = fopen(pool.c_str(), "rb");
+    if (!present) return "";
+    fclose(present);
+    std::vector<W3dEntry> entries;
+    W3dPackInfo info;
+    char e[160] = {0};
+    if (!readPackIndex(pool.c_str(), entries, &info, e, sizeof e)) {
+        g_rootPoolUnreadableWhy = e;
+        return "unknown";
+    }
+    const uint32_t tag = w3d_pack_game_version(&info);
+    return tag == W3D_GAME_CLASSIC ? "classic" : tag == W3D_GAME_WRATH ? "wrath" : "unknown";
+}
+
 static const char* findPack() {
-    if (!g_initialPack.empty()) return g_initialPack.c_str();
+    if (g_probed) return g_initialPack.empty() ? nullptr : g_initialPack.c_str();
+    g_probed = true;
     // Probe order: root first (a legacy root install wins over a classic/ copy), then the
-    // canonical classic/ and wrath/ folders (the profiles' subfolders). resolveProbes folds
-    // the tags into what is installed; the path kept per version is the first copy in this
-    // order. Absent and present-but-unreadable are different answers: a corrupt root map0 is
-    // a hard error, never a silent fall-through to a test pack or the other version's data.
+    // canonical classic/ and wrath/ folders (the profiles' subfolders). Absent and
+    // present-but-unreadable are different answers, but neither bricks startup on its own:
+    // a corrupt root map0 beside usable foldered data is skipped with a notice naming it,
+    // and only stops startup when nothing usable remains.
     const std::string rootDir = "sdmc:/3ds/w3dproto";
-    const struct { std::string path; gamever::Slot slot; } candidates[] = {
+    const struct { std::string path; gamever::Slot slot; } mapCandidates[] = {
         {rootDir + "/map0.w3dp", gamever::Slot::Root},
         {rootDir + "/" + gamever::profile(W3D_GAME_CLASSIC)->subfolder + "/map0.w3dp", gamever::Slot::ClassicFolder},
         {rootDir + "/" + gamever::profile(W3D_GAME_WRATH)->subfolder + "/map0.w3dp", gamever::Slot::WrathFolder}};
     gamever::Probe probes[3];
     std::string probePaths[3], probeErrors[3];
     size_t probeCount = 0;
-    for (const auto& c : candidates) {
+    for (const auto& c : mapCandidates) {
         FILE* present = fopen(c.path.c_str(), "rb");
         if (!present) continue;   // absent: not this one
         fclose(present);
@@ -804,27 +867,19 @@ static const char* findPack() {
         ++probeCount;
     }
     const gamever::Found found = gamever::resolveProbes(probes, probeCount);
+    g_probeFound = found;
     g_versionsFound = found;
-    if (found.rootUnreadable) {
-        std::string why;
-        for (size_t i = 0; i < probeCount; ++i)
-            if (probes[i].slot == gamever::Slot::Root && !probes[i].readable) why = probeErrors[i];
-        g_packError = "The map pack in ux0:data/wowvita/ (map0.w3dp) is there but cannot be read (" + why +
-                      ").\nIt is probably corrupt or only partly copied. Replace it with a complete conversion, "
-                      "or delete it to use data in classic/ or wrath/ instead.";
-        return nullptr;
-    }
-    std::string classicPath, wrathPath;
     for (size_t i = 0; i < probeCount; ++i) {
-        if (!probes[i].readable) continue;
-        if (probes[i].slot == found.classicSlot && probes[i].tag == W3D_GAME_CLASSIC && classicPath.empty())
-            classicPath = probePaths[i];
-        if (probes[i].slot == found.wrathSlot && probes[i].tag == W3D_GAME_WRATH && wrathPath.empty())
-            wrathPath = probePaths[i];
+        if (probes[i].readable) continue;
+        if (probes[i].slot == gamever::Slot::Root) g_rootUnreadableWhy = probeErrors[i];
+        else if (probes[i].slot == found.unreadableSlot) g_folderUnreadableWhy = probeErrors[i];
     }
+    g_rootVersionWord = probeRootVersionWord(found);
     // The preference file holds one word, "classic" or "wrath" (exact, case-sensitive; the
     // first whitespace-separated token in the file is read — leading blank lines included —
-    // anything else is ignored and the default runs).
+    // anything else is ignored and the default runs). It only ever chooses between usable
+    // versions: a stale preference for absent, unsupported or broken data falls back to the
+    // one usable version, with a notice.
     char preference[32] = {0};
     if (FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "rb")) {
         char buf[1024] = {0};
@@ -842,104 +897,149 @@ static const char* findPack() {
         preference[n] = 0;
         fclose(f);
     }
-    const gamever::Choice choice = gamever::chooseWithFallback(found, preference[0] ? preference : nullptr);
-    if (choice.version) {
-        if (choice.preferenceFellBack) {
-            const gamever::Profile* pref = gamever::profile(choice.preferred);
-            const gamever::Profile* run = gamever::profile(choice.version);
-            const bool prefPresent = choice.preferred == W3D_GAME_CLASSIC ? found.classic : found.wrath;
-            addPackNotice(std::string("Your saved game version is ") + pref->name + ", but " +
-                          (prefPresent ? "this build cannot run it yet" : "its data was not found") +
-                          ", so " + run->name + " is running instead. To keep " + run->name +
-                          ", pick it on the login screen; or edit/delete "
-                          "ux0:data/wowvita/saves/game_version.txt.");
-        }
-        if (found.classicShadowed && choice.version == W3D_GAME_CLASSIC)
-            addPackNotice("Classic data was found both loose in ux0:data/wowvita/ and in classic/. "
-                          "The loose copy is running and the classic/ copy is ignored; delete the loose "
-                          "packs to use the classic/ copy.");
-        if (found.unknown)
-            addPackNotice(std::string("Data in ") + slotFolderName(found.unknownSlot) +
-                          " is from a game version this build does not know (tag " +
-                          std::to_string(found.unknownTag) + ") and was ignored.");
-        if (found.folderUnreadable)
-            addPackNotice(std::string("The map pack in ") + slotFolderName(found.unreadableSlot) +
-                          " cannot be read (corrupt or partly copied?) and was ignored.");
-        return adoptChosenPack(choice.version == W3D_GAME_WRATH ? wrathPath : classicPath, choice.version);
-    }
-    if (found.unknown) {
-        char msg[256];
-        snprintf(msg, sizeof msg,
-                 "The converted data here is from a game version this build does not know (tag %u).\n"
-                 "Update the game, or replace the data with a classic (1.12.1) or Wrath (3.3.5a) conversion.",
-                 (unsigned)found.unknownTag);
-        g_packError = msg;
-        return nullptr;
-    }
-    if (found.folderUnreadable) {
-        std::string why;
-        for (size_t i = 0; i < probeCount; ++i)
-            if (!probes[i].readable && probes[i].slot == found.unreadableSlot) why = probeErrors[i];
-        g_packError = std::string("The map pack in ux0:data/wowvita/") + slotFolderName(found.unreadableSlot) +
-                      " (map0.w3dp) is there but cannot be read (" + why +
-                      ").\nIt is probably corrupt or only partly copied; replace it with a complete conversion.";
-        return nullptr;
-    }
-    // No map0 anywhere: the quick-test / synthetic packs. convert-test and the GUI write
-    // classic/test.w3dp (a drop-in classic folder), so probe the version folders as well as
-    // the root. Tag-checked like everything else: a Wrath or unknown test pack must never run
-    // under classic just because it is called test.w3dp.
-    static const char* fallbacks[] = {"sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/classic/test.w3dp",
-                                      "sdmc:/3ds/w3dproto/wrath/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp",
-                                      "sdmc:/3ds/w3dproto/classic/synth.w3dp", "romfs:/synth.w3dp"};
-    std::string classicTest, wrathTest, unreadableTest, unreadableWhy;
-    uint32_t unknownTestTag = 0;
-    for (const char* p : fallbacks) {
-        FILE* present = fopen(p, "rb");
+    const char* pref = preference[0] ? preference : nullptr;
+    const gamever::CandidateOrder order = gamever::orderCandidates(probes, probeCount, pref);
+    g_choice = order.choice;
+    for (size_t i = 0; i < order.count; ++i)
+        g_candidates.push_back({order.candidates[i].version, order.candidates[i].slot,
+                                probePaths[order.candidates[i].probeIndex]});
+    if (!g_candidates.empty())
+        return adoptChosenPack(g_candidates[0].path, g_candidates[0].version);
+    // No readable map pack of a known version: the quick-test / synthetic packs.
+    // convert-test and the GUI write classic/test.w3dp (a drop-in classic folder), so probe
+    // the version folders as well as the root. Tag-checked like everything else: a Wrath or
+    // unknown test pack must never run under classic just because it is called test.w3dp.
+    // A broken or unknown map pack beside a usable test pack is skipped with a notice,
+    // the same auto-switch rule as foldered data.
+    const struct { const char* path; gamever::Slot slot; } fallbacks[] = {
+        {"sdmc:/3ds/w3dproto/test.w3dp", gamever::Slot::Root},
+        {"sdmc:/3ds/w3dproto/classic/test.w3dp", gamever::Slot::ClassicFolder},
+        {"sdmc:/3ds/w3dproto/wrath/test.w3dp", gamever::Slot::WrathFolder},
+        {"sdmc:/3ds/w3dproto/synth.w3dp", gamever::Slot::Root},
+        {"sdmc:/3ds/w3dproto/classic/synth.w3dp", gamever::Slot::ClassicFolder},
+        {"romfs:/synth.w3dp", gamever::Slot::Bundled}};
+    gamever::Probe testProbes[6];
+    std::string testPaths[6];
+    size_t testCount = 0;
+    for (const auto& c : fallbacks) {
+        FILE* present = fopen(c.path, "rb");
         if (!present) continue;
         fclose(present);
         std::vector<W3dEntry> entries;
         W3dPackInfo info;
         char e[160] = {0};
-        if (!readPackIndex(p, entries, &info, e, sizeof e)) {
-            if (unreadableTest.empty()) { unreadableTest = p; unreadableWhy = e; }
+        if (!readPackIndex(c.path, entries, &info, e, sizeof e)) {
+            if (g_unreadableTest.empty()) { g_unreadableTest = c.path; g_unreadableTestWhy = e; }
             continue;
         }
         const uint32_t tag = w3d_pack_game_version(&info);
-        if (tag == W3D_GAME_CLASSIC && classicTest.empty()) classicTest = p;
-        else if (tag == W3D_GAME_WRATH && wrathTest.empty()) wrathTest = p;
-        else if (!w3d_game_version_known(tag) && !unknownTestTag) unknownTestTag = tag;
+        if (!w3d_game_version_known(tag)) {
+            if (!g_unknownTestTag) g_unknownTestTag = tag;
+            continue;
+        }
+        testProbes[testCount] = {c.slot, tag, true, true};
+        testPaths[testCount] = c.path;
+        ++testCount;
+        // A root test pack also says whose root side files are, when no root map/pool did.
+        if (c.slot == gamever::Slot::Root && g_rootVersionWord.empty())
+            g_rootVersionWord = tag == W3D_GAME_WRATH ? "wrath" : "classic";
     }
-    gamever::Found testFound;
-    testFound.classic = !classicTest.empty();
-    testFound.wrath = !wrathTest.empty();
-    const gamever::Choice testChoice = gamever::chooseWithFallback(testFound, preference[0] ? preference : nullptr);
-    if (testChoice.version) {
-        g_versionsFound = testFound;
-        if (testChoice.preferenceFellBack)
-            addPackNotice("Your saved game version could not run from the test data found, so the other "
-                          "version's test pack is running. Pick the running version on the login screen to "
-                          "keep it, or edit/delete ux0:data/wowvita/saves/game_version.txt "
-                          "to clear the saved choice.");
-        if (unknownTestTag)
-            addPackNotice("A test pack here is from a game version this build does not know (tag " +
-                          std::to_string(unknownTestTag) + ") and was ignored.");
-        if (!unreadableTest.empty())
-            addPackNotice("A test pack here (" + displayDataPath(unreadableTest) + ") cannot be read and was ignored.");
-        return adoptChosenPack(testChoice.version == W3D_GAME_WRATH ? wrathTest : classicTest, testChoice.version);
+    const gamever::CandidateOrder testOrder = gamever::orderCandidates(testProbes, testCount, pref);
+    if (testOrder.count) {
+        g_choice = testOrder.choice;
+        g_versionsFound = gamever::resolveProbes(testProbes, testCount);
+        for (size_t i = 0; i < testOrder.count; ++i)
+            g_candidates.push_back({testOrder.candidates[i].version, testOrder.candidates[i].slot,
+                                    testPaths[testOrder.candidates[i].probeIndex]});
+        return adoptChosenPack(g_candidates[0].path, g_candidates[0].version);
     }
-    if (unknownTestTag) {
-        g_packError = "The test data here is from a game version this build does not know (tag " +
-                      std::to_string(unknownTestTag) + ").\nUpdate the game, or replace it with a classic "
-                      "(1.12.1) or Wrath (3.3.5a) conversion.";
-        return nullptr;
-    }
-    if (!unreadableTest.empty()) {
-        g_packError = "The test pack " + displayDataPath(unreadableTest) + " is there but cannot be read (" + unreadableWhy +
-                      ").\nIt is probably corrupt or only partly copied; replace it or delete it.";
-        return nullptr;
-    }
+    // Nothing usable anywhere: name everything that was found and why it cannot run, so the
+    // fix is obvious from the fail screen alone.
+    std::string why;
+    auto addWhy = [&](const std::string& line) {
+        if (!why.empty()) why += "\n";
+        why += line;
+    };
+    if (found.rootUnreadable)
+        addWhy("The map pack in ux0:data/wowvita/ (map0.w3dp) is there but cannot be read (" +
+               g_rootUnreadableWhy + "). It is probably corrupt or only partly copied.");
+    if (found.folderUnreadable)
+        addWhy(std::string("The map pack in ux0:data/wowvita/") + slotFolderName(found.unreadableSlot) +
+               " (map0.w3dp) is there but cannot be read (" + g_folderUnreadableWhy +
+               "). It is probably corrupt or only partly copied.");
+    if (!g_rootPoolUnreadableWhy.empty())
+        addWhy("The pool pack in ux0:data/wowvita/ (common.w3dp) is there but cannot be read (" +
+               g_rootPoolUnreadableWhy + ").");
+    if (found.unknown)
+        addWhy(std::string("The converted data in ") + slotFolderName(found.unknownSlot) +
+               " is from a game version this build does not know (tag " +
+               std::to_string(found.unknownTag) + ").");
+    if (g_unknownTestTag)
+        addWhy("The test data here is from a game version this build does not know (tag " +
+               std::to_string(g_unknownTestTag) + ").");
+    if (!g_unreadableTest.empty())
+        addWhy("The test pack " + displayDataPath(g_unreadableTest) +
+               " is there but cannot be read (" + g_unreadableTestWhy +
+               "). It is probably corrupt or only partly copied.");
+    g_packError = why.empty()
+        ? "No game data found. Copy a classic conversion into ux0:data/wowvita/classic/ "
+          "(or loose into ux0:data/wowvita/), or a Wrath one into ux0:data/wowvita/wrath/."
+        : why + "\nReplace the broken data with a complete conversion, or delete it and copy "
+                "classic data into ux0:data/wowvita/classic/ or Wrath data into "
+                "ux0:data/wowvita/wrath/.";
     return nullptr;
+}
+
+// Notices for a startup that did start: what was skipped and why (broken candidates the
+// auto-switch stepped over, unreadable/unknown packs beside usable data), a preference
+// that could not be honoured, and a shadowed classic/ copy. Composed once the running
+// candidate is known, so nothing here claims a skipped copy is the one running.
+static void addStartupNotices(const StartupCandidate& running,
+                              const std::vector<std::string>& failures) {
+    for (const std::string& failure : failures)
+        addPackNotice(failure + "\nSo " + describeCandidate(running) + " is running instead.");
+    const gamever::Found& found = g_probeFound;
+    if (found.rootUnreadable)
+        addPackNotice("The map pack loose in ux0:data/wowvita/ (map0.w3dp) cannot be read (" +
+                      g_rootUnreadableWhy + ") and was ignored. Replace it with a complete "
+                      "conversion or delete it.");
+    if (found.folderUnreadable)
+        addPackNotice(std::string("The map pack in ") + slotFolderName(found.unreadableSlot) +
+                      " cannot be read (corrupt or partly copied?) and was ignored.");
+    if (!g_rootPoolUnreadableWhy.empty())
+        addPackNotice("The pool pack loose in ux0:data/wowvita/ (common.w3dp) cannot be read (" +
+                      g_rootPoolUnreadableWhy + ") and was ignored.");
+    if (found.unknown)
+        addPackNotice(std::string("Data in ") + slotFolderName(found.unknownSlot) +
+                      " is from a game version this build does not know (tag " +
+                      std::to_string(found.unknownTag) + ") and was ignored.");
+    if (g_unknownTestTag)
+        addPackNotice("A test pack here is from a game version this build does not know (tag " +
+                      std::to_string(g_unknownTestTag) + ") and was ignored.");
+    if (!g_unreadableTest.empty())
+        addPackNotice("A test pack here (" + displayDataPath(g_unreadableTest) +
+                      ") cannot be read and was ignored.");
+    // A preference for absent/unsupported data: the failure notices above already cover a
+    // preferred version that was present but broken, so only add this when it never got
+    // as far as being tried.
+    bool preferredTried = false;
+    for (const StartupCandidate& c : g_candidates) preferredTried |= c.version == g_choice.preferred;
+    if (g_choice.preferenceFellBack && running.version != g_choice.preferred && !preferredTried) {
+        const gamever::Profile* pref = gamever::profile(g_choice.preferred);
+        const gamever::Profile* run = gamever::profile(running.version);
+        const bool prefPresent = g_choice.preferred == W3D_GAME_CLASSIC ? g_versionsFound.classic
+                                                                        : g_versionsFound.wrath;
+        addPackNotice(std::string("Your saved game version is ") + pref->name + ", but " +
+                      (prefPresent ? "this build cannot run it yet" : "its data was not found") +
+                      ", so " + run->name + " is running instead. To keep " + run->name +
+                      ", pick it on the login screen; or edit/delete "
+                      "ux0:data/wowvita/saves/game_version.txt.");
+    }
+    if (found.classicShadowed && running.version == W3D_GAME_CLASSIC &&
+        running.slot == gamever::Slot::Root)
+        addPackNotice("Classic data was found both loose in ux0:data/wowvita/ and in classic/. "
+                      "The loose copy is running and the classic/ copy is ignored; delete the loose "
+                      "packs to use the classic/ copy.");
 }
 
 static void writeReport(const Bench* b, float drawDist, const RenderSettings& rs) {
@@ -1365,34 +1465,105 @@ int main() {
     uiRenderInit();
     fsrScene::init();   // 7.27: FSR-lite blit shader (no VRAM until a mode is chosen)
     portrait::init();   // UI stage 8: the unit frames' portraits (two 64x64 textures in VRAM, before the streamer fills it)
-    findPack();   // settle the game version first: ui.w3dp lives with the chosen version's packs
-    {
-        // ui packs carry a PINF tag now; a wrong-version one is refused (stub skin) instead of
-        // silently skinning one version with the other's interface. Legacy ui packs have no
-        // PINF and read as classic.
-        const uint32_t uiVersion = g_gameProfile ? g_gameProfile->id : (uint32_t)W3D_GAME_CLASSIC;
-        ui::assets().open(datapaths::dataFile("ui.w3dp").c_str(), nullptr, 0, uiVersion);
-        ui::assets().openMaps(datapaths::dataFile("ui_maps.w3dp").c_str(), uiVersion);   // the maps alone, converted again without the rest
-    }
+    findPack();   // probe the data and order the startup candidates (chosen version first)
     bool bottomGpu = false;   // the GPU drew the touch screen last (the console must clear it before printing)
 
     g_report.linearAtStart = linearSpaceFree();
     g_report.vramAtStart = vramSpaceFree();
     g_report.appRegion = osGetMemRegionSize(MEMREGION_APPLICATION);
 
+    // Try each candidate in order until one actually starts: its pack set opens (a mixed or
+    // corrupt set is refused there) and its side files are in its own folder (never borrowed
+    // from the other version). A candidate that fails falls through to the next — the other
+    // copy of the same version, then the other version this build can run — with the failure
+    // kept for a plain notice. Startup stops only when nothing usable remains, and then the
+    // fail screen names everything that was found and why it could not run.
     PackIndex index;
-    char err[256] = "no game data found (copy a classic conversion into ux0:data/wowvita/classic/ or a Wrath one into ux0:data/wowvita/wrath/)";
-    const char* packPath = findPack();
-    if (!packPath && !g_packError.empty()) snprintf(err, sizeof err, "%s", g_packError.c_str());
-    bool ok = packPath && index.open(packPath, err, sizeof err);
-    if (ok && g_gameProfile && !g_gameProfile->supportedInBuild) {
-        // Recognised data this build cannot run yet (Wrath, until that side merges): name it
-        // plainly instead of feeding it to the classic protocol and world code.
-        snprintf(err, sizeof err,
-                 "%s (%s) data found in %s, but this build does not include %s support yet.\n"
-                 "Classic (1.12.1) data runs as before; keep each version in its own folder (classic/ or wrath/).",
-                 g_gameProfile->name, g_gameProfile->clientVersion, displayDataPath(g_packDir).c_str(), g_gameProfile->name);
-        ok = false;
+    char err[1024] = "No game data found. Copy a classic conversion into ux0:data/wowvita/classic/ "
+                     "or a Wrath one into ux0:data/wowvita/wrath/.";
+    const char* packPath = nullptr;
+    bool ok = false;
+    std::vector<std::string> candidateFailures;
+    if (g_candidates.empty() && !g_packError.empty())
+        snprintf(err, sizeof err, "%s", g_packError.c_str());
+    for (size_t i = 0; i < g_candidates.size() && !ok; ++i) {
+        const StartupCandidate& cand = g_candidates[i];
+        if (g_initialPack != cand.path || !g_gameProfile || g_gameProfile->id != cand.version)
+            adoptChosenPack(cand.path, cand.version);   // re-adopt: folder, saves, side-file rules
+        index = PackIndex();
+        char candErr[512] = {0};
+        if (!index.open(cand.path.c_str(), candErr, sizeof candErr)) {
+            candidateFailures.push_back(describeCandidate(cand) + " could not be used: " + candErr);
+            perf::event("game version candidate failed: %s", candidateFailures.back().c_str());
+            continue;
+        }
+        if (!g_gameProfile->supportedInBuild) {
+            // Recognised data this build cannot run yet (Wrath, until that side merges): name
+            // it plainly instead of feeding it to the classic protocol and world code. This
+            // candidate is only reached when no supported version's data is present, so there
+            // is nothing to fall back to.
+            snprintf(err, sizeof err,
+                     "%s (%s) data found in %s, but this build does not include %s support yet.\n"
+                     "Classic (1.12.1) data runs as before; keep each version in its own folder (classic/ or wrath/).",
+                     g_gameProfile->name, g_gameProfile->clientVersion,
+                     displayDataPath(g_packDir).c_str(), g_gameProfile->name);
+            break;
+        }
+        const std::vector<datapaths::SideFileProblem> sideProblems = datapaths::validateSideFiles();
+        if (!sideProblems.empty()) {
+            const datapaths::SideFileProblem& first = sideProblems[0];
+            std::string failure = describeCandidate(cand) + " could not be used: side file " +
+                first.file + " is in " + displayDataPath(first.foundIn) + "/ but missing from " +
+                displayDataPath(first.expectedDir) + "/. Each version's side files must stay in "
+                "its own folder; they are never borrowed from the other version.";
+            if (sideProblems.size() > 1) {
+                failure += " (" + std::to_string(sideProblems.size() - 1) + " more in the wrong folder:";
+                for (size_t k = 1; k < sideProblems.size() && k < 4; ++k)
+                    failure += (k > 1 ? ", " : " ") + sideProblems[k].file;
+                failure += ")";
+            }
+            failure += " Copy or move the file(s) into " + displayDataPath(first.expectedDir) + "/.";
+            candidateFailures.push_back(failure);
+            perf::event("game version candidate failed: %s", candidateFailures.back().c_str());
+            index = PackIndex();
+            continue;
+        }
+        ok = true;
+        packPath = g_initialPack.c_str();
+        addStartupNotices(cand, candidateFailures);
+    }
+    if (!ok && !candidateFailures.empty()) {
+        std::string all = "No usable game data could be started.";
+        for (const std::string& failure : candidateFailures) all += "\n" + failure;
+        if (g_probeFound.rootUnreadable)
+            all += "\nThe map pack loose in ux0:data/wowvita/ (map0.w3dp) also cannot be read (" +
+                   g_rootUnreadableWhy + ").";
+        if (g_probeFound.unknown)
+            all += std::string("\nData in ") + slotFolderName(g_probeFound.unknownSlot) +
+                   " is from a game version this build does not know (tag " +
+                   std::to_string(g_probeFound.unknownTag) + ").";
+        // The other version present but not runnable in this build is named too, so the
+        // player can tell "broken" from "not in this build yet".
+        for (uint32_t id : {(uint32_t)W3D_GAME_CLASSIC, (uint32_t)W3D_GAME_WRATH}) {
+            const bool present = id == W3D_GAME_CLASSIC ? g_versionsFound.classic : g_versionsFound.wrath;
+            const gamever::Profile* p = gamever::profile(id);
+            if (present && p && !p->supportedInBuild)
+                all += std::string("\n") + p->name + " (" + p->clientVersion +
+                       ") data is present, but this build does not include " + p->name +
+                       " support yet.";
+        }
+        all += "\nFix or replace the broken data, or delete it and copy a complete conversion "
+               "into ux0:data/wowvita/classic/ or ux0:data/wowvita/wrath/.";
+        snprintf(err, sizeof err, "%s", all.c_str());
+    }
+    if (ok) {
+        // ui.w3dp lives with the running version's packs, so it opens only once the running
+        // candidate is settled. ui packs carry a PINF tag; a wrong-version one is refused
+        // (stub skin) instead of silently skinning one version with the other's interface.
+        // Legacy ui packs have no PINF and read as classic.
+        const uint32_t uiVersion = g_gameProfile ? g_gameProfile->id : (uint32_t)W3D_GAME_CLASSIC;
+        ui::assets().open(datapaths::dataFile("ui.w3dp").c_str(), nullptr, 0, uiVersion);
+        ui::assets().openMaps(datapaths::dataFile("ui_maps.w3dp").c_str(), uiVersion);   // the maps alone, converted again without the rest
     }
     if (ok) ok = streamerInit(&index, err, sizeof err);
     if (ok) pvs::load(index.path, index.buildId);   // 6.54

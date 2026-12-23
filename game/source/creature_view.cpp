@@ -723,6 +723,56 @@ void CreatureView::notePlay(const CreatureSeen& c, const uint8_t* blob, const An
     if (diag_.size() < 400) diag_.push_back(buf);
 }
 
+// Huge stationary units (Ancient Protectors and their kin): one line per (display, sequence) with
+// everything that decides where the model stands - the sequence playing, its root bone's translation
+// range over the whole sequence (an offset root is what sinks / decentres a model at a standstill:
+// grounding only ever overwrites Z), how far grounding moved it from the server's Z, and how many
+// bones ignore part of their parent. Gated to height > 4 yd at speed <= 0.1 and logged once per
+// (display, seq), so the cost is a few flops for stationary units and nothing after the first line.
+void CreatureView::noteIdleLarge(const CreatureSeen& c, const uint8_t* blob, const AnimChoice& a, const W3dDisplay& disp) {
+    if (c.isGo || c.dead || c.speed > 0.1f || a.seq < 0) return;
+    const W3dCreatureHeader* h = w3d_creature(blob);
+    const float scale = w3d_unit_draw_scale(c.scale, &disp);
+    const float height = (h->bmax[2] - h->bmin[2]) * scale;
+    if (!(height > 4.0f) || notedIdleLarge_.size() >= 128 ||
+        !notedIdleLarge_.insert(((uint64_t)c.displayId << 32) | (uint32_t)a.seq).second)
+        return;
+    const W3dAnimSeq* sq = seqAt(blob, a.seq);
+    const W3dBone* bones = (const W3dBone*)(blob + h->offBones);
+    int root = 0;   // the first parentless bone (bone 0 in practice)
+    unsigned ignoreParent = 0, ignoreTrans = 0;
+    for (uint32_t b = 0; b < h->boneCount; ++b) {
+        if (bones[b].parent < 0) { root = (int)b; break; }
+    }
+    for (uint32_t b = 0; b < h->boneCount; ++b) {
+        if (bones[b].flags & 0x7) ++ignoreParent;
+        if (bones[b].flags & 0x1) ++ignoreTrans;
+    }
+    float tmin[3] = {0, 0, 0}, tmax[3] = {0, 0, 0};
+    if (sq && (uint32_t)root < h->boneCount) {
+        const uint32_t chan = ((const uint32_t*)(blob + sq->offChannels))[root * 3 + 1];
+        if (chan != W3D_CHAN_NONE) {
+            const int16_t* keys = (const int16_t*)(blob + h->offKeys) + (chan & ~W3D_CHAN_ANIM);
+            const uint32_t n = (chan & W3D_CHAN_ANIM) ? sq->frames : 1;
+            for (uint32_t k = 0; k < n; ++k)
+                for (int j = 0; j < 3; ++j) {
+                    const float v = keys[k * 3 + j] * h->transScale;
+                    if (!k || v < tmin[j]) tmin[j] = v;
+                    if (!k || v > tmax[j]) tmax[j] = v;
+                }
+        }
+    }
+    char buf[384];
+    snprintf(buf, sizeof buf,
+             "IDLE LARGE display %lu: anim %d seq %d dur %lu ms scale %.2f height %.2f yd serverZ %.2f snapDelta %+.2f "
+             "still %d pathActive %d speed %.2f root bone %d trans min (%.2f,%.2f,%.2f) max (%.2f,%.2f,%.2f) "
+             "ignoreParent %u/%lu bones (translation %u)",
+             (unsigned long)c.displayId, sq ? (int)sq->animId : -1, a.seq, sq ? (unsigned long)sq->durationMs : 0ul, scale,
+             height, c.serverZ, c.snapDelta, (int)c.still, (int)c.pathActive, c.speed, root, tmin[0], tmin[1], tmin[2],
+             tmax[0], tmax[1], tmax[2], ignoreParent, (unsigned long)h->boneCount, ignoreTrans);
+    if (diag_.size() < 400) diag_.push_back(buf);
+}
+
 bool CreatureView::describeUnit(uint64_t guid, char* buf, size_t n) const {
     auto it = units_.find(guid);
     if (it == units_.end() || !it->second.lastBlob || !it->second.drawn) return false;
@@ -866,6 +916,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             bowPulls_.push_back(p);
         }
         notePlay(c, blob, a, riding);
+        noteIdleLarge(c, blob, a, u.disp->d);
         u.last = a;
         u.lastBlob = blob;
         ci.seq = a.seq;

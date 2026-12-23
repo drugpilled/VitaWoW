@@ -653,6 +653,12 @@ bool convertCreatures(const Options& o, const DataDir& data, PackWriter& pack, C
             if (o.verbose) std::fprintf(stderr, "  creature model failed: %s (%s)\n", m2.c_str(), mi.info.error.c_str());
             return mi;
         }
+        // Observable proof of the frequency pick: one line per model/animation whose baked variation
+        // is not the lowest one, so the reconvert log shows exactly which models changed (and, for a
+        // model that does not appear, that its lowest variation already was the frequent one).
+        for (const auto& pick : mi.info.variationPicks)
+            std::printf("  variation pick: %s anim %u: baked variation %u (frequency %d) instead of lowest variation %u (frequency %d)\n",
+                        m2.c_str(), (unsigned)pick.animId, pick.bakedVar, pick.bakedFreq, pick.lowestVar, pick.lowestFreq);
         if (character) {
             std::printf("  character animations %s: budget=%d KB, retained IDs:", m2.c_str(), o.playerAnimKb);
             for (uint16_t id : mi.info.retainedAnimIds) std::printf(" %u", (unsigned)id);

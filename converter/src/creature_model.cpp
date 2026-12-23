@@ -482,12 +482,12 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
             }
         }
     }
-    // Sequences: the animations the 3DS plays (creatureAnimIds, in priority order), first variation of each id.
+    // Sequences: the animations the 3DS plays (creatureAnimIds, in priority order), one variation of each id.
     // Long ones (> 1.5 s: emotes, sitting, sleeping) are sampled at half rate; when the key budget runs out the
     // remaining ones are dropped - the order puts what every unit needs first (stand, move, fight, die).
     std::vector<int> chosen;
     std::vector<bool> essential;
-    std::vector<float> variantShare;   // (< 0: the first variation; else a variant's chance)
+    std::vector<float> variantShare;   // (< 0: the baked variation; else a variant's chance)
     if (retainAllAnimations) {
         // Player race models are the source of the complete animation set. Keep every
         // sequence, including non-gameplay emotes and model-specific variations.
@@ -528,16 +528,34 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
         }
     } else {
     for (uint16_t id : creatureAnimIds()) {
-                int best = -1;
+                // One sequence per id is baked, so it must be the variation the game itself would
+                // usually play: among the playable ones (not an alias, some duration) the highest M2
+                // frequency, ties - and the all-zero case - to the lowest variation index. Baking the
+                // lowest variation unconditionally made a rare or never-played variation 0 the model's
+                // animation forever (an offset-root Stand reads as sunk and off-centre at a standstill
+                // while Walk, whose variation 0 is the frequent one, looks fine). Applied to every id:
+                // the count baked is unchanged, frequency is the client's own pick weight for every
+                // animation, and where variation 0 carries the top frequency (the usual layout)
+                // nothing changes. Only aliases / empty sequences for an id: the old lowest-variation
+                // pick stands. The jump's variant baking below excludes this primary, whichever
+                // variation it is, and shares stay frequency / total.
+                int best = -1, lowest = -1, lowestAny = -1;
                 for (size_t s = 0; s < m.sequences.size(); ++s) {
                     const auto& sq = m.sequences[s];
                     if (sq.id != id) continue;
-                    const bool playable = !(sq.flags & 0x40) && sq.duration;
-                    const bool bestPlayable = best >= 0 && !(m.sequences[best].flags & 0x40) && m.sequences[best].duration;
-                    if (best < 0 || (playable && !bestPlayable) ||
-                        (playable == bestPlayable && sq.variationIndex < m.sequences[best].variationIndex))
+                    if (lowestAny < 0 || sq.variationIndex < m.sequences[lowestAny].variationIndex) lowestAny = (int)s;
+                    if ((sq.flags & 0x40) || !sq.duration) continue;   // not playable: an alias / empty
+                    if (lowest < 0 || sq.variationIndex < m.sequences[lowest].variationIndex) lowest = (int)s;
+                    const int freq = std::max<int16_t>(0, sq.frequency);
+                    if (best < 0 || freq > std::max<int16_t>(0, m.sequences[best].frequency) ||
+                        (freq == std::max<int16_t>(0, m.sequences[best].frequency) &&
+                         sq.variationIndex < m.sequences[best].variationIndex))
                         best = (int)s;
                 }
+                if (best < 0) { best = lowestAny; lowest = lowestAny; }
+                if (best >= 0 && lowest >= 0 && best != lowest)
+                    info.variationPicks.push_back({id, m.sequences[lowest].variationIndex, (int)m.sequences[lowest].frequency,
+                                                   m.sequences[best].variationIndex, (int)m.sequences[best].frequency});
                 if (best >= 0) {
                     chosen.push_back(best);
                     essential.push_back(creatureAnimEssential(id));

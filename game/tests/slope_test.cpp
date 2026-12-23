@@ -41,6 +41,29 @@ static std::vector<uint8_t> tiltedGround(float deg, float z0) {
     return b;
 }
 
+// A tile whose ground height is a profile of render x (for narrow bands and ledges).
+static std::vector<uint8_t> profileGround(float (*profile)(float)) {
+    std::vector<uint8_t> b(sizeof(W3dGroundHeader) + 256 * sizeof(W3dGroundChunk));
+    W3dGroundHeader* h = (W3dGroundHeader*)b.data();
+    std::memset(h, 0, sizeof *h);
+    h->zScale = 0.002f;
+    h->chunkCount = 256;
+    W3dGroundChunk* c = (W3dGroundChunk*)(b.data() + sizeof *h);
+    for (int cy = 0; cy < 16; ++cy)
+        for (int cx = 0; cx < 16; ++cx) {
+            W3dGroundChunk& ch = c[cy * 16 + cx];
+            std::memset(&ch, 0, sizeof ch);
+            ch.flags = W3D_GROUND_CHUNK_PRESENT;
+            for (int i = 0; i < 145; ++i) {
+                int r = i / 17, k = i % 17;
+                float row = cy * 8 + r + (k >= 9 ? 0.5f : 0.0f);
+                float x = (1.0f - row / 128.0f) * 533.33333f;
+                ch.h[i] = (uint16_t)lroundf(profile(x) / h->zScale);
+            }
+        }
+    return b;
+}
+
 int main() {
     std::puts("-- slope limit of the terrain");
     for (float deg : {20.0f, 40.0f, 49.0f, 51.0f, 60.0f, 80.0f}) {
@@ -88,6 +111,93 @@ int main() {
         CHECK(!w3d_slope_move(gp, gp, 260.0f, 260.0f, zf + 12.0f, 2.4f, &tx, &ty), "%.0f deg: blocked a walker 12 yd above (jump step)", deg);
         std::printf("   %2.0f deg: normal z %.3f -> %s\n", deg, hit.nz, walkable ? "walkable" : "too steep");
     }
+
+    std::puts("-- hill clipping: run/jump simulation (2026-12-22)");
+    // Grounded run uphill: walkable inclines climb at run and mount speed, even on a 10 fps hitch frame;
+    // steep inclines hold the walker at the contour instead of letting it enter the hill.
+    for (float deg : {20.0f, 40.0f, 49.0f, 60.0f, 80.0f}) {
+        for (float speed : {7.0f, 14.0f}) {
+            for (float dt : {1.0f / 30.0f, 0.1f}) {
+                std::vector<uint8_t> g = tiltedGround(deg, 70.0f);
+                const uint8_t* gp = g.data();
+                float x = 252.0f, y = 260.0f, z;
+                w3d_ground_height(gp, x, y, &z, nullptr);
+                float worstPen = 0;
+                for (int f = 0; f < 300 && x < 268.0f; ++f) {
+                    float tx = x + speed * dt, ty = y;
+                    w3d_slope_move(gp, gp, x, y, z, 1.5f, &tx, &ty);
+                    x = tx;
+                    float gz;
+                    w3d_ground_height(gp, x, y, &gz, nullptr);
+                    worstPen = std::max(worstPen, gz - z);
+                    if (gz <= z + 2.5f) z = gz;   // walk-height snap, as in main
+                }
+                const bool walkable = deg < W3D_WALK_MAX_SLOPE_DEG;
+                if (walkable) CHECK(x >= 268.0f, "%.0f deg run %.0f yd/s dt %.3f: stuck at x %.2f", deg, speed, dt, x);
+                else CHECK(x < 254.0f, "%.0f deg run %.0f yd/s dt %.3f: entered hill to x %.2f", deg, speed, dt, x);
+                CHECK(worstPen <= 2.51f, "%.0f deg run: penetration %.2f yd", deg, worstPen);
+            }
+        }
+    }
+    // Jump uphill: the airborne check must hold even though the feet leave the source terrain
+    // (production used to switch the limit off then), and a walkable slope must be landed on, not entered.
+    for (float deg : {40.0f, 49.0f, 60.0f, 80.0f}) {
+        std::vector<uint8_t> g = tiltedGround(deg, 70.0f);
+        const uint8_t* gp = g.data();
+        float x = 255.0f, y = 260.0f, z;
+        w3d_ground_height(gp, x, y, &z, nullptr);
+        float vz = 7.9555473f, worstPen = 0;
+        bool landed = false;
+        for (int f = 0; f < 120 && !landed; ++f) {
+            const float dt = 1.0f / 30.0f;
+            float tx = x + 7.0f * dt, ty = y;
+            w3d_slope_move(gp, gp, x, y, z, 2.4f, &tx, &ty);
+            x = tx;
+            vz = std::max(vz - 19.291105f * dt, -60.148003f);
+            const float oldZ = z;
+            z += vz * dt;
+            float gz;
+            w3d_ground_height(gp, x, y, &gz, nullptr);
+            worstPen = std::max(worstPen, gz - z);
+            if (vz < 0 && oldZ >= gz - 0.03f && z <= gz) { z = gz; landed = true; }
+        }
+        CHECK(landed, "%.0f deg jump: never landed (x %.2f z %.2f)", deg, x, z);
+        CHECK(worstPen <= 0.1f, "%.0f deg jump: penetration %.2f yd", deg, worstPen);
+        if (deg >= W3D_WALK_MAX_SLOPE_DEG)
+            CHECK(x < 257.0f, "%.0f deg jump: entered hill to x %.2f", deg, x);
+        std::printf("   jump %.0f deg: landed x %.2f, worst penetration %.3f yd\n", deg, x, worstPen);
+    }
+    // A steep band crossed in one long step: the endpoint is flat, so an endpoint-only
+    // check passes straight through; sampling the chord must catch the band.
+    {
+        auto band = [](float x) { return x < 258.0f ? 70.0f : x > 262.0f ? 76.0f : 70.0f + 1.5f * (x - 258.0f); };
+        std::vector<uint8_t> g = profileGround(band);
+        float tx = 264.0f, ty = 260.0f;
+        int cut = w3d_slope_move(g.data(), g.data(), 257.0f, 260.0f, 70.0f, 1.5f, &tx, &ty);
+        CHECK(cut && tx < 258.5f, "steep band crossed: cut %d tx %.2f", cut, tx);
+        // Diagonal: contour part survives.
+        tx = 264.0f; ty = 264.0f;
+        w3d_slope_move(g.data(), g.data(), 257.0f, 257.0f, 70.0f, 1.5f, &tx, &ty);
+        CHECK(ty > 260.5f && tx < 258.5f, "steep band diagonal: got %.2f %.2f", tx, ty);
+    }
+    // A terrain ledge: grounded and airborne-below-the-top moves into it are held; above the top is free.
+    {
+        auto ledge = [](float x) { return x < 260.0f ? 70.0f : 73.0f; };
+        std::vector<uint8_t> g = profileGround(ledge);
+        float tx = 261.0f, ty = 260.0f;
+        int cut = w3d_slope_move(g.data(), g.data(), 259.0f, 260.0f, 70.0f, 1.5f, &tx, &ty);
+        CHECK(cut && tx < 260.5f, "grounded ledge entered: cut %d tx %.2f", cut, tx);
+        tx = 261.0f; ty = 260.0f;
+        cut = w3d_slope_move(g.data(), g.data(), 259.0f, 260.0f, 72.0f, 2.4f, &tx, &ty);
+        CHECK(cut && tx < 260.5f, "airborne ledge entered below top: cut %d tx %.2f", cut, tx);
+        tx = 261.0f; ty = 260.0f;
+        cut = w3d_slope_move(g.data(), g.data(), 259.0f, 260.0f, 73.5f, 2.4f, &tx, &ty);
+        CHECK(!cut && tx == 261.0f, "airborne above ledge blocked: cut %d tx %.2f", cut, tx);
+        // Downhill off the ledge is free.
+        tx = 259.0f; ty = 260.0f;
+        CHECK(!w3d_slope_move(g.data(), g.data(), 261.0f, 260.0f, 73.0f, 1.5f, &tx, &ty), "downhill off ledge blocked");
+    }
+    std::printf("   run/jump matrix, narrow band and ledge held; walkable slopes climb\n");
 
     std::puts("-- step height on building floors");
     // one COLL tile (origin 0,0,0), two floor squares: A at z = 1.0 (x 10..20), B at z = 2.0 (x 30..40)

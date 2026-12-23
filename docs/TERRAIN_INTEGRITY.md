@@ -496,3 +496,21 @@ floor-only faces share the grid, so candidate counts per cell rise; the 8192 wor
 Z-hold (never XY block) are unchanged.
 
 Reconvert needed: yes (data revision 22).
+
+### Hill clipping - sampled terrain contact (2026-12-22)
+
+Report: running/jumping up an incline sometimes moved straight through the hill. Two mechanisms, both proven
+in host simulation: the slope limit only examined the destination triangle, and production only called it
+when the feet were within 0.25 yd of the source terrain - off for most of a jump, and off again once the
+feet had sunk into the hill (support queries then exclude the surface overhead, so nothing recovered).
+`w3d_slope_move` now samples the whole chord (<=0.35 yd) and blocks only on actual contact: a steep
+(>50 deg) sample with an uphill move loses its uphill part (contour slide, as before), and any sample whose
+surface rises above the feet beyond the contact allowance (grounded step+1, matching the walk-height snap;
+airborne a quantisation tolerance, since landing only crosses support from above) does the same. Already
+over a crest with a walkable endpoint is free; a continuing steep endpoint is not climbable by jumping.
+Caves stay exempt (feet well under the source terrain, or a building floor under terrain overhead at the
+source/destination, restored from the pre-rollback rule). This is selective blocking from steep/penetrating
+contact, not a floor-proof XY veto: walkable slopes climb at run/mount speed and hitch dt in simulation,
+downhill/contour/stairs are untouched. Steep WMO faces (stage 3b) remain deferred.
+
+Reconvert needed: no (runtime only).

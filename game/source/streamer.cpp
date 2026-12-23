@@ -4134,19 +4134,39 @@ bool streamerGroundIsStandIn(float wx, float wy) {
 bool streamerGroundHeight(float wx, float wy, float* out) { return streamerGroundHeightEx(wx, wy, out, nullptr); }
 
 // 6.18c: a move over the terrain that goes uphill onto ground steeper than the walkable slope loses its uphill part.
+// Hill clipping: this used to also require the feet within 0.25 yd of the source terrain, which switched the limit
+// off for most of a jump and again once the feet had sunk into a hill - the walker then moved straight through it.
+// The kernel now decides from actual sampled terrain contact; here we only exempt building interiors, where the
+// terrain overhead is a roof/hillside over a real floor and must not become an invisible wall (7.12).
 bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float step) {
     Tile* tb = tileAt(*toX, *toY);
-    if (!tb || !tb->grnd) return false;
-    // A terrain slope is only a barrier when the player is on actual
-    // terrain. Overhead terrain and unproven floors do not create walls.
     Tile* ta = tileAt(fromX, fromY);
+    if ((!tb || !tb->grnd) && (!ta || !ta->grnd)) return false;
+    auto buildingFloorAtFeet = [&](Tile* t, float x, float y, float maxAbove, bool skipDoodads=true) {
+        float floor=0,above=0;
+        return t && t->coll &&
+            (w3d_coll_query_filtered(t->coll,x,y,zFeet+maxAbove,&floor,&above,skipDoodads?W3D_COLL_M2:0)&1) &&
+            floor>zFeet-3.0f && floor<=zFeet+maxAbove;
+    };
+    // On a building's floor with the terrain overhead at the source (cave, crypt, cellar, embedded interior):
+    // the hill is the roof, not a slope to climb. (Only a building's floor: doodad floors half-buried in a
+    // hillside must not open steep slopes, hence the M2 skip.)
     W3dGroundHit source{};
-    if (!ta || !ta->grnd || !w3d_ground_at(ta->grnd,fromX,fromY,&source) ||
-        source.hole || std::fabs(source.z-zFeet)>0.25f) return false;
-    float floor=0,above=0;
-    if (ta->coll && (w3d_coll_query_filtered(ta->coll,fromX,fromY,zFeet+0.1f,&floor,&above,W3D_COLL_M2)&1) &&
-        std::fabs(floor-zFeet)<=0.1f) return false;
-    return w3d_slope_move(ta ? ta->grnd : nullptr, tb->grnd, fromX, fromY, zFeet, step >= 0 ? step : kStepHeight, toX, toY) != 0;
+    const bool haveSource = ta && ta->grnd && w3d_ground_at(ta->grnd,fromX,fromY,&source) && !source.hole;
+    if (haveSource && source.z>zFeet+0.25f && buildingFloorAtFeet(ta,fromX,fromY,0.1f)) return false;
+    // Grounded on a floor/deck that is not the terrain (bridge over a hillside): the terrain below is
+    // not the support, so its slope must not block walking the deck. Airborne gets no such exemption -
+    // jumping from a deck into a hill is exactly the clipping being fixed.
+    if (step<=kStepHeight && haveSource && std::fabs(source.z-zFeet)>0.25f &&
+        buildingFloorAtFeet(ta,fromX,fromY,0.1f,false)) return false;
+    // Same at the destination: terrain rising over a building floor there is the hillside the building is
+    // embedded in; its own walls, not the terrain, bound the room. A room joint with no triangle at the
+    // exact centre still counts if both sides verify.
+    W3dGroundHit dest{};
+    if (tb && tb->grnd && w3d_ground_at(tb->grnd,*toX,*toY,&dest) && !dest.hole && dest.z>zFeet+0.25f &&
+        (buildingFloorAtFeet(tb,*toX,*toY,kStepHeight) || walkJoint(*toX,*toY,zFeet,&dest.z))) return false;
+    return w3d_slope_move(ta ? ta->grnd : nullptr, tb ? tb->grnd : nullptr, fromX, fromY, zFeet,
+                          step >= 0 ? step : kStepHeight, toX, toY) != 0;
 }
 
 bool streamerGroundHeightEx(float wx, float wy, float* out, bool* inHole) {

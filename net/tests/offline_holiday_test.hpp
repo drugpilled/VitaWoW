@@ -72,7 +72,7 @@ static int holidayTests(const WorldData& data) {
     CHECK(!data.questEvent.empty(), "holiday quests (%zu by game_event_quest)", data.questEvent.size());
 
     std::string err;
-    remove("/tmp/w3d_offline_spells/holidays.w3d");
+    removeSave("/tmp/w3d_offline_spells/holidays.w3d");
     auto hbox = std::make_unique<Harness>(); Harness& h = *hbox; h.party = false;
     LocalTime veil = holidayClock(2026, 12, 20, 22, 0);   // (Winter Veil; no fireworks, no Faire)
     setGameEventClockForTest(&veil);

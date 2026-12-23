@@ -8,7 +8,7 @@ static int parityAuditTests(const WorldData& data) {
     std::string err;
     {   // S4: Player::GetResetTalentsCost / UpdateResetTalentsMultiplier (vMaNGOS defaults 1 / 5 / min 2 / max 10)
         printf("\n== S4 talent reset cost ==\n");
-        remove("/tmp/w3d_offline_spells/audit_respec.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_respec.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Respec"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_respec.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -29,7 +29,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // I7: DurabilityLossAll / DurabilityRepairAll reach every bag, not only the first 20 items
         printf("\n== I7 durability in every bag ==\n");
-        remove("/tmp/w3d_offline_spells/audit_dur.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_dur.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Packrat"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_dur.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -57,7 +57,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // S9: Player::ResurrectPlayer - energy comes back by the same percent as health (rage empty)
         printf("\n== S9 resurrection power ==\n");
-        remove("/tmp/w3d_offline_spells/audit_res.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_res.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Shade"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_res.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -70,7 +70,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // Q3: Quest::XPValue - the database's RewXP (QRXP), scaled down 6+ levels above the quest, ceilf
         printf("\n== Q3 quest experience ==\n");
-        remove("/tmp/w3d_offline_spells/audit_qxp.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_qxp.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Questor"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_qxp.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -87,7 +87,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // F1: SpellCaster::RollMeleeOutcomeAgainst
         printf("\n== F1 attack table ==\n");
-        remove("/tmp/w3d_offline_spells/audit_table.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_table.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Tabler"; ci.race = 1; ci.cls = 3;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_table.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -133,7 +133,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // S1: limited vendor stock (npc_vendor maxcount / incrtime, VND2), Creature::UpdateVendorItemCurrentCount
         printf("\n== S1 limited vendor stock ==\n");
-        remove("/tmp/w3d_offline_spells/audit_stock.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_stock.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Shopper"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_stock.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -170,7 +170,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // S3: SendTrainerList / IsSpellFitByClassAndRace - another race's racial spells stay off a class trainer's list
         printf("\n== S3 trainer list by race ==\n");
-        remove("/tmp/w3d_offline_spells/audit_trainer.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_trainer.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Acolyte"; ci.race = 1; ci.cls = 5;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_trainer.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -221,7 +221,7 @@ static int parityAuditTests(const WorldData& data) {
             17700, 19400, 21300, 23200, 25200, 27300, 29400, 31700, 34000, 36400, 38900, 41400, 44300, 47400, 50800, 54500, 58600, 62800,
             67100, 71600, 76100, 80800, 85700, 90700, 95800, 101000, 106300, 111800, 117500, 123200, 129100, 135100, 141200, 147500, 153900,
             160400, 167100, 173900, 180800, 187900, 195000, 202300, 209800, 217400};
-        remove("/tmp/w3d_offline_spells/audit_xp.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_xp.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Climber"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_xp.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -239,7 +239,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // S8: HandleBinderActivateOpcode / EffectBind - the area is kept, the dead can't bind
         printf("\n== S8 innkeeper bind ==\n");
-        remove("/tmp/w3d_offline_spells/audit_bind.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_bind.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Homebody"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_bind.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -262,7 +262,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // S2: AddItemToBuyBackSlot / HandleBuybackItem
         printf("\n== S2 buyback ==\n");
-        remove("/tmp/w3d_offline_spells/audit_buyback.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_buyback.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Regretful"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_buyback.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -308,7 +308,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // I3: AddItemsSetItem - a broken piece still counts for its set (_ApplyAllItemMods)
         printf("\n== I3 item sets ==\n");
-        remove("/tmp/w3d_offline_spells/audit_sets.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_sets.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Setpiece"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_sets.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -338,7 +338,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // C10: Unit::UpdateSpeed - swim speed auras, slows on every speed, a hurt creature slows down
         printf("\n== C10 movement speeds ==\n");
-        remove("/tmp/w3d_offline_spells/audit_speed.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_speed.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Swimmer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_speed.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -388,7 +388,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // I1: Player::CanEquipItem / CanUseItem - combat, stun, required spell, reputation
         printf("\n== I1 equip rules ==\n");
-        remove("/tmp/w3d_offline_spells/audit_equip.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_equip.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Dresser"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_equip.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -431,7 +431,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // I8: food (aura 84 MOD_REGEN): Player::RegenerateHealth adds amount x 2 s / period, a missing period being 5 s
         printf("\n== I8 food and drink ==\n");
-        remove("/tmp/w3d_offline_spells/audit_food.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_food.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Snacker"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_food.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -449,7 +449,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // N1: Creature::GetAttackDistance - level difference (25 levels at most), detect range auras
         printf("\n== N1 aggro radius ==\n");
-        remove("/tmp/w3d_offline_spells/audit_aggro.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_aggro.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Sneaky"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_aggro.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -477,7 +477,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // N5: SetDeathState / AllLootRemovedFromCorpse - an unlooted corpse holds its respawn for Corpse.Decay, an emptied one a third of spawntimesecs
         printf("\n== N5 respawn and corpse decay ==\n");
-        remove("/tmp/w3d_offline_spells/audit_respawn.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_respawn.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Farmer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_respawn.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -502,7 +502,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // F7: Player::AddCooldown - SPELL_ATTR_COOLDOWN_ON_EVENT (Stealth) holds the spell until its aura fades, then starts
         printf("\n== F7 cooldowns ==\n");
-        remove("/tmp/w3d_offline_spells/audit_cd.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_cd.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Shade"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_cd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -527,7 +527,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // F6: ThreatContainer::selectNextVictim - a new target needs 110 % of the victim's threat in melee reach, 130 % beyond it
         printf("\n== F6 aggro switching ==\n");
-        remove("/tmp/w3d_offline_spells/audit_threat.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_threat.w3d");
         AUDIT_HARNESS(h);
         CharCreateInfo ci; ci.name = "Tank"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_threat.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -562,7 +562,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // C2 / C4: Unit::GetTotalResistanceValue order (MOD_BASE_RESISTANCE_PCT on items only), MOD_SPELL_CRIT_CHANCE_SCHOOL by school
         printf("\n== C2 armor modifiers, C4 school spell crit ==\n");
-        remove("/tmp/w3d_offline_spells/audit_armor.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_armor.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Plate"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_armor.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -588,7 +588,7 @@ static int parityAuditTests(const WorldData& data) {
             const int32_t want = (int32_t)((float)gear * (1.0f + (tough->basePoints[0] + 1) / 100.0f)) + buff + agi * 2;
             CHECK(std::abs((int32_t)p->armor - want) <= 1, "Toughness: %d %% of the items' armor only (%d, want %d)", tough->basePoints[0] + 1, (int32_t)p->armor, want);
         }
-        remove("/tmp/w3d_offline_spells/audit_crit.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_crit.w3d");
         AUDIT_HARNESS(m); m.party = false;
         CharCreateInfo mi; mi.name = "Pyro"; mi.race = 1; mi.cls = 8;
         if (!m.start(data, "/tmp/w3d_offline_spells/audit_crit.w3d", err, -1, &mi)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -607,7 +607,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // F4: Unit::ApplyAttackTimePercentMod - a slow of v % multiplies the swing time by 1 + v % (not 1 / (1 - v %)), and is on the ranged weapon too
         printf("\n== F4 attack speed modifiers ==\n");
-        remove("/tmp/w3d_offline_spells/audit_haste.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_haste.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Slowed"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_haste.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -629,7 +629,7 @@ static int parityAuditTests(const WorldData& data) {
         printf("\n== R3 reputation gain modifiers ==\n");
         for (int race : {1, 3}) {
             const std::string path = "/tmp/w3d_offline_spells/audit_rep" + std::to_string(race) + ".w3d";
-            remove(path.c_str());
+            removeSave(path.c_str());
             AUDIT_HARNESS(h); h.party = false;
             CharCreateInfo ci; ci.name = race == 1 ? "Diplomat" : "Stubborn"; ci.race = (uint8_t)race; ci.cls = 1;
             if (!h.start(data, path.c_str(), err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -641,7 +641,7 @@ static int parityAuditTests(const WorldData& data) {
     }
     {   // C9: XP / loot by damage origin (Creature::IsLootAllowedDueToDamageOrigin, GetXPModifierDueToDamageOrigin)
         printf("\n== C9 damage origin ==\n");
-        remove("/tmp/w3d_offline_spells/audit_origin.w3d");
+        removeSave("/tmp/w3d_offline_spells/audit_origin.w3d");
         AUDIT_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Stealer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_origin.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

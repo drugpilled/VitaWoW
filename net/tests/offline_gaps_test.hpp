@@ -9,7 +9,7 @@ static int parityGapTests(const WorldData& data) {
     std::string err;
     {   // npc_chicken_cluck (quest 3861 CLUCK!): a quest giver only after the emote, reset after 20 s
         printf("\n== CLUCK!: the chicken after /chicken and /cheer ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_chicken.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_chicken.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Clucker"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_chicken.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -45,7 +45,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // creature weapons: creature_equip_template (CEQP), the spawn's override, SET_EQUIPMENT (script command 19)
         printf("\n== Creature weapons ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_equip.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_equip.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Armsman"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_equip.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -91,7 +91,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // creature groups at run time: JOIN / LEAVE_CREATURE_GROUP (78 / 79), creature_groups disbanded by the leader, SET_PVP (86)
         printf("\n== Creature groups and script commands 78 / 79 / 86 ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_groups.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_groups.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Grouper"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_groups.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -171,7 +171,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // stealth: Unit::CanDetectStealthOf (detection range, the alert band 5 yd past it, from behind 9 yd less)
         printf("\n== Stealth detection and alerts ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_stealth.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_stealth.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Sneaky"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_stealth.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -222,7 +222,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // racial and class spell scripts: Cannibalize, Shadowmeld, Stoneform, Curse of Idiocy, Life Tap
         printf("\n== Spell scripts: Cannibalize, Shadowmeld, Stoneform, Curse of Idiocy, Life Tap ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_scripts.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_scripts.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Forsaken"; ci.race = 5; ci.cls = 9;   // an undead warlock
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_scripts.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -305,7 +305,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // item spell scripts (spell_item.cpp)
         printf("\n== Item spell scripts ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_items.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_items.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Tinker"; ci.race = 7; ci.cls = 1; ci.gender = 0;   // a gnome warrior, male
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_items.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -421,7 +421,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // a neutral NPC with gossip or quests can be attacked (vMaNGOS IsValidAttackTarget: the reaction alone)
         printf("\n== Neutral NPCs ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_neutral.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_neutral.w3d");
         GAP_HARNESS(h); h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_neutral.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); h.run(500);
@@ -443,7 +443,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // spawn spells: UNIT_FLAG_SPAWNING until the SPAWN effect lands
         printf("\n== Spawn spells ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_spawn.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_spawn.w3d");
         GAP_HARNESS(h); h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_spawn.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); h.run(500);
@@ -466,7 +466,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // creatures' procs: Lightning Shield hit back, Thrash's extra attacks
         printf("\n== Creature procs ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_procs.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_procs.w3d");
         GAP_HARNESS(h); h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_procs.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); h.run(500);
@@ -510,7 +510,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // talents' triggered effects (the "not audited line by line" list): the proc gives the right spell to the right unit
         printf("\n== Talent procs ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_talents.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_talents.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Talents"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_talents.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -582,7 +582,7 @@ static int parityGapTests(const WorldData& data) {
     {   // Furor (a druid's form change) and Tactical Mastery (a warrior's stance change)
         printf("\n== Furor, Tactical Mastery ==\n");
         for (int cls : {11, 1}) {
-            remove("/tmp/w3d_offline_spells/gaps_forms.w3d");
+            removeSave("/tmp/w3d_offline_spells/gaps_forms.w3d");
             GAP_HARNESS(h); h.party = false;
             CharCreateInfo ci; ci.name = cls == 11 ? "Furor" : "Tactics"; ci.race = cls == 11 ? 4 : 1; ci.cls = (uint8_t)cls;
             if (!h.start(data, "/tmp/w3d_offline_spells/gaps_forms.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -608,7 +608,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // Valthalak: the Brazier of Invocation (22057, Summon Various DND 27203) at his trigger in Upper Blackrock Spire
         printf("\n== Valthalak ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_valthalak.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_valthalak.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Invoker"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_valthalak.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -644,7 +644,7 @@ static int parityGapTests(const WorldData& data) {
                                 {22051, 329, 16046, 16101, 16102, "Jarien and Sothos"}, {22052, 289, 16047, 16118, 0, "Kormok"},
                                 {22056, 229, 16048, 16042, 0, "Lord Valthalak"}};
         for (const Ghost& gh : ghosts) {
-            remove("/tmp/w3d_offline_spells/gaps_ds2.w3d");
+            removeSave("/tmp/w3d_offline_spells/gaps_ds2.w3d");
             GAP_HARNESS(h); h.party = false;
             CharCreateInfo ci; ci.name = "Beckoner"; ci.race = 1; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/gaps_ds2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -675,7 +675,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // Bodley (Dungeon Set 2) is a ghost: invisible (27614, type 5) until the Extra-Dimensional Ghost Revealer (27616)
         printf("\n== Bodley and the Ghost Revealer ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_bodley.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_bodley.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Seer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_bodley.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -715,7 +715,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // Pet::LearnPetPassives: a tamed wolf keeps its family's passive (Tamed Pet Passive 8875), which Unleashed Fury raises
         printf("\n== Hunter pet family passives ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_petpass.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_petpass.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Packlead"; ci.race = 3; ci.cls = 3;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_petpass.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -736,7 +736,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // feared / confused creatures: vMaNGOS FleeingMovementGenerator / ConfusedMovementGenerator
         printf("\n== Fear and confusion movement ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_fear.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_fear.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Terror"; ci.race = 1; ci.cls = 9;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_fear.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -761,7 +761,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // per-item soulbound state: bind on equip / use (Item::SetBinding), refused by the mail and the auction house
         printf("\n== Soulbound by wearing ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_bound.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_bound.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Binder"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_bound.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -799,7 +799,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // stealthed creatures (Unit::CanDetectStealthOf, player detector): 21 yd + 1.5 a level of difference, 9 less behind
         printf("\n== Stealthed creatures are hidden until detected ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_stealth.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_stealth.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Watcher"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_stealth.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -820,7 +820,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // the Deeprun Tram quests: Monty's Deeprun Rat Roundup (6661) and Me Brother, Nipsy (6662)
         printf("\n== Deeprun Tram quests ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_tram.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_tram.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Ratcatcher"; ci.race = 3; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_tram.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -871,7 +871,7 @@ static int parityGapTests(const WorldData& data) {
     }
     {   // the database's traps (GameObject::Update, TRAP) and fishing holes: spawned at last
         printf("\n== Database traps ==\n");
-        remove("/tmp/w3d_offline_spells/gaps_traps.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_traps.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Firewalker"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_traps.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -900,7 +900,7 @@ static int parityGapTests(const WorldData& data) {
         }
     }
     {   // a linked trap (GameObject::TriggerLinkedGameObject): the Serpentbloom (13891) springs its snake (trap 19535)
-        remove("/tmp/w3d_offline_spells/gaps_traps2.w3d");
+        removeSave("/tmp/w3d_offline_spells/gaps_traps2.w3d");
         GAP_HARNESS(h); h.party = false;
         CharCreateInfo ci; ci.name = "Snakebit"; ci.race = 6; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_traps2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

@@ -10,7 +10,7 @@ static int auctionHouseTests(const WorldData& data) {
     runAhSelfTest(data, "/tmp/w3d_offline_spells/ah_fixture", [](bool ok, const std::string& name) { CHECK(ok, "%s", name.c_str()); });
 
     printf("\n== auction house: the session ==\n");
-    remove("/tmp/w3d_offline_spells/ah.w3d");
+    removeSave("/tmp/w3d_offline_spells/ah.w3d");
     auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
     CharCreateInfo ci; ci.name = "Trader"; ci.race = 1; ci.cls = 1;
     if (!h.start(data, "/tmp/w3d_offline_spells/ah.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

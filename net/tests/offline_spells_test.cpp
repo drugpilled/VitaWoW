@@ -49,6 +49,13 @@ struct Harness {
     }
     void run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 16) { now += 16; session.update(now); gs.update(now); } }
 };
+// A save is a journal (main + .bak + .tmp) and loadOffline recovers any member, so
+// test cleanup must remove all three or a previous run's roster resurrects.
+static void removeSave(const char* path) {
+    std::remove(path);
+    std::remove((std::string(path) + ".bak").c_str());
+    std::remove((std::string(path) + ".tmp").c_str());
+}
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++fails; printf("FAIL: " __VA_ARGS__); printf("\n"); } else { printf("ok: " __VA_ARGS__); printf("\n"); } } while (0)
 Entity* findNear(World& w, uint32_t entry, float x, float y) {
@@ -202,7 +209,7 @@ int main(int argc, char** argv) {
         }
         // Exercise the real client chat packet dispatcher, not the direct hire helper.
         const char* save = "/tmp/vitawow-recruitment-regression.w3d";
-        std::remove(save);
+        removeSave(save);
         {
             Harness h;
             h.party = true;
@@ -248,7 +255,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        std::remove(save);
+        removeSave(save);
         return fails ? 1 : 0;
     }
     if (std::getenv("ONLY_INNKEEPERS")) {
@@ -307,7 +314,7 @@ int main(int argc, char** argv) {
         Harness h;
         std::string err;
         const char* save = "/tmp/vitawow-tram-regression.save";
-        std::remove(save);
+        removeSave(save);
         const bool started = h.start(data, save, err);
         CHECK(started, "tram runtime session starts: %s", err.c_str());
         if (started) {
@@ -412,7 +419,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_EKDUNGEONS")) goto ekdungeons;
     // ================= 1. the warrior (the default Recruit)
     {
-        remove("/tmp/w3d_offline_spells/w.w3d");
+        removeSave("/tmp/w3d_offline_spells/w.w3d");
         Harness h;
         if (!h.start(data, "/tmp/w3d_offline_spells/w.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world();
@@ -543,7 +550,7 @@ int main(int argc, char** argv) {
     }
     // ================= 2. a mage
     {
-        remove("/tmp/w3d_offline_spells/m.w3d");
+        removeSave("/tmp/w3d_offline_spells/m.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Spark"; ci.race = 1; ci.cls = 8;
         if (!h.start(data, "/tmp/w3d_offline_spells/m.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -584,7 +591,7 @@ int main(int argc, char** argv) {
     }
     // ================= 3. a priest
     {
-        remove("/tmp/w3d_offline_spells/p.w3d");
+        removeSave("/tmp/w3d_offline_spells/p.w3d");
         Harness h;
         h.party = false;   // (a companion priest would have buffed Fortitude already)
         CharCreateInfo ci; ci.name = "Hale"; ci.race = 1; ci.cls = 5;
@@ -612,7 +619,7 @@ int main(int argc, char** argv) {
 shaman152:
     // ================= 3b. a shaman (#152: offline buffs beside the minimap)
     {
-        remove("/tmp/w3d_offline_spells/sh.w3d");
+        removeSave("/tmp/w3d_offline_spells/sh.w3d");
         Harness h;
         h.party = false;
         CharCreateInfo ci; ci.name = "Storm"; ci.race = 2; ci.cls = 7;
@@ -667,7 +674,7 @@ shaman152:
     if (getenv("ONLY_SHAMAN152")) return fails ? 1 : 0;
     // ================= 4. an undead warlock (Horde, its own start)
     {
-        remove("/tmp/w3d_offline_spells/u.w3d");
+        removeSave("/tmp/w3d_offline_spells/u.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Mort"; ci.race = 5; ci.cls = 9;
         if (!h.start(data, "/tmp/w3d_offline_spells/u.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -696,7 +703,7 @@ shaman152:
             {6, 3, "Hooves", 2955, -3500, -2000},   // Plainstrider
         };
         for (const K& k : ks) {
-            remove("/tmp/w3d_offline_spells/k.w3d");
+            removeSave("/tmp/w3d_offline_spells/k.w3d");
             Harness h;
             CharCreateInfo ci; ci.name = k.name; ci.race = k.race; ci.cls = k.cls;
             if (!h.start(data, "/tmp/w3d_offline_spells/k.w3d", err, 1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -715,7 +722,7 @@ shaman152:
             CHECK(givers, "%s: a quest giver nearby", k.name);
         }
         // a human stays on the Eastern Kingdoms with only its creatures
-        remove("/tmp/w3d_offline_spells/k.w3d");
+        removeSave("/tmp/w3d_offline_spells/k.w3d");
         Harness h;
         if (!h.start(data, "/tmp/w3d_offline_spells/k.w3d", err)) return 1;
         h.run(1000);
@@ -723,7 +730,7 @@ shaman152:
     }
     // ================= 6. step 3: skills, talents, the attack table, gear rules
     {
-        remove("/tmp/w3d_offline_spells/t.w3d");
+        removeSave("/tmp/w3d_offline_spells/t.w3d");
         Harness h;
         if (!h.start(data, "/tmp/w3d_offline_spells/t.w3d", err)) return 1;
         if (talentsPath) h.gs.talents.load(talentsPath);
@@ -833,7 +840,7 @@ riding:
             const char* save = cls == 2 ? "/tmp/w3d_offline_spells/paladin_mount.w3d" :
                                           "/tmp/w3d_offline_spells/warlock_mount.w3d";
             const uint32_t mounts[] = {cls == 2 ? 13819u : 5784u, cls == 2 ? 23214u : 23161u};
-            remove(save);
+            removeSave(save);
             Harness pal; pal.party = false;
             CharCreateInfo ci; ci.name = cls == 2 ? "Horseman" : "Felrider"; ci.race = 1; ci.cls = cls;
             if (!pal.start(data, save, err, -1, &ci)) return 1;
@@ -885,7 +892,7 @@ riding:
         }
         // #13: trained riding is fixed at the rank cap; ordinary professions are not.
         {
-            remove("/tmp/w3d_offline_spells/riding_rank.w3d");
+            removeSave("/tmp/w3d_offline_spells/riding_rank.w3d");
             Harness riding; riding.party = false;
             if (!riding.start(data, "/tmp/w3d_offline_spells/riding_rank.w3d", err)) return 1;
             World& rw = riding.session.world();
@@ -928,7 +935,7 @@ riding:
         };
         for (const auto& rc : ridingCases) {
             const char* save = "/tmp/w3d_offline_spells/riding_purchase.w3d";
-            remove(save);
+            removeSave(save);
             Harness ride; ride.party = false;
             CharCreateInfo ci; ci.name = "Rider"; ci.race = rc.race; ci.cls = 1;
             if (!ride.start(data, save, err, -1, &ci)) return 1;
@@ -985,7 +992,7 @@ riding:
                     const uint8_t otherRace = rc.race == 1 ? 3 : rc.race == 2 ? 5 :
                         (rc.race == 3 || rc.race == 4 || rc.race == 7) ? 1 : 2;
                     const char* crossSave = "/tmp/w3d_offline_spells/riding_cross.w3d";
-                    remove(crossSave);
+                    removeSave(crossSave);
                     Harness cross; cross.party = false;
                     CharCreateInfo crossInfo; crossInfo.name = "CrossRider"; crossInfo.race = otherRace; crossInfo.cls = 1;
                     if (!cross.start(data, crossSave, err, -1, &crossInfo)) return 1;
@@ -1133,7 +1140,7 @@ riding:
     // Native human mount purchase and use requirements, independent of trainer fixtures.
     {
         const char* save = "/tmp/w3d_offline_spells/riding_vendor.w3d";
-        remove(save);
+        removeSave(save);
         Harness h; h.party = false;
         CharCreateInfo info; info.name = "MountBuyer"; info.race = 1; info.cls = 1;
         if (!h.start(data, save, err, -1, &info)) return 1;
@@ -1316,7 +1323,7 @@ riding:
     // Exercise the same chat command that will be used on the Vita.
     {
         const char* save = "/tmp/w3d_offline_spells/riding_jobtest.w3d";
-        remove(save);
+        removeSave(save);
         Harness h; h.party = false;
         if (!h.start(data, save, err)) return 1;
         World& w = h.session.world();
@@ -1343,7 +1350,7 @@ riding:
 prof:
     {
         const char* save = "/tmp/w3d_offline_spells/mining_jobtest.w3d";
-        remove(save);
+        removeSave(save);
         Harness h; h.party = false;
         if (!h.start(data, save, err)) return 1;
         World& w = h.session.world();
@@ -1370,7 +1377,7 @@ prof:
         if (job == "mining" || job == "riding") continue;
         if (const char* only = getenv("ONLY_JOB"); only && job != only) continue;
         const std::string save = "/tmp/w3d_offline_spells/jobtest_" + job + ".w3d";
-        remove(save.c_str());
+        removeSave(save.c_str());
         Harness h; h.party = false;
         if (!h.start(data, save.c_str(), err)) return 1;
         World& w = h.session.world();
@@ -1395,7 +1402,7 @@ prof:
     if (getenv("ONLY_JOBS")) return fails ? 1 : 0;
     // ================= 7. step 4: professions
     {
-        remove("/tmp/w3d_offline_spells/pr.w3d");
+        removeSave("/tmp/w3d_offline_spells/pr.w3d");
         Harness h;
         if (!h.start(data, "/tmp/w3d_offline_spells/pr.w3d", err)) return 1;
         World& w = h.session.world();
@@ -1449,7 +1456,7 @@ prof:
         auto lootAllOpen = [&]() { safeRun(300); for (int i = 0; i < 6 && h.gs.lootWindow.open && !h.gs.lootWindow.items.empty(); ++i) { h.gs.takeLoot(0, h.now); safeRun(300); } if (h.gs.lootWindow.money) { h.gs.takeLootMoney(h.now); safeRun(200); } h.gs.closeLoot(h.now); safeRun(300); };
         // Mining rank regression in an isolated character, using the real exported spells.
         {
-            remove("/tmp/w3d_offline_spells/mining_rank.w3d");
+            removeSave("/tmp/w3d_offline_spells/mining_rank.w3d");
             Harness mining;
             mining.party = false;
             if (!mining.start(data, "/tmp/w3d_offline_spells/mining_rank.w3d", err)) return 1;
@@ -1471,7 +1478,7 @@ prof:
         }
         // Exercise real trainer purchase packets with exported Mining teaching records.
         {
-            remove("/tmp/w3d_offline_spells/mining_purchase.w3d");
+            removeSave("/tmp/w3d_offline_spells/mining_purchase.w3d");
             Harness m; m.party = false;
             if (!m.start(data, "/tmp/w3d_offline_spells/mining_purchase.w3d", err)) return 1;
             World& mw = m.session.world();
@@ -1520,7 +1527,7 @@ prof:
                 mp->money = 1000000;
                 if (!i) {
                     // A separate character avoids modifying the successful rank progression fixture.
-                    remove("/tmp/w3d_offline_spells/mining_full.w3d");
+                    removeSave("/tmp/w3d_offline_spells/mining_full.w3d");
                     Harness full; full.party = false;
                     if (!full.start(data, "/tmp/w3d_offline_spells/mining_full.w3d", err)) return 1;
                     World& fw = full.session.world();
@@ -1543,7 +1550,7 @@ prof:
                 if (i) {
                     // Deliberately inconsistent skill-only fixture: isolate the missing rank
                     // from the level, money and skill checks.
-                    remove("/tmp/w3d_offline_spells/mining_prereq.w3d");
+                    removeSave("/tmp/w3d_offline_spells/mining_prereq.w3d");
                     Harness missing; missing.party = false;
                     if (!missing.start(data, "/tmp/w3d_offline_spells/mining_prereq.w3d", err)) return 1;
                     World& pw = missing.session.world();
@@ -1602,7 +1609,7 @@ prof:
             }
         }
         {   // Mining deposits (vMaNGOS chest data4..data5: successful opens before it goes), required skill, one skill-up per node; isolated character
-            remove("/tmp/w3d_offline_spells/mining_gather.w3d");
+            removeSave("/tmp/w3d_offline_spells/mining_gather.w3d");
             Harness gh; gh.party = false;
             if (!gh.start(data, "/tmp/w3d_offline_spells/mining_gather.w3d", err)) return 1;
             World& gw = gh.session.world();
@@ -1648,7 +1655,7 @@ prof:
             CHECK(!gh.gs.lootWindow.open, "a refused mining cast opens no loot");
         }
         {   // M13: the unlearn button (CMSG_UNLEARN_SKILL) through the real packet path: the book, the bar and the save
-            remove("/tmp/w3d_offline_spells/mining_unlearn.w3d");
+            removeSave("/tmp/w3d_offline_spells/mining_unlearn.w3d");
             Harness uh; uh.party = false;
             if (!uh.start(data, "/tmp/w3d_offline_spells/mining_unlearn.w3d", err)) return 1;
             World& uw = uh.session.world();
@@ -1675,7 +1682,7 @@ prof:
             }
         }
         {   // Smelting (Mining): forge needed, reagents consumed, bar produced, Mining skill rises; isolated character
-            remove("/tmp/w3d_offline_spells/mining_smelt.w3d");
+            removeSave("/tmp/w3d_offline_spells/mining_smelt.w3d");
             Harness sh; sh.party = false;
             if (!sh.start(data, "/tmp/w3d_offline_spells/mining_smelt.w3d", err)) return 1;
             World& sw = sh.session.world();
@@ -2177,7 +2184,7 @@ travel:
             if (sp) { shipPeriod = sp->period(); data.transports.resize(1); data.transports[0].periodMs = shipPeriod; }
         }
 
-        remove("/tmp/w3d_offline_spells/t.w3d");
+        removeSave("/tmp/w3d_offline_spells/t.w3d");
         Harness h;
         if (!h.start(data, "/tmp/w3d_offline_spells/t.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world();
@@ -2373,7 +2380,7 @@ travel:
     }
     // batch K: logging out in the air - the flight goes on at the next login from where it was, not paid again
     {
-        remove("/tmp/w3d_offline_spells/fl.w3d");
+        removeSave("/tmp/w3d_offline_spells/fl.w3d");
         Harness h; h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/fl.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
@@ -2412,7 +2419,7 @@ creatureai:
         CHECK(data.hasCreatureAI, "the pack has the creatures' AI (%zu templates, %zu spell lists, %zu EventAI creatures, %zu scripts, %zu texts, %zu paths, %zu groups, %zu addons, %zu factions)",
               data.creatureAI.size(), data.spellLists.size(), data.eventAI.size(), data.aiScripts.size(), data.texts.size(),
               data.waypointsByGuid.size() + data.waypointsByEntry.size(), data.groups.size(), data.addons.size(), data.factionTemplates.size());
-        remove("/tmp/w3d_offline_spells/ai.w3d");
+        removeSave("/tmp/w3d_offline_spells/ai.w3d");
         Harness h;
         h.session.setParty(false);   // (no companions: the creatures' choices are about us)
         if (!h.start(data, "/tmp/w3d_offline_spells/ai.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -2645,7 +2652,7 @@ reputation:
         printf("\n== reputation ==\n");
         CHECK(!data.factionEntries.empty() && !data.onKillRep.empty(), "the pack has Faction.dbc (%zu) and kill reputation (%zu, %zu quests, %zu items)",
               data.factionEntries.size(), data.onKillRep.size(), data.questRep.size(), data.itemRep.size());
-        remove("/tmp/w3d_offline_spells/rep.w3d");
+        removeSave("/tmp/w3d_offline_spells/rep.w3d");
         Harness h;
         h.session.setParty(false);
         if (!h.start(data, "/tmp/w3d_offline_spells/rep.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -2766,7 +2773,7 @@ reputation:
 mail:
     {
         printf("\n== mail ==\n");
-        remove("/tmp/w3d_offline_spells/mail.w3d");
+        removeSave("/tmp/w3d_offline_spells/mail.w3d");
         Harness h;
         h.session.setParty(false);
         CharCreateInfo ci; ci.name = "Mailer"; ci.race = 1; ci.cls = 1;
@@ -2853,7 +2860,7 @@ mail:
 dungeon:
     {
         printf("\n== dungeons and death ==\n");
-        remove("/tmp/w3d_offline_spells/dun.w3d");
+        removeSave("/tmp/w3d_offline_spells/dun.w3d");
         // a spirit healer of Elwynn (npcflag 0x20) stands on the graveyard: WorldSafeLocs.dbc is the converter's, so the test
         // puts one there
         const Spawn* healerSp = nullptr;
@@ -2967,7 +2974,7 @@ dungeon:
 durability:
     {
         printf("\n== durability ==\n");
-        remove("/tmp/w3d_offline_spells/dur.w3d");
+        removeSave("/tmp/w3d_offline_spells/dur.w3d");
         for (uint32_t lvl = 0; lvl <= 100; ++lvl) { std::array<uint32_t, 29> m{}; m.fill(10); data.durCosts[lvl] = m; }   // (the DBCs are the converter's)
         for (uint32_t q = 2; q <= 14; q += 2) data.durQuality[q] = 1.0f;
         Harness h;
@@ -3055,7 +3062,7 @@ durability:
 companions:
     {
         printf("\n== companions (step 8) ==\n");
-        remove("/tmp/w3d_offline_spells/comp.w3d");
+        removeSave("/tmp/w3d_offline_spells/comp.w3d");
         // a small Protection tree (the client's talents.txt is the converter's): rows 0..2
         if (!data.talents.loaded()) {
             data.talents.add(TalentTree{161, 1, 0, "Arms"});
@@ -3483,7 +3490,7 @@ parity:
         auto pin = [&](Entity* m, Entity* p, float d) { m->x = p->x + d; m->y = p->y; m->z = p->z; m->moving = false; m->victim = 0; m->maxHp = m->hp = 200000; m->level = 1; m->dmgMin = m->dmgMax = 1; };
         // ---- a hunter: Auto Shot from 20 yd, no melee; Arcane Shot hits with the bow
         {
-            remove("/tmp/w3d_offline_spells/par1.w3d");
+            removeSave("/tmp/w3d_offline_spells/par1.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Shooter"; ci.race = 3; ci.cls = 3;
             if (!h.start(data, "/tmp/w3d_offline_spells/par1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3661,7 +3668,7 @@ parity:
         }
         // ---- a rogue: the off hand swings too; Eviscerate gets attack power
         {
-            remove("/tmp/w3d_offline_spells/par2.w3d");
+            removeSave("/tmp/w3d_offline_spells/par2.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Twoblades"; ci.race = 1; ci.cls = 4;
             if (!h.start(data, "/tmp/w3d_offline_spells/par2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3709,7 +3716,7 @@ parity:
         }
         // ---- a warrior: Execute takes the rage, Last Stand
         {
-            remove("/tmp/w3d_offline_spells/par3.w3d");
+            removeSave("/tmp/w3d_offline_spells/par3.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Executor"; ci.race = 1; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/par3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3735,7 +3742,7 @@ parity:
         }
         // ---- a paladin: Seal of Righteousness on the swings, Judgement, Flash of Light
         {
-            remove("/tmp/w3d_offline_spells/par4.w3d");
+            removeSave("/tmp/w3d_offline_spells/par4.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Sealer"; ci.race = 1; ci.cls = 2;
             if (!h.start(data, "/tmp/w3d_offline_spells/par4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3774,7 +3781,7 @@ parity:
         }
         // ---- a warlock: Life Tap
         {
-            remove("/tmp/w3d_offline_spells/par5.w3d");
+            removeSave("/tmp/w3d_offline_spells/par5.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Tapper"; ci.race = 1; ci.cls = 9;
             if (!h.start(data, "/tmp/w3d_offline_spells/par5.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3788,7 +3795,7 @@ parity:
         }
         // ---- experience by the level difference
         {
-            remove("/tmp/w3d_offline_spells/par6.w3d");
+            removeSave("/tmp/w3d_offline_spells/par6.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Learner"; ci.race = 1; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/par6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3826,7 +3833,7 @@ pets:
         };
         // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
         {
-            remove("/tmp/w3d_offline_spells/pet1.w3d");
+            removeSave("/tmp/w3d_offline_spells/pet1.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Demoncaller"; ci.race = 1; ci.cls = 9;
             if (!h.start(data, "/tmp/w3d_offline_spells/pet1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3879,7 +3886,7 @@ pets:
         }
         // ---- a hunter: Tame Beast, the pet levels with the hunter, Dismiss / Call / Revive Pet, kept in the save
         {
-            remove("/tmp/w3d_offline_spells/pet2.w3d");
+            removeSave("/tmp/w3d_offline_spells/pet2.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Beastfriend"; ci.race = 3; ci.cls = 3;
             if (!h.start(data, "/tmp/w3d_offline_spells/pet2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3940,7 +3947,7 @@ pets:
         }
         // ---- companions (partybots): a hunter's beast, a warlock's demon, a shaman's totems in a fight
         {
-            remove("/tmp/w3d_offline_spells/pet4.w3d");
+            removeSave("/tmp/w3d_offline_spells/pet4.w3d");
             Harness h; h.party = true; h.session.setParty(true);
             CharCreateInfo ci; ci.name = "Packleader"; ci.race = 2; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/pet4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -3983,7 +3990,7 @@ pets:
         }
         // ---- a shaman: Searing Totem attacks; Healing Stream Totem heals; one totem of a slot
         {
-            remove("/tmp/w3d_offline_spells/pet3.w3d");
+            removeSave("/tmp/w3d_offline_spells/pet3.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Totemist"; ci.race = 2; ci.cls = 7;
             if (!h.start(data, "/tmp/w3d_offline_spells/pet3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4025,7 +4032,7 @@ pets:
 batch3:
     {
         printf("\n== parity pass 3: client and world ==\n");
-        remove("/tmp/w3d_offline_spells/b3.w3d");
+        removeSave("/tmp/w3d_offline_spells/b3.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Fixer"; ci.race = 1; ci.cls = 8;
         if (!h.start(data, "/tmp/w3d_offline_spells/b3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4272,7 +4279,7 @@ realm:
         CHECK(!realmLoad("/tmp/w3d_offline_spells/no_such.conf") || true, "no file: defaults");
         realmResetDefaults();
 
-        remove("/tmp/w3d_offline_spells/realm.w3d");
+        removeSave("/tmp/w3d_offline_spells/realm.w3d");
         Harness h; h.party = true; h.session.setParty(true);
         CharCreateInfo ci; ci.name = "Ruler"; ci.race = 2; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/realm.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4368,7 +4375,7 @@ edge:
         realmResetDefaults();
         // ---- a warlock dies with the Imp out: it waits, and comes back with the warlock
         {
-            remove("/tmp/w3d_offline_spells/edge1.w3d");
+            removeSave("/tmp/w3d_offline_spells/edge1.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Edgelock"; ci.race = 1; ci.cls = 9;
             if (!h.start(data, "/tmp/w3d_offline_spells/edge1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4412,7 +4419,7 @@ edge:
         }
         // ---- a hunter: Call Pet with no pet / a dead pet - the client is told why; a dead pet stays dead over a map change
         {
-            remove("/tmp/w3d_offline_spells/edge2.w3d");
+            removeSave("/tmp/w3d_offline_spells/edge2.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Edgehunt"; ci.race = 3; ci.cls = 3;
             if (!h.start(data, "/tmp/w3d_offline_spells/edge2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4455,7 +4462,7 @@ edge:
         }
         // ---- companions' pets with the realm rule turned off mid-game
         {
-            remove("/tmp/w3d_offline_spells/edge3.w3d");
+            removeSave("/tmp/w3d_offline_spells/edge3.w3d");
             Harness h; h.party = true; h.session.setParty(true);
             CharCreateInfo ci; ci.name = "Edgeboss"; ci.race = 2; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/edge3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4504,7 +4511,7 @@ sweep4:
         CHECK(!data.questSpells.empty() && data.taverns.size() > 10 && data.exploreBaseXp[10] > 0, "the pack: %zu quest spells, %zu inns, explore XP %u at 10",
               data.questSpells.size(), data.taverns.size(), data.exploreBaseXp[10]);
         // a warrior's Defensive Stance quest (or any quest that teaches): the spell is known after the turn-in
-        remove("/tmp/w3d_offline_spells/sw4.w3d");
+        removeSave("/tmp/w3d_offline_spells/sw4.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Sweeper"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/sw4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4616,7 +4623,7 @@ sweep4:
 los:
     {
         printf("\n== batch A: line of sight, walls, chasing round them ==\n");
-        remove("/tmp/w3d_offline_spells/los.w3d");
+        removeSave("/tmp/w3d_offline_spells/los.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Sighted"; ci.race = 1; ci.cls = 8;
         if (!h.start(data, "/tmp/w3d_offline_spells/los.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -4690,7 +4697,7 @@ scripts:
         printf("  pack: %zu escort creatures, %zu gossip creatures, %zu conditions, %zu quest hooks, %zu event scripts\n",
                data.escorts.size(), data.gossipMenuOf.size(), data.conditions.size(), data.questHooks.size(), data.dbScripts[kScriptEvent].size());
         CHECK(!data.escorts.empty() && !data.conditions.empty() && !data.dbScripts[kScriptQuestStart].empty(), "the pack has the new sections");
-        remove("/tmp/w3d_offline_spells/scr.w3d");
+        removeSave("/tmp/w3d_offline_spells/scr.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Escorter"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/scr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5116,7 +5123,7 @@ items:
         printf("\n== batch C: chance on hit, openable items, lockboxes, disenchanting ==\n");
         printf("  pack: %zu items with extras, %zu item loot tables, %zu disenchant tables\n", data.itemExtra.size(), data.itemLoot.size(), data.disenchantLoot.size());
         CHECK(!data.itemLoot.empty() && !data.disenchantLoot.empty(), "the pack has ITM3");
-        remove("/tmp/w3d_offline_spells/itm.w3d");
+        removeSave("/tmp/w3d_offline_spells/itm.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Tinkerer"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/itm.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5249,7 +5256,7 @@ ench:
         // (the game's SpellItemEnchantment.dbc comes with the converter's safelocs.txt: made up here)
         data.enchants[40] = EnchantDef{{2, 0, 0}, {8, 0, 0}, {0, 0, 0}};          // Sharpen Blade: +8 damage
         data.enchants[323] = EnchantDef{{1, 0, 0}, {100, 0, 0}, {8680, 0, 0}};    // Instant Poison: always, for the test
-        remove("/tmp/w3d_offline_spells/ench.w3d");
+        removeSave("/tmp/w3d_offline_spells/ench.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Venomous"; ci.race = 1; ci.cls = 4;
         if (!h.start(data, "/tmp/w3d_offline_spells/ench.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5346,7 +5353,7 @@ ench:
 compd:
     {
         printf("\n== batch D: companions' poisons, imbues, crowd control, dispels, traps ==\n");
-        remove("/tmp/w3d_offline_spells/compd.w3d");
+        removeSave("/tmp/w3d_offline_spells/compd.w3d");
         Harness h; h.party = true; h.session.setParty(true);
         CharCreateInfo ci; ci.name = "Captain"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/compd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5445,7 +5452,7 @@ compd:
 petcare:
     {
         printf("\n== batch E: pet happiness, loyalty, feeding, the stable ==\n");
-        remove("/tmp/w3d_offline_spells/pc.w3d");
+        removeSave("/tmp/w3d_offline_spells/pc.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Keeper"; ci.race = 3; ci.cls = 3;
         if (!h.start(data, "/tmp/w3d_offline_spells/pc.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5515,7 +5522,7 @@ petcare:
 bankah:
     {
         printf("\n== batch F: quests' letters, the bank, the auction house ==\n");
-        remove("/tmp/w3d_offline_spells/bank.w3d");
+        removeSave("/tmp/w3d_offline_spells/bank.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Merchant"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/bank.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5621,7 +5628,7 @@ escort2:
         CHECK(scripted >= 15, "the pack has the escort scripts");
         CHECK(ed, "a scripted escort that talks");
         if (ed) {
-            remove("/tmp/w3d_offline_spells/esc2.w3d");
+            removeSave("/tmp/w3d_offline_spells/esc2.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Guardian"; ci.race = 1; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/esc2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5678,7 +5685,7 @@ bwl:
         uint32_t bwlIn = 0;
         for (const auto& [id, t] : data.areaTeleports) if (t.map == 469 && !bwlIn) bwlIn = id;
         CHECK(bwlIn && data.creature(11583), "Blackwing Lair's door (%u) and Nefarian", bwlIn);
-        remove("/tmp/w3d_offline_spells/bwl.w3d");
+        removeSave("/tmp/w3d_offline_spells/bwl.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Dragonslayer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/bwl.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5757,7 +5764,7 @@ naxx:
         printf("\n== batch J: Naxxramas - the Arachnid, Plague and Construct Quarters ==\n");
         auto it4055 = data.areaTeleports.find(4055);
         CHECK(it4055 != data.areaTeleports.end() && it4055->second.map == 533, "the entrance to Naxxramas (area trigger 4055)");
-        remove("/tmp/w3d_offline_spells/nx.w3d");
+        removeSave("/tmp/w3d_offline_spells/nx.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Necrobane"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/nx.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -5959,7 +5966,7 @@ aq:
         printf("\n== batch I: Ahn'Qiraj - Skeram, the Bug Trio, Fankriss, Viscidus, the Twin Emperors, Ouro ==\n");
         uint32_t aqIn = 0;
         for (const auto& [id, t] : data.areaTeleports) if (t.map == 531 && (!aqIn || id < aqIn)) aqIn = id;
-        remove("/tmp/w3d_offline_spells/aq.w3d");
+        removeSave("/tmp/w3d_offline_spells/aq.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Qirajislayer"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/aq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6101,7 +6108,7 @@ razorgore:
         const GoSpawn* orb = nullptr; int eggSpawns = 0;
         for (const GoSpawn& g : data.goSpawns) { if (g.entry == 177808) orb = &g; if (g.entry == 177807) ++eggSpawns; }
         CHECK(orb && eggSpawns == 30 && data.creature(12416) && data.creature(12435), "the orb, 30 eggs (%d), the troops", eggSpawns);
-        remove("/tmp/w3d_offline_spells/rz.w3d");
+        removeSave("/tmp/w3d_offline_spells/rz.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Eggbreaker"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/rz.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6170,7 +6177,7 @@ dungeons:
         auto doorTo = [&](uint32_t map) { uint32_t id = 0; for (const auto& [i, t] : data.areaTeleports) if (t.map == map && (!id || i < id)) id = i; return id; };
         CHECK(data.creature(9027) && data.creature(10439) && data.creature(11143) && data.creature(15589),
               "the champions, Ramstein, the Postmaster and the Eye are in the pack");
-        remove("/tmp/w3d_offline_spells/dg.w3d");
+        removeSave("/tmp/w3d_offline_spells/dg.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/dg.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6327,7 +6334,7 @@ quests2:
         }
         CHECK(item && qid, "an item that begins a quest (%u -> %u)", item, qid);
         if (item) {
-            remove("/tmp/w3d_offline_spells/q2.w3d");
+            removeSave("/tmp/w3d_offline_spells/q2.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Finder"; ci.race = 1; ci.cls = 1;
             if (!h.start(data, "/tmp/w3d_offline_spells/q2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6392,7 +6399,7 @@ pettrain:
         printf("\n== batch H: Beast Training - training points, teaching the pet ==\n");
         printf("  %zu pet spells with training points, %zu teaching spells\n", data.petTp.size(), data.petTeach.size());
         CHECK(data.petTp.size() > 50 && data.petTeach.size() > 50, "the pack has the pet training data");
-        remove("/tmp/w3d_offline_spells/pt.w3d");
+        removeSave("/tmp/w3d_offline_spells/pt.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Trainer"; ci.race = 3; ci.cls = 3;
         if (!h.start(data, "/tmp/w3d_offline_spells/pt.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6475,7 +6482,7 @@ raid:
             if (t.name == "Molten Core - Exit") mcOut = id;
         }
         CHECK(mcIn && data.hasMap(409), "Molten Core is in the pack (trigger %u, out %u)", mcIn, mcOut);
-        remove("/tmp/w3d_offline_spells/raid.w3d");
+        removeSave("/tmp/w3d_offline_spells/raid.w3d");
         Harness h;
         CharCreateInfo ci; ci.name = "Raider"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/raid.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6676,7 +6683,7 @@ onyxia:
 kalimdor:
     if (data.hasMap(1)) {   // ================= the Kalimdor audit: the Silithus wind stones
         printf("\n== Kalimdor audit: Silithus wind stones ==\n");
-        remove("/tmp/w3d_offline_spells/ka.w3d");
+        removeSave("/tmp/w3d_offline_spells/ka.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Cultist"; ci.race = 4; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/ka.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -6915,7 +6922,7 @@ kalimdor:
 kdungeons:
     {   // ================= the Kalimdor dungeons' events (offline_kalimdor_dungeons.cpp)
         printf("\n== Kalimdor dungeons: Blackfathom Deeps, Wailing Caverns, Razorfen Kraul / Downs ==\n");
-        remove("/tmp/w3d_offline_spells/kd.w3d");
+        removeSave("/tmp/w3d_offline_spells/kd.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Delver"; ci.race = 4; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/kd.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -7301,7 +7308,7 @@ kdungeons:
 ekdungeons:
     {   // ================= the Eastern Kingdoms dungeons' events (offline_ek_dungeons*.cpp)
         printf("\n== Eastern Kingdoms dungeons ==\n");
-        remove("/tmp/w3d_offline_spells/ek.w3d");
+        removeSave("/tmp/w3d_offline_spells/ek.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/ek.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -7970,7 +7977,7 @@ ekdungeons:
 auras:
     // ================= parity pass: aura immunity, feign death, sanctuary, resurrection (the player classes' spells)
     {
-        remove("/tmp/w3d_offline_spells/au.w3d");
+        removeSave("/tmp/w3d_offline_spells/au.w3d");
         Harness h; h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/au.w3d", err)) return 1;
         World& w = h.session.world();
@@ -8085,7 +8092,7 @@ auras:
         const std::set<int> clsSkills[] = {{26,256,257},{594,267,184},{50,163,51},{253,38,39},{56,613,78},{373,374,375},{237,8,6},{355,354,593},{573,574,134}};
         int ci2 = 0;
         for (const auto& c : classes) {
-            remove("/tmp/w3d_offline_spells/sm.w3d");
+            removeSave("/tmp/w3d_offline_spells/sm.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
             if (!h.start(data, "/tmp/w3d_offline_spells/sm.w3d", err, -1, &ci)) { printf("smoke start %s\n", err.c_str()); continue; }
@@ -8132,7 +8139,7 @@ auras:
     {   // paladin / warlock / hunter script effects: Holy Light heals, Healthstone is made, Readiness clears cooldowns
         const struct { const char* name; uint8_t race, cls; } kC[] = {{"Palatest", 1, 2}, {"Locktest", 1, 9}, {"Huntest", 1, 3}, {"Magetest", 1, 8}};
         for (const auto& c : kC) {
-            remove("/tmp/w3d_offline_spells/sx.w3d");
+            removeSave("/tmp/w3d_offline_spells/sx.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = c.name; ci.race = c.race; ci.cls = c.cls;
             if (!h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) { printf("start %s\n", err.c_str()); continue; }
@@ -8164,7 +8171,7 @@ auras:
         }
     }
     {   // Judgement of Light (HandleProcTriggerSpell): whoever hits the judged target is healed by the rank's spell
-        remove("/tmp/w3d_offline_spells/sx.w3d");
+        removeSave("/tmp/w3d_offline_spells/sx.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Judgetest"; ci.race = 1; ci.cls = 2;
         if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
@@ -8184,7 +8191,7 @@ auras:
         }
     }
     {   // the central proc dispatch (Spell::DoAllEffectOnTarget / cast end): a heal, an ability and a cast's end fire their proc events; Frost Warding's chance
-        remove("/tmp/w3d_offline_spells/sx.w3d");
+        removeSave("/tmp/w3d_offline_spells/sx.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Dispatch"; ci.race = 1; ci.cls = 2;
         if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
@@ -8212,7 +8219,7 @@ auras:
         }
     }
     {   // Elemental Focus procs at the end of a cast (PROC_EX_CAST_END); Frost Warding gives Frost Ward its reflect chance
-        remove("/tmp/w3d_offline_spells/sx.w3d");
+        removeSave("/tmp/w3d_offline_spells/sx.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Castend"; ci.race = 1; ci.cls = 8;
         if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
@@ -8235,7 +8242,7 @@ auras:
                 CHECK(got, "Elemental Focus: a Lightning Bolt cast gives Clearcasting (cast-end proc)");
             }
         }
-        remove("/tmp/w3d_offline_spells/sx.w3d");
+        removeSave("/tmp/w3d_offline_spells/sx.w3d");
         Harness h2; h2.party = false;
         CharCreateInfo ci2; ci2.name = "Fwarding"; ci2.race = 1; ci2.cls = 8;
         if (h2.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci2)) {
@@ -8278,7 +8285,7 @@ auras:
         }
     }
     {   // the proc special cases (HandleProcTriggerSpellAuraProc): Lightning Shield, Shadowguard, Pyroclasm, Aspect of the Cheetah; a creature's resistances
-        remove("/tmp/w3d_offline_spells/sx.w3d");
+        removeSave("/tmp/w3d_offline_spells/sx.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Proctest"; ci.race = 1; ci.cls = 8;
         if (h.start(data, "/tmp/w3d_offline_spells/sx.w3d", err, -1, &ci)) {
@@ -8321,7 +8328,7 @@ auras:
 exportt:
     {
         printf("\n== /export -> import: what carries over ==\n");
-        remove("/tmp/w3d_offline_spells/ex.w3d");
+        removeSave("/tmp/w3d_offline_spells/ex.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Placeholder"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/ex.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8409,7 +8416,7 @@ exportt:
         for (const ItemTemplate& it : data.items) if (!chest && it.cls == 4 && it.inventoryType == 5 && it.requiredLevel <= 5 && it.quality == 1) chest = it.entry;
         CHECK(chest, "a chest piece (%u)", chest);
         data.itemRandomProp[chest] = 555;
-        remove("/tmp/w3d_offline_spells/prop.w3d");
+        removeSave("/tmp/w3d_offline_spells/prop.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Propped"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/prop.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8482,7 +8489,7 @@ exportt:
     }
     {
         printf("\n== Companion equipment: Casual heirlooms, Hardcore recruitment gear, bag, AutoGear ==\n");
-        remove("/tmp/w3d_offline_spells/cequip.w3d");
+        removeSave("/tmp/w3d_offline_spells/cequip.w3d");
         Harness h; h.party = true; h.session.setParty(true);
         CharCreateInfo ci; ci.name = "Leader"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/cequip.w3d", err, 0, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8588,7 +8595,7 @@ exportt:
     }
     {
         printf("\n== Ritual of Summoning: mark and recall ==\n");
-        remove("/tmp/w3d_offline_spells/mark.w3d");
+        removeSave("/tmp/w3d_offline_spells/mark.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Marker"; ci.race = 1; ci.cls = 9;
         if (!h.start(data, "/tmp/w3d_offline_spells/mark.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8612,7 +8619,7 @@ doomt:
 masqt:
     {
         printf("\n== The Great Masquerade: Rowe's signal, Windsor's walk, Onyxia unmasked ==\n");
-        remove("/tmp/w3d_offline_spells/masq.w3d");
+        removeSave("/tmp/w3d_offline_spells/masq.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Masker"; ci.race = 1; ci.cls = 8;
         if (!h.start(data, "/tmp/w3d_offline_spells/masq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8660,7 +8667,7 @@ masqt:
     }
     {
         printf("\n== Ritual of Doom: the companions complete it ==\n");
-        remove("/tmp/w3d_offline_spells/doom.w3d");
+        removeSave("/tmp/w3d_offline_spells/doom.w3d");
         Harness h;   // (with the four companions)
         CharCreateInfo ci; ci.name = "Doomer"; ci.race = 1; ci.cls = 9;
         if (!h.start(data, "/tmp/w3d_offline_spells/doom.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8680,7 +8687,7 @@ masqt:
     }
     {
         printf("\n== Portals and the Lightwell ==\n");
-        remove("/tmp/w3d_offline_spells/pw.w3d");
+        removeSave("/tmp/w3d_offline_spells/pw.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Portaler"; ci.race = 1; ci.cls = 8;
         if (!h.start(data, "/tmp/w3d_offline_spells/pw.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8730,7 +8737,7 @@ masqt:
         printf("\n== Spirit of Redemption ==\n");
         if (!data.spellInfo(20711) || !data.spellInfo(27827)) printf("  (this pack has no Spirit of Redemption: skipped)\n");
         else {
-            remove("/tmp/w3d_offline_spells/sor.w3d");
+            removeSave("/tmp/w3d_offline_spells/sor.w3d");
             Harness h; h.party = false;
             CharCreateInfo ci; ci.name = "Spirit"; ci.race = 1; ci.cls = 5;
             if (!h.start(data, "/tmp/w3d_offline_spells/sor.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8751,7 +8758,7 @@ masqt:
     }
     {   // taunt: the taunter's threat is lifted to the victim's while the aura lasts (ThreatManager::tauntApply), then taken back
         printf("\n== Taunt ==\n");
-        remove("/tmp/w3d_offline_spells/taunt.w3d");
+        removeSave("/tmp/w3d_offline_spells/taunt.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Tank"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/taunt.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -8773,7 +8780,7 @@ masqt:
     }
     {   // camera spells: the view follows the aura (Mind Vision) / the summoned eye (Eye of Kilrogg) and ends with it
         printf("\n== Camera spells ==\n");
-        remove("/tmp/w3d_offline_spells/cam.w3d");
+        removeSave("/tmp/w3d_offline_spells/cam.w3d");
         Harness h; h.party = false;
         CharCreateInfo ci; ci.name = "Eyes"; ci.race = 1; ci.cls = 5;
         if (!h.start(data, "/tmp/w3d_offline_spells/cam.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

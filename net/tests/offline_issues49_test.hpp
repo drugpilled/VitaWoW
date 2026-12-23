@@ -7,7 +7,7 @@ static int issues49Tests(const WorldData& data) {
     std::string err;
     {
         printf("\n== issue 49: the Deadmines doors ==\n");
-        remove("/tmp/w3d_offline_spells/i49.w3d");
+        removeSave("/tmp/w3d_offline_spells/i49.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
         CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
         if (!h.start(data, "/tmp/w3d_offline_spells/i49.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -83,7 +83,7 @@ static int issues49Tests(const WorldData& data) {
     }
     {
         printf("\n== issue 51: a hunter pet's Growl pulls the mob off the hunter ==\n");
-        remove("/tmp/w3d_offline_spells/i51.w3d");
+        removeSave("/tmp/w3d_offline_spells/i51.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
         CharCreateInfo ci; ci.name = "Growler"; ci.race = 3; ci.cls = 3;
         if (!h.start(data, "/tmp/w3d_offline_spells/i51.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -140,7 +140,7 @@ static int issues49Tests(const WorldData& data) {
     }
     {
         printf("\n== issue 51: a Voidwalker's Torment ==\n");
-        remove("/tmp/w3d_offline_spells/i51b.w3d");
+        removeSave("/tmp/w3d_offline_spells/i51b.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
         CharCreateInfo ci; ci.name = "Tormentor"; ci.race = 1; ci.cls = 9;
         if (!h.start(data, "/tmp/w3d_offline_spells/i51b.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

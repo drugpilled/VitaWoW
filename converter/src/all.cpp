@@ -71,6 +71,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_POOL;
+    pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
     DbcTable maps;
@@ -97,6 +98,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
         W3dPackInfo mi{};
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
+        mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
         Options m = o;
         m.map = dir;
@@ -149,6 +151,7 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     info.kind = W3D_PACK_UPDATE;
     info.dataRevision = W3D_DATA_REVISION;
     info.reserved[0] = fromRevision;
+    info.reserved[1] = o.gameVersion;
     pool.setInfo(info);
     ConvStats st;
     if (!convertCreatures(o, data, pool, st)) return 4;
@@ -215,6 +218,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     pinfo.buildId = buildId;
     pinfo.dataRevision = W3D_DATA_REVISION;
     pinfo.kind = W3D_PACK_POOL;
+    pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
     struct Done { uint32_t id; std::string dir, file; size_t tiles; uint64_t bytes; };
@@ -258,6 +262,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         mi.dataRevision = W3D_DATA_REVISION;
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
+        mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
         const size_t tilesBefore = st.tiles;
         const auto mapStart = std::chrono::steady_clock::now();

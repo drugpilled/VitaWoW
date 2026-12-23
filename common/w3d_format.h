@@ -73,16 +73,38 @@ typedef struct {
 // Unlike the extras overlays (map<ID>x.w3dp / commonx.w3dp, which only add what a pack lacks and lose ties), an
 // update overlay replaces. Deleting the overlay returns to the base conversion (and its revision).
 enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
+// Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
+// existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
+// working untouched, and older clients ignore the field, so tagged classic packs also work on them.
+// That is why stamping the tag needs no data-revision bump and no reconvert. A value this build does
+// not know is refused with a plain message, never guessed at. See docs/GAME_VERSIONS.md.
+enum W3dGameVersion {
+    W3D_GAME_LEGACY  = 0,   // untagged: converted before the tag existed; always classic (1.12.1)
+    W3D_GAME_CLASSIC = 1,   // classic era, client 1.12.1 (build 5875)
+    W3D_GAME_WRATH   = 2,   // Wrath of the Lich King, client 3.3.5a (build 12340)
+};
 typedef struct {
     uint32_t buildId;             // the same in every file of one conversion
     uint16_t kind;                // W3dPackKind
     uint16_t part;                // pool: this part's number (0 = common.w3dp, k = common<k>.w3dp)
     uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
     uint16_t pad;
-    uint32_t mapId;               // map: Map.dbc id
-    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to
-    uint32_t reserved[2];         // update overlay: reserved[0] = oldest base revision it applies on top of
+    uint32_t mapId;               // map: Map.dbc id (ids overlap between game versions: map 0 exists in both)
+    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to.
+                                  // Revisions are numbered per game version (classic is at 24; wrath starts at 1),
+                                  // so a revision number alone never identifies a pack.
+    uint32_t reserved[2];         // reserved[0]: update overlay's oldest base revision it applies on top of.
+                                  // reserved[1]: W3dGameVersion this pack was converted from (0 = legacy classic)
 } W3dPackInfo;                    // 28 bytes
+// The game version a pack belongs to: legacy untagged packs are classic. Returns the raw tag for
+// values above W3D_GAME_WRATH so callers can refuse them by number instead of misreading them.
+static inline uint32_t w3d_pack_game_version(const W3dPackInfo* info) {
+    return info->reserved[1] == W3D_GAME_LEGACY ? (uint32_t)W3D_GAME_CLASSIC : info->reserved[1];
+}
+static inline int w3d_game_version_known(uint32_t v) { return v == W3D_GAME_CLASSIC || v == W3D_GAME_WRATH; }
+static inline const char* w3d_game_version_name(uint32_t v) {
+    return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
+}
 // Increment only when a content change requires reconversion.
 // Revision 24: creature models bake the highest-frequency playable variation of each
 //              animation (ties / all-zero frequencies: the lowest variation index), not always

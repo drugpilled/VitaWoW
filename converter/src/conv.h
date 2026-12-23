@@ -40,6 +40,10 @@ void trace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // ------------------------------------------------------------ settings
 struct Options {
+    // Which game the source data is (W3dGameVersion), stamped into every pack's PINF reserved[1]
+    // so the client can tell classic data from wrath data (same filenames, same map ids). This
+    // converter converts classic data; the wrath conversion sets W3D_GAME_WRATH when it lands.
+    uint32_t gameVersion = W3D_GAME_CLASSIC;
     std::string dataDir;        // loose files extracted from MPQ (WoWee extract_assets)
     std::string locale = "enUS";   // game language of the DBC texts and the Data/<locale>/ archives (--locale)
     std::string map = "Azeroth";

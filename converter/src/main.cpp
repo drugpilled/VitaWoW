@@ -25,6 +25,8 @@ static void usage() {
         "                        [--no-world-sounds] [--sound-variants N]\n"
         "                        sounds: interface + events (sfx.w3ds), zone music, ambience, zone grid\n"
         "options:\n"
+        "  --game-version V      which game the source data is, stamped into every pack: classic (1.12.1, default)\n"
+        "                        or wrath (3.3.5a). The client uses the stamp to run the right game version.\n"
         "  --locale CODE         game language of the DBC texts and the Data/<CODE>/ archives (default enUS):\n"
         "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS)\n"
         "  --tiles X0 Y0 X1 Y1   convert a rectangle of tiles into one pack (streaming test)\n"
@@ -144,6 +146,12 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (a == "--data") o.dataDir = next();
+        else if (a == "--game-version") {
+            const std::string v = next();
+            if (v == "classic") o.gameVersion = W3D_GAME_CLASSIC;
+            else if (v == "wrath") o.gameVersion = W3D_GAME_WRATH;
+            else { std::fprintf(stderr, "--game-version must be classic or wrath\n"); return 1; }
+        }
         else if (a == "--locale") o.locale = next();
         else if (a == "--casc") cascDir = next();
         else if (a == "--wdt-names") wdtNames = next();
@@ -313,6 +321,7 @@ int main(int argc, char** argv) {
     PackWriter pack;
     W3dPackInfo worldInfo{};
     worldInfo.dataRevision = W3D_DATA_REVISION;
+    worldInfo.reserved[1] = o.gameVersion;
     pack.setInfo(worldInfo);
     ConvStats st;
     if (!o.dumpPlacements.empty()) st.dump = std::fopen(o.dumpPlacements.c_str(), "w");

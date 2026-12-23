@@ -43,6 +43,8 @@
 #include "zone_banner.hpp"
 #include "pad.hpp"
 #include "../../common/save_paths.h"
+#include "../../common/game_version.h"
+#include "../../common/w3d_pack_reader.hpp"
 #include "pacer.hpp"
 #include "autodetail.hpp"
 #include "stick_cal.hpp"
@@ -719,13 +721,65 @@ static uint32_t ironforgeFix(uint32_t mapId, uint32_t zone, const float p[3]) {
     return zone;
 }
 
+// Game-version detection (docs/GAME_VERSIONS.md): one VPK, either game's converted data. The tag
+// inside each pack (PINF reserved[1]; untagged legacy packs are classic) says which game the data
+// belongs to — filenames and map ids are the same in both versions, so they cannot. Classic data
+// may sit in the data root (every existing install) or in classic/; wrath data in wrath/, or in
+// the root when that is the only data copied over. Both present: saves/game_version.txt
+// ("classic" / "wrath") chooses, classic is the default. The chosen profile then drives the
+// protocol build, offline availability and the minimum data revision.
+static std::string g_packDir = "sdmc:/3ds/w3dproto";   // folder holding the chosen version's packs
+static std::string g_initialPack;                      // its map0 pack (or a standalone test pack)
+static const gamever::Profile* g_gameProfile = nullptr;
+static std::string g_packError;   // set when data was found but cannot be used (unknown game version)
+
 static const char* findPack() {
-    // map0.w3dp: the Eastern Kingdoms of 'w3dconv --all' (stage 5.27, with the shared pool common*.w3dp); test.w3dp: a region
-    static const char* candidates[] = {"sdmc:/3ds/w3dproto/map0.w3dp", "sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp",
-                                       "romfs:/synth.w3dp"};
+    if (!g_initialPack.empty()) return g_initialPack.c_str();
+    gamever::Found found;
+    std::string classicPath, wrathPath;
+    // Probe order: root first (existing installs win over a classic/ copy), then the subfolders.
+    static const char* candidates[] = {"sdmc:/3ds/w3dproto/map0.w3dp", "sdmc:/3ds/w3dproto/classic/map0.w3dp",
+                                       "sdmc:/3ds/w3dproto/wrath/map0.w3dp"};
     for (const char* p : candidates) {
+        std::vector<W3dEntry> entries;
+        W3dPackInfo info;
+        char e[96];
+        if (!readPackIndex(p, entries, &info, e, sizeof e)) continue;   // absent or unreadable: not this one
+        const uint32_t v = w3d_pack_game_version(&info);
+        if (v == W3D_GAME_CLASSIC && !found.classic) { found.classic = true; classicPath = p; }
+        else if (v == W3D_GAME_WRATH && !found.wrath) { found.wrath = true; wrathPath = p; }
+        else if (!w3d_game_version_known(v) && !found.unknown) { found.unknown = true; found.unknownTag = v; }
+    }
+    char preference[32] = {0};
+    if (FILE* f = fopen(savepaths::saveFile("game_version.txt").c_str(), "rb")) {
+        if (fgets(preference, sizeof preference, f))
+            preference[strcspn(preference, " \t\r\n")] = 0;
+        fclose(f);
+    }
+    const uint32_t chosen = gamever::choose(found, preference[0] ? preference : nullptr);
+    if (chosen) {
+        g_initialPack = chosen == W3D_GAME_WRATH ? wrathPath : classicPath;
+        g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
+        g_gameProfile = gamever::profile(chosen);
+        perf::event("game version: %s (%s, build %u) data in %s%s", g_gameProfile->name, g_gameProfile->clientVersion,
+                    (unsigned)g_gameProfile->clientBuild, g_packDir.c_str(),
+                    found.classic && found.wrath ? " (both versions present)" : "");
+        return g_initialPack.c_str();
+    }
+    if (found.unknown) {
+        char msg[192];
+        snprintf(msg, sizeof msg,
+                 "The converted data here is from a game version this build does not know (tag %u).\n"
+                 "Update the game, or replace the data with a classic (1.12.1) or Wrath (3.3.5a) conversion.",
+                 (unsigned)found.unknownTag);
+        g_packError = msg;
+        return nullptr;
+    }
+    // test.w3dp: a region pack; synth.w3dp: the synthetic test world. Both predate version folders.
+    static const char* fallbacks[] = {"sdmc:/3ds/w3dproto/test.w3dp", "sdmc:/3ds/w3dproto/synth.w3dp", "romfs:/synth.w3dp"};
+    for (const char* p : fallbacks) {
         FILE* f = fopen(p, "rb");
-        if (f) { fclose(f); return p; }
+        if (f) { fclose(f); g_initialPack = p; g_gameProfile = gamever::profile(W3D_GAME_CLASSIC); return p; }
     }
     return nullptr;
 }
@@ -1162,9 +1216,20 @@ int main() {
     g_report.appRegion = osGetMemRegionSize(MEMREGION_APPLICATION);
 
     PackIndex index;
-    char err[160] = "no pack found (put test.w3dp in sdmc:/3ds/w3dproto/)";
+    char err[256] = "no game data found (copy a conversion into ux0:data/wowvita/, classic/ or wrath/)";
     const char* packPath = findPack();
-    bool ok = packPath && index.open(packPath, err, sizeof err) && streamerInit(&index, err, sizeof err);
+    if (!packPath && !g_packError.empty()) snprintf(err, sizeof err, "%s", g_packError.c_str());
+    bool ok = packPath && index.open(packPath, err, sizeof err);
+    if (ok && g_gameProfile && !g_gameProfile->supportedInBuild) {
+        // Recognised data this build cannot run yet (Wrath, until that side merges): name it
+        // plainly instead of feeding it to the classic protocol and world code.
+        snprintf(err, sizeof err,
+                 "%s (%s) data found in %s, but this build does not include %s support yet.\n"
+                 "Classic (1.12.1) data runs as before; keep each version in its own folder (classic/ or wrath/).",
+                 g_gameProfile->name, g_gameProfile->clientVersion, g_packDir.c_str(), g_gameProfile->name);
+        ok = false;
+    }
+    if (ok) ok = streamerInit(&index, err, sizeof err);
     if (ok) pvs::load(index.path, index.buildId);   // 6.54
     if (ok) hlod::load(index.path, index.buildId);   // 6.57
     if (!ok) {
@@ -1188,7 +1253,7 @@ int main() {
     auto drawRevisionWarning = [&](int w, int h) {
         HudList list;
         char revisions[96];
-        snprintf(revisions, sizeof revisions, "Installed: %u   Required: %u", (unsigned)index.dataRevision, (unsigned)W3D_MIN_DATA_REVISION);
+        snprintf(revisions, sizeof revisions, "Installed: %u   Required: %u", (unsigned)index.dataRevision, (unsigned)index.minDataRevision());
         const int y = h/2-92;
         list.rect(0, 0, w, h, ui::kBg);
         list.rect(12, y, w-24, 184, ui::kBgLight);
@@ -1620,7 +1685,7 @@ int main() {
     auto ensureMap = [&](uint32_t m, const float at[3]) -> bool {
         if (m == curMap) return true;
         char path[128];
-        snprintf(path, sizeof path, "%s/map%lu.w3dp", kOutDir, (unsigned long)m);
+        snprintf(path, sizeof path, "%s/map%lu.w3dp", g_packDir.c_str(), (unsigned long)m);
         if (m == 0) {
             const char* fp = findPack();
             if (fp) snprintf(path, sizeof path, "%s", fp);
@@ -1644,7 +1709,7 @@ int main() {
         spellModels.clear();
         streamerShutdown();
         index = PackIndex();
-        char e[160];
+        char e[256];
         bool good = index.open(path, e, sizeof e) && streamerInit(&index, e, sizeof e);
         if (!good) {   // go back to the previous map's pack
             index = PackIndex();

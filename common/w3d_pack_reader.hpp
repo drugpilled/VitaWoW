@@ -54,7 +54,12 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
 }
 
 inline bool w3dMatchingPool(const W3dPackInfo& map, const W3dPackInfo& pool) {
-    return pool.kind == W3D_PACK_POOL && pool.buildId == map.buildId && pool.dataRevision == map.dataRevision;
+    // Same conversion, same revision — and same game version. Filenames and map ids are identical
+    // across versions (both have map0.w3dp + common.w3dp), so without the tag a classic map pack
+    // beside a wrath pool would open and render garbage. Legacy untagged packs read as classic,
+    // so a legacy pool still matches a tagged classic map and vice versa.
+    return pool.kind == W3D_PACK_POOL && pool.buildId == map.buildId && pool.dataRevision == map.dataRevision &&
+           w3d_pack_game_version(&pool) == w3d_pack_game_version(&map);
 }
 
 // A small-reconvert update overlay (commonu.w3dp / map<ID>u.w3dp) applies on top of a base conversion when the
@@ -64,6 +69,12 @@ inline bool w3dMatchingPool(const W3dPackInfo& map, const W3dPackInfo& pool) {
 inline bool w3dUpdateApplies(uint32_t baseRevision, const W3dPackInfo& update) {
     return update.kind == W3D_PACK_UPDATE && baseRevision >= update.reserved[0] &&
            update.dataRevision >= baseRevision;
+}
+// As above, and the overlay must belong to the same game version as the base conversion:
+// revision numbers are per-version, so a wrath overlay's "revision 2" must never lay over
+// classic data (or the reverse) just because the numbers line up.
+inline bool w3dUpdateApplies(uint32_t baseRevision, uint32_t baseGameVersion, const W3dPackInfo& update) {
+    return w3dUpdateApplies(baseRevision, update) && w3d_pack_game_version(&update) == baseGameVersion;
 }
 // The revision the client counts as installed once an applicable overlay is laid over the base conversion.
 inline uint32_t w3dEffectiveRevision(uint32_t baseRevision, const W3dPackInfo& update) {

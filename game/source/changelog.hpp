@@ -9,6 +9,5 @@ static constexpr ChangelogEntry kChangelog[] = {
     {"More building floors", "Falling through building floors should be much rarer: the converter now keeps every walkable building floor it used to throw away (about two thirds of them, including most of Orgrimmar's), marked so decoration like carpets can catch a fall but never blocks your movement or outranks a real floor. Reconvert required."},
     {"Spellbook ranks and recipes", "The spellbook's Book tab no longer lists crafting recipes - they are in the Crafting tab, where they belong. A new \"All ranks\" button at the bottom of the Book tab switches between every rank of a spell (the original game's way, and the default) and only the highest rank you know. No reconvert needed."},
     {"Converted data update", "Converted building collision now records where each floor and wall came from, so future floor fixes can tell real floors from decoration. No gameplay change yet. Reconvert required."},
-
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

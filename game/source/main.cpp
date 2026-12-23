@@ -245,6 +245,14 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
         m.queryMs=nowMs?nowMs:1;
         m.tx=x;m.ty=y;m.tz=c.pos[2];
         m.have=npc_grounding::target(c.pos[2],g,ok,still,m.target);
+        if (still && (!ok || g < c.pos[2] - 1.5f)) {
+            // The narrow still query may have missed terrain the server Z sits
+            // under (huge stationary guards sank into the ground until they
+            // moved and the wider moving query found the surface).
+            float g2 = 0; bool building = false;
+            const bool ok2 = streamerSupportBelow(x,y,c.pos[2]+2.5f,&g2,&building);
+            if (npc_grounding::stillRescue(c.pos[2],g,ok,g2,ok2,building,m.target)) m.have = true;
+        }
         m.noData=!streamerCollisionReadyAt(x,y);
     }
     if (!m.have) {

@@ -7,9 +7,9 @@
 
 using visibility::Jobs;
 struct View {
-    float cam[3], maxDist;
-    bool sphereFar(const float* c, float r) const {
-        return c[0]+r >= cam[0] && c[1]-r <= cam[1]+maxDist;
+    float cam[3], maxDist, ground;
+    bool sphereGround(const float* c, float r) const {
+        return c[0]+r >= cam[0] && c[1]-r <= cam[1]+ground;
     }
 };
 
@@ -18,18 +18,15 @@ static void compare(const visibility::Ground<View>& result, const std::vector<Ti
     size_t tile = 0, batch = 0;
     unsigned far = 0, pvs = 0;
     for (const Tile* t : tiles) {
-        if (tileBeyond(t->tx,t->ty,view.cam,view.maxDist)) continue;
+        if (tileBeyond(t->tx,t->ty,view.cam,view.ground)) continue;
         const auto& span = result.tiles.at(tile++);
         assert(span.tile == t && span.first == batch);
         for (unsigned i=0; i<t->th->batchCount; ++i) {
             const auto& sphere = t->bounds[i];
             const auto* c = sphere.center;
-            if (!view.sphereFar(c,sphere.radius)) continue;
+            if (!view.sphereGround(c,sphere.radius)) continue;
             const float x=c[0]-view.cam[0], y=c[1]-view.cam[1], z=c[2]-view.cam[2];
-            const float d2 = x*x+y*y+z*z;
-            const float limit = rs.pvsFarR + sphere.radius;
-            if (rs.pvsOn && rs.pvsFarHidden && d2 >= limit*limit) { ++far; continue; }
-            const float d = sqrtf(d2)-sphere.radius;
+            const float d = sqrtf(x*x+y*y+z*z)-sphere.radius;
             if (rs.pvsOn && t->pvsStamp==rs.pvsStamp && i<t->pvsTerr.size() &&
                 t->pvsTerr[i]!=rs.pvsStamp && d>rs.pvsNear && d<rs.pvsMaxDist) { ++pvs; continue; }
             int lod = d<W3D_TERRAIN_LOD1_DIST ? 0 : d<W3D_TERRAIN_LOD2_DIST ? 1 : 2;
@@ -92,7 +89,8 @@ int main() {
     });
     unsigned expected=0;
     for (int frame=0;frame<4096;++frame) {
-        View view{{float(int(random()%600)-300),float(int(random()%600)-300),0},float(random()%512)};
+        const float dd = float(random()%512);
+        View view{{float(int(random()%600)-300),float(int(random()%600)-300),0},dd,visibility::groundDist(dd,dd)};
         RenderSettings rs;
         rs.pvsOn=frame%3!=0; rs.pvsFarHidden=frame%5!=0; rs.pvsFarR=300;
         rs.pvsStamp=frame%7 ? 7 : 8; rs.forceLod=frame%4-1;
@@ -111,6 +109,23 @@ int main() {
     jobs.post(Jobs::Quit);
     LightEvent_Signal(&go);
     worker.join();
+    // The Orgrimmar hole: draw distance trimmed to 320, horizon off. The ground must still
+    // reach a tile past it (under the whole-city building drawn past the terrain edge),
+    // and the PVS far-skip must not drop it.
+    assert(visibility::groundDist(320,320) > 800);
+    assert(visibility::groundDist(400,1200) == 1200);   // horizon setting still wins when farther
+    assert(visibility::groundDist(800,800) == 1200);    // capped
+    {
+        Tile t{}; W3dTerrainHeader h{}; t.tx=31; t.ty=31; t.th=&h; h.batchCount=1;
+        W3dTerrainBatch b{}; b.bmin[0]=0; b.bmax[0]=33; b.bmin[1]=500; b.bmax[1]=533; b.bmin[2]=0; b.bmax[2]=10;
+        t.bounds.emplace_back(h.origin,b);   // batch centre ~516 yd away: past 320, within ground reach
+        RenderSettings rs; rs.pvsOn=true; rs.pvsFarHidden=true; rs.pvsFarR=250; rs.forceLod=2;
+        View view{{0,0,0},320,visibility::groundDist(320,320)};
+        visibility::Ground<View> g;
+        g.snapshot(view,rs,{&t});
+        g.run();
+        assert(g.batches.size()==1 && g.farSkipped==0);
+    }
     result.snapshot(View{},RenderSettings{},{});
     result.run();
     assert(result.tiles.empty() && result.batches.empty());

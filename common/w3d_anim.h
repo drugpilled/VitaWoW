@@ -108,6 +108,35 @@ static inline void w3d_pose_compose(const float* parent, const float* local, flo
 }
 #endif
 
+// M2 bone flags 0x1/0x2/0x4: ignore the parent's translation / scale /
+// rotation. The flags are stored in the blob; honouring them matters for
+// models whose trunk/leg bones opt out of the root bone's idle sway -
+// applying the full parent matrix drags the whole model sunk and
+// off-centre at a standstill while the walk cycle (root near origin)
+// looks normal. The child's pivot is absolute model space, so dropping
+// the parent's translation column is the whole operation; scale/rotation
+// come from the parent linear part's column lengths.
+static inline const float* w3d_parent_for(const float* P, uint16_t flags, float* buf) {
+    if (!(flags & 0x7)) return P;
+    memcpy(buf, P, 12 * sizeof(float));
+    float n[3];
+    for (int c = 0; c < 3; ++c) {
+        n[c] = sqrtf(P[c] * P[c] + P[4 + c] * P[4 + c] + P[8 + c] * P[8 + c]);
+        if (n[c] < 1e-6f) n[c] = 1.0f;
+    }
+    if (flags & 0x4) {   // ignore parent rotation: keep only its scale
+        for (int i = 0; i < 12; ++i) buf[i] = 0.0f;
+        buf[0] = (flags & 0x2) ? 1.0f : n[0];
+        buf[5] = (flags & 0x2) ? 1.0f : n[1];
+        buf[10] = (flags & 0x2) ? 1.0f : n[2];
+        buf[3] = P[3]; buf[7] = P[7]; buf[11] = P[11];
+    } else if (flags & 0x2) {   // ignore parent scale: normalise the columns
+        for (int c = 0; c < 3; ++c) { buf[c] /= n[c]; buf[4 + c] /= n[c]; buf[8 + c] /= n[c]; }
+    }
+    if (flags & 0x1) buf[3] = buf[7] = buf[11] = 0.0f;   // ignore parent translation
+    return buf;
+}
+
 // Pose of every bone (out[boneCount]). seq < 0 = bind pose. loop: wrap time,
 // else clamp to the last frame (death).
 static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int loop, W3dMat34* out) {
@@ -132,7 +161,9 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
     for (uint32_t b = 0; b < h->boneCount; ++b) {
 #ifdef W3D_VECTOR_POSE
         // No channels means an identity local transform, even at a nonzero pivot.
-        if (!ch || (ch[b*3] == W3D_CHAN_NONE && ch[b*3+1] == W3D_CHAN_NONE && ch[b*3+2] == W3D_CHAN_NONE)) {
+        // (Not when the bone ignores part of its parent: that filter still applies.)
+        if (!(bones[b].flags & 0x7) &&
+            (!ch || (ch[b*3] == W3D_CHAN_NONE && ch[b*3+1] == W3D_CHAN_NONE && ch[b*3+2] == W3D_CHAN_NONE))) {
             const int parent = bones[b].parent;
             static const W3dMat34 identity = {{1,0,0,0, 0,1,0,0, 0,0,1,0}};
             out[b] = parent >= 0 && (uint32_t)parent < b ? out[parent] : identity;
@@ -196,7 +227,8 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
         }
         int par = bones[b].parent;
         if (par >= 0 && (uint32_t)par < b) {
-            const float* P = out[par].m;
+            float pbuf[12];
+            const float* P = w3d_parent_for(out[par].m, bones[b].flags, pbuf);
             float* M = out[b].m;
 #ifdef W3D_VECTOR_POSE
             w3d_pose_compose(P, L, M);

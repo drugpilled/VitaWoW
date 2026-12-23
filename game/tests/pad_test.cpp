@@ -245,6 +245,19 @@ int main() {
         bad.load("/tmp/w3d_pad_test2.txt");
         CHECK(bad.pace == 2, "out-of-range pace ignored");
     }
+    {   // #184: enlarged windows persist in pad.txt (default off, round trip, missing key stays off)
+        PadConfig d;
+        CHECK(!d.enlargedWindows, "enlarged windows off by default (#184)");
+        w.enlargedWindows = true;
+        w.save("/tmp/w3d_pad_test.txt");
+        PadConfig q;
+        q.load("/tmp/w3d_pad_test.txt");
+        CHECK(q.enlargedWindows, "bigwindows round trip (#184)");
+        if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("bigtext 1\n", fp); fclose(fp); }
+        PadConfig old;
+        old.load("/tmp/w3d_pad_test2.txt");
+        CHECK(!old.enlargedWindows, "old pad.txt without bigwindows stays off (#184)");
+    }
     // 6.57i: the C-Stick's learned rest position
     {
         StickCal c;

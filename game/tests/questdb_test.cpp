@@ -56,6 +56,18 @@ int main(int argc, char** argv) {
     CHECK(!w.toggle(99) && !w.tracked(99), "the sixth is refused");
     CHECK(w.toggle(30) && !w.tracked(30) && w.toggle(99) && w.tracked(99), "room again after one is dropped");
     CHECK(w.slot(99) == 4, "the newest takes the last slot (%d)", w.slot(99));
+    // #185: Track/Untrack and the compass target are independent controls
+    {
+        questwatch::Watch tw; uint32_t compass = 0;
+        CHECK(questwatch::toggleTracked(tw, 42) && tw.tracked(42) && compass == 0, "track does not set compass");
+        questwatch::toggleCompass(compass, 42);
+        CHECK(compass == 42 && tw.tracked(42), "compass does not untrack");
+        CHECK(questwatch::toggleTracked(tw, 42) && !tw.tracked(42) && compass == 42, "untrack removes from tracker, compass untouched");
+        questwatch::toggleCompass(compass, 42);
+        CHECK(compass == 0 && !tw.tracked(42), "compass off does not track");
+        questwatch::toggleCompass(compass, 7);
+        CHECK(compass == 7 && !tw.tracked(7), "compass alone does not add to tracker");
+    }
     // sync: a log not ready changes nothing; leaving quests drop; the first ready call only learns
     questwatch::Watch s;
     s.parse("10\n20\n");

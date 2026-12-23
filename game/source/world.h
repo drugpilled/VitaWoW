@@ -194,6 +194,7 @@ struct CreatureInstance {
     float timeMs;
     bool loop;
     bool tilted = false;             // stage 5.41: an object standing at an angle: 'rot' replaces the turn by yaw
+    bool mountedPair = false;        // #189: a mount or its rider - pose must match the seat exactly, never shared/memoized
     float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // model -> render rotation, row-major
     // Worn item models (stage 5.19): static models hung on bones of the unit (helmet, shoulders, weapons).
     struct Worn {

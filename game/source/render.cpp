@@ -2120,7 +2120,9 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
         const float dx = ci.pos[0] - fr.cam[0], dy = ci.pos[1] - fr.cam[1], dz = ci.pos[2] - fr.cam[2];
         const float d2 = dx * dx + dy * dy + dz * dz;
         g_unitLod[i] = ci.disp->model->lods ? w3d_lod_for(d2, h->radius * s) : 0;
-        if (d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {
+        // #189: a mount/rider pair is never far-shared: the seat was computed at the mount's true
+        // phase, so a shared 100 ms-clock pose puts the drawn saddle somewhere the rider is not.
+        if (!ci.mountedPair && d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {
             isFar[i] = 1;
             ++fc.farUnits;
             const uint8_t* blob = ci.disp->model->blob;
@@ -2160,7 +2162,7 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
         if (!isFar[i]) {
             const float dx = ci.pos[0] - fr.cam[0], dy = ci.pos[1] - fr.cam[1], dz = ci.pos[2] - fr.cam[2];
             const float d2 = dx * dx + dy * dy + dz * dz;
-            const uint32_t every = !ci.guid || d2 < 22.0f * 22.0f ? 1u : d2 < 45.0f * 45.0f ? 2u : 3u;
+            const uint32_t every = !ci.guid || ci.mountedPair || d2 < 22.0f * 22.0f ? 1u : d2 < 45.0f * 45.0f ? 2u : 3u;   // #189: pair poses stay in step
             const uint8_t* blob = ci.disp->model->blob;
             if (every == 1) {
                 w3d_anim_pose(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, P);

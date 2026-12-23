@@ -156,7 +156,7 @@ public:
         TrainerPick, TrainerTrain, TrainerClose, TrainerFilter, BinderYes, BinderNo,
         ItemInfo, InfoBack, BuffPick, BuffCancel, InviteYes, InviteNo, OpenItem,
         // UI stages 1-6
-        Pin, Enlarge, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, SpellPick,
+        Pin, Enlarge, SubView, TargetUnit, CancelCast, ConfirmYes, ConfirmNo, TrackQuest, CompassQuest, SpellPick,
         MapMode, MapZoom, MapTap, MapUnits, MapQuests, ChatChannel, ChatWrite, ChatScroll, ChatPhrases, PhrasePick,
         TalentTree, TalentPick, TalentLearn,
         SkillPick, SkillHeader, SkillAbandon, TalentWipe,   // 6.19: the skills page

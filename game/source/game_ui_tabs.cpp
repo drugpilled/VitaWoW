@@ -1565,7 +1565,7 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
             watch_.tracked(e.id) ? Style::ToggleOn : Style::Normal, Font::Small);
         // Compass button: sets this quest as the one the compass points at.
         const int compassX = kTouchW - 28, compassY = kTop + 2;
-        btn(compassX, compassY, 24, 18, "", Act::TrackQuest, 0,
+        btn(compassX, compassY, 24, 18, "", Act::CompassQuest, 0,
             compassQuest_ == e.id ? Style::ToggleOn : Style::Normal, Font::Small);
         const uint32_t compassCol = compassQuest_ == e.id ? kGold : kGrey;
         list_.outline(compassX + 7, compassY + 3, 10, 12, compassCol);

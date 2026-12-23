@@ -35,4 +35,12 @@ private:
     bool dirty_ = false;
 };
 
+// The quest page's two separate controls (#185): Track/Untrack toggles tracker
+// membership only; the compass button toggles the single compass target only.
+// Neither touches the other.
+inline bool toggleTracked(Watch& watch, uint32_t id) { return watch.toggle(id); }
+inline void toggleCompass(uint32_t& compassQuest, uint32_t id) {
+    compassQuest = compassQuest == id ? 0 : id;
+}
+
 }  // namespace questwatch

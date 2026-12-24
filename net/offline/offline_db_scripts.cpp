@@ -50,7 +50,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             break;
         }
         case 8: r = questDone((uint32_t)c.v[0]); break;                                                          // QUESTREWARDED
-        case 9: r = questInLog((uint32_t)c.v[0]) && (!c.v[1] || questComplete((uint32_t)c.v[0])); break;         // QUESTTAKEN
+        case 9: r = questInLog((uint32_t)c.v[0]) && (c.v[1] == 1 ? !questComplete((uint32_t)c.v[0]) : c.v[1] == 2 ? questComplete((uint32_t)c.v[0]) : true); break;   // QUESTTAKEN (value2: 1 incomplete, 2 complete - was inverted)
         case 22: r = !questInLog((uint32_t)c.v[0]) && !questDone((uint32_t)c.v[0]); break;                       // QUEST_NONE
         case 19: { const QuestDef* q = data_->quest((uint32_t)c.v[0]); r = q && questBlock(*q) == QuestOk; break; }   // QUESTAVAILABLE
         case 12: r = gameEventActive((uint16_t)c.v[0]); break;   // ACTIVE_GAME_EVENT (WoWVita: the holidays, offline_events.cpp)
@@ -76,11 +76,11 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             break;
         }
         case 24: r = compare(10, c.v[0], c.v[1]); break;            // WOW_PATCH: 1.12 (10)
-        case 25: {                                                  // ESCORT: both alive, within distance
-            r = true;
-            if ((c.v[0] & 1) && source && !source->alive()) r = false;
-            if ((c.v[0] & 2) && target && !target->alive()) r = false;
-            if (c.v[1] && source && target && d2(source->x, source->y, target->x, target->y) > (float)c.v[1]) r = false;
+        case 25: {                                                  // ESCORT: a FAILURE condition - true when source/target dead or too far (was inverted)
+            r = false;
+            if ((c.v[0] & 1) && source && !source->alive()) r = true;
+            if ((c.v[0] & 2) && target && !target->alive()) r = true;
+            if (c.v[1] && source && target && d2(source->x, source->y, target->x, target->y) > (float)c.v[1]) r = true;
             break;
         }
         case 27: r = pl && pr.gender == (uint32_t)c.v[0]; break;    // GENDER
@@ -165,11 +165,16 @@ void World::tickDbScripts(uint32_t nowMs) {
             if (nowMs >= scriptQueue_[i].atMs) { due.push_back(scriptQueue_[i]); scriptQueue_.erase(scriptQueue_.begin() + (long)i); } else ++i;
         if (due.empty()) break;
         std::stable_sort(due.begin(), due.end(), [](const ScriptRun& a, const ScriptRun& b) { return a.atMs < b.atMs; });
+        std::vector<uint32_t> terminated;
         for (const ScriptRun& r : due) {
+            // parity audit N9: terminate/abort also stops same-time steps already pulled into this batch
+            if (std::find(terminated.begin(), terminated.end(), r.run) != terminated.end()) continue;
             Entity* src = r.source ? entity(r.source) : nullptr;
             Entity* tgt = r.target ? entity(r.target) : nullptr;
             if ((r.source && !src) && (r.target && !tgt)) continue;   // both gone
+            if ((r.step->dataFlags & 0x10) && ((r.source && !src) || (r.target && !tgt))) continue;   // SF_SKIP_MISSING: either side gone skips the step
             if (aiCommand(*r.step, src, tgt, nowMs)) {   // TERMINATE / abort on failure: the rest of that run goes
+                terminated.push_back(r.run);
                 scriptQueue_.erase(std::remove_if(scriptQueue_.begin(), scriptQueue_.end(), [&](const ScriptRun& q) { return q.run == r.run; }),
                                    scriptQueue_.end());
             }
@@ -208,7 +213,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
         m.money = qm->second.money;
         m.delaySecs = qm->second.delaySecs;
         if (auto ml = data_->mailLoot.find(m.mailTemplate); ml != data_->mailLoot.end()) {
-            const std::vector<uint8_t> drop = rollLootList(ml->second);
+            const std::vector<uint8_t> drop = rollLootList(ml->second, false);   // parity audit N10: mail loot takes no drop rate
             for (size_t k = 0; k < ml->second.size(); ++k)
                 if (drop[k]) m.items.push_back({ml->second[k].item, (uint32_t)rng_.range(ml->second[k].minCount, std::max(ml->second[k].minCount, ml->second[k].maxCount))});
         }

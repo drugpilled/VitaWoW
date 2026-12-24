@@ -1042,12 +1042,21 @@ struct EAura {
     uint32_t period[3] = {0, 0, 0}, nextTick[3] = {0, 0, 0};
     uint32_t sourceItem = 0;
     uint32_t procReadyMs = 0;   // WoWVita step 3: a proc with a cooldown (spell_proc_event) fires again from here
+    uint8_t drGroup = 0, drLevel = 0;   // parity audit F9: diminishing-returns group / level this aura was applied at
 };
 struct UnitSpellState {
     // Internal effects include hidden passives and equipment bonuses, not just the 48 wire slots.
     static constexpr int kMaxAuras = 128;
     EAura auras[kMaxAuras];
     int auraCount = 0;
+    // parity audit F9: diminishing returns per group (vMaNGOS DiminishingGroup order, 18 groups):
+    // the level the next application gets, how many auras of the group are up, and when the level resets
+    // (15 s after the last aura of the group leaves)
+    uint8_t drLevel[18] = {}, drActive[18] = {};
+    uint32_t drResetMs[18] = {};
+    uint32_t drStampSpell = 0, drStampMs = 0;   // the multi-effect application already counted (same spell/caster/ms)
+    uint64_t drStampCaster = 0;
+    uint8_t drStampGroup = 0, drStampLevel = 0;
     bool auraFieldsDirty = true, statsDirty = true;
     float threatSchool[7] = {1, 1, 1, 1, 1, 1, 1};   // the threat multiplier by school (Defensive Stance, Righteous Fury ...)
     // the totals the client shows (UNIT_FIELD_STAT0.. / RESISTANCES / ATTACK_POWER / PLAYER_*_PERCENTAGE)
@@ -2184,6 +2193,7 @@ public:
     bool inEngineDamage_ = false;   // engineDamage is inside applyDamage (rage is its own)
     void threatAssist(Entity& helper, Entity& helped, float threat, const SpellInfo* sp);   // HostileRefManager::threatAssist: split over what hates the helped unit
     void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
+    void evadeForTest(Entity& e, uint32_t nowMs) { aiEnterEvade(e, brain(e, nowMs), nowMs); }   // parity audit F10
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }

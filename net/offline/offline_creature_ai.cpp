@@ -1633,11 +1633,19 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     e.threatCount = 0;
     e.aiNoMelee = false;
     if (auto it = spellState_.find(e.guid); it != spellState_.end()) {
-        const UnitSpellState& st = it->second;
-        if (st.baseKnown) { e.maxHp = st.bMaxHp; e.armor = st.bArmor; e.dmgMin = st.bMin; e.dmgMax = st.bMax; e.attackMs = st.bAttackMs; e.speed = st.bSpeed; }
-        for (int i = 0; i < st.auraCount; ++i) emit(SimEvent::AuraRemoved, e.guid, st.auras[i].caster, st.auras[i].spell, -1, 0, 0);
-        spellState_.erase(it);
-        spellState(e).auraFieldsDirty = true;
+        // parity audit F10: Creature::RemoveAurasAtReset - everything goes except a player's
+        // non-permanent positive auras. The whole spell state used to be erased, which also wiped
+        // diminishing-returns levels (F9), cooldowns and the base-stat snapshot.
+        UnitSpellState& st = it->second;
+        for (int i = st.auraCount - 1; i >= 0; --i) {
+            const EAura& a = st.auras[i];
+            const Entity* caster = entity(a.caster);
+            if (a.positive && a.endMs && caster && (caster->self || caster->bot)) continue;
+            removeEngineAura(e, i, false, nowMs);
+        }
+        st.castSpell = st.channelSpell = 0;
+        st.auraFieldsDirty = true;
+        recalcStats(e);
     }
     b.inCombat = false;
     b.evading = true;

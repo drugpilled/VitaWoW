@@ -168,6 +168,174 @@ static int parityAuditTests(const WorldData& data) {
                   "the client is told the off-hand damage and swing time (%.0f, %u ms)", me ? me->fieldF(136) : 0.0f, me ? me->field(127) : 0u);
         }
     }
+    {   // F8: aura stacking (Unit::AddSpellAuraHolder / RemoveNoStackAurasDueToAuraHolder,
+        // SpellMgr::IsNoStackSpellDueToSpell, Spells::GetSpellSpecific)
+        printf("\n== F8 aura stacking ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_stack.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stacker"; ci.race = 1; ci.cls = 5;   // priest
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_stack.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* other = w.summonCreature(68, p->x - 3, p->y, p->z, 0, 600000, h.now);   // a second caster
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(other && m, "a second caster and a target");
+        auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "spell %u in the pack", id);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                    w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+        };
+        auto count = [&](Entity& target, uint32_t id) {
+            int n = 0;
+            const UnitSpellState& st = w.spellState(target);
+            for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) ++n;
+            return n;
+        };
+        if (other && m) {
+            // ranks: a lower rank never overwrites a higher one, whoever cast it; a higher rank replaces
+            apply(*other, *p, 1244);            // Power Word: Fortitude rank 2
+            apply(*p, *p, 1243);                // rank 1
+            CHECK(count(*p, 1244) == 1 && count(*p, 1243) == 0, "Fortitude rank 1 does not overwrite rank 2 from another caster");
+            apply(*p, *p, 10937);               // rank 5
+            CHECK(count(*p, 10937) == 1 && count(*p, 1244) == 0, "Fortitude rank 5 replaces rank 2");
+            // HoTs: one chain per target (Renew), but a different HoT coexists (Rejuvenation)
+            apply(*other, *p, 6074);            // Renew rank 2
+            apply(*p, *p, 139);                 // Renew rank 1
+            CHECK(count(*p, 6074) == 1 && count(*p, 139) == 0, "Renew rank 1 does not overwrite rank 2");
+            apply(*p, *p, 774);                 // Rejuvenation
+            CHECK(count(*p, 6074) == 1 && count(*p, 774) == 1, "Renew and Rejuvenation coexist");
+            // blessings: one per paladin per target; another paladin's different blessing coexists
+            apply(*p, *p, 19740);               // Blessing of Might
+            apply(*p, *p, 19742);               // Blessing of Wisdom, same caster
+            CHECK(count(*p, 19742) == 1 && count(*p, 19740) == 0, "a second blessing from the same paladin replaces the first");
+            apply(*other, *p, 19740);           // Might from another paladin
+            CHECK(count(*p, 19742) == 1 && count(*p, 19740) == 1, "another paladin's different blessing coexists");
+            // seals and aspects: one at a time
+            apply(*p, *p, 20154);               // Seal of Righteousness
+            apply(*p, *p, 20162);               // Seal of the Crusader
+            CHECK(count(*p, 20162) == 1 && count(*p, 20154) == 0, "one seal at a time");
+            apply(*p, *p, 13165);               // Aspect of the Hawk
+            apply(*p, *p, 13163);               // Aspect of the Monkey
+            CHECK(count(*p, 13163) == 1 && count(*p, 13165) == 0, "one aspect at a time");
+            // mage armor: one at a time, and the weaker does not overwrite the stronger
+            apply(*p, *p, 168);                 // Frost Armor
+            apply(*p, *p, 6117);                // Mage Armor
+            CHECK(count(*p, 6117) == 1 && count(*p, 168) == 0, "Mage Armor replaces Frost Armor");
+            apply(*p, *p, 168);
+            CHECK(count(*p, 168) == 1 && count(*p, 6117) == 0, "casting a different armor replaces it (the player's choice)");
+            apply(*p, *p, 7301);                // Frost Armor rank 3
+            apply(*p, *p, 168);                 // rank 1 again
+            CHECK(count(*p, 7301) == 1 && count(*p, 168) == 0, "Frost Armor rank 1 does not overwrite rank 3");
+            // curses: one per warlock per target; another warlock's curse coexists
+            apply(*p, *m, 980);                 // Curse of Agony
+            apply(*p, *m, 702);                 // Curse of Weakness, same caster
+            CHECK(count(*m, 702) == 1 && count(*m, 980) == 0, "a second curse from the same warlock replaces the first");
+            apply(*other, *m, 980);
+            CHECK(count(*m, 702) == 1 && count(*m, 980) == 1, "another warlock's curse coexists");
+            // DoTs of the same spell from different casters coexist
+            apply(*p, *m, 172);                 // Corruption
+            apply(*other, *m, 172);
+            CHECK(count(*m, 172) == 2, "two casters' Corruption coexists (%d)", count(*m, 172));
+            // snares: the strongest wins; a weaker one is refused, a stronger replaces
+            w.clearAurasForTest(*m);
+            apply(*other, *m, 3409);            // Crippling Poison, -50 %
+            apply(*p, *m, 1715);                // Hamstring, -40 % in the 1.12 data
+            CHECK(count(*m, 3409) == 1 && count(*m, 1715) == 0, "a weaker snare does not overwrite Crippling Poison");
+            w.clearAurasForTest(*m);
+            apply(*p, *m, 1715);
+            apply(*other, *m, 3409);
+            CHECK(count(*m, 3409) == 1 && count(*m, 1715) == 0, "Crippling Poison replaces a weaker snare");
+        }
+    }
+    {   // F9: diminishing returns (SpellEntry::GetDiminishingReturnsGroup, Unit::ApplyDiminishingToDuration)
+        printf("\n== F9 diminishing returns ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_dr.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Diminisher"; ci.race = 1; ci.cls = 2;   // paladin
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_dr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(m, "a kobold to stun");
+        auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "spell %u in the pack", id);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                    w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+        };
+        auto durOf = [&](Entity& target, uint32_t id) -> uint32_t {
+            const UnitSpellState& st = w.spellState(target);
+            for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) return st.auras[i].durationMs;
+            return 0;
+        };
+        if (m) {
+            m->faction = 14; m->hp = m->maxHp = 100000;
+            // stuns diminish on creatures too: full, half, quarter, immune (Hammer of Justice;
+            // relative to the first duration, as the host pack carries no duration table)
+            uint32_t base = 0;
+            for (int i = 0; i < 4; ++i) {
+                apply(*p, *m, 853);
+                if (!i) base = durOf(*m, 853);
+                const uint32_t want = i == 3 ? 0 : base >> i;
+                CHECK(base > 0 && durOf(*m, 853) == want, "Hammer of Justice #%d lasts %u ms (%u of %u)", i + 1, want, durOf(*m, 853), base);
+                w.clearAurasForTest(*m);
+            }
+            // Kidney Shot is its own group: still full after the stun group is exhausted
+            apply(*p, *m, 408);
+            CHECK(durOf(*m, 408) > 0, "Kidney Shot is not diminished by Hammer of Justice (%u ms)", durOf(*m, 408));
+            w.clearAurasForTest(*m);
+            // Fear and Polymorph do not diminish on creatures (player-vs-player groups)
+            apply(*p, *m, 5782); const uint32_t fear1 = durOf(*m, 5782);
+            w.clearAurasForTest(*m);
+            apply(*p, *m, 5782);
+            CHECK(fear1 > 0 && durOf(*m, 5782) == fear1, "Fear on a creature does not diminish (%u ms twice)", fear1);
+            w.clearAurasForTest(*m);
+            // 15 s after the last stun leaves, the level resets
+            h.run(16000);
+            apply(*p, *m, 853);
+            CHECK(durOf(*m, 853) == base, "the stun level resets 15 s after the group empties (%u ms)", durOf(*m, 853));
+            w.clearAurasForTest(*m);
+        }
+    }
+    {   // F10: combat state and evade (Unit::IsInCombat / ClearInCombat, CreatureAI::EnterEvadeMode)
+        printf("\n== F10 combat state and evade ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_combat.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Combattant"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_combat.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* other = w.summonCreature(68, p->x - 3, p->y, p->z, 0, 600000, h.now);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(other && m, "a bystander and a kobold");
+        if (other && m) {
+            // on the threat list but not the swing target: still in combat
+            p->victim = 0;
+            w.addThreatForTest(*m, p->guid, 100);
+            m->victim = other->guid;
+            CHECK(w.inCombatWith(*p), "on a creature's threat list is in combat, even while it hits someone else");
+            m->threatCount = 0; m->victim = 0;
+            CHECK(!w.inCombatWith(*p), "off every threat list is out of combat");
+            // evade: negative auras go, a player's positive aura stays, threat is cleared
+            auto apply = [&](uint32_t id) {
+                const SpellInfo* si = data.spellInfo(id);
+                if (!si) return;
+                for (int k = 0; k < 3; ++k)
+                    if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                        w.addEngineAura(*p, *m, *si, k, w.effectValue(*p, *si, k, 0), h.now);
+            };
+            apply(172);     // Corruption (negative)
+            apply(1244);    // Power Word: Fortitude (positive, player-cast)
+            w.addThreatForTest(*m, p->guid, 100);
+            m->victim = p->guid;
+            w.evadeForTest(*m, h.now);
+            CHECK(!w.engineHasAuraForTest(*m, 172), "evade removes negative auras");
+            CHECK(w.engineHasAuraForTest(*m, 1244), "evade keeps a player's positive aura (RemoveAurasAtReset)");
+            CHECK(m->threatCount == 0 && !m->victim && !w.inCombatWith(*p), "evade clears threat and combat");
+        }
+    }
     {   // S1: limited vendor stock (npc_vendor maxcount / incrtime, VND2), Creature::UpdateVendorItemCurrentCount
         printf("\n== S1 limited vendor stock ==\n");
         removeSave("/tmp/w3d_offline_spells/audit_stock.w3d");

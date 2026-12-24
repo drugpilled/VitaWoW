@@ -63,7 +63,7 @@ struct MeleeHit {
     bool crit() const { return (hitInfo & 0x80) != 0; }
 };
 
-struct LootSlot { uint8_t slot; uint32_t itemId, count; };
+struct LootSlot { uint8_t slot; uint32_t itemId, count; uint32_t randomProp = 0; };   // parity audit I4: "of the Bear" in the loot window
 
 // ---------------------------------------------------------------- spells (stage 5.8)
 // Spell names: optional text file written by w3dconv (one "id<TAB>name<TAB>rank" line per spell);
@@ -815,6 +815,7 @@ public:
     void testSetItemInfo(const ItemInfo& i) { items_[i.entry] = i; }   // tests: an item's query answer without the packet
     std::string itemName(const InvItem& it);           // the same with its property: "Cloak of the Eagle"
     std::string itemName(uint32_t entry);              // "Worn Shortsword", or "Item 25" while unknown
+    std::string itemNameProp(uint32_t entry, uint32_t prop);   // parity audit I4: with its random property suffix
     // Everything the character carries: equipped (bag 255, slots 0..18), bags (19..22), backpack (23..38) and the
     // contents of each bag, in that order. From PLAYER_FIELD_INV_SLOT_HEAD and the item/container objects.
     std::vector<InvItem> inventory() const;

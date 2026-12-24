@@ -179,6 +179,7 @@ void World::rollGoLoot(Entity& e) {
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
+            s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
     }
     auto qt = data_->goQuestLoot.find(lid);
@@ -190,6 +191,7 @@ void World::rollGoLoot(Entity& e) {
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
+            s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
     if (!e.lootCount && !e.lootMoney) e.looted = true;
 }

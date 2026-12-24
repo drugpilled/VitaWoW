@@ -41,6 +41,7 @@ uint64_t ahMix(uint64_t a, uint64_t b);   // a seed from two numbers
 struct AhGenListing {
     uint32_t item = 0, count = 1;
     uint32_t startBid = 0, buyout = 0;
+    uint32_t prop = 0;   // parity audit I4: its random property, rolled deterministically with the stock
 };
 
 // Section 6.3 (approved): the chance an auction asking 'asking' sells when the market values it at 'market'.
@@ -86,7 +87,7 @@ public:
     // the end of an auction with a bid: the item to the bidder, the money less the cut (and the deposit back) to the seller
     void finish(OfflineSaveData& s, const OfflineSaveData::Auction& a);
     void mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result,
-              uint16_t durLost = 0, uint16_t crafted = 0);
+              uint16_t durLost = 0, uint16_t crafted = 0, const ItemEnchants& ench = ItemEnchants());
 private:
     std::array<std::vector<AhGenListing>, kAhMarkets> stock_{};
     std::array<uint64_t, kAhMarkets> stockSeed_{};

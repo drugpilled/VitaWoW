@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Language table completeness: every tr("en", "ru") key in game/source and net, and every
-English key of the built-in Russian trText table (game/source/ui_style.cpp), must have an entry
+English key registered for trText in the built-in Russian tables (the kExact / kTemplate /
+kPrefix Pair arrays in game/source/ui_style.cpp), must have an entry
 in each bundled interface table (data/lang_deDE.txt, lang_esES.txt, lang_frFR.txt, lang_ptBR.txt),
 or that language silently falls back to English for the line.
 
@@ -173,7 +174,7 @@ def parse_arg(toks, i):
 
 
 def extract_keys():
-    """(tr literal keys, trText table keys, non-literal tr call count)."""
+    """(tr literal keys, trText table keys, per-array trText counts, non-literal tr call count)."""
     tr_keys, nonliteral = {}, 0
     files = []
     for base in ('game/source', 'net'):
@@ -197,11 +198,15 @@ def extract_keys():
                     nonliteral += 1
                 continue
             tr_keys.setdefault(en, (os.path.relpath(path, ROOT), line))
-    # trText's built-in Russian table: the exact[] / prefix[] Pair arrays in ui_style.cpp
+    # trText's built-in Russian tables: the kExact[] / kTemplate[] / kPrefix[] Pair arrays in
+    # ui_style.cpp (exact lines, %s templates, and known prefixes). Every registered English key
+    # must be in the bundled tables too, or that language falls back to English for the line.
     trtext_keys = {}
+    trtext_counts = {'kExact': 0, 'kTemplate': 0, 'kPrefix': 0}
     toks = tokenize(open(os.path.join(ROOT, 'game/source/ui_style.cpp'), encoding='utf-8').read())
     for idx, (kind, val, line) in enumerate(toks):
-        if kind == 'id' and val in ('exact', 'prefix') and idx + 1 < len(toks) and toks[idx + 1][1] == '[':
+        if kind == 'id' and val in trtext_counts \
+                and idx + 1 < len(toks) and toks[idx + 1][1] == '[':
             depth, i = 0, idx
             while i < len(toks):
                 if toks[i][1] == '{':
@@ -213,9 +218,10 @@ def extract_keys():
                 elif (toks[i][0] == 'str' and i + 3 < len(toks) and toks[i + 1][1] == ','
                       and toks[i + 2][0] == 'str' and toks[i + 3][1] in ('}', ',')):
                     trtext_keys.setdefault(toks[i][1], toks[i][2])
+                    trtext_counts[val] += 1
                     i += 2
                 i += 1
-    return tr_keys, trtext_keys, nonliteral
+    return tr_keys, trtext_keys, trtext_counts, nonliteral
 
 
 def unescape(s):
@@ -241,11 +247,16 @@ def specs(s):
 
 
 def main():
-    tr_keys, trtext_keys, nonliteral = extract_keys()
+    tr_keys, trtext_keys, trtext_counts, nonliteral = extract_keys()
     wanted = set(tr_keys) | set(trtext_keys)
-    print(f'tr() literal keys: {len(tr_keys)}; trText table keys: {len(trtext_keys)}; '
+    print(f'tr() literal keys: {len(tr_keys)}; trText table keys: {len(trtext_keys)} '
+          f'({", ".join(f"{name} {count}" for name, count in trtext_counts.items())}); '
           f'union: {len(wanted)}; non-literal tr() calls (array-fed, not extracted): {nonliteral}')
     errors = []
+    for name, count in trtext_counts.items():
+        if not count:
+            errors.append(f'no keys extracted from {name}[] in game/source/ui_style.cpp '
+                          f'(array renamed or removed? update extract_keys())')
     key_sets = {}
     for lang in TABLES:
         path = os.path.join(ROOT, 'data', f'lang_{lang}.txt')

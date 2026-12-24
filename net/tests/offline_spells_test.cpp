@@ -7351,10 +7351,22 @@ kdungeons:
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
                 // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
                 // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
+                bool ayaSteppedOut = false;
                 for (int q = 0; q < 240; ++q) {
                     Entity* vv = w.entity(a->victim);
                     const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
                     if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;
+                    // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her), wider
+                    // than the authored reach checked below: landing inside chase range but outside authored
+                    // reach, she correctly stands and swings and never closes. Step her out once so this
+                    // fixture exercises the chase closing to authored reach instead of the landing spot.
+                    if (!ayaSteppedOut && w.kd_.ayaGround && vv) {
+                        const float d = std::hypot(vv->x - a->x, vv->y - a->y);
+                        if (d > reach && d <= w.meleeReachOf(*a, *vv)) {
+                            w.setPosition(*a, vv->x + 8, vv->y, a->z, a->o);
+                            ayaSteppedOut = true;
+                        }
+                    }
                     // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
                     // post-wipe victim alive long enough for a distant approach to complete.
                     if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }

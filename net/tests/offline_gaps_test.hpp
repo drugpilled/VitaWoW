@@ -959,6 +959,88 @@ static int parityGapTests(const WorldData& data) {
             CHECK(chest && snakes() == before + 1, "the Serpentbloom springs its snake (%d -> %d)", before, snakes());
         } else printf("(no Serpentbloom on map %u)\n", h.session.mapId());
     }
+    {   // issue #209, reporter's actual case: an Undead (Neutral with Orgrimmar at creation) in
+        // Orgrimmar and at the Crossroads. Horde city/town NPCs must refuse melee and harmful spells
+        // without At War, exactly like the neutral-reputation NPCs above; a plain neutral wolf must not.
+        printf("\n== Neutral NPCs: Undead vs Orgrimmar / Crossroads ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_neutral_undead.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Forsaken"; ci.race = 5; ci.cls = 9;   // undead warlock
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_neutral_undead.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower;
+        w.learnSpell(686, false);   // Shadow Bolt rank 1
+        auto byName = [&](const char* name) -> const CreatureTemplate* {
+            for (const CreatureTemplate& ct : data.creatures) if (ct.name == name) return &ct;
+            return nullptr;
+        };
+        const char* cases[] = {"Orgrimmar Grunt", "Sergra Darkthorn", "Mankrik", "Thork",
+                               "Undercity Guardian", "Booty Bay Bruiser"};
+        int checked = 0;
+        for (const char* name : cases) {
+            const CreatureTemplate* ct = byName(name);
+            if (!ct) { printf("  (no template named \"%s\" in this pack)\n", name); continue; }
+            Entity* n = w.summonCreature(ct->entry, p->x + 3, p->y, p->z, 0, 60000, h.now);
+            if (!n) { printf("  (summon failed for %u \"%s\")\n", ct->entry, name); continue; }
+            ++checked;
+            n->maxHp = n->hp = 100000;
+            const FactionTpl* t = data.factionTpl(n->faction);
+            const FactionEntryInfo* fe = t ? data.factionEntry(t->faction) : nullptr;
+            const bool ca = w.canAttack(*p, *n), caRev = w.canAttack(*n, *p);
+            p->o = std::atan2(n->y - p->y, n->x - p->x);
+            const bool melee = w.startAttack(*p, n->guid, h.now);
+            const uint64_t victim = p->victim;
+            h.run(2500);
+            const int32_t afterMelee = n->hp;
+            w.startAttack(*p, 0, h.now); p->victim = 0;
+            p->power = (int32_t)p->maxPower;
+            const uint8_t castRc = w.castSpell(*p, 686, n->guid, nullptr, h.now);
+            h.run(3000);
+            const int32_t afterSpell = n->hp;
+            printf("  %u \"%s\" factionTpl %u faction %u \"%s\" repList %d repReaction %d atWar %d canAttack %d/%d melee %d victim %d hp %d castRc %u hp %d unitFlags %x npcFlags %u\n",
+                   ct->entry, name, n->faction, t ? t->faction : 0, fe ? fe->name.c_str() : "-",
+                   fe ? fe->repListId : -99, w.repReaction(*n), (int)w.repAtWar(*n), (int)ca, (int)caRev,
+                   (int)melee, (int)(victim == n->guid), afterMelee, castRc, afterSpell, n->unitFlags, n->npcFlags);
+            CHECK(!ca && !caRev && !melee && victim != n->guid && castRc != 0 && afterMelee == 100000 && afterSpell == 100000,
+                  "Undead vs %s (%u): attacks refuse (canAttack %d, melee hp %d, spell hp %d)",
+                  name, ct->entry, (int)ca, afterMelee, afterSpell);
+            w.despawnSummon(*n, h.now);
+            p->hp = (int32_t)p->maxHp; p->victim = 0;
+            h.run(100);
+        }
+        CHECK(checked >= 4, "named Horde/Booty Bay NPCs checked: %d", checked);
+        // control: an ordinary neutral wolf (no reputation faction) stays attackable
+        const CreatureTemplate* wolf = nullptr;
+        for (const CreatureTemplate& ct : data.creatures)
+            if (ct.name.find("Wolf") != std::string::npos && !ct.npcFlags &&
+                data.attackable(ct.faction, p->faction) && !data.hostile(ct.faction, p->faction)) { wolf = &ct; break; }
+        if (wolf) {
+            Entity* n = w.summonCreature(wolf->entry, p->x + 3, p->y, p->z, 0, 60000, h.now);
+            if (n) {
+                n->maxHp = n->hp = 100000;
+                printf("  control %u \"%s\" factionTpl %u repReaction %d canAttack %d\n",
+                       wolf->entry, wolf->name.c_str(), n->faction, w.repReaction(*n), (int)w.canAttack(*p, *n));
+                CHECK(w.repReaction(*n) < 0 && w.canAttack(*p, *n),
+                      "a neutral wolf (%u) stays attackable for the Undead", wolf->entry);
+                w.despawnSummon(*n, h.now);
+            }
+        } else printf("  (no neutral wolf template in this pack)\n");
+        // sweep: every template whose faction is a Horde city / the Horde itself (a generic-template
+        // hole, e.g. a Crossroads NPC on a no-reputation Horde template, would show here)
+        int hordeTotal = 0, hordeAttackable = 0;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const FactionTpl* t = data.factionTpl(ct.faction);
+            const FactionEntryInfo* fe = t ? data.factionEntry(t->faction) : nullptr;
+            if (!fe || !(fe->id == 76 || fe->id == 68 || fe->id == 81 || fe->id == 530 || fe->id == 67)) continue;
+            ++hordeTotal;
+            Entity e; e.used = true; e.objType = 3; e.entry = ct.entry; e.faction = ct.faction;
+            e.guid = 0xF130000000000000ULL + ct.entry; e.hp = e.maxHp = 1000; e.npcFlags = ct.npcFlags;
+            if (w.canAttack(*p, e)) ++hordeAttackable;
+        }
+        CHECK(hordeTotal > 0 && hordeAttackable == 0,
+              "no Horde-faction NPC is attackable by the Undead (%d of %d)", hordeAttackable, hordeTotal);
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

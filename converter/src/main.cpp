@@ -422,6 +422,9 @@ int main(int argc, char** argv) {
     }
     if (uiMode) {   // UI stage 7: the interface pack (and the text files beside it)
         if (o.synthetic) { std::fputs("--ui needs --data\n", stderr); return 1; }
+        // The output folder may not exist yet ("Update language only" writes into a new
+        // lang/<locale>/); create it instead of failing every write inside it.
+        if (!textDir().empty()) { std::error_code ec; std::filesystem::create_directories(textDir(), ec); }
         uo.out = o.out == "test.w3dp" ? std::string(uo.mapsOnly ? "ui_maps.w3dp" : "ui.w3dp") : o.out;
         uo.gameVersion = o.gameVersion;
         o.out = uo.out;
@@ -453,6 +456,7 @@ int main(int argc, char** argv) {
     }
     if (textsOnly) {   // stage 5.12: the text files of the 3DS client without converting anything else
         if (o.synthetic) { std::fputs("--texts-only needs --data\n", stderr); return 1; }
+        if (!textDir().empty()) { std::error_code ec; std::filesystem::create_directories(textDir(), ec); }   // as --ui above
         bool spells = exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
         exportRandProps(data, textDir() + "spells.txt", o.verbose);

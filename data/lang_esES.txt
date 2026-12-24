@@ -730,3 +730,6 @@ Press a button (or tap a bar cell) for 	Presione un botón (o toque una celda de
 You need 	necesitas 
 D-pad	Cruceta
 Spells: hold Y to look, tap Y to chat	Hechizos: mantén Y para mirar, pulsa Y: chat
+UI only: not converted	Solo interfaz: sin convertir
+Game data: restart	Datos del juego: reinicia
+Game data: other	Datos del juego: otro idioma

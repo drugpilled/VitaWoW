@@ -730,3 +730,6 @@ Press a button (or tap a bar cell) for 	Appuyez sur un bouton (ou appuyez sur un
 You need 	Vous avez besoin 
 D-pad	Croix directionnelle
 Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
+UI only: not converted	Interface seule : non convertie
+Game data: restart	Données du jeu : redémarrer
+Game data: other	Données du jeu : autre langue

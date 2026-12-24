@@ -81,7 +81,7 @@ inline std::string versionExportDir(const std::string& root = kDataRoot) {
 // a shared file split by accident only means setting it twice.
 enum class Scope { Shared, PerVersion };
 inline Scope classify(const std::string& name) {
-    if (name == "pad.txt" || name == "game_version.txt") return Scope::Shared;
+    if (name == "pad.txt" || name == "game_version.txt" || name == "game_language.txt") return Scope::Shared;
     // Per-version, for the record: login.cfg, bars_<key>.txt, companion_keys_<key>.txt,
     // quests_followed_<guid>.txt, transport_cache.txt, the offline files, export/.
     // migrateKnownSaveFiles() consults this for the flat-to-classic move, so the split
@@ -468,11 +468,12 @@ inline bool pathExists(const std::string& path) {
     return stat(path.c_str(), &st) == 0;
 }
 
-// The path to read a converted-data file (or folder, e.g. "sound") from: the chosen version's
-// folder when the file is there, else the data root only when borrowing it is allowed
-// (above), else the chosen folder — so a refused borrow reads as "missing from its home"
-// and validateSideFiles() has already named the wrong-folder copy at startup.
-inline std::string dataFile(const std::string& name, const std::string& root = savepaths::kDataRoot) {
+// The path to read a converted-data file (or folder, e.g. "sound") from, ignoring any
+// added language (below): the chosen version's folder when the file is there, else the
+// data root only when borrowing it is allowed (above), else the chosen folder — so a
+// refused borrow reads as "missing from its home" and validateSideFiles() has already
+// named the wrong-folder copy at startup. This is the base conversion's own copy.
+inline std::string baseDataFile(const std::string& name, const std::string& root = savepaths::kDataRoot) {
     const std::string& dir = chosenDir();
     if (dir == root) return root + "/" + name;
     const std::string inVersion = dir + "/" + name;
@@ -482,6 +483,227 @@ inline std::string dataFile(const std::string& name, const std::string& root = s
         if (pathExists(inRoot)) return inRoot;
     }
     return inVersion;
+}
+
+// ---- Added languages -------------------------------------------------------
+// A conversion is made in one language (its base language: the L line of its glue.txt);
+// its language-dependent files sit in the version folder beside the shared packs.
+// More languages can be added beside it, one folder each, without reconverting the
+// shared data: <version folder>/lang/<locale>/ holds that language's texts side files
+// plus ui.w3dp / ui_maps.w3dp (the converter's "Update language only"). The packs, maps,
+// common pool, sound and questdb.bin stay shared, once, in the version folder — so
+// voiced lines and the sign textures baked into the shared packs stay in the base
+// language whichever language is picked. An install with no lang/ folder (every
+// single-language install) resolves exactly as before.
+//
+// The picked language is saved in saves/game_language.txt (one locale code, shared
+// between versions like game_version.txt) and read once at startup
+// (initChosenLanguage, from adoptChosenPack): dataFile() then prefers
+// lang/<picked>/<name> for language-dependent files when that copy is there, and falls
+// back per file to the base copy when it is not — a partial language folder degrades
+// file by file instead of failing. A missing/invalid pick, or a pick whose language is
+// not installed, runs the base language (the last is named in a startup notice).
+// There is one language switch, in Settings > Interface (pad.txt's language index:
+// the interface table, switched at once). When the switched-to language is installed
+// converted data, the switch also saves it here (setChosenLanguage) for the next
+// start, since the texts and interface packs are already loaded; the login
+// announcement then follows that language's glue.txt. A language that is not
+// converted is UI-only: the switch leaves this file alone and the settings row says
+// so. So pad.txt and this file can differ only in that explained case (or by hand
+// editing); at startup pad.txt drives the interface and this file the game data.
+inline const std::vector<std::string>& knownLanguages() {
+    static const std::vector<std::string> v = {"enUS", "deDE", "frFR", "esES", "ruRU", "ptBR"};
+    return v;
+}
+inline bool isKnownLanguage(const std::string& locale) {
+    for (const std::string& l : knownLanguages())
+        if (l == locale) return true;
+    return false;
+}
+// Every converted side file whose contents depend on the conversion language (keep in
+// step with what --texts-only / --ui write). Not here, deliberately: the shared packs,
+// sound/ (voices stay base-language), questdb.bin, and lang_<code>.txt (the interface
+// tables are already one file per language).
+inline const std::vector<std::string>& languageDependentFiles() {
+    static const std::vector<std::string> v = {
+        "spells.txt", "spelldesc.bin", "factions.txt", "talents.txt", "skills.txt",
+        "recipes.txt", "taxi.txt", "locks.txt", "spellidx.txt", "areatriggers.txt",
+        "emotes.txt", "transports.txt", "safelocs.txt", "glue.txt", "sky.txt",
+        "ui.w3dp", "ui_maps.w3dp"};
+    return v;
+}
+inline bool isLanguageDependent(const std::string& name) {
+    for (const std::string& f : languageDependentFiles())
+        if (f == name) return true;
+    return false;
+}
+// The L line of a glue.txt ("L\tdeDE"), as a known locale; "" when the file is absent,
+// has no L line (a conversion from before it), or names a language not known here.
+inline std::string glueLanguage(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return "";
+    std::string found;
+    char line[1024];
+    for (int lines = 0; lines < 4096 && fgets(line, sizeof line, f); ++lines) {
+        if (line[0] != 'L' || (line[1] != '\t' && line[1] != ' ')) continue;
+        std::string token;
+        for (const char* p = line + 2; *p && *p != '\t' && *p != ' ' && *p != '\r' && *p != '\n'; ++p)
+            token += *p;
+        if (isKnownLanguage(token)) found = token;
+        break;   // the first L line is the one the converter wrote
+    }
+    fclose(f);
+    return found;
+}
+// The base conversion's language, from its own glue.txt (never an added language's).
+inline std::string baseLanguage(const std::string& root = savepaths::kDataRoot) {
+    return glueLanguage(baseDataFile("glue.txt", root));
+}
+inline std::string languageDir(const std::string& locale, const std::string& dir = chosenDir()) {
+    return dir + "/lang/" + locale;
+}
+// Is this locale's language folder really that language? Its glue.txt must say so: a
+// folder copied into the wrong place (or half-copied, glue missing) is not installed,
+// rather than silently running another language's texts under this one's name. The
+// legacy half-moved classic borrow applies to lang/ too (side files loose in the root).
+inline bool languageFolderInstalled(const std::string& locale, const std::string& root = savepaths::kDataRoot) {
+    if (glueLanguage(languageDir(locale) + "/glue.txt") == locale) return true;
+    return rootBorrowAllowed(root) && glueLanguage(languageDir(locale, root) + "/glue.txt") == locale;
+}
+// Every language this install can run, in knownLanguages() order: each validated
+// lang/<locale>/ folder, plus the base conversion's language (its files are the ones
+// in the version folder itself). Empty only when no glue.txt anywhere names a language
+// (an old conversion): the base files still run, unnamed.
+inline std::vector<std::string> installedLanguages(const std::string& root = savepaths::kDataRoot) {
+    // The settings row asks every frame, so the default-root answer is cached per
+    // chosen folder (language folders only take effect at the next start anyway);
+    // an explicit root (tests) always probes fresh.
+    static std::string cachedDir;
+    static std::vector<std::string> cached;
+    static bool cacheReady = false;
+    if (root == savepaths::kDataRoot && cacheReady && cachedDir == chosenDir()) return cached;
+    const std::string base = baseLanguage(root);
+    std::vector<std::string> out;
+    for (const std::string& locale : knownLanguages())
+        if (locale == base || languageFolderInstalled(locale, root)) out.push_back(locale);
+    if (root == savepaths::kDataRoot) {
+        cachedDir = chosenDir();
+        cached = out;
+        cacheReady = true;
+    }
+    return out;
+}
+
+// What the startup pick resolved to. `effective` is the language running now (the
+// picked one, else the base, else "" for an unnamed old conversion); `overlay` is the
+// locale whose lang/ folder dataFile() prefers ("" = base files only, which is also
+// the case when the pick is the base language with no lang/ folder of its own).
+struct LanguageSelection {
+    std::string saved;              // the token in saves/game_language.txt ("" = none)
+    std::string base;               // the base conversion's language ("" = unnamed)
+    std::string effective;
+    std::string overlay;
+    bool savedInvalid = false;      // a token that is not a known locale
+    bool savedNotInstalled = false; // a known locale this install does not have
+};
+inline LanguageSelection& languageSelection() {
+    static LanguageSelection sel;
+    return sel;
+}
+// The language running now (the settings row compares its choice against this).
+inline const std::string& currentLanguage() { return languageSelection().effective; }
+// The converted-data language the next start will run: the saved pick when it is a
+// known locale (setChosenLanguage keeps this current), else "".
+inline std::string pendingLanguage() {
+    const std::string& saved = languageSelection().saved;
+    return isKnownLanguage(saved) ? saved : "";
+}
+// The saved pick as a known locale ("" = none/invalid): what the next start will try,
+// which differs from currentLanguage() after the picker writes a new pick.
+inline std::string savedLanguage(const std::string& root = savepaths::kDataRoot) {
+    std::string text;
+    if (!savepaths::readWholeFile(savepaths::saveFile("game_language.txt", root), text)) return "";
+    std::string token;
+    for (char c : text) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (!token.empty()) break;
+            continue;
+        }
+        token += c;
+    }
+    return isKnownLanguage(token) ? token : "";
+}
+// Read the pick once the chosen data is known (adoptChosenPack, so a fallback candidate
+// re-resolves against its own folder). A chosen folder outside the data root (the
+// bundled test pack) has no languages of its own: base files, and no complaint about a
+// pick it cannot honour.
+inline const LanguageSelection& initChosenLanguage(const std::string& root = savepaths::kDataRoot) {
+    LanguageSelection& sel = languageSelection();
+    sel = LanguageSelection();
+    sel.base = baseLanguage(root);
+    sel.effective = sel.base;
+    const std::string& dir = chosenDir();
+    if (dir != root && dir != root + "/classic" && dir != root + "/wrath") return sel;
+    const std::string path = savepaths::saveFile("game_language.txt", root);
+    savepaths::recoverAtomicWrite(path);
+    std::string text;
+    if (savepaths::pathIsDirectory(path) ||
+        (savepaths::fileExists(path) && !savepaths::readWholeFile(path, text))) {
+        sel.savedInvalid = true;   // there, but not a readable pick
+        return sel;
+    }
+    for (char c : text) {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            if (!sel.saved.empty()) break;
+            continue;
+        }
+        sel.saved += c;
+    }
+    if (sel.saved.empty()) return sel;
+    if (!isKnownLanguage(sel.saved)) {
+        sel.savedInvalid = true;
+        return sel;
+    }
+    for (const std::string& locale : installedLanguages(root))
+        if (locale == sel.saved) {
+            sel.effective = sel.saved;
+            sel.overlay = sel.saved;
+            return sel;
+        }
+    sel.savedNotInstalled = true;
+    return sel;
+}
+// The settings switch's write: save the locale for the next start (restart applies;
+// the running language does not change). Refuses a locale this install does not have
+// — that choice is UI-only and leaves the saved converted-data pick untouched — so
+// the file never names a language the next start would only fall back from.
+inline bool setChosenLanguage(const std::string& locale, const std::string& root = savepaths::kDataRoot) {
+    if (!isKnownLanguage(locale)) return false;
+    bool installed = false;
+    for (const std::string& l : installedLanguages(root)) installed |= l == locale;
+    if (!installed) return false;
+    savepaths::ensureSaveDir(root);
+    if (!savepaths::writeFileAtomic(savepaths::saveFile("game_language.txt", root), locale + "\n"))
+        return false;
+    languageSelection().saved = locale;   // pendingLanguage() follows without a re-read
+    languageSelection().savedInvalid = false;
+    languageSelection().savedNotInstalled = false;
+    return true;
+}
+
+// The path to read a converted-data file from: an added language's copy first when one
+// is picked and present, else the base conversion's copy (baseDataFile above).
+inline std::string dataFile(const std::string& name, const std::string& root = savepaths::kDataRoot) {
+    const std::string& overlay = languageSelection().overlay;
+    if (!overlay.empty() && isLanguageDependent(name)) {
+        const std::string inLanguage = languageDir(overlay) + "/" + name;
+        if (pathExists(inLanguage)) return inLanguage;
+        if (rootBorrowAllowed(root)) {
+            const std::string inRootLanguage = languageDir(overlay, root) + "/" + name;
+            if (pathExists(inRootLanguage)) return inRootLanguage;
+        }
+    }
+    return baseDataFile(name, root);
 }
 
 // Every converted side file the client reads through dataFile() (keep in step with its call
@@ -529,6 +751,22 @@ inline std::vector<SideFileProblem> validateSideFiles(const std::string& dir,
     if (!chosenIsPlace) return problems;
     const bool borrow = rootBorrowAllowed(chosenVersion, dir, root, rootVersion);
     for (const std::string& file : knownSideFiles(chosenVersion)) {
+        // An added language's copy is this file's home when that language is picked:
+        // present there (right kind) settles it even when the base copy is missing,
+        // and a wrong-kind copy there is named instead of degrading at the use site.
+        const std::string& overlay = languageSelection().overlay;
+        if (!overlay.empty() && isLanguageDependent(file)) {
+            const std::string langDir = languageDir(overlay, dir);
+            const std::string rootLangDir = languageDir(overlay, root);
+            const std::string* foundDir = nullptr;
+            if (pathExists(langDir + "/" + file)) foundDir = &langDir;
+            else if (borrow && pathExists(rootLangDir + "/" + file)) foundDir = &rootLangDir;
+            if (foundDir) {
+                if (!sideFileTypeOk(*foundDir + "/" + file, file))
+                    problems.push_back({file, *foundDir, dir, true});
+                continue;
+            }
+        }
         if (pathExists(dir + "/" + file)) {
             if (!sideFileTypeOk(dir + "/" + file, file))
                 problems.push_back({file, dir, dir, true});

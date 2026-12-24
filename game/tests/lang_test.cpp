@@ -21,6 +21,11 @@ int main(int argc, char** argv) {
     CHECK(!strcmp(ui::tr("Line\nBreak", ""), "Linea\nRota"), "escaped newline");
     CHECK(!strcmp(ui::tr("Not translated", "fallback"), "Not translated"), "missing key falls back to English");
     CHECK(ui::trText("Bags") == "Bolsas", "trText uses the table");
+    CHECK(ui::kLangCount == 6, "six interface languages");
+    CHECK(!strcmp(ui::languageCode(ui::kLangPortuguese), "ptBR"), "Portuguese code is ptBR");
+    CHECK(!strcmp(ui::languageName(ui::kLangPortuguese), "Português (BR)"), "Portuguese name");
+    ui::setLanguage(ui::kLangPortuguese);   // no lang_ptBR.txt table yet: English interface texts, no crash
+    CHECK(!strcmp(ui::tr("Bags", "Сумки"), "Bags"), "Portuguese without a table falls back to English");
     ui::setLanguage(0);
     CHECK(!strcmp(ui::tr("Bags", "Сумки"), "Bags"), "English");
     remove(path);

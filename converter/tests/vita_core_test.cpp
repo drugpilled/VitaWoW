@@ -57,7 +57,7 @@ int main() {
             CHECK(std::string(w3vita::languages()[(size_t)l].code) == codes[l]);
             CHECK(std::string(w3vita::languages()[(size_t)l].locale) == locales[l]);
             CHECK(std::string(w3vita::gameLocale(l)) == locales[l]);
-            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps})
+            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps, w3vita::Preset::Language})
                 for (const auto& st : w3vita::steps(pr, "d", "o", false, false, ex, false, false, w3vita::gameLocale(l)))
                     CHECK(localeOf(st) == locales[l]);
             for (const auto& st : w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex, false, false, w3vita::gameLocale(l)))
@@ -105,12 +105,50 @@ int main() {
             CHECK(!has(msg, "Copy the output folder itself"));
         }
         // Every completion message is a translated text row.
-        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon})
+        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Language, Preset::Horizon})
             for (const char* out : {"D:\\out\\classic", "D:\\out\\wrath", "D:\\out\\myfolder"})
                 for (int l = 1; l < 5; ++l)
                     CHECK(w3vita::tr(w3vita::completionMessage(pr, out), l) != w3vita::completionMessage(pr, out));
     }
+
+    {   // "Update language only": texts + interface + map pictures into lang/<locale>/ under
+        // the output folder, in the picked locale, for every locale; nothing shared is remade.
+        CHECK(w3vita::presets().size() == 7);
+        auto hasArg = [](const w3gui::Step& st, const std::string& a) {
+            return std::find(st.args.begin(), st.args.end(), a) != st.args.end();
+        };
+        for (const char* locale : {"enUS", "deDE", "frFR", "esES", "ruRU", "ptBR"}) {
+            const auto st = w3vita::steps(w3vita::Preset::Language, "C:\\wow\\Data", "D:\\out\\classic",
+                                          false, false, ex, false, false, locale);
+            const std::string dir = std::string("D:\\out\\classic\\lang\\") + locale + "\\";
+            CHECK(st.size() == 3);
+            CHECK(hasArg(st[0], "--texts-only") && st[0].args.back() == dir + "texts.w3dp");
+            CHECK(hasArg(st[1], "--ui") && !hasArg(st[1], "--ui-maps-only") && st[1].args.back() == dir + "ui.w3dp");
+            CHECK(hasArg(st[2], "--ui") && hasArg(st[2], "--ui-maps-only") && st[2].args.back() == dir + "ui_maps.w3dp");
+            for (const auto& step : st) {
+                CHECK(hasArg(step, "--locale") && hasArg(step, locale));
+                for (const auto& a : step.args)   // no shared pack is rewritten
+                    CHECK(a.find("common.w3dp") == std::string::npos && a.find("map0.w3dp") == std::string::npos &&
+                          a.find("sound") == std::string::npos);
+            }
+        }
+        // A stray locale string never becomes a folder of its own.
+        CHECK(w3vita::languageFolderName("deDE") == "deDE" && w3vita::languageFolderName("") == "enUS" &&
+              w3vita::languageFolderName("..\\evil") == "enUS");
+        // It needs a base conversion in the output folder (pool or map pack).
+        CHECK(w3vita::hasBaseConversion("D:\\out", ex));   // map0.w3dp is in the fixture set
+        std::set<std::string> poolOnly = {"D:\\out\\common.w3dp"};
+        CHECK(w3vita::hasBaseConversion("D:\\out", [&](const std::string& p) { return poolOnly.count(p) > 0; }));
+        CHECK(!w3vita::hasBaseConversion("D:\\empty", ex));
+        CHECK(w3vita::needsData(w3vita::Preset::Language));
+        CHECK(w3vita::isPartialUpdatePreset(w3vita::Preset::Language));
+        const char* msg = w3vita::completionMessage(w3vita::Preset::Language, "D:\\out\\classic");
+        CHECK(std::strstr(msg, "merge the lang folder") && std::strstr(msg, "pick the language in Settings > Interface and restart"));
+        const char* wmsg = w3vita::completionMessage(w3vita::Preset::Language, "D:\\out\\wrath");
+        CHECK(std::strstr(wmsg, "do not copy it as wrath") && !std::strstr(wmsg, "Copy the output folder itself"));
+    }
     CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita") == "D:\\games\\classic");
+
     CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita\\") == "D:\\games\\classic");
     CHECK(w3vita::migrateSavedOutput("D:\\games\\myfolder") == "D:\\games\\myfolder");
     CHECK(w3vita::migrateSavedOutput("") == "");

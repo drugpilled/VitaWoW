@@ -730,3 +730,6 @@ Press a button (or tap a bar cell) for 	Drücken Sie eine Taste (oder tippen Sie
 You need 	Du brauchst 
 D-pad	Steuerkreuz
 Spells: hold Y to look, tap Y to chat	Zauber: Y halten zum Schauen, Y tippen: Chat
+UI only: not converted	Nur Oberfläche: nicht konvertiert
+Game data: restart	Spieldaten: Neustart
+Game data: other	Spieldaten: andere Sprache

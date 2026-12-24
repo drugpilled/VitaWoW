@@ -11,7 +11,7 @@
 
 namespace w3vita {
 
-enum class Preset { Test, All, Texts, GrassSky, Maps, Horizon };
+enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon };
 
 struct PresetInfo { Preset id; const char* button; const char* what; };
 inline const std::vector<PresetInfo>& presets() {
@@ -21,6 +21,7 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::Texts, "Update texts", "Only the text files (spells, descriptions ...) again."},
         {Preset::GrassSky, "Update grass and sky", "Grass and animated skies, for a pack made before them."},
         {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp)."},
+        {Preset::Language, "Update language only", "Add the picked language to an existing conversion (lang/<locale>/). Run again per language."},
         {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below."},
     };
     return v;
@@ -44,6 +45,21 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
         p = parentOf(p);
     }
     return "";
+}
+
+// The lang/<locale> folder name for a locale: one of the six known codes, English for
+// anything else, so a stray locale string can never become a path of its own.
+inline std::string languageFolderName(const std::string& locale) {
+    for (const auto& l : languages())
+        if (locale == l.locale) return locale;
+    return "enUS";
+}
+
+// Whether the output folder already holds a conversion to add a language to (the
+// shared pool or a map pack). "Update language only" refuses without one: a lone
+// lang/ folder with no packs beside it would be copied to the Vita and do nothing.
+inline bool hasBaseConversion(const std::string& out, const std::function<bool(const std::string&)>& exists) {
+    return exists(w3gui::joinPath(out, "common.w3dp")) || exists(w3gui::joinPath(out, "map0.w3dp"));
 }
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
@@ -102,6 +118,21 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         case Preset::Maps:
             v.push_back(conv("Map pictures", "log_maps.txt", {"--ui", "--ui-maps-only", "-o", joinPath(out, "ui_maps.w3dp")}));
             break;
+        case Preset::Language: {
+            // One more language beside the existing conversion: its texts and interface
+            // (ui.w3dp and the map pictures ui_maps.w3dp, whose names are baked in) into
+            // lang/<locale>/ under the output folder; the shared packs, maps and sound
+            // are not remade. The picked language is the locale, so repeating this with
+            // another language adds it side by side. --ui also writes the text files
+            // beside ui.w3dp (safelocs.txt included, which --texts-only alone misses);
+            // the texts step runs first so a failed interface step still leaves fresh
+            // texts. w3dconv creates lang/<locale>/ when it is not there yet.
+            const std::string langDir = joinPath(joinPath(out, "lang"), languageFolderName(locale));
+            v.push_back(conv("Text files", "log_language_texts.txt", {"--texts-only", "-o", joinPath(langDir, "texts.w3dp")}));
+            v.push_back(conv("Interface and texts", "log_language_ui.txt", {"--ui", "-o", joinPath(langDir, "ui.w3dp")}));
+            v.push_back(conv("Map pictures", "log_language_maps.txt", {"--ui", "--ui-maps-only", "-o", joinPath(langDir, "ui_maps.w3dp")}));
+            break;
+        }
         case Preset::Horizon:
             horizon(true);
             break;
@@ -131,11 +162,21 @@ inline bool isWrathFolderName(const std::string& out) { return outputBasenameLow
 // pictures, horizon meshes). Its output folder must be merged into the classic folder already
 // on the Vita, never copied over it as a replacement folder, which would drop the rest.
 inline bool isPartialUpdatePreset(Preset pr) {
-    return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Horizon;
+    return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Language || pr == Preset::Horizon;
 }
 
 // The completion message (English key for gui_text.h, %1 = elapsed time) for a finished preset.
 inline const char* completionMessage(Preset pr, const std::string& out) {
+    if (pr == Preset::Language) {
+        if (isWrathFolderName(out))
+            return "Done in %1. Language added under lang/ in a folder named wrath, but this is classic data: merge the "
+                   "lang folder into your existing ux0:data/wowvita/classic/ folder, then pick the language in "
+                   "Settings > Interface and restart; do not copy it as wrath or replace the classic folder.";
+        return "Done in %1. Language added under lang/ in the output folder: merge the lang folder (except log_*.txt) "
+               "into your existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself "
+               "for an older loose-file install), then pick the language in Settings > Interface and restart. Run this "
+               "again with another language to add it beside this one; do not replace that folder.";
+    }
     if (isPartialUpdatePreset(pr)) {
         if (isWrathFolderName(out))
             return "Done in %1. Partial update in a folder named wrath, but this is classic data: merge its contents "

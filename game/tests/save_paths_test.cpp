@@ -182,12 +182,13 @@ int main() {
         mkdir(side.c_str(), 0777);
         mkdir(classicDir.c_str(), 0777);
         mkdir(wrathDir.c_str(), 0777);
-        rmdir((wrathDir + "/sound").c_str());   // clean slate from any earlier run
         for (const char* p : {"/questdb.bin", "/classic/questdb.bin", "/wrath/questdb.bin",
                               "/classic/spells.txt", "/wrath/ui.w3dp", "/classic/spellidx.txt",
                               "/spellidx.txt", "/lang_ruRU.txt", "/sound/cinematics.txt",
                               "/classic/sound/cinematics.txt", "/wrath/sound/cinematics.txt"})
             remove((side + p).c_str());
+        rmdir((wrathDir + "/sound").c_str());   // clean slate from any earlier run (after the files inside)
+        rmdir((classicDir + "/sound").c_str());
         auto hasProblem = [](const std::vector<datapaths::SideFileProblem>& problems,
                              const std::string& file, const std::string& foundIn) {
             for (const auto& p : problems)
@@ -372,6 +373,121 @@ int main() {
         check(soundType, "sound file named as wrong type");
         rmdir((r2 + "/classic/ui.w3dp").c_str());
         remove((r2 + "/classic/sound").c_str());
+        datapaths::setChosenData(kDataRoot, "classic", "");
+        setChosenVersion("classic");
+    }
+
+
+    // Added languages: lang/<locale>/ beside the base conversion, picked in
+    // saves/game_language.txt, applied per file with base fallback.
+    {
+        const std::string lang = "save_paths_lang_tmp";
+        const std::string classicDir = lang + "/classic";
+        const std::string deDir = classicDir + "/lang/deDE";
+        const std::string frDir = classicDir + "/lang/frFR";
+        mkdir(lang.c_str(), 0777);
+        mkdir(classicDir.c_str(), 0777);
+        mkdir((classicDir + "/lang").c_str(), 0777);
+        mkdir(deDir.c_str(), 0777);
+        mkdir(frDir.c_str(), 0777);
+        mkdir((lang + "/saves").c_str(), 0777);
+        mkdir((lang + "/wrath").c_str(), 0777);
+        rmdir((deDir + "/ui.w3dp").c_str());   // clean slate from any earlier run
+        for (const char* pth : {"/classic/glue.txt", "/classic/spells.txt", "/classic/ui.w3dp",
+                                "/classic/talents.txt", "/classic/questdb.bin",
+                                "/classic/lang/deDE/glue.txt", "/classic/lang/deDE/spells.txt",
+                                "/classic/lang/deDE/ui.w3dp", "/classic/lang/deDE/recipes.txt",
+                                "/classic/lang/frFR/glue.txt", "/wrath/recipes.txt",
+                                "/saves/game_language.txt"})
+            remove((lang + pth).c_str());
+        check(classify("game_language.txt") == Scope::Shared, "language pick shared");
+        check(writeFile(classicDir + "/glue.txt", "# glue\nL\tenUS\n"), "base glue fixture");
+        check(writeFile(classicDir + "/spells.txt", "EN"), "base spells fixture");
+        check(writeFile(classicDir + "/ui.w3dp", "ENUI"), "base ui fixture");
+        check(writeFile(classicDir + "/talents.txt", "ENTAL"), "base talents fixture");
+        check(writeFile(classicDir + "/questdb.bin", "Q"), "shared questdb fixture");
+        check(writeFile(deDir + "/glue.txt", "# glue\nL\tdeDE\n"), "de glue fixture");
+        check(writeFile(deDir + "/spells.txt", "DE"), "de spells fixture");
+        check(writeFile(deDir + "/ui.w3dp", "DEUI"), "de ui fixture");
+        check(writeFile(deDir + "/recipes.txt", "DEREC"), "de-only recipes fixture");
+        // A lang folder whose glue names another language is not that language.
+        check(writeFile(frDir + "/glue.txt", "# glue\nL\tesES\n"), "mismatched fr glue fixture");
+        datapaths::setChosenData(classicDir, "classic", "");
+        check(datapaths::baseLanguage(lang) == "enUS", "base language from base glue");
+        check(datapaths::installedLanguages(lang) ==
+                  std::vector<std::string>({"enUS", "deDE"}),
+              "installed: base + validated lang folder, mismatched folder excluded");
+        // No pick saved: base language, base files (single-language installs unchanged).
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::currentLanguage() == "enUS", "no pick runs base language");
+        check(datapaths::dataFile("spells.txt", lang) == classicDir + "/spells.txt",
+              "no pick reads base spells");
+        // Pick deDE: its files win per file, missing ones fall back to the base copy,
+        // shared files never come from lang/.
+        check(writeFile(saveFile("game_language.txt", lang), "deDE\n"), "de pick fixture");
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::currentLanguage() == "deDE", "de pick runs deDE");
+        check(datapaths::dataFile("spells.txt", lang) == deDir + "/spells.txt", "de spells win");
+        check(datapaths::dataFile("ui.w3dp", lang) == deDir + "/ui.w3dp", "de ui wins");
+        check(datapaths::dataFile("glue.txt", lang) == deDir + "/glue.txt", "de glue wins");
+        check(datapaths::dataFile("recipes.txt", lang) == deDir + "/recipes.txt",
+              "file only in lang folder is read there");
+        check(datapaths::dataFile("talents.txt", lang) == classicDir + "/talents.txt",
+              "file missing from lang folder falls back to base");
+        check(datapaths::dataFile("questdb.bin", lang) == classicDir + "/questdb.bin",
+              "questdb stays shared");
+        check(datapaths::dataFile("sound", lang) == classicDir + "/sound", "sound stays shared");
+        // A file present only in the picked language is settled for validation, even
+        // with a copy in the other version's folder; a wrong-kind lang copy is named.
+        check(writeFile(lang + "/wrath/recipes.txt", "WREC"), "wrath recipes fixture");
+        auto langProblems = datapaths::validateSideFiles(classicDir, "classic", "", lang);
+        bool recipesProblem = false;
+        for (const auto& pr : langProblems) recipesProblem |= pr.file == "recipes.txt";
+        check(!recipesProblem, "lang-only file is not a wrong-folder problem");
+        remove((deDir + "/ui.w3dp").c_str());
+        mkdir((deDir + "/ui.w3dp").c_str(), 0777);
+        langProblems = datapaths::validateSideFiles(classicDir, "classic", "", lang);
+        bool uiType = false;
+        for (const auto& pr : langProblems)
+            uiType |= pr.file == "ui.w3dp" && pr.wrongType && pr.foundIn == deDir;
+        check(uiType, "lang ui.w3dp folder named as wrong type");
+        rmdir((deDir + "/ui.w3dp").c_str());
+        check(writeFile(deDir + "/ui.w3dp", "DEUI"), "de ui restored");
+        // The picker write: installed locales only, and it applies on the next start.
+        check(!datapaths::setChosenLanguage("frFR", lang), "picker refuses uninstalled frFR");
+        check(!datapaths::setChosenLanguage("xxYY", lang), "picker refuses unknown locale");
+        check(readFile(saveFile("game_language.txt", lang)) == "deDE\n",
+              "refused picks leave the saved pick alone");
+        check(datapaths::setChosenLanguage("enUS", lang), "picker saves enUS");
+        check(datapaths::currentLanguage() == "deDE", "running language unchanged until restart");
+        check(datapaths::savedLanguage(lang) == "enUS", "saved pick is the pending language");
+        check(datapaths::pendingLanguage() == "enUS", "pending language follows the switch write");
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::currentLanguage() == "enUS", "restart applies the saved pick");
+        check(datapaths::dataFile("spells.txt", lang) == classicDir + "/spells.txt",
+              "base pick with no lang folder reads base files");
+        // A pick that is not installed, and a garbage pick, both fall back to base.
+        check(writeFile(saveFile("game_language.txt", lang), "ruRU\n"), "ru pick fixture");
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::languageSelection().savedNotInstalled, "uninstalled pick flagged");
+        check(datapaths::currentLanguage() == "enUS", "uninstalled pick runs base");
+        check(datapaths::dataFile("spells.txt", lang) == classicDir + "/spells.txt",
+              "uninstalled pick reads base files");
+        check(writeFile(saveFile("game_language.txt", lang), "german please\n"), "garbage pick fixture");
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::languageSelection().savedInvalid, "garbage pick flagged invalid");
+        check(datapaths::currentLanguage() == "enUS", "garbage pick runs base");
+        // Legacy root install: lang/ sits in the root beside the loose packs.
+        mkdir((lang + "/lang").c_str(), 0777);
+        mkdir((lang + "/lang/deDE").c_str(), 0777);
+        check(writeFile(lang + "/lang/deDE/glue.txt", "# glue\nL\tdeDE\n"), "root de glue fixture");
+        check(writeFile(lang + "/lang/deDE/spells.txt", "DE"), "root de spells fixture");
+        check(writeFile(saveFile("game_language.txt", lang), "deDE\n"), "de pick again");
+        datapaths::setChosenData(lang, "classic", "classic");
+        datapaths::initChosenLanguage(lang);
+        check(datapaths::currentLanguage() == "deDE", "root install runs picked language");
+        check(datapaths::dataFile("spells.txt", lang) == lang + "/lang/deDE/spells.txt",
+              "root install reads lang folder in the root");
         datapaths::setChosenData(kDataRoot, "classic", "");
         setChosenVersion("classic");
     }

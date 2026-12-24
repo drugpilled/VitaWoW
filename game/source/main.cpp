@@ -805,6 +805,14 @@ static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     // (datapaths in common/save_paths.h); the root packs' version decides the one allowed
     // legacy borrow.
     datapaths::setChosenData(g_packDir, gamever::preferenceText(chosen), g_rootVersionWord);
+    // The picked game language (saves/game_language.txt) against this folder's lang/
+    // folders and base language: dataFile() prefers the picked language's texts and
+    // interface from here on. Re-adopting a fallback candidate re-resolves it.
+    const datapaths::LanguageSelection& lang = datapaths::initChosenLanguage();
+    perf::event("game language: base %s, running %s%s%s", lang.base.empty() ? "(unnamed)" : lang.base.c_str(),
+                lang.effective.empty() ? "(base files)" : lang.effective.c_str(),
+                lang.savedInvalid ? " (saved pick unreadable, ignored)" : "",
+                lang.savedNotInstalled ? " (saved pick not installed, base running)" : "");
     packIndexSetExpectedGameVersion(chosen);   // later pack opens (dungeons) must match this version
     g_gameProfile = gamever::profile(chosen);
     perf::event("game version: %s (%s, build %u, data revision %u) data in %s%s", g_gameProfile->name,
@@ -1026,6 +1034,22 @@ static void addStartupNotices(const StartupCandidate& running,
         addPackNotice("Your saved game version in ux0:data/wowvita/saves/game_version.txt could not "
                       "be read (it must hold exactly \"classic\" or \"wrath\"), so it was ignored. "
                       "Pick a version on the login screen, or edit/delete that file.");
+    // A saved game language this install cannot run: the base language is running
+    // instead, and the notice says how to add the picked one (or unpick it).
+    {
+        const datapaths::LanguageSelection& lang = datapaths::languageSelection();
+        const std::string baseName = lang.base.empty() ? "the conversion's own language" : lang.base;
+        if (lang.savedInvalid)
+            addPackNotice("Your saved game language in ux0:data/wowvita/saves/game_language.txt could not "
+                          "be read (it must hold one language code, like \"deDE\"), so it was ignored and " +
+                          baseName + " is running. Pick a language in Settings > Interface, or edit/delete that file.");
+        else if (lang.savedNotInstalled)
+            addPackNotice("Your saved game language is " + lang.saved + ", but that language is not installed "
+                          "in " + displayDataPath(g_packDir) + "/lang/" + lang.saved + "/, so " + baseName +
+                          " is running instead. Add it with the converter's \"Update language only\", pick an "
+                          "installed language in Settings > Interface, or edit/delete "
+                          "ux0:data/wowvita/saves/game_language.txt.");
+    }
     // A preference for absent/unsupported data: the failure notices above already cover a
     // preferred version that was present but broken, so only add this when it never got
     // as far as being tried.

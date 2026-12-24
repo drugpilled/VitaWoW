@@ -131,6 +131,43 @@ static int parityAuditTests(const WorldData& data) {
             }
         }
     }
+    {   // F2: dual wield - off-hand damage is half (Unit::UpdateDamagePhysical(OFF_ATTACK), total percent 0.5),
+        // its crit follows the off-hand weapon's skill (UpdateCritPercentage(OFF_ATTACK)), and the off-hand /
+        // ranged damage and swing-time update fields reach the client
+        printf("\n== F2 dual wield ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_dw.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Dualist"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_dw.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        uint32_t sword = 0, dagger = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (!sword && t.cls == 2 && t.subclass == 7 && t.inventoryType == 13 && t.dmgMax > 0 && t.delayMs >= 1500) sword = t.entry;
+            if (!dagger && t.cls == 2 && t.subclass == 15 && t.inventoryType == 13 && t.dmgMax > 0) dagger = t.entry;
+        }
+        CHECK(sword && dagger, "a one-hand sword (%u) and dagger (%u) to dual wield", sword, dagger);
+        if (sword && dagger) {
+            CharacterProfile& pr = w.playerProfileMutable();
+            p->level = 60;
+            w.dbgSetSkill(43, 300, 300);    // one-handed swords, maxed
+            w.dbgSetSkill(173, 1, 300);     // daggers, just learned
+            pr.equipment[15] = sword; pr.equipment[16] = sword;
+            w.recalcStats(*p);
+            UnitSpellState& st = w.spellState(*p);
+            CHECK(std::fabs(st.offDmgMin * 2 - (float)p->dmgMin) < 2.0f && std::fabs(st.offDmgMax * 2 - (float)p->dmgMax) < 2.0f,
+                  "the same sword in the off hand hits for half (%.0f-%.0f vs %u-%u)", st.offDmgMin, st.offDmgMax, p->dmgMin, p->dmgMax);
+            CHECK(st.offAttackMs == p->attackMs, "and swings on its own timer at the weapon's speed (%u ms)", st.offAttackMs);
+            CHECK(std::fabs(st.offCrit - st.crit) < 0.01f, "with the same skill both hands crit alike (%.2f %%)", st.crit);
+            pr.equipment[16] = dagger;
+            w.recalcStats(*p);
+            CHECK(st.offCrit < st.crit - 2.0f, "a just-learned off-hand dagger crits by its own skill, not the sword's (%.2f %% vs %.2f %%)", st.offCrit, st.crit);
+            pr.equipment[16] = sword;
+            w.recalcStats(*p); h.run(600);
+            const WorldObject* me = h.gs.selfObject();
+            CHECK(me && me->fieldF(136) > 0 && std::fabs(me->fieldF(136) - st.offDmgMin) < 1.0f && me->field(127) == st.offAttackMs,
+                  "the client is told the off-hand damage and swing time (%.0f, %u ms)", me ? me->fieldF(136) : 0.0f, me ? me->field(127) : 0u);
+        }
+    }
     {   // S1: limited vendor stock (npc_vendor maxcount / incrtime, VND2), Creature::UpdateVendorItemCurrentCount
         printf("\n== S1 limited vendor stock ==\n");
         removeSave("/tmp/w3d_offline_spells/audit_stock.w3d");

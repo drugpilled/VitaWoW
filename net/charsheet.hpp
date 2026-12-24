@@ -15,7 +15,7 @@ namespace w3n {
 
 namespace SF {   // update fields not in objects.hpp's UF (OBJECT_END 6 + the header's offsets)
 enum : uint16_t {
-    MINDAMAGE = 134, MAXDAMAGE = 135,
+    MINDAMAGE = 134, MAXDAMAGE = 135, MINOFFHANDDAMAGE = 136, MAXOFFHANDDAMAGE = 137,
     STAT0 = 150,                  // strength, agility, stamina, intellect, spirit: the total with auras and gear
     RESISTANCE0 = 155,            // armor, then holy, fire, nature, frost, shadow, arcane
     ATTACK_POWER = 165, ATTACK_POWER_MODS = 166,                // TWO_SHORT: + / -
@@ -34,6 +34,7 @@ struct CharSheet {
     int armor = 0;
     int resist[6] = {0, 0, 0, 0, 0, 0};  // holy, fire, nature, frost, shadow, arcane
     int dmgMin = 0, dmgMax = 0;          // main hand, per swing
+    int offMin = 0, offMax = 0;          // off hand, per swing (0: no off-hand weapon)
     int attackPower = 0, rangedAttackPower = 0;
     int rangedMin = 0, rangedMax = 0;
     float crit = 0, rangedCrit = 0, dodge = 0, parry = 0, block = 0;   // percent
@@ -93,6 +94,8 @@ inline CharSheet buildCharSheet(const GameSession& g) {
     for (int i = 0; i < 6; ++i) c.resist[i] = F(SF::RESISTANCE0 + 1 + i);
     c.dmgMin = (int)lroundf(me->fieldF(SF::MINDAMAGE));
     c.dmgMax = (int)lroundf(me->fieldF(SF::MAXDAMAGE));
+    c.offMin = (int)lroundf(me->fieldF(SF::MINOFFHANDDAMAGE));
+    c.offMax = (int)lroundf(me->fieldF(SF::MAXOFFHANDDAMAGE));
     c.attackPower = F(SF::ATTACK_POWER) + charsheetTwoShortSum(me->field(SF::ATTACK_POWER_MODS));
     c.rangedAttackPower = F(SF::RANGED_ATTACK_POWER) + charsheetTwoShortSum(me->field(SF::RANGED_ATTACK_POWER_MODS));
     c.rangedMin = (int)lroundf(me->fieldF(SF::MINRANGEDDAMAGE));

@@ -1644,7 +1644,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (logSel_ < 0 || logSel_ >= (int)log.size()) break;
             const w3n::QuestLogEntry& e = log[logSel_];
             if (!confirmed_) {
-                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + g.questTitle(e.id) + tr("\"?", "»?"), Act::LogAbandon, 0);
+                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + ui::trText(g.questTitle(e.id)) + tr("\"?", "»?"), Act::LogAbandon, 0);
                 break;
             }
             g.abandonQuest(e.slot, now);

@@ -1002,7 +1002,9 @@ void GameUi::drawSpells(w3n::GameSession& g, const Input& in) {
         const bool pass = g.spellNames.passive(s);
         if (pass && rk.empty()) rk = tr("Passive", "Пассивное");
         else if (pass) rk += std::string(" · ") + tr("Passive", "Пассивное");
-        if (f == Font::Small) list_.text(x + 27, y + 11, cd > 1500 ? secs(cd) : rk, cd > 1500 ? kYellow : kGrey, false);
+        // #192: rank/passive subtext always draws; enlarged/big-text rows use the Normal name
+        // font, which used to suppress this line entirely. Subtext stays Small under the name.
+        list_.text(x + 27, y + (f == Font::Small ? 11 : 15), cd > 1500 ? secs(cd) : rk, cd > 1500 ? kYellow : kGrey, false);
         Button& b = region(x, y, 156, rowH - 2, Act::BindSpell, (int)s);
         b.infoKind = 2;
         b.infoId = s;

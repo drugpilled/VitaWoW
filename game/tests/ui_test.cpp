@@ -1499,6 +1499,24 @@ int main(int argc, char** argv) {
         q.draw("book_ranks_off");
         const bool topOnly = !bookHas(133) && bookHas(143) && bookHas(116) && !bookHas(2538) && bookHas(13262);
         const bool tappedOn = q.tap(GameUi::Act::Setting, 281) && q.cfg.spellAllRanks && bookHas(133);
+        // #192: enlarged (locked) rows use the Normal name font; the rank subtext under the
+        // name must still render. Count ink in the first row's subtext band (row y=42,
+        // subtext from y+15, clear of the name above it).
+        q.cfg.enlargedWindows = true;
+        q.draw("book_enlarged_subtext");
+        int subInk = 0;
+        {
+            Canvas c(kTouchW, kTouchH);
+            c.draw(q.ui.screen());
+            for (int yy = 58; yy < 69; ++yy)
+                for (int xx = 29; xx < 110; ++xx) {
+                    const uint8_t* p = &c.rgba[((size_t)yy * kTouchW + xx) * 4];
+                    if (p[0] > 90 && p[1] > 90 && p[2] > 90) ++subInk;   // kGrey subtext ink
+                }
+        }
+        q.cfg.enlargedWindows = false;
+        result("book_enlarged_subtext", subInk > 20,
+               "Book enlarged: rank subtext renders under spell names (ink " + std::to_string(subInk) + ")");
         result("book_ranks", toggleSeen && toggleFits && allShown && recipeHidden && tappedOff && topOnly && tappedOn,
                "Book: recipe hidden, Disenchant shown; All ranks toggle (bottom row, tappable) hides lower ranks and back (" +
                    std::to_string(toggleSeen) + std::to_string(toggleFits) + std::to_string(allShown) +

@@ -131,6 +131,68 @@ static int parityAuditTests(const WorldData& data) {
             }
         }
     }
+    {   // F5: spell hit / resists / crit (SpellCaster::MagicSpellHitChance, RollMagicResistanceMultiplierOutcomeAgainst,
+        // SpellEntry::CanCrit) - per-target rolls for multi-target spells, vulnerability amplifies, cant-crit flag word
+        printf("\n== F5 spell hit, resists, crit ==\n");
+        {   // vulnerability: a negative resist chance amplifies by the same buckets (mean = the chance)
+            Rng rng; rng.seed(12345);
+            float pos = 0, neg = 0;
+            for (int i = 0; i < 20000; ++i) { pos += World::rollPartialResist(25.0f, rng); neg += World::rollPartialResist(-25.0f, rng); }
+            CHECK(pos / 20000 > 0.20f && pos / 20000 < 0.30f, "25 %% resist chance resists a quarter on average (%.3f)", pos / 20000);
+            CHECK(neg / 20000 < -0.20f && neg / 20000 > -0.30f, "and -25 %% (vulnerability) amplifies by a quarter (%.3f)", neg / 20000);
+        }
+        removeSave("/tmp/w3d_offline_spells/audit_f5.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Hexer"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_f5.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60;
+        Entity* mobs[6] = {};
+        for (int i = 0; i < 6; ++i) {
+            mobs[i] = w.summonCreature(6, p->x + 2.0f + (float)(i % 3), p->y + (float)(i / 3) * 2.0f - 1.0f, p->z, 0, 600000, h.now);
+            if (mobs[i]) { mobs[i]->level = 63; mobs[i]->maxHp = 1000000; mobs[i]->hp = 1000000; }
+        }
+        CHECK(mobs[0] && mobs[5] && data.spellInfo(1449), "six level-63 kobolds and Arcane Explosion");
+        if (mobs[0] && mobs[5]) {
+            int mixed = 0, mixedCrit = 0;
+            for (int cast = 0; cast < 60; ++cast) {
+                int32_t before[6];
+                for (int i = 0; i < 6; ++i) before[i] = mobs[i]->hp;
+                w.spellState(*p).spellCrit = 50.0f;
+                w.clearEvents();
+                w.castSpell(*p, 1449, mobs[0]->guid, nullptr, h.now, true, 0);
+                int hit = 0, resisted = 0, crits = 0, normals = 0;
+                for (int i = 0; i < 6; ++i) (mobs[i]->hp < before[i] ? hit : resisted)++;
+                for (int i = 0; i < w.eventCount(); ++i) {
+                    const SimEvent& e = w.events()[i];
+                    if (e.type == SimEvent::Damage && e.spell == 1449 && e.value > 0) (e.flags & 2 ? crits : normals)++;
+                }
+                if (hit && resisted) ++mixed;
+                if (crits && normals) ++mixedCrit;
+            }
+            CHECK(mixed >= 10, "each AoE victim rolls its own hit: %d of 60 casts hit some kobolds and were resisted by others", mixed);
+            CHECK(mixedCrit >= 5, "and its own crit: %d of 60 casts crit some victims and not others", mixedCrit);
+            // a cant-crit spell (AttributesEx2) never crits, even at 100 % spell crit
+            const SpellInfo* noCrit = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                if ((si.attrEx2 & 0x20000000u) && si.dmgClass == 1 && si.school != 0 && si.effect[0] == 2 && si.targetA[0] == 6 && si.chainTarget[0] <= 1) { noCrit = &si; break; }
+            CHECK(noCrit != nullptr, "a cant-crit damage spell in the pack (%u)", noCrit ? noCrit->id : 0u);
+            if (noCrit) {
+                int crits = 0, hits = 0;
+                mobs[0]->level = 60;
+                for (int cast = 0; cast < 30; ++cast) {
+                    w.spellState(*p).spellCrit = 100.0f;
+                    w.clearEvents();
+                    w.castSpell(*p, noCrit->id, mobs[0]->guid, nullptr, h.now, true, 0);
+                    for (int i = 0; i < w.eventCount(); ++i) {
+                        const SimEvent& e = w.events()[i];
+                        if (e.type == SimEvent::Damage && e.spell == noCrit->id && e.value > 0) { ++hits; if (e.flags & 2) ++crits; }
+                    }
+                }
+                CHECK(hits > 0 && crits == 0, "it lands (%d hits) but never crits at 100 %% spell crit (%d crits)", hits, crits);
+            }
+        }
+    }
     {   // S1: limited vendor stock (npc_vendor maxcount / incrtime, VND2), Creature::UpdateVendorItemCurrentCount
         printf("\n== S1 limited vendor stock ==\n");
         removeSave("/tmp/w3d_offline_spells/audit_stock.w3d");
@@ -363,7 +425,10 @@ static int parityAuditTests(const WorldData& data) {
                 w.castSpell(*slower, swimSpell, slower->guid, nullptr, h.now, true, 0);
                 h.run(50);
                 const float swimBefore = w.spellState(*slower).swimMult;
-                w.castSpell(*p, slowSpell, slower->guid, nullptr, h.now, true, 0); h.run(100);
+                slower->level = p->level;
+                for (int i = 0; i < 20 && !w.engineHasAuraForTest(*slower, slowSpell); ++i) {   // a binary slow can be resisted; cast until it lands
+                    w.castSpell(*p, slowSpell, slower->guid, nullptr, h.now, true, 0); h.run(100);
+                }
                 CHECK(w.engineHasAuraForTest(*slower, slowSpell), "slowed");
                 const UnitSpellState& st = w.spellState(*slower);
                 CHECK(st.backMult < 0.75f && st.swimMult < swimBefore - 0.2f && st.speedMult < 0.75f, "a slow hits running, running back and swimming (x%.2f, x%.2f, x%.2f of x%.2f)", st.speedMult, st.backMult, st.swimMult, swimBefore);

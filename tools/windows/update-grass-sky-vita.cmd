@@ -12,8 +12,8 @@ if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\
 if defined DATA set "DATA=%DATA:"=%"
 set "LANG=%~2"
 if "%LANG%"=="" echo.
-if "%LANG%"=="" echo WARNING: the texts are re-made in the language you pick here, so it must match
-if "%LANG%"=="" echo the language your game was converted in - otherwise your texts change language.
+if "%LANG%"=="" echo WARNING: the grass and sky are re-made in the language you pick here, so it must match
+if "%LANG%"=="" echo the language your game was converted in.
 if "%LANG%"=="" set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
 if defined LANG set "LANG=%LANG:"=%"
 if defined LANG set "LANG=%LANG: =%"

@@ -22,9 +22,9 @@ How to use:
 0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".
    The .cmd scripts take a dropped folder too; the WoW client folder (the one that contains Data) works as well.
    Language: the Language button (bottom right of w3dvita.exe) sets both the window's language and the language
-   of the converted game texts (English, German, French, Spanish, Russian) - pick it before converting. The .cmd
+   of the converted game texts (English, German, French, Spanish, Russian, Brazilian Portuguese) - pick it before converting. The .cmd
    scripts ask for the language instead (Enter = English), or take it as an extra argument, e.g.
-   convert-all-vita.cmd "C:\Games\WoW\Data" classic de   -   en, de, fr, es, ru (or enUS, deDE, frFR, esES, ruRU).
+   convert-all-vita.cmd "C:\Games\WoW\Data" classic de   -   en, de, fr, es, ru, pt (or enUS, deDE, frFR, esES, ruRU, ptBR).
    update-texts-vita.cmd takes it as the second argument and asks with a warning if it is missing: it must be the
    same language the game was converted in, or your texts change language.
 1. Drag your WoW 1.12.1 "Data" folder onto convert-test-vita.cmd (or double-click it and type the path).

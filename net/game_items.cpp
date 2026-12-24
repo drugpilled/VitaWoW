@@ -402,6 +402,54 @@ std::vector<GameSession::TempEnchantView> GameSession::tempEnchants(uint32_t now
     return out;
 }
 
+// WoWVita (#193): a shaman imbue's stats ride on a hidden passive aura ("Rockbiter Weapon (Passive)"), which
+// some servers put in the aura slots and some do not - rank 1 showed in the windows only through that leak,
+// rank 2 not at all. The enchantment itself is the thing to list; its passive aura is not a second effect.
+bool GameSession::weaponEnchantAura(uint32_t spell, const std::vector<TempEnchantView>& enchants) const {
+    if (!spell || enchants.empty()) return false;
+    for (const TempEnchantView& e : enchants)
+        if (e.iconSpell && spell == e.iconSpell) return true;   // the applying spell itself, sent as an aura
+    const std::string name = spellNames.name(spell);
+    static const std::string kPassive = " (Passive)";
+    if (name.size() <= kPassive.size() || name.compare(name.size() - kPassive.size(), kPassive.size(), kPassive) != 0)
+        return false;
+    std::string family = name.substr(0, name.size() - kPassive.size());
+    static const std::string kWeapon = " Weapon";
+    if (family.size() > kWeapon.size() && family.compare(family.size() - kWeapon.size(), kWeapon.size(), kWeapon) == 0)
+        family.resize(family.size() - kWeapon.size());          // "Rockbiter Weapon" -> "Rockbiter"
+    for (const TempEnchantView& e : enchants)
+        if (e.name == family || e.name.rfind(family + " ", 0) == 0) return true;   // "Rockbiter 2", "Rockbiter Weapon"
+    return false;
+}
+
+std::vector<GameSession::EffectView> GameSession::selfEffects(uint32_t nowMs) const {
+    std::vector<EffectView> out;
+    const std::vector<TempEnchantView> enchants = tempEnchants(nowMs);
+    for (const TempEnchantView& e : enchants) {
+        EffectView v;
+        v.weaponEnchant = true;
+        v.spell = e.iconSpell;
+        v.name = e.name;
+        v.leftMs = e.leftMs > 0 ? (uint32_t)e.leftMs : 0;
+        v.equipSlot = e.equipSlot;
+        v.charges = e.charges;
+        out.push_back(v);
+    }
+    if (const WorldObject* me = selfObject())
+        for (const AuraView& a : auras(*me, nowMs)) {
+            if (weaponEnchantAura(a.spell, enchants)) continue;
+            EffectView v;
+            v.spell = a.spell;
+            v.name = spellNames.name(a.spell);
+            v.leftMs = a.leftMs;
+            v.debuff = a.debuff;
+            v.cancelable = a.cancelable;
+            v.stacks = a.stacks;
+            out.push_back(v);
+        }
+    return out;
+}
+
 bool GameSession::refreshItem(InvItem& it) const {
     if (!it.guid) return false;
     for (const InvItem& cur : inventory())

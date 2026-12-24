@@ -627,6 +627,17 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
                 list_.text(12, y, a.debuff ? tr("Debuff", "Отрицательный эффект") : tr("Buff", "Положительный эффект"), a.debuff ? kRed : kGreen);
                 y += 14;
             }
+    if (!aura)   // WoWVita (#193): a worn weapon enchantment of this spell family: its name and time left
+        for (const w3n::GameSession::TempEnchantView& e : g.tempEnchants(in.nowMs))
+            if (e.iconSpell && e.iconSpell == s) {
+                if (e.leftMs > 0) {
+                    snprintf(b, sizeof b, tr("%u s left", "Осталось %u с"), (unsigned)((e.leftMs + 999) / 1000));
+                    list_.text(12, y, e.name + ": " + b, hudRgba(200, 160, 255));
+                } else {
+                    list_.text(12, y, e.name, hudRgba(200, 160, 255));
+                }
+                y += 14;
+            }
     const bool known = g.knowsSpell(s) || s == w3n::kSpellAttack;
     if (known) {
         for (const std::string& l : HudList::wrap(tr("In your spell book: drag it to a button or tap Bind.", "В вашей книге: перетащите на кнопку или нажмите «Привязать»."), kTouchW - 28, Font::Small)) {

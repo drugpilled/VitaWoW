@@ -200,21 +200,24 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
         list_.text(R + 4, ry + 7, t ? tr("(none)", "(нет)") : tr("No target", "Нет цели"), kGrey, false);
     }
     ry += 30;
-    // our auras: tap = details (cancel there), long press too
+    // our effects: weapon enchantments (purple, #193) and auras; tap = details (cancel there), long press too
     list_.text(R, ry, tr("Your effects", "Ваши эффекты"), kGold);
     ry += 12;
-    const w3n::WorldObject* me = g.selfObject();
-    std::vector<w3n::AuraView> av = me ? g.auras(*me, in.nowMs) : std::vector<w3n::AuraView>();
+    std::vector<w3n::GameSession::EffectView> av = g.selfEffects(in.nowMs);
     if (av.empty()) list_.text(R + 2, ry + 4, tr("none", "нет"), kGrey, false);
     for (size_t i = 0; i < av.size() && i < 12; ++i) {
-        const w3n::AuraView& a = av[i];
+        const w3n::GameSession::EffectView& a = av[i];
         int x = R + (int)(i % 6) * 25, yy = ry + (int)(i / 6) * 30;
-        iconBox(x + 1, yy + 1, 22, spellIcon(a.spell), g.spellNames.name(a.spell), a.debuff ? kRed : kFrame);
+        iconBox(x + 1, yy + 1, 22, spellIcon(a.spell), a.name,
+                a.weaponEnchant ? hudRgba(160, 90, 255) : a.debuff ? kRed : kFrame);
         if (a.stacks > 1) list_.textRight(x + 24, yy + 12, std::to_string(a.stacks), kYellow, true);
+        else if (a.charges > 1) list_.textRight(x + 24, yy + 12, std::to_string(a.charges), kYellow, true);
         if (a.leftMs) list_.textCentered(x + 12, yy + 22, secs(a.leftMs), a.leftMs < 10000 ? kRed : kText, true);
-        Button& b = region(x, yy, 25, 30, Act::BuffPick, (int)a.spell);
-        b.infoKind = 3;
-        b.infoId = a.spell;
+        if (a.spell) {
+            Button& b = region(x, yy, 25, 30, Act::BuffPick, (int)a.spell);
+            b.infoKind = 3;
+            b.infoId = a.spell;
+        }
     }
     ry += av.size() > 6 ? 62 : 32;
     // cooldowns of the bars' spells
@@ -2230,22 +2233,27 @@ void GameUi::drawInspect(w3n::GameSession& g) {
 
 void GameUi::drawBuffs(w3n::GameSession& g, const Input& in) {
     window(2, kTop + 2, kTouchW - 4, kContentH - 4, true);
-    const w3n::WorldObject* me = g.selfObject();
-    std::vector<w3n::AuraView> av = me ? g.auras(*me, in.nowMs) : std::vector<w3n::AuraView>();
+    // WoWVita (#193): weapon enchantments first (purple), then auras - an imbue is not an aura, so an
+    // aura-only list hid every rank the server sent no aura for.
+    std::vector<w3n::GameSession::EffectView> av = g.selfEffects(in.nowMs);
     if (av.empty()) list_.text(12, kTop + 14, tr("No buffs or debuffs.", "Нет эффектов."), kGrey, true, Font::Normal);
     bool selFound = false;
     for (size_t r = 0; r < av.size() && r < 6; ++r) {
-        const w3n::AuraView& a = av[r];
+        const w3n::GameSession::EffectView& a = av[r];
         const int y = kTop + 8 + (int)r * 25;
-        const bool sel = a.spell == buffSel_;
+        const bool sel = !a.weaponEnchant && a.spell && a.spell == buffSel_;   // enchantments are not cancelable here
         selFound = selFound || sel;
         list_.rect(8, y, kTouchW - 16, 23, sel ? kRowSel : r % 2 ? kRowAlt : kRow);
-        iconBox(10, y + 1, 21, spellIcon(a.spell), g.spellNames.name(a.spell), a.debuff ? kRed : kFrame);
-        std::string nm = g.spellNames.name(a.spell);
+        iconBox(10, y + 1, 21, spellIcon(a.spell), a.name,
+                a.weaponEnchant ? hudRgba(160, 90, 255) : a.debuff ? kRed : kFrame);
+        std::string nm = a.name;
         if (a.stacks > 1) nm += " (" + std::to_string(a.stacks) + ")";
-        list_.textFit(36, y + 4, nm, 200, a.debuff ? kRed : a.cancelable ? kGreen : kYellow, false, Font::Normal);
+        else if (a.charges > 1) nm += " (" + std::to_string(a.charges) + ")";
+        list_.textFit(36, y + 4, nm, 200,
+                      a.weaponEnchant ? hudRgba(200, 160, 255) : a.debuff ? kRed : a.cancelable ? kGreen : kYellow,
+                      false, Font::Normal);
         if (a.leftMs) list_.textRight(kTouchW - 12, y + 6, secs(a.leftMs), kText, false);
-        Button& b = region(8, y, kTouchW - 16, 23, Act::BuffPick, (int)a.spell);
+        Button& b = region(8, y, kTouchW - 16, 23, Act::BuffPick, a.weaponEnchant ? 0 : (int)a.spell);
         b.infoKind = 3;
         b.infoId = a.spell;
     }

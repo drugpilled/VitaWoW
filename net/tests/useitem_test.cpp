@@ -328,6 +328,74 @@ int main() {
         setF2(p2, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 16 + 1, 0);
         CHECK(s2.tempEnchants(700000).empty(), "unequip removes the tile");
     }
+    {   // WoWVita (#193): the Combat / Buffs windows list weapon enchantments of every rank and family, not
+        // only auras - Rockbiter rank 2 has no aura on some servers and was missing there, while rank 1
+        // showed only through its hidden "(Passive)" aura, which must not list twice.
+        GameSession s3;
+        const uint64_t me3 = 0x99, mh3 = 0x400000000000C011ull, oh3 = 0x400000000000C012ull, rg3 = 0x400000000000C013ull;
+        auto create3 = [&](uint64_t guid, uint8_t type, bool self) {
+            Writer w;
+            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
+            if (type == 4) {
+                w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+                for (int k = 0; k < 6; ++k) w.f32(7);
+                w.u32(1);
+            } else { w.u8(0x10); w.u32(1); }
+            w.u8(1); w.u32(0xF);
+            w.u32((uint32_t)guid); w.u32((uint32_t)(guid >> 32)); w.u32(type == 4 ? 0x19u : 0x21u); w.u32(0);
+            s3.handle(0x0A9, w.b, 1);
+        };
+        create3(me3, 4, true); create3(mh3, 1, false); create3(oh3, 1, false); create3(rg3, 1, false);
+        s3.objects.setSelf(me3);
+        auto setF3 = [](WorldObject* o, uint16_t f, uint32_t v) { if (o->fields.size() <= f) o->fields.resize(f + 1u, 0); o->fields[f] = v; };
+        WorldObject* p3 = s3.objects.find(me3);
+        for (int slot = 15; slot <= 17; ++slot) {
+            const uint64_t guid = slot == 15 ? mh3 : slot == 16 ? oh3 : rg3;
+            setF3(p3, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * slot, (uint32_t)guid);
+            setF3(p3, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * slot + 1, (uint32_t)(guid >> 32));
+        }
+        s3.spellNames.add(324, "Lightning Shield", "Rank 1");
+        s3.spellNames.add(10400, "Rockbiter Weapon (Passive)", "Rank 1");
+        s3.spellNames.add(696, "Demon Skin (Passive)", "");
+        setF3(p3, UF::UNIT_FIELD_AURA + 0, 324);
+        setF3(p3, UF::UNIT_FIELD_AURA + 1, 10400);   // the hidden passive counterpart, leaked into the slots
+        setF3(p3, UF::UNIT_FIELD_AURA + 2, 696);     // an unrelated passive: stays listed
+        auto wear = [&](uint64_t guid, uint32_t enchant, const char* name, uint32_t charges = 0) {
+            s3.spellNames.addEnchant(enchant, name);
+            setF3(s3.objects.find(guid), UF::ITEM_FIELD_ENCHANTMENT + 3, enchant);
+            setF3(s3.objects.find(guid), UF::ITEM_FIELD_ENCHANTMENT + 4, 1800000);
+            setF3(s3.objects.find(guid), UF::ITEM_FIELD_ENCHANTMENT + 5, charges);
+        };
+        wear(mh3, 5010, "Rockbiter 2");
+        wear(oh3, 5011, "Instant Poison II", 40);
+        wear(rg3, 5012, "Fishing Lure +25");
+        auto fx = s3.selfEffects(100000);
+        CHECK(fx.size() == 5, "3 weapon enchantments + 2 auras, passive counterpart not twice (%zu)", fx.size());
+        CHECK(fx.size() == 5 && fx[0].weaponEnchant && fx[0].name == "Rockbiter 2" && fx[0].spell == 8017 &&
+              fx[0].leftMs == 1800000 && fx[0].equipSlot == 15, "Rockbiter rank 2 listed first, with time");
+        CHECK(fx.size() == 5 && fx[1].weaponEnchant && fx[1].name == "Instant Poison II" && fx[1].charges == 40,
+              "off-hand poison listed with charges");
+        CHECK(fx.size() == 5 && fx[2].weaponEnchant && fx[2].equipSlot == 17, "ranged lure listed");
+        CHECK(fx.size() == 5 && !fx[3].weaponEnchant && fx[3].name == "Lightning Shield" &&
+              fx[4].name == "Demon Skin (Passive)", "real auras still listed after the enchantments");
+        // every imbue / poison family and rank, plus stones and oils with no known icon spell
+        const char* families[] = {"Rockbiter Weapon", "Rockbiter 7", "Flametongue Weapon", "Flametongue 3",
+                                  "Frostbrand Weapon", "Frostbrand 2", "Windfury Weapon", "Windfury 4",
+                                  "Deadly Poison III", "Crippling Poison", "Mind-numbing Poison", "Wound Poison II",
+                                  "Sharpening Stone", "Wizard Oil"};
+        uint32_t enchant = 5020;
+        for (const char* name : families) {
+            wear(mh3, enchant++, name);
+            fx = s3.selfEffects(100000);
+            CHECK(!fx.empty() && fx[0].weaponEnchant && fx[0].name == name, "%s listed in the windows", name);
+        }
+        // no enchantment worn: the passive aura alone is still listed, not hidden on suspicion
+        setF3(s3.objects.find(mh3), UF::ITEM_FIELD_ENCHANTMENT + 3, 0);
+        setF3(s3.objects.find(oh3), UF::ITEM_FIELD_ENCHANTMENT + 3, 0);
+        setF3(s3.objects.find(rg3), UF::ITEM_FIELD_ENCHANTMENT + 3, 0);
+        fx = s3.selfEffects(100000);
+        CHECK(fx.size() == 3 && fx[1].name == "Rockbiter Weapon (Passive)", "passive aura alone still listed");
+    }
     std::printf("USE ITEM ON TARGET: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;
 }

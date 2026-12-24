@@ -40,7 +40,7 @@ Nightly builds are development builds and may contain bugs.
 1. Transfer the full game's VPK to your Vita and install it using VitaShell.
 2. On your PC, open **`w3dvita.exe`** from the extracted converter folder. Keep the other executables and accompanying files in that folder.
 3. Drag your own WoW **1.12.1 Data folder** into the converter window, or use **Browse...**. The converter should report **Game data found.**
-4. Choose an output folder (the default is `classic` beside the converter — a drop-in folder, see step 7), and pick your language with the **Language** button at the bottom right **before** converting — see [Converting in your language](#converting-in-your-language) below. You need client files in that language: the picker cannot translate an English client.
+4. Choose an output folder (the default is `classic` beside the converter — a drop-in folder, see step 7), and pick your language with the **Language** button at the bottom right **before** converting — see [Converting in your language](#converting-in-your-language) below. Menus and offline quest/creature/item texts come in that language even from an English client; spell/zone names and voices come from your client files — see below.
 5. Select **Whole game** to convert both continents, dungeons, interface, sound and other game assets. Allow roughly 5 GB for the output; conversion time depends on your PC. **Quick test** is optional and converts only Elwynn Forest and Northshire, not the full playable world.
 6. Optionally enable the horizon meshes and city visibility lists before starting **Whole game**. These improve distant scenery and city rendering; visibility generation can take up to an additional hour. Leave the uncapped player model and animation options disabled for a normal installation.
 7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy the output folder itself — the **`classic`** folder, except any `log_*.txt` inside it — into **`ux0:data/wowvita/`** on the Vita, so the data sits at `ux0:data/wowvita/classic/`. One folder per game version: a Wrath conversion later goes in `wrath/` beside it, and the login-screen picker chooses between them. (Older installs with the files loose in `ux0:data/wowvita/` keep working — the game reads the version from the data itself — but new installs should use the folder.)
@@ -58,16 +58,20 @@ come from open-source translations bundled with the converter (the vMaNGOS world
 locales and its ptBR translation set), copied in automatically for the language you pick -
 so offline play speaks your language even from an English client.
 
-**You need that language's client files.** The texts come from your own WoW 1.12.1 client, so
-converting in German needs a German (deDE) client, French needs frFR, and so on. Picking Deutsch
-on an English client does not translate anything — it converts the English texts and merely tells
-the server deDE.
+**What comes from where.** Picking a language always gives you that language's menus,
+keyboard, and offline quest/creature/item/gossip/page texts (bundled open-source
+translations, above) — even converting from an English client — and tells the server
+that language, so online quest and NPC texts can answer in it. What still comes from
+your own client files is the game-data text: spell, zone and item names, map art and
+voices. Those are in your client's language, so for *everything* in German you want a
+German (deDE) client, French frFR, and so on; from an English client those names stay
+English while the rest speaks your language.
 
 To convert in your language:
 
 1. In `w3dvita.exe`, press the **Language** button (bottom right) and pick your language. That one
    choice sets both the converter window's language and the language the game is exported in.
-2. Drop that language's client **Data** folder on the window and convert as normal (**Whole game**).
+2. Drop your client **Data** folder on the window and convert as normal (**Whole game**) — that language's client if you have it, for spell/zone names and voices too.
 3. Copy the `classic` folder to the Vita as in step 7 above, start the game, and pick the same
    language on the login screen or in **Settings → Interface**. Menus switch at once; converted
    texts apply on restart.
@@ -79,7 +83,7 @@ full codes enUS, deDE, frFR, esES, ruRU, ptBR). Partial updates such as **Update
 with the other language — the scripts warn about this.
 
 **Adding or changing a language later** — no full reconvert: in `w3dvita.exe`, pick the new
-language, drop that language's client Data folder, point the output at your existing conversion
+language, drop your client Data folder, point the output at your existing conversion
 folder, and press **Update language only**. It writes just that language's texts and interface
 into `lang/<locale>/` beside your existing data. Repeat per language to keep several side by side,
 then copy the folder to the Vita again. In game, the login-screen picker and
@@ -250,8 +254,10 @@ large average-FPS jump, and slightly higher battery use while active.
 - **The wrong copy of classic runs:** if classic data exists both loose in `ux0:data/wowvita/` and in
   `classic/`, the loose copy wins (so old installs behave as before) and the login screen says so. Delete
   the loose packs to use the foldered copy.
-- **Game is in the wrong language / menus only:** converted texts need that language's client
-  files and a restart after switching. A language marked UI-only was never converted — use
+- **Game is in the wrong language / menus only:** switching needs a restart for converted
+  texts. Spell/zone names follow your client files' language — converting from an English
+  client keeps those names English; menus and offline texts still switch. A language marked UI-only was never converted —
+  use
   **Update language only** in the converter (above), copy the folder over again, then switch
   in **Settings → Interface** and restart.
 - **Offline quests are English but menus are not:** your conversion predates the bundled

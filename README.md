@@ -223,7 +223,8 @@ Do not attach or link Blizzard game files.
 
 ## Contributing
 
-Classic/offline work and Wrath work land differently — read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+New here? Start with the [contribution guide](docs/CONTRIBUTING_GUIDE.md) — ways to help, setup, and how a
+change gets merged. Classic/offline work and Wrath work land differently — read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 The short version: classic pull requests target `main`; Wrath pull requests target the `wrath-merge` test
 branch, one system at a time, and merge to `main` only when both versions pass. The design is in
 [docs/GAME_VERSIONS.md](docs/GAME_VERSIONS.md) and the Wrath how-to in [docs/WRATH_MERGE.md](docs/WRATH_MERGE.md).

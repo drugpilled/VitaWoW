@@ -39,9 +39,8 @@ contradicts those, those win — and tell us, so this page gets fixed.
    not a failure) (CONTRIBUTING.md lists exactly which checks
    a fork PR gets; the Vita/converter workflows are build-only there, publishing is gated to
    `main`). Fix failures on your branch; if a check fails on code you did not touch, show it
-   failing on `wrath-merge` too and say so in the PR. Branch protection is **not enabled
-   yet** on `main` or `wrath-merge`, and CODEOWNERS requests are advisory until it is —
-   green CI is a convention the maintainer enforces, not a GitHub gate.
+   failing on `wrath-merge` too and say so in the PR. Branch rules require green CI and a
+   review before merging, and nobody can approve their own pull request; the maintainer merges.
 
 ## The test branch: `wrath-merge`
 

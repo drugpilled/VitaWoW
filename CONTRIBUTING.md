@@ -1,5 +1,9 @@
 # Contributing to WoWVita
 
+New contributors: start with the plain-language [contribution guide](docs/CONTRIBUTING_GUIDE.md)
+(what the project is, ways to help, setup, branch targeting, parity expectations). This page is the
+rules restated.
+
 Every commit and pull request, by a person or an AI agent, follows the release rules in [CLAUDE.md](CLAUDE.md)
 (the same text is in [AGENTS.md](AGENTS.md)). The **Release rules** workflow (`.github/workflows/release-rules.yml`,
 `tools/check_release_rules.py`) checks pull requests and pushes to `main`/`wrath-merge` and fails when a rule is broken.
@@ -68,10 +72,8 @@ You do not need write access to help. The flow is the usual fork flow:
    there by design; keep your entry newest and keep merged entries.)
 
 If you are invited as a collaborator, the same flow applies, except you may push
-branches here directly and assign/label issues (below). Branch protection is **not enabled
-yet** (neither on `main` nor on `wrath-merge`), and CODEOWNERS review requests are advisory
-until it is: "nobody merges red CI" is the convention, enforced by the maintainer, not by
-GitHub. Say so plainly in PRs rather than assuming a required check will catch it.
+branches here directly and assign/label issues (below). Branch rules require green CI and a
+review before merging, and nobody can approve their own pull request; the maintainer merges.
 
 ## Which checks a fork PR gets
 

@@ -44,7 +44,7 @@ std::vector<std::string> paragraphs(const std::string& text, int width, Font f) 
         if (para.empty()) {
             if (!out.empty() && !out.back().empty()) out.push_back("");
         } else {
-            for (const std::string& l : HudList::wrap(para, width, f)) out.push_back(l);
+            for (const std::string& l : HudList::wrap(trText(para), width, f)) out.push_back(l);   // offline-synthesized text (gossip, Basics quests, mail) translates; data text is already localized
         }
         a = b + 1;
     }
@@ -259,7 +259,7 @@ void GameUi::drawGossip(w3n::GameSession& g) {
         const int is = std::min(16, rh - 4);
         if (ic.ok() && !grey) list_.image(13, y + (rh - is) / 2, is, is, ic);
         else list_.text(16, y + ty - 1, mark[0] ? mark : "!", grey ? kGrey : kGold, true, f);
-        list_.textFit(34, y + ty, q.title + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kYellow, true, f);
+        list_.textFit(34, y + ty, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kYellow, true, f);
         region(10, y, kTouchW - 20, rh, Act::GossipQuest, (int)i);
         y += step;
     }
@@ -270,7 +270,7 @@ void GameUi::drawGossip(w3n::GameSession& g) {
         const int is = std::min(16, rh - 4);
         if (ic.ok()) list_.image(13, y + (rh - is) / 2, is, is, ic);
         else list_.text(15, y + ty + 2, "◆", kGold);
-        list_.textFit(34, y + ty, o.text, kTouchW - 50, kText, true, f);
+        list_.textFit(34, y + ty, trText(o.text), kTouchW - 50, kText, true, f);
         region(10, y, kTouchW - 20, rh, Act::GossipOption, (int)i);
         y += step;
     }
@@ -679,7 +679,7 @@ void GameUi::drawQuest(w3n::GameSession& g) {
             const bool grey = w3n::questMarkGrey(q.icon);
             list_.rect(8, y, kTouchW - 16, 22, kRow);
             list_.text(13, y + 2, w3n::questMarkGlyph(q.icon)[0] ? w3n::questMarkGlyph(q.icon) : "!", grey ? kGrey : kGold, true, Font::Normal);
-            list_.textFit(28, y + 3, q.title + " [" + std::to_string(q.level) + "]", kTouchW - 44, grey ? kGrey : kYellow, true, Font::Normal);
+            list_.textFit(28, y + 3, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 44, grey ? kGrey : kYellow, true, Font::Normal);
             region(8, y, kTouchW - 16, 22, Act::QuestPick, (int)i);
             y += 24;
         }
@@ -689,7 +689,7 @@ void GameUi::drawQuest(w3n::GameSession& g) {
     // the text area: title, text, objectives / wanted items, rewards; scrolling by lines
     struct L { uint32_t color; std::string text; Font f; int act = -1, arg = -1; uint32_t item = 0; };
     std::vector<L> body;
-    for (const std::string& l : HudList::wrap(d.title, kTouchW - 24, Font::Normal)) body.push_back({kGold, l, Font::Normal});
+    for (const std::string& l : HudList::wrap(trText(d.title), kTouchW - 24, Font::Normal)) body.push_back({kGold, l, Font::Normal});
     for (const std::string& l : paragraphs(d.text, kTouchW - 24, Font::Small)) body.push_back({kText, l, Font::Small});
     if (d.kind == w3n::QuestDialog::Kind::Details && !d.objectives.empty()) {
         body.push_back({kGold, tr("Quest Objectives", "Цели задания"), Font::Normal});
@@ -915,7 +915,7 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
         const w3n::MailEntry& m = mails[mailSel_];
         window(2, kTop + 2, kTouchW - 4, kContentH - 4, true);
         list_.textFit(10, kTop + 8, std::string(tr("From: ", "От: ")) + sender(m), kTouchW - 24, kGold);
-        list_.textFit(10, kTop + 20, m.subject, kTouchW - 24, kText, true, Font::Normal);
+        list_.textFit(10, kTop + 20, trText(m.subject), kTouchW - 24, kText, true, Font::Normal);
         int y = kTop + 38;
         const std::string* text = g.mailText(m.textId, m.id, in.nowMs);
         if (m.textId && !text) { list_.text(10, y, tr("(loading the text...)", "(загрузка текста...)"), kGrey); y += 12; }
@@ -957,7 +957,7 @@ void GameUi::drawMail(w3n::GameSession& g, const Input& in) {
         list_.rect(2, y, kTouchW - 4, rowH - 2, r % 2 ? kRowAlt : kRow);
         if (m.item) iconBox(4, y + 1, 21, itemIcon(g, m.item), g.itemName(m.item), kFrameDim);
         else { list_.rect(4, y + 1, 21, 21, m.read() ? kBgLight : hudRgba(90, 70, 30)); list_.textCentered(14, y + 5, "✉", kText); }
-        list_.textFit(30, y + 1, m.subject.empty() ? "..." : m.subject, 190, m.read() ? kText : kGold, false, Font::Normal);
+        list_.textFit(30, y + 1, m.subject.empty() ? "..." : trText(m.subject), 190, m.read() ? kText : kGold, false, Font::Normal);
         list_.textFit(30, y + 13, sender(m), 150, kGrey, false);
         if (m.money) money(kTouchW - 6, y + 7, m.money, Font::Small);
         region(2, y, kTouchW - 4, rowH - 2, Act::MailPick, i);

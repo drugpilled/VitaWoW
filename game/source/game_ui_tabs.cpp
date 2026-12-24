@@ -620,7 +620,7 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
             bool done = false;
             for (const w3n::QuestLogEntry& e : g.questLog()) if (e.id == qid) done = e.complete;
             list_.rect(mx + 3, ty + 12 * k + 2, 8, 8, questSlotColor(k));
-            list_.textFit(mx + 15, ty + 12 * k, g.questTitleKnown(qid), mw - 20, done ? kGreen : kText, true);
+            list_.textFit(mx + 15, ty + 12 * k, trText(g.questTitleKnown(qid)), mw - 20, done ? kGreen : kText, true);
             ++k;
         }
     }
@@ -1508,18 +1508,18 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         const w3n::QuestInfo* q = g.questInfo(e.id);
         struct L { uint32_t color; std::string text; Font f; uint32_t item = 0; };
         std::vector<L> body;
-        std::string title = g.questTitle(e.id);
+        std::string title = trText(g.questTitle(e.id));
         if (q && q->level) title += " [" + std::to_string(q->level) + "]";
         for (const std::string& l : HudList::wrap(title, kTouchW - 12, Font::Normal)) body.push_back({kGold, l, Font::Normal});
         for (const std::string& p : g.questProgress(e))
             body.push_back({p == "(complete)" ? kGreen : p == "(failed)" ? kRed : kText,
-                            "  " + (p == "(complete)" ? std::string(tr("(complete)", "(выполнено)")) : p == "(failed)" ? std::string(tr("(failed)", "(провалено)")) : p),
+                            "  " + (p == "(complete)" ? std::string(tr("(complete)", "(выполнено)")) : p == "(failed)" ? std::string(tr("(failed)", "(провалено)")) : trText(p)),
                             Font::Small});
         if (q) {
-            for (const std::string& l : HudList::wrap(q->objectives, kTouchW - 12)) body.push_back({kGrey, l, Font::Small});
+            for (const std::string& l : HudList::wrap(trText(q->objectives), kTouchW - 12)) body.push_back({kGrey, l, Font::Small});
             if (!q->details.empty()) {
                 body.push_back({kGold, tr("Description", "Описание"), Font::Small});
-                for (const std::string& l : HudList::wrap(q->details, kTouchW - 12)) body.push_back({kGrey, l, Font::Small});
+                for (const std::string& l : HudList::wrap(trText(q->details), kTouchW - 12)) body.push_back({kGrey, l, Font::Small});
             }
             // 6.94: the rewards, as in the quest window: the ones to choose from, the fixed ones, the money (a tap shows the item)
             bool anyChoice = false, anyFixed = false;
@@ -1604,7 +1604,7 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         list_.rect(2, y, kTouchW - 4, 23, k % 2 ? kRowAlt : kRow);
         if (watch_.tracked(e.id)) list_.rect(4, y + 7, 9, 9, questSlotColor(watch_.slot(e.id)));   // 6.63: the colour its area has on the map
         uint32_t c = e.failed ? kRed : e.complete ? kGreen : kGold;
-        list_.textFit(17, y + 3, g.questTitle(e.id), 230, c, false, Font::Normal);
+        list_.textFit(17, y + 3, trText(g.questTitle(e.id)), 230, c, false, Font::Normal);
         std::string st = e.failed ? tr("failed", "провал") : e.complete ? tr("done", "готово") : q && q->level ? "[" + std::to_string(q->level) + "]" : "";
         list_.textRight(kTouchW - 6, y + 6, st, e.failed ? kRed : e.complete ? kGreen : kGrey, false);
         region(2, y, kTouchW - 4, 23, Act::LogSelect, r);
@@ -2094,14 +2094,15 @@ void GameUi::drawRealm() {
         if (i >= n) break;
         const int col = k % 2, row = k / 2;
         const int x = 2 + col * (colW + 2), yy = y + row * (bh + 1);
-        char b[64];
-        snprintf(b, sizeof b, "%s: %s", w3n::offline::realmOptionName(i), w3n::offline::realmOptionValue(i));
+        char b[128];
+        snprintf(b, sizeof b, "%s: %s", trText(w3n::offline::realmOptionName(i)).c_str(),
+                 trText(w3n::offline::realmOptionValue(i)).c_str());
         const bool def = w3n::offline::realmOptionIsDefault(i);
         btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
     }
     y += (kPerPage / 2) * (bh + 1) + 2;
     const int sel = realmSel_ >= 0 && realmSel_ < n ? realmSel_ : -1;
-    const std::string help = sel >= 0 ? std::string(w3n::offline::realmOptionName(sel)) + ": " + w3n::offline::realmOptionHelp(sel)
+    const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + ": " + trText(w3n::offline::realmOptionHelp(sel))
                                       : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
                                                        "Только одиночная игра. Подсвечено - изменено. Файл offline_realm.conf."));
     for (const std::string& l : HudList::wrap(help, kTouchW - 8, Font::Small)) {

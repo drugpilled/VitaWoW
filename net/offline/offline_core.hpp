@@ -291,6 +291,7 @@ struct ScriptStep {
     uint32_t condition = 0;
 };
 struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0; };
+
 struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; float wander = 0; };   // (wander: wander_distance, random moves during the wait)   // (script: creature_movement_scripts)
 // batch B: conditions (vMaNGOS ConditionEntry), gossip menus, escorts, quests' script hooks
 struct ConditionDef { int32_t type = 0; int32_t v[4] = {0, 0, 0, 0}; uint8_t flags = 0; };
@@ -460,6 +461,90 @@ struct VendorGoods {
     uint16_t maxCount = 0; uint32_t incrTime = 0; uint8_t flags = 0; uint32_t condition = 0;
 };
 
+
+// ---------------------------------------------------------------- localized texts (LTXT)
+// The pack's base texts (quest title, creature name, ...) are English. A pack may also carry an
+// LTXT section with the same texts in other languages; the loader (offline_data.cpp) fills
+// WorldData's localized-text map through addLocText() below, and the server layer serves
+// locText()/locOr() for the player's chosen language, falling back per entry to the English base
+// text whenever a translation is absent or empty (an untranslated locale row is empty, never a
+// blank to show). No LTXT section = the map stays empty and everything serves English, as before.
+//
+// The surface/field numbers are the LTXT wire values: the exporter and loader must use these
+// exact numbers (or the name parsers below, if a section stores names instead). Ids are the base
+// table's own id: quest id, creature/item/gameobject entry, broadcast_text id, page_text entry;
+// a gossip option has no single id, so its id is locGossipOptionId(menu, option id).
+// Language indices match the client's ui::g_lang: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 pt.
+enum class LocSurface : uint8_t {
+    Quest = 1, Creature = 2, Item = 3, GossipOption = 4, BroadcastText = 5, PageText = 6, GameObject = 7,
+    QuestGreeting = 8,   // id = entry | (type << 32): quest_greeting / locales_quest_greeting
+};
+enum class LocField : uint8_t {
+    Name = 1,          // creature / item / gameobject
+    Subname = 2,       // creature
+    Description = 3,   // item
+    Title = 4,         // quest
+    Details = 5,       // quest
+    Objectives = 6,    // quest objectivesText
+    Request = 7,       // quest requestText (the turn-in window before completion)
+    Reward = 8,        // quest rewardText (the offer-reward window)
+    End = 9,           // quest endText (quest query)
+    Completion = 10,   // quest completion (legacy one-objective quests)
+    Objective0 = 11, Objective1 = 12, Objective2 = 13, Objective3 = 14,   // quest objText[0..3]
+    Text = 15,         // gossip option text / page text
+    BoxText = 16,      // gossip option box text (not on the 1.12 wire; kept for completeness)
+    Male = 17,         // broadcast text, male speaker
+    Female = 18,       // broadcast text, female speaker
+    Greeting = 19,     // quest greeting
+};
+constexpr int kLocLangCount = 6;
+constexpr uint64_t locGossipOptionId(uint32_t menu, uint32_t option) {
+    return (uint64_t(menu) << 32) | option;
+}
+// Locale code -> language index, -1 = unknown (the caller then serves English). esMX shares the
+// Spanish texts and enGB the English ones, as elsewhere in the client.
+inline int locLangFromCode(const char* code) {
+    if (!code) return -1;
+    struct Row { const char* code; int lang; };
+    static const Row kRows[] = {{"enUS", 0}, {"enGB", 0}, {"ruRU", 1}, {"esES", 2}, {"esMX", 2},
+                                {"deDE", 3}, {"frFR", 4}, {"ptBR", 5}};
+    for (const Row& r : kRows) if (!std::strcmp(code, r.code)) return r.lang;
+    return -1;
+}
+inline const char* locLangCode(int lang) {
+    static const char* const kCodes[kLocLangCount] = {"enUS", "ruRU", "esES", "deDE", "frFR", "ptBR"};
+    return lang >= 0 && lang < kLocLangCount ? kCodes[lang] : kCodes[0];
+}
+// Name -> wire value for a loader whose section stores names; false = unknown name (skip the row).
+inline bool locSurfaceFromName(const char* name, LocSurface& out) {
+    if (!name) return false;
+    struct Row { const char* name; LocSurface surface; };
+    static const Row kRows[] = {{"quest", LocSurface::Quest}, {"creature", LocSurface::Creature},
+                                {"item", LocSurface::Item}, {"gossip_option", LocSurface::GossipOption},
+                                {"gossip", LocSurface::GossipOption}, {"broadcast_text", LocSurface::BroadcastText},
+                                {"npc_text", LocSurface::BroadcastText}, {"page_text", LocSurface::PageText},
+                                {"gameobject", LocSurface::GameObject},
+                                {"quest_greeting", LocSurface::QuestGreeting}};
+    for (const Row& r : kRows) if (!std::strcmp(name, r.name)) { out = r.surface; return true; }
+    return false;
+}
+inline bool locFieldFromName(const char* name, LocField& out) {
+    if (!name) return false;
+    struct Row { const char* name; LocField field; };
+    static const Row kRows[] = {{"name", LocField::Name}, {"subname", LocField::Subname},
+                                {"description", LocField::Description}, {"title", LocField::Title},
+                                {"details", LocField::Details}, {"objectives", LocField::Objectives},
+                                {"request", LocField::Request}, {"reward", LocField::Reward},
+                                {"end", LocField::End}, {"completion", LocField::Completion},
+                                {"objective0", LocField::Objective0}, {"objective1", LocField::Objective1},
+                                {"objective2", LocField::Objective2}, {"objective3", LocField::Objective3},
+                                {"text", LocField::Text}, {"box_text", LocField::BoxText},
+                                {"male", LocField::Male}, {"female", LocField::Female},
+                                {"greeting", LocField::Greeting}};
+    for (const Row& r : kRows) if (!std::strcmp(name, r.name)) { out = r.field; return true; }
+    return false;
+}
+
 struct WorldData {
     uint16_t formatVersion = 1;
     std::string name;
@@ -474,6 +559,52 @@ struct WorldData {
     bool hasMap(uint32_t m) const { return m == mapId || std::find(maps.begin(), maps.end(), m) != maps.end(); }
     std::vector<CreatureTemplate> creatures;
     std::unordered_map<uint32_t, std::pair<std::string, uint32_t>> pageTexts;   // PGTX: page_text entry -> (text, next page)
+    // LTXT: localized texts over the English base (see LocSurface above). The loader fills this
+    // through addLocText(); empty when the pack has no LTXT section. English rows are not stored:
+    // the base text is the English text, so lang 0 always falls back to it.
+    struct LocKey {
+        uint64_t id = 0;
+        uint8_t surface = 0, field = 0, lang = 0;
+        bool operator==(const LocKey& o) const {
+            return id == o.id && surface == o.surface && field == o.field && lang == o.lang;
+        }
+    };
+    struct LocKeyHash {
+        size_t operator()(const LocKey& k) const {
+            uint64_t h = k.id * 0x9E3779B97F4A7C15ull;
+            h ^= (uint64_t(k.surface) << 16 | uint64_t(k.field) << 8 | k.lang) * 0xBF58476D1CE4E5B9ull;
+            h ^= h >> 29;
+            return (size_t)h;
+        }
+    };
+    std::unordered_map<LocKey, std::string, LocKeyHash> locTexts;
+    void locReserve(size_t n) { locTexts.reserve(n); }   // the loader, when the section says its row count
+    // One translated text. Empty text, English, and unknown languages are dropped (they would
+    // only shadow the fallback); a repeated key keeps the last row, as the locale tables do.
+    void addLocText(LocSurface surface, uint64_t id, LocField field, int lang, std::string text) {
+        if (text.empty() || lang <= 0 || lang >= kLocLangCount) return;
+        locTexts[LocKey{id, (uint8_t)surface, (uint8_t)field, (uint8_t)lang}] = std::move(text);
+    }
+    void addLocText(LocSurface surface, uint64_t id, LocField field, const char* langCode, std::string text) {
+        addLocText(surface, id, field, locLangFromCode(langCode), std::move(text));
+    }
+    // The translation, or nullptr: no LTXT section, no row for this entry/field/language, or
+    // English (the base text). The pointer lives as long as the WorldData does.
+    const std::string* locText(LocSurface surface, uint64_t id, LocField field, int lang) const {
+        if (lang <= 0 || lang >= kLocLangCount || locTexts.empty()) return nullptr;
+        const auto it = locTexts.find(LocKey{id, (uint8_t)surface, (uint8_t)field, (uint8_t)lang});
+        return it == locTexts.end() || it->second.empty() ? nullptr : &it->second;
+    }
+    const std::string* locText(LocSurface surface, uint64_t id, LocField field, const char* langCode) const {
+        return locText(surface, id, field, locLangFromCode(langCode));
+    }
+    // The translation when there is one, else the English base text (per-entry fallback).
+    const std::string& locOr(LocSurface surface, uint64_t id, LocField field, int lang,
+                             const std::string& fallback) const {
+        const std::string* t = locText(surface, id, field, lang);
+        return t ? *t : fallback;
+    }
+    size_t locTextCount() const { return locTexts.size(); }
     std::vector<Spawn> spawns;
     std::vector<LootTable> loot;
     std::vector<ItemTemplate> items;

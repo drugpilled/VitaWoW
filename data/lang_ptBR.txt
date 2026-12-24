@@ -1661,3 +1661,1306 @@ your target	seu alvo
 UI only: not converted	Só interface: não convertido
 Game data: restart	Dados do jogo: reinicie
 Game data: other	Dados do jogo: outro idioma
+# Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
+Right, weapons out.	Certo, armas para fora.
+Face me!	Enfrente-me!
+Here they come!	Lá vêm eles!
+Steel and spell, ready.	Aço e feitiço, prontos.
+Ah, something to do.	Ah, algo para fazer.
+Stand firm.	Mantenham-se firmes.
+Bit late for negotiations.	Um pouco tarde para negociar.
+Time to earn our coin.	Hora de ganhar nossas moedas.
+Here we go again.	Lá vamos nós de novo.
+To arms!	Às armas!
+Axes ready!	Machados prontos!
+Stand together.	Fiquem juntos.
+How tiresome.	Que cansativo.
+Prepare yourselves.	Preparem-se.
+Right! Combat positions!	Certo! Posições de combate!
+Trouble coming our way.	Problemas vindo em nossa direção.
+Watch yourselves.	Cuidem-se.
+Show your strength!	Mostrem sua força!
+Come on, then!	Venham, então!
+Be swift and watchful.	Sejam rápidos e vigilantes.
+More volunteers, I see.	Mais voluntários, pelo visto.
+We must stand as one.	Devemos nos manter como um só.
+This could get messy.	Isso pode ficar feio.
+Keep your weapons ready.	Mantenham as armas prontas.
+Ready when you are.	Pronto quando vocês estiverem.
+Stand your ground!	Mantenham sua posição!
+Mind your footing!	Cuidem onde pisam!
+Our enemy approaches.	Nosso inimigo se aproxima.
+Shall we get this over with?	Vamos acabar com isso?
+Let courage guide us.	Que a coragem nos guie.
+Oh, bother. Here we go.	Ah, droga. Lá vamos nós.
+Here they come again.	Lá vêm eles de novo.
+We've got trouble.	Temos problemas.
+Let them come!	Deixem que venham!
+Let's get stuck in.	Vamos ao trabalho.
+Let none catch us unprepared.	Que ninguém nos pegue desprevenidos.
+Here comes the unpleasant part.	Aí vem a parte desagradável.
+Hold your ground.	Mantenham sua posição.
+Everyone ready?	Todos prontos?
+Time for a little fighting.	Hora de um pouco de luta.
+That one looks more dangerous than the others.	Aquele parece mais perigoso que os outros.
+Save your strength for this one.	Guardem suas forças para este.
+That's a hefty brute. Mind its reach.	É um bruto corpulento. Cuidado com o alcance dele.
+Do not underestimate this one.	Não subestimem este.
+I doubt it'll fall as easily as the rest.	Duvido que caia tão fácil quanto o resto.
+This will take patience.	Isso vai exigir paciência.
+Oh, that's a rather alarming specimen.	Oh, esse é um espécime bem alarmante.
+Keep an eye on that one.	Fiquem de olho naquele.
+So this is what we've come for.	Então foi para isso que viemos.
+Now we fight in earnest.	Agora lutamos a sério.
+Let's see what all the fuss was about.	Vamos ver qual era todo o alvoroço.
+Be ready for anything.	Estejam prontos para tudo.
+How impressive. Let's spoil it.	Que impressionante. Vamos estragar isso.
+Watch its every movement.	Observem cada movimento dele.
+All right. The big one.	Certo. O grandão.
+This one thinks it rules the place.	Este acha que manda no lugar.
+One less to trouble us.	Um a menos para nos incomodar.
+Broken.	Quebrado.
+Down it goes.	Lá vai ele ao chão.
+It will trouble us no longer.	Ele não nos incomodará mais.
+A pity it didn't run.	Pena que não fugiu.
+Its struggle is ended.	A luta dele acabou.
+Well, that worked.	Bem, isso funcionou.
+There, that's dealt with.	Pronto, resolvido.
+That's dealt with.	Isso está resolvido.
+Another falls.	Outro cai.
+That'll teach the brute.	Isso vai ensinar o bruto.
+Its threat has passed.	A ameaça dele passou.
+How very final.	Que definitivo.
+Its fight is over.	A luta dele acabou.
+Threat eliminated.	Ameaça eliminada.
+That one's finished.	Aquele está acabado.
+No more trouble from that one.	Sem mais problemas daquele.
+Our enemy is broken.	Nosso inimigo está quebrado.
+And stay down!	E fique no chão!
+The danger is diminished.	O perigo diminuiu.
+Well, that's that.	Bem, é isso.
+The danger has passed.	O perigo passou.
+That went rather well.	Isso correu muito bem.
+Won't be bothering us again.	Não vai nos incomodar de novo.
+Down and out.	Caído e fora.
+Weakness has its price.	A fraqueza tem seu preço.
+There's another gone.	Lá vai outro.
+Another foe falls.	Outro inimigo cai.
+Another corpse for the road.	Outro cadáver para a estrada.
+Another struggle ends.	Outra luta termina.
+One problem solved.	Um problema resolvido.
+There goes another.	Lá vai mais um.
+Good. One fewer.	Bom. Um a menos.
+They fall before us.	Eles caem diante de nós.
+Ha! Down at last.	Ha! Finalmente no chão.
+It can harm us no longer.	Ele não pode mais nos ferir.
+It won't be complaining now.	Ele não vai reclamar agora.
+Let it lie in peace.	Deixem-no descansar em paz.
+Excellent. Moving on.	Excelente. Vamos em frente.
+Not so fierce now.	Não tão feroz agora.
+Got them.	Peguei eles.
+I have struck the killing blow!	Dei o golpe fatal!
+That's mine.	Esse é meu.
+My work is done.	Meu trabalho está feito.
+Stay down this time.	Fique no chão desta vez.
+I have brought it down.	Eu o derrubei.
+And finished.	E acabado.
+I got that one.	Peguei aquele.
+That one's mine.	Aquele é meu.
+My blow ends it!	Meu golpe acaba com isso!
+Ha! Got the blighter.	Ha! Peguei o desgraçado.
+My strike was true.	Meu golpe foi certeiro.
+Allow me to finish that.	Deixem-me terminar isso.
+My strike has ended it.	Meu golpe acabou com isso.
+Precisely as intended!	Precisamente como pretendido!
+I got them good.	Peguei eles bem.
+Finished it.	Acabei com ele.
+I claim this victory.	Reivindico esta vitória.
+A clean finish!	Um final limpo!
+It falls by my hand.	Ele cai pela minha mão.
+Dead. Properly, this time.	Morto. Como deve ser, desta vez.
+I have prevailed.	Eu prevaleci.
+Oh, excellent shot!	Oh, excelente tiro!
+That one's all mine.	Aquele é todo meu.
+My blade found its mark.	Minha lâmina encontrou o alvo.
+My strength prevailed.	Minha força prevaleceu.
+That's another for me.	Esse é outro para mim.
+My aim did not fail.	Minha mira não falhou.
+My handiwork.	Obra minha.
+My strength was sufficient.	Minha força foi suficiente.
+I've finished that one.	Acabei com aquele.
+My aim was true.	Minha mira foi certeira.
+I've dealt with that one.	Cuidei daquele.
+Fall before me!	Caia diante de mim!
+My work's done here.	Meu trabalho aqui está feito.
+The deed is done.	O feito está feito.
+There. Permanently inconvenienced.	Pronto. Permanentemente incapacitado.
+Its struggle ends by my hand.	A luta dele termina pela minha mão.
+Quite effective, wasn't it?	Bem eficaz, não foi?
+Finished that one for us.	Acabei com aquele por nós.
+Nicely done.	Muito bem.
+You fight well.	Vocês lutam bem.
+Ha! Good hit.	Ha! Bom golpe.
+A fine strike.	Um belo golpe.
+Efficient. I approve.	Eficiente. Aprovo.
+A worthy blow.	Um golpe digno.
+Oh, neatly handled!	Oh, resolvido com capricho!
+You've got a good hand for this.	Vocês têm boa mão para isso.
+Good work.	Bom trabalho.
+A strong blow!	Um golpe forte!
+Fine bit of fighting!	Bela luta!
+Your strike was true.	Seu golpe foi certeiro.
+Rather effective.	Bem eficaz.
+Your courage serves us well.	Sua coragem nos serve bem.
+Excellent execution!	Excelente execução!
+Good fighting, friend.	Boa luta, amigo.
+That's how it's done.	É assim que se faz.
+You bring honor to this fight.	Vocês trazem honra a esta luta.
+That's a proper hit!	Esse é um golpe como deve ser!
+You fought with skill.	Vocês lutaram com habilidade.
+You have a talent for this.	Vocês têm talento para isso.
+A skillful strike.	Um golpe habilidoso.
+Very neatly done.	Muito bem feito.
+You got that one proper.	Vocês pegaram aquele direitinho.
+Well struck.	Bem golpeado.
+Well fought!	Bem lutado!
+Nicely finished.	Bem acabado.
+Well done, friend.	Muito bem, amigo.
+Delightfully decisive.	Deliciosamente decisivo.
+You have fought well.	Vocês lutaram bem.
+Remarkably effective!	Notavelmente eficaz!
+Fine work there.	Belo trabalho aí.
+You've got the better of them.	Vocês superaram eles.
+Your enemy falls before you.	Seu inimigo cai diante de vocês.
+Ha! You've done it.	Ha! Vocês conseguiram.
+Your strength serves us well.	Sua força nos serve bem.
+I couldn't have done much better.	Eu não poderia ter feito muito melhor.
+Your strength has prevailed.	Sua força prevaleceu.
+Good technique!	Boa técnica!
+That's a strike worth seeing.	Esse é um golpe digno de se ver.
+Looks clear. Take a breath.	Parece livre. Respirem.
+Keep your guard until we're clear.	Mantenham a guarda até estarmos seguros.
+Right, anyone still standing over there?	Certo, alguém ainda de pé por lá?
+Listen. All is still.	Escutem. Tudo está quieto.
+Silence at last.	Silêncio enfim.
+We may rest a moment.	Podemos descansar um momento.
+No more incoming? Good.	Sem mais inimigos? Bom.
+That's the last of them, then.	Esse era o último deles, então.
+We're clear for now.	Estamos seguros por enquanto.
+The battle is won.	A batalha está vencida.
+That's quietened things down.	Isso acalmou as coisas.
+Peace and quiet. How unusual.	Paz e silêncio. Que incomum.
+Let us gather our strength.	Vamos reunir nossas forças.
+No further threats detected.	Nenhuma outra ameaça detectada.
+Looks quiet now.	Parece quieto agora.
+Check your equipment.	Verifiquem seu equipamento.
+Gather your strength.	Reúnam suas forças.
+Right, check your wounds.	Certo, verifiquem seus ferimentos.
+Gather yourselves.	Reúnam-se.
+Nothing left to kill, apparently.	Nada mais para matar, aparentemente.
+The fighting has ceased.	A luta cessou.
+Well, we survived that.	Bem, sobrevivemos a isso.
+Everyone still with us?	Todos ainda conosco?
+Everyone all right?	Todos bem?
+Remain ready for the next fight.	Mantenham-se prontos para a próxima luta.
+Time to catch our wind.	Hora de recuperar o fôlego.
+We may lower our weapons.	Podemos baixar as armas.
+Well, that was invigorating.	Bem, isso foi revigorante.
+We have earned a moment of peace.	Ganhamos um momento de paz.
+Everyone still in one piece?	Todos ainda inteiros?
+Time to rest those arms.	Hora de descansar esses braços.
+Hold still a moment.	Fiquem parados um momento.
+You are not done fighting yet.	Vocês ainda não terminaram de lutar.
+Let me see to that.	Deixem-me ver isso.
+Let me ease your wounds.	Deixem-me aliviar seus ferimentos.
+I can put that right.	Posso consertar isso.
+Be still; let your strength return.	Fiquem parados; deixem sua força voltar.
+Just a little mending.	Só um pequeno remendo.
+Give me a moment to patch you up.	Deem-me um momento para remendá-los.
+Let me tend those wounds.	Deixem-me cuidar desses ferimentos.
+Hold still, will you?	Fiquem parados, querem?
+May your pain be eased.	Que sua dor seja aliviada.
+Let's keep you among the living.	Vamos mantê-los entre os vivos.
+May your strength return.	Que sua força retorne.
+A little restorative magic!	Um pouco de magia restauradora!
+Let me fix you up.	Deixem-me consertá-los.
+This should help.	Isso deve ajudar.
+Rise and fight again.	Levantem-se e lutem de novo.
+Let's patch that up.	Vamos remendar isso.
+Let your wounds mend.	Deixem seus ferimentos cicatrizarem.
+That looks rather painful.	Isso parece bem doloroso.
+Let the pain pass.	Deixem a dor passar.
+Let's repair some of that damage.	Vamos reparar parte desse dano.
+A little healing coming your way.	Um pouco de cura vindo para vocês.
+You'll be fighting again shortly.	Vocês estarão lutando de novo em breve.
+Your battle is not yet over.	Sua batalha ainda não acabou.
+A bit of healing for you.	Um pouco de cura para vocês.
+May strength return to you.	Que a força retorne a vocês.
+A little less bloodshed, perhaps.	Um pouco menos de derramamento de sangue, talvez.
+Your wounds shall mend.	Seus ferimentos cicatrizarão.
+That should improve things.	Isso deve melhorar as coisas.
+You'll be standing strong again.	Vocês estarão fortes de novo.
+I'm nearly out of mana.	Estou quase sem mana.
+My power is nearly spent.	Meu poder está quase esgotado.
+Can't keep this up much longer.	Não consigo manter isso por muito mais tempo.
+My magic wanes. I need a moment.	Minha magia enfraquece. Preciso de um momento.
+I'm running dry.	Estou ficando seco.
+My strength must be replenished.	Minha força precisa ser reposta.
+My reserves are just about spent.	Minhas reservas estão quase esgotadas.
+Not much magic left in me.	Não resta muita magia em mim.
+I haven't much magic left.	Não tenho muita magia restante.
+My magic is nearly exhausted.	Minha magia está quase esgotada.
+Nearly spent, I am.	Quase esgotado, estou.
+My power is fading.	Meu poder está desaparecendo.
+Even my magic has its limits.	Até minha magia tem seus limites.
+My reserves grow thin.	Minhas reservas estão escasseando.
+My magical reserves are dangerously low.	Minhas reservas mágicas estão perigosamente baixas.
+Running short on magic.	Ficando sem magia.
+I'll need to replenish my mana.	Precisarei repor meu mana.
+I need time to recover my power.	Preciso de tempo para recuperar meu poder.
+Running short on magic here.	Ficando sem magia aqui.
+I must restore my magical strength.	Devo restaurar minha força mágica.
+I'm nearly spent.	Estou quase esgotado.
+I must renew my strength.	Devo renovar minha força.
+I need to replenish my reserves.	Preciso repor minhas reservas.
+Need a little time to get my power back.	Preciso de um pouco de tempo para recuperar meu poder.
+There you go!	Aí vão vocês!
+Make them regret it!	Façam-nos se arrepender!
+Get after them!	Atrás deles!
+Go, my companion.	Vai, meu companheiro.
+Go on, then. Do your worst.	Vamos lá, então. Façam o pior.
+Fight beside me.	Lute ao meu lado.
+Right on cue!	Bem na hora!
+Go get them.	Vai pegá-los.
+Get them, friend!	Pegue-os, amigo!
+Show your fury!	Mostre sua fúria!
+That's the spirit!	Esse é o espírito!
+With me, faithful one.	Comigo, fiel.
+Make yourself useful.	Faça-se útil.
+Stand beside me, companion.	Fique ao meu lado, companheiro.
+Excellent! Engage!	Excelente! Ataque!
+At my side!	Ao meu lado!
+Tear into them!	Rasgue-os!
+Show them your teeth!	Mostre seus dentes a eles!
+Strike true, my friend.	Golpeie certeiro, meu amigo.
+Try not to get killed.	Tente não ser morto.
+Fight with courage.	Lute com coragem.
+That's my little helper!	Esse é meu pequeno ajudante!
+Give them something to worry about.	Dê a eles algo com que se preocupar.
+Damn it.	Droga.
+You served well.	Você serviu bem.
+Ah, poor thing.	Ah, pobre coitado.
+You fought bravely.	Você lutou bravamente.
+Hmph. That was unfortunate.	Hmph. Isso foi infeliz.
+Rest now.	Descanse agora.
+Oh no!	Oh, não!
+Ah, blasted luck.	Ah, maldita sorte.
+That's enough for now.	Isso é suficiente por enquanto.
+Your task is done.	Sua tarefa está feita.
+Away with you for a bit.	Vá embora por um tempo.
+Go now, in peace.	Vá agora, em paz.
+Begone, for now.	Suma, por enquanto.
+You have earned your rest.	Você ganhou seu descanso.
+You're off duty.	Você está de folga.
+Off you go.	Pode ir.
+Understood.	Entendido.
+It will be done.	Será feito.
+Aye.	Sim.
+As you wish.	Como desejar.
+Very well.	Muito bem.
+I hear you.	Eu ouço você.
+Right away!	Imediatamente!
+Got it.	Entendido.
+On it.	Estou nisso.
+As you command.	Como ordenar.
+Right you are.	Exatamente.
+It shall be done.	Será feito.
+If you insist.	Se insistir.
+I shall do so.	Farei isso.
+Certainly!	Certamente!
+Right away.	Imediatamente.
+Consider it done.	Considere feito.
+I shall see it done.	Cuidarei para que seja feito.
+Aye, on my way.	Sim, a caminho.
+I understand.	Eu entendo.
+As requested.	Como solicitado.
+Your words are heard.	Suas palavras são ouvidas.
+Already on it!	Já estou nisso!
+Leave it to me.	Deixe comigo.
+My strength is yours.	Minha força é sua.
+Leave it with me.	Deixe comigo.
+Very well, friend.	Muito bem, amigo.
+Naturally.	Naturalmente.
+As you ask.	Como pedir.
+Consider it handled.	Considere resolvido.
+I'll see to it.	Cuidarei disso.
+So be it.	Assim seja.
+Can do.	Posso fazer.
+I shall attend to it.	Cuidarei disso.
+I'll attend to it.	Cuidarei disso.
+I will see to it.	Cuidarei disso.
+Not a problem!	Sem problema!
+Sure thing.	Claro.
+Payment's good. Lead the way.	O pagamento é bom. Mostre o caminho.
+My strength is yours for the price we agreed.	Minha força é sua pelo preço que combinamos.
+You've hired the right one.	Você contratou a pessoa certa.
+I will honor our agreement.	Honrarei nosso acordo.
+You've purchased my time. Use it wisely.	Você comprou meu tempo. Use-o sabiamente.
+I will stand at your side.	Estarei ao seu lado.
+Excellent! Where are we going?	Excelente! Para onde vamos?
+Coin first, trouble after. Let's go.	Moedas primeiro, problemas depois. Vamos.
+Let's get our bearings before we go too far.	Vamos nos orientar antes de ir muito longe.
+I wonder what lives here.	Pergunto-me o que vive aqui.
+New ground. Keep an eye out for a good road.	Terreno novo. Fiquem de olho numa boa estrada.
+A different land. We should learn its ways.	Uma terra diferente. Devemos aprender seus costumes.
+Somewhere else to get killed, then.	Outro lugar para ser morto, então.
+We have much to learn of this place.	Temos muito a aprender sobre este lugar.
+I ought to make a proper map of this.	Eu deveria fazer um mapa adequado disso.
+New country. Wonder what's good to eat here.	País novo. Pergunto-me o que há de bom para comer aqui.
+It's good to see the streets busy.	É bom ver as ruas movimentadas.
+Plenty of people here. Keep moving.	Muita gente aqui. Continuem andando.
+Look at the crowds! Best not lose each other.	Olhem as multidões! Melhor não nos perdermos.
+So much stone and so many voices.	Tanta pedra e tantas vozes.
+Everywhere you turn, someone wants your money.	Para onde quer que se virem, alguém quer seu dinheiro.
+There is not much sky between these buildings.	Não há muito céu entre estes edifícios.
+Look at all those shops!	Olhem todas aquelas lojas!
+Stay close. Easy to lose somebody in a place like this.	Fiquem perto. Fácil perder alguém num lugar como este.
+We should find whatever we need among these merchants.	Devemos encontrar o que precisamos entre estes mercadores.
+A strong city must have strong defenders.	Uma cidade forte deve ter defensores fortes.
+Plenty of work for the smiths in a place this size.	Muito trabalho para os ferreiros num lugar deste tamanho.
+Such a gathering of people changes the land around it.	Tal reunião de pessoas muda a terra ao redor.
+All these people, and scarcely a moment's peace.	Todas estas pessoas, e mal um momento de paz.
+So many lives gathered within a single place.	Tantas vidas reunidas num único lugar.
+Think of all the goods moving through these streets!	Pensem em todas as mercadorias se movendo por estas ruas!
+Mind your coin purse in these crowds.	Cuidem da bolsa de moedas nestas multidões.
+At least there's somewhere to ask directions.	Pelo menos há um lugar para pedir direções.
+See whether they have need of anything.	Vejam se eles precisam de algo.
+Small place. Might know a good smith here.	Lugar pequeno. Talvez conheça um bom ferreiro aqui.
+Few dwellings, but a welcome sight.	Poucas moradias, mas uma vista bem-vinda.
+How quaint. Everyone will know we've arrived.	Que pitoresco. Todos saberão que chegamos.
+A modest shelter is better than none.	Um abrigo modesto é melhor que nenhum.
+I wonder if they have supplies.	Pergunto-me se eles têm suprimentos.
+Bet the folk here know all the local gossip.	Aposto que o povo daqui conhece todas as fofocas locais.
+Let's see whether the locals need anything.	Vamos ver se os moradores precisam de algo.
+Find out who leads this settlement.	Descubram quem lidera este assentamento.
+Wonder if there's a decent forge about.	Pergunto-me se há uma forja decente por aqui.
+Let us respect the peace of this place.	Respeitemos a paz deste lugar.
+Not much of a place, is it?	Não é grande coisa de lugar, é?
+Let us greet these people peacefully.	Saudemos estas pessoas pacificamente.
+Perhaps someone here sells spare parts.	Talvez alguém aqui venda peças sobressalentes.
+Let's see what the locals are selling.	Vamos ver o que os moradores estão vendendo.
+Might be worth replenishing our supplies here.	Pode valer a pena repor nossos suprimentos aqui.
+We should see what supplies they have.	Devemos ver que suprimentos eles têm.
+A welcome sight after all that walking.	Uma vista bem-vinda depois de tanto andar.
+Perhaps its inhabitants can guide us.	Talvez seus habitantes possam nos guiar.
+I wonder what passes for entertainment here.	Pergunto-me o que conta como entretenimento aqui.
+Every settlement has something to teach a traveler.	Cada assentamento tem algo a ensinar a um viajante.
+Small settlements can have surprisingly good merchants.	Assentamentos pequenos podem ter mercadores surpreendentemente bons.
+Good place to find out what's happening nearby.	Bom lugar para descobrir o que está acontecendo por perto.
+A roof and a dry bed. What more could I ask?	Um teto e uma cama seca. O que mais eu poderia pedir?
+A place to eat and sharpen my blade.	Um lugar para comer e afiar minha lâmina.
+Smells like supper. Now we're talking.	Cheira a jantar. Agora sim estamos falando.
+A quiet corner would suit me well.	Um canto quieto me cairia bem.
+I'm told the food here is edible.	Disseram-me que a comida aqui é comestível.
+I welcome the chance to sit a while.	Acolho a chance de sentar um pouco.
+I hope they have a chair my feet can reach.	Espero que tenham uma cadeira que meus pés alcancem.
+Let's see what they're serving.	Vamos ver o que estão servindo.
+A proper meal would be welcome.	Uma refeição adequada seria bem-vinda.
+Even a warrior needs shelter.	Até um guerreiro precisa de abrigo.
+Wonder what's on tap.	Pergunto-me o que há no barril.
+A little shelter from the road is welcome.	Um pouco de abrigo da estrada é bem-vindo.
+I suppose the living need their comforts.	Suponho que os vivos precisam de seus confortos.
+A warm hearth brings travelers together.	Uma lareira quente reúne viajantes.
+I could use a table to sort my equipment.	Eu poderia usar uma mesa para organizar meu equipamento.
+Wonder what's cooking in there.	Pergunto-me o que está cozinhando lá dentro.
+Let's see what the innkeeper has to offer.	Vamos ver o que o estalajadeiro tem a oferecer.
+We can replenish our provisions here.	Podemos repor nossas provisões aqui.
+A good fire and a sturdy chair. Lovely.	Um bom fogo e uma cadeira robusta. Adorável.
+Let us enjoy the warmth while we can.	Aproveitemos o calor enquanto podemos.
+Hopefully nobody objects to my presence.	Espero que ninguém se oponha à minha presença.
+Let us rest our weary feet.	Descansemos nossos pés cansados.
+Hopefully the beds aren't all human-sized.	Espero que as camas não sejam todas de tamanho humano.
+Good place to get out of the weather.	Bom lugar para sair do tempo.
+Much of a people can be learned from their capital.	Muito de um povo pode ser aprendido com sua capital.
+You can see the strength of its people in these halls.	Pode-se ver a força de seu povo nestes salões.
+They've put generations of work into this place.	Eles colocaram gerações de trabalho neste lugar.
+The heart of a people lies here.	O coração de um povo jaz aqui.
+They certainly want visitors to be impressed.	Eles certamente querem que os visitantes fiquem impressionados.
+A place that carries the memory of its people.	Um lugar que carrega a memória de seu povo.
+Imagine how much planning went into all of this!	Imaginem quanto planejamento entrou em tudo isso!
+This is where all the important folk gather, eh?	É aqui que todo o povo importante se reúne, hein?
+Good to see another face from home.	Bom ver outro rosto de casa.
+Strength to you, orc.	Força para você, orc.
+Ho there, kinsfolk!	Ei aí, parentes!
+Greetings, kin of the kaldorei.	Saudações, parentes dos kaldorei.
+Another of the Forsaken. Good.	Outro dos Renegados. Bom.
+Walk with the Earth Mother, kin.	Ande com a Mãe Terra, parente.
+Ah, another gnome! Splendid.	Ah, outro gnomo! Esplêndido.
+Always good to see another troll out here.	Sempre bom ver outro troll por aqui.
+Horde. Keep your eyes open.	Horda. Mantenham os olhos abertos.
+Alliance. Stay alert.	Aliança. Fiquem alertas.
+Horde ahead. Watch your flank.	Horda à frente. Cuidem do flanco.
+The Horde approaches. Be vigilant.	A Horda se aproxima. Sejam vigilantes.
+Alliance scum. Don't turn your back on them.	Escória da Aliança. Não virem as costas para eles.
+Alliance ahead. We must be ready.	Aliança à frente. Devemos estar prontos.
+Oh, wonderful. Horde company.	Oh, maravilhoso. Companhia da Horda.
+Alliance over there. Watch them.	Aliança ali. Observem-nos.
+Watch those creatures. They look ready to charge.	Observem aquelas criaturas. Parecem prontas para atacar.
+There is prey ahead, and it has seen us.	Há presa à frente, e ela nos viu.
+Keep your distance till we're ready.	Mantenham distância até estarmos prontos.
+Let us not disturb them needlessly.	Não os perturbemos desnecessariamente.
+Charming fauna. Really.	Fauna encantadora. Sério.
+Give them space unless we mean to fight.	Deem-lhes espaço a menos que queiramos lutar.
+Those don't look like the friendly sort.	Aqueles não parecem do tipo amigável.
+These beasts don't want company.	Essas feras não querem companhia.
+Best keep our distance until we're ready.	Melhor manter distância até estarmos prontos.
+Do not let them catch us unprepared.	Não deixem que nos peguem desprevenidos.
+Careful. We might draw the whole lot.	Cuidado. Podemos atrair o grupo todo.
+Give these creatures a wide berth.	Deem uma ampla volta nessas criaturas.
+They look unpleasantly eager.	Elas parecem desagradavelmente ansiosas.
+Let us pass without bloodshed if we can.	Passemos sem derramamento de sangue se pudermos.
+I doubt they're interested in a peaceful exchange.	Duvido que estejam interessadas numa troca pacífica.
+Those beasts look hungry.	Aquelas feras parecem famintas.
+Those creatures look territorial.	Aquelas criaturas parecem territoriais.
+Choose your prey carefully.	Escolham sua presa com cuidado.
+Keep your weapons handy around these beasts.	Mantenham as armas à mão perto dessas feras.
+They defend their territory. Be mindful.	Elas defendem seu território. Estejam atentos.
+I'd rather not discover what they eat.	Preferia não descobrir o que elas comem.
+These creatures are warning us away.	Essas criaturas estão nos avisando para nos afastarmos.
+We should avoid provoking more than one at a time.	Devemos evitar provocar mais de uma de cada vez.
+Watch where you're walking around them.	Cuidem por onde andam perto delas.
+Looks like there's more beyond that entrance.	Parece que há mais além daquela entrada.
+Something has made its lair here.	Algo fez seu covil aqui.
+Wonder how far down that goes.	Pergunto-me quão fundo isso vai.
+There is darkness within. Be wary.	Há escuridão dentro. Estejam alertas.
+Well. That looks invitingly dreadful.	Bem. Isso parece convidativamente horrível.
+Many paths lead beneath the earth. Be careful.	Muitos caminhos levam para baixo da terra. Tenham cuidado.
+Oh, an entrance! I wonder what's behind it.	Oh, uma entrada! Pergunto-me o que há atrás dela.
+You reckon there's something worth taking inside?	Vocês acham que há algo que valha a pena pegar dentro?
+Keep together; we don't know the way out yet.	Fiquem juntos; ainda não conhecemos a saída.
+No wandering. We move together.	Nada de vagar. Movemo-nos juntos.
+Mind the corners. No use getting split up.	Cuidem dos cantos. Não adianta se separar.
+Stay within sight of one another.	Fiquem à vista uns dos outros.
+Try not to leave any of us down here.	Tentem não deixar nenhum de nós aqui embaixo.
+Our safety lies in staying together.	Nossa segurança está em ficar juntos.
+Everyone accounted for? Excellent.	Todos presentes? Excelente.
+Stick close. This place could get ugly.	Fiquem perto. Este lugar pode ficar feio.
+That'll make a good point of reference.	Isso será um bom ponto de referência.
+Remember this place. We may need it again.	Lembrem-se deste lugar. Podemos precisar dele de novo.
+I'll remember this spot.	Lembrarei deste local.
+Take note of this place as we pass.	Anotem este lugar ao passar.
+At least it stands out amid all the scenery.	Pelo menos ele se destaca em meio à paisagem.
+A place such as this helps guide the traveler.	Um lugar como este ajuda a guiar o viajante.
+Oh, that's worth marking on the map.	Oh, isso vale a pena marcar no mapa.
+Hard to miss that on the way back.	Difícil perder isso na volta.
+Now there's something you don't see every day.	Isso é algo que não se vê todos os dias.
+I have not seen its like often.	Não vi algo assim com frequência.
+Well, that's a rare sight!	Bem, essa é uma vista rara!
+Hold. Look at that creature.	Parem. Olhem aquela criatura.
+An oddity. I wonder what it's worth.	Uma esquisitice. Pergunto-me quanto vale.
+Let us take care. Such creatures are uncommon.	Tenham cuidado. Tais criaturas são incomuns.
+Wait! That one's rather unusual.	Esperem! Aquele é bem incomum.
+Look at that! Fine specimen, that one.	Olhem isso! Belo espécime, aquele.
+That should settle the matter.	Isso deve resolver o assunto.
+We have done what we came to do.	Fizemos o que viemos fazer.
+There, that's another job done.	Pronto, outro trabalho feito.
+Our task is fulfilled.	Nossa tarefa está cumprida.
+At last. One obligation fewer.	Enfim. Uma obrigação a menos.
+Our labor has borne fruit.	Nosso trabalho deu frutos.
+Another successful undertaking!	Outro empreendimento bem-sucedido!
+Done and done. What's next?	Feito e feito. O que vem a seguir?
+That's our business finished.	Nosso assunto está terminado.
+We have honored our task.	Honramos nossa tarefa.
+Another job off the books.	Outro trabalho fora dos livros.
+Our promise is fulfilled.	Nossa promessa está cumprida.
+One fewer errand to endure.	Uma tarefa a menos para suportar.
+Our efforts have borne fruit.	Nossos esforços deram frutos.
+Objective accomplished!	Objetivo cumprido!
+That's another job finished.	Esse é outro trabalho terminado.
+We've kept our word.	Mantivemos nossa palavra.
+Our work here is finished.	Nosso trabalho aqui está terminado.
+Good day's work, that.	Bom trabalho de um dia, isso.
+We have accomplished our purpose.	Alcançamos nosso propósito.
+Another satisfied employer, presumably.	Outro empregador satisfeito, presumivelmente.
+We have fulfilled our duty.	Cumprimos nosso dever.
+That worked out rather nicely.	Isso correu muito bem.
+We've done what we promised.	Fizemos o que prometemos.
+I think the cold has got right through my boots.	Acho que o frio atravessou minhas botas.
+The snow will hide tracks. Watch where we tread.	A neve esconderá rastros. Cuidem por onde pisamos.
+Ah, snow on the peaks. That's as it should be.	Ah, neve nos picos. É como deve ser.
+Even the air here has the stillness of winter.	Até o ar aqui tem a quietude do inverno.
+For once, being cold scarcely bothers me.	Por uma vez, estar com frio mal me incomoda.
+Life is stubborn to take root in such a place.	A vida é teimosa para criar raízes num lugar assim.
+Remind me to fit better insulation into these gloves.	Lembrem-me de colocar melhor isolamento nestas luvas.
+Nobody told me to bring another coat.	Ninguém me disse para trazer outro casaco.
+I can see why the dwarves build their homes beneath the mountains.	Posso ver por que os anões constroem suas casas sob as montanhas.
+The dwarves know how to defend these narrow mountain passes.	Os anões sabem defender estas passagens estreitas de montanha.
+Nothing like the mountain air around Kharanos.	Nada como o ar da montanha ao redor de Kharanos.
+Even beneath this snow, the mountain forests endure.	Mesmo sob esta neve, as florestas de montanha perduram.
+At least the cold keeps the smell of decay down.	Pelo menos o frio mantém baixo o cheiro de decomposição.
+The creatures of these mountains must endure bitter winters.	As criaturas destas montanhas devem suportar invernos amargos.
+Snow is getting into every moving part of my equipment.	A neve está entrando em cada parte móvel do meu equipamento.
+Those snowy roads make it hard to keep your footing.	Aquelas estradas nevadas dificultam manter o equilíbrio.
+Dust everywhere. How do they keep water out here?	Poeira em todo lugar. Como eles guardam água aqui fora?
+Hard country breeds hard people.	Terra dura gera gente dura.
+This rock looks as though it'd break a poor pickaxe.	Esta rocha parece que quebraria uma pobre picareta.
+What little shade this land offers is precious.	A pouca sombra que esta terra oferece é preciosa.
+I can taste the dust. I wish I couldn't.	Posso sentir o gosto da poeira. Queria não poder.
+There is strength in the life that endures this heat.	Há força na vida que suporta este calor.
+The thermal expansion on my gear is dreadful here.	A expansão térmica no meu equipamento é terrível aqui.
+Hot enough to fry something right on a stone.	Quente o suficiente para fritar algo direto numa pedra.
+Orgrimmar must depend heavily on the water from these rivers.	Orgrimmar deve depender muito da água destes rios.
+Every stone of Durotar reminds us what we fought to build.	Cada pedra de Durotar nos lembra pelo que lutamos para construir.
+Not much timber for building in this red country.	Não há muita madeira para construir nesta terra vermelha.
+The land bears the marks of heat and hardship.	A terra carrega as marcas do calor e da dificuldade.
+Even the earth here looks thoroughly parched.	Até a terra aqui parece completamente ressecada.
+The beasts of Durotar have adapted well to this harsh land.	As feras de Durotar se adaptaram bem a esta terra dura.
+These dry gullies would make excellent channels for irrigation.	Estas ravinas secas dariam excelentes canais para irrigação.
+Good thing the sea is never too far from these dry hills.	Ainda bem que o mar nunca está muito longe destas colinas secas.
+It's hard to imagine these fields before the ruin.	É difícil imaginar estes campos antes da ruína.
+Something foul has taken root in this soil.	Algo vil criou raízes neste solo.
+Not a healthy-looking bit of woodland, is it?	Não é um bosque de aparência saudável, é?
+The land bears terrible wounds.	A terra carrega feridas terríveis.
+It's the smell of home, such as it is.	É o cheiro de casa, tal como é.
+I hope that in time this earth may heal.	Espero que com o tempo esta terra possa cicatrizar.
+I don't like the look of those trees one bit.	Não gosto nem um pouco da aparência daquelas árvores.
+Even the birds sound wrong here.	Até os pássaros soam errado aqui.
+The old farmhouses are a sad reminder of Lordaeron.	As velhas fazendas são uma triste lembrança de Lordaeron.
+The Forsaken have claimed a wounded land as their home.	Os Renegados reivindicaram uma terra ferida como seu lar.
+These ruined farms must once have supplied a great kingdom.	Estas fazendas arruinadas devem ter abastecido um grande reino.
+The forests still bear the shadow of the Scourge.	As florestas ainda carregam a sombra do Flagelo.
+Some of these roads are more familiar than I'd like.	Algumas destas estradas são mais familiares do que eu gostaria.
+The earth remembers the suffering that took place here.	A terra lembra o sofrimento que aconteceu aqui.
+The contamination here appears to have affected nearly everything.	A contaminação aqui parece ter afetado quase tudo.
+Even the water in these glades looks sick.	Até a água nestas clareiras parece doente.
+These trees make our forests look like gardens.	Estas árvores fazem nossas florestas parecerem jardins.
+In these woods even the trees seem to watch us.	Nestes bosques até as árvores parecem nos observar.
+Wouldn't fancy felling a tree that size.	Não gostaria de derrubar uma árvore desse tamanho.
+Walk softly. The woods have long memories.	Andem suavemente. Os bosques têm memórias longas.
+A rather ostentatious amount of foliage.	Uma quantidade bem ostensiva de folhagem.
+Old forests ought to be treated with respect.	Florestas velhas devem ser tratadas com respeito.
+The canopy must be hundreds of feet above us!	O dossel deve estar a centenas de pés acima de nós!
+Feels like something's looking down at us from the branches.	Parece que algo está olhando para nós dos galhos.
+These woods make the roads of Elwynn seem remarkably open.	Estes bosques fazem as estradas de Elwynn parecerem notavelmente abertas.
+The kaldorei will not surrender these forests easily.	Os kaldorei não entregarão estas florestas facilmente.
+Hard to believe there's enough sunlight beneath these branches.	Difícil acreditar que há luz solar suficiente sob estes galhos.
+Every glade of Ashenvale carries a memory of our people.	Cada clareira de Ashenvale carrega uma memória do nosso povo.
+These ancient trees seem rather difficult to kill.	Estas árvores antigas parecem bem difíceis de matar.
+The forests of Ashenvale deserve careful stewardship.	As florestas de Ashenvale merecem cuidado cuidadoso.
+The root systems here must extend for enormous distances.	Os sistemas de raízes aqui devem se estender por distâncias enormes.
+Keep your eyes on the trees. The kaldorei know these woods well.	Mantenham os olhos nas árvores. Os kaldorei conhecem bem estes bosques.
+Murlocs. Watch the shallows; there's rarely just one.	Murlocs. Observem as águas rasas; raramente há só um.
+Cut them off before the others come.	Cortem-nos antes que os outros venham.
+Slippery wee pests. Mind the ones behind you.	Pequenas pragas escorregadias. Cuidem dos atrás de vocês.
+Be wary near the water. They gather quickly.	Sejam cautelosos perto da água. Eles se reúnem rapidamente.
+Must they all make that infernal noise?	Todos precisam fazer aquele barulho infernal?
+Best not to approach their waters lightly.	Melhor não se aproximar das águas deles levianamente.
+If I never hear that noise again, it'll be too soon.	Se eu nunca ouvir aquele barulho de novo, será cedo demais.
+I hate when they start calling to one another.	Odeio quando eles começam a chamar uns aos outros.
+Watch the waterline. Their camps are rarely far apart.	Observem a linha da água. Os acampamentos deles raramente ficam longe.
+Keep them away from their huts.	Mantenham-nos longe das cabanas deles.
+Rotten little fish-men. Always in groups.	Pequenos homens-peixe podres. Sempre em grupos.
+Their numbers make them dangerous.	O número deles os torna perigosos.
+Even death would be preferable to that noise.	Até a morte seria preferível àquele barulho.
+Respect their numbers, however small they appear.	Respeitem o número deles, por menores que pareçam.
+I wonder how that dreadful noise travels underwater.	Pergunto-me como aquele barulho terrível viaja debaixo d'água.
+One murloc means plenty more nearby.	Um murloc significa muitos mais por perto.
+Try not to let one run back to its friends.	Tentem não deixar um correr de volta para os amigos.
+They are small, but their numbers are many.	Eles são pequenos, mas seu número é grande.
+Mind those spears coming out of the water.	Cuidem daquelas lanças saindo da água.
+Do not let them drive us toward the water.	Não deixem que nos empurrem para a água.
+I suppose they smell better underwater.	Suponho que cheiram melhor debaixo d'água.
+Their waters are best crossed with caution.	As águas deles são melhor atravessadas com cautela.
+Their settlements seem remarkably difficult to clear.	Os assentamentos deles parecem notavelmente difíceis de limpar.
+Keep clear of those little huts.	Fiquem longe daquelas pequenas cabanas.
+Gnolls ahead. Don't get caught among the pack.	Gnolls à frente. Não se deixem pegar no meio da matilha.
+Break their pack and the rest will follow.	Quebrem a matilha deles e o resto seguirá.
+Ugly brutes. They stink like a wet dog.	Brutos feios. Eles fedem como um cachorro molhado.
+They hunt together. Be mindful of the others.	Eles caçam juntos. Estejam atentos aos outros.
+Somehow they smell worse alive.	De algum modo eles cheiram pior vivos.
+Do not let the pack surround us.	Não deixem a matilha nos cercar.
+Those claws would ruin any decent piece of machinery.	Aquelas garras arruinariam qualquer máquina decente.
+Look out for the rest of the pack.	Fiquem de olho no resto da matilha.
+Those gnolls will call for help if we let them.	Aqueles gnolls chamarão por ajuda se deixarmos.
+Separate them and they will fall.	Separem-nos e eles cairão.
+More mangy hyenas with weapons.	Mais hienas sarnentas com armas.
+The pack will defend its own. Be careful.	A matilha defenderá os seus. Tenham cuidado.
+An entire camp of walking fleas.	Um acampamento inteiro de pulgas ambulantes.
+Their hunger makes them dangerous.	A fome deles os torna perigosos.
+They appear to organize themselves into quite effective packs.	Eles parecem se organizar em matilhas bem eficazes.
+Those gnolls always bring their friends.	Aqueles gnolls sempre trazem os amigos.
+Watch the paths around their camp.	Observem os caminhos ao redor do acampamento deles.
+Their pack is their strength. Break it.	A matilha deles é a força deles. Quebrem-na.
+Don't let the hairy brutes get behind us.	Não deixem os brutos peludos passarem atrás de nós.
+Watch for others concealed near their camp.	Fiquem de olho em outros escondidos perto do acampamento deles.
+Their manners are scarcely better than their smell.	Os modos deles mal são melhores que o cheiro.
+We must not allow their pack to encircle us.	Não devemos deixar a matilha deles nos cercar.
+I'd prefer not to test the strength of those jaws.	Preferia não testar a força daquelas mandíbulas.
+Watch for more coming out of the camp.	Fiquem de olho em mais saindo do acampamento.
+The dead ought to be resting, not shambling about.	Os mortos deveriam estar descansando, não vagando.
+There is no honor in tormenting the dead. End it.	Não há honra em atormentar os mortos. Acabem com isso.
+Let's put them back in the ground.	Vamos colocá-los de volta na terra.
+May their spirits find peace at last.	Que seus espíritos encontrem paz enfim.
+Look at them. No thought of their own.	Olhem para eles. Nenhum pensamento próprio.
+Release them from this existence.	Libertem-nos desta existência.
+I really dislike anything that keeps moving when it shouldn't.	Realmente não gosto de nada que continue se movendo quando não deveria.
+Keep your distance from those rotting things.	Mantenham distância daquelas coisas apodrecendo.
+Whatever they once were, they're beyond reasoning now.	O que quer que tenham sido um dia, agora estão além da razão.
+These dead have no will of their own.	Estes mortos não têm vontade própria.
+Mind the walking corpses. They're tougher than they look.	Cuidem dos cadáveres ambulantes. São mais duros do que parecem.
+Their souls deserve release from this torment.	As almas deles merecem libertação deste tormento.
+Mindless servants. I know their kind too well.	Servos sem mente. Conheço bem demais o tipo deles.
+The spirits should not be bound to such forms.	Os espíritos não deveriam estar presos a tais formas.
+Their bodies shouldn't function at all. Fascinating, in a dreadful way.	Os corpos deles não deveriam funcionar de jeito nenhum. Fascinante, de um modo terrível.
+Those dead things won't listen to reason.	Aquelas coisas mortas não ouvirão a razão.
+We should give those restless dead their peace.	Devemos dar àqueles mortos inquietos sua paz.
+End their torment with a swift blow.	Acabem com o tormento deles com um golpe rápido.
+No use asking those bones to surrender.	Não adianta pedir àqueles ossos que se rendam.
+Such corruption must not be allowed to spread.	Tal corrupção não deve ser permitida se espalhar.
+There is a difference between being dead and being free.	Há uma diferença entre estar morto e ser livre.
+May we return these poor creatures to their rest.	Que possamos devolver estas pobres criaturas ao seu descanso.
+I would rather not examine one up close.	Preferia não examinar um de perto.
+Best put those restless bones to sleep.	Melhor colocar aqueles ossos inquietos para dormir.
+How does one go about fighting something like that?	Como se luta contra algo assim?
+Respect its power. Do not fear it.	Respeitem seu poder. Não o temam.
+Can't exactly count on common armor against that.	Não dá exatamente para contar com armadura comum contra isso.
+The elements are not ours to command without consequence.	Os elementos não são nossos para comandar sem consequência.
+No flesh to rot. How inconvenient.	Sem carne para apodrecer. Que inconveniente.
+The spirits here are greatly disturbed.	Os espíritos aqui estão muito perturbados.
+Fascinating. Rather dangerous, but fascinating.	Fascinante. Bem perigoso, mas fascinante.
+Don't get too close to that thing until we know what it does.	Não cheguem muito perto daquela coisa até sabermos o que ela faz.
+Keep clear until we know what we're dealing with.	Fiquem longe até sabermos com o que estamos lidando.
+The elements are powerful foes.	Os elementos são inimigos poderosos.
+Hard to crack something that hasn't got proper bones.	Difícil quebrar algo que não tem ossos adequados.
+The elements have taken an unsettled form.	Os elementos tomaram uma forma inquieta.
+At least there'll be no corpse to dispose of.	Pelo menos não haverá cadáver para descartar.
+The balance of the elements is disturbed here.	O equilíbrio dos elementos está perturbado aqui.
+Living elemental matter. Remarkable!	Matéria elemental viva. Notável!
+That thing's made of trouble itself.	Aquela coisa é feita de problemas em si.
+Ordinary defenses may not help against that creature.	Defesas ordinárias podem não ajudar contra aquela criatura.
+Do not mistake its strange form for weakness.	Não confundam sua forma estranha com fraqueza.
+I'd not trust a shield against the likes of that.	Eu não confiaria num escudo contra algo assim.
+Approach with respect, but remain prepared.	Aproximem-se com respeito, mas mantenham-se preparados.
+I wonder what it considers a fatal wound.	Pergunto-me o que ele considera um ferimento fatal.
+We must be cautious when facing such spirits.	Devemos ser cautelosos ao enfrentar tais espíritos.
+I suspect ordinary mechanical defenses will be inadequate.	Suspeito que defesas mecânicas ordinárias serão inadequadas.
+Don't expect ordinary armor to stop all of that.	Não esperem que armadura ordinária pare tudo isso.
+These woods supply half of Stormwind's timber.	Estes bosques fornecem metade da madeira de Stormwind.
+Too many human patrols for my liking.	Patrulhas humanas demais para o meu gosto.
+Fine woodland. Shame about the kobolds.	Belo bosque. Pena pelos kobolds.
+These forests have suffered much from human settlement.	Estas florestas sofreram muito com o assentamento humano.
+Such pleasant countryside. I almost remember enjoying it.	Campo tão agradável. Quase lembro de aproveitá-lo.
+The farms sit well among these trees.	As fazendas ficam bem entre estas árvores.
+The mills here could use some better machinery.	Os moinhos aqui poderiam usar maquinário melhor.
+Even the little rivers here have murlocs.	Até os pequenos rios aqui têm murlocs.
+Goldshire has always been a welcome stop on the road to Stormwind.	Goldshire sempre foi uma parada bem-vinda na estrada para Stormwind.
+Stormwind's farms would be difficult to defend across all these woods.	As fazendas de Stormwind seriam difíceis de defender através de todos estes bosques.
+The mines around here ought to produce some decent copper.	As minas por aqui devem produzir cobre decente.
+The woodland creatures have learned to live beside the human farms.	As criaturas do bosque aprenderam a viver ao lado das fazendas humanas.
+The sound of the mills brings back memories of Lordaeron.	O som dos moinhos traz de volta memórias de Lordaeron.
+These streams keep the surrounding farmland fertile.	Estes riachos mantêm fértil a terra agrícola ao redor.
+Those kobolds certainly know how to excavate a tunnel.	Aqueles kobolds certamente sabem escavar um túnel.
+Watch the ponds. The murlocs seem to claim every one.	Observem os lagos. Os murlocs parecem reivindicar cada um.
+Westfall used to feed Stormwind. Look at it now.	Westfall costumava alimentar Stormwind. Olhem para ele agora.
+Stormwind cannot even protect its own farmers.	Stormwind nem consegue proteger seus próprios fazendeiros.
+Good farmland going to waste. Bloody shame.	Boa terra agrícola sendo desperdiçada. Maldita vergonha.
+The soil is exhausted, and its people suffer with it.	O solo está exaurido, e seu povo sofre com isso.
+Starvation makes people remarkably desperate.	A fome torna as pessoas notavelmente desesperadas.
+These fields need tending, not more bloodshed.	Estes campos precisam de cuidado, não de mais derramamento de sangue.
+Those harvest machines weren't built to chase people.	Aquelas máquinas de colheita não foram construídas para perseguir pessoas.
+Best watch those scarecrows. Some of them move.	Melhor observar aqueles espantalhos. Alguns deles se movem.
+The people here deserve better than what Stormwind has given them.	O povo daqui merece melhor do que Stormwind lhes deu.
+The Defias have made good use of Stormwind's neglect.	Os Defias fizeram bom uso da negligência de Stormwind.
+Those old windmills could still serve a purpose with a little work.	Aqueles velhos moinhos de vento ainda poderiam servir a um propósito com um pouco de trabalho.
+The winds carry the dust of fields that once flourished.	Os ventos carregam a poeira de campos que um dia floresceram.
+These abandoned farms remind me of the early days of the plague.	Estas fazendas abandonadas me lembram os primeiros dias da praga.
+The land could recover if its people were given peace.	A terra poderia se recuperar se seu povo tivesse paz.
+I wonder how many of those harvest machines can be salvaged.	Pergunto-me quantas daquelas máquinas de colheita podem ser recuperadas.
+Plenty of trouble hiding among those old farm buildings.	Muitos problemas escondidos entre aqueles velhos prédios de fazenda.
+The roads were safer here before the darkness came.	As estradas eram mais seguras aqui antes da escuridão chegar.
+Keep a fire burning. The dead walk these woods.	Mantenham um fogo aceso. Os mortos andam nestes bosques.
+I'd not fancy spending a night in Raven Hill.	Não gostaria de passar uma noite em Raven Hill.
+Something has twisted the life of this forest.	Algo torceu a vida desta floresta.
+Rather reminds me of Tirisfal, only with more spiders.	Lembra-me mais Tirisfal, só que com mais aranhas.
+Even the living trees seem troubled here.	Até as árvores vivas parecem perturbadas aqui.
+How do these trees grow with so little sunlight?	Como estas árvores crescem com tão pouca luz solar?
+Nothing good comes out of those graveyards.	Nada de bom sai daqueles cemitérios.
+Darkshire's watch must have a difficult time keeping these roads safe.	A guarda de Darkshire deve ter dificuldade em manter estas estradas seguras.
+The creatures here seem to hunt without fear of daylight.	As criaturas aqui parecem caçar sem medo da luz do dia.
+These woods could make even a dwarf afraid of the dark.	Estes bosques poderiam fazer até um anão ter medo do escuro.
+The darkness around these ancient trees is deeply unnatural.	A escuridão ao redor destas árvores antigas é profundamente antinatural.
+How thoughtful. An entire forest suited to my complexion.	Que atencioso. Uma floresta inteira adequada à minha tez.
+The spirits of these woods are restless.	Os espíritos destes bosques estão inquietos.
+I'd like to measure how much daylight actually reaches the ground here.	Eu gostaria de medir quanta luz do dia realmente atinge o chão aqui.
+Best keep away from the shadows around those old tombs.	Melhor ficar longe das sombras ao redor daqueles velhos túmulos.
+That's an impressive dam. Must have taken years to build.	Aquela é uma represa impressionante. Deve ter levado anos para construir.
+The dwarves have made a fortress of these mountains.	Os anões fizeram uma fortaleza destas montanhas.
+Ah, the Loch. Now there's a proper view.	Ah, o Loch. Agora sim uma vista adequada.
+The waters here are remarkably still.	As águas aqui estão notavelmente calmas.
+A great deal of effort to hold back some water.	Muito esforço para conter um pouco de água.
+The Loch gives life to all these valleys.	O Loch dá vida a todos estes vales.
+The Stonewrought Dam is a marvel of engineering.	A Represa de Pedra Forjada é uma maravilha da engenharia.
+Wonder what sort of fish grow that big up here.	Pergunto-me que tipo de peixe cresce tão grande aqui em cima.
+The road around the Loch offers a fine view of the mountains.	A estrada ao redor do Loch oferece uma bela vista das montanhas.
+These valleys give the dwarves excellent natural defenses.	Estes vales dão aos anões excelentes defesas naturais.
+Thelsamar's a good place to find a warm meal after a day's mining.	Thelsamar é um bom lugar para encontrar uma refeição quente depois de um dia de mineração.
+The mountain waters bring life to these quiet woodlands.	As águas da montanha trazem vida a estes bosques tranquilos.
+Rather peaceful, if one ignores the troggs.	Bem pacífico, se ignorarmos os troggs.
+The waters of the Loch sustain many creatures.	As águas do Loch sustentam muitas criaturas.
+The dam's masonry has held up remarkably well under all that pressure.	A alvenaria da represa se manteve notavelmente bem sob toda aquela pressão.
+Those troggs have made themselves at home in these hills.	Aqueles troggs se instalaram nestas colinas.
+I can see why the Horde needs its caravans.	Posso ver por que a Horda precisa de suas caravanas.
+The Crossroads keeps our people supplied across these plains.	O Cruzamento mantém nosso povo abastecido através destas planícies.
+A long road without a decent bit of shade.	Uma estrada longa sem um bom pouco de sombra.
+These plains bear the scars of an ancient forest.	Estas planícies carregam as cicatrizes de uma floresta antiga.
+All this dry grass, and not a comfortable grave in sight.	Toda esta grama seca, e nenhum túmulo confortável à vista.
+Our hunters know the paths of these great herds.	Nossos caçadores conhecem os caminhos destes grandes rebanhos.
+Keeping machinery free of dust here must be impossible.	Manter maquinário livre de poeira aqui deve ser impossível.
+Keep away from the quillboar thickets.	Fiquem longe dos matagais de javalis de espinhos.
+These roads seem to stretch forever between settlements.	Estas estradas parecem se estender para sempre entre assentamentos.
+These roads are the lifeblood of the Horde in Kalimdor.	Estas estradas são o sangue vital da Horda em Kalimdor.
+I'd give a good coin for a cold drink out on these plains.	Eu daria uma boa moeda por uma bebida gelada aqui fora nestas planícies.
+The great herds still thrive despite the dryness of these plains.	Os grandes rebanhos ainda prosperam apesar da secura destas planícies.
+The vultures here appear to be doing exceptionally well.	Os abutres aqui parecem estar excepcionalmente bem.
+The migration of the herds follows paths older than the roads.	A migração dos rebanhos segue caminhos mais velhos que as estradas.
+The distances between settlements here make supply transport quite a problem.	As distâncias entre assentamentos aqui tornam o transporte de suprimentos um problema considerável.
+Ratchet's a welcome sight after walking these dusty plains.	Ratchet é uma vista bem-vinda depois de andar por estas planícies empoeiradas.
+I've rarely seen pastures so green.	Raramente vi pastagens tão verdes.
+The tauren chose their homeland well.	Os tauren escolheram bem sua terra natal.
+Thunder Bluff looks like a long climb.	Thunder Bluff parece uma subida longa.
+The tauren have preserved the beauty of these plains.	Os tauren preservaram a beleza destas planícies.
+A pleasant enough place, provided one avoids the sunlight.	Um lugar bem agradável, desde que se evite a luz do sol.
+These plains are the heart of our people.	Estas planícies são o coração do nosso povo.
+Those lifts must carry an astonishing amount of weight.	Aqueles elevadores devem carregar uma quantidade espantosa de peso.
+Good hunting here, if the tauren permit it.	Boa caça aqui, se os tauren permitirem.
+The mesas around Thunder Bluff make impressive natural defenses.	As mesas ao redor de Thunder Bluff fazem impressionantes defesas naturais.
+The tauren have earned the peace of these green valleys.	Os tauren ganharam a paz destes vales verdes.
+Those tauren know how to make good use of hides and timber.	Aqueles tauren sabem fazer bom uso de couros e madeira.
+The grasses of Mulgore move like water beneath the wind.	As gramas de Mulgore se movem como água sob o vento.
+The abundance of living things here is almost excessive.	A abundância de seres vivos aqui é quase excessiva.
+The winds of Mulgore carry the voices of our ancestors.	Os ventos de Mulgore carregam as vozes de nossos ancestrais.
+The suspension bridges of Thunder Bluff are quite ingenious.	As pontes suspensas de Thunder Bluff são bem engenhosas.
+Those big plains beasts could feed a whole village.	Aquelas grandes feras das planícies poderiam alimentar uma vila inteira.
+The old roads still lead toward Gilneas.	As velhas estradas ainda levam em direção a Gilneas.
+The Forsaken have dangerous neighbors in this forest.	Os Renegados têm vizinhos perigosos nesta floresta.
+Those worgen make a poor substitute for ordinary wolves.	Aqueles worgen são um pobre substituto para lobos comuns.
+The sickness of Tirisfal has spread into these woods.	A doença de Tirisfal se espalhou para estes bosques.
+The old villages are quieter than I remember.	As velhas aldeias estão mais quietas do que eu lembro.
+There is little peace left beneath these trees.	Resta pouca paz sob estas árvores.
+I'd rather not investigate what happened at Pyrewood.	Preferia não investigar o que aconteceu em Pyrewood.
+Keep an eye on the wolves. Some walk on two legs.	Fiquem de olho nos lobos. Alguns andam em duas pernas.
+The ruins around Ambermill show how far Lordaeron has fallen.	As ruínas ao redor de Ambermill mostram o quanto Lordaeron caiu.
+Silverpine is a hard frontier for the Forsaken to hold.	Silverpine é uma fronteira dura para os Renegados manterem.
+There's no shortage of timber here, though I'd not fancy cutting it.	Não há escassez de madeira aqui, embora eu não gostasse de cortá-la.
+The corruption has left these forests deeply unsettled.	A corrupção deixou estas florestas profundamente inquietas.
+The road toward the Sepulcher is one I know well.	A estrada em direção ao Sepulcro é uma que conheço bem.
+Even the wolves of these woods seem troubled.	Até os lobos destes bosques parecem perturbados.
+The roads here could use considerable repair after all that fighting.	As estradas aqui poderiam usar reparo considerável depois de toda aquela luta.
+Something nasty has taken hold around that old keep.	Algo desagradável se apoderou ao redor daquela velha fortaleza.
+Between the pirates and the jungle, it's a wonder Booty Bay survives.	Entre os piratas e a selva, é um milagre Booty Bay sobreviver.
+The Gurubashi still hold much of this jungle.	Os Gurubashi ainda mantêm muito desta selva.
+The humidity will rust a good axe overnight.	A umidade enferrujará um bom machado da noite para o dia.
+The jungle has nearly swallowed these ancient troll ruins.	A selva quase engoliu estas antigas ruínas troll.
+Everything here seems determined to eat the living.	Tudo aqui parece determinado a comer os vivos.
+The beasts of this jungle are magnificent, but dangerous.	As feras desta selva são magníficas, mas perigosas.
+I'd love to examine the machinery down in Booty Bay.	Eu adoraria examinar o maquinário lá em Booty Bay.
+Those old Gurubashi stones have seen plenty of blood.	Aquelas velhas pedras Gurubashi viram muito sangue.
+The roads to Booty Bay are scarcely safer than the sea.	As estradas para Booty Bay mal são mais seguras que o mar.
+These jungles demand a warrior's constant attention.	Estas selvas exigem a atenção constante de um guerreiro.
+There's enough wildlife here to keep a hunter busy for years.	Há vida selvagem suficiente aqui para manter um caçador ocupado por anos.
+The old troll cities have become part of the living forest.	As velhas cidades troll se tornaram parte da floresta viva.
+The insects here are persistent, even with someone like me.	Os insetos aqui são persistentes, mesmo com alguém como eu.
+The great cats of this jungle are patient and powerful hunters.	Os grandes felinos desta selva são caçadores pacientes e poderosos.
+The goblins have done remarkably well building a port in this jungle.	Os goblins fizeram notavelmente bem construindo um porto nesta selva.
+The Gurubashi still remember when these jungles were theirs alone.	Os Gurubashi ainda lembram quando estas selvas eram só deles.
+Good to see another of Stormwind's folk.	Bom ver outro do povo de Stormwind.
+I remember fighting humans. Strange to meet one without drawing steel.	Lembro de lutar contra humanos. Estranho encontrar um sem sacar aço.
+Humans have always been good trading partners.	Humanos sempre foram bons parceiros comerciais.
+Humans build quickly, though they seldom consider what stood there before.	Humanos constroem rápido, embora raramente considerem o que havia ali antes.
+Looking at humans sometimes brings back unpleasant memories.	Olhar para humanos às vezes traz memórias desagradáveis.
+Humans could learn much from the land if they listened.	Humanos poderiam aprender muito com a terra se ouvissem.
+Human-sized furniture again, I suppose.	Móveis de tamanho humano de novo, suponho.
+Humans always seem to be building another fortress.	Humanos sempre parecem estar construindo outra fortaleza.
+Stormwind's people have endured more than most realize.	O povo de Stormwind suportou mais do que a maioria percebe.
+Humans have courage. I have seen enough battles to know that.	Humanos têm coragem. Vi batalhas suficientes para saber disso.
+Humans make fine companions, once you get past the long legs.	Humanos fazem bons companheiros, depois que se supera as pernas longas.
+The younger races have much to learn, yet humans learn quickly.	As raças mais jovens têm muito a aprender, mas humanos aprendem rápido.
+Once, I might have known a face like that in Lordaeron.	Um dia, eu poderia ter conhecido um rosto como aquele em Lordaeron.
+The humans' devotion to their homes is worthy of respect.	A devoção dos humanos aos seus lares é digna de respeito.
+Humans certainly have a talent for building things on a grand scale.	Humanos certamente têm talento para construir coisas em grande escala.
+Humans never seem short of soldiers or merchants.	Humanos nunca parecem ficar sem soldados ou mercadores.
+I'd trust a dwarven smith with my best blade.	Eu confiaria a um ferreiro anão minha melhor lâmina.
+Dwarven warriors are harder to move than they look.	Guerreiros anões são mais difíceis de mover do que parecem.
+Ho there! For Khaz Modan!	Ei aí! Por Khaz Modan!
+The dwarves possess a remarkable curiosity about the ancient world.	Os anões possuem uma notável curiosidade pelo mundo antigo.
+Dwarves. Stubborn in life, and probably afterward.	Anões. Teimosos na vida, e provavelmente depois.
+The mountain folk have a great respect for their ancestors.	O povo da montanha tem grande respeito por seus ancestrais.
+A dwarf! Finally, someone who understands proper stonework.	Um anão! Finalmente, alguém que entende alvenaria adequada.
+Never underestimate a dwarf with an axe.	Nunca subestimem um anão com um machado.
+The dwarves of Ironforge have stood beside us through much.	Os anões de Ironforge estiveram ao nosso lado através de muito.
+A dwarf rarely backs away from a challenge.	Um anão raramente recua diante de um desafio.
+Good to see another child of the mountain.	Bom ver outro filho da montanha.
+The dwarves search the earth for memories older than their own people.	Os anões procuram na terra memórias mais velhas que seu próprio povo.
+I imagine a dwarf's stubbornness survives even the grave.	Imagino que a teimosia de um anão sobrevive até ao túmulo.
+The dwarves understand the strength of stone.	Os anões entendem a força da pedra.
+Dwarven craftsmanship makes an excellent foundation for gnomish improvements.	O artesanato anão faz uma excelente base para melhorias gnômicas.
+Dwarves and their thundersticks. Always making noise.	Anões e seus bastões de trovão. Sempre fazendo barulho.
+A gnome's inventions can be worth their weight in gold.	As invenções de um gnomo podem valer seu peso em ouro.
+I have seen what gnomish machines can do. Keep clear of the moving parts.	Vi o que máquinas gnômicas podem fazer. Fiquem longe das partes móveis.
+Ah, one of our little cousins from Gnomeregan.	Ah, um de nossos pequenos primos de Gnomeregan.
+Such small hands, yet capable of reshaping so much.	Mãos tão pequenas, mas capazes de remodelar tanto.
+I wonder whether gnomes ever tire of inventing things.	Pergunto-me se gnomos alguma vez se cansam de inventar coisas.
+The gnomes see possibilities where others see only stone and metal.	Os gnomos veem possibilidades onde outros veem apenas pedra e metal.
+Splendid! Perhaps they have news of Gnomeregan.	Esplêndido! Talvez tenham notícias de Gnomeregan.
+Always watch what a gnome is carrying. Might explode.	Sempre observem o que um gnomo está carregando. Pode explodir.
+There's usually a clever solution wherever a gnome is involved.	Geralmente há uma solução inteligente onde quer que um gnomo esteja envolvido.
+Their size tells you little of what they are capable of.	O tamanho deles diz pouco do que são capazes.
+Hope they've had better news from Gnomeregan.	Espero que tenham tido notícias melhores de Gnomeregan.
+The loss of Gnomeregan weighs heavily upon their people.	A perda de Gnomeregan pesa muito sobre seu povo.
+Gnomes approach catastrophe with an alarming amount of enthusiasm.	Gnomos abordam catástrofe com uma quantidade alarmante de entusiasmo.
+Such a small people carry a remarkable strength of spirit.	Um povo tão pequeno carrega uma notável força de espírito.
+Another gnome! We should compare notes sometime.	Outro gnomo! Devemos comparar notas algum dia.
+Never know what a gnome might pull out of their pockets.	Nunca se sabe o que um gnomo pode tirar dos bolsos.
+The kaldorei remember things our histories have forgotten.	Os kaldorei lembram coisas que nossas histórias esqueceram.
+The kaldorei have not forgotten our battles in Ashenvale.	Os kaldorei não esqueceram nossas batalhas em Ashenvale.
+Wouldn't mind hearing what those elves know of the ancient ruins.	Não me importaria de ouvir o que aqueles elfos sabem das ruínas antigas.
+Elune light your path, kin.	Elune ilumine seu caminho, parente.
+Imagine living that long only to lose your immortality.	Imaginem viver tanto só para perder sua imortalidade.
+The night elves share our reverence for the living world.	Os elfos noturnos compartilham nossa reverência pelo mundo vivo.
+Imagine having thousands of years to perfect an invention.	Imaginem ter milhares de anos para aperfeiçoar uma invenção.
+The kaldorei and our people have a long, troubled history.	Os kaldorei e nosso povo têm uma longa história conturbada.
+The night elves have guarded Kalimdor since before our kingdoms existed.	Os elfos noturnos guardaram Kalimdor desde antes de nossos reinos existirem.
+The night elves are fierce defenders of their homeland.	Os elfos noturnos são ferozes defensores de sua terra natal.
+I wonder what those elves remember of the world's ancient mountains.	Pergunto-me o que aqueles elfos lembram das antigas montanhas do mundo.
+May the stars guide another of our people.	Que as estrelas guiem outro do nosso povo.
+The kaldorei must find the passing of time rather different now.	Os kaldorei devem achar a passagem do tempo bem diferente agora.
+The kaldorei know the voices of the forest well.	Os kaldorei conhecem bem as vozes da floresta.
+A kaldorei could spend centuries studying a single problem!	Um kaldorei poderia passar séculos estudando um único problema!
+Those night elves move through the woods without making a sound.	Aqueles elfos noturnos se movem pelos bosques sem fazer som.
+Not every orc serves the old Horde. Best remember that.	Nem todo orc serve à velha Horda. Melhor lembrar disso.
+Strength and honor, brother.	Força e honra, irmão.
+An orc's strength is plain enough to see.	A força de um orc é bem evidente de ver.
+The orcs must learn to respect the forests they now border.	Os orcs devem aprender a respeitar as florestas com que agora fazem fronteira.
+The orcs value honor. A useful quality in an ally.	Os orcs valorizam a honra. Uma qualidade útil num aliado.
+The orcs stood with us when the centaur threatened our people.	Os orcs estiveram conosco quando os centauros ameaçaram nosso povo.
+Orcish construction favors strength over precision, I've noticed.	A construção órquica favorece força sobre precisão, notei.
+The Darkspear owe Thrall and his orcs much.	Os Darkspear devem muito a Thrall e seus orcs.
+The orcs of Durotar seem determined to build something lasting.	Os orcs de Durotar parecem determinados a construir algo duradouro.
+Lok'tar, friend. May your strength never fail you.	Lok'tar, amigo. Que sua força nunca falhe.
+Orcs make formidable opponents. Better to have one beside you.	Orcs fazem oponentes formidáveis. Melhor ter um ao seu lado.
+The orcs have broken old bonds, though their actions still matter.	Os orcs quebraram velhos laços, embora suas ações ainda importem.
+Orcs have fought hard for the freedom they possess.	Orcs lutaram duro pela liberdade que possuem.
+The friendship between our peoples was forged in difficult times.	A amizade entre nossos povos foi forjada em tempos difíceis.
+Orcish armor is surprisingly practical, if somewhat heavy.	A armadura órquica é surpreendentemente prática, embora um pouco pesada.
+An orc's word is worth something among the Darkspear.	A palavra de um orc vale algo entre os Darkspear.
+It's strange to hear the voices of Lordaeron in the mouths of the dead.	É estranho ouvir as vozes de Lordaeron nas bocas dos mortos.
+The Forsaken chose freedom. I can respect that.	Os Renegados escolheram a liberdade. Posso respeitar isso.
+I'd rather not ask how a Forsaken takes their ale.	Preferia não perguntar como um Renegado toma sua cerveja.
+The Forsaken have escaped the Scourge, but their suffering remains.	Os Renegados escaparam do Flagelo, mas seu sofrimento permanece.
+Another free soul from Lordaeron. Good.	Outra alma livre de Lordaeron. Bom.
+I still hope the Forsaken will find peace in their existence.	Ainda espero que os Renegados encontrem paz em sua existência.
+I have several questions about Forsaken anatomy. Perhaps another time.	Tenho várias perguntas sobre a anatomia dos Renegados. Talvez outra hora.
+The Forsaken don't sleep much. Good folk to have on watch.	Os Renegados não dormem muito. Boa gente para ter de guarda.
+The Forsaken must remember a Lordaeron that many of us never knew.	Os Renegados devem lembrar de um Lordaeron que muitos de nós nunca conheceram.
+They broke the chains of the Scourge. That took strength.	Eles quebraram as correntes do Flagelo. Isso exigiu força.
+Can't imagine what it takes to crawl out of your own grave.	Não consigo imaginar o que é preciso para sair rastejando do próprio túmulo.
+The Forsaken walk a path unlike any other people.	Os Renegados andam um caminho como nenhum outro povo.
+Another who escaped the Lich King's grasp. We endure.	Outro que escapou das garras do Rei Lich. Nós resistimos.
+The Forsaken have suffered a great separation from the natural world.	Os Renegados sofreram uma grande separação do mundo natural.
+The Forsaken challenge nearly everything I know about living organisms.	Os Renegados desafiam quase tudo que sei sobre organismos vivos.
+The Forsaken have their own ways of dealing with death.	Os Renegados têm suas próprias maneiras de lidar com a morte.
+The tauren are far more peaceful than their size suggests.	Os tauren são bem mais pacíficos do que seu tamanho sugere.
+The tauren are steadfast allies. Their word carries weight.	Os tauren são aliados firmes. A palavra deles tem peso.
+Now there's someone who could carry a proper anvil.	Aí está alguém que poderia carregar uma bigorna adequada.
+The tauren understand the sacred balance of nature.	Os tauren entendem o equilíbrio sagrado da natureza.
+Remarkably patient creatures, considering what they could do with those horns.	Criaturas notavelmente pacientes, considerando o que poderiam fazer com aqueles chifres.
+May the Earth Mother guide you, kin.	Que a Mãe Terra guie você, parente.
+I should ask how they constructed the lifts at Thunder Bluff.	Eu deveria perguntar como construíram os elevadores em Thunder Bluff.
+The tauren are good folk to stand beside when trouble comes.	Os tauren são boa gente para estar ao lado quando problemas vêm.
+The tauren seem to carry themselves with remarkable dignity.	Os tauren parecem se portar com notável dignidade.
+A tauren's friendship is not something to take lightly.	A amizade de um tauren não é algo para levar levianamente.
+A tauren could swing a mining pick all day without tiring.	Um tauren poderia balançar uma picareta de mineração o dia todo sem cansar.
+The tauren remember traditions that reach deep into Kalimdor's past.	Os tauren lembram tradições que alcançam fundo no passado de Kalimdor.
+Such gentle manners for creatures of that size.	Modos tão gentis para criaturas desse tamanho.
+May the winds carry you safely, friend.	Que os ventos levem você em segurança, amigo.
+I wonder how much weight a tauren-sized chair must support.	Pergunto-me quanto peso uma cadeira de tamanho tauren deve suportar.
+Always good to have a tauren watching your back.	Sempre bom ter um tauren vigiando suas costas.
+The Darkspear are not the same as the jungle tribes.	Os Darkspear não são os mesmos que as tribos da selva.
+The Darkspear have fought beside us since the islands.	Os Darkspear lutaram ao nosso lado desde as ilhas.
+Trolls heal from wounds that would finish most folk.	Trolls se curam de ferimentos que acabariam com a maioria das pessoas.
+The Darkspear have chosen a different path from their ancient kin.	Os Darkspear escolheram um caminho diferente de seus antigos parentes.
+Trolls possess an interesting talent for refusing to die.	Trolls possuem um talento interessante para se recusar a morrer.
+The Darkspear carry traditions older than many kingdoms.	Os Darkspear carregam tradições mais velhas que muitos reinos.
+Troll regeneration is quite extraordinary, medically speaking.	A regeneração troll é bem extraordinária, medicamente falando.
+Good to see another of the Darkspear.	Bom ver outro dos Darkspear.
+The Darkspear have traveled far from their old island home.	Os Darkspear viajaram longe de seu antigo lar insular.
+The Darkspear earned their place beside us.	Os Darkspear ganharam seu lugar ao nosso lado.
+Those trolls know more about jungle survival than most.	Aqueles trolls sabem mais sobre sobrevivência na selva que a maioria.
+The Darkspear carry an ancient heritage into an uncertain future.	Os Darkspear carregam uma herança antiga para um futuro incerto.
+I envy the trolls' ability to repair themselves.	Invejo a capacidade dos trolls de se repararem.
+The Darkspear hold a deep connection to their ancestral spirits.	Os Darkspear mantêm uma conexão profunda com seus espíritos ancestrais.
+Their ability to recover from injury deserves serious study.	A capacidade deles de se recuperar de ferimentos merece estudo sério.
+May the spirits watch over you, Darkspear.	Que os espíritos vigiem você, Darkspear.
+You have no talents to unlearn.	Você não tem talentos para desaprender.
+Your talents have been reset.	Seus talentos foram reiniciados.
+You are too far away.	Você está muito longe.
+This NPC has nothing to say offline yet.	Este NPC ainda não tem nada a dizer offline.
+This NPC does not sell items.	Este NPC não vende itens.
+This vendor does not sell that item.	Este vendedor não vende aquele item.
+That item is currently sold out.	Aquele item está atualmente esgotado.
+Your reputation is too low to purchase this item.	Sua reputação é muito baixa para comprar este item.
+You do not have enough money.	Você não tem dinheiro suficiente.
+Your inventory is full.	Seu inventário está cheio.
+There is nothing here for you now.	Não há nada aqui para você agora.
+You can't use that yet.	Você ainda não pode usar isso.
+You do not have a pet.	Você não tem mascote.
+You must be alive and near the trainer.	Você deve estar vivo e perto do treinador.
+This NPC does not offer training.	Este NPC não oferece treinamento.
+This trainer does not offer that ability.	Este treinador não oferece aquela habilidade.
+You already know this ability.	Você já conhece esta habilidade.
+Training requirements not met.	Requisitos de treinamento não atendidos.
+Not enough money.	Dinheiro insuficiente.
+Training data is incomplete.	Dados de treinamento estão incompletos.
+Requires a prerequisite ability or rank.	Requer uma habilidade ou posto prévio.
+You are a ghost: reclaim your corpse to return to life.	Você é um fantasma: recupere seu cadáver para voltar à vida.
+You can only duel your companions here.	Você só pode duelar com seus companheiros aqui.
+You can't duel that.	Você não pode duelar com isso.
+You are already in a duel.	Você já está num duelo.
+You can't duel while in combat.	Você não pode duelar enquanto está em combate.
+You are not dead.	Você não está morto.
+You are a ghost. Reclaim your corpse to return to life.	Você é um fantasma. Recupere seu cadáver para voltar à vida.
+Companions: Select a general-purpose bag.	Companheiros: Selecione uma bolsa de uso geral.
+Companions: Remove items before equipping a smaller bag.	Companheiros: Remova itens antes de equipar uma bolsa menor.
+Companions: No room to unequip that item.	Companheiros: Sem espaço para desequipar aquele item.
+Invalid companion repair target.	Alvo de reparo de companheiro inválido.
+No equipped companion items need repair.	Nenhum item equipado de companheiro precisa de reparo.
+You do not have enough money to repair companion equipment.	Você não tem dinheiro suficiente para reparar equipamento de companheiros.
+You can't enter while dead.	Você não pode entrar enquanto está morto.
+That place is not in this world pack.	Aquele lugar não está neste pacote de mundo.
+You have died. Release your spirit, then reclaim your corpse.	Você morreu. Liberte seu espírito, depois recupere seu cadáver.
+There are no instances to reset.	Não há instâncias para reiniciar.
+You can't take that off.	Você não pode tirar isso.
+You cannot ride a mount indoors.	Você não pode montar uma montaria em ambientes internos.
+There is no flight path here.	Não há rota de voo aqui.
+The bank slot prices are missing: run the converter's text export again (safelocs.txt).	Os preços dos espaços do banco estão faltando: execute novamente a exportação de texto do conversor (safelocs.txt).
+Offline world ready	Mundo offline pronto
+The party acknowledges with a moon.	O grupo reconhece com uma lua.
+Party commands: follow, assist, stay, retreat.	Comandos de grupo: seguir, ajudar, ficar, recuar.
+Unknown talent.	Talento desconhecido.
+You must spend more points in this tree first.	Você deve gastar mais pontos nesta árvore primeiro.
+You need the talent it builds on first.	Você precisa primeiro do talento sobre o qual ele se constrói.
+You already have that rank.	Você já tem aquele posto.
+That is not one of your talents.	Esse não é um dos seus talentos.
+That creature is still alive.	Aquela criatura ainda está viva.
+There is nothing left to loot.	Não resta nada para saquear.
+You can't open that.	Você não pode abrir isso.
+Item is locked.	O item está trancado.
+Item data is unavailable.	Dados do item estão indisponíveis.
+Your race cannot use this item.	Sua raça não pode usar este item.
+Your class cannot use this item.	Sua classe não pode usar este item.
+This trainer teaches a different class.	Este treinador ensina uma classe diferente.
+This Riding trainer cannot train your race.	Este treinador de montaria não pode treinar sua raça.
+Only hunters can use this pet trainer.	Só caçadores podem usar este treinador de mascotes.
+You already have two primary professions.	Você já tem duas profissões primárias.
+Requires the previous profession rank.	Requer o posto de profissão anterior.
+Companions: no such class.	Companheiros: nenhuma classe assim.
+Companions: paladins are Alliance only.	Companheiros: paladinos são só da Aliança.
+Companions: shamans are Horde only.	Companheiros: xamãs são só da Horda.
+Companions: hire them at an innkeeper (stand next to one).	Companheiros: contrate-os num estalajadeiro (fique ao lado de um).
+Companions: that contract is not available here.	Companheiros: aquele contrato não está disponível aqui.
+Companions: your party is full (four companions). Dismiss one first: target it, .z remove.	Companheiros: seu grupo está cheio (quatro companheiros). Dispense um primeiro: mire nele, .z remove.
+Companions: cannot make that companion.	Companheiros: não é possível criar aquele companheiro.
+Companions: no room in the world for another one.	Companheiros: sem espaço no mundo para outro.
+Companions: race is determined by the settlement.	Companheiros: a raça é determinada pelo assentamento.
+Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]	Companheiros: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]
+Companions: target the companion to dismiss first.	Companheiros: mire primeiro no companheiro a dispensar.
+Companions: none. Hire one at an innkeeper or with .z add <class> <role>.	Companheiros: nenhum. Contrate um num estalajadeiro ou com .z add <class> <role>.
+Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Orders take a role or class: .z stay healer, .z come not tank. In a raid they reach the raid's allies too; .z lockouts lists your raid lockouts.	Companheiros (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Ordens aceitam uma função ou classe: .z stay healer, .z come not tank. Num raide elas também alcançam os aliados do raide; .z lockouts lista seus bloqueios de raide.
+Raid lockouts are off (Settings > Realm).	Bloqueios de raide estão desligados (Configurações > Reino).
+No raid lockouts.	Sem bloqueios de raide.
+Companions: single player has no other players to give them to.	Companheiros: um jogador sozinho não tem outros jogadores para dá-los.
+Companions: done.	Companheiros: feito.
+Companions: you have none. Hire one at an innkeeper or with .z add <class> <role>.	Companheiros: você não tem nenhum. Contrate um num estalajadeiro ou com .z add <class> <role>.
+Companions: target the companion first, then .z set <tank|healer|mdps|rdps>.	Companheiros: mire primeiro no companheiro, depois .z set <tank|healer|mdps|rdps>.
+Companions: roles are tank, healer, dps, mdps, rdps.	Companheiros: as funções são tank, healer, dps, mdps, rdps.
+Companions: target an enemy first (single player marks your target).	Companheiros: mire primeiro num inimigo (um jogador sozinho marca seu alvo).
+Companions: marks cleared.	Companheiros: marcas limpas.
+Companions: focus cleared.	Companheiros: foco limpo.
+Companions: crowd control cleared.	Companheiros: controle de multidão limpo.
+Companions: area spells on.	Companheiros: feitiços de área ligados.
+Companions: area spells off.	Companheiros: feitiços de área desligados.
+Companions: area spells now.	Companheiros: feitiços de área agora.
+Companions: area spells are off (.z toggle aoe).	Companheiros: feitiços de área estão desligados (.z toggle aoe).
+Companions: there is nothing for them to use here.	Companheiros: não há nada aqui para eles usarem.
+Companions: fighting with you.	Companheiros: lutando com você.
+Companions: stopping (they follow and only defend themselves; .z start to fight again).	Companheiros: parando (eles seguem e só se defendem; .z start para lutar de novo).
+Companions: target what to pull first.	Companheiros: mire primeiro no que puxar.
+Companions: you have no tank to pull.	Companheiros: você não tem tanque para puxar.
+Companions: coming to you (.z move or .z start lets them fight again).	Companheiros: vindo até você (.z move ou .z start deixa-os lutar de novo).
+Companions: coming here, then staying.	Companheiros: vindo aqui, depois ficando.
+Companions: staying here.	Companheiros: ficando aqui.
+Companions: following you again (and fighting with you).	Companheiros: seguindo você de novo (e lutando com você).
+Companions: paused (.z unpause).	Companheiros: pausados (.z unpause).
+Companions: unpaused.	Companheiros: pausa removida.
+Companions: none of them is that role / class.	Companheiros: nenhum deles é aquela função / classe.
+Return me to life.	Traga-me de volta à vida.
+Let me browse your goods.	Deixe-me ver suas mercadorias.
+Train me.	Treine-me.
+I seek training.	Procuro treinamento.
+I wish to unlearn my talents.	Desejo desaprender meus talentos.
+I would like to check my deposit box.	Gostaria de verificar meu cofre de depósito.
+Never mind.	Deixa pra lá.
+Make this inn your home.	Faça desta estalagem seu lar.
+I'd like to hire a companion.	Gostaria de contratar um companheiro.
+I want to dismiss a companion.	Quero dispensar um companheiro.
+Who travels with me?	Quem viaja comigo?
+To protect us (tank).	Para nos proteger (tank).
+To heal us (healer).	Para nos curar (healer).
+To fight up close (melee damage).	Para lutar de perto (dano corpo a corpo).
+To fight from range (ranged damage).	Para lutar de longe (dano à distância).
+Who would you like to take with you?	Quem você gostaria de levar com você?
+Fine. Which of them goes?	Bem. Qual deles vai?
+Missing Text	Texto faltante
+I will follow you out of this cell.	Seguirei você para fora desta cela.
+Come with us, Tobias.	Venha conosco, Tobias.
+Your bondage is at an end, Doom'rel. I challenge you!	Sua servidão chegou ao fim, Doom'rel. Eu desafio você!
+Show me your real face, demon.	Mostre-me seu rosto verdadeiro, demônio.
+Let Marshal Windsor know that I am ready.	Avise o Marechal Windsor que estou pronto.
+I am ready, as are my forces. Let us end this masquerade!	Estou pronto, assim como minhas forças. Vamos acabar com esta farsa!
+Tell me more.	Conte-me mais.
+Vaelastrasz, no!!!	Vaelastrasz, não!!!
+Let the games begin!	Que os jogos comecem!
+That's it! I'm tired of helping you out.  It's time we settled things on the battlefield!	É isso! Estou cansado de ajudar você.  É hora de resolver as coisas no campo de batalha!
+Will you blow up that door now?	Você vai explodir aquela porta agora?
+I am ready to begin.	Estou pronto para começar.
+The Basics I	O básico I
+The Basics II	O básico II
+The Basics III	O básico III
+The Basics IV	O básico IV
+Hire a companion at an innkeeper.	Contrate um companheiro num estalajadeiro.
+Give your companions an order, then defeat 5 enemies with a companion at your side.	Dê uma ordem aos seus companheiros, depois derrote 5 inimigos com um companheiro ao seu lado.
+Mark an enemy for your companions (Focus it), then defeat 8 enemies with two companions at your side.	Marque um inimigo para seus companheiros (foque nele), depois derrote 8 inimigos com dois companheiros ao seu lado.
+Defeat 12 enemies with three companions at your side.	Derrote 12 inimigos com três companheiros ao seu lado.
+Companion hired	Companheiro contratado
+Order given	Ordem dada
+Enemies defeated with a companion	Inimigos derrotados com um companheiro
+Enemy marked	Inimigo marcado
+Enemies defeated with two companions	Inimigos derrotados com dois companheiros
+Enemies defeated with three companions	Inimigos derrotados com três companheiros
+A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then win a few fights together.	Um companheiro faz o que você diz. Dê ao seu uma ordem - Social > Aliados, ou .z come, .z stay, .z move - e depois vençam algumas lutas juntos.
+Do that and I will trust you with a second one.	Faça isso e confiarei um segundo a você.
+With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Com dois nas suas costas você deve dizer a eles o que importa. Marque um inimigo para eles - Aliados > Marcas > Foque nele, ou .z focusmark - e eles o matam primeiro.
+Mark one, then show me you can lead two.	Marque um, depois mostre-me que pode liderar dois.
+XP from kills	XP de mortes
+Multiplies the experience for killing creatures	Multiplica a experiência por matar criaturas
+XP from quests	XP de missões
+Multiplies the experience quests give	Multiplica a experiência que missões dão
+Item drops	Saque de itens
+Multiplies the chance of each item dropping	Multiplica a chance de cada item cair
+Money drops	Saque de dinheiro
+Multiplies the money creatures drop	Multiplica o dinheiro que criaturas derrubam
+Respawn time	Tempo de renascimento
+x0.5 = creatures come back twice as fast	x0.5 = criaturas voltam duas vezes mais rápido
+Group XP	XP de grupo
+Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de morte como um grupo; desligado: XP solo completa
+Companion pets	Mascotes de companheiros
+Hunters and warlocks keep a pet, shamans drop totems	Caçadores e bruxos mantêm um mascote, xamãs colocam totens
+Auction house market	Mercado da casa de leilões
+Stocked auction houses that buy your fairly priced auctions	Casas de leilões abastecidas que compram seus leilões com preço justo
+Market refresh	Atualização do mercado
+Hours of play between auction house restocks (and sales)	Horas de jogo entre reabastecimentos da casa de leilões (e vendas)
+Companion crowd control	Controle de multidão de companheiros
+Companions sheep, shackle, banish or trap a second enemy	Companheiros transformam em ovelha, acorrentam, banem ou prendem um segundo inimigo
+Res. sickness	Doença de ressurreição
+Spirit healer resurrection weakens you (level 11+)	Ressurreição do curandeiro espiritual enfraquece você (nível 11+)
+Guards help	Ajuda de guardas
+Guards attack hostile mobs that attack you	Guardas atacam monstros hostis que atacam você
+Critters flee	Bichinhos fogem
+A hurt critter runs instead of standing there	Um bichinho ferido corre em vez de ficar parado
+Set bonuses	Bônus de conjunto
+Wearing enough of an item set gives its bonus	Usar o suficiente de um conjunto de itens dá seu bônus
+Loot groups	Grupos de saque
+One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por morte; desligado: cada um rola sozinho
+XP exploring	XP explorando
+Multiplies the experience for discovering places	Multiplica a experiência por descobrir lugares
+Rested XP	XP descansada
+How fast rest builds up (inns, capitals, logged out); x0 = none	Quão rápido o descanso se acumula (estalagens, capitais, desconectado); x0 = nenhum
+Molten Core runes	Runas do Núcleo Derretido
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo só vem depois que as sete runas são apagadas com Quintessência Aqual
+Day length	Duração do dia
+Real hours one day and night take (24 = the real clock, like a realm)	Horas reais que um dia e uma noite levam (24 = o relógio real, como um reino)
+Raid lockouts	Bloqueios de raide
+Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide permanecem mortos até o raide reiniciar (7 / 5 / 3 dias)
+Holidays	Feriados
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Hallow's End, a Feira de Negraluna ... vêm e vão pela data e hora do console
+Party Management	Gestão de grupo
+Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: novas contratações ganham relíquias de companheiro escaláveis. Hardcore: equipamento de nível comum para melhorar. Mudanças só afetam companheiros recém-contratados.
+Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
+Hardcore	Hardcore
+Casual	Casual
+warrior	guerreiro
+paladin	paladino
+hunter	caçador
+rogue	ladino
+priest	sacerdote
+shaman	xamã
+mage	mago
+warlock	bruxo
+druid	druida
+protection	proteção
+arms	armas
+fury	fúria
+might	poder
+magic	magia
+marksmanship	pontaria
+beastmastery	domínio das feras
+combat	combate
+holy	sagrado
+shadow	sombra
+enhancement	aprimoramento
+elemental	elemental
+restoration	restauração
+fire	fogo
+frost	gelo
+arcane	arcano
+destruction	destruição
+feral	feral
+balance	equilíbrio
+tank	tanque
+healer	curandeiro
+mdps	mdps
+rdps	rdps
+paused	pausado
+coming, then staying	vindo, depois ficando
+following, not fighting	seguindo, sem lutar
+following and fighting	seguindo e lutando
+staying	ficando
+falling back	recuando
+Warriors	Guerreiros
+Paladins	Paladinos
+Hunters	Caçadores
+Rogues	Ladinos
+Priests	Sacerdotes
+Shamans	Xamãs
+Mages	Magos
+Warlocks	Bruxos
+Druids	Druidas
+Humans	Humanos
+Orcs	Orcs
+Dwarves	Anões
+Night Elves	Elfos noturnos
+the Undead	os Renegados
+Gnomes	Gnomos
+Trolls	Trolls
+cloth	tecido
+leather	couro
+mail	malha
+plate	placas
+shields	escudos
+Hated	Odiado
+Hostile	Hostil
+Unfriendly	Não amigável
+Neutral	Neutro
+Friendly	Amigável
+Honored	Honrado
+Revered	Reverenciado
+Exalted	Exaltado
+a new ability	uma nova habilidade
+unnamed	sem nome
+An instance	Uma instância
+that	isso
+Your pet has learned %s.	Seu mascote aprendeu %s.
+Offline world: %s. Companions: Social > Allies, or .z commands (.z help).	Mundo offline: %s. Companheiros: Social > Aliados, ou comandos .z (.z help).
+Offline world: %s. Hire companions at an innkeeper, or with .z add <class> <role>.	Mundo offline: %s. Contrate companheiros num estalajadeiro, ou com .z add <class> <role>.
+Companions: %s leaves your party.	Companheiros: %s deixa seu grupo.
+Companions: you can lead %s for now. The Basics quests (innkeepers) let you lead more.	Companheiros: você pode liderar %s por enquanto. As missões O básico (estalajadeiros) deixam você liderar mais.
+Companions: a %s cannot be a %s.	Companheiros: um %s não pode ser um %s.
+Companions: a %s %s is not a %s.	Companheiros: um %s %s não é um %s.
+Companions: the hiring fee is %s; you do not have enough.	Companheiros: a taxa de contratação é %s; você não tem o suficiente.
+Companions: %s the %s %s (%s) joins you for %s.	Companheiros: %s o %s %s (%s) junta-se a você por %s.
+Companions: '%s' is not a %s spec.	Companheiros: '%s' não é uma especialização de %s.
+Focus: %s	Foco: %s
+Focus: (dead) %s	Foco: (morto) %s
+Crowd control: %s	Controle de multidão: %s
+%s cannot be a %s (%s).	%s não pode ser um %s (%s).
+%s is now your %s.	%s é agora seu %s.
+Companions: focusing %s.	Companheiros: focando em %s.
+Companions: leaving alone %s.	Companheiros: deixando %s em paz.
+Companions: '%s' is not a role or a class.	Companheiros: '%s' não é uma função ou uma classe.
+Companions: attacking %s.	Companheiros: atacando %s.
+%s pulls %s; the others wait %s s.	%s puxa %s; os outros esperam %s s.
+Companions: paused for %s s.	Companheiros: pausados por %s s.
+Companions: unknown command '%s'. .z help lists them.	Companheiros: comando desconhecido '%s'. .z help lista-os.
+Companions: %s found something better and gives you back your item.	Companheiros: %s encontrou algo melhor e devolve seu item.
+Companions: %s mailed you back an item it replaced (your bags are full).	Companheiros: %s enviou de volta um item que substituiu (suas bolsas estão cheias).
+Companions: %s is too low a level for %s.	Companheiros: %s é de nível muito baixo para %s.
+Companions: %s has that slot locked, so %s stays in the bag.	Companheiros: %s tem aquele espaço trancado, então %s fica na bolsa.
+Companions: %s has AutoGear on and %s is no real upgrade.	Companheiros: %s tem AutoGear ligado e %s não é uma melhoria real.
+Companions: %s can't use %s.	Companheiros: %s não pode usar %s.
+Companions: %s now wears %s.	Companheiros: %s agora usa %s.
+Companions: %s keeps %s in its bag.	Companheiros: %s guarda %s em sua bolsa.
+You must be at least level %s to enter.	Você deve ser pelo menos nível %s para entrar.
+You have reached level %s!	Você alcançou o nível %s!
+%s has been reset.	%s foi reiniciado.
+Offline save failed (%s). The SD card may be full or removed.	Salvamento offline falhou (%s). O cartão SD pode estar cheio ou removido.
+You loot %s copper.	Você saqueia %s de cobre.
+Raid: %s allies join you for this raid (%s of %s). They leave when you leave.	Raide: %s aliados juntam-se a você para este raide (%s de %s). Eles saem quando você sai.
+%s: %s boss dead, resets in %sd %sh	%s: %s chefe morto, reinicia em %sd %sh
+%s: %s bosses dead, resets in %sd %sh	%s: %s chefes mortos, reinicia em %sd %sh
+Requires Exalted reputation with %s.	Requer reputação Exaltado com %s.
+Requires character level %s.	Requer nível de personagem %s.
+Requires character level %s. 	Requer nível de personagem %s. 
+Requires profession skill %s. 	Requer habilidade de profissão %s. 
+Requires %s. 	Requer %s. 
+Requires %s (%s). 	Requer %s (%s). 
+Requires a prerequisite ability or rank. 	Requer uma habilidade ou posto prévio. 
+Requires the previous profession rank. 	Requer o posto de profissão anterior. 
+You already have two primary professions. 	Você já tem duas profissões primárias. 
+Only %s can use that item (your class cannot).	Só %s podem usar aquele item (sua classe não pode).
+Only %s can use that item (your race cannot).	Só %s podem usar aquele item (sua raça não pode).
+You need %s %s to use that item.	Você precisa de %s %s para usar aquele item.
+Requires %s.	Requer %s.
+Requires %s (%s).	Requer %s (%s).
+Your reputation with %s is not high enough to use that item.	Sua reputação com %s não é alta o suficiente para usar aquele item.
+Your reputation is not high enough to use that item.	Sua reputação não é alta o suficiente para usar aquele item.
+You have not learned to wear %s armor.	Você não aprendeu a usar armadura de %s.
+You have not learned %s.	Você não aprendeu %s.
+Requires %s reputation with %s.	Requer reputação %s com %s.
+Yes, unlearn all my talents for %s gold.	Sim, desaprenda todos os meus talentos por %s de ouro.
+Yes, unlearn all my talents for %s silver.	Sim, desaprenda todos os meus talentos por %s de prata.
+Route: %s	Rota: %s
+Greetings, %s.	Saudações, %s.
+Looking for company on the road, %s? There are always adventurers here looking for work. Hire up to four; they follow you, fight at your side and answer to .z commands.	Procurando companhia na estrada, %s? Sempre há aventureiros aqui procurando trabalho. Contrate até quatro; eles seguem você, lutam ao seu lado e respondem a comandos .z.
+A %s.	Um %s.
+To protect us (tank). - %s	Para nos proteger (tank). - %s
+To heal us (healer). - %s	Para nos curar (healer). - %s
+To fight up close (melee damage). - %s	Para lutar de perto (dano corpo a corpo). - %s
+To fight from range (ranged damage). - %s	Para lutar de longe (dano à distância). - %s
+%s - level %s %s %s, %s: %s, %s%% health	%s - nível %s %s %s, %s: %s, %s%% de saúde
+%s - level %s %s, %s: %s, %s%% health	%s - nível %s %s, %s: %s, %s%% de saúde
+Party: %s of %s	Grupo: %s de %s
+Party: %s of %s; next hire %s	Grupo: %s de %s; próxima contratação %s
+Party: %s of %s. %s: done - return to an innkeeper.	Grupo: %s de %s. %s: feito - volte a um estalajadeiro.
+Party: %s of %s; next hire %s. %s: done - return to an innkeeper.	Grupo: %s de %s; próxima contratação %s. %s: feito - volte a um estalajadeiro.
+Party: %s of %s. The Basics: all done.	Grupo: %s de %s. O básico: tudo feito.
+Party: %s of %s; next hire %s. The Basics: all done.	Grupo: %s de %s; próxima contratação %s. O básico: tudo feito.
+Party: %s of %s. Next: %s	Grupo: %s de %s. Próximo: %s
+Party: %s of %s; next hire %s. Next: %s	Grupo: %s de %s; próxima contratação %s. Próximo: %s
+Party: %s of %s. %s: %s	Grupo: %s de %s. %s: %s
+Party: %s of %s; next hire %s. %s: %s	Grupo: %s de %s; próxima contratação %s. %s: %s
+%s returns your item	%s devolve seu item
+Adventurers looking for work pass through every inn, %s. Hire one and they will follow you, fight beside you and heal you.	Aventureiros procurando trabalho passam por cada estalagem, %s. Contrate um e eles seguirão você, lutarão ao seu lado e curarão você.
+Talk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. The first one costs next to nothing.	Fale comigo e escolha uma classe e uma função, ou use Social > Aliados > Contratar enquanto estiver perto de um estalajadeiro. O primeiro custa quase nada.
+One last lesson, %s: a full party. Lead three companions through twelve fights and the fourth seat is yours.	Uma última lição, %s: um grupo completo. Lidere três companheiros através de doze lutas e o quarto assento é seu.
+Well, %s? How do your companions fare?	Bem, %s? Como vão seus companheiros?
+Well done, %s. You lead them well.	Muito bem, %s. Você os lidera bem.
+Companion hired: %s/%s	Companheiro contratado: %s/%s
+Order given: %s/%s	Ordem dada: %s/%s
+Enemies defeated with a companion: %s/%s	Inimigos derrotados com um companheiro: %s/%s
+Enemy marked: %s/%s	Inimigo marcado: %s/%s
+Enemies defeated with two companions: %s/%s	Inimigos derrotados com dois companheiros: %s/%s
+Enemies defeated with three companions: %s/%s	Inimigos derrotados com três companheiros: %s/%s
+Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s
+Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s, %s %s/%s

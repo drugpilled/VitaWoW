@@ -513,7 +513,11 @@ bool LoginFlow::startOffline() {
         phase_ = Phase::Offline;   // fall back to the free-camera map flight
         return false;
     }
-    offlineSession_.setup(&offlineData_, offlineSavePath().c_str());
+    // The offline server answers in the chosen language where the pack carries translations
+    // (LTXT), English per entry otherwise. The UI pick is the chosen language; the converted
+    // data's language (datapaths::currentLanguage) only differs for a UI-only pick or until a
+    // restart, and offline texts are the server's to give, like online.
+    offlineSession_.setup(&offlineData_, offlineSavePath().c_str(), ui::languageCode(ui::g_lang));
     offlineSession_.dialogueDisplayRace = streamerDisplayRace;
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
     offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {

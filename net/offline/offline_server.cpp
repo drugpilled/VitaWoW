@@ -420,7 +420,14 @@ static bool isTransmogTemplate(const CreatureTemplate* t) {
                  t->subname == "Guild Tabard Vendor" || t->subname == "Guild Tabard Designer");
 }
 
-void OfflineSession::setup(const WorldData* data, const char* savePath) {
+void OfflineSession::setLanguage(const char* langCode) {
+    const int lang = locLangFromCode(langCode);
+    lang_ = lang > 0 ? lang : 0;
+    langCode_ = locLangCode(lang_);
+}
+
+void OfflineSession::setup(const WorldData* data, const char* savePath, const char* langCode) {
+    setLanguage(langCode);
     data_ = data;
     savePath_ = savePath ? savePath : "";
     world_.setData(data);
@@ -1612,8 +1619,15 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             w.u32(id);
             for (int i = 0; i < 8; ++i) {
                 const auto bt = data_->texts.find(nt->second.broadcast[i]);
-                const std::string m = bt != data_->texts.end() ? bt->second.male : std::string();
-                const std::string f = bt != data_->texts.end() ? (bt->second.female.empty() ? m : bt->second.female) : std::string();
+                const uint32_t bid = nt->second.broadcast[i];
+                const std::string m = bt != data_->texts.end()
+                                          ? loc(LocSurface::BroadcastText, bid, LocField::Male, bt->second.male)
+                                          : std::string();
+                // the female line: its translation, else the English female line, else the male line
+                const std::string f = bt != data_->texts.end()
+                                          ? loc(LocSurface::BroadcastText, bid, LocField::Female,
+                                                bt->second.female.empty() ? m : bt->second.female)
+                                          : std::string();
                 w.f32(nt->second.broadcast[i] ? std::max(nt->second.prob[i], i == 0 ? 1.0f : 0.0f) : 0.0f);
                 w.cstr(m.empty() && i == 0 ? "Greetings, $N." : m); w.cstr(f.empty() && i == 0 ? "Greetings, $N." : f);
                 w.u32(bt != data_->texts.end() ? bt->second.language : 0);
@@ -2191,7 +2205,7 @@ bool OfflineSession::questObjectHello(uint64_t guid, const Entity& go) {
         w.u32(q.first);
         w.u32(q.second);
         w.u32(d ? d->level : 1);
-        w.cstr(d ? d->title : std::string("Quest"));
+        w.cstr(d ? questTitle(*d) : std::string("Quest"));
     }
     send(SMSG_QUESTGIVER_QUEST_LIST, w.b);
     return true;
@@ -2269,7 +2283,7 @@ void OfflineSession::writeGossipQuests(Writer& w, const Entity& v, bool innkeepe
         w.u32(q.first);
         w.u32(q.second);
         w.u32(d ? d->level : 1);
-        w.cstr(d ? d->title : std::string("Quest"));
+        w.cstr(d ? questTitle(*d) : std::string("Quest"));
     }
 }
 
@@ -2316,7 +2330,9 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
     w.u32((uint32_t)opts.size());
     for (size_t i = 0; i < opts.size(); ++i) {
         w.u32(10000u + (uint32_t)i); w.u8(opts[i]->icon); w.u8(opts[i]->boxCoded);
-        w.cstr(opts[i]->text.empty() ? std::string("...") : opts[i]->text);
+        const std::string& text = loc(LocSurface::GossipOption, locGossipOptionId(opts[i]->menu, opts[i]->id),
+                                      LocField::Text, opts[i]->text);
+        w.cstr(text.empty() ? std::string("...") : text);
     }
     writeGossipQuests(w, v, false);
     send(SMSG_GOSSIP_MESSAGE, w.b);
@@ -2419,7 +2435,7 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
         w.u32(q.first);
         w.u32(q.second);
         w.u32(d ? d->level : 1);
-        w.cstr(d ? d->title : std::string("Quest"));
+        w.cstr(d ? questTitle(*d) : std::string("Quest"));
     }
     send(SMSG_QUESTGIVER_QUEST_LIST, w.b);
     return true;
@@ -2444,9 +2460,9 @@ void OfflineSession::sendQuestDetails(uint64_t npc, const QuestDef& q) {
     Writer w;
     w.u64(npc);
     w.u32(q.id);
-    w.cstr(q.title);
-    w.cstr(q.details);
-    w.cstr(q.objectivesText);
+    w.cstr(questTitle(q));
+    w.cstr(loc(LocSurface::Quest, q.id, LocField::Details, q.details));
+    w.cstr(loc(LocSurface::Quest, q.id, LocField::Objectives, q.objectivesText));
     w.u32(0);   // auto finish
     writeQuestItems(w, *data_, q.choiceItem.data(), q.choiceCount.data(), 6);
     writeQuestItems(w, *data_, q.rewItem.data(), q.rewCount.data(), 4);
@@ -2460,8 +2476,14 @@ void OfflineSession::sendQuestRequestItems(uint64_t npc, const QuestDef& q, bool
     Writer w;
     w.u64(npc);
     w.u32(q.id);
-    w.cstr(q.title);
-    w.cstr(!q.requestText.empty() ? q.requestText : (completable ? q.rewardText : q.objectivesText));
+    w.cstr(questTitle(q));
+    {   // request, else reward/objectives; each in the chosen language when translated
+        const std::string& request = loc(LocSurface::Quest, q.id, LocField::Request,
+                                         loc(LocSurface::Quest, q.id, LocField::Completion, q.requestText));
+        w.cstr(!request.empty() ? request
+                                 : completable ? loc(LocSurface::Quest, q.id, LocField::Reward, q.rewardText)
+                                               : loc(LocSurface::Quest, q.id, LocField::Objectives, q.objectivesText));
+    }
     w.u32(0);   // emote delay
     w.u32(0);   // emote
     w.u32(0);   // close on cancel
@@ -2478,8 +2500,10 @@ void OfflineSession::sendQuestOfferReward(uint64_t npc, const QuestDef& q) {
     Writer w;
     w.u64(npc);
     w.u32(q.id);
-    w.cstr(q.title);
-    w.cstr(!q.rewardText.empty() ? q.rewardText : std::string("Well done, $N."));
+    w.cstr(questTitle(q));
+    {   const std::string& reward = loc(LocSurface::Quest, q.id, LocField::Reward,
+                                        loc(LocSurface::Quest, q.id, LocField::Completion, q.rewardText));
+        w.cstr(!reward.empty() ? reward : std::string("Well done, $N.")); }
     w.u32(0);   // auto finish
     w.u32(0);   // emotes
     writeQuestItems(w, *data_, q.choiceItem.data(), q.choiceCount.data(), 6);
@@ -2509,17 +2533,18 @@ void OfflineSession::sendQuestQuery(uint32_t id) {
     for (int i = 0; i < 4; ++i) { w.u32(q->rewItem[(size_t)i]); w.u32(q->rewItem[(size_t)i] ? std::max<uint16_t>(1, q->rewCount[(size_t)i]) : 0); }
     for (int i = 0; i < 6; ++i) { w.u32(q->choiceItem[(size_t)i]); w.u32(q->choiceItem[(size_t)i] ? std::max<uint16_t>(1, q->choiceCount[(size_t)i]) : 0); }
     w.u32(0); w.f32(0); w.f32(0); w.u32(0);   // point of interest
-    w.cstr(q->title);
-    w.cstr(q->objectivesText);
-    w.cstr(q->details);
-    w.cstr(q->endText);
+    w.cstr(questTitle(*q));
+    w.cstr(loc(LocSurface::Quest, q->id, LocField::Objectives, q->objectivesText));
+    w.cstr(loc(LocSurface::Quest, q->id, LocField::Details, q->details));
+    w.cstr(loc(LocSurface::Quest, q->id, LocField::End, q->endText));
     for (int i = 0; i < 4; ++i) {
         w.u32(q->killEntry[(size_t)i]);
         w.u32(q->killCount[(size_t)i]);
         w.u32(q->reqItem[(size_t)i]);
         w.u32(q->reqItemCount[(size_t)i]);
     }
-    for (int i = 0; i < 4; ++i) w.cstr(q->objText[(size_t)i]);
+    for (int i = 0; i < 4; ++i)
+        w.cstr(loc(LocSurface::Quest, q->id, (LocField)((uint8_t)LocField::Objective0 + i), q->objText[(size_t)i]));
     send(SMSG_QUEST_QUERY_RESPONSE, w.b);
 }
 
@@ -2716,12 +2741,13 @@ std::string OfflineSession::companionStatus() const {
     for (const QuestLogEntry& e : world_.questLog()) {
         const QuestDef* q = data_ ? data_->quest(e.id) : nullptr;
         if (!q || !q->basics) continue;
-        out += ". " + q->title + ": ";
+        out += ". " + questTitle(*q) + ": ";
         if (e.complete) return out + "done - return to an innkeeper.";
         bool first = true;
         for (int k = 0; k < 4; ++k)
             if (q->killCount[(size_t)k]) {
-                out += (first ? "" : ", ") + q->objText[(size_t)k] + " " + std::to_string(std::min<int>(e.kills[k], q->killCount[(size_t)k])) +
+                out += (first ? "" : ", ") +
+                       loc(LocSurface::Quest, q->id, (LocField)((uint8_t)LocField::Objective0 + k), q->objText[(size_t)k]) + " " + std::to_string(std::min<int>(e.kills[k], q->killCount[(size_t)k])) +
                        "/" + std::to_string(q->killCount[(size_t)k]);
                 first = false;
             }
@@ -2731,7 +2757,7 @@ std::string OfflineSession::companionStatus() const {
     if (done >= 4) return out + ". The Basics: all done.";
     const QuestDef* next = data_ ? data_->quest(kBasicsQuest + 1 + (uint32_t)done) : nullptr;
     if (!next) return out + ".";
-    out += ". Next: " + next->title;
+    out += ". Next: " + questTitle(*next);
     out += p && p->level < next->minLevel ? " at level " + std::to_string(next->minLevel) : " from an innkeeper";
     return out + ".";
 }
@@ -2931,9 +2957,10 @@ void OfflineSession::sendCreatureQuery(uint32_t entry) {
     Writer w;
     if (!t) { w.u32(entry | 0x80000000u); send(SMSG_CREATURE_QUERY_RESPONSE, w.b); return; }
     w.u32(entry);
-    w.cstr(t->name);
+    w.cstr(loc(LocSurface::Creature, entry, LocField::Name, t->name));
     w.cstr(""); w.cstr(""); w.cstr("");
-    w.cstr(isTransmogTemplate(t) ? std::string("Transmogrifier") : t->subname);
+    w.cstr(isTransmogTemplate(t) ? std::string("Transmogrifier")
+                                  : loc(LocSurface::Creature, entry, LocField::Subname, t->subname));
     {   // type flags (parity pass: herb / mine / tameable for the client's verbs), the beast family
         uint32_t tf = 0;
         if (auto it = data_->skinning.find(entry); it != data_->skinning.end()) tf = it->second.typeFlags;
@@ -2992,7 +3019,7 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
     w.u32(entry);
     w.u32(t->cls);
     w.u32(t->subclass);
-    w.cstr(t->name);
+    w.cstr(loc(LocSurface::Item, entry, LocField::Name, t->name));
     w.cstr(""); w.cstr(""); w.cstr("");
     w.u32(t->displayId);
     w.u32(t->quality);
@@ -3027,7 +3054,7 @@ void OfflineSession::sendItemQuery(uint32_t entry) {
         w.u32((uint32_t)sp.cooldown); w.u32(sp.category); w.u32((uint32_t)sp.categoryCooldown);
     }
     w.u32(s.bonding);
-    w.cstr(t->description);
+    w.cstr(loc(LocSurface::Item, entry, LocField::Description, t->description));
     w.u32(s.pageText); w.u32(0); w.u32(0);   // page text, language, page material
     w.u32(s.startQuest);
     w.u32(s.lockId);
@@ -4414,7 +4441,8 @@ Who whoOf(const std::vector<std::string>& w, size_t from, std::string* bad) {
 
 std::string OfflineSession::creatureName(const Entity& e) const {
     const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr;
-    return t && !t->name.empty() ? t->name : std::string("your target");
+    return t && !t->name.empty() ? loc(LocSurface::Creature, e.entry, LocField::Name, t->name)
+                                  : std::string("your target");
 }
 
 std::string OfflineSession::companionLine(int i) const {
@@ -5073,7 +5101,8 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const Entity& owner = world_.sideOf(*pet);
             const CharacterProfile& pr = world_.profileOf(owner);
             if (pet->petHunter && !pr.petName.empty()) name = pr.petName;
-            else if (const CreatureTemplate* t = data_->creature(pet->entry)) name = t->name;
+            else if (const CreatureTemplate* t = data_->creature(pet->entry))
+                name = loc(LocSurface::Creature, pet->entry, LocField::Name, t->name);
         }
         Writer w;
         w.u32(number); w.cstr(name); w.u32(1);
@@ -5579,7 +5608,10 @@ void OfflineSession::handleCompanionGear(const Bytes& data, uint32_t nowMs) {
         for (int k = i; k + 1 < profile.bagCount; ++k) { profile.bag[k] = profile.bag[k + 1]; profile.bag[k].slot = (uint8_t)k; }
         if (profile.bagCount) --profile.bagCount;
     };
-    auto itemName = [&](uint32_t e) { const ItemTemplate* t = data_->item(e); return t ? t->name : std::string("that"); };
+    auto itemName = [&](uint32_t e) {
+        const ItemTemplate* t = data_->item(e);
+        return t ? loc(LocSurface::Item, e, LocField::Name, t->name) : std::string("that");
+    };
     auto whyNot = [&](int why, uint32_t e) {
         const std::string nm = itemName(e);
         sendChat(0x0A, 0, "Companions: " + who + (why == 2 ? " is too low a level for " + nm + "." :
@@ -5916,7 +5948,7 @@ void OfflineSession::handleQuery(uint16_t op, const Bytes& data, uint32_t nowMs)
                 w.u32(entry);
                 w.u32(t->type);
                 w.u32(t->displayId);
-                w.cstr(t->name);
+                w.cstr(loc(LocSurface::GameObject, entry, LocField::Name, t->name));
                 w.u8(0); w.u8(0); w.u8(0);   // name2..4
                 for (uint32_t v : t->data) w.u32(v);
             }
@@ -6123,7 +6155,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (it == data_->texts.end()) break;
                 // batch M: BroadcastText::GetText by the speaker's gender - a female creature says the female text
                 const bool femaleSpeaker = a->objType == 3 && data_->femaleCreatures.count(a->entry);
-                std::string text = (femaleSpeaker && !it->second.female.empty()) || it->second.male.empty() ? it->second.female : it->second.male;
+                const bool femaleLine = (femaleSpeaker && !it->second.female.empty()) || it->second.male.empty();
+                std::string text = loc(LocSurface::BroadcastText, e.spell,
+                                       femaleLine ? LocField::Female : LocField::Male,
+                                       femaleLine ? it->second.female : it->second.male);
                 const std::string name = creatureName(*a);
                 const Entity* tgt = e.b ? world_.entity(e.b) : nullptr;
                 const CharacterProfile& pr = world_.playerProfile();
@@ -6484,7 +6519,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 }
                 if (e.flags == 0xE5) {   // batch J: an object needs an item (SMSG_AREA_TRIGGER_MESSAGE "Requires ...")
                     const ItemTemplate* it = data_ ? data_->item((uint32_t)e.value) : nullptr;
-                    const std::string text = "Requires " + (it ? it->name : std::string("an item"));
+                    const std::string text = "Requires " + (it ? loc(LocSurface::Item, (uint32_t)e.value, LocField::Name, it->name)
+                                                                : std::string("an item"));
                     Writer w; w.u32((uint32_t)text.size() + 1); w.cstr(text); send(0x2B8, w.b);
                     break;
                 }
@@ -6904,7 +6940,10 @@ void OfflineSession::update(uint32_t nowMs) {
                 Writer w;
                 w.u32(page);
                 auto it = data_ ? data_->pageTexts.find(page) : decltype(data_->pageTexts.end())();
-                if (data_ && it != data_->pageTexts.end()) { w.cstr(it->second.first); w.u32(it->second.second); }
+                if (data_ && it != data_->pageTexts.end()) {
+                    w.cstr(loc(LocSurface::PageText, page, LocField::Text, it->second.first));
+                    w.u32(it->second.second);
+                }
                 else { w.cstr("Missing Text"); w.u32(0); }
                 send(0x05B, w.b);
                 break;

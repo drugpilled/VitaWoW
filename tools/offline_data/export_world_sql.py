@@ -26,6 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import export_offline_data as _eod  # noqa: E402
+import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts in other languages)
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
@@ -72,7 +73,11 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # TARGET_UNIT_SCRIPT_NEAR_CASTER (38) / GAMEOBJECT_ (40) / LOCATION_ (46): who a spell can be aimed at
           "spell_script_target",
           # holidays (Winter Veil, Hallow's End, Lunar Festival ...): scheduled offline from the console's clock, see build_events
-          "game_event", "game_event_creature", "game_event_gameobject", "game_event_quest", "game_event_creature_data"}
+          "game_event", "game_event_creature", "game_event_gameobject", "game_event_quest", "game_event_creature_data",
+          # offline languages (LTXT): the locales_* tables, wherever the dump has them
+          "locales_quest", "locales_creature", "locales_item", "locales_npc_text", "locales_gameobject",
+          "locales_page_text", "locales_gossip_menu_option", "locales_quest_greeting", "locales_broadcast_text",
+          "quest_greeting"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -1398,7 +1403,7 @@ def build_equipment(tables, crea_entries, guids, sec, report):
     return rows
 
 
-def build(tables, factions, map_id, report, player_faction=1, maps=None):
+def build(tables, factions, map_id, report, player_faction=1, maps=None, translations_ptbr=None):
     maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
     # Deeprun Tram is public Eastern Kingdoms transit, not an optional dungeon.
     if 0 in maps:
@@ -3067,6 +3072,28 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
         ql.u32(lid); ql.u32(it); ql.u16(int(min(100.0, ch) * 100)); ql.u16(mn); ql.u16(mx)
     sec["QLOT"] = ql.b
 
+    # ---- LTXT: quest / creature / item / NPC / object / page / gossip / greeting /
+    # broadcast texts in other languages, from the dump's locales_* tables (where
+    # present) and a ptBR translation directory; English stays the fallback, and
+    # translations for ids this pack does not carry are left out
+    localized = _ltxt.LocalizedTexts()
+    present = localized.add_locales_tables(tables)
+    if translations_ptbr:
+        localized.add_translation_dir(translations_ptbr)
+    localized.resolve_npc_texts(tables)
+    keep = {_ltxt.SURFACE_QUEST: {q["id"] for q in kept},
+            _ltxt.SURFACE_CREATURE: {c["entry"] for c in crea},
+            _ltxt.SURFACE_ITEM: {i["entry"] for i in items},
+            _ltxt.SURFACE_GAMEOBJECT: {t["entry"] for t in go_templates},
+            _ltxt.SURFACE_PAGE_TEXT: {int(num(g(r, "entry"))) for r in tables.get("page_text", [])}}
+    dropped = localized.keep_only(keep)
+    if len(localized):
+        sec["LTXT"] = localized.section_bytes()
+    report["localized"] = localized.coverage(keep)
+    if present:
+        report["localized"].append("LTXT locales tables in the dump: " + ", ".join(present))
+    if dropped:
+        report["localized"].append(f"LTXT: {dropped} translations for ids not in this pack left out")
     report["counts"] = dict(creatures=len(crea), spawns=len(spawn_rows), invisible_skipped=skipped_invisible,
                             items=len(items), loot=len(loot_tables), hostile_factions=hostile_n,
                             neutral_factions=neutral_n, vendors=len(vlist),
@@ -3074,6 +3101,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None):
                             objects=len(go_templates), object_spawns=len(go_spawns), object_pools=len(pools_used),
                             player_spells=len(spell_ids), trainers=len(trainers), spell_ranks=len(chains))
     report["counts"].update(agir_counts)
+    report["counts"]["localized_strings"] = len(localized)
     return sec
 
 
@@ -3172,6 +3200,9 @@ def main():
                                               "pack's home: its INFO spawn point)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--no-compress", action="store_true")
+    ap.add_argument("--translations-ptbr", metavar="DIR", default=None,
+                    help="directory of ptBR translation SQL (UPDATE-style, e.g. sql/translations/ptBR); "
+                         "packed into LTXT as Portuguese, English fallback")
     args = ap.parse_args()
 
     report = {"errors": [], "warn": []}
@@ -3187,7 +3218,8 @@ def main():
         print("\n".join(report["errors"]))
         return 1
     maps = [int(m) for m in str(args.map).split(",") if m.strip()]
-    sec = build(tables, load_factions(args.factions) if args.factions else {}, maps[0], report, maps=maps)
+    sec = build(tables, load_factions(args.factions) if args.factions else {}, maps[0], report, maps=maps,
+                translations_ptbr=args.translations_ptbr)
     write_pack(args.out, sec, compress=not args.no_compress)
     _, back = read_pack(args.out)
     mine = dict(report["counts"])
@@ -3198,6 +3230,8 @@ def main():
         for row in report.get("quests_out_rows", []):
             qf.write("\t".join(str(x) for x in row) + "\n")
     report.pop("quests_out_rows", None)
+    for line in report.get("localized", []):
+        print(line, flush=True)
     errs = write_report(args.out + ".report.txt", report)
     print(f"wrote {args.out} ({os.path.getsize(args.out)} bytes): " +
           ", ".join(f"{k}={v}" for k, v in report["counts"].items()) +

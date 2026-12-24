@@ -436,6 +436,11 @@ void hidGyroRead(angularRate* rate) { if (rate) memset(rate, 0, sizeof *rate); }
 // The PS button and suspending are the system's business; the game ends itself (START -> quit).
 bool aptMainLoop(void) { return true; }
 
+// The interface language (ui_style indices), told by ui::setLanguage: the IME dialog offers that
+// language's keyboard (Cyrillic, accented Latin) plus English, which credentials still need.
+static int g_imeLang = 0;
+void compatSetImeLanguage(int lang) { g_imeLang = lang; }
+
 void swkbdInit(SwkbdState* swkbd, SwkbdType type, int numButtons, int maxTextLength) {
     memset(swkbd, 0, sizeof *swkbd);
     swkbd->type = type;
@@ -462,10 +467,19 @@ SwkbdButton swkbdInputText(SwkbdState* swkbd, char* buf, size_t bufsize) {
 
     SceImeDialogParam p;
     sceImeDialogParamInit(&p);
-    p.supportedLanguages = 0;
-    p.languagesForced = SCE_FALSE;
-    p.type = SCE_IME_TYPE_BASIC_LATIN;
-    p.option = 0;
+    // Not BASIC_LATIN any more: that kept the login/character-name entry to plain ASCII whatever
+    // the interface language. DEFAULT with the chosen language (and English) forced is what lets
+    // a Russian player type a Cyrillic name and a German one an umlaut; no auto-capitalisation or
+    // assistance, these fields are credentials and names. maxTextLength counts UTF-16 characters
+    // and utf16To8 truncates at a codepoint boundary, so the byte buffer is never split mid-letter.
+    static const SceUInt64 kImeLang[6] = {SCE_IME_LANGUAGE_ENGLISH, SCE_IME_LANGUAGE_RUSSIAN,
+                                          SCE_IME_LANGUAGE_SPANISH, SCE_IME_LANGUAGE_GERMAN,
+                                          SCE_IME_LANGUAGE_FRENCH, SCE_IME_LANGUAGE_PORTUGUESE_BR};
+    p.supportedLanguages = SCE_IME_LANGUAGE_ENGLISH |
+                           kImeLang[g_imeLang >= 0 && g_imeLang < 6 ? g_imeLang : 0];
+    p.languagesForced = SCE_TRUE;
+    p.type = SCE_IME_TYPE_DEFAULT;
+    p.option = SCE_IME_OPTION_NO_AUTO_CAPITALIZATION | SCE_IME_OPTION_NO_ASSISTANCE;
     p.textBoxMode = swkbd->password_mode != SWKBD_PASSWORD_NONE ? SCE_IME_DIALOG_TEXTBOX_MODE_PASSWORD
                                                                 : SCE_IME_DIALOG_TEXTBOX_MODE_DEFAULT;
     p.title = title;

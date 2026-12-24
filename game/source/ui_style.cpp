@@ -8,6 +8,10 @@
 #include <utility>
 #include <vector>
 
+// The platform's text-entry dialog (the Vita IME behind the login screens) follows the interface
+// language: setLanguage tells it, weakly, so PC tests linking ui_style alone need no stub.
+extern "C" __attribute__((weak)) void compatSetImeLanguage(int lang);
+
 namespace ui {
 
 int g_lang = 0;   // 6.20: English by default (0), also in the main menu
@@ -56,6 +60,7 @@ void setLanguage(int lang) {
     if (lang < 0) lang = 0;
     if (lang >= kLangCount) lang = kLangCount - 1;
     g_lang = lang;
+    if (compatSetImeLanguage) compatSetImeLanguage(lang);
     if (lang == g_loadedLang) return;
     g_loadedLang = lang;
     g_tr.clear();

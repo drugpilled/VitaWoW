@@ -21,11 +21,29 @@ enum class GlueAction : uint8_t {
     None,
     EditServer, EditAccount, EditPassword, Login, Offline, Quit, ToggleProtocol, ToggleLog,   // login
     SelectGameVersion,   // login: the version picker above Changelog (GlueUi::versionChoice says which)
+    CycleLanguage,       // login: the language picker above the version picker (GlueUi::languageChoice says which)
     CancelWait, DismissMessage,                                                             // dialogs
     RealmAccept, RealmCancel,                                                               // realm list
     EnterWorld, CreateNew, DeleteCharacter, ChangeRealm, Back, Explore,                    // character list
     EditName, CreateAccept, CreateBack,                                                     // creation
 };
+
+// One entry of the login language picker. INTEGRATION SEAM for the per-language converted-data
+// selection (#197): the data layer lists the languages actually installed (converted packs in the
+// VPK / on the card, e.g. esMX data with the Spanish UI) by filling GlueModel::languages, and
+// consumes the pick as (GlueUi::languageChoice = uiLanguage for ui::setLanguage,
+// GlueUi::languageChoiceCode = code for selecting that language's converted data, including a
+// GUI update-language-only flow). Storage/selection itself lives in that layer, not here: with no
+// list supplied the picker falls back to glueBuiltinLanguageOptions() (the UI languages), so it
+// works before/without converted-language storage.
+struct GlueLanguageOption {
+    int uiLanguage = 0;      // ui_style index applied at once (0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR)
+    std::string code;        // locale code of the converted data ("enUS", "esMX", "ptBR", ...)
+    std::string name;        // the language's own name, as shown in the picker
+    bool dataInstalled = false;   // converted data for `code` is present (the data layer sets this)
+};
+// The built-in UI languages as picker options (dataInstalled left false: only the data layer knows).
+std::vector<GlueLanguageOption> glueBuiltinLanguageOptions();
 
 // What the screens show; login.cpp fills it every frame.
 struct GlueModel {
@@ -54,6 +72,15 @@ struct GlueModel {
     bool classicData = true, wrathData = false;
     bool classicSupported = true, wrathSupported = false;
     bool offlineSupported = true;   // running version's profile: offline is classic-only
+    // The language picker above the version picker: the current interface language (ui_style indices:
+    // 0 English, 1 Russian, 2 Spanish, 3 German, 4 French, 5 Portuguese) and, when the data layer
+    // supplied a list, the current converted-data locale code. login.cpp fills these and applies a
+    // pick at once (ui::setLanguage), so the login chrome re-renders in the chosen language.
+    int language = 0;
+    std::string languageCode;
+    // Installed converted languages + UI languages to offer (see GlueLanguageOption); nullptr or
+    // empty = the built-in UI languages. Owned by the caller (login.cpp / the data layer).
+    const std::vector<GlueLanguageOption>* languages = nullptr;
 };
 
 struct GlueInput {
@@ -80,6 +107,8 @@ public:
     // selections, read by login.cpp
     int realm = 0, character = 0;
     int versionChoice = 0;         // SelectGameVersion: 1 classic, 2 Wrath
+    int languageChoice = 0;        // CycleLanguage: the UI language index picked (ui::setLanguage)
+    std::string languageChoiceCode;   // CycleLanguage: its locale code (converted-data selection)
     GlueCreate create;
     float modelYaw = 0;            // radians added to the character's facing (L / R)
     // Creation starts from this race / sex with the first class it may be and a random look.
@@ -98,6 +127,8 @@ public:
     // unoccluded (a control that exists but cannot be seen or reached is the names-toggle bug).
     bool versionRectForTest(int version, int& x, int& y, int& w, int& h) const;
     bool changelogRectForTest(int& x, int& y, int& w, int& h) const;
+    // Same placement proof for the language picker: above the version picker, on both screens.
+    bool languageRectForTest(bool topScreen, int& x, int& y, int& w, int& h) const;
 
 private:
     struct Widget {
@@ -108,7 +139,7 @@ private:
         bool focusable;
     };
     enum WidgetKind : uint8_t { kButton = 0, kField, kRace, kSex, kClass, kLook, kRealmRow, kCharRow, kTab, kScrollUp,
-                                kScrollDown, kChangelogButton, kVersionButton };
+                                kScrollDown, kChangelogButton, kVersionButton, kLanguageButton };
     void addTop(int x, int y, int w, int h, GlueAction a, int arg, uint8_t kind, bool focusable = true) {
         top_.push_back({x, y, w, h, a, arg, kind, focusable});
     }
@@ -116,6 +147,7 @@ private:
         bottom_.push_back({x, y, w, h, a, arg, kind, false});
     }
     GlueAction activate(const Widget& w, const GlueModel& m);
+    GlueAction cycleLanguage(int dir, const GlueModel& m);   // the picker: dir +1/-1, wraps
     void stepLook(int row, int dir, const GlueModel& m);
     void moveFocus(int dx, int dy);
     int focusKey(const Widget& w) const { return (int)w.kind << 16 | (int)w.act << 8 | (w.arg & 0xFF); }

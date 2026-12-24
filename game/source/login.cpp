@@ -237,6 +237,15 @@ void LoginFlow::act(GlueAction a) {
                                     "Classic запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться."));
             break;
         }
+        case GlueAction::CycleLanguage:
+            // Apply at once: the login chrome re-renders in the chosen language this frame, the
+            // keyboard/IME follow it, and main.cpp persists the pick to pad.txt (takeLanguageChange).
+            language_ = ui_.languageChoice;
+            languageCode_ = ui_.languageChoiceCode;
+            languagePending_ = true;
+            ui::setLanguage(language_);
+            ui_.touched();
+            break;
         case GlueAction::DismissMessage:
             model_.message.clear();
             break;
@@ -953,6 +962,12 @@ void LoginFlow::fillModel() {
     model_.wrathSupported = gamever::profile(W3D_GAME_WRATH)->supportedInBuild;
     model_.offlineSupported = gamever::profile((uint32_t)gameVersion_) &&
                               gamever::profile((uint32_t)gameVersion_)->offlineSupported;
+    // Follow ui::g_lang again if the language changed elsewhere since the pick (Settings in-game);
+    // a ptBR pick still shows as ptBR while setLanguage clamps its table load (merge point).
+    if (language_ >= 0 && ui::g_lang != std::min(language_, ui::kLangCount - 1)) { language_ = -1; languageCode_.clear(); }
+    model_.language = language_ >= 0 ? language_ : ui::g_lang;
+    model_.languageCode = languageCode_;
+    model_.languages = languageOptions_;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;
         uint32_t size = 0;

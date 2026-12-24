@@ -1,15 +1,20 @@
-// game_ui_keyboard.cpp — the on-screen English keyboard of the touch screen (stage 5.46) and the chat destinations.
+// game_ui_keyboard.cpp — the on-screen keyboard of the touch screen (stage 5.46) and the chat destinations.
 //
 // The system keyboard applet (swkbd) freezes the game for seconds and follows the console's language; this one is drawn
-// like any other window of the touch screen: a text field, four rows of keys (digits, qwerty, asdf, shift + zxcv +
-// backspace) and a bottom row with the symbols layer, punctuation, space and OK. Shift types one capital, a double tap
-// is Caps. Numbers (money fields) get a keypad. The character stands still while it is up (B / Cancel closes it).
+// like any other window of the touch screen: a text field, four rows of keys and a bottom row with the page button,
+// punctuation, space and OK. The layout follows the interface language (keyboard_layout.hpp): Russian gets Cyrillic
+// (with Latin on the next page for commands and names), Spanish/German/French/Portuguese get their accented letters
+// on an accents page, English and anything unknown keep the original letters/symbols pages. Shift types one capital,
+// a double tap is Caps. Numbers (money fields) get a keypad. The character stands still while it is up (B / Cancel
+// closes it). Text is UTF-8 throughout: insertion, backspace and the length limit are whole-codepoint (byte limit).
 #include <stdio.h>
 #include <string.h>
 
 #include <algorithm>
+#include <vector>
 
 #include "game_ui.hpp"
+#include "keyboard_layout.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
 
@@ -17,22 +22,27 @@ using namespace ui;
 
 namespace {
 
-// last UTF-8 character off
-void popChar(std::string& s) {
-    if (s.empty()) return;
-    size_t i = s.size() - 1;
-    while (i > 0 && ((unsigned char)s[i] & 0xC0) == 0x80) --i;
-    s.erase(i);
-}
-
-// the tail of 's' that fits in w pixels
+// the tail of 's' that fits in w pixels (cut at a codepoint boundary)
 std::string tail(std::string s, int w, ui::Font f) {
     while (!s.empty() && HudList::width(s, f) > w) {
-        size_t i = 1;
-        while (i < s.size() && ((unsigned char)s[i] & 0xC0) == 0x80) ++i;
-        s.erase(0, i);
+        uint32_t cp = 0;
+        const int len = kblayout::decodeAt(s, 0, cp);
+        s.erase(0, len > 0 ? (size_t)len : 1);
     }
     return s;
+}
+
+std::vector<uint32_t> rowKeys(const char* row) {
+    std::vector<uint32_t> v;
+    const std::string s(row);
+    for (size_t i = 0; i < s.size();) {
+        uint32_t cp = 0;
+        const int len = kblayout::decodeAt(s, i, cp);
+        if (len <= 0) break;   // layouts are valid UTF-8 (the test proves it); never draw half a letter
+        v.push_back(cp);
+        i += (size_t)len;
+    }
+    return v;
 }
 
 }  // namespace
@@ -43,8 +53,8 @@ void GameUi::askText(const Input& in, const std::string& hint, const std::string
     kb_.on = true;
     kb_.numbers = numbers;
     kb_.hint = hint;
-    kb_.text = initial.substr(0, maxLen);
     kb_.maxLen = numbers ? std::min<size_t>(maxLen, 9) : maxLen;
+    kb_.text = kblayout::truncateUtf8(initial, kb_.maxLen);   // never open with half a letter showing
     kb_.done = std::move(done);
     open_ = Panel::Keyboard;
     press_ = Press();
@@ -61,15 +71,16 @@ void GameUi::closeKeyboard() {
 void GameUi::keyboardKey(w3n::GameSession& g, const Input& in, int code) {
     if (!kb_.on) return;
     dirty_ = true;
+    const kblayout::Page& page = kblayout::pageFor(g_lang, kb_.page);
     switch (code) {
-        case kKbBack: popChar(kb_.text); return;
+        case kKbBack: kblayout::popCodepoint(kb_.text); return;
         case kKbShift:
-            if (kb_.symbols) return;
+            if (page.symbols) return;
             if (kb_.caps) kb_.caps = kb_.shift = false;
             else if (kb_.shift) { kb_.caps = true; kb_.shift = false; }
             else kb_.shift = true;
             return;
-        case kKbSymbols: kb_.symbols = !kb_.symbols; kb_.shift = false; return;
+        case kKbSymbols: kb_.page = kblayout::nextPage(g_lang, kb_.page); kb_.shift = false; return;
         case kKbCancel: closeKeyboard(); return;
         case kKbOk: {
             TextDone cb = std::move(kb_.done);
@@ -80,10 +91,9 @@ void GameUi::keyboardKey(w3n::GameSession& g, const Input& in, int code) {
         }
         default: break;
     }
-    if (code < 32 || code > 126 || kb_.text.size() >= kb_.maxLen) return;
-    char c = (char)code;
-    if ((kb_.shift || kb_.caps) && !kb_.symbols && c >= 'a' && c <= 'z') c = (char)(c - 32);
-    kb_.text.push_back(c);
+    uint32_t cp = (uint32_t)code;
+    if ((kb_.shift || kb_.caps) && !page.symbols) cp = kblayout::toUpper(cp);
+    if (!kblayout::appendCodepoint(kb_.text, cp, kb_.maxLen)) return;   // byte limit: a letter fits whole or not at all
     kb_.shift = false;   // Shift is for one letter; Caps stays
 }
 
@@ -99,14 +109,13 @@ void GameUi::drawKeyboard(w3n::GameSession& g, const Input& in) {
     else list_.text(7, fy + 4, tail(kb_.text, fw - 22, Font::Normal) + "_", kText, true, Font::Normal);
     btn(2 + fw + 2, fy, 62, fh, tr("Cancel", "Отмена"), Act::KeyboardKey, kKbCancel, Style::Normal, Font::Small);
 
-    const bool up = kb_.shift || kb_.caps;
+    const kblayout::Page& page = kblayout::pageFor(g_lang, kb_.page);
+    const bool up = (kb_.shift || kb_.caps) && !page.symbols;
     auto key = [&](int x, int y, int w, int h, int code, Style st = Style::Normal) {
         std::string label;
-        if (code >= 32 && code <= 126) {
-            char c = (char)code;
-            if (up && !kb_.symbols && c >= 'a' && c <= 'z') c = (char)(c - 32);
-            label.assign(1, c);
-            if (c == ' ') label = "";
+        if (code >= 32 && code <= 0x10FFFF) {
+            label = kblayout::encode(up ? kblayout::toUpper((uint32_t)code) : (uint32_t)code);
+            if (code == ' ') label = "";
         }
         btn(x, y, w, h, label, Act::KeyboardKey, code, st, Font::Normal);
     };
@@ -122,23 +131,24 @@ void GameUi::drawKeyboard(w3n::GameSession& g, const Input& in) {
             }
         return;
     }
-    static const char* kMain[3] = {"1234567890", "qwertyuiop", "asdfghjkl'"};
-    static const char* kSym[3] = {"1234567890", "!@#$%^&*()", "-_=+[]{}:;"};
-    const char* const* rows = kb_.symbols ? kSym : kMain;
     const int top = kTop + (roomy ? 26 : 28), step = roomy ? 30 : 29, kh = roomy ? 29 : 27;
-    for (int r = 0; r < 3; ++r)
-        for (int i = 0; i < 10; ++i) key(1 + i * 32, top + r * step, 30, kh, (unsigned char)rows[r][i]);
-    // row 4: Shift, seven keys, Backspace
+    for (int r = 0; r < 3; ++r) {
+        const std::vector<uint32_t> keys = rowKeys(page.rows[r]);
+        const int x0 = 1 + (320 - (int)keys.size() * 32) / 2;   // a short accents row sits centred, full rows as before
+        for (size_t i = 0; i < keys.size(); ++i) key(x0 + (int)i * 32, top + r * step, 30, kh, (int)keys[i]);
+    }
+    // row 4: Shift, up to seven keys, Backspace
     const int y4 = top + 3 * step;
     btn(1, y4, 46, kh, "Shift", Act::KeyboardKey, kKbShift, kb_.caps ? Style::ToggleOn : kb_.shift ? Style::ToggleOn : Style::Toggle, Font::Small);
     {
-        const char* r4 = kb_.symbols ? "~|\\\"<>`" : "zxcvbnm";
-        for (int i = 0; i < 7; ++i) key(49 + i * 32, y4, 30, kh, (unsigned char)r4[i]);
+        const std::vector<uint32_t> keys = rowKeys(page.rows[3]);
+        const int x0 = 49 + (224 - (int)keys.size() * 32) / 2;
+        for (size_t i = 0; i < keys.size(); ++i) key(x0 + (int)i * 32, y4, 30, kh, (int)keys[i]);
     }
     btn(273, y4, 46, kh, "<-", Act::KeyboardKey, kKbBack, Style::Normal, Font::Normal);
-    // row 5: symbols, comma, space, period, slash, question mark, OK
+    // row 5: page (accents/Latin/symbols, labelled with where it goes), comma, space, period, slash, question mark, OK
     const int y5 = top + 4 * step;
-    btn(1, y5, 46, kh, kb_.symbols ? "abc" : "?123", Act::KeyboardKey, kKbSymbols, kb_.symbols ? Style::ToggleOn : Style::Toggle, Font::Small);
+    btn(1, y5, 46, kh, page.nextLabel, Act::KeyboardKey, kKbSymbols, kb_.page ? Style::ToggleOn : Style::Toggle, Font::Small);
     key(49, y5, 30, kh, ',');
     key(81, y5, 94, kh, ' ');
     key(177, y5, 30, kh, '.');

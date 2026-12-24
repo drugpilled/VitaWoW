@@ -2299,6 +2299,20 @@ int main() {
         perf::mark("login / network");
         g_login.worldClientMut().playCinematics = haveCine; // set before processing first-login packets
         const bool loginUi = g_login.update(down, held, glueTouching, glueTouch.px, glueTouch.py, dt);
+        {   // the login-screen language picker: already applied there, persist it to pad.txt here.
+            // INTEGRATION POINT (#197, per-language converted data): pickedCode is the locale whose
+            // converted data was chosen (and whose options list g_login.setLanguageOptions takes);
+            // the data-selection layer consumes it here — selecting that language's packs in the
+            // VPK/card, GUI update-language-only, and persisting the code — none of which is
+            // duplicated in the picker. Until it lands, the UI language alone is applied/saved.
+            int pickedLang = 0;
+            std::string pickedCode;
+            if (g_login.takeLanguageChange(pickedLang, pickedCode)) {
+                padCfg.lang = pickedLang;
+                uiWriteFileAsync(padPath, padCfg.text());
+                perf::event("language: %d %s (login picker, saved to pad.txt)", pickedLang, pickedCode.c_str());
+            }
+        }
         perf::mark("game UI");
         perf::lap(perf::kNet);
         if (g_login.quitRequested()) break;

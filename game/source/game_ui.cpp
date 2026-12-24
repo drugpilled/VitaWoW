@@ -6,6 +6,7 @@
 #include <cmath>
 #include <ctime>
 #include "game_ui.hpp"
+#include "keyboard_layout.hpp"   // kPickerLangCount (ptBR is index 5)
 #include "spellbook_filter.hpp"
 #include "ui_render.hpp"
 
@@ -1848,7 +1849,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;
-                case 100: in.cfg->lang = (in.cfg->lang + 1) % ui::kLangCount; ui::setLanguage(in.cfg->lang); break;
+                case 100: in.cfg->lang = (in.cfg->lang + 1) % std::max(ui::kLangCount, kblayout::kPickerLangCount); ui::setLanguage(in.cfg->lang); break;   // cycles ptBR too
             case 101: case 102: case 103: case 104: in.cfg->lang = arg - 100; ui::setLanguage(in.cfg->lang); break;
                 case 110: in.cfg->bigText = !in.cfg->bigText; break;
                 case 120: in.cfg->dimHud = !in.cfg->dimHud; break;

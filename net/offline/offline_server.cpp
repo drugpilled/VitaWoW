@@ -7772,7 +7772,10 @@ void OfflineSession::travelTick(uint32_t nowMs) {
     if (!p || !data_) return;
     // the player's UNIT_FLAGS (UNIT_FLAG_TAXI_FLIGHT) and mount (a flight master's, or a riding spell's)
     {
-        const uint32_t flags = world_.inFlight() ? 0x00100000u : 0u;
+        // parity audit F10: UNIT_FLAG_IN_COMBAT was never sent, so the client thought the player out
+        // of combat whenever auto-attack was off, even with a creature beating on them
+        const uint32_t flags = (world_.inFlight() ? 0x00100000u : 0u) |
+                               (world_.inCombatWith(*p) ? 0x00080000u : 0u);
         const uint32_t mount = world_.mountDisplay();
         if (flags != unitFlagsSent_ || mount != mountSent_) {
             FieldSet f;

@@ -104,6 +104,8 @@ static void usage() {
         "  --no-wmo-water        leave out the liquids of buildings (canals, fountains, dungeon pools)\n"
         "  --texts-only          only write spells.txt and factions.txt next to -o (seconds, no tiles)\n"
         "  --list-locales        print the game languages this client really has (for the GUI), one code per line\n"
+        "  --offline-texts F     copy bundled open-source offline translations F (offline_texts_<locale>.ltxtz)\n"
+        "                        to -o, for --locale; missing F warns and succeeds, wrong language fails\n"
         "  --all                 EVERYTHING in one run into the folder of -o: ui.w3dp + texts, sound/, every map of Map.dbc\n"
         "                        (map<ID>.w3dp with the tiles only) and ONE shared asset pool common.w3dp (+ common1.w3dp ...)\n"
         "                        with all textures, models, buildings, creatures, players, items, ships (each stored once)\n"
@@ -133,6 +135,7 @@ int main(int argc, char** argv) {
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
     bool updateCreaturesMode = false;
+    std::string offlineTextsSrc;
     uint32_t fromRevision = 0;   // 0 = default: one below the chosen version's revision (set after parsing)
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
     std::string auditCollFilter;
@@ -277,6 +280,7 @@ int main(int argc, char** argv) {
         else if (a == "--info") info = next();
         else if (a == "--texts-only") textsOnly = true;
         else if (a == "--list-locales") listLocales = true;
+        else if (a == "--offline-texts") offlineTextsSrc = next();
         else if (a == "--ui") uiMode = true;
         else if (a == "--sound") soundMode = true;
         else if (a == "--spell-fx") spellFxMode = true;
@@ -318,6 +322,30 @@ int main(int argc, char** argv) {
     if (!fromRevision) {
         const uint32_t rev = w3d_data_revision_for(o.gameVersion);
         fromRevision = rev ? rev - 1 : 0;
+    }
+    if (!offlineTextsSrc.empty()) {
+        // Bundled open-source offline translations: copy the picked language's payload
+        // beside the conversion. No game data needed; English has no payload.
+        namespace fs = std::filesystem;
+        if (o.locale == "enUS" || o.locale == "enGB") { std::puts("offline texts: English needs no translation payload"); return 0; }
+        std::error_code ec;
+        if (!fs::exists(offlineTextsSrc, ec)) {
+            std::printf("offline texts: %s not found beside the converter - offline quest text stays English\n", offlineTextsSrc.c_str());
+            return 0;
+        }
+        const std::string want = "offline_texts_" + o.locale + ".ltxtz";
+        if (fs::path(offlineTextsSrc).filename().string() != want) {
+            std::fprintf(stderr, "offline texts: %s is not the %s payload (%s)\n", offlineTextsSrc.c_str(), o.locale.c_str(), want.c_str());
+            return 1;
+        }
+        if (o.out.empty()) { std::fprintf(stderr, "--offline-texts needs -o\n"); return 1; }
+        fs::create_directories(fs::path(o.out).parent_path(), ec);
+        if (!fs::copy_file(offlineTextsSrc, o.out, fs::copy_options::overwrite_existing, ec)) {
+            std::fprintf(stderr, "offline texts: cannot copy to %s\n", o.out.c_str());
+            return 1;
+        }
+        std::printf("offline texts: %s translations -> %s\n", o.locale.c_str(), o.out.c_str());
+        return 0;
     }
     if (!info.empty()) return printPackInfo(info);
     if (o.grid != 9 && o.grid != 5 && o.grid != 3) { std::fputs("--grid must be 9, 5 or 3\n", stderr); return 1; }

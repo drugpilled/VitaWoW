@@ -71,7 +71,7 @@ inline bool hasBaseConversion(const std::string& out, const std::function<bool(c
 // visibility steps read the converted packs only, so they get no --locale.
 inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
                                       const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false, bool uncappedAnimations = false,
-                                      const std::string& locale = "enUS") {
+                                      const std::string& locale = "enUS", const std::string& exeDir = "") {
     using w3gui::Step;
     using w3gui::joinPath;
     std::vector<Step> v;
@@ -100,6 +100,14 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             if (pvs) v.push_back(w3gui::pvsStep(pack, name, c));
         }
     };
+    auto offlineTexts = [&](const std::string& destDir) {
+        // Bundled open-source offline translations for the picked language, copied in
+        // beside the conversion; English needs none. Missing payload warns, never fails.
+        if (locale.empty() || locale == "enUS" || locale == "enGB") return;
+        v.push_back(conv("Offline translations", "log_language_offline.txt",
+                         {"--offline-texts", joinPath(exeDir, "offline_texts_" + languageFolderName(locale) + ".ltxtz"),
+                          "-o", joinPath(destDir, "offline_texts.ltxtz")}));
+    };
     switch (pr) {
         case Preset::Test:
             v.push_back(conv("Interface and texts", "log_ui.txt", {"--ui", "-o", joinPath(out, "ui.w3dp")}));
@@ -110,6 +118,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             break;
         case Preset::All:
             v.push_back(conv("The whole game (interface, sound, every map and dungeon)", "log_all.txt", {"--all", "--vita", "-o", out}));
+            offlineTexts(out);
             if (horizonAfter) horizon(false);
             break;
         case Preset::Texts:
@@ -134,6 +143,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(conv("Text files", "log_language_texts.txt", {"--texts-only", "-o", joinPath(langDir, "texts.w3dp")}));
             v.push_back(conv("Interface and texts", "log_language_ui.txt", {"--ui", "-o", joinPath(langDir, "ui.w3dp")}));
             v.push_back(conv("Map pictures", "log_language_maps.txt", {"--ui", "--ui-maps-only", "-o", joinPath(langDir, "ui_maps.w3dp")}));
+            offlineTexts(langDir);
             break;
         }
         case Preset::Horizon:

@@ -62,6 +62,7 @@ echo Language:  %LOCALE%
 echo.
 echo Converting the whole game (this takes a while) - log: "%OUT%\log_all.txt"
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --all --vita -o "%OUT%" > "%OUT%\log_all.txt" 2>&1 || goto fail
+w3dconv.exe --locale %LOCALE% --offline-texts "%~dp0offline_texts_%LOCALE%.ltxtz" -o "%OUT%\offline_texts.ltxtz" >> "%OUT%\log_all.txt" 2>&1
 echo.
 rem Basename-aware: this converter makes CLASSIC data, so only a folder named classic
 rem is copied as-is. A folder named wrath must never be installed as the wrath folder.

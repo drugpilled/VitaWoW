@@ -40,10 +40,15 @@ How to use:
      In game, the login screen picker and Settings > Interface switch the whole game between
      converted languages (menus at once, converted texts on restart). A language you have not
      converted is menus-only and marked UI-only.
+   - Offline texts are the exception: quest/creature/item/gossip/page texts for offline play
+     come from open-source translations bundled with this converter (offline_texts_<locale>.ltxtz,
+     from the vMaNGOS world database). Picking a language copies its file in automatically -
+     Whole game, Update language only and update-texts all do - so offline play speaks your
+     language even from an English client. English fallback where a translation is missing.
    - Brazilian Portuguese: 1.12 never had an official ptBR client, so there are no official
-     Portuguese spell/zone texts to convert. Portugues still gives Portuguese menus/keyboard and
-     announces ptBR to the server; converted texts are Portuguese only from a fan-translated
-     client, otherwise English.
+     Portuguese spell/zone texts to convert. Portugues still gives Portuguese menus/keyboard,
+     offline texts from the bundled translation, and announces ptBR to the server; converted
+     spell/zone texts are Portuguese only from a fan-translated client, otherwise English.
 1. Drag your WoW 1.12.1 "Data" folder onto convert-test-vita.cmd (or double-click it and type the path).
 2. The result is in the "classic" folder next to this file.
 3. On the Vita, copy that "classic" folder itself (except log_*.txt inside it) into ux0:data/wowvita/ (VitaShell, USB or FTP). One folder per game version: a Wrath conversion goes in "wrath" beside it, and the login screen picker chooses. Data copied loose into ux0:data/wowvita/ (the old layout) still works - the game reads the version from the data itself.

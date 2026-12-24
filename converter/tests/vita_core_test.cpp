@@ -66,8 +66,8 @@ int main() {
         CHECK(std::string(w3vita::gameLocale(-1)) == "enUS" && std::string(w3vita::gameLocale(6)) == "enUS");
         // Whole game + horizon after: only the conversion step gets --locale, the pack steps do not.
         const auto all = w3vita::steps(w3vita::Preset::All, "d", "D:\\out", true, true, ex, false, false, "deDE");
-        CHECK(all.size() == 5 && localeOf(all[0]) == "deDE");
-        for (size_t i = 1; i < all.size(); ++i) CHECK(localeOf(all[i]).empty());
+        CHECK(all.size() == 6 && localeOf(all[0]) == "deDE" && localeOf(all[1]) == "deDE");
+        for (size_t i = 2; i < all.size(); ++i) CHECK(localeOf(all[i]).empty());
     }
     // Completion-message basename rule + saved-output migration. This converter makes classic
     // data only: a wrath-named output must never be blessed as the wrath folder.
@@ -121,7 +121,8 @@ int main() {
             const auto st = w3vita::steps(w3vita::Preset::Language, "C:\\wow\\Data", "D:\\out\\classic",
                                           false, false, ex, false, false, locale);
             const std::string dir = std::string("D:\\out\\classic\\lang\\") + locale + "\\";
-            CHECK(st.size() == 3);
+            CHECK(st.size() == (std::string(locale) == "enUS" ? 3u : 4u));
+            if (st.size() == 4) CHECK(hasArg(st[3], "--offline-texts") && st[3].args.back() == dir + "offline_texts.ltxtz");
             CHECK(hasArg(st[0], "--texts-only") && st[0].args.back() == dir + "texts.w3dp");
             CHECK(hasArg(st[1], "--ui") && !hasArg(st[1], "--ui-maps-only") && st[1].args.back() == dir + "ui.w3dp");
             CHECK(hasArg(st[2], "--ui") && hasArg(st[2], "--ui-maps-only") && st[2].args.back() == dir + "ui_maps.w3dp");

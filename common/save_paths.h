@@ -204,6 +204,14 @@ inline void recoverAtomicWrite(const std::string& path) {
     remove(path.c_str());   // absent, or an empty shell the interrupted write left
     rename(old.c_str(), path.c_str());
 }
+// For files whose empty form is a real saved state (every hotbar slot cleared, no quests
+// followed): an empty destination is that state, not a shell, so only an absent destination
+// recovers the stepped-aside copy. Otherwise power dying after the empty file landed but
+// before the .old was removed would resurrect what the player just cleared.
+inline void recoverAtomicWriteKeepingEmpty(const std::string& path) {
+    if (pathIsFile(path)) { remove((path + ".old").c_str()); return; }
+    recoverAtomicWrite(path);
+}
 
 // Move one legacy file into place. The destination wins when it holds anything, and the
 // legacy file is left untouched — but not silently when the two differ: that is a newer

@@ -118,6 +118,7 @@ bool CompanionKeys::save(const char* path) const {
 }
 
 bool CompanionKeys::load(const char* path) {
+    savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the keys
     clear();
     FILE* f = fopen(path, "rb");
     if (!f) return false;

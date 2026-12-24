@@ -33,7 +33,10 @@ int main() {
     CHECK(press(p, f, 0, KEY_A).cancel, "A cancels");
     CHECK(press(p, f, 0, KEY_Y).interact, "Y interacts");
 #if !defined(W3D_COMPAT)
-    CHECK(!press(p, f, 0, KEY_X).context && press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X).context, "X context on release");
+    // Triangle tap: next enemy on release (the target menu is SELECT's tap, below)
+    CHECK(!press(p, f, 0, KEY_X).cycle && press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X).cycle, "X cycles on release");
+    press(p, f, 0, KEY_SELECT);
+    CHECK(press(p, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context, "SELECT context on release");
 #endif
     {   // WoWVita: X held 2 s clears the target (and opens no menu)
         Pad px;
@@ -263,7 +266,7 @@ int main() {
         PadConfig bad;
         bad.lang = 3;
         bad.load("/tmp/w3d_pad_test2.txt");
-        CHECK(bad.lang == 0 && bad.effects == 0, "nan language/effects read as defaults");
+        CHECK(bad.lang == 3 && bad.effects == PadConfig().effects, "nan language/effects keep current values, never UB");
         if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("language 99\neffects 99\n", fp); fclose(fp); }
         PadConfig big;
         big.load("/tmp/w3d_pad_test2.txt");
@@ -558,6 +561,28 @@ int main() {
         bad.load("/tmp/w3d_language_test.txt");
         CHECK(bad.lang == 5, "out-of-range language clamps to the last");
         std::remove("/tmp/w3d_language_test.txt");
+    }
+    {   // a torn or hand-edited line must not drop the settings below it, and nan/inf are not values
+        FILE* mf = std::fopen("pad_audit_test.txt", "w");
+        std::fputs("language 3\nthis line is torn\nminizoom banana\neffects nan\nbigwindows 1\nspellranks 0\n", mf);
+        std::fclose(mf);
+        PadConfig loaded;
+        CHECK(loaded.load("pad_audit_test.txt"), "pad.txt with a torn line loads");
+        CHECK(loaded.lang == 3, "setting above the torn line kept");
+        CHECK(loaded.enlargedWindows && !loaded.spellAllRanks, "settings below the torn line kept");
+        CHECK(loaded.minimapZoom == 1.0f, "a non-number value keeps the default");
+        PadConfig def;
+        CHECK(loaded.effects == def.effects, "nan is not a value");
+        std::remove("pad_audit_test.txt");
+        // power died mid-write: only the stepped-aside copy is there, and it is the settings
+        mf = std::fopen("pad_audit_test.txt.old", "w");
+        std::fputs("language 4\nbigwindows 1\n", mf);
+        std::fclose(mf);
+        PadConfig rec;
+        CHECK(rec.load("pad_audit_test.txt") && rec.lang == 4 && rec.enlargedWindows,
+              "an interrupted atomic write recovers the previous pad.txt");
+        std::remove("pad_audit_test.txt");
+        std::remove("pad_audit_test.txt.old");
     }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

@@ -87,6 +87,13 @@ int main(int argc, char** argv) {
     questwatch::Watch r;
     r.parse(txt + "junk\n0\n123456789012\n");
     CHECK(r.ids() == f.ids(), "round trip (%zu)", r.ids().size());
+    {   // clearing for the next character must not carry a pending save into their file
+        questwatch::Watch c;
+        c.toggle(11);
+        CHECK(c.changedSinceSave(), "a toggle is unsaved");
+        c.clear();
+        CHECK(!c.changedSinceSave() && c.ids().empty(), "clear drops the pending save with the watch");
+    }
     CHECK(db.version() == 1 && !q.world, "version 1 file");
     if (argc > 2) {   // version 2: signed world coordinates in yards
         questdb::Db d2;

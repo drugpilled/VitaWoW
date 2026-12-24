@@ -1,0 +1,2 @@
+A.wchar
+B.wchar

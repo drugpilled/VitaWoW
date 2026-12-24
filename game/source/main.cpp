@@ -2012,6 +2012,7 @@ int main() {
     CompanionKeys compKeys;          // WoWVita: the rear touchpad's L2 / R2 companion hotkey sets, per character
     std::string compKeysPath;
     std::string barsPath;
+    bool barsAutofill = false;   // no bars file at world entry: fill once the spells arrive (below)
     float charYaw = 0;
     float portalHold = 0;   // seconds the portal has been closed without a new map
     HudList hud;   // top-screen game HUD (stage 5.9), rebuilt every frame while online
@@ -2385,7 +2386,8 @@ int main() {
                 migrateLegacyCharFile(barsPath, std::string(kOutDir) + "/bars_" + g_login.characterName() + ".txt");
             }
             bars.clear();
-            bars.load(barsPath.c_str());
+            barsAutofill = !bars.load(barsPath.c_str());   // a file that exists (even empty: every slot
+                                                           // cleared on purpose) is the player's layout
             compKeysPath = savepaths::versionFile("companion_keys_" + g_login.characterKey() + ".txt");   // per-version, like hotbars
             if (savepaths::runningClassic()) {
                 savepaths::migrateSaveFile(compKeysPath, savepaths::saveFile("companion_keys_" + g_login.characterKey() + ".txt"));
@@ -2827,7 +2829,11 @@ int main() {
                 applyTopMode(padCfg.topMode);
                 fsrUpdate();   // 7.27: FSR mode or the top-screen mode changed - live
             }
-            if (bars.empty() && !gs.spells.empty() && bars.autofill(gs)) uiOut.layoutChanged = true;
+            if (uiOut.layoutChanged) barsAutofill = false;   // the player bound/cleared something by hand
+            if (barsAutofill && bars.empty() && !gs.spells.empty() && bars.autofill(gs)) {
+                barsAutofill = false;
+                uiOut.layoutChanged = true;
+            }
             if (uiOut.layoutChanged && !barsPath.empty()) bars.save(barsPath.c_str());
             if (uiOut.compKeysChanged && !compKeysPath.empty()) compKeys.save(compKeysPath.c_str());
             if (uiOut.quit) break;

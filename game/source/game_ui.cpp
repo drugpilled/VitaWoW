@@ -845,6 +845,7 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
         // a fallback for each character handed the same followed quests to all of them.
         if (savepaths::runningClassic() && !savepaths::fileExists(watchFileOf(me)))
             savepaths::migrateSaveFile(watchFileOf(me), kWatchFileOld);
+        savepaths::recoverAtomicWriteKeepingEmpty(watchFileOf(me));   // power died mid-write: the stepped-aside copy is the watch (empty = none followed)
         if (readWatch(watchFileOf(me).c_str(), &text))
             watch_.parse(text);
         watchLoaded_ = true;

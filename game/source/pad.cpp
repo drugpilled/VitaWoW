@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -32,11 +33,23 @@ const char* padSetName(int set) {
 
 // ------------------------------------------------------------------ config file: "key value" lines
 bool PadConfig::load(const char* path) {
+    savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the settings
     FILE* f = fopen(path, "r");
     if (!f) return false;
-    char key[32];
-    float v;
-    while (fscanf(f, "%31s %f", key, &v) == 2) {
+    // One "key value" a line, a bad line skipped: the old fscanf loop stopped at the first
+    // line it could not read, so one hand-edited or torn line silently dropped every setting
+    // below it (and the next save sealed the loss). nan/inf are not values either: %f read
+    // them, and (int)nan is undefined.
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char key[32];
+        char* end = nullptr;
+        if (sscanf(line, "%31s", key) != 1) continue;
+        const char* num = line;
+        while (*num == ' ' || *num == '\t') ++num;
+        while (*num && *num != ' ' && *num != '\t') ++num;
+        const float v = strtof(num, &end);
+        if (end == num || !isfinite(v)) continue;
         if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
         else if (!strcmp(key, "dead") && v >= 0.02f && v <= 0.4f) stickDead = v;
         else if (!strcmp(key, "run") && v >= 0.1f && v <= 1.0f) runThreshold = v;

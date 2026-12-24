@@ -21,7 +21,7 @@ public:
     const std::vector<uint32_t>& ids() const { return ids_; }
     // 0..kMax-1: the slot (colour) of a followed quest, -1 when not followed.
     int slot(uint32_t id) const;
-    void clear() { ids_.clear(); known_.clear(); learned_ = false; }
+    void clear() { ids_.clear(); known_.clear(); learned_ = false; dirty_ = false; }   // a fresh character inherits no pending save
     // One id a line.
     std::string serialize() const;
     void parse(const std::string& text);

@@ -308,6 +308,17 @@ int main() {
         check(writeFile(r2 + "/atomic.txt", ""), "empty shell fixture");
         recoverAtomicWrite(r2 + "/atomic.txt");
         check(readFile(r2 + "/atomic.txt") == "old\n", "recovery restores stepped-aside file");
+        // Files whose empty form is a saved state (cleared hotbars, no quests followed):
+        // an empty destination wins over a stale .old; an absent one still recovers it.
+        check(writeFile(r2 + "/atomic.txt.old", "cleared-away\n"), "stale stepped-aside fixture");
+        check(writeFile(r2 + "/atomic.txt", ""), "intentionally empty fixture");
+        recoverAtomicWriteKeepingEmpty(r2 + "/atomic.txt");
+        check(readFile(r2 + "/atomic.txt").empty() && !fileExists(r2 + "/atomic.txt.old"),
+              "empty saved state is not resurrected from .old");
+        check(writeFile(r2 + "/atomic.txt.old", "kept\n"), "stepped-aside fixture again");
+        remove((r2 + "/atomic.txt").c_str());
+        recoverAtomicWriteKeepingEmpty(r2 + "/atomic.txt");
+        check(readFile(r2 + "/atomic.txt") == "kept\n", "absent file still recovers .old");
         check(!writeFileAtomic(r2 + "/classic", "x"), "atomic write refuses a folder");
 
         // Empty destination does not shadow a good legacy file.

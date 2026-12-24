@@ -616,6 +616,8 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
     save_.rosterDone[(size_t)save_.rosterCount].clear();
     ++save_.rosterCount;
     refreshCharacters();
+    save(nullptr);   // on disk at once, like a deletion: quitting or losing power on the character
+                     // screen must not un-create the character (no autosave runs out of the world)
     return CHAR_CREATE_SUCCESS;
 }
 

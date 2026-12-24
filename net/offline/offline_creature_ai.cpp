@@ -2175,7 +2175,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (nowMs >= csee.seenNextMs) { csee.seenNextMs = nowMs + 250; csee.seen = lineOfSight(e, *t); }
     const bool unseen = !csee.seen;
     if (unseen) e.aiNoMelee = true;
-    if ((!st2 || !st2->rooted) && b.combatMovement && (!inMeleeRange(e, *t) || unseen))
+    if ((!st2 || !st2->rooted) && b.combatMovement && (dist2(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t) || unseen))
         chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);   // (batch A: round walls)
     else
         e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)

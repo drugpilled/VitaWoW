@@ -1364,6 +1364,7 @@ public:
 
     // ---- queries used by the server layer / bots
     bool inMeleeRange(const Entity& a, const Entity& b) const;
+    float meleeReachOf(const Entity& a, const Entity& b) const;   // vMaNGOS GetCombatReachToTarget: max(5, combatReach + combatReach + 1.333)
     float distance(const Entity& a, const Entity& b) const;
     bool hostileTowards(const Entity& a, const Entity& b) const;
     // WoWVita: hostile, or neutral to each other (may be attacked; a neutral creature only fights back)

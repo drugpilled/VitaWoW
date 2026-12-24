@@ -6093,9 +6093,12 @@ aq:
         // Fankriss
         if (Entity* fk = goNear(15510)) {
             hit(fk, 1, 0);
-            int worms = 0; bool webbed = false;
-            for (int t = 0; t < 240 && !(worms && webbed); ++t) {
-                safe(500); worms = std::max(worms, count(15630)); webbed = webbed || !w.inst_.aq.hatchlings.empty();
+            int worms = 0, hatch = 0; bool webbed = false;
+            for (int t = 0; t < 240 && !(worms && hatch >= 6); ++t) {
+                // peak hatchlings, like worms: the raid kills them as they come, so a count at loop exit
+                // measures survival, not whether Entangle spawned them at the three webs
+                safe(500); worms = std::max(worms, count(15630)); hatch = std::max(hatch, count(15962));
+                webbed = webbed || !w.inst_.aq.hatchlings.empty();
                 if (t % 20 == 19 && fk->alive()) {   // (keep him engaged: a dead victim / evade resets his spawn timers)
                     for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (!b->alive()) w.revive(*b, 100, h.now);
                     if (std::hypot(fk->x - p->x, fk->y - p->y) > 30.0f) { w.setPosition(*p, fk->x + 6, fk->y, fk->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); }
@@ -6103,7 +6106,7 @@ aq:
                 }
             }
             CHECK(worms > 0, "Fankriss: his spawn come (%d)", worms);
-            CHECK(webbed && count(15962) >= 6, "Entangle: someone to a web, hatchlings at the three (%d)", count(15962));
+            CHECK(webbed && hatch >= 6, "Entangle: someone to a web, hatchlings at the three (%d at once)", hatch);
             hit(fk, fk->hp + 10, 1); safe(500);
         } else CHECK(false, "Fankriss");
         // Viscidus

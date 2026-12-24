@@ -2206,6 +2206,8 @@ public:
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    bool canDetectStealthForTest(const Entity& det, const Entity& tgt, bool* alert, uint32_t now) const { return canDetectStealth(det, tgt, alert, now); }
+    bool stealthHiddenForTest(Entity& det, Entity& tgt, uint32_t now) { return stealthHidden(det, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
     bool conditionMet(uint32_t id, const Entity* target, const Entity* source, int depth = 0) const;
     void runDbScript(uint8_t kind, uint32_t id, Entity* source, Entity* target, uint32_t nowMs);
@@ -2742,14 +2744,14 @@ private:
         std::vector<Holder> events;
         uint8_t phase = 0;
         uint32_t eventUpdate = 500, eventDiff = 0;
-        bool inCombat = false, evading = false, calledAssist = false;
+        bool inCombat = false, evading = false, calledAssist = false, noCallAssist = false;   // AssistDelayEvent: a joiner does not call its own
         float startX = 0, startY = 0, startZ = 0;
         uint32_t leashExtMs = 0, nextLeashCheck = 0, nextCallHelp = 0;
         uint32_t assistAtMs = 0;
         std::vector<uint64_t> assistList;
         uint64_t assistVictim = 0;
         uint32_t fleeUntilMs = 0;
-        bool seekAssist = false;
+        bool seekAssist = false, fleePause = false;   // fleePause: MoveSeekAssistanceDistract, standing at the friend
         float fleeX = 0, fleeY = 0;
         uint32_t nextIdleMove = 0;
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
@@ -2848,11 +2850,11 @@ private:
     Entity* aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2, const SpellInfo* sp);
     uint8_t aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t flags, uint8_t chance, uint32_t nowMs);
     void aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs);
-    bool canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction) const;
+    bool canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction, bool checkLos = true) const;
     bool respondsToCallForHelp(const Entity& helper) const;
     void callAssistance(Entity& e, Brain& b, uint32_t nowMs);
     void callForHelp(Entity& e, float radius, uint32_t nowMs);
-    bool fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs);
+    bool fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek = true);   // seek: DoFleeToGetAssistance, else DoFlee
     void aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs);
     void aiSay(Entity& e, int32_t textId, int chatType, Entity* target);
     bool hasAuraFrom(const Entity& e, uint32_t spell) const;

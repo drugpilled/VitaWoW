@@ -641,6 +641,9 @@ void World::recalcStats(Entity& e) {
             }
         }
     }
+    // SPELL_AURA_PREVENTS_FLEEING (92, Curse of Recklessness): Unit::SetFeared refuses, so a fear aura on a
+    // unit that cannot flee does not make it run (or stop it fighting) while the curse lasts
+    if (st.feared && hasAuraTypeRaw(e, 92)) st.feared = 0;
     // SPELL_AURA_TRANSFORM (Aura::HandleAuraTransform): the unit takes the model of the creature template the aura names
     uint32_t transformDisplay = 0;
     if (transformEntry)

@@ -1156,6 +1156,221 @@ static int parityAuditTests(const WorldData& data) {
                   "a displaced stationary NPC does not walk home or snap facing (%.1f, %.2f)", idle->x, idle->o);
         }
     }
+    {   // F11: Unit::CanDetectStealthOf / IsVisibleForOrDetect - detection range, alert band, behind, collision,
+        // world-boss level, invisibility, Hunter's Mark, MOD_DETECTED_RANGE (152, not PREVENTS_FLEEING 92)
+        printf("\n== F11 stealth and detection ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_stealth.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sneak"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_stealth.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 10; p->maxHp = 1000000; p->hp = 1000000;
+        Entity* m = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);   // Kobold Vermin
+        CHECK(m && data.spellInfo(1784), "a kobold and Stealth");
+        if (m) {
+            m->summoned = false; m->level = 10; m->maxHp = 1000000; m->hp = 1000000; m->dmgMin = m->dmgMax = 1;
+            m->o = std::atan2(p->y - m->y, p->x - m->x);   // facing the rogue
+            w.learnSpell(1784, false);
+            w.castSpell(*p, 1784, p->guid, nullptr, h.now, true, 0); h.run(100);
+            int32_t stealthAmt = -1;
+            for (int i = 0; i < w.spellState(*p).auraCount; ++i)
+                for (int k = 0; k < 3; ++k)
+                    if (w.spellState(*p).auras[i].type[k] == 16) stealthAmt = w.spellState(*p).auras[i].amount[k];
+            CHECK(w.spellState(*p).stealthed && stealthAmt == 50, "stealthed at level 10, MOD_STEALTH 50 (%d)", stealthAmt);
+            bool alert = false;
+            m->o = std::atan2(p->y - m->y, p->x - m->x);   // face the rogue again (idle ticks turn it home)
+            CHECK(!w.canDetectStealthForTest(*m, *p, &alert, h.now) && alert,
+                  "same level at 3 yd: not detected (range 0.83), but inside the 5 yd alert band");
+            m->level = 13;
+            CHECK(w.canDetectStealthForTest(*m, *p, &alert, h.now) && !alert,
+                  "three levels up at 3 yd: detected (range 0.83 + 15 x 0.83 / 5 = 3.33)");
+            m->o = std::atan2(m->y - p->y, m->x - p->x);   // back turned
+            CHECK(!w.canDetectStealthForTest(*m, *p, &alert, h.now) && !alert,
+                  "from behind the range drops by 9: neither detected nor alerted");
+            m->o = std::atan2(p->y - m->y, p->x - m->x);
+            m->x = p->x + 1.4f; m->level = 1;
+            CHECK(w.canDetectStealthForTest(*m, *p, nullptr, h.now), "inside 1.5 yd it is collision, whatever the levels");
+            m->x = p->x + 10; m->level = 63; m->rank = 3;
+            CHECK(!w.canDetectStealthForTest(*m, *p, nullptr, h.now),
+                  "a world boss counts as your level + 3, not 63: no detection at 10 yd");
+            m->rank = 0; m->x = p->x + 3; m->level = 13;
+            m->stunnedUntilMs = h.now + 5000; m->distractMs = h.now - 1;
+            CHECK(!w.canDetectStealthForTest(*m, *p, nullptr, h.now),
+                  "stunned after an old alert expired: detects nothing (the distraction stamp is not forever)");
+            m->distractMs = h.now + 5000;
+            CHECK(w.canDetectStealthForTest(*m, *p, nullptr, h.now), "but the alert distraction itself is not a stun");
+            m->stunnedUntilMs = 0; m->distractMs = 0;
+            // invisibility: no proximity detection at all, until Hunter's Mark by that creature
+            w.clearAurasForTest(*p); h.run(100);
+            const SpellInfo* invis = nullptr; const SpellInfo* mark = nullptr; const SpellInfo* detected = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                for (int k = 0; k < 3; ++k) {
+                    if (!invis && si.effect[k] == 6 && si.aura[k] == 18 && si.targetA[k] == 1) invis = &si;
+                    if (!mark && si.effect[k] == 6 && si.aura[k] == 68) mark = &si;
+                    if (!detected && si.effect[k] == 6 && si.aura[k] == 152 && si.targetA[k] == 1) detected = &si;
+                }
+            CHECK(invis && mark, "an invisibility spell (%u) and Hunter's Mark (%u) in the pack",
+                  invis ? invis->id : 0u, mark ? mark->id : 0u);
+            if (invis && mark) {
+                m->level = 60; m->x = p->x + 2; m->o = std::atan2(p->y - m->y, p->x - m->x);
+                w.castSpell(*p, invis->id, p->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(w.stealthHiddenForTest(*m, *p, h.now), "invisible at 2 yd from a level 60: still unseen, no aggro");
+                w.castSpell(*m, mark->id, p->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(!w.stealthHiddenForTest(*m, *p, h.now), "its own Hunter's Mark shows the invisible target to it");
+                w.clearAurasForTest(*p); h.run(100);
+            }
+            // aggro radius auras: 152 on the target shrinks it; 92 (Curse of Recklessness) on the creature must not
+            m->level = 10; m->x = p->x + 30;
+            const float base = w.attackDistance(*m, *p);
+            const SpellInfo* cor = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                for (int k = 0; k < 3; ++k) if (!cor && si.effect[k] == 6 && si.aura[k] == 92) cor = &si;
+            if (cor) {
+                w.castSpell(*p, cor->id, m->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(w.engineHasAuraForTest(*m, cor->id), "the prevents-fleeing curse (%u) landed", cor->id);
+                CHECK(std::fabs(w.attackDistance(*m, *p) - base) < 0.01f,
+                      "Curse of Recklessness does not widen its aggro radius (%.1f of %.1f)", w.attackDistance(*m, *p), base);
+                w.clearAurasForTest(*m); h.run(100);
+            }
+            if (detected) {
+                w.castSpell(*p, detected->id, p->guid, nullptr, h.now, true, 0); h.run(100);
+                CHECK(w.attackDistance(*m, *p) < base - 1.0f,
+                      "MOD_DETECTED_RANGE (%u) shrinks the radius it notices you at (%.1f of %.1f)",
+                      detected->id, w.attackDistance(*m, *p), base);
+                w.clearAurasForTest(*p); h.run(100);
+            } else printf("  (no self MOD_DETECTED_RANGE spell in this pack)\n");
+        }
+    }
+    {   // N2: Creature::CallAssistance / CallForHelp - 10 yd same faction after 1.5 s, passive never answers,
+        // a joiner does not chain-call its own neighbours
+        printf("\n== N2 call for help ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_help.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Puller"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_help.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;   // helpers at 6 yd must not proximity-aggro on their own
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const CreatureAIInfo* ai = data.creatureAIInfo(t.entry);
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ai && ai->callForHelp > 0 && ai->aiName == 0 && !ai->civilian && ft && (ft->flags & 1) && !(ft->flags & 0x400) &&
+                t.rank == 0 && t.minLevel <= 10 && t.maxLevel >= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a creature that calls for help and answers (%u)", entry);
+        if (entry) {
+            auto summon = [&](float dx) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            Entity* c1 = summon(2); Entity* c2 = summon(6); Entity* c3 = summon(-6); Entity* c4 = summon(13);
+            CHECK(c1 && c2 && c3 && c4, "caller, friend, passive friend and the friend's neighbour");
+            if (c1 && c2 && c3 && c4) {
+                c3->reactState = 0;   // REACT_PASSIVE
+                c1->victim = c1->target = p->guid; w.addThreat(*c1, p->guid, 5);
+                h.run(600);
+                CHECK(!c2->victim, "the friend within 10 yd waits out the 1.5 s assistance delay");
+                h.run(1600);
+                CHECK(c2->victim == p->guid, "then joins the fight");
+                CHECK(!c3->victim, "the passive one never answers");
+                h.run(3000);
+                CHECK(!c4->victim, "and the joiner does not chain-call its own neighbour 7 yd away");
+                c1->victim = c2->victim = 0; c1->threatCount = c2->threatCount = 0;
+            }
+        }
+    }
+    {   // N3: Creature::DoFlee / DoFleeToGetAssistance, CritterAI - seek a friend and call assistance on arrival,
+        // plain flee seeks nobody, Curse of Recklessness prevents fleeing and fear, critters flee a curse
+        printf("\n== N3 fleeing ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_flee.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Scarer"; ci.race = 9; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_flee.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const CreatureAIInfo* ai = data.creatureAIInfo(t.entry);
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ai && ai->callForHelp > 0 && ai->aiName == 0 && !ai->civilian && ft && (ft->flags & 1) && !(ft->flags & 0x400) &&
+                t.rank == 0 && t.minLevel <= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a creature with friends to run to (%u)", entry);
+        if (entry) {
+            auto summon = [&](float dx) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            auto fleeCmd = [&](Entity* src, bool seek) {
+                ScriptStep s; s.command = 47; s.datalong[0] = seek ? 1 : 0; s.dataFlags = 0x08;   // abort on failure
+                return w.aiCommandForTest(s, src, p, h.now);
+            };
+            Entity* f = summon(3); Entity* helper = summon(20);
+            CHECK(f && helper, "a fleer and its friend 17 yd away");
+            if (f && helper) {
+                f->victim = f->target = p->guid; w.addThreat(*f, p->guid, 5);
+                CHECK(!fleeCmd(f, true) && w.aiFleeing(f->guid, h.now) && f->target == 0,
+                      "seek-assistance flee starts and drops its target selection");
+                h.run(500);
+                CHECK(!helper->victim, "the friend does not join from 17 yd before it arrives");
+                for (int t = 0; t < 40 && helper->victim != p->guid; ++t) h.run(250);
+                CHECK(helper->victim == p->guid, "on arrival it calls assistance and the friend joins");
+                f->victim = helper->victim = 0; f->threatCount = helper->threatCount = 0;
+                h.run(3000);
+            }
+            Entity* f2 = summon(-3); Entity* bystander = summon(-20);
+            if (f2 && bystander) {
+                f2->victim = f2->target = p->guid; w.addThreat(*f2, p->guid, 5);
+                const float d0 = std::hypot(f2->x - p->x, f2->y - p->y);
+                CHECK(!fleeCmd(f2, false) && w.aiFleeing(f2->guid, h.now), "plain flee starts");
+                h.run(3000);
+                CHECK(!bystander->victim && std::hypot(f2->x - p->x, f2->y - p->y) > d0 + 3,
+                      "it runs away and seeks nobody (%.1f yd from %.1f)", std::hypot(f2->x - p->x, f2->y - p->y), d0);
+                h.run(6000);   // the timed flee ends
+                f2->level = 1; f2->x = f2->homeX = p->x - 3; f2->y = f2->homeY = p->y; f2->z = p->z;
+                f2->victim = f2->target = p->guid; w.addThreat(*f2, p->guid, 5);
+                const SpellInfo* cor = nullptr;
+                for (const SpellInfo& si : data.spellInfos)
+                    for (int k = 0; k < 3; ++k) if (!cor && si.effect[k] == 6 && si.aura[k] == 92) cor = &si;
+                CHECK(cor != nullptr, "a prevents-fleeing curse in the pack (%u)", cor ? cor->id : 0u);
+                const uint32_t corId = cor ? cor->id : 0;
+                for (int t = 0; t < 5 && !w.engineHasAuraForTest(*f2, corId); ++t) {   // Curse of Recklessness
+                    w.castSpell(*p, corId, f2->guid, nullptr, h.now, true, 0);
+                    h.run(200);
+                }
+                CHECK(w.engineHasAuraForTest(*f2, corId), "cursed with recklessness");
+                CHECK(fleeCmd(f2, true) && !w.aiFleeing(f2->guid, h.now),
+                      "PREVENTS_FLEEING: the flee command is refused, no emote, no run");
+                for (int t = 0; t < 5 && !w.engineHasAuraForTest(*f2, 5782); ++t) {   // Fear
+                    w.castSpell(*p, 5782, f2->guid, nullptr, h.now, true, 0); h.run(200);
+                }
+                CHECK(w.engineHasAuraForTest(*f2, 5782) && !w.spellState(*f2).feared,
+                      "and fear does not make it run while the curse lasts");
+                w.clearAurasForTest(*f2); h.run(200);
+                for (int t = 0; t < 5 && !w.spellState(*f2).feared; ++t) {
+                    w.castSpell(*p, 5782, f2->guid, nullptr, h.now, true, 0); h.run(200);
+                }
+                CHECK(w.spellState(*f2).feared > 0, "without the curse, fear runs it again");
+                w.clearAurasForTest(*f2);
+                f2->victim = 0; f2->threatCount = 0;
+            }
+            uint32_t critter = 0;
+            for (const CreatureTemplate& t : data.creatures)
+                if (t.creatureType == 8 && t.rank == 0) { critter = t.entry; break; }
+            Entity* crit = critter ? w.summonCreature(critter, p->x + 3, p->y + 5, p->z, 0, 600000, h.now) : nullptr;
+            CHECK(crit != nullptr, "a critter (%u)", critter);
+            if (crit) {
+                crit->level = 1; crit->faction = 14; crit->npcFlags = 0;
+                for (int t = 0; t < 5 && !w.aiFleeing(crit->guid, h.now); ++t) {   // Curse of Weakness: hostile, no direct damage
+                    w.castSpell(*p, 702, crit->guid, nullptr, h.now, true, 0);
+                    h.run(200);
+                }
+                CHECK(w.aiFleeing(crit->guid, h.now), "a critter flees a curse, not only a damaging hit");
+            }
+        }
+    }
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

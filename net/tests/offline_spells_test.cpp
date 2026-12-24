@@ -3508,6 +3508,7 @@ parity:
             CHECK(m, "a target");
             if (m && bow) {
                 pin(m, p, 20);
+                p->o = 0; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);   // facing the target, as the client would
                 int shots = 0, melee = 0;
                 h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x250 || op == 0x14A) ++shots; h.gs.handle(op, b, h.now); });
                 const int32_t hp0 = m->hp;
@@ -3564,6 +3565,54 @@ parity:
                     w.stopAutoRepeat(*p);
                     const uint32_t n1 = w.countPlayerItem(am->entry);
                     CHECK(n1 < n0 && n0 - n1 <= 4, "arrows used (%u -> %u)", n0, n1);
+                    {   // #203/#204: no Auto Shot while running (the 500 ms movement heartbeat left a window
+                        // past the 300 ms settle), none while facing away (BADFACING instead), none in melee
+                        // facing away; shooting resumes once stopped, settled and facing the target
+                        int badFacing = 0;
+                        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x146) ++badFacing; h.gs.handle(op, b, h.now); });
+                        auto pinMob = [&] { m->x = p->x + 20; m->y = p->y; m->z = p->z; m->moving = false; m->victim = 0; };
+                        pinMob();
+                        p->o = 0; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                        w.spellState(*p).nextRangedMs = 0;
+                        CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now, false, 0) == 0, "Auto Shot for the movement test");
+                        // running on the spot: the flags say moving, the position never changes, so the last
+                        // "moved" stamp ages past the settle while the heartbeat keeps the flags up
+                        h.gs.mover.update(MoveFlag::Forward, p->x, p->y, p->z, 0, h.now);
+                        w.spellState(*p).lastMovedMs = h.now > 10000 ? h.now - 10000 : 0;
+                        const int32_t hpRun = m->hp;
+                        for (int t = 0; t < 12; ++t) { pinMob(); h.run(250); }
+                        CHECK(m->hp == hpRun, "no Auto Shot while running, however old the last moved stamp (%d damage)", hpRun - m->hp);
+                        h.gs.mover.update(0, p->x, p->y, p->z, 0, h.now);   // stop
+                        w.spellState(*p).lastMovedMs = h.now;                // the settle still applies
+                        for (int t = 0; t < 1; ++t) { pinMob(); h.run(200); }
+                        CHECK(m->hp == hpRun, "no Auto Shot inside the settle after stopping");
+                        for (int t = 0; t < 16 && m->hp == hpRun; ++t) { pinMob(); h.run(250); }
+                        CHECK(m->hp < hpRun, "Auto Shot resumes once stopped and settled");
+                        // facing away: the shot is held and BADFACING is sent, as online
+                        w.spellState(*p).nextRangedMs = 0;
+                        p->o = 3.14159265f; h.gs.mover.reset(p->x, p->y, p->z, 3.14159265f, h.now);
+                        const int32_t hpAway = m->hp;
+                        const int badBefore = badFacing;
+                        for (int t = 0; t < 12; ++t) { pinMob(); h.run(250); }
+                        CHECK(m->hp == hpAway, "no Auto Shot facing away from the target (%d damage)", hpAway - m->hp);
+                        CHECK(badFacing > badBefore, "BADFACING sent for the held shot (%d)", badFacing - badBefore);
+                        w.stopAutoRepeat(*p);
+                        // melee facing away: the swing is held the same way, then lands once facing it
+                        m->x = p->x + 2; m->y = p->y; m->z = p->z; m->moving = false; m->victim = 0;
+                        CHECK(w.startAttack(*p, m->guid, h.now), "melee attack starts");
+                        p->nextSwingMs = h.now;
+                        const int32_t hpMelee = m->hp;
+                        const int badMelee = badFacing;
+                        for (int t = 0; t < 12; ++t) { m->x = p->x + 2; m->y = p->y; m->victim = 0; h.run(250); }
+                        CHECK(m->hp == hpMelee, "no melee swing facing away (%d damage)", hpMelee - m->hp);
+                        CHECK(badFacing > badMelee, "BADFACING sent for the held swing (%d)", badFacing - badMelee);
+                        p->o = 0; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                        for (int t = 0; t < 16 && m->hp == hpMelee; ++t) { m->x = p->x + 2; m->y = p->y; m->victim = 0; h.run(250); }
+                        CHECK(m->hp < hpMelee, "the swing lands once facing the target");
+                        w.stopAttack(*p, h.now);
+                        pinMob();
+                        p->o = 0; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    }
                     w.removePlayerItems(am->entry, n1);
                     for (int g = 0; g < 4 && w.loadedAmmo(*p); ++g) w.removePlayerItems(w.loadedAmmo(*p)->entry, w.countPlayerItem(w.loadedAmmo(*p)->entry));
                     CHECK(w.castSpell(*p, 75, m->guid, nullptr, h.now, false, 0) == 67, "no arrows: Out of ammo");

@@ -263,9 +263,9 @@ uint8_t fillClassSpells(const WorldData* data, uint8_t cls, std::array<uint32_t,
 
 
 // WoWVita: one creature's create block (the login packets and a spawn that comes into range share it)
-void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
+void addCreatureCreate(UpdateBuilder& u, Entity& ent) {
     if (ent.hidden) return;   // batch I: an invisible trigger - the client never sees it
-    const Entity* e = &ent;
+    Entity* e = &ent;
     FieldSet f;
     f.set(UF::OBJECT_GUID, (uint32_t)e->guid);
     f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(e->guid >> 32));
@@ -318,11 +318,12 @@ void addCreatureCreate(UpdateBuilder& u, const Entity& ent) {
             f.set(UF::UNIT_BYTES_1, (uint32_t)e->standState | ((uint32_t)e->petLoyalty << 8));
         }
     }
+    e->netO = e->o; e->netMoveState = 0;   // #204: the create block tells the client this facing
     addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
 }
 
 // A companion's create block (at login, and when one is hired later: WoWVita)
-void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr, uint32_t mountDisplay = 0) {
+void addBotCreate(UpdateBuilder& u, Entity& b, const CharacterProfile& pr, uint32_t mountDisplay = 0) {
     FieldSet f;
     f.set(UF::OBJECT_GUID, (uint32_t)b.guid);
     f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(b.guid >> 32));
@@ -346,6 +347,7 @@ void addBotCreate(UpdateBuilder& u, const Entity& b, const CharacterProfile& pr,
     for (int slot = 0; slot < 19; ++slot)
         f.set((uint16_t)(UF::PLAYER_VISIBLE_ITEM_1_0 + UF::PLAYER_VISIBLE_ITEM_STRIDE * slot), visibleItem(pr, slot));
     if (mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, mountDisplay);   // #145: hired/transferred while riding
+    b.netO = b.o; b.netMoveState = 0;   // #204: the create block tells the client this facing
     addCreate(u, b.guid, 4, kUfHighGuid, b.x, b.y, b.z, b.o, f);
 }
 
@@ -4014,11 +4016,11 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
     }
     // ---- the companions
     for (int i = 0; i < kMaxGroup; ++i)
-        if (const Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i), world_.mountDisplayOf(*b));
+        if (Entity* b = world_.bot(i)) addBotCreate(u, *b, world_.botProfile(i), world_.mountDisplayOf(*b));
     // ---- nearby creatures
     float px = p->x, py = p->y;
     for (int i = 0; i < kMaxEntities; ++i) {
-        const Entity* e = world_.byIndex(i);
+        Entity* e = world_.byIndex(i);
         if (!e || !e->used || e->objType != 3) continue;
         const float dx = e->x - px, dy = e->y - py;
         if (dx * dx + dy * dy > 150.0f * 150.0f) continue;
@@ -4135,6 +4137,7 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     }
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
     p->playerTranslating = (m.flags & MoveFlag::MaskMoving) != 0;
+    p->playerAirborne = (m.flags & ((uint32_t)MoveFlag::Jumping | (uint32_t)MoveFlag::FallingFar)) != 0;   // #203
     if (world_.useSpellEngine()) {   // Unit::HandleInterruptsOnMovement: turning (0x10); entering water (0x80) and leaving it (0x100), Player::SetInWater
         if (turned > 0.001f && turned < 6.28f) world_.removeAurasByInterrupt(*p, 0x10u);
         if (op == MoveOp::StartSwim) world_.removeAurasByInterrupt(*p, 0x80u);
@@ -4533,7 +4536,7 @@ bool OfflineSession::hireCompanion(uint8_t cls, int role, uint8_t race, int gend
     if (!world_.hireBot(slot, p, nowMs)) { say("Companions: no room in the world for another one."); return false; }
     world_.player()->money -= cost;
     sendSelfFields();
-    const Entity* b = world_.bot(slot);
+    Entity* b = world_.bot(slot);
     UpdateBuilder u;
     addBotCreate(u, *b, world_.botProfile(slot), world_.mountDisplayOf(*b));
     sendUpdateObject(u.finish());
@@ -6328,6 +6331,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 send(SMSG_ATTACKSTOP, w.b);
                 break;
             }
+            case SimEvent::AttackError: {   // #204: value is the SMSG_ATTACKSWING_* opcode (BADFACING: the client turns to the target)
+                if (a && a->self && e.value == SMSG_ATTACKSWING_BADFACING) send(SMSG_ATTACKSWING_BADFACING);
+                break;
+            }
             case SimEvent::CastStarted: {
                 if (!a) break;
                 if (e.flags & 1) {   // WoWVita step 2: a channel (after its SPELL_GO)
@@ -6747,29 +6754,40 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             send(0x0DD, w.b);
             e->netMoveState = 1;
             e->netO = e->o;
-        } else if (e->netMoveState == 1) {
-            // One packet when it stops: no more spline resets while a unit stands still.
-            Writer w;
-            w.packedGuid(e->guid);
-            w.f32(e->x); w.f32(e->y); w.f32(e->z);
-            w.u32(nowMs);
-            w.u8(1);                 // stop: the client's parser stops here
-            send(0x0DD, w.b);
-            e->netMoveState = 2;
-        } else if (e->objType == 4) {
-            // A standing companion still turns to its target (the tank keeps facing the fight).
-            float diff = e->o - e->netO;
-            while (diff > 3.14159265f) diff -= 6.2831853f;
-            while (diff < -3.14159265f) diff += 6.2831853f;
-            if (std::fabs(diff) > 0.40f) {
+        } else {
+            if (e->netMoveState == 1) {
+                // One packet when it stops: no more spline resets while a unit stands still. The client keeps
+                // the spline's last facing (netO, from the last spline sent), so the standing check below
+                // still sees a turn made since.
                 Writer w;
                 w.packedGuid(e->guid);
-                w.u32(0);            // movement flags: standing
+                w.f32(e->x); w.f32(e->y); w.f32(e->z);
                 w.u32(nowMs);
-                w.f32(e->x); w.f32(e->y); w.f32(e->z); w.f32(e->o);
-                w.u32(0);
-                send(MoveOp::SetFacing, w.b);
-                e->netO = e->o;
+                w.u8(1);                 // stop: the client's parser stops here
+                send(0x0DD, w.b);
+                e->netMoveState = 2;
+            }
+            // #204: a standing unit that turns where it stands - a creature facing its target, a caster
+            // tracking the fight, a companion - is told to the client, for every unit type. Only companions
+            // got this before, and only past 0.40 rad, so creatures fought facing wherever they had stopped.
+            // Creatures far from the player were never created on the client; their turn is not sent (it
+            // would be a burst for every idle spawn at login, and the client would drop it anyway).
+            const Entity* pl = world_.player();
+            const bool known = e->bot || e->petOwner || (pl && std::hypot(e->x - pl->x, e->y - pl->y) <= 160.0f);
+            if ((e->objType == 3 || e->objType == 4) && known) {
+                float diff = e->o - e->netO;
+                while (diff > 3.14159265f) diff -= 6.2831853f;
+                while (diff < -3.14159265f) diff += 6.2831853f;
+                if (std::fabs(diff) > 0.08f) {
+                    Writer w;
+                    w.packedGuid(e->guid);
+                    w.u32(0);            // movement flags: standing
+                    w.u32(nowMs);
+                    w.f32(e->x); w.f32(e->y); w.f32(e->z); w.f32(e->o);
+                    w.u32(0);
+                    send(MoveOp::SetFacing, w.b);
+                    e->netO = e->o;
+                }
             }
         }
     }

@@ -34,6 +34,13 @@ float dist2d(float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
+// #204: a companion standing and fighting faces what it fights (a caster at range, a hunter who backed
+// away) - movement used to be the only thing that ever turned it, so it cast and shot facing wherever
+// it had last walked.
+void faceTarget(Entity& bot, const Entity& target) {
+    if (target.guid != bot.guid) bot.o = std::atan2(target.y - bot.y, target.x - bot.x);
+}
+
 // Companion combat must not acquire enemies on another floor, even when the
 // collision callback is unavailable or the horizontal LOS shortcut applies.
 bool companionCanReach(const World& w, const Entity& bot, const Entity& target) {
@@ -596,6 +603,8 @@ void botThink(World& w, Entity& bot, uint32_t nowMs) {
             action = utilityChoose(w, bot, legal, nowMs);
     }
     executeAction(w, bot, action, nowMs);
+    if (target && !bot.moving && (bot.victim || action == TacticalAction::BasicAttack || action == TacticalAction::HighPriority))
+        faceTarget(bot, *target);   // #204
     if (action != TacticalAction::Reposition) {
         // Keep following the group when there is nothing to fight.
         if (!target && !bot.victim) followSlot(w, bot, nowMs);
@@ -1163,7 +1172,12 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
 void companionThink(World& w, Entity& bot, uint32_t nowMs) {
     if (!bot.alive()) return;
     w.companionTick(bot, nowMs);
-    if (w.companionResurrecting(bot) || w.busyCasting(bot)) { bot.moving = false; return; }
+    if (w.companionResurrecting(bot) || w.busyCasting(bot)) {
+        bot.moving = false;
+        if (const UnitSpellState* st = w.spellStateIf(bot))   // #204: track the cast's target while standing
+            if (const Entity* ct = w.entity(st->castSpell ? st->castTarget : st->channelTarget); ct && ct->alive()) faceTarget(bot, *ct);
+        return;
+    }
     const bool fight = bot.tacticalMode == 1 || bot.victim != 0;
     Entity* target = w.entity(chooseTarget(w, bot, nowMs));
     if (target && !target->alive()) target = nullptr;
@@ -1221,6 +1235,7 @@ void companionThink(World& w, Entity& bot, uint32_t nowMs) {
         const Entity* pl = w.player();
         if (pl && dist2d(bot.x, bot.y, pl->x, pl->y) > 25.0f) w.moveEntity(bot, pl->x, pl->y, nowMs, 15.0f);
     }
+    if (target && fight && !bot.moving) faceTarget(bot, *target);   // #204: standing casters / hunters face the fight
     if (target && fight) bot.target = target->guid;   // (parity pass: what it fights, for its pet)
     if (target && fight && w.companionTotems(bot, target, nowMs)) return;   // parity pass
     // batch D: healers cleanse first; crowd control of a second enemy; the others cleanse between their casts

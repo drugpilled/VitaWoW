@@ -992,11 +992,28 @@ void World::applyHeal(Entity& src, Entity& dst, int32_t amount, uint32_t spell, 
     (void)nowMs;
 }
 
+// #204: online, a swing or shot at a target more than 90 degrees off the player's facing is held and
+// answered with SMSG_ATTACKSWING_BADFACING (the client then turns to the target). The player's facing is
+// the client's, so the sim must not turn the player itself - companions and creatures face their target.
+bool World::facingOk(const Entity& e, const Entity& t) const {
+    float diff = e.o - std::atan2(t.y - e.y, t.x - e.x);
+    while (diff > 3.14159265f) diff -= 6.2831853f;
+    while (diff < -3.14159265f) diff += 6.2831853f;
+    return std::fabs(diff) <= 1.5707963f;
+}
+
+void World::noteBadFacing(Entity& e, Entity& t, uint32_t nowMs) {
+    UnitSpellState& st = spellState(e);
+    if (st.badFacingMs && nowMs - st.badFacingMs < 1000) return;   // held every tick; tell the client once a second
+    st.badFacingMs = nowMs ? nowMs : 1;
+    emit(SimEvent::AttackError, e.guid, t.guid, 0, 0x146);   // SMSG_ATTACKSWING_BADFACING
+}
+
 void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
     if (!a.alive() || !b.alive()) { a.victim = 0; return; }
     if (!inMeleeRange(a, b)) return;
     if (a.stunnedUntilMs > nowMs) return;
-    a.o = angleTo(a.x, a.y, b.x, b.y);
+    if (!a.self) a.o = angleTo(a.x, a.y, b.x, b.y);
     a.nextSwingMs = nowMs + a.attackMs;
     if (useSpellEngine() && b.self) {   // WoWVita steps 2-3: the 1.12 attack table against the player's skills and stats
         meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax), nullptr, 0, nowMs);
@@ -2248,9 +2265,14 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         else if (nowMs >= e.nextSwingMs && !(e.objType == 3 && e.aiNoMelee)) {   // (step 6: a casting / ranged creature)
             if (character) {   // WoWVita: the player's (and step 8: a companion's) swing: attack table, next-swing abilities
                 if (inMeleeRange(e, *t) && !spellState(e).castSpell && !spellState(e).channelSpell) {
-                    e.o = std::atan2(t->y - e.y, t->x - e.x);
-                    engineMeleeSwing(e, *t, nowMs);
+                    if (e.self && !facingOk(e, *t)) noteBadFacing(e, *t, nowMs);   // #204: held, as online
+                    else {
+                        if (!e.self) e.o = std::atan2(t->y - e.y, t->x - e.x);   // a companion faces its target; the player is the client's
+                        engineMeleeSwing(e, *t, nowMs);
+                    }
                 }
+            } else if (e.self && inMeleeRange(e, *t) && !facingOk(e, *t)) {
+                noteBadFacing(e, *t, nowMs);   // #204: held, as online (the no-spell-engine path too)
             } else {
                 resolveSwing(e, *t, nowMs);
             }
@@ -2258,7 +2280,8 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         // the off hand (dual wield, parity pass): its own timer, half damage, the white-swing table (+19 % miss)
         if (character && e.victim && t && t->alive()) {
             UnitSpellState& st = spellState(e);
-            if (st.offAttackMs && knows(e, 674) && inMeleeRange(e, *t) && !st.castSpell && !st.channelSpell) {
+            if (e.self && st.offAttackMs && inMeleeRange(e, *t) && !st.castSpell && !st.channelSpell && !facingOk(e, *t)) noteBadFacing(e, *t, nowMs);
+            else if (st.offAttackMs && knows(e, 674) && inMeleeRange(e, *t) && !st.castSpell && !st.channelSpell) {
                 if (!st.nextOffSwingMs || st.nextOffSwingMs + 5000 < nowMs) st.nextOffSwingMs = nowMs + st.offAttackMs / 2;
                 if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
                     st.nextOffSwingMs = nowMs + st.offAttackMs;

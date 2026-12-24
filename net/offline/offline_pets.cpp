@@ -420,7 +420,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     }
     if (useSpellEngine()) { engineTick(p, nowMs); engineCastTick(p, nowMs); }
     if (p.petHunter) { petCareTick(p, nowMs); if (!p.used) return; }   // batch E
-    if (useSpellEngine() && (spellState(p).castSpell || spellState(p).channelSpell)) { p.moving = false; return; }
+    if (useSpellEngine() && (spellState(p).castSpell || spellState(p).channelSpell)) {
+        p.moving = false;
+        const UnitSpellState& cst = spellState(p);   // #204: a caster pet tracks its cast's target
+        if (Entity* ct = entity(cst.castSpell ? cst.castTarget : cst.channelTarget); ct && ct->alive() && ct->guid != p.guid)
+            p.o = std::atan2(ct->y - p.y, ct->x - p.x);
+        return;
+    }
     const bool think = nowMs >= p.petNextThinkMs;   // (choices four times a second, the steps every tick)
     if (think) p.petNextThinkMs = nowMs + 250;
     // the target: the owner's command, or (defensive) whoever attacks the owner or the pet, or (aggressive) anything near
@@ -484,6 +490,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
         else if (!inMeleeRange(p, *t)) moveToward(p, t->x, t->y, nowMs, std::max(1.0f, p.combatReach));
         else p.moving = false;
+        if (!p.moving) p.o = std::atan2(t->y - p.y, t->x - p.x);   // #204: standing (a caster pet at range) faces its target
         return;
     }
     if (p.victim) stopAttack(p, nowMs);

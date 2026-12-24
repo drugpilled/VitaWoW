@@ -440,9 +440,10 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         if ((m.flags & MoveFlag::SplineEnabled) || (turtle && (m.flags & 0x08000000u))) {   // (6.58: Turtle may use TBC's bit)
             uint32_t sf = r.u32();
             o.pathHasFinalO = false;
-            if (sf & SPLINE_FINAL_POINT) r.skip(12);
-            else if (sf & SPLINE_FINAL_TARGET) r.skip(8);
-            else if (sf & SPLINE_FINAL_ANGLE) { o.pathFinalO = r.f32(); o.pathHasFinalO = true; }
+            Vec3f faceSpot{}; uint64_t faceTarget = 0;
+            if (sf & SPLINE_FINAL_POINT) faceSpot = readVec(r);
+            else if (sf & SPLINE_FINAL_TARGET) faceTarget = r.u64();
+            else if (sf & SPLINE_FINAL_ANGLE) { o.pathFinalO = r.f32(); o.pathHasFinalO = std::isfinite(o.pathFinalO); }
             uint32_t passed = r.u32(), dur = r.u32();
             o.pathSplineId = r.u32();   // spline id (7.20: echoed back in CMSG_MOVE_SPLINE_DONE)
             uint32_t count = r.u32();
@@ -457,6 +458,23 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
             o.path.push_back({m.x, m.y, m.z});
             for (auto& p : pts) if (finite3(p)) o.path.push_back(p);
             if (finite3(end)) o.path.push_back(end);
+            if ((sf & (SPLINE_FINAL_POINT | SPLINE_FINAL_TARGET)) && o.path.size() >= 2) {   // #204, as in parseMonsterMove
+                Vec3f at = faceSpot;
+                bool have = (sf & SPLINE_FINAL_POINT) && finite3(faceSpot);
+                if (sf & SPLINE_FINAL_TARGET) {
+                    if (const WorldObject* t = find(faceTarget); t && t->hasPos) {
+                        float q[3];
+                        t->positionAt(nowMs, q);
+                        at = {q[0], q[1], q[2]};
+                        have = finite3(at);
+                    }
+                }
+                const Vec3f& tail = o.path.back();
+                if (have && std::fabs(at.x - tail.x) + std::fabs(at.y - tail.y) > 1e-4f) {
+                    o.pathFinalO = std::atan2(at.y - tail.y, at.x - tail.x);
+                    o.pathHasFinalO = true;
+                }
+            }
             if (o.path.size() >= 2 && dur > passed) {
                 // The unit is already 'passed' ms into the spline; from its current position
                 // we only need the rest. Approximate by running the full path over the remaining time
@@ -607,10 +625,14 @@ bool ObjectTable::parseMonsterMove(Reader& r, uint32_t nowMs) {
     WorldObject& o = op ? *op : tmp;
     o.pathSplineId = splineId;
     float drawn[3] = {start.x, start.y, start.z};   // 6.83: where it was drawn a moment ago
+    float drawnYaw = o.mv.o;
     const bool hadPos = op && o.hasPos && !o.carried &&
                         (o.type == ObjType::Unit || (o.type == ObjType::Player && !o.self));
-    if (hadPos) o.positionAt(nowMs, drawn);
+    if (hadPos) o.positionAt(nowMs, drawn, &drawnYaw);
     o.mv.x = start.x; o.mv.y = start.y; o.mv.z = start.z;
+    // #204: the facing it was last drawn with becomes its standing facing. Without this a stop packet
+    // (pathActive off) fell back to the create block's orientation, however it had turned since.
+    if (hadPos) o.mv.o = drawnYaw;
     if (hadPos) {
         const float bx = drawn[0] - start.x, by = drawn[1] - start.y, bz = drawn[2] - start.z;
         const float d = std::sqrt(bx * bx + by * by + bz * bz);
@@ -620,14 +642,16 @@ bool ObjectTable::parseMonsterMove(Reader& r, uint32_t nowMs) {
     o.posMs = nowMs;
     o.hasPos = true;
     o.pathHasFinalO = false;
+    Vec3f faceSpot{}; uint64_t faceTarget = 0;
     switch (kind) {
         case 0: break;                                   // normal
-        case 1: o.pathActive = false; return true;       // stop: nothing follows
-        case 2: r.skip(12); break;                       // face a spot
-        case 3: r.skip(8); break;                        // face a target
-        case 4: o.pathFinalO = r.f32(); o.pathHasFinalO = true; break;
+        case 1: o.pathActive = false; return true;       // stop: nothing follows (mv.o keeps the spline's last facing)
+        case 2: faceSpot = readVec(r); break;            // face a spot at the end of the spline
+        case 3: faceTarget = r.u64(); break;             // face a target at the end of the spline
+        case 4: o.pathFinalO = r.f32(); o.pathHasFinalO = std::isfinite(o.pathFinalO); break;   // final angle
         default: return false;
     }
+    if (r.bad) return false;
     uint32_t flags = r.u32();
     if (turtle && (flags & 0x00400000u)) { r.u8(); r.u32(); }   // 6.58: Turtle's Animation: type, start time (WoWee readSplineBodyHead)
     uint32_t dur = r.u32();
@@ -653,6 +677,23 @@ bool ObjectTable::parseMonsterMove(Reader& r, uint32_t nowMs) {
     }
     if (r.bad) return false;
     for (auto& p : path) if (!finite3(p)) return false;
+    if (kind == 2 || kind == 3) {   // #204: the end facing is toward the spot / target, from where the spline ends
+        Vec3f at = faceSpot;
+        bool have = kind == 2 && finite3(faceSpot);
+        if (kind == 3) {
+            if (const WorldObject* t = find(faceTarget); t && t->hasPos) {
+                float q[3];
+                t->positionAt(nowMs, q);
+                at = {q[0], q[1], q[2]};
+                have = finite3(at);
+            }
+        }
+        const Vec3f& end = path.back();
+        if (have && std::fabs(at.x - end.x) + std::fabs(at.y - end.y) > 1e-4f) {
+            o.pathFinalO = std::atan2(at.y - end.y, at.x - end.x);
+            o.pathHasFinalO = true;
+        }
+    }
     o.path = std::move(path);
     o.pathSmooth = (flags & SPLINE_FLYING) != 0;
     o.pathStartMs = nowMs;

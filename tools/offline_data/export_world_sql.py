@@ -1266,7 +1266,7 @@ def build_vendors2(tables, sec, report, pack_items, vendor_entries):
             seen.add(item)
             mc = max(0, int(num(g(r, "maxcount", default=0))))
             limited += 1 if mc else 0
-            goods.append((item, max(1, int(num(g(itpl.get(item, {}), "BuyCount", default=1)))), min(65535, mc),
+            goods.append((item, max(1, int(num(g(itpl.get(item, {}), "BuyCount", "buy_count", default=1)))), min(65535, mc),
                           max(0, int(num(g(r, "incrtime", default=0)))), int(num(g(r, "itemflags", default=0))) & 0xFF,
                           max(0, int(num(g(r, "condition_id", default=0))))))
         if goods:

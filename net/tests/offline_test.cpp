@@ -801,6 +801,32 @@ int main(int argc, char** argv) {
             CHECK(m.monsterMoves <= afterMove + 2, "movement stops being sent when it stops (%u -> %u)", afterMove,
                   m.monsterMoves);
         }
+        // #204: a standing creature that turns (its sim facing changes where it stands) is sent a
+        // SetFacing, so the client model turns with it - not only companions got one before.
+        {
+            Entity* mob = nullptr;
+            for (int i = 0; i < kMaxEntities && !mob; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && !e->petOwner && m.gs.objects.find(e->guid)) mob = e;
+            }
+            CHECK(mob != nullptr, "a creature for the standing-facing test");
+            if (mob) {
+                const Entity* pl = w.player();
+                mob->dead = false; mob->hp = (int32_t)mob->maxHp; mob->victim = 0; mob->target = 0;
+                mob->x = mob->homeX = pl->x + 5.0f; mob->y = mob->homeY = pl->y; mob->z = mob->homeZ = pl->z;
+                mob->moving = false; mob->netMoveState = 2; mob->faction = pl->faction; mob->aiState = 0;
+                mob->o = mob->homeO = mob->netO + 1.2f;   // turned where it stands; the client was last told netO
+                const uint32_t facingBefore = m.playerMoves;
+                m.run(1200);
+                const WorldObject* seen = m.gs.objects.find(mob->guid);
+                float pos[3], yaw = -99;
+                if (seen) seen->positionAt(m.now, pos, &yaw);
+                CHECK(m.playerMoves > facingBefore, "a standing creature's turn is sent (%u -> %u)", facingBefore, m.playerMoves);
+                CHECK(seen && std::fabs(remainderf(yaw - mob->o, 6.2831853f)) < 0.05f,
+                      "the client creature faces the sim way (%.2f vs %.2f)", yaw, mob->o);
+                mob->dead = true; mob->respawnAtMs = m.now + 3600u * 1000u;
+            }
+        }
         remove("offline_move.w3d");
         remove("offline_move.w3d.bak");
     }

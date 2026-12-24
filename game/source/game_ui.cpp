@@ -1494,7 +1494,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::VendorCompPage: vendorPage_ = std::max(0, vendorPage_ + arg); break;
         case Act::VendorCompPay:
             if (!in.offline) break;
-            if (!confirmed_) { confirm("Repair equipped companion gear?", Act::VendorCompPay, arg); break; }
+            if (!confirmed_) { confirm(tr("Repair equipped companion gear?", "Отремонтировать снаряжение спутников?"), Act::VendorCompPay, arg); break; }
             if (arg == -1) g.companionRepair(0, true, now);
             else if (arg >= 0 && arg < (int)g.party.members.size()) g.companionRepair(g.party.members[arg].guid, true, now);
             g.companionRepairQuotes.clear();

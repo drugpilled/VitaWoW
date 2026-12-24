@@ -451,7 +451,7 @@ void GlueUi::dialogs(HudList& l, int w, int h, const GlueModel& m, bool topScree
     const char* btn = nullptr;
     GlueAction act = GlueAction::None;
     int arg = 0;
-    if (!m.message.empty()) { text = m.message; btn = tr("Okay", "Ок"); act = GlueAction::DismissMessage; }
+    if (!m.message.empty()) { text = trText(m.message); btn = tr("Okay", "Ок"); act = GlueAction::DismissMessage; }
     else if (!m.wait.empty()) { text = m.wait; if (!m.waitFixed) { btn = tr("Cancel", "Отмена"); act = GlueAction::CancelWait; } }
     else if (confirmDelete_ && m.chars && character < (int)m.chars->size()) {
         const w3n::Character& c = (*m.chars)[(size_t)character];
@@ -549,7 +549,7 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
         }
         addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, current || versionSelectable(m, v));
     }
-    button(l, 4, cy, 100, 20, "Changelog", true, focused(kChangelogButton, GlueAction::None, 0));
+    button(l, 4, cy, 100, 20, tr("Changelog", "Изменения"), true, focused(kChangelogButton, GlueAction::None, 0));
     addTop(4, cy, 100, 20, GlueAction::None, 0, kChangelogButton);
     char bn[32];
     snprintf(bn, sizeof bn, "build %d", (int)W3D_BUILD_NUM);
@@ -755,7 +755,7 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     if (m.offlineSupported) addBottom(111, 208, 98, 24, GlueAction::Offline, 0, kButton);
     button(l, 214, 208, 98, 24, tr("Quit", "Выход"), true, false);
     addBottom(214, 208, 98, 24, GlueAction::Quit, 0, kButton);
-    button(l, 8, 208, 100, 24, "Changelog", true, false);
+    button(l, 8, 208, 100, 24, tr("Changelog", "Изменения"), true, false);
     addBottom(8, 208, 100, 24, GlueAction::None, 0, kChangelogButton);
 }
 
@@ -928,7 +928,7 @@ bool GlueUi::changelogRectForTest(int& x, int& y, int& w, int& h) const {
 
 void GlueUi::changelog(HudList& l, int w, int h) {
     panel(l, 4, 4, w-8, h-8, 255);
-    l.textCentered(w/2, 12, "Changelog", kGlueGold, true, Font::Normal);
+    l.textCentered(w/2, 12, tr("Changelog", "Изменения"), kGlueGold, true, Font::Normal);
     const int top = 32, bottom = h-36, lh = HudList::lineHeight(Font::Small)+3;
     // Use the narrower canvas for both screens so the scroll range stays identical.
     const int textWidth = std::min(kHudW,kTouchW)-48;
@@ -948,5 +948,5 @@ void GlueUi::changelog(HudList& l, int w, int h) {
     const int thumb = std::max(12,(bottom-top)*(bottom-top)/std::max(content,bottom-top));
     const int offset = changelogMax_ ? (bottom-top-thumb)*changelogScroll_/changelogMax_ : 0;
     l.rect(w-17,top+offset,5,thumb,kGlueGold);
-    button(l,w/2-50,h-30,100,24,"Close",true,false,btnName(Btn::B));
+    button(l,w/2-50,h-30,100,24,tr("Close", "Закрыть"),true,false,btnName(Btn::B));
 }

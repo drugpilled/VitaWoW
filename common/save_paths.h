@@ -493,7 +493,7 @@ inline std::vector<std::string> knownSideFiles(const std::string& chosenVersion)
         "skills.txt", "locks.txt", "taxi.txt", "transports.txt", "safelocs.txt", "spells.txt",
         "spelldesc.bin", "recipes.txt", "areatriggers.txt", "emotes.txt", "sky.txt", "sound",
         "sound/cinematics.txt", "lang_enUS.txt", "lang_ruRU.txt", "lang_esES.txt",
-        "lang_deDE.txt", "lang_frFR.txt"};
+        "lang_deDE.txt", "lang_frFR.txt", "lang_ptBR.txt"};
     if (chosenVersion == "classic") files.push_back("spellidx.txt");
     return files;
 }

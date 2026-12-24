@@ -409,6 +409,20 @@ bool GameSession::weaponEnchantAura(uint32_t spell, const std::vector<TempEnchan
     if (!spell || enchants.empty()) return false;
     for (const TempEnchantView& e : enchants)
         if (e.iconSpell && spell == e.iconSpell) return true;   // the applying spell itself, sent as an aura
+    // By spell ID where the IDs are known (every rank of the four shaman imbues, plus the passive
+    // counterpart the test data names): a localised spells.txt renames these, so the name check
+    // below cannot be the only route. The converted data carries no enchant -> passive-spell link
+    // and not every passive rank's ID is known here, so an unknown ID still falls back to the
+    // English "(Passive)" suffix further down.
+    static const uint32_t kImbueSpells[] = {
+        8017, 8018, 8019, 10399, 16314, 16315, 16316,   // Rockbiter Weapon, ranks 1-7
+        8024, 8027, 8030, 16339, 16340, 16341,          // Flametongue Weapon, ranks 1-6
+        8033, 8038, 10456, 16355, 16356,                // Frostbrand Weapon, ranks 1-5
+        8232, 8235, 10486,                              // Windfury Weapon, ranks 1-3
+        10400,                                          // Rockbiter Weapon (Passive)
+    };
+    for (uint32_t id : kImbueSpells)
+        if (spell == id) return true;   // an imbue aura while a weapon enchantment is worn: the tile already shows it
     const std::string name = spellNames.name(spell);
     static const std::string kPassive = " (Passive)";
     if (name.size() <= kPassive.size() || name.compare(name.size() - kPassive.size(), kPassive.size(), kPassive) != 0)
@@ -526,8 +540,9 @@ std::vector<InvItem> GameSession::spellItemTargets(uint32_t spell) const {
     std::vector<InvItem> out;
     const SpellNames::ItemTarget* fit = spellNames.itemTarget(spell);
     if (!fit) return out;
-    const std::string nm = spellNames.name(spell);
-    const bool lock = nm == "Pick Lock", dis = nm == "Disenchant";
+    // By spell ID, not by name: spells.txt carries the conversion's language, so a ptBR conversion
+    // names these "Abrir Fechadura" / "Desencantar" and an English name check would silently miss.
+    const bool lock = spell == 1804 /* Pick Lock */, dis = spell == 13262 /* Disenchant */;
     for (const InvItem& it : inventory()) {
         if (!it.guid) continue;
         const ItemInfo* info = itemInfoIfKnown(it.entry);

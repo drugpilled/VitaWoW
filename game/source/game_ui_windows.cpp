@@ -286,11 +286,11 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
             return -1;
         };
         auto price = [](int64_t c) -> std::string {
-            if (c < 0) return "Loading...";
-            if (!c) return "Fully repaired";
+            if (c < 0) return tr("Loading...", "Загрузка...");
+            if (!c) return tr("Fully repaired", "Полностью отремонтировано");
             return std::to_string(c / 10000) + "g " + std::to_string(c / 100 % 100) + "s " + std::to_string(c % 100) + "c";
         };
-        list_.text(6, kTop + 5, "Companion repairs", kGold, true, Font::Normal);
+        list_.text(6, kTop + 5, tr("Companion repairs", "Ремонт спутников"), kGold, true, Font::Normal);
         int y = kTop + 26;
         const int per = 4;
         const int pages = std::max(1, ((int)g.party.members.size() + per - 1) / per);
@@ -301,25 +301,25 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
             list_.rect(2, y, kTouchW - 4, 24, kRow);
             list_.textFit(6, y + 5, c.name, 108, kGold, true, Font::Small);
             list_.textFit(116, y + 5, price(cost), 116, kGrey, true, Font::Small);
-            btn(kTouchW - 76, y + 2, 72, 20, "Repair", Act::VendorCompPay, (int)i, cost > 0 && cost <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
+            btn(kTouchW - 76, y + 2, 72, 20, tr("Repair", "Ремонт"), Act::VendorCompPay, (int)i, cost > 0 && cost <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
             y += 26;
         }
         const int64_t total = quote(0);
-        list_.text(6, kTabY - 46, "Total: " + price(total), kGold, true, Font::Small);
+        list_.text(6, kTabY - 46, std::string(tr("Total: ", "Итого: ")) + price(total), kGold, true, Font::Small);
         if (pages > 1) {
             btn(kTouchW - 92, kTabY - 48, 26, 19, "<", Act::VendorCompPage, -1, vendorPage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
             list_.text(kTouchW - 62, kTabY - 44, std::to_string(vendorPage_ + 1) + "/" + std::to_string(pages), kGrey, false, Font::Small);
             btn(kTouchW - 28, kTabY - 48, 26, 19, ">", Act::VendorCompPage, 1, vendorPage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
         }
-        btn(2, kTabY - 24, 60, 22, "Back", Act::VendorCompRepair, 0, Style::Normal, Font::Small);
-        btn(66, kTabY - 24, kTouchW - 68, 22, "Repair All Companions", Act::VendorCompPay, -1, total > 0 && total <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
+        btn(2, kTabY - 24, 60, 22, tr("Back", "Назад"), Act::VendorCompRepair, 0, Style::Normal, Font::Small);
+        btn(66, kTabY - 24, kTouchW - 68, 22, tr("Repair All Companions", "Ремонт всех спутников"), Act::VendorCompPay, -1, total > 0 && total <= g.money() ? Style::Primary : Style::Disabled, Font::Small);
         return;
     }
     const char* modes[3] = {tr("Buy", "Купить"), tr("Sell", "Продать"), tr("Buyback", "Выкуп")};
     for (int m = 0; m < 3; ++m) btn(2 + m * 66, kTop + 2, 64, 19, modes[m], Act::VendorMode, m, vendorMode_ == m ? Style::ToggleOn : Style::Toggle, Font::Small);
     if (v.canRepair && in.offline) {
-        btn(202, kTop + 2, 60, 19, "Repair", Act::VendorRepair, 0, Style::Normal, Font::Small);
-        btn(2, kTop + 24, kTouchW - 4, 19, "Repair Companions", Act::VendorCompRepair, 1, Style::Normal, Font::Small);
+        btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small);
+        btn(2, kTop + 24, kTouchW - 4, 19, tr("Repair Companions", "Ремонт спутников"), Act::VendorCompRepair, 1, Style::Normal, Font::Small);
     } else if (v.canRepair) btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::VendorClose, 0, Style::Normal, Font::Small);
     const int rows = in.offline && v.canRepair ? 4 : 5, top = kTop + (in.offline && v.canRepair ? 46 : 24), rowH = 25, by = kTabY - 24;
@@ -469,7 +469,7 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.entry ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
         const auto setLines = g.itemSetTooltip(*info);
         lines.insert(lines.begin() + 1, setLines.begin(), setLines.end());
-        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom - You cannot take this item.");
+        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, tr("Heirloom - You cannot take this item.", "Наследие — этот предмет взять нельзя."));
         int y = kTop + 10, skipped = 0;
         bool more = false;
         for (size_t i = 0; i < lines.size(); ++i) {
@@ -480,7 +480,7 @@ void GameUi::drawItemInfo(w3n::GameSession& g) {
                        : l[0] == '"' ? kYellow : l.rfind("Sell", 0) == 0 || l.rfind("No sell", 0) == 0 ? kGrey
                        : l.rfind("Requires", 0) == 0 && g.selfObject() && info->requiredLevel > g.selfObject()->level() ? kRed : kText;
             Font f = i == 0 ? Font::Normal : Font::Small;
-            for (const std::string& w : HudList::wrap(l, kTouchW - 64, f)) {
+            for (const std::string& w : HudList::wrap(i ? trText(l) : l, kTouchW - 64, f)) {
                 if (skipped++ < itemTipScroll_) continue;
                 if (y + HudList::lineHeight(f) > kTabY - 30) { more = true; break; }
                 list_.text(50, y, w, c, true, f);
@@ -508,7 +508,7 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
         std::vector<std::string> lines = w3n::itemTooltip(*info, infoItem_.entry ? &infoItem_ : nullptr, g.spellNames, &g.spellDesc);
         const auto setLines = g.itemSetTooltip(*info);
         lines.insert(lines.begin() + 1, setLines.begin(), setLines.end());
-        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, "Heirloom - You cannot take this item.");
+        if (infoItem_.companionHeirloom) lines.insert(lines.begin() + 1, tr("Heirloom - You cannot take this item.", "Наследие — этот предмет взять нельзя."));
         for (size_t i = 0; i < lines.size(); ++i) {
             const std::string& l = lines[i];
             if (l.empty()) continue;
@@ -518,7 +518,7 @@ void GameUi::drawItemCard(w3n::GameSession& g) {
                              : l[0] == '"' ? kYellow : l.rfind("Sell", 0) == 0 || l.rfind("No sell", 0) == 0 ? kGrey
                              : l.rfind("Requires", 0) == 0 && g.selfObject() && info->requiredLevel > g.selfObject()->level() ? kRed : kText;
             const Font f = i == 0 ? Font::Normal : Font::Small;
-            for (const std::string& w : HudList::wrap(l, textW, f)) rows.push_back({w, c, f});
+            for (const std::string& w : HudList::wrap(i ? trText(l) : l, textW, f)) rows.push_back({w, c, f});
         }
     }
     int h = 12;
@@ -573,10 +573,11 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
             l1 = tr("Passive", "Пассивное");
         }
         if (const w3n::SpellNames::Cost* c = g.spellNames.cost(facts)) {   // WoWVita: "25 Mana" first, as the original's tooltip
-            static const char* kPw[5] = {"Mana", "Rage", "Focus", "Energy", "Happiness"};
+            static const char* kPwEn[5] = {"Mana", "Rage", "Focus", "Energy", "Happiness"};
+            static const char* kPwRu[5] = {"Мана", "Ярость", "Концентрация", "Энергия", "Счастье"};
             uint32_t amt = c->amount;   // (ManaCostPerlevel: 0 for nearly every 1.12 spell - left out)
             if (c->power == 1) amt /= 10;
-            snprintf(f, sizeof f, "%u %s", (unsigned)amt, kPw[c->power]);
+            snprintf(f, sizeof f, "%u %s", (unsigned)amt, tr(kPwEn[c->power], kPwRu[c->power]));
             l1 = std::string(f) + (l1.empty() ? "" : "   ") + l1;
         }
         if (const w3n::SpellNames::Range* r = g.spellNames.range(facts))
@@ -859,7 +860,7 @@ void GameUi::drawTaxi(w3n::GameSession& g, const Input& in) {
         rows.push_back({n, tn ? tn->name : std::string(tr("Node ", "Точка ")) + std::to_string(n), g.taxiCost(n)});
     }
     if (!dbg) std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.name < b.name; });
-    list_.textFit(4, kTop + 4, dbg ? std::string("Teleport to:") : std::string(tr("From: ", "Отсюда: ")) + (here ? here->name : std::to_string(t.current)), kTouchW - 60, kGold, true, Font::Normal);
+    list_.textFit(4, kTop + 4, dbg ? std::string(tr("Teleport to:", "Телепорт:")) : std::string(tr("From: ", "Отсюда: ")) + (here ? here->name : std::to_string(t.current)), kTouchW - 60, kGold, true, Font::Normal);
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::TaxiClose, 0, Style::Normal, Font::Small);
     const int per = 5, top = kTop + 24, rowH = 25, by = kTabY - 24;
     int pages = std::max(1, ((int)rows.size() + per - 1) / per);
@@ -877,7 +878,7 @@ void GameUi::drawTaxi(w3n::GameSession& g, const Input& in) {
         list_.textFit(8, y + 4, row.name, kTouchW - 24 - pw, row.cost > g.money() ? kGrey : kText, false, Font::Normal);
         region(2, y, kTouchW - 4, rowH - 2, Act::TaxiPick, (int)row.id);
     }
-    if (taxiSel_ > 0) btn(2, by, 100, 22, dbg ? "Teleport" : tr("Fly", "Лететь"), Act::TaxiFly, 0, Style::Primary, Font::Small);
+    if (taxiSel_ > 0) btn(2, by, 100, 22, dbg ? tr("Teleport", "Телепорт") : tr("Fly", "Лететь"), Act::TaxiFly, 0, Style::Primary, Font::Small);
     else list_.text(6, by + 6, tr("tap a destination", "выберите пункт назначения"), kGrey);
     pager(by, page_, pages);
 }

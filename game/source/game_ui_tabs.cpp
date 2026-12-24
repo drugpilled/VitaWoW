@@ -87,12 +87,15 @@ const char* slotShortName(int s) {
                                  "Ring", "Ring", "Schmuck", "Schmuck", "Rücken", "Haupthand", "Nebenhand", "Distanz", "Wappenrock"};
     static const char* fr[19] = {"Tête", "Cou", "Épaule", "Chemise", "Torse", "Taille", "Jambes", "Pieds", "Poignet", "Mains",
                                  "Anneau", "Anneau", "Bijou", "Bijou", "Dos", "Main droite", "Main gauche", "Distance", "Tabard"};
+    static const char* pt[19] = {"Cabeça", "Pescoço", "Ombro", "Camisa", "Peito", "Cintura", "Pernas", "Pés", "Pulso", "Mãos",
+                                 "Anel", "Anel", "Berloque", "Berloque", "Costas", "Mão dir.", "Mão esq.", "Distância", "Tabardo"};
     if (s < 0 || s >= 19) return s >= 19 && s < 23 ? tr("Bag", "Сумка") : "";
     // 7.15: the slot short names have their own table: "Back" / "Off" are also buttons and toggles in tr().
     if (g_lang == 1) return ru[s];
     if (g_lang == 2) return es[s];
     if (g_lang == 3) return de[s];
     if (g_lang == 4) return fr[s];
+    if (g_lang == 5) return pt[s];
     return en[s];
 }
 
@@ -1664,7 +1667,8 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             if (in.offline) {
                 for (int role = 0; role < 4; ++role) {
                     const char* roles[] = {"Tank", "Heal", "Melee", "Ranged"};
-                    btn(x, by, 58, 22, roles[role], Act::CompSetRole, role, Style::Normal, Font::Small); x += 60;
+                    const char* rolesRu[] = {"Танк", "Лекарь", "Ближн.", "Дальн."};
+                    btn(x, by, 58, 22, tr(roles[role], rolesRu[role]), Act::CompSetRole, role, Style::Normal, Font::Small); x += 60;
                 }
             } else {
             btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 56;
@@ -1881,7 +1885,7 @@ void GameUi::drawSettings(const Input& in) {
     } else if (subSettings_ == 2) {
         y -= 4;   // 8 rows (6.34b: the horizon); WoWVita: 19px rows so the last (Companions / names) clears the pinned Navigation button
         label(tr("Language", "Язык"));
-        opt(120, 150, ui::languageName(c.lang), true, 100);   // 7.15: tap to cycle English / Русский / Español / Deutsch / Français
+        opt(120, 150, ui::languageName(c.lang), true, 100);   // 7.15: tap to cycle English / Русский / Español / Deutsch / Français / Português (BR)
         y += 19;
         label(tr("Text size", "Размер текста"));
         opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 110);
@@ -2276,7 +2280,9 @@ const CompCmd kCompHold[4] = {{"Pause", "Пауза", 8}, {"Unpause", "Снят�
 const char* const kCompClassShort[9] = {"War", "Pal", "Hunt", "Rogue", "Priest", "Sham", "Mage", "Lock", "Druid"};
 const char* const kCompRoleLabel[4] = {"Tank", "Healer", "Melee", "Ranged"};
 const char* const kCompFilterLabel[5] = {"All", "Tank", "Healer", "Melee", "Ranged"};
+const char* const kCompFilterLabelRu[5] = {"Все", "Танк", "Лекарь", "Ближн.", "Дальн."};
 const char* const kCompMarkShort[8] = {"Star", "Circ", "Diam", "Tri", "Moon", "Sq", "X", "Skull"};
+const char* const kCompMarkShortRu[8] = {"Звезда", "Круг", "Ромб", "Треуг.", "Луна", "Квадр.", "Крест", "Череп"};
 }  // namespace
 
 // WoWVita: each class's specs as Microbot names them (its talents page; paladin might / magic from its .z page)
@@ -2320,7 +2326,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         {
             const int w = (kTouchW - x0 - 2) / 5;
             for (int i = 0; i < 5; ++i)
-                btn(x0 + i * w, y, w - 2, 22, kCompFilterLabel[i], Act::CompFilter, i,
+                btn(x0 + i * w, y, w - 2, 22, tr(kCompFilterLabel[i], kCompFilterLabelRu[i]), Act::CompFilter, i,
                     compFilter_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
             y += 25;
         }
@@ -2353,10 +2359,10 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         } else {
             const int w = (kTouchW - x0 - 2) / 8;
             label(tr("Focus", "Фокус"));
-            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, kCompMarkShort[i], Act::CompMark, i, i == 7 ? Style::Primary : Style::Normal, Font::Small);
+            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, tr(kCompMarkShort[i], kCompMarkShortRu[i]), Act::CompMark, i, i == 7 ? Style::Primary : Style::Normal, Font::Small);
             y += 25;
             label(tr("CC", "Контр."));
-            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, kCompMarkShort[i], Act::CompMark, 8 + i, i == 4 ? Style::Primary : Style::Normal, Font::Small);
+            for (int i = 0; i < 8; ++i) btn(x0 + i * w, y, w - 1, 22, tr(kCompMarkShort[i], kCompMarkShortRu[i]), Act::CompMark, 8 + i, i == 4 ? Style::Primary : Style::Normal, Font::Small);
             y += 25;
             label(tr("Clear", "Сброс"));
             btn(x0, y, 86, 22, tr("Focus", "Фокус"), Act::Companion, 16, Style::Normal, Font::Small);
@@ -2524,7 +2530,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
 
         // AVAILABLE - <slot>
         std::string head = tr("AVAILABLE", "ДОСТУПНО");
-        if (sel >= 0) head += std::string(" - ") + w3n::equipSlotName((uint8_t)sel);
+        if (sel >= 0) head += std::string(" - ") + trText(w3n::equipSlotName((uint8_t)sel));
         list_.textFit(158, top + 2, head, 156, kGrey, true, Font::Small);
         if (sel < 0) list_.text(158, top + 16, tr("Tap a slot.", "Выберите слот."), kGrey, true, Font::Small);
         else if (cands.empty()) list_.text(158, top + 16, tr("Nothing to wear here.", "Нечего надеть."), kGrey, true, Font::Small);
@@ -2640,7 +2646,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         const w3n::ItemInfo* ii = g.itemInfo(pick->entry);
         list_.textFit(158, top + 14, g.itemName(pick->entry), 156, qualityColor(ii ? ii->quality : 1), true, Font::Small);
         if (ii) {
-            list_.textFit(158, top + 24, std::string(w3n::inventoryTypeName(ii->inventoryType)) + (ii->cls == 4 ? std::string("  ") + w3n::itemSubclassName(ii->cls, ii->subclass) : std::string()), 156, kGrey, true, Font::Small);
+            list_.textFit(158, top + 24, trText(w3n::inventoryTypeName(ii->inventoryType)) + (ii->cls == 4 ? std::string("  ") + trText(w3n::itemSubclassName(ii->cls, ii->subclass)) : std::string()), 156, kGrey, true, Font::Small);
             list_.textFit(158, top + 34, statLine(ii), 156, kText, true, Font::Small);
             if (ii->requiredLevel) list_.text(158, top + 44, std::string(tr("Requires level ", "Требуется уровень ")) + std::to_string(ii->requiredLevel), kGrey, true, Font::Small);
             if (ii->equippable()) {

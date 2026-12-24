@@ -2039,6 +2039,25 @@ bool loadWorldData(const char* path, WorldData& out, std::string& err) {
     return loadWorldDataBuffer(buf.data(), buf.size(), out, err);
 }
 
+size_t loadLocalizedTextsFile(const char* path, WorldData& w) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
+    const long len = ftell(f);
+    if (len <= 0 || (unsigned long)len > (16u << 20)) { fclose(f); return 0; }
+    Bytes buf((size_t)len);
+    rewind(f);
+    const size_t got = fread(buf.data(), 1, buf.size(), f);
+    fclose(f);
+    if (got != buf.size()) return 0;
+    Bytes raw;
+    if (!zlibInflate(buf.data(), buf.size(), raw, 0, 32u << 20)) return 0;
+    const size_t before = w.locTextCount();
+    Bin b{raw.data(), raw.size()};
+    readLocalizedTexts(b, w);
+    return w.locTextCount() >= before ? w.locTextCount() - before : w.locTextCount();
+}
+
 // ---------------------------------------------------------------- built-in sample
 //
 // Northshire Abbey. Numbers are hand-authored to be readable and to give one complete fight,

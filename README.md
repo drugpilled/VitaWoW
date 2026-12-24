@@ -51,7 +51,10 @@ The first time you visit a place, the game compiles shaders and caches them in `
 Supported languages: English, German (deDE), French (frFR), Spanish (esES), Russian (ruRU) and
 Brazilian Portuguese (ptBR). The whole game follows the language: converted spell/zone/item texts,
 map pictures, the interface, the keyboard, and the language the game tells the server (so online
-quest and NPC texts can answer in it; offline quest texts are not translated yet).
+quest and NPC texts can answer in it). Offline quest, creature, item, gossip and page texts
+come from open-source translations bundled with the converter (the vMaNGOS world database
+locales and its ptBR translation set), copied in automatically for the language you pick -
+so offline play speaks your language even from an English client.
 
 **You need that language's client files.** The texts come from your own WoW 1.12.1 client, so
 converting in German needs a German (deDE) client, French needs frFR, and so on. Picking Deutsch
@@ -84,8 +87,9 @@ picked for the menus only — it is marked UI-only.
 
 **Brazilian Portuguese is the special case:** 1.12 never had an official ptBR client, so there are
 no official Portuguese spell/zone texts to convert. Picking Português still gives you Portuguese
-menus and keyboard, and the game announces ptBR to the server so servers with Portuguese texts can
-answer in Portuguese; converted texts are Portuguese only if your client files are (a
+menus and keyboard, offline quest/item/creature texts from the bundled open-source translation,
+and the game announces ptBR to the server so servers with Portuguese texts can answer in
+Portuguese; converted spell/zone texts are Portuguese only if your client files are (a
 fan-translated client), otherwise they stay English.
 
 ## Game versions: classic and Wrath side by side

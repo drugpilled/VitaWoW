@@ -529,7 +529,7 @@ inline const std::vector<std::string>& languageDependentFiles() {
         "spells.txt", "spelldesc.bin", "factions.txt", "talents.txt", "skills.txt",
         "recipes.txt", "taxi.txt", "locks.txt", "spellidx.txt", "areatriggers.txt",
         "emotes.txt", "transports.txt", "safelocs.txt", "glue.txt", "sky.txt", "globalstrings.txt",
-        "ui.w3dp", "ui_maps.w3dp"};
+        "ui.w3dp", "ui_maps.w3dp", "offline_texts.ltxtz"};
     return v;
 }
 inline bool isLanguageDependent(const std::string& name) {

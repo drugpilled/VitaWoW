@@ -1655,3 +1655,4 @@ your target	dein Ziel
 {B} last  {A} assist  {Y} attack  {X} next	{B} zuletzt  {A} unterstützen  {Y} angreifen  {X} nächster
 {B} yourself  {A} assist  {X} next	{B} du selbst  {A} unterstützen  {X} nächster
 {Y}: Release Spirit	{Y}: Geist freigeben
+ (installed only)	 (nur installierte)

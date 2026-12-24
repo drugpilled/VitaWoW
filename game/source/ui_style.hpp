@@ -26,6 +26,13 @@ const char* globalString(const char* key);  // the raw GlobalStrings value by ke
 int globalStringsCount();                   // raw entries loaded (0 = no file); diagnostics / tests
 const char* languageCode(int lang);         // "enUS", "ruRU", "esES", ...
 const char* languageName(int lang);         // "English", "Русский", "Español", ...
+// Whole-game language selection seam (#197 storage): the data layer reports which languages have
+// converted data installed (bit per language index); settings + login picker then only offer those
+// (others are greyed/explained, never silently UI-only). Default: all installed, until the data
+// layer supplies the real list. Selecting a language is one setting everywhere (pad.txt lang).
+void setInstalledLanguages(unsigned mask);
+bool languageDataInstalled(int lang);
+int nextInstalledLanguage(int lang);        // next selectable language after lang (wraps; lang itself if none other)
 const char* tr(const char* en, const char* ru);
 std::string trText(const std::string& en);   // known server / session lines in the interface language
 

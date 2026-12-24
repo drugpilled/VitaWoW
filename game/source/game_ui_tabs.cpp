@@ -1885,7 +1885,15 @@ void GameUi::drawSettings(const Input& in) {
     } else if (subSettings_ == 2) {
         y -= 4;   // 8 rows (6.34b: the horizon); WoWVita: 19px rows so the last (Companions / names) clears the pinned Navigation button
         label(tr("Language", "Язык"));
-        opt(120, 150, ui::languageName(c.lang), true, 100);   // 7.15: tap to cycle English / Русский / Español / Deutsch / Français / Português (BR)
+        {   // whole-game language (mirrors the login picker, same pad.txt setting); languages without
+            // converted data installed are skipped by the cycle and the row says so
+            static char langLabel[96];
+            bool restricted = false;
+            for (int i = 0; i < ui::kLangCount; ++i) restricted |= !ui::languageDataInstalled(i);
+            snprintf(langLabel, sizeof langLabel, "%s%s", ui::languageName(c.lang),
+                     restricted ? tr(" (installed only)", " (только установленные)") : "");
+            opt(120, 150, langLabel, true, 100);
+        }
         y += 19;
         label(tr("Text size", "Размер текста"));
         opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 110);

@@ -1657,3 +1657,4 @@ your target	seu alvo
 {B} last  {A} assist  {Y} attack  {X} next	{B} último  {A} ajudar  {Y} atacar  {X} próximo
 {B} yourself  {A} assist  {X} next	{B} você mesmo  {A} ajudar  {X} próximo
 {Y}: Release Spirit	{Y}: Liberar Espírito
+ (installed only)	 (somente instalados)

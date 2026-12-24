@@ -202,6 +202,11 @@ stays that way without saying so.
 - The offline world (`net/offline/`, offline saves): classic-only. Offline stays disabled
   for Wrath until someone builds a Wrath offline world; don't stub it into existence.
 - Data revision numbers of the other version (below).
+- The fourth CPU core. It is already built and shared: optional, off by default, never
+  mandatory (`platform/include/cpu_affinity.h`, the settings toggle, CapUnlocker
+  detection). Do not add a second fourth-core path, force it on, or change thread
+  affinity outside that module — if Wrath needs different threading, extend the shared
+  module in its own PR so both versions keep one setup.
 - The version detection, picker, and pack validation — extend through the profile
   instead. If they genuinely block you, say so in the PR rather than routing around them.
 

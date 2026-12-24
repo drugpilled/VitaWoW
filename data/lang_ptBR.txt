@@ -1,0 +1,950 @@
+# lang_ptBR.txt - Brazilian Portuguese interface table (English<TAB>translation).
+# Machine-translated; native-speaker review needed. Lines without a tab are ignored by the loader.
+All bags	Todas as bolsas
+Backpack	Mochila
+Quiver	Aljava
+Ammo pouch	Bolsa de munição
+Soul bag	Bolsa de almas
+Leatherwork	Couraria
+Herb bag	Bolsa de ervas
+Enchanting	Encantamento
+Engineering	Engenharia
+Keyring	Chaveiro
+Bag	Bolsa
+That button is fixed: pick another	Esse botão é fixo: escolha outro
+Empty slot: drag a spell here (Spells tab)	Espaço vazio: arraste um feitiço para cá (aba Feitiços)
+Tap an item, then Buy / Sell	Toque em um item e depois em Comprar / Vender
+Tap a spell, then Train	Toque em um feitiço e depois em Treinar
+Type a message or /command	Digite uma mensagem ou /comando
+Message	Mensagem
+Tab pinned: no automatic switching	Aba fixada: sem troca automática
+Tabs switch with combat again	As abas voltam a trocar com o combate
+Sell 	Vender 
+Sell grey items:	Vender itens cinza:
+Unlearn 	Desaprender 
+? Its progress is lost.	? O progresso será perdido.
+Only 5 quests can be followed.	Só é possível acompanhar 5 missões.
+Abandon "	Abandonar "
+"?	"?
+Passive: cannot be put on a bar	Passivo: não pode ir para uma barra
+Press the button (or tap the cell) to clear	Pressione o botão (ou toque na célula) para limpar
+Quit the game?	Sair do jogo?
+Log out to the character list?	Sair para a lista de personagens?
+Whisper to 	Sussurrar para 
+Destroy 	Destruir 
+Channel name (then password after a space)	Nome do canal (depois a senha após um espaço)
+Friend's name	Nome do amigo
+Name to ignore	Nome para ignorar
+Invite whom?	Convidar quem?
+Remove 	Remover 
+ from friends?	 dos amigos?
+Leave your guild?	Sair da sua guilda?
+Buy a bank bag slot?	Comprar um espaço de bolsa no banco?
+You have no pet	Você não tem mascote
+Pet's name (2-12 letters)	Nome do mascote (2-12 letras)
+Abandon the pet FOR GOOD? It cannot be called back.	Abandonar o mascote PARA SEMPRE? Ele não poderá ser chamado de volta.
+Dismiss the pet?	Dispensar o mascote?
+You do not have the reagents	Você não tem os reagentes
+Delete the letter with what is attached?	Excluir a carta com os anexos?
+To	Para
+Subject	Assunto
+Text	Texto
+Copper (100 = 1s)	Cobre (100 = 1p)
+Item name (empty = all)	Nome do item (vazio = todos)
+Buy out	Comprar já
+Bid	Dar lance
+Starting bid, copper	Lance inicial, cobre
+Buyout, copper (0 = none)	Compra imediata, cobre (0 = nenhuma)
+Cancel this auction? The deposit is lost.	Cancelar este leilão? O depósito será perdido.
+Tap one of your items first	Toque primeiro em um dos seus itens
+All six slots are used	Todos os seis espaços estão ocupados
+Copper to give	Cobre para dar
+Cancel	Cancelar
+Say	Dizer
+Yell	Gritar
+Party	Grupo
+Raid	Raide
+Guild	Guilda
+Whisper	Sussurro
+h	h
+m	min
+Group and nearby	Grupo e próximos
+Offline	Offline
+Ghost	Fantasma
+Dead	Morto
+yd	m
+Nobody around.	Ninguém por perto.
+Target of target	Alvo do alvo
+(none)	(nenhum)
+No target	Sem alvo
+Your effects	Seus efeitos
+none	nenhum
+Cooldowns	Tempos de recarga
+all ready	tudo pronto
+Cancel the cast	Cancelar o lançamento
+no ui.w3dp	sem ui.w3dp
+ui.w3dp has no maps (log_ui: maps)	ui.w3dp não tem mapas (log_ui: maps)
+no map #%u in ui.w3dp (%u maps)	sem mapa nº %u em ui.w3dp (%u mapas)
+Kalimdor	Kalimdor
+Eastern Kingdoms	Reinos do Leste
+World	Mundo
+Zone	Zona
+Contin.	Contin.
+x%d drag	x%d arrastar
+Mobs	Mobs
+Quests	Missões
+Mail!	Correio!
+All	Todos
+Group	Grupo
+Whisp.	Suss.
+Chan.	Canal
+System	Sistema
+No messages.	Nenhuma mensagem.
+Write	Escrever
+More	Mais
+Phrases	Frases
+Emotes	Emotes
+Channels	Canais
+Who	Quem
+Leave	Sair
+Not in any channel.	Em nenhum canal.
+Join channel...	Entrar no canal...
+Stand	Ficar de pé
+Bags	Bolsas
+Equipment	Equipamento
+Your bags are empty.	Suas bolsas estão vazias.
+Use	Usar
+Bind	Vincular
+Open	Abrir
+Equip	Equipar
+Del	Apagar
+free	grátis
+Level	Nível
+Durability	Durabilidade
+Remove	Remover
+Info	Info
+Book	Livro
+Talents	Talentos
+Skills	Habilidades
+Crafting	Criação
+Passive	Passivo
+Clear a button	Limpar um botão
+bar	barra
+points:	pontos:
+No talents for this class.	Nenhum talento para esta classe.
+No talents.txt on the SD card	Sem talents.txt no cartão SD
+(w3dconv --ui or --texts-only writes it)	(w3dconv --ui ou --texts-only o grava)
+Tiers ▲	Níveis ▲
+Tiers ▼	Níveis ▼
+Tap a talent.	Toque em um talento.
+Rank	Nível
+Needs %u points in %s	Requer %u pontos em %s
+Needs: 	Requer: 
+Next: 	Próximo: 
+Learn	Aprender
+No skills.txt on the SD card	Sem skills.txt no cartão SD
+No skills yet.	Nenhuma habilidade ainda.
+No description.	Sem descrição.
+Tap a skill for its description. Tap a title to fold the group.	Toque em uma habilidade para ver a descrição. Toque em um título para recolher o grupo.
+Unlearn	Desaprender
+No recipes.txt on the SD card	Sem recipes.txt no cartão SD
+You know no crafting recipes.	Você não conhece receitas de criação.
+Learn a profession from a trainer.	Aprenda uma profissão com um treinador.
+pick an item	escolha um item
+No item to use this on.	Nenhum item para usar isto.
+Nothing this enchant fits.	Nada em que este encantamento sirva.
+Back	Voltar
+No recipes.	Nenhuma receita.
+Tools: 	Ferramentas: 
+Reagents:	Reagentes:
+Stop	Parar
+Enchant	Encantar
+Create	Criar
+Have mats	Tem materiais
+Nothing you can make now.	Nada que você possa fazer agora.
+Reputation	Reputação
+No factions.txt on the SD card.	Sem factions.txt no cartão SD.
+No reputations yet.	Nenhuma reputação ainda.
+(complete)	(concluída)
+(failed)	(falhou)
+Description	Descrição
+Choose one reward:	Escolha uma recompensa:
+You will also receive:	Você também receberá:
+You will receive:	Você receberá:
+Money: 	Dinheiro: 
+(asking the server...)	(consultando o servidor...)
+Untrack	Parar de acompanhar
+Track	Acompanhar
+Abandon	Abandonar
+Your quest log is empty.	Seu registro de missões está vazio.
+failed	falhou
+done	concluída
+Friends	Amigos
+Ignore	Ignorar
+You are not in a group.	Você não está em um grupo.
+Invite	Convidar
+Kick	Expulsar
+Leader	Líder
+You are not in a guild.	Você não está em uma guilda.
+offline	offline
+No friends yet.	Nenhum amigo ainda.
+Add	Adicionar
+Nobody is ignored.	Ninguém está ignorado.
+Controls	Controles
+Graphics/sound	Gráficos/som
+Interface	Interface
+Scheme	Esquema
+Run from	Correr a partir de
+Face movement	Virar para o movimento
+On	Ligado
+Off	Desligado
+Hold	Segurar
+Toggle	Alternar
+Camera	Câmera
+Invert Y	Inverter Y
+Ground spells	Feitiços no chão
+Aim	Mirar
+At target	No alvo
+Draw distance	Distância de visão
+Near	Perto
+Normal	Normal
+Far	Longe
+Max	Máx.
+Auto	Auto
+Crowds	Multidões
+World objects	Objetos do mundo
+Fade in: on	Aparecer suave: ligado
+Fade in: off	Aparecer suave: desligado
+Particles	Partículas
+Low	Baixo
+High	Alto
+Top screen	Tela superior
+Music	Música
+Effects	Efeitos
+Ambience	Ambiente
+off	desligado
+Language	Idioma
+Text size	Tamanho do texto
+Large	Grande
+Dim HUD / bubbles	HUD/balões escuros
+Dim: on	Escuro: ligado
+Dim: off	Escuro: desligado
+Bubbles: on	Balões: ligados
+Bubbles: off	Balões: desligados
+Auto tabs	Abas automáticas
+Quest on top	Missão no topo
+FPS / ping	FPS / ping
+Log / GPU / Frame	Registro / GPU / Quadro
+Log	Registro
+no log	sem registro
+GPU early	GPU cedo
+GPU end	GPU no fim
+Auto 60/30	Auto 60/30
+Steady 30	Fixo 30
+Free	Livre
+Horizon	Horizonte
+Debug page	Página de depuração
+Quit	Sair
+Chat	Bate-papo
+Spells	Feitiços
+Buffs	Benefícios
+Settings	Opções
+Free camera	Câmera livre
+Pet	Mascote
+Characters	Personagens
+Close	Fechar
+Attack	Atacar
+Interact	Interagir
+Assist	Ajudar
+Clear target	Limpar alvo
+Uninvite	Desconvidar
+Make leader	Tornar líder
+Leave party	Sair do grupo
+Trade	Negociar
+Add friend	Adicionar amigo
+Guild invite	Convidar para a guilda
+Inspect	Inspecionar
+Follow	Seguir
+Duel	Duelo
+Stop following	Parar de seguir
+Out of range	Fora de alcance
+You	Você
+Honorable kills	Abates honrados
+Today	Hoje
+tap an item for its tooltip	toque em um item para ver a dica
+No buffs or debuffs.	Nenhum benefício ou malefício.
+Cancel buff	Cancelar benefício
+tap a buff to cancel it	toque em um benefício para cancelá-lo
+g	o
+s	p
+c	c
+Fight	Lutar
+Map	Mapa
+Social	Social
+Setup	Opções
+Clear which button?	Limpar qual botão?
+Bind: 	Vincular: 
+Drop it on a button	Solte em um botão
+Tap a cell or press the button	Toque em uma célula ou pressione o botão
+Resurrection	Ressurreição
+Loot: 	Saque: 
+corpse	cadáver
+Vendor	Vendedor
+Quest	Missão
+Trainer	Treinador
+Innkeeper	Estalajadeiro
+Bank	Banco
+Flight master	Mestre de voo
+Mailbox	Caixa de correio
+Auction house	Casa de leilões
+Item	Item
+Spell	Feitiço
+Buffs and debuffs	Benefícios e malefícios
+Loot roll 	Rolagem de saque 
+Loot roll	Rolagem de saque
+Group invitation	Convite para grupo
+Guild invitation	Convite para guilda
+Menu	Menu
+Are you sure?	Tem certeza?
+Target	Alvo
+Stable master	Mestre de estábulo
+Combat	Combate
+Spellbook	Grimório
+Quest log	Registro de missões
+challenges you to a duel.	desafia você para um duelo.
+Accept	Aceitar
+Decline	Recusar
+Duel requested. Waiting...	Duelo solicitado. Aguardando...
+invites you to a group.	convida você para um grupo.
+invites you to the guild 	convida você para a guilda 
+Do you want to make this inn	Você quer fazer desta estalagem
+your new home?	o seu novo lar?
+Yes	Sim
+No	Não
+very long	muito longo
+long	longo
+medium	médio
+short	curto
+You have died.	Você morreu.
+Release Spirit	Liberar Espírito
+You will return as a ghost at the nearest graveyard.	Você voltará como fantasma no cemitério mais próximo.
+You are a ghost.	Você é um fantasma.
+Your corpse: %.0f yd %s	Seu cadáver: %.0f m %s
+Your corpse is on another map.	Seu cadáver está em outro mapa.
+Looking for your corpse...	Procurando seu cadáver...
+Resurrect	Ressuscitar
+You can resurrect in %u s	Você pode ressuscitar em %u s
+Run back to your body (within 39 yd)	Volte ao seu corpo (a até 39 m)
+Spirit healer: %.0f yd %s	Curandeiro espiritual: %.0f m %s
+The spirit healer is on another map.	O curandeiro espiritual está em outro mapa.
+No spirit healer seen yet.	Nenhum curandeiro espiritual visto ainda.
+Talk to the spirit healer	Falar com o curandeiro espiritual
+Return to life now? You will suffer resurrection sickness.	Voltar à vida agora? Você sofrerá enjoo de ressurreição.
+Someone	Alguém
+ wants to resurrect you.	 quer ressuscitar você.
+Money	Dinheiro
+(empty)	(vazio)
+Take all	Pegar tudo
+ s	 p
+Need	Necessidade
+Greed	Ganância
+Pass	Passar
+Goodbye	Adeus
+Buy	Comprar
+Sell	Vender
+Buyback	Recomprar
+Repair	Reparar
+This vendor has nothing to sell.	Este vendedor não tem nada para vender.
+Buy 5	Comprar 5
+tap an item	toque em um item
+Sell junk	Vender lixo
+tap an item to sell it	toque em um item para vendê-lo
+Nothing sold here yet.	Nada vendido aqui ainda.
+Buy back	Recomprar
+tap an item to buy it back	toque em um item para recomprá-lo
+Show: all	Mostrar: todos
+Show: learnable	Mostrar: aprendíveis
+I can teach you nothing.	Não posso ensinar nada a você.
+You know everything I can teach.	Você sabe tudo o que posso ensinar.
+Train	Treinar
+not available yet	ainda não disponível
+tap a spell	toque em um feitiço
+To chat	Para o bate-papo
+Cooldown: %.1f s	Recarga: %.1f s
+%u s left	restam %u s
+Debuff	Malefício
+Buff	Benefício
+In your spell book: drag it to a button or tap Bind.	No seu grimório: arraste para um botão ou toque em Vincular.
+Quest Objectives	Objetivos da missão
+Required items	Itens necessários
+Continue	Continuar
+not done yet	ainda não concluída
+Complete	Concluir
+bag slots	espaços de bolsa
+The bank is empty.	O banco está vazio.
+To the bags	Para as bolsas
+To the bank	Para o banco
+Buy bag slot	Comprar espaço de bolsa
+Node 	Ponto 
+From: 	De: 
+You know no other flight path here.	Você não conhece outra rota de voo aqui.
+Fly	Voar
+tap a destination	toque em um destino
+(none: tap)	(nenhum: toque)
+Send	Enviar
+postage 30c	postagem 30c
+(loading the text...)	(carregando o texto...)
+Take 	Pegar 
+Take item	Pegar item
+Cash on delivery: 	Pagamento na entrega: 
+Delete	Excluir
+Letters	Cartas
+Checking the mail...	Verificando o correio...
+No mail.	Nenhum correio.
+New letter	Nova carta
+Browse	Procurar
+My auctions	Meus leilões
+Search: everything (tap)	Buscar: tudo (toque)
+Refresh	Atualizar
+Searching...	Buscando...
+Nothing found.	Nada encontrado.
+Bid 	Lance 
+Buy 	Comprar 
+in all	no total
+You have no auctions here.	Você não tem leilões aqui.
+Cancel auction	Cancelar leilão
+Buyout 	Compra imediata 
+Tap an item to sell.	Toque em um item para vender.
+someone	alguém
+wants to trade with you.	quer negociar com você.
+Waiting for 	Aguardando 
+Offer	Oferta
+Gold	Ouro
+Accepted	Aceito
+You have no pet.	Você não tem mascote.
+Feed Pet: pick the food	Alimentar Mascote: escolha a comida
+No food in the bags.	Nenhuma comida nas bolsas.
+Happy	Feliz
+Content	Contente
+Unhappy	Infeliz
+loyalty	lealdade
+Orders	Ordens
+Pet spells	Feitiços do mascote
+Feed	Alimentar
+Rename	Renomear
+Dismiss	Dispensar
+Stable slots	Espaços no estábulo
+No pets here.	Nenhum mascote aqui.
+with you	com você
+in the stable	no estábulo
+Stable it	Guardar no estábulo
+Swap	Trocar
+Take out	Retirar
+Buy a slot	Comprar um espaço
+PvP	JxJ
+RP	RP
+RP PvP	RP JxJ
+Medium	Médio
+Skin Color	Cor da pele
+Face	Rosto
+Hair Style	Estilo de cabelo
+Hair Color	Cor do cabelo
+Facial Hair	Pelos faciais
+Okay	OK
+Delete 	Excluir 
+Server	Servidor
+Account Name	Nome da conta
+Account Password	Senha da conta
+Login	Entrar
+Realm Selection	Seleção de reino
+Realm Name	Nome do reino
+Type	Tipo
+Chars	Personagens
+Population	População
+No realms	Nenhum reino
+Change Realm	Trocar de reino
+No characters	Nenhum personagem
+Create New Character	Criar novo personagem
+Enter World	Entrar no mundo
+L / R: turn	L / R: girar
+Alliance	Aliança
+Horde	Horda
+Female	Feminino
+Male	Masculino
+Randomize	Aleatório
+Name	Nome
+Y: enter a name	Y: inserir um nome
+Account Login	Login da conta
+Account	Conta
+(tap to enter)	(toque para inserir)
+Password	Senha
+Protocol	Protocolo
+on	ligado
+D-pad, A: the top screen	Direcional, A: a tela superior
+The password is never saved	A senha nunca é salva
+ chars	 personagens
+No characters on this realm yet	Nenhum personagem neste reino ainda
+Race	Raça
+Class	Classe
+Racial traits	Traços raciais
+Races	Raças
+away	longe
+passive	passivo
+stay	ficar
+attack	atacar
+loading...	carregando...
+Average item level	Nível médio dos itens
+items known	itens conhecidos
+Attributes	Atributos
+Armor	Armadura
+Resistance	Resistência
+Melee	Corpo a corpo
+Damage	Dano
+Attack power	Poder de ataque
+Crit	Crítico
+Defense	Defesa
+Dodge	Esquiva
+Parry	Aparar
+Block	Bloqueio
+Ranged	À distância
+Bonus damage	Dano bônus
+Lootable	Saqueável
+Leaving the duel area: you lose in %u s	Saindo da área de duelo: você perde em %u s
+Following 	Seguindo 
+C-Stick aim | again: cast | cancel	C-Stick: mirar | de novo: conjurar | cancelar
+Congratulations, you have reached level %u!	Parabéns, você alcançou o nível %u!
+Server: host or host:port (3724 by default)	Servidor: host ou host:porta (3724 por padrão)
+Account name	Nome da conta
+Connecting...	Conectando...
+That realm is offline.	Esse reino está offline.
+Connecting to 	Conectando a 
+Deleting character...	Excluindo personagem...
+Name (2 to 12 letters)	Nome (2 a 12 letras)
+Creating character...	Criando personagem...
+Entering world...	Entrando no mundo...
+Authenticating...	Autenticando...
+Position in queue:	Posição na fila:
+Retrieving character list...	Obtendo lista de personagens...
+Disconnected: 	Desconectado: 
+The server did not answer.	O servidor não respondeu.
+You can't log out now.	Você não pode sair agora.
+Logging out... move to cancel.	Saindo... mova-se para cancelar.
+Logout cancelled.	Saída cancelada.
+Warrior	Guerreiro
+Paladin	Paladino
+Hunter	Caçador
+Rogue	Ladino
+Priest	Sacerdote
+Shaman	Xamã
+Mage	Mago
+Warlock	Bruxo
+Druid	Druida
+Head	Cabeça
+Neck	Pescoço
+Shoul	Ombros
+Shirt	Camisa
+Chest	Peito
+Waist	Cintura
+Legs	Pernas
+Feet	Pés
+Wrist	Pulsos
+Hands	Mãos
+Ring	Anel
+Trink	Berloque
+Main	Mão principal
+Range	À distância
+Tabard	Tabardo
+north	norte
+north-east	nordeste
+east	leste
+south-east	sudeste
+south	sul
+south-west	sudoeste
+west	oeste
+north-west	noroeste
+Hello!	Olá!
+Thanks!	Obrigado!
+Need help?	Precisa de ajuda?
+Ready.	Pronto.
+Wait a moment.	Espere um momento.
+Follow me.	Siga-me.
+Good game!	Bom jogo!
+Bye!	Tchau!
+Human	Humano
+Orc	Orc
+Dwarf	Anão
+Night Elf	Elfo Noturno
+Undead	Morto-vivo
+Tauren	Tauren
+Gnome	Gnomo
+Troll	Troll
+Goblin	Goblin
+High Elf	Alto Elfo
+Private	Soldado
+Corporal	Cabo
+Sergeant	Sargento
+Master Sergeant	Sargento-mestre
+Sergeant Major	Sargento-mor
+Knight	Cavaleiro
+Knight-Lieutenant	Cavaleiro-tenente
+Knight-Captain	Cavaleiro-capitão
+Knight-Champion	Cavaleiro-campeão
+Lieutenant Commander	Tenente-comandante
+Commander	Comandante
+Marshal	Marechal
+Field Marshal	Marechal de campo
+Grand Marshal	Grão-marechal
+Scout	Batedor
+Grunt	Bruto
+Senior Sergeant	Sargento-chefe
+First Sergeant	Primeiro-sargento
+Stone Guard	Guarda de pedra
+Blood Guard	Guarda de sangue
+Legionnaire	Legionário
+Centurion	Centurião
+Champion	Campeão
+Lieutenant General	Tenente-general
+General	General
+Warlord	Senhor da guerra
+High Warlord	Grão-senhor da guerra
+Loot	Saquear
+Talk	Falar
+Mail	Correio
+Auction	Leilão
+Herb	Colher erva
+Mine	Minerar
+Pick	Arrombar
+Requires Herbalism	Requer Herborismo
+Requires Mining	Requer Mineração
+Requires Lockpicking	Requer Arrombamento
+Requires a key	Requer uma chave
+You can't open that	Você não pode abrir isso
+Too far away	Muito longe
+You are too far away	Você está muito longe
+You are too far away to loot that corpse	Você está muito longe para saquear esse cadáver
+Nothing to loot	Nada para saquear
+It is hostile to you	Ele é hostil a você
+Ghosts can only talk to spirit healers	Fantasmas só podem falar com curandeiros espirituais
+You are dead (release your spirit first)	Você está morto (libere seu espírito primeiro)
+Your bags are full.	Suas bolsas estão cheias.
+You don't have enough money.	Você não tem dinheiro suficiente.
+Trade cancelled.	Negociação cancelada.
+Trade complete.	Negociação concluída.
+Mail sent.	Correio enviado.
+You have new mail.	Você tem correio novo.
+Auction created.	Leilão criado.
+Auction cancelled.	Leilão cancelado.
+Bid accepted.	Lance aceito.
+You take a flight.	Você pega um voo.
+New flight path discovered!	Nova rota de voo descoberta!
+You have no talent points.	Você não tem pontos de talento.
+You need the talent before it first.	Você precisa do talento anterior primeiro.
+You already know every rank of that talent.	Você já conhece todos os níveis desse talento.
+You bought a bank slot.	Você comprou um espaço no banco.
+You are already there.	Você já está lá.
+You haven't learned that flight path yet.	Você ainda não aprendeu essa rota de voo.
+There is no flight path to that destination.	Não há rota de voo para esse destino.
+Your bid is too low.	Seu lance é muito baixo.
+You cannot bid on your own auction.	Você não pode dar lance no seu próprio leilão.
+Unequip it first.	Desequipe primeiro.
+You are already trading.	Você já está negociando.
+Whom to send it to?	Enviar para quem?
+A letter needs a subject.	Uma carta precisa de um assunto.
+You don't have enough money (postage is 30c).	Você não tem dinheiro suficiente (a postagem é 30c).
+Choose a reward first.	Escolha uma recompensa primeiro.
+Choose a reward first (tap it)	Escolha uma recompensa primeiro (toque nela)
+Your target is dead	Seu alvo está morto
+You cannot attack that target	Você não pode atacar esse alvo
+Already casting	Já está conjurando
+You are dead.	Você está morto.
+You are alive again.	Você está vivo de novo.
+Friend added	Amigo adicionado
+Friend removed	Amigo removido
+Player not found	Jogador não encontrado
+Player ignored	Jogador ignorado
+No longer ignored	Não está mais ignorado
+Already on your friend list	Já está na sua lista de amigos
+Trade declined	Negociação recusada
+That player is busy	Esse jogador está ocupado
+Trade target is too far away	O alvo da negociação está muito longe
+Your corpse could not be found.	Seu cadáver não foi encontrado.
+Nothing to repair.	Nada para reparar.
+Your quest log is full.	Seu registro de missões está cheio.
+That item is sold out.	Esse item está esgotado.
+No recent enemy	Nenhum inimigo recente
+Your target has no target	Seu alvo não tem alvo
+Target a player first	Selecione um jogador primeiro
+Binding cancelled	Vinculação cancelada
+You are dead	Você está morto
+You have no target	Você não tem alvo
+Invalid target	Alvo inválido
+Not enough mana	Mana insuficiente
+Not enough rage	Fúria insuficiente
+Not enough energy	Energia insuficiente
+Not enough focus	Foco insuficiente
+Spell is not ready yet	O feitiço ainda não está pronto
+Ability is not ready yet	A habilidade ainda não está pronta
+Item is not ready yet	O item ainda não está pronto
+Another action is in progress	Outra ação está em andamento
+Interrupted	Interrompido
+You are facing the wrong way	Você está virado para o lado errado
+You must be standing	Você precisa estar de pé
+Inventory is full	O inventário está cheio
+That bag is full	Essa bolsa está cheia
+Out of ammo	Sem munição
+Target not in line of sight	Alvo fora da linha de visão
+Can't do that while moving	Não pode fazer isso em movimento
+You can't do that yet	Você ainda não pode fazer isso
+You can't carry any more of those items	Você não pode carregar mais desses itens
+You can't carry any more of those items.	Você não pode carregar mais desses itens.
+You can't learn that yet.	Você ainda não pode aprender isso.
+You don't have permission to loot that corpse.	Você não tem permissão para saquear esse cadáver.
+You are too far away to loot that corpse.	Você está muito longe para saquear esse cadáver.
+You cannot loot that.	Você não pode saquear isso.
+Someone is already looting that corpse.	Alguém já está saqueando esse cadáver.
+You must be facing the corpse to loot it.	Você precisa estar de frente para o cadáver para saqueá-lo.
+You need to be standing up to loot something!	Você precisa estar de pé para saquear algo!
+Target is friendly	O alvo é amistoso
+Target is hostile	O alvo é hostil
+Target needs to be in front of you	O alvo precisa estar na sua frente
+You must be in front of your target	Você precisa estar na frente do seu alvo
+Target too close	Alvo muito perto
+You are already in a duel	Você já está em um duelo
+You decline the duel.	Você recusa o duelo.
+The duel was cancelled.	O duelo foi cancelado.
+You loot 	Você saqueia 
+You are no longer following 	Você não está mais seguindo 
+You have requested a duel with 	Você desafiou para um duelo 
+Quest accepted: 	Missão aceita: 
+You have learned a new spell: 	Você aprendeu um novo feitiço: 
+You gain 	Você ganha 
+Sold 	Vendido 
+Bought 	Comprado 
+Your corpse is 	Seu cadáver está 
+You can resurrect in 	Você pode ressuscitar em 
+Nothing to do with 	Nada a fazer com 
+None left: 	Não resta nenhum: 
+Empty slot	Espaço vazio
+Hotbar page 	Página da barra 
+Bound to 	Vinculado a 
+Cleared 	Limpo 
+Press a button (or tap a bar cell) for 	Pressione um botão (ou toque em uma célula da barra) para 
+You need 	Você precisa de 
+D-pad	Direcional
+Spells: hold Y to look, tap Y to chat	Feitiços: segure Y para olhar, toque Y para o bate-papo
+ bound to 	 atribuído a 
+%.0f yd range	%.0f m de alcance
+%.1f sec cast	%.1f s de lançamento
+%u min cooldown	%u min de recarga
+%u sec cooldown	%u s de recarga
+(gear wears, repairs cost)	(o equipamento desgasta, o reparo custa)
+, tap an order, then press a D-pad or face button.	, toque em uma ordem e depois pressione um botão do direcional ou de ação.
+: press a button for 	: pressione um botão para 
+< Back	< Voltar
+< Interface	< Interface
+< Prev	< Anterior
+AVAILABLE	DISPONÍVEL
+Active: background work also runs on core 3.	Ativo: o trabalho em segundo plano também roda no núcleo 3.
+All ranks: off	Todos os níveis: não
+All ranks: on	Todos os níveis: sim
+Allies	Aliados
+Ammo	Munição
+Any	Tudo
+Any type	Qualquer tipo
+AoE now	AoE agora
+AoE on/off	AoE sim/não
+Apply	Aplicar
+Assigning companion keys: keep holding 	Atribuindo teclas de companheiros: continue segurando 
+AutoGear [OFF]	Equip. auto [NÃO]
+AutoGear [ON]	Equip. auto [SIM]
+Back touch	Painel de toque traseiro
+Bag to bags	Bolsa para as bolsas
+Bar	Barra
+Blue+	Azul+
+Both	Ambos
+CC	CC
+CHANGE BAG: 	TROCAR BOLSA: 
+Cannot be used	Não pode ser usado
+Cannot be used by 	Não pode ser usado por 
+Cannot equip	Não pode ser equipado
+Cannot open the offline world: 	Não foi possível abrir o mundo offline: 
+CapUnlocker detected. Off: three cores.	CapUnlocker detectado. Desligado: três núcleos.
+CapUnlocker not detected: using three cores.	CapUnlocker não detectado: usando três núcleos.
+Change Bag	Trocar bolsa
+Changes on the fly, no restart	Muda na hora, sem reiniciar
+City	Cidade
+City lists / far meshes: from make-horizon-and-pvs.cmd	Listas da cidade / malhas distantes: de make-horizon-and-pvs.cmd
+Class icons	Ícones de classe
+Classic is already running, and will run next time you start the game.	Classic já está em execução e rodará na próxima vez que você iniciar o jogo.
+Classic will run next time you start the game.\nRestart to switch.	Classic rodará na próxima vez que você iniciar o jogo.\nReinicie para trocar.
+Clear	Limpar
+Clear a key	Limpar uma tecla
+Clear ammo	Remover munição
+Clear both	Limpar ambos
+Clear button	Limpar botão
+Companion inventory	Inventário do companheiro
+Companion key binding cancelled	Atribuição de tecla de companheiro cancelada
+Companions / names	Companheiros / nomes
+Compared to equipped item:	Comparado ao item equipado:
+Compass	Bússola
+Compass follows camera; quest marker uses first pinned quest.	A bússola segue a câmera; o marcador usa a primeira missão fixada.
+Could not save the game version choice.	Não foi possível salvar a escolha da versão do jogo.
+Day/night	Dia/noite
+Durability: off	Durabilidade: não
+Durability: on	Durabilidade: sim
+EQUIPMENT	EQUIPAMENTO
+EQUIPPED	EQUIPADO
+Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Tecla de companheiro vazia: segure L2 / R2 na página de ordens (ou Bate-papo > Mais > Emotes), toque em uma e pressione um botão
+Empty: clear	Vazio: limpar
+Equip Item	Equipar item
+Estimated improvement:	Melhoria estimada:
+Estimated improvement: 	Melhoria estimada: 
+Explore	Explorar
+FSR	FSR
+Focus	Foco
+Focus it	Focar nele
+Fourth CPU core: off	Quarto núcleo da CPU: não
+Fourth CPU core: on	Quarto núcleo da CPU: sim
+Fourth core	Quarto núcleo
+GIVE AND EQUIP	DAR E EQUIPAR
+GIVE ITEMS TO 	DAR ITENS PARA 
+Gear	Equipamento
+Gear management is available in single player.	O gerenciamento de equipamento está disponível no modo solo.
+Give Items	Dar itens
+Give...	Dar...
+Glare	Ofuscamento
+God rays	Raios de luz
+Graphics	Gráficos
+Grass	Grama
+Grass / day	Grama / dia
+Grass distance	Distância da grama
+Green+	Verde+
+HUD / buttons	HUD / botões
+HUD and UI stay at the output size	O HUD e a interface ficam no tamanho de saída
+Hold the minimap to close	Segure o minimapa para fechar
+INVENTORY	INVENTÁRIO
+Imported from online: 	Importado do online: 
+Instant	Instantâneo
+Internal width	Largura interna
+Its bag is full.	A bolsa dele está cheia.
+L2/R2 keys: off	Teclas L2/R2: não
+L2/R2 keys: on	Teclas L2/R2: sim
+L2/R2 names: off	Nomes L2/R2: não
+L2/R2 names: on	Nomes L2/R2: sim
+Leave it (CC)	Deixar (CC)
+Left stick: aim | {A}: cast	Analógico esquerdo: mirar | {A}: conjurar
+Level too low	Nível muito baixo
+Light / fog	Luz / neblina
+Lists / meshes	Listas / malhas
+Loading companion gear...	Carregando equipamento do companheiro...
+Loading wardrobe...	Carregando guarda-roupa...
+Loading...	Carregando...
+Lock Slot	Bloquear espaço
+Log / Frame	Registro / quadro
+Lv.	Nv.
+Marks	Marcas
+Minimap	Minimapa
+Minimap zoom	Zoom do minimapa
+Move	Mover
+Move to:	Mover para:
+NPC names: off	Nomes de NPC: não
+NPC names: on	Nomes de NPC: sim
+Navigation	Navegação
+Navigation / more >	Navegação / mais >
+Needs the CapUnlocker plugin; optional.	Precisa do plugin CapUnlocker; opcional.
+Next >	Próximo >
+No active companions.	Nenhum companheiro ativo.
+No character	Nenhum personagem
+No character selected.	Nenhum personagem selecionado.
+No glare	Sem ofuscamento
+No rays	Sem raios
+No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Sem descrições de feitiços: copie spelldesc.bin da saída do conversor para junto dos seus pacotes (ux0:data/wowvita/classic/).
+No weather	Sem clima
+Noon	Meio-dia
+Not enough gold.	Ouro insuficiente.
+Nothing to wear here.	Nada para vestir aqui.
+Offline mode is classic-only for now; it is not available with this game version's data.	O modo offline é só para o Classic por enquanto; não está disponível com os dados desta versão do jogo.
+Offline profile: 	Perfil offline: 
+Output	Saída
+PICA TEV 3-tap upscale, not AMD FSR	Upscale PICA TEV de 3 toques, não AMD FSR
+Pack	Mochila
+Plain fog	Neblina simples
+Portrait: self	Retrato: você
+Portraits	Retratos
+Pouch	Bolsa
+Press the button to clear on 	Pressione o botão a limpar em 
+Purple	Roxo
+Quantity:	Quantidade:
+Quest direction	Direção da missão
+Read	Ler
+Reading	Lendo
+Real clock	Relógio real
+Real gear	Equipamento real
+Realm	Reino
+Realm's day	Dia do reino
+Requires level 	Requer nível 
+Reset all talents for 	Redefinir todos os talentos por 
+Reset all your dungeons?	Redefinir todas as suas masmorras?
+Reset dungeons	Redefinir masmorras
+Right stick aim | again: cast | cancel	Analógico direito: mirar | de novo: conjurar | cancelar
+SELECTED ITEM	ITEM SELECIONADO
+Save	Salvar
+Save changes before applying.	Salve as alterações antes de aplicar.
+Search: all	Buscar: tudo
+Sent: 	Enviado: 
+Shadows / sky	Sombras / céu
+Sharp	Nítido
+Show	Mostrar
+Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	No modo solo, seu alvo atual é marcado: Foco = eles o matam primeiro, CC = eles o deixam em paz.
+Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Apenas modo solo. Aceso = alterado em relação ao vMaNGOS padrão. Salvo em offline_realm.conf.
+Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Faltam alguns arquivos de dados (durações de feitiços / voos / navios / fechaduras). Execute update-texts-vita.cmd novamente.
+Speak to a Transmogrifier to save or apply.	Fale com um transmogrificador para salvar ou aplicar.
+Split	Dividir
+Split:	Dividir:
+Sta	Vig.
+Stock vMaNGOS rules	Regras padrão do vMaNGOS
+Str	For.
+Suitable for 	Adequado para 
+Sun	Sol
+Take Item	Pegar item
+Tap a D-pad cell (X changes the set)	Toque em uma célula do direcional (X troca o conjunto)
+Tap a slot.	Toque em um espaço.
+Tap an item.	Toque em um item.
+Teach	Ensinar
+That equipment action is unavailable.	Essa ação de equipamento está indisponível.
+That isn't yours.	Isso não é seu.
+That outfit has a piece you have not unlocked.	Esse conjunto tem uma peça que você não desbloqueou.
+That target cannot wear an outfit.	Esse alvo não pode usar um conjunto.
+The offline character could not enter the world.	O personagem offline não conseguiu entrar no mundo.
+The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	O salvamento offline estava ilegível; um novo perfil foi iniciado (profile.w3d.corrupt mantido).
+Touch taps	Toques na tela
+Transfer Item	Transferir item
+Unequip	Desequipar
+Unlock Slot	Desbloquear espaço
+Upgrade for	Melhoria para
+Upgrade for party	Melhoria para o grupo
+Use target	Usar alvo
+Weather	Clima
+What it is	O que é
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Quem: vir, ficar, mover e pausar valem só para esses. Ataque / puxar: seu alvo. Contrate com um estalajadeiro.
+Wide mode	Modo amplo
+Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King já está em execução e rodará na próxima vez que você iniciar o jogo.
+Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King rodará na próxima vez que você iniciar o jogo.\nReinicie para trocar.
+Zone fog	Neblina da zona
+companions off - from the next time you enter the world	companheiros desligados - a partir da próxima vez que entrar no mundo
+companions on - from the next time you enter the world	companheiros ligados - a partir da próxima vez que entrar no mundo
+durability off: gear never wears	durabilidade desligada: o equipamento nunca desgasta
+durability on: gear wears, repair at an anvil	durabilidade ligada: o equipamento desgasta, repare em uma bigorna
+no party	sem grupo
+now press a button	agora pressione um botão
+party 	grupo 
+raid 	raide 
+set	conjunto
+tap an order	toque em uma ordem
+uses 2x the internal width	usa 2x a largura interna
+{L} + {Y}: aim the target ring	{L} + {Y}: mirar o anel de alvo
+{L} / {R}: turn	{L} / {R}: girar
+{L}: target  {R}: attack	{L}: alvo  {R}: atacar
+{X}: tap set, hold target menu	{X}: tocar conjunto, segurar menu do alvo
+{Y}: enter a name	{Y}: inserir um nome
+{Y}: hold look (D-pad zoom), tap clear target	{Y}: segurar olhar (zoom no direcional), tocar limpar alvo

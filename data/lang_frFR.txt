@@ -730,3 +730,219 @@ Press a button (or tap a bar cell) for 	Appuyez sur un bouton (ou appuyez sur un
 You need 	Vous avez besoin 
 D-pad	Croix directionnelle
 Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
+ bound to 	 assigné à 
+%.0f yd range	%.0f m de portée
+%.1f sec cast	%.1f s d'incantation
+%u min cooldown	%u min de recharge
+%u sec cooldown	%u s de recharge
+(gear wears, repairs cost)	(l'équipement s'use, les réparations coûtent)
+, tap an order, then press a D-pad or face button.	, touchez un ordre, puis appuyez sur la croix directionnelle ou un bouton d'action.
+: press a button for 	 : appuyez sur un bouton pour 
+< Back	< Retour
+< Interface	< Interface
+< Prev	< Préc.
+AVAILABLE	DISPONIBLE
+Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
+All ranks: off	Tous les rangs : non
+All ranks: on	Tous les rangs : oui
+Allies	Alliés
+Ammo	Munitions
+Any	Tout
+Any type	Tout type
+AoE now	AoE maintenant
+AoE on/off	AoE oui/non
+Apply	Appliquer
+Assigning companion keys: keep holding 	Assignation des touches de compagnons : maintenez 
+AutoGear [OFF]	Équip. auto [NON]
+AutoGear [ON]	Équip. auto [OUI]
+Back touch	Pavé tactile arrière
+Bag to bags	Sac vers les sacs
+Bar	Barre
+Blue+	Bleu+
+Both	Les deux
+CC	CC
+CHANGE BAG: 	CHANGER DE SAC : 
+Cannot be used	Inutilisable
+Cannot be used by 	Inutilisable par 
+Cannot equip	Ne peut pas être équipé
+Cannot open the offline world: 	Impossible d'ouvrir le monde hors ligne : 
+CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois cœurs.
+CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois cœurs utilisés.
+Change Bag	Changer de sac
+Changes on the fly, no restart	Change à la volée, sans redémarrage
+City	Ville
+City lists / far meshes: from make-horizon-and-pvs.cmd	Listes de ville / maillages lointains : de make-horizon-and-pvs.cmd
+Class icons	Icônes de classe
+Classic is already running, and will run next time you start the game.	Classic est déjà en cours et se lancera au prochain démarrage du jeu.
+Classic will run next time you start the game.\nRestart to switch.	Classic se lancera au prochain démarrage du jeu.\nRedémarrez pour changer.
+Clear	Réinitialiser
+Clear a key	Effacer une touche
+Clear ammo	Retirer les munitions
+Clear both	Réinitialiser les deux
+Clear button	Effacer le bouton
+Companion inventory	Inventaire du compagnon
+Companion key binding cancelled	Assignation de touche de compagnon annulée
+Companions / names	Compagnons / noms
+Compared to equipped item:	Comparé à l'objet équipé :
+Compass	Boussole
+Compass follows camera; quest marker uses first pinned quest.	La boussole suit la caméra ; le marqueur utilise la première quête épinglée.
+Could not save the game version choice.	Impossible d'enregistrer le choix de version du jeu.
+Day/night	Jour/nuit
+Durability: off	Durabilité : non
+Durability: on	Durabilité : oui
+EQUIPMENT	ÉQUIPEMENT
+EQUIPPED	ÉQUIPÉ
+Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Touche de compagnon vide : maintenez L2 / R2 sur la page des ordres (ou Discussion > Plus > Émotes), touchez-en une, appuyez sur un bouton
+Empty: clear	Vide : effacer
+Equip Item	Équiper l'objet
+Estimated improvement:	Amélioration estimée :
+Estimated improvement: 	Amélioration estimée : 
+Explore	Explorer
+FSR	FSR
+Focus	Focalisation
+Focus it	Le focaliser
+Fourth CPU core: off	Quatrième cœur CPU : non
+Fourth CPU core: on	Quatrième cœur CPU : oui
+Fourth core	Quatrième cœur
+GIVE AND EQUIP	DONNER ET ÉQUIPER
+GIVE ITEMS TO 	DONNER DES OBJETS À 
+Gear	Équipement
+Gear management is available in single player.	La gestion de l'équipement est disponible en solo.
+Give Items	Donner des objets
+Give...	Donner...
+Glare	Éblouissement
+God rays	Rayons de lumière
+Graphics	Graphismes
+Grass	Herbe
+Grass / day	Herbe / jour
+Grass distance	Distance de l'herbe
+Green+	Vert+
+HUD / buttons	HUD / boutons
+HUD and UI stay at the output size	Le HUD et l'interface restent à la taille de sortie
+Hold the minimap to close	Maintenez la minicarte pour fermer
+INVENTORY	INVENTAIRE
+Imported from online: 	Importé depuis le jeu en ligne : 
+Instant	Instantané
+Internal width	Largeur interne
+Its bag is full.	Son sac est plein.
+L2/R2 keys: off	Touches L2/R2 : non
+L2/R2 keys: on	Touches L2/R2 : oui
+L2/R2 names: off	Noms L2/R2 : non
+L2/R2 names: on	Noms L2/R2 : oui
+Leave it (CC)	Le laisser (CC)
+Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
+Level too low	Niveau trop bas
+Light / fog	Lumière / brouillard
+Lists / meshes	Listes / maillages
+Loading companion gear...	Chargement de l'équipement du compagnon...
+Loading wardrobe...	Chargement de la garde-robe...
+Loading...	Chargement...
+Lock Slot	Verrouiller l'emplacement
+Log / Frame	Journal / image
+Lv.	Niv.
+Marks	Marques
+Minimap	Minicarte
+Minimap zoom	Zoom de la minicarte
+Move	Déplacer
+Move to:	Déplacer vers :
+NPC names: off	Noms des PNJ : non
+NPC names: on	Noms des PNJ : oui
+Navigation	Navigation
+Navigation / more >	Navigation / plus >
+Needs the CapUnlocker plugin; optional.	Nécessite le plugin CapUnlocker ; facultatif.
+Next >	Suivant >
+No active companions.	Aucun compagnon actif.
+No character	Aucun personnage
+No character selected.	Aucun personnage sélectionné.
+No glare	Sans éblouissement
+No rays	Sans rayons
+No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Aucune description de sort : copiez spelldesc.bin depuis la sortie du convertisseur à côté de vos packs (ux0:data/wowvita/classic/).
+No weather	Sans météo
+Noon	Midi
+Not enough gold.	Pas assez d'or.
+Nothing to wear here.	Rien à porter ici.
+Offline mode is classic-only for now; it is not available with this game version's data.	Le mode hors ligne est réservé à Classic pour l'instant ; il n'est pas disponible avec les données de cette version du jeu.
+Offline profile: 	Profil hors ligne : 
+Output	Sortie
+PICA TEV 3-tap upscale, not AMD FSR	Upscaling PICA TEV 3-tap, pas AMD FSR
+Pack	Sac à dos
+Plain fog	Brouillard simple
+Portrait: self	Portrait : soi
+Portraits	Portraits
+Pouch	Pochette
+Press the button to clear on 	Appuyez sur le bouton à effacer sur 
+Purple	Violet
+Quantity:	Quantité :
+Quest direction	Direction de la quête
+Read	Lire
+Reading	Lecture
+Real clock	Horloge réelle
+Real gear	Équipement réel
+Realm	Royaume
+Realm's day	Jour du royaume
+Requires level 	Nécessite le niveau 
+Reset all talents for 	Réinitialiser tous les talents pour 
+Reset all your dungeons?	Réinitialiser tous vos donjons ?
+Reset dungeons	Réinitialiser les donjons
+Right stick aim | again: cast | cancel	Stick droit : viser | encore : lancer | annuler
+SELECTED ITEM	OBJET SÉLECTIONNÉ
+Save	Enregistrer
+Save changes before applying.	Enregistrez les modifications avant d'appliquer.
+Search: all	Recherche : tout
+Sent: 	Envoyé : 
+Shadows / sky	Ombres / ciel
+Sharp	Net
+Show	Afficher
+Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En solo, votre cible actuelle est marquée : Focalisation = ils la tuent d'abord, CC = ils la laissent tranquille.
+Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au vMaNGOS d'origine. Enregistré dans offline_realm.conf.
+Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez update-texts-vita.cmd.
+Speak to a Transmogrifier to save or apply.	Parlez à un transmogrificateur pour enregistrer ou appliquer.
+Split	Diviser
+Split:	Diviser :
+Sta	End.
+Stock vMaNGOS rules	Règles vMaNGOS d'origine
+Str	For.
+Suitable for 	Convient à 
+Sun	Soleil
+Take Item	Prendre l'objet
+Tap a D-pad cell (X changes the set)	Touchez une case de la croix directionnelle (X change l'ensemble)
+Tap a slot.	Touchez un emplacement.
+Tap an item.	Touchez un objet.
+Teach	Enseigner
+That equipment action is unavailable.	Cette action d'équipement est indisponible.
+That isn't yours.	Ce n'est pas à vous.
+That outfit has a piece you have not unlocked.	Cette tenue contient une pièce que vous n'avez pas débloquée.
+That target cannot wear an outfit.	Cette cible ne peut pas porter de tenue.
+The offline character could not enter the world.	Le personnage hors ligne n'a pas pu entrer dans le monde.
+The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	La sauvegarde hors ligne était illisible ; un nouveau profil a été commencé (profile.w3d.corrupt conservé).
+Touch taps	Touches tactiles
+Transfer Item	Transférer l'objet
+Unequip	Déséquiper
+Unlock Slot	Déverrouiller l'emplacement
+Upgrade for	Amélioration pour
+Upgrade for party	Amélioration pour le groupe
+Use target	Utiliser la cible
+Weather	Météo
+What it is	Ce que c'est
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Qui : venir, rester, bouger et pause ne concernent qu'eux. Attaque / pull : votre cible. Recrutez chez un aubergiste.
+Wide mode	Mode large
+Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King est déjà en cours et se lancera au prochain démarrage du jeu.
+Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King se lancera au prochain démarrage du jeu.\nRedémarrez pour changer.
+Zone fog	Brouillard de zone
+companions off - from the next time you enter the world	compagnons désactivés - dès la prochaine entrée dans le monde
+companions on - from the next time you enter the world	compagnons activés - dès la prochaine entrée dans le monde
+durability off: gear never wears	durabilité désactivée : l'équipement ne s'use jamais
+durability on: gear wears, repair at an anvil	durabilité activée : l'équipement s'use, réparez à une enclume
+no party	pas de groupe
+now press a button	appuyez maintenant sur un bouton
+party 	groupe 
+raid 	raid 
+set	ensemble
+tap an order	touchez un ordre
+uses 2x the internal width	utilise 2x la largeur interne
+{L} + {Y}: aim the target ring	{L} + {Y} : viser l'anneau de cible
+{L} / {R}: turn	{L} / {R} : tourner
+{L}: target  {R}: attack	{L} : cible  {R} : attaquer
+{X}: tap set, hold target menu	{X} : toucher ensemble, maintenir menu de cible
+{Y}: enter a name	{Y} : entrer un nom
+{Y}: hold look (D-pad zoom), tap clear target	{Y} : maintenir regarder (zoom croix directionnelle), toucher effacer la cible

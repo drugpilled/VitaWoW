@@ -730,3 +730,219 @@ Press a button (or tap a bar cell) for 	Drücken Sie eine Taste (oder tippen Sie
 You need 	Du brauchst 
 D-pad	Steuerkreuz
 Spells: hold Y to look, tap Y to chat	Zauber: Y halten zum Schauen, Y tippen: Chat
+ bound to 	 zugewiesen an 
+%.0f yd range	%.0f m Reichweite
+%.1f sec cast	%.1f s Zauberzeit
+%u min cooldown	%u Min. Abklingzeit
+%u sec cooldown	%u s Abklingzeit
+(gear wears, repairs cost)	(Ausrüstung nutzt ab, Reparatur kostet)
+, tap an order, then press a D-pad or face button.	, tippe auf einen Befehl und drücke dann eine Steuerkreuz- oder Aktionstaste.
+: press a button for 	: drücke eine Taste für 
+< Back	< Zurück
+< Interface	< Interface
+< Prev	< Zurück
+AVAILABLE	VERFÜGBAR
+Active: background work also runs on core 3.	Aktiv: Hintergrundarbeit läuft auch auf Kern 3.
+All ranks: off	Alle Ränge: aus
+All ranks: on	Alle Ränge: an
+Allies	Verbündete
+Ammo	Munition
+Any	Alle
+Any type	Jeder Typ
+AoE now	AoE jetzt
+AoE on/off	AoE an/aus
+Apply	Anlegen
+Assigning companion keys: keep holding 	Begleitertasten zuweisen: halte weiter 
+AutoGear [OFF]	AutoAusrüstung [AUS]
+AutoGear [ON]	AutoAusrüstung [AN]
+Back touch	Rückseiten-Touchpad
+Bag to bags	Tasche in die Taschen
+Bar	Leiste
+Blue+	Blau+
+Both	Beide
+CC	CC
+CHANGE BAG: 	TASCHE WECHSELN: 
+Cannot be used	Nicht verwendbar
+Cannot be used by 	Nicht verwendbar von 
+Cannot equip	Nicht anlegbar
+Cannot open the offline world: 	Offline-Welt kann nicht geöffnet werden: 
+CapUnlocker detected. Off: three cores.	CapUnlocker erkannt. Aus: drei Kerne.
+CapUnlocker not detected: using three cores.	CapUnlocker nicht erkannt: drei Kerne in Verwendung.
+Change Bag	Tasche wechseln
+Changes on the fly, no restart	Ändert sich sofort, kein Neustart
+City	Stadt
+City lists / far meshes: from make-horizon-and-pvs.cmd	Stadtlisten / ferne Meshes: aus make-horizon-and-pvs.cmd
+Class icons	Klassensymbole
+Classic is already running, and will run next time you start the game.	Classic läuft bereits und wird beim nächsten Spielstart laufen.
+Classic will run next time you start the game.\nRestart to switch.	Classic wird beim nächsten Spielstart laufen.\nStarte neu, um zu wechseln.
+Clear	Zurücksetzen
+Clear a key	Taste löschen
+Clear ammo	Munition entfernen
+Clear both	Beide zurücksetzen
+Clear button	Taste löschen
+Companion inventory	Begleiterinventar
+Companion key binding cancelled	Zuweisung der Begleitertaste abgebrochen
+Companions / names	Begleiter / Namen
+Compared to equipped item:	Verglichen mit angelegtem Gegenstand:
+Compass	Kompass
+Compass follows camera; quest marker uses first pinned quest.	Kompass folgt der Kamera; Questmarkierung nutzt die erste angeheftete Quest.
+Could not save the game version choice.	Die Wahl der Spielversion konnte nicht gespeichert werden.
+Day/night	Tag/Nacht
+Durability: off	Haltbarkeit: aus
+Durability: on	Haltbarkeit: an
+EQUIPMENT	AUSRÜSTUNG
+EQUIPPED	ANGELEGT
+Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Leere Begleitertaste: halte L2 / R2 auf der Befehlsseite (oder Chat > Mehr > Emotes), tippe eine an, drücke eine Taste
+Empty: clear	Leer: löschen
+Equip Item	Gegenstand anlegen
+Estimated improvement:	Geschätzte Verbesserung:
+Estimated improvement: 	Geschätzte Verbesserung: 
+Explore	Erkunden
+FSR	FSR
+Focus	Fokus
+Focus it	Fokus darauf
+Fourth CPU core: off	Vierter CPU-Kern: aus
+Fourth CPU core: on	Vierter CPU-Kern: an
+Fourth core	Vierter Kern
+GIVE AND EQUIP	GEBEN UND ANLEGEN
+GIVE ITEMS TO 	GEGENSTÄNDE GEBEN AN 
+Gear	Ausrüstung
+Gear management is available in single player.	Ausrüstungsverwaltung ist im Einzelspieler verfügbar.
+Give Items	Gegenstände geben
+Give...	Geben...
+Glare	Blendung
+God rays	Lichtstrahlen
+Graphics	Grafik
+Grass	Gras
+Grass / day	Gras / Tag
+Grass distance	Grasdistanz
+Green+	Grün+
+HUD / buttons	HUD / Tasten
+HUD and UI stay at the output size	HUD und UI bleiben in Ausgabegröße
+Hold the minimap to close	Halte die Minikarte gedrückt, um zu schließen
+INVENTORY	INVENTAR
+Imported from online: 	Aus dem Online-Spiel importiert: 
+Instant	Sofort
+Internal width	Interne Breite
+Its bag is full.	Seine Tasche ist voll.
+L2/R2 keys: off	L2/R2-Tasten: aus
+L2/R2 keys: on	L2/R2-Tasten: an
+L2/R2 names: off	L2/R2-Namen: aus
+L2/R2 names: on	L2/R2-Namen: an
+Leave it (CC)	In Ruhe lassen (CC)
+Left stick: aim | {A}: cast	Linker Stick: zielen | {A}: wirken
+Level too low	Stufe zu niedrig
+Light / fog	Licht / Nebel
+Lists / meshes	Listen / Meshes
+Loading companion gear...	Begleiterausrüstung wird geladen...
+Loading wardrobe...	Garderobe wird geladen...
+Loading...	Wird geladen...
+Lock Slot	Platz sperren
+Log / Frame	Protokoll / Frame
+Lv.	St.
+Marks	Markierungen
+Minimap	Minikarte
+Minimap zoom	Minikarten-Zoom
+Move	Bewegen
+Move to:	Bewegen nach:
+NPC names: off	NPC-Namen: aus
+NPC names: on	NPC-Namen: an
+Navigation	Navigation
+Navigation / more >	Navigation / mehr >
+Needs the CapUnlocker plugin; optional.	Benötigt das CapUnlocker-Plugin; optional.
+Next >	Weiter >
+No active companions.	Keine aktiven Begleiter.
+No character	Kein Charakter
+No character selected.	Kein Charakter ausgewählt.
+No glare	Keine Blendung
+No rays	Keine Strahlen
+No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Keine Zauberbeschreibungen: kopiere spelldesc.bin aus der Konverter-Ausgabe neben deine Pakete (ux0:data/wowvita/classic/).
+No weather	Kein Wetter
+Noon	Mittag
+Not enough gold.	Nicht genug Gold.
+Nothing to wear here.	Hier gibt es nichts anzuziehen.
+Offline mode is classic-only for now; it is not available with this game version's data.	Der Offline-Modus ist vorerst nur für Classic; mit den Daten dieser Spielversion ist er nicht verfügbar.
+Offline profile: 	Offline-Profil: 
+Output	Ausgabe
+PICA TEV 3-tap upscale, not AMD FSR	PICA-TEV-3-Tap-Upscaling, nicht AMD FSR
+Pack	Rucksack
+Plain fog	Einfacher Nebel
+Portrait: self	Porträt: selbst
+Portraits	Porträts
+Pouch	Beutel
+Press the button to clear on 	Drücke die zu löschende Taste auf 
+Purple	Lila
+Quantity:	Menge:
+Quest direction	Questrichtung
+Read	Lesen
+Reading	Lesen
+Real clock	Echte Uhr
+Real gear	Echte Ausrüstung
+Realm	Realm
+Realm's day	Realm-Tag
+Requires level 	Erfordert Stufe 
+Reset all talents for 	Alle Talente zurücksetzen für 
+Reset all your dungeons?	Alle deine Dungeons zurücksetzen?
+Reset dungeons	Dungeons zurücksetzen
+Right stick aim | again: cast | cancel	Rechter Stick: zielen | nochmal: wirken | abbrechen
+SELECTED ITEM	AUSGEWÄHLTER GEGENSTAND
+Save	Speichern
+Save changes before applying.	Speichere die Änderungen vor dem Anwenden.
+Search: all	Suche: alles
+Sent: 	Gesendet: 
+Shadows / sky	Schatten / Himmel
+Sharp	Scharf
+Show	Anzeigen
+Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	Im Einzelspieler wird dein aktuelles Ziel markiert: Fokus = sie töten es zuerst, CC = sie lassen es in Ruhe.
+Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Nur Einzelspieler. Beleuchtet = gegenüber Standard-vMaNGOS geändert. Gespeichert in offline_realm.conf.
+Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Einige Datendateien fehlen (Zauberdauern / Flüge / Schiffe / Schlösser). Führe update-texts-vita.cmd erneut aus.
+Speak to a Transmogrifier to save or apply.	Sprich mit einem Transmogrifizierer, um zu speichern oder anzuwenden.
+Split	Teilen
+Split:	Teilen:
+Sta	Ausd.
+Stock vMaNGOS rules	Standard-vMaNGOS-Regeln
+Str	Stä.
+Suitable for 	Geeignet für 
+Sun	Sonne
+Take Item	Gegenstand nehmen
+Tap a D-pad cell (X changes the set)	Tippe auf eine Steuerkreuz-Zelle (X wechselt das Set)
+Tap a slot.	Tippe auf einen Platz.
+Tap an item.	Tippe auf einen Gegenstand.
+Teach	Beibringen
+That equipment action is unavailable.	Diese Ausrüstungsaktion ist nicht verfügbar.
+That isn't yours.	Das gehört dir nicht.
+That outfit has a piece you have not unlocked.	Dieses Outfit hat ein Teil, das du nicht freigeschaltet hast.
+That target cannot wear an outfit.	Dieses Ziel kann kein Outfit tragen.
+The offline character could not enter the world.	Der Offline-Charakter konnte die Welt nicht betreten.
+The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	Der Offline-Spielstand war unlesbar; ein neues Profil wurde begonnen (profile.w3d.corrupt behalten).
+Touch taps	Touch-Tippen
+Transfer Item	Gegenstand übertragen
+Unequip	Ablegen
+Unlock Slot	Platz entsperren
+Upgrade for	Verbesserung für
+Upgrade for party	Verbesserung für die Gruppe
+Use target	Ziel verwenden
+Weather	Wetter
+What it is	Was es ist
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Wer: Kommen, Bleiben, Bewegen und Pause gelten nur für diese. Angriff / Pull: dein Ziel. Anheuern beim Gastwirt.
+Wide mode	Breitbildmodus
+Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King läuft bereits und wird beim nächsten Spielstart laufen.
+Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King wird beim nächsten Spielstart laufen.\nStarte neu, um zu wechseln.
+Zone fog	Zonennebel
+companions off - from the next time you enter the world	Begleiter aus – ab dem nächsten Betreten der Welt
+companions on - from the next time you enter the world	Begleiter an – ab dem nächsten Betreten der Welt
+durability off: gear never wears	Haltbarkeit aus: Ausrüstung nutzt nie ab
+durability on: gear wears, repair at an anvil	Haltbarkeit an: Ausrüstung nutzt ab, Reparatur am Amboss
+no party	keine Gruppe
+now press a button	drücke jetzt eine Taste
+party 	Gruppe 
+raid 	Schlachtzug 
+set	Set
+tap an order	tippe auf einen Befehl
+uses 2x the internal width	nutzt die doppelte interne Breite
+{L} + {Y}: aim the target ring	{L} + {Y}: Zielring ausrichten
+{L} / {R}: turn	{L} / {R}: drehen
+{L}: target  {R}: attack	{L}: Ziel  {R}: Angriff
+{X}: tap set, hold target menu	{X}: tippen Set, halten Zielmenü
+{Y}: enter a name	{Y}: Namen eingeben
+{Y}: hold look (D-pad zoom), tap clear target	{Y}: halten Umschauen (Steuerkreuz-Zoom), tippen Ziel löschen

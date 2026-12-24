@@ -77,13 +77,20 @@ bool ActionLayout::empty() const {
 }
 
 bool ActionLayout::load(const char* path) {
+    savepaths::recoverAtomicWriteKeepingEmpty(path);   // power died mid-write: the stepped-aside copy is the layout (an empty file is every slot cleared)
     FILE* f = fopen(path, "r");
     if (!f) return false;
     clear();
-    int pg, slot, type;
-    unsigned long id;
-    while (fscanf(f, "%d %d %d %lu", &pg, &slot, &type, &id) == 4) {
+    // One binding a line, a bad line skipped: the old fscanf loop stopped at the first line
+    // it could not read, dropping every binding below it, and the next save sealed the loss.
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        int pg, slot, type;
+        unsigned long long id;
+        if (sscanf(line, "%d %d %d %llu", &pg, &slot, &type, &id) != 4) continue;
         if (pg < 0 || pg >= kPages || !padSlotBindable(slot) || type < 1 || type > 4) continue;
+        if (!id || id > 0xFFFFFFFFull) continue;   // no spell/item 0; a wider id is not a binding, not a truncation
+        if (type == ActionSlot::PetCmd && id > kPetCmdAggressive) continue;
         slots_[pg][slot].type = (uint8_t)type;
         slots_[pg][slot].id = (uint32_t)id;
     }

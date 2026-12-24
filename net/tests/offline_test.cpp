@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <string>
 
 #include "../game.hpp"
@@ -534,15 +535,23 @@ int main(int argc, char** argv) {
         const int r = h.session.createCharacter(ci);
         CHECK(r == CHAR_CREATE_SUCCESS, "create character: %d", r);
         CHECK(h.session.characters().size() == 2, "roster size %zu", h.session.characters().size());
+        {   // the creation is on disk at once: quitting on the character screen (no autosave
+            // runs there) must not un-create the character
+            auto again = std::make_unique<OfflineSession>();   // heap: a session is megabytes, two on the stack overflow it
+            again->setup(&data, savePath);
+            std::string e2;
+            CHECK(again->open(e2) && again->characters().size() == 2,
+                  "a created character survives a reload before entering the world (%zu)", again->characters().size());
+        }
         CHECK(h.session.createCharacter(ci) == 0x31, "duplicate name refused");
         const uint64_t created = h.session.characters().back().guid;
         CHECK(h.session.deleteCharacter(created) == CHAR_DELETE_SUCCESS, "delete character");
         CHECK(h.session.characters().size() == 1, "roster back to one");
         {   // the deletion is on disk at once: a fresh session reading the file does not see the character again
-            OfflineSession again;
-            again.setup(&data, savePath);
+            auto again = std::make_unique<OfflineSession>();   // heap, as above
+            again->setup(&data, savePath);
             std::string e2;
-            CHECK(again.open(e2) && again.characters().size() == 1, "a deleted character stays deleted after a reload (%zu)", again.characters().size());
+            CHECK(again->open(e2) && again->characters().size() == 1, "a deleted character stays deleted after a reload (%zu)", again->characters().size());
         }
         // an export with the name of an existing character replaces it
         const std::string exp = "name Tester\nrace 1 class 8 gender 1\nlevel 5\n";

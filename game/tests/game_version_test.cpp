@@ -587,6 +587,125 @@ int main(int argc, char** argv) {
         std::remove((dir + "/commonu.w3dp").c_str());
     }
 
+    // State matrix, the corners: preference file shapes, quick-test candidate order,
+    // missing/corrupt packs, old data revisions, a wrong-version second map, map extras.
+    {
+        bool bad = false;
+        check("preference first token wins", gamever::parsePreference("classic wrath\n", 14, &bad) == W3D_GAME_CLASSIC && !bad);
+        check("preference tabs/CRLF", gamever::parsePreference("\t wrath\r\n", 9, &bad) == W3D_GAME_WRATH && !bad);
+        check("preference long token unrecognised",
+              gamever::parsePreference("classicclassicclassicclassicclassicclassic", 42, &bad) == 0 && bad);
+        check("preference blanks only unrecognised", gamever::parsePreference("  \n", 3, &bad) == 0 && bad);
+        // Quick-test packs (findPack's fallback list, incl. wrath/synth.w3dp and the
+        // bundled synth): duplicates are all candidates in canonical order, so a test
+        // pack that fails at open falls through to the next copy, bundled last.
+        using gamever::Slot;
+        const gamever::Probe tests[] = {{Slot::Root, W3D_GAME_CLASSIC},          // root test.w3dp
+                                        {Slot::ClassicFolder, W3D_GAME_CLASSIC}, // classic/test.w3dp
+                                        {Slot::WrathFolder, W3D_GAME_WRATH},     // wrath/test.w3dp
+                                        {Slot::Root, W3D_GAME_CLASSIC},          // root synth.w3dp
+                                        {Slot::ClassicFolder, W3D_GAME_CLASSIC}, // classic/synth.w3dp
+                                        {Slot::WrathFolder, W3D_GAME_WRATH},     // wrath/synth.w3dp
+                                        {Slot::Bundled, W3D_GAME_CLASSIC}};      // romfs synth
+        const gamever::CandidateOrder co = gamever::orderCandidates(tests, 7, nullptr);
+        check("test packs: classic copies in order, bundled last, wrath not a fallback",
+              co.count == 5 && co.candidates[0].probeIndex == 0 && co.candidates[1].probeIndex == 3 &&
+              co.candidates[2].probeIndex == 1 && co.candidates[3].probeIndex == 4 &&
+              co.candidates[4].slot == Slot::Bundled);
+        const gamever::Probe wrathTests[] = {{Slot::WrathFolder, W3D_GAME_WRATH},
+                                             {Slot::Bundled, W3D_GAME_CLASSIC}};
+        const gamever::CandidateOrder wo = gamever::orderCandidates(wrathTests, 2, "wrath");
+        check("wrath test + bundled classic: bundled classic runs, preference fell back",
+              wo.count == 1 && wo.candidates[0].slot == Slot::Bundled && wo.choice.preferenceFellBack);
+    }
+    {
+        PackIndex index;
+        // Missing pool: plain refusal naming the missing file, never a half-open set.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        std::remove((dir + "/common.w3dp").c_str());
+        check("missing pool refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("missing pool named", std::strstr(err, "common.w3dp") != nullptr);
+        // Pool claiming two parts with the second part absent.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        W3dPackInfo pool = info(W3D_PACK_POOL, 24, W3D_GAME_CLASSIC);
+        pool.partCount = 2;
+        writePack(dir + "/common.w3dp", pool, {{W3D_ENTRY_CREATURE, 42, "old"}});
+        std::remove((dir + "/common1.w3dp").c_str());
+        check("missing pool part refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        // A map pack with no terrain (partly copied / wrong file) refuses plainly.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        writePack(dir + "/map0.w3dp", info(W3D_PACK_MAP, 24, W3D_GAME_CLASSIC),
+                  {{W3D_ENTRY_CREATURE, 42, "old"}});
+        check("map pack without terrain refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("no-terrain message plain", std::strstr(err, "no terrain") != nullptr);
+        // Corrupt map packs are unreadable at probe time (empty, junk, truncated,
+        // duplicate PINF), so startup records them instead of choosing them.
+        W3dPackInfo pi;
+        auto writeRaw = [&](const std::string& path, const std::string& bytes) {
+            FILE* f = std::fopen(path.c_str(), "wb");
+            std::fwrite(bytes.data(), 1, bytes.size(), f);
+            std::fclose(f);
+        };
+        writeRaw(dir + "/map0.w3dp", "");
+        check("empty map pack unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
+        writeRaw(dir + "/map0.w3dp", "not a pack at all, just some text padding........");
+        check("junk map pack unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        {
+            FILE* f = std::fopen((dir + "/map0.w3dp").c_str(), "rb");
+            std::string bytes;
+            char buf[256];
+            size_t n;
+            while ((n = std::fread(buf, 1, sizeof buf, f)) > 0) bytes.append(buf, n);
+            std::fclose(f);
+            writeRaw(dir + "/map0.w3dp", bytes.substr(0, bytes.size() / 2));
+        }
+        check("truncated map pack unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
+        check("truncated map pack refused at open", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        writePack(dir + "/map0.w3dp", info(W3D_PACK_MAP, 24, W3D_GAME_CLASSIC),
+                  {{W3D_ENTRY_PACKINFO, 0, std::string(sizeof(W3dPackInfo), '\0')},
+                   {W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        check("duplicate PINF unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
+        // Old data (revision <= 24): opens, reconvert notice exactly below the minimum;
+        // a newer-than-known revision opens without the notice (forward compatible).
+        for (uint32_t rev : {0u, 22u, 23u, 24u, 25u}) {
+            writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, rev);
+            check("old classic data opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+            check("classic reconvert notice below 24 only", index.needsReconversion() == (rev < 24));
+        }
+        for (uint32_t rev : {0u, 1u, 2u}) {
+            writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, rev);
+            check("wrath data opens by its own numbering", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+            check("wrath reconvert notice below 1 only", index.needsReconversion() == (rev < 1));
+        }
+        // A second continent from the other version in the running folder: refused by
+        // the running-version guard when its map is opened, classic pool beside it or not.
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);
+        W3dPackInfo map1 = info(W3D_PACK_MAP, 1, W3D_GAME_WRATH);
+        map1.mapId = 1;
+        writePack(dir + "/map1.w3dp", map1, {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        packIndexSetExpectedGameVersion(W3D_GAME_CLASSIC);
+        check("wrath map1 refused under classic", !index.open((dir + "/map1.w3dp").c_str(), err, sizeof err));
+        check("wrath map1 refusal names versions", std::strstr(err, "wrong game version") != nullptr);
+        packIndexSetExpectedGameVersion(0);
+        std::remove((dir + "/map1.w3dp").c_str());
+        // The map's own extras (map0x.w3dp): wrong-version and corrupt copies are
+        // ignored and named, like commonx; matching extras add their entries.
+        writePack(dir + "/map0x.w3dp", info(W3D_PACK_POOL, 0, W3D_GAME_WRATH),
+                  {{W3D_ENTRY_CREATURE, 45, "grass"}});
+        check("wrath map extras ignored, opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("wrath map extras entries absent", index.find(W3D_ENTRY_CREATURE, 45) == nullptr);
+        check("wrath map extras named", index.warnings.find("map0x.w3dp") != std::string::npos);
+        writeRaw(dir + "/map0x.w3dp", "junk");
+        check("corrupt map extras ignored, opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("corrupt map extras named", index.warnings.find("map0x.w3dp") != std::string::npos);
+        writePack(dir + "/map0x.w3dp", info(W3D_PACK_POOL, 0, W3D_GAME_CLASSIC),
+                  {{W3D_ENTRY_CREATURE, 45, "grass"}});
+        check("matching map extras opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("matching map extras entries present", index.find(W3D_ENTRY_CREATURE, 45) != nullptr);
+        std::remove((dir + "/map0x.w3dp").c_str());
+    }
+
     std::printf("game_version_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

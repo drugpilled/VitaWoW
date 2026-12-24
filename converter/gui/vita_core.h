@@ -56,10 +56,13 @@ inline std::string languageFolderName(const std::string& locale) {
 }
 
 // Whether the output folder already holds a conversion to add a language to (the
-// shared pool or a map pack). "Update language only" refuses without one: a lone
-// lang/ folder with no packs beside it would be copied to the Vita and do nothing.
+// shared pool, a map pack, or the quick-test pack — a test-only install reads its
+// lang/ folder beside test.w3dp the same way). "Update language only" refuses
+// without one: a lone lang/ folder with no packs beside it would be copied to the
+// Vita and do nothing.
 inline bool hasBaseConversion(const std::string& out, const std::function<bool(const std::string&)>& exists) {
-    return exists(w3gui::joinPath(out, "common.w3dp")) || exists(w3gui::joinPath(out, "map0.w3dp"));
+    return exists(w3gui::joinPath(out, "common.w3dp")) || exists(w3gui::joinPath(out, "map0.w3dp")) ||
+           exists(w3gui::joinPath(out, "test.w3dp"));
 }
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).

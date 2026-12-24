@@ -140,6 +140,8 @@ int main() {
         CHECK(w3vita::hasBaseConversion("D:\\out", ex));   // map0.w3dp is in the fixture set
         std::set<std::string> poolOnly = {"D:\\out\\common.w3dp"};
         CHECK(w3vita::hasBaseConversion("D:\\out", [&](const std::string& p) { return poolOnly.count(p) > 0; }));
+        std::set<std::string> testOnly = {"D:\\out\\test.w3dp"};   // a quick-test-only install can add a language too
+        CHECK(w3vita::hasBaseConversion("D:\\out", [&](const std::string& p) { return testOnly.count(p) > 0; }));
         CHECK(!w3vita::hasBaseConversion("D:\\empty", ex));
         CHECK(w3vita::needsData(w3vita::Preset::Language));
         CHECK(w3vita::isPartialUpdatePreset(w3vita::Preset::Language));

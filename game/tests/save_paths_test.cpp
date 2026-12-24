@@ -308,6 +308,17 @@ int main() {
         check(writeFile(r2 + "/atomic.txt", ""), "empty shell fixture");
         recoverAtomicWrite(r2 + "/atomic.txt");
         check(readFile(r2 + "/atomic.txt") == "old\n", "recovery restores stepped-aside file");
+        // Files whose empty form is a saved state (cleared hotbars, no quests followed):
+        // an empty destination wins over a stale .old; an absent one still recovers it.
+        check(writeFile(r2 + "/atomic.txt.old", "cleared-away\n"), "stale stepped-aside fixture");
+        check(writeFile(r2 + "/atomic.txt", ""), "intentionally empty fixture");
+        recoverAtomicWriteKeepingEmpty(r2 + "/atomic.txt");
+        check(readFile(r2 + "/atomic.txt").empty() && !fileExists(r2 + "/atomic.txt.old"),
+              "empty saved state is not resurrected from .old");
+        check(writeFile(r2 + "/atomic.txt.old", "kept\n"), "stepped-aside fixture again");
+        remove((r2 + "/atomic.txt").c_str());
+        recoverAtomicWriteKeepingEmpty(r2 + "/atomic.txt");
+        check(readFile(r2 + "/atomic.txt") == "kept\n", "absent file still recovers .old");
         check(!writeFileAtomic(r2 + "/classic", "x"), "atomic write refuses a folder");
 
         // Empty destination does not shadow a good legacy file.
@@ -490,6 +501,110 @@ int main() {
               "root install reads lang folder in the root");
         datapaths::setChosenData(kDataRoot, "classic", "");
         setChosenVersion("classic");
+    }
+
+    // Language pick file shapes + lang/ in the wrong place + a fresh Wrath start
+    // filing classic's flat saves away.
+    {
+        const std::string r3 = "save_paths_lang2_tmp";
+        const std::string classicDir = r3 + "/classic";
+        mkdir(r3.c_str(), 0777);
+        mkdir(classicDir.c_str(), 0777);
+        mkdir((r3 + "/wrath").c_str(), 0777);
+        mkdir((r3 + "/wrath/lang").c_str(), 0777);
+        mkdir((r3 + "/wrath/lang/deDE").c_str(), 0777);
+        mkdir((r3 + "/lang").c_str(), 0777);
+        mkdir((r3 + "/lang/deDE").c_str(), 0777);
+        mkdir((r3 + "/saves").c_str(), 0777);
+        rmdir((r3 + "/saves/game_language.txt").c_str());
+        for (const char* pth : {"/classic/glue.txt", "/classic/spells.txt", "/saves/game_language.txt",
+                                "/wrath/lang/deDE/glue.txt", "/wrath/lang/deDE/spells.txt",
+                                "/lang/deDE/glue.txt", "/lang/deDE/spells.txt"})
+            remove((r3 + pth).c_str());
+        check(writeFile(classicDir + "/glue.txt", "L\tenUS\n"), "lang2 base glue fixture");
+        check(writeFile(classicDir + "/spells.txt", "EN"), "lang2 base spells fixture");
+        // A language folder in the OTHER version's folder is never borrowed: deDE
+        // there does not make deDE installed for classic.
+        check(writeFile(r3 + "/wrath/lang/deDE/glue.txt", "L\tdeDE\n"), "wrath de glue fixture");
+        check(writeFile(r3 + "/wrath/lang/deDE/spells.txt", "DE"), "wrath de spells fixture");
+        datapaths::setChosenData(classicDir, "classic", "wrath");
+        check(datapaths::installedLanguages(r3) == std::vector<std::string>({"enUS"}),
+              "lang folder in wrath/ is not classic's language");
+        check(writeFile(saveFile("game_language.txt", r3), "deDE\n"), "de pick, wrong folder");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::languageSelection().savedNotInstalled &&
+              datapaths::currentLanguage() == "enUS",
+              "pick whose lang folder is in wrath/ falls back to base, named");
+        // The legacy half-moved classic borrow covers lang/ too: classic/ chosen,
+        // side files and lang/ still loose in the root, no root packs.
+        check(writeFile(r3 + "/lang/deDE/glue.txt", "L\tdeDE\n"), "root de glue fixture");
+        check(writeFile(r3 + "/lang/deDE/spells.txt", "DE"), "root de spells fixture");
+        datapaths::setChosenData(classicDir, "classic", "");
+        check(datapaths::installedLanguages(r3) == std::vector<std::string>({"enUS", "deDE"}),
+              "half-moved classic: root lang folder installed");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::currentLanguage() == "deDE", "half-moved classic runs root lang pick");
+        check(datapaths::dataFile("spells.txt", r3) == r3 + "/lang/deDE/spells.txt",
+              "half-moved classic reads root lang spells");
+        // Pick file shapes, read like game_version.txt: BOM and UTF-16 hold the word;
+        // an empty or blanks-only file is a broken pick, named, base runs.
+        auto writeRaw = [](const std::string& path, const std::string& bytes) {
+            FILE* f = fopen(path.c_str(), "wb");
+            if (!f) return false;
+            fwrite(bytes.data(), 1, bytes.size(), f);
+            return fclose(f) == 0;
+        };
+        check(writeRaw(saveFile("game_language.txt", r3), "\xEF\xBB\xBF" "deDE\n"), "BOM pick fixture");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::currentLanguage() == "deDE" && !datapaths::languageSelection().savedInvalid,
+              "UTF-8 BOM language pick read");
+        check(datapaths::savedLanguage(r3) == "deDE", "savedLanguage reads BOM pick");
+        check(writeRaw(saveFile("game_language.txt", r3),
+                       std::string("\xFF\xFE" "d\0e\0D\0E\0\r\0\n\0", 14)), "UTF-16 pick fixture");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::currentLanguage() == "deDE" && !datapaths::languageSelection().savedInvalid,
+              "UTF-16 language pick read");
+        check(writeRaw(saveFile("game_language.txt", r3), ""), "empty pick fixture");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::languageSelection().savedInvalid && datapaths::currentLanguage() == "enUS",
+              "empty language pick is named invalid, base runs");
+        check(writeRaw(saveFile("game_language.txt", r3), "  \n"), "blanks pick fixture");
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::languageSelection().savedInvalid, "blanks-only language pick is named invalid");
+        remove(saveFile("game_language.txt", r3).c_str());
+        datapaths::initChosenLanguage(r3);
+        check(!datapaths::languageSelection().savedInvalid && datapaths::currentLanguage() == "enUS",
+              "no language pick file is no pick, not an error");
+        mkdir(saveFile("game_language.txt", r3).c_str(), 0777);
+        datapaths::initChosenLanguage(r3);
+        check(datapaths::languageSelection().savedInvalid, "folder where language pick belongs is named");
+        rmdir(saveFile("game_language.txt", r3).c_str());
+        datapaths::setChosenData(kDataRoot, "classic", "");
+        setChosenVersion("classic");
+    }
+    {
+        // A first Wrath start with only flat classic saves on the card: classic's
+        // files are filed into saves/classic/, shared files stay, Wrath gets none
+        // of classic's login.
+        const std::string r4 = "save_paths_wrathfirst_tmp";
+        mkdir(r4.c_str(), 0777);
+        mkdir((r4 + "/saves").c_str(), 0777);
+        for (const char* pth : {"/saves/login.cfg", "/saves/pad.txt", "/saves/game_version.txt",
+                                "/saves/classic/login.cfg", "/saves/wrath/login.cfg", "/login.cfg"})
+            remove((r4 + pth).c_str());
+        check(writeFile(r4 + "/saves/login.cfg", "server=classic\n"), "flat classic login fixture");
+        check(writeFile(r4 + "/saves/pad.txt", "lang=3\n"), "flat shared pad fixture");
+        check(writeFile(r4 + "/saves/game_version.txt", "wrath\n"), "shared preference fixture");
+        setChosenVersion("wrath");
+        migrateKnownSaveFiles(r4);
+        check(readFile(r4 + "/saves/classic/login.cfg") == "server=classic\n",
+              "wrath first start files classic login away");
+        check(!fileExists(r4 + "/saves/wrath/login.cfg"), "wrath does not inherit classic login");
+        check(readFile(r4 + "/saves/pad.txt") == "lang=3\n", "shared pad stays flat on wrath start");
+        check(readFile(r4 + "/saves/game_version.txt") == "wrath\n", "shared preference stays flat");
+        check(versionFile("login.cfg", r4) == r4 + "/saves/wrath/login.cfg", "wrath login path is its own");
+        setChosenVersion("classic");
+        datapaths::setChosenData(kDataRoot, "classic", "");
     }
 
     std::printf("save_paths: %u checks, %u failures\n", count, failed);

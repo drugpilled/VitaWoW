@@ -161,8 +161,11 @@ bool realmLoad(const char* path) {
                 *t[i].b = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
             }
             else {
-                const float x = (float)std::atof(v);
-                if (x >= 0.0f && x <= 100.0f) {
+                char* end = nullptr;
+                const float x = std::strtof(v, &end);
+                // a value that is not a number keeps the default: atof read "banana" as 0,
+                // silently zeroing a rate (no XP, instant respawns) on a hand-edited line
+                if (end != v && std::isfinite(x) && x >= 0.0f && x <= 100.0f) {
                     const bool rate = t[i].choices == kRates || t[i].choices == kRest;
                     *t[i].f = rate && x > 2.0f ? 2.0f : x;
                 }

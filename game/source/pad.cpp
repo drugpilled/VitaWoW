@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <algorithm>
@@ -32,11 +33,23 @@ const char* padSetName(int set) {
 
 // ------------------------------------------------------------------ config file: "key value" lines
 bool PadConfig::load(const char* path) {
+    savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the settings
     FILE* f = fopen(path, "r");
     if (!f) return false;
-    char key[32];
-    float v;
-    while (fscanf(f, "%31s %f", key, &v) == 2) {
+    // One "key value" a line, a bad line skipped: the old fscanf loop stopped at the first
+    // line it could not read, so one hand-edited or torn line silently dropped every setting
+    // below it (and the next save sealed the loss). nan/inf are not values either: %f read
+    // them, and (int)nan is undefined.
+    char line[256];
+    while (fgets(line, sizeof line, f)) {
+        char key[32];
+        char* end = nullptr;
+        if (sscanf(line, "%31s", key) != 1) continue;
+        const char* num = line;
+        while (*num == ' ' || *num == '\t') ++num;
+        while (*num && *num != ' ' && *num != '\t') ++num;
+        const float v = strtof(num, &end);
+        if (end == num || !isfinite(v)) continue;
         if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
         else if (!strcmp(key, "dead") && v >= 0.02f && v <= 0.4f) stickDead = v;
         else if (!strcmp(key, "run") && v >= 0.1f && v <= 1.0f) runThreshold = v;
@@ -63,7 +76,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
-        else if (!strcmp(key, "language")) lang = v <= 0.0f ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR
+        else if (!strcmp(key, "language")) lang = !(v > 0.0f) ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR (a hand-edited "nan" reads as English, never an undefined cast)
         else if (!strcmp(key, "dist") && v >= 0 && v <= 3) drawDist = (int)v;
         else if (!strcmp(key, "horizon") && v >= 0 && v <= 2) horizon = (int)v;
         else if (!strcmp(key, "crowd") && v >= 0 && v <= 3) crowd = (int)v;
@@ -71,7 +84,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "fsr") && v >= 0 && v <= 4) fsr = (int)v;   // 7.27: off / sharp / 320 / 240 / 200
         else if (!strcmp(key, "doodads")) doodads = v != 0;
         else if (!strcmp(key, "stats")) showStats = v != 0;
-        else if (!strcmp(key, "effects")) effects = v < 0 ? 0 : v > 2 ? 2 : v;
+        else if (!strcmp(key, "effects")) effects = !(v > 0) ? 0 : v > 2 ? 2 : v;   // "nan" in a hand-edited file must not propagate
         else if (!strcmp(key, "bigtext")) bigText = v != 0;
         else if (!strcmp(key, "dimhud")) dimHud = v != 0;
         else if (!strcmp(key, "bubbles")) chatBubbles = v != 0;

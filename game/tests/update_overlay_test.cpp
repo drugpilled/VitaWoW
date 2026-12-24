@@ -159,6 +159,47 @@ int main(int argc, char** argv) {
         std::remove((dir + "/commonu.w3dp").c_str());
     }
 
+    {   // The map's own overlay (map0u.w3dp) follows the same rules as commonu, and
+        // when both apply the map overlay's entry wins the tie (it is read first).
+        writeSet(dir, 23, false);
+        W3dPackInfo mapUpd = info(W3D_PACK_UPDATE, 24, 23);
+        mapUpd.buildId = 0;
+        writePack(dir + "/map0u.w3dp", mapUpd, {{W3D_ENTRY_CREATURE, 42, "map!"}});
+        PackIndex index;
+        check("map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        const W3dEntry* e = index.find(W3D_ENTRY_CREATURE, 42);
+        check("map overlay entry wins", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
+        check("map overlay credits revision 24", index.dataRevision == 24 && !index.needsReconversion());
+        W3dPackInfo commonUpd = info(W3D_PACK_UPDATE, 24, 23);
+        commonUpd.buildId = 0;
+        writePack(dir + "/commonu.w3dp", commonUpd, {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        check("both overlays open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        e = index.find(W3D_ENTRY_CREATURE, 42);
+        check("map overlay wins over common overlay", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
+        std::remove((dir + "/commonu.w3dp").c_str());
+        // Stale map overlay after a full reconvert to 24: ignored, never regresses.
+        writeSet(dir, 24, false);
+        check("rev24 + stale map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("stale map overlay ignored", !creatureIsNew(index) && index.dataRevision == 24);
+        e = index.find(W3D_ENTRY_CREATURE, 42);
+        check("stale map overlay entry not used",
+              e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") == nullptr);
+        // Corrupt map overlay: ignored and named, base data still opens.
+        writeSet(dir, 23, false);
+        { FILE* f = std::fopen((dir + "/map0u.w3dp").c_str(), "wb"); std::fputs("junk", f); std::fclose(f); }
+        check("corrupt map overlay does not brick open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("corrupt map overlay named", index.warnings.find("map0u.w3dp") != std::string::npos);
+        check("corrupt map overlay credits nothing", index.dataRevision == 23 && index.needsReconversion());
+        std::remove((dir + "/map0u.w3dp").c_str());
+        // An overlay file that is not an overlay (pool kind in the update slot):
+        // ignored and named, never applied.
+        writePack(dir + "/commonu.w3dp", info(W3D_PACK_POOL, 24), {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        check("non-overlay in update slot opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("non-overlay ignored and named", !creatureIsNew(index) &&
+              index.warnings.find("commonu.w3dp") != std::string::npos);
+        std::remove((dir + "/commonu.w3dp").c_str());
+    }
+
     std::printf("update_overlay_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

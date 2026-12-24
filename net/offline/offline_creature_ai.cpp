@@ -118,14 +118,14 @@ float World::attackDistance(const Entity& c, const Entity& t) const {
     if (diff < -kMaxLevelDiffAggro) diff = -kMaxLevelDiffAggro;
     float d = detection - (float)diff;
     // SPELL_AURA_MOD_DETECT_RANGE (91) on the creature while its level is within the spell's MaxTargetLevel (Soothe Animal),
-    // SPELL_AURA_MOD_DETECTED_RANGE (92) on the target
+    // SPELL_AURA_MOD_DETECTED_RANGE (152) on the target (92 is PREVENTS_FLEEING: Curse of Recklessness must not widen aggro)
     if (const UnitSpellState* st = spellStateIf(c))
         for (int i = 0; i < st->auraCount; ++i)
             for (int k = 0; k < 3; ++k)
                 if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 91)
                     if (const SpellInfo* si = data_ ? data_->spellInfo(st->auras[i].spell) : nullptr; si && si->maxTargetLevel >= c.level)
                         d += (float)st->auras[i].amount[k];
-    d += auraTypeSum(t, 92);
+    d += auraTypeSum(t, 152);
     const float minD = std::min(detection, 5.0f);
     return std::max(d, minD);
 }
@@ -335,21 +335,26 @@ void World::leaveCreatureGroup(Entity& e) {
 // CreatureAI::CanTriggerAlert / TriggerAlertDirect, CreatureEventAI::OnMoveInStealth)
 bool World::canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, uint32_t nowMs) const {
     if (alert) *alert = false;
-    if (det.stunnedUntilMs > nowMs && !det.distractMs) return false;   // (stunned)
+    // stunned detects nothing; the alert distraction borrows stunnedUntilMs but is not a stun, and only while it lasts
+    // (distractMs is cleared by damage, not by expiry, so it must be compared against nowMs)
+    if (det.stunnedUntilMs > nowMs && det.distractMs <= nowMs) return false;
     const float dx = tgt.x - det.x, dy = tgt.y - det.y, dz = tgt.z - det.z;
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (distance < 1.5f) return true;   // collision
     if (distance > 30.0f) return false;   // MaxCreaturesStealthDetectRange / MaxPlayersStealthDetectRange
     const bool detPlayer = det.self || det.bot, tgtPlayer = tgt.self || tgt.bot;
+    // SpellCaster::GetLevelForTarget: a world boss (rank 3) counts as the other side's level + 3, either way round
+    const int detLevel = (!detPlayer && det.rank == 3) ? (int)tgt.level + 3 : (int)det.level;
+    const int tgtLevel = (!tgtPlayer && tgt.rank == 3) ? (int)det.level + 3 : (int)tgt.level;
     float visible = detPlayer ? (tgtPlayer ? 9.0f : 21.0f) : 5.0f / 6.0f, yardsPerLevel = detPlayer ? 1.5f : 5.0f / 6.0f;
     // a player's stealth is its MOD_STEALTH; a creature's is its level x 5 (both + MOD_STEALTH_LEVEL)
-    const int32_t stealthSkill = (tgtPlayer ? (int32_t)auraTypeSum(tgt, 16) : (int32_t)tgt.level * 5) + (int32_t)auraTypeSum(tgt, 154);
-    int32_t detectSkill = (int32_t)det.level * 5;
+    const int32_t stealthSkill = (tgtPlayer ? (int32_t)auraTypeSum(tgt, 16) : (int32_t)tgtLevel * 5) + (int32_t)auraTypeSum(tgt, 154);
+    int32_t detectSkill = (int32_t)detLevel * 5;
     if (const UnitSpellState* ds = spellStateIf(det))   // MOD_STEALTH_DETECT, misc 0
         for (int i = 0; i < ds->auraCount; ++i)
             for (int k = 0; k < 3; ++k)
                 if ((ds->auras[i].effMask & (1 << k)) && ds->auras[i].type[k] == 17 && ds->auras[i].misc[k] == 0) detectSkill += ds->auras[i].amount[k];
-    if ((int)det.level - (int)tgt.level > 3) yardsPerLevel *= 2;
+    if (detLevel - tgtLevel > 3) yardsPerLevel *= 2;
     visible += (float)(detectSkill - stealthSkill) * yardsPerLevel / 5.0f;
     visible = std::min(30.0f, std::max(0.0f, visible));
     float da = std::atan2(dy, dx) - det.o;   // HasInArc (the front half)
@@ -360,16 +365,54 @@ bool World::canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, 
     return distance <= visible;
 }
 
+// Unit::IsVisibleForOrDetect for a creature looking at a party member: Hunter's Mark (MOD_STALKED by this detector)
+// shows the target outright; invisibility (MOD_INVISIBILITY by type/level) hides it unless the detector can detect
+// that type (MOD_INVISIBILITY_DETECTION, the same invisibility type, or a world boss); stealth hides it unless
+// CanDetectStealthOf passes; and either way line of sight is required at the end.
 bool World::stealthHidden(Entity& det, Entity& tgt, uint32_t nowMs) {
     if (!(tgt.self || tgt.bot)) return false;
     const UnitSpellState* ts = spellStateIf(tgt);
-    if (!ts || !ts->stealthed) return false;
+    if (!ts) return false;
+    int32_t inv[32] = {}, detInv[32] = {};
+    uint32_t invMask = 0, detMask = 0;
+    for (int i = 0; i < ts->auraCount; ++i)
+        for (int k = 0; k < 3; ++k) {
+            if (!(ts->auras[i].effMask & (1 << k))) continue;
+            if (ts->auras[i].type[k] == 68 && ts->auras[i].caster == det.guid) return false;   // stalked by this detector
+            if (ts->auras[i].type[k] == 18 && (uint32_t)ts->auras[i].misc[k] < 32) {
+                invMask |= 1u << ts->auras[i].misc[k];
+                inv[ts->auras[i].misc[k]] = std::max(inv[ts->auras[i].misc[k]], ts->auras[i].amount[k]);
+            }
+        }
+    if (invMask) {
+        if (det.objType == 3 && det.rank == 3) invMask = 0;   // a world boss detects every invisibility
+        else {
+            if (const UnitSpellState* ds = spellStateIf(det))
+                for (int i = 0; i < ds->auraCount; ++i)
+                    for (int k = 0; k < 3; ++k) {
+                        if (!(ds->auras[i].effMask & (1 << k)) || (uint32_t)ds->auras[i].misc[k] >= 32) continue;
+                        if (ds->auras[i].type[k] == 18) detMask |= 1u << ds->auras[i].misc[k];   // same invisibility type: seen
+                        if (ds->auras[i].type[k] == 19)
+                            detInv[ds->auras[i].misc[k]] = std::max(detInv[ds->auras[i].misc[k]], ds->auras[i].amount[k]);
+                    }
+            for (int t = 0; t < 32; ++t)
+                if ((invMask & (1u << t)) && ((detMask & (1u << t)) || inv[t] <= detInv[t])) invMask &= ~(1u << t);
+        }
+        if (invMask) return true;   // undetected invisibility: no alert, no aggro, whatever the stealth state
+    }
+    if (!ts->stealthed) return false;
     bool alert = false;
-    if (canDetectStealth(det, tgt, &alert, nowMs)) return false;
-    if (alert && det.objType == 3 && det.alive() && !det.victim && det.reactState != 0 && (!det.lastAlertMs || nowMs - det.lastAlertMs >= 10000) &&
+    if (canDetectStealth(det, tgt, &alert, nowMs)) return !lineOfSight(det, tgt);
+    // CreatureAI::CanTriggerAlert: not in combat, no UNIT_STATE_NO_FREE_MOVE (root / stun / confused / fleeing),
+    // not civilian or passive, a valid attack target, 10 s between alerts, line of sight
+    const UnitSpellState* ds = spellStateIf(det);
+    auto dbi = brains_.find(det.guid);
+    const bool detBusy = det.victim || (dbi != brains_.end() && (dbi->second.inCombat || dbi->second.fleeUntilMs > nowMs)) ||
+                         (ds && (ds->rooted || ds->confused || ds->feared));
+    if (alert && det.objType == 3 && det.alive() && !detBusy && det.reactState != 0 && (!det.lastAlertMs || nowMs - det.lastAlertMs >= 10000) &&
         hostileTowards(det, tgt) && lineOfSight(det, tgt)) {
         const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(det.entry) : nullptr;
-        if (!(ai && ai->civilian) && !(det.stunnedUntilMs > nowMs)) {
+        if (!(ai && ai->civilian) && !(det.stunnedUntilMs > nowMs && det.distractMs <= nowMs)) {
             det.lastAlertMs = nowMs;
             emit(SimEvent::AiReaction, det.guid, 0, 0, 0);   // AI_REACTION_ALERT
             det.moving = false;   // faces the stealthed unit and is distracted for 5 s
@@ -1025,9 +1068,9 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             brain(*src, nowMs).phase = (uint8_t)std::min<uint32_t>(31, randRange(rng_, s.datalong[0], std::max(s.datalong[0], s.datalong[1])));
             return false;
         }
-        case 47: {   // FLEE (datalong = seek assistance)
+        case 47: {   // FLEE (datalong = seek assistance: DoFleeToGetAssistance, else plain DoFlee away)
             if (!src || src->objType != 3) return fail();
-            return fleeForAssistance(*src, brain(*src, nowMs), nowMs) ? false : fail();
+            return fleeForAssistance(*src, brain(*src, nowMs), nowMs, s.datalong[0] != 0) ? false : fail();
         }
         case 48: {   // DEAL_DAMAGE
             if (!src || !target) return fail();
@@ -1328,37 +1371,45 @@ void World::aiSay(Entity& e, int32_t textId, int chatType, Entity* target) {
 }
 
 // ---------------------------------------------------------------- assistance, fleeing
+// Creature::CanRespondToCallForHelpAgainst
 bool World::respondsToCallForHelp(const Entity& helper) const {
     const FactionTpl* f = data_ ? data_->factionTpl(helper.faction) : nullptr;
     if (!f || !(f->flags & 0x1) || (f->flags & 0x400)) return false;   // RESPOND_TO_CALL_FOR_HELP, not FLEE_FROM_CALL_FOR_HELP
     const CreatureAIInfo* ai = data_->creatureAIInfo(helper.entry);
     if (ai && (ai->flagsExtra & EX_NO_ASSIST)) return false;
+    if (helper.reactState == 0) return false;              // REACT_PASSIVE never answers
+    const UnitSpellState* st = spellStateIf(helper);
+    if (st && st->pacified) return false;                  // IsTempPacified
     auto it = brains_.find(helper.guid);
     if (it != brains_.end() && it->second.evading) return false;
     return true;
 }
 
-// CanBeTargetedByCallForHelp (+ CanRespondToCallForHelpAgainst for CanAssistTo)
-bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction) const {
-    if (&helper == &friendE || !helper.used || !helper.alive() || helper.objType != 3 || helper.summoned) return false;
+// Creature::CanBeTargetedByCallForHelp (CanAssistTo = this + CanRespondToCallForHelpAgainst, checked by callers
+// that want an attacker rather than a fleer). Line of sight to the caller is the range checks'
+// (AnyAssistCreatureInRangeCheck / CallOfHelpCreatureInRangeDo), not CanAssistTo's, so the delayed-assistance
+// recheck passes checkLos = false.
+bool World::canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction, bool checkLos) const {
+    if (&helper == &friendE || !helper.used || !helper.alive() || helper.objType != 3 || helper.summoned || helper.petOwner) return false;
     const FactionTpl* f = data_ ? data_->factionTpl(helper.faction) : nullptr;
     if (!f || !(f->flags & (0x1 | 0x400))) return false;
     if (helper.victim) return false;                       // already in combat
+    auto bit = brains_.find(helper.guid);
+    if (bit != brains_.end() && bit->second.inCombat) return false;
+    if (helper.unitFlags & (0x2u | 0x02000000u)) return false;   // SPAWNING / NOT_SELECTABLE
+    if (hasAuraTypeRaw(helper, 18)) return false;          // invisible helpers do not answer (m_invisibilityMask)
     const UnitSpellState* st = spellStateIf(helper);
     if (st && st->stunned) return false;
     if (helper.faction != friendE.faction && (checkFaction || !factionFriendly(helper.faction, friendE.faction))) return false;
     if (factionFriendly(helper.faction, enemy.faction)) return false;   // neutral creatures can respond too
-    if (!lineOfSight(helper, friendE)) return false;   // (batch A: AnyAssistCreatureInRangeCheck - it must see the one calling)
-    if (!canAttack(helper, enemy) && !hostileTowards(helper, enemy)) {
-        const FactionTpl* fe = data_->factionTpl(enemy.faction);
-        if (!fe) return false;
-    }
+    if (checkLos && !lineOfSight(helper, friendE)) return false;   // it must see the one calling
+    if (!enemy.alive() || enemy.hidden || unitImmune(helper, enemy)) return false;   // IsTargetableBy
     return true;
 }
 
 // Creature::CallAssistance: the same faction within 10 yd joins after 1.5 s (only creatures with a call_for_help_range)
 void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
-    if (!g_socialAggro || b.calledAssist || !e.victim) return;   // (the player's switch: offline_options.hpp)
+    if (!g_socialAggro || b.calledAssist || !e.victim || e.petOwner) return;   // (the player's switch; pets/charmed never call)
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!ai || ai->callForHelp <= 0) return;
     b.calledAssist = true;
@@ -1372,7 +1423,7 @@ void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
 
 // Creature::CallForHelp(radius): friends answer (or flee from it, faction flag 0x400)
 void World::callForHelp(Entity& e, float radius, uint32_t nowMs) {
-    if (radius <= 0 || !e.victim) return;
+    if (radius <= 0 || !e.victim || e.petOwner) return;   // pets/charmed never call
     Entity* v = entity(e.victim);
     if (!v) return;
     for (Entity& o : pool_) {
@@ -1381,27 +1432,40 @@ void World::callForHelp(Entity& e, float radius, uint32_t nowMs) {
             o.victim = o.target = v->guid;
             addThreat(o, v->guid, 1);
         } else if (const FactionTpl* f = data_->factionTpl(o.faction); f && (f->flags & 0x400) && dist3e(o, *v) < 10.0f) {
-            const float a = std::atan2(o.y - v->y, o.x - v->x);   // MoveAwayFromTarget(10 yd)
+            // CanFleeFromCallForHelpAgainst: only a creature on its random wander (not a script's point, not
+            // already fleeing), not rooted, and the enemy within 10 yd; MoveAwayFromTarget puts it 10 yd from
+            // the enemy, not 10 yd further from where it stands
+            const UnitSpellState* ost = spellStateIf(o);
             Brain& ob = brain(o, nowMs);
+            if ((ost && ost->rooted) || ob.idleMoving || ob.scriptMove || ob.path || ob.fleeUntilMs > nowMs) continue;
+            const float a = std::atan2(o.y - v->y, o.x - v->x);
             ob.idleMoving = true;
-            ob.idleX = o.x + std::cos(a) * 10.0f;
-            ob.idleY = o.y + std::sin(a) * 10.0f;
+            ob.idleX = v->x + std::cos(a) * 10.0f;
+            ob.idleY = v->y + std::sin(a) * 10.0f;
         }
     }
 }
 
-// Creature::DoFleeToGetAssistance: to the nearest friend that can help within 30 yd, or 7 s away from the enemy
-bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
+// Creature::DoFlee / DoFleeToGetAssistance: seek = to the nearest friend that can help within 30 yd (and
+// CallAssistance on arrival), else 7 s timed fleeing away from the enemy. Neither happens under
+// SPELL_AURA_PREVENTS_FLEEING (92, Curse of Recklessness) or feign death / possessed / distracted / confused.
+bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek) {
     Entity* v = e.victim ? entity(e.victim) : nullptr;
     if (!v) return false;
     const UnitSpellState* st = spellStateIf(e);
     if (st && st->confused) return false;
+    if (hasAuraTypeRaw(e, 92)) return false;
+    if (e.standState == 7 || e.guid == steered_ || e.distractMs > nowMs) return false;
     Entity* helper = nullptr;
-    float bd = kFleeAssistRadius;
-    for (Entity& o : pool_) {
-        if (!o.used || !canAssistTo(o, e, *v, true)) continue;
-        const float d = dist3e(e, o);
-        if (d < bd) { bd = d; helper = &o; }
+    if (seek) {
+        float bd = kFleeAssistRadius;
+        for (Entity& o : pool_) {
+            // NearestAssistCreatureInCreatureRangeCheck: CanAssistTo, which includes answering the call -
+            // a creature that flees from calls for help is not a helper to run to
+            if (!o.used || !canAssistTo(o, e, *v, true) || !respondsToCallForHelp(o)) continue;
+            const float d = dist3e(e, o);
+            if (d < bd) { bd = d; helper = &o; }
+        }
     }
     if (helper) {
         b.seekAssist = true;
@@ -1412,7 +1476,10 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs) {
         b.fleeX = e.x + std::cos(a) * 30.0f;
         b.fleeY = e.y + std::sin(a) * 30.0f;
     }
-    b.fleeUntilMs = nowMs + kFleeDelay;
+    b.fleePause = false;
+    // the 7 s delay is the timed flee's; running to a friend ends on arrival (30 s here only as a stuck guard)
+    b.fleeUntilMs = nowMs + (helper ? 30000u : kFleeDelay);
+    e.target = 0;   // ModConfuseSpell: a fleeing creature drops its target selection (the victim stays)
     cancelSpellCast(e, 35, nowMs);
     aiSay(e, (int32_t)kFleeText, -1, v);
     return true;
@@ -1593,6 +1660,7 @@ void World::critterHit(Entity& e, Entity& from, uint32_t nowMs) {
     if (b.fleeUntilMs > nowMs) return;
     const float a = std::atan2(e.y - from.y, e.x - from.x) + ((float)rng_.below(100) / 100.0f - 0.5f);
     b.seekAssist = false;
+    b.fleePause = false;
     b.fleeX = e.x + std::cos(a) * 25.0f;
     b.fleeY = e.y + std::sin(a) * 25.0f;
     b.fleeUntilMs = nowMs + 30000;
@@ -1605,7 +1673,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     b.leashExtMs = nowMs;
     b.nextLeashCheck = nowMs + 3000;
     b.nextCallHelp = nowMs + 1000;
-    b.calledAssist = false;
+    b.calledAssist = b.noCallAssist;   // an assistance joiner stays silent; anyone else may call once
     b.idleMoving = false;
     b.eventUpdate = kEventUpdate;
     b.eventDiff = 0;
@@ -1649,6 +1717,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.inCombat = false;
     b.evading = true;
+    b.noCallAssist = false;   // CombatStop: SetNoCallAssistance(false) - the next pull may call again
     b.fleeUntilMs = 0;
     b.combatMovement = true;
     b.meleeAttack = true;
@@ -1716,6 +1785,13 @@ void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
 }
 
 void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs) {
+    // CritterAI::SpellHit: a hostile spell that is not direct damage (a curse, a root) sends a critter running
+    // too, not only a damaging hit; direct damage flees through the damage path instead
+    if (target.objType == 3 && target.alive() && !spellIsPositiveVm(s)) {
+        bool direct = false;
+        for (int k = 0; k < 3; ++k) if (s.effect[k] == 2 || s.effect[k] == 31) direct = true;   // SCHOOL_DAMAGE / WEAPON_DAMAGE
+        if (!direct) critterHit(target, caster, nowMs);
+    }
     questEventSpellHit(target, caster, s.id, nowMs);   // batch I
     ekSpellHit(target, caster, s.id, nowMs);            // (the Eastern Kingdoms audit: Triage's bandages)
     auto it = target.objType == 3 ? brains_.find(target.guid) : brains_.end();
@@ -2026,6 +2102,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
             e.aiNoMelee = true;
+            e.target = 0;
+            if (b.fleePause) { e.moving = false; return; }   // MoveSeekAssistanceDistract: stands while help answers
             const float saved = e.speed;
             moveAround(e, b.fleeX, b.fleeY, e.z, nowMs, 1.5f);
             e.speed = saved;
@@ -2035,31 +2113,35 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 b.fleeX = e.x + std::cos(a) * 15.0f;
                 b.fleeY = e.y + std::sin(a) * 15.0f;
             }
-            if (!e.moving && b.seekAssist) {   // (PointMovementGenerator: CallAssistance when it gets there)
-                b.fleeUntilMs = 0;
+            if (!e.moving && b.seekAssist) {
+                // AssistanceMovementGenerator::Finalize: SetNoCallAssistance(false), CallAssistance (same
+                // faction within 10 yd, joining after the 1.5 s delay), then distracted for that delay -
+                // not an instant join from twice the radius
+                b.seekAssist = false;
+                b.fleePause = true;
+                b.fleeUntilMs = nowMs + kAssistDelay;
                 b.calledAssist = false;
-                Entity* v = e.victim ? entity(e.victim) : nullptr;
-                if (v)
-                    for (Entity& o : pool_)
-                        if (o.used && canAssistTo(o, e, *v, true) && respondsToCallForHelp(o) && dist3e(e, o) <= kAssistRadius * 2) {
-                            o.victim = o.target = v->guid;
-                            addThreat(o, v->guid, 1);
-                        }
+                b.noCallAssist = false;
+                callAssistance(e, b, nowMs);
             }
             return;
         }
         b.fleeUntilMs = 0;
+        b.fleePause = false;
         const CreatureAIInfo* cai = data_->creatureAIInfo(e.entry);
         const CreatureTemplate* ct = data_->creature(e.entry);
         if ((cai && cai->aiName == 3) || (ct && ct->creatureType == 8)) { aiEnterEvade(e, b, nowMs); return; }   // (CritterAI: the escape is over)
     }
-    // delayed assistance (AssistDelayEvent)
+    // delayed assistance (AssistDelayEvent): each assistant is rechecked with CanAssistTo when the delay
+    // lands (it may have been pulled, stunned, pacified or turned passive meanwhile), and a joiner does not
+    // then call assistance of its own (SetNoCallAssistance before AttackStart)
     if (b.assistAtMs && nowMs >= b.assistAtMs) {
         b.assistAtMs = 0;
         Entity* v = entity(b.assistVictim);
         if (v && v->alive())
             for (uint64_t g : b.assistList)
-                if (Entity* o = entity(g); o && o->alive() && !o->victim && canAttack(*o, *v)) {
+                if (Entity* o = entity(g); o && canAssistTo(*o, e, *v, true, false) && respondsToCallForHelp(*o) && canAttack(*o, *v)) {
+                    brain(*o, nowMs).noCallAssist = true;
                     o->victim = o->target = v->guid;
                     addThreat(*o, v->guid, 1);
                 }
@@ -2148,7 +2230,9 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     if (nowMs >= b.nextCallHelp) {
         b.nextCallHelp = nowMs + 1000;
-        if (g_socialAggro && ai && ai->callForHelp > 0 && dist2(e.x, e.y, e.homeX, e.homeY) > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
+        // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
+        const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
+        if (g_socialAggro && ai && ai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
     }
     // EventAI, then the spell list
     aiUpdateEvents(e, b, diff, true, nowMs);

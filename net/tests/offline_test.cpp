@@ -630,6 +630,22 @@ int main(int argc, char** argv) {
         if (kobold) {
             teleportNextTo(h.session.world(), *kobold, 3.0f);
             h.syncMover();
+            // Parity audit N7: with the vanilla wander cadence the camp can reach the idle
+            // party first, leaving the tank already fighting in place 29 yd away - then it
+            // never has to run in and the movement check below measures nothing. Start the
+            // encounter clean instead: the party forms up 12 yd out, out of combat, so the
+            // Director still has to bring them in. Assertions unchanged.
+            for (int i = 0; i < kMaxParty; ++i) {
+                Entity* bot = h.session.world().bot(i);
+                if (!bot) continue;
+                h.session.world().stopAttack(*bot, h.now);
+                bot->victim = bot->target = 0;
+                bot->standState = 0;
+                bot->hp = (int32_t)bot->maxHp;
+                const float a = 2.2f, lat = ((float)i - 1.5f) * 1.5f;
+                h.session.world().placeEntity(*bot, kobold->x + std::cos(a) * 12.0f - std::sin(a) * lat,
+                                              kobold->y + std::sin(a) * 12.0f + std::cos(a) * lat, kobold->z);
+            }
             h.run(64);
             h.gs.setTarget(kobold->guid, h.now);
             h.run(32);

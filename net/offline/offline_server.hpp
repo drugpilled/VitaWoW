@@ -36,7 +36,12 @@ class OfflineSession {
 public:
     using PacketSink = std::function<void(uint16_t opcode, const Bytes& data)>;
 
-    void setup(const WorldData* data, const char* savePath);
+    // langCode: the player's chosen language ("ruRU", ...; nullptr/unknown = English). Quest,
+    // gossip, creature, item, page and gameobject texts serve in it where the pack's LTXT
+    // section has them, English per entry otherwise (offline_core.hpp: LocSurface).
+    void setup(const WorldData* data, const char* savePath, const char* langCode = nullptr);
+    void setLanguage(const char* langCode);   // a later pick; texts already queried stay as sent
+    const std::string& language() const { return langCode_; }
     static std::vector<std::string> jobSuiteNames();              // `.dbg jobtest` suites (offline_jobtest.cpp)
     static std::string jobSuiteTitle(const std::string& job);
 
@@ -388,6 +393,11 @@ private:
     bool dismissCompanion(int slot, uint32_t nowMs);
     std::string companionLine(int i) const;
     std::string creatureName(const Entity& e) const;
+    // LTXT lookup in the chosen language, English base text per entry when untranslated.
+    const std::string& loc(LocSurface surface, uint64_t id, LocField field, const std::string& fallback) const {
+        return data_ ? data_->locOr(surface, id, field, lang_, fallback) : fallback;
+    }
+    const std::string& questTitle(const QuestDef& q) const { return loc(LocSurface::Quest, q.id, LocField::Title, q.title); }
     void sendInnkeeperMenu(uint64_t npc, uint32_t page);
     bool isInnkeeper(const Entity& e) const;
     static constexpr uint32_t kInnText = 0x57E000;   // the innkeeper's NPC text ids (+0 greeting, +1 hire, +2 dismiss)
@@ -404,6 +414,8 @@ private:
     Entity* botEntity(int i) { return world_.bot(i); }
 
     const WorldData* data_ = nullptr;
+    int lang_ = 0;                 // ui::g_lang index (0 en, 1 ru, 2 es, 3 de, 4 fr, 5 pt)
+    std::string langCode_ = "enUS";
     std::string savePath_;
     OfflineSaveData save_;
     std::vector<Character> chars_;

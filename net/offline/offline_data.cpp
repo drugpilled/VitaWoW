@@ -1181,6 +1181,31 @@ bool readTexts(Bin& b, WorldData& w) {
     return !b.bad;
 }
 
+// LTXT: translations of the pack's English strings (tools/offline_data/localized_text.py):
+// u32 version (1), u32 count, count x { u8 lang, u8 surface, u8 field, u8 reserved, u64 id,
+// u16 length, UTF-8 bytes }. Lang/surface/field are offline_core.hpp's LocSurface/LocField and
+// the ui language index (0 en, 1 ru, 2 es, 3 de, 4 fr, 5 pt). Defensive by design: a pack must
+// never fail to load over its translations, so an unknown version is ignored, a truncated tail
+// keeps the records read so far, and addLocText drops English/unknown/empty rows. Anything
+// missing falls back to the English base text at serve time.
+bool readLocalizedTexts(Bin& b, WorldData& w) {
+    const uint32_t version = b.u32(), n = b.u32();
+    if (b.bad || version != 1 || n > 2000000) return true;   // not ours to read: stay English
+    w.locReserve(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        if (b.pos + 14 > b.n) break;                         // truncated: keep the valid prefix
+        const uint8_t lang = b.u8(), surface = b.u8(), field = b.u8();
+        b.u8();                                              // reserved
+        const uint64_t id = (uint64_t)b.u32() | ((uint64_t)b.u32() << 32);
+        const uint16_t len = b.u16();
+        if (len > 4000 || b.pos + len > b.n) break;
+        std::string text((const char*)b.p + b.pos, len);
+        b.pos += len;
+        w.addLocText((LocSurface)surface, id, (LocField)field, (int)lang, std::move(text));
+    }
+    return true;
+}
+
 bool readWaypoints(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 200000) return false;
@@ -1593,6 +1618,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("EVAI"): ok = readEventAI(b, out); break;
             case fourcc("EVSC"): ok = readScripts(b, out); break;
             case fourcc("BTXT"): ok = readTexts(b, out); break;
+            case fourcc("LTXT"): ok = readLocalizedTexts(b, out); break;
             case fourcc("WAYP"): ok = readWaypoints(b, out); break;
             case fourcc("CGRP"): ok = readGroups(b, out); break;
             case fourcc("CLNK"): ok = readLinks(b, out); break;

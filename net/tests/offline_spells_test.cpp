@@ -1412,8 +1412,10 @@ prof:
         auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
             for (int i = 0; i < kMaxEntities; ++i) {
                 Entity* e = w.byIndex(i);
-                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
-                    e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
+                bool onThreat = false;   // (F10: combat follows threat lists, so a calmed creature must also drop the tester from its list, as an evade would)
+                if (e) for (int t = 0; t < e->threatCount; ++t) if (e->threat[t].who == p->guid) onThreat = true;
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid || onThreat)) {
+                    e->victim = 0; e->threatCount = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
                 }
             }
             p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
@@ -2293,7 +2295,7 @@ travel:
             passive.passive = true;
             saturated.auras[saturated.auraCount++] = passive;
         }
-        const uint32_t buffs[] = {1459, 1243, 1126, 19740, 19742};
+        const uint32_t buffs[] = {1459, 1243, 1126, 19740, 467};   // (467 Thorns, not a second blessing: F8, one blessing per paladin - Might and Wisdom from one caster cannot coexist)
         for (uint32_t id : buffs) {
             const SpellInfo* si = data.spellInfo(id);
             CHECK(si, "aura saturation fixture spell %u exists", id);

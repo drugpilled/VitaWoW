@@ -355,10 +355,15 @@ bool World::canAttack(const Entity& a0, const Entity& b0) const {
     const Entity& b = sideOf(b0);
     if (&a == &b || ((a0.petOwner || b0.petOwner) && (a.self || a.bot) && (b.self || b.bot))) return false;   // (the party's pets)
     if (a.guid == b.guid || a.dead || b.dead) return false;
-    // WoWVita step 7: by reputation, friendly and better cannot be attacked, neutral and worse can
-    // (batch M: vMaNGOS IsValidAttackTarget goes by the reaction alone - a neutral quest giver or vendor can be attacked)
-    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 3; }
-    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 3; }
+    // WoWVita step 7: a creature whose faction carries a reputation. vMaNGOS GetReactionTo (player ->
+    // creature) is friendly unless At War is ticked for that faction, and IsValidAttackTarget refuses
+    // when either reaction is better than neutral - so a neutral (or unfriendly) reputation NPC, the
+    // Booty Bay / Gadgetzan / Timbermaw kind, cannot be attacked until the player ticks At War.
+    // Hostile and hated standings carry At War with them (ReputationMgr sets it, the base flags of an
+    // enemy capital do too), so r <= 1 stays attackable as before. A neutral creature with no
+    // reputation faction at all (a wolf, a bat) falls through to the faction-template rule below.
+    if ((b.self || b.bot) && a.objType == 3) { const int r = repReaction(a); if (r >= 0) return r <= 1 || repAtWar(a); }
+    if ((a.self || a.bot) && b.objType == 3) { const int r = repReaction(b); if (r >= 0) return r <= 1 || repAtWar(b); }
     if (a.faction == 0 || b.faction == 0) return false;
     return data_ && data_->attackable(a.faction, b.faction);
 }

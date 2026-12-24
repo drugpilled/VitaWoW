@@ -73,6 +73,16 @@ int World::repReaction(const Entity& unit) const {
     return r;
 }
 
+bool World::repAtWar(const Entity& unit) const {
+    if (!data_ || unit.objType != 3 || data_->factionEntries.empty()) return false;
+    const FactionTpl* t = data_->factionTpl(unit.faction);
+    if (!t || !t->faction) return false;
+    const FactionEntryInfo* f = data_->factionEntry(t->faction);
+    if (!f || f->repListId < 0 || f->repListId >= kRepListMax) return false;
+    const RepState& s = rep[(size_t)f->repListId];
+    return s.known && (s.flags & FLAG_AT_WAR);
+}
+
 bool World::modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover) {
     const FactionEntryInfo* f = data_ ? data_->factionEntry(factionId) : nullptr;
     if (!f) return false;

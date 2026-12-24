@@ -419,27 +419,62 @@ static int parityGapTests(const WorldData& data) {
             CHECK(rc == 0 && lost > 0 && dummy->hp < before, "Gnomish Death Ray: the user lost %d, the target %d (rc=%d)", lost, before - dummy->hp, rc);
         }
     }
-    {   // a neutral NPC with gossip or quests can be attacked (vMaNGOS IsValidAttackTarget: the reaction alone)
+    {   // neutral NPCs (issue #209): vMaNGOS GetReactionTo is friendly for a reputation faction unless
+        // At War is ticked, so its neutral NPCs (Booty Bay, Gadgetzan, Timbermaw) refuse attacks until
+        // then; a neutral creature with no reputation faction (a wolf, a bat) stays attackable
         printf("\n== Neutral NPCs ==\n");
         removeSave("/tmp/w3d_offline_spells/gaps_neutral.w3d");
         GAP_HARNESS(h); h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/gaps_neutral.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); h.run(500);
         Entity* p = w.player();
-        int tried = 0, ok = 0, friendlyHit = 0;
+        int repNeutral = 0, noRep = 0, friendlyHit = 0;
+        bool atWarChecked = false, flagsChecked = false;
         for (const CreatureTemplate& ct : data.creatures) {
-            if (!(ct.npcFlags & 3) || tried >= 12) continue;
+            if (repNeutral >= 6 && noRep >= 6 && friendlyHit >= 3) break;
             const bool neutral = data.attackable(ct.faction, p->faction) && !data.hostile(ct.faction, p->faction);
             const bool friendly = !data.attackable(ct.faction, p->faction);
-            if (!neutral && !(friendly && friendlyHit < 3)) continue;
+            if (!neutral && !(friendly && (ct.npcFlags & 3) && friendlyHit < 3)) continue;
             Entity* n = w.summonCreature(ct.entry, p->x + 5, p->y, p->z, 0, 60000, h.now);
             if (!n) continue;
+            if (n->unitFlags & (0x2u | 0x80u | 0x100u | 0x10000u | 0x100000u | 0x02000000u)) { w.despawnSummon(*n, h.now); continue; }
             const int r = w.repReaction(*n);
-            if (neutral && (r < 0 || r == 3)) { ++tried; ok += w.canAttack(*p, *n); }
-            if (friendly && (r < 0 || r >= 4)) { ++friendlyHit; CHECK(!w.canAttack(*p, *n), "a friendly quest giver (%u) is not attackable", ct.entry); }
+            if (neutral && r == 3 && repNeutral < 6) {   // neutral standing with a reputation faction
+                ++repNeutral;
+                CHECK(!w.repAtWar(*n) && !w.canAttack(*p, *n) && !w.canAttack(*n, *p),
+                      "a neutral reputation NPC (%u) is not attackable without At War", ct.entry);
+                if (!atWarChecked) {   // tick At War for its faction: now it can be fought, both ways
+                    const FactionTpl* t = data.factionTpl(n->faction);
+                    const FactionEntryInfo* fe = t ? data.factionEntry(t->faction) : nullptr;
+                    if (fe && fe->repListId >= 0 && fe->repListId < (int)w.rep.size()) {
+                        auto& s = w.rep[(size_t)fe->repListId];
+                        const uint8_t was = s.flags; const bool known = s.known;
+                        s.known = true; s.flags |= 0x02;   // FACTION_FLAG_AT_WAR
+                        CHECK(w.repAtWar(*n) && w.canAttack(*p, *n) && w.canAttack(*n, *p),
+                              "with At War ticked the same NPC (%u) is attackable", ct.entry);
+                        s.flags = was; s.known = known;
+                        atWarChecked = true;
+                    }
+                }
+            } else if (neutral && r < 0 && noRep < 6) {   // no reputation faction: an ordinary neutral mob
+                ++noRep;
+                CHECK(w.canAttack(*p, *n), "a neutral creature with no reputation faction (%u) stays attackable", ct.entry);
+                if (!flagsChecked) {   // IsTargetableBy's harmful flags refuse the attack (MOD_UNATTACKABLE, NOT_ATTACKABLE_1)
+                    n->unitFlags |= 0x10000u;
+                    CHECK(!w.canAttack(*p, *n), "UNIT_FLAG_NON_ATTACKABLE_2 refuses the attack (%u)", ct.entry);
+                    n->unitFlags &= ~0x10000u; n->unitFlags |= 0x80u;
+                    CHECK(!w.canAttack(*p, *n), "UNIT_FLAG_NOT_ATTACKABLE_1 refuses the attack (%u)", ct.entry);
+                    n->unitFlags &= ~0x80u;
+                    flagsChecked = true;
+                }
+            } else if (friendly && (ct.npcFlags & 3) && (r < 0 || r >= 4) && friendlyHit < 3) {
+                ++friendlyHit;
+                CHECK(!w.canAttack(*p, *n), "a friendly quest giver (%u) is not attackable", ct.entry);
+            }
             w.despawnSummon(*n, h.now);
         }
-        CHECK(tried > 0 && ok == tried, "neutral NPCs with gossip / quests are attackable: %d of %d", ok, tried);
+        CHECK(repNeutral > 0 && atWarChecked, "neutral reputation NPCs checked: %d, At War checked: %d", repNeutral, (int)atWarChecked);
+        CHECK(noRep > 0 && flagsChecked, "neutral no-reputation creatures checked: %d, unit flags checked: %d", noRep, (int)flagsChecked);
     }
     {   // spawn spells: UNIT_FLAG_SPAWNING until the SPAWN effect lands
         printf("\n== Spawn spells ==\n");
@@ -487,7 +522,8 @@ static int parityGapTests(const WorldData& data) {
                 w.startAttack(*p, c->guid, h.now);
                 const int32_t hp0 = p->hp;
                 for (int i = 0; i < 12; ++i) { h.run(500); c->hp = c->maxHp; }
-                CHECK(on && p->hp < hp0, "a creature's Lightning Shield hurts who hits it (on %d, %d damage, %d logs)", (int)on, hp0 - p->hp, lsHits);
+                CHECK(on && p->hp < hp0, "a creature's Lightning Shield hurts who hits it (on %d, %d damage, %d logs; entry %u faction %u rep %d atWar %d canAttack %d)",
+                      (int)on, hp0 - p->hp, lsHits, entry, c->faction, w.repReaction(*c), (int)w.repAtWar(*c), (int)w.canAttack(*p, *c));
                 w.despawnSummon(*c, h.now);
             }
         }

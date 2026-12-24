@@ -890,7 +890,8 @@ struct Entity {
     uint32_t npcFlags = 0;
     bool dead = false;
 
-    uint32_t dmgMin = 1, dmgMax = 2, attackMs = 2000, armor = 0;
+    float dmgMin = 1, dmgMax = 2;   // parity audit N4: vMaNGOS keeps float base damage (CalculateDamage frand + rand_dither)
+    uint32_t attackMs = 2000, armor = 0;
 
     uint64_t victim = 0, target = 0;
     uint32_t nextSwingMs = 0, respawnAtMs = 0;
@@ -981,7 +982,8 @@ struct Entity {
     uint8_t standState = 0;
     uint32_t playerDmgTaken = 0, otherDmgTaken = 0;   // parity audit: Creature::CountDamageTaken (players and their pets / everyone else)
     float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
-    float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0;   // (Creature::GetCreateStat)
+    float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0, createSta = 0;   // (Creature::GetCreateStat)
+    uint32_t baseMana = 0;   // creature_classlevelstats base_mana (not x mana_mod): percent-of-base-mana costs
     uint8_t unitClass = 0;                 // a creature's class (creature_template unit_class)
     uint32_t nextRegenMs = 0;              // Creature::RegenerateAll: every REGEN_TIME_CREATURE_FULL (5 s)   // a creature's created Strength / Agility (the AP from a change is the difference)
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
@@ -1117,7 +1119,8 @@ struct UnitSpellState {
     std::vector<Area> areas;
     // a creature's / companion's own numbers before the engine's auras (they are not built from the level tables)
     bool baseKnown = false;
-    uint32_t bMaxHp = 0, bArmor = 0, bMin = 0, bMax = 0, bAttackMs = 0;
+    uint32_t bMaxHp = 0, bArmor = 0, bAttackMs = 0, bMaxPower = 0;
+    float bMin = 0, bMax = 0;
     float bSpeed = 0;
 };
 
@@ -2679,6 +2682,8 @@ private:
     const GameEventCreatureChange* eventChangeFor(uint32_t spawnIdx) const;   // the change of a running event, if any
     void applyEventChange(Entity& e, uint32_t spawnIdx, const GameEventCreatureChange* now, const GameEventCreatureChange* before, uint32_t nowMs);
     void spawnCreature(const Spawn& s, uint32_t nowMs, int index);
+    bool initCreatureLevelStats(Entity& e, const CreatureTemplate& t);   // parity audit N4: SelectLevel + InitStatsForLevel
+    int32_t rollMeleeDamage(const Entity& a);   // frand(dmgMin, dmgMax) stochastically rounded (rand_dither)
     void buildSpawnCells();
     bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);
     std::unordered_map<int64_t, std::vector<uint32_t>> spawnCells_;   // 64-yard cells -> spawn indexes
@@ -2747,6 +2752,7 @@ private:
         bool seekAssist = false;
         float fleeX = 0, fleeY = 0;
         uint32_t nextIdleMove = 0;
+        int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile
         float scriptX = 0, scriptY = 0;
@@ -2995,7 +3001,7 @@ private:
     int eventCount_ = 0;
     bool botsEnabled_ = true;
     uint32_t hires_ = 0;
-    uint32_t meleeBase_[kMaxGroup][2] = {};
+    float meleeBase_[kMaxGroup][2] = {};
     Rng rng_;
     uint32_t seed_ = 1;
     uint32_t now_ = 0, lastStepMs_ = 0;

@@ -170,6 +170,66 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     applyGround(*player_);
 }
 
+
+// parity audit N4: Creature::SelectLevel + InitStatsForLevel. A level between the template's, then that
+// level's creature_classlevelstats scaled by the template multipliers. Power type follows
+// SetInitCreaturePowerType: class mana > 0 is mana, a rogue class is energy, everything else rage
+// (the pack's templates are all exported as mana, so most creatures wrongly had an empty mana bar).
+// Armor is class armor x armor_mod + agility (Creature::UpdateArmor). Damage stays float.
+// Returns false on the old-pack fallback (no stat mods): level roll + hp/mana interpolation only.
+bool World::initCreatureLevelStats(Entity& e, const CreatureTemplate& t) {
+    if (auto mod = data_->creatureStatMods.find(t.entry); mod != data_->creatureStatMods.end()) {
+        uint32_t lvl = t.minLevel;
+        if (t.maxLevel > t.minLevel) lvl = t.minLevel + rng_.below((uint32_t)(t.maxLevel - t.minLevel) + 1);
+        if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, lvl)) {
+            const WorldData::CreatureStatMods& m = mod->second;
+            e.level = (uint8_t)std::min<uint32_t>(255, std::max<uint32_t>(1, lvl));
+            e.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * m.health));
+            e.hp = (int32_t)e.maxHp;
+            if (cs->mana > 0) {
+                e.powerType = 0;
+                e.maxPower = (uint32_t)std::lround(cs->mana * m.mana);
+                e.power = (int32_t)e.maxPower;
+            } else if (m.unitClass == 4) {   // rogue class: energy, starts empty
+                e.powerType = 3; e.maxPower = 100; e.power = 0;
+            } else {                          // rage, starts empty (100 = 1000 in tenths on the wire)
+                e.powerType = 1; e.maxPower = 100; e.power = 0;
+            }
+            const float avg = cs->melee * m.damage, var = avg * m.variance;
+            e.dmgMin = std::max(0.0f, avg - var);
+            e.dmgMax = std::max(e.dmgMin, avg + var);
+            if (e.dmgMax <= 0.0f) e.dmgMax = 5.0f;   // (InitStatsForLevel: max damage 0 becomes 5)
+            e.armor = (uint32_t)(cs->armor * m.armor) + (uint32_t)cs->agi;
+            e.dbAp = cs->ap; e.dbRap = cs->rap;
+            e.createStr = cs->str; e.createAgi = cs->agi; e.createInt = cs->intel; e.createSpi = cs->spi;
+            e.createSta = cs->sta; e.baseMana = (uint32_t)std::max(0.0f, cs->mana);
+            e.unitClass = m.unitClass;
+            return true;
+        }
+    }
+    if (auto lr = data_->creatureLevels.find(t.entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t.minLevel) {
+        const uint32_t span = lr->second.maxLevel - t.minLevel;
+        const uint32_t add = rng_.below(span + 1);
+        e.level = (uint8_t)std::min<uint32_t>(255, t.minLevel + add);
+        const float f = (float)add / (float)span;
+        e.maxHp = (uint32_t)(t.hp + (float)((int64_t)lr->second.hpMax - (int64_t)t.hp) * f);
+        e.hp = (int32_t)e.maxHp;
+        if (t.power) { e.maxPower = (uint32_t)(t.power + (float)((int64_t)lr->second.manaMax - (int64_t)t.power) * f); e.power = (int32_t)e.maxPower; }
+    }
+    return false;
+}
+
+// parity audit N4: Unit::CalculateDamage rolls frand(min, max) and rand_dither rounds stochastically,
+// so a 1.47-1.69 kobold sometimes hits for 2 instead of always exactly 1.
+int32_t World::rollMeleeDamage(const Entity& a) {
+    const float lo = std::max(0.0f, a.dmgMin), hi = std::max(lo, a.dmgMax);
+    const float u = (float)rng_.below(1000000) / 1000000.0f;
+    const float v = lo + (hi - lo) * u;
+    const int32_t base = (int32_t)v;
+    const float dither = u * 7919.0f - (float)(int32_t)(u * 7919.0f);   // (one RNG draw, as the old integer roll)
+    return base + (dither < v - (float)base ? 1 : 0);
+}
+
 void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     const CreatureTemplate* t = data_ ? data_->creature(s.entry) : nullptr;
     if (!t) return;
@@ -203,37 +263,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.attackMs = t->attackMs;
     e.armor = t->armor;
     if (const CreatureAIInfo* ai_ = data_->creatureAIInfo(t->entry)) { e.unitFlags = ai_->unitFlags & ~0x00080000u; e.tmplFlags = true; }
-    // a level between its template's (vMaNGOS SelectLevel), then the stats of that level (Creature::InitStatsForLevel)
-    bool classStatsDone = false;
-    if (auto mod = data_->creatureStatMods.find(t->entry); mod != data_->creatureStatMods.end()) {
-        uint32_t lvl = t->minLevel;
-        if (t->maxLevel > t->minLevel) lvl = t->minLevel + rng_.below((uint32_t)(t->maxLevel - t->minLevel) + 1);
-        if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, lvl)) {
-            const WorldData::CreatureStatMods& m = mod->second;
-            e.level = (uint8_t)std::min<uint32_t>(255, std::max<uint32_t>(1, lvl));
-            e.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * m.health));
-            e.hp = (int32_t)e.maxHp;
-            if (cs->mana > 0) { e.maxPower = (uint32_t)std::lround(cs->mana * m.mana); e.power = (int32_t)e.maxPower; }
-            else { e.maxPower = 0; e.power = 0; }
-            const float avg = cs->melee * m.damage, var = avg * m.variance;
-            e.dmgMin = (uint32_t)std::max(0.0f, avg - var);
-            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, avg + var);
-            e.armor = (uint32_t)(cs->armor * m.armor);
-            e.dbAp = cs->ap; e.dbRap = cs->rap;
-            e.createStr = cs->str; e.createAgi = cs->agi; e.createInt = cs->intel; e.createSpi = cs->spi; e.unitClass = m.unitClass;
-            classStatsDone = true;
-        }
-    }
-    if (!classStatsDone)
-    if (auto lr = data_->creatureLevels.find(t->entry); lr != data_->creatureLevels.end() && lr->second.maxLevel > t->minLevel) {
-        const uint32_t span = lr->second.maxLevel - t->minLevel;
-        const uint32_t add = rng_.below(span + 1);
-        e.level = (uint8_t)std::min<uint32_t>(255, t->minLevel + add);
-        const float f = (float)add / (float)span;
-        e.maxHp = (uint32_t)(t->hp + (float)((int64_t)lr->second.hpMax - (int64_t)t->hp) * f);
-        e.hp = (int32_t)e.maxHp;
-        if (t->power) { e.maxPower = (uint32_t)(t->power + (float)((int64_t)lr->second.manaMax - (int64_t)t->power) * f); e.power = (int32_t)e.maxPower; }
-    }
+    initCreatureLevelStats(e, *t);
     loadDefaultEquipment(e, index);   // the weapons
     e.x = s.x; e.y = s.y; e.z = s.z; e.o = s.o;
     e.homeX = s.x; e.homeY = s.y; e.homeZ = s.z; e.homeO = s.o;
@@ -634,7 +664,8 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     if (d <= stopAt || d < 0.01f) { e.moving = false; e.netMoveSpeed = 0; return; }
     float speed = e.speed;
     // Unit::UpdateSpeed(MOVE_RUN): a hurt creature slows down (not a pet, a world boss or NO_WOUNDED_SLOWDOWN 0x40)
-    if (e.objType == 3 && !e.bot && !e.self && !e.petOwner && e.rank != 3 && e.maxHp && useSpellEngine() &&
+    const bool evadingHome = brains_.count(e.guid) && brains_.at(e.guid).evading;   // parity audit N6: HEALTHLESS clears for the run home
+    if (e.objType == 3 && !e.bot && !e.self && !e.petOwner && e.rank != 3 && e.maxHp && useSpellEngine() && !evadingHome &&
         !(data_ && (data_->staticFlags2(e.entry) & 0x40u))) {
         const float pct = (float)e.hp / (float)e.maxHp;
         speed *= pct < 0.06f ? 0.5f : pct < 0.11f ? 0.6f : pct < 0.16f ? 0.7f : 1.0f;   // (Creature::Update: under 16, 11, 6 %)
@@ -1030,14 +1061,14 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
     if (!a.self) a.o = angleTo(a.x, a.y, b.x, b.y);
     a.nextSwingMs = nowMs + a.attackMs;
     if (useSpellEngine() && b.self) {   // WoWVita steps 2-3: the 1.12 attack table against the player's skills and stats
-        meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax), nullptr, 0, nowMs);
+        meleeHit(a, b, rollMeleeDamage(a), nullptr, 0, nowMs);
         return;
     }
     if ((int32_t)rng_.below(100) < kMissChancePct) {
         emit(SimEvent::Damage, a.guid, b.guid, 0, 0, 0, 1);   // miss
         return;
     }
-    int32_t dmg = rng_.range((int32_t)a.dmgMin, (int32_t)a.dmgMax);
+    int32_t dmg = rollMeleeDamage(a);
     if (a.petHunter) dmg = (int32_t)((float)dmg * petHappinessDamage(a));   // batch E
     const bool crit = (int32_t)rng_.below(100) < kCritChancePct;
     if (crit) dmg *= 2;
@@ -1224,8 +1255,13 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.playerDmgTaken = e.otherDmgTaken = 0;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
+    if (e.objType == 3 && !e.bot && !e.petOwner && data_)
+        if (const CreatureTemplate* t = data_->creature(e.entry)) {
+            initCreatureLevelStats(e, *t);   // parity audit N4: respawn re-rolls the level and its stats
+            spellState_.erase(e.guid);       // the dead life's aura base snapshot must not restore old numbers
+        }
     e.hp = (int32_t)e.maxHp;
-    e.power = (int32_t)e.maxPower;
+    e.power = (e.powerType == 1 || e.powerType == 3) ? 0 : (int32_t)e.maxPower;
     e.auraCount = 0;
     e.threatCount = 0;
     e.victim = e.target = 0;
@@ -2054,15 +2090,10 @@ void World::tickAuras(Entity& e, uint32_t nowMs) {
 }
 
 void World::tickRegen(Entity& e, uint32_t nowMs) {
-    if (!e.alive()) return;
-    const bool combat = e.victim != 0 || (nowMs - e.lastDamageMs < 5000);
-    if (e.powerType == 3) {   // energy
-        const int32_t gain = std::max<int32_t>(1, (int32_t)(e.maxPower / 10));
-        if (e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>(e.power + gain, (int32_t)e.maxPower);
-    } else if (e.powerType == 1) {   // rage decays out of combat
-        if (!combat && e.power > 0 && (nowMs / 2000) != ((nowMs - kSimStepMs) / 2000)) --e.power;
-    } else if (e.powerType == 2 && e.power < (int32_t)e.maxPower && (nowMs / 4000) != ((nowMs - kSimStepMs) / 4000)) {
-        // Pet::RegenerateFocus: 25 every 4 s, MOD_POWER_REGEN_PERCENT (110) of focus on top (Bestial Discipline)
+    if (!e.alive() || e.objType != 3) return;
+    if (e.powerType == 2 && e.petOwner && e.power < (int32_t)e.maxPower && (nowMs / 4000) != ((nowMs - kSimStepMs) / 4000)) {
+        // Pet::RegenerateFocus: 25 every 4 s, MOD_POWER_REGEN_PERCENT (110) of focus on top (Bestial Discipline).
+        // Focus regen is a hunter-pet rule; a wild focus creature does not regenerate it.
         float add = 25.0f;
         if (const UnitSpellState* st = spellStateIf(e))
             for (int i = 0; i < st->auraCount; ++i)
@@ -2071,36 +2102,78 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
                         add *= (float)(st->auras[i].amount[k] + 100) / 100.0f;
         e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + (int32_t)add);
     }
+    // parity audit N6: Creature::RegenerateAll has no energy or rage branch - a creature's rage does
+    // not decay and its energy does not refill (those are player rules). The old code also let pets,
+    // charmed and no-pack-stats creatures regen every 50 ms step (full mana in under 2 s).
     if (e.incomingDamage > 0 && (nowMs % 1000) < kSimStepMs) e.incomingDamage = e.incomingDamage * 3 / 4;
-    // Creature::RegenerateAll / RegenerateHealth / RegenerateMana: every 5 s, a third of the health out of combat; mana a third
-    // out of combat, in combat the intellect / spirit regen of one tick (not for 5 s after mana was spent)
-    if (e.objType != 3 || e.petOwner || e.charmedBy || e.unitClass == 0) {   // (the old rule for what is not a plain creature with pack stats: players, pets, creatures from an old pack)
-        if (e.powerType == 0 && e.power < (int32_t)e.maxPower) e.power = std::min<int32_t>((int32_t)e.maxPower, e.power + std::max<int32_t>(1, (int32_t)(e.maxPower / (combat ? 100 : 35))));
-        if (!combat && e.hp < (int32_t)e.maxHp) e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + std::max<int32_t>(1, (int32_t)(e.maxHp / 200)));
-        return;
-    }
-    if (!e.nextRegenMs) e.nextRegenMs = nowMs + 200;   // (Creature::Creature: m_regenTimer = 200)
+    // Combat is the threat list / brain state (IsInCombat), not "damaged in the last 5 s": a creature
+    // evading home is out of combat and regens on the way; one momentarily victimless with threat
+    // remaining does not suddenly heal a third in combat.
+    bool combat = e.victim != 0 || e.threatCount > 0;
+    if (auto bit = brains_.find(e.guid); bit != brains_.end())
+        combat = bit->second.inCombat && !bit->second.evading;
+    const bool owned = e.petOwner != 0 || e.charmedBy != 0;
+    bool polymorphed = false;
+    if (const UnitSpellState* st = spellStateIf(e))
+        for (int i = 0; i < st->auraCount && !polymorphed; ++i)
+            if (const SpellInfo* ps = data_ ? data_->spellInfo(st->auras[i].spell) : nullptr)
+                for (int j = 0; j < 3; ++j)
+                    if ((st->auras[i].effMask & (1 << j)) && st->auras[i].type[j] == 56 && ps->name.rfind("Polymorph", 0) == 0)
+                        polymorphed = true;
+    // Creature::RegenerateAll: every 5 s (REGEN_TIME_CREATURE_FULL), first tick 200 ms after spawn.
+    if (!e.nextRegenMs) e.nextRegenMs = nowMs + 200;
     if (nowMs < e.nextRegenMs) return;
     e.nextRegenMs = nowMs + 5000;
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
-    if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN
-    const bool owned = e.petOwner != 0 || e.charmedBy != 0;
-    if ((!combat || e.dead) && e.hp < (int32_t)e.maxHp && !owned)
-        e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + (int32_t)(e.maxHp / 3));
+    if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN: no health or mana regen, evade included
+    if ((!combat || polymorphed) && e.hp < (int32_t)e.maxHp) {
+        int32_t add;
+        if (owned && polymorphed) add = (int32_t)(e.maxHp / 10);
+        else if (owned) {   // GetRegenHPPerSpirit x 4 per tick
+            const float spi = e.createSpi;
+            float per = 0;
+            switch (e.unitClass) {
+                case 11: case 8: per = spi * 0.11f + 1.0f; break;
+                case 3: per = spi * 0.43f - 5.5f; break;
+                case 2: per = spi * 0.25f; break;
+                case 5: per = spi * 0.15f + 1.4f; break;
+                case 4: per = spi * 0.84f - 13.0f; break;
+                case 7: per = spi * 0.28f - 3.6f; break;
+                case 9: per = spi * 0.12f + 1.5f; break;
+                case 1: per = spi * 1.26f - 22.6f; break;
+                default: break;
+            }
+            add = (int32_t)(std::max(0.0f, per) * 4.0f);
+        } else add = (int32_t)(e.maxHp / 3);   // wild creature, out of combat or polymorphed
+        e.hp = std::min<int32_t>((int32_t)e.maxHp, e.hp + add);
+    }
     if (e.powerType == 0 && e.maxPower && e.power < (int32_t)e.maxPower) {
         int32_t add = 0;
         if (combat || owned) {
             const UnitSpellState* ss = spellStateIf(e);
-            const bool recent = ss && nowMs - ss->lastManaSpendMs < 5000 && ss->lastManaSpendMs;
+            const bool recent = ss && ss->lastManaSpendMs && nowMs - ss->lastManaSpendMs < 5000;
             if (!recent) {
-                float spirit = e.createSpi, per = 0;
+                // Creature::UpdateManaRegen over GetRegenMPPerSpirit (which halves the per-2 s table):
+                // per 5 s = 2.5 x per x MOD_POWER_REGEN_PERCENT + MOD_POWER_REGEN (mp5) + 0.6 x sqrt(int).
+                // The old code skipped the halving and both auras, roughly doubling caster-mob regen.
+                const float spirit = e.createSpi;
+                float per = 0;
                 switch (e.unitClass) {
                     case 11: case 3: case 2: case 9: per = spirit / 5.0f + 15.0f; break;
                     case 8: case 5: per = spirit / 4.0f + 12.5f; break;
                     case 7: per = spirit / 5.0f + 17.0f; break;
                     default: break;
                 }
-                const float regen = (per + 0.6f * std::sqrt(std::max(1.0f, e.createInt)) / 5.0f) * 5.0f;   // Creature::UpdateManaRegen
+                float mp5 = 0, pct110 = 1.0f;   // aura 85 / 110 with misc = POWER_MANA
+                if (ss)
+                    for (int i = 0; i < ss->auraCount; ++i)
+                        for (int k = 0; k < 3; ++k) {
+                            if (!(ss->auras[i].effMask & (1 << k)) || ss->auras[i].misc[k] != 0) continue;
+                            if (ss->auras[i].type[k] == 85) mp5 += (float)ss->auras[i].amount[k] * (float)std::max<uint8_t>(1, ss->auras[i].stacks);
+                            if (ss->auras[i].type[k] == 110) pct110 += (float)ss->auras[i].amount[k] * (float)std::max<uint8_t>(1, ss->auras[i].stacks) / 100.0f;
+                        }
+                const float regen = 2.5f * per * pct110 + mp5 +
+                                    0.6f * std::sqrt(std::max(0.0f, e.createInt));
                 add = (int32_t)regen;
                 if (rng_.below(10000) < (uint32_t)((regen - (float)add) * 10000.0f)) ++add;   // round_float_chance
             }
@@ -2599,7 +2672,7 @@ void World::spawnBot(int i, uint32_t nowMs, bool freshHire) {
         if (it->dmgMax > 0) { e.dmgMin = (uint32_t)it->dmgMin; e.dmgMax = (uint32_t)it->dmgMax; }
     }
     meleeBase_[(size_t)i][0] = e.dmgMin; meleeBase_[(size_t)i][1] = e.dmgMax;
-    e.dmgMin = (uint32_t)(e.dmgMin * companionPower(e)); e.dmgMax = (uint32_t)(e.dmgMax * companionPower(e));
+    e.dmgMin = e.dmgMin * companionPower(e); e.dmgMax = e.dmgMax * companionPower(e);
     // Form up behind/around the player at the start.
     const float a = (float)i * 1.5708f + 1.2f;
     e.x = player_->x + std::cos(a) * 3.5f;
@@ -2701,8 +2774,8 @@ void World::tickBot(Entity& e, uint32_t nowMs) {
         e.maxHp = p.maxHp = hp;
         if (e.alive()) e.hp = std::max<int32_t>(1, (int32_t)(hpF * hp));
         if (p.powerType == 0) e.maxPower = p.maxPower = pw;
-        e.dmgMin = (uint32_t)(meleeBase_[(size_t)e.botIndex][0] * companionPower(e));
-        e.dmgMax = (uint32_t)(meleeBase_[(size_t)e.botIndex][1] * companionPower(e));
+        e.dmgMin = meleeBase_[(size_t)e.botIndex][0] * companionPower(e);
+        e.dmgMax = meleeBase_[(size_t)e.botIndex][1] * companionPower(e);
         emit(SimEvent::LevelUp, e.guid, 0, 0, e.level);
     }
     if (e.pausedUntilMs) {   // WoWVita: ".z pause": nothing at all until the time is up (or ".z unpause")

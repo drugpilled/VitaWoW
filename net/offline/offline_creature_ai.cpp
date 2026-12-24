@@ -188,7 +188,8 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     if (e.mountDisplay) emit(SimEvent::UnitField, e.guid, 0, kFieldMount, (int32_t)e.mountDisplay, 0, 0);
     for (uint32_t a : auras)
         if (data_->spellInfo(a)) castSpell(e, a, e.guid, nullptr, nowMs, true, 0);
-    b.nextIdleMove = nowMs + 1000 + rng_.below(4000);
+    b.nextIdleMove = nowMs + 1000;   // parity audit N7: RandomMovementGenerator initial timer is 1 s
+    b.wanderSteps = (int)((e.guid >> 8) % 9);   // (from the guid, not the shared RNG stream)
     aiEventsOf(e, b, EV_SPAWNED, nullptr, nowMs);
     return b;
 }
@@ -1760,7 +1761,7 @@ Entity* World::summonCreature(uint32_t entry, float x, float y, float z, float o
 // ---------------------------------------------------------------- out of combat movement
 void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
-    const float walk = std::max(1.0f, (ai ? ai->walkSpeed : 1.0f) * 2.5f);
+    const float walk = (ai && ai->walkSpeed > 0.0f) ? ai->walkSpeed * 2.5f : 2.5f;   // parity audit N7: MOVE_WALK 2.5 x rate, no 1 yd/s floor
     const float run = e.speed;
     const bool alwaysRun = ai && (ai->flagsExtra & EX_ALWAYS_RUN);
     const float saved = e.speed;
@@ -1770,6 +1771,16 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         e.speed = saved;
         return !e.moving;
     };
+    // parity audit N7: RandomMovementGenerator walks urand(0,8) consecutive legs (0-2 within 1 yd)
+    // 50 ms apart, then pauses urand(4,10) whole seconds - not a 2-10 s pause after every leg.
+    auto wanderArrived = [&](float radius) {
+        if (b.wanderSteps > 0) { --b.wanderSteps; b.nextIdleMove = nowMs + 50; }
+        else {
+            b.nextIdleMove = nowMs + (4 + rng_.below(7)) * 1000;
+            b.wanderSteps = (int)rng_.below(radius <= 1.0f ? 3 : 9);
+        }
+    };
+    if (const UnitSpellState* rst = spellStateIf(e); rst && rst->rooted) { e.moving = false; return; }   // parity audit N7: CAN_NOT_MOVE stops idle generators
     if (e.scriptFollowTarget) {
         Entity* target = entity(e.scriptFollowTarget);
         if (target && target->alive() && !hostileTowards(e, *target)) {
@@ -1808,6 +1819,9 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                     addThreat(e, lv->guid, 1);
                     return;
                 }
+                if (!(gl.flags & 0x001u)) { /* parity audit N7: only OPTION_FORMATION_MOVE groups patrol-follow;
+                    aggro/evade/respawn-only members keep their own idle movement and posts */ }
+                else {
                 // PatrolMovementGenerator::StartMove: on the move, the member makes for its place round the leader's next point
                 // (the leader's travel direction), at the speed that gets it there with the leader (at most 1.3 x its run)
                 auto lb = brains_.find(l.guid);
@@ -1817,7 +1831,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                     const float ld = std::hypot(n.x - l.x, n.y - l.y);
                     const CreatureAIInfo* lai = data_->creatureAIInfo(l.entry);
                     const bool lRun = (lai && (lai->flagsExtra & EX_ALWAYS_RUN)) || lbr->pathRun;
-                    const float lSpeed = lRun ? l.speed : std::max(1.0f, (lai ? lai->walkSpeed : 1.0f) * 2.5f);
+                    const float lSpeed = lRun ? l.speed : ((lai && lai->walkSpeed > 0.0f) ? lai->walkSpeed * 2.5f : 2.5f);
                     if (ld > 0.2f && lSpeed > 0.01f) {
                         const float dir = std::atan2(n.y - l.y, n.x - l.x), ang = dir + gl.angle * 3.14159265f / 180.0f;
                         const float tx = n.x + std::cos(ang) * gl.dist, ty = n.y + std::sin(ang) * gl.dist;
@@ -1835,13 +1849,14 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                 if (dist2(e.x, e.y, tx, ty) > 1.0f) stepTo(tx, ty, l.moving ? std::max(walk, l.speed) : walk, 0.5f);
                 else { e.moving = false; e.o = l.o; }
                 return;
+                }
             }
     }
     // waypoints (creature_movement): each point, its wait, round and round
     if (b.path) {
         if (nowMs < b.wpWaitUntil) {
             if (b.wpWander > 0.1f) {   // WaypointMovementGenerator: a delay with wander_distance is MoveRandom round the point
-                if (e.moving) { if (stepTo(e.moveX, e.moveY, walk, 0.3f)) b.nextIdleMove = nowMs + 2000 + rng_.below(8000); return; }
+                if (e.moving) { if (stepTo(e.moveX, e.moveY, walk, 0.3f)) wanderArrived(b.wpWander); return; }
                 if (nowMs >= b.nextIdleMove) {
                     const float a = (float)rng_.below(628) / 100.0f, r = b.wpWander * std::sqrt((float)rng_.below(1000) / 1000.0f);
                     e.moveX = b.wpWanderX + std::cos(a) * r;
@@ -1853,7 +1868,13 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             e.moving = false;
             return;
         }
-        b.wpWander = 0;
+        if (b.wpWander > 0.1f) {   // parity audit N7: MoveRandom expiry splines back to the node, then Stop(1000)
+            if (dist2(e.x, e.y, b.wpWanderX, b.wpWanderY) > 1.0f) { stepTo(b.wpWanderX, b.wpWanderY, walk, 0.3f); return; }
+            b.wpWander = 0;
+            b.wpWaitUntil = nowMs + 1000;
+            e.moving = false;
+            return;
+        }
         if (b.path->empty() || (b.pathOnce && (size_t)b.wp >= b.path->size())) {   // batch B: the end of a one-way path
             const bool escort = b.escortQuest != 0;
             b.path = nullptr;
@@ -1865,12 +1886,14 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
         if (alwaysRun || b.pathRun) e.pathRunUntilMs = nowMs + 300;   // (see World::tick: a runner on its path is not thinned out when far)
         if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
-            if (n.o > 0.01f || n.o < -0.01f) e.o = n.o;
+            // parity audit N7: orientation 100 means face travel direction; a real orientation (0
+            // included) applies only at a node with a delay (WaypointMovementGenerator::StartMove).
+            if (n.waitMs && n.o != 100.0f) e.o = n.o;
             b.wpWaitUntil = nowMs + n.waitMs;
-            b.wpWander = n.waitMs ? n.wander : 0.0f; b.wpWanderX = n.x; b.wpWanderY = n.y; b.nextIdleMove = nowMs;
+            b.wpWander = n.waitMs ? n.wander : 0.0f; b.wpWanderX = n.x; b.wpWanderY = n.y; b.nextIdleMove = nowMs + 1000;
             const int reached = b.wp % (int)b.path->size();
             b.wp = b.pathOnce ? b.wp + 1 : (b.wp + 1) % (int)b.path->size();
-            e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z;   // (an evade comes back to the path)
+            e.homeX = n.x; e.homeY = n.y; e.homeZ = n.z; e.homeO = e.o;   // (an evade comes back to the path, facing as at the node)
             if (b.escortQuest) {   // batch G: the escort script's actions at this point
                 const uint64_t self = e.guid;
                 escortPointReached(e, reached, nowMs);
@@ -1891,7 +1914,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     if (sx) { const Spawn& sp = data_->spawns[idx - 1]; hx = sp.x; hy = sp.y; }
     if (mt == 1 && wander > 0.1f) {
         if (e.moving) {
-            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) b.nextIdleMove = nowMs + 2000 + rng_.below(8000);
+            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) wanderArrived(wander);
             return;
         }
         if (nowMs >= b.nextIdleMove) {
@@ -1902,9 +1925,9 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         return;
     }
-    if (dist2(e.x, e.y, e.homeX, e.homeY) > 1.0f) stepTo(e.homeX, e.homeY, walk, 0.5f);
-    else if (e.moving) e.moving = false;
-    else if (std::fabs(e.o - e.homeO) > 0.01f && !e.victim) e.o = e.homeO;
+    // parity audit N7: IdleMovementGenerator is a no-op - a stationary creature displaced by fear,
+    // knockback or a script stays where it was put, facing as it was. Returning home is evade's job.
+    e.moving = false;
 }
 
 // ---------------------------------------------------------------- the tick
@@ -1987,12 +2010,15 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (st) {
         if (st->stunned || e.stunnedUntilMs > nowMs) {
             if (casting) cancelSpellCast(e, 35, nowMs);
+            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: crowd control holds the leash timer
             e.moving = false;
             e.aiNoMelee = true;
             return;
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
+            if (b.inCombat) b.leashExtMs = nowMs;
+            if (st->rooted) { e.moving = false; e.aiNoMelee = true; return; }   // parity audit N7: root beats fear movement
             heldMovement(e, *st, nowMs);
             e.aiNoMelee = true;
             return;
@@ -2002,12 +2028,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {
         e.aiNoMelee = true;
+        if (st && st->rooted) { e.moving = false; return; }   // parity audit N7: rooted evade waits out the root
         moveAround(e, e.homeX, e.homeY, e.homeZ, nowMs, 0.5f);
         if (!e.moving) {
             b.evading = false;
             e.aiState = 0;
-            e.hp = (int32_t)e.maxHp;
-            if (e.powerType == 0) e.power = (int32_t)e.maxPower;
+            // parity audit N6: HomeMovementGenerator::Finalize does not heal - the 1/3-per-5 s regen
+            // while returning and after arrival is the whole reset heal, and a NO_AUTOMATIC_REGEN
+            // creature stays damaged. (Was: instant full health/mana at the door.)
             e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; e.o = e.homeO;
             aiEventsOf(e, b, EV_REACHED_HOME, nullptr, nowMs);
             for (Brain::Holder& h : b.events)
@@ -2025,6 +2053,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // fleeing (a script's flee): away, or to a friend who then joins in
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
+            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: fleeing holds the leash timer
+            if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
             e.aiNoMelee = true;
             const float saved = e.speed;
             moveAround(e, b.fleeX, b.fleeY, e.z, nowMs, 1.5f);
@@ -2142,8 +2172,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
         const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
         const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
-        const bool leash = ai && ai->leash > 0 && dist2(e.x, e.y, b.startX, b.startY) > ai->leash;
+        const bool leash = ai && ai->leash > 0 &&
+            std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > ai->leash;
         if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+        // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
+        // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
+        if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
         if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return; }
     }
     if (nowMs >= b.nextCallHelp) {

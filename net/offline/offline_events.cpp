@@ -218,10 +218,32 @@ const GameEventCreatureChange* World::eventChangeFor(uint32_t spawnIdx) const {
 void World::updateCreatureEntry(Entity& e, uint32_t entry) {
     const CreatureTemplate* t = data_ ? data_->creature(entry) : nullptr;
     if (!t) return;
+    // parity audit N4: Creature::UpdateEntry re-initializes the whole template (level, stats, damage,
+    // armor, speed, rank), preserving health and power percent - not just name/model/faction.
+    const float hpPct = e.maxHp ? (float)e.hp / (float)e.maxHp : 1.0f;
+    const float pwPct = e.maxPower ? (float)e.power / (float)e.maxPower : 1.0f;
     e.entry = t->entry;
     e.displayId = t->displayId;
     e.faction = t->faction;
     e.npcFlags = t->npcFlags;
+    e.rank = t->rank;
+    e.creatureType = t->creatureType;
+    e.scale = t->scale;
+    e.speed = t->speed;
+    e.combatReach = t->combatReach;
+    e.boundingRadius = t->boundingRadius;
+    e.dmgMin = t->dmgMin;
+    e.dmgMax = t->dmgMax;
+    e.attackMs = t->attackMs;
+    e.armor = t->armor;
+    e.level = (uint8_t)std::max<uint16_t>(1, t->minLevel);
+    e.maxHp = t->hp;
+    e.powerType = t->powerType;
+    e.maxPower = t->power;
+    initCreatureLevelStats(e, *t);
+    e.hp = std::max<int32_t>(e.dead ? 0 : 1, (int32_t)std::lround((float)e.maxHp * hpPct));
+    e.power = (e.powerType == 1 || e.powerType == 3) ? 0 : (int32_t)std::lround((float)e.maxPower * pwPct);
+    if (auto it = spellState_.find(e.guid); it != spellState_.end()) it->second.baseKnown = false;   // recalc snapshots the new template
     emit(SimEvent::UnitField, e.guid, 0, 3, (int32_t)e.entry, 0, 0);       // OBJECT_FIELD_ENTRY (the client asks for the new name)
     emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0); // UNIT_FIELD_DISPLAYID
     emit(SimEvent::UnitField, e.guid, 0, 35, (int32_t)e.faction, 0, 0);    // UNIT_FIELD_FACTIONTEMPLATE

@@ -1732,9 +1732,12 @@ prof:
             CHECK(node != nullptr, "a herb node appears (%s)", node ? data.gameObject(node->entry)->name.c_str() : "-");
             if (node) {
                 const uint16_t v0 = w.skills().at(182).value;
-                calm();
-                const uint8_t r = w.castSpell(*p, 2366, node->guid, nullptr, h.now, false, 0);
-                waitCast();
+                uint8_t r = 0;
+                for (int i = 0; i < 30 && !h.gs.lootWindow.open; ++i) {   // a failed attempt (122) leaves the node: gather again
+                    calm();
+                    r = w.castSpell(*p, 2366, node->guid, nullptr, h.now, false, 0);
+                    waitCast();
+                }
                 CHECK(r == 0 && h.gs.lootWindow.open, "gathering opens the herb's loot (cast %u)", r);
                 CHECK(w.skills().at(182).value == v0 + 1, "Herbalism rose (%u -> %u)", v0, w.skills().at(182).value);
                 const size_t bag0 = w.playerProfile().bagCount;
@@ -3914,7 +3917,7 @@ pets:
                     h.gs.setTarget(m->guid, h.now);
                     const uint32_t xp0 = p->levelXp;
                     CHECK(h.gs.petCommand(2, h.now), "the bar's Attack");
-                    for (int i = 0; i < 80 && m->alive(); ++i) { m->victim = imp->guid; h.run(250); }
+                    for (int i = 0; i < 320 && m->alive(); ++i) { m->victim = imp->guid; h.run(250); }   // parity audit N6: pet mana regens by spirit now
                     CHECK(!m->alive(), "the Imp kills it");
                     CHECK(p->levelXp > xp0 || p->level > 1, "the kill's experience is ours (%u -> %u)", xp0, p->levelXp);
                 }
@@ -5364,8 +5367,12 @@ ench:
                 mc->maxHp = mc->hp = 50000; foe->maxHp = foe->hp = 50000; foe->dmgMin = foe->dmgMax = 1;
                 w.learnSpell(605, false);
                 p->powerType = 0; p->maxPower = 5000; p->power = 5000;
-                const uint8_t r = w.castSpell(*p, 605, mc->guid, nullptr, h.now, true, 0);
-                h.run(300);
+                uint8_t r = 0;
+                for (int i = 0; i < 30 && mc->charmedBy != p->guid; ++i) {   // parity audit N4: template resistance can resist it
+                    p->power = 5000;
+                    r = w.castSpell(*p, 605, mc->guid, nullptr, h.now, true, 0);
+                    h.run(300);
+                }
                 CHECK(r == 0 && mc->charmedBy == p->guid, "Mind Control takes it (%u)", r);
                 foe->victim = foe->target = p->guid; w.addThreat(*foe, p->guid, 50);
                 const int32_t foeHp = foe->hp;

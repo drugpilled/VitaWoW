@@ -5919,8 +5919,14 @@ naxx:
                 if (fe) { w.setPosition(*p, fe->x + 3, fe->y, fe->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(250); kill(fe); }
                 safe(11000);
                 CHECK(n.thadPhase == 3 && !(th->unitFlags & 0x02000000u), "both within 5 s: Thaddius wakes");
-                w.setPosition(*p, th->x + 3, th->y, th->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(14000);
-                for (int t = 0; t < 40 && n.charges.empty(); ++t) safe(500);   // (the first Polarity Shift: 10 s after he wakes, then 3 s)
+                w.setPosition(*p, th->x + 3, th->y, th->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots();
+                // (the first Polarity Shift: 10 s after he wakes, charges 3 s later. Poll from the wake and keep
+                // the raid standing: a wipe resets him to phase 1 and clears the charges, and per-target AoE
+                // crits can drop companions between heals - the timer is the test, not the party's survival)
+                for (int t = 0; t < 70 && n.charges.empty(); ++t) {
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (!b->alive()) w.revive(*b, 100, h.now);
+                    safe(500);
+                }
                 CHECK(!n.charges.empty(), "Polarity Shift: everyone a charge (%zu)", n.charges.size());
                 kill(th);
             }
@@ -5955,9 +5961,15 @@ naxx:
         if (Entity* g = goNear(16060)) {
             w.setPosition(*p, 2692.0f, -3400.0f, 267.7f, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); bringBots(); safe(1500);
             CHECK(n.gothOn && (g->unitFlags & 0x02000000u), "Gothik: on his balcony, out of reach");
-            safe(25000);
+            // (poll with the party stood back up, as below: a wipe resets the waves past a fixed wait)
+            for (int t = 0; t < 160 && count(16124) == 0; ++t) {
+                if (!p->alive()) w.revive(*p, 100, h.now);
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (!b->alive()) w.revive(*b, 100, h.now);
+                safe(500);
+            }
             CHECK(count(16124) >= 1, "his trainees come (%d)", count(16124));
             for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16124) { kill(x); break; } }
+            for (int t = 0; t < 40 && count(16127) == 0; ++t) safe(500);
             CHECK(count(16127) >= 1, "a dead trainee rises on the other side (%d)", count(16127));
             // The waves' timers are the test, not surviving them: safe()'s 50M maxHp is
             // wiped by recalcStats whenever a buff lands/expires, so the adds can kill the
@@ -6075,7 +6087,14 @@ aq:
         if (Entity* fk = goNear(15510)) {
             hit(fk, 1, 0);
             int worms = 0; bool webbed = false;
-            for (int t = 0; t < 120 && !(worms && webbed); ++t) { safe(500); worms = std::max(worms, count(15630)); webbed = webbed || !w.inst_.aq.hatchlings.empty(); }
+            for (int t = 0; t < 240 && !(worms && webbed); ++t) {
+                safe(500); worms = std::max(worms, count(15630)); webbed = webbed || !w.inst_.aq.hatchlings.empty();
+                if (t % 20 == 19 && fk->alive()) {   // (keep him engaged: a dead victim / evade resets his spawn timers)
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (!b->alive()) w.revive(*b, 100, h.now);
+                    if (std::hypot(fk->x - p->x, fk->y - p->y) > 30.0f) { w.setPosition(*p, fk->x + 6, fk->y, fk->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); }
+                    hit(fk, 1, 0);
+                }
+            }
             CHECK(worms > 0, "Fankriss: his spawn come (%d)", worms);
             CHECK(webbed && count(15962) >= 6, "Entangle: someone to a web, hatchlings at the three (%d)", count(15962));
             hit(fk, fk->hp + 10, 1); safe(500);
@@ -7329,6 +7348,11 @@ kdungeons:
                     // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
                     // post-wipe victim alive long enough for a distant approach to complete.
                     if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }
+                    else if (a->alive()) {   // (she evaded/reset when her victim died: re-engage at landing health)
+                        a->hp = (int32_t)a->maxHp * 6 / 10;
+                        goTo(a->x + 4, a->y, a->z);
+                        pull(a);
+                    }
                     safe(250);
                 }
                 {

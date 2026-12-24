@@ -1166,7 +1166,9 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         const SpellInfo* rs = spell && data_ ? data_->spellInfo(spell) : nullptr;
         if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1)))) {
             float chance = spellResistChance(src, dst, school, true) * 100.0f;
-            if (periodic) chance *= 0.1f;
+            // DoTs are a tenth as likely to be partially resisted, except the four boss breaths vMaNGOS
+            // lists as following the normal rules (RollMagicResistanceMultiplierOutcomeAgainst)
+            if (periodic && spell != 23461 && spell != 24818 && spell != 25812 && spell != 28531) chance *= 0.1f;
             dmg *= 1.0f - rollPartialResist(chance, rng_);
         }
     }
@@ -1673,33 +1675,43 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         st.channelTarget = targetGuid;
         emit(SimEvent::CastStarted, caster.guid, targetGuid, s.id, (int32_t)(st.channelEndMs - nowMs), (uint8_t)s.school, 1);   // flags 1: channel
     }
-    // hit / crit of the whole spell against its main target (harmful spells: the spell hit table)
+    // hit / crit against each target (harmful spells: the spell hit table). Parity audit F5: vMaNGOS rolls
+    // MagicSpellHitResult and the crit roll per target (Spell::DoSpellHitOnUnit), so an AoE / cone / chain
+    // spell can be resisted by one victim and crit another; before, only the main target rolled and every
+    // other target always took the hit and never crit.
     const bool harmful = !isPositiveSpell(s) && !isTradeSpell(s);
-    bool missed = false;
-    if (harmful && target && target != &caster && !isWeaponStrike(s) && s.dmgClass != 2 && s.dmgClass != 3 &&
-        !(s.attrEx3 & 0x40000) && target->alive() && !forceHit_) {
+    const bool harmfulMagic = harmful && !isWeaponStrike(s) && s.dmgClass != 2 && s.dmgClass != 3 &&
+                              !(s.attrEx3 & 0x40000) && !forceHit_;
+    auto spellHitChanceFor = [&](const Entity& t) {
         // vMaNGOS SpellCaster::MagicSpellHitChance: 96 % - the level difference, past +2 7 (players) / 11 (creatures) a
         // level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...) are also resisted by
         // the target's resistance
-        const int ld = (int)target->level - (int)caster.level;
-        const int lchance = engineChar(*target) ? 7 : 11;
+        const int ld = (int)t.level - (int)caster.level;
+        const int lchance = engineChar(t) ? 7 : 11;
         float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
         if (hit < 22.0f) hit = 22.0f;
         hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         hit += st.spellHit;
-        hit += auraTypeSum(*target, 186, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_HIT_CHANCE
-        {   // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root): a share of such spells never lands
-            const uint32_t mech = s.mechanic;
-            if (mech) if (const UnitSpellState* ts = spellStateIf(*target))
-                for (int i = 0; i < ts->auraCount; ++i)
-                    for (int j = 0; j < 3; ++j)
-                        if ((ts->auras[i].effMask & (1 << j)) && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)mech) hit -= (float)ts->auras[i].amount[j];
-        }
-        if (isAreaSpell(s)) hit -= auraTypeSum(*target, 160);   // MOD_AOE_AVOIDANCE (Avoidance)
+        hit += auraTypeSum(t, 186, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_HIT_CHANCE
+        if (const UnitSpellState* ts = spellStateIf(t))
+            for (int i = 0; i < ts->auraCount; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    if (!(ts->auras[i].effMask & (1 << j))) continue;
+                    // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root)
+                    if (s.mechanic && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)s.mechanic)
+                        hit -= (float)ts->auras[i].amount[j];
+                    // MOD_DEBUFF_RESISTANCE (parity audit F5: was missing): by the spell's dispel type
+                    if (ts->auras[i].type[j] == 178 && ts->auras[i].misc[j] == (int32_t)s.dispel)
+                        hit -= (float)ts->auras[i].amount[j];
+                }
+        if (isAreaSpell(s)) hit -= auraTypeSum(t, 160);   // MOD_AOE_AVOIDANCE (Avoidance)
         // (MagicSpellHitChance: the binary resistance multiplies after every additive term)
-        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, *target, (uint8_t)std::min<uint32_t>(s.school, 6), false);
-        hit = std::max(1.0f, std::min(99.0f, hit));
-        if (frand(rng_) * 100.0f >= hit) missed = true;
+        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, t, (uint8_t)std::min<uint32_t>(s.school, 6), false);
+        return std::max(1.0f, std::min(99.0f, hit));
+    };
+    bool missed = false;
+    if (harmfulMagic && target && target != &caster && target->alive()) {
+        if (frand(rng_) * 100.0f >= spellHitChanceFor(*target)) missed = true;
     }
     if (!missed && harmful && target && target != &caster && target->alive() && !forceHit_ && s.dmgClass != 2 && s.dmgClass != 3 && !reflecting_) {
         // MOD_REFLECT_SPELLS_SCHOOL (Fire / Frost Ward): the amount is the chance, only the Frost Warding talent gives it any
@@ -1734,31 +1746,41 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             else threatAssist(caster, *target, th->second.first, &s);   // shared over what is already fighting the target
         }
     }
-    bool crit = false;
-    if (!(s.attributes & ATTR_CANT_CRIT) && s.dmgClass == 1)    {
-        float chance = applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
-        if (target) {
-            chance += auraTypeSum(*target, 179, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_CRIT_CHANCE (Winter's Chill)
-            if (const UnitSpellState* cs = spellStateIf(caster); cs && s.dmgClass == 1) {   // Shatter (class script 849 / 910 .. 913): a frozen target
-                bool frozen = false;
-                if (const UnitSpellState* ts = spellStateIf(*target))
-                    for (int i = 0; i < ts->auraCount && !frozen; ++i)
-                        for (int j = 0; j < 3 && !frozen; ++j)
-                            if ((ts->auras[i].effMask & (1 << j)) && (ts->auras[i].type[j] == A_ROOT || ts->auras[i].type[j] == A_STUN))
-                                if (const SpellInfo* fs = data_->spellInfo(ts->auras[i].spell)) frozen = fs->school == 4;
-                if (frozen)
-                    for (int i = 0; i < cs->auraCount; ++i)
-                        for (int j = 0; j < 3; ++j)
-                            if ((cs->auras[i].effMask & (1 << j)) && cs->auras[i].type[j] == 112) {
-                                const SpellInfo* ts2 = data_->spellInfo(cs->auras[i].spell);
-                                if (!ts2 || ts2->family != s.family) continue;   // (the talent's own family only)
-                                const int32_t m = cs->auras[i].misc[j];
-                                chance += m == 849 ? 10.0f : m == 910 ? 20.0f : m == 911 ? 30.0f : m == 912 ? 40.0f : m == 913 ? 50.0f : 0.0f;
-                            }
-            }
-        }
-        crit = frand(rng_) * 100.0f < chance;
+    // SpellEntry::CanCrit (parity audit F5: the cant-crit flag is in AttributesEx2, not Attributes - the old
+    // check read SPELL_ATTR_NO_IMMUNITIES - and only a spell with a damage / heal effect can crit)
+    bool canCritSpell = !(s.attrEx2 & 0x20000000u) && s.dmgClass == 1;
+    if (canCritSpell) {
+        canCritSpell = false;
+        for (int k = 0; k < 3; ++k)
+            switch (s.effect[k]) { case 2: case 9: case 10: case 17: case 31: case 58: case 62: case 121: case 136: canCritSpell = true; break; default: break; }
     }
+    auto spellCritChanceFor = [&](const Entity& t) {
+        float chance = applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
+        chance += auraTypeSum(t, 179, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_CRIT_CHANCE (Winter's Chill)
+        if (const UnitSpellState* cs = spellStateIf(caster)) {   // Shatter (class script 849 / 910 .. 913): a frozen target
+            bool frozen = false;
+            if (const UnitSpellState* ts = spellStateIf(t))
+                for (int i = 0; i < ts->auraCount && !frozen; ++i)
+                    for (int j = 0; j < 3 && !frozen; ++j)
+                        if ((ts->auras[i].effMask & (1 << j)) && (ts->auras[i].type[j] == A_ROOT || ts->auras[i].type[j] == A_STUN))
+                            if (const SpellInfo* fs = data_->spellInfo(ts->auras[i].spell)) frozen = fs->school == 4;
+            if (frozen)
+                for (int i = 0; i < cs->auraCount; ++i)
+                    for (int j = 0; j < 3; ++j)
+                        if ((cs->auras[i].effMask & (1 << j)) && cs->auras[i].type[j] == 112) {
+                            const SpellInfo* ts2 = data_->spellInfo(cs->auras[i].spell);
+                            if (!ts2 || ts2->family != s.family) continue;   // (the talent's own family only)
+                            const int32_t m = cs->auras[i].misc[j];
+                            chance += m == 849 ? 10.0f : m == 910 ? 20.0f : m == 911 ? 30.0f : m == 912 ? 40.0f : m == 913 ? 50.0f : 0.0f;
+                        }
+        }
+        return chance;
+    };
+    bool crit = false;
+    if (canCritSpell && target) crit = frand(rng_) * 100.0f < spellCritChanceFor(*target);
+    else if (canCritSpell) crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));
+    std::unordered_map<uint64_t, int8_t> targetRoll;   // F5: per-target hit roll (1 landed, -1 resisted), decided once across effects
+    std::unordered_map<uint64_t, bool> targetCrit;     // F5: per-target crit roll for everyone but the main target
     std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
     std::vector<Entity*> procTargets;   // every unit an effect was applied to (the proc events)
     float scriptDest[3] = {0, 0, 0};
@@ -1876,7 +1898,24 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             Entity* t = targets[ti];
             const bool deadSummoner = t == &caster && (s.effect[k] == 28 || s.effect[k] == 41 || s.effect[k] == 42);   // (issue #49: Eject Sneed from the dead Shredder)
             if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s) && !deadSummoner)) continue;
-            applyEffect(caster, s, k, t, dest, nowMs, crit && ti == 0, chainValue);
+            // F5: everyone but the main target rolls their own hit (harmful magic) and crit, once per cast
+            bool tCrit = crit && t == target;
+            if (t != target) {
+                auto roll = targetRoll.find(t->guid);
+                if (roll == targetRoll.end()) {
+                    int8_t landed = 1;
+                    if (harmfulMagic && t != &caster && t->alive() && frand(rng_) * 100.0f >= spellHitChanceFor(*t)) {
+                        landed = -1;
+                        emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x40);   // resisted
+                        if (t->objType == 3) addThreat(*t, caster.guid, 1);
+                    }
+                    roll = targetRoll.emplace(t->guid, landed).first;
+                    if (landed > 0 && canCritSpell) targetCrit[t->guid] = frand(rng_) * 100.0f < spellCritChanceFor(*t);
+                }
+                if (roll->second < 0) continue;
+                tCrit = targetCrit.count(t->guid) && targetCrit[t->guid];
+            }
+            applyEffect(caster, s, k, t, dest, nowMs, tCrit, chainValue);
             if (std::find(procTargets.begin(), procTargets.end(), t) == procTargets.end()) procTargets.push_back(t);
             if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
             if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
@@ -3252,6 +3291,7 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
 
 // ---- parity pass: spell resistance (vMaNGOS SpellCaster::GetSpellResistChance, Unit::RollMagicResistanceMultiplier...)
 bool World::isBinarySpell(const SpellInfo& s) {
+    if (s.id == 26143 || s.id == 26478) return true;   // C'Thun tentacle spells (SpellMgr::IsBinary)
     if (s.dmgClass != 1 || s.school == 0) return false;
     for (int k = 0; k < 3; ++k) {
         if (s.effect[k] == E_INTERRUPT || s.effect[k] == E_KNOCK_BACK) return true;
@@ -3453,6 +3493,11 @@ float World::rollPartialResist(float chancePct, Rng& rng) {
         {4, 23, 48, 21, 4, 50}, {5, 25, 47, 19, 3, 53}, {7, 28, 45, 17, 2, 55}, {9, 31, 43, 16, 2, 58}, {11, 34, 40, 14, 1, 60},
         {13, 37, 37, 12, 1, 62}, {15, 41, 33, 10, 1, 65}, {18, 44, 29, 8, 1, 68}, {20, 48, 25, 7, 1, 70}, {23, 51, 20, 5, 1, 73},
         {25, 55, 16, 3, 1, 75}};
+    // parity audit F5: a negative chance is vulnerability (negative resistance - Curse of Elements and
+    // kin): the same buckets amplify the damage instead of reducing it. Before, this returned 0 and
+    // vulnerability did nothing at all.
+    const float sign = chancePct < 0.0f ? -1.0f : 1.0f;
+    chancePct = std::fabs(chancePct);
     if (chancePct <= 0.0f) return 0.0f;
     int i = 1;
     while (i < 30 && kT[i][5] < chancePct) ++i;
@@ -3460,9 +3505,9 @@ float World::rollPartialResist(float chancePct, Rng& rng) {
     auto lerp = [&](int col) { return kT[i - 1][col] + (kT[i][col] - kT[i - 1][col]) * c; };
     const float r100 = lerp(0), r75 = lerp(1), r50 = lerp(2), r25 = lerp(3);
     const float ran = (float)rng.below(100);
-    if (ran < r100 + r75) return 0.75f;   // (100 % counts as 75 %: players can't resist it all)
-    if (ran < r100 + r75 + r50) return 0.5f;
-    if (ran < r100 + r75 + r50 + r25) return 0.25f;
+    if (ran < r100 + r75) return sign * 0.75f;   // (100 % counts as 75 %: players can't resist it all)
+    if (ran < r100 + r75 + r50) return sign * 0.5f;
+    if (ran < r100 + r75 + r50 + r25) return sign * 0.25f;
     return 0.0f;
 }
 

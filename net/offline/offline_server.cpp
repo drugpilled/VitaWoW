@@ -3417,7 +3417,17 @@ void OfflineSession::engineFields(uint32_t nowMs) {
         f.set(SF::RANGED_ATTACK_POWER_MODS, (uint32_t)(uint16_t)std::max(0, st.rapMods) | ((uint32_t)(uint16_t)std::max(0, -st.rapMods) << 16));
         f.set(SF::MINDAMAGE, fbits((float)p->dmgMin));
         f.set(SF::MAXDAMAGE, fbits((float)p->dmgMax));
-        f.set(126, p->attackMs);   // UNIT_FIELD_BASEATTACKTIME
+        // parity audit F2: the off hand's damage (with Dual Wield Specialization, as UpdateDamagePhysical folds
+        // it into UNIT_MOD_DAMAGE_OFFHAND's total percent) and both other swing times were never sent, so the
+        // character sheet had no off-hand or ranged numbers offline
+        const float offSpec = 1.0f + world_.auraTypeSum(*p, 122) / 100.0f;
+        f.set(SF::MINOFFHANDDAMAGE, fbits(st.offDmgMin * offSpec));
+        f.set(SF::MAXOFFHANDDAMAGE, fbits(st.offDmgMax * offSpec));
+        f.set(SF::MINRANGEDDAMAGE, fbits(st.rangedDmgMin));
+        f.set(SF::MAXRANGEDDAMAGE, fbits(st.rangedDmgMax));
+        f.set(126, p->attackMs);   // UNIT_FIELD_BASEATTACKTIME (main hand, then off hand, then ranged)
+        f.set(127, st.offAttackMs);
+        f.set(128, st.rangedAttackMs);
         f.set(SF::CRIT, fbits(std::max(0.0f, st.crit)));
         f.set(SF::RANGED_CRIT, fbits(std::max(0.0f, st.rangedCrit)));
         f.set(SF::DODGE, fbits(std::max(0.0f, st.dodge)));

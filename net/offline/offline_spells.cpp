@@ -695,7 +695,7 @@ void World::recalcStats(Entity& e) {
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 0 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * (i > 0 && cx ? resistPct[i] : 1.0f));
         st.resist[0] = (int32_t)e.armor;
-        st.crit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
+        st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
         for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
         if (st.rooted || st.stunned) e.moving = false;
@@ -833,6 +833,13 @@ void World::recalcStats(Entity& e) {
     const float wpnDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
     const float defDiff = skills_.count(95) ? ((float)defenseSkillOf(e) - (float)(lvl * 5)) * 0.04f : 0.0f;
     st.crit = std::max(0.0f, classBase + agi / critRate + critMod + wpnDiff);
+    {   // parity audit F2: the off hand crits by its own weapon skill (Unit::UpdateCritPercentage(OFF_ATTACK)),
+        // not the main hand's - a freshly picked-up off-hand weapon type crits less until its skill catches up
+        const int savedHand = procHand_; procHand_ = 16;
+        const float offDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
+        procHand_ = savedHand;
+        st.offCrit = std::max(0.0f, classBase + agi / critRate + critMod + offDiff);
+    }
     st.rangedCrit = std::max(0.0f, classBase + agi / critRate + critMod + ((float)weaponSkillOf(e, true) - (float)(lvl * 5)) * 0.04f);
     st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod + defDiff);
     st.parry = knows(e, 3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)

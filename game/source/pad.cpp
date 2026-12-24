@@ -63,7 +63,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed") && v >= 0.3f && v <= 6.0f) camSpeed = v;
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
-        else if (!strcmp(key, "language")) lang = v <= 0.0f ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR
+        else if (!strcmp(key, "language")) lang = !(v > 0.0f) ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR (a hand-edited "nan" reads as English, never an undefined cast)
         else if (!strcmp(key, "dist") && v >= 0 && v <= 3) drawDist = (int)v;
         else if (!strcmp(key, "horizon") && v >= 0 && v <= 2) horizon = (int)v;
         else if (!strcmp(key, "crowd") && v >= 0 && v <= 3) crowd = (int)v;
@@ -71,7 +71,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "fsr") && v >= 0 && v <= 4) fsr = (int)v;   // 7.27: off / sharp / 320 / 240 / 200
         else if (!strcmp(key, "doodads")) doodads = v != 0;
         else if (!strcmp(key, "stats")) showStats = v != 0;
-        else if (!strcmp(key, "effects")) effects = v < 0 ? 0 : v > 2 ? 2 : v;
+        else if (!strcmp(key, "effects")) effects = !(v > 0) ? 0 : v > 2 ? 2 : v;   // "nan" in a hand-edited file must not propagate
         else if (!strcmp(key, "bigtext")) bigText = v != 0;
         else if (!strcmp(key, "dimhud")) dimHud = v != 0;
         else if (!strcmp(key, "bubbles")) chatBubbles = v != 0;

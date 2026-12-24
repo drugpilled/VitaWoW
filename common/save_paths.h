@@ -618,19 +618,56 @@ inline std::string pendingLanguage() {
     const std::string& saved = languageSelection().saved;
     return isKnownLanguage(saved) ? saved : "";
 }
+// The first token of a saved pick file, read the same way as saves/game_version.txt
+// (gamever::parsePreference): a UTF-8 BOM and a UTF-16 file (what Notepad writes) are
+// read as the word they hold, so hand-editing either pick file behaves the same.
+inline std::string savedPickToken(const std::string& text) {
+    auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f'; };
+    std::string token;
+    if (text.size() >= 2 && (((unsigned char)text[0] == 0xFF && (unsigned char)text[1] == 0xFE) ||
+                             ((unsigned char)text[0] == 0xFE && (unsigned char)text[1] == 0xFF))) {
+        const bool littleEndian = (unsigned char)text[0] == 0xFF;
+        for (size_t i = 2; i + 1 < text.size(); i += 2) {
+            const unsigned char lo = (unsigned char)text[littleEndian ? i : i + 1];
+            const unsigned char hi = (unsigned char)text[littleEndian ? i + 1 : i];
+            if (hi != 0 || lo == 0) {   // not an ASCII word character: the token is not a locale
+                if (!token.empty()) token += '?';
+                else if (hi != 0) token = "?";
+                break;
+            }
+            const char c = (char)lo;
+            if (blank(c)) {
+                if (!token.empty()) break;
+                continue;
+            }
+            if (token.size() < 32) token += c;
+        }
+        return token;
+    }
+    size_t i = 0;
+    if (text.size() >= 3 && (unsigned char)text[0] == 0xEF && (unsigned char)text[1] == 0xBB &&
+        (unsigned char)text[2] == 0xBF)
+        i = 3;   // UTF-8 BOM
+    for (; i < text.size(); ++i) {
+        const char c = text[i];
+        if (blank(c)) {
+            if (!token.empty()) break;
+            continue;
+        }
+        if (c == 0) {   // UTF-16 without a BOM, or other binary junk: not a locale word
+            token += '?';
+            break;
+        }
+        if (token.size() < 32) token += c;
+    }
+    return token;
+}
 // The saved pick as a known locale ("" = none/invalid): what the next start will try,
 // which differs from currentLanguage() after the picker writes a new pick.
 inline std::string savedLanguage(const std::string& root = savepaths::kDataRoot) {
     std::string text;
     if (!savepaths::readWholeFile(savepaths::saveFile("game_language.txt", root), text)) return "";
-    std::string token;
-    for (char c : text) {
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-            if (!token.empty()) break;
-            continue;
-        }
-        token += c;
-    }
+    const std::string token = savedPickToken(text);
     return isKnownLanguage(token) ? token : "";
 }
 // Read the pick once the chosen data is known (adoptChosenPack, so a fallback candidate
@@ -652,14 +689,13 @@ inline const LanguageSelection& initChosenLanguage(const std::string& root = sav
         sel.savedInvalid = true;   // there, but not a readable pick
         return sel;
     }
-    for (char c : text) {
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
-            if (!sel.saved.empty()) break;
-            continue;
-        }
-        sel.saved += c;
+    sel.saved = savedPickToken(text);
+    if (sel.saved.empty()) {
+        // No file is no pick; a file that is there but holds no word (empty, blanks
+        // only) is a broken pick and is named, like an empty game_version.txt.
+        if (savepaths::fileExists(path)) sel.savedInvalid = true;
+        return sel;
     }
-    if (sel.saved.empty()) return sel;
     if (!isKnownLanguage(sel.saved)) {
         sel.savedInvalid = true;
         return sel;

@@ -258,6 +258,17 @@ int main() {
         old.load("/tmp/w3d_pad_test2.txt");
         CHECK(!old.enlargedWindows, "old pad.txt without bigwindows stays off (#184)");
     }
+    {   // a hand-edited pad.txt with non-numbers: language/effects fall back, never UB
+        if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("language nan\neffects nan\ndist nan\n", fp); fclose(fp); }
+        PadConfig bad;
+        bad.lang = 3;
+        bad.load("/tmp/w3d_pad_test2.txt");
+        CHECK(bad.lang == 0 && bad.effects == 0, "nan language/effects read as defaults");
+        if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("language 99\neffects 99\n", fp); fclose(fp); }
+        PadConfig big;
+        big.load("/tmp/w3d_pad_test2.txt");
+        CHECK(big.lang == 5 && big.effects == 2, "oversized language/effects clamp");
+    }
     // 6.57i: the C-Stick's learned rest position
     {
         StickCal c;

@@ -943,9 +943,10 @@ static const char* findPack() {
         {"sdmc:/3ds/w3dproto/wrath/test.w3dp", gamever::Slot::WrathFolder},
         {"sdmc:/3ds/w3dproto/synth.w3dp", gamever::Slot::Root},
         {"sdmc:/3ds/w3dproto/classic/synth.w3dp", gamever::Slot::ClassicFolder},
+        {"sdmc:/3ds/w3dproto/wrath/synth.w3dp", gamever::Slot::WrathFolder},
         {"romfs:/synth.w3dp", gamever::Slot::Bundled}};
-    gamever::Probe testProbes[6];
-    std::string testPaths[6];
+    gamever::Probe testProbes[7];
+    std::string testPaths[7];
     size_t testCount = 0;
     for (const auto& c : fallbacks) {
         FILE* present = fopen(c.path, "rb");

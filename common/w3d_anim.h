@@ -113,10 +113,31 @@ static inline void w3d_pose_compose(const float* parent, const float* local, flo
 // models whose trunk/leg bones opt out of the root bone's idle sway -
 // applying the full parent matrix drags the whole model sunk and
 // off-centre at a standstill while the walk cycle (root near origin)
-// looks normal. The child's pivot is absolute model space, so dropping
-// the parent's translation column is the whole operation; scale/rotation
-// come from the parent linear part's column lengths.
-static inline const float* w3d_parent_for(const float* P, uint16_t flags, float* buf) {
+// looks normal.
+//
+// The rebuilt basis is taken from the model root, not from the model axes
+// (traced from the real 1.12 client): posing here is model-space, and the
+// root bone's own animated basis is not always identity - a root with
+// rotation/scale keys turns the whole model. So, with R the root basis
+// (the chain root's posed matrix; the model root in single-root models,
+// which is the norm) and P the parent's:
+//   0x4 alone: R's axis directions at P's axis lengths (parent scale kept,
+//              parent rotation replaced by the root's);
+//   0x6:       R outright (root rotation and root scale);
+//   0x2 alone: P's columns normalised (parent rotation, no scale).
+// Assuming R = identity (the old diag(parent lengths) / identity) is only
+// right when the root carries no rotation or scale keys.
+//
+// The translation is not simply the parent's column kept or dropped
+// (#189 round 2, traced from the real client): when the basis is rebuilt
+// (0x2/0x4) the child keeps its pivot where the parent put it, so
+// translation = P*pivot - basis*pivot. Keeping the parent's column
+// instead left the pivot behind by (P - basis)*pivot: a mount's seat
+// bone is flags 0x6 under a spine that pitches with the stride, so the
+// saddle (skinned to the spine) moved correctly while the rider, seated
+// from the seat bone, slid fore and aft against it. Only 0x1 drops the
+// translation outright: the pivot then sits at the root origin.
+static inline const float* w3d_parent_for(const float* P, const float* R, uint16_t flags, const float* pivot, float* buf) {
     if (!(flags & 0x7)) return P;
     memcpy(buf, P, 12 * sizeof(float));
     float n[3];
@@ -124,16 +145,27 @@ static inline const float* w3d_parent_for(const float* P, uint16_t flags, float*
         n[c] = sqrtf(P[c] * P[c] + P[4 + c] * P[4 + c] + P[8 + c] * P[8 + c]);
         if (n[c] < 1e-6f) n[c] = 1.0f;
     }
-    if (flags & 0x4) {   // ignore parent rotation: keep only its scale
-        for (int i = 0; i < 12; ++i) buf[i] = 0.0f;
-        buf[0] = (flags & 0x2) ? 1.0f : n[0];
-        buf[5] = (flags & 0x2) ? 1.0f : n[1];
-        buf[10] = (flags & 0x2) ? 1.0f : n[2];
-        buf[3] = P[3]; buf[7] = P[7]; buf[11] = P[11];
+    if (flags & 0x4) {
+        for (int c = 0; c < 3; ++c) {
+            float rn = sqrtf(R[c] * R[c] + R[4 + c] * R[4 + c] + R[8 + c] * R[8 + c]);
+            const float k = (flags & 0x2) ? (rn > 1e-6f ? 1.0f : 0.0f)          // 0x6: root basis outright
+                                          : (rn > 1e-6f ? n[c] / rn : 0.0f);    // 0x4: root directions, parent lengths
+            buf[c] = R[c] * k; buf[4 + c] = R[4 + c] * k; buf[8 + c] = R[8 + c] * k;
+            if (rn <= 1e-6f) buf[c * 4 + c] = (flags & 0x2) ? 1.0f : n[c];   // degenerate root axis: the model axis
+        }
     } else if (flags & 0x2) {   // ignore parent scale: normalise the columns
         for (int c = 0; c < 3; ++c) { buf[c] /= n[c]; buf[4 + c] /= n[c]; buf[8 + c] /= n[c]; }
     }
-    if (flags & 0x1) buf[3] = buf[7] = buf[11] = 0.0f;   // ignore parent translation
+    if (flags & 0x1) {
+        buf[3] = buf[7] = buf[11] = 0.0f;   // ignore parent translation: root origin
+    } else if (flags & 0x6) {   // rebuilt basis: the pivot rides the parent, the basis does not
+        for (int row = 0; row < 3; ++row) {
+            const float* p = P + row * 4;
+            const float* b = buf + row * 4;
+            buf[row * 4 + 3] = (p[0] * pivot[0] + p[1] * pivot[1] + p[2] * pivot[2] + p[3]) -
+                               (b[0] * pivot[0] + b[1] * pivot[1] + b[2] * pivot[2]);
+        }
+    }
     return buf;
 }
 
@@ -228,7 +260,12 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
         int par = bones[b].parent;
         if (par >= 0 && (uint32_t)par < b) {
             float pbuf[12];
-            const float* P = w3d_parent_for(out[par].m, bones[b].flags, pbuf);
+            // The basis a 0x4 bone rebuilds from is the model root's (see
+            // w3d_parent_for): walk to the chain root, already posed above.
+            int root = par;
+            while (bones[root].parent >= 0 && (uint32_t)bones[root].parent < (uint32_t)root)
+                root = bones[root].parent;
+            const float* P = w3d_parent_for(out[par].m, out[root].m, bones[b].flags, bones[b].pivot, pbuf);
             float* M = out[b].m;
 #ifdef W3D_VECTOR_POSE
             w3d_pose_compose(P, L, M);

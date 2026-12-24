@@ -17,24 +17,31 @@ w3dvita.exe        the same with a window: drop your WoW Data folder on it, pres
 w3dgui.exe         the older window with every option (made for the 3DS version)
 w3dconv.exe        the command-line converter
 w3dpreview.exe     PNG previews of converted packs
+offline_texts_<locale>.ltxtz  bundled open-source offline quest/creature/item texts per
+                   language (deDE/frFR/esES/ruRU/ptBR, from the vMaNGOS world database);
+                   the converter copies the one for your picked language automatically -
+                   keep these files beside the converter
 
 How to use:
 0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".
    The .cmd scripts take a dropped folder too; the WoW client folder (the one that contains Data) works as well.
    Language - read this before converting:
-   - You need client files in the language you want: German needs a deDE client, French frFR,
-     Spanish esES, Russian ruRU. The picker cannot translate an English client - picking Deutsch
-     on English files converts English texts and only tells the server deDE.
+   - Picking a language always gives that language's menus, keyboard and offline
+     quest/creature/item texts (bundled translations below), even from an English
+     client, and tells the server that language. Spell/zone/item names, map art and
+     voices come from your client files, so those follow your client's language:
+     for everything in German use a deDE client, French frFR, Spanish esES,
+     Russian ruRU. From an English client those names stay English.
    - In w3dvita.exe, the Language button (bottom right) sets BOTH the window's language and the
-     language the game is exported in. Pick it before converting, then drop that language's
-     Data folder and convert as normal.
+     language the game is exported in. Pick it before converting, then drop your
+     Data folder and convert as normal (that language's client for names/voices too).
    - The .cmd scripts ask for the language instead (Enter = English), or take it as an extra
      argument, e.g. convert-all-vita.cmd "C:\Games\WoW\Data" classic de
      (en, de, fr, es, ru, pt, or enUS, deDE, frFR, esES, ruRU, ptBR).
    - Partial updates (Update texts / update-texts-vita.cmd) must use the SAME language as your
      conversion, or your texts change language. The scripts warn about this.
    - Add or change a language later without reconverting everything: pick the language, drop
-     that language's Data folder, point the output at your existing conversion folder, press
+     your Data folder, point the output at your existing conversion folder, press
      "Update language only". It writes just that language into lang/<locale>/ beside your data.
      Repeat per language to keep several side by side, then copy the folder to the Vita again.
      In game, the login screen picker and Settings > Interface switch the whole game between

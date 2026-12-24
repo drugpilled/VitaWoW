@@ -707,19 +707,29 @@ bool World::playerDetects(const Entity& c, uint32_t nowMs) const {
                     mask |= 1u << s->miscValue[k];
                     inv[s->miscValue[k]] = std::max(inv[s->miscValue[k]], s->basePoints[k] + 1);
                 }
+    // a dead player detects nothing (IsVisibleForOrDetect: detect = false); a dead creature is just a corpse
+    if (!player_->alive()) return !mask && !cs->stealthed;
     if (!mask) {   // stealth (VISIBILITY_GROUP_STEALTH): Unit::CanDetectStealthOf with the player as the detector, then sight
         if (!cs->stealthed || !c.alive()) return true;
         return canDetectStealth(*player_, c, nullptr, nowMs) && lineOfSight(*player_, c);
     }
+    uint32_t ownMask = 0;
     if (const UnitSpellState* ps = spellStateIf(*player_))
         for (int i = 0; i < ps->auraCount; ++i)
             if (const SpellInfo* s = data_->spellInfo(ps->auras[i].spell))
-                for (int k = 0; k < 3; ++k)
-                    if (s->effect[k] == 6 && s->aura[k] == 19 && (uint32_t)s->miscValue[k] < 32)
+                for (int k = 0; k < 3; ++k) {
+                    if ((uint32_t)s->miscValue[k] >= 32) continue;
+                    if (s->effect[k] == 6 && s->aura[k] == 19)
                         det[s->miscValue[k]] = std::max(det[s->miscValue[k]], s->basePoints[k] + 1);
+                    if (s->effect[k] == 6 && s->aura[k] == 18) ownMask |= 1u << s->miscValue[k];   // same invisibility type: seen
+                }
+    bool invSeen = false;
     for (int t = 0; t < 32; ++t)   // (any one type seen is enough; type 6, drunk, is the drunk value's - not tracked offline)
-        if ((mask & (1u << t)) && inv[t] <= det[t]) return true;
-    return false;
+        if ((mask & (1u << t)) && ((ownMask & (1u << t)) || inv[t] <= det[t])) invSeen = true;
+    if (!invSeen) return false;
+    // invisibility seen through is not stealth seen through: a stealthed creature still needs the stealth check
+    if (cs->stealthed && c.alive()) return canDetectStealth(*player_, c, nullptr, nowMs) && lineOfSight(*player_, c);
+    return true;
 }
 
 void World::tickInvisibility(uint32_t nowMs) {

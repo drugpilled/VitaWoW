@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Language table completeness: every tr("en", "ru") key in game/source and net, and every
 English key registered for trText in the built-in Russian tables (the kExact / kTemplate /
-kPrefix Pair arrays in game/source/ui_style.cpp), must have an entry
+kPrefix / kExactOffline / kTemplateOffline Pair arrays in game/source/ui_style.cpp), must have an entry
 in each bundled interface table (data/lang_deDE.txt, lang_esES.txt, lang_frFR.txt, lang_ptBR.txt),
 or that language silently falls back to English for the line.
 
@@ -199,10 +199,12 @@ def extract_keys():
                 continue
             tr_keys.setdefault(en, (os.path.relpath(path, ROOT), line))
     # trText's built-in Russian tables: the kExact[] / kTemplate[] / kPrefix[] Pair arrays in
-    # ui_style.cpp (exact lines, %s templates, and known prefixes). Every registered English key
+    # ui_style.cpp (exact lines, %s templates, and known prefixes), plus the companion-dialogue /
+    # offline-server kExactOffline[] / kTemplateOffline[]. Every registered English key
     # must be in the bundled tables too, or that language falls back to English for the line.
     trtext_keys = {}
-    trtext_counts = {'kExact': 0, 'kTemplate': 0, 'kPrefix': 0}
+    trtext_counts = {'kExact': 0, 'kTemplate': 0, 'kPrefix': 0,
+                     'kExactOffline': 0, 'kTemplateOffline': 0}
     toks = tokenize(open(os.path.join(ROOT, 'game/source/ui_style.cpp'), encoding='utf-8').read())
     for idx, (kind, val, line) in enumerate(toks):
         if kind == 'id' and val in trtext_counts \

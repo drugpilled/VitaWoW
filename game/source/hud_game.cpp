@@ -1020,7 +1020,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 else if (cl.type == w3n::Chat::Party) tc = hudRgba(150, 190, 255);
                 else if (cl.type == w3n::Chat::Emote) tc = hudRgba(255, 150, 60);
                 else if (cl.type == w3n::Chat::Whisper || cl.type == w3n::Chat::WhisperInform) tc = hudRgba(255, 128, 255);   // 6.89
-                std::vector<std::string> lines = HudList::wrap(ascii(w3n::stripWowCodes(cl.text)), 150);   // 6.91: links show as [Name]
+                std::vector<std::string> lines = HudList::wrap(ascii(ui::trText(w3n::stripWowCodes(cl.text))), 150);   // companion dialogue translates here   // 6.91: links show as [Name]
                 if (lines.size() > 5) { lines.resize(5); lines.back() = HudList::fit(lines.back() + "...", 150); }
                 int tw = 0;
                 for (const std::string& s : lines) tw = std::max(tw, HudList::width(s));
@@ -1234,7 +1234,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const w3n::QuestLogEntry& e = *ep;
             std::vector<std::string> lines = g.questProgressKnown(e,&frame);
             if (y + lh * (1 + (int)std::min<size_t>(lines.size(), 3)) > yMax) break;
-            std::string t = ascii(g.questTitleKnown(e.id));
+            std::string t = ascii(ui::trText(g.questTitleKnown(e.id)));
             const int tWidth = HudList::fitTracker(t,116);
             l.rect(x - 2, y, tWidth + 12, lh, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
             l.rect(x, y + 2, 5, 5, questSlotColor(mySlot));
@@ -1243,7 +1243,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             int k = 0;
             for (const std::string& line : lines) {
                 if (k++ >= 3 || line == "(complete)" || line == "(failed)") continue;
-                std::string tl = " - " + ascii(line);
+                std::string tl = " - " + ascii(ui::trText(line));
                 const int tlWidth = HudList::fitTracker(tl,124);
                 size_t slash = line.rfind('/');
                 bool done = slash != std::string::npos && line.substr(line.rfind(' ') + 1, slash - line.rfind(' ') - 1) == line.substr(slash + 1);

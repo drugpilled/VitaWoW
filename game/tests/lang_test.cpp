@@ -80,6 +80,16 @@ int main(int argc, char** argv) {
     CHECK(ui::trText("Fireball: Out of range") == "Fireball: Слишком далеко", "known tail after ': '");
     CHECK(ui::trText("login refused: incorrect password") == "вход отклонён: неверный пароль", "login error template");
     CHECK(ui::trText("Some server line nobody knows") == "Some server line nobody knows", "unknown line stays English");
+    // companion dialogue + offline server lines (kExactOffline / kTemplateOffline, machine-translated)
+    CHECK(ui::trText("[Party] [Mira]: Strength and honor, brother.") == "[Группа] [Mira]: Сила и честь, брат.",
+          "companion dialogue capture in Russian (%s)", ui::trText("[Party] [Mira]: Strength and honor, brother.").c_str());
+    CHECK(ui::trText("Mira - level 12 warrior, tank: following and fighting, 87% health") ==
+              "Mira - уровень 12 воин, танк: следует и сражается, 87% здоровья",
+          "companion line template, %%%% health (%s)",
+          ui::trText("Mira - level 12 warrior, tank: following and fighting, 87% health").c_str());
+    CHECK(ui::trText("Companion hired: 1/1") == "Спутник нанят: 1/1", "Basics objective counter in Russian");
+    CHECK(ui::trText("Well done, Bob. You lead them well.") == "Молодец, Bob. Вы хорошо их ведёте.",
+          "Basics quest text keeps the name");
     ui::setLanguage(0);
     remove(path);
     if (argc > 1) {
@@ -87,6 +97,10 @@ int main(int argc, char** argv) {
         CHECK(ui::loadLanguageTable(argv[1]), "the bundled Spanish file loads");
         CHECK(!strcmp(ui::tr("Bags", ""), "Bolsas"), "bundled: Bags -> Bolsas");
         CHECK(!strcmp(ui::tr("Quests", ""), "Misiones"), "bundled: Quests -> Misiones");
+        CHECK(ui::trText("[Party] [Mira]: Strength and honor, brother.") == "[Grupo] [Mira]: Fuerza y honor, hermano.",
+              "bundled: companion dialogue in Spanish (%s)",
+              ui::trText("[Party] [Mira]: Strength and honor, brother.").c_str());
+        CHECK(ui::trText("Companion hired: 1/1") == "Compañero contratado: 1/1", "bundled: Basics counter in Spanish");
     }
     std::printf("%d ok, %d failed\n", g_ok, g_fail);
     return g_fail ? 1 : 0;

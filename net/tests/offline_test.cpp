@@ -258,6 +258,172 @@ int main(int argc, char** argv) {
     CHECK(data.spells.size() >= 10, "spells: %zu", data.spells.size());
     CHECK(data.bots[0].role == Role::Tank && data.bots[1].role == Role::Healer, "bot roles");
 
+    // ---------------------------------------------------------------- localized texts (LTXT)
+    {
+        static WorldData loc;   // static: WorldData is large and main already holds several
+        CHECK(buildSampleWorldData(loc), "localized sample");
+        // No LTXT: every lookup falls back to the English base text.
+        CHECK(!loc.locText(LocSurface::Quest, 7, LocField::Title, "deDE"), "no LTXT, no translation");
+        CHECK(loc.locOr(LocSurface::Quest, 7, LocField::Title, 3, loc.quests[0].title) == "Kobold Camp Cleanup",
+              "no LTXT serves English");
+        loc.addLocText(LocSurface::Quest, 7, LocField::Title, "deDE", "Koboldlager saeubern");
+        loc.addLocText(LocSurface::Quest, 7, LocField::Details, 3, "Deutsche Details");
+        loc.addLocText(LocSurface::Creature, 6, LocField::Name, "deDE", "Koboldungeziefer");
+        loc.addLocText(LocSurface::Item, 25, LocField::Name, "deDE", "Abgenutztes Kurzschwert");
+        loc.addLocText(LocSurface::Item, 25, LocField::Description, "deDE", "");   // untranslated: dropped
+        loc.addLocText(LocSurface::Quest, 7, LocField::Title, "enUS", "shadow");   // English rows are not stored
+        loc.addLocText(LocSurface::Quest, 7, LocField::Title, "xxXX", "shadow");   // unknown language: dropped
+        loc.pageTexts[42] = {"English page", 0};
+        loc.addLocText(LocSurface::PageText, 42, LocField::Text, "deDE", "Deutsche Seite");
+        GoTemplate go; go.entry = 1234; go.name = "Wanted Poster";
+        loc.goIndex[go.entry] = (uint32_t)loc.goTemplates.size();
+        loc.goTemplates.push_back(go);
+        loc.addLocText(LocSurface::GameObject, 1234, LocField::Name, "deDE", "Steckbrief");
+        BroadcastText bt; bt.male = "Greetings, traveller."; bt.female = "Greetings, traveller (f).";
+        loc.texts[900] = bt;
+        NpcTextDef nt; nt.broadcast[0] = 900; nt.prob[0] = 1.0f;
+        loc.npcTexts[901] = nt;
+        loc.addLocText(LocSurface::BroadcastText, 900, LocField::Male, "deDE", "Seid gegruesst.");
+        // (no German female line: that slot falls back to the English female line)
+        CHECK(locLangFromCode("ruRU") == 1 && locLangFromCode("esMX") == 2 && locLangFromCode("ptBR") == 5 &&
+              locLangFromCode("xxXX") == -1 && locLangFromCode(nullptr) == -1, "locale codes map to ui::g_lang indices");
+        LocSurface surf; LocField fld;
+        CHECK(locSurfaceFromName("gossip_option", surf) && surf == LocSurface::GossipOption &&
+              locFieldFromName("objective2", fld) && fld == LocField::Objective2 &&
+              !locSurfaceFromName("spell", surf), "LTXT name parsers");
+        CHECK(loc.locTextCount() == 7, "stored translations: %zu", loc.locTextCount());
+
+        // Serve points, in German, with per-entry English fallback.
+        const char* locSave = "offline_test_loc_save.w3d";
+        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.tmp");
+        static OfflineSession session;
+        std::vector<std::pair<uint16_t, Bytes>> sent;
+        session.setup(&loc, locSave, "deDE");
+        CHECK(session.language() == "deDE", "session language");
+        std::string err;
+        CHECK(session.open(err), "localized session open: %s", err.c_str());
+        float pos[3] = {0, 0, 0}; float orient = 0;
+        CHECK(session.enterWorld(session.characters()[0].guid, 10000, pos, &orient), "localized enterWorld");
+        session.setSink([&](uint16_t op, const Bytes& b) { sent.emplace_back(op, b); });
+        auto ask = [&](uint16_t op, Writer w) {
+            sent.clear();
+            session.onClientPacket(op, w.b, 10000);
+            session.update(10000);
+        };
+        auto served = [&](uint16_t op, const char* text) {
+            for (const auto& pkt : sent) {
+                if (pkt.first != op) continue;
+                const std::string bytes(pkt.second.begin(), pkt.second.end());
+                if (bytes.find(std::string(text) + '\0') != std::string::npos) return true;
+            }
+            return false;
+        };
+        { Writer w; w.u32(6); w.u64(0); ask(0x060, w); }                       // CMSG_CREATURE_QUERY
+        CHECK(served(0x061, "Koboldungeziefer"), "creature name in German");
+        { Writer w; w.u32(299); w.u64(0); ask(0x060, w); }
+        CHECK(served(0x061, "Young Wolf"), "untranslated creature stays English");
+        { Writer w; w.u32(25); ask(0x056, w); }                                // CMSG_ITEM_QUERY_SINGLE
+        CHECK(served(0x058, "Abgenutztes Kurzschwert"), "item name in German");
+        { Writer w; w.u32(7); ask(0x05C, w); }                                 // CMSG_QUEST_QUERY
+        CHECK(served(0x05D, "Koboldlager saeubern") && served(0x05D, "Deutsche Details"),
+              "quest title/details in German");
+        CHECK(served(0x05D, "Kobold Vermin slain"), "untranslated objective stays English");
+        { Writer w; w.u32(42); ask(0x05A, w); }                                // CMSG_PAGE_TEXT_QUERY
+        CHECK(served(0x05B, "Deutsche Seite"), "page text in German");
+        { Writer w; w.u32(1234); ask(0x05E, w); }                              // CMSG_GAMEOBJECT_QUERY
+        CHECK(served(0x05F, "Steckbrief"), "gameobject name in German");
+        { Writer w; w.u32(901); ask(0x17F, w); }                               // CMSG_NPC_TEXT_QUERY
+        CHECK(served(0x180, "Seid gegruesst."), "npc_text male line in German");
+        CHECK(served(0x180, "Greetings, traveller (f)."), "npc_text female line falls back to English");
+        session.setLanguage("frFR");                                           // no French rows at all
+        { Writer w; w.u32(6); w.u64(0); ask(0x060, w); }
+        CHECK(served(0x061, "Kobold Vermin"), "a language without rows serves English");
+        session.setLanguage(nullptr);
+        CHECK(session.language() == "enUS", "no language is English");
+        session.leaveWorld();
+        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.tmp");
+    }
+
+    // The LTXT section as the exporter writes it (tools/offline_data/localized_text.py):
+    // u32 version, u32 count, {u8 lang, u8 surface, u8 field, u8 reserved, u64 id, u16 len, bytes}.
+    // A hand-built minimal pack: unknown tags are skipped, a truncated LTXT tail keeps the
+    // records before it, and an unknown LTXT version loads as plain English - never a failed pack.
+    {
+        auto packWith = [](const std::vector<uint8_t>& ltxt) {
+            std::vector<std::pair<const char*, std::vector<uint8_t>>> sections;
+            std::vector<uint8_t> info(27, 0);   // map, zone, spawn xyz+o, name (u16 len + bytes)
+            info[10] = 0x80; info[11] = 0x3F;   // spawnX = 1.0f (validation wants a spawn)
+            info[24] = 1; info[26] = 'x';       // name "x"
+            sections.emplace_back("INFO", info);
+            sections.emplace_back("CREA", std::vector<uint8_t>(4, 0));
+            sections.emplace_back("SPWN", std::vector<uint8_t>(4, 0));
+            std::vector<uint8_t> bots = {4};    // four templates (validation), each mostly zeros
+            for (int i = 0; i < 4; ++i) {
+                std::vector<uint8_t> bot(108, 0);   // name + the fixed fields
+                bot[0] = 1; bot[2] = 'b';       // name "b"
+                bot[3] = 1; bot[4] = 1;         // race, class
+                bot[14] = 1;                    // hp = 1 (after level u16 at 12)
+                bots.insert(bots.end(), bot.begin(), bot.end());
+            }
+            sections.emplace_back("BOTS", bots);
+            sections.emplace_back("XXXX", std::vector<uint8_t>{1, 2, 3});   // unknown tag: skipped
+            sections.emplace_back("LTXT", ltxt);
+            std::vector<uint8_t> pack = {'W', '3', 'D', 'O', 1, 0, 0, 0};
+            auto put32 = [&pack](uint32_t v) { for (int i = 0; i < 4; ++i) pack.push_back((uint8_t)(v >> (8 * i))); };
+            put32((uint32_t)sections.size());
+            uint32_t offset = (uint32_t)pack.size() + 16 * (uint32_t)sections.size();
+            for (const auto& sec : sections) {
+                pack.insert(pack.end(), sec.first, sec.first + 4);
+                put32(offset); put32((uint32_t)sec.second.size()); put32(0);
+                offset += (uint32_t)sec.second.size();
+            }
+            for (const auto& sec : sections) pack.insert(pack.end(), sec.second.begin(), sec.second.end());
+            return pack;
+        };
+        auto ltxtRecord = [](std::vector<uint8_t>& body, uint8_t lang, uint8_t surface, uint8_t field,
+                             uint64_t id, const char* text) {
+            body.insert(body.end(), {lang, surface, field, 0});
+            for (int i = 0; i < 8; ++i) body.push_back((uint8_t)(id >> (8 * i)));
+            const size_t len = std::strlen(text);
+            body.push_back((uint8_t)len); body.push_back((uint8_t)(len >> 8));
+            body.insert(body.end(), text, text + len);
+        };
+        std::vector<uint8_t> body = {1, 0, 0, 0, 3, 0, 0, 0};   // version 1, three records
+        ltxtRecord(body, 3, (uint8_t)LocSurface::Quest, (uint8_t)LocField::Title, 7, "Koboldlager");
+        ltxtRecord(body, 5, (uint8_t)LocSurface::GossipOption, (uint8_t)LocField::Text,
+                   locGossipOptionId(55, 2), "Mostre-me");
+        ltxtRecord(body, 3, (uint8_t)LocSurface::QuestGreeting, (uint8_t)LocField::Greeting, 197, "Grusse");
+        static WorldData packed;
+        std::string err;
+        const std::vector<uint8_t> pack = packWith(body);
+        CHECK(loadWorldDataBuffer(pack.data(), pack.size(), packed, err), "LTXT pack loads: %s", err.c_str());
+        CHECK(packed.locTextCount() == 3, "LTXT records: %zu", packed.locTextCount());
+        const std::string* title = packed.locText(LocSurface::Quest, 7, LocField::Title, "deDE");
+        CHECK(title && *title == "Koboldlager", "LTXT quest title in German");
+        CHECK(packed.locOr(LocSurface::Quest, 7, LocField::Title, 4, "Kobold Camp Cleanup") ==
+                  "Kobold Camp Cleanup",
+              "LTXT missing language falls back to English");
+        const std::string* gossip = packed.locText(LocSurface::GossipOption, locGossipOptionId(55, 2),
+                                                   LocField::Text, "ptBR");
+        CHECK(gossip && *gossip == "Mostre-me", "LTXT gossip option in Portuguese");
+        // Truncated tail: the first record survives, the pack still loads.
+        std::vector<uint8_t> cut(body.begin(), body.begin() + 8 + 14 + 11 + 5);
+        static WorldData partial;
+        const std::vector<uint8_t> cutPack = packWith(cut);
+        CHECK(loadWorldDataBuffer(cutPack.data(), cutPack.size(), partial, err),
+              "truncated LTXT still loads: %s", err.c_str());
+        CHECK(partial.locTextCount() == 1, "truncated LTXT keeps its valid prefix: %zu",
+              partial.locTextCount());
+        // Unknown LTXT version: ignored, English everywhere, pack loads.
+        std::vector<uint8_t> future = body;
+        future[0] = 2;
+        static WorldData plain;
+        const std::vector<uint8_t> futurePack = packWith(future);
+        CHECK(loadWorldDataBuffer(futurePack.data(), futurePack.size(), plain, err),
+              "future LTXT version still loads: %s", err.c_str());
+        CHECK(plain.locTextCount() == 0, "future LTXT version is ignored");
+    }
+
     // A truncated / corrupted pack must be refused, not crash.
     {
         WorldData bad;

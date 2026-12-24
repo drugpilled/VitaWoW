@@ -34,6 +34,16 @@ with its existing inflate code).
 Supported tables and column aliases are listed in `docs/OFFLINE_DATA_FORMAT.md`. The importer matches
 columns by name and prints a warning for every value it had to substitute.
 
+## Other languages (LTXT)
+
+Both exporters pack translations of the offline texts (quests, creatures, items, NPC/broadcast lines,
+objects, pages, gossip options, quest greetings) into an `LTXT` section; English stays in place as the
+fallback. The dump's `locales_*` tables are read wherever present (`_locN`: 1 koKR, 2 frFR, 3 deDE,
+4 zhCN, 5 zhTW, 6 esES, 7 esMX, 8 ruRU - the pack stores ru/es/de/fr and counts the rest), and
+`--translations-ptbr DIR` adds a ptBR translation directory of UPDATE-style SQL files. Coverage per
+language and surface is printed and written to the report. See `localized_text.py` for the format and
+`test_localized_text.py` for synthetic-fixture tests.
+
 ## Validation
 
 Every run writes `<out>.report.txt` and exits non-zero if there are referential-integrity errors:

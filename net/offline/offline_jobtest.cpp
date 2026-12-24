@@ -129,6 +129,7 @@ public:
     void levelTo(uint16_t level) { me->level = (uint8_t)level; world_->refreshSkills(); }
     void combatGain(Entity& foe, bool defence) { world_->combatSkillGain(*me, foe, defence); }
     void melee(Entity& foe, uint32_t spell) { world_->meleeHit(*me, foe, 1, spell ? data_->spellInfo(spell) : nullptr, 0, t); }
+    void shoot(Entity& foe, uint32_t spell) { world_->rangedShot(*me, foe, spell, t); }
     void setForm(uint8_t form) { world_->spellState(*me).form = form; }
     bool aura(const Entity& e, uint32_t spell) const { return world_->hasAuraFrom(e, spell); }
     const UnitSpellState* spells() const { return world_->spellStateIf(*me); }
@@ -1086,6 +1087,62 @@ void weaponSkillsSuite(JobTestWorld& j, const Check& check) {
         }
     }
     j.remove(mob);
+    // ranged weapons teach their own skill (Guns 46, Bows 45, Crossbows 226, Thrown 176, Wands 228), not the main
+    // hand's: a dwarf hunter with a sword in hand shooting a beast, skill 5/50 so every shot teaches
+    if (!j.fresh(3, 3, 10, "Jobtest")) { check(false, "a test hunter"); return; }
+    World& hw = j.w();
+    CharacterProfile& hpr = hw.playerProfileMutable();
+    hpr.equipment[15] = 25;   // Worn Shortsword in the main hand throughout
+    Entity* beast = j.creature(299, 20.0f);
+    check(beast != nullptr, "a beast to shoot");
+    if (!beast) { j.release(); return; }
+    beast->level = 10;
+    struct RangedCase { uint32_t weapon, ammo, spell; uint16_t skill; const char* name; };
+    for (const RangedCase& c : {RangedCase{2508, 2516, 75, 46, "Guns"},       // Old Blunderbuss, Light Shot, Auto Shot
+                                RangedCase{2504, 2512, 75, 45, "Bows"},       // Worn Shortbow, Rough Arrow
+                                RangedCase{15807, 2512, 75, 226, "Crossbows"},// Light Crossbow, Rough Arrow
+                                RangedCase{2947, 0, 2764, 176, "Thrown"},     // Small Throwing Knife, Throw
+                                RangedCase{11287, 0, 5019, 228, "Wands"}}) {  // Lesser Magic Wand, Shoot
+        j.setSkill(c.skill, 5, 50);
+        j.setSkill(43, 5, 50);
+        hpr.equipment[17] = c.weapon;
+        hpr.equipCount[17] = c.ammo ? 1 : 200;
+        if (c.ammo) { hw.addItemToPlayer(c.ammo, 200, j.t); hw.selectAmmo(c.ammo); }
+        hw.recalcStats(*j.me);
+        int ups = 0;
+        for (int i = 0; i < 50; ++i) {
+            j.setSkill(c.skill, 5, 50);
+            beast->hp = (int32_t)beast->maxHp;
+            j.shoot(*beast, c.spell);
+            if (j.skill(c.skill) > 5) ++ups;
+        }
+        check(ups == 50 && j.skill(43) == 5,
+              std::string(c.name) + " rises from shooting (" + num(ups) + "/50), Swords untouched (" + num(j.skill(43)) + ")");
+    }
+    // a ranged ability whose damage is school damage (Arcane Shot 14282) teaches Guns too, not Swords
+    {
+        j.setSkill(46, 5, 50);
+        j.setSkill(43, 5, 50);
+        hpr.equipment[17] = 2508;
+        hpr.equipCount[17] = 1;
+        hw.addItemToPlayer(2516, 200, j.t);
+        hw.selectAmmo(2516);
+        hw.learnSpell(14282, true);
+        hw.recalcStats(*j.me);
+        int ups = 0;
+        uint8_t lastCast = 0;
+        for (int i = 0; i < 50; ++i) {
+            j.setSkill(46, 5, 50);
+            beast->hp = (int32_t)beast->maxHp;
+            hw.setPosition(*beast, j.me->x + 20.0f, j.me->y, j.me->z, 0);   // back in Arcane Shot's range
+            j.me->power = (int32_t)j.me->maxPower;
+            lastCast = j.cast(14282, beast->guid);
+            if (j.skill(46) > 5) ++ups;
+        }
+        check(ups == 50 && j.skill(43) == 5,
+              "Arcane Shot raises Guns (" + num(ups) + "/50, cast " + num(lastCast) + "), Swords untouched (" + num(j.skill(43)) + ")");
+    }
+    j.remove(beast);
     j.release();
 }
 

@@ -1938,7 +1938,21 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             if (!vb.bad && !goods.empty()) lists[entry] = std::move(goods);
         }
-        if (!vb.bad) for (auto& kv : lists) out.vendors[kv.first] = std::move(kv.second);
+        if (!vb.bad) {
+            // A pack whose VND2 was exported before the exporter read buy_count carries 1 for every good (ammo sold
+            // one bullet at a time at the stack's price); the VEND lists it replaces have the true bundle size, and
+            // a buy count is the item's own, never the vendor's, so take it from there where VND2 lost it.
+            std::unordered_map<uint32_t, uint16_t> bundle;
+            for (const auto& kv : out.vendors)
+                for (const VendorGoods& g : kv.second)
+                    if (g.buyCount > 1) bundle[g.item] = g.buyCount;
+            for (auto& kv : lists) {
+                for (VendorGoods& g : kv.second)
+                    if (g.buyCount == 1)
+                        if (auto bit = bundle.find(g.item); bit != bundle.end()) g.buyCount = bit->second;
+                out.vendors[kv.first] = std::move(kv.second);
+            }
+        }
     }
     if (!spdsBody.empty()) {   // SPDS: u32 n, n creature database guids; u32 m, m object guids (vMaNGOS SPAWN_FLAG_DISABLED)
         Bin db(spdsBody.data(), spdsBody.size());

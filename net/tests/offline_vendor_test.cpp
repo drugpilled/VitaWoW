@@ -24,6 +24,17 @@ int main(int argc, char** argv) {
     if (!loadWorldData(argv[1], data, err)) { std::printf("cannot load: %s\n", err.c_str()); return 2; }
     std::printf("pack: %zu vendors\n", data.vendors.size());
     CHECK(!data.vendors.empty(), "the pack has vendors");
+    {   // ammo is sold by the stack (item_template BuyCount, 200), at the stack's price - never one bullet at a time
+        int ammo = 0, singles = 0;
+        for (const auto& kv : data.vendors)
+            for (const VendorGoods& g : kv.second)
+                if (const ItemTemplate* t = data.item(g.item); t && t->cls == 6) {
+                    ++ammo;
+                    if (g.buyCount != t->maxStack) ++singles;
+                }
+        std::printf("vendor ammo goods: %d, not sold by the stack: %d\n", ammo, singles);
+        CHECK(ammo > 0 && singles == 0, "every vendor sells ammo by the stack (%d of %d do not)", singles, ammo);
+    }
 
     const char* savePath = "offline_vendor_test_save.w3d";
     remove(savePath);
@@ -188,6 +199,51 @@ int main(int argc, char** argv) {
         CHECK(p2 && std::hypot(p2->x - px, p2->y - py) < 5.0f, "the place was saved");
     }
 
+    // ammo end to end: one purchase of Light Shot is a stack of 200 for the stack's price (10 copper)
+    {
+        const Spawn* sp = nullptr;
+        for (const Spawn& x : data.spawns) {
+            const CreatureTemplate* t = data.creature(x.entry);
+            if (!t || !(t->npcFlags & 4) || !data.vendors.count(x.entry)) continue;
+            for (const VendorGoods& g : data.vendors.at(x.entry)) if (g.item == 2516) sp = &x;
+            if (sp) break;
+        }
+        CHECK(sp != nullptr, "a vendor selling Light Shot");
+        if (sp) {
+            auto bullets = [&] {
+                int n = 0;
+                for (const InvItem& x : gs.inventory()) if (x.entry == 2516) n += (int)x.count;
+                return n;
+            };
+            w.setPosition(*p, sp->x + 2.0f, sp->y, sp->z, 0);
+            gs.mover.reset(p->x, p->y, p->z, p->o, now);
+            run(1500);
+            Entity* v = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) {
+                Entity* e = w.byIndex(i);
+                if (e && e->used && e->objType == 3 && e->entry == sp->entry &&
+                    (std::hypot(e->x - sp->x, e->y - sp->y) < 1 || std::hypot(e->homeX - sp->x, e->homeY - sp->y) < 40)) v = e;
+            }
+            CHECK(v != nullptr, "the ammo vendor is in the world");
+            if (v) {
+                w.setPosition(*p, v->x + 2.0f, v->y, v->z, 0);
+                gs.mover.reset(p->x, p->y, p->z, p->o, now);
+                run(300);
+                gs.openVendor(v->guid, now);
+                run(300);
+                uint32_t price = 0, bundle = 0;
+                for (const VendorItem& it : gs.vendor.items) if (it.entry == 2516) { price = it.price; bundle = it.buyCount; }
+                CHECK(gs.vendor.open && bundle == 200, "Light Shot listed as a stack of 200 (x%u for %u copper)", bundle, price);
+                const int before = bullets();
+                p->money = 100000;
+                Writer w2; w2.u64(v->guid); w2.u32(2516); w2.u8(1); w2.u8(0);
+                session.onClientPacket(0x1A2, w2.b, now);
+                run(300);
+                CHECK(bullets() - before == 200, "one purchase gave %d bullets (want 200)", bullets() - before);
+                CHECK(gs.money() == 100000 - price, "and cost the stack's price (%u copper)", price);
+            }
+        }
+    }
     // "Use" on vendors of every kind of NPC flags (vendor only, + quests, + gossip): the client's interact()
     for (uint32_t flags : {0x4004u, 0x6u, 0x5u, 0x87u}) {
         const Spawn* sp = nullptr;

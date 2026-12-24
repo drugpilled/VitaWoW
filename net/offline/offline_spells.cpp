@@ -2029,7 +2029,10 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                     d += st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
                 d = applySpellMod(caster, s, 0, d);
                 if (s.id == 24239 || s.id == 24274 || s.id == 24275) d += takenFlatBonus(*t, school, coef, d);   // (SpellDamageBonusTaken)
+                const int savedHand = procHand_;
+                if (s.dmgClass == 3) procHand_ = 17;   // a ranged ability (Arcane Shot): the ranged weapon's skill, not the main hand's
                 meleeHit(caster, *t, std::max(1, (int32_t)d), &s, school, nowMs);
+                procHand_ = savedHand;
                 break;
             }
             float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
@@ -2075,9 +2078,10 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             }
             float d = (base + bonus) * pct;
             if (engineChar(caster)) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
+            const int savedHand = procHand_;
             if (ranged) procHand_ = 17;
             meleeHit(caster, *t, std::max(1, (int32_t)d), &s, s.effect[last] == E_WEAPON_DAMAGE ? school : 0, nowMs);
-            procHand_ = 15;
+            procHand_ = savedHand;
             break;
         }
         case E_HEAL: {
@@ -2974,17 +2978,23 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
             st.reactiveEnd[r] = 0; st.reactiveTarget[r] = 0;
             if (r == 5 && e.self) { st.comboPoints = 0; st.comboTarget = 0; }   // a warrior's Overpower mark ends with ClearComboPoints
         }
-    // auto-repeat shots: not while casting or (the player) moving; the target gone or out of range stops them
+    // auto-repeat shots: not while casting or (the player) moving; the target gone or out of range stops them.
+    // #203: the player's movement flags themselves gate the shot, not only the last-moved stamp - movement
+    // packets heartbeat every 500 ms, so the 300 ms settle alone left a window to shoot while running.
+    // The settle stays for the moment after stopping; jumping / falling counts as moving too.
     if (st.autoRepeatSpell) {
         Entity* t = entity(st.autoRepeatTarget);
         if (!t || !t->alive() || !canAttack(e, *t)) stopAutoRepeat(e);
-        else if (!st.castSpell && !st.channelSpell && nowMs >= st.nextRangedMs && (!e.self || nowMs - st.lastMovedMs > 300)) {
+        else if (!st.castSpell && !st.channelSpell && nowMs >= st.nextRangedMs &&
+                 (!e.self || (!e.playerTranslating && !e.playerAirborne && nowMs - st.lastMovedMs > 300))) {
             const SpellInfo* as = data_->spellInfo(st.autoRepeatSpell);
             const float d = d3(e, *t);
             const ItemTemplate* w = data_->item(profileOf(e).equipment[17]);
             if (as && w && d <= std::max(5.0f, data_->rangeMax(*as)) + t->boundingRadius + e.boundingRadius && (w->subclass == 19 || d >= 8.0f) &&
-                lineOfSight(e, *t))
-                rangedShot(e, *t, st.autoRepeatSpell, nowMs);
+                lineOfSight(e, *t)) {
+                if (e.self && !facingOk(e, *t)) noteBadFacing(e, *t, nowMs);   // #204: held, as online - no shooting backwards
+                else rangedShot(e, *t, st.autoRepeatSpell, nowMs);
+            }
         }
     }
 }
@@ -3307,7 +3317,7 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     if (!w || st.rangedDmgMax <= 0) { stopAutoRepeat(a); return; }
     const uint32_t speed = st.rangedAttackMs ? st.rangedAttackMs : 2000;
     st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.rangedHasteMult));   // (Rapid Fire, Quick Shots, a worn quiver)
-    a.o = std::atan2(t.y - a.y, t.x - a.x);
+    if (!a.self) a.o = std::atan2(t.y - a.y, t.x - a.x);   // #204: a companion faces its target; the player's facing is the client's
     const SpellInfo* s = data_->spellInfo(spell);
     float ammoDps = 0;
     if (!ammoExempt(spell) && needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
@@ -3327,18 +3337,31 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
         const int ld = (int)t.level - (int)a.level;
         float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * (engineChar(t) ? 7 : 11);
         hit = std::max(1.0f, std::min(99.0f, std::max(22.0f, hit) + st.spellHit));
-        if (frand01(rng_) * 100.0f >= hit) { emit(SimEvent::Damage, a.guid, t.guid, spell, 0, school, 0x40); if (t.objType == 3) addThreat(t, a.guid, 1); return; }
-        uint8_t flags = 0;
-        if (frand01(rng_) * 100.0f < st.spellCrit) { dmg *= 1.5f; flags = 2; }
-        if (s && engineChar(a)) dmg = applySpellMod(a, *s, 0, dmg);
-        engineDamage(a, t, std::max(1, (int32_t)dmg), spell, school, nowMs, flags, false);
-        if (t.objType == 3 && t.alive() && !t.victim) { t.victim = a.guid; t.target = a.guid; t.aiState = 1; }
+        const bool missed = frand01(rng_) * 100.0f >= hit;
+        if (missed) { emit(SimEvent::Damage, a.guid, t.guid, spell, 0, school, 0x40); if (t.objType == 3) addThreat(t, a.guid, 1); }
+        else {
+            uint8_t flags = 0;
+            if (frand01(rng_) * 100.0f < st.spellCrit) { dmg *= 1.5f; flags = 2; }
+            if (s && engineChar(a)) dmg = applySpellMod(a, *s, 0, dmg);
+            engineDamage(a, t, std::max(1, (int32_t)dmg), spell, school, nowMs, flags, false);
+            if (t.objType == 3 && t.alive() && !t.victim) { t.victim = a.guid; t.target = a.guid; t.aiState = 1; }
+        }
+        if (a.self) {   // Wands rises from shooting, hit or miss, as the other weapon skills do in meleeHit
+            const int savedHand = procHand_;
+            procHand_ = 17;
+            combatSkillGain(a, t, false);
+            procHand_ = savedHand;
+        }
         return;
     }
-    // the ranged crit: the attack table takes the melee crit, so swap it for the shot
+    // the ranged crit: the attack table takes the melee crit, so swap it for the shot; the ranged hand too, so the
+    // attack table and the skill gain use the bow / gun / crossbow / thrown weapon, not the main hand's
     const float savedCrit = st.crit;
+    const int savedHand = procHand_;
     st.crit = st.rangedCrit;
+    procHand_ = 17;
     meleeHit(a, t, std::max(1, (int32_t)dmg), s, 0, nowMs);
+    procHand_ = savedHand;
     st.crit = savedCrit;
     if (finalThrown && playerProfile().equipment[17] == w->entry &&
         playerProfile().equipCount[17] == 1 && destroyItem(true, 17, 1)) {

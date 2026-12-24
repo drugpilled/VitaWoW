@@ -944,6 +944,7 @@ struct Entity {
     float followAnchorX = 0, followAnchorY = 0, followAnchorZ = 0, followGoalX = 0, followGoalY = 0;
     float followBestDistance = 0, followAnchorYaw = 0;
     bool playerTranslating = false, followAnchorLeading = false; // transient player input / tank formation
+    bool playerAirborne = false;   // #203: the player's last movement packet had the jump / falling flag
     bool followAnchorValid = false, followSettled = false;
     uint32_t followRetryMs = 0;
     uint32_t companionMountRetryMs = 0;   // #145: next time a companion may retry summoning its mount
@@ -1065,6 +1066,7 @@ struct UnitSpellState {
     float rangedDmgMin = 0, rangedDmgMax = 0, offDmgMin = 0, offDmgMax = 0;
     uint32_t rangedAttackMs = 0, offAttackMs = 0, nextOffSwingMs = 0;
     uint32_t autoRepeatSpell = 0, nextRangedMs = 0, lastMovedMs = 0;   // Auto Shot / Shoot / Throw
+    uint32_t badFacingMs = 0;   // #204: last BADFACING told to the player (throttled; the swing / shot is held meanwhile)
     uint64_t autoRepeatTarget = 0;
     float regenWhileCasting = 0;            // the part of spirit regen that goes on while casting
     // Player::RegenerateAll's inputs (vMaNGOS), per 2 s tick
@@ -2936,6 +2938,8 @@ private:
     void finishCast(Entity& e, uint32_t nowMs);
     void cancelCast(Entity& e, uint8_t reason, uint32_t nowMs);
     void resolveSwing(Entity& a, Entity& b, uint32_t nowMs);
+    bool facingOk(const Entity& e, const Entity& t) const;   // #204: within 90 degrees of the target, as online
+    void noteBadFacing(Entity& e, Entity& t, uint32_t nowMs);   // throttled AttackError event for the player
     void onDeath(Entity& e, Entity& killer, uint32_t nowMs);
     void respawn(Entity& e, uint32_t nowMs);
     void rollLoot(Entity& e);

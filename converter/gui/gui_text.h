@@ -1,4 +1,4 @@
-// The text of the WoWVita converter window in English, German, French, Spanish and Russian (portable; tests/vita_core_test.cpp checks it).
+// The text of the WoWVita converter window in English, German, French, Spanish, Russian and Brazilian Portuguese (window texts not yet translated: English shows) (portable; tests/vita_core_test.cpp checks it).
 // The English text is the key: a text without a translation shows in English. "%1", "%2" ... are filled by fmt().
 #pragma once
 #include <cstring>
@@ -8,11 +8,19 @@
 
 namespace w3vita {
 
-struct LangInfo { const char* code; const char* label; const char* word; };   // the code (saved in w3dvita.ini), its own name, "Language" in it
+// One language choice drives both this window and the conversion: `code` (saved in w3dvita.ini), its own name,
+// "Language" in it, and the game locale passed to w3dconv as --locale (DBC texts and the Data/<locale>/ archives).
+struct LangInfo { const char* code; const char* label; const char* word; const char* locale; };
 inline const std::vector<LangInfo>& languages() {
-    static const std::vector<LangInfo> v = {{"en", "English", "Language"}, {"de", "Deutsch", "Sprache"}, {"fr", "Français", "Langue"},
-                                            {"es", "Español", "Idioma"}, {"ru", "Русский", "Язык"}};
+    static const std::vector<LangInfo> v = {{"en", "English", "Language", "enUS"}, {"de", "Deutsch", "Sprache", "deDE"},
+                                            {"fr", "Français", "Langue", "frFR"}, {"es", "Español", "Idioma", "esES"},
+                                            {"ru", "Русский", "Язык", "ruRU"},
+                                            {"pt", "Português (BR)", "Idioma", "ptBR"}};
     return v;
+}
+// The game locale of language `lang` (index into languages()); English for an out-of-range index.
+inline const char* gameLocale(int lang) {
+    return lang >= 0 && (size_t)lang < languages().size() ? languages()[(size_t)lang].locale : "enUS";
 }
 
 struct TextRow { const char* en; const char* de; const char* fr; const char* es; const char* ru; };
@@ -71,6 +79,12 @@ inline const std::vector<TextRow>& textRows() {
          "Après le jeu complet : bâtiments lointains en un maillage léger (quelques minutes). Visibilité des villes (lent) : option ci-dessous.",
          "Tras el juego completo: edificios lejanos en una malla ligera (unos minutos). Visibilidad de ciudades (lento): opción abajo.",
          "После всей игры: дальние здания одной лёгкой сеткой (несколько минут). Видимость городов (медленно) — опция ниже."},
+        {"Update language only", "Nur Sprache hinzufügen", "Ajouter une langue seulement", "Añadir solo un idioma", "Добавить только язык"},
+        {"Add the picked language to an existing conversion (lang/<locale>/). Run again per language.",
+         "Die gewählte Sprache zu einer vorhandenen Konvertierung hinzufügen (lang/<locale>/). Für jede Sprache erneut ausführen.",
+         "Ajouter la langue choisie à une conversion existante (lang/<locale>/). À relancer pour chaque langue.",
+         "Añade el idioma elegido a una conversión existente (lang/<locale>/). Repítelo para cada idioma.",
+         "Добавить выбранный язык к существующей конвертации (lang/<locale>/). Повторите для каждого языка."},
         {"Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)",
          "Nach „Ganzes Spiel“ auch die Horizont-Meshes erstellen (ferne Gebäude, einige Minuten)",
          "Créer aussi les maillages d'horizon après « Jeu complet » (bâtiments lointains, quelques minutes)",
@@ -101,26 +115,36 @@ inline const std::vector<TextRow>& textRows() {
          "Terminé en %1. Copiez le dossier de sortie lui-même (classic, sauf log_*.txt dedans) dans ux0:data/wowvita/ sur la Vita.",
          "Hecho en %1. Copia la carpeta de salida misma (classic, salvo log_*.txt dentro) a ux0:data/wowvita/ en la Vita.",
          "Готово за %1. Скопируйте саму папку вывода (classic, кроме log_*.txt внутри) в ux0:data/wowvita/ на Vita."},
-        {"Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita.",
-         "Fertig in %1. Kopieren Sie den Inhalt des Ausgabeordners (außer log_*.txt) nach ux0:data/wowvita/classic/ auf der Vita.",
-         "Terminé en %1. Copiez le contenu du dossier de sortie (sauf log_*.txt) dans ux0:data/wowvita/classic/ sur la Vita.",
-         "Hecho en %1. Copia el contenido de la carpeta de salida (salvo log_*.txt) a ux0:data/wowvita/classic/ en la Vita.",
-         "Готово за %1. Скопируйте содержимое папки вывода (кроме log_*.txt) в ux0:data/wowvita/classic/ на Vita."},
+        {"Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu.w3dp/map*u.w3dp overlays after a full reconvert).",
+         "Fertig in %1. Kopieren Sie den Inhalt des Ausgabeordners (außer log_*.txt) nach ux0:data/wowvita/classic/ auf der Vita (ältere lose Installation: direkt nach ux0:data/wowvita/, und löschen Sie nach einer vollständigen Neukonvertierung alte commonu.w3dp/map*u.w3dp-Overlays).",
+         "Terminé en %1. Copiez le contenu du dossier de sortie (sauf log_*.txt) dans ux0:data/wowvita/classic/ sur la Vita (anciennes installations en fichiers libres : dans ux0:data/wowvita/ lui-même, et supprimez les anciens overlays commonu.w3dp/map*u.w3dp après une reconversion complète).",
+         "Hecho en %1. Copia el contenido de la carpeta de salida (salvo log_*.txt) a ux0:data/wowvita/classic/ en la Vita (instalaciones antiguas de archivos sueltos: en ux0:data/wowvita/ mismo, y borra los overlays commonu.w3dp/map*u.w3dp antiguos tras una reconversión completa).",
+         "Готово за %1. Скопируйте содержимое папки вывода (кроме log_*.txt) в ux0:data/wowvita/classic/ на Vita (старые установки отдельными файлами: в саму ux0:data/wowvita/, и удалите старые оверлеи commonu.w3dp/map*u.w3dp после полной переконвертации)."},
         {"Done in %1. WARNING: the output folder is named wrath, but this converter made classic data. Rename it to classic, then copy it into ux0:data/wowvita/; do not copy it as the wrath folder.",
          "Fertig in %1. WARNUNG: Der Ausgabeordner heißt wrath, aber dieser Konverter hat Classic-Daten erstellt. Benennen Sie ihn in classic um und kopieren Sie ihn dann nach ux0:data/wowvita/; kopieren Sie ihn nicht als wrath-Ordner.",
          "Terminé en %1. ATTENTION : le dossier de sortie s'appelle wrath, mais ce convertisseur a créé des données classic. Renommez-le en classic, puis copiez-le dans ux0:data/wowvita/ ; ne le copiez pas comme dossier wrath.",
          "Hecho en %1. AVISO: la carpeta de salida se llama wrath, pero este conversor creó datos classic. Renómbrala a classic y cópiala a ux0:data/wowvita/; no la copies como carpeta wrath.",
          "Готово за %1. ВНИМАНИЕ: папка вывода называется wrath, но этот конвертер создал данные classic. Переименуйте её в classic и скопируйте в ux0:data/wowvita/; не копируйте её как папку wrath."},
-        {"Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not replace that folder.",
-         "Fertig in %1. Teilaktualisierung: Führen Sie den Inhalt des Ausgabeordners (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen; ersetzen Sie diesen Ordner nicht.",
-         "Terminé en %1. Mise à jour partielle : fusionnez le contenu du dossier de sortie (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant ; ne remplacez pas ce dossier.",
-         "Hecho en %1. Actualización parcial: combina el contenido de la carpeta de salida (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente; no reemplaces esa carpeta.",
-         "Готово за %1. Частичное обновление: объедините содержимое папки вывода (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/; не заменяйте эту папку."},
+        {"Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself for an older loose-file install; partial files anywhere else are ignored); do not replace that folder.",
+         "Fertig in %1. Teilaktualisierung: Führen Sie den Inhalt des Ausgabeordners (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen (oder bei älterer loser Installation neben Ihren Paketen in ux0:data/wowvita/ selbst; Teil-Dateien anderswo werden ignoriert); ersetzen Sie diesen Ordner nicht.",
+         "Terminé en %1. Mise à jour partielle : fusionnez le contenu du dossier de sortie (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant (ou à côté de vos packs dans ux0:data/wowvita/ lui-même pour une ancienne installation en fichiers libres ; les fichiers partiels ailleurs sont ignorés) ; ne remplacez pas ce dossier.",
+         "Hecho en %1. Actualización parcial: combina el contenido de la carpeta de salida (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente (o junto a tus paquetes en ux0:data/wowvita/ mismo en una instalación antigua de archivos sueltos; los archivos parciales en otro sitio se ignoran); no reemplaces esa carpeta.",
+         "Готово за %1. Частичное обновление: объедините содержимое папки вывода (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/ (или рядом с пакетами в самой ux0:data/wowvita/ при старой установке отдельными файлами; частичные файлы в других местах игнорируются); не заменяйте эту папку."},
         {"Done in %1. Partial update in a folder named wrath, but this is classic data: merge its contents (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not copy it as wrath or replace the classic folder.",
          "Fertig in %1. Teilaktualisierung in einem Ordner namens wrath, aber dies sind Classic-Daten: Führen Sie seinen Inhalt (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen; kopieren Sie ihn nicht als wrath und ersetzen Sie den classic-Ordner nicht.",
          "Terminé en %1. Mise à jour partielle dans un dossier nommé wrath, mais ce sont des données classic : fusionnez son contenu (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant ; ne le copiez pas comme wrath et ne remplacez pas le dossier classic.",
          "Hecho en %1. Actualización parcial en una carpeta llamada wrath, pero son datos classic: combina su contenido (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente; no la copies como wrath ni reemplaces la carpeta classic.",
          "Готово за %1. Частичное обновление в папке wrath, но это данные classic: объедините её содержимое (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/; не копируйте её как wrath и не заменяйте папку classic."},
+        {"Done in %1. Language added under lang/ in the output folder: merge the lang folder (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself for an older loose-file install), then pick the language in Settings > Interface and restart. Run this again with another language to add it beside this one; do not replace that folder.",
+         "Fertig in %1. Sprache unter lang/ im Ausgabeordner hinzugefügt: Führen Sie den Ordner lang (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen (oder bei älterer loser Installation neben Ihren Paketen in ux0:data/wowvita/ selbst), wählen Sie dann die Sprache unter Einstellungen > Oberfläche und starten Sie neu. Führen Sie dies mit einer anderen Sprache erneut aus, um sie daneben hinzuzufügen; ersetzen Sie diesen Ordner nicht.",
+         "Terminé en %1. Langue ajoutée sous lang/ dans le dossier de sortie : fusionnez le dossier lang (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant (ou à côté de vos packs dans ux0:data/wowvita/ lui-même pour une ancienne installation en fichiers libres), puis choisissez la langue dans Paramètres > Interface et redémarrez. Relancez avec une autre langue pour l'ajouter à côté de celle-ci ; ne remplacez pas ce dossier.",
+         "Hecho en %1. Idioma añadido bajo lang/ en la carpeta de salida: combina la carpeta lang (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente (o junto a tus paquetes en ux0:data/wowvita/ mismo en una instalación antigua de archivos sueltos), luego elige el idioma en Ajustes > Interfaz y reinicia. Repítelo con otro idioma para añadirlo junto a este; no reemplaces esa carpeta.",
+         "Готово за %1. Язык добавлен в lang/ в папке вывода: объедините папку lang (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/ (или рядом с пакетами в самой ux0:data/wowvita/ при старой установке отдельными файлами), затем выберите язык в Настройки > Интерфейс и перезапустите. Повторите с другим языком, чтобы добавить его рядом; не заменяйте эту папку."},
+        {"Done in %1. Language added under lang/ in a folder named wrath, but this is classic data: merge the lang folder into your existing ux0:data/wowvita/classic/ folder, then pick the language in Settings > Interface and restart; do not copy it as wrath or replace the classic folder.",
+         "Fertig in %1. Sprache unter lang/ in einem Ordner namens wrath hinzugefügt, aber dies sind Classic-Daten: Führen Sie den Ordner lang mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen, wählen Sie dann die Sprache unter Einstellungen > Oberfläche und starten Sie neu; kopieren Sie ihn nicht als wrath und ersetzen Sie den classic-Ordner nicht.",
+         "Terminé en %1. Langue ajoutée sous lang/ dans un dossier nommé wrath, mais ce sont des données classic : fusionnez le dossier lang dans votre dossier ux0:data/wowvita/classic/ existant, puis choisissez la langue dans Paramètres > Interface et redémarrez ; ne le copiez pas comme wrath et ne remplacez pas le dossier classic.",
+         "Hecho en %1. Idioma añadido bajo lang/ en una carpeta llamada wrath, pero son datos classic: combina la carpeta lang con tu carpeta ux0:data/wowvita/classic/ existente, luego elige el idioma en Ajustes > Interfaz y reinicia; no la copies como wrath ni reemplaces la carpeta classic.",
+         "Готово за %1. Язык добавлен в lang/ в папке wrath, но это данные classic: объедините папку lang с вашей существующей папкой ux0:data/wowvita/classic/, затем выберите язык в Настройки > Интерфейс и перезапустите; не копируйте её как wrath и не заменяйте папку classic."},
         {"All done in %1.", "Alles fertig in %1.", "Tout est terminé en %1.", "Todo listo en %1.", "Всё готово за %1."},
         {"Finished with errors after %1: see the log_*.txt files in the output folder.",
          "Mit Fehlern beendet nach %1: siehe die log_*.txt-Dateien im Ausgabeordner.",
@@ -139,6 +163,11 @@ inline const std::vector<TextRow>& textRows() {
         {"No map0.w3dp in the output folder: run \"Whole game\" first.", "Keine map0.w3dp im Ausgabeordner: Führen Sie zuerst „Ganzes Spiel“ aus.",
          "Pas de map0.w3dp dans le dossier de sortie : lancez d'abord « Jeu complet ».", "No hay map0.w3dp en la carpeta de salida: ejecuta primero «Juego completo».",
          "В папке вывода нет map0.w3dp: сначала запустите «Вся игра»."},
+        {"No conversion in the output folder yet: run \"Whole game\" first, then add a language to it.",
+         "Noch keine Konvertierung im Ausgabeordner: Führen Sie zuerst „Ganzes Spiel“ aus und fügen Sie dann eine Sprache hinzu.",
+         "Pas encore de conversion dans le dossier de sortie : lancez d'abord « Jeu complet », puis ajoutez-y une langue.",
+         "Aún no hay ninguna conversión en la carpeta de salida: ejecuta primero «Juego completo» y luego añade un idioma.",
+         "В папке вывода ещё нет конвертации: сначала запустите «Вся игра», затем добавьте к ней язык."},
         {"w3dconv.exe is not next to this program.", "w3dconv.exe liegt nicht neben diesem Programm.", "w3dconv.exe ne se trouve pas à côté de ce programme.",
          "w3dconv.exe no está junto a este programa.", "w3dconv.exe лежит не рядом с этой программой."},
         {"This converts the whole game: it takes a while and about 5 GB of disk space. Start?",
@@ -161,6 +190,11 @@ inline const std::vector<TextRow>& textRows() {
         {"Text files", "Textdateien", "Fichiers de texte", "Archivos de texto", "Текстовые файлы"},
         {"Grass and animated skies", "Gras und animierte Himmel", "Herbe et ciels animés", "Hierba y cielos animados", "Трава и анимированное небо"},
         {"Map pictures", "Kartenbilder", "Images de carte", "Imágenes de mapa", "Изображения карт"},
+        {"Update texts re-makes your text files in %1. It must match the language your game was converted in, or your texts change language. Start?",
+         "Texte aktualisieren erstellt Ihre Textdateien neu in %1. Das muss die Sprache sein, in der Ihr Spiel konvertiert wurde, sonst wechseln Ihre Texte die Sprache. Starten?",
+         "Mettre à jour les textes refait vos fichiers de texte en %1. Ce doit être la langue de votre conversion, sinon vos textes changent de langue. Commencer ?",
+         "Actualizar textos rehace tus archivos de texto en %1. Debe ser el idioma en que convertiste el juego, o tus textos cambiarán de idioma. ¿Empezar?",
+         "Обновление текстов пересоздаёт текстовые файлы на языке %1. Он должен совпадать с языком конвертации игры, иначе тексты сменят язык. Начать?"},
         // parts of titles that carry a pack name
         {"Horizon meshes of ", "Horizont-Meshes von ", "Maillages d'horizon de ", "Mallas del horizonte de ", "Сетки горизонта: "},
         {"Visibility (PVS) of the capitals in ", "Sichtbarkeit (PVS) der Hauptstädte in ", "Visibilité (PVS) des capitales dans ", "Visibilidad (PVS) de las capitales en ",

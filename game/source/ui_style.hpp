@@ -1,6 +1,6 @@
 // ui_style.hpp — the interface's palette (dark gold, after the original but with more contrast) and its
 // languages (UI stage 7): tr("Bags", "Сумки") picks by PadConfig::lang; texts the network layer writes (English) are
-// translated where they are common (trText). 7.15: Spanish / German / French come from lang_<code>.txt.
+// translated where they are common (trText). 7.15: Spanish / German / French / Brazilian Portuguese come from lang_<code>.txt.
 #pragma once
 #include <stdint.h>
 
@@ -10,15 +10,28 @@
 
 namespace ui {
 
-extern int g_lang;   // 0 English, 1 Russian, 2 Spanish, 3 German, 4 French
+extern int g_lang;   // 0 English, 1 Russian, 2 Spanish, 3 German, 4 French, 5 Brazilian Portuguese
 // 7.15: the interface languages. Russian is built in (the second argument of tr); the others are loaded from
 // sdmc:/3ds/w3dproto/lang_<code>.txt (or romfs:/lang_<code>.txt), a table of English<TAB>translation.
-constexpr int kLangCount = 5;
-constexpr int kLangSpanish = 2, kLangGerman = 3, kLangFrench = 4;
+constexpr int kLangCount = 6;
+constexpr int kLangSpanish = 2, kLangGerman = 3, kLangFrench = 4, kLangPortuguese = 5;
 void setLanguage(int lang);                 // switches g_lang and loads that language's table
 bool loadLanguageTable(const char* path);   // loads one lang_<code>.txt (tests / tools; setLanguage uses it)
+// globalstrings.txt (the converter's copy of the client's GlobalStrings.lua, in the conversion language):
+// a fallback layer UNDER lang_<code>.txt - the language table always wins, this only fills its gaps for a
+// curated set of GlobalStrings keys mapped to the English texts tr() shows. Applied only when the file's
+// header locale matches the interface language (esES/esMX count as one); no file = no fallback, no failure.
+bool loadGlobalStrings(const char* path);   // loads one globalstrings.txt (tests / tools; setLanguage uses it)
+const char* globalString(const char* key);  // the raw GlobalStrings value by key, or nullptr (future lookups)
+int globalStringsCount();                   // raw entries loaded (0 = no file); diagnostics / tests
 const char* languageCode(int lang);         // "enUS", "ruRU", "esES", ...
 const char* languageName(int lang);         // "English", "Русский", "Español", ...
+// Which languages have converted data installed (bit per language index, from the base
+// conversion + lang/<locale>/ folders; main.cpp supplies the real list at startup). The
+// settings switch and login picker offer every UI language; installed ones switch the whole
+// game, the rest are marked UI-only. Default: all installed, until the real list arrives.
+void setInstalledLanguages(unsigned mask);
+bool languageDataInstalled(int lang);
 const char* tr(const char* en, const char* ru);
 std::string trText(const std::string& en);   // known server / session lines in the interface language
 

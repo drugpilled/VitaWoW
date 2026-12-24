@@ -531,6 +531,23 @@ int main() {
         CHECK(old.spellAllRanks, "old pad.txt without spellranks keeps all ranks");
         std::remove("/tmp/w3d_spellranks_test.txt");
     }
+    {   // the interface language persists in pad.txt, Portuguese (5) included; out-of-range clamps
+        PadConfig pc;
+        pc.lang = 5;
+        CHECK(pc.text().find("language 5") != std::string::npos, "language 5 written");
+        FILE* mf = std::fopen("/tmp/w3d_language_test.txt", "w");
+        std::fputs("language 5\n", mf);
+        std::fclose(mf);
+        PadConfig loaded;
+        CHECK(loaded.load("/tmp/w3d_language_test.txt") && loaded.lang == 5, "language 5 loads");
+        mf = std::fopen("/tmp/w3d_language_test.txt", "w");
+        std::fputs("language 99\n", mf);
+        std::fclose(mf);
+        PadConfig bad;
+        bad.load("/tmp/w3d_language_test.txt");
+        CHECK(bad.lang == 5, "out-of-range language clamps to the last");
+        std::remove("/tmp/w3d_language_test.txt");
+    }
     std::printf("PAD: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -24,7 +24,8 @@ bool weaponSwingSpell(const SpellNames& names, uint32_t spell, int* which) {
         case kSpellAttack: w = 0; break;
         case 75: case 3018: case 2480: case 7918: case 7919: case 2764: case 3137: case 10277: case 5019: w = 1; break;
         default: {
-            // Custom servers may use another id for the same shots: the spell book carries the English names.
+            // Custom servers may use another id for the same shots: fall back to the English name
+            // (a localised spells.txt renames it, but then the stock IDs above are the ones in use).
             const std::string n = names.name(spell);
             if (n == "Auto Shot" || n == "Throw" || n == "Throw Weapon" || n.rfind("Shoot", 0) == 0) w = 1;
             break;
@@ -355,7 +356,8 @@ bool GameSession::castsOnSelf(uint32_t spell) const {
 }
 
 bool GameSession::corpseSpell(uint32_t spell) const {
-    // 20577 is Cannibalize; the name covers a server that teaches a renamed/ranked copy from spells.txt.
+    // 20577 is Cannibalize; the English name covers a custom server teaching a copy under another id
+    // (a localised spells.txt renames it, but then the stock ID above is the one in use).
     return spell == 20577 || spellNames.name(spell) == "Cannibalize";
 }
 
@@ -439,10 +441,10 @@ void GameSession::combatAfterCast(uint32_t spell, uint32_t nowMs) {
     const uint8_t k = spellNames.combat(spell);
     if (k & SpellNames::kCombatStops) { attackWanted_ = false; return; }
     // 7.19: Charge carries us to the target (8-25 yd), so the swing must wait until we are there. Whether the data calls
-    // it a melee ability or not (the name is the fallback, a localised spells.txt may keep another one), the spell is
-    // remembered here; game.cpp's update() starts the auto-attack once the target is in reach and a refused or
-    // interrupted cast drops it.
-    const bool gapCloser = spellNames.name(spell) == "Charge";
+    // it a melee ability or not, the spell is remembered here; game.cpp's update() starts the auto-attack once the
+    // target is in reach and a refused or interrupted cast drops it. By spell ID (the three 1.12 ranks), not by
+    // name: a localised spells.txt calls it e.g. "Investida" and an English name check would never fire.
+    const bool gapCloser = spell == 100 || spell == 6178 || spell == 11578;   // Charge, ranks 1-3
     if (!(k & SpellNames::kCombatMelee) && !gapCloser) return;
     if (attackWanted_ || !target_) return;
     const WorldObject* t = objects.find(target_);

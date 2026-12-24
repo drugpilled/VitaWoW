@@ -2,11 +2,24 @@
 (the round trip -> factions.txt, stage 5.12), and a small Spell.dbc + SkillLineAbility.dbc with a trainer's teaching
 spell (spells.txt names the teaching spell after the spell it teaches, stage 5.13b).
   gen_text_dbc.py factions.txt outdir [locale]
-7.14: locale "esES" also fills the Spanish text columns (the English ones stay); run w3dconv with --locale esES."""
+7.14: locale "esES" also fills the Spanish text columns (the English ones stay); run w3dconv with --locale esES.
+Localized-export guards: "<code>-only" (frFR/deDE/esES/esMX/ruRU/ptBR) leaves the English column empty and fills
+only that language's column (ruRU/ptBR replace the base column); "esMX-sibling" / "esES-sibling" keep English and
+fill only the other Spanish column. AreaTable.dbc (zone names at 11..18) and ItemRandomProperties.dbc (suffixes
+at 5..12) are generated too; fr/de "-only" also plant a DECOY in the column the old zone search landed on."""
 import struct, sys, os
 
 src, out = sys.argv[1], sys.argv[2]
 locale = sys.argv[3] if len(sys.argv) > 3 else "enUS"
+COL = {"enUS": 0, "frFR": 2, "deDE": 3, "esES": 6, "esMX": 7, "ruRU": 0, "ptBR": 0}
+only = locale.endswith("-only")
+sibling = locale.endswith("-sibling")
+code = locale.split("-")[0] if (only or sibling) else locale
+fill = COL.get(code, 0)
+if sibling:
+    fill = 6 if code == "esMX" else 7
+prefix = {"frFR": "FR: ", "deDE": "DE: ", "esES": "ES: ", "esMX": "ES: ", "ruRU": "РУ: ", "ptBR": "PT: "}.get(code, "")
+localized = locale != "enUS"
 T, F = [], []
 for line in open(src):
     c = line.rstrip("\n").split("\t")
@@ -28,10 +41,12 @@ for f in F:
     strings += name + b"\0"
     # 37 fields: 0-17 as in factions.txt, 18 parent, 19-26 names (enUS first), 27 flags, 28-35 descriptions, 36 flags
     row = vals + [0] + [off] + [0] * 7 + [0] + [0] * 8 + [0]
-    if locale == "esES" and name:   # 7.14: the 7th text column (enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX)
-        es = b"ES: " + name + b"\0"
-        row[25] = len(strings)
-        strings += es
+    if localized and name:   # the filled language's text column (enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX)
+        loc = (prefix + name.decode()).encode() + b"\0"
+        row[19 + fill] = len(strings)
+        strings += loc
+        if only and fill:
+            row[19] = 0
     rows.append(row)
 open(os.path.join(out, "DBFilesClient", "Faction.dbc"), "wb").write(dbc(37, rows, strings))
 print(f"{len(T)} templates, {len(F)} factions")
@@ -98,13 +113,15 @@ spell(8087, "Shiny Bauble", "", effect=6, targets=0x10, attr=0x200, eqClass=2, e
 spell(2803, "Weapon Oil", "", effect=54, attr=0x200, eqClass=2, eqSub=1 << 7)
 # Fishing also names the main hand, but it summons a bobber (not an enchant): it must NOT become an item-on-item spell
 spell(7620, "Fishing", "", effect=76, attr=0x200, eqClass=2, eqSub=1 << 20)
-if locale == "esES":   # 7.14: name 120+6, rank 129+6, description 138+6, tooltip 147+6
+if localized:   # name 120+fill, rank 129+fill, description 138+fill, tooltip 147+fill
     for r in spells:
         name, rank, desc, tip = spell_text.get(r[0], ("", "", "", ""))
-        if name: r[126] = sref("ES: " + name)
-        if rank: r[135] = sref("ES: " + rank)
-        if desc: r[144] = sref("ES: " + desc)
-        if tip: r[153] = sref("ES: " + tip)
+        if name: r[120 + fill] = sref(prefix + name)
+        if rank: r[129 + fill] = sref(prefix + rank)
+        if desc: r[138 + fill] = sref(prefix + desc)
+        if tip: r[147 + fill] = sref(prefix + tip)
+        if only and fill:
+            r[120] = r[129] = r[138] = r[147] = 0
 open(os.path.join(out, "DBFilesClient", "SpellCastTimes.dbc"), "wb").write(dbc(4, [[1, 0, 0, 0], [4, 3500, 0, 0]], b"\0"))
 open(os.path.join(out, "DBFilesClient", "Spell.dbc"), "wb").write(dbc(173, spells, strings))
 # 7.16: item enchantment names for the item cards (SpellItemEnchantment.dbc, 24 fields, name column 13).
@@ -129,11 +146,51 @@ def _s(t):
 _rows = []
 for _id, _cat, _name, _desc in ((43, 6, "Swords", ""), (186, 11, "Mining", "Ore\tand\nrock"), (98, 10, "Language: Common", ""), (77, 12, "", "")):
     _row = [_id, _cat, 0] + [_s(_name) if _name else 0] + [0] * 7 + [0xFF] + [_s(_desc) if _desc else 0] + [0] * 7 + [0xFF, 1]
-    if locale == "esES":   # DisplayName 3+6, Description 12+6
-        if _name: _row[9] = _s("ES: " + _name)
-        if _desc: _row[18] = _s("ES: " + _desc)
+    if localized:   # DisplayName 3+fill, Description 12+fill
+        if _name: _row[3 + fill] = _s(prefix + _name)
+        if _desc: _row[12 + fill] = _s(prefix + _desc)
+        if only and fill:
+            _row[3] = _row[12] = 0
     _rows.append(_row)
 open(os.path.join(out, "DBFilesClient", "SkillLine.dbc"), "wb").write(dbc(22, _rows, _sk))
 # SkillLineAbility: 12 fields (1.12; recipes.txt reads MinSkillLineRank 7, trivial high 10 / low 11)
 open(os.path.join(out, "DBFilesClient", "SkillLineAbility.dbc"), "wb").write(
     dbc(12, [r + [0] * 9 for r in [[1, 26, 78], [2, 26, 284], [3, 26, 6673], [4, 38, 1752], [5, 38, 1776], [6, 51, 3044], [7, 51, 75], [8, 186, 7863], [9, 186, 2657]]], b"\0"))
+
+# AreaTable.dbc (28 fields, names 11..18) + ItemRandomProperties.dbc (14 fields, suffix names 5..12): the zone
+# names of glue.txt and the "@randprop" suffixes, in English and / or the filled language (see the modes above).
+ZONE = {"enUS": "Elwynn Forest", "frFR": "Forêt d’Elwynn", "deDE": "Wald von Elwynn", "esES": "Bosque de Elwynn",
+        "esMX": "Bosque de Elwynn", "ruRU": "Элвиннский лес", "ptBR": "Floresta de Elwynn"}
+SUFFIX = {"enUS": "of the Eagle", "frFR": "de l’Aigle", "deDE": "des Adlers", "esES": "del Águila",
+          "esMX": "del Águila", "ruRU": "орла", "ptBR": "da Águia"}
+_at = b"\0"
+def _at_s(t):
+    global _at
+    o = len(_at); _at += t.encode() + b"\0"; return o
+_rows = []
+for i in range(12):
+    _row = [0] * 28
+    _row[0] = 100 + i
+    if not only:
+        _row[11] = _at_s(ZONE["enUS"] if i == 0 else f"{ZONE['enUS']} {i}")
+    if localized:
+        _name = ZONE[code] if i == 0 else (f"Élise {i}" if code == "frFR" and i == 1 else f"{ZONE[code]} {i}")
+        _row[11 + fill] = _at_s(_name)
+    if only and code in ("frFR", "deDE"):
+        _row[11 + 2 * fill] = _at_s("DECOY")   # where the old search + loc() offset landed
+    _rows.append(_row)
+open(os.path.join(out, "DBFilesClient", "AreaTable.dbc"), "wb").write(dbc(28, _rows, _at))
+_rp = b"\0"
+def _rp_s(t):
+    global _rp
+    o = len(_rp); _rp += t.encode() + b"\0"; return o
+_rows = []
+for i in range(20):
+    _row = [0] * 14
+    _row[0] = 1000 + i; _row[1] = _rp_s(f"Prop{i}"); _row[2] = _row[3] = _row[4] = 1
+    if not only:
+        _row[5] = _rp_s(SUFFIX["enUS"] if i == 0 else f"{SUFFIX['enUS']} {i}")
+    if localized:
+        _row[5 + fill] = _rp_s(SUFFIX[code] if i == 0 else f"{SUFFIX[code]} {i}")
+    _rows.append(_row)
+open(os.path.join(out, "DBFilesClient", "ItemRandomProperties.dbc"), "wb").write(dbc(14, _rows, _rp))

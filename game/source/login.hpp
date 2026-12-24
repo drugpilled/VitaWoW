@@ -28,6 +28,21 @@ public:
     // A non-fatal startup notice (shadowed classic/, preference fallback, ...): shown as a
     // login-screen message once, so it is seen instead of only logged.
     void showStartupNotice(const std::string& text);
+    // The login-screen language picker: true once per pick, with the UI language index and the
+    // locale code chosen. The pick is already applied (ui::setLanguage, so the login chrome
+    // re-rendered in it); main.cpp persists it to pad.txt and, when that language's converted
+    // data is installed, saves it as the whole-game language for the next start.
+    bool takeLanguageChange(int& lang, std::string& code) {
+        if (!languagePending_) return false;
+        languagePending_ = false;
+        lang = language_;
+        code = languageCode_;
+        return true;
+    }
+    // The languages the picker offers: every UI language, dataInstalled set from the real
+    // installed converted languages (main.cpp). Empty (the default) = the built-in UI languages. The
+    // caller keeps the vector alive; login.cpp only points the model at it.
+    void setLanguageOptions(const std::vector<GlueLanguageOption>* options) { languageOptions_ = options; }
     // This frame's buttons and touch. Returns true while the login screens own the screens and the buttons.
     bool update(u32 down, u32 held, bool touching, int tx, int ty, float dt);
     void shutdown();                   // sends logout, closes sockets
@@ -114,6 +129,10 @@ private:
     int protocol_ = 3;
     bool turtle_ = false;   // 6.58: log in as the Turtle WoW 1.18.1 client (build 7272; world 5875)
     int gameVersion_ = 1;   // running version: 1 classic, 2 Wrath (chosen once at startup)
+    int language_ = -1;     // language picker: -1 = follow ui::g_lang (pad.txt at startup), else the pick
+    std::string languageCode_;   // the pick's locale code (whole-game selection)
+    bool languagePending_ = false;   // a pick main.cpp has not persisted to pad.txt yet
+    const std::vector<GlueLanguageOption>* languageOptions_ = nullptr;   // see setLanguageOptions
     bool classicData_ = true, wrathData_ = false;
     bool logOn_ = false;           // login.cfg "log=1": record packets to session.w3dl
     bool offline_ = false;         // the Offline local session is active

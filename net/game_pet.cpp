@@ -289,7 +289,8 @@ std::vector<InvItem> GameSession::petFoodCandidates() {
 
 bool GameSession::feedPet(const InvItem& food, uint32_t nowMs) {
     if (!petGuid()) { error("You have no pet", Vocal::None, nowMs); return false; }
-    // 7.11: the spell book may hold Feed Pet under another id (1539 / 6991 / a rank): take whatever is named so; with none
+    // 7.11: the spell book may hold Feed Pet under another id (1539 / 6991 / a rank): by ID first, then by its
+    // English name for a custom server (a localised spells.txt renames it; the stock ID still matches); with none
     // known the server decides (it answers a failure line) - the old check blocked hunters who had it
     uint32_t feedId = kSpellFeedPet;
     for (uint32_t sp : spells)

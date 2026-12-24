@@ -798,6 +798,23 @@ void packIndexSetExpectedGameVersion(uint32_t version);
 // Record the chosen version everywhere it must agree: pack folder, side-file folder and
 // borrowing rules, per-version saves folder, profile. One place, so map0 and test-pack
 // starts (and re-adopting a fallback candidate) cannot drift.
+
+// The login language picker options + the settings mask, from the real installed
+// converted languages (base conversion + validated lang/<locale>/ folders): every UI
+// language is offered, dataInstalled says which switch the whole game; the rest are
+// UI-only and marked as such. Refreshed on every adopt (fallback candidate included).
+static std::vector<GlueLanguageOption> g_languageOptions;
+static void refreshLanguageOptions() {
+    const std::vector<std::string> installed = datapaths::installedLanguages();
+    g_languageOptions = glueBuiltinLanguageOptions();
+    unsigned mask = 0;
+    for (GlueLanguageOption& o : g_languageOptions) {
+        for (const std::string& l : installed) o.dataInstalled |= l == o.code;
+        if (o.dataInstalled) mask |= 1u << o.uiLanguage;
+    }
+    ui::setInstalledLanguages(mask);
+    g_login.setLanguageOptions(&g_languageOptions);
+}
 static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     g_initialPack = path;
     g_packDir = g_initialPack.substr(0, g_initialPack.rfind('/'));
@@ -805,6 +822,15 @@ static const char* adoptChosenPack(const std::string& path, uint32_t chosen) {
     // (datapaths in common/save_paths.h); the root packs' version decides the one allowed
     // legacy borrow.
     datapaths::setChosenData(g_packDir, gamever::preferenceText(chosen), g_rootVersionWord);
+    // The picked game language (saves/game_language.txt) against this folder's lang/
+    // folders and base language: dataFile() prefers the picked language's texts and
+    // interface from here on. Re-adopting a fallback candidate re-resolves it.
+    const datapaths::LanguageSelection& lang = datapaths::initChosenLanguage();
+    perf::event("game language: base %s, running %s%s%s", lang.base.empty() ? "(unnamed)" : lang.base.c_str(),
+                lang.effective.empty() ? "(base files)" : lang.effective.c_str(),
+                lang.savedInvalid ? " (saved pick unreadable, ignored)" : "",
+                lang.savedNotInstalled ? " (saved pick not installed, base running)" : "");
+    refreshLanguageOptions();
     packIndexSetExpectedGameVersion(chosen);   // later pack opens (dungeons) must match this version
     g_gameProfile = gamever::profile(chosen);
     perf::event("game version: %s (%s, build %u, data revision %u) data in %s%s", g_gameProfile->name,
@@ -1026,6 +1052,22 @@ static void addStartupNotices(const StartupCandidate& running,
         addPackNotice("Your saved game version in ux0:data/wowvita/saves/game_version.txt could not "
                       "be read (it must hold exactly \"classic\" or \"wrath\"), so it was ignored. "
                       "Pick a version on the login screen, or edit/delete that file.");
+    // A saved game language this install cannot run: the base language is running
+    // instead, and the notice says how to add the picked one (or unpick it).
+    {
+        const datapaths::LanguageSelection& lang = datapaths::languageSelection();
+        const std::string baseName = lang.base.empty() ? "the conversion's own language" : lang.base;
+        if (lang.savedInvalid)
+            addPackNotice("Your saved game language in ux0:data/wowvita/saves/game_language.txt could not "
+                          "be read (it must hold one language code, like \"deDE\"), so it was ignored and " +
+                          baseName + " is running. Pick a language in Settings > Interface, or edit/delete that file.");
+        else if (lang.savedNotInstalled)
+            addPackNotice("Your saved game language is " + lang.saved + ", but that language is not installed "
+                          "in " + displayDataPath(g_packDir) + "/lang/" + lang.saved + "/, so " + baseName +
+                          " is running instead. Add it with the converter's \"Update language only\", pick an "
+                          "installed language in Settings > Interface, or edit/delete "
+                          "ux0:data/wowvita/saves/game_language.txt.");
+    }
     // A preference for absent/unsupported data: the failure notices above already cover a
     // preferred version that was present but broken, so only add this when it never got
     // as far as being tried.
@@ -2299,6 +2341,20 @@ int main() {
         perf::mark("login / network");
         g_login.worldClientMut().playCinematics = haveCine; // set before processing first-login packets
         const bool loginUi = g_login.update(down, held, glueTouching, glueTouch.px, glueTouch.py, dt);
+        {   // the login-screen language picker mirrors Settings: interface applied there at
+            // once, persist to pad.txt here, and an installed converted language is also saved
+            // as the whole-game language for the next start (setChosenLanguage refuses a
+            // UI-only pick, leaving the converted-data pick untouched).
+            int pickedLang = 0;
+            std::string pickedCode;
+            if (g_login.takeLanguageChange(pickedLang, pickedCode)) {
+                padCfg.lang = pickedLang;
+                uiWriteFileAsync(padPath, padCfg.text());
+                const bool wholeGame = datapaths::setChosenLanguage(pickedCode);
+                perf::event("language: %d %s (login picker, saved to pad.txt%s)", pickedLang,
+                            pickedCode.c_str(), wholeGame ? ", game data on restart" : ", UI only");
+            }
+        }
         perf::mark("game UI");
         perf::lap(perf::kNet);
         if (g_login.quitRequested()) break;

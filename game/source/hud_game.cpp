@@ -826,7 +826,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.fade = 255;
         l.rect(0, 0, kHudW, kHudH, hudRgba(10, 8, 6, 245));
         l.outline(1, 1, kHudW - 2, kHudH - 2, kBorder);
-        l.textCentered(kHudW / 2, 5, "Appearance preview", kGold);
+        l.textCentered(kHudW / 2, 5, ui::tr("Appearance preview", "Предпросмотр внешности"), kGold);
         const int ds = std::min(kHudW - 16, kHudH - 38);
 #if defined(W3D_COMPAT)
         const int dw = std::min(kHudW - 16, ds * kHudW * 544 / (kHudH * 422));
@@ -835,8 +835,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
 #endif
         const int dx = (kHudW - dw) / 2, dy = 20;
         if (in.doll.ok()) l.image(dx, dy, dw, ds, in.doll);
-        else if (!in.wardrobeDirectReady) l.textCentered(kHudW / 2, dy + ds / 2, "Loading preview...", kGrey);
-        l.textCentered(kHudW / 2, kHudH - 14, "L / R: rotate", kGrey);
+        else if (!in.wardrobeDirectReady) l.textCentered(kHudW / 2, dy + ds / 2, ui::tr("Loading preview...", "Загрузка предпросмотра..."), kGrey);
+        l.textCentered(kHudW / 2, kHudH - 14, ui::tr("L / R: rotate", "L / R: вращать"), kGrey);
         return;
     }
     if (in.charSheet) { drawCharSheet(l, in); return; }
@@ -1091,7 +1091,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             float sx, sy;
             if (!hudProject(in, head, &sx, &sy)) continue;
             const bool word = h.miss() || (h.victimState >= 2 && h.victimState <= 8);
-            std::string t = h.miss() ? "Miss" : word ? "Parry" : num((uint32_t)std::max<int32_t>(0, h.damage));
+            std::string t = h.miss() ? ui::tr("Miss", "Промах") : word ? ui::tr("Parry", "Парирование") : num((uint32_t)std::max<int32_t>(0, h.damage));
             if (h.crit()) t += "!";
             uint32_t col = onMe ? hudRgba(255, 60, 60) : h.crit() ? hudRgba(255, 120, 0) : hudRgba(255, 230, 40);
             // larger numbers (the Large font); a crit also jumps out a little as it appears; misses are a word in the middle size
@@ -1261,18 +1261,18 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const float here[3] = {mv.x, mv.y, mv.z};
         if (life == w3n::Life::Dead) {
             panel(l, kHudW / 2 - 90, 88, 180, 34);
-            l.textCentered(kHudW / 2, 92, "You have died.", hudRgba(255, 70, 70));
-            l.textCentered(kHudW / 2, 106, g.resurrectOffer.active ? "Resurrection offered (touch screen)" : padText(in.old3ds ? "{A}: Release Spirit" : "{Y}: Release Spirit"), kWhite);
+            l.textCentered(kHudW / 2, 92, ui::tr("You have died.", "Вы погибли."), hudRgba(255, 70, 70));
+            l.textCentered(kHudW / 2, 106, g.resurrectOffer.active ? ui::tr("Resurrection offered (touch screen)", "Предложено воскрешение (сенсорный экран)") : padText(in.old3ds ? ui::tr("{A}: Release Spirit", "{A}: освободить дух") : ui::tr("{Y}: Release Spirit", "{Y}: освободить дух")), kWhite);
         } else if (life == w3n::Life::Ghost) {
             char b[64];
             float d = g.corpseDistance(here);
-            if (g.canReclaim(here, now)) snprintf(b, sizeof b, "%s", padText(in.old3ds ? "Ghost - {A}: Resurrect" : "Ghost - {Y}: Resurrect").c_str());
-            else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, "Ghost - resurrect in %u s", (unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000));
-            else if (d >= 0) snprintf(b, sizeof b, "Ghost - your corpse: %.0f yd", d);
-            else snprintf(b, sizeof b, "Ghost");
+            if (g.canReclaim(here, now)) snprintf(b, sizeof b, "%s", padText(in.old3ds ? ui::tr("Ghost - {A}: Resurrect", "Призрак — {A}: воскреснуть") : ui::tr("Ghost - {Y}: Resurrect", "Призрак — {Y}: воскреснуть")).c_str());
+            else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, ui::tr("Ghost - resurrect in %u s", "Призрак — воскреснуть через %u с"), (unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000));
+            else if (d >= 0) snprintf(b, sizeof b, ui::tr("Ghost - your corpse: %.0f yd", "Призрак — ваше тело: %.0f м"), d);
+            else snprintf(b, sizeof b, "%s", ui::tr("Ghost", "Призрак"));
             l.textCentered(kHudW / 2, 48, b, hudRgba(90, 230, 255));
         }
-        if (g.spiritHealerConfirm) l.textCentered(kHudW / 2, 62, "Spirit healer: answer on the touch screen", kGold);
+        if (g.spiritHealerConfirm) l.textCentered(kHudW / 2, 62, ui::tr("Spirit healer: answer on the touch screen", "Целитель душ: ответьте на сенсорном экране"), kGold);
     }
 
     // ---- breath / fatigue / feign death (stage 5.26): the original's bars at the top of the screen, under the frames
@@ -1287,11 +1287,11 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const int w = 150, x = (kHudW - w) / 2;
             l.bar(x, y, w, 11, (float)left / (float)m.maxMs, kCol[k], hudRgba(0, 0, 0, 170));
             l.outline(x - 1, y - 1, w + 2, 13, kBorder);
-            l.textCentered(x + w / 2, y - 1, w3n::mirrorTimerName((uint32_t)k), kWhite);
+            l.textCentered(x + w / 2, y - 1, ui::trText(w3n::mirrorTimerName((uint32_t)k)), kWhite);
             y += 16;
         }
         if (g.fishBiting(now) && (now / 250) % 4 != 0)   // a bite: catch it with the interact button (the prompt at the bobber)
-            l.textCentered(kHudW / 2, y + 4, "A fish bites!", kGold);
+            l.textCentered(kHudW / 2, y + 4, ui::tr("A fish bites!", "Клюёт!"), kGold);
     }
 
     // ---- cast bar (bottom right: the place of the action bar and the cast bar of the original is the touch screen here)
@@ -1316,10 +1316,10 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const HudPadView& pv = *in.pad;
         if (pv.mode) {   // targeting mode: what the face buttons do now instead of the bars
             // 7.26: the Old 3DS has no C-Stick; L + Y aims with the Circle Pad and releasing Y (or L) takes the unit.
-            const std::string t1 = btnText(pv.mode == 1 ? (in.old3ds ? "ENEMY: left stick aims" : "ENEMY: right stick aims, release {R}")
-                                                       : "FRIEND: right stick aims, release {L}");
-            const std::string t2 = padText(pv.mode == 1 ? (in.old3ds ? "release {Y}: take target" : "{B} last  {A} assist  {Y} attack  {X} next")
-                                                       : "{B} yourself  {A} assist  {X} next");
+            const std::string t1 = btnText(pv.mode == 1 ? (in.old3ds ? ui::tr("ENEMY: left stick aims", "ВРАГ: прицел левым стиком") : ui::tr("ENEMY: right stick aims, release {R}", "ВРАГ: прицел правым стиком, отпустите {R}"))
+                                                       : ui::tr("FRIEND: right stick aims, release {L}", "СОЮЗНИК: прицел правым стиком, отпустите {L}"));
+            const std::string t2 = padText(pv.mode == 1 ? (in.old3ds ? ui::tr("release {Y}: take target", "отпустите {Y}: выбрать цель") : ui::tr("{B} last  {A} assist  {Y} attack  {X} next", "{B} прошлая  {A} помощь  {Y} атака  {X} следующая"))
+                                                       : ui::tr("{B} yourself  {A} assist  {X} next", "{B} вы сами  {A} помощь  {X} следующая"));
             panel(l, kHudW / 2 - 109, kHudH - 68, 218, 30);
             ui::Image ti = ui::assets().sprite(pv.mode == 1 ? "cp_target_enemy" : "cp_target_friend");   // UI stage 11
             const int tx0 = ti.ok() ? kHudW / 2 - 79 : kHudW / 2 - 105;

@@ -24,6 +24,29 @@ std::string firstLocale(const DbcTable& t, uint32_t r, uint32_t c0, uint32_t c1)
     // 7.14: the selected language's column, else the first translated column (the DBC may lack it).
     return clean(t.loc(r, c0, c1 > c0 ? c1 - c0 : 0));
 }
+// Does a UTF-8 string start with a capital letter? std::isupper only knows ASCII, so a Cyrillic or accented
+// capital (Э, É, Ü, Á) read as "not a name" and the column search below missed whole languages.
+bool startsWithUpper(const std::string& v) {
+    if (v.empty()) return false;
+    const unsigned char a = (unsigned char)v[0];
+    if (a < 0x80) return std::isupper(a) != 0;
+    uint32_t cp = 0;
+    size_t n = 0;
+    if ((a & 0xE0) == 0xC0) { cp = a & 0x1F; n = 2; }
+    else if ((a & 0xF0) == 0xE0) { cp = a & 0x0F; n = 3; }
+    else return false;
+    if (v.size() < n) return false;
+    for (size_t i = 1; i < n; ++i) {
+        const unsigned char b = (unsigned char)v[i];
+        if ((b & 0xC0) != 0x80) return false;
+        cp = (cp << 6) | (b & 0x3F);
+    }
+    if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) return true;        // Latin-1 capitals (À-Þ)
+    if (cp >= 0x100 && cp <= 0x148 && !(cp & 1)) return true;       // Latin Extended-A capital / small pairs
+    if (cp == 0x152 || cp == 0x178 || cp == 0x17B || cp == 0x17D) return true;   // Œ Ÿ Ż Ž
+    if (cp >= 0x400 && cp <= 0x42F) return true;                    // Cyrillic capitals (Ѐ-Я, Ё included)
+    return false;
+}
 bool writeText(const std::string& path, const std::string& s) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
@@ -150,6 +173,20 @@ bool exportRandProps(const DataDir& data, const std::string& path, bool verbose)
         uint32_t of = 0;
         for (uint32_t r = 0; r < t.records && r < 60; ++r) { const std::string v = t.str(r, c); if (v.rfind("of ", 0) == 0) ++of; }
         if (of >= 10) nameCol = c;
+    }
+    if (!nameCol && t.fields == 14) {
+        // The English column is empty in a localized client and no other language's suffixes start with
+        // "of " ("de l'Aigle", "des Adlers", "del Águila", "орла"), so the calibration above finds nothing
+        // and every suffix vanished. The 1.12 layout is exact (14 fields, names at 5): trust it when the
+        // selected language's column (or its esES/esMX sibling) really holds suffixes there.
+        const int li = gameLocaleIndex();
+        const uint32_t cols[2] = {5u + (uint32_t)li, li == 6 ? 12u : li == 7 ? 11u : 5u + (uint32_t)li};
+        for (uint32_t c : cols) {
+            uint32_t named = 0;
+            for (uint32_t r = 0; r < t.records && r < 60; ++r)
+                if (!t.str(r, c).empty()) ++named;
+            if (named >= std::min<uint32_t>(10, t.records)) { nameCol = 5; break; }
+        }
     }
     if (!nameCol) { std::fprintf(stderr, "randprops: no 'of ...' name column found in ItemRandomProperties.dbc\n"); return false; }
     std::string out;
@@ -606,14 +643,14 @@ bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose)
     } else if (verbose) {
         std::fprintf(stderr, "glue: CharStartOutfit.dbc not found (new characters are shown without clothes)\n");
     }
-    // ---- AreaTable.dbc: ID, map, parent, ... name (the column with the most names, 8..16)
+    // ---- AreaTable.dbc: ID, map, parent, ... names at 11..18 in 1.12 (eight language columns)
     DbcTable at;
     if (at.load(data, "AreaTable.dbc") && at.fields > 12) {
         uint32_t best = 0, bestCount = 0;
         // a name column: offsets at the start of a string (the byte before is 0), many different names (a small
         // number column such as the exploration level would point into the table at the same few strings)
         const size_t base = 20 + (size_t)at.records * at.recSize;
-        for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+        auto columnNames = [&](uint32_t c, bool utf8Upper) {
             std::set<std::string> names;
             bool starts = true;
             for (uint32_t r = 0; r < at.records && r < 400 && starts; ++r) {
@@ -621,13 +658,51 @@ bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose)
                 if (off == 0) continue;
                 if (off >= at.strSize || at.b[base + off - 1] != 0) starts = false;
                 std::string v = at.str(r, c);
-                if (v.size() >= 3 && std::isupper((unsigned char)v[0])) names.insert(v);
+                if (v.size() >= 3 && (utf8Upper ? startsWithUpper(v) : std::isupper((unsigned char)v[0]) != 0)) names.insert(v);
             }
-            if (starts && names.size() > bestCount) { bestCount = (uint32_t)names.size(); best = c; }
+            return starts ? (uint32_t)names.size() : 0;
+        };
+        const int li = gameLocaleIndex();
+        const std::string& dir = gameLocaleDir();
+        if (li == 0 && dir != "ruRU" && dir != "ptBR") {
+            // English (and auto): the original search, unchanged - columns 8..16, ASCII capitals. The Spanish
+            // columns (17/18) sit outside it, which is exactly why a Spanish client found no zone names.
+            for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+                const uint32_t n = columnNames(c, false);
+                if (n > bestCount) { bestCount = n; best = c; }
+            }
+        } else {
+            // Localized: find the base column of the name group by scoring the selected language's column
+            // (the esES/esMX sibling too), capitals in UTF-8 - std::isupper missed Cyrillic and accented
+            // capitals, and scoring the filled column itself then adding the locale offset in loc() landed
+            // on a different language's column. The 1.12 base (11) wins whenever it plausibly holds names;
+            // nearby bases are only for a shifted layout.
+            auto baseNames = [&](uint32_t b) {
+                uint32_t n = columnNames(b + (uint32_t)li, true);
+                if (li == 6 || li == 7) n = std::max(n, columnNames(b + (li == 6 ? 7u : 6u), true));
+                return n;
+            };
+            if (baseNames(11) >= 3) {
+                best = 11;
+                bestCount = baseNames(11);
+            } else {
+                for (uint32_t b : {11u, 10u, 12u, 9u, 13u, 8u, 14u}) {
+                    const uint32_t n = baseNames(b);
+                    if (n > bestCount) { bestCount = n; best = b; }
+                }
+            }
+            if (!best) {
+                // The selected column is empty but another language is filled (an English column in a
+                // localized client): the original search finds it and loc() falls back to it.
+                for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+                    const uint32_t n = columnNames(c, true);
+                    if (n > bestCount) { bestCount = n; best = c; }
+                }
+            }
         }
         if (best)
             for (uint32_t r = 0; r < at.records; ++r) {
-                std::string v = clean(at.loc(r, best, 8));   // 7.14: best is the English column; +locale inside loc()
+                std::string v = clean(at.loc(r, best, 8));   // 7.14: best is the name group's base column; +locale inside loc()
                 if (v.empty()) continue;
                 out += "Z\t" + std::to_string(at.u32(r, 0)) + "\t" + v + "\t" + std::to_string(at.u32(r, 2)) + "\n";   // + the parent zone (0 = a zone)
                 ++nz;
@@ -770,6 +845,188 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     if (!nl) return false;
     if (!writeText(path, out)) return false;
     std::printf("  sky: %zu light volumes, %zu colour curves, %zu fog curves of %zu parameter sets written to %s (%zu with a sky model)\n", nl, nc, nf, used.size(), path.c_str(), nb);
+    (void)verbose;
+    return true;
+}
+
+// globalstrings.txt: Interface\FrameXML\GlobalStrings.lua (the locale archives hold it in the conversion
+// language) as "KEY<TAB>value" lines, sorted by key, with \\ \n \t \r and \ddd escapes for the rest of the
+// control characters - the same escapes lang_<code>.txt uses, so the client reads both with one unescape.
+// Only top-level `KEY = "value";` assignments are taken (quoted, long-bracket and ..-concatenated literals);
+// numbers, tables, functions and locals are skipped, a repeated key keeps its last value (Lua semantics).
+// The header names the conversion locale so the client only uses the file as a fallback for that language.
+namespace {
+// If src at i opens a long bracket ([[ or [==[), returns its level and moves i past it; else -1, i unchanged.
+int luaLongBracket(const std::string& src, size_t& i) {
+    if (i >= src.size() || src[i] != '[') return -1;
+    size_t j = i + 1;
+    int level = 0;
+    while (j < src.size() && src[j] == '=') { ++level; ++j; }
+    if (j >= src.size() || src[j] != '[') return -1;
+    i = j + 1;
+    return level;
+}
+bool luaLongClose(const std::string& src, size_t i, int level) {   // src[i] == ']' and the matching ]==] follows
+    size_t j = i + 1;
+    int n = 0;
+    while (j < src.size() && src[j] == '=') { ++n; ++j; }
+    return n == level && j < src.size() && src[j] == ']';
+}
+void luaSkipSpaceAndComments(const std::string& src, size_t& i) {
+    for (;;) {
+        while (i < src.size() && std::isspace((unsigned char)src[i])) ++i;
+        if (i + 1 >= src.size() || src[i] != '-' || src[i + 1] != '-') return;
+        size_t j = i + 2;
+        const int level = luaLongBracket(src, j);
+        if (level < 0) {   // a line comment
+            while (i < src.size() && src[i] != '\n') ++i;
+            continue;
+        }
+        i = j;   // a block comment: to its closing bracket (or the end of the file)
+        while (i < src.size() && !(src[i] == ']' && luaLongClose(src, i, level))) ++i;
+        if (i < src.size()) i += (size_t)level + 2;
+    }
+}
+// One Lua string literal at i (quoted or long-bracket); on success i is past it and out holds the value.
+bool luaString(const std::string& src, size_t& i, std::string& out) {
+    if (i >= src.size()) return false;
+    if (src[i] == '[') {
+        size_t j = i;
+        const int level = luaLongBracket(src, j);
+        if (level < 0) return false;
+        i = j;
+        if (i < src.size() && src[i] == '\n') ++i;   // Lua drops the first newline of a long string
+        else if (i + 1 < src.size() && src[i] == '\r' && src[i + 1] == '\n') i += 2;
+        out.clear();
+        while (i < src.size() && !(src[i] == ']' && luaLongClose(src, i, level))) out += src[i++];
+        if (i >= src.size()) return false;   // unterminated
+        i += (size_t)level + 2;
+        return true;
+    }
+    const char quote = src[i];
+    if (quote != '"' && quote != '\'') return false;
+    ++i;
+    out.clear();
+    while (i < src.size()) {
+        const char c = src[i++];
+        if (c == quote) return true;
+        if (c == '\n' || c == '\r') return false;   // a raw newline ends a quoted string in Lua (a syntax error there)
+        if (c != '\\') { out += c; continue; }
+        if (i >= src.size()) return false;
+        const char e = src[i++];
+        switch (e) {
+            case 'a': out += '\a'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'n': out += '\n'; break;
+            case 'r': out += '\r'; break;
+            case 't': out += '\t'; break;
+            case 'v': out += '\v'; break;
+            case '\n': out += '\n'; break;   // a backslash-newline is a newline in the value
+            case '\r': if (i < src.size() && src[i] == '\n') ++i; out += '\n'; break;
+            case 'z': while (i < src.size() && std::isspace((unsigned char)src[i])) ++i; break;
+            case 'x': {
+                int v = 0, n = 0;
+                while (n < 2 && i < src.size() && std::isxdigit((unsigned char)src[i])) {
+                    const char h = src[i++];
+                    v = v * 16 + (std::isdigit((unsigned char)h) ? h - '0' : (std::tolower((unsigned char)h) - 'a' + 10));
+                    ++n;
+                }
+                if (n) out += (char)v;
+                break;
+            }
+            default:
+                if (std::isdigit((unsigned char)e)) {   // \ddd, up to three decimal digits
+                    int v = e - '0';
+                    for (int n = 1; n < 3 && i < src.size() && std::isdigit((unsigned char)src[i]); ++n) v = v * 10 + (src[i++] - '0');
+                    out += (char)(v & 0xFF);
+                } else out += e;   // \\ \" \' and anything else: the character itself
+                break;
+        }
+    }
+    return false;   // unterminated
+}
+std::map<std::string, std::string> parseGlobalStrings(const std::string& srcIn) {
+    std::string src = srcIn;
+    if (src.size() >= 3 && (unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF)
+        src.erase(0, 3);   // a UTF-8 BOM
+    std::map<std::string, std::string> kv;
+    size_t i = 0;
+    int depth = 0;         // { } nesting: table entries are not globals
+    bool afterLocal = false;
+    while (i < src.size()) {
+        luaSkipSpaceAndComments(src, i);
+        if (i >= src.size()) break;
+        const char c = src[i];
+        if (c == '{') { ++depth; ++i; afterLocal = false; continue; }
+        if (c == '}') { if (depth > 0) --depth; ++i; afterLocal = false; continue; }
+        if (c == '"' || c == '\'' || c == '[') {   // a string that is not an assignment value: skip it whole
+            std::string dummy;
+            size_t j = i;
+            if (luaString(src, j, dummy)) { i = j; afterLocal = false; continue; }
+            ++i;
+            continue;
+        }
+        if (!(std::isalpha((unsigned char)c) || c == '_')) { ++i; continue; }
+        const size_t k0 = i;
+        while (i < src.size() && (std::isalnum((unsigned char)src[i]) || src[i] == '_')) ++i;
+        const std::string key = src.substr(k0, i - k0);
+        if (key == "local") { afterLocal = true; continue; }
+        const bool local = afterLocal;
+        afterLocal = false;
+        size_t j = i;
+        luaSkipSpaceAndComments(src, j);
+        if (depth != 0 || local || j >= src.size() || src[j] != '=' || (j + 1 < src.size() && src[j + 1] == '=')) continue;
+        ++j;
+        luaSkipSpaceAndComments(src, j);
+        std::string value, part;
+        if (!luaString(src, j, value)) continue;   // a number / table / function / another global: not a text
+        bool ok = true;
+        for (;;) {   // "a" .. "b" .. [[c]]
+            size_t k = j;
+            luaSkipSpaceAndComments(src, k);
+            if (k + 1 >= src.size() || src[k] != '.' || src[k + 1] != '.') break;
+            k += 2;
+            luaSkipSpaceAndComments(src, k);
+            if (!luaString(src, k, part)) { ok = false; break; }   // concatenated with a non-literal: not a plain text
+            value += part;
+            j = k;
+        }
+        if (ok) kv[key] = value;
+        i = j;
+    }
+    return kv;
+}
+std::string escapeGlobalValue(const std::string& s) {
+    std::string o;
+    for (const unsigned char c : s) {
+        if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else if (c == '\r') o += "\\r";
+        else if (c < 0x20 || c == 0x7F) { char b[8]; std::snprintf(b, sizeof b, "\\%03u", c); o += b; }
+        else o += (char)c;
+    }
+    return o;
+}
+}  // namespace
+
+bool exportGlobalStrings(const DataDir& data, const std::string& path, bool verbose) {
+    std::vector<uint8_t> lua;
+    if (!data.read("Interface\\FrameXML\\GlobalStrings.lua", lua)) {
+        std::remove(path.c_str());   // no file in this conversion: a stale one from another language must not stay
+        std::printf("  global strings: no Interface/FrameXML/GlobalStrings.lua in the archives (no globalstrings.txt)\n");
+        (void)verbose;
+        return true;
+    }
+    const std::map<std::string, std::string> kv = parseGlobalStrings(std::string(lua.begin(), lua.end()));
+    std::string loc = gameLocaleDir();
+    if (loc.empty()) loc = "auto";
+    std::string out = "# globalstrings.txt: KEY<TAB>value from Interface/FrameXML/GlobalStrings.lua (locale " + loc +
+                      "); \\\\ \\n \\t \\r \\ddd escapes\n";
+    for (const auto& e : kv) out += e.first + "\t" + escapeGlobalValue(e.second) + "\n";
+    if (!writeText(path, out)) return false;
+    std::printf("  global strings: %zu written to %s (locale %s)\n", kv.size(), path.c_str(), loc.c_str());
     (void)verbose;
     return true;
 }

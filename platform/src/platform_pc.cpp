@@ -244,6 +244,7 @@ void hidGyroRead(angularRate* rate) { if (rate) memset(rate, 0, sizeof *rate); }
 
 bool aptMainLoop(void) { return g_maxFrames < 0 || g_frame < g_maxFrames; }
 
+void compatSetImeLanguage(int lang) { (void)lang; }   // no IME dialog on the PC
 void swkbdInit(SwkbdState* swkbd, SwkbdType type, int numButtons, int maxTextLength) {
     memset(swkbd, 0, sizeof *swkbd);
     (void)type; (void)numButtons; (void)maxTextLength;

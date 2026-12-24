@@ -396,6 +396,52 @@ int main() {
         fx = s3.selfEffects(100000);
         CHECK(fx.size() == 3 && fx[1].name == "Rockbiter Weapon (Passive)", "passive aura alone still listed");
     }
+    {   // Pick Lock / Disenchant filtering by spell ID: a localised spells.txt renames them
+        GameSession s4;
+        const uint64_t me4 = 0xA1, box4 = 0x400000000000C021ull, sword4 = 0x400000000000C022ull;
+        auto create4 = [&](uint64_t guid, uint8_t type, bool self) {
+            Writer w;
+            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(guid); w.u8(type);
+            if (type == 4) {
+                w.u8(self ? 0x71 : 0x70); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+                for (int k = 0; k < 6; ++k) w.f32(7);
+                w.u32(1);
+            } else { w.u8(0x10); w.u32(1); }
+            w.u8(1); w.u32(0xF);
+            w.u32((uint32_t)guid); w.u32((uint32_t)(guid >> 32)); w.u32(type == 4 ? 0x19u : 0x21u); w.u32(0);
+            s4.handle(0x0A9, w.b, 1);
+        };
+        create4(me4, 4, true); create4(box4, 1, false); create4(sword4, 1, false);
+        s4.objects.setSelf(me4);
+        auto setF4 = [](WorldObject* o, uint16_t f, uint32_t v) { if (o->fields.size() <= f) o->fields.resize(f + 1u, 0); o->fields[f] = v; };
+        WorldObject* p4 = s4.objects.find(me4);
+        setF4(p4, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 23, (uint32_t)box4);
+        setF4(p4, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 23 + 1, (uint32_t)(box4 >> 32));
+        setF4(p4, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 24, (uint32_t)sword4);
+        setF4(p4, UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * 24 + 1, (uint32_t)(sword4 >> 32));
+        setF4(s4.objects.find(box4), UF::OBJECT_ENTRY, 4638);
+        setF4(s4.objects.find(sword4), UF::OBJECT_ENTRY, 1177);
+        ItemInfo box; box.entry = 4638; box.cls = 15; box.lockId = 1; s4.testSetItemInfo(box);
+        ItemInfo sword; sword.entry = 1177; sword.cls = 2; sword.quality = 2; sword.inventoryType = 13;
+        s4.testSetItemInfo(sword);
+        s4.spellNames.add(1804, "Abrir Fechadura", "");
+        s4.spellNames.add(13262, "Desencantar", "");
+        SpellNames::ItemTarget fit; fit.itemClass = -1;
+        s4.spellNames.addItemTarget(1804, fit);
+        s4.spellNames.addItemTarget(13262, fit);
+        auto lockTargets = s4.spellItemTargets(1804);
+        CHECK(lockTargets.size() == 1 && lockTargets[0].entry == 4638,
+              "localised Pick Lock offers the lockbox, by ID (%zu)", lockTargets.size());
+        auto disTargets = s4.spellItemTargets(13262);
+        CHECK(disTargets.size() == 1 && disTargets[0].entry == 1177,
+              "localised Disenchant offers the green sword, by ID (%zu)", disTargets.size());
+        // an imbue passive aura dedupes by spell ID even when its name is localised
+        GameSession::TempEnchantView ench;
+        ench.equipSlot = 15; ench.name = "Arma Lamapedra"; ench.iconSpell = 0;
+        CHECK(s4.weaponEnchantAura(10400, {ench}), "Rockbiter passive aura dedupes by ID, name localised");
+        CHECK(s4.weaponEnchantAura(16314, {ench}), "Rockbiter rank 5 aura dedupes by ID");
+        CHECK(!s4.weaponEnchantAura(324, {ench}), "an unrelated aura is not an imbue aura");
+    }
     std::printf("USE ITEM ON TARGET: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail != 0;
 }

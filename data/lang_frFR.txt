@@ -730,3 +730,932 @@ Press a button (or tap a bar cell) for 	Appuyez sur un bouton (ou appuyez sur un
 You need 	Vous avez besoin 
 D-pad	Croix directionnelle
 Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
+ bound to 	 assigné à 
+%.0f yd range	%.0f m de portée
+%.1f sec cast	%.1f s d'incantation
+%u min cooldown	%u min de recharge
+%u sec cooldown	%u s de recharge
+(gear wears, repairs cost)	(l'équipement s'use, les réparations coûtent)
+, tap an order, then press a D-pad or face button.	, touchez un ordre, puis appuyez sur la croix directionnelle ou un bouton d'action.
+: press a button for 	 : appuyez sur un bouton pour 
+< Back	< Retour
+< Interface	< Interface
+< Prev	< Préc.
+AVAILABLE	DISPONIBLE
+Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
+All ranks: off	Tous les rangs : non
+All ranks: on	Tous les rangs : oui
+Allies	Alliés
+Ammo	Munitions
+Any	Tout
+Any type	Tout type
+AoE now	AoE maintenant
+AoE on/off	AoE oui/non
+Apply	Appliquer
+Assigning companion keys: keep holding 	Assignation des touches de compagnons : maintenez 
+AutoGear [OFF]	Équip. auto [NON]
+AutoGear [ON]	Équip. auto [OUI]
+Back touch	Pavé tactile arrière
+Bag to bags	Sac vers les sacs
+Bar	Barre
+Blue+	Bleu+
+Both	Les deux
+CC	CC
+CHANGE BAG: 	CHANGER DE SAC : 
+Cannot be used	Inutilisable
+Cannot be used by 	Inutilisable par 
+Cannot equip	Ne peut pas être équipé
+Cannot open the offline world: 	Impossible d'ouvrir le monde hors ligne : 
+CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois cœurs.
+CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois cœurs utilisés.
+Change Bag	Changer de sac
+Changes on the fly, no restart	Change à la volée, sans redémarrage
+City	Ville
+City lists / far meshes: from make-horizon-and-pvs.cmd	Listes de ville / maillages lointains : de make-horizon-and-pvs.cmd
+Class icons	Icônes de classe
+Classic is already running, and will run next time you start the game.	Classic est déjà en cours et se lancera au prochain démarrage du jeu.
+Classic will run next time you start the game.\nRestart to switch.	Classic se lancera au prochain démarrage du jeu.\nRedémarrez pour changer.
+Clear	Réinitialiser
+Clear a key	Effacer une touche
+Clear ammo	Retirer les munitions
+Clear both	Réinitialiser les deux
+Clear button	Effacer le bouton
+Companion inventory	Inventaire du compagnon
+Companion key binding cancelled	Assignation de touche de compagnon annulée
+Companions / names	Compagnons / noms
+Compared to equipped item:	Comparé à l'objet équipé :
+Compass	Boussole
+Compass follows camera; quest marker uses first pinned quest.	La boussole suit la caméra ; le marqueur utilise la première quête épinglée.
+Could not save the game version choice.	Impossible d'enregistrer le choix de version du jeu.
+Day/night	Jour/nuit
+Durability: off	Durabilité : non
+Durability: on	Durabilité : oui
+EQUIPMENT	ÉQUIPEMENT
+EQUIPPED	ÉQUIPÉ
+Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Touche de compagnon vide : maintenez L2 / R2 sur la page des ordres (ou Discussion > Plus > Émotes), touchez-en une, appuyez sur un bouton
+Empty: clear	Vide : effacer
+Equip Item	Équiper l'objet
+Estimated improvement:	Amélioration estimée :
+Estimated improvement: 	Amélioration estimée : 
+Explore	Explorer
+FSR	FSR
+Focus	Focalisation
+Focus it	Le focaliser
+Fourth CPU core: off	Quatrième cœur CPU : non
+Fourth CPU core: on	Quatrième cœur CPU : oui
+Fourth core	Quatrième cœur
+GIVE AND EQUIP	DONNER ET ÉQUIPER
+GIVE ITEMS TO 	DONNER DES OBJETS À 
+Gear	Équipement
+Gear management is available in single player.	La gestion de l'équipement est disponible en solo.
+Give Items	Donner des objets
+Give...	Donner...
+Glare	Éblouissement
+God rays	Rayons de lumière
+Graphics	Graphismes
+Grass	Herbe
+Grass / day	Herbe / jour
+Grass distance	Distance de l'herbe
+Green+	Vert+
+HUD / buttons	HUD / boutons
+HUD and UI stay at the output size	Le HUD et l'interface restent à la taille de sortie
+Hold the minimap to close	Maintenez la minicarte pour fermer
+INVENTORY	INVENTAIRE
+Imported from online: 	Importé depuis le jeu en ligne : 
+Instant	Instantané
+Internal width	Largeur interne
+Its bag is full.	Son sac est plein.
+L2/R2 keys: off	Touches L2/R2 : non
+L2/R2 keys: on	Touches L2/R2 : oui
+L2/R2 names: off	Noms L2/R2 : non
+L2/R2 names: on	Noms L2/R2 : oui
+Leave it (CC)	Le laisser (CC)
+Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
+Level too low	Niveau trop bas
+Light / fog	Lumière / brouillard
+Lists / meshes	Listes / maillages
+Loading companion gear...	Chargement de l'équipement du compagnon...
+Loading wardrobe...	Chargement de la garde-robe...
+Loading...	Chargement...
+Lock Slot	Verrouiller l'emplacement
+Log / Frame	Journal / image
+Lv.	Niv.
+Marks	Marques
+Minimap	Minicarte
+Minimap zoom	Zoom de la minicarte
+Move	Déplacer
+Move to:	Déplacer vers :
+NPC names: off	Noms des PNJ : non
+NPC names: on	Noms des PNJ : oui
+Navigation	Navigation
+Navigation / more >	Navigation / plus >
+Needs the CapUnlocker plugin; optional.	Nécessite le plugin CapUnlocker ; facultatif.
+Next >	Suivant >
+No active companions.	Aucun compagnon actif.
+No character	Aucun personnage
+No character selected.	Aucun personnage sélectionné.
+No glare	Sans éblouissement
+No rays	Sans rayons
+No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Aucune description de sort : copiez spelldesc.bin depuis la sortie du convertisseur à côté de vos packs (ux0:data/wowvita/classic/).
+No weather	Sans météo
+Noon	Midi
+Not enough gold.	Pas assez d'or.
+Nothing to wear here.	Rien à porter ici.
+Offline mode is classic-only for now; it is not available with this game version's data.	Le mode hors ligne est réservé à Classic pour l'instant ; il n'est pas disponible avec les données de cette version du jeu.
+Offline profile: 	Profil hors ligne : 
+Output	Sortie
+PICA TEV 3-tap upscale, not AMD FSR	Upscaling PICA TEV 3-tap, pas AMD FSR
+Pack	Sac à dos
+Plain fog	Brouillard simple
+Portrait: self	Portrait : soi
+Portraits	Portraits
+Pouch	Pochette
+Press the button to clear on 	Appuyez sur le bouton à effacer sur 
+Purple	Violet
+Quantity:	Quantité :
+Quest direction	Direction de la quête
+Read	Lire
+Reading	Lecture
+Real clock	Horloge réelle
+Real gear	Équipement réel
+Realm	Royaume
+Realm's day	Jour du royaume
+Requires level 	Nécessite le niveau 
+Reset all talents for 	Réinitialiser tous les talents pour 
+Reset all your dungeons?	Réinitialiser tous vos donjons ?
+Reset dungeons	Réinitialiser les donjons
+Right stick aim | again: cast | cancel	Stick droit : viser | encore : lancer | annuler
+SELECTED ITEM	OBJET SÉLECTIONNÉ
+Save	Enregistrer
+Save changes before applying.	Enregistrez les modifications avant d'appliquer.
+Search: all	Recherche : tout
+Sent: 	Envoyé : 
+Shadows / sky	Ombres / ciel
+Sharp	Net
+Show	Afficher
+Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En solo, votre cible actuelle est marquée : Focalisation = ils la tuent d'abord, CC = ils la laissent tranquille.
+Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au vMaNGOS d'origine. Enregistré dans offline_realm.conf.
+Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez update-texts-vita.cmd.
+Speak to a Transmogrifier to save or apply.	Parlez à un transmogrificateur pour enregistrer ou appliquer.
+Split	Diviser
+Split:	Diviser :
+Sta	End.
+Stock vMaNGOS rules	Règles vMaNGOS d'origine
+Str	For.
+Suitable for 	Convient à 
+Sun	Soleil
+Take Item	Prendre l'objet
+Tap a D-pad cell (X changes the set)	Touchez une case de la croix directionnelle (X change l'ensemble)
+Tap a slot.	Touchez un emplacement.
+Tap an item.	Touchez un objet.
+Teach	Enseigner
+That equipment action is unavailable.	Cette action d'équipement est indisponible.
+That isn't yours.	Ce n'est pas à vous.
+That outfit has a piece you have not unlocked.	Cette tenue contient une pièce que vous n'avez pas débloquée.
+That target cannot wear an outfit.	Cette cible ne peut pas porter de tenue.
+The offline character could not enter the world.	Le personnage hors ligne n'a pas pu entrer dans le monde.
+The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	La sauvegarde hors ligne était illisible ; un nouveau profil a été commencé (profile.w3d.corrupt conservé).
+Touch taps	Touches tactiles
+Transfer Item	Transférer l'objet
+Unequip	Déséquiper
+Unlock Slot	Déverrouiller l'emplacement
+Upgrade for	Amélioration pour
+Upgrade for party	Amélioration pour le groupe
+Use target	Utiliser la cible
+Weather	Météo
+What it is	Ce que c'est
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Qui : venir, rester, bouger et pause ne concernent qu'eux. Attaque / pull : votre cible. Recrutez chez un aubergiste.
+Wide mode	Mode large
+Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King est déjà en cours et se lancera au prochain démarrage du jeu.
+Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King se lancera au prochain démarrage du jeu.\nRedémarrez pour changer.
+Zone fog	Brouillard de zone
+companions off - from the next time you enter the world	compagnons désactivés - dès la prochaine entrée dans le monde
+companions on - from the next time you enter the world	compagnons activés - dès la prochaine entrée dans le monde
+durability off: gear never wears	durabilité désactivée : l'équipement ne s'use jamais
+durability on: gear wears, repair at an anvil	durabilité activée : l'équipement s'use, réparez à une enclume
+no party	pas de groupe
+now press a button	appuyez maintenant sur un bouton
+party 	groupe 
+raid 	raid 
+set	ensemble
+tap an order	touchez un ordre
+uses 2x the internal width	utilise 2x la largeur interne
+{L} + {Y}: aim the target ring	{L} + {Y} : viser l'anneau de cible
+{L} / {R}: turn	{L} / {R} : tourner
+{L}: target  {R}: attack	{L} : cible  {R} : attaquer
+{X}: tap set, hold target menu	{X} : toucher ensemble, maintenir menu de cible
+{Y}: enter a name	{Y} : entrer un nom
+{Y}: hold look (D-pad zoom), tap clear target	{Y} : maintenir regarder (zoom croix directionnelle), toucher effacer la cible
+%s %s heals %s for %s.	%s %s soigne %s pour %s.
+%s %s hits %s for %s.	%s %s touche %s pour %s.
+%s (%s absorbed)	%s (%s absorbé)
+%s (%s resisted)	%s (%s résisté)
+%s (Complete)	%s (Terminée)
+%s - %s Damage  Speed %s	%s - %s dégâts  Vitesse %s
+%s Armor	%s d'armure
+%s Slot Bag	Sac de %s emplacements
+%s could not be used: %s	%s n'a pas pu être utilisé : %s
+%s data was also found in %s and is ignored while the copy in %s is there; delete one copy to use the other.	Des données %s ont aussi été trouvées dans %s et sont ignorées tant que la copie dans %s s'y trouve ; supprimez une copie pour utiliser l'autre.
+%s declines your group invitation.	%s refuse votre invitation de groupe.
+%s declines your guild invitation.	%s refuse votre invitation de guilde.
+%s dies, you gain %s experience (+%s exp Rested bonus).	%s meurt, vous gagnez %s points d'expérience (+%s d'exp. de bonus de repos).
+%s dies, you gain %s experience.	%s meurt, vous gagnez %s points d'expérience.
+%s failed.	%s a échoué.
+%s failed: out of time.	%s a échoué : temps écoulé.
+%s falls and loses %s health.	%s tombe et perd %s points de vie.
+%s has been kicked out of the guild by %s.	%s a été renvoyé de la guilde par %s.
+%s has challenged you to a duel.	%s vous a défié en duel.
+%s has come online.	%s est en ligne.
+%s has defeated %s in a duel	%s a vaincu %s en duel
+%s has defeated %s in a duel.	%s a vaincu %s en duel.
+%s has fled from %s in a duel	%s a fui devant %s en duel
+%s has fled from %s in a duel.	%s a fui devant %s en duel.
+%s has gone offline.	%s est hors ligne.
+%s has invited you to join the channel '%s'.	%s vous a invité à rejoindre le canal '%s'.
+%s has joined the guild.	%s a rejoint la guilde.
+%s has left the guild.	%s a quitté la guilde.
+%s has selected Greed for: [%s]	%s a choisi Cupidité pour : [%s]
+%s has selected Need for: [%s]	%s a choisi Besoin pour : [%s]
+%s invites you to a group.	%s vous invite dans un groupe.
+%s invites you to join %s.	%s vous invite à rejoindre %s.
+%s is Away from Keyboard	%s est absent (AFK)
+%s is Away from Keyboard: %s	%s est absent (AFK) : %s
+%s is Do Not Disturb	%s est en mode Ne pas déranger
+%s is Do Not Disturb: %s	%s est en mode Ne pas déranger : %s
+%s is already in a group.	%s est déjà dans un groupe.
+%s is drowning and loses %s health.	%s se noie et perd %s points de vie.
+%s is exhausted and loses %s health.	%s est épuisé et perd %s points de vie.
+%s is ignoring you.	%s vous ignore.
+%s is not in your party.	%s n'est pas dans votre groupe.
+%s is not moderated.	%s n'est pas modéré.
+%s is not on your friends list.	%s n'est pas dans votre liste d'amis.
+%s is not on your ignore list.	%s n'est pas dans votre liste des ignorés.
+%s is now the group leader.	%s est maintenant le chef du groupe.
+%s is too far away to follow.	%s est trop loin pour être suivi.
+%s is under attack!	%s est attaqué !
+%s joins the party.	%s rejoint le groupe.
+%s leaves the party.	%s quitte le groupe.
+%s loses %s health for swimming in lava.	%s perd %s points de vie en nageant dans la lave.
+%s loses %s health for swimming in slime.	%s perd %s points de vie en nageant dans la vase.
+%s passed on: [%s]	%s a passé pour : [%s]
+%s players total, %s shown.	%s joueurs au total, %s affichés.
+%s players total.	%s joueurs au total.
+%s roll %s (%s-%s)	%s lance les dés : %s (%s-%s)
+%s rolls %s (%s-%s)	%s lance les dés : %s (%s-%s)
+%s suffers %s points of fire damage.	%s subit %s points de dégâts de feu.
+%s wants to resurrect you.	%s veut vous ressusciter.
+%s wants to trade with you.	%s veut échanger avec vous.
+%s won: [%s]	%s a gagné : [%s]
+%s won: [%s] (Greed %s)	%s a gagné : [%s] (Cupidité %s)
+%s won: [%s] (Need %s)	%s a gagné : [%s] (Besoin %s)
+(%s damage per second)	(%s dégâts par seconde)
+(%s) Set: %s	(%s) Ensemble : %s
+(guild window: not supported yet)	(fenêtre de guilde : pas encore prise en charge)
+(the server does not know this item)	(le serveur ne connaît pas cet objet)
+1 player total, %s shown.	1 joueur au total, %s affichés.
+1 player total.	1 joueur au total.
+<Right Click to Read>	<Clic droit pour lire>
+A fish bites!	Un poisson mord !
+A more powerful spell is already active	Un sort plus puissant est déjà actif
+A pet's name has 2 to 12 letters.	Le nom d'un familier comporte de 2 à 12 lettres.
+A pet's name has letters only.	Le nom d'un familier ne comporte que des lettres.
+A saved file could not be moved into place: %s	Un fichier de sauvegarde n'a pas pu être mis en place : %s
+A test pack here (%s) cannot be read and was ignored.	Un pack de test ici (%s) est illisible et a été ignoré.
+A test pack here is from a game version this build does not know (tag %s) and was ignored.	Un pack de test ici provient d'une version du jeu que cette version ne connaît pas (étiquette %s) et a été ignoré.
+Agility	Agilité
+Already ignored	Déjà ignoré
+Already looted	Déjà pillé
+Already open	Déjà ouvert
+Ambiguous player name '%s'.	Nom de joueur ambigu '%s'.
+Ambiguous player name.	Nom de joueur ambigu.
+Ammo needs to be in the paper doll ammo slot before it can be fired	Les munitions doivent être dans l'emplacement de munitions de la fiche de personnage avant de pouvoir être tirées
+An instance has been reset.	Une instance a été réinitialisée.
+Appearance preview	Aperçu de l'apparence
+Arcane	Arcanes
+Artifact	Artefact
+Autotrack interrupted	Suivi automatique interrompu
+Axe	Hache
+Bags cant be wrapped	Les sacs ne peuvent pas être emballés
+Binds when equipped	Lié quand équipé
+Binds when picked up	Lié quand ramassé
+Binds when used	Lié quand utilisé
+Bought %s for %s.	%s acheté pour %s.
+Bound cant be wrapped	Les objets liés ne peuvent pas être emballés
+Bow	Arc
+Breath	Souffle
+Buckler	Targe
+Can only use during the day	Utilisable uniquement le jour
+Can only use during the night	Utilisable uniquement la nuit
+Can only use in battlegrounds	Utilisable uniquement en champ de bataille
+Can only use indoors	Utilisable uniquement en intérieur
+Can only use outside	Utilisable uniquement en extérieur
+Can only use while mounted	Utilisable uniquement en monture
+Can only use while swimming	Utilisable uniquement en nageant
+Can't cast as ghost	Impossible de lancer des sorts en fantôme
+Can't cast while fatigued	Impossible de lancer des sorts en état d'épuisement
+Can't cast while trading	Impossible de lancer des sorts pendant un échange
+Can't do that right now	Impossible pour le moment
+Can't do that while charmed	Impossible sous l'effet d'un charme
+Can't do that while confused	Impossible en état de confusion
+Can't do that while fleeing	Impossible en fuyant
+Can't do that while silenced	Impossible sous silence
+Can't do that while stunned	Impossible en étant étourdi
+Can't put non-empty bags in other bags	Impossible de mettre des sacs non vides dans d'autres sacs
+Can't target players	Impossible de cibler des joueurs
+Can't trade equipped bags	Impossible d'échanger des sacs équipés
+Can't use items while shapeshifted	Impossible d'utiliser des objets sous forme animale
+Can't use that ability while pacified	Impossible d'utiliser cette technique en étant pacifié
+Cannot disenchant while looting	Impossible de désenchanter en pillant
+Cannot equip that with a two-handed weapon	Impossible d'équiper cela avec une arme à deux mains
+Cannot find '%s'.	Impossible de trouver '%s'.
+Cannot prospect while looting	Impossible de prospecter en pillant
+Cannot reset an instance: a member is offline.	Impossible de réinitialiser une instance : un membre est hors ligne.
+Cannot reset an instance: a member is zoning in.	Impossible de réinitialiser une instance : un membre est en train d'entrer dans la zone.
+Cannot reset an instance: there are players still inside.	Impossible de réinitialiser une instance : des joueurs sont encore à l'intérieur.
+Cannot use while swimming	Inutilisable en nageant
+Catch	Attraper
+Chance on hit: 	Chances quand vous touchez : 
+Changelog	Journal des modifications
+Channels: /join Name [password], /leave Name, /chatlist [N], /cinvite N Name, /ckick N Name, /cban N Name, /cmod N Name	Canaux : /join Nom [mot de passe], /leave Nom, /chatlist [N], /cinvite N Nom, /ckick N Nom, /cban N Nom, /cmod N Nom
+Character created	Personnage créé
+Character creation failed	Échec de la création du personnage
+Character deleted	Personnage supprimé
+Character deletion failed	Échec de la suppression du personnage
+Character is locked for transfer	Personnage verrouillé pour un transfert
+Chat: /s /y /p /g /o /raid /rw /e text, /w Name text, /r text, /1 .. /9 text	Discussion : /s /y /p /g /o /raid /rw /e texte, /w Nom texte, /r texte, /1 .. /9 texte
+Classic data was found both loose in ux0:data/wowvita/ and in classic/. The loose copy is running and the classic/ copy is ignored; delete the loose packs to use the classic/ copy.	Des données Classic ont été trouvées à la fois en vrac dans ux0:data/wowvita/ et dans classic/. La copie en vrac est utilisée et celle de classic/ est ignorée ; supprimez les packs en vrac pour utiliser la copie de classic/.
+Cloth	Tissu
+Common	Commun
+Companion repairs	Réparations des compagnons
+Couldn't split those items	Impossible de diviser ces objets
+Creation of that race and/or class is currently disabled	La création de cette race et/ou classe est actuellement désactivée
+Creature is not skinnable	Cette créature ne peut pas être dépecée
+Creature must be looted first	La créature doit d'abord être pillée
+Crossbow	Arbalète
+Dagger	Dague
+Data in %s is from a game version this build does not know (tag %s) and was ignored.	Les données dans %s proviennent d'une version du jeu que cette version ne connaît pas (étiquette %s) et ont été ignorées.
+Discovered %s	%s découvert
+Discovered %s: %s experience gained	%s découvert : %s points d'expérience gagnés
+Dont report	Ne pas signaler
+Dueling isn't allowed here	Les duels ne sont pas autorisés ici
+Duplicate item found.	Objet en double trouvé.
+Durability %s / %s	Durabilité %s / %s
+ENEMY: left stick aims	ENNEMI : le stick gauche vise
+ENEMY: right stick aims, release {R}	ENNEMI : le stick droit vise, relâchez {R}
+Enchant %s	Enchantement %s
+Enchant: 	Enchantement : 
+Enchant: %s	Enchantement : %s
+Enchant: %s (%s charge)	Enchantement : %s (%s charge)
+Enchant: %s (%s charge, %s left)	Enchantement : %s (%s charge, %s restantes)
+Enchant: %s (%s charges)	Enchantement : %s (%s charges)
+Enchant: %s (%s charges, %s left)	Enchantement : %s (%s charges, %s restantes)
+Enchant: %s (%s left)	Enchantement : %s (%s restantes)
+Energy	Énergie
+Enter a name for your character	Entrez un nom pour votre personnage
+Epic	Épique
+Equip: 	Équipé : 
+Equipped cant be wrapped	Les objets équipés ne peuvent pas être emballés
+Error creating character	Erreur lors de la création du personnage
+Export: cannot write the file.	Export : impossible d'écrire le fichier.
+Export: flight paths are not in it - open any flight master once and export again.	Export : les trajets de vol n'y sont pas - ouvrez un maître de vol une fois et exportez à nouveau.
+Export: no character in the world yet.	Export : aucun personnage dans le monde pour le moment.
+Export: the file was written but could not be listed in index.txt.	Export : le fichier a été écrit mais n'a pas pu être répertorié dans index.txt.
+Exported %s (level %s) to saves/%s/%s. Start offline mode and it appears on the character screen.	%s (niveau %s) exporté vers saves/%s/%s. Lancez le mode hors ligne et il apparaîtra sur l'écran des personnages.
+FRIEND: right stick aims, release {L}	AMI : le stick droit vise, relâchez {L}
+Failed attempt	Tentative échouée
+Fatigue	Fatigue
+Feign Death	Feindre la mort
+Finger	Doigt
+Fire	Feu
+Fishing Pole	Canne à pêche
+Fist Weapon	Arme de pugilat
+Fizzled	Échoué
+Following %s.	Vous suivez %s.
+Friend list error	Erreur de liste d'amis
+Frost	Givre
+Fully repaired	Entièrement réparé
+Ghost - resurrect in %u s	Fantôme - résurrection dans %u s
+Ghost - your corpse: %.0f yd	Fantôme - votre cadavre : %.0f yd
+Ghost - {A}: Resurrect	Fantôme - {A} : Ressusciter
+Ghost - {Y}: Resurrect	Fantôme - {Y} : Ressusciter
+Greed Roll - %s for [%s] by %s	Jet de Cupidité - %s pour [%s] par %s
+Guild Message of the Day: 	Message du jour de la guilde : 
+Guild error %s	Erreur de guilde %s
+Guild: /ginvite Name, /gquit, /groster. Other: /target Name, /duel, /sit /stand /sleep	Guilde : /ginvite Nom, /gquit, /groster. Autre : /target Nom, /duel, /sit /stand /sleep
+Gun	Arme à feu
+Happiness	Bonheur
+Health	Vie
+Heirloom - You cannot take this item.	Héritage - Vous ne pouvez pas prendre cet objet.
+Held In Off-hand	Tenu en main gauche
+Holy	Sacré
+Hunger satiated	Faim apaisée
+Idol	Idole
+Immune	Insensible
+Info: /who [text], /roll [max], /emotes, /afk [text], /dnd [text]	Infos : /who [texte], /roll [max], /emotes, /afk [texte], /dnd [texte]
+Intellect	Intelligence
+Internal bag error	Erreur interne de sac
+Internal error	Erreur interne
+Internal guild error	Erreur interne de guilde
+Internal pet error	Erreur interne de familier
+Invalid channel name.	Nom de canal invalide.
+Invalid creature	Créature invalide
+Invalid guild name	Nom de guilde invalide
+Inventory is full.	L'inventaire est plein.
+Item %s	Objet %s
+Item cannot be disenchanted	Cet objet ne peut pas être désenchanté
+Item is already enchanted	L'objet est déjà enchanté
+Item is gone	L'objet a disparu
+Item is locked	L'objet est verrouillé
+Joined Channel: [%s. %s]	Canal rejoint : [%s. %s]
+L / R: rotate	L / R : pivoter
+Leather	Cuir
+Left Channel: [%s. %s]	Canal quitté : [%s. %s]
+Left Channel: [%s]	Canal quitté : [%s]
+Legendary	Légendaire
+Libram	Libram
+Loading preview...	Chargement de l'aperçu...
+Locked	Verrouillé
+Loot: nothing	Butin : rien
+Mace	Masse
+Main Hand	Main droite
+Mana	Mana
+Maximum play time exceeded	Temps de jeu maximum dépassé
+Miss	Raté
+Missing reagent	Composant manquant
+Must be in the right form	Vous devez être sous la bonne forme
+Must have the proper item equipped	Vous devez porter l'objet approprié
+Must have the right item in the off hand	Vous devez avoir l'objet approprié en main gauche
+Must have the right weapon equipped	Vous devez porter l'arme appropriée
+Must have the right weapon in the main hand	Vous devez avoir l'arme appropriée en main droite
+Names can only contain letters	Les noms ne peuvent contenir que des lettres
+Names must be at least 2 characters long	Les noms doivent comporter au moins 2 caractères
+Names must be no more than 12 characters long	Les noms ne doivent pas dépasser 12 caractères
+Names must contain only one language	Les noms ne doivent contenir qu'une seule langue
+Nature	Nature
+Need Roll - %s for [%s] by %s	Jet de Besoin - %s pour [%s] par %s
+No charges remain	Aucune charge restante
+No equipment slot is available for that item	Aucun emplacement d'équipement disponible pour cet objet
+No fish are hooked.	Aucun poisson n'a mordu.
+No game data found. Copy a classic conversion into ux0:data/wowvita/classic/ (or loose into ux0:data/wowvita/), or a Wrath one into ux0:data/wowvita/wrath/.	Aucune donnée de jeu trouvée. Copiez une conversion Classic dans ux0:data/wowvita/classic/ (ou en vrac dans ux0:data/wowvita/), ou une conversion Wrath dans ux0:data/wowvita/wrath/.
+No path available	Aucun chemin disponible
+No player named '%s' is currently playing.	Aucun joueur nommé '%s' ne joue actuellement.
+No pockets to pick	Aucune poche à fouiller
+No sell price	Pas de prix de vente
+No unit named '%s' in view.	Aucune unité nommée '%s' en vue.
+None	Aucun
+Not a bag	Ce n'est pas un sac
+Not a moderator of %s.	Vous n'êtes pas modérateur de %s.
+Not allied	Non allié
+Not enough endurance	Endurance insuffisante
+Not enough power	Puissance insuffisante
+Not enough training points	Points de dressage insuffisants
+Not in channel %s (/join Name first)	Vous n'êtes pas dans le canal %s (/join Nom d'abord)
+Not in channel %s.	Vous n'êtes pas dans le canal %s.
+Not on channel %s.	Vous n'êtes pas dans le canal %s.
+Nothing to dispel	Rien à dissiper
+Nothing to steal	Rien à voler
+Off Hand	Main gauche
+Offline: /export (save this character for the offline mode), /dbg help (offline test commands: fly noclip speed tele skill rep mount fall home kit)	Hors ligne : /export (sauvegarder ce personnage pour le mode hors ligne), /dbg help (commandes de test hors ligne : fly noclip speed tele skill rep mount fall home kit)
+One-Hand	À une main
+Only ammo can go there	Seules des munitions peuvent y aller
+Only players who have characters on this realm may create here	Seuls les joueurs ayant des personnages sur ce royaume peuvent créer ici
+Only the dead can speak to a spirit healer	Seuls les morts peuvent parler à un esprit guérisseur
+Only the party leader can reset the dungeons.	Seul le chef du groupe peut réinitialiser les donjons.
+Pet: 	Familier : 
+Plate	Plaques
+Players in [%s. %s] (%s): %s	Joueurs dans [%s. %s] (%s) : %s
+Players in [%s] (%s): %s	Joueurs dans [%s] (%s) : %s
+Polearm	Arme d'hast
+Poor	Médiocre
+Prospect need more	Prospection : il en faut plus
+Quest Item	Objet de quête
+Quest accepted: %s	Quête acceptée : %s
+Quest item	Objet de quête
+Rage	Rage
+Rank too high	Grade trop élevé
+Rank too low	Grade trop bas
+Rare	Rare
+Reagents	Composants
+Recipient not found	Destinataire introuvable
+Reel in	Ramener
+Relic	Relique
+Repair All Companions	Réparer tous les compagnons
+Repair Companions	Réparer les compagnons
+Repair equipped companion gear?	Réparer l'équipement porté des compagnons ?
+Repaired for %s.	Réparé pour %s.
+Replace the broken data with a complete conversion, or delete it and copy classic data into ux0:data/wowvita/classic/ or Wrath data into ux0:data/wowvita/wrath/.	Remplacez les données endommagées par une conversion complète, ou supprimez-les et copiez des données Classic dans ux0:data/wowvita/classic/ ou des données Wrath dans ux0:data/wowvita/wrath/.
+Reputation with %s decreased by %s.	Réputation auprès de %s diminuée de %s.
+Reputation with %s increased by %s.	Réputation auprès de %s augmentée de %s.
+Requires Level %s	Niveau %s requis
+Requires a spell focus nearby	Requiert un focalisateur de sorts à proximité
+Requires an ammo pouch	Requiert une gibecière
+Requires exotic ammo	Requiert des munitions exotiques
+Resurrection failed.	La résurrection a échoué.
+Resurrection offered (touch screen)	Résurrection proposée (écran tactile)
+Right Click to Open	Clic droit pour ouvrir
+Sell price: 	Prix de vente : 
+Sell price: %s	Prix de vente : %s
+Server restart cancelled.	Redémarrage du serveur annulé.
+Server restart in %s.	Redémarrage du serveur dans %s.
+Server shutdown cancelled.	Arrêt du serveur annulé.
+Server shutdown in %s.	Arrêt du serveur dans %s.
+Set a starting bid.	Fixez une enchère de départ.
+Set: 	Ensemble : 
+Set: %s (%s)	Ensemble : %s (%s)
+Set: %s (%s/%s)	Ensemble : %s (%s/%s)
+Shadow	Ombre
+Shield	Bouclier
+Shoulder	Épaule
+Skill not high enough	Compétence insuffisante
+Skin	Dépecer
+So %s is running instead.	%s est donc utilisé à la place.
+Social: /friend Name, /unfriend Name, /ignore Name, /unignore Name, /invite Name, /uninvite Name, /leaveparty, /promote Name, /resetinstances	Social : /friend Nom, /unfriend Nom, /ignore Nom, /unignore Nom, /invite Nom, /uninvite Nom, /leaveparty, /promote Nom, /resetinstances
+Sold %s for %s.	%s vendu pour %s.
+Sold %s.	%s vendu.
+Spear	Lance
+Spell not learned	Sort non appris
+Spirit	Esprit
+Spirit healer: answer on the touch screen	Esprit guérisseur : répondez sur l'écran tactile
+Stackable cant be wrapped	Les objets empilables ne peuvent pas être emballés
+Staff	Bâton
+Stamina	Endurance
+Strength	Force
+Sword	Épée
+Take it off first.	Retirez-le d'abord.
+Target can't be charmed	La cible ne peut pas être charmée
+Target has no weapons equipped	La cible n'a pas d'arme équipée
+Target is alive	La cible est en vie
+Target is currently dueling	La cible est actuellement en duel
+Target is currently in free-for-all PvP combat	La cible est actuellement en combat JcJ libre
+Target is in combat	La cible est en combat
+Target is in the wrong alliance for %s.	La cible est dans la mauvaise alliance pour %s.
+Target is not a ghost	La cible n'est pas un fantôme
+Target is not a player	La cible n'est pas un joueur
+Target is not in your party	La cible n'est pas dans votre groupe
+Target is not in your party or raid group	La cible n'est pas dans votre groupe ou raid
+Target is not part of your alliance.	La cible ne fait pas partie de votre alliance.
+Target is tapped	La cible est déjà marquée
+Target is too enraged to be charmed	La cible est trop enragée pour être charmée
+Target is too high level	Le niveau de la cible est trop élevé
+Target is too low level	Le niveau de la cible est trop bas
+Target must be in this instance	La cible doit être dans cette instance
+Target needs to be behind you	La cible doit être derrière vous
+Teleport	Téléporter
+Teleport to:	Téléporter vers :
+That ability requires combo points	Cette technique requiert des points de combo
+That creature already has an owner	Cette créature a déjà un maître
+That creature is already being tamed	Cette créature est déjà en cours d'apprivoisement
+That creature is not tameable	Cette créature ne peut pas être apprivoisée
+That creature is too high level	Le niveau de cette créature est trop élevé
+That food's level is not high enough for your pet	Le niveau de cette nourriture n'est pas assez élevé pour votre familier
+That is already being used	C'est déjà en cours d'utilisation
+That item doesn't go in that container	Cet objet ne va pas dans ce contenant
+That item doesn't go in that slot	Cet objet ne va pas dans cet emplacement
+That item is already offered.	Cet objet est déjà proposé.
+That item is currently sold out	Cet objet est actuellement épuisé
+That name contains mature language	Ce nom contient un langage vulgaire
+That name is taken	Ce nom est déjà pris
+That name is unavailable	Ce nom n'est pas disponible
+That object is busy	Cet objet est occupé
+That pet name is not allowed.	Ce nom de familier n'est pas autorisé.
+That player has already been invited	Ce joueur a déjà été invité
+That player is already in a guild	Ce joueur est déjà dans une guilde
+That player is dead	Ce joueur est mort
+That player is ignoring you	Ce joueur vous ignore
+That player is logging out	Ce joueur est en train de se déconnecter
+That player is not in your guild	Ce joueur n'est pas dans votre guilde
+That player is of the other faction	Ce joueur est de l'autre faction
+That player is stunned	Ce joueur est étourdi
+That quest is not available to your race.	Cette quête n'est pas disponible pour votre race.
+That slot is empty	Cet emplacement est vide
+The buyout must not be below the bid.	L'achat immédiat ne doit pas être inférieur à l'enchère.
+The converted data in %s is from a game version this build does not know (tag %s).	Les données converties dans %s proviennent d'une version du jeu que cette version ne connaît pas (étiquette %s).
+The guild has been disbanded.	La guilde a été dissoute.
+The instance you are in will reset in %s hour(s).	L'instance où vous vous trouvez sera réinitialisée dans %s heure(s).
+The instance you are in will reset in %s minute(s).	L'instance où vous vous trouvez sera réinitialisée dans %s minute(s).
+The item was not found	L'objet n'a pas été trouvé
+The mail could not be sent	Le courrier n'a pas pu être envoyé
+The map pack in %s cannot be read (%s) and was ignored. Replace it with a complete conversion or delete it.	Le pack de cartes dans %s est illisible (%s) et a été ignoré. Remplacez-le par une conversion complète ou supprimez-le.
+The map pack in ux0:data/wowvita/ (map0.w3dp) is there but cannot be read (%s). It is probably corrupt or only partly copied.	Le pack de cartes dans ux0:data/wowvita/ (map0.w3dp) est là mais illisible (%s). Il est probablement endommagé ou copié partiellement.
+The map pack in ux0:data/wowvita/%s (map0.w3dp) is there but cannot be read (%s). It is probably corrupt or only partly copied.	Le pack de cartes dans ux0:data/wowvita/%s (map0.w3dp) est là mais illisible (%s). Il est probablement endommagé ou copié partiellement.
+The merchant doesn't want that item.	Le marchand ne veut pas de cet objet.
+The number of messages that can be sent to this channel is limited, please wait to send another message.	Le nombre de messages pouvant être envoyés sur ce canal est limité, veuillez attendre avant d'en envoyer un autre.
+The pool pack in ux0:data/wowvita/ (common.w3dp) is there but cannot be read (%s).	Le pack commun dans ux0:data/wowvita/ (common.w3dp) est là mais illisible (%s).
+The pool pack loose in ux0:data/wowvita/ (common.w3dp) cannot be read (%s) and was ignored.	Le pack commun en vrac dans ux0:data/wowvita/ (common.w3dp) est illisible (%s) et a été ignoré.
+The recipient's mailbox is full	La boîte aux lettres du destinataire est pleine
+The server has reached its character limit	Le serveur a atteint sa limite de personnages
+The server is currently queued	Le serveur a actuellement une file d'attente
+The spell is not available to you	Ce sort ne vous est pas accessible
+The stable master can't do that now	Le maître des écuries ne peut pas faire cela maintenant
+The target can't be in combat	La cible ne peut pas être en combat
+The test data here is from a game version this build does not know (tag %s).	Les données de test ici proviennent d'une version du jeu que cette version ne connaît pas (étiquette %s).
+The test pack %s is there but cannot be read (%s). It is probably corrupt or only partly copied.	Le pack de test %s est là mais illisible (%s). Il est probablement endommagé ou copié partiellement.
+The weather isn't right for that	Le temps ne convient pas pour cela
+There are no gems in this	Il n'y a pas de gemmes là-dedans
+There are no nearby corpses to eat	Aucun cadavre à manger à proximité
+There aren't any fish here	Il n'y a pas de poisson ici
+There is no one to reply to.	Il n'y a personne à qui répondre.
+These items can't be swapped	Ces objets ne peuvent pas être échangés
+Thirst satiated	Soif apaisée
+This Item Begins a Quest	Cet objet commence une quête
+This inn is now your home.	Cette auberge est maintenant votre foyer.
+This item cannot be equipped	Cet objet ne peut pas être équipé
+This item cannot stack	Cet objet ne peut pas s'empiler
+This merchant cannot repair.	Ce marchand ne peut pas réparer.
+Thrown	Arme de jet
+To [%s]: %s	À [%s] : %s
+Total: 	Total : 
+Totem	Totem
+Totems	Totems
+Trade failed	Échange échoué
+Trade target not found	Cible d'échange introuvable
+Tried to enchant a trade item, but not trading	Tentative d'enchanter un objet d'échange sans échange en cours
+Tried to enchant an item that didn't exist	Tentative d'enchanter un objet qui n'existait pas
+Tried to split more than number in stack	Tentative de diviser plus que le nombre dans la pile
+Trinket	Bijou
+Two-Hand	À deux mains
+Uncommon	Inhabituel
+Unique	Unique
+Unique cant be wrapped	Les objets uniques ne peuvent pas être emballés
+Unknown command /%s (/help lists the commands, /emotes the emotes)	Commande inconnue /%s (/help liste les commandes, /emotes les émotes)
+Unknown reason	Raison inconnue
+Unknown reason (%s)	Raison inconnue (%s)
+Unknown taming error	Erreur d'apprivoisement inconnue
+Usage: 	Utilisation : 
+Usage: /promote Name	Utilisation : /promote Nom
+Usage: /roll [min] max	Utilisation : /roll [min] max
+Usage: /roll [min] max (1 .. 1000000)	Utilisation : /roll [min] max (1 .. 1000000)
+Use the companion Gear menu instead	Utilisez plutôt le menu d'équipement du compagnon
+Use: 	Utiliser : 
+Wand	Baguette
+Wrapped cant be wrapped	Les objets emballés ne peuvent pas être emballés
+Wrath of the Lich King data was found, but this build does not include Wrath support yet, so the Wrath button is disabled and Classic is running.	Des données Wrath of the Lich King ont été trouvées, mais cette version ne prend pas encore en charge Wrath, le bouton Wrath est donc désactivé et Classic est utilisé.
+Wrong alliance for %s.	Mauvaise alliance pour %s.
+Wrong password for %s.	Mot de passe incorrect pour %s.
+You already control a charmed creature	Vous contrôlez déjà une créature charmée
+You already control a summoned creature	Vous contrôlez déjà une créature invoquée
+You already have a pet	Vous avez déjà un familier
+You already have the maximum number of characters	Vous avez déjà le nombre maximum de personnages
+You already know that.	Vous connaissez déjà cela.
+You are a ghost: return to your corpse or talk to a spirit healer.	Vous êtes un fantôme : retournez à votre cadavre ou parlez à un esprit guérisseur.
+You are already at full Health	Votre vie est déjà au maximum
+You are already at full power	Votre puissance est déjà au maximum
+You are already in a guild	Vous êtes déjà dans une guilde
+You are already on that quest.	Vous êtes déjà sur cette quête.
+You are drowning and lose %s health.	Vous vous noyez et perdez %s points de vie.
+You are exhausted and lose %s health.	Vous êtes épuisé et perdez %s points de vie.
+You are in combat	Vous êtes en combat
+You are in flight	Vous êtes en vol
+You are in shapeshift form	Vous êtes sous forme animale
+You are logging out	Vous êtes en train de vous déconnecter
+You are mounted	Vous êtes en monture
+You are no longer following %s.	Vous ne suivez plus %s.
+You are not at a banker.	Vous n'êtes pas chez un banquier.
+You are not high enough level	Votre niveau n'est pas assez élevé
+You are not high enough level for that quest.	Votre niveau n'est pas assez élevé pour cette quête.
+You are not in a guild	Vous n'êtes pas dans une guilde
+You are not in any channel (/join Name).	Vous n'êtes dans aucun canal (/join Nom).
+You are not in control of your actions	Vous ne contrôlez pas vos actions
+You are not the party leader.	Vous n'êtes pas le chef du groupe.
+You are now %s with %s.	Vous êtes maintenant %s auprès de %s.
+You are on a transport	Vous êtes sur un transport
+You are possessed	Vous êtes possédé
+You are saved to this instance.	Vous êtes lié à cette instance.
+You are stunned	Vous êtes étourdi
+You are too close to enemies	Vous êtes trop près d'ennemis
+You are too far away from a bank	Vous êtes trop loin d'une banque
+You are unable to move	Vous ne pouvez pas bouger
+You aren't in a party.	Vous n'êtes pas dans un groupe.
+You bought a stable slot	Vous avez acheté un emplacement d'écurie
+You can never use that item	Vous ne pourrez jamais utiliser cet objet
+You can only be on one timed quest at a time.	Vous ne pouvez avoir qu'une quête chronométrée à la fois.
+You can only do that with empty bags	Vous ne pouvez faire cela qu'avec des sacs vides
+You can only equip one ammo pouch	Vous ne pouvez équiper qu'une gibecière
+You can only equip one bolt pouch	Vous ne pouvez équiper qu'un carquois de carreaux
+You can only equip one quiver	Vous ne pouvez équiper qu'un carquois
+You can only have one apostrophe	Vous ne pouvez avoir qu'une apostrophe
+You can only use this on an object you own	Vous ne pouvez utiliser ceci que sur un objet vous appartenant
+You can resurrect in %s s	Vous pourrez ressusciter dans %s s
+You can't buy more bank slots.	Vous ne pouvez pas acheter plus d'emplacements de banque.
+You can't cancel that.	Vous ne pouvez pas annuler cela.
+You can't do that right now	Impossible pour le moment
+You can't do that when you're dead	Impossible en étant mort
+You can't do that while disarmed	Impossible en étant désarmé
+You can't do that while in combat	Impossible en combat
+You can't do that while shapeshifted.	Impossible sous forme animale.
+You can't do that while you are immune	Impossible en étant insensible
+You can't drop a soulbound item	Vous ne pouvez pas lâcher un objet lié
+You can't learn that.	Vous ne pouvez pas apprendre cela.
+You can't loot anything while stunned!	Vous ne pouvez rien piller en étant étourdi !
+You can't loot that item now	Vous ne pouvez pas piller cet objet maintenant
+You can't make this place your home.	Vous ne pouvez pas faire de cet endroit votre foyer.
+You can't mount here	Vous ne pouvez pas monter ici
+You can't read that.	Vous ne pouvez pas lire cela.
+You can't send mail to the other faction	Vous ne pouvez pas envoyer de courrier à l'autre faction
+You can't start a duel while invisible	Vous ne pouvez pas commencer un duel en étant invisible
+You can't start a duel while stealthed	Vous ne pouvez pas commencer un duel en camouflage
+You can't trade while dead	Vous ne pouvez pas échanger en étant mort
+You can't trade while stunned	Vous ne pouvez pas échanger en étant étourdi
+You can't trade with the other faction	Vous ne pouvez pas échanger avec l'autre faction
+You can't use that here	Vous ne pouvez pas utiliser cela ici
+You can't use the new item	Vous ne pouvez pas utiliser le nouvel objet
+You cannot be your own friend	Vous ne pouvez pas être votre propre ami
+You cannot carry that	Vous ne pouvez pas porter cela
+You cannot chat right now: your chat is restricted.	Vous ne pouvez pas discuter pour le moment : votre discussion est restreinte.
+You cannot dual-wield	Vous ne pouvez pas porter deux armes
+You cannot equip another bag of that type	Vous ne pouvez pas équiper un autre sac de ce type
+You cannot have characters of both factions on a PvP realm	Vous ne pouvez pas avoir de personnages des deux factions sur un royaume JcJ
+You cannot ignore yourself	Vous ne pouvez pas vous ignorer vous-même
+You cannot rename this pet	Vous ne pouvez pas renommer ce familier
+You cannot send mail to yourself	Vous ne pouvez pas vous envoyer de courrier
+You cannot speak to members of the opposing faction.	Vous ne pouvez pas parler aux membres de la faction adverse.
+You cannot tame creatures	Vous ne pouvez pas apprivoiser de créatures
+You cannot use an apostrophe	Vous ne pouvez pas utiliser d'apostrophe
+You cannot use spaces in names	Vous ne pouvez pas utiliser d'espaces dans les noms
+You cannot use the same letter three times consecutively	Vous ne pouvez pas utiliser la même lettre trois fois de suite
+You create: 	Vous créez : 
+You create: [%s].	Vous créez : [%s].
+You create: [%s]x%s.	Vous créez : [%s]x%s.
+You do not have a pet	Vous n'avez pas de familier
+You do not have a pet to call (it ran away, was abandoned or is in the stable)	Vous n'avez pas de familier à appeler (il s'est enfui, a été abandonné ou est à l'écurie)
+You do not have the required proficiency for that item	Vous n'avez pas la compétence requise pour cet objet
+You do not know %s	Vous ne connaissez pas %s
+You do not know Dismiss Pet.	Vous ne connaissez pas Renvoyer le familier.
+You don't have enough money	Vous n'avez pas assez d'argent
+You don't have enough money for that quest.	Vous n'avez pas assez d'argent pour cette quête.
+You don't have the required items with you. Check storage.	Vous n'avez pas les objets requis sur vous. Vérifiez le stockage.
+You don't have the required rank for that item	Vous n'avez pas le grade requis pour cet objet
+You don't have the required reputation for that item	Vous n'avez pas la réputation requise pour cet objet
+You don't meet the requirements for that quest.	Vous ne remplissez pas les conditions pour cette quête.
+You don't own that item	Cet objet ne vous appartient pas
+You fall and lose %s health.	Vous tombez et perdez %s points de vie.
+You gain %s experience.	Vous gagnez %s points d'expérience.
+You have already learned the spell	Vous avez déjà appris ce sort
+You have been invited to a guild already	Vous avez déjà été invité dans une guilde
+You have been outbid on %s.	Votre enchère sur %s a été dépassée.
+You have been removed from the group.	Vous avez été retiré du groupe.
+You have died. Release your spirit to return as a ghost.	Vous êtes mort. Libérez votre esprit pour revenir en fantôme.
+You have invited %s to join your group.	Vous avez invité %s à rejoindre votre groupe.
+You have learned a new spell: %s	Vous avez appris un nouveau sort : %s
+You have learned a new spell: %s (%s)	Vous avez appris un nouveau sort : %s (%s)
+You have requested a duel with %s.	Vous avez demandé un duel à %s.
+You have selected Greed for: [%s]	Vous avez choisi Cupidité pour : [%s]
+You have selected Need for: [%s]	Vous avez choisi Besoin pour : [%s]
+You have to be unsheathed to do that!	Vous devez avoir l'arme au clair pour faire cela !
+You have too many of that item already	Vous avez déjà trop d'exemplaires de cet objet
+You have too many pets	Vous avez trop de familiers
+You haven't finished that quest yet.	Vous n'avez pas encore terminé cette quête.
+You haven't selected a champion	Vous n'avez pas choisi de champion
+You joined a party.	Vous avez rejoint un groupe.
+You lack the permission	Vous n'avez pas la permission
+You lack the skill to use that	Vous n'avez pas la compétence pour utiliser cela
+You leave the group.	Vous quittez le groupe.
+You loot %s.	Vous pillez %s.
+You lose %s health for swimming in lava.	Vous perdez %s points de vie en nageant dans la lave.
+You lose %s health for swimming in slime.	Vous perdez %s points de vie en nageant dans la vase.
+You must be behind your target	Vous devez être derrière votre cible
+You must be in stealth mode	Vous devez être camouflé
+You must be level %s to learn that.	Vous devez être niveau %s pour apprendre cela.
+You must be standing to do that	Vous devez être debout pour faire cela
+You must purchase that bag slot first	Vous devez d'abord acheter cet emplacement de sac
+You must reach a higher level to use that	Vous devez atteindre un niveau supérieur pour utiliser cela
+You must reach level %s to use that item.	Vous devez atteindre le niveau %s pour utiliser cet objet.
+You need %s points in this tree first.	Il vous faut d'abord %s points dans cet arbre.
+You need to be in a certain area	Vous devez être dans une zone précise
+You passed on: [%s]	Vous avez passé pour : [%s]
+You receive item: 	Vous recevez l'objet : 
+You receive item: [%s].	Vous recevez l'objet : [%s].
+You receive item: [%s]x%s.	Vous recevez l'objet : [%s]x%s.
+You receive loot: 	Vous recevez du butin : 
+You receive loot: [%s].	Vous recevez du butin : [%s].
+You receive loot: [%s]x%s.	Vous recevez du butin : [%s]x%s.
+You suffer %s points of fire damage.	Vous subissez %s points de dégâts de feu.
+You won an auction for %s.	Vous avez gagné une enchère pour %s.
+You won: [%s]	Vous avez gagné : [%s]
+You won: [%s] (Greed %s)	Vous avez gagné : [%s] (Cupidité %s)
+You won: [%s] (Need %s)	Vous avez gagné : [%s] (Besoin %s)
+Your auction of %s got a bid.	Votre enchère pour %s a reçu une offre.
+Your auction of %s sold.	Votre enchère pour %s a été vendue.
+Your bank is full	Votre banque est pleine
+Your cast didn't land in fishable water	Votre lancer n'est pas tombé dans une eau poissonneuse
+Your corpse is %s yards away	Votre cadavre est à %s mètres
+Your equipment has lost durability.	Votre équipement a perdu de la durabilité.
+Your fish got away!	Votre poisson s'est échappé !
+Your friend list is full	Votre liste d'amis est pleine
+Your group has been disbanded.	Votre groupe a été dissous.
+Your ignore list is full	Votre liste des ignorés est pleine
+Your party is full.	Votre groupe est complet.
+Your pet can't attack that target	Votre familier ne peut pas attaquer cette cible
+Your pet can't find a path to the target	Votre familier ne trouve pas de chemin vers la cible
+Your pet can't learn any more skills	Votre familier ne peut plus apprendre de techniques
+Your pet cannot do that now	Votre familier ne peut pas faire cela maintenant
+Your pet doesn't like that food	Votre familier n'aime pas cette nourriture
+Your pet has been stabled	Votre familier a été mis à l'écurie
+Your pet has been taken out of the stable	Votre familier a été sorti de l'écurie
+Your pet has nothing to attack	Votre familier n'a rien à attaquer
+Your pet is dead	Votre familier est mort
+Your pet is dead: use Revive Pet	Votre familier est mort : utilisez Ressusciter le familier
+Your pet is not dead	Votre familier n'est pas mort
+Your pet is unhappy and will run away! Feed it (Feed Pet).	Votre familier est malheureux et va s'enfuir ! Nourrissez-le (Nourrir le familier).
+Your pet is unhappy: feed it (Feed Pet).	Votre familier est malheureux : nourrissez-le (Nourrir le familier).
+Your pet was unhappy for too long and has run away.	Votre familier a été malheureux trop longtemps et s'est enfui.
+Your reputation isn't high enough	Votre réputation n'est pas assez élevée
+Your saved game version in ux0:data/wowvita/saves/game_version.txt could not be read (it must hold exactly "classic" or "wrath"), so it was ignored. Pick a version on the login screen, or edit/delete that file.	Votre version de jeu enregistrée dans ux0:data/wowvita/saves/game_version.txt n'a pas pu être lue (elle doit contenir exactement "classic" ou "wrath"), elle a donc été ignorée. Choisissez une version sur l'écran de connexion, ou modifiez/supprimez ce fichier.
+Your saved game version is %s, but its data was not found, so %s is running instead. To keep %s, pick it on the login screen; or edit/delete ux0:data/wowvita/saves/game_version.txt.	Votre version de jeu enregistrée est %s, mais ses données sont introuvables, %s est donc utilisé à la place. Pour conserver %s, choisissez-la sur l'écran de connexion ; ou modifiez/supprimez ux0:data/wowvita/saves/game_version.txt.
+Your saved game version is %s, but this build cannot run it yet, so %s is running instead. To keep %s, pick it on the login screen; or edit/delete ux0:data/wowvita/saves/game_version.txt.	Votre version de jeu enregistrée est %s, mais cette version ne peut pas encore la faire fonctionner, %s est donc utilisé à la place. Pour conserver %s, choisissez-la sur l'écran de connexion ; ou modifiez/supprimez ux0:data/wowvita/saves/game_version.txt.
+Your share of the loot is %s.	Votre part du butin est de %s.
+Your skill is not high enough	Votre compétence n'est pas assez élevée
+Your target has already had its pockets picked.	Les poches de votre cible ont déjà été fouillées.
+Your victim	Votre victime
+Your weapon hand is empty	Votre main d'arme est vide
+[%s] %s has been banned.	[%s] %s a été banni.
+[%s] %s joined the channel.	[%s] %s a rejoint le canal.
+[%s] %s left the channel.	[%s] %s a quitté le canal.
+[%s] - Level %s %s %s	[%s] - Niveau %s %s %s
+[%s] <%s> - Level %s %s %s	[%s] <%s> - Niveau %s %s %s
+[%s] Channel announcements disabled by %s.	[%s] Annonces du canal désactivées par %s.
+[%s] Channel announcements enabled by %s.	[%s] Annonces du canal activées par %s.
+[%s] Channel moderation disabled by %s.	[%s] Modération du canal désactivée par %s.
+[%s] Channel moderation enabled by %s.	[%s] Modération du canal activée par %s.
+[%s] Channel notice 0x%s.	[%s] Avis du canal 0x%s.
+[%s] Channel owner is %s.	[%s] Le propriétaire du canal est %s.
+[%s] Owner changed to %s.	[%s] Propriétaire changé pour %s.
+[%s] Password changed by %s.	[%s] Mot de passe changé par %s.
+[%s] Player %s banned by %s.	[%s] Joueur %s banni par %s.
+[%s] Player %s is already on the channel.	[%s] Le joueur %s est déjà dans le canal.
+[%s] Player %s is not banned.	[%s] Le joueur %s n'est pas banni.
+[%s] Player %s kicked by %s.	[%s] Joueur %s expulsé par %s.
+[%s] Player %s unbanned by %s.	[%s] Joueur %s débanni par %s.
+[%s] Player %s was not found.	[%s] Le joueur %s est introuvable.
+[%s] You are banned from that channel.	[%s] Vous êtes banni de ce canal.
+[%s] You are not the channel owner.	[%s] Vous n'êtes pas le propriétaire du canal.
+[%s] You do not have permission to speak.	[%s] Vous n'avez pas la permission de parler.
+[%s] You invited %s to join the channel.	[%s] Vous avez invité %s à rejoindre le canal.
+[%s] says: %s	[%s] dit : %s
+[%s] whispers: %s	[%s] chuchote : %s
+[%s] yells: %s	[%s] crie : %s
+[+] (%s) Set: %s	[+] (%s) Ensemble : %s
+[-] (%s) Set: %s	[-] (%s) Ensemble : %s
+[Guild] [%s]: %s	[Guilde] [%s] : %s
+[Officer] [%s]: %s	[Officier] [%s] : %s
+[Party] [%s]: %s	[Groupe] [%s] : %s
+[Raid Warning] [%s]: %s	[Avertissement de raid] [%s] : %s
+[Raid] [%s]: %s	[Raid] [%s] : %s
+[Server] 	[Serveur] 
+access denied	accès refusé
+account already online	compte déjà en ligne
+account banned	compte banni
+account suspended	compte suspendu
+already logging in	connexion déjà en cours
+already online	déjà en ligne
+auth failed	échec de l'authentification
+bad realm address	adresse de royaume incorrecte
+bad server address	adresse de serveur incorrecte
+bad server proof	preuve de serveur incorrecte
+banned	banni
+character login failed (code %s)	échec de la connexion du personnage (code %s)
+client needs an update	le client a besoin d'une mise à jour
+client version not accepted (try the other Protocol setting: 1.12 / Turtle 1.18)	version du client non acceptée (essayez l'autre réglage de protocole : 1.12 / Turtle 1.18)
+connection lost	connexion perdue
+corrupt packet header	en-tête de paquet endommagé
+database busy	base de données occupée
+incorrect password	mot de passe incorrect
+invalid SRP parameters from server	paramètres SRP invalides du serveur
+logged out	déconnecté
+login failed	échec de la connexion
+login refused: 	connexion refusée : 
+login refused: %s	connexion refusée : %s
+no game time	pas de temps de jeu
+no random source	pas de source aléatoire
+realm unavailable	royaume indisponible
+refused	refusé
+rejected	rejeté
+release {Y}: take target	relâchez {Y} : prendre la cible
+server busy	serveur occupé
+server closed the connection	le serveur a fermé la connexion
+server proof mismatch (wrong server?)	preuve du serveur incompatible (mauvais serveur ?)
+server shutting down	le serveur s'arrête
+session expired	session expirée
+suspended	suspendu
+system error	erreur système
+the account needs a PIN/authenticator, not supported yet	le compte a besoin d'un PIN/authentificateur, pas encore pris en charge
+the login server does not answer (%s s)	le serveur de connexion ne répond pas (%s s)
+the realm does not answer (%s s)	le royaume ne répond pas (%s s)
+timed out waiting for the login server	délai dépassé en attendant le serveur de connexion
+timed out waiting for the world server	délai dépassé en attendant le serveur de monde
+unexpected reply to logon challenge	réponse inattendue au défi de connexion
+unexpected reply to logon proof	réponse inattendue à la preuve de connexion
+unexpected reply to realm list	réponse inattendue à la liste des royaumes
+unknown account	compte inconnu
+version mismatch	versions incompatibles
+world server refused: 	serveur de monde refusé : 
+world server refused: %s	serveur de monde refusé : %s
+your target	votre cible
+{A}: Release Spirit	{A} : Libérer l'esprit
+{B} last  {A} assist  {Y} attack  {X} next	{B} dernier  {A} assister  {Y} attaquer  {X} suivant
+{B} yourself  {A} assist  {X} next	{B} vous-même  {A} assister  {X} suivant
+{Y}: Release Spirit	{Y} : Libérer l'esprit
+ (installed only)	 (installées uniquement)
+UI only: not converted	Interface seule : non convertie
+Game data: restart	Données du jeu : redémarrer
+Game data: other	Données du jeu : autre langue

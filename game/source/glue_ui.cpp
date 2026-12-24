@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "keyboard_layout.hpp"   // kPickerLangCount: the picker cycles ptBR (index 5) too
 #include "ui_assets.hpp"
 #include "ui_style.hpp"
 
@@ -87,7 +88,53 @@ bool versionSelectable(const GlueModel& m, int version) {
     return version == 1 ? (m.classicData && m.classicSupported)
                         : version == 2 ? (m.wrathData && m.wrathSupported) : false;
 }
+// The language picker cycles the options the model lists (installed converted languages + UI
+// languages, GlueLanguageOption), falling back to the built-in UI languages including Portuguese
+// (index 5). Merge point: ui::kLangCount grows to 6 with the sibling language-table change; until
+// then the picker still offers ptBR (its name/code below, its keyboard layout and its pad.txt
+// value already work), and ui::setLanguage clamps the table load until the table exists.
+const std::vector<GlueLanguageOption>& pickerOptions(const GlueModel& m) {
+    static const std::vector<GlueLanguageOption> kBuiltin = glueBuiltinLanguageOptions();
+    return m.languages && !m.languages->empty() ? *m.languages : kBuiltin;
+}
+// Where the current selection sits in the options: by locale code when the data layer supplied
+// one (esES vs esMX share a UI language), else by UI language index; -1 when not listed.
+int pickerIndex(const GlueModel& m) {
+    const std::vector<GlueLanguageOption>& opts = pickerOptions(m);
+    if (!m.languageCode.empty())
+        for (size_t i = 0; i < opts.size(); ++i)
+            if (opts[i].code == m.languageCode) return (int)i;
+    for (size_t i = 0; i < opts.size(); ++i)
+        if (opts[i].uiLanguage == m.language) return (int)i;
+    return -1;
+}
+std::string pickerLanguageName(const GlueModel& m) {
+    const int i = pickerIndex(m);
+    if (i >= 0) {
+        const GlueLanguageOption& o = pickerOptions(m)[(size_t)i];
+        // A real installed list was supplied and this language has no converted data:
+        // mark it UI-only instead of implying the whole game switched.
+        if (m.languages && !m.languages->empty() && !o.dataInstalled) return o.name + " (UI)";
+        return o.name;
+    }
+    if (m.language == kblayout::kLangPortuguese && kLangCount <= kblayout::kLangPortuguese) return "Português";
+    return languageName(m.language);
+}
 }  // namespace
+
+std::vector<GlueLanguageOption> glueBuiltinLanguageOptions() {
+    std::vector<GlueLanguageOption> v;
+    const int n = kLangCount > kblayout::kPickerLangCount ? kLangCount : kblayout::kPickerLangCount;
+    for (int i = 0; i < n; ++i) {
+        GlueLanguageOption o;
+        o.uiLanguage = i;
+        // ptBR before the sibling table lands: languageCode/languageName would fall back to English.
+        o.code = i == kblayout::kLangPortuguese && kLangCount <= kblayout::kLangPortuguese ? "ptBR" : languageCode(i);
+        o.name = i == kblayout::kLangPortuguese && kLangCount <= kblayout::kLangPortuguese ? "Português" : languageName(i);
+        v.push_back(o);
+    }
+    return v;
+}
 
 // =================================================================== state
 void GlueUi::defaultFocus(GlueScreen s) {
@@ -201,6 +248,17 @@ void GlueUi::moveFocus(int dx, int dy) {
     if (best) { focus_ = focusKey(*best); ++rev_; }
 }
 
+GlueAction GlueUi::cycleLanguage(int dir, const GlueModel& m) {
+    const std::vector<GlueLanguageOption>& opts = pickerOptions(m);
+    const int n = (int)opts.size();
+    const int cur = pickerIndex(m);
+    const int next = cur < 0 ? (dir > 0 ? 0 : n - 1) : ((cur + dir) % n + n) % n;
+    languageChoice = opts[(size_t)next].uiLanguage;
+    languageChoiceCode = opts[(size_t)next].code;
+    ++rev_;
+    return GlueAction::CycleLanguage;
+}
+
 GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     switch (w.kind) {
         case kChangelogButton: changelogOpen_ = true; changelogScroll_ = 0; changelogDrag_ = -1; changelogBarDrag_ = false; ++rev_; return GlueAction::None;
@@ -212,6 +270,7 @@ GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
             versionChoice = w.arg;
             ++rev_;
             return GlueAction::SelectGameVersion;
+        case kLanguageButton: return cycleLanguage(w.arg ? w.arg : 1, m);
         case kRace: selectRace((uint8_t)w.arg, m); return GlueAction::None;
         case kSex: if (create.sex != w.arg) { create.sex = (uint8_t)w.arg; create.face = create.hairStyle = create.hairColor = create.facial = 0; ++rev_; } return GlueAction::None;
         case kClass:
@@ -300,6 +359,10 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         const int nRealms = m.realms ? (int)m.realms->size() : 0;
         switch (m.screen) {
             case GlueScreen::Login:
+                // The language picker cycles with Left / Right while it has the focus (Up / Down
+                // still move off it); A and a tap cycle forward like the Settings language row.
+                if (focused(kLanguageButton, GlueAction::CycleLanguage, 1) && (in.down & (kLeft | kRight)))
+                    return cycleLanguage((in.down & kRight) ? 1 : -1, m);
                 if (in.down & kUp) moveFocus(0, -1);
                 else if (in.down & kDown) moveFocus(0, 1);
                 else if (in.down & kLeft) moveFocus(-1, 0);
@@ -451,7 +514,7 @@ void GlueUi::dialogs(HudList& l, int w, int h, const GlueModel& m, bool topScree
     const char* btn = nullptr;
     GlueAction act = GlueAction::None;
     int arg = 0;
-    if (!m.message.empty()) { text = m.message; btn = tr("Okay", "Ок"); act = GlueAction::DismissMessage; }
+    if (!m.message.empty()) { text = trText(m.message); btn = tr("Okay", "Ок"); act = GlueAction::DismissMessage; }
     else if (!m.wait.empty()) { text = m.wait; if (!m.waitFixed) { btn = tr("Cancel", "Отмена"); act = GlueAction::CancelWait; } }
     else if (confirmDelete_ && m.chars && character < (int)m.chars->size()) {
         const w3n::Character& c = (*m.chars)[(size_t)character];
@@ -534,6 +597,12 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     // bottom left: the build number on the last line, the client version just above it (the Login button starts at x 150)
     const int lh = HudList::lineHeight(Font::Small);
     const int cy = kHudH - 2 * lh - 27;
+    // The language picker, directly above the version picker, same width and button style: the
+    // current language's own name between cycle arrows. A tap / A cycles forward, Left / Right
+    // cycle while it has the focus; login.cpp applies it at once and persists it to pad.txt.
+    button(l, 4, cy - 48, 100, 20, std::string("< ") + pickerLanguageName(m) + " >", true,
+           focused(kLanguageButton, GlueAction::CycleLanguage, 1));
+    addTop(4, cy - 48, 100, 20, GlueAction::CycleLanguage, 1, kLanguageButton);
     // The version picker, directly above the Changelog button, same width and button style:
     // Classic | Wrath, the running one outlined gold, a version without data (or not yet
     // supported by this build) disabled. Picking the other applies on the next start; picking
@@ -549,7 +618,7 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
         }
         addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, current || versionSelectable(m, v));
     }
-    button(l, 4, cy, 100, 20, "Changelog", true, focused(kChangelogButton, GlueAction::None, 0));
+    button(l, 4, cy, 100, 20, tr("Changelog", "Изменения"), true, focused(kChangelogButton, GlueAction::None, 0));
     addTop(4, cy, 100, 20, GlueAction::None, 0, kChangelogButton);
     char bn[32];
     snprintf(bn, sizeof bn, "build %d", (int)W3D_BUILD_NUM);
@@ -729,6 +798,10 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
         l.textFit(16, y + 15, rows[i].v, 288, kGlueText, true, Font::Normal);
         addBottom(8, y, 304, 30, rows[i].a, 0, kButton);
     }
+    // The language picker and the protocol flank Login (same height, the picker's own name as its
+    // label); a tap cycles forward and the whole screen re-renders in the chosen language.
+    button(l, 8, 130, 76, 30, pickerLanguageName(m), true, false);
+    addBottom(8, 130, 76, 30, GlueAction::CycleLanguage, 1, kLanguageButton);
     button(l, 90, 130, 140, 30, tr("Login", "Войти"), true, false);
     addBottom(90, 130, 140, 30, GlueAction::Login, 0, kButton);
     char p[32], g[32];
@@ -736,7 +809,7 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     else snprintf(p, sizeof p, "%s %d", tr("Protocol", "Протокол"), m.protocol);
     snprintf(g, sizeof g, "%s %s", tr("Log", "Журнал"), m.packetLog ? tr("on", "вкл") : tr("off", "выкл"));
     // The version picker above the Changelog button, as on the top screen; Offline takes the
-    // empty middle slot of the bottom row so nothing shrinks.
+    // wide slot of the bottom row (the language picker took Protocol's old place) so nothing shrinks.
     for (int v = 1; v <= 2; ++v) {
         const int x = v == 1 ? 8 : 59;
         const bool current = m.gameVersion == v;
@@ -747,14 +820,14 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
         }
         addBottom(x, 172, 49, 24, GlueAction::SelectGameVersion, v, kVersionButton);
     }
-    button(l, 111, 172, 98, 24, p, true, false);
-    addBottom(111, 172, 98, 24, GlueAction::ToggleProtocol, 0, kButton);
-    button(l, 214, 172, 98, 24, g, true, false);
-    addBottom(214, 172, 98, 24, GlueAction::ToggleLog, 0, kButton);
-    button(l, 111, 208, 98, 24, tr("Offline", "Без сети"), m.offlineSupported, false);
-    if (m.offlineSupported) addBottom(111, 208, 98, 24, GlueAction::Offline, 0, kButton);
-    button(l, 214, 208, 98, 24, tr("Quit", "Выход"), true, false);
-    addBottom(214, 208, 98, 24, GlueAction::Quit, 0, kButton);
+    button(l, 236, 130, 76, 30, p, true, false);
+    addBottom(236, 130, 76, 30, GlueAction::ToggleProtocol, 0, kButton);
+    button(l, 111, 172, 98, 24, g, true, false);
+    addBottom(111, 172, 98, 24, GlueAction::ToggleLog, 0, kButton);
+    button(l, 214, 172, 98, 24, tr("Quit", "Выход"), true, false);
+    addBottom(214, 172, 98, 24, GlueAction::Quit, 0, kButton);
+    button(l, 111, 208, 201, 24, tr("Offline", "Без сети"), m.offlineSupported, false);
+    if (m.offlineSupported) addBottom(111, 208, 201, 24, GlueAction::Offline, 0, kButton);
     button(l, 8, 208, 100, 24, "Changelog", true, false);
     addBottom(8, 208, 100, 24, GlueAction::None, 0, kChangelogButton);
 }
@@ -920,6 +993,11 @@ bool GlueUi::versionRectForTest(int version, int& x, int& y, int& w, int& h) con
         if (wd.kind == kVersionButton && wd.arg == version) { x = wd.x; y = wd.y; w = wd.w; h = wd.h; return true; }
     return false;
 }
+bool GlueUi::languageRectForTest(bool topScreen, int& x, int& y, int& w, int& h) const {
+    for (const Widget& wd : (topScreen ? top_ : bottom_))
+        if (wd.kind == kLanguageButton) { x = wd.x; y = wd.y; w = wd.w; h = wd.h; return true; }
+    return false;
+}
 bool GlueUi::changelogRectForTest(int& x, int& y, int& w, int& h) const {
     for (const Widget& wd : top_)
         if (wd.kind == kChangelogButton) { x = wd.x; y = wd.y; w = wd.w; h = wd.h; return true; }
@@ -928,7 +1006,7 @@ bool GlueUi::changelogRectForTest(int& x, int& y, int& w, int& h) const {
 
 void GlueUi::changelog(HudList& l, int w, int h) {
     panel(l, 4, 4, w-8, h-8, 255);
-    l.textCentered(w/2, 12, "Changelog", kGlueGold, true, Font::Normal);
+    l.textCentered(w/2, 12, tr("Changelog", "Изменения"), kGlueGold, true, Font::Normal);
     const int top = 32, bottom = h-36, lh = HudList::lineHeight(Font::Small)+3;
     // Use the narrower canvas for both screens so the scroll range stays identical.
     const int textWidth = std::min(kHudW,kTouchW)-48;
@@ -948,5 +1026,5 @@ void GlueUi::changelog(HudList& l, int w, int h) {
     const int thumb = std::max(12,(bottom-top)*(bottom-top)/std::max(content,bottom-top));
     const int offset = changelogMax_ ? (bottom-top-thumb)*changelogScroll_/changelogMax_ : 0;
     l.rect(w-17,top+offset,5,thumb,kGlueGold);
-    button(l,w/2-50,h-30,100,24,"Close",true,false,btnName(Btn::B));
+    button(l,w/2-50,h-30,100,24,tr("Close", "Закрыть"),true,false,btnName(Btn::B));
 }

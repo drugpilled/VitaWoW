@@ -125,6 +125,28 @@ int main() {
     s.mover.reset(17, 0, 0, 0, 30300);
     s.update(30400);
     CHECK(sent(SWING) == 0 && !s.attackWanted() && !s.inCombat(), "a refused charge never starts the attack");
+    // Charge by spell ID, not by name: a localised spells.txt (ptBR "Investida") still defers the swing,
+    // and a custom spell merely named "Charge" does not.
+    s.spellNames.add(6178, "Investida", "Grau 2");
+    s.spellNames.addCombat(6178, SpellNames::kCombatMelee);
+    s.spellNames.addRange(6178, 8, 25);
+    s.mover.reset(0, 0, 0, 0, 39900);   // 20 yd from the bear again, inside Charge's 8-25
+    out.clear();
+    s.setTarget(bear, 40000);
+    CHECK(s.castSpell(6178, 40100) && sent(CAST) == 1, "localised Charge rank 2 is sent");
+    CHECK(!s.attackWanted() && sent(SWING) == 0, "localised Charge still defers the swing (by ID)");
+    { Writer w; w.packedGuid(me); w.packedGuid(me); w.u32(6178); w.u16(0); w.u8(0); s.handle(0x132, w.b, 40200); }
+    s.mover.reset(17, 0, 0, 0, 40250);
+    s.update(40300);
+    CHECK(s.attackWanted() && sent(SWING) == 1, "the swing starts in reach after localised Charge");
+    s.stopAttack(50000);
+    s.mover.reset(17, 0, 0, 0, 50000);
+    s.spellNames.add(999001, "Charge", "");
+    s.spellNames.addCombat(999001, SpellNames::kCombatMelee);
+    s.spellNames.addRange(999001, 0, 5);
+    out.clear();
+    s.castSpell(999001, 50100);
+    CHECK(s.attackWanted() && sent(SWING) == 1, "a spell only named Charge swings at once (no name check)");
     std::printf("AUTO-ATTACK: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     return g_fail ? 1 : 0;
 }

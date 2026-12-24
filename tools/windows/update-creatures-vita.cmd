@@ -26,7 +26,7 @@ if not exist "%DATA%\terrain.MPQ" (
 if not exist "%OUT%" mkdir "%OUT%"
 echo Making the creature update (revision 23 data to revision 24) - log: "%OUT%\log_update_creatures.txt"
 w3dconv.exe --data "%DATA%" --vita --update-creatures --from-revision 23 -o "%OUT%" > "%OUT%\log_update_creatures.txt" 2>&1
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
   echo Failed - see "%OUT%\log_update_creatures.txt". Your existing packs were not touched.
   pause
   exit /b 1

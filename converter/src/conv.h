@@ -128,10 +128,12 @@ struct Options {
 
 // ------------------------------------------------------------ game language (7.14)
 // The 1.12 DBC text blocks have eight columns in this order (enUS first); ruRU fan clients replace the English column,
-// enGB is English. --locale picks the column and the Data/<locale>/ MPQ archives.
-int gameLocaleIndex();                 // 0..7 DBC column offset, 0 = English
-const std::string& gameLocaleDir();    // "enUS", "esES", ... ("" / "auto": load every locale archive)
-void setGameLocale(const std::string& code);   // "esES", "deDE", "ruRU", ...; unknown -> English with a warning
+// enGB is English. ptBR has no official 1.12 column: it reads the base column (a fan client may have replaced it)
+// and never substitutes Spanish, but the code is announced to the server and Data/ptBR is preferred.
+// --locale picks the column and the Data/<locale>/ MPQ archives.
+int gameLocaleIndex();                 // 0..7 DBC column offset, 0 = English (also ruRU / ptBR: the base column)
+const std::string& gameLocaleDir();    // "enUS", "esES", "ptBR", ... ("" / "auto": load every locale archive)
+void setGameLocale(const std::string& code);   // "esES", "deDE", "ruRU", "ptBR", ...; unknown -> English with a warning
 
 // ------------------------------------------------------------ pack writer
 class PackWriter {
@@ -498,6 +500,11 @@ bool exportEmotes(const DataDir& data, const std::string& path, bool verbose);
 bool exportSky(const DataDir& data, const std::string& path, bool verbose);   // 6.60: sky.txt (Light.dbc sky / fog colours over the day)
 // glue.txt (stage 5.29): GlueStrings.lua texts, CharStartOutfit.dbc clothes, AreaTable.dbc zone names.
 bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose);
+// globalstrings.txt: every KEY = "value" of Interface\FrameXML\GlobalStrings.lua as KEY<TAB>value (the client's
+// own UI texts in the conversion language; the game uses them only as a fallback under lang_<code>.txt).
+// Optional: no GlobalStrings.lua in the archives = no file (a stale one is removed), never a failure;
+// false only when the file is there but cannot be written.
+bool exportGlobalStrings(const DataDir& data, const std::string& path, bool verbose);
 // Transports (stage 5.21): transports.txt = "T path node map x y z flags delay" per TaxiPathNode.dbc row and
 // "M display deckZ x0 y0 x1 y1" per transport model that has a walkable deck (found by convertTransports in creatures.cpp).
 struct TransportDeck { float z = 0, x0 = 0, y0 = 0, x1 = 0, y1 = 0; float area = 0, fill = 0; bool fromMesh = false; };

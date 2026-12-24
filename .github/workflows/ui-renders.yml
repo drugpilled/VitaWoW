@@ -13,6 +13,8 @@ on:
       - 'game/tests/pad_test.cpp'
       - 'game/tests/spellbook_filter_test.cpp'
       - 'game/source/spellbook_filter.hpp'
+      - 'game/tests/keyboard_layout_test.cpp'
+      - 'game/source/keyboard_layout.hpp'
       - 'game/tests/cpu_affinity_test.cpp'
       - 'platform/include/cpu_affinity.h'
       - 'platform/src/ctru_common.cpp'
@@ -36,6 +38,8 @@ on:
       - 'game/tests/pad_test.cpp'
       - 'game/tests/spellbook_filter_test.cpp'
       - 'game/source/spellbook_filter.hpp'
+      - 'game/tests/keyboard_layout_test.cpp'
+      - 'game/source/keyboard_layout.hpp'
       - 'game/tests/cpu_affinity_test.cpp'
       - 'platform/include/cpu_affinity.h'
       - 'platform/src/ctru_common.cpp'
@@ -78,6 +82,7 @@ jobs:
           g++ -std=c++20 -O1 -w -DW3D_COMPAT $INC $P/tests/pad_test.cpp $P/source/pad.cpp $P/source/companion_keys.cpp $P/source/buttons.cpp $P/tests/stub/buttons_stub.cpp -o /tmp/vita_pad_test
           g++ -std=c++20 -O1 -w -DW3D_COMPAT $INC $P/tests/cpu_affinity_test.cpp $P/source/pad.cpp $P/source/companion_keys.cpp $P/source/buttons.cpp $P/tests/stub/buttons_stub.cpp -o /tmp/cpu_affinity_test
           g++ -std=c++20 -O1 -w -I$P/source $P/tests/spellbook_filter_test.cpp -o /tmp/spellbook_filter_test
+          g++ -std=c++20 -O1 -w -I$P/source $P/tests/keyboard_layout_test.cpp -o /tmp/keyboard_layout_test
           g++ -std=c++20 -O1 $N/tests/realm_options_test.cpp $N/offline/offline_options.cpp -o /tmp/realm_options_test
           /tmp/realm_options_test
       - name: Render
@@ -85,6 +90,7 @@ jobs:
           /tmp/vita_pad_test
           /tmp/cpu_affinity_test
           /tmp/spellbook_filter_test
+          /tmp/keyboard_layout_test
           /tmp/companion_ui_render /tmp/ui_renders
           /tmp/auction_ui_render /tmp/ui_renders
           /tmp/bank_ui_render /tmp/ui_renders

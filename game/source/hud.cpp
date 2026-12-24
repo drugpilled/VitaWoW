@@ -37,6 +37,9 @@ Gl glyphOf(const ui::FontView& f, ui::Font which, uint32_t cp) {
         {0xDA, 'U', 'U'}, {0xD9, 'U', 'U'}, {0xDB, 'U', 'U'}, {0xDC, 'U', 'U'},
         {0xF1, 'n', 'n'}, {0xD1, 'N', 'N'}, {0xE7, 'c', 'c'}, {0xC7, 'C', 'C'}, {0xDF, 's', 's'},
         {0xE6, 'a', 'a'}, {0xC6, 'A', 'A'}, {0x153, 'o', 'o'}, {0x152, 'O', 'O'}, {0xBF, '?', '?'}, {0xA1, '!', '!'},
+        // curly quotes / apostrophe and German low-high quotes when the pack's font lacks them: the ASCII sign, not '?'
+        {0x2018, '\'', '\''}, {0x2019, '\'', '\''}, {0x201A, ',', ','}, {0x201C, '"', '"'}, {0x201D, '"', '"'},
+        {0x201E, '"', '"'}, {0x2039, '<', '<'}, {0x203A, '>', '>'}, {0x178, 'Y', 'Y'},
         {0x25C0, 0x2190, '<'}, {0x25B6, 0x2192, '>'}, {0x25B2, 0x2191, '^'}, {0x25BC, 0x2193, 'v'},
         {0x2190, 0x25C0, '<'}, {0x2192, 0x25B6, '>'}, {0x2191, 0x25B2, '^'}, {0x2193, 0x25BC, 'v'}};
     for (const Alt& a : kAlt)

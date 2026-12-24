@@ -225,7 +225,9 @@ public:
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
     void useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out);   // WoWVita (companion_keys.hpp)
     bool placing() const { return place_.on; }
-    enum : int { kKbBack = 1001, kKbShift = 1002, kKbSymbols = 1003, kKbOk = 1004, kKbCancel = 1005 };   // Act::KeyboardKey args
+    // Act::KeyboardKey args: a Unicode codepoint to type, or one of these (above U+10FFFF, so no
+    // Cyrillic/accented codepoint can collide with a function key as 1001..1005 one day could).
+    enum : int { kKbBack = 0x110001, kKbShift = 0x110002, kKbSymbols = 0x110003, kKbOk = 0x110004, kKbCancel = 0x110005 };
     using TextDone = std::function<void(w3n::GameSession&, uint32_t, const std::string&)>;
     // Opens the on-screen keyboard (stage 5.46, game_ui_keyboard.cpp): 'done' runs on OK, Cancel / B drop the text.
     void askText(const Input& in, const std::string& hint, const std::string& initial, bool numbers, TextDone done, size_t maxLen = 255);
@@ -283,14 +285,17 @@ private:
     void cancelAction(w3n::GameSession& g, const Input& in);
     void teleportPick(w3n::GameSession& g, uint32_t now);   // offline test mode: the picked place of the .dbg tele list
     void openChat(w3n::GameSession& g, const Input& in, Output& out, const std::string& prefix = "", const std::string& link = "");   // 6.94: link = |Hitem:..| text put before what is typed
-    // The on-screen English keyboard (stage 5.46, game_ui_keyboard.cpp): replaces the system applet, which blocked the
-    // game for seconds. askText() opens it; 'done' runs on OK (Cancel / B drop the text). Key codes (Act::KeyboardKey
-    // arg): 32..126 a character (lower case; Shift / Caps make it upper), kKbBack .. kKbCancel the function keys.
+    // The on-screen keyboard (stage 5.46, game_ui_keyboard.cpp): replaces the system applet, which blocked the
+    // game for seconds. askText() opens it; 'done' runs on OK (Cancel / B drop the text). The layout follows the
+    // interface language (keyboard_layout.hpp: Cyrillic, accented Latin, English fallback). Key codes
+    // (Act::KeyboardKey arg): a codepoint to type (lower case; Shift / Caps make it upper), kKbBack .. kKbCancel
+    // the function keys.
     void drawKeyboard(w3n::GameSession& g, const Input& in);
     void keyboardKey(w3n::GameSession& g, const Input& in, int code);
     void closeKeyboard();
     struct Kb {
-        bool on = false, numbers = false, shift = false, caps = false, symbols = false;
+        bool on = false, numbers = false, shift = false, caps = false;
+        int page = 0;   // keyboard_layout page: 0 letters, then accents/Latin, then symbols (cycled by kKbSymbols)
         std::string text, hint;
         size_t maxLen = 255;
         TextDone done;

@@ -120,7 +120,8 @@ int main(int argc, char** argv) {
     CHECK(r.step(0, 160, 24 + 2 * 34 + 10) == GlueAction::EditPassword);   // tap the password row
     CHECK(r.step(0, 160, 140) == GlueAction::Login);
     CHECK(r.step(0, 160, 220) == GlueAction::Offline);   // bottom row, middle slot (the picker took its old place)
-    CHECK(r.step(0, 160, 180) == GlueAction::ToggleProtocol);
+    CHECK(r.step(0, 274, 145) == GlueAction::ToggleProtocol);   // beside Login now (the language picker took its slot)
+    CHECK(r.step(0, 160, 184) == GlueAction::ToggleLog);
     // The version picker above the Changelog button: placement, disabled states, selection.
     {
         Rig vp;
@@ -161,6 +162,75 @@ int main(int argc, char** argv) {
         CHECK(vp.step(0, 83, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 2);
         CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
         CHECK(vp.step(0, 160, 220) == GlueAction::None);           // Offline tap does nothing under Wrath
+    }
+    // The language picker above the version picker: placement on both screens, tap cycling through
+    // en/ru/es/de/fr/ptBR and wrapping, pad Left/Right cycling while focused, A cycling forward.
+    // (login.cpp applies each pick with ui::setLanguage and persists it; here the rig plays that
+    // part by feeding the choice back into the model, as fillModel does from ui::g_lang.)
+    {
+        Rig lp;
+        lp.dir = r.dir;
+        lp.m.screen = GlueScreen::Login;
+        lp.m.language = 0;
+        lp.settle();
+        int lx, ly, lw, lh2, vx, vy, vw, vh;
+        CHECK(lp.ui.languageRectForTest(true, lx, ly, lw, lh2) && lp.ui.versionRectForTest(1, vx, vy, vw, vh));
+        CHECK(ly + lh2 <= vy && lx == vx && lw == 100);   // directly above the version picker, same column
+        int bx, by, bw, bh;
+        CHECK(lp.ui.languageRectForTest(false, bx, by, bw, bh));
+        CHECK(bx + bw <= 90 && by == 130 && bh == 30);    // touch target flanking Login, full height
+        lp.shot("login_language_en");
+        for (int want = 1; want <= 6; ++want) {
+            CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+            CHECK(lp.ui.languageChoice == want % 6);
+            lp.m.language = lp.ui.languageChoice;          // login.cpp applies the pick at once
+            lp.step();
+            if (want == 1) lp.shot("login_language_ru");
+            if (want == 5) lp.shot("login_language_ptbr");
+        }
+        CHECK(lp.m.language == 0);                         // wrapped back to English
+        // Pad: Left from the account field reaches the picker; Right/Left cycle, A cycles forward,
+        // Down moves off it again (to the Changelog button below).
+        lp.step(LEFT);
+        CHECK(lp.step(RIGHT) == GlueAction::CycleLanguage && lp.ui.languageChoice == 1);
+        lp.m.language = 1; lp.step();
+        CHECK(lp.step(LEFT) == GlueAction::CycleLanguage && lp.ui.languageChoice == 0);
+        lp.m.language = 0; lp.step();
+        CHECK(lp.step(A) == GlueAction::CycleLanguage && lp.ui.languageChoice == 1);
+        lp.m.language = 1; lp.step();
+        lp.step(DOWN);
+        CHECK(lp.step(A) != GlueAction::CycleLanguage && lp.ui.changelogOpenForTest());
+        CHECK(lp.step(B) == GlueAction::None && !lp.ui.changelogOpenForTest());
+        // The real installed list (main.cpp, from base + lang/<locale>/): what cycles, and the
+        // pick carries both the UI index and the locale code. esMX data rides the Spanish UI;
+        // the current selection is found by code, not by the shared UI index. A language with
+        // no converted data (deDE here) still cycles, shown marked UI-only.
+        std::vector<GlueLanguageOption> installed = {
+            {0, "enUS", "English", true}, {2, "esMX", "Español (MX)", true},
+            {3, "deDE", "Deutsch", false}, {5, "ptBR", "Português", true}};
+        lp.m.languages = &installed;
+        lp.m.language = 0;
+        lp.m.languageCode = "enUS";
+        lp.step();
+        CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+        CHECK(lp.ui.languageChoice == 2 && lp.ui.languageChoiceCode == "esMX");
+        lp.m.language = lp.ui.languageChoice;
+        lp.m.languageCode = lp.ui.languageChoiceCode;
+        lp.step();
+        CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+        CHECK(lp.ui.languageChoice == 3 && lp.ui.languageChoiceCode == "deDE");   // UI-only, marked
+        lp.m.language = lp.ui.languageChoice;
+        lp.m.languageCode = lp.ui.languageChoiceCode;
+        lp.step();
+        lp.shot("login_language_ui_only");
+        CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+        CHECK(lp.ui.languageChoice == 5 && lp.ui.languageChoiceCode == "ptBR");
+        lp.m.language = lp.ui.languageChoice;
+        lp.m.languageCode = lp.ui.languageChoiceCode;
+        lp.step();
+        CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+        CHECK(lp.ui.languageChoice == 0 && lp.ui.languageChoiceCode == "enUS");   // wraps the list
+        lp.shot("login_language_installed");
     }
     // Changelog: modal input, scroll bounds, scrollbar and reopening.
     {

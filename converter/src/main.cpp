@@ -12,7 +12,7 @@
 using namespace w3d;
 
 // 7.16: --list-locales order (the same labels the GUI shows).
-static const char* const kLocaleOrder[] = {"enUS", "enGB", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU"};
+static const char* const kLocaleOrder[] = {"enUS", "enGB", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU", "ptBR"};
 
 static void usage() {
     std::puts(
@@ -30,7 +30,8 @@ static void usage() {
         "                        --all without -o writes into a folder named after it (classic/ or wrath/),\n"
         "                        ready to drop into ux0:data/wowvita/ as-is. An explicit -o is used as given.\n"
         "  --locale CODE         game language of the DBC texts and the Data/<CODE>/ archives (default enUS):\n"
-        "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS)\n"
+        "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS),\n"
+        "                        ptBR (no 1.12 DBC column: base column + Data/ptBR, announced to the server)\n"
         "  --tiles X0 Y0 X1 Y1   convert a rectangle of tiles into one pack (streaming test)\n"
         "  --grid 9|5|3          terrain vertices per chunk edge (default 9)\n"
         "  --terrain-tex N       max terrain texture size (default 256; 3DS 64)\n"
@@ -351,6 +352,12 @@ int main(int argc, char** argv) {
         for (const char* code : kLocaleOrder)
             if (!o.dataDir.empty() && std::filesystem::is_directory(std::filesystem::path(o.dataDir) / code, ec))
                 found.push_back(code);
+        // A ptBR fan client replaces the base column, which availableLocales can only call
+        // enUS (Portuguese has no distinguishing script): with a Data/ptBR folder and no
+        // Data/enUS, the base column is Portuguese, not English.
+        auto has = [&](const char* c) { return std::find(found.begin(), found.end(), c) != found.end(); };
+        if (has("ptBR") && !std::filesystem::is_directory(std::filesystem::path(o.dataDir) / "enUS", ec))
+            found.erase(std::remove(found.begin(), found.end(), "enUS"), found.end());
         for (const char* code : kLocaleOrder)
             if (std::find(found.begin(), found.end(), code) != found.end()) std::puts(code);
         if (found.empty() && !o.dataDir.empty()) std::puts("enUS");
@@ -421,6 +428,9 @@ int main(int argc, char** argv) {
     }
     if (uiMode) {   // UI stage 7: the interface pack (and the text files beside it)
         if (o.synthetic) { std::fputs("--ui needs --data\n", stderr); return 1; }
+        // The output folder may not exist yet ("Update language only" writes into a new
+        // lang/<locale>/); create it instead of failing every write inside it.
+        if (!textDir().empty()) { std::error_code ec; std::filesystem::create_directories(textDir(), ec); }
         uo.out = o.out == "test.w3dp" ? std::string(uo.mapsOnly ? "ui_maps.w3dp" : "ui.w3dp") : o.out;
         uo.gameVersion = o.gameVersion;
         o.out = uo.out;
@@ -445,6 +455,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::printf("done in %.0f s\n", secs);
@@ -452,6 +463,7 @@ int main(int argc, char** argv) {
     }
     if (textsOnly) {   // stage 5.12: the text files of the 3DS client without converting anything else
         if (o.synthetic) { std::fputs("--texts-only needs --data\n", stderr); return 1; }
+        if (!textDir().empty()) { std::error_code ec; std::filesystem::create_directories(textDir(), ec); }   // as --ui above
         bool spells = exportSpellNames(data, textDir() + "spells.txt", o.verbose);
         exportEnchants(data, textDir() + "spells.txt", o.verbose);
         exportRandProps(data, textDir() + "spells.txt", o.verbose);
@@ -467,6 +479,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
         if (!spells || !facts) std::fprintf(stderr, "--texts-only: some text files failed to write; do not copy this set\n");
         return spells && facts ? 0 : 4;
@@ -561,6 +574,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
     }
     if ((o.creatures || o.transports) && !o.synthetic) exportTransports(data, textDir() + "transports.txt", o.verbose);
     progress(true, "writing %s ...", o.out.c_str());

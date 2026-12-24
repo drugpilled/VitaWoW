@@ -399,6 +399,10 @@ void start(w3vita::Preset pr) {
     else if (pr == w3vita::Preset::Language && !w3vita::hasBaseConversion(out, fileExists)) bad = TS("No conversion in the output folder yet: run \"Whole game\" first, then add a language to it.");
     else if (GetFileAttributesW((g_exeDir + L"w3dconv.exe").c_str()) == INVALID_FILE_ATTRIBUTES) bad = TS("w3dconv.exe is not next to this program.");
     if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(), MB_ICONWARNING); return; }
+    if (pr == w3vita::Preset::Texts &&
+        MessageBoxW(g_wnd, TF("Update texts re-makes your text files in %1. It must match the language your game was converted in, or your texts change language. Start?", {w3vita::languages()[(size_t)g_lang].label}).c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(),
+                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
     if (pr == w3vita::Preset::All &&
         MessageBoxW(g_wnd, T("This converts the whole game: it takes a while and about 5 GB of disk space. Start?").c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(),
                     MB_YESNO | MB_ICONQUESTION) != IDYES)

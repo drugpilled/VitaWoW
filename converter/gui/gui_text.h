@@ -190,6 +190,11 @@ inline const std::vector<TextRow>& textRows() {
         {"Text files", "Textdateien", "Fichiers de texte", "Archivos de texto", "Текстовые файлы"},
         {"Grass and animated skies", "Gras und animierte Himmel", "Herbe et ciels animés", "Hierba y cielos animados", "Трава и анимированное небо"},
         {"Map pictures", "Kartenbilder", "Images de carte", "Imágenes de mapa", "Изображения карт"},
+        {"Update texts re-makes your text files in %1. It must match the language your game was converted in, or your texts change language. Start?",
+         "Texte aktualisieren erstellt Ihre Textdateien neu in %1. Das muss die Sprache sein, in der Ihr Spiel konvertiert wurde, sonst wechseln Ihre Texte die Sprache. Starten?",
+         "Mettre à jour les textes refait vos fichiers de texte en %1. Ce doit être la langue de votre conversion, sinon vos textes changent de langue. Commencer ?",
+         "Actualizar textos rehace tus archivos de texto en %1. Debe ser el idioma en que convertiste el juego, o tus textos cambiarán de idioma. ¿Empezar?",
+         "Обновление текстов пересоздаёт текстовые файлы на языке %1. Он должен совпадать с языком конвертации игры, иначе тексты сменят язык. Начать?"},
         // parts of titles that carry a pack name
         {"Horizon meshes of ", "Horizont-Meshes von ", "Maillages d'horizon de ", "Mallas del horizonte de ", "Сетки горизонта: "},
         {"Visibility (PVS) of the capitals in ", "Sichtbarkeit (PVS) der Hauptstädte in ", "Visibilité (PVS) des capitales dans ", "Visibilidad (PVS) de las capitales en ",

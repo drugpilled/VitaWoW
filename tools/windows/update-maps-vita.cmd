@@ -9,10 +9,13 @@ if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
 set "LANG=%~2"
-if "%LANG%"=="" echo.
-if "%LANG%"=="" echo WARNING: the map pictures are re-made in the language you pick here, so it must match
-if "%LANG%"=="" echo the language your game was converted in.
-if "%LANG%"=="" set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
+if defined LANG set "LANG=%LANG:"=%"
+if defined LANG set "LANG=%LANG: =%"
+if defined LANG set "LANG=%LANG:-=%"
+if not defined LANG echo.
+if not defined LANG echo WARNING: the map pictures are re-made in the language you pick here, so it must match
+if not defined LANG echo the language your game was converted in.
+if not defined LANG set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
 if defined LANG set "LANG=%LANG:"=%"
 if defined LANG set "LANG=%LANG: =%"
 if defined LANG set "LANG=%LANG:-=%"
@@ -56,7 +59,7 @@ if not exist "%DATA%\terrain.MPQ" (
 )
 if not exist "%OUT%" mkdir "%OUT%"
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --ui --ui-maps-only -o "%OUT%\ui_maps.w3dp" > "%OUT%\log_maps.txt" 2>&1
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
   echo Failed - see "%OUT%\log_maps.txt".
   pause
   exit /b 1

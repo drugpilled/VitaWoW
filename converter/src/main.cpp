@@ -352,6 +352,12 @@ int main(int argc, char** argv) {
         for (const char* code : kLocaleOrder)
             if (!o.dataDir.empty() && std::filesystem::is_directory(std::filesystem::path(o.dataDir) / code, ec))
                 found.push_back(code);
+        // A ptBR fan client replaces the base column, which availableLocales can only call
+        // enUS (Portuguese has no distinguishing script): with a Data/ptBR folder and no
+        // Data/enUS, the base column is Portuguese, not English.
+        auto has = [&](const char* c) { return std::find(found.begin(), found.end(), c) != found.end(); };
+        if (has("ptBR") && !std::filesystem::is_directory(std::filesystem::path(o.dataDir) / "enUS", ec))
+            found.erase(std::remove(found.begin(), found.end(), "enUS"), found.end());
         for (const char* code : kLocaleOrder)
             if (std::find(found.begin(), found.end(), code) != found.end()) std::puts(code);
         if (found.empty() && !o.dataDir.empty()) std::puts("enUS");

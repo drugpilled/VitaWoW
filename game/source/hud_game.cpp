@@ -1115,7 +1115,12 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             l.outline(kZoomX + k * 17, kZoomY, 14, 14, hudRgba(200, 170, 60, 220));
             l.textCentered(kZoomX + k * 17 + 7, kZoomY + 2, k ? "-" : "+", kGold, false);
         }
+        const std::vector<w3n::GameSession::TempEnchantView> te = g.tempEnchants(now);
         std::vector<w3n::AuraView> av = g.auras(*me, now);
+        // WoWVita (#193): an imbue's hidden "(Passive)" aura is the purple tile below, not a second buff tile.
+        av.erase(std::remove_if(av.begin(), av.end(),
+                                [&](const w3n::AuraView& a) { return g.weaponEnchantAura(a.spell, te); }),
+                 av.end());
         trackerBuffs=std::min<size_t>(av.size(),8);
         std::stable_sort(av.begin(), av.end(), [](const w3n::AuraView& a, const w3n::AuraView& b) { return a.debuff > b.debuff; });
         for (size_t i = 0; i < av.size() && i < 8; ++i) {
@@ -1142,7 +1147,6 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         // column between the aura tiles and the minimap, drawn exactly like the aura tiles above - same 12 px
         // see-through icon with the solid part draining as the time runs out (the hourglass), no text. Purple
         // border so they read apart from buffs.
-        const std::vector<w3n::GameSession::TempEnchantView> te = g.tempEnchants(now);
         trackerBuffs = std::max(trackerBuffs, std::min<size_t>(te.size(), 3) * 2);
         for (size_t i = 0; i < te.size() && i < 3; ++i) {
             const int x = kHudW - (in.minimap ? 87 : 26), y = 4 + (int)i * 22;

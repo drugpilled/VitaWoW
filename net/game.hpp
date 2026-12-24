@@ -828,6 +828,24 @@ public:
         std::string name;
     };
     std::vector<TempEnchantView> tempEnchants(uint32_t nowMs) const;
+    // WoWVita (#193): everything on us the Combat / Buffs windows list - temporary weapon enchantments first
+    // (every rank and family: imbues, poisons, stones, oils, lures), then our auras. A weapon enchantment is
+    // not an aura, so listing auras alone hid it whenever the server sent no aura for it (Rockbiter rank 2);
+    // rank 1 only showed because its hidden "(Passive)" aura leaked into the aura slots. That passive
+    // counterpart is the same enchantment, so it is not listed twice.
+    struct EffectView {
+        bool weaponEnchant = false;
+        uint32_t spell = 0;        // aura spell, or the applying spell for a weapon enchantment's icon (0 = unknown)
+        std::string name;
+        uint32_t leftMs = 0;       // 0 = unknown / permanent
+        bool debuff = false, cancelable = false;
+        uint8_t stacks = 1, equipSlot = 0;   // equipSlot: weapon enchantments only (15/16/17)
+        uint32_t charges = 0;      // weapon enchantments only (poisons)
+    };
+    std::vector<EffectView> selfEffects(uint32_t nowMs) const;
+    // True when this aura is just a worn weapon enchantment's hidden passive counterpart (or the applying
+    // spell itself sent as an aura): displays that already show the enchantment skip it.
+    bool weaponEnchantAura(uint32_t spell, const std::vector<TempEnchantView>& enchants) const;
     uint32_t money() const;                            // PLAYER_FIELD_COINAGE (copper)
     uint32_t freeBagSlots() const;
     void useItem(const InvItem& it, uint32_t nowMs, const WorldObject* forced = nullptr);   // forced: the object a quest item goes on (6.75)   // CMSG_USE_ITEM on self, or on the selected unit / object when its spell needs a target

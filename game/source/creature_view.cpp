@@ -27,19 +27,44 @@ const W3dAnimSeq* seqAt(const uint8_t* blob, int s) {
     return s >= 0 && (uint32_t)s < h->seqCount ? (const W3dAnimSeq*)(blob + h->offSeqs) + s : nullptr;
 }
 
-float moveRate(const uint8_t* blob, int s, float speed) {
+// Playback rate fitted to the ground speed, as the real 1.12 client does it
+// (traced): rate = speed / (moveSpeed * |scale|), and a divisor of zero or
+// less plays at 1x. The speed-fitted set is the gait plus JumpStart / Jump /
+// JumpEnd / JumpLandRun (37/38/39/187); Fall (40) and Mount (91) are never
+// fitted and never come through here. A variation sequence's moveSpeed is
+// its frequency share (the chance it is picked), not an authored speed, so
+// a variant is fitted by its primary sequence's moveSpeed - fitting by the
+// share (e.g. 0.25) pinned every variant landing at the clamp.
+// Deviations kept, labelled: the rate is clamped to [0.3, 3] (the real
+// client does not clamp; the clamp only bites at speeds far from authored),
+// and a near-zero ground speed plays at 1x instead of freezing (a standing
+// jump's JumpStart, a direction-held landing at a standstill). scale is the
+// object scale; the display scale is not in CreatureSeen, so a model scaled
+// only by its display is fitted as if unscaled.
+float moveRate(const uint8_t* blob, int s, float speed, float scale = 1.0f) {
     const W3dAnimSeq* sq = seqAt(blob, s);
-    if (!sq || sq->moveSpeed <= 0.1f) return 1.0f;
-    float r = speed / sq->moveSpeed;
+    if (!sq || speed <= 0.1f) return 1.0f;
+    float authored = sq->moveSpeed;
+    if (sq->animId & W3D_ANIM_VARIANT) {
+        const W3dAnimSeq* primary = seqAt(blob, w3d_find_seq(blob, (uint16_t)(sq->animId & ~W3D_ANIM_VARIANT)));
+        authored = primary ? primary->moveSpeed : 0.0f;
+    }
+    const float divisor = authored * (scale < 0 ? -scale : scale);
+    if (!(divisor > 0.0f)) return 1.0f;
+    const float r = speed / divisor;
     return r < 0.3f ? 0.3f : r > 3.0f ? 3.0f : r;
 }
 
 constexpr uint32_t kBackward = 0x2, kStrafeLeft = 0x4, kStrafeRight = 0x8, kForward = 0x1;
 constexpr uint32_t kTurnLeft = 0x10, kTurnRight = 0x20, kWalkMode = 0x100;
 constexpr uint32_t kJumping = 0x2000, kFallingFar = 0x4000;
-// The flags a landing is picked under (#189): direction, turning, walk mode. A unit moving
-// with no direction bits (an NPC on a path) counts as running forward, so starting or
-// stopping also changes the snapshot and re-picks, as a flag change does in the real client.
+// The flags a landing is picked under (#189): direction, turning, walk mode. The real
+// client's pick is purely flag-based: no direction held plays JumpEnd even if the unit is
+// moving, forward held plays JumpLandRun even at a standstill. Deviation kept, labelled:
+// a unit moving with no direction bits counts as running forward here, because an NPC on a
+// server path carries no direction bits - flag-pure, every path landing would play the
+// stopped JumpEnd while it runs on. The synthetic forward also makes starting or stopping
+// change the snapshot and re-pick, as a flag change does in the real client.
 constexpr uint32_t kLandFlagMask = kForward | kBackward | kStrafeLeft | kStrafeRight | kTurnLeft | kTurnRight | kWalkMode;
 uint32_t landFlags(const CreatureSeen& c) {
     uint32_t f = c.moveFlags & kLandFlagMask;
@@ -214,7 +239,7 @@ int moveSeq(const uint8_t* blob, const CreatureSeen& c, float* rate) {
         }
     }
     if (s < 0) s = c.speed < 4.5f ? findSeq(blob, {W3D_ANIM_WALK, W3D_ANIM_RUN}) : findSeq(blob, {W3D_ANIM_RUN, W3D_ANIM_WALK});
-    *rate = moveRate(blob, s, c.speed);
+    *rate = moveRate(blob, s, c.speed, c.scale);
     return s;
 }
 
@@ -381,21 +406,35 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             lastCasting_ = c.casting;
         }
         // issue #50: each of the jump's animations plays one of its variations, by the chance it has (a night elf's somersault)
-        // #189: track how this airborne stretch began. The mover sets FallingFar the moment a jump
-        // starts descending (for fall damage), so the flag alone cannot tell a jump's descent from a
-        // far fall - switching to Fall at the apex hard-cut the mount's pose and the seat (and rider
-        // with it) popped to Fall's seat offset, reading as the character reappearing further back.
+        // How this airborne stretch began decides the whole chain (real 1.12, traced): a jump
+        // launch (the Jumping flag at take-off) plays JumpStart then Jump, even at a run -
+        // JumpStart is armed by the jump event, not by standing still. A step-off (FallingFar
+        // only) plays neither: the previous gait holds briefly, then Fall latches (the state
+        // pick below). The mover sets FallingFar the moment a jump starts descending (for fall
+        // damage), so that flag alone cannot tell a jump's descent from a far fall - switching
+        // to Fall at the apex hard-cut the mount's pose and the seat (and rider with it) popped
+        // to Fall's seat offset, reading as the character reappearing further back (#189).
         if (airborne && !wasAirborne_) {
             airborneStartMs_ = nowMs;
-            jumpStarted_ = (c.moveFlags & kJumping) != 0 && !(c.moveFlags & kFallingFar);
+            jumpStarted_ = (c.moveFlags & kJumping) != 0;
+            launchZ_ = haveGroundZ_ ? groundZ_ : c.pos[2];
+            fallLatched_ = false;
+            // Re-jumping (or stepping off) during a landing enters the air chain at once:
+            // the landing one-shot never plays on over the airborne unit.
+            if (oneIsLand_) { oneSeq_ = -1; oneIsLand_ = false; }
         }
         if (airborne && !wasAirborne_ && !riding && !c.flying) {
-            // #189 parity (WoWee/benilla): a moving jump goes straight to the Jump loop; JumpStart
-            // is the standing take-off. Playing it at run speed hard-cut the seat offset twice.
-            int s = moving ? -1 : w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
-            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+            if (jumpStarted_) {
+                const int s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_START}), roll());
+                if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs, 0, moveRate(blob, s, c.speed, c.scale));
+            }
             jumpLoop_ = w3d_pick_variant(blob, w3d_find_seq(blob, W3D_ANIM_JUMP), roll());
         } else if (!airborne && wasAirborne_ && !riding && !c.swimming && !c.flying) {
+            // A short hop can touch down inside JumpStart: it ends here, not on the ground.
+            if (oneSeq_ >= 0) {
+                const W3dAnimSeq* os = seqAt(blob, oneSeq_);
+                if (os && (os->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP_START) oneSeq_ = -1;
+            }
             // #189 round 2, the real client's landing table (traced): touchdown with no
             // direction held plays JumpEnd; landing backwards or in walk mode plays no
             // landing at all, the gait just resumes; landing at a run (forward or
@@ -407,15 +446,20 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             // change re-picks at once (the snapshot cancel below), so a landing never
             // plays on over a stop, a turn or a direction change.
             jumpStarted_ = false;
+            fallLatched_ = false;
             const uint32_t dir = c.moveFlags & (kForward | kBackward | kStrafeLeft | kStrafeRight);
             const bool backwards = (dir & kBackward) && !(dir & kForward);
             int s = -1;
             float rate = 1.0f;
+            // Flag-pure, the real client plays JumpEnd whenever no direction is held, moving
+            // or not; the !moving here is the labelled NPC-path deviation (see landFlags).
+            // Direction held at a standstill plays JumpLandRun, as in the real client.
             if (!dir && !moving) {
                 s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_END}), roll());
+                if (s >= 0) rate = moveRate(blob, s, c.speed, c.scale);
             } else if (!backwards && !(c.moveFlags & kWalkMode)) {
                 s = w3d_pick_variant(blob, findSeq(blob, {W3D_ANIM_JUMP_LAND_RUN}), roll());
-                if (s >= 0) rate = moveRate(blob, s, c.speed);
+                if (s >= 0) rate = moveRate(blob, s, c.speed, c.scale);
             }
             if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs, 0, rate, true, landFlags(c));
         }
@@ -481,6 +525,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     lastHit_ = c.hitMs;
     lastEmote_ = c.emoteMs;
     wasAirborne_ = airborne;
+    if (!airborne) { groundZ_ = c.pos[2]; haveGroundZ_ = true; }
     // A landing ends the moment the movement flags it was picked under change (stop,
     // start, turn, direction, walk mode): the real client re-picks then, it does not
     // let the landing play out over the new gait.
@@ -535,14 +580,32 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         a.loop = false;
         a.rate = oneRate_;   // a running landing plays fitted to the ground speed
     } else if (airborne) {
-        // #189: a jump's descent (FallingFar set at the apex, airborne briefly, JumpStart played)
-        // stays in the Jump loop; Fall is for a genuinely far fall.
-        const bool farFall = (c.moveFlags & kFallingFar) &&
-                             !(jumpStarted_ && nowMs - airborneStartMs_ < 1500);
-        s = farFall ? findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP}) : findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
-        if (!farFall && jumpLoop_ >= 0 && (uint32_t)jumpLoop_ < w3d_creature(blob)->seqCount) {   // (the take-off's pick)
-            const W3dAnimSeq* js = seqAt(blob, jumpLoop_);
-            if (js && (js->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) s = jumpLoop_;
+        // When Fall takes over (real 1.12, traced): after a jump launch, once the unit has
+        // dropped 0.111 yd below its launch height (pos[2] is the true height while airborne:
+        // the grounding snap skips jumping/falling units) - so a normal jump stays in Jump
+        // almost to touchdown and only a jump off a drop becomes a fall. After a step-off,
+        // the gait holds for about 500 ms first, then Fall. Labelled approximation: a jump
+        // still airborne after 3 s latches Fall anyway, in case the height never updates
+        // (a stale extrapolated position would otherwise clamp Jump's last pose forever).
+        if (!fallLatched_) {
+            if (jumpStarted_)
+                fallLatched_ = ((c.moveFlags & kFallingFar) && c.pos[2] < launchZ_ - 0.111f) ||
+                               nowMs - airborneStartMs_ >= 3000;
+            else
+                fallLatched_ = nowMs - airborneStartMs_ >= 500;
+        }
+        if (fallLatched_) {
+            s = findSeq(blob, {W3D_ANIM_FALL, W3D_ANIM_JUMP});   // Fall is never speed-fitted: rate stays 1
+        } else if (jumpStarted_) {
+            s = findSeq(blob, {W3D_ANIM_JUMP, W3D_ANIM_FALL});
+            if (jumpLoop_ >= 0 && (uint32_t)jumpLoop_ < w3d_creature(blob)->seqCount) {   // (the take-off's pick)
+                const W3dAnimSeq* js = seqAt(blob, jumpLoop_);
+                if (js && (js->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) s = jumpLoop_;
+            }
+            if (const W3dAnimSeq* js = seqAt(blob, s))   // Jump is speed-fitted; a Fall fallback is not
+                if ((js->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_JUMP) a.rate = moveRate(blob, s, c.speed, c.scale);
+        } else {
+            s = moving ? moveSeq(blob, c, &a.rate) : idleSeq(blob, c);   // step-off: the gait holds until Fall latches
         }
         if (s < 0) s = moving ? moveSeq(blob, c, &a.rate) : idleSeq(blob, c);
         // #189: Jump is an arc, not a loop - clamp at its end mid-air instead of repeating its

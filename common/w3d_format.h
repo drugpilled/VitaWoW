@@ -708,7 +708,7 @@ typedef struct {
     uint32_t offPalettes, offBones, offSeqs, offKeys;
     int16_t  seatBone;            // mounts: the rider's seat (attachment 0/5/6/7/8), -1 = none
     uint16_t farPalette;          // 7.0: the palette (index + 1) every piece uses at LOD 2 (its own vertex copies there); 0 = none
-    float    seat[3];             // offset from that bone's pivot, model space (bind pose)
+    float    seat[3];             // the attachment's absolute bind-pose position, model space (not an offset from the bone's pivot; the seat bone's matrix is applied to it as-is)
     uint32_t attachCount;         // v5: attachment points worn items hang on (W3dAttach)
     uint32_t offAttach;
     uint32_t lodCount, offLods;   // stage 6.12: W3dSubLod[submeshCount] (absent in older blobs: offTex < sizeof)

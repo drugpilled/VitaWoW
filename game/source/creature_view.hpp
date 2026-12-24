@@ -132,8 +132,12 @@ private:
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)
     uint32_t lastSwing_ = 0, lastHit_ = 0, lastEmote_ = 0, lastCastGo_ = 0;
     int jumpLoop_ = -1;            // issue #50: the variation of the air loop picked at the take-off (-1: the first)
-    uint32_t airborneStartMs_ = 0; // #189: when this airborne stretch began (a jump's descent is not a far fall)
-    bool jumpStarted_ = false;     // #189: this airborne stretch began as a jump (JumpStart played)
+    uint32_t airborneStartMs_ = 0; // when this airborne stretch began (the step-off Fall latch counts from here)
+    bool jumpStarted_ = false;     // this airborne stretch began as a jump (Jumping flag at take-off), not a step-off (FallingFar only)
+    float launchZ_ = 0;            // height the jump launched from (last grounded height): Fall latches below it
+    float groundZ_ = 0;            // last grounded height seen (the first airborne frame is already risen)
+    bool haveGroundZ_ = false;
+    bool fallLatched_ = false;     // Fall has taken over from Jump / the held gait for this airborne stretch
     uint32_t rng_ = 0x2545F491u;   // (the variations' dice)
 public:
     float roll();                  // 0..1 (xorshift); seedRoll for tests

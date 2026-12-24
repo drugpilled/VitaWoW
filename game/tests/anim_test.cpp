@@ -315,14 +315,18 @@ static void stateMachine() {
     c.looting = true;
     CHECK(k.id(c) == W3D_ANIM_KNEEL_LOOP, "looting: the kneeling pose, not the repeated one-shot bend");
     c.looting = false;
-    // jumping
+    // jumping: JumpStart, then Jump; Fall latches only once the unit drops
+    // below its launch height, not on a timer (real 1.12)
     c.moveFlags = 0x2000;
     CHECK(k.id(c) == W3D_ANIM_JUMP_START, "jump start");
     CHECK(k.id(c, 1100) == W3D_ANIM_JUMP, "in the air");
     c.moveFlags = 0x4000;
     CHECK(k.id(c) == W3D_ANIM_JUMP, "descent of a jump stays Jump (#189)");
-    CHECK(k.id(c, 1100) == W3D_ANIM_FALL, "still airborne long after take-off: falling far");
+    CHECK(k.id(c, 1100) == W3D_ANIM_JUMP, "still at launch height long after take-off: still Jump");
+    c.pos[2] = -1.0f;   // dropped below the launch height: now it is a fall
+    CHECK(k.id(c) == W3D_ANIM_FALL, "dropped below launch height: Fall");
     c.moveFlags = 0;
+    c.pos[2] = 0;
     CHECK(k.id(c) == W3D_ANIM_JUMP_END, "landing");
     CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "landed");
     // stun, riding, death
@@ -415,15 +419,16 @@ static void stateMachine() {
             u.moveFlags = dir;                     // touchdown
             return air;
         };
-        {   // forward at mount speed: JumpLandRun at twice its authored rate, then Run
+        {   // forward at mount speed: JumpStart then Jump (a real jump plays both, moving
+            // or not), landing JumpLandRun at twice its authored rate, then Run
             Clock j{UnitAnimator(), pl.data()};
             CreatureSeen u;
             u.speed = 14; u.moveFlags = 0x1;
             CHECK(j.id(u) == W3D_ANIM_RUN, "#189 mounted run");
             u.moveFlags = 0x1 | 0x2000;
-            CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 moving jump goes straight to Jump (no JumpStart)");
+            CHECK(j.id(u) == W3D_ANIM_JUMP_START, "moving jump still plays JumpStart first (real 1.12)");
             u.moveFlags = 0x1 | 0x2000 | 0x4000;
-            CHECK(j.id(u) == W3D_ANIM_JUMP, "#189 descent stays Jump, not Fall");
+            CHECK(j.id(u, 1100) == W3D_ANIM_JUMP, "#189 descent stays Jump, not Fall");
             u.moveFlags = 0x1;
             AnimChoice land = j.step(u);
             CHECK(idOf(pl.data(), land.seq) == W3D_ANIM_JUMP_LAND_RUN, "#189 forward landing plays JumpLandRun, not JumpEnd");
@@ -1019,10 +1024,196 @@ static void jumpVariants() {
     CHECK(other == 0, "a model with one jump always plays it (%d other)", other);
 }
 
+// Real-1.12 jump chain parity: a jump launch plays JumpStart -> Jump even
+// moving, a step-off plays neither (the gait holds ~500 ms, then Fall), Fall
+// after a jump latches on dropping below the launch height, re-jumping
+// during a landing enters JumpStart at once, and the speed-fitted rates
+// (37/38/39/187) use the primary sequence's moveSpeed for a variant - its
+// own moveSpeed is only its frequency share.
+static void jumpParity() {
+    auto setSpeed = [](std::vector<uint8_t>& m, uint16_t id, float v) {
+        W3dAnimSeq* sq = (W3dAnimSeq*)(m.data() + w3d_creature(m.data())->offSeqs);
+        for (uint32_t i = 0; i < w3d_creature(m.data())->seqCount; ++i)
+            if (sq[i].animId == id) sq[i].moveSpeed = v;
+    };
+    std::vector<uint8_t> pl = makeModel({W3D_ANIM_STAND, W3D_ANIM_WALK, W3D_ANIM_RUN, W3D_ANIM_JUMP_START,
+                                         W3D_ANIM_JUMP, W3D_ANIM_JUMP_END, W3D_ANIM_FALL, W3D_ANIM_JUMP_LAND_RUN,
+                                         W3D_ANIM_MOUNT});
+    setSpeed(pl, W3D_ANIM_JUMP_LAND_RUN, 7.0f);
+
+    {   // unmounted moving jump: 37 -> 38, Fall only below launch height, 187 landing
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 7; u.moveFlags = 0x1; u.pos[2] = 10;
+        CHECK(j.id(u) == W3D_ANIM_RUN, "parity: running");
+        u.moveFlags = 0x1 | 0x2000; u.pos[2] = 10.5f;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_START, "parity: moving jump plays JumpStart");
+        CHECK(j.id(u, 400) == W3D_ANIM_JUMP_START, "parity: JumpStart plays out");
+        u.moveFlags = 0x1 | 0x2000 | 0x4000; u.pos[2] = 10.2f;   // descending, still above launch
+        CHECK(j.id(u, 700) == W3D_ANIM_JUMP, "parity: then Jump, descent above launch height");
+        u.pos[2] = 9.95f;   // below launch, but by less than 0.111 yd
+        CHECK(j.id(u) == W3D_ANIM_JUMP, "parity: a hair below launch height is still Jump");
+        u.pos[2] = 9.8f;    // dropped past the latch
+        AnimChoice fall = j.step(u);
+        CHECK(idOf(pl.data(), fall.seq) == W3D_ANIM_FALL && fall.rate == 1.0f,
+              "parity: dropped below launch: Fall, never speed-fitted (rate %.2f)", fall.rate);
+        u.moveFlags = 0x1; u.pos[2] = 9.8f;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "parity: forward touchdown lands in JumpLandRun");
+    }
+    {   // mounted trace: the mount plays the same chain (no JumpLandRun in a creature
+        // blob, so it lands into its gait); the rider sits in Mount throughout, unfitted
+        std::vector<uint8_t> mount = makeModel({W3D_ANIM_STAND, W3D_ANIM_RUN, W3D_ANIM_JUMP_START,
+                                                W3D_ANIM_JUMP, W3D_ANIM_JUMP_END, W3D_ANIM_FALL});
+        Clock m{UnitAnimator(), mount.data()}, r{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 14; u.moveFlags = 0x1; u.mountDisplay = 123;
+        CHECK(m.id(mountSeen(u)) == W3D_ANIM_RUN, "parity mounted: mount runs");
+        AnimChoice rider = r.step(u, 50, true);
+        CHECK(idOf(pl.data(), rider.seq) == W3D_ANIM_MOUNT && rider.rate == 1.0f,
+              "parity mounted: rider in Mount, never speed-fitted");
+        u.moveFlags = 0x1 | 0x2000;
+        CHECK(m.id(mountSeen(u)) == W3D_ANIM_JUMP_START, "parity mounted: mount plays JumpStart at a gallop");
+        CHECK(r.id(u, 50, true) == W3D_ANIM_MOUNT, "parity mounted: rider still seated at take-off");
+        u.moveFlags = 0x1 | 0x2000 | 0x4000;
+        CHECK(m.id(mountSeen(u), 1100) == W3D_ANIM_JUMP, "parity mounted: mount in Jump on the descent");
+        u.moveFlags = 0x1;
+        CHECK(m.id(mountSeen(u)) == W3D_ANIM_RUN, "parity mounted: mount lands straight into its gait");
+        CHECK(r.id(u, 50, true) == W3D_ANIM_MOUNT, "parity mounted: rider still seated at touchdown");
+    }
+    {   // step-off at a run: no JumpStart/Jump, the gait holds, then Fall latches
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 7; u.moveFlags = 0x1;
+        CHECK(j.id(u) == W3D_ANIM_RUN, "parity step-off: running");
+        u.moveFlags = 0x1 | 0x4000;   // off the edge: FallingFar only, no Jumping
+        CHECK(j.id(u) == W3D_ANIM_RUN, "parity step-off: gait holds, no JumpStart");
+        CHECK(j.id(u, 400) == W3D_ANIM_RUN, "parity step-off: gait still holding before the latch");
+        CHECK(j.id(u, 150) == W3D_ANIM_FALL, "parity step-off: Fall latches at about 500 ms");
+        u.moveFlags = 0x1;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "parity step-off: forward touchdown still lands running");
+    }
+    {   // step-off from a standstill: Stand holds, then Fall; no-direction touchdown is JumpEnd
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        CHECK(j.id(u) == W3D_ANIM_STAND, "parity step-off still: standing");
+        u.moveFlags = 0x4000;
+        CHECK(j.id(u) == W3D_ANIM_STAND, "parity step-off still: Stand holds, no JumpStart");
+        CHECK(j.id(u, 600) == W3D_ANIM_FALL, "parity step-off still: Fall after the hold");
+        u.moveFlags = 0;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_END, "parity step-off still: JumpEnd touchdown");
+    }
+    {   // re-jump during a landing: JumpStart at once, the landing never plays over the air
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 7; u.moveFlags = 0x1;
+        j.id(u);
+        u.moveFlags = 0x1 | 0x2000; j.id(u);
+        u.moveFlags = 0x1 | 0x2000 | 0x4000; j.id(u, 1100);
+        u.moveFlags = 0x1;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "parity re-jump: landing playing");
+        u.moveFlags = 0x1 | 0x2000;   // jump again mid-landing
+        CHECK(j.id(u) == W3D_ANIM_JUMP_START, "parity re-jump: JumpStart immediately, landing cancelled");
+        u.moveFlags = 0x1 | 0x2000 | 0x4000;
+        CHECK(j.id(u, 1100) == W3D_ANIM_JUMP, "parity re-jump: then Jump");
+        u.moveFlags = 0x1;
+        CHECK(j.id(u) == W3D_ANIM_JUMP_LAND_RUN, "parity re-jump: lands running again");
+        // and from a stopped JumpEnd
+        Clock k{UnitAnimator(), pl.data()};
+        CreatureSeen v;
+        k.id(v);
+        v.moveFlags = 0x2000; k.id(v);
+        v.moveFlags = 0x2000 | 0x4000; k.id(v, 1100);
+        v.moveFlags = 0;
+        CHECK(k.id(v) == W3D_ANIM_JUMP_END, "parity re-jump: JumpEnd playing");
+        v.moveFlags = 0x2000;
+        CHECK(k.id(v) == W3D_ANIM_JUMP_START, "parity re-jump: JumpStart out of JumpEnd at once");
+    }
+    {   // direction held at a standstill lands in JumpLandRun (flag-based pick, real client)
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 7; u.moveFlags = 0x1;
+        j.id(u);
+        u.moveFlags = 0x1 | 0x2000; j.id(u);
+        u.moveFlags = 0x1 | 0x2000 | 0x4000; j.id(u, 1100);
+        u.speed = 0; u.moveFlags = 0x1;   // forward still held, speed gone
+        AnimChoice land = j.step(u);
+        CHECK(idOf(pl.data(), land.seq) == W3D_ANIM_JUMP_LAND_RUN && land.rate == 1.0f,
+              "parity: forward held at a standstill plays JumpLandRun at 1x (rate %.2f)", land.rate);
+    }
+    {   // rates: variant fitted by its primary, scale in the divisor, zero divisor is 1x
+        std::vector<uint8_t> vm = makeModel({W3D_ANIM_STAND, W3D_ANIM_RUN, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP,
+                                             W3D_ANIM_JUMP_END, W3D_ANIM_FALL, W3D_ANIM_JUMP_LAND_RUN,
+                                             (uint16_t)(W3D_ANIM_JUMP_LAND_RUN | W3D_ANIM_VARIANT),
+                                             (uint16_t)(W3D_ANIM_JUMP | W3D_ANIM_VARIANT)});
+        setSpeed(vm, W3D_ANIM_JUMP_LAND_RUN, 7.0f);
+        setSpeed(vm, W3D_ANIM_JUMP, 7.0f);
+        setSpeed(vm, (uint16_t)(W3D_ANIM_JUMP_LAND_RUN | W3D_ANIM_VARIANT), 0.25f);   // frequency share
+        setSpeed(vm, (uint16_t)(W3D_ANIM_JUMP | W3D_ANIM_VARIANT), 0.25f);
+        int variantLands = 0, variantAirs = 0;
+        for (uint32_t seed = 1; seed <= 200 && (variantLands < 3 || variantAirs < 3); ++seed) {
+            Clock j{UnitAnimator(), vm.data()};
+            j.a.seedRoll(seed * 2654435761u);
+            CreatureSeen u;
+            u.speed = 14; u.moveFlags = 0x1;
+            j.id(u);
+            u.moveFlags = 0x1 | 0x2000; j.id(u);
+            u.moveFlags = 0x1 | 0x2000 | 0x4000;
+            AnimChoice air = j.step(u, 1100);
+            if (idOf(vm.data(), air.seq) == (W3D_ANIM_JUMP | W3D_ANIM_VARIANT)) {
+                ++variantAirs;
+                CHECK(std::fabs(air.rate - 2.0f) < 0.01f,
+                      "parity rate: variant Jump fitted by primary moveSpeed, not its share (rate %.2f)", air.rate);
+            }
+            u.moveFlags = 0x1;
+            AnimChoice land = j.step(u);
+            if (idOf(vm.data(), land.seq) == (W3D_ANIM_JUMP_LAND_RUN | W3D_ANIM_VARIANT)) {
+                ++variantLands;
+                CHECK(std::fabs(land.rate - 2.0f) < 0.01f,
+                      "parity rate: variant JumpLandRun fitted by primary, not clamped by its share (rate %.2f)", land.rate);
+            }
+        }
+        CHECK(variantLands >= 3 && variantAirs >= 3, "parity rate: variants actually rolled (%d lands, %d airs)",
+              variantLands, variantAirs);
+        // scale: twice the model at twice the authored speed plays at 1x, gait and landing
+        Clock j{UnitAnimator(), pl.data()};
+        CreatureSeen u;
+        u.speed = 14; u.moveFlags = 0x1; u.scale = 2.0f;
+        AnimChoice run = j.step(u);
+        CHECK(idOf(pl.data(), run.seq) == W3D_ANIM_RUN && std::fabs(run.rate - 1.0f) < 0.01f,
+              "parity rate: scale divides the gait rate (rate %.2f)", run.rate);
+        u.moveFlags = 0x1 | 0x2000; j.id(u);
+        u.moveFlags = 0x1 | 0x2000 | 0x4000; j.id(u, 1100);
+        u.moveFlags = 0x1;
+        AnimChoice land = j.step(u);
+        CHECK(idOf(pl.data(), land.seq) == W3D_ANIM_JUMP_LAND_RUN && std::fabs(land.rate - 1.0f) < 0.01f,
+              "parity rate: scale divides the landing rate (rate %.2f)", land.rate);
+        // zero authored moveSpeed: 1x however fast (JumpStart/Jump/JumpEnd author 0 in practice)
+        std::vector<uint8_t> zm = makeModel({W3D_ANIM_STAND, W3D_ANIM_RUN, W3D_ANIM_JUMP_START, W3D_ANIM_JUMP,
+                                             W3D_ANIM_JUMP_END, W3D_ANIM_FALL, W3D_ANIM_JUMP_LAND_RUN});
+        Clock z{UnitAnimator(), zm.data()};
+        CreatureSeen w;
+        w.speed = 14; w.moveFlags = 0x1;
+        z.id(w);
+        w.moveFlags = 0x1 | 0x2000;
+        AnimChoice start = z.step(w);
+        CHECK(idOf(zm.data(), start.seq) == W3D_ANIM_JUMP_START && start.rate == 1.0f,
+              "parity rate: zero moveSpeed JumpStart plays at 1x (rate %.2f)", start.rate);
+        w.moveFlags = 0x1 | 0x2000 | 0x4000;
+        AnimChoice air = z.step(w, 1100);
+        CHECK(idOf(zm.data(), air.seq) == W3D_ANIM_JUMP && air.rate == 1.0f,
+              "parity rate: zero moveSpeed Jump plays at 1x (rate %.2f)", air.rate);
+        w.moveFlags = 0x1;
+        AnimChoice zland = z.step(w);
+        CHECK(idOf(zm.data(), zland.seq) == W3D_ANIM_JUMP_LAND_RUN && zland.rate == 1.0f,
+              "parity rate: zero moveSpeed landing plays at 1x (rate %.2f)", zland.rate);
+    }
+}
+
 int main(int argc, char** argv) {
     gameObjects();
     stateMachine();
     jumpVariants();
+    jumpParity();
     sheathing();
     pingSmoothing();
     actionPriority();

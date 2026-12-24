@@ -24,6 +24,23 @@ python3 tools/offline_data/export_world_sql.py --sql ClassicDB_1_12_1_z2815.sql.
 Map 0 (Eastern Kingdoms) gives about 24 000 spawns, 3 300 creature kinds and 3 500 items in 0.7 MB. Copy
 `offline.w3do` to `ux0:data/wowvita/offline.w3do`; without it the game uses the Northshire sample.
 
+Languages (the `LTXT` section, `tools/offline_data/localized_text.py`): quest, creature, item, NPC/broadcast,
+gameobject, page, gossip-option and quest-greeting texts in other languages ride in one extra section, keyed by
+(language, surface, id, field); the English strings stay where they were and are the per-entry fallback, so a pack
+without `LTXT` (every older pack) and a reader that does not know it both behave exactly as before. The exporter
+reads the dump's `locales_*` tables wherever they are present (`locales_quest`, `locales_creature`, `locales_item`,
+`locales_npc_text` - mapped through `npc_text.BroadcastTextID` onto the broadcast line it translates -
+`locales_gameobject`, `locales_page_text`, `locales_gossip_menu_option`, `locales_quest_greeting`,
+`locales_broadcast_text`). The `_locN` suffix is the MaNGOS locale index (1 koKR, 2 frFR, 3 deDE, 4 zhCN, 5 zhTW,
+6 esES, 7 esMX, 8 ruRU); the pack stores the client's interface languages (ru, es - esES and esMX as one Spanish,
+esES winning - de, fr) and counts koKR/zhCN/zhTW in the report without packing them. Brazilian Portuguese has no
+1.12 `_locN` slot: point `--translations-ptbr DIR` at a `sql/translations/ptBR` directory and its UPDATE-style
+files (against `locales_*` or the English tables) are packed as Portuguese. The exporter prints and reports the
+coverage per language and surface (strings, and how many of the pack's quest/creature/item/object/page ids have a
+translation), and leaves out translations for ids the pack does not carry. The shipped `data/offline_ek.w3do`
+predates this and carries no `LTXT` yet: offline texts stay English until the pack is rebuilt from a dump that
+has the locales tables (plus the ptBR directory).
+
 Vendors: the pack's `VEND` section (npc_vendor / npc_vendor_template; limited-stock items left out) - talking to a
 vendor opens its list, buying and selling change the backpack and the money, and backpack items can be worn
 (`CMSG_AUTOEQUIP_ITEM`: weapon damage and armour follow). No buyback, repairs or bags yet.

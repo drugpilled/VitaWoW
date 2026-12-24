@@ -34,9 +34,12 @@ import struct
 import sys
 import zlib
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts in other languages)
+
 MAGIC = b"W3DO"
 VERSION = 1
-TAGS = ("INFO", "CREA", "SPWN", "LOOT", "ITEM", "SPEL", "QUES", "BOTS", "HOST")
+TAGS = ("INFO", "CREA", "SPWN", "LOOT", "ITEM", "SPEL", "QUES", "BOTS", "HOST", "LTXT")
 
 
 # --------------------------------------------------------------------------- binary writer
@@ -353,7 +356,7 @@ def get(row, *names, default=None):
     return default
 
 
-def build_from_sql(tables, map_id, bounds, report):
+def build_from_sql(tables, map_id, bounds, report, translations_ptbr=None):
     sec = {}
     creatures = tables.get("creature_template", [])
     spawns = tables.get("creature", [])
@@ -552,6 +555,21 @@ def build_from_sql(tables, map_id, bounds, report):
     sec["HOST"] = build_sample()["HOST"]
     report["counts"] = dict(items=len(item_rows), creatures=len(templates), spawns=len(sp_rows),
                             loot=len(by_table), quests=len(qrows))
+    # ---- LTXT: the same texts in other languages (locales_* tables of the dump,
+    # plus a ptBR translation directory when given); English stays the fallback
+    localized = _ltxt.LocalizedTexts()
+    localized.add_locales_tables(tables)
+    if translations_ptbr:
+        localized.add_translation_dir(translations_ptbr)
+    localized.resolve_npc_texts(tables)
+    keep = {_ltxt.SURFACE_QUEST: {q["id"] for q in qrows},
+            _ltxt.SURFACE_CREATURE: known_creatures,
+            _ltxt.SURFACE_ITEM: known_items}
+    localized.keep_only(keep)
+    if len(localized):
+        sec["LTXT"] = localized.section_bytes()
+    report["localized"] = localized.coverage(keep)
+    report["counts"]["localized_strings"] = len(localized)
     return sec
 
 
@@ -694,6 +712,8 @@ def write_report(path, report):
     lines = ["offline world pack report", "==========================", ""]
     if report.get("counts"):
         lines.append("counts: " + ", ".join(f"{k}={v}" for k, v in report["counts"].items()))
+    for line in report.get("localized", []):   # LTXT coverage, per language and surface
+        lines.append(line)
     if report.get("quests_skipped"):   # WoWVita: which quests could not be done offline, and why
         lines.append("quests left out: " + ", ".join(f"{k}: {v}" for k, v in sorted(report["quests_skipped"].items())))
     lines.append("")
@@ -714,6 +734,9 @@ def main():
     ap.add_argument("--map", type=int, default=0)
     ap.add_argument("--tiles", type=float, nargs=4, metavar=("X0", "Y0", "X1", "Y1"))
     ap.add_argument("--compress", action="store_true")
+    ap.add_argument("--translations-ptbr", metavar="DIR",
+                    help="directory of ptBR translation SQL (UPDATE-style, e.g. sql/translations/ptBR); "
+                         "packed into LTXT as Portuguese, English fallback")
     ap.add_argument("--report", metavar="FILE")
     ap.add_argument("--verify", metavar="PACK", help="re-read a pack and validate it")
     args = ap.parse_args()
@@ -725,6 +748,10 @@ def main():
         report["errors"] += [f"missing section {t}" for t in missing]
         if not missing:
             validate_sections(sec, report)
+        if "LTXT" in sec:
+            texts = _ltxt.LocalizedTexts()
+            texts.texts = _ltxt.parse_section(sec["LTXT"])
+            report["localized"] = texts.coverage()
         errs = write_report(args.verify + ".report.txt", report)
         print(f"verified {args.verify} (version {version}): {len(errs)} errors")
         return 1 if errs else 0
@@ -743,7 +770,7 @@ def main():
         for required in ("creature_template", "creature"):
             if required not in tables:
                 report["warn"].append(f"table '{required}' not found: that section will be empty")
-        sec = build_from_sql(tables, args.map, args.tiles, report)
+        sec = build_from_sql(tables, args.map, args.tiles, report, translations_ptbr=args.translations_ptbr)
 
     write_pack(out, sec, compress=args.compress)
     version, back = read_pack(out)

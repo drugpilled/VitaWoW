@@ -519,6 +519,7 @@ static int parityGapTests(const WorldData& data) {
                 h.session.setSink([&](uint16_t op, const Bytes& b) {   // SMSG_SPELLNONMELEEDAMAGELOG 0x250: who was hit by which spell
                     if (op == 0x250 && b.size() >= 20) { uint32_t sp; memcpy(&sp, b.data() + 16, 4); if (sp == 26545 || sp == 26364) ++lsHits; }
                     h.gs.handle(op, b, h.now); });
+                p->o = std::atan2(c->y - p->y, c->x - p->x);   // face it: #204 holds swings at a target behind the player, and no client here turns
                 w.startAttack(*p, c->guid, h.now);
                 const int32_t hp0 = p->hp;
                 for (int i = 0; i < 12; ++i) { h.run(500); c->hp = c->maxHp; }

@@ -17,6 +17,13 @@ constexpr int kLangCount = 6;
 constexpr int kLangSpanish = 2, kLangGerman = 3, kLangFrench = 4, kLangPortuguese = 5;
 void setLanguage(int lang);                 // switches g_lang and loads that language's table
 bool loadLanguageTable(const char* path);   // loads one lang_<code>.txt (tests / tools; setLanguage uses it)
+// globalstrings.txt (the converter's copy of the client's GlobalStrings.lua, in the conversion language):
+// a fallback layer UNDER lang_<code>.txt - the language table always wins, this only fills its gaps for a
+// curated set of GlobalStrings keys mapped to the English texts tr() shows. Applied only when the file's
+// header locale matches the interface language (esES/esMX count as one); no file = no fallback, no failure.
+bool loadGlobalStrings(const char* path);   // loads one globalstrings.txt (tests / tools; setLanguage uses it)
+const char* globalString(const char* key);  // the raw GlobalStrings value by key, or nullptr (future lookups)
+int globalStringsCount();                   // raw entries loaded (0 = no file); diagnostics / tests
 const char* languageCode(int lang);         // "enUS", "ruRU", "esES", ...
 const char* languageName(int lang);         // "English", "Русский", "Español", ...
 const char* tr(const char* en, const char* ru);

@@ -202,6 +202,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportEmotes(data, folder + "emotes.txt", o.verbose);
         if (!exportSky(data, folder + "sky.txt", o.verbose)) ++problems;
         if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) ++problems;
+        if (!exportGlobalStrings(data, folder + "globalstrings.txt", o.verbose)) ++problems;
     }
     // ---- 2. sound
     if (ao.sound) {

@@ -849,4 +849,186 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     return true;
 }
 
+// globalstrings.txt: Interface\FrameXML\GlobalStrings.lua (the locale archives hold it in the conversion
+// language) as "KEY<TAB>value" lines, sorted by key, with \\ \n \t \r and \ddd escapes for the rest of the
+// control characters - the same escapes lang_<code>.txt uses, so the client reads both with one unescape.
+// Only top-level `KEY = "value";` assignments are taken (quoted, long-bracket and ..-concatenated literals);
+// numbers, tables, functions and locals are skipped, a repeated key keeps its last value (Lua semantics).
+// The header names the conversion locale so the client only uses the file as a fallback for that language.
+namespace {
+// If src at i opens a long bracket ([[ or [==[), returns its level and moves i past it; else -1, i unchanged.
+int luaLongBracket(const std::string& src, size_t& i) {
+    if (i >= src.size() || src[i] != '[') return -1;
+    size_t j = i + 1;
+    int level = 0;
+    while (j < src.size() && src[j] == '=') { ++level; ++j; }
+    if (j >= src.size() || src[j] != '[') return -1;
+    i = j + 1;
+    return level;
+}
+bool luaLongClose(const std::string& src, size_t i, int level) {   // src[i] == ']' and the matching ]==] follows
+    size_t j = i + 1;
+    int n = 0;
+    while (j < src.size() && src[j] == '=') { ++n; ++j; }
+    return n == level && j < src.size() && src[j] == ']';
+}
+void luaSkipSpaceAndComments(const std::string& src, size_t& i) {
+    for (;;) {
+        while (i < src.size() && std::isspace((unsigned char)src[i])) ++i;
+        if (i + 1 >= src.size() || src[i] != '-' || src[i + 1] != '-') return;
+        size_t j = i + 2;
+        const int level = luaLongBracket(src, j);
+        if (level < 0) {   // a line comment
+            while (i < src.size() && src[i] != '\n') ++i;
+            continue;
+        }
+        i = j;   // a block comment: to its closing bracket (or the end of the file)
+        while (i < src.size() && !(src[i] == ']' && luaLongClose(src, i, level))) ++i;
+        if (i < src.size()) i += (size_t)level + 2;
+    }
+}
+// One Lua string literal at i (quoted or long-bracket); on success i is past it and out holds the value.
+bool luaString(const std::string& src, size_t& i, std::string& out) {
+    if (i >= src.size()) return false;
+    if (src[i] == '[') {
+        size_t j = i;
+        const int level = luaLongBracket(src, j);
+        if (level < 0) return false;
+        i = j;
+        if (i < src.size() && src[i] == '\n') ++i;   // Lua drops the first newline of a long string
+        else if (i + 1 < src.size() && src[i] == '\r' && src[i + 1] == '\n') i += 2;
+        out.clear();
+        while (i < src.size() && !(src[i] == ']' && luaLongClose(src, i, level))) out += src[i++];
+        if (i >= src.size()) return false;   // unterminated
+        i += (size_t)level + 2;
+        return true;
+    }
+    const char quote = src[i];
+    if (quote != '"' && quote != '\'') return false;
+    ++i;
+    out.clear();
+    while (i < src.size()) {
+        const char c = src[i++];
+        if (c == quote) return true;
+        if (c == '\n' || c == '\r') return false;   // a raw newline ends a quoted string in Lua (a syntax error there)
+        if (c != '\\') { out += c; continue; }
+        if (i >= src.size()) return false;
+        const char e = src[i++];
+        switch (e) {
+            case 'a': out += '\a'; break;
+            case 'b': out += '\b'; break;
+            case 'f': out += '\f'; break;
+            case 'n': out += '\n'; break;
+            case 'r': out += '\r'; break;
+            case 't': out += '\t'; break;
+            case 'v': out += '\v'; break;
+            case '\n': out += '\n'; break;   // a backslash-newline is a newline in the value
+            case '\r': if (i < src.size() && src[i] == '\n') ++i; out += '\n'; break;
+            case 'z': while (i < src.size() && std::isspace((unsigned char)src[i])) ++i; break;
+            case 'x': {
+                int v = 0, n = 0;
+                while (n < 2 && i < src.size() && std::isxdigit((unsigned char)src[i])) {
+                    const char h = src[i++];
+                    v = v * 16 + (std::isdigit((unsigned char)h) ? h - '0' : (std::tolower((unsigned char)h) - 'a' + 10));
+                    ++n;
+                }
+                if (n) out += (char)v;
+                break;
+            }
+            default:
+                if (std::isdigit((unsigned char)e)) {   // \ddd, up to three decimal digits
+                    int v = e - '0';
+                    for (int n = 1; n < 3 && i < src.size() && std::isdigit((unsigned char)src[i]); ++n) v = v * 10 + (src[i++] - '0');
+                    out += (char)(v & 0xFF);
+                } else out += e;   // \\ \" \' and anything else: the character itself
+                break;
+        }
+    }
+    return false;   // unterminated
+}
+std::map<std::string, std::string> parseGlobalStrings(const std::string& srcIn) {
+    std::string src = srcIn;
+    if (src.size() >= 3 && (unsigned char)src[0] == 0xEF && (unsigned char)src[1] == 0xBB && (unsigned char)src[2] == 0xBF)
+        src.erase(0, 3);   // a UTF-8 BOM
+    std::map<std::string, std::string> kv;
+    size_t i = 0;
+    int depth = 0;         // { } nesting: table entries are not globals
+    bool afterLocal = false;
+    while (i < src.size()) {
+        luaSkipSpaceAndComments(src, i);
+        if (i >= src.size()) break;
+        const char c = src[i];
+        if (c == '{') { ++depth; ++i; afterLocal = false; continue; }
+        if (c == '}') { if (depth > 0) --depth; ++i; afterLocal = false; continue; }
+        if (c == '"' || c == '\'' || c == '[') {   // a string that is not an assignment value: skip it whole
+            std::string dummy;
+            size_t j = i;
+            if (luaString(src, j, dummy)) { i = j; afterLocal = false; continue; }
+            ++i;
+            continue;
+        }
+        if (!(std::isalpha((unsigned char)c) || c == '_')) { ++i; continue; }
+        const size_t k0 = i;
+        while (i < src.size() && (std::isalnum((unsigned char)src[i]) || src[i] == '_')) ++i;
+        const std::string key = src.substr(k0, i - k0);
+        if (key == "local") { afterLocal = true; continue; }
+        const bool local = afterLocal;
+        afterLocal = false;
+        size_t j = i;
+        luaSkipSpaceAndComments(src, j);
+        if (depth != 0 || local || j >= src.size() || src[j] != '=' || (j + 1 < src.size() && src[j + 1] == '=')) continue;
+        ++j;
+        luaSkipSpaceAndComments(src, j);
+        std::string value, part;
+        if (!luaString(src, j, value)) continue;   // a number / table / function / another global: not a text
+        bool ok = true;
+        for (;;) {   // "a" .. "b" .. [[c]]
+            size_t k = j;
+            luaSkipSpaceAndComments(src, k);
+            if (k + 1 >= src.size() || src[k] != '.' || src[k + 1] != '.') break;
+            k += 2;
+            luaSkipSpaceAndComments(src, k);
+            if (!luaString(src, k, part)) { ok = false; break; }   // concatenated with a non-literal: not a plain text
+            value += part;
+            j = k;
+        }
+        if (ok) kv[key] = value;
+        i = j;
+    }
+    return kv;
+}
+std::string escapeGlobalValue(const std::string& s) {
+    std::string o;
+    for (const unsigned char c : s) {
+        if (c == '\\') o += "\\\\";
+        else if (c == '\n') o += "\\n";
+        else if (c == '\t') o += "\\t";
+        else if (c == '\r') o += "\\r";
+        else if (c < 0x20 || c == 0x7F) { char b[8]; std::snprintf(b, sizeof b, "\\%03u", c); o += b; }
+        else o += (char)c;
+    }
+    return o;
+}
+}  // namespace
+
+bool exportGlobalStrings(const DataDir& data, const std::string& path, bool verbose) {
+    std::vector<uint8_t> lua;
+    if (!data.read("Interface\\FrameXML\\GlobalStrings.lua", lua)) {
+        std::remove(path.c_str());   // no file in this conversion: a stale one from another language must not stay
+        std::printf("  global strings: no Interface/FrameXML/GlobalStrings.lua in the archives (no globalstrings.txt)\n");
+        (void)verbose;
+        return true;
+    }
+    const std::map<std::string, std::string> kv = parseGlobalStrings(std::string(lua.begin(), lua.end()));
+    std::string loc = gameLocaleDir();
+    if (loc.empty()) loc = "auto";
+    std::string out = "# globalstrings.txt: KEY<TAB>value from Interface/FrameXML/GlobalStrings.lua (locale " + loc +
+                      "); \\\\ \\n \\t \\r \\ddd escapes\n";
+    for (const auto& e : kv) out += e.first + "\t" + escapeGlobalValue(e.second) + "\n";
+    if (!writeText(path, out)) return false;
+    std::printf("  global strings: %zu written to %s (locale %s)\n", kv.size(), path.c_str(), loc.c_str());
+    (void)verbose;
+    return true;
+}
+
 }  // namespace w3d

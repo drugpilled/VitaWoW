@@ -21,6 +21,8 @@ const char* const kLangCodes[kLangCount] = {"enUS", "ruRU", "esES", "deDE", "frF
 const char* const kLangNames[kLangCount] = {"English", "Русский", "Español", "Deutsch", "Français", "Português (BR)"};
 std::unordered_map<std::string, std::string> g_tr;
 void rebuildTemplates();   // below, with trText
+std::unordered_map<std::string, std::string> g_global;    // globalstrings.txt by GlobalStrings key (raw values)
+std::unordered_map<std::string, std::string> g_fallback;  // curated GlobalStrings values by our English tr() key
 int g_loadedLang = -1;
 
 std::string unescape(const std::string& s) {
@@ -30,7 +32,12 @@ std::string unescape(const std::string& s) {
         const char c = s[++i];
         if (c == 'n') o += '\n';
         else if (c == 't') o += '\t';
-        else o += c;
+        else if (c == 'r') o += '\r';
+        else if (c >= '0' && c <= '9') {   // \ddd (globalstrings.txt control characters)
+            int v = c - '0';
+            for (int n = 1; n < 3 && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9'; ++n) v = v * 10 + (s[++i] - '0');
+            o += (char)(v & 0xFF);
+        } else o += c;
     }
     return o;
 }
@@ -52,9 +59,113 @@ bool loadLangFile(const char* path) {
     rebuildTemplates();
     return true;
 }
+
+// The GlobalStrings keys whose text this interface actually shows, mapped to the English key tr() / trText()
+// look up. A key the client's file does not have (or whose value carries a %s placeholder) simply never
+// fills anything, so an entry here can only help; the first key listed for an English text wins.
+struct GlobalKey { const char* key; const char* en; };
+const GlobalKey kGlobalKeys[] = {
+    {"CANCEL", "Cancel"}, {"ACCEPT", "Accept"}, {"CLOSE", "Close"}, {"OKAY", "Okay"}, {"YES", "Yes"}, {"NO", "No"},
+    {"CONTINUE", "Continue"}, {"DELETE", "Delete"}, {"APPLY", "Apply"}, {"SAVE", "Save"}, {"CREATE", "Create"},
+    {"REMOVE", "Remove"}, {"ADD", "Add"}, {"CLEAR", "Clear"}, {"OPEN", "Open"}, {"USE", "Use"}, {"READ", "Read"},
+    {"EQUIP", "Equip"}, {"SPLIT", "Split"}, {"MOVE", "Move"}, {"LEARN", "Learn"}, {"REPAIR", "Repair"},
+    {"INVITE", "Invite"}, {"INSPECT", "Inspect"}, {"DUEL", "Duel"}, {"FOLLOW", "Follow"}, {"ABANDON", "Abandon"},
+    {"COMPLETE", "Complete"}, {"NAME", "Name"}, {"ITEM", "Item"}, {"RANK", "Rank"}, {"QUANTITY", "Quantity:"},
+    {"SPELLBOOK_ABILITIES_BUTTON", "Spellbook"}, {"TALENTS_BUTTON", "Talents"}, {"TALENTS", "Talents"},
+    {"QUESTLOG_BUTTON", "Quest log"}, {"SOCIAL_BUTTON", "Social"}, {"QUESTS_LABEL", "Quests"}, {"QUEST", "Quest"},
+    {"SKILLS", "Skills"}, {"REPUTATION", "Reputation"}, {"EQUIPMENT", "Equipment"}, {"CHARACTER_BUTTON", "Characters"},
+    {"GROUP", "Group"}, {"GUILD", "Guild"}, {"PARTY", "Party"}, {"RAID", "Raid"}, {"FRIENDS", "Friends"},
+    {"IGNORE", "Ignore"}, {"WHO", "Who"}, {"CHANNELS", "Channels"}, {"EMOTES", "Emotes"}, {"ADD_FRIEND", "Add friend"},
+    {"LEAVE_PARTY", "Leave party"}, {"SAY", "Say"}, {"YELL", "Yell"}, {"WHISPER", "Whisper"},
+    {"COMBAT", "Combat"}, {"CHAT", "Chat"}, {"MESSAGE", "Message"}, {"SYSTEM", "System"}, {"ZONE", "Zone"},
+    {"TARGET", "Target"}, {"LEVEL", "Level"}, {"ARMOR", "Armor"}, {"DAMAGE", "Damage"}, {"DEFENSE", "Defense"},
+    {"BLOCK", "Block"}, {"DODGE", "Dodge"}, {"PARRY", "Parry"}, {"ATTACK", "Attack"}, {"ATTACK_POWER", "Attack power"},
+    {"DURABILITY", "Durability"}, {"PASSIVE", "Passive"}, {"GOLD", "Gold"}, {"AMMO", "Ammo"},
+    {"BAG_NAME_BACKPACK", "Backpack"}, {"KEYRING", "Keyring"}, {"PET", "Pet"}, {"DISMISS_PET", "Dismiss"},
+    {"RENAME_PET", "Rename"}, {"ABANDON_PET", "Abandon"},
+    {"BUY", "Buy"}, {"SELL", "Sell"}, {"BANK", "Bank"}, {"TRADE", "Trade"}, {"BID", "Bid"}, {"BROWSE", "Browse"},
+    {"LOOT_NEED", "Need"}, {"LOOT_GREED", "Greed"}, {"PASS", "Pass"}, {"LOOT_ROLL", "Loot roll"},
+    {"MALE", "Male"}, {"FEMALE", "Female"}, {"RACE", "Race"}, {"CLASS", "Class"},
+    {"FACTION_ALLIANCE", "Alliance"}, {"FACTION_HORDE", "Horde"}, {"REALM", "Realm"}, {"PASSWORD", "Password"},
+    {"ACCOUNT_NAME", "Account Name"}, {"LOGIN", "Login"}, {"QUIT", "Quit"}, {"LANGUAGE", "Language"},
+    {"CAMERA_LABEL", "Camera"}, {"ENTER_WORLD", "Enter World"}, {"CREATE_NEW_CHARACTER", "Create New Character"},
+    {"ERR_OUT_OF_RANGE", "Out of range"}, {"ERR_SPELL_OUT_OF_RANGE", "Out of range"},
+    {"ERR_INV_FULL", "Inventory is full"}, {"ERR_NOT_ENOUGH_MANA", "Not enough mana"},
+    {"ERR_NOT_ENOUGH_RAGE", "Not enough rage"}, {"ERR_NOT_ENOUGH_ENERGY", "Not enough energy"},
+    {"ERR_SPELL_COOLDOWN", "Spell is not ready yet"}, {"ERR_ABILITY_COOLDOWN", "Ability is not ready yet"},
+    {"ERR_ITEM_COOLDOWN", "Item is not ready yet"}, {"ERR_QUEST_LOG_FULL", "Your quest log is full."},
+    {"ERR_TRADE_CANCELLED", "Trade cancelled."}, {"ERR_TRADE_COMPLETE", "Trade complete."},
+    {"ERR_MAIL_SENT", "Mail sent."}, {"ERR_INVALID_TARGET", "Invalid target"},
+    {"DECLINE", "Decline"}, {"ALL", "All"}, {"NONE", "none"}, {"BACK", "Back"}, {"TRADE_SKILLS", "Crafting"},
+    {"LOOT", "Loot"}, {"MAIL_LABEL", "Mail"}, {"TRAINER", "Trainer"}, {"STACK_SPLIT", "Split"},
+};
+
+// A GlobalStrings value fit to show as a plain label: colour codes (|cffxxxxxx ... |r) stripped, and
+// rejected when it still carries markup or a % placeholder (those need arguments we do not have).
+bool plainGlobalValue(const std::string& raw, std::string& out) {
+    out.clear();
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] != '|') { out += raw[i]; continue; }
+        if (i + 1 < raw.size() && raw[i + 1] == 'r') { ++i; continue; }
+        if (i + 9 < raw.size() && raw[i + 1] == 'c') { i += 9; continue; }   // |c + 8 hex digits
+        return false;   // a hyperlink / texture / escaped pipe: not a plain label
+    }
+    return !out.empty() && out.find('%') == std::string::npos;
+}
+
+bool localeMatchesUi(const std::string& fileLocale) {
+    if (fileLocale.empty() || fileLocale == "auto") return true;   // no locale recorded: the file was placed by hand
+    const std::string ui = kLangCodes[g_lang >= 0 && g_lang < kLangCount ? g_lang : 0];
+    if (fileLocale == ui) return true;
+    const bool fileEs = fileLocale == "esES" || fileLocale == "esMX";
+    return fileEs && ui == "esES";   // the two Spanish clients share one interface table
+}
 }  // namespace
 
 bool loadLanguageTable(const char* path) { return loadLangFile(path); }
+
+bool loadGlobalStrings(const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    g_global.clear();
+    g_fallback.clear();
+    std::string fileLocale;
+    char line[8192];
+    while (fgets(line, sizeof line, f)) {
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        if (line[0] == '#') {   // the converter's header: "... (locale deDE); ..."
+            const char* at = strstr(line, "(locale ");
+            if (at) {
+                at += 8;
+                const char* end = at;
+                while (*end && *end != ')' && *end != ' ' && *end != ';') ++end;
+                fileLocale.assign(at, end);
+            }
+            continue;
+        }
+        char* tab = strchr(line, '\t');
+        if (!tab) continue;
+        *tab = 0;
+        g_global[line] = unescape(tab + 1);   // a repeated key: the last value, as in Lua
+    }
+    fclose(f);
+    if (!localeMatchesUi(fileLocale)) return true;   // another language's file: raw lookups only, no UI fallback
+    for (const GlobalKey& gk : kGlobalKeys) {
+        if (g_fallback.count(gk.en)) continue;
+        auto it = g_global.find(gk.key);
+        if (it == g_global.end()) continue;
+        std::string value;
+        if (plainGlobalValue(it->second, value) && value != gk.en) g_fallback.emplace(gk.en, value);
+    }
+    return true;
+}
+
+const char* globalString(const char* key) {
+    auto it = g_global.find(key);
+    return it == g_global.end() ? nullptr : it->second.c_str();
+}
+int globalStringsCount() { return (int)g_global.size(); }
 
 void setLanguage(int lang) {
     if (lang < 0) lang = 0;
@@ -65,6 +176,9 @@ void setLanguage(int lang) {
     g_loadedLang = lang;
     g_tr.clear();
     rebuildTemplates();
+    g_global.clear();
+    g_fallback.clear();
+    loadGlobalStrings(datapaths::dataFile("globalstrings.txt").c_str());   // absent: no fallback, nothing breaks
     if (lang <= 1) return;
     char path[128];
     if (loadLangFile(datapaths::dataFile(std::string("lang_") + kLangCodes[lang] + ".txt").c_str())) return;
@@ -78,8 +192,10 @@ const char* languageName(int lang) { return lang >= 0 && lang < kLangCount ? kLa
 const char* tr(const char* en, const char* ru) {
     if (g_lang == 1) return ru;
     if (g_lang <= 0) return en;
-    auto it = g_tr.find(en);
-    return it == g_tr.end() ? en : it->second.c_str();
+    auto it = g_tr.find(en);   // the language table wins; globalstrings.txt only fills its gaps
+    if (it != g_tr.end()) return it->second.c_str();
+    auto fb = g_fallback.find(en);
+    return fb == g_fallback.end() ? en : fb->second.c_str();
 }
 
 uint32_t qualityColor(uint32_t q) {
@@ -657,6 +773,9 @@ std::string trLine(const std::string& en) {
         if (it != g_tr.end()) return it->second;
         std::vector<std::string> caps, bestCaps;
         size_t lit = 0, bestLit = 0;
+        auto fb = g_fallback.find(en);   // exact GlobalStrings matches only (no prefix guessing on these)
+        if (fb != g_fallback.end()) return fb->second;
+        // a known prefix ("You receive loot: ", "Your corpse: " ...) + the server's numbers / names
         const std::string* best = nullptr;
         for (const auto& kv : g_templates)
             if (matchTemplate(kv.first, en, &caps, &lit) && lit > bestLit) {

@@ -446,6 +446,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::printf("done in %.0f s\n", secs);
@@ -468,6 +469,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
         if (!spells || !facts) std::fprintf(stderr, "--texts-only: some text files failed to write; do not copy this set\n");
         return spells && facts ? 0 : 4;
@@ -562,6 +564,7 @@ int main(int argc, char** argv) {
         exportEmotes(data, textDir() + "emotes.txt", o.verbose);
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
+        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
     }
     if ((o.creatures || o.transports) && !o.synthetic) exportTransports(data, textDir() + "transports.txt", o.verbose);
     progress(true, "writing %s ...", o.out.c_str());

@@ -8,14 +8,17 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    updates an entry in `game/source/changelog.hpp` in the same push or pull request: newest first, exactly five entries
    (drop the oldest). A change players never see (refactor, test or tool fix) puts a line
    `Changelog: none (<why>)` in its commit message instead.
-2. **"Data outdated, please reconvert".** Any change to what the converter writes (converter/src, common/w3d_format.h)
-   raises both `W3D_DATA_REVISION` and `W3D_MIN_DATA_REVISION` in `common/w3d_format.h`. That is the whole mechanism: the
-   client shows its pop-up "Your converted game data is outdated. Please reconvert with the latest converter." to anyone
-   on older data (the changelog does not carry this notice). A converter change that leaves its output
-   unchanged puts a line `Reconvert: not needed (<why>)` in its commit message instead.
+2. **"Data outdated, please reconvert".** Data revisions are per game version. Any change to what the converter
+   writes (converter/src, common/w3d_format.h) raises both constants of the affected version's pair in
+   `common/w3d_format.h` - classic: `W3D_CLASSIC_DATA_REVISION` / `W3D_CLASSIC_MIN_DATA_REVISION`; Wrath:
+   `W3D_WRATH_DATA_REVISION` / `W3D_WRATH_MIN_DATA_REVISION` (both pairs when both versions' output changes; the
+   checker requires at least one pair to rise together, naming the right pair is on the author). That is the whole
+   mechanism: the client shows its pop-up "Your converted game data is outdated. Please reconvert with the latest
+   converter." to that version's players on older data (the changelog does not carry this notice). A converter change
+   that leaves its output unchanged puts a line `Reconvert: not needed (<why>)` in its commit message instead.
 3. **Reports.** Every report of shipped work says whether a reconvert is needed. A pull request says it in one line of
-   its description, `Reconvert needed: yes` or `Reconvert needed: no` (CI checks it; yes is required when
-   `W3D_MIN_DATA_REVISION` goes up). The offline world pack
+   its description, `Reconvert needed: yes` or `Reconvert needed: no` (CI checks it; yes is required when either
+   version's minimum data revision goes up). The offline world pack
    (`data/offline_ek.w3do`) ships with the game and is not converted data: changing it needs no reconvert.
 4. **Opt-outs** are only for changes players cannot notice. In a pull request the labels `no-player-impact` (rule 1)
    and `no-reconvert` (rule 2) work like the commit-message lines. Check before pushing:
@@ -32,3 +35,6 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    (format change, every pack) needs no script. Either way the pull request description carries one line:
    `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`
    whenever it says `Reconvert needed: yes` (CI checks it).
+6. **Wrath work** follows `docs/WRATH_MERGE.md` (design: `docs/GAME_VERSIONS.md`): PRs target the `wrath-merge`
+   test branch, one system or one shared change per PR, shared-code changes first in their own PR, and
+   `supportedInBuild` flips last. Classic/offline work targets `main` as before.

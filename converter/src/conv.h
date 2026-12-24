@@ -40,6 +40,10 @@ void trace(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // ------------------------------------------------------------ settings
 struct Options {
+    // Which game the source data is (W3dGameVersion), stamped into every pack's PINF reserved[1]
+    // so the client can tell classic data from wrath data (same filenames, same map ids). This
+    // converter converts classic data; the wrath conversion sets W3D_GAME_WRATH when it lands.
+    uint32_t gameVersion = W3D_GAME_CLASSIC;
     std::string dataDir;        // loose files extracted from MPQ (WoWee extract_assets)
     std::string locale = "enUS";   // game language of the DBC texts and the Data/<locale>/ archives (--locale)
     std::string map = "Azeroth";
@@ -521,6 +525,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose);
 
 struct UiOptions {
     std::string out = "ui.w3dp";
+    uint32_t gameVersion = W3D_GAME_CLASSIC;   // PINF tag stamped into ui.w3dp / ui_maps.w3dp
     std::string skinConfig;          // file with the sprite list (default: the built-in list = converter/ui_skin.txt)
     std::string font;                // TTF for the normal / large sizes (default: Fonts\\FRIZQT__.TTF of the client)
     std::string fontSmall;           // TTF for the small size (default: none -> the 3DS built-in font)

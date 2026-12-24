@@ -466,6 +466,7 @@ private:
     uint32_t compassQuest_ = 0;        // the single quest the compass points at (set by the compass button on the quest page)
     questdb::Db qdb_;                  // 6.63: where the objectives are (questdb.bin), opened on first use
     bool qdbTried_ = false, watchLoaded_ = false;
+    void openQuestDb();                // the running version's questdb.bin; the bundled one is classic-only
     uint32_t watchReadyMs_ = 0, watchEmptyMs_ = 0;
     uint64_t watchGuid_ = 0;           // the character the followed quests belong to (a file each)
     std::vector<uint32_t> logIds_;

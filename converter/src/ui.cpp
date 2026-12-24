@@ -904,6 +904,15 @@ bool convertUi(const UiOptions& uo, const DataDir& data, bool verbose) {
     hdr.iconPages = (uint16_t)iconPages;
     std::memcpy(d.data.data(), &hdr, sizeof hdr);
     pack.add(W3D_ENTRY_UI_DIR, 0, d.data);
+    {   // PINF, like every other pack: the client refuses a wrong-version ui pack instead of
+        // skinning one version with the other's interface. Legacy ui packs have no PINF and
+        // read as classic, so existing installs keep working with no reconvert.
+        W3dPackInfo info{};
+        info.kind = W3D_PACK_STANDALONE;
+        info.dataRevision = w3d_data_revision_for(uo.gameVersion);
+        info.reserved[1] = uo.gameVersion;
+        pack.setInfo(info);
+    }
     if (!pack.write(uo.out)) { std::fprintf(stderr, "ui: cannot write %s\n", uo.out.c_str()); return false; }
     size_t texBytes = pack.totalBytes(W3D_ENTRY_UI_TEX);
     progressDone("ui: wrote %s (%.1f MB)", uo.out.c_str(), (texBytes + d.data.size()) / 1048576.0);

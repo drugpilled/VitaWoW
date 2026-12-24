@@ -17,8 +17,10 @@
 //   quest id k0 k1 k2 k3 complete
 //   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   pethp percent   demon entry
 //             cd spell leftMs   catcd category leftMs
-// <name>.wchar is written to sdmc:/3ds/w3dproto/saves/export/ and the name is added to saves/export/index.txt, which the offline
-// character screen reads (the game has no folder listing).
+// <name>.wchar is written to saves/<version>/export/ (saves/classic/export/ for classic, the
+// only version with an offline world to import into) and the name is added to that folder's
+// index.txt, which the offline character screen reads (the game has no folder listing). The
+// rewarded-quest and known-taxi side files beside it are <name>.rewarded and <name>.taxi.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -32,17 +34,26 @@
 namespace w3n {
 
 namespace {
-const char* kExportDir = "sdmc:/3ds/w3dproto/saves/export";   // saves/: layouts, offline saves, settings in one folder
+std::string exportDirPath() { return savepaths::versionExportDir(); }   // per-version: saves/classic/export/ (offline imports)
 const char* kLegacyExportDir = "sdmc:/3ds/w3dproto/export";
-// Adopt this character's pre-saves/ export files (rewarded quests, known taxi paths, the export itself).
+// Adopt this character's older export files (rewarded quests, known taxi paths, the export
+// itself) at the use site: flat saves/export/ first (pre-split), then the legacy root
+// export/. This must not rely on index.txt listing the character — <name>.rewarded/.taxi can
+// exist with no .wchar and no index entry, and the index names are <name>.wchar, so an
+// index-driven "<entry>.rewarded" would look for a file that never existed. Legacy files are
+// classic's: only a classic run adopts them.
 void migrateExportFiles(const std::string& name) {
-    savepaths::ensureExportDir();
-    for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"})
-        savepaths::migrateSaveFile(std::string(kExportDir) + "/" + name + ext,
+    savepaths::ensureVersionExportDir();
+    if (!savepaths::runningClassic()) return;
+    for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"}) {
+        savepaths::migrateSaveFile(exportDirPath() + "/" + name + ext,
+                                   savepaths::exportDir() + "/" + name + ext);
+        savepaths::migrateSaveFile(exportDirPath() + "/" + name + ext,
                                    std::string(kLegacyExportDir) + "/" + name + ext);
+    }
 }
-std::string rewardedPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".rewarded"; }
-std::string taxiPath(const std::string& name) { return std::string(kExportDir) + "/" + name + ".taxi"; }
+std::string rewardedPath(const std::string& name) { return exportDirPath() + "/" + name + ".rewarded"; }
+std::string taxiPath(const std::string& name) { return exportDirPath() + "/" + name + ".taxi"; }
 }
 
 std::vector<uint32_t> GameSession::rewardedQuestIds() const {
@@ -61,8 +72,12 @@ void GameSession::noteRewardedQuest(uint32_t id) {
     if (!id || selfName.empty()) return;
     const std::vector<uint32_t> have = rewardedQuestIds();
     if (std::find(have.begin(), have.end(), id) != have.end()) return;
-    savepaths::ensureExportDir();
-    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) { fprintf(f, "%u\n", id); fclose(f); }
+    savepaths::ensureVersionExportDir();
+    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) {
+        fprintf(f, "%u\n", id);
+        fflush(f);
+        fclose(f);
+    }
 }
 
 std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeSpellCooldowns(uint32_t nowMs) const {
@@ -82,12 +97,11 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
 // the flight paths are only ever told to the client by a flight master's window: kept per character so a relog does not lose them
 void GameSession::saveKnownTaxi() {
     if (!knownTaxiSet || selfName.empty()) return;
-    savepaths::ensureExportDir();
-    if (FILE* f = fopen(taxiPath(selfName).c_str(), "wb")) {
-        for (uint32_t m : knownTaxi) fprintf(f, "%u ", m);
-        fprintf(f, "\n");
-        fclose(f);
-    }
+    savepaths::ensureVersionExportDir();
+    std::string text;
+    for (uint32_t m : knownTaxi) text += std::to_string(m) + " ";
+    text += "\n";
+    savepaths::writeFileAtomic(taxiPath(selfName), text);
 }
 
 bool GameSession::loadKnownTaxi() {
@@ -219,26 +233,36 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         for (const auto& c : activeSpellCooldowns(nowMs)) { snprintf(b, sizeof b, "cd %u %u\n", c.first, c.second); t += b; }
         for (const auto& c : activeCategoryCooldowns(nowMs)) { snprintf(b, sizeof b, "catcd %u %u\n", c.first, c.second); t += b; }
     }
-    savepaths::ensureExportDir();
+    savepaths::ensureVersionExportDir();
     const std::string file = selfName + ".wchar";
-    FILE* f = fopen((std::string(kExportDir) + "/" + file).c_str(), "wb");
-    if (!f) { addLocal("Export: cannot write the file.", nowMs); return false; }
-    fwrite(t.data(), 1, t.size(), f);
-    fclose(f);
-    // the index the offline character screen reads: add the file once
-    const std::string ip = std::string(kExportDir) + "/index.txt";
-    std::string idx;
-    if (FILE* r = fopen(ip.c_str(), "rb")) {
-        char buf[512];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, r)) > 0) idx.append(buf, n);
-        fclose(r);
+    // Checked and atomic: a failed export never truncates the previous good one, and
+    // success is only reported once the file is actually in place.
+    if (!savepaths::writeFileAtomic(exportDirPath() + "/" + file, t)) {
+        addLocal("Export: cannot write the file.", nowMs);
+        return false;
     }
-    if (idx.find(file + "\n") == std::string::npos) {
-        if (FILE* w = fopen(ip.c_str(), "ab")) { fputs((file + "\n").c_str(), w); fclose(w); }
+    // the index the offline character screen reads: add the file once, as an exact line
+    // (a substring match would treat "Ann.wchar" as listed by "Joann.wchar"), keeping a
+    // missing trailing newline from gluing the new entry onto the last line
+    const std::string ip = exportDirPath() + "/index.txt";
+    savepaths::recoverAtomicWrite(ip);
+    std::string idx;
+    const bool haveIndex = savepaths::readWholeFile(ip, idx);
+    bool listed = false;
+    if (haveIndex)
+        for (const std::string& entry : savepaths::exportIndexEntries(idx)) listed |= entry == file;
+    if (!listed) {
+        std::string next = haveIndex ? idx : "";
+        if (!next.empty() && next.back() != '\n') next += '\n';
+        next += file + "\n";
+        if (!savepaths::writeFileAtomic(ip, next)) {
+            addLocal("Export: the file was written but could not be listed in index.txt.", nowMs);
+            return false;
+        }
     }
     if (outName) *outName = file;
-    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/export/" + file +
+    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/" +
+             savepaths::chosenVersionWord() + "/export/" + file +
              ". Start offline mode and it appears on the character screen.", nowMs);
     return true;
 }

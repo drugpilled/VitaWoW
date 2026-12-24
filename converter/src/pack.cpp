@@ -400,6 +400,8 @@ int printPackInfo(const std::string& path) {
         static const char* kKind[4] = {"standalone", "pool part", "map", "update overlay"};
         std::printf("  PINF: %s, build %08x, part %u of %u, map %u, data revision %u", pi.kind < 4 ? kKind[pi.kind] : "?", pi.buildId, pi.part,
                     pi.partCount, pi.mapId, pi.dataRevision);
+        std::printf(", game version %s%s", w3d_game_version_name(w3d_pack_game_version(&pi)),
+                    pi.reserved[1] == W3D_GAME_LEGACY ? " (untagged legacy pack)" : "");
         if (pi.kind == W3D_PACK_UPDATE) std::printf(" (applies on top of revision %u data)", pi.reserved[0]);
         std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {

@@ -1,4 +1,5 @@
 """Append map 369 records without replacing unrelated world data."""
+import shutil
 import struct
 import sys
 from export_offline_data import read_pack, MAGIC
@@ -42,7 +43,13 @@ def add_templates(old,new,needed):
 version,a=read_pack(sys.argv[1]); _,b=read_pack(sys.argv[2])
 am,ag=maps(a["MAP2"]); bm,bg=maps(b["MAP2"])
 tram=struct.pack("<H",369)
-assert tram not in am+ag
+if tram in am+ag:
+    # One-shot append already integrated (map 369 is in the shipped pack);
+    # rerunning must be a no-op, not an assertion failure. Refreshing tram
+    # records from a newer database needs a replace-mode merge, not this.
+    shutil.copyfile(sys.argv[1], sys.argv[3])
+    print("Map 369 already in baseline pack; nothing to append")
+    sys.exit(0)
 ci=[i for i,m in enumerate(bm) if m==tram]
 gi=[i for i,m in enumerate(bg) if m==tram]
 assert ci and gi

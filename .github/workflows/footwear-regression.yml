@@ -1,6 +1,17 @@
 name: Footwear regression
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
+    paths:
+      - 'common/**'
+      - 'converter/tests/char_test.cpp'
+      - 'converter/tests/start_outfit_test.cpp'
+      - 'converter/src/conv.h'
+      - 'converter/src/items.cpp'
+      - 'converter/src/texts.cpp'
+      - '.github/workflows/footwear-regression.yml'
+  pull_request:
     paths:
       - 'common/**'
       - 'converter/tests/char_test.cpp'
@@ -10,6 +21,8 @@ on:
       - 'converter/src/texts.cpp'
       - '.github/workflows/footwear-regression.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   baseline:
     runs-on: ubuntu-latest

@@ -43,6 +43,7 @@ int g_failed = 0;
 std::wstring g_status;
 int g_lang = 0;   // the language of this window: index into w3vita::languages()
 ULONGLONG g_start = 0;
+w3vita::Preset g_preset = w3vita::Preset::All;   // the running/last preset, for its completion message
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return L"";
@@ -152,7 +153,8 @@ void loadSettings() {
             for (size_t i = 0; i < w3vita::languages().size(); ++i) if (code == w3vita::languages()[i].code) g_lang = (int)i;
         }
     }
-    if (out.empty()) out = narrow(g_exeDir) + "wowvita";
+    out = w3vita::migrateSavedOutput(out);   // pre-version-folders default "...\\wowvita" -> "...\\classic"
+    if (out.empty()) out = narrow(g_exeDir) + "classic";   // drop-in folder: copy it into ux0:data/wowvita/ as-is
     setText(ID_DATA, widen(data));
     setText(ID_OUT, widen(out));
     SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_SETCHECK, hz == "1" ? BST_CHECKED : BST_UNCHECKED, 0);
@@ -371,8 +373,12 @@ void tick() {
         const std::wstring took = elapsed();
         if (failed < 0) { setText(ID_STATUS, TF("Cancelled after %1.", {narrow(took)})); addLine(T("Cancelled.")); }
         else if (failed == 0) {
-            setText(ID_STATUS, TF("Done in %1. Copy everything in the output folder (except log_*.txt) to ux0:data/wowvita/ on the Vita.", {narrow(took)}));
-            addLine(TF("All done in %1.", {narrow(took)}));
+            // Preset- and basename-aware (vita_core.h): this converter makes classic data, so
+            // only a classic-named folder is copied as-is, a wrath-named one gets a rename
+            // warning, and a partial update is merged into the existing classic folder.
+            const std::wstring done = TF(w3vita::completionMessage(g_preset, narrow(getText(ID_OUT))), {narrow(took)});
+            setText(ID_STATUS, done);
+            addLine(done);   // the status line can clip it; the log keeps the whole instruction
         } else {
             setText(ID_STATUS, TF("Finished with errors after %1: see the log_*.txt files in the output folder.", {narrow(took)}));
             addLine(TF("Steps with errors: %1", {std::to_string(failed)}));
@@ -403,6 +409,7 @@ void start(w3vita::Preset pr) {
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);
     g_cancel = 0;
+    g_preset = pr;
     g_start = GetTickCount64();
     setRunning(true);
     g_thread = CreateThread(nullptr, 0, worker, job, 0, nullptr);

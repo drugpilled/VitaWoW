@@ -119,8 +119,49 @@ int main(int argc, char** argv) {
     CHECK(r.step(START) == GlueAction::Quit);
     CHECK(r.step(0, 160, 24 + 2 * 34 + 10) == GlueAction::EditPassword);   // tap the password row
     CHECK(r.step(0, 160, 140) == GlueAction::Login);
-    CHECK(r.step(0, 50, 180) == GlueAction::Offline);
+    CHECK(r.step(0, 160, 220) == GlueAction::Offline);   // bottom row, middle slot (the picker took its old place)
     CHECK(r.step(0, 160, 180) == GlueAction::ToggleProtocol);
+    // The version picker above the Changelog button: placement, disabled states, selection.
+    {
+        Rig vp;
+        vp.dir = r.dir;
+        vp.m.screen = GlueScreen::Login;
+        vp.settle();
+        int vx, vy, vw, vh, cx, cy, cw, ch;
+        CHECK(vp.ui.versionRectForTest(1, vx, vy, vw, vh) && vp.ui.changelogRectForTest(cx, cy, cw, ch));
+        CHECK(vy + vh <= cy && vx >= cx && vx + vw <= cx + cw);   // above Changelog, same column, unoccluded
+        int wx, wy, ww, wh;
+        CHECK(vp.ui.versionRectForTest(2, wx, wy, ww, wh) && wy == vy && wx + ww <= cx + cw);
+        // Classic only on the card: Wrath is shown but not selectable. Tapping the running
+        // Classic still selects it: that writes Classic over a stale/changed-mind preference
+        // (the fallback notice's remedy), so it must not be a dead button.
+        CHECK(vp.step(0, 83, 184) == GlueAction::None);            // tap Wrath (bottom picker, right half)
+        CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
+        vp.shot("login_picker_classic_only");
+        // Wrath data present but this build cannot run it yet: still disabled, and tapping the
+        // running Classic is how a saved Wrath preference is undone.
+        vp.m.wrathData = true;
+        vp.step();
+        CHECK(vp.step(0, 83, 184) == GlueAction::None);
+        CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
+        vp.shot("login_picker_wrath_unsupported");
+        // Both present and supported: picking Wrath asks for the switch (applies next start),
+        // and picking the running Classic again undoes that choice before restarting.
+        vp.m.wrathSupported = true;
+        vp.step();
+        CHECK(vp.step(0, 83, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 2);
+        CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
+        vp.shot("login_picker_both");
+        // Running Wrath: Classic is selectable, tapping Wrath re-saves Wrath (undo), and
+        // Offline is disabled (classic-only, driven by the profile's offlineSupported,
+        // which login fills from the profile).
+        vp.m.gameVersion = 2;
+        vp.m.offlineSupported = false;
+        vp.step();
+        CHECK(vp.step(0, 83, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 2);
+        CHECK(vp.step(0, 32, 184) == GlueAction::SelectGameVersion && vp.ui.versionChoice == 1);
+        CHECK(vp.step(0, 160, 220) == GlueAction::None);           // Offline tap does nothing under Wrath
+    }
     // Changelog: modal input, scroll bounds, scrollbar and reopening.
     {
         Rig cl;

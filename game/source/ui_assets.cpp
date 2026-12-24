@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "ui_font_builtin.h"
+#include "w3d_format.h"   // PINF game-version tag (W3dPackInfo, w3d_tag_matches_version)
 
 namespace ui {
 
@@ -14,6 +15,53 @@ Assets g_assets;
 
 void setErr(char* err, size_t n, const char* msg) {
     if (err && n) snprintf(err, n, "%s", msg);
+}
+
+// The pack's PINF game-version tag matches the running version? No PINF = legacy = classic.
+// Exactly one PINF, id 0: a second one (first-wins before) is a corrupt or hand-edited
+// pack, and which tag to believe would be a guess.
+bool packVersionOk(FILE* f, const std::vector<W3dEntry>& idx, uint32_t expected) {
+    bool seen = false;
+    uint32_t tag = W3D_GAME_LEGACY;
+    for (const W3dEntry& e : idx) {
+        if (e.type != W3D_ENTRY_PACKINFO) continue;
+        W3dPackInfo info{};
+        if (seen || e.id != 0 || e.size < sizeof info || fseek(f, (long)e.offset, SEEK_SET) != 0 ||
+            fread(&info, sizeof info, 1, f) != 1)
+            return false;   // a PINF that cannot be read is not a pack to trust
+        seen = true;
+        tag = info.reserved[1];
+    }
+    return w3d_tag_matches_version(tag, expected) != 0;
+}
+
+// The pack header and index, validated before the count allocates anything: the index
+// must fit in the file, every entry must lie before it, and no (type, id) may repeat
+// (the writer refuses duplicates; first/last-wins would pick a blob by accident).
+bool readUiIndex(FILE* f, std::vector<W3dEntry>& idx) {
+    W3dPackHeader ph{};
+    if (fread(&ph, sizeof ph, 1, f) != 1 || ph.magic != W3DP_MAGIC || ph.entryCount >= 100000)
+        return false;
+    if (fseek(f, 0, SEEK_END) != 0) return false;
+    const long length = ftell(f);
+    if (length < 0 || ph.indexOffset < sizeof(W3dPackHeader) ||
+        uint64_t(ph.indexOffset) + uint64_t(ph.entryCount) * sizeof(W3dEntry) > uint64_t(length))
+        return false;
+    idx.resize(ph.entryCount);
+    if (fseek(f, (long)ph.indexOffset, SEEK_SET) != 0 ||
+        fread(idx.data(), sizeof(W3dEntry), idx.size(), f) != idx.size())
+        return false;
+    std::vector<uint64_t> keys;
+    keys.reserve(idx.size());
+    for (const W3dEntry& e : idx) {
+        if (e.offset < sizeof(W3dPackHeader) || uint64_t(e.offset) + e.size > ph.indexOffset)
+            return false;
+        keys.push_back((uint64_t(e.type) << 32) | e.id);
+    }
+    std::sort(keys.begin(), keys.end());
+    for (size_t i = 1; i < keys.size(); ++i)
+        if (keys[i] == keys[i - 1]) return false;
+    return true;
 }
 
 template <class T>
@@ -94,17 +142,13 @@ void Assets::builtinFonts() {
     }
 }
 
-bool Assets::openMaps(const char* path) {
+bool Assets::openMaps(const char* path, uint32_t expectedGameVersion) {
     if (!loaded_) return false;
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    W3dPackHeader ph{};
-    bool ok = fread(&ph, sizeof ph, 1, f) == 1 && ph.magic == W3DP_MAGIC && ph.entryCount < 100000;
     std::vector<W3dEntry> idx;
-    if (ok) {
-        idx.resize(ph.entryCount);
-        ok = fseek(f, (long)ph.indexOffset, SEEK_SET) == 0 && fread(idx.data(), sizeof(W3dEntry), idx.size(), f) == idx.size();
-    }
+    bool ok = readUiIndex(f, idx);
+    if (ok && !packVersionOk(f, idx, expectedGameVersion)) ok = false;   // other version's maps
     const W3dEntry* dirE = nullptr;
     if (ok)
         for (const W3dEntry& e : idx)
@@ -159,17 +203,16 @@ void Assets::close() {
     builtinFonts();
 }
 
-bool Assets::open(const char* path, char* err, size_t errLen) {
+bool Assets::open(const char* path, char* err, size_t errLen, uint32_t expectedGameVersion) {
     close();
     FILE* f = fopen(path, "rb");
     if (!f) { setErr(err, errLen, "no ui.w3dp (stub skin)"); return false; }
-    W3dPackHeader ph{};
-    bool ok = fread(&ph, sizeof ph, 1, f) == 1 && ph.magic == W3DP_MAGIC && ph.entryCount < 100000;
     std::vector<W3dEntry> idx;
-    if (ok) {
-        idx.resize(ph.entryCount);
-        ok = fseek(f, (long)ph.indexOffset, SEEK_SET) == 0 &&
-             fread(idx.data(), sizeof(W3dEntry), idx.size(), f) == idx.size();
+    bool ok = readUiIndex(f, idx);
+    if (ok && !packVersionOk(f, idx, expectedGameVersion)) {
+        setErr(err, errLen, "ui.w3dp: converted from the other game version (stub skin)");
+        fclose(f);
+        return false;
     }
     const W3dEntry* dirE = nullptr;
     if (ok)

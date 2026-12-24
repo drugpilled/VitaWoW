@@ -25,6 +25,10 @@ static void usage() {
         "                        [--no-world-sounds] [--sound-variants N]\n"
         "                        sounds: interface + events (sfx.w3ds), zone music, ambience, zone grid\n"
         "options:\n"
+        "  --game-version V      which game the source data is, stamped into every pack: classic (1.12.1, default)\n"
+        "                        or wrath (3.3.5a). The client uses the stamp to run the right game version, and\n"
+        "                        --all without -o writes into a folder named after it (classic/ or wrath/),\n"
+        "                        ready to drop into ux0:data/wowvita/ as-is. An explicit -o is used as given.\n"
         "  --locale CODE         game language of the DBC texts and the Data/<CODE>/ archives (default enUS):\n"
         "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS)\n"
         "  --tiles X0 Y0 X1 Y1   convert a rectangle of tiles into one pack (streaming test)\n"
@@ -128,7 +132,7 @@ int main(int argc, char** argv) {
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
     bool updateCreaturesMode = false;
-    uint32_t fromRevision = W3D_DATA_REVISION - 1;
+    uint32_t fromRevision = 0;   // 0 = default: one below the chosen version's revision (set after parsing)
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
     std::string auditCollFilter;
     std::vector<uint32_t> explainIds;
@@ -144,6 +148,12 @@ int main(int argc, char** argv) {
             return argv[++i];
         };
         if (a == "--data") o.dataDir = next();
+        else if (a == "--game-version") {
+            const std::string v = next();
+            if (v == "classic") o.gameVersion = W3D_GAME_CLASSIC;
+            else if (v == "wrath") o.gameVersion = W3D_GAME_WRATH;
+            else { std::fprintf(stderr, "--game-version must be classic or wrath\n"); return 1; }
+        }
         else if (a == "--locale") o.locale = next();
         else if (a == "--casc") cascDir = next();
         else if (a == "--wdt-names") wdtNames = next();
@@ -158,7 +168,7 @@ int main(int argc, char** argv) {
             if (o.tileY0 > o.tileY1) std::swap(o.tileY0, o.tileY1);
         }
         else if (a == "--world") { o.tileX0 = o.tileY0 = 0; o.tileX1 = o.tileY1 = 63; }
-        else if (a == "-o") o.out = next();
+        else if (a == "-o") { o.out = next(); if (o.out.empty()) { std::fprintf(stderr, "-o needs a non-empty output path\n"); return 1; } }
         else if (a == "--grid") o.grid = std::atoi(next());
         else if (a == "--terrain-tex") o.terrainTex = std::atoi(next());
         else if (a == "--vita") {   // WoWVita: packs for the Vita only - DXT textures at WoW's own sizes, finer meshes
@@ -272,7 +282,7 @@ int main(int argc, char** argv) {
         else if (a == "--skybox") skyboxMode = true;
         else if (a == "--extras") extrasMode = true;
         else if (a == "--update-creatures") updateCreaturesMode = true;
-        else if (a == "--from-revision") fromRevision = (uint32_t)std::atoi(next());
+        else if (a == "--from-revision") { const long v = std::atol(next()); if (v < 0 || v > 100000) { std::fprintf(stderr, "--from-revision must be between 0 and 100000\n"); return 1; } fromRevision = (uint32_t)v; }
         else if (a == "--explain-spell") {   // 5.35f: comma list of Spell.dbc ids
             for (const char* q = next(); *q;) {
                 char* e = nullptr;
@@ -304,6 +314,10 @@ int main(int argc, char** argv) {
         else if (a == "-v") o.verbose = true;
         else { usage(); return 1; }
     }
+    if (!fromRevision) {
+        const uint32_t rev = w3d_data_revision_for(o.gameVersion);
+        fromRevision = rev ? rev - 1 : 0;
+    }
     if (!info.empty()) return printPackInfo(info);
     if (o.grid != 9 && o.grid != 5 && o.grid != 3) { std::fputs("--grid must be 9, 5 or 3\n", stderr); return 1; }
     if (!pow2ok(o.terrainTex) || !pow2ok(o.modelTex) || !pow2ok(o.waterTex)) { std::fputs("texture sizes must be pow2 in 8..1024\n", stderr); return 1; }
@@ -312,7 +326,8 @@ int main(int argc, char** argv) {
     auto t0 = std::chrono::steady_clock::now();
     PackWriter pack;
     W3dPackInfo worldInfo{};
-    worldInfo.dataRevision = W3D_DATA_REVISION;
+    worldInfo.dataRevision = w3d_data_revision_for(o.gameVersion);
+    worldInfo.reserved[1] = o.gameVersion;
     pack.setInfo(worldInfo);
     ConvStats st;
     if (!o.dumpPlacements.empty()) st.dump = std::fopen(o.dumpPlacements.c_str(), "w");
@@ -368,7 +383,9 @@ int main(int argc, char** argv) {
     }
     if (allMode) {   // stage 5.27: everything, one shared asset pool
         if (o.synthetic) { std::fputs("--all needs --data\n", stderr); return 1; }
-        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        // No -o: write into a folder named for the game version (classic/ or wrath/), so the
+        // player drops that one folder into ux0:data/wowvita/ and both versions sit side by side.
+        ao.folder = o.out == "test.w3dp" ? std::string(o.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic") : o.out;
         std::error_code ec;
         std::filesystem::create_directories(ao.folder, ec);
         return convertAll(o, data, ao, uo, so);
@@ -376,6 +393,7 @@ int main(int argc, char** argv) {
     if (spellFxMode) {   // stage 5.33: a pack with the spell effects only (tests; --all puts them into the pool)
         if (o.synthetic) { std::fputs("--spell-fx needs --data\n", stderr); return 1; }
         PackWriter pack;
+        pack.setInfo(worldInfo);
         ConvStats st;
         if (!convertSpellEffects(o, data, pack, st)) return 4;
         if (!pack.write(o.out)) { std::fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 3; }
@@ -386,6 +404,7 @@ int main(int argc, char** argv) {
     if (skyboxMode) {   // 6.61: a pack with the sky models only (tests; --all puts them into the pool)
         if (o.synthetic) { std::fputs("--skybox needs --data\n", stderr); return 1; }
         PackWriter pack;
+        pack.setInfo(worldInfo);
         ConvStats st;
         if (!convertSkyboxes(o, data, pack, st)) return 4;
         if (!pack.write(o.out)) { std::fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 3; }
@@ -403,6 +422,7 @@ int main(int argc, char** argv) {
     if (uiMode) {   // UI stage 7: the interface pack (and the text files beside it)
         if (o.synthetic) { std::fputs("--ui needs --data\n", stderr); return 1; }
         uo.out = o.out == "test.w3dp" ? std::string(uo.mapsOnly ? "ui_maps.w3dp" : "ui.w3dp") : o.out;
+        uo.gameVersion = o.gameVersion;
         o.out = uo.out;
         bool ok = convertUi(uo, data, o.verbose);
         if (uo.mapsOnly) {   // the maps pack only: no text files
@@ -448,7 +468,8 @@ int main(int argc, char** argv) {
         exportSky(data, textDir() + "sky.txt", o.verbose);
         exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
         exportTransports(data, textDir() + "transports.txt", o.verbose);
-        return spells || facts ? 0 : 4;
+        if (!spells || !facts) std::fprintf(stderr, "--texts-only: some text files failed to write; do not copy this set\n");
+        return spells && facts ? 0 : 4;
     }
     if (o.dungeons) {   // stage 5.24: one pack per instance map, same texture/creature options as the world run
         if (o.synthetic) { std::fputs("--dungeons needs --data\n", stderr); return 1; }

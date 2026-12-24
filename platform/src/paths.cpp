@@ -1,4 +1,7 @@
-// paths.cpp — 3DS paths -> platform paths, applied to the game's file calls (linked with -Wl,--wrap=fopen,...).
+// paths.cpp — 3DS paths -> platform paths, applied to the game's file calls (linked with
+// -Wl,--wrap=fopen,open,mkdir,remove,rename,stat). Every path-taking libc call the game uses
+// must be in that list: one left unwrapped (stat was) sees the raw sdmc:/ path on the Vita and
+// silently fails, which is how the side-file root fallback died (datapaths::pathExists).
 //
 //   sdmc:/3ds/w3dproto/... -> Vita ux0:data/wowvita/...   (the game's folder: packs, settings, logs)
 //   sdmc:/3ds/...   -> Vita ux0:data/...
@@ -54,6 +57,7 @@ int __real_open(const char* path, int flags, ...);
 int __real_mkdir(const char* path, mode_t mode);
 int __real_remove(const char* path);
 int __real_rename(const char* a, const char* b);
+int __real_stat(const char* path, struct stat* st);
 
 FILE* __wrap_fopen(const char* path, const char* mode) { return __real_fopen(compat::mapPath(path).c_str(), mode); }
 
@@ -71,5 +75,6 @@ int __wrap_open(const char* path, int flags, ...) {
 int __wrap_mkdir(const char* path, mode_t mode) { return __real_mkdir(compat::mapPath(path).c_str(), mode); }
 int __wrap_remove(const char* path) { return __real_remove(compat::mapPath(path).c_str()); }
 int __wrap_rename(const char* a, const char* b) { return __real_rename(compat::mapPath(a).c_str(), compat::mapPath(b).c_str()); }
+int __wrap_stat(const char* path, struct stat* st) { return __real_stat(compat::mapPath(path).c_str(), st); }
 
 }  // extern "C"

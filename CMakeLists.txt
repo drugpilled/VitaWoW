@@ -79,7 +79,7 @@ endif()
 # The 3DS build: -O3 -ffast-math -fno-finite-math-only, no RTTI / exceptions
 set(GAME_FLAGS -O2 -ffast-math -fno-finite-math-only -Wall -Wno-psabi -Wno-unused-function -Wno-unused-variable)
 target_compile_options(${EXE} PRIVATE ${GAME_FLAGS} $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti -fno-exceptions>)
-target_link_options(${EXE} PRIVATE -Wl,--wrap=fopen,--wrap=open,--wrap=mkdir,--wrap=remove,--wrap=rename
+target_link_options(${EXE} PRIVATE -Wl,--wrap=fopen,--wrap=open,--wrap=mkdir,--wrap=remove,--wrap=rename,--wrap=stat
   # stdout -> the touch-screen text console (console.cpp)
   -Wl,--wrap=printf,--wrap=vprintf,--wrap=puts,--wrap=putchar)
 

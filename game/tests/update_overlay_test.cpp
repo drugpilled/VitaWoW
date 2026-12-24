@@ -113,6 +113,52 @@ int main(int argc, char** argv) {
         check("reconvert notice without update", index.needsReconversion());
     }
 
+
+    // Overlay trust bounds: equal-revision stale overlay, reserved[0]==0, absurd
+    // revisions, and a bound buildId from another conversion never apply; the update
+    // script's unbound overlay (buildId 0, revision 23 base -> 24) still does.
+    check("equal revision does not re-apply", !w3dUpdateApplies(24, info(W3D_PACK_UPDATE, 24, 23)));
+    check("reserved0 zero never applies", !w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 24, 0)));
+    check("huge overlay revision never applies",
+          !w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 0xFFFFFFFFu, 23)));
+    check("huge base revision never applies", !w3dUpdateApplies(0xFFFFFFFFu, info(W3D_PACK_UPDATE, 24, 23)));
+    {
+        W3dPackInfo unbound = info(W3D_PACK_UPDATE, 24, 23);
+        unbound.buildId = 0;   // what convertUpdateCreatures writes
+        check("unbound overlay build ok", w3dUpdateBuildOk(7, unbound));
+        W3dPackInfo bound = info(W3D_PACK_UPDATE, 24, 23);   // buildId 7
+        check("bound overlay same build ok", w3dUpdateBuildOk(7, bound));
+        check("bound overlay other build refused", !w3dUpdateBuildOk(8, bound));
+    }
+    {   // full reconvert to 24 left the rev24 overlay behind: base entries win
+        writeSet(dir, 24, true);
+        PackIndex index;
+        check("rev24 + stale rev24 overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("stale equal-revision overlay ignored", !creatureIsNew(index));
+        check("installed revision stays 24", index.dataRevision == 24);
+    }
+    {   // overlay bound to another conversion: ignored and named in warnings
+        writeSet(dir, 23, false);
+        W3dPackInfo alien = info(W3D_PACK_UPDATE, 24, 23);
+        alien.buildId = 99;
+        writePack(dir + "/commonu.w3dp", alien, {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        PackIndex index;
+        check("alien-build overlay opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("alien-build overlay ignored", !creatureIsNew(index) && index.dataRevision == 23);
+        check("alien-build overlay named", index.warnings.find("commonu.w3dp") != std::string::npos);
+        std::remove((dir + "/commonu.w3dp").c_str());
+    }
+    {   // the script's overlay exactly: buildId 0 over a revision 23 base
+        writeSet(dir, 23, false);
+        W3dPackInfo script = info(W3D_PACK_UPDATE, 24, 23);
+        script.buildId = 0;
+        writePack(dir + "/commonu.w3dp", script, {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        PackIndex index;
+        check("script overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("script overlay applies", creatureIsNew(index) && index.dataRevision == 24);
+        std::remove((dir + "/commonu.w3dp").c_str());
+    }
+
     std::printf("update_overlay_test: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }

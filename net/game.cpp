@@ -162,8 +162,26 @@ void GameSession::sendActiveMoverFor(uint64_t guid, uint32_t nowMs) {
     send(CMSG_SET_ACTIVE_MOVER, w.b, nowMs);
 }
 
+bool GameSession::wrathSystem(ProtoSystem s) const {
+    using gamever::SystemProtocol;
+    switch (s) {
+        case ProtoSystem::Loot: return systems_.loot == SystemProtocol::Wrath;
+        case ProtoSystem::Trade: return systems_.trade == SystemProtocol::Wrath;
+        case ProtoSystem::Gossip: return systems_.gossip == SystemProtocol::Wrath;
+        case ProtoSystem::Quest: return systems_.quest == SystemProtocol::Wrath;
+        case ProtoSystem::Item: return systems_.item == SystemProtocol::Wrath;
+        default: return false;
+    }
+}
+
 void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    // Tap first, exactly as handle() does: a held-back packet is still recorded, so a packet
+    // log shows what would have gone out (and the two directions stay symmetric).
     if (tap) tap(nowMs, 1, op, data);
+    // A system declared Wrath must not go out in the classic layout: hold the packet back
+    // (counted, so the gap is visible) until that system's Wrath sender lands behind this
+    // seam. Classic sessions — including offline — never take this branch.
+    if (wrathSystem(protoSystemOf(op))) { ++stats.wrathSystemPackets; return; }
     ++stats.packetsOut;
     if (wc_) wc_->send(op, data);
 }
@@ -555,6 +573,9 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
 
 bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
     if (tap) tap(nowMs, 0, op, data);
+    // Same seam on the way in: a Wrath-declared system's packets are consumed here, never fed
+    // to the classic parsers, until its Wrath handler replaces this routing.
+    if (wrathSystem(protoSystemOf(op))) { ++stats.wrathSystemPackets; return true; }
     if (objects.handle(op, data, nowMs)) {
         if (!self_ && !wc_)   // replays: take our GUID from the object the server flagged as SELF
             if (const WorldObject* me = selfObject()) { self_ = me->guid; objects.setSelf(self_); }

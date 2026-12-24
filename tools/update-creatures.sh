@@ -4,7 +4,7 @@
 # No maps, no textures, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
 #   tools/update-creatures.sh "<WoW Data folder>" [w3dconv path]
 # Needs data converted at revision 23 (the previous reconvert). Older data still needs a full conversion.
-# Then copy commonu.w3dp to ux0:data/wowvita/ on the Vita (next to common.w3dp). Delete it there to go back.
+# Then copy commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
 set -eu
 DATA=${1:-}
 CONV=${2:-}
@@ -35,5 +35,5 @@ if [ ! -f "$OUT/commonu.w3dp" ]; then
 fi
 grep '^update-creatures:' "$OUT/log_update_creatures.txt" || true
 echo
-echo "Done. Copy $OUT/commonu.w3dp to ux0:data/wowvita/ on the Vita (next to common.w3dp)."
+echo "Done. Copy $OUT/commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are)."
 echo "Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models."

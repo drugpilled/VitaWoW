@@ -796,10 +796,10 @@ GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking
 // followed quests), and an empty log only counts as real once it has stayed empty for a while (a character's object is empty for
 // a moment on entering the world, on a teleport, on a switch: that used to wipe the followed quests and save the wipe).
 static const char* kWatchFileOld = "sdmc:/3ds/w3dproto/quests_followed.txt";   // pre-saves/ shared file, read as fallback
-static std::string watchFileOf(uint64_t guid) {
-    char b[96];
-    snprintf(b, sizeof b, "sdmc:/3ds/w3dproto/saves/quests_followed_%llx.txt", (unsigned long long)guid);
-    return b;
+static std::string watchFileOf(uint64_t guid) {   // per-version: a character's followed quests
+    char name[64];
+    snprintf(name, sizeof name, "quests_followed_%llx.txt", (unsigned long long)guid);
+    return savepaths::versionFile(name);
 }
 static bool readWatch(const char* path, std::string* out) {
     FILE* f = fopen(path, "rb");
@@ -816,14 +816,25 @@ void GameUi::syncWatch(w3n::GameSession& g, const Input& in) {
     if (!me) { watchEmptyMs_ = 0; return; }   // not in the world: nothing is learned, wiped or saved
     if (me != watchGuid_) {                   // a (different) character: its own followed quests
         watchGuid_ = me;
-        {   // saves/: adopt this character's pre-consolidation watch file from the data root
+        // Legacy watch files are classic's: only a classic run adopts them, flat saves/
+        // first, then the data root (same order as hotbars). A Wrath run leaves them be.
+        if (savepaths::runningClassic()) {
+            char flat[96];   // flat saves/ (pre-split, classic)
+            snprintf(flat, sizeof flat, "sdmc:/3ds/w3dproto/saves/quests_followed_%llx.txt", (unsigned long long)me);
+            savepaths::migrateSaveFile(watchFileOf(me), flat);
             char legacy[96];
             snprintf(legacy, sizeof legacy, "sdmc:/3ds/w3dproto/quests_followed_%llx.txt", (unsigned long long)me);
             savepaths::migrateSaveFile(watchFileOf(me), legacy);
         }
         watch_.clear();
         std::string text;
-        if (readWatch(watchFileOf(me).c_str(), &text) || readWatch(kWatchFileOld, &text)) watch_.parse(text);   // (the old shared file: pruned to this log below)
+        // The old shared watch file is adopted by the first character who has no watch
+        // file of their own (moved, not read by every character in turn): reading it as
+        // a fallback for each character handed the same followed quests to all of them.
+        if (savepaths::runningClassic() && !savepaths::fileExists(watchFileOf(me)))
+            savepaths::migrateSaveFile(watchFileOf(me), kWatchFileOld);
+        if (readWatch(watchFileOf(me).c_str(), &text))
+            watch_.parse(text);
         watchLoaded_ = true;
         watchEmptyMs_ = 0;
         watchReadyMs_ = in.nowMs ? in.nowMs : 1;
@@ -882,12 +893,28 @@ void GameUi::mapTap(const Input& in) {
     mapPanned_ = false;
 }
 
+// questdb.bin belongs to the running version: read it from that version's folder (never
+// borrowed from the other version — datapaths). The copy bundled in the VPK is classic
+// quest data, so it is a fallback for classic only; under Wrath a missing questdb.bin is
+// named in the log instead of silently showing classic quest areas.
+void GameUi::openQuestDb() {
+    if (qdbTried_) return;
+    qdbTried_ = true;
+    if (qdb_.open(datapaths::dataFile("questdb.bin").c_str())) return;
+    if (savepaths::runningClassic()) {
+        qdb_.open("romfs:/questdb.bin");
+    } else {
+        perf::event("questdb.bin missing from %s: quest areas unavailable (the bundled "
+                    "questdb.bin is classic data and is not used under %s)",
+                    datapaths::dataFile("questdb.bin").c_str(),
+                    savepaths::chosenVersionWord().c_str());
+    }
+}
+
 bool GameUi::questCompassBearing(const w3n::GameSession& g, uint32_t map, const float* pos, float* bearing, bool* turnIn) {
     if (turnIn) *turnIn = false;
     if (!compassQuest_) return false;
-    if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
-            qdb_.open("romfs:/questdb.bin"); }
+    openQuestDb();
     const auto* q = questAreas(compassQuest_);
     if (!q) return false;
     const auto log = g.questLog();
@@ -990,9 +1017,7 @@ void GameUi::collectQuestBlips(const w3n::GameSession& g, uint32_t mapId,
     if (compassQuest_ && std::find(ids.begin(), ids.end(), compassQuest_) == ids.end())
         ids.push_back(compassQuest_);
     if (ids.empty()) return;
-    if (!qdbTried_) { qdbTried_ = true;
-        if (!qdb_.open("sdmc:/3ds/w3dproto/questdb.bin"))
-            qdb_.open("romfs:/questdb.bin"); }
+    openQuestDb();
     const auto log = g.questLog();
     for (uint32_t qid : ids) {
         const auto* qd = questAreas(qid);
@@ -2031,8 +2056,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::CompanionsFile: {   // WoWVita: single player's companions on / off (offline_party.txt; login.cpp reads it)
-            const char* path = "sdmc:/3ds/w3dproto/saves/offline_party.txt";
-            savepaths::ensureSaveDir();
+            const std::string pathStr = savepaths::versionFile("offline_party.txt"); const char* path = pathStr.c_str();
+            savepaths::ensureVersionSaveDir();   // the file lives in saves/<version>/, not flat saves/
             if (companionsFileOn()) remove(path);
             else if (FILE* f = fopen(path, "wb")) fclose(f);
             companionSent_ = companionsFileOn() ? tr("companions on - from the next time you enter the world", "союзники вкл")
@@ -2532,6 +2557,6 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
 }
 
 bool companionsFileOn() {   // WoWVita
-    if (FILE* f = fopen("sdmc:/3ds/w3dproto/saves/offline_party.txt", "rb")) { fclose(f); return true; }
+    if (FILE* f = fopen(savepaths::versionFile("offline_party.txt").c_str(), "rb")) { fclose(f); return true; }
     return false;
 }

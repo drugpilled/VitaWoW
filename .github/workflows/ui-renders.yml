@@ -1,6 +1,31 @@
 name: UI renders
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
+    paths:
+      - 'game/source/game_ui*.cpp'
+      - 'game/source/game_ui.hpp'
+      - 'game/tests/companion_ui_render.cpp'
+      - 'game/tests/auction_ui_render.cpp'
+      - 'game/tests/bank_ui_render.cpp'
+      - 'game/tests/ui_raster.cpp'
+      - 'game/tests/pad_test.cpp'
+      - 'game/tests/spellbook_filter_test.cpp'
+      - 'game/source/spellbook_filter.hpp'
+      - 'game/tests/cpu_affinity_test.cpp'
+      - 'platform/include/cpu_affinity.h'
+      - 'platform/src/ctru_common.cpp'
+      - 'game/source/pad.cpp'
+      - 'game/source/pad.hpp'
+      - 'game/source/buttons.*'
+      - 'game/tests/stub/buttons_stub.cpp'
+      - 'game/source/companion_keys.*'
+      - 'net/game.hpp'
+      - 'net/offline/offline_options.*'
+      - 'net/tests/realm_options_test.cpp'
+      - '.github/workflows/ui-renders.yml'
+  pull_request:
     paths:
       - 'game/source/game_ui*.cpp'
       - 'game/source/game_ui.hpp'

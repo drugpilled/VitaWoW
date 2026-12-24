@@ -20,6 +20,7 @@ enum class GlueScreen : uint8_t { Login, RealmList, CharSelect, CharCreate };
 enum class GlueAction : uint8_t {
     None,
     EditServer, EditAccount, EditPassword, Login, Offline, Quit, ToggleProtocol, ToggleLog,   // login
+    SelectGameVersion,   // login: the version picker above Changelog (GlueUi::versionChoice says which)
     CancelWait, DismissMessage,                                                             // dialogs
     RealmAccept, RealmCancel,                                                               // realm list
     EnterWorld, CreateNew, DeleteCharacter, ChangeRealm, Back, Explore,                    // character list
@@ -45,6 +46,14 @@ struct GlueModel {
     bool appearanceKnown = false;  // false while its CHRS entry loads (or the pack has none)
     bool sceneDrawn = false;       // a 3D scene is behind the top screen (else a backdrop is painted)
     bool offline = false;          // the local offline profile: "Explore" instead of "Change Realm"
+    // The version picker above the Changelog button (docs/GAME_VERSIONS.md): which version is
+    // running (1 classic, 2 Wrath), whose data is on the card, and whether this build can run
+    // Wrath yet. A version is selectable only with its data present and supported; the running
+    // one shows selected. Picking the other applies on the next start.
+    int gameVersion = 1;
+    bool classicData = true, wrathData = false;
+    bool classicSupported = true, wrathSupported = false;
+    bool offlineSupported = true;   // running version's profile: offline is classic-only
 };
 
 struct GlueInput {
@@ -70,6 +79,7 @@ public:
 
     // selections, read by login.cpp
     int realm = 0, character = 0;
+    int versionChoice = 0;         // SelectGameVersion: 1 classic, 2 Wrath
     GlueCreate create;
     float modelYaw = 0;            // radians added to the character's facing (L / R)
     // Creation starts from this race / sex with the first class it may be and a random look.
@@ -84,6 +94,10 @@ public:
     int changelogScrollForTest() const { return changelogScroll_; }
     int changelogMaxForTest() const { return changelogMax_; }
     int focusKeyForTest() const { return focus_; }
+    // Placement proof for the picker: its top-screen rect must sit above the Changelog button's,
+    // unoccluded (a control that exists but cannot be seen or reached is the names-toggle bug).
+    bool versionRectForTest(int version, int& x, int& y, int& w, int& h) const;
+    bool changelogRectForTest(int& x, int& y, int& w, int& h) const;
 
 private:
     struct Widget {
@@ -94,7 +108,7 @@ private:
         bool focusable;
     };
     enum WidgetKind : uint8_t { kButton = 0, kField, kRace, kSex, kClass, kLook, kRealmRow, kCharRow, kTab, kScrollUp,
-                                kScrollDown, kChangelogButton };
+                                kScrollDown, kChangelogButton, kVersionButton };
     void addTop(int x, int y, int w, int h, GlueAction a, int arg, uint8_t kind, bool focusable = true) {
         top_.push_back({x, y, w, h, a, arg, kind, focusable});
     }

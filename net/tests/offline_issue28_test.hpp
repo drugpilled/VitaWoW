@@ -7,7 +7,7 @@ static int issue28Tests(const WorldData& data) {
     std::string err;
     {   // item 2: a paladin has one aura up (vMaNGOS SPELL_SPECIFIC_AURA, IsSingleFromSpellSpecificPerCaster)
         printf("\n== issue 28 item 2: one paladin aura at a time ==\n");
-        remove("/tmp/w3d_offline_spells/i28_aura.w3d");
+        removeSave("/tmp/w3d_offline_spells/i28_aura.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb;
         CharCreateInfo ci; ci.name = "Auras"; ci.race = 1; ci.cls = 2;
         if (!h.start(data, "/tmp/w3d_offline_spells/i28_aura.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
@@ -52,7 +52,7 @@ static int issue28Tests(const WorldData& data) {
         printf("\n== issue 28 item 4: object reach, fortune chests ==\n");
         CHECK(World::fortuneChestQuest(180024) == 7938 && World::fortuneChestQuest(180055) == 7944 && !World::fortuneChestQuest(75293),
               "the Deadmines / Wailing Caverns fortune chests belong to Your Fortune Awaits You...");
-        remove("/tmp/w3d_offline_spells/i28_obj.w3d");
+        removeSave("/tmp/w3d_offline_spells/i28_obj.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
         if (!h.start(data, "/tmp/w3d_offline_spells/i28_obj.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world();
@@ -83,7 +83,7 @@ static int issue28Tests(const WorldData& data) {
     }
     {   // item 5: Power Word: Fortitude on a companion: its health regenerates to the new maximum
         printf("\n== issue 28 item 5: Fortitude on a companion ==\n");
-        remove("/tmp/w3d_offline_spells/i28_fort.w3d");
+        removeSave("/tmp/w3d_offline_spells/i28_fort.w3d");
         auto hb = std::make_unique<Harness>(); Harness& h = *hb;
         CharCreateInfo ci; ci.name = "Fort"; ci.race = 1; ci.cls = 5;
         if (!h.start(data, "/tmp/w3d_offline_spells/i28_fort.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

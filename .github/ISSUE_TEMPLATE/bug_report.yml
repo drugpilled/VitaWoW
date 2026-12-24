@@ -6,6 +6,29 @@ body:
     attributes:
       value: |
         Thanks for reporting! Please do **not** attach game files (MPQ, converted `.w3dp` packs): they contain data from the game.
+        The game version and mode questions below route your report to the right person, so please answer them even if the bug looks general.
+  - type: dropdown
+    id: game_version
+    attributes:
+      label: Game version
+      description: Which version's data were you running when it happened?
+      options:
+        - Classic (1.12.1)
+        - Wrath of the Lich King (3.3.5a)
+        - Both versions
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Online or offline?
+      options:
+        - Online (connected to a server)
+        - Offline (single-player world)
+        - Both / happens before choosing
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
@@ -14,6 +37,24 @@ body:
       placeholder: "b147"
     validations:
       required: true
+  - type: input
+    id: data_revision
+    attributes:
+      label: Converted data revision
+      description: If you know it (shown by the converter, or in the "data outdated" message). Leave blank if not.
+      placeholder: "e.g. classic revision 24"
+  - type: dropdown
+    id: folder_layout
+    attributes:
+      label: Data folder layout
+      description: Where your converted data files sit under ux0:data/wowvita/
+      options:
+        - classic/ folder
+        - wrath/ folder
+        - Both classic/ and wrath/ folders
+        - Loose in the wowvita/ root (no version folders)
+        - No converted data (built-in test region)
+        - Not sure
   - type: dropdown
     id: console
     attributes:
@@ -33,6 +74,15 @@ body:
         - SD2Vita (microSD)
         - USB (PS TV)
         - Other / not sure
+  - type: dropdown
+    id: server_type
+    attributes:
+      label: Server type (online only)
+      options:
+        - Offline / not applicable
+        - Public server
+        - Private / self-hosted server
+        - Not sure
   - type: input
     id: server
     attributes:
@@ -46,6 +96,7 @@ body:
       options:
         - convert-test-vita.cmd (Elwynn Forest + Northshire)
         - convert-all-vita.cmd (the whole game)
+        - Wrath conversion
         - None (built-in test region)
   - type: textarea
     id: what

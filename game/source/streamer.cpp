@@ -1,4 +1,5 @@
 #include "character_legs.hpp"
+#include "../../common/game_version.h"
 #ifndef W3D_PC_TEST
 #include "perflog.hpp"
 #endif
@@ -69,6 +70,21 @@ namespace {
 
 }  // namespace
 
+// The game version the running profile chose at startup (main.cpp records it once the data is
+// detected; declared there and in the PC test). PackIndex::open refuses a known-but-wrong
+// version against it: a standalone dungeon/test pack carries no pool, so the mixed-set checks
+// below never see it, and without this a Wrath pack dropped in the classic folder would open
+// and run under Classic (or the reverse). 0 = no running profile yet (PC tests and tools
+// opening a pack directly), which keeps the old open-and-identify behaviour there.
+static uint32_t g_expectedGameVersion = 0;
+void packIndexSetExpectedGameVersion(uint32_t version) { g_expectedGameVersion = version; }
+
+uint32_t PackIndex::minDataRevision() const {
+    const gamever::Profile* prof = gamever::profile(gameVersion);
+    return prof ? prof->minDataRevision : W3D_MIN_DATA_REVISION;
+}
+bool PackIndex::needsReconversion() const { return dataRevision < minDataRevision(); }
+
 bool PackIndex::open(const char* p, char* err, size_t errLen) {
     snprintf(path, sizeof path, "%s", p);
     entries.clear();
@@ -77,6 +93,8 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
     buildId = 0;
     poolParts = 0;
     dataRevision = 0;
+    gameVersion = W3D_GAME_CLASSIC;
+    warnings.clear();
     maxTerrainSize = 0;
     minTileX = minTileY = 99;
     maxTileX = maxTileY = -1;
@@ -84,6 +102,39 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
     std::vector<W3dEntry> own;
     if (!readPackIndex(p, own, &info, err, errLen)) return false;
     dataRevision = info.dataRevision;
+    gameVersion = w3d_pack_game_version(&info);
+    if (!w3d_game_version_known(gameVersion)) {
+        snprintf(err, errLen, "%s is converted from a game version this build does not know (tag %u); update the game or reconvert",
+                 p, (unsigned)gameVersion);
+        return false;
+    }
+    if (g_expectedGameVersion && gameVersion != g_expectedGameVersion) {
+        // Versions first, path last: the map-problem dialog truncates this line.
+        snprintf(err, errLen, "wrong game version: %s data but %s is running; keep each version's files in its own folder (classic/ or wrath/) (%s)",
+                 gamever::preferenceText(gameVersion), gamever::preferenceText(g_expectedGameVersion), p);
+        return false;
+    }
+    auto warn = [&](const std::string& line) {
+        if (!warnings.empty()) warnings += "\n";
+        warnings += line;
+#ifndef W3D_PC_TEST
+        perf::event("pack warning: %s", line.c_str());
+#endif
+    };
+    if (info.kind == W3D_PACK_MAP) {
+        // A map pack's PINF names its map; a file renamed over another map's pack (map1
+        // content in map0.w3dp) would otherwise open and render the wrong continent.
+        const char* base = strrchr(p, '/');
+        base = base ? base + 1 : p;
+        unsigned named = 0;
+        int consumed = 0;
+        if (sscanf(base, "map%u.w3dp%n", &named, &consumed) == 1 && base[consumed] == 0 &&
+            named != info.mapId) {
+            snprintf(err, errLen, "%s holds map %u data, not map %u: copy the complete conversion again",
+                     p, (unsigned)info.mapId, named);
+            return false;
+        }
+    }
     snprintf(files[fileCount++], sizeof files[0], "%s", p);
     struct Tagged { W3dEntry e; uint8_t file; };
     std::vector<Tagged> all;
@@ -97,10 +148,11 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
         if (slash) slash[1] = 0; else dir[0] = 0;
         int parts = 1;
         for (int k = 0; k < parts; ++k) {
-            if (fileCount >= kMaxFiles) { snprintf(err, errLen, "the pool has more than %d parts", kMaxFiles - 1); return false; }
             char cp[128];
-            if (k) snprintf(cp, sizeof cp, "%scommon%d.w3dp", dir, k % 10);
-            else snprintf(cp, sizeof cp, "%scommon.w3dp", dir);
+            if (snprintf(cp, sizeof cp, k ? "%scommon%d.w3dp" : "%scommon.w3dp", dir, k) >= (int)sizeof cp) {
+                snprintf(err, errLen, "path too long: %s", p);
+                return false;
+            }
             std::vector<W3dEntry> part;
             W3dPackInfo pi;
             if (!readPackIndex(cp, part, &pi, err, errLen)) {
@@ -108,20 +160,53 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 return false;
             }
             if (pi.kind != W3D_PACK_POOL || pi.buildId != buildId) {
-                snprintf(err, errLen, "%s is from another conversion than %s: copy all files of one w3dconv --all run", cp, p);
+                if (w3d_pack_game_version(&pi) != gameVersion)
+                    snprintf(err, errLen, "mixed game versions: %s is %s data but %s is %s; keep each version's files in its own folder (classic/ or wrath/)",
+                             p, w3d_game_version_name(gameVersion), cp, w3d_game_version_name(w3d_pack_game_version(&pi)));
+                else
+                    snprintf(err, errLen, "%s is from another conversion than %s: copy all files of one w3dconv --all run", cp, p);
                 return false;
             }
             if (!w3dMatchingPool(info, pi)) {
-                snprintf(err, errLen, "%s: data revision %u differs from map revision %u; copy one complete conversion", cp, (unsigned)pi.dataRevision, (unsigned)dataRevision);
+                if (w3d_pack_game_version(&pi) != gameVersion)
+                    snprintf(err, errLen, "mixed game versions: %s is %s data but %s is %s; keep each version's files in its own folder (classic/ or wrath/)",
+                             p, w3d_game_version_name(gameVersion), cp, w3d_game_version_name(w3d_pack_game_version(&pi)));
+                else
+                    snprintf(err, errLen, "%s: data revision %u differs from map revision %u; copy one complete conversion", cp, (unsigned)pi.dataRevision, (unsigned)dataRevision);
                 return false;
             }
-            if (k == 0) parts = std::max<int>(1, pi.partCount);
+            // The parts must be the set they claim: part k in common<k>.w3dp, one agreed
+            // partCount, within the file table (map + parts + both overlays + both
+            // extras). A duplicated or swapped part, or a count that disagrees between
+            // parts, otherwise opens with entries silently missing.
+            if (pi.part != k || pi.partCount < 1 || pi.partCount > 10 ||
+                (k > 0 && pi.partCount != parts)) {
+                snprintf(err, errLen,
+                         "%s says it is part %u of %u, but it sits where part %d of %d belongs: "
+                         "copy every common*.w3dp of one conversion",
+                         cp, (unsigned)pi.part, (unsigned)pi.partCount, k, k == 0 ? (int)pi.partCount : parts);
+                return false;
+            }
+            if (k == 0) parts = pi.partCount;
             const uint8_t fi = (uint8_t)fileCount;
             snprintf(files[fileCount++], sizeof files[0], "%s", cp);
             for (const W3dEntry& e : part)
                 if (e.type != W3D_ENTRY_PACKINFO) all.push_back({e, fi});
         }
         poolParts = parts;
+        {   // A part beyond the claimed count is a leftover from another conversion:
+            // ignoring it silently would hide a mixed folder.
+            char cp[128];
+            if (snprintf(cp, sizeof cp, "%scommon%d.w3dp", dir, parts) >= (int)sizeof cp) cp[sizeof cp - 1] = 0;
+            if (FILE* extra = fopen(cp, "rb")) {
+                fclose(extra);
+                snprintf(err, errLen,
+                         "%s is there but the pool says it has %d part(s): mixed conversions in one "
+                         "folder; copy one complete conversion",
+                         cp, parts);
+                return false;
+            }
+        }
         // Small-reconvert update overlays (commonu.w3dp, map<ID>u.w3dp): one data category re-made by an update
         // script instead of a full reconvert. Unlike extras below, an applicable overlay's entries WIN ties, and
         // its revision counts as installed (w3dUpdateApplies: base at least the revision it was made from, no
@@ -137,11 +222,39 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             std::vector<Tagged> updateEntries;
             for (const std::string& ex : upd) {
                 if (fileCount >= kMaxFiles) break;
+                FILE* present = fopen(ex.c_str(), "rb");
+                if (!present) continue;   // no overlay: the normal case, silent
+                fclose(present);
                 std::vector<W3dEntry> part;
                 W3dPackInfo pi;
-                char e2[64];
-                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) continue;
-                if (!w3dUpdateApplies(info.dataRevision, pi)) continue;
+                char e2[160];
+                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) {
+                    // A corrupt overlay must not vanish silently: the data it was meant
+                    // to update is still old, and the player should hear why.
+                    warn("The update file " + ex + " cannot be read (" + e2 +
+                         ") and was ignored; replace it or delete it.");
+                    continue;
+                }
+                if (pi.kind != W3D_PACK_UPDATE) {
+                    warn("The update file " + ex + " is not an update overlay and was ignored; "
+                         "replace it or delete it.");
+                    continue;
+                }
+                if (!w3dUpdateBuildOk(buildId, pi)) {
+                    warn("The update file " + ex + " belongs to another conversion and was ignored; "
+                         "replace it or delete it.");
+                    continue;
+                }
+                if (pi.kind == W3D_PACK_UPDATE && w3d_pack_game_version(&pi) != gameVersion &&
+                    w3dUpdateApplies(info.dataRevision, pi)) {
+                    // An update file for the other game version, sitting where this version's
+                    // update belongs: say so instead of silently ignoring or applying it. (One
+                    // whose revisions do not apply anyway is just stale and stays ignored.)
+                    snprintf(err, errLen, "mixed game versions: %s is a %s update but the data here is %s; move it to that version's folder or delete it",
+                             ex.c_str(), w3d_game_version_name(w3d_pack_game_version(&pi)), w3d_game_version_name(gameVersion));
+                    return false;
+                }
+                if (!w3dUpdateApplies(info.dataRevision, gameVersion, pi)) continue;
                 const uint8_t fi = (uint8_t)fileCount;
                 snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());
                 for (const W3dEntry& e : part)
@@ -152,7 +265,11 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             all.insert(all.begin(), updateEntries.begin(), updateEntries.end());
         }
         // w3dconv --extras: what the pack was made without (grass, animated skies), laid over it; every entry the pack has wins a tie.
-        // The map's own overlay (map0.w3dp -> map0x.w3dp) and the shared one (commonx.w3dp); both optional, neither checked against the build.
+        // The map's own overlay (map0.w3dp -> map0x.w3dp) and the shared one (commonx.w3dp); both optional, neither checked
+        // against the build. A wrong-version extras file is ignored and logged, like a stale update overlay: extras only
+        // ADD entries the pack lacks, so ignoring one loses grass/skies, while refusing it would brick startup over a
+        // leftover file. (An applicable wrong-version UPDATE overlay above still refuses: it replaces entries and
+        // claims a revision, so silently ignoring or applying it would both mislead.)
         {
             char xp[128];
             const size_t n = strlen(p);
@@ -162,10 +279,38 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             extra.push_back(xp);
             for (const std::string& ex : extra) {
                 if (fileCount >= kMaxFiles) break;
+                FILE* present = fopen(ex.c_str(), "rb");
+                if (!present) continue;
+                fclose(present);
                 std::vector<W3dEntry> part;
                 W3dPackInfo pi;
-                char e2[64];
-                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) continue;
+                char e2[160];
+                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) {
+                    warn("The extras file " + ex + " cannot be read (" + e2 +
+                         ") and was ignored; replace it or delete it.");
+                    continue;
+                }
+                // Extras are pool/map-kind packs; a legacy extras file with no PINF at
+                // all (all-zero info) still counts, as it always has.
+                const bool noPinf = pi.kind == W3D_PACK_STANDALONE && pi.buildId == 0 &&
+                                    pi.dataRevision == 0 && pi.reserved[0] == 0 && pi.reserved[1] == 0;
+                if (pi.kind == W3D_PACK_UPDATE || (pi.kind == W3D_PACK_STANDALONE && !noPinf)) {
+                    warn("The extras file " + ex + " is not an extras overlay and was ignored; "
+                         "replace it or delete it.");
+                    continue;
+                }
+                if (pi.kind == W3D_PACK_MAP && pi.mapId != info.mapId) {
+                    warn("The extras file " + ex + " holds map " + std::to_string(pi.mapId) +
+                         " data, not map " + std::to_string(info.mapId) + ", and was ignored.");
+                    continue;
+                }
+                if (w3d_pack_game_version(&pi) != gameVersion) {
+                    warn("The extras file " + ex + " is " +
+                         w3d_game_version_name(w3d_pack_game_version(&pi)) + " data but the data here is " +
+                         w3d_game_version_name(gameVersion) +
+                         ", so it was ignored; move it to that version's folder or delete it.");
+                    continue;
+                }
                 const uint8_t fi = (uint8_t)fileCount;
                 snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());
                 for (const W3dEntry& e : part)

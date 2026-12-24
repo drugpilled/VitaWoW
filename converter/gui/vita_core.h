@@ -105,6 +105,60 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
     return v;
 }
 
+// The last component of a path ("D:\\out\\classic" -> "classic"), for completion messages.
+// This converter makes CLASSIC data only, so only an output folder actually named classic may
+// be copied into ux0:data/wowvita/ as-is. A folder named wrath must never be blessed as the
+// wrath folder (the game would take classic packs for Wrath data): warn and say rename it to
+// classic. Any other name's CONTENTS belong in ux0:data/wowvita/classic/.
+inline std::string outputBasename(const std::string& out) {
+    const std::string p = stripSlash(out);
+    const size_t c = p.find_last_of("\\/");
+    return c == std::string::npos ? p : p.substr(c + 1);
+}
+inline std::string outputBasenameLower(const std::string& out) {
+    std::string b = outputBasename(out);
+    for (char& ch : b) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    return b;
+}
+inline bool isClassicFolderName(const std::string& out) { return outputBasenameLower(out) == "classic"; }
+inline bool isWrathFolderName(const std::string& out) { return outputBasenameLower(out) == "wrath"; }
+
+// A partial update makes only some of the files of a classic install (texts, grass/sky, map
+// pictures, horizon meshes). Its output folder must be merged into the classic folder already
+// on the Vita, never copied over it as a replacement folder, which would drop the rest.
+inline bool isPartialUpdatePreset(Preset pr) {
+    return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Horizon;
+}
+
+// The completion message (English key for gui_text.h, %1 = elapsed time) for a finished preset.
+inline const char* completionMessage(Preset pr, const std::string& out) {
+    if (isPartialUpdatePreset(pr)) {
+        if (isWrathFolderName(out))
+            return "Done in %1. Partial update in a folder named wrath, but this is classic data: merge its contents "
+                   "(except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not copy it as wrath "
+                   "or replace the classic folder.";
+        return "Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your "
+               "existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself for an older loose-file install; partial files anywhere else are ignored); do not replace that folder.";
+    }
+    if (isClassicFolderName(out))
+        return "Done in %1. Copy the output folder itself (classic, except log_*.txt inside it) into ux0:data/wowvita/ on the Vita.";
+    if (isWrathFolderName(out))
+        return "Done in %1. WARNING: the output folder is named wrath, but this converter made classic data. "
+               "Rename it to classic, then copy it into ux0:data/wowvita/; do not copy it as the wrath folder.";
+    return "Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu.w3dp/map*u.w3dp overlays after a full reconvert).";
+}
+// Saved output from before the version folders: "...\\wowvita" was the old drop-in folder
+// name. Point it at the sibling "classic" folder instead, so the next conversion lands in a
+// folder that can be copied as-is. Only that exact basename is rewritten; a folder the user
+// named anything else is left alone.
+inline std::string migrateSavedOutput(const std::string& out) {
+    std::string b = outputBasename(out);
+    for (char& ch : b) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
+    if (b != "wowvita") return out;
+    const std::string p = stripSlash(out);
+    return p.substr(0, p.size() - outputBasename(out).size()) + "classic";
+}
+
 // Whether a preset needs the game's Data folder (the horizon step reads the packs only).
 inline bool needsData(Preset pr) { return pr != Preset::Horizon; }
 

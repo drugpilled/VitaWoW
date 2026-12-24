@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "../../common/save_paths.h"
+
 namespace {
 // the companions page's orders (game_ui_tabs.cpp drawCompanions; Act::Companion sends them)
 const char* const kCmds[kCompCmdCount] = {".z start", ".z stop", ".z pull", ".z who", ".z come", ".z comestay", ".z stay",
@@ -112,11 +114,7 @@ std::string CompanionKeys::text() const {
 }
 
 bool CompanionKeys::save(const char* path) const {
-    FILE* f = fopen(path, "wb");
-    if (!f) return false;
-    const std::string t = text();
-    const bool ok = fwrite(t.data(), 1, t.size(), f) == t.size();
-    return fclose(f) == 0 && ok;
+    return savepaths::writeFileAtomic(path, text());
 }
 
 bool CompanionKeys::load(const char* path) {

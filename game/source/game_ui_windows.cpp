@@ -604,8 +604,8 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
             }
             y += 6;
         } else if (!g.spellDesc.loaded()) {   // the file is not on the memory card
-            for (const std::string& l : HudList::wrap(tr("No spell descriptions: copy spelldesc.bin from the converter's output to ux0:data/wowvita/.",
-                                                          "Нет описаний: скопируйте spelldesc.bin в ux0:data/wowvita/."), kTouchW - 28, Font::Small)) {
+            for (const std::string& l : HudList::wrap(tr("No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).",
+                                                          "Нет описаний: скопируйте spelldesc.bin рядом с пакетами (ux0:data/wowvita/classic/)."), kTouchW - 28, Font::Small)) {
                 list_.text(12, y, l, kGrey, false, Font::Small);
                 y += HudList::lineHeight(Font::Small);
             }

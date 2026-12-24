@@ -1,7 +1,11 @@
 name: Deeprun Tram world data candidate
+# Deliberately no pull_request trigger: this is a data-candidate generator (downloads a world
+# database, exports a candidate pack, publishes on main), not a PR check. See CONTRIBUTING.md
+# ("Which checks a fork PR gets").
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: [".github/workflows/tram-data.yml", "tools/offline_data/merge_tram.py"]
 permissions:
   contents: write
@@ -12,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch pinned vMaNGOS world database
         run: |
-          curl -fL --retry 3 https://github.com/vmangos/core/releases/download/db_latest/db-89a0aef.zip -o /tmp/db.zip
+          curl -fL --retry 3 https://github.com/vmangos/core/releases/download/db_latest/db-a69907e.zip -o /tmp/db.zip
           unzip -l /tmp/db.zip
           mkdir -p /tmp/db
           unzip -q /tmp/db.zip -d /tmp/db
@@ -62,8 +66,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/offline_ek.w3do
-          git commit -m "Integrate validated Deeprun Tram world data"
-          git push origin HEAD:main
+          if git diff --cached --quiet; then
+            echo "Candidate identical to shipped pack; nothing to integrate"
+          else
+            git commit -m "Integrate validated Deeprun Tram world data" -m "Changelog: none (tram records already announced; data-only integration)"
+            git push origin HEAD:main
+          fi
           git rev-parse HEAD
       - uses: actions/upload-artifact@v4
         if: always()

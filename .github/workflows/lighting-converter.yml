@@ -1,6 +1,19 @@
 name: Converter lighting regression
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
+    paths:
+      - 'converter/**'
+      - 'common/**'
+      - 'game/source/static_batch.*'
+      - 'game/tests/static_batch_test.cpp'
+      - 'game/tests/run_static_batch.sh'
+      - 'game/source/char_light.hpp'
+      - 'game/tests/char_light_test.cpp'
+      - 'game/tests/run_char_light.sh'
+      - '.github/workflows/lighting-converter.yml'
+  pull_request:
     paths:
       - 'converter/**'
       - 'common/**'
@@ -12,6 +25,8 @@ on:
       - 'game/tests/run_char_light.sh'
       - '.github/workflows/lighting-converter.yml'
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   lighting:
     runs-on: ubuntu-latest

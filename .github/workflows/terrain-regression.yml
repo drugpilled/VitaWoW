@@ -1,6 +1,8 @@
 name: Terrain prevention regressions
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
     paths:
       - 'game/source/**'
       - 'game/tests/**'
@@ -49,6 +51,11 @@ jobs:
           mkdir -p /tmp/update-overlay
           g++ -std=gnu++20 -O1 -g -DW3D_PC_TEST -fsanitize=address,undefined -Igame/tests/stub -Igame/source -Icommon game/tests/update_overlay_test.cpp game/source/streamer.cpp game/source/hlod.cpp game/source/objcoll.cpp game/source/fx.cpp game/source/wmo_portals.cpp game/tests/stub/ctru_stub.cpp -lpthread -o /tmp/update-overlay/update_overlay
           ASAN_OPTIONS=detect_leaks=0 /tmp/update-overlay/update_overlay /tmp/update-overlay
+      - name: Test game-version detection (classic / wrath / mixed data)
+        run: |
+          mkdir -p /tmp/game-version
+          g++ -std=gnu++20 -O1 -g -DW3D_PC_TEST -fsanitize=address,undefined -Igame/tests/stub -Igame/source -Icommon game/tests/game_version_test.cpp game/source/streamer.cpp game/source/hlod.cpp game/source/objcoll.cpp game/source/fx.cpp game/source/wmo_portals.cpp game/tests/stub/ctru_stub.cpp -lpthread -o /tmp/game-version/game_version
+          ASAN_OPTIONS=detect_leaks=0 /tmp/game-version/game_version /tmp/game-version
       - name: Existing slope, ceiling and swimming regressions
         run: |
           bash game/tests/run_slope.sh

@@ -71,6 +71,8 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_POOL;
+    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
+    pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
     DbcTable maps;
@@ -97,6 +99,8 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
         W3dPackInfo mi{};
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
+        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
+        mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
         Options m = o;
         m.map = dir;
@@ -147,8 +151,9 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     }
     W3dPackInfo info{};
     info.kind = W3D_PACK_UPDATE;
-    info.dataRevision = W3D_DATA_REVISION;
+    info.dataRevision = w3d_data_revision_for(o.gameVersion);
     info.reserved[0] = fromRevision;
+    info.reserved[1] = o.gameVersion;
     pool.setInfo(info);
     ConvStats st;
     if (!convertCreatures(o, data, pool, st)) return 4;
@@ -159,7 +164,8 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     }
     std::printf("update-creatures: %zu of %zu creature models changed their baked animation variation; "
                 "commonu.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
-                st.variationChangedModels.size(), st.creatureModelsOk, fromRevision, (unsigned)W3D_DATA_REVISION);
+                st.variationChangedModels.size(), st.creatureModelsOk, fromRevision,
+                (unsigned)w3d_data_revision_for(o.gameVersion));
     return 0;
 }
 
@@ -176,14 +182,15 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     if (ao.ui) {
         std::printf("== interface (ui.w3dp) and texts\n");
         uo.out = folder + "ui.w3dp";
+        uo.gameVersion = o.gameVersion;
         if (!convertUi(uo, data, o.verbose)) ++problems;
     }
     {
-        exportSpellNames(data, folder + "spells.txt", o.verbose);
+        if (!exportSpellNames(data, folder + "spells.txt", o.verbose)) ++problems;
         exportEnchants(data, folder + "spells.txt", o.verbose);
         exportRandProps(data, folder + "spells.txt", o.verbose);
         exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose);
-        exportFactions(data, folder + "factions.txt", o.verbose);
+        if (!exportFactions(data, folder + "factions.txt", o.verbose)) ++problems;
         exportTalents(data, folder + "talents.txt", o.verbose);
         exportSkills(data, folder + "skills.txt", o.verbose);
         exportRecipes(data, folder + "recipes.txt", o.verbose);
@@ -193,8 +200,8 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose);
         exportSafeLocs(data, folder + "safelocs.txt", o.verbose);
         exportEmotes(data, folder + "emotes.txt", o.verbose);
-        exportSky(data, folder + "sky.txt", o.verbose);
-        exportGlueTexts(data, folder + "glue.txt", o.verbose);
+        if (!exportSky(data, folder + "sky.txt", o.verbose)) ++problems;
+        if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) ++problems;
     }
     // ---- 2. sound
     if (ao.sound) {
@@ -213,8 +220,9 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     const uint32_t buildId = ((uint32_t)rd() ^ (uint32_t)std::chrono::system_clock::now().time_since_epoch().count()) | 1u;
     W3dPackInfo pinfo{};
     pinfo.buildId = buildId;
-    pinfo.dataRevision = W3D_DATA_REVISION;
+    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
     pinfo.kind = W3D_PACK_POOL;
+    pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
     struct Done { uint32_t id; std::string dir, file; size_t tiles; uint64_t bytes; };
@@ -255,9 +263,10 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (!mp.setSpillPath(file + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", file.c_str());
         W3dPackInfo mi{};
         mi.buildId = buildId;
-        mi.dataRevision = W3D_DATA_REVISION;
+        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
         mi.kind = W3D_PACK_MAP;
         mi.mapId = id;
+        mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
         const size_t tilesBefore = st.tiles;
         const auto mapStart = std::chrono::steady_clock::now();
@@ -368,8 +377,22 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("  big WMO groups (6.48): %zu outside groups cut into %zu pieces of about %.0f yd\n", st.wmoGroupsCut, st.wmoChunks, oIn.wmoChunk);
     printSimplifyReport();
     printHeavyGroups(20);
-    std::printf("  copy everything in %s to sdmc:/3ds/w3dproto/ (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
-                folder.c_str());
+    {   // The output folder is named for the game version: one drop-in folder per version.
+        const char* versionFolder = oIn.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic";
+        std::string base = folder;
+        while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+        const size_t slash = base.find_last_of("/\\");
+        if (slash != std::string::npos) base = base.substr(slash + 1);
+        if (problems)
+            std::printf("  NOT done: %d problem(s) above; do not copy this output to the Vita\n", problems);
+        else if (base == versionFolder)
+            std::printf("  done: copy the %s folder itself into ux0:data/wowvita/ on the Vita (one folder per game version; map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        folder.c_str());
+        else
+            std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        folder.c_str(), versionFolder);
+    }
+    std::printf("  note: if the Vita folder already has commonu.w3dp or map*u.w3dp update overlays from a small update, delete them after copying: they are stale over a full reconvert\n");
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());

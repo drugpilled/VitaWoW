@@ -73,16 +73,38 @@ typedef struct {
 // Unlike the extras overlays (map<ID>x.w3dp / commonx.w3dp, which only add what a pack lacks and lose ties), an
 // update overlay replaces. Deleting the overlay returns to the base conversion (and its revision).
 enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
+// Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
+// existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
+// working untouched, and older clients ignore the field, so tagged classic packs also work on them.
+// That is why stamping the tag needs no data-revision bump and no reconvert. A value this build does
+// not know is refused with a plain message, never guessed at. See docs/GAME_VERSIONS.md.
+enum W3dGameVersion {
+    W3D_GAME_LEGACY  = 0,   // untagged: converted before the tag existed; always classic (1.12.1)
+    W3D_GAME_CLASSIC = 1,   // classic era, client 1.12.1 (build 5875)
+    W3D_GAME_WRATH   = 2,   // Wrath of the Lich King, client 3.3.5a (build 12340)
+};
 typedef struct {
     uint32_t buildId;             // the same in every file of one conversion
     uint16_t kind;                // W3dPackKind
     uint16_t part;                // pool: this part's number (0 = common.w3dp, k = common<k>.w3dp)
     uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
     uint16_t pad;
-    uint32_t mapId;               // map: Map.dbc id
-    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to
-    uint32_t reserved[2];         // update overlay: reserved[0] = oldest base revision it applies on top of
+    uint32_t mapId;               // map: Map.dbc id (ids overlap between game versions: map 0 exists in both)
+    uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to.
+                                  // Revisions are numbered per game version (classic is at 24; wrath starts at 1),
+                                  // so a revision number alone never identifies a pack.
+    uint32_t reserved[2];         // reserved[0]: update overlay's oldest base revision it applies on top of.
+                                  // reserved[1]: W3dGameVersion this pack was converted from (0 = legacy classic)
 } W3dPackInfo;                    // 28 bytes
+// The game version a pack belongs to: legacy untagged packs are classic. Returns the raw tag for
+// values above W3D_GAME_WRATH so callers can refuse them by number instead of misreading them.
+static inline uint32_t w3d_pack_game_version(const W3dPackInfo* info) {
+    return info->reserved[1] == W3D_GAME_LEGACY ? (uint32_t)W3D_GAME_CLASSIC : info->reserved[1];
+}
+static inline int w3d_game_version_known(uint32_t v) { return v == W3D_GAME_CLASSIC || v == W3D_GAME_WRATH; }
+static inline const char* w3d_game_version_name(uint32_t v) {
+    return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
+}
 // Increment only when a content change requires reconversion.
 // Revision 24: creature models bake the highest-frequency playable variation of each
 //              animation (ties / all-zero frequencies: the lowest variation index), not always
@@ -93,12 +115,37 @@ typedef struct {
 // Revision 20: player-model animation variations tagged, primary sequence first.
 // Revision 19: no terrain skirt or grass cells across ADT holes (building interiors).
 // Revision 18: bow drawn-pose models and quiver/ammo-pouch models in ITEM entries (issue #148).
-#define W3D_DATA_REVISION 24u   // 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
-#define W3D_MIN_DATA_REVISION 24u
+// Data revisions are per game version: each version has its own pair, bumped only when that
+// version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
+// either pair means that version's players reconvert). The converter stamps the pair belonging
+// to --game-version; the client compares against the running profile's minimum only.
+#define W3D_CLASSIC_DATA_REVISION 24u
+#define W3D_CLASSIC_MIN_DATA_REVISION 24u
+#define W3D_WRATH_DATA_REVISION 1u
+#define W3D_WRATH_MIN_DATA_REVISION 1u
+// Classic aliases, kept for the many classic-only call sites. New version-aware code uses the
+// per-version names or w3d_data_revision_for() below.
+#define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
+#define W3D_MIN_DATA_REVISION W3D_CLASSIC_MIN_DATA_REVISION
+// The revision the converter stamps for a game version, and the oldest revision of that
+// version this client accepts without the reconvert notice. Unknown versions get classic's
+// numbers only as a fallback; unknown-tagged packs are refused before either is consulted.
+static inline uint32_t w3d_data_revision_for(uint32_t gameVersion) {
+    return gameVersion == W3D_GAME_WRATH ? W3D_WRATH_DATA_REVISION : W3D_CLASSIC_DATA_REVISION;
+}
+static inline uint32_t w3d_min_data_revision_for(uint32_t gameVersion) {
+    return gameVersion == W3D_GAME_WRATH ? W3D_WRATH_MIN_DATA_REVISION : W3D_CLASSIC_MIN_DATA_REVISION;
+}
+// Does a pack's raw PINF tag (0 = no PINF / legacy) belong to the expected game version?
+// Legacy untagged packs are classic, so they match classic only.
+static inline int w3d_tag_matches_version(uint32_t rawTag, uint32_t expected) {
+    return (rawTag == W3D_GAME_LEGACY ? (uint32_t)W3D_GAME_CLASSIC : rawTag) == expected;
+}
 #ifdef __cplusplus
 static_assert(sizeof(W3dPackInfo)==28, "PINF size");
 static_assert(offsetof(W3dPackInfo,buildId)==0 && offsetof(W3dPackInfo,kind)==4 && offsetof(W3dPackInfo,part)==6 && offsetof(W3dPackInfo,partCount)==8 && offsetof(W3dPackInfo,mapId)==12 && offsetof(W3dPackInfo,dataRevision)==16 && offsetof(W3dPackInfo,reserved)==20, "PINF offsets");
-static_assert(W3D_MIN_DATA_REVISION<=W3D_DATA_REVISION, "revision policy");
+static_assert(W3D_CLASSIC_MIN_DATA_REVISION<=W3D_CLASSIC_DATA_REVISION, "classic revision policy");
+static_assert(W3D_WRATH_MIN_DATA_REVISION<=W3D_WRATH_DATA_REVISION, "wrath revision policy");
 #endif
 // Entry types that belong to a map (by tile id); everything else goes to the pool.
 static inline int w3d_is_tile_entry(uint32_t type) {

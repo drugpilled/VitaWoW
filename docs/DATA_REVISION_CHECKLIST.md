@@ -45,7 +45,7 @@ Findings:
 - [x] CI passed and warning moved to nonblocking frame loop; physical layout/input verification remains below.
 
 ## Permanent revision policy
-- Increment W3D_DATA_REVISION when changed converter output requires regeneration for intended client behavior; raise W3D_MIN_DATA_REVISION when the client should warn about older output. Do not increment for client-only fixes or converter changes not requiring regeneration.
+- Revisions are per game version (classic: W3D_CLASSIC_DATA_REVISION/W3D_CLASSIC_MIN_DATA_REVISION; Wrath: W3D_WRATH_DATA_REVISION/W3D_WRATH_MIN_DATA_REVISION). Increment the affected version's data revision when its changed converter output requires regeneration for intended client behavior; raise its minimum when the client should warn about older output. Do not increment for client-only fixes or converter changes not requiring regeneration.
 - Keep W3DP_VERSION for incompatible binary layouts and buildId for conversion identity. Never let overlays certify base data.
 - Release matching converter and VPK when raising the minimum. Test old and new packs, mixed sets, and map transitions.
 ## Verification follow-up

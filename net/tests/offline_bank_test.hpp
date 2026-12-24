@@ -12,7 +12,7 @@ static int bankTests(const WorldData& data) {
     WorldData& wd = const_cast<WorldData&>(data);
     const auto pricesBefore = wd.bankPrices;
     if (wd.bankPrices.empty()) for (uint32_t s = 1; s <= 6; ++s) wd.bankPrices[s] = 1000u * s;
-    remove("/tmp/w3d_offline_spells/bank2.w3d");
+    removeSave("/tmp/w3d_offline_spells/bank2.w3d");
     auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
     CharCreateInfo ci; ci.name = "Banker"; ci.race = 1; ci.cls = 1;
     if (!h.start(data, "/tmp/w3d_offline_spells/bank2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }

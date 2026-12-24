@@ -43,6 +43,51 @@ int main() {
         for (const auto& st : w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex))
             CHECK(std::find(st.args.begin(), st.args.end(), "--locale") == st.args.end());
     }
+    // Completion-message basename rule + saved-output migration. This converter makes classic
+    // data only: a wrath-named output must never be blessed as the wrath folder.
+    CHECK(w3vita::outputBasename("D:\\out\\classic") == "classic");
+    CHECK(w3vita::outputBasename("D:\\out\\classic\\") == "classic");
+    CHECK(w3vita::isClassicFolderName("D:\\out\\classic") && w3vita::isClassicFolderName("D:/out/Classic\\"));
+    CHECK(w3vita::isWrathFolderName("D:/out/wrath") && w3vita::isWrathFolderName("D:\\out\\Wrath\\"));
+    CHECK(!w3vita::isClassicFolderName("D:\\out\\wrath") && !w3vita::isClassicFolderName("D:\\classic2"));
+    CHECK(!w3vita::isWrathFolderName("D:\\out\\classic") && !w3vita::isWrathFolderName("D:\\out\\wowvita"));
+    {
+        auto has = [](const char* msg, const char* part) { return std::strstr(msg, part) != nullptr; };
+        using w3vita::Preset;
+        // Whole-game / quick-test: only classic is copied as-is; wrath warns rename to classic.
+        CHECK(has(w3vita::completionMessage(Preset::All, "D:\\out\\classic"), "Copy the output folder itself"));
+        CHECK(has(w3vita::completionMessage(Preset::All, "D:\\out\\wrath"), "Rename it to classic"));
+        CHECK(!has(w3vita::completionMessage(Preset::All, "D:\\out\\wrath"), "Copy the output folder itself"));
+        CHECK(has(w3vita::completionMessage(Preset::Test, "D:\\out\\wrath"), "do not copy it as the wrath folder"));
+        CHECK(has(w3vita::completionMessage(Preset::All, "D:\\out\\myfolder"),
+                  "Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/"));
+        // Partial updates merge into the existing classic folder, whatever the output is named.
+        CHECK(!w3vita::isPartialUpdatePreset(Preset::All) && !w3vita::isPartialUpdatePreset(Preset::Test));
+        for (Preset pr : {Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon}) {
+            CHECK(w3vita::isPartialUpdatePreset(pr));
+            for (const char* out : {"D:\\out\\classic", "D:\\out\\myfolder"}) {
+                const char* msg = w3vita::completionMessage(pr, out);
+                CHECK(has(msg, "merge the contents of the output folder"));
+                CHECK(has(msg, "existing ux0:data/wowvita/classic/ folder"));
+                CHECK(has(msg, "do not replace that folder"));
+                CHECK(!has(msg, "Copy the output folder itself"));
+            }
+            const char* msg = w3vita::completionMessage(pr, "D:\\out\\wrath");
+            CHECK(has(msg, "merge its contents"));
+            CHECK(has(msg, "existing ux0:data/wowvita/classic/ folder"));
+            CHECK(has(msg, "do not copy it as wrath or replace the classic folder"));
+            CHECK(!has(msg, "Copy the output folder itself"));
+        }
+        // Every completion message is a translated text row.
+        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon})
+            for (const char* out : {"D:\\out\\classic", "D:\\out\\wrath", "D:\\out\\myfolder"})
+                for (int l = 1; l < 5; ++l)
+                    CHECK(w3vita::tr(w3vita::completionMessage(pr, out), l) != w3vita::completionMessage(pr, out));
+    }
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita") == "D:\\games\\classic");
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita\\") == "D:\\games\\classic");
+    CHECK(w3vita::migrateSavedOutput("D:\\games\\myfolder") == "D:\\games\\myfolder");
+    CHECK(w3vita::migrateSavedOutput("") == "");
     std::printf(bad ? "FAILED\n" : "vita_core ok\n");
     return bad != 0;
 }

@@ -3,7 +3,15 @@
 name: Vita build
 
 on:
+  # Push only on integration branches; PR branches run via pull_request (avoids push+PR double-run).
   push:
+    branches: [main, wrath-merge]
+    paths-ignore:
+      - 'net/tests/**'
+      - '.github/workflows/host-regression.yml'
+  # Build-only on PRs (incl. forks): the builds-branch/release/VitaDB steps are gated to
+  # refs/heads/main, and fork PRs receive no secrets and a read-only token.
+  pull_request:
     paths-ignore:
       - 'net/tests/**'
       - '.github/workflows/host-regression.yml'

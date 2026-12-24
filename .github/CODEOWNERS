@@ -1,0 +1,34 @@
+# CODEOWNERS — GitHub auto-requests review from the owners of touched paths.
+# Owners need write access or GitHub ignores the line (Settings -> Code
+# owners shows errors). Wrath owner is the active fork (wowshub/VitaWoW);
+# lines take effect once that account is invited as a collaborator.
+# NOTE: the LAST matching pattern wins, so broad lines come first and the
+# specific overrides after them. Review requests are advisory until branch
+# protection requires code-owner review (not enabled yet — see CONTRIBUTING).
+
+# Shared code both versions run (both review):
+/common/               @drugpilled @wowshub
+/game/source/          @drugpilled @wowshub
+/net/                  @drugpilled @wowshub
+/converter/src/        @drugpilled @wowshub
+/.github/              @drugpilled @wowshub
+
+# Specific overrides (must stay after the broad lines above):
+# Classic / offline (maintainer):
+/net/offline/          @drugpilled
+/data/                 @drugpilled
+# Version dispatch + merge docs (both):
+/common/game_version.h @wowshub @drugpilled
+/docs/WRATH_MERGE.md   @wowshub @drugpilled
+/docs/GAME_VERSIONS.md @wowshub @drugpilled
+/platform/             @drugpilled @wowshub
+/tools/                @drugpilled @wowshub
+/game/tests/           @drugpilled @wowshub
+/converter/gui/        @drugpilled @wowshub
+/converter/tests/      @drugpilled @wowshub
+/AGENTS.md             @drugpilled @wowshub
+/CLAUDE.md             @drugpilled @wowshub
+/CONTRIBUTING.md       @drugpilled @wowshub
+/README.md             @drugpilled @wowshub
+/docs/                 @drugpilled @wowshub
+/CMakeLists.txt        @drugpilled @wowshub

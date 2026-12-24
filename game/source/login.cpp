@@ -10,24 +10,25 @@
 #include <algorithm>
 
 #include "char_key.hpp"
+#include "../../common/game_version.h"
 #include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
 #include "ui_style.hpp"
 #include "world.h"
 
-static const char* kCfgPath = "sdmc:/3ds/w3dproto/saves/login.cfg";   // saves/: layouts, offline saves, settings in one folder
-static const char* kGluePath = "sdmc:/3ds/w3dproto/glue.txt";
-static const char* kOfflineDir = "sdmc:/3ds/w3dproto/saves";
+static std::string cfgPath() { return savepaths::versionFile("login.cfg"); }   // per-version: server/account/realm/character
+// glue.txt is converted data: it lives with the chosen version's packs (classic/ or the legacy root)
+static std::string gluePath() { return datapaths::dataFile("glue.txt"); }
 static const char* kOfflinePackPath = "sdmc:/3ds/w3dproto/offline.w3do";
 static const char* kOfflineSamplePath = "sdmc:/3ds/w3dproto/offline_sample.w3do";
 static const char* kOfflineBundledPath = "romfs:/offline_ek.w3do";   // WoWVita: Eastern Kingdoms with quests, in the VPK
 #ifdef W3D_LITE   // WoWVita Lite: its own characters (the full game's single-player saves are never touched)
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile_lite.w3d";
+static std::string offlineSavePath() { return savepaths::versionFile("profile_lite.w3d"); }
 #else
-static const char* kOfflineSavePath = "sdmc:/3ds/w3dproto/saves/profile.w3d";
+static std::string offlineSavePath() { return savepaths::versionFile("profile.w3d"); }
 #endif
-static const char* kOfflineModelPath = "sdmc:/3ds/w3dproto/saves/party.w3nn";
+static std::string offlineModelPath() { return savepaths::versionFile("party.w3nn"); }
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
 static const char* kOfflineAutoPath = "sdmc:/3ds/w3dproto/offline_start.txt";
 static const char* kOfflineBuildTag = "offline-2026-11-17-b";
@@ -56,8 +57,9 @@ void LoginFlow::init() {
     savepaths::migrateKnownSaveFiles();   // old scattered saves/settings into saves/ before anything reads them
     remove(kOfflineTracePath);
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
-    FILE* f = fopen(kCfgPath, "r");
-    if (f) {
+    savepaths::recoverAtomicWrite(cfgPath());
+    auto readConfig = [&](FILE* f) {
+        bool any = false;
         char line[256];
         while (fgets(line, sizeof line, f)) {
             std::string s(line);
@@ -65,17 +67,32 @@ void LoginFlow::init() {
             size_t eq = s.find('=');
             if (eq == std::string::npos) continue;
             std::string k = s.substr(0, eq), v = s.substr(eq + 1);
-            if (k == "server") server_ = v;
-            else if (k == "account") account_ = v;
+            if (k == "server") { server_ = v; any = true; }
+            else if (k == "account") { account_ = v; any = true; }
             else if (k == "protocol") protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
             else if (k == "client") turtle_ = v == "turtle";   // 6.58
             else if (k == "log") logOn_ = atoi(v.c_str()) != 0;
-            else if (k == "realm") lastRealm_ = v;
-            else if (k == "character") lastChar_ = v;
+            else if (k == "realm") { lastRealm_ = v; any = true; }
+            else if (k == "character") { lastChar_ = v; any = true; }
         }
         fclose(f);
+        return any;
+    };
+    bool haveConfig = false;
+    if (FILE* f = fopen(cfgPath().c_str(), "r")) haveConfig = readConfig(f);
+    if (!haveConfig && savepaths::runningClassic()) {
+        // The destination is missing, empty or corrupt while a legacy login.cfg still
+        // holds the player's server/account: read that instead of defaults, so the first
+        // saveConfig() copies real values across rather than sealing a failed migration
+        // with blanks. Classic only: flat/root files are classic's, never a Wrath run's.
+        FILE* f = fopen(savepaths::saveFile("login.cfg").c_str(), "r");
+        if (!f) f = fopen("sdmc:/3ds/w3dproto/login.cfg", "r");
+        if (f) {
+            perf::event("login.cfg read from its legacy location; migration will retry next start");
+            readConfig(f);
+        }
     }
-    texts_.load(kGluePath);   // optional: the game's own texts, clothes of new characters, zone names
+    texts_.load(gluePath().c_str());   // optional: the game's own texts, clothes of new characters, zone names
     phase_ = Phase::Menu;
     offlineTrace("init done");
     // Debug hook (also used by the emulator tests): jump straight into offline mode, optionally world.
@@ -91,14 +108,28 @@ void LoginFlow::init() {
     }
 }
 
+void LoginFlow::setGameVersions(bool classicData, bool wrathData, int runningVersion) {
+    classicData_ = classicData;
+    wrathData_ = wrathData;
+    gameVersion_ = runningVersion == 2 ? 2 : 1;
+    if (const gamever::Profile* p = gamever::profile((uint32_t)gameVersion_))
+        game_.setSystemProtocols(p->systems);
+}
+
+void LoginFlow::showStartupNotice(const std::string& text) {
+    if (!text.empty() && model_.message.empty()) message(text);
+}
+
 void LoginFlow::saveConfig() {
-    savepaths::ensureSaveDir();
-    FILE* f = fopen(kCfgPath, "w");
-    if (!f) return;
-    // The password is never stored.
-    fprintf(f, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n", server_.c_str(), account_.c_str(),
-            protocol_, turtle_ ? "turtle" : "vanilla", logOn_ ? 1 : 0, lastRealm_.c_str(), lastChar_.c_str());
-    fclose(f);
+    savepaths::ensureVersionSaveDir();
+    // The password is never stored. Checked and atomic: a failed write keeps the
+    // previous login.cfg instead of truncating it.
+    char buf[1024];
+    snprintf(buf, sizeof buf, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n",
+             server_.c_str(), account_.c_str(), protocol_, turtle_ ? "turtle" : "vanilla",
+             logOn_ ? 1 : 0, lastRealm_.c_str(), lastChar_.c_str());
+    if (!savepaths::writeFileAtomic(cfgPath(), buf))
+        perf::event("login.cfg could not be written; previous settings kept");
 }
 
 bool LoginFlow::editText(const char* hint, std::string& value, bool password, int maxLen) {
@@ -176,6 +207,36 @@ void LoginFlow::act(GlueAction a) {
             logOn_ = !logOn_;
             saveConfig();
             break;
+        case GlueAction::SelectGameVersion: {
+            // The version is chosen once at startup, before the packs open, so a pick here is a
+            // preference for the next start — say so plainly instead of pretending to switch.
+            // Picking the running version is meaningful too: it writes that version over a
+            // stale or changed-mind preference (e.g. Wrath saved while this build cannot run
+            // it yet, so Classic fell back at startup), which is the fallback notice's remedy.
+            const int v = ui_.versionChoice;
+            const char* text = gamever::preferenceText((uint32_t)v);
+            const bool selectable = v == 1 ? (classicData_ && gamever::profile(W3D_GAME_CLASSIC)->supportedInBuild)
+                                    : v == 2 ? (wrathData_ && gamever::profile(W3D_GAME_WRATH)->supportedInBuild)
+                                             : false;
+            if (!text || (v != gameVersion_ && !selectable)) break;
+            savepaths::ensureSaveDir();
+            if (!savepaths::writeFileAtomic(savepaths::saveFile("game_version.txt"),
+                                            std::string(text) + "\n")) {
+                message(tr("Could not save the game version choice.", "Не удалось сохранить выбор версии игры."));
+                break;
+            }
+            if (v == gameVersion_)
+                message(v == 2 ? tr("Wrath of the Lich King is already running, and will run next time you start the game.",
+                                    "Wrath of the Lich King уже запущен и запустится при следующем старте игры.")
+                               : tr("Classic is already running, and will run next time you start the game.",
+                                    "Classic уже запущена и запустится при следующем старте игры."));
+            else
+                message(v == 2 ? tr("Wrath of the Lich King will run next time you start the game.\nRestart to switch.",
+                                    "Wrath of the Lich King запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться.")
+                               : tr("Classic will run next time you start the game.\nRestart to switch.",
+                                    "Classic запустится при следующем старте игры.\nПерезапустите игру, чтобы переключиться."));
+            break;
+        }
         case GlueAction::DismissMessage:
             model_.message.clear();
             break;
@@ -322,11 +383,20 @@ void LoginFlow::enterWorld() {
 // ----------------------------------------------------------------- offline
 bool LoginFlow::startOffline() {
     using ui::tr;
+    // The guard lives here, not only in the button state: the auto-start file and any future
+    // caller must not enter the classic offline world under a version that has none.
+    const gamever::Profile* prof = gamever::profile((uint32_t)gameVersion_);
+    if (!prof || !prof->offlineSupported) {
+        offlineTrace("startOffline: refused, offline not supported for game version %d", gameVersion_);
+        message(tr("Offline mode is classic-only for now; it is not available with this game version's data.",
+                   "Автономный режим пока только для classic; с данными этой версии игры он недоступен."));
+        return false;
+    }
     offlineTrace("startOffline: entry");
     perf::event("offline: build %s", kOfflineBuildTag);
     mkdir("sdmc:/3ds", 0777);            // (bug pass: a fresh install has no game folder yet - the save needs both)
     mkdir("sdmc:/3ds/w3dproto", 0777);
-    mkdir(kOfflineDir, 0777);
+    savepaths::ensureVersionSaveDir();
     std::string err;
     offlineData_ = w3n::offline::WorldData();
     bool loaded = false;
@@ -364,7 +434,7 @@ bool LoginFlow::startOffline() {
     // WoWVita: who is hostile comes from this game's own FactionTemplate (factions.txt, the converter's), not from the
     // table the pack was made with: the pack only needs each creature's faction template id
     if (loaded) {
-        if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
+        if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
         const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
         if (me && game_.factions.templateCount() > 100) {
             static const uint32_t kPlayerTemplates[8] = {1, 2, 3, 4, 5, 6, 115, 116};   // WoWVita step 2: every race's
@@ -396,9 +466,9 @@ bool LoginFlow::startOffline() {
     // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
     if (!offlineData_.spellInfos.empty()) {
         // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
-        const bool tal = offlineData_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
-        const bool skl = offlineData_.skillLines.load("sdmc:/3ds/w3dproto/skills.txt");
-        const bool lck = offlineData_.locks.load("sdmc:/3ds/w3dproto/locks.txt");   // step 4: herbs / ore / lock skills
+        const bool tal = offlineData_.talents.load(datapaths::dataFile("talents.txt").c_str());
+        const bool skl = offlineData_.skillLines.load(datapaths::dataFile("skills.txt").c_str());
+        const bool lck = offlineData_.locks.load(datapaths::dataFile("locks.txt").c_str());   // step 4: herbs / ore / lock skills
         perf::event("offline world: locks.txt %s, skinning %u, fishing tables %u", lck ? "loaded" : "MISSING (herbs / ore at skill 1)",
                     (unsigned)offlineData_.skinning.size(), (unsigned)offlineData_.fishLoot.size());
         perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
@@ -406,21 +476,21 @@ bool LoginFlow::startOffline() {
                     (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
                     (unsigned)offlineData_.skillBySpell.size());
         // WoWVita step 5: flight paths (TaxiPath.dbc: taxi.txt) and their points / the ships' paths (TaxiPathNode.dbc: transports.txt)
-        const bool txi = offlineData_.taxiPaths.load("sdmc:/3ds/w3dproto/taxi.txt");
-        const bool trn = offlineData_.pathNodes.load("sdmc:/3ds/w3dproto/transports.txt");
+        const bool txi = offlineData_.taxiPaths.load(datapaths::dataFile("taxi.txt").c_str());
+        const bool trn = offlineData_.pathNodes.load(datapaths::dataFile("transports.txt").c_str());
         perf::event("offline world: taxi.txt %s, transports.txt %s (%u paths), flight masters' nodes %u, ships %u, teleports %u, mounts %u",
                     txi ? "loaded" : "MISSING (no flights)", trn ? "loaded" : "MISSING (no flights, no ships)",
                     (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
                     (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
                     (unsigned)offlineData_.mountDisplays.size());
         // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
-        const bool sfl = offlineData_.loadSafeLocs("sdmc:/3ds/w3dproto/safelocs.txt");
+        const bool sfl = offlineData_.loadSafeLocs(datapaths::dataFile("safelocs.txt").c_str());
         perf::event("offline world: safelocs.txt %s (%u, repair cost levels %u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
                     sfl ? "loaded" : "MISSING (ghosts stay where they died, repairs free; re-run the converter)",
                     (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.durCosts.size(), (unsigned)offlineData_.graveyards.size(),
                     (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
                     (unsigned)offlineData_.exploreQuests.size());
-        const bool idx = w3n::offline::loadSpellIndex("sdmc:/3ds/w3dproto/spellidx.txt", offlineData_);
+        const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
         if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
@@ -434,7 +504,7 @@ bool LoginFlow::startOffline() {
         phase_ = Phase::Offline;   // fall back to the free-camera map flight
         return false;
     }
-    offlineSession_.setup(&offlineData_, kOfflineSavePath);
+    offlineSession_.setup(&offlineData_, offlineSavePath().c_str());
     offlineSession_.dialogueDisplayRace = streamerDisplayRace;
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)
     offlineSession_.world().liquidLevel = [](float x, float y, float z, float* level) {
@@ -470,7 +540,7 @@ bool LoginFlow::startOffline() {
         return true;
     };
     // WoWVita: alone by default; an (empty) offline_party.txt next to the save brings the four companions back
-    offlineSession_.setParty(fileExists("sdmc:/3ds/w3dproto/saves/offline_party.txt"));
+    offlineSession_.setParty(fileExists(savepaths::versionFile("offline_party.txt").c_str()));
     // WoWVita: the realm's rules (Settings > Realm; offline_realm.conf, or the old switch files before it exists)
     w3n::offline::realmLoad();
     offlineSession_.trace = [](const std::string& line) {
@@ -484,11 +554,28 @@ bool LoginFlow::startOffline() {
     };
     offlineTrace("startOffline: setup done");
     if (!offlineSession_.open(err)) {
-        // A corrupt save must not lock the player out: move it aside and start a fresh profile.
+        // A corrupt save must not lock the player out: move it aside (never over an
+        // earlier .corrupt copy — each is kept, numbered) and try again. Before a fresh
+        // profile, a good legacy flat/root save gets its chance: a corrupt destination
+        // must not shadow it forever.
         const std::string first = err;
-        const std::string sp = kOfflineSavePath;   // (Lite: its own file, never the full game's)
-        rename(sp.c_str(), (sp + ".corrupt").c_str());
-        rename((sp + ".bak").c_str(), (sp + ".corrupt.bak").c_str());
+        const std::string sp = offlineSavePath();   // (Lite: its own file, never the full game's)
+        auto moveAsideUnique = [](const std::string& from, const std::string& base) {
+            if (!savepaths::fileExists(from)) return;
+            std::string to = base;
+            for (int n = 1; savepaths::fileExists(to); ++n) to = base + "." + std::to_string(n);
+            rename(from.c_str(), to.c_str());
+        };
+        moveAsideUnique(sp, sp + ".corrupt");
+        moveAsideUnique(sp + ".bak", sp + ".corrupt.bak");
+        moveAsideUnique(sp + ".tmp", sp + ".corrupt.tmp");
+        if (savepaths::runningClassic()) {
+            const std::string name = sp.substr(sp.rfind('/') + 1);
+            savepaths::migrateSaveFile(sp, savepaths::saveFile(name));
+            savepaths::migrateSaveFile(sp, "sdmc:/3ds/w3dproto/offline/" + name);
+            savepaths::migrateSaveFile(sp + ".bak", savepaths::saveFile(name + ".bak"));
+            savepaths::migrateSaveFile(sp + ".bak", "sdmc:/3ds/w3dproto/offline/" + name + ".bak");
+        }
         if (!offlineSession_.open(err)) {
             offlineTrace("startOffline: open failed %s / %s", first.c_str(), err.c_str());
             message(std::string(tr("Offline profile: ", "Офлайн-профиль: ")) + first + " / " + err);
@@ -499,7 +586,7 @@ bool LoginFlow::startOffline() {
                    "Файл сохранения повреждён: создан новый профиль (profile.w3d.corrupt)."));
     }
     offlineTrace("startOffline: open ok chars=%u", (unsigned)offlineSession_.characters().size());
-    offlinePolicyLoaded_ = offlinePolicy_.load(kOfflineModelPath);
+    offlinePolicyLoaded_ = offlinePolicy_.load(offlineModelPath().c_str());
     offlineTrace("startOffline: model=%d", offlinePolicyLoaded_ ? 1 : 0);
     w3n::offline::setNeuralPolicy(offlinePolicyLoaded_ ? &offlinePolicy_ : nullptr);
     offline_ = true;
@@ -557,21 +644,21 @@ void LoginFlow::leaveOffline() {
 }
 
 void LoginFlow::loadDataTables() {
-    if (game_.tooltipItemSets.empty()) game_.loadTooltipItemSets("sdmc:/3ds/w3dproto/safelocs.txt");
-    game_.spellNames.load("sdmc:/3ds/w3dproto/spells.txt");   // optional, from w3dconv
-    if (!game_.factions.loaded()) game_.factions.load("sdmc:/3ds/w3dproto/factions.txt");
-    if (!game_.talents.loaded()) game_.talents.load("sdmc:/3ds/w3dproto/talents.txt");
-    if (!game_.spellDesc.loaded()) game_.spellDesc.load("sdmc:/3ds/w3dproto/spelldesc.bin");
+    if (game_.tooltipItemSets.empty()) game_.loadTooltipItemSets(datapaths::dataFile("safelocs.txt").c_str());
+    game_.spellNames.load(datapaths::dataFile("spells.txt").c_str());   // optional, from w3dconv
+    if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
+    if (!game_.talents.loaded()) game_.talents.load(datapaths::dataFile("talents.txt").c_str());
+    if (!game_.spellDesc.loaded()) game_.spellDesc.load(datapaths::dataFile("spelldesc.bin").c_str());
     perf::event("data: spells.txt %u spells (%u cast times, %u cooldowns), spelldesc.bin %u descriptions",   // WoWVita
                 (unsigned)game_.spellNames.size(), (unsigned)game_.spellNames.castMsCount(), (unsigned)game_.spellNames.cooldownCount(),
                 (unsigned)game_.spellDesc.size());
-    if (!game_.skills.loaded()) game_.skills.load("sdmc:/3ds/w3dproto/skills.txt");
-    if (!game_.recipes.loaded()) game_.recipes.load("sdmc:/3ds/w3dproto/recipes.txt");
-    if (!game_.taxiTable.loaded()) game_.taxiTable.load("sdmc:/3ds/w3dproto/taxi.txt");
-    if (!game_.locks.loaded()) game_.locks.load("sdmc:/3ds/w3dproto/locks.txt");
-    if (!game_.areaTriggers.loaded()) game_.areaTriggers.load("sdmc:/3ds/w3dproto/areatriggers.txt");
-    if (!game_.emotes.loaded()) game_.emotes.load("sdmc:/3ds/w3dproto/emotes.txt");
-    game_.objects.setTransportsFile("sdmc:/3ds/w3dproto/transports.txt");
+    if (!game_.skills.loaded()) game_.skills.load(datapaths::dataFile("skills.txt").c_str());
+    if (!game_.recipes.loaded()) game_.recipes.load(datapaths::dataFile("recipes.txt").c_str());
+    if (!game_.taxiTable.loaded()) game_.taxiTable.load(datapaths::dataFile("taxi.txt").c_str());
+    if (!game_.locks.loaded()) game_.locks.load(datapaths::dataFile("locks.txt").c_str());
+    if (!game_.areaTriggers.loaded()) game_.areaTriggers.load(datapaths::dataFile("areatriggers.txt").c_str());
+    if (!game_.emotes.loaded()) game_.emotes.load(datapaths::dataFile("emotes.txt").c_str());
+    game_.objects.setTransportsFile(datapaths::dataFile("transports.txt").c_str());
 }
 
 // ----------------------------------------------------------------- the network
@@ -859,6 +946,13 @@ void LoginFlow::fillModel() {
     model_.chars = &world_.characters();
     model_.texts = &texts_;
     model_.offline = offline_;
+    model_.gameVersion = gameVersion_;
+    model_.classicData = classicData_;
+    model_.wrathData = wrathData_;
+    model_.classicSupported = gamever::profile(W3D_GAME_CLASSIC)->supportedInBuild;
+    model_.wrathSupported = gamever::profile(W3D_GAME_WRATH)->supportedInBuild;
+    model_.offlineSupported = gamever::profile((uint32_t)gameVersion_) &&
+                              gamever::profile((uint32_t)gameVersion_)->offlineSupported;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;
         uint32_t size = 0;

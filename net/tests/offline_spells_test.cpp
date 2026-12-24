@@ -3138,11 +3138,12 @@ companions:
         CHECK(mob, "something to fight");
         if (mob) {
             mob->maxHp = 60000; mob->hp = 60000; mob->level = 40; mob->dmgMin = 80; mob->dmgMax = 120; mob->attackMs = 2000;
-            mob->x = p->x + 6; mob->y = p->y; mob->z = p->z; mob->moving = false;
+            mob->x = p->x + 6; mob->y = p->y; mob->z = p->z; mob->moving = false; p->o = 0;   // face it, as the client turns on BADFACING
             p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;   // (the player stays up)
             w.startAttack(*p, mob->guid, h.now);
             int frost = 0, sunder = 0;
             for (int t = 0; t < 220; ++t) {
+                war->power = std::max<int32_t>(war->power, 60);   // rage economy is not the fixture: stacking is
                 h.run(100);
                 p->maxHp = std::max<uint32_t>(p->maxHp, 50000); p->hp = (int32_t)p->maxHp;
                 uint8_t n = 0;
@@ -7319,7 +7320,7 @@ kdungeons:
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
                 // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
                 // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
-                for (int q = 0; q < 80; ++q) {
+                for (int q = 0; q < 240; ++q) {
                     Entity* vv = w.entity(a->victim);
                     const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
                     if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;

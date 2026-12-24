@@ -1,7 +1,12 @@
 # WoWVita
 
-**World of Warcraft 1.12.1 (Vanilla) on the PS Vita.** A native Vita client that plays online on 1.12.1 private
-servers and also has a full single-player world.
+**World of Warcraft on the PS Vita.** A native Vita client for **classic era 1.12.1**: online on 1.12.1 private
+servers, plus a full single-player world that needs no server.
+
+**Wrath of the Lich King (3.3.5a) support is in progress**, merging in from a contributor's fork. This build
+already recognises Wrath converted data and can hold both versions side by side (below), but it cannot play
+Wrath yet: the login-screen picker shows Wrath greyed out until that code merges. Classic is the playable game
+today; nothing about your classic install changes.
 
 > ## ⚠️ No game files are included. You must provide your own.
 >
@@ -18,6 +23,7 @@ servers and also has a full single-player world.
 - A **Windows PC** to run the converter, with roughly 5 GB of free space for the converted files, plus space for your original client
 - For online play: a 1.12.1 private server **without Warden** anticheat (for example Microbot WoW,
   `logon.microbot-wow.net`). Single player needs no server.
+- Wrath (3.3.5a) data alone is **not playable yet** (see above) — you need classic data to play today.
 
 ## Download
 
@@ -40,11 +46,65 @@ Nightly builds are development builds and may contain bugs.
 
 The first time you visit a place, the game compiles shaders and caches them in `ux0:data/wowvita/shaders/`. Later visits should load faster.
 
+## Game versions: classic and Wrath side by side
+
+One VPK runs whichever version's converted data you give it. Converted packs say which game they came from, and
+the game checks before it starts — filenames alone cannot tell them apart, so never mix files from both versions
+in one folder.
+
+```
+ux0:data/wowvita/
+  classic/   classic (1.12.1) data files
+  wrath/     Wrath (3.3.5a) data files
+  saves/     your settings and saves (below)
+```
+
+- **New installs:** copy the converter's `classic` folder into `ux0:data/wowvita/` as in step 7 above. A Wrath
+  conversion later goes in `wrath/` beside it, the same way.
+- **Older installs keep working.** Data copied loose into `ux0:data/wowvita/` (the old layout) is recognised
+  from the data itself — classic loose data runs classic, nothing to move and no reconvert needed.
+- **The picker:** the login screen has **Classic | Wrath** buttons directly above the Changelog button. The
+  version you are running is outlined. A version can only be picked when its data is on the card **and** this
+  build can run it, so Wrath stays greyed out until its code merges. Picking the other version applies the
+  next time you start the game (the game tells you to restart); picking the version already running keeps it.
+- **Only one version on the card? It just runs**, whatever an old saved choice says.
+- **Broken data does not trap you.** If the chosen version's data is corrupt, half-copied or mixed with the
+  other version's files, the game skips it, says plainly on the login screen what was skipped and why, and
+  runs the usable version instead. It only stops when nothing usable is on the card, and then it names every
+  problem it found.
+- **Offline is classic-only** for now. The Offline button is disabled while a version without an offline
+  world is running.
+
+## Your settings and saves
+
+Everything of yours lives in **`ux0:data/wowvita/saves/`** — that one folder is what to back up.
+
+- **Shared between versions:** display/input/interface settings (`pad.txt`) and the picker choice
+  (`game_version.txt`). Set them once, they apply to either game.
+- **Per version:** `saves/classic/` and `saves/wrath/` each hold that version's login (server, account,
+  realm, last character), per-character hotbar layouts, quest watch, and — classic only — the offline world
+  saves and character exports. A Wrath realm list can never overwrite your classic one.
+- **Upgrading is automatic.** Existing flat `saves/` files are classic by definition and move into
+  `saves/classic/` on first start; nothing is overwritten and shared settings stay where they are. You do
+  not need to move anything by hand.
+- Downgrading to a much older build after this migration means copying `saves/classic/` back into `saves/`
+  by hand — keep a backup of `saves/` if you switch builds.
+
 ## Updating an existing installation
 
 Install the newer full VPK over the existing application using VitaShell. Do not uninstall the game or delete `ux0:data/wowvita/` just to update. Back up your data folder, especially its `saves/` subfolder (hotbar layouts, offline saves and settings, all in one place), before updating.
 
-You do not need to reconvert your game data for every VPK update. If the game reports that your converted data is outdated, download the latest Windows converter and run **Whole game** again. Copy the *contents* of the updated output folder into your existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs — partial updates must go beside the packs they update, or they are ignored), replacing converted files while preserving your saves and settings. Delete any `commonu.w3dp`/`map*u.w3dp` update-overlay files left from small updates: after a full reconvert they are stale. Do not copy the output folder *into* `classic/` (that makes `classic/classic/`, which is never read). Regenerate optional horizon meshes and city visibility lists if you use them.
+You do not need to reconvert your game data for every VPK update. When an update does change converted data,
+the changelog and release notes say which kind it is:
+
+- **Small update:** only one kind of data changed (for example creature models). The converter package includes
+  an update script for it — `update-<thing>-vita.cmd` (for example `update-creatures-vita.cmd`). Drag your WoW
+  Data folder onto it; it makes one small file (for example `commonu.w3dp`). Copy that file **next to your
+  packs** — into `ux0:data/wowvita/classic/`, or the `wowvita` root if your packs are loose there. That is the
+  whole update: no full reconvert, and deleting that file undoes it. The script says if your data is too old
+  for the small update.
+- **Full reconvert:** everything changed. The game shows "Your converted game data is outdated. Please
+  reconvert with the latest converter." Download the latest Windows converter and run **Whole game** again. Copy the *contents* of the updated output folder into your existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs — partial updates must go beside the packs they update, or they are ignored), replacing converted files while preserving your saves and settings. Delete any `commonu.w3dp`/`map*u.w3dp` update-overlay files left from small updates: after a full reconvert they are stale. Do not copy the output folder *into* `classic/` (that makes `classic/classic/`, which is never read). Regenerate optional horizon meshes and city visibility lists if you use them.
 
 The converter also offers targeted updates for texts, grass and sky, map pictures, and horizon meshes. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
 
@@ -125,17 +185,50 @@ WoWVita can use it, but **never requires it**:
 Whether it helps depends on where your bottleneck is: expect steadier streaming in busy areas rather than a
 large average-FPS jump, and slightly higher battery use while active.
 
+## Troubleshooting
+
+- **"Mixed game versions" message:** files from both versions are in one folder. Keep each version's files in
+  its own folder (`classic/` or `wrath/`); the message names the files that disagree.
+- **Wrath button greyed out:** this build cannot play Wrath yet (support is merging in). Your Wrath data is
+  recognised and safe where it is; classic is the playable version today.
+- **A file is named as missing or in the wrong folder:** side files (interface, quest data, sound, texts)
+  belong with their version, in `classic/` or `wrath/`. The game never borrows them from the other version,
+  because that would hide the missing file instead of telling you. Move the named file into the named folder.
+  (One exception: an older classic install with side files still loose in `ux0:data/wowvita/` keeps working.)
+- **"Data outdated, please reconvert":** your converted data is older than this build needs. Check the
+  changelog: a small update script may be enough (above); otherwise run **Whole game** with the latest
+  converter. After a full reconvert, delete leftover `commonu.w3dp` / `map*u.w3dp` small-update files — they
+  are stale and the game ignores them, but they only cause confusion.
+- **The wrong copy of classic runs:** if classic data exists both loose in `ux0:data/wowvita/` and in
+  `classic/`, the loose copy wins (so old installs behave as before) and the login screen says so. Delete
+  the loose packs to use the foldered copy.
+- **Nothing found / game will not start:** the message names the folders it looked in and what was wrong
+  with anything it found. Check the data is at `ux0:data/wowvita/classic/` (not `classic/classic/` — copying
+  the folder *into* `classic/` is the classic mistake), and that the copy finished.
+
 ## Reporting bugs and requesting features
 
 **All bug reports must be written in English**, including the issue title, description and steps to reproduce. If English is not your first language, please use a translation tool before submitting your report.
 
 Please [open an issue](../../issues/new/choose) and keep **bug reports and feature requests separate**. Do not combine requests for new features with reports of broken existing functionality. Open separate issues for unrelated bugs or requests.
 
-For bug reports, include your build number, whether you are playing online or in single-player, steps to reproduce the problem, and what you expected to happen. State whether your game data is stored on SD2Vita (yes or no). Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
+The bug form asks for your **game version** (classic or Wrath), online or single-player, build number, data
+revision and folder layout — answer those and the report reaches the right person. Include steps to reproduce
+the problem and what you expected to happen. State whether your game data is stored on SD2Vita (yes or no).
+Attach **`perf_events.txt`** from `ux0:data/wowvita/` where possible.
 
 For feature requests, describe the proposed addition and how it would improve the game. Search existing issues before opening a duplicate. Please make feature requests as either "QOL" or "Parity"
 
 Do not attach or link Blizzard game files.
+
+## Contributing
+
+New here? Start with the [contribution guide](docs/CONTRIBUTING_GUIDE.md) — ways to help, setup, and how a
+change gets merged. Classic/offline work and Wrath work land differently — read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+The short version: classic pull requests target `main`; Wrath pull requests target the `wrath-merge` test
+branch, one system at a time, and merge to `main` only when both versions pass. The design is in
+[docs/GAME_VERSIONS.md](docs/GAME_VERSIONS.md) and the Wrath how-to in [docs/WRATH_MERGE.md](docs/WRATH_MERGE.md).
+Issues are labelled by version (`version: classic` / `version: wrath`) so reports reach the right person.
 
 ## Building from source
 

@@ -31,3 +31,20 @@ The converted files contain data from the game - do not share them.
 If your antivirus blocked or deleted one of these programs: they are open source and built by GitHub Actions from
 https://github.com/drugpilled/VitaWoW (no admin rights, no network access). SHA256SUMS.txt lists the checksums of this
 build; docs/WINDOWS_DOWNLOAD.md in the repository explains the false alarm and how to build the converter yourself.
+
+Game versions, updates and saves (the short version):
+- One folder per game version on the Vita: ux0:data/wowvita/classic/ for classic (1.12.1),
+  ux0:data/wowvita/wrath/ for Wrath (3.3.5a). This converter makes the classic folder;
+  copy the folder itself into ux0:data/wowvita/. Wrath support is still merging in - the
+  login screen picker shows Wrath greyed out until that code lands; classic is playable today.
+- Old installs with data loose in ux0:data/wowvita/ keep working: the game reads the version
+  from the data itself. Never mix both versions' files in one folder - the game will refuse
+  and name the files that disagree.
+- Small updates: when only one kind of data changes, an update-<thing>-vita.cmd script here
+  makes one small file (e.g. commonu.w3dp). Copy it next to your packs (inside classic/, or
+  the wowvita root if your packs are loose there). No full reconvert; deleting it undoes it.
+  If the game instead says your data is outdated and no small script applies, run the whole
+  conversion again, then delete any leftover commonu.w3dp / map*u.w3dp files.
+- Your settings and saves are in ux0:data/wowvita/saves/ - back that folder up. Display/input
+  settings are shared; each version keeps its own login/hotbars/saves under saves/classic/
+  and saves/wrath/. Existing saves move into saves/classic/ automatically.

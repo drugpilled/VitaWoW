@@ -517,6 +517,17 @@ bool LoginFlow::startOffline() {
     // (LTXT), English per entry otherwise. The UI pick is the chosen language; the converted
     // data's language (datapaths::currentLanguage) only differs for a UI-only pick or until a
     // restart, and offline texts are the server's to give, like online.
+    {
+        // Bundled open-source offline translations the converter copied in for the picked
+        // language (lang/<locale>/offline_texts.ltxtz), merged over the pack's English.
+        const std::string uiLocale = ui::languageCode(ui::g_lang);
+        size_t merged = w3n::offline::loadLocalizedTextsFile(
+            (datapaths::languageDir(uiLocale) + "/offline_texts.ltxtz").c_str(), offlineData_);
+        if (!merged)
+            merged = w3n::offline::loadLocalizedTextsFile(datapaths::dataFile("offline_texts.ltxtz").c_str(), offlineData_);
+        perf::event("offline world: bundled %s translations merged %u (total %u)", uiLocale.c_str(),
+                    (unsigned)merged, (unsigned)offlineData_.locTextCount());
+    }
     offlineSession_.setup(&offlineData_, offlineSavePath().c_str(), ui::languageCode(ui::g_lang));
     offlineSession_.dialogueDisplayRace = streamerDisplayRace;
     // WoWVita step 4: the offline server asks the game for water (where the fishing bobber floats)

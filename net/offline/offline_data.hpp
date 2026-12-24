@@ -27,6 +27,9 @@ bool loadWorldData(const char* path, WorldData& out, std::string& err);
 // WoWVita: spellidx.txt (the converter's, from the game's own DBCs): cast times, durations, ranges, radii
 bool loadSpellIndex(const char* path, WorldData& w);
 bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::string& err);
+// Bundled open-source offline translations (converter package payload, zlib LTXT):
+// merges over the pack's texts, last row wins; absent/corrupt = English, returns count merged.
+size_t loadLocalizedTextsFile(const char* path, WorldData& w);
 
 // A built-in fallback used by tests and by `Offline` when no pack is on the SD card yet: the same
 // data the sample exporter writes, in C++. It keeps M1..M5 playable without a PC conversion.

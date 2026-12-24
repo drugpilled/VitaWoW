@@ -410,7 +410,7 @@ void start(w3vita::Preset pr) {
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_ANIMATIONS, BM_GETCHECK, 0, 0) == BST_CHECKED, w3vita::gameLocale(g_lang)), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_ANIMATIONS, BM_GETCHECK, 0, 0) == BST_CHECKED, w3vita::gameLocale(g_lang), narrow(g_exeDir)), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);

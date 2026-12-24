@@ -17,6 +17,10 @@ w3dvita.exe        the same with a window: drop your WoW Data folder on it, pres
 w3dgui.exe         the older window with every option (made for the 3DS version)
 w3dconv.exe        the command-line converter
 w3dpreview.exe     PNG previews of converted packs
+offline_texts_<locale>.ltxtz  bundled open-source offline quest/creature/item texts per
+                   language (deDE/frFR/esES/ruRU/ptBR, from the vMaNGOS world database);
+                   the converter copies the one for your picked language automatically -
+                   keep these files beside the converter
 
 How to use:
 0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".

@@ -1,7 +1,9 @@
 # WoWVita
 
 **World of Warcraft on the PS Vita.** A native Vita client for **classic era 1.12.1**: online on 1.12.1 private
-servers, plus a full single-player world that needs no server.
+servers, plus a full single-player world that needs no server. The whole game — interface,
+converted texts, offline quests and keyboard — is available in **English, German, French,
+Spanish, Russian and Brazilian Portuguese** (see [Converting in your language](#converting-in-your-language)).
 
 **Wrath of the Lich King (3.3.5a) support is in progress**, merging in from a contributor's fork. This build
 already recognises Wrath converted data and can hold both versions side by side (below), but it cannot play
@@ -248,6 +250,13 @@ large average-FPS jump, and slightly higher battery use while active.
 - **The wrong copy of classic runs:** if classic data exists both loose in `ux0:data/wowvita/` and in
   `classic/`, the loose copy wins (so old installs behave as before) and the login screen says so. Delete
   the loose packs to use the foldered copy.
+- **Game is in the wrong language / menus only:** converted texts need that language's client
+  files and a restart after switching. A language marked UI-only was never converted — use
+  **Update language only** in the converter (above), copy the folder over again, then switch
+  in **Settings → Interface** and restart.
+- **Offline quests are English but menus are not:** your conversion predates the bundled
+  offline translations. Run **Update language only** (or `update-texts-vita.cmd`) in your
+  language and copy the result over; no full reconvert.
 - **Nothing found / game will not start:** the message names the folders it looked in and what was wrong
   with anything it found. Check the data is at `ux0:data/wowvita/classic/` (not `classic/classic/` — copying
   the folder *into* `classic/` is the classic mistake), and that the copy finished.

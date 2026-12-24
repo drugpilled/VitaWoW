@@ -319,11 +319,13 @@ std::vector<InvItem> GameSession::inventory() const {
                 const uint32_t id = o->field(base);
                 if (!id) continue;
                 const uint32_t fieldMs = o->field((uint16_t)(base + 1));
-                const int32_t left = enchantLeftMs(o->guid, (uint8_t)k, id, fieldMs);
+                bool liveTimer = false;
+                const int32_t left = enchantLeftMs(o->guid, (uint8_t)k, id, fieldMs, &liveTimer);
                 if (fieldMs && left <= 0) continue;   // the timer has run out (the server clears it soon)
                 it.enchant[k].id = id;
                 it.enchant[k].leftMs = left;
                 it.enchant[k].charges = o->field((uint16_t)(base + 2));
+                it.enchant[k].liveTimer = liveTimer;
             }
         }
         out.push_back(it);
@@ -340,10 +342,12 @@ std::vector<InvItem> GameSession::inventory() const {
 
 // 7.16: time left on an enchantment. The item field is the value at apply / login time; SMSG_ITEM_ENCHANT_TIME_UPDATE
 // carries what the server has left, and from then on the card counts down by itself.
-int32_t GameSession::enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs) const {
+int32_t GameSession::enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs, bool* liveTimer) const {
     for (const ItemEnchantTimer& t : itemEnchantTimers_)
-        if (t.item == item && t.slot == slot && (!t.id || t.id == id))
+        if (t.item == item && t.slot == slot && (!t.id || t.id == id)) {
+            if (liveTimer) *liveTimer = true;
             return t.endMs > now_ ? (int32_t)(t.endMs - now_) : 0;
+        }
     return fieldMs <= 0x7FFFFFFFu ? (int32_t)fieldMs : 0;
 }
 
@@ -384,10 +388,10 @@ std::vector<GameSession::TempEnchantView> GameSession::tempEnchants(uint32_t now
         if (left > 0) {
             TempEnchantAnchor& a = tempEnchantEnd_[key];
             const int32_t anchored = a.endMs > nowMs ? (int32_t)(a.endMs - nowMs) : 0;
-            if (a.snapshotMs == left && anchored > 0) {
+            if (!e->liveTimer && a.snapshotMs == left && anchored > 0) {
                 left = anchored;   // unchanged snapshot (offline): count down from the anchor
             } else {
-                // First sight, a re-apply (snapshot jumped up), or a live timer (online): trust the snapshot.
+                // First sight, a re-apply, or a live server timer (online): trust the snapshot.
                 a.endMs = nowMs + (uint32_t)left;
                 a.snapshotMs = left;
             }
@@ -993,9 +997,9 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             error(t, vocalForInventoryResult(res), nowMs);
             return true;
         }
-        case SMSG_ITEM_ENCHANT_TIME_UPDATE: {   // 7.16: u64 item, u8 slot, u32 seconds left, u64 player (1.12)
+        case SMSG_ITEM_ENCHANT_TIME_UPDATE: {   // u64 item, u32 slot, u32 seconds left, u64 player (1.12)
             const uint64_t item = r.u64();
-            const uint8_t slot = r.u8();
+            const uint32_t slot = r.u32();
             const uint32_t secs = r.u32();
             if (r.bad || !item || slot >= UF::ITEM_FIELD_ENCHANTMENT_COUNT) return true;
             if (r.left() >= 8) r.u64();
@@ -1005,7 +1009,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint32_t endMs = secs ? nowMs + secs * 1000u : nowMs;
             for (ItemEnchantTimer& t : itemEnchantTimers_)
                 if (t.item == item && t.slot == slot) { t.id = id; t.endMs = endMs; return true; }
-            itemEnchantTimers_.push_back(ItemEnchantTimer{item, slot, id, endMs});
+            itemEnchantTimers_.push_back(ItemEnchantTimer{item, (uint8_t)slot, id, endMs});
             return true;
         }
         case SMSG_ITEM_PUSH_RESULT: {

@@ -21,6 +21,12 @@ w3dpreview.exe     PNG previews of converted packs
 How to use:
 0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".
    The .cmd scripts take a dropped folder too; the WoW client folder (the one that contains Data) works as well.
+   Language: the Language button (bottom right of w3dvita.exe) sets both the window's language and the language
+   of the converted game texts (English, German, French, Spanish, Russian) - pick it before converting. The .cmd
+   scripts ask for the language instead (Enter = English), or take it as an extra argument, e.g.
+   convert-all-vita.cmd "C:\Games\WoW\Data" classic de   -   en, de, fr, es, ru (or enUS, deDE, frFR, esES, ruRU).
+   update-texts-vita.cmd takes it as the second argument and asks with a warning if it is missing: it must be the
+   same language the game was converted in, or your texts change language.
 1. Drag your WoW 1.12.1 "Data" folder onto convert-test-vita.cmd (or double-click it and type the path).
 2. The result is in the "classic" folder next to this file.
 3. On the Vita, copy that "classic" folder itself (except log_*.txt inside it) into ux0:data/wowvita/ (VitaShell, USB or FTP). One folder per game version: a Wrath conversion goes in "wrath" beside it, and the login screen picker chooses. Data copied loose into ux0:data/wowvita/ (the old layout) still works - the game reads the version from the data itself.

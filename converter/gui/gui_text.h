@@ -1,4 +1,4 @@
-// The text of the WoWVita converter window in English, German, French, Spanish and Russian (portable; tests/vita_core_test.cpp checks it).
+// The text of the WoWVita converter window in English, German, French, Spanish, Russian and Brazilian Portuguese (window texts not yet translated: English shows) (portable; tests/vita_core_test.cpp checks it).
 // The English text is the key: a text without a translation shows in English. "%1", "%2" ... are filled by fmt().
 #pragma once
 #include <cstring>
@@ -8,11 +8,19 @@
 
 namespace w3vita {
 
-struct LangInfo { const char* code; const char* label; const char* word; };   // the code (saved in w3dvita.ini), its own name, "Language" in it
+// One language choice drives both this window and the conversion: `code` (saved in w3dvita.ini), its own name,
+// "Language" in it, and the game locale passed to w3dconv as --locale (DBC texts and the Data/<locale>/ archives).
+struct LangInfo { const char* code; const char* label; const char* word; const char* locale; };
 inline const std::vector<LangInfo>& languages() {
-    static const std::vector<LangInfo> v = {{"en", "English", "Language"}, {"de", "Deutsch", "Sprache"}, {"fr", "Français", "Langue"},
-                                            {"es", "Español", "Idioma"}, {"ru", "Русский", "Язык"}};
+    static const std::vector<LangInfo> v = {{"en", "English", "Language", "enUS"}, {"de", "Deutsch", "Sprache", "deDE"},
+                                            {"fr", "Français", "Langue", "frFR"}, {"es", "Español", "Idioma", "esES"},
+                                            {"ru", "Русский", "Язык", "ruRU"},
+                                            {"pt", "Português (BR)", "Idioma", "ptBR"}};
     return v;
+}
+// The game locale of language `lang` (index into languages()); English for an out-of-range index.
+inline const char* gameLocale(int lang) {
+    return lang >= 0 && (size_t)lang < languages().size() ? languages()[(size_t)lang].locale : "enUS";
 }
 
 struct TextRow { const char* en; const char* de; const char* fr; const char* es; const char* ru; };
@@ -101,21 +109,21 @@ inline const std::vector<TextRow>& textRows() {
          "Terminé en %1. Copiez le dossier de sortie lui-même (classic, sauf log_*.txt dedans) dans ux0:data/wowvita/ sur la Vita.",
          "Hecho en %1. Copia la carpeta de salida misma (classic, salvo log_*.txt dentro) a ux0:data/wowvita/ en la Vita.",
          "Готово за %1. Скопируйте саму папку вывода (classic, кроме log_*.txt внутри) в ux0:data/wowvita/ на Vita."},
-        {"Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita.",
-         "Fertig in %1. Kopieren Sie den Inhalt des Ausgabeordners (außer log_*.txt) nach ux0:data/wowvita/classic/ auf der Vita.",
-         "Terminé en %1. Copiez le contenu du dossier de sortie (sauf log_*.txt) dans ux0:data/wowvita/classic/ sur la Vita.",
-         "Hecho en %1. Copia el contenido de la carpeta de salida (salvo log_*.txt) a ux0:data/wowvita/classic/ en la Vita.",
-         "Готово за %1. Скопируйте содержимое папки вывода (кроме log_*.txt) в ux0:data/wowvita/classic/ на Vita."},
+        {"Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu.w3dp/map*u.w3dp overlays after a full reconvert).",
+         "Fertig in %1. Kopieren Sie den Inhalt des Ausgabeordners (außer log_*.txt) nach ux0:data/wowvita/classic/ auf der Vita (ältere lose Installation: direkt nach ux0:data/wowvita/, und löschen Sie nach einer vollständigen Neukonvertierung alte commonu.w3dp/map*u.w3dp-Overlays).",
+         "Terminé en %1. Copiez le contenu du dossier de sortie (sauf log_*.txt) dans ux0:data/wowvita/classic/ sur la Vita (anciennes installations en fichiers libres : dans ux0:data/wowvita/ lui-même, et supprimez les anciens overlays commonu.w3dp/map*u.w3dp après une reconversion complète).",
+         "Hecho en %1. Copia el contenido de la carpeta de salida (salvo log_*.txt) a ux0:data/wowvita/classic/ en la Vita (instalaciones antiguas de archivos sueltos: en ux0:data/wowvita/ mismo, y borra los overlays commonu.w3dp/map*u.w3dp antiguos tras una reconversión completa).",
+         "Готово за %1. Скопируйте содержимое папки вывода (кроме log_*.txt) в ux0:data/wowvita/classic/ на Vita (старые установки отдельными файлами: в саму ux0:data/wowvita/, и удалите старые оверлеи commonu.w3dp/map*u.w3dp после полной переконвертации)."},
         {"Done in %1. WARNING: the output folder is named wrath, but this converter made classic data. Rename it to classic, then copy it into ux0:data/wowvita/; do not copy it as the wrath folder.",
          "Fertig in %1. WARNUNG: Der Ausgabeordner heißt wrath, aber dieser Konverter hat Classic-Daten erstellt. Benennen Sie ihn in classic um und kopieren Sie ihn dann nach ux0:data/wowvita/; kopieren Sie ihn nicht als wrath-Ordner.",
          "Terminé en %1. ATTENTION : le dossier de sortie s'appelle wrath, mais ce convertisseur a créé des données classic. Renommez-le en classic, puis copiez-le dans ux0:data/wowvita/ ; ne le copiez pas comme dossier wrath.",
          "Hecho en %1. AVISO: la carpeta de salida se llama wrath, pero este conversor creó datos classic. Renómbrala a classic y cópiala a ux0:data/wowvita/; no la copies como carpeta wrath.",
          "Готово за %1. ВНИМАНИЕ: папка вывода называется wrath, но этот конвертер создал данные classic. Переименуйте её в classic и скопируйте в ux0:data/wowvita/; не копируйте её как папку wrath."},
-        {"Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not replace that folder.",
-         "Fertig in %1. Teilaktualisierung: Führen Sie den Inhalt des Ausgabeordners (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen; ersetzen Sie diesen Ordner nicht.",
-         "Terminé en %1. Mise à jour partielle : fusionnez le contenu du dossier de sortie (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant ; ne remplacez pas ce dossier.",
-         "Hecho en %1. Actualización parcial: combina el contenido de la carpeta de salida (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente; no reemplaces esa carpeta.",
-         "Готово за %1. Частичное обновление: объедините содержимое папки вывода (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/; не заменяйте эту папку."},
+        {"Done in %1. Partial update: merge the contents of the output folder (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder (or beside your packs in ux0:data/wowvita/ itself for an older loose-file install; partial files anywhere else are ignored); do not replace that folder.",
+         "Fertig in %1. Teilaktualisierung: Führen Sie den Inhalt des Ausgabeordners (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen (oder bei älterer loser Installation neben Ihren Paketen in ux0:data/wowvita/ selbst; Teil-Dateien anderswo werden ignoriert); ersetzen Sie diesen Ordner nicht.",
+         "Terminé en %1. Mise à jour partielle : fusionnez le contenu du dossier de sortie (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant (ou à côté de vos packs dans ux0:data/wowvita/ lui-même pour une ancienne installation en fichiers libres ; les fichiers partiels ailleurs sont ignorés) ; ne remplacez pas ce dossier.",
+         "Hecho en %1. Actualización parcial: combina el contenido de la carpeta de salida (salvo log_*.txt) con tu carpeta ux0:data/wowvita/classic/ existente (o junto a tus paquetes en ux0:data/wowvita/ mismo en una instalación antigua de archivos sueltos; los archivos parciales en otro sitio se ignoran); no reemplaces esa carpeta.",
+         "Готово за %1. Частичное обновление: объедините содержимое папки вывода (кроме log_*.txt) с вашей существующей папкой ux0:data/wowvita/classic/ (или рядом с пакетами в самой ux0:data/wowvita/ при старой установке отдельными файлами; частичные файлы в других местах игнорируются); не заменяйте эту папку."},
         {"Done in %1. Partial update in a folder named wrath, but this is classic data: merge its contents (except log_*.txt) into your existing ux0:data/wowvita/classic/ folder; do not copy it as wrath or replace the classic folder.",
          "Fertig in %1. Teilaktualisierung in einem Ordner namens wrath, aber dies sind Classic-Daten: Führen Sie seinen Inhalt (außer log_*.txt) mit Ihrem vorhandenen Ordner ux0:data/wowvita/classic/ zusammen; kopieren Sie ihn nicht als wrath und ersetzen Sie den classic-Ordner nicht.",
          "Terminé en %1. Mise à jour partielle dans un dossier nommé wrath, mais ce sont des données classic : fusionnez son contenu (sauf log_*.txt) dans votre dossier ux0:data/wowvita/classic/ existant ; ne le copiez pas comme wrath et ne remplacez pas le dossier classic.",

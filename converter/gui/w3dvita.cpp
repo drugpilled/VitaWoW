@@ -41,7 +41,7 @@ std::deque<std::wstring> g_lines;
 bool g_dirty = false, g_finished = false, g_statusDirty = false;
 int g_failed = 0;
 std::wstring g_status;
-int g_lang = 0;   // the language of this window: index into w3vita::languages()
+int g_lang = 0;   // the chosen language (index into w3vita::languages()): this window AND the conversion (--locale)
 ULONGLONG g_start = 0;
 w3vita::Preset g_preset = w3vita::Preset::All;   // the running/last preset, for its completion message
 
@@ -92,7 +92,8 @@ void setStatus(const std::wstring& s) {
     LeaveCriticalSection(&g_cs);
 }
 
-// ---- the language button (bottom right): the texts are converted in this game language (--locale)
+// ---- the language button (bottom right): one choice for the window's language and the conversion's game
+// language - start() passes w3vita::gameLocale(g_lang) into steps(), which puts --locale on every w3dconv step
 void showLanguage() {
     const auto& L = w3vita::languages()[(size_t)g_lang];
     setText(ID_LANG, widen(std::string(L.word) + ": " + L.label));
@@ -404,7 +405,7 @@ void start(w3vita::Preset pr) {
     setText(ID_DATA, widen(data.empty() ? narrow(getText(ID_DATA)) : data));
     saveSettings();
     const bool horizon = SendDlgItemMessageW(g_wnd, ID_HORIZON, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_ANIMATIONS, BM_GETCHECK, 0, 0) == BST_CHECKED), widen(out)};
+    Job* job = new Job{w3vita::steps(pr, data, out, horizon, SendDlgItemMessageW(g_wnd, ID_PVS, BM_GETCHECK, 0, 0) == BST_CHECKED, fileExists, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_PLAYERS, BM_GETCHECK, 0, 0) == BST_CHECKED, SendDlgItemMessageW(g_wnd, ID_UNCAPPED_ANIMATIONS, BM_GETCHECK, 0, 0) == BST_CHECKED, w3vita::gameLocale(g_lang)), widen(out)};
     EnterCriticalSection(&g_cs);
     g_lines.clear(); g_dirty = true; g_finished = false;
     LeaveCriticalSection(&g_cs);

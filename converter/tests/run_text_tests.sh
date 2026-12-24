@@ -82,3 +82,47 @@ for k in range(n):
 assert got.get(78, "").startswith("ES: A strike that increases melee damage by 11."), got
 print("LOCALE SPELL DESCRIPTIONS: PASS")
 PY
+
+# Localized-export guards: zone names (glue.txt Z) and item suffixes (@randprop) in English first, so the
+# English path is pinned, then each language with the English DBC column empty ("<code>-only" synthetic data).
+grep -q "$(printf 'Z\t100\tElwynn Forest\t0')" "$OUT/sd/glue.txt" && grep -q "$(printf '@randprop\t1000\tof the Eagle')" "$OUT/sd/spells.txt" && grep -q "$(printf 'L\tenUS')" "$OUT/sd/glue.txt" && echo "ZONE + SUFFIX (en): PASS"
+for loc in frFR deDE esES esMX ruRU ptBR; do
+    case $loc in
+        frFR) spell="FR: Heroic Strike"; zone="Forêt d’Elwynn"; suffix="de l’Aigle";;
+        deDE) spell="DE: Heroic Strike"; zone="Wald von Elwynn"; suffix="des Adlers";;
+        esES|esMX) spell="ES: Heroic Strike"; zone="Bosque de Elwynn"; suffix="del Águila";;
+        ruRU) spell="РУ: Heroic Strike"; zone="Элвиннский лес"; suffix="орла";;
+        ptBR) spell="PT: Heroic Strike"; zone="Floresta de Elwynn"; suffix="da Águia";;
+    esac
+    mkdir -p "$OUT/data_$loc" "$OUT/sd_$loc"
+    python3 "$T/gen_text_dbc.py" "$T/../../net/tests/data/factions_test.txt" "$OUT/data_$loc" "$loc-only" > /dev/null
+    "$B/w3dconv" --data "$OUT/data_$loc" --locale $loc --texts-only -o "$OUT/sd_$loc/test.w3dp" > "$OUT/log_$loc.txt" 2>&1
+    ! grep -q "unknown" "$OUT/log_$loc.txt"
+    grep -q "$(printf '78\t%s\t' "$spell")" "$OUT/sd_$loc/spells.txt"
+    grep -q "^R	186	2657	" "$OUT/sd_$loc/recipes.txt"
+    grep -q "$(printf '@randprop\t1000\t%s' "$suffix")" "$OUT/sd_$loc/spells.txt"
+    grep -q "$(printf 'Z\t100\t%s\t0' "$zone")" "$OUT/sd_$loc/glue.txt"
+    ! grep -q "DECOY" "$OUT/sd_$loc/glue.txt"
+    grep -q "$(printf 'L\t%s' "$loc")" "$OUT/sd_$loc/glue.txt"
+    echo "LOCALE $loc (English column empty): PASS"
+done
+# esES <-> esMX sibling fallback: English present, only the other Spanish column filled - Spanish must win.
+for loc in esMX esES; do
+    mkdir -p "$OUT/data_${loc}_sib" "$OUT/sd_${loc}_sib"
+    python3 "$T/gen_text_dbc.py" "$T/../../net/tests/data/factions_test.txt" "$OUT/data_${loc}_sib" "$loc-sibling" > /dev/null
+    "$B/w3dconv" --data "$OUT/data_${loc}_sib" --locale $loc --texts-only -o "$OUT/sd_${loc}_sib/test.w3dp" > /dev/null 2>&1
+    grep -q "$(printf '78\tES: Heroic Strike\t')" "$OUT/sd_${loc}_sib/spells.txt"
+    ! grep -q "$(printf '78\tHeroic Strike')" "$OUT/sd_${loc}_sib/spells.txt"
+    grep -q "$(printf 'Z\t100\tBosque de Elwynn\t0')" "$OUT/sd_${loc}_sib/glue.txt"
+    grep -q "$(printf '@randprop\t1000\tdel Águila')" "$OUT/sd_${loc}_sib/spells.txt"
+    echo "LOCALE $loc SIBLING FALLBACK: PASS"
+done
+# --list-locales on a client whose English column is empty still finds the language; a Data/ptBR folder counts.
+"$B/w3dconv" --data "$OUT/data_frFR" --list-locales 2>/dev/null | grep -E '^[a-z]{2}[A-Z]{2}$' > "$OUT/locales_fr.txt"
+printf 'frFR\n' > "$OUT/locales_fr.expect"
+diff "$OUT/locales_fr.txt" "$OUT/locales_fr.expect" && echo "AVAILABLE LANGUAGES (fr, English column empty): PASS"
+mkdir -p "$OUT/data_ptBR/ptBR"
+"$B/w3dconv" --data "$OUT/data_ptBR" --list-locales 2>/dev/null | grep -qx "ptBR" && echo "AVAILABLE LANGUAGES (ptBR folder): PASS"
+# Font glyphs: oe / curly quotes / German quotes for localized clients, English list unchanged.
+g++ -std=c++20 -O1 -I"$T/../src" -I"$T/../../common" -I"$T/../extern/stb" "$T/locale_font_test.cpp" "$T/../src/ui_font.cpp" -o "$OUT/locale_font_test"
+"$OUT/locale_font_test"

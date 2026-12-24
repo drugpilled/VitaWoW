@@ -24,6 +24,29 @@ std::string firstLocale(const DbcTable& t, uint32_t r, uint32_t c0, uint32_t c1)
     // 7.14: the selected language's column, else the first translated column (the DBC may lack it).
     return clean(t.loc(r, c0, c1 > c0 ? c1 - c0 : 0));
 }
+// Does a UTF-8 string start with a capital letter? std::isupper only knows ASCII, so a Cyrillic or accented
+// capital (Э, É, Ü, Á) read as "not a name" and the column search below missed whole languages.
+bool startsWithUpper(const std::string& v) {
+    if (v.empty()) return false;
+    const unsigned char a = (unsigned char)v[0];
+    if (a < 0x80) return std::isupper(a) != 0;
+    uint32_t cp = 0;
+    size_t n = 0;
+    if ((a & 0xE0) == 0xC0) { cp = a & 0x1F; n = 2; }
+    else if ((a & 0xF0) == 0xE0) { cp = a & 0x0F; n = 3; }
+    else return false;
+    if (v.size() < n) return false;
+    for (size_t i = 1; i < n; ++i) {
+        const unsigned char b = (unsigned char)v[i];
+        if ((b & 0xC0) != 0x80) return false;
+        cp = (cp << 6) | (b & 0x3F);
+    }
+    if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) return true;        // Latin-1 capitals (À-Þ)
+    if (cp >= 0x100 && cp <= 0x148 && !(cp & 1)) return true;       // Latin Extended-A capital / small pairs
+    if (cp == 0x152 || cp == 0x178 || cp == 0x17B || cp == 0x17D) return true;   // Œ Ÿ Ż Ž
+    if (cp >= 0x400 && cp <= 0x42F) return true;                    // Cyrillic capitals (Ѐ-Я, Ё included)
+    return false;
+}
 bool writeText(const std::string& path, const std::string& s) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
@@ -150,6 +173,20 @@ bool exportRandProps(const DataDir& data, const std::string& path, bool verbose)
         uint32_t of = 0;
         for (uint32_t r = 0; r < t.records && r < 60; ++r) { const std::string v = t.str(r, c); if (v.rfind("of ", 0) == 0) ++of; }
         if (of >= 10) nameCol = c;
+    }
+    if (!nameCol && t.fields == 14) {
+        // The English column is empty in a localized client and no other language's suffixes start with
+        // "of " ("de l'Aigle", "des Adlers", "del Águila", "орла"), so the calibration above finds nothing
+        // and every suffix vanished. The 1.12 layout is exact (14 fields, names at 5): trust it when the
+        // selected language's column (or its esES/esMX sibling) really holds suffixes there.
+        const int li = gameLocaleIndex();
+        const uint32_t cols[2] = {5u + (uint32_t)li, li == 6 ? 12u : li == 7 ? 11u : 5u + (uint32_t)li};
+        for (uint32_t c : cols) {
+            uint32_t named = 0;
+            for (uint32_t r = 0; r < t.records && r < 60; ++r)
+                if (!t.str(r, c).empty()) ++named;
+            if (named >= std::min<uint32_t>(10, t.records)) { nameCol = 5; break; }
+        }
     }
     if (!nameCol) { std::fprintf(stderr, "randprops: no 'of ...' name column found in ItemRandomProperties.dbc\n"); return false; }
     std::string out;
@@ -606,14 +643,14 @@ bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose)
     } else if (verbose) {
         std::fprintf(stderr, "glue: CharStartOutfit.dbc not found (new characters are shown without clothes)\n");
     }
-    // ---- AreaTable.dbc: ID, map, parent, ... name (the column with the most names, 8..16)
+    // ---- AreaTable.dbc: ID, map, parent, ... names at 11..18 in 1.12 (eight language columns)
     DbcTable at;
     if (at.load(data, "AreaTable.dbc") && at.fields > 12) {
         uint32_t best = 0, bestCount = 0;
         // a name column: offsets at the start of a string (the byte before is 0), many different names (a small
         // number column such as the exploration level would point into the table at the same few strings)
         const size_t base = 20 + (size_t)at.records * at.recSize;
-        for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+        auto columnNames = [&](uint32_t c, bool utf8Upper) {
             std::set<std::string> names;
             bool starts = true;
             for (uint32_t r = 0; r < at.records && r < 400 && starts; ++r) {
@@ -621,13 +658,51 @@ bool exportGlueTexts(const DataDir& data, const std::string& path, bool verbose)
                 if (off == 0) continue;
                 if (off >= at.strSize || at.b[base + off - 1] != 0) starts = false;
                 std::string v = at.str(r, c);
-                if (v.size() >= 3 && std::isupper((unsigned char)v[0])) names.insert(v);
+                if (v.size() >= 3 && (utf8Upper ? startsWithUpper(v) : std::isupper((unsigned char)v[0]) != 0)) names.insert(v);
             }
-            if (starts && names.size() > bestCount) { bestCount = (uint32_t)names.size(); best = c; }
+            return starts ? (uint32_t)names.size() : 0;
+        };
+        const int li = gameLocaleIndex();
+        const std::string& dir = gameLocaleDir();
+        if (li == 0 && dir != "ruRU" && dir != "ptBR") {
+            // English (and auto): the original search, unchanged - columns 8..16, ASCII capitals. The Spanish
+            // columns (17/18) sit outside it, which is exactly why a Spanish client found no zone names.
+            for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+                const uint32_t n = columnNames(c, false);
+                if (n > bestCount) { bestCount = n; best = c; }
+            }
+        } else {
+            // Localized: find the base column of the name group by scoring the selected language's column
+            // (the esES/esMX sibling too), capitals in UTF-8 - std::isupper missed Cyrillic and accented
+            // capitals, and scoring the filled column itself then adding the locale offset in loc() landed
+            // on a different language's column. The 1.12 base (11) wins whenever it plausibly holds names;
+            // nearby bases are only for a shifted layout.
+            auto baseNames = [&](uint32_t b) {
+                uint32_t n = columnNames(b + (uint32_t)li, true);
+                if (li == 6 || li == 7) n = std::max(n, columnNames(b + (li == 6 ? 7u : 6u), true));
+                return n;
+            };
+            if (baseNames(11) >= 3) {
+                best = 11;
+                bestCount = baseNames(11);
+            } else {
+                for (uint32_t b : {11u, 10u, 12u, 9u, 13u, 8u, 14u}) {
+                    const uint32_t n = baseNames(b);
+                    if (n > bestCount) { bestCount = n; best = b; }
+                }
+            }
+            if (!best) {
+                // The selected column is empty but another language is filled (an English column in a
+                // localized client): the original search finds it and loc() falls back to it.
+                for (uint32_t c = 8; c < std::min<uint32_t>(at.fields, 17); ++c) {
+                    const uint32_t n = columnNames(c, true);
+                    if (n > bestCount) { bestCount = n; best = c; }
+                }
+            }
         }
         if (best)
             for (uint32_t r = 0; r < at.records; ++r) {
-                std::string v = clean(at.loc(r, best, 8));   // 7.14: best is the English column; +locale inside loc()
+                std::string v = clean(at.loc(r, best, 8));   // 7.14: best is the name group's base column; +locale inside loc()
                 if (v.empty()) continue;
                 out += "Z\t" + std::to_string(at.u32(r, 0)) + "\t" + v + "\t" + std::to_string(at.u32(r, 2)) + "\n";   // + the parent zone (0 = a zone)
                 ++nz;

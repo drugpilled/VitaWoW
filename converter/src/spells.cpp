@@ -38,6 +38,10 @@ void setGameLocale(const std::string& code) {
         {"enus", 0, "enUS"}, {"engb", 0, "enGB"}, {"kokr", 1, "koKR"}, {"frfr", 2, "frFR"},
         {"dede", 3, "deDE"}, {"zhcn", 4, "zhCN"}, {"zhtw", 5, "zhTW"}, {"eses", 6, "esES"},
         {"esmx", 7, "esMX"}, {"ruru", 0, "ruRU"},   // ruRU fan clients replace the English column
+        // ptBR has no official 1.12 DBC text column: like ruRU it can only come from a fan client that replaced
+        // the base (English) column, so it reads column 0 and never silently substitutes Spanish. The ptBR code
+        // is still announced to the server (glue.txt "L") and Data/ptBR archives / loose files are preferred.
+        {"ptbr", 0, "ptBR"},
     };
     for (const Entry& e : kMap)
         if (c == e.code) {
@@ -89,6 +93,15 @@ std::string DbcTable::loc(uint32_t r, uint32_t base, uint32_t count) const {
         std::string s = str(r, base + (uint32_t)li);
         if (!s.empty()) return s;
     }
+    // esES (6) and esMX (7) are the same language in two regional columns: a client often fills only one of
+    // them, so the sibling column wins over English (or any other language) in the scan below.
+    if (li == 6 || li == 7) {
+        const uint32_t sibling = li == 6 ? 7 : 6;
+        if (sibling < count) {
+            std::string s = str(r, base + sibling);
+            if (!s.empty()) return s;
+        }
+    }
     for (uint32_t c = 0; c < count; ++c) {
         std::string s = str(r, base + c);
         if (!s.empty()) return s;
@@ -104,21 +117,47 @@ int spellNameColumn(const DbcTable& spell) {
     auto matches = [&](uint32_t c) {
         for (uint32_t r = 0; r < spell.records; ++r) {
             uint32_t id = spell.u32(r, 0);
-            if (id != 78 && id != 133 && id != 2457) continue;
-            std::string s = spell.str(r, c);
-            if (s == "Heroic Strike" || s == "Fireball" || s == "Battle Stance") return true;
+            // The name must be that spell's own: a small number column (DmgClass 1) aliases string offset 1,
+            // which reads as whatever name sits first in the string block - with the English column empty
+            // that alias used to win the search below and every name-keyed export read garbage columns.
+            const char* want = id == 78 ? "Heroic Strike" : id == 133 ? "Fireball" : id == 2457 ? "Battle Stance" : nullptr;
+            if (want && spell.str(r, c) == want) return true;
         }
         return false;
     };
     if (spell.fields > 120 && matches(120)) return 120;   // the 1.12 layout first: a small id column could alias a string
+    // A shifted layout: the candidate must also be a string column (offsets at a string start, or 0) for
+    // nearly every row, not a number column whose small values alias strings.
+    const size_t strBase = 20 + (size_t)spell.records * spell.recSize;
+    auto stringColumn = [&](uint32_t c) {
+        uint32_t ok = 0;
+        for (uint32_t r = 0; r < spell.records; ++r) {
+            const uint32_t off = spell.u32(r, c);
+            if (off == 0 || (off < spell.strSize && spell.b[strBase + off - 1] == 0)) ++ok;
+        }
+        return spell.records && ok * 10 >= spell.records * 9;
+    };
     uint32_t lo = spell.fields > 100 ? 100 : 0, hi = std::min<uint32_t>(spell.fields, 200);
     for (uint32_t c = lo; c < hi; ++c)
+        if (matches(c) && stringColumn(c)) return (int)c;
+    // A localized client may leave the English column empty (frFR / deDE / esES / esMX) or replace it
+    // (ruRU / ptBR fan clients), so the English calibration above finds nothing and everything keyed on the
+    // name column (recipes.txt, --list-locales) would vanish. The 1.12 layout is exact (173 fields, names at
+    // 120): trust it when some language column really holds spell names there. This only runs where the
+    // English calibration already failed, so English data is unaffected.
+    if (spell.fields == 173) {
+        uint32_t named = 0;
         for (uint32_t r = 0; r < spell.records; ++r) {
-            uint32_t id = spell.u32(r, 0);
-            if (id != 78 && id != 133 && id != 2457) continue;
-            std::string s = spell.str(r, c);
-            if (s == "Heroic Strike" || s == "Fireball" || s == "Battle Stance") return (int)c;
+            const uint32_t id = spell.u32(r, 0);
+            for (uint32_t c = 120; c < 128; ++c)
+                if (!spell.str(r, c).empty()) {
+                    if (id == 78 || id == 133 || id == 2457) return 120;
+                    ++named;
+                    break;
+                }
         }
+        if (named >= 10) return 120;
+    }
     return -1;
 }
 

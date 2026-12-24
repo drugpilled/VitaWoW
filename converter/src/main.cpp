@@ -12,7 +12,7 @@
 using namespace w3d;
 
 // 7.16: --list-locales order (the same labels the GUI shows).
-static const char* const kLocaleOrder[] = {"enUS", "enGB", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU"};
+static const char* const kLocaleOrder[] = {"enUS", "enGB", "koKR", "frFR", "deDE", "zhCN", "zhTW", "esES", "esMX", "ruRU", "ptBR"};
 
 static void usage() {
     std::puts(
@@ -30,7 +30,8 @@ static void usage() {
         "                        --all without -o writes into a folder named after it (classic/ or wrath/),\n"
         "                        ready to drop into ux0:data/wowvita/ as-is. An explicit -o is used as given.\n"
         "  --locale CODE         game language of the DBC texts and the Data/<CODE>/ archives (default enUS):\n"
-        "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS)\n"
+        "                        enUS, koKR, frFR, deDE, zhCN, zhTW, esES, esMX, ruRU (fan client; enGB = enUS),\n"
+        "                        ptBR (no 1.12 DBC column: base column + Data/ptBR, announced to the server)\n"
         "  --tiles X0 Y0 X1 Y1   convert a rectangle of tiles into one pack (streaming test)\n"
         "  --grid 9|5|3          terrain vertices per chunk edge (default 9)\n"
         "  --terrain-tex N       max terrain texture size (default 256; 3DS 64)\n"

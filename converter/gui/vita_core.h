@@ -47,8 +47,12 @@ inline std::string findDataDir(const std::string& dropped, const std::function<b
 }
 
 // The steps of a preset. `exists` tells whether a file is there (the horizon / visibility steps need the world packs).
+// `locale` is the game language of the conversion (gui_text.h gameLocale()): every w3dconv step gets it as --locale,
+// English included - explicit enUS, never w3dconv's auto fallback of reading every locale archive. The horizon /
+// visibility steps read the converted packs only, so they get no --locale.
 inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const std::string& out, bool horizonAfter, bool pvs,
-                                      const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false, bool uncappedAnimations = false) {
+                                      const std::function<bool(const std::string&)>& exists, bool uncappedPlayers = false, bool uncappedAnimations = false,
+                                      const std::string& locale = "enUS") {
     using w3gui::Step;
     using w3gui::joinPath;
     std::vector<Step> v;
@@ -56,7 +60,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         Step s;
         s.title = title;
         s.logFile = log;
-        s.args = {"--data", data};
+        s.args = {"--data", data, "--locale", locale.empty() ? "enUS" : locale};
         for (auto& x : a) s.args.push_back(x);
         if (uncappedPlayers && (pr == Preset::All || (pr == Preset::Test && std::find(a.begin(), a.end(), "--players") != a.end()))) {
             s.args.push_back("--player-tris");

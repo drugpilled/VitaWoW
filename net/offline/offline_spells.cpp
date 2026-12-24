@@ -2414,6 +2414,235 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             }
         }
     }
+    // parity audit F9: diminishing returns (vMaNGOS SpellEntry::GetDiminishingReturnsGroup,
+    // Unit::GetDiminishing / IncrDiminishing / ApplyDiminishingToDuration). There was none: repeated
+    // stuns on a creature landed at full duration forever. Stun groups diminish on every target; the
+    // other groups only player-vs-player (so Fear/Polymorph/root on creatures keep full duration, as
+    // in vanilla PvE). Level resets 15 s after the last aura of the group leaves; the fourth
+    // application inside the window is immune. Triggered-vs-controlled stun/root is only distinguished
+    // for the spells vMaNGOS names (Impact, Pyroclasm, Charge, Intercept); generic proc stuns count as
+    // controlled. The level is counted once per application, not once per effect.
+    uint8_t drGroup = 0, drLevelUsed = 0;
+    bool drCounted = false;
+    if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s) && caster.guid != target.guid &&
+        isEnemyOf(caster, target)) {
+        auto drGroupOf = [](const SpellInfo& x) -> uint8_t {
+            // groups in vMaNGOS DiminishingGroup order
+            enum { DR_NONE, DR_CONTROL_STUN, DR_TRIGGER_STUN, DR_SLEEP, DR_CONTROL_ROOT, DR_TRIGGER_ROOT,
+                   DR_FEAR, DR_CHARM, DR_POLYMORPH, DR_KIDNEY, DR_DEATHCOIL, DR_WARLOCK_FEAR, DR_DISARM,
+                   DR_SILENCE, DR_FREEZE, DR_KNOCKOUT, DR_BANISH, DR_LIMITONLY };
+            if (x.family == 8 && (x.familyFlags & (1ull << 21))) return DR_KIDNEY;
+            if (x.family == 8 && (x.familyFlags & (1ull << 24))) return DR_NONE;          // Blind
+            if (x.family == 9 && (x.familyFlags & (1ull << 3))) return DR_FREEZE;         // Freezing Trap effect
+            if (x.id == 6358) return DR_WARLOCK_FEAR;                                      // Seduction
+            if (x.family == 5 && (x.familyFlags & (1ull << 31)))
+                return x.mechanic == 5 ? DR_WARLOCK_FEAR : DR_LIMITONLY;
+            if (x.family == 4 && (x.familyFlags & (1ull << 1))) return DR_LIMITONLY;      // Hamstring
+            if (x.family == 11 && (x.familyFlags & (1ull << 31))) return DR_CONTROL_ROOT; // Frost Shock
+            if (x.family == 3 && x.visual == 4325) return DR_NONE;                        // Ice Block
+            if (x.id == 12355 || x.id == 18093) return DR_TRIGGER_STUN;                    // Impact, Pyroclasm
+            if (x.id == 7922 || x.id == 20253 || x.id == 20614 || x.id == 20615) return DR_CONTROL_STUN;
+            uint32_t mech = x.mechanic;
+            for (int j = 0; j < 3; ++j) if (x.effMechanic[j]) mech = mech ? mech : x.effMechanic[j];
+            // (vMaNGOS takes the mask of all mechanics and checks in this order)
+            auto has = [&](uint32_t m) {
+                if (x.mechanic == m) return true;
+                for (int j = 0; j < 3; ++j) if (x.effMechanic[j] == m) return true;
+                return false;
+            };
+            (void)mech;
+            if (has(12)) return DR_CONTROL_STUN;
+            if (has(10)) return DR_SLEEP;
+            if (has(17)) return DR_POLYMORPH;
+            if (has(7)) return DR_CONTROL_ROOT;
+            if (has(5)) return DR_FEAR;
+            if (has(1)) return DR_CHARM;
+            if (has(9)) return DR_SILENCE;
+            if (has(3)) return DR_DISARM;
+            if (has(13)) return DR_FREEZE;
+            if (has(14) || has(30)) return DR_KNOCKOUT;
+            if (has(18)) return DR_BANISH;
+            if (has(24)) return DR_DEATHCOIL;
+            return DR_NONE;
+        };
+        const uint8_t g = drGroupOf(s);
+        const bool allTargets = g == 1 || g == 2 || g == 9;   // control/trigger stun, Kidney Shot
+        auto likePlayer = [&](const Entity& e) {
+            if (e.self || e.bot) return true;
+            if (e.petOwner) if (const Entity* o = entity(e.petOwner)) return o->self || o->bot;
+            return false;
+        };
+        if (g && g != 17 && (allTargets || (likePlayer(caster) && likePlayer(target)))) {
+            drGroup = g;
+            if (ts.drStampSpell == s.id && ts.drStampCaster == caster.guid && ts.drStampMs == nowMs && ts.drStampGroup == g) {
+                drLevelUsed = ts.drStampLevel;
+                drCounted = true;
+            } else {
+                if (!ts.drActive[g] && ts.drResetMs[g] && nowMs > ts.drResetMs[g]) ts.drLevel[g] = 0;
+                drLevelUsed = ts.drLevel[g];
+                if (drLevelUsed >= 3) return;   // fully diminished: immune
+            }
+        }
+    }
+    // parity audit F8: aura stacking (vMaNGOS Unit::AddSpellAuraHolder + RemoveNoStackAurasDueToAuraHolder,
+    // SpellMgr::IsNoStackSpellDueToSpell, Spells::GetSpellSpecific). Before this, ranks of one spell from
+    // different casters stacked, a lower rank overwrote a higher one, and exclusive groups (curses, stings,
+    // blessings, seals, mage/warlock armor, aspects, food/drink, snares) all coexisted. Passive and
+    // area-party auras keep their existing paths (paladin auras above; totem/Trueshot area buffs reapply
+    // every tick and must not fight each other here). Spell-group DB rules and elixir specifics are not in
+    // the pack, so those remain outstanding.
+    if (data_ && !(s.attributes & ATTR_PASSIVE) && s.effect[k] != E_AREA_AURA_PARTY) {
+        auto chainFirst = [&](uint32_t id) -> uint32_t {
+            auto it = data_->spellChain.find(id);
+            return it != data_->spellChain.end() ? it->second.first : 0;
+        };
+        auto simpleVal = [](const SpellInfo& x, int j) { return x.basePoints[j] + (int32_t)x.baseDice[j]; };
+        // Spells::CompareAuraRanks: > 0 when a is the stronger of two ranks
+        auto compareRanks = [&](const SpellInfo& a, const SpellInfo& b) -> int32_t {
+            for (int j = 0; j < 3; ++j)
+                if (a.effect[j] && b.effect[j] && a.effect[j] == b.effect[j]) {
+                    const int32_t diff = a.basePoints[j] - b.basePoints[j];
+                    return (simpleVal(a, j) < 0 && simpleVal(b, j) < 0) ? -diff : diff;
+                }
+            return 0;
+        };
+        enum Spec { SP_NONE, SP_CURSE, SP_STING, SP_BLESSING, SP_SEAL, SP_JUDGEMENT, SP_MAGE_ARMOR,
+                    SP_WARLOCK_ARMOR, SP_ELEM_SHIELD, SP_ASPECT, SP_SHOUT, SP_POLY, SP_FOOD, SP_DRINK,
+                    SP_FOOD_DRINK, SP_WELLFED, SP_SNARE, SP_NEG_HASTE };
+        auto specific = [](const SpellInfo& x) -> Spec {
+            if (x.family == 5 && x.dispel == 2) return SP_CURSE;                       // warlock curses
+            if (x.family == 9 && x.dispel == 4) return SP_STING;                       // hunter stings
+            if (x.family == 10 && (x.familyFlags & ((1ull << 9) | (1ull << 25) | (1ull << 27)))) return SP_SEAL;
+            if (x.family == 10 && (x.familyFlags & 0x10000100ull)) return SP_BLESSING;
+            if (x.family == 10 && ((x.familyFlags & 0x20180400ull) && x.baseLevel) ) return SP_JUDGEMENT;
+            if (x.family == 10 && x.icon == 561 && x.visual == 5652) return SP_JUDGEMENT;
+            if (x.family == 3 && (x.familyFlags & 0x12000000ull)) return SP_MAGE_ARMOR;
+            if (x.visual == 130 && x.icon == 89) return SP_WARLOCK_ARMOR;
+            if ((x.family == 11 && (x.familyFlags & (1ull << 10))) || x.id == 23552) return SP_ELEM_SHIELD;
+            if (x.id == 13161 || (x.family == 9 && x.name.rfind("Aspect of", 0) == 0)) return SP_ASPECT;
+            if (x.family == 4 && (x.familyFlags & 0x8000010000ull)) return SP_SHOUT;
+            if (x.family == 3 && x.preventionType == 1)
+                for (int j = 0; j < 3; ++j) if (x.aura[j] == A_CONFUSE) return SP_POLY;
+            if (x.name.rfind("Well Fed", 0) == 0) return SP_WELLFED;
+            if (x.auraInterruptFlags & 0x40000u) {                                     // food / drink (standing cancels)
+                bool food = false, drink = false;
+                for (int j = 0; j < 3; ++j) {
+                    if (x.aura[j] == 84 || x.aura[j] == 20) food = true;
+                    if (x.aura[j] == 85 || x.aura[j] == 21) drink = true;
+                }
+                if (food && drink) return SP_FOOD_DRINK;
+                if (food) return SP_FOOD;
+                if (drink) return SP_DRINK;
+            }
+            int auraEffects = 0, single = -1;
+            for (int j = 0; j < 3; ++j)
+                if (x.effect[j] == E_APPLY_AURA || x.effect[j] == E_AREA_AURA_PARTY || x.effect[j] == 119) { ++auraEffects; single = j; }
+            if (auraEffects == 1 && single >= 0) {
+                if (x.aura[single] == A_DECREASE_SPEED && !(x.attrEx & 0x40000u)) return SP_SNARE;
+                if (x.aura[single] == A_MELEE_HASTE && x.basePoints[single] < 0) return SP_NEG_HASTE;
+            }
+            return SP_NONE;
+        };
+        const Spec spec = specific(s);
+        bool hot = false, dot = false;
+        for (int j = 0; j < 3; ++j) {
+            if (s.aura[j] == A_PERIODIC_HEAL || s.aura[j] == 20) hot = true;
+            if (s.aura[j] == A_PERIODIC_DAMAGE || s.aura[j] == A_PERIODIC_DAMAGE_PCT || s.aura[j] == A_PERIODIC_LEECH) dot = true;
+        }
+        std::vector<int> removeIdx;
+        bool reject = false;
+        for (int i = 0; i < ts.auraCount && !reject; ++i) {
+            const EAura& ea = ts.auras[i];
+            if (ea.passive) continue;
+            const SpellInfo* os = data_->spellInfo(ea.spell);
+            if (!os || (os->attributes & ATTR_PASSIVE)) continue;
+            if (ea.spell == s.id) {
+                if (ea.caster == caster.guid) continue;                                // refresh / stack below
+                if (s.attrEx & (ATTREX_CHANNELED_1 | ATTREX_CHANNELED_2)) continue;    // two casters may channel
+                // DoTs/HoTs of the same spell from different casters coexist, except HoTs (one per chain
+                // per target in 1.x) and Blessing of Light; anything else is single per target
+                bool periodicOnly = true;
+                for (int j = 0; j < 3; ++j)
+                    if ((s.effect[j] == E_APPLY_AURA || s.effect[j] == 119) &&
+                        !(s.aura[j] == 4 || s.aura[j] == 3 || s.aura[j] == 89 || s.aura[j] == 53 || s.aura[j] == 8 ||
+                          s.aura[j] == 20 || s.aura[j] == 64 || s.aura[j] == 21 || s.aura[j] == 162 || s.aura[j] == 86))
+                        periodicOnly = false;
+                const bool blessingOfLight = s.id == 19977 || s.id == 19978 || s.id == 19979 || s.id == 25890;
+                if (hot || blessingOfLight || !periodicOnly) removeIdx.push_back(i);
+                continue;
+            }
+            bool triggered = false;                                                    // a proc aura never removes its parent
+            for (int j = 0; j < 3; ++j)
+                if (s.triggerSpell[j] == ea.spell || os->triggerSpell[j] == s.id) triggered = true;
+            if (triggered) continue;
+            const Spec ospec = specific(*os);
+            const bool sameChain = chainFirst(s.id) && chainFirst(s.id) == chainFirst(ea.spell);
+            bool conflict = false;
+            if (spec != SP_NONE && ospec != SP_NONE) {
+                const bool foodKind = spec == SP_FOOD || spec == SP_DRINK || spec == SP_FOOD_DRINK;
+                const bool ofoodKind = ospec == SP_FOOD || ospec == SP_DRINK || ospec == SP_FOOD_DRINK;
+                if (foodKind && ofoodKind)
+                    conflict = spec == SP_FOOD_DRINK || ospec == SP_FOOD_DRINK || spec == ospec;
+                else if (spec == ospec) {
+                    switch (spec) {
+                        case SP_SEAL: case SP_MAGE_ARMOR: case SP_WARLOCK_ARMOR: case SP_ELEM_SHIELD:
+                        case SP_POLY: case SP_WELLFED: case SP_SNARE: case SP_NEG_HASTE:
+                            conflict = true; break;                                    // one per target, any caster
+                        case SP_CURSE: case SP_BLESSING: case SP_JUDGEMENT: case SP_ASPECT:
+                            conflict = ea.caster == caster.guid || sameChain; break;   // one per caster; same spell/rank strongest only
+                        default:                                                       // sting, shout: one per caster
+                            conflict = ea.caster == caster.guid; break;
+                    }
+                }
+            }
+            if (!conflict && hot && sameChain) conflict = true;                        // one HoT chain per target
+            if (!conflict && !(dot && ea.caster != caster.guid && sameChain)) {        // DoT ranks from other casters coexist
+                if (sameChain) conflict = true;
+                else if (s.icon > 1 && s.icon == os->icon && s.family == os->family && s.visual == os->visual &&
+                         s.icon != 516 && isPositiveSpell(s) == isPositiveSpell(*os)) {
+                    bool modifier = false;
+                    for (int j = 0; j < 3; ++j)
+                        if (s.aura[j] == 107 || s.aura[j] == 108 || os->aura[j] == 107 || os->aura[j] == 108) modifier = true;
+                    conflict = !modifier;
+                } else if (s.family && s.family == os->family && s.family != 13 &&
+                           isPositiveSpell(s) == isPositiveSpell(*os)) {
+                    bool same = true, dummyOnly = true;
+                    for (int j = 0; j < 3; ++j) {
+                        if (s.effect[j] != os->effect[j] || s.itemType[j] != os->itemType[j] ||
+                            s.miscValue[j] != os->miscValue[j] || s.aura[j] != os->aura[j]) same = false;
+                        if (s.effect[j] && s.effect[j] != E_DUMMY && s.aura[j] != A_DUMMY) dummyOnly = false;
+                    }
+                    conflict = same && !dummyOnly;
+                }
+            }
+            if (!conflict) continue;
+            // a weaker rank (or weaker snare/armor of the same kind) does not overwrite a stronger aura:
+            // "a more powerful spell is already active". Different spells of an exclusive group (a new
+            // curse, blessing, seal, sting) simply replace the caster's old one.
+            // (different armors/shields of one kind replace by the player's choice; only their own ranks protect)
+            const bool protect = sameChain || hot || spec == SP_SNARE || spec == SP_NEG_HASTE;
+            if (protect) {
+                int32_t strength = compareRanks(s, *os);
+                if (spec == SP_SNARE || spec == SP_NEG_HASTE) {                        // compare the slow itself
+                    auto slowOf = [](const SpellInfo& x) {
+                        for (int j = 0; j < 3; ++j)
+                            if (x.aura[j] == A_DECREASE_SPEED || x.aura[j] == A_MELEE_HASTE) return -(x.basePoints[j] + (int32_t)x.baseDice[j]);
+                        return 0;
+                    };
+                    strength = slowOf(s) - slowOf(*os);
+                }
+                if (strength < 0) { reject = true; break; }
+            }
+            removeIdx.push_back(i);
+        }
+        if (reject) return;
+        for (auto it = removeIdx.rbegin(); it != removeIdx.rend(); ++it) removeEngineAura(target, *it, false, nowMs);
+    }
+    if (drGroup && !drCounted) {   // F9: this application counts toward the next one's level
+        ts.drLevel[drGroup] = (uint8_t)std::min(3, drLevelUsed + 1);
+        ts.drStampSpell = s.id; ts.drStampCaster = caster.guid; ts.drStampMs = nowMs;
+        ts.drStampGroup = drGroup; ts.drStampLevel = drLevelUsed;
+    }
     // the same spell from the same caster: refresh (and stack up to stackAmount)
     int idx = -1;
     for (int i = 0; i < ts.auraCount; ++i)
@@ -2456,8 +2685,14 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         a.startMs = nowMs;
         a.casterLevel = caster.level;
         ts.auras[idx] = a;
+        if (drGroup) ++ts.drActive[drGroup];   // F9: an aura of the group is up (the reset clock waits for it)
     } else if (ts.auras[idx].spell != s.id) {
+        if (ts.auras[idx].drGroup) {   // F9: the replaced aura leaves its group
+            const uint8_t og = ts.auras[idx].drGroup;
+            if (ts.drActive[og] && --ts.drActive[og] == 0) ts.drResetMs[og] = nowMs + 15000;
+        }
         ts.auras[idx] = EAura();
+        if (drGroup) ++ts.drActive[drGroup];
         ts.auras[idx].spell = s.id;
         ts.auras[idx].caster = caster.guid;
         ts.auras[idx].positive = isPositiveSpell(s);
@@ -2466,6 +2701,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         ++ts.auras[idx].stacks;
     }
     EAura& a = ts.auras[idx];
+    if (drGroup) { a.drGroup = drGroup; a.drLevel = drLevelUsed; }
     a.effMask |= (uint8_t)(1 << k);
     a.type[k] = (uint16_t)s.aura[k];
     a.misc[k] = s.miscValue[k];
@@ -2491,6 +2727,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         if (row != data_->durations.end() && row->second.maximum > dur) dur += (int32_t)((row->second.maximum - dur) * curCombo_ / 5);
     }
     if (dur > 0) dur = (int32_t)applySpellMod(caster, s, 1, (float)dur);   // SPELLMOD_DURATION
+    if (dur > 0 && a.drGroup) {   // F9: full, half, quarter, immune (immune returned above)
+        static const float kDrRate[4] = {1.0f, 0.5f, 0.25f, 0.0f};
+        dur = (int32_t)(dur * kDrRate[std::min<uint8_t>(a.drLevel, 3)]);
+    }
     a.durationMs = dur > 0 ? (uint32_t)dur : 0;
     a.endMs = dur > 0 ? nowMs + (uint32_t)dur : 0;
     if (s.procCharges) a.charges = (int16_t)std::max(0.0f, applySpellMod(caster, s, 4, (float)s.procCharges));   // SPELLMOD_CHARGES (Improved Shield Block)
@@ -2658,6 +2898,10 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     if (i < 0 || i >= st.auraCount) return;
     const EAura gone = st.auras[i];
+    if (gone.drGroup && st.drActive[gone.drGroup] && --st.drActive[gone.drGroup] == 0)
+        st.drResetMs[gone.drGroup] = nowMs + 15000;   // F9: the level resets 15 s after the group empties
+    if (gone.drGroup && st.drStampSpell == gone.spell && st.drStampGroup == gone.drGroup)
+        st.drStampSpell = 0;   // F9: that application is over; a same-millisecond reapplication counts afresh
     st.auras[i] = st.auras[st.auraCount - 1];
     st.auras[--st.auraCount] = EAura();
     for (int k = 0; k < 3; ++k)
@@ -3427,9 +3671,18 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
 
 namespace w3n { namespace offline {
 bool World::inCombatWith(const Entity& e) const {
+    // parity audit F10: Unit::IsInCombat is the hostile reference manager, not the swing target - a
+    // creature that has you on its threat list keeps you in combat even while it beats on your
+    // companion or pet (before, stopping your own attack dropped combat at once: eat, mount, swap
+    // armor or stealth mid-fight). PvE combat ends when every threat list drops you (kill, evade,
+    // feign); the 5 s timer is the PvP one and there is no PvP opponent offline.
     if (e.victim) return true;
-    for (const Entity& o : pool_)
-        if (o.used && o.alive() && o.victim == e.guid && !o.self && !o.bot) return true;
+    for (const Entity& o : pool_) {
+        if (!o.used || !o.alive() || o.self || o.bot || &o == &e) continue;
+        if (o.victim == e.guid) return true;
+        for (int i = 0; i < o.threatCount; ++i)
+            if (o.threat[i].who == e.guid) return true;
+    }
     return false;
 }
 }}

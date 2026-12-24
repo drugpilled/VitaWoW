@@ -1412,8 +1412,10 @@ prof:
         auto calm = [&]() {   // (creatures around: away, so nothing interrupts a gathering cast)
             for (int i = 0; i < kMaxEntities; ++i) {
                 Entity* e = w.byIndex(i);
-                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid)) {
-                    e->victim = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
+                bool onThreat = false;   // (F10: combat follows threat lists, so a calmed creature must also drop the tester from its list, as an evade would)
+                if (e) for (int t = 0; t < e->threatCount; ++t) if (e->threat[t].who == p->guid) onThreat = true;
+                if (e && e->used && e->objType == 3 && e->alive() && !e->bot && (std::hypot(e->x - p->x, e->y - p->y) < 45.0f || e->victim == p->guid || onThreat)) {
+                    e->victim = 0; e->threatCount = 0; e->aiState = 0; e->x += 400; e->homeX = e->x; e->moving = false;
                 }
             }
             p->victim = 0;   // (nor the tester itself in a fight: Basic Campfire cannot be cast in combat)
@@ -2293,7 +2295,7 @@ travel:
             passive.passive = true;
             saturated.auras[saturated.auraCount++] = passive;
         }
-        const uint32_t buffs[] = {1459, 1243, 1126, 19740, 19742};
+        const uint32_t buffs[] = {1459, 1243, 1126, 19740, 467};   // (467 Thorns, not a second blessing: F8, one blessing per paladin - Might and Wisdom from one caster cannot coexist)
         for (uint32_t id : buffs) {
             const SpellInfo* si = data.spellInfo(id);
             CHECK(si, "aura saturation fixture spell %u exists", id);
@@ -7979,8 +7981,13 @@ ekdungeons:
                 CHECK(gy != nullptr, "Gyth");
                 if (gy) {
                     gy->hp = (int32_t)gy->maxHp * 15 / 100;
-                    for (int t = 0; t < 16 && !find(10429, true); ++t) safe(500);   // (his EventAI's health check)
-                    CHECK(find(10429, true) != nullptr, "Rend jumps down");
+                    // (his EventAI's health check; keep him engaged at the threshold - left alone he can
+                    // kill his victim, evade and reset past it before the check fires)
+                    for (int t = 0; t < 40 && !find(10429, true); ++t) {
+                        if (gy->alive()) { gy->hp = std::min(gy->hp, (int32_t)gy->maxHp * 15 / 100); if (!gy->victim) pull(gy); }
+                        safe(500);
+                    }
+                    CHECK(find(10429, true) != nullptr, "Rend jumps down (Gyth alive %d, hp %d/%u, victim %llu)", (int)gy->alive(), gy->hp, gy->maxHp, (unsigned long long)gy->victim);
                     for (int k = 0; k < 8 && w.instData(3) != 3; ++k) { if (gy->alive()) kill(gy); if (Entity* r = find(10429, true)) kill(r); safe(1000); }
                     safe(2500);
                 }

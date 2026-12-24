@@ -309,6 +309,15 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
     return dist2d(a.x, a.y, b.x, b.y) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
 }
 
+float World::meleeReachOf(const Entity& a, const Entity& b) const {
+    // vMaNGOS Unit::GetCombatReachToTarget (no leeway): each combat reach floored at 1.5, plus
+    // BASE_MELEERANGE_OFFSET, floored at ATTACK_DISTANCE. Creature chase closes to this; the swing
+    // test above stays the looser bound, so a creature already inside it but outside authored reach
+    // (Ayamiss landing 6.3 yd from her victim, reach 5.8) keeps coming instead of standing off.
+    const float reach = std::max(1.5f, a.combatReach) + std::max(1.5f, b.combatReach) + 1.3333333f;
+    return std::max(kMeleeReach, reach);
+}
+
 bool World::hostileTowards(const Entity& a0, const Entity& b0) const {
     if (a0.guid == b0.guid || a0.dead || b0.dead) return false;
     if (duelActive_ && duelPair(a0, b0)) return true;   // batch C2: a duel with a companion
@@ -2186,7 +2195,7 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
     Entity* t = entity(e.victim);
     if (!t || !t->alive()) { e.victim = e.target = 0; return; }
     e.o = angleTo(e.x, e.y, t->x, t->y);
-    if (!inMeleeRange(e, *t)) {
+    if (dist2d(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t)) {
         moveToward(e, t->x, t->y, nowMs, kMeleeReach * 0.9f);
         if (e.castSpell) cancelCast(e, 35, nowMs);
         return;

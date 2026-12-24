@@ -188,7 +188,7 @@ private:
     void handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint32_t auctionHouseOf(const Entity& npc) const;
     void writeAuction(Writer& w, const OfflineSaveData::Auction& a);
-    void auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost = 0, uint16_t crafted = 0);
+    void auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost = 0, uint16_t crafted = 0, const ItemEnchants& ench = ItemEnchants());
     // docs/AUCTION_HOUSE_DESIGN.md: the generated markets, their scheduled refresh (active play only), the sales
     uint32_t auctionRefreshIntervalMs() const;
     void auctionTick(uint32_t elapsedMs);

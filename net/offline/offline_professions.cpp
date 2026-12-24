@@ -292,6 +292,30 @@ bool World::toolsHeld(const SpellInfo& s) const {
     return has(tt->second.first) && has(tt->second.second);
 }
 
+// parity audit N11: Spell::CheckCast SKINNING - also the herb/mine corpse check, since the client casts
+// Herb Gathering / Mining (OPEN_LOCK) on a 0x100/0x200 corpse and the skill remaps by type flag
+uint8_t World::skinningCheck(Entity* target) {
+    if (!target || target->objType != 3 || target->alive()) return 10;
+    if (target->skinState == 0) {
+        // TARGET_NOT_LOOTED while anything of the body loot is left, money included (Spell.cpp:5957);
+        // critters may be skinned unlooted, their body loot discarded (SendLoot clears it)
+        bool left = target->lootMoney != 0;
+        for (int i = 0; i < target->lootCount; ++i) left = left || !target->loot[(size_t)i].taken;
+        if (left && target->creatureType != 8) return 112;   // NOT_LOOTED, money included
+        if (!(left && target->creatureType == 8 && target->partyTapped)) return 116;   // UNSKINNABLE (an untapped critter is nobody's)
+        // (a tapped critter with loot left falls through: it may be skinned unlooted)
+    }
+    if (target->skinState == 2) return 116;
+    const SkinInfo* si = nullptr;
+    if (auto it = data_->skinning.find(target->entry); it != data_->skinning.end()) si = &it->second;
+    if (!si || !si->lootId) return 116;
+    const uint16_t skill = si && (si->typeFlags & 0x100) ? kHerbalism : si && (si->typeFlags & 0x200) ? kMining : kSkinning;
+    const int32_t lvl = target->level;
+    const int32_t req = lvl < 10 ? 0 : lvl < 20 ? (lvl - 10) * 10 : lvl * 5;
+    if ((int32_t)skillValue(skill) < req) return 44;
+    return 0;
+}
+
 // ---------------------------------------------------------------- the checks of trade spells (Spell::CheckCast)
 uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target, const float* dest) {
     if (!caster.self || !data_) return 0;
@@ -311,6 +335,7 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
         switch (s.effect[k]) {
             case E_OPEN_LOCK: {
                 if (curItemTarget_ >= 0) break;   // (batch C: a lockbox - checkItemTargetCast)
+                if (target && target->objType == 3) return skinningCheck(target);   // N11: Herb Gathering / Mining on a corpse
                 if (!target || target->objType != 5) return 10;
                 const uint32_t lockType = (uint32_t)s.miscValue[k];
                 bool has = false;
@@ -321,16 +346,12 @@ uint8_t World::checkTradeCast(Entity& caster, const SpellInfo& s, Entity* target
                 if (target->goRolled && target->looted) return 10;
                 break;
             }
-            case E_SKINNING: {
-                if (!target || target->objType != 3 || target->alive()) return 10;
-                if (target->skinState == 0) return target->looted || !target->lootCount ? 116 : 112;   // UNSKINNABLE / NOT_LOOTED
-                if (target->skinState == 2) return 116;
-                const SkinInfo* si = nullptr;
-                if (auto it = data_->skinning.find(target->entry); it != data_->skinning.end()) si = &it->second;
-                const uint16_t skill = si && (si->typeFlags & 0x100) ? kHerbalism : si && (si->typeFlags & 0x200) ? kMining : kSkinning;
-                const int32_t lvl = target->level;
-                const int32_t req = lvl < 10 ? 0 : lvl < 20 ? (lvl - 10) * 10 : lvl * 5;
-                if ((int32_t)skillValue(skill) < req) return 44;
+            case E_SKINNING:
+                if (const uint8_t why = skinningCheck(target)) return why;
+                break;
+            case 71: {   // PICKPOCKET (Spell::CheckCast: no pockets, no cast - beasts are not a money source)
+                if (!target || target->objType != 3 || !target->alive() || target->petOwner || target->bot || target->self) return 10;   // BAD_TARGETS
+                if (!data_->pickpocket.count(target->entry)) return 114;   // TARGET_NO_POCKETS
                 break;
             }
             case E_CREATE_ITEM:
@@ -387,7 +408,7 @@ uint8_t World::tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* t
             if (!has) continue;
             skillNow = (int32_t)skillValue(skill) + lockSkillBonus(s, k);   // (vMaNGOS CanOpenLock: + the spell's points: Pick Lock 5)
             canFailAtMax = skill == kLockpicking;
-        } else if (s.effect[k] == E_SKINNING && target && target->objType == 3) {
+        } else if ((s.effect[k] == E_SKINNING || s.effect[k] == E_OPEN_LOCK) && target && target->objType == 3) {   // (herb/mine corpse too)
             const SkinInfo* si = nullptr;
             if (auto it = data_->skinning.find(target->entry); it != data_->skinning.end()) si = &it->second;
             const uint16_t skill = si && (si->typeFlags & 0x100) ? kHerbalism : si && (si->typeFlags & 0x200) ? kMining : kSkinning;
@@ -407,6 +428,7 @@ uint8_t World::tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* t
 
 // ---------------------------------------------------------------- the effects
 void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go, uint32_t nowMs) {
+    if (go && go->objType == 3) { skinningEffect(caster, go, nowMs); return; }   // N11: Herb Gathering / Mining on a corpse
     (void)nowMs;
     if (!go || go->objType != 5 || !caster.self) return;
     const uint32_t lockType = (uint32_t)s.miscValue[k];
@@ -455,18 +477,43 @@ void World::pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs) {
                     s.item = lt->second[k].item;
                     s.count = (uint16_t)rng_.range(lt->second[k].minCount, lt->second[k].maxCount);
                     s.taken = false;
+                    s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
                 }
             }
         }
         const uint32_t a = rng_.below(t->level / 2 + 1), b = rng_.below(caster.level / 2 + 1);
         t->lootMoney = (uint32_t)((float)(10 * (a + b)) * g_realm.dropMoney);
+    } else {
+        // parity audit N11: emptied pockets refill with quest items only, no money (Player::SendLoot
+        // LOOT_PICKPOCKETING: already pickpocketed and empty -> fill again, leaveOnlyQuestItems)
+        bool left = t->lootMoney != 0;
+        for (int i = 0; i < t->lootCount; ++i) left = left || !t->loot[(size_t)i].taken;
+        if (!left) {
+            t->lootCount = 0; t->looted = false;
+            auto pi = data_->pickpocket.find(t->entry);
+            auto lt = data_->pickLoot.end();
+            if (pi != data_->pickpocket.end()) lt = data_->pickLoot.find(pi->second);
+            if (lt != data_->pickLoot.end()) {
+                const std::vector<uint8_t> drop = rollLootList(lt->second);
+                for (size_t k = 0; k < lt->second.size() && t->lootCount < kMaxLoot; ++k) {
+                    if (!drop[k] || !questWantsItem(lt->second[k].item)) continue;
+                    LootSlotState& s = t->loot[t->lootCount++];
+                    s.item = lt->second[k].item;
+                    s.count = (uint16_t)rng_.range(lt->second[k].minCount, lt->second[k].maxCount);
+                    s.taken = false;
+                    s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
+                }
+            }
+        }
     }
     emit(SimEvent::Message, caster.guid, t->guid, 0, 0, 0, 0xFA);   // (the loot window)
 }
 
 void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
     (void)nowMs;
-    if (!c || c->skinState != 1 || !caster.self) return;
+    if (!c || !caster.self) return;
+    if (c->skinState == 0 && c->creatureType == 8 && !c->alive() && c->partyTapped) markSkinnable(*c);   // N11: a critter, unlooted
+    if (c->skinState != 1) return;
     auto it = data_->skinning.find(c->entry);
     if (it == data_->skinning.end()) return;
     const uint16_t skill = (it->second.typeFlags & 0x100) ? kHerbalism : (it->second.typeFlags & 0x200) ? kMining : kSkinning;
@@ -487,10 +534,12 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
+            s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
     }
     if (!c->lootCount) { c->looted = true; corpseEmptied(*c, now_); }
     gatherSkillGain(skill, (uint16_t)std::max(0, req), (c->rank == 1 || c->rank == 2 || c->rank == 3) ? 2u : 1u);   // (elite: double)
+    emit(SimEvent::Message, c->guid, c->guid, 0, 0, 0, 0xF7);   // N11: UNIT_FLAG_SKINNABLE off, lootable for the skins
     emit(SimEvent::Message, caster.guid, c->guid, 0, 0, 0, 0xFA);
 }
 
@@ -843,6 +892,7 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
                 s.item = li.item;
                 s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
                 s.taken = false;
+                s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
                 break;
             }
             r -= li.chance;

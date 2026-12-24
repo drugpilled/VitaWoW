@@ -6064,9 +6064,19 @@ aq:
             CHECK(count(15263) == 3 && w.inst_.aq.images.size() == 2, "Skeram at 70 %%: two images (%d Skerams)", count(15263));
             if (w.inst_.aq.images.size() == 2) { Entity* im = w.entity(w.inst_.aq.images[0]); CHECK(im && im->maxHp < sk->maxHp / 5, "an image has a share of his health (%u of %u)", im ? im->maxHp : 0, sk->maxHp); }
             {   // True Fulfillment: a companion near him turns on us for 20 s
-                int k = 0; for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) w.setPosition(*b, sk->x + 3.0f + (float)(k++ % 5), sk->y + 2.0f, sk->z, 0);
                 Entity* tb = nullptr;
-                for (int t = 0; t < 60 && !tb; ++t) { safe(500); for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (w.turned(*b)) tb = b; }
+                // (his blink resets threat and moves him across the room: keep the companions by him, alive,
+                // and him engaged, or the 20.5-25 s timer can pass with no victim - fixture, not the mechanic)
+                for (int t = 0; t < 90 && !tb; ++t) {
+                    int k = 0;
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) {
+                        b->dead = false; b->hp = (int32_t)b->maxHp;
+                        if (!w.turned(*b)) w.setPosition(*b, sk->x + 3.0f + (float)(k++ % 5), sk->y + 2.0f, sk->z, 0);
+                    }
+                    if (!sk->victim) hit(sk, 1, 0);
+                    safe(500);
+                    for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (w.turned(*b)) tb = b;
+                }
                 CHECK(tb && w.canAttack(*p, *tb) && w.canAttack(*tb, *p), "True Fulfillment: a companion turns on the group");
                 if (tb) { safe(21000); CHECK(!w.turned(*tb) && !w.canAttack(*p, *tb), "20 s later: one of us again"); }
             }
@@ -7351,21 +7361,18 @@ kdungeons:
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
                 // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
                 // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
-                bool ayaSteppedOut = false;
                 for (int q = 0; q < 240; ++q) {
                     Entity* vv = w.entity(a->victim);
                     const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
                     if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;
                     // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her), wider
                     // than the authored reach checked below: landing inside chase range but outside authored
-                    // reach, she correctly stands and swings and never closes. Step her out once so this
+                    // reach, she correctly stands and swings and never closes. Step her out whenever she settles there so this
                     // fixture exercises the chase closing to authored reach instead of the landing spot.
-                    if (!ayaSteppedOut && w.kd_.ayaGround && vv) {
+                    if (w.kd_.ayaGround && vv && !a->moving) {
                         const float d = std::hypot(vv->x - a->x, vv->y - a->y);
-                        if (d > reach && d <= w.meleeReachOf(*a, *vv)) {
+                        if (d > reach && d <= w.meleeReachOf(*a, *vv))
                             w.setPosition(*a, vv->x + 8, vv->y, a->z, a->o);
-                            ayaSteppedOut = true;
-                        }
                     }
                     // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
                     // post-wipe victim alive long enough for a distant approach to complete.

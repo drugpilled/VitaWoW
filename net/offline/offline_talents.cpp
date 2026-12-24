@@ -526,7 +526,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     }
     // crit (GetUnitCriticalChance)
     if (canCrit) {
-        float crit = aPlayer ? (as ? as->crit : 0.0f) : 5.0f + (as ? as->crit : 0.0f);
+        float crit = aPlayer ? (as ? (procHand_ == 16 ? as->offCrit : as->crit) : 0.0f) : 5.0f + (as ? as->crit : 0.0f);   // F2: off-hand skill
         if (s && aPlayer) crit = applySpellMod(a, *s, 7, crit);   // SPELLMOD_CRITICAL_CHANCE
         crit += auraTypeSum(b, (procHand_ == 17 || (s && s->dmgClass == 3)) ? 188 : 187);   // MOD_ATTACKER_MELEE / RANGED_CRIT_CHANCE (Sleight of Hand ...)
         const int32_t sd = W - D, capped = std::min(attackerMax, W) - D;

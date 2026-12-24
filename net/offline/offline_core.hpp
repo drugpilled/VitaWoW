@@ -2549,6 +2549,7 @@ public:
     static uint8_t repRankOf(int32_t standing);            // ReputationToRank: 0 hated .. 7 exalted
     uint8_t repRank(uint32_t factionId) const { return repRankOf(reputationOf(factionId)); }
     int repReaction(const Entity& unit) const;             // its faction's rank for the player (-1: no reputation)
+    bool repAtWar(const Entity& unit) const;               // the player has At War ticked for its faction (FACTION_FLAG_AT_WAR)
     bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
     void rewardKillReputation(const Entity& victim);
     void rewardQuestReputation(uint32_t questId, uint16_t questLevel);
@@ -2560,11 +2561,13 @@ public:
     void tickCreatureAI(Entity& e, uint32_t nowMs);
     UnitSpellState* spellStateIfMutable(const Entity& e) { auto it = spellState_.find(e.guid); return it == spellState_.end() ? nullptr : &it->second; }
     void engineCastTick(Entity& e, uint32_t nowMs);   // a unit's cast / channel / ground areas (the player's and creatures')
-    // b cannot be fought by a: evading, UNIT_FLAG_NON_ATTACKABLE / IMMUNE_TO_PLAYER / IMMUNE_TO_NPC / NOT_SELECTABLE
+    // b cannot be fought by a: evading, or Unit::IsTargetableBy's harmful flags - SPAWNING (0x2),
+    // NOT_ATTACKABLE_1 (0x80), NON_ATTACKABLE_2 (0x10000, SPELL_AURA_MOD_UNATTACKABLE), TAXI_FLIGHT
+    // (0x100000), NOT_SELECTABLE, IMMUNE_TO_PLAYER / IMMUNE_TO_NPC
     bool unitImmune(const Entity& a, const Entity& b) const {
         if (b.objType != 3) return false;
         if (b.aiState == 3 && brains_.count(b.guid) && brains_.at(b.guid).evading) return true;
-        if (b.unitFlags & (0x2u | 0x02000000u)) return true;
+        if (b.unitFlags & (0x2u | 0x80u | 0x10000u | 0x100000u | 0x02000000u)) return true;
         if ((a.self || a.bot) && (b.unitFlags & 0x100u)) return true;
         if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
         return false;

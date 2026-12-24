@@ -201,11 +201,13 @@ int main(int argc, char** argv) {
         lp.step(DOWN);
         CHECK(lp.step(A) != GlueAction::CycleLanguage && lp.ui.changelogOpenForTest());
         CHECK(lp.step(B) == GlueAction::None && !lp.ui.changelogOpenForTest());
-        // The #197 seam: a supplied list (installed converted languages + UI languages) is what
-        // cycles, and the pick carries both the UI index and the locale code. esMX data rides the
-        // Spanish UI; the current selection is found by code, not by the shared UI index.
+        // The real installed list (main.cpp, from base + lang/<locale>/): what cycles, and the
+        // pick carries both the UI index and the locale code. esMX data rides the Spanish UI;
+        // the current selection is found by code, not by the shared UI index. A language with
+        // no converted data (deDE here) still cycles, shown marked UI-only.
         std::vector<GlueLanguageOption> installed = {
-            {0, "enUS", "English", true}, {2, "esMX", "Español (MX)", true}, {5, "ptBR", "Português", true}};
+            {0, "enUS", "English", true}, {2, "esMX", "Español (MX)", true},
+            {3, "deDE", "Deutsch", false}, {5, "ptBR", "Português", true}};
         lp.m.languages = &installed;
         lp.m.language = 0;
         lp.m.languageCode = "enUS";
@@ -215,6 +217,12 @@ int main(int argc, char** argv) {
         lp.m.language = lp.ui.languageChoice;
         lp.m.languageCode = lp.ui.languageChoiceCode;
         lp.step();
+        CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
+        CHECK(lp.ui.languageChoice == 3 && lp.ui.languageChoiceCode == "deDE");   // UI-only, marked
+        lp.m.language = lp.ui.languageChoice;
+        lp.m.languageCode = lp.ui.languageChoiceCode;
+        lp.step();
+        lp.shot("login_language_ui_only");
         CHECK(lp.step(0, bx + bw / 2, by + bh / 2) == GlueAction::CycleLanguage);
         CHECK(lp.ui.languageChoice == 5 && lp.ui.languageChoiceCode == "ptBR");
         lp.m.language = lp.ui.languageChoice;

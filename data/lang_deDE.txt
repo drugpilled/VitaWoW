@@ -1656,3 +1656,6 @@ your target	dein Ziel
 {B} yourself  {A} assist  {X} next	{B} du selbst  {A} unterstützen  {X} nächster
 {Y}: Release Spirit	{Y}: Geist freigeben
  (installed only)	 (nur installierte)
+UI only: not converted	Nur Oberfläche: nicht konvertiert
+Game data: restart	Spieldaten: Neustart
+Game data: other	Spieldaten: andere Sprache

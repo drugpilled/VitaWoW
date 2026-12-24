@@ -1885,14 +1885,23 @@ void GameUi::drawSettings(const Input& in) {
     } else if (subSettings_ == 2) {
         y -= 4;   // 8 rows (6.34b: the horizon); WoWVita: 19px rows so the last (Companions / names) clears the pinned Navigation button
         label(tr("Language", "Язык"));
-        {   // whole-game language (mirrors the login picker, same pad.txt setting); languages without
-            // converted data installed are skipped by the cycle and the row says so
-            static char langLabel[96];
-            bool restricted = false;
-            for (int i = 0; i < ui::kLangCount; ++i) restricted |= !ui::languageDataInstalled(i);
-            snprintf(langLabel, sizeof langLabel, "%s%s", ui::languageName(c.lang),
-                     restricted ? tr(" (installed only)", " (только установленные)") : "");
-            opt(120, 150, langLabel, true, 100);
+        {   // One switch for interface + converted data: tap to cycle. A language whose
+            // converted data is not installed is UI-only — the button is unlit and the
+            // note says so, instead of silently switching only the interface. When the
+            // converted language is picked but not running yet, the note says restart:
+            // the interface switches at once, the game data at the next start.
+            const std::string locale = ui::languageCode(c.lang);
+            bool converted = false;
+            for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
+            opt(120, 118, ui::languageName(c.lang), converted, 100);
+            const char* note = !converted ? tr("UI only: not converted", "Только интерфейс: нет данных")
+                               : datapaths::pendingLanguage() == locale &&
+                                         datapaths::currentLanguage() != locale
+                                   ? tr("Game data: restart", "Данные игры: перезапуск")
+                                   : datapaths::currentLanguage() != locale
+                                         ? tr("Game data: other", "Данные игры: другой язык")
+                                         : "";
+            if (*note) list_.textFit(242, y + 4, note, 74, kGrey, false, Font::Small);
         }
         y += 19;
         label(tr("Text size", "Размер текста"));

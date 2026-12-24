@@ -11,10 +11,13 @@ if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
 set "LANG=%~2"
-if "%LANG%"=="" echo.
-if "%LANG%"=="" echo WARNING: the texts are re-made in the language you pick here, so it must match
-if "%LANG%"=="" echo the language your game was converted in - otherwise your texts change language.
-if "%LANG%"=="" set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
+if defined LANG set "LANG=%LANG:"=%"
+if defined LANG set "LANG=%LANG: =%"
+if defined LANG set "LANG=%LANG:-=%"
+if not defined LANG echo.
+if not defined LANG echo WARNING: the grass and sky are re-made in the language you pick here, so it must match
+if not defined LANG echo the language your game was converted in.
+if not defined LANG set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
 if defined LANG set "LANG=%LANG:"=%"
 if defined LANG set "LANG=%LANG: =%"
 if defined LANG set "LANG=%LANG:-=%"
@@ -59,7 +62,7 @@ if not exist "%DATA%\terrain.MPQ" (
 if not exist "%OUT%" mkdir "%OUT%"
 echo Making the grass and the sky models - log: "%OUT%\log_extras.txt"
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --vita --extras -o "%OUT%" > "%OUT%\log_extras.txt" 2>&1
-if errorlevel 1 (
+if not "%ERRORLEVEL%"=="0" (
   echo Failed - see "%OUT%\log_extras.txt".
   pause
   exit /b 1

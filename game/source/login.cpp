@@ -966,7 +966,7 @@ void LoginFlow::fillModel() {
     // a ptBR pick still shows as ptBR while setLanguage clamps its table load (merge point).
     if (language_ >= 0 && ui::g_lang != std::min(language_, ui::kLangCount - 1)) { language_ = -1; languageCode_.clear(); }
     model_.language = language_ >= 0 ? language_ : ui::g_lang;
-    model_.languageCode = languageCode_;
+    model_.languageCode = languageCode_.empty() ? datapaths::currentLanguage() : languageCode_;
     model_.languages = languageOptions_;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;

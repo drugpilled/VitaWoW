@@ -190,10 +190,6 @@ const char* languageCode(int lang) { return lang >= 0 && lang < kLangCount ? kLa
 namespace { unsigned g_installedLangs = (1u << kLangCount) - 1; }
 void setInstalledLanguages(unsigned mask) { g_installedLangs = mask ? mask : (1u << kLangCount) - 1; }
 bool languageDataInstalled(int lang) { return lang >= 0 && lang < kLangCount && (g_installedLangs & (1u << lang)); }
-int nextInstalledLanguage(int lang) {
-    for (int i = 1; i <= kLangCount; ++i) { int n = (lang + i) % kLangCount; if (languageDataInstalled(n)) return n; }
-    return lang;
-}
 const char* languageName(int lang) { return lang >= 0 && lang < kLangCount ? kLangNames[lang] : kLangNames[0]; }
 
 const char* tr(const char* en, const char* ru) {

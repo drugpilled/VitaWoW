@@ -50,6 +50,17 @@ bool lootableOrNpc(const w3n::WorldObject& o) {
     return o.field(w3n::UF::UNIT_NPC_FLAGS) != 0;
 }
 
+// The one language switch (Settings > Interface): the interface table switches at
+// once, and when that language's converted data is installed it is also saved as the
+// converted-data language for the next start (texts/interface packs load at startup;
+// the login announcement follows the picked language's glue.txt then). A language
+// that is not converted is UI-only: setChosenLanguage refuses it, the saved
+// converted-data pick is left alone, and the settings row says so.
+void applyLanguageChoice(int lang) {
+    ui::setLanguage(lang);
+    datapaths::setChosenLanguage(ui::languageCode(lang));
+}
+
 const char* kPhrasesEn[] = {"Hello!", "Thanks!", "Need help?", "Ready.", "Wait a moment.", "Follow me.", "Good game!", "Bye!"};
 const char* kPhrasesRu[] = {"Привет!", "Спасибо!", "Нужна помощь?", "Готов.", "Подожди минутку.", "Иди за мной.", "Хорошая игра!", "Пока!"};
 
@@ -1849,8 +1860,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;
-                case 100: in.cfg->lang = ui::nextInstalledLanguage(in.cfg->lang); ui::setLanguage(in.cfg->lang); break;   // whole-game language: only installed converted languages (others greyed out of the cycle)
-            case 101: case 102: case 103: case 104: in.cfg->lang = arg - 100; ui::setLanguage(in.cfg->lang); break;
+                case 100: in.cfg->lang = (in.cfg->lang + 1) % ui::kLangCount; applyLanguageChoice(in.cfg->lang); break;
+            case 101: case 102: case 103: case 104: case 105: in.cfg->lang = arg - 100; applyLanguageChoice(in.cfg->lang); break;
                 case 110: in.cfg->bigText = !in.cfg->bigText; break;
                 case 120: in.cfg->dimHud = !in.cfg->dimHud; break;
                 case 121: in.cfg->chatBubbles = !in.cfg->chatBubbles; break;

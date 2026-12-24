@@ -21,12 +21,29 @@ w3dpreview.exe     PNG previews of converted packs
 How to use:
 0. Easiest: double-click w3dvita.exe, drop your WoW "Data" folder on its window (or drop the folder on w3dvita.exe), press "Quick test".
    The .cmd scripts take a dropped folder too; the WoW client folder (the one that contains Data) works as well.
-   Language: the Language button (bottom right of w3dvita.exe) sets both the window's language and the language
-   of the converted game texts (English, German, French, Spanish, Russian) - pick it before converting. The .cmd
-   scripts ask for the language instead (Enter = English), or take it as an extra argument, e.g.
-   convert-all-vita.cmd "C:\Games\WoW\Data" classic de   -   en, de, fr, es, ru (or enUS, deDE, frFR, esES, ruRU).
-   update-texts-vita.cmd takes it as the second argument and asks with a warning if it is missing: it must be the
-   same language the game was converted in, or your texts change language.
+   Language - read this before converting:
+   - You need client files in the language you want: German needs a deDE client, French frFR,
+     Spanish esES, Russian ruRU. The picker cannot translate an English client - picking Deutsch
+     on English files converts English texts and only tells the server deDE.
+   - In w3dvita.exe, the Language button (bottom right) sets BOTH the window's language and the
+     language the game is exported in. Pick it before converting, then drop that language's
+     Data folder and convert as normal.
+   - The .cmd scripts ask for the language instead (Enter = English), or take it as an extra
+     argument, e.g. convert-all-vita.cmd "C:\Games\WoW\Data" classic de
+     (en, de, fr, es, ru, pt, or enUS, deDE, frFR, esES, ruRU, ptBR).
+   - Partial updates (Update texts / update-texts-vita.cmd) must use the SAME language as your
+     conversion, or your texts change language. The scripts warn about this.
+   - Add or change a language later without reconverting everything: pick the language, drop
+     that language's Data folder, point the output at your existing conversion folder, press
+     "Update language only". It writes just that language into lang/<locale>/ beside your data.
+     Repeat per language to keep several side by side, then copy the folder to the Vita again.
+     In game, the login screen picker and Settings > Interface switch the whole game between
+     converted languages (menus at once, converted texts on restart). A language you have not
+     converted is menus-only and marked UI-only.
+   - Brazilian Portuguese: 1.12 never had an official ptBR client, so there are no official
+     Portuguese spell/zone texts to convert. Portugues still gives Portuguese menus/keyboard and
+     announces ptBR to the server; converted texts are Portuguese only from a fan-translated
+     client, otherwise English.
 1. Drag your WoW 1.12.1 "Data" folder onto convert-test-vita.cmd (or double-click it and type the path).
 2. The result is in the "classic" folder next to this file.
 3. On the Vita, copy that "classic" folder itself (except log_*.txt inside it) into ux0:data/wowvita/ (VitaShell, USB or FTP). One folder per game version: a Wrath conversion goes in "wrath" beside it, and the login screen picker chooses. Data copied loose into ux0:data/wowvita/ (the old layout) still works - the game reads the version from the data itself.

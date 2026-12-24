@@ -1658,3 +1658,6 @@ your target	seu alvo
 {B} yourself  {A} assist  {X} next	{B} você mesmo  {A} ajudar  {X} próximo
 {Y}: Release Spirit	{Y}: Liberar Espírito
  (installed only)	 (somente instalados)
+UI only: not converted	Só interface: não convertido
+Game data: restart	Dados do jogo: reinicie
+Game data: other	Dados do jogo: outro idioma

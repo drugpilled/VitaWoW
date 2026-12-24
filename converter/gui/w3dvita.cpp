@@ -306,7 +306,7 @@ DWORD WINAPI worker(LPVOID p) {
 }
 
 void setRunning(bool run) {
-    for (int id = ID_PRESET0; id < ID_PRESET0 + 6; ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
+    for (int id = ID_PRESET0; id < ID_PRESET0 + (int)w3vita::presets().size(); ++id) EnableWindow(GetDlgItem(g_wnd, id), !run);
     for (int id : {ID_DATA, ID_DATA_BROWSE, ID_OUT, ID_OUT_BROWSE, ID_HORIZON, ID_PVS, ID_UNCAPPED_PLAYERS, ID_UNCAPPED_ANIMATIONS, ID_LANG}) EnableWindow(GetDlgItem(g_wnd, id), !run);
     EnableWindow(GetDlgItem(g_wnd, ID_CANCEL), run);
     g_barCounting = false;
@@ -396,8 +396,13 @@ void start(w3vita::Preset pr) {
     if (out.empty()) bad = TS("Choose an output folder.");
     else if (w3vita::needsData(pr) && data.empty()) bad = TS("Drop your WoW 1.12.1 Data folder (the one with terrain.MPQ) on this window first.");
     else if (pr == w3vita::Preset::Horizon && !fileExists(w3gui::joinPath(out, "map0.w3dp"))) bad = TS("No map0.w3dp in the output folder: run \"Whole game\" first.");
+    else if (pr == w3vita::Preset::Language && !w3vita::hasBaseConversion(out, fileExists)) bad = TS("No conversion in the output folder yet: run \"Whole game\" first, then add a language to it.");
     else if (GetFileAttributesW((g_exeDir + L"w3dconv.exe").c_str()) == INVALID_FILE_ATTRIBUTES) bad = TS("w3dconv.exe is not next to this program.");
     if (!bad.empty()) { MessageBoxW(g_wnd, widen(bad).c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(), MB_ICONWARNING); return; }
+    if (pr == w3vita::Preset::Texts &&
+        MessageBoxW(g_wnd, TF("Update texts re-makes your text files in %1. It must match the language your game was converted in, or your texts change language. Start?", {w3vita::languages()[(size_t)g_lang].label}).c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(),
+                    MB_YESNO | MB_ICONQUESTION) != IDYES)
+        return;
     if (pr == w3vita::Preset::All &&
         MessageBoxW(g_wnd, T("This converts the whole game: it takes a while and about 5 GB of disk space. Start?").c_str(), (T("WoWVita converter") + L"  |  Build " + std::to_wstring(W3D_CONVERTER_BUILD_NUM)).c_str(),
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
@@ -422,7 +427,7 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
     return c;
 }
 
-constexpr int kH = 716;
+constexpr int kH = 758;   // seven preset rows; the log keeps the height it had with six
 
 
 // Player-authored wizard drawing, cropped and reduced to fit the existing header.
@@ -573,7 +578,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             return 0;
         case WM_COMMAND: {
             const int id = LOWORD(w);
-            if (id >= ID_PRESET0 && id < ID_PRESET0 + 6) { if (!g_thread) start(w3vita::presets()[(size_t)(id - ID_PRESET0)].id); return 0; }
+            if (id >= ID_PRESET0 && id < ID_PRESET0 + (int)w3vita::presets().size()) { if (!g_thread) start(w3vita::presets()[(size_t)(id - ID_PRESET0)].id); return 0; }
             switch (id) {
                 case ID_LANG:
                     if (!g_thread) { g_lang = (g_lang + 1) % (int)w3vita::languages().size(); applyLanguage(); showDataCheck(); saveSettings(); }

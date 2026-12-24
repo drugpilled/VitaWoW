@@ -38,13 +38,55 @@ Nightly builds are development builds and may contain bugs.
 1. Transfer the full game's VPK to your Vita and install it using VitaShell.
 2. On your PC, open **`w3dvita.exe`** from the extracted converter folder. Keep the other executables and accompanying files in that folder.
 3. Drag your own WoW **1.12.1 Data folder** into the converter window, or use **Browse...**. The converter should report **Game data found.**
-4. Choose an output folder (the default is `classic` beside the converter — a drop-in folder, see step 7). Pick your language with the **Language** button at the bottom right before converting: that one choice sets both the converter window's language and the language of the converted game texts (English, German, French, Spanish, Russian or Brazilian Portuguese). Portuguese note: 1.12 never had an official ptBR client, so converted texts come from your client files as they are (a fan-translated client exports its Portuguese; a stock client exports English texts) while the game announces ptBR to the server, so servers with Portuguese texts can answer in Portuguese. Later partial updates (for example **Update texts**) must use the same language, or they replace your texts with the other language.
+4. Choose an output folder (the default is `classic` beside the converter — a drop-in folder, see step 7), and pick your language with the **Language** button at the bottom right **before** converting — see [Converting in your language](#converting-in-your-language) below. You need client files in that language: the picker cannot translate an English client.
 5. Select **Whole game** to convert both continents, dungeons, interface, sound and other game assets. Allow roughly 5 GB for the output; conversion time depends on your PC. **Quick test** is optional and converts only Elwynn Forest and Northshire, not the full playable world.
 6. Optionally enable the horizon meshes and city visibility lists before starting **Whole game**. These improve distant scenery and city rendering; visibility generation can take up to an additional hour. Leave the uncapped player model and animation options disabled for a normal installation.
 7. Wait until conversion finishes successfully. Use **Open folder** to locate the output. Copy the output folder itself — the **`classic`** folder, except any `log_*.txt` inside it — into **`ux0:data/wowvita/`** on the Vita, so the data sits at `ux0:data/wowvita/classic/`. One folder per game version: a Wrath conversion later goes in `wrath/` beside it, and the login-screen picker chooses between them. (Older installs with the files loose in `ux0:data/wowvita/` keep working — the game reads the version from the data itself — but new installs should use the folder.)
 8. Launch WoWVita. Choose **Offline** for single-player, or enter your compatible server and account details and choose **Login** for multiplayer.
 
 The first time you visit a place, the game compiles shaders and caches them in `ux0:data/wowvita/shaders/`. Later visits should load faster.
+
+## Converting in your language
+
+Supported languages: English, German (deDE), French (frFR), Spanish (esES), Russian (ruRU) and
+Brazilian Portuguese (ptBR). The whole game follows the language: converted spell/zone/item texts,
+map pictures, the interface, the keyboard, and the language the game tells the server (so online
+quest and NPC texts can answer in it; offline quest texts are not translated yet).
+
+**You need that language's client files.** The texts come from your own WoW 1.12.1 client, so
+converting in German needs a German (deDE) client, French needs frFR, and so on. Picking Deutsch
+on an English client does not translate anything — it converts the English texts and merely tells
+the server deDE.
+
+To convert in your language:
+
+1. In `w3dvita.exe`, press the **Language** button (bottom right) and pick your language. That one
+   choice sets both the converter window's language and the language the game is exported in.
+2. Drop that language's client **Data** folder on the window and convert as normal (**Whole game**).
+3. Copy the `classic` folder to the Vita as in step 7 above, start the game, and pick the same
+   language on the login screen or in **Settings → Interface**. Menus switch at once; converted
+   texts apply on restart.
+
+Using the `.cmd` scripts instead: they ask for the language (Enter = English), or take it as an
+argument — `convert-all-vita.cmd "C:\Games\WoW\Data" classic de` (en, de, fr, es, ru, pt, or the
+full codes enUS, deDE, frFR, esES, ruRU, ptBR). Partial updates such as **Update texts** /
+`update-texts-vita.cmd` must use the same language as your conversion, or they replace your texts
+with the other language — the scripts warn about this.
+
+**Adding or changing a language later** — no full reconvert: in `w3dvita.exe`, pick the new
+language, drop that language's client Data folder, point the output at your existing conversion
+folder, and press **Update language only**. It writes just that language's texts and interface
+into `lang/<locale>/` beside your existing data. Repeat per language to keep several side by side,
+then copy the folder to the Vita again. In game, the login-screen picker and
+**Settings → Interface** language switch the whole game between the languages you converted
+(menus at once, converted texts on restart). A language you have not converted can still be
+picked for the menus only — it is marked UI-only.
+
+**Brazilian Portuguese is the special case:** 1.12 never had an official ptBR client, so there are
+no official Portuguese spell/zone texts to convert. Picking Português still gives you Portuguese
+menus and keyboard, and the game announces ptBR to the server so servers with Portuguese texts can
+answer in Portuguese; converted texts are Portuguese only if your client files are (a
+fan-translated client), otherwise they stay English.
 
 ## Game versions: classic and Wrath side by side
 

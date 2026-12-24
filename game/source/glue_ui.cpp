@@ -110,7 +110,13 @@ int pickerIndex(const GlueModel& m) {
 }
 std::string pickerLanguageName(const GlueModel& m) {
     const int i = pickerIndex(m);
-    if (i >= 0) return pickerOptions(m)[(size_t)i].name;
+    if (i >= 0) {
+        const GlueLanguageOption& o = pickerOptions(m)[(size_t)i];
+        // A real installed list was supplied and this language has no converted data:
+        // mark it UI-only instead of implying the whole game switched.
+        if (m.languages && !m.languages->empty() && !o.dataInstalled) return o.name + " (UI)";
+        return o.name;
+    }
     if (m.language == kblayout::kLangPortuguese && kLangCount <= kblayout::kLangPortuguese) return "Português";
     return languageName(m.language);
 }

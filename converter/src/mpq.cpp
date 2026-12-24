@@ -72,14 +72,29 @@ bool DataDir::openMpq(const std::string& dir) {
             if (l.is_regular_file(ec) && lower(l.path().extension().string()) == ".mpq")
                 found.push_back({mpqPriority(l.path(), true), l.path()});
     };
+    auto addLocaleCounted = [&](const fs::path& d) {
+        const size_t before = found.size();
+        addLocale(d);
+        return found.size() > before;
+    };
     bool anyLocale = false;
     for (const fs::path& d : localeDirs) {
         const bool match = want.empty() || want == "auto" || lower(d.filename().string()) == want;
-        if (match) { addLocale(d); anyLocale = true; }
+        if (match) anyLocale = addLocaleCounted(d) || anyLocale;
     }
-    if (!anyLocale && !want.empty() && want != "auto") {   // no such folder (enGB-only client, an extracted copy): read them all
-        std::printf("  locale: Data/%s not found, using every locale archive\n", gameLocaleDir().c_str());
-        for (const fs::path& d : localeDirs) addLocale(d);
+    if (!anyLocale && !want.empty() && want != "auto") {
+        // No usable Data/<want>/: never mix every locale (the winner would be filesystem
+        // order and could convert another language while announcing this one). A
+        // single-locale client uses its one folder; otherwise enUS archives only.
+        if (localeDirs.size() == 1) {
+            std::printf("  locale: Data/%s not found, using the client's only locale folder %s\n",
+                        gameLocaleDir().c_str(), localeDirs[0].filename().string().c_str());
+            addLocale(localeDirs[0]);
+        } else {
+            std::printf("  locale: Data/%s not found, using enUS locale archives only\n", gameLocaleDir().c_str());
+            for (const fs::path& d : localeDirs)
+                if (lower(d.filename().string()) == "enus") addLocale(d);
+        }
     }
     if (!want.empty() && want != "auto")
         std::printf("  locale: %s (DBC text column %d)\n", gameLocaleDir().c_str(), gameLocaleIndex());

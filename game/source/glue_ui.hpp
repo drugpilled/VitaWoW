@@ -28,14 +28,11 @@ enum class GlueAction : uint8_t {
     EditName, CreateAccept, CreateBack,                                                     // creation
 };
 
-// One entry of the login language picker. INTEGRATION SEAM for the per-language converted-data
-// selection (#197): the data layer lists the languages actually installed (converted packs in the
-// VPK / on the card, e.g. esMX data with the Spanish UI) by filling GlueModel::languages, and
-// consumes the pick as (GlueUi::languageChoice = uiLanguage for ui::setLanguage,
-// GlueUi::languageChoiceCode = code for selecting that language's converted data, including a
-// GUI update-language-only flow). Storage/selection itself lives in that layer, not here: with no
-// list supplied the picker falls back to glueBuiltinLanguageOptions() (the UI languages), so it
-// works before/without converted-language storage.
+// One entry of the login language picker. main.cpp fills GlueModel::languages from the real
+// installed converted languages (base conversion + lang/<locale>/ folders, save_paths.h):
+// dataInstalled marks which picks switch the whole game (converted data saved for the next
+// start), the rest are UI-only and shown marked. With no list supplied the picker falls back
+// to glueBuiltinLanguageOptions() (the UI languages, dataInstalled unknown).
 struct GlueLanguageOption {
     int uiLanguage = 0;      // ui_style index applied at once (0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR)
     std::string code;        // locale code of the converted data ("enUS", "esMX", "ptBR", ...)

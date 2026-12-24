@@ -937,6 +937,225 @@ static int parityAuditTests(const WorldData& data) {
             CHECK(!mHalf->alive() && xpHalf > 0 && xpHalf < full, "half the damage: part of the XP (%u of %u)", xpHalf, full);
         }
     }
+
+    {   // N4: Creature::SelectLevel / InitStatsForLevel / SetInitCreaturePowerType / UpdateArmor
+        printf("\n== N4 creature stats ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_n4.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Statter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_n4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* guard = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);   // Stormwind City Guard, level 55 warrior class
+        CHECK(guard && guard->level == 55, "the guard is level 55 (%u)", guard ? guard->level : 0);
+        if (guard) {
+            CHECK(guard->powerType == 1 && guard->maxPower == 100 && guard->power == 0,
+                  "a warrior-class creature has rage, starting empty (type %u, %d / %u)", guard->powerType, guard->power, guard->maxPower);
+            const auto* cs = data.creatureStatsAt(1, 55);
+            const auto& mod = data.creatureStatMods.at(68);
+            const uint32_t wantArmor = cs ? (uint32_t)(cs->armor * mod.armor) + (uint32_t)cs->agi : 0;
+            CHECK(cs && guard->armor == wantArmor, "armor is class armor x mod + agility (%u, want %u)", guard->armor, wantArmor);
+            CHECK(cs && guard->maxHp == (uint32_t)std::lround(cs->health * mod.health), "health is class health x mod (%u)", guard->maxHp);
+        }
+        Entity* caster = data.creature(4090) ? w.summonCreature(4090, p->x + 35, p->y, p->z, 0, 600000, h.now) : nullptr;
+        if (caster) {
+            CHECK(caster->powerType == 0 && caster->maxPower > 0 && caster->power == (int32_t)caster->maxPower,
+                  "a mage-class creature has a full mana pool (%d / %u)", caster->power, caster->maxPower);
+            const SpellInfo* ai9 = data.spellInfo(1459);   // Arcane Intellect rank 1
+            if (ai9) {
+                const uint32_t before = caster->maxPower;
+                int32_t amt = 0;
+                for (int k = 0; k < 3; ++k)
+                    if (ai9->effect[k] == 6) { amt = w.effectValue(*p, *ai9, k, 0); w.addEngineAura(*p, *caster, *ai9, k, amt, h.now); }
+                w.recalcStats(*caster);
+                CHECK(amt > 0 && caster->maxPower == before + (uint32_t)(amt * 15),
+                      "intellect raises a creature's mana pool by 15 a point (%u -> %u, +%d int)", before, caster->maxPower, amt);
+            }
+        }
+        // level roll + float damage + low-level armor (Kobold Vermin, levels 1-2)
+        Entity* lvl1 = nullptr;
+        bool saw1 = false, saw2 = false, inRange = true;
+        for (int i = 0; i < 40; ++i) {
+            Entity* k = w.summonCreature(6, p->x + 40 + (float)i, p->y + 20, p->z, 0, 600000, h.now);
+            if (!k) continue;
+            if (k->level == 1) { saw1 = true; if (!lvl1) lvl1 = k; }
+            else if (k->level == 2) saw2 = true;
+            else inRange = false;
+        }
+        CHECK(inRange && saw1 && saw2, "kobolds roll levels 1-2, both seen (%d / %d)", (int)saw1, (int)saw2);
+        if (lvl1) {
+            CHECK(lvl1->dmgMin > 1.3f && lvl1->dmgMin < 1.6f && lvl1->dmgMax > lvl1->dmgMin && lvl1->dmgMax < 1.9f,
+                  "level 1 damage stays float (%.2f-%.2f, not floored to 1-1)", lvl1->dmgMin, lvl1->dmgMax);
+            CHECK(lvl1->armor >= 15, "level 1 armor is its agility, not 0 (%u)", lvl1->armor);
+            bool saw2dmg = false;
+            for (int i = 0; i < 200 && !saw2dmg; ++i) if (w.rollMeleeDamage(*lvl1) >= 2) saw2dmg = true;
+            CHECK(saw2dmg, "stochastic rounding sometimes hits for 2");
+            // UpdateEntry re-initializes the template, preserving health percent
+            lvl1->hp = (int32_t)(lvl1->maxHp / 2);
+            w.updateCreatureEntry(*lvl1, 68);
+            CHECK(lvl1->level == 55 && guard && lvl1->maxHp == guard->maxHp && lvl1->powerType == 1 &&
+                  std::abs(lvl1->hp * 2 - (int32_t)lvl1->maxHp) <= 2,
+                  "update-entry to a guard: level/stats/power of the guard, half health kept (%u, %d / %u)",
+                  lvl1->level, lvl1->hp, lvl1->maxHp);
+        }
+        // template resistances are live from spawn, before any aura creates spell state
+        Entity* ebon = data.creature(264) ? w.summonCreature(264, p->x + 45, p->y, p->z, 0, 600000, h.now) : nullptr;
+        if (ebon) {
+            p->level = 60;
+            const float fire = w.spellResistChance(*p, *ebon, 2, false);
+            const float holy = w.spellResistChance(*p, *ebon, 1, false);
+            CHECK(fire > 0.1f, "template fire resistance counts with no aura on her (%.3f)", fire);
+            CHECK(holy == 0.0f, "holy template resistance is forced 0 (%.3f)", holy);
+        }
+    }
+    {   // N6: Creature::RegenerateAll / RegenerateHealth / RegenerateMana, IsOutOfThreatArea leash
+        printf("\n== N6 creature regen and leash ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_n6.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Regenner"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_n6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->maxHp = 100000; p->hp = 100000;
+        Entity* m = w.summonCreature(6, p->x + 30, p->y, p->z, 0, 600000, h.now);
+        CHECK(m, "a kobold to regenerate");
+        if (m) {
+            m->reactState = 0;   // passive: no aggro, purely the regen rule
+            m->hp = 10; m->nextRegenMs = h.now + 100;
+            h.run(1000);
+            CHECK(m->hp == 10 + (int32_t)(m->maxHp / 3), "out of combat a third of health a 5 s tick (10 -> %d of %u)", m->hp, m->maxHp);
+            const int32_t afterTick = m->hp;
+            h.run(2000);
+            CHECK(m->hp == afterTick, "and nothing between ticks (%d)", m->hp);
+            // in combat: no health regen, but polymorph heals a third a tick through the fight
+            m->reactState = 2; m->x = p->x + 2; m->y = p->y;
+            w.addThreatForTest(*m, p->guid, 100); m->victim = m->target = p->guid;
+            h.run(300);   // aiEnterCombat
+            m->hp = 10; m->nextRegenMs = h.now + 100;
+            h.run(6000);
+            CHECK(m->hp == 10, "in combat no health regen (%d)", m->hp);
+            const SpellInfo* poly = data.spellInfo(118);
+            if (poly) {
+                for (int k = 0; k < 3; ++k)
+                    if (poly->effect[k] == 6) w.addEngineAura(*p, *m, *poly, k, w.effectValue(*p, *poly, k, 0), h.now);
+                m->nextRegenMs = h.now + 100;
+                h.run(1000);
+                CHECK(m->hp == 10 + (int32_t)(m->maxHp / 3), "polymorphed it heals a third a tick in combat (%d)", m->hp);
+            }
+            // caster mana: halved spirit table (mage spi/int 100 -> about 100 a tick, not about 194)
+            Entity* c = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (c) {
+                c->powerType = 0; c->maxPower = 10000; c->power = 0;
+                c->unitClass = 8; c->createSpi = 100; c->createInt = 100; c->spellCount = 0;
+                w.addThreatForTest(*c, p->guid, 100); c->victim = c->target = p->guid;
+                h.run(300);
+                w.spellState(*c).rooted = 1;   // hold it in place; no casting (no spells)
+                c->power = 0; w.spellState(*c).lastManaSpendMs = 0; c->nextRegenMs = h.now + 100;
+                h.run(1000);
+                CHECK(c->power >= 95 && c->power <= 105, "in-combat mana regen is the halved spirit rate (%d a tick)", c->power);
+                w.spellState(*c).lastManaSpendMs = h.now; c->power = 0; c->nextRegenMs = h.now + 100;
+                h.run(1000);
+                CHECK(c->power == 0, "the five-second rule blocks it after spending (%d)", c->power);
+            }
+            // owned creature: spirit regen on the 5 s tick, not full in two seconds
+            Entity* pet = w.summonCreature(6, p->x - 30, p->y, p->z, 0, 600000, h.now);   // charmed: owned, without the pet-stat system capping it
+            if (pet) {
+                pet->charmedBy = p->guid; pet->powerType = 0; pet->maxPower = 3500; pet->power = 0;
+                pet->unitClass = 9; pet->createSpi = 100; pet->createInt = 100;
+                pet->hp = (int32_t)(pet->maxHp / 2);
+                const int32_t hp0 = pet->hp;
+                pet->nextRegenMs = h.now + 100;
+                h.run(1000);
+                CHECK(pet->power > 50 && pet->power < 150, "an owned creature's mana regens by spirit, not to full (%d of 3500)", pet->power);
+                CHECK(pet->hp == (int32_t)pet->maxHp || (pet->hp - hp0 >= 40 && pet->hp - hp0 <= 70), "an owned creature's health regens by spirit x4 (%d -> %d)", hp0, pet->hp);
+            }
+            // evade: no instant full heal at the door
+            Entity* ev = w.summonCreature(6, p->x + 2, p->y + 2, p->z, 0, 600000, h.now);
+            if (ev) {
+                w.addThreatForTest(*ev, p->guid, 100); ev->victim = ev->target = p->guid;
+                h.run(300);
+                ev->hp = 5; ev->homeX = ev->x + 30; ev->homeY = ev->y; ev->homeZ = ev->z;
+                w.evadeForTest(*ev, h.now);
+                for (int i = 0; i < 200 && w.aiEvading(ev->guid); ++i) h.run(100);
+                CHECK(!w.aiEvading(ev->guid) && ev->hp < (int32_t)ev->maxHp,
+                      "evading home does not instantly full-heal (%d of %u on arrival)", ev->hp, ev->maxHp);
+            }
+            // leash: rooted outside the threat area, crowd control holds the 12 s timer
+            Entity* lk = w.summonCreature(6, p->x + 2, p->y - 2, p->z, 0, 600000, h.now);
+            if (lk) {
+                w.addThreatForTest(*lk, p->guid, 100); lk->victim = lk->target = p->guid;
+                h.run(300);   // combat starts here
+                p->x += 60; lk->x = p->x + 30; lk->y = p->y;   // both outside the threat area
+                UnitSpellState& lst = w.spellState(*lk);
+                EAura& ra = lst.auras[lst.auraCount++];
+                ra = EAura{}; ra.spell = 339; ra.caster = p->guid; ra.effMask = 1; ra.positive = false; ra.type[0] = 26; ra.amount[0] = 1;
+                w.recalcStats(*lk);
+                h.run(16000);
+                CHECK(!w.aiEvading(lk->guid) && lk->victim == p->guid,
+                      "rooted outside the threat area for 16 s, it does not evade");
+                --lst.auraCount; w.recalcStats(*lk);
+            }
+        }
+    }
+    {   // N7: RandomMovementGenerator / WaypointMovementGenerator / CreatureGroups formation flag
+        printf("\n== N7 idle movement ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_n7.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Idler"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_n7.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        // an injected waypoint path for kobolds: node A orientation 100 (face travel) with a wait,
+        // node B orientation 0 with a wait
+        auto& mut = const_cast<WorldData&>(data);
+        const auto savedPath = mut.waypointsByEntry[6];
+        const uint8_t savedMove = mut.creatureAI[6].movementType;
+        WaypointNode na; na.x = p->x + 12; na.y = p->y; na.z = p->z; na.o = 100.0f; na.waitMs = 60000;
+        WaypointNode nb; nb.x = p->x + 22; nb.y = p->y; nb.z = p->z; nb.o = 0.0f; nb.waitMs = 60000;
+        mut.waypointsByEntry[6] = {na, nb};
+        mut.creatureAI[6].movementType = 2;
+        Entity* wp = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        CHECK(wp, "a patrolling kobold");
+        if (wp) {
+            wp->reactState = 0;
+            // rooted: the patrol does not move (CAN_NOT_MOVE)
+            UnitSpellState& st = w.spellState(*wp);
+            EAura& a = st.auras[st.auraCount++];
+            a = EAura{}; a.spell = 339; a.caster = p->guid; a.effMask = 1; a.positive = false; a.type[0] = 26; a.amount[0] = 1;
+            w.recalcStats(*wp);
+            const float x0 = wp->x, y0 = wp->y;
+            h.run(4000);
+            CHECK(std::fabs(wp->x - x0) < 0.1f && std::fabs(wp->y - y0) < 0.1f,
+                  "a rooted patroller stays put (%.1f, %.1f)", wp->x, wp->y);
+            --st.auraCount; w.recalcStats(*wp);
+            h.run(6000);   // walk to node A and wait there
+            CHECK(std::fabs(wp->x - na.x) < 1.0f, "unrooted it reaches the node (%.1f, want %.1f)", wp->x, na.x);
+            CHECK(std::fabs(wp->o) < 0.6f, "orientation 100 faces travel direction, not 100 rad (%.2f)", wp->o);
+        }
+        mut.waypointsByEntry[6] = savedPath;
+        mut.creatureAI[6].movementType = savedMove;
+        // formation flag: an aggro-only group member does not follow; a formation member does
+        Entity* leader = w.summonCreature(68, p->x + 10, p->y + 10, p->z, 0, 600000, h.now);
+        Entity* member = w.summonCreature(68, p->x + 30, p->y + 10, p->z, 0, 600000, h.now);
+        Entity* former = w.summonCreature(68, p->x + 30, p->y + 14, p->z, 0, 600000, h.now);
+        if (leader && member && former) {
+            leader->reactState = member->reactState = former->reactState = 0;
+            w.joinCreatureGroup(*member, *leader, 3.0f, 3.14159265f, 0x002);   // aggro together only
+            w.joinCreatureGroup(*former, *leader, 3.0f, 3.14159265f, 0x001);   // formation move
+            const float mx0 = member->x;
+            h.run(8000);
+            CHECK(std::fabs(member->x - mx0) < 1.0f, "an aggro-only group member keeps its post (%.1f)", member->x);
+            const float dFormer = std::hypot(former->x - leader->x, former->y - leader->y);
+            CHECK(dFormer < 6.0f, "a formation member takes its place by the leader (%.1f yd away)", dFormer);
+        }
+        // idle type 0 displaced: stays where it was put (IdleMovementGenerator is a no-op)
+        Entity* idle = w.summonCreature(68, p->x - 10, p->y, p->z, 0, 600000, h.now);
+        if (idle) {
+            idle->reactState = 0;
+            idle->x = idle->homeX + 10; idle->o = 1.0f;
+            const float ix = idle->x;
+            h.run(4000);
+            CHECK(std::fabs(idle->x - ix) < 0.1f && std::fabs(idle->o - 1.0f) < 0.01f,
+                  "a displaced stationary NPC does not walk home or snap facing (%.1f, %.2f)", idle->x, idle->o);
+        }
+    }
     {   // F11: Unit::CanDetectStealthOf / IsVisibleForOrDetect - detection range, alert band, behind, collision,
         // world-boss level, invisibility, Hunter's Mark, MOD_DETECTED_RANGE (152, not PREVENTS_FLEEING 92)
         printf("\n== F11 stealth and detection ==\n");

@@ -434,6 +434,7 @@ void World::recalcStats(Entity& e) {
     for (int i = 0; i < 5; ++i) st.baseStat[i] = ls != data_->levelStats.end() ? ls->second.stat[i] : 20;
     st.baseHp = cl != data_->classStats.end() ? cl->second.hp : 50 + 10 * lvl;
     st.baseMana = cl != data_->classStats.end() ? cl->second.mana : 0;
+    if (!isPlayer && e.objType == 3) st.baseMana = e.baseMana;   // parity audit N4: a creature's base mana is its class table's
     // ---- gear
     int32_t gearStat[5] = {}, gearResist[7] = {};
     int32_t gearHp = 0, gearMana = 0, gearAp = 0, gearRap = 0;
@@ -659,14 +660,19 @@ void World::recalcStats(Entity& e) {
     if (!isPlayer) {
         if (!st.baseKnown) {
             st.baseKnown = true;
-            st.bMaxHp = e.maxHp; st.bArmor = e.armor; st.bMin = e.dmgMin; st.bMax = e.dmgMax;
+            st.bMaxHp = e.maxHp; st.bArmor = e.armor; st.bMin = e.dmgMin; st.bMax = e.dmgMax; st.bMaxPower = e.maxPower;
             st.bAttackMs = e.attackMs; st.bSpeed = e.speed;
         }
         st.form = form;
         const int32_t hp = (int32_t)((st.bMaxHp + auraStat[2] * 10 + auraHp) * hpPct);
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
-        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0]) * resistPct[0]));
+        // parity audit N4: Creature::UpdateArmor - create armor (agility already in bArmor) + aura agility change
+        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0] + (float)auraStat[1]) * resistPct[0]));
+        if (e.powerType == 0) {   // Creature::UpdateMaxPower: intellect change x 15, flat and percent pool auras
+            e.maxPower = (uint32_t)std::max<int32_t>(0, (int32_t)(((float)st.bMaxPower + (float)auraStat[3] * 15.0f + (float)auraMana) * mpPctMax));
+            if (e.power > (int32_t)e.maxPower) e.power = (int32_t)e.maxPower;
+        }
         if (e.dbAp > 0) {   // Creature::UpdateDamagePhysical: the weapon damage is 70 % fixed and 30 % by the attack power it has now over its database value
             uint8_t uc = 1;
             if (auto md = data_->creatureStatMods.find(e.entry); md != data_->creatureStatMods.end()) uc = md->second.unitClass;
@@ -679,11 +685,11 @@ void World::recalcStats(Entity& e) {
             }
             const float apNow = std::max(0.0f, e.dbAp + (float)auraAp + fromStats);
             const float scale = 0.7f + 0.3f * apNow / e.dbAp;
-            e.dmgMin = (uint32_t)std::max(0.0f, (st.bMin * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
-            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMin = std::max(0.0f, (st.bMin * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMax = std::max(e.dmgMin, (st.bMax * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         } else {
-            e.dmgMin = (uint32_t)std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
-            e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMin = std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMax = std::max(e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         }
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
         {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
@@ -696,7 +702,7 @@ void World::recalcStats(Entity& e) {
         }
         e.speed = st.bSpeed * st.speedMult;
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
-        for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 0 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * (i > 0 && cx ? resistPct[i] : 1.0f));
+        for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 1 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * resistPct[i]);   // parity audit N4: percent auras count with or without a template row; holy template resist is forced 0 (UpdateResistances)
         st.resist[0] = (int32_t)e.armor;
         st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
@@ -1397,9 +1403,14 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         const uint32_t pt = s.powerType == 1 ? 1 : s.powerType == 2 ? 2 : s.powerType == 3 ? 3 : s.powerType == (uint32_t)-2 ? 99 : 0;   // (2: a hunter pet's focus - issue #51: Growl, Bite, Claw were all NO_POWER)
         if (pt == 99) { if ((uint32_t)std::max(0, caster.hp) <= cost) return 77; }
         else if (cost) {
-            if (pt != caster.powerType) return 77;
+            const bool creatureFree = caster.objType == 3 && !caster.petOwner && !caster.bot &&
+                                      (pt != caster.powerType || (pt == 0 && caster.maxPower == 0));
+            if (pt != caster.powerType && !creatureFree) return 77;
+            if (creatureFree) cost = 0;
+            else {
             const int32_t have = caster.powerType == 1 ? caster.power * 10 : caster.power;   // rage in tenths in Spell.dbc
             if (have < (int32_t)cost) return 77;                 // NO_POWER
+            }
         }
     }
     // the target
@@ -2116,7 +2127,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             // a ranged ability (Arcane Shot, Aimed Shot, Multi-Shot ...): the ranged weapon's damage (parity pass)
             const bool ranged = (s.attributes & ATTR_RANGED) && engineChar(caster) && st.rangedDmgMax > 0;
             float base = ranged ? st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin)
-                                : (float)rng_.range((int32_t)caster.dmgMin, (int32_t)std::max(caster.dmgMin, caster.dmgMax));
+                                : (float)rollMeleeDamage(caster);
             if (ranged && shotAmmoDps_ > 0) base += shotAmmoDps_ * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f * st.dmgDoneMult[0];
             if (ranged) base += auraTypeSum(*t, 127) / 14.0f * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f;   // Hunter's Mark: the target's RANGED_ATTACK_POWER_ATTACKER_BONUS
             if (normalized && caster.attackMs && !ranged) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
@@ -3101,7 +3112,7 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
     // for the swing (Flurry and further extra attacks fail on it), then the attack timer starts over
     if (a.extraAtk) {
         a.extraMute = true;
-        meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)std::max(a.dmgMin, a.dmgMax)), nullptr, 0, nowMs);
+        meleeHit(a, b, rollMeleeDamage(a), nullptr, 0, nowMs);
         a.extraMute = false;
         if (a.extraAtk) --a.extraAtk;
         a.nextSwingMs = a.extraAtk ? nowMs : nowMs + a.attackMs;
@@ -3123,7 +3134,7 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
         }
     }
     // the attack table with weapon / defense skill (offline_talents.cpp)
-    meleeHit(a, b, rng_.range((int32_t)a.dmgMin, (int32_t)std::max(a.dmgMin, a.dmgMax)), nullptr, 0, nowMs);
+    meleeHit(a, b, rollMeleeDamage(a), nullptr, 0, nowMs);
     return true;
 }
 
@@ -3475,10 +3486,14 @@ bool World::trySelfResurrect(Entity& e, uint32_t nowMs) {
 float World::spellResistChance(const Entity& caster, const Entity& victim, uint8_t school, bool innate) const {
     if (school == 0 || school > 6) return 0.0f;
     const UnitSpellState* vs = spellStateIf(victim);
-    float res = vs ? (float)vs->resist[school] : 0.0f;
+    // parity audit N4: template resistances are create resistances (UpdateEntry) - live from spawn, not
+    // only once an aura happens to create spell state and recalc. Holy template resist is forced 0.
+    float res = vs ? (float)vs->resist[school]
+                   : (victim.objType == 3 && school > 1 && data_ && data_->extraOf(victim.entry)
+                          ? (float)data_->extraOf(victim.entry)->resist[school - 1] : 0.0f);
     res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
     if (res < 0.0f) {   // vulnerability (GetSpellResistChance): only from a negative base resistance, against the victim's skill
-        if (vs && vs->resist[school] >= 0) return 0.0f;
+        if (res - auraTypeSum(caster, 123, 1 << school) >= 0.0f) return 0.0f;   // vulnerability only from a negative base
         return std::max(res / std::max(100.0f, (float)victim.level * 5.0f), -0.75f);
     }
     const float lvl = (float)std::max<uint32_t>(1, caster.level);

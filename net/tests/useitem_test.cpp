@@ -258,7 +258,7 @@ int main() {
         CHECK(hasEnchant, "the item card shows the enchant and its time");
         {   // SMSG_ITEM_ENCHANT_TIME_UPDATE: 120 s left; the card counts down from there
             Writer e;
-            e.u64(pole); e.u8(0); e.u32(120); e.u64(me);
+            e.u64(pole); e.u32(0); e.u32(120); e.u64(me);
             s.handle(0x1EB, e.b, 1000);
             s.update(31000);
             InvItem fresh;
@@ -321,6 +321,29 @@ int main() {
         CHECK(te.size() == 2 && te[1].charges == 40 && te[0].leftMs == 1800000, "charges and time at apply");
         te = s2.tempEnchants(100000 + 600000);   // 10 min later, field snapshot unchanged (offline)
         CHECK(te.size() == 2 && te[0].leftMs == 1200000, "tile counts down locally (%d)", te.empty() ? -1 : te[0].leftMs);
+        {   // Online recast, same rank: the server resends SMSG_ITEM_ENCHANT_TIME_UPDATE (u64 item,
+            // u32 slot, u32 seconds, u64 player). Reading the slot as one byte shifted the duration
+            // and overflowed into ~298 hours; a refresh must read back as 30 minutes, twice over.
+            for (int recast = 0; recast < 2; ++recast) {
+                Writer e;
+                e.u64(mh); e.u32(1); e.u32(1800); e.u64(me2);
+                s2.handle(0x1EB, e.b, 700000);
+                s2.update(700000);
+                te = s2.tempEnchants(700000);
+                CHECK(te.size() == 2 && te[0].leftMs == 1800000,
+                      "imbue recast %d refreshes to 30 min, not 300 hours (%d)", recast, te.empty() ? -1 : te[0].leftMs);
+            }
+            // A different rank replaces it: new enchant id in the field, fresh timer for the slot.
+            s2.spellNames.addEnchant(5003, "Rockbiter 2");
+            setF2(s2.objects.find(mh), UF::ITEM_FIELD_ENCHANTMENT + 3, 5003);
+            Writer e;
+            e.u64(mh); e.u32(1); e.u32(1800); e.u64(me2);
+            s2.handle(0x1EB, e.b, 760000);
+            s2.update(760000);
+            te = s2.tempEnchants(760000);
+            CHECK(te.size() == 2 && te[0].enchantId == 5003 && te[0].leftMs == 1800000,
+                  "different-rank imbue replaces at 30 min (%d)", te.empty() ? -1 : te[0].leftMs);
+        }
         setF2(s2.objects.find(mh), UF::ITEM_FIELD_ENCHANTMENT + 3, 0);   // imbue replaced/expired: field clears
         te = s2.tempEnchants(700000);
         CHECK(te.size() == 1 && te[0].equipSlot == 16, "cleared imbue tile goes");

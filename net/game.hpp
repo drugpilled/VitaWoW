@@ -239,6 +239,7 @@ struct ItemEnchantView {
     uint32_t id = 0;
     int32_t leftMs = 0;     // 0 = permanent or no timer known
     uint32_t charges = 0;
+    bool liveTimer = false; // leftMs came from SMSG_ITEM_ENCHANT_TIME_UPDATE, not the apply-time field
 };
 struct InvItem {
     uint8_t bag = kBagSelf, slot = 0;
@@ -1391,7 +1392,7 @@ private:
     // snapshot at apply/login (offline resends only on change), so the tile counts down from first sight.
     struct TempEnchantAnchor { uint32_t endMs = 0; int32_t snapshotMs = 0, totalMs = 0; };
     mutable std::unordered_map<uint64_t, TempEnchantAnchor> tempEnchantEnd_;
-    int32_t enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs) const;
+    int32_t enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs, bool* liveTimer = nullptr) const;
     uint32_t reclaimAt_ = 0, corpseAskedMs_ = 0;
     Life lastLife_ = Life::Alive;
     bool lifeSeen_ = false;

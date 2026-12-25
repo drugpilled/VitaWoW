@@ -4984,6 +4984,70 @@ static int parityAuditTestsD1(const WorldData& data) {
                   "Shadow Bolt cast rearms 1.6-2 s (%u ms)", n.goT[2] - h.now);
             n.gothOn = false;
         } else CHECK(false, "Gothik is there");
+        // D3: Heigan's corridor port never takes the same person twice in one rotation
+        // (boss_heigan portedPlayersThisPhase, cleared when the dance starts); the two ports
+        // after a dance used to be free to pick the same three again
+        if (Entity* heig = goBoss(15936, 533)) {
+            auto& n = w.inst_.naxx;
+            w.applyDamage(*p, *heig, 1, 0, 0, h.now); safe(1000);
+            CHECK(n.heigOn, "Heigan engaged");
+            for (int i = 0; i < 4; ++i) n.hT[i] = h.now + 600000;
+            n.hT[5] = 0;
+            Entity* tank = w.summonCreature(16124, heig->x + 2, heig->y, heig->z, 0, 600000, h.now);
+            CHECK(tank != nullptr, "a stand-in tank for Heigan");
+            if (tank) {
+                tank->maxHp = tank->hp = 10000000;
+                tank->faction = p->faction;   // hostile to Heigan, or he drops it as a victim and ports nobody
+                heig->victim = heig->target = tank->guid;
+                w.addThreatForTest(*heig, tank->guid, 1000000);
+                n.hT[4] = h.now + 100; safe(1000);
+                CHECK(std::find(n.heigPorted.begin(), n.heigPorted.end(), p->guid) != n.heigPorted.end() &&
+                      std::hypot(p->x - 2917.43f, p->y - (-3769.18f)) < 5.0f,
+                      "the port takes the player (not the tank) to the far corridor (ported %zu, at %.0f %.0f)",
+                      n.heigPorted.size(), p->x, p->y);
+                goTo(heig->x + 4, heig->y, heig->z);
+                heig->victim = heig->target = tank->guid;
+                w.addThreatForTest(*heig, tank->guid, 1000000);
+                n.hT[4] = h.now + 100; n.hT[5] = 0; safe(1000);
+                bool dup = false;
+                for (size_t i = 0; i < n.heigPorted.size(); ++i)
+                    for (size_t j = i + 1; j < n.heigPorted.size(); ++j) dup = dup || n.heigPorted[i] == n.heigPorted[j];
+                CHECK(!dup && std::hypot(p->x - heig->x, p->y - heig->y) < 20.0f,
+                      "the next port in the same rotation leaves the already-ported player alone (ported %zu, dup %d)",
+                      n.heigPorted.size(), (int)dup);
+                n.hT[1] = h.now + 100; safe(1000);   // the dance: a fresh rotation
+                CHECK(n.heigDance && n.heigPorted.empty(), "the dance clears the ported list");
+                kill(heig); kill(tank);
+            }
+        } else CHECK(false, "Heigan is there");
+        // D3: Thaddius's ball lightning waits out a 1 s grace of being out of melee reach and
+        // rearms 1.5 s after a cast (boss_thaddius m_uiBallLightningTimer); ours tried to cast
+        // every tick the moment his target stepped away
+        if (Entity* th = goBoss(15928, 533)) {
+            auto& n = w.inst_.naxx;
+            n.thadPhase = 3;
+            n.thadT[1] = n.thadT[2] = n.thadT[3] = n.thadT[5] = h.now + 600000;
+            n.thadT[4] = 0; n.thadT[6] = 0;
+            th->unitFlags &= ~(0x02000000u | 0x2u);   // the phase-2 wake clears these; forcing phase 3 must too
+            w.brain(*th, h.now).combatMovement = false;
+            w.brain(*th, h.now).meleeAttack = false;
+            th->victim = th->target = p->guid;
+            w.addThreatForTest(*th, p->guid, 1000000);
+            w.setPosition(*p, th->x + 15.0f, th->y, th->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            const uint32_t grace = n.thadT[6];
+            CHECK(grace > h.now && grace <= h.now + 1000,
+                  "out of reach: the 1 s ball-lightning grace is running, no cast yet (%u ms left)", grace - h.now);
+            safe(1500);
+            CHECK(n.thadT[6] != grace && n.thadT[6] > h.now,
+                  "grace over: ball lightning cast and rearmed (%u ms left)", n.thadT[6] - h.now);
+            w.setPosition(*p, th->x + 2.0f, th->y, th->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            CHECK(n.thadT[6] == 0, "back in melee reach: the grace resets");
+            kill(th);
+        } else CHECK(false, "Thaddius is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
         goTo(3522.56f, -5236.76f, 137.626f);
         safe(23000);
@@ -4995,6 +5059,25 @@ static int parityAuditTestsD1(const WorldData& data) {
             n.sT[5] = h.now + 100;
             safe(1500);
             CHECK(n.sT[5] > h.now + 290000, "Sapphiron berserk rearms for 5 min, not never (%u ms)", n.sT[5] - h.now);
+            // D3: the air phase lands him again (boss_sapphiron EVENT_LAND/EVENT_LANDED): the breath is a
+            // 7 s cast after its dummy, not instant damage, and he comes down at the lift point's ground
+            // height - he has no spawn in the pack to return to, so he used to stay hovering 15 yd up
+            for (int i = 0; i < 4; ++i) n.sT[i] = h.now + 600000;
+            n.sT[5] = h.now + 600000;
+            n.sT[4] = h.now + 100;
+            safe(1000);
+            CHECK(n.sapAir == 1 && sp->z > 150.0f, "Sapphiron lifts off over the room (z %.1f)", sp->z);
+            n.sapBolts = 5; n.sT[6] = h.now + 100;
+            n.iceBlocked.push_back(p->guid);   // in ice: the breath must not kill the only group member mid-test
+            safe(1000);
+            CHECK(n.sapAir == 2, "the fifth bolt's dummy starts the Frost Breath cast");
+            safe(3000);
+            CHECK(n.sapAir == 2 && sp->z > 150.0f, "mid-cast he is still up: the breath has not landed yet");
+            safe(6000);
+            CHECK(n.sapAir == 3 && sp->z < 140.0f, "the breath lands and he comes down to the floor (z %.1f)", sp->z);
+            for (int t = 0; t < 24 && n.sapAir != 0; ++t) safe(250);   // catch the landing itself, before party state can move him on
+            CHECK(n.sapAir == 0 && n.sT[4] > h.now + 45000 && n.sT[4] <= h.now + 70000,
+                  "landed: ground phase again, next liftoff 50-70 s out (air %d, liftoff in %d ms)", n.sapAir, (int32_t)(n.sT[4] - h.now));
         } else CHECK(false, "Sapphiron rises at his bones");
     } else CHECK(false, "into Naxxramas");
     // D1: Herod's Trainees flee under 15 % health in a fight, once (mob_scarlet_trainee DoFlee)
@@ -5058,6 +5141,7 @@ static int parityAuditTestsD1(const WorldData& data) {
                 // evades and heals back over the thresholds (reset re-arms Knockaway, whose
                 // cast then eats the War Stomp attempt's global cooldown)
                 auto pinIronaya = [&] {
+                    p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false;   // her swings must not kill the pin mid-wait (she would evade and re-arm)
                     ir->threatCount = 0;
                     w.addThreat(*ir, p->guid, 100000);
                     ir->victim = ir->target = p->guid;
@@ -5066,14 +5150,19 @@ static int parityAuditTestsD1(const WorldData& data) {
                 };
                 pinIronaya();
                 // wait out the Arcing Smash cycle so its global cooldown cannot eat the War Stomp
-                // attempt (her once-only flag is spent either way, upstream): queue seen, then 2 s
-                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); h.run(100); }
-                for (int t = 0; t < 20; ++t) { pinIronaya(); h.run(100); }
-                pinIronaya();
+                // attempt (her once-only flag is spent either way, upstream): queue seen, the
+                // queued smash landed (next-swing clear), then 2 s. The stomp is a melee spell,
+                // so keep the player's avoidance at zero through the window or it can be
+                // dodged/parried/blocked on the roll and the once-only attempt is spent.
+                auto noAvoid = [&] { UnitSpellState& pst = w.spellState(*p); pst.dodge = pst.parry = pst.block = 0; };
+                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                for (int t = 0; t < 100 && w.spellState(*ir).nextSwingSpell == 8374; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                for (int t = 0; t < 20; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                pinIronaya(); noAvoid();
                 ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                 bool stomped = false;
                 for (int t = 0; t < 8 && !stomped; ++t) {
-                    pinIronaya();
+                    pinIronaya(); noAvoid();
                     if (ir->hp * 100 >= (int32_t)ir->maxHp * 25) ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                     h.run(250);
                     UnitSpellState& ps = w.spellState(*p);

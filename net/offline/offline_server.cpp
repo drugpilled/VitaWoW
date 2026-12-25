@@ -5395,7 +5395,8 @@ void OfflineSession::petTick(uint32_t nowMs) {
             pf.set(UF::UNIT_LEVEL, pet->level);
             pf.set(UF::UNIT_MAXHEALTH, pet->maxHp);
             pf.set(UF::UNIT_HEALTH, (uint32_t)std::max(0, pet->hp));
-            if (pet->petHunter) { pf.set((uint16_t)141, pet->petXp); pf.set((uint16_t)142, world_.petNextXp(pet->level)); }
+            if (pet->petHunter) { pf.set((uint16_t)141, pet->petXp); pf.set((uint16_t)142, world_.petNextXp(pet->level));
+                                  pf.set(UF::UNIT_TRAINING_POINTS, world_.petTrainingPointsField(*pet)); }
             addValues(u, pet->guid, pf);
         }
         sendUpdateObject(u.finish());
@@ -5486,7 +5487,8 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return;
         case 0x177: {   // CMSG_PET_RENAME
             const std::string name = r.cstr();
-            if (pet->petHunter && !pet->petRenamed && name.size() >= 2 && name.size() <= 12) {
+            if (pet->petHunter && !pet->petRenamed && World::petNameInvalid(name)) { send(376); return; }   // SMSG_PET_NAME_INVALID
+            if (pet->petHunter && !pet->petRenamed && !World::petNameInvalid(name)) {
                 world_.profileOfMutable(*p).petName = name;
                 world_.profileOfMutable(*p).petRenamed = true;   // P1 save 41: once, even renamed to the template name
                 pet->petRenamed = true;
@@ -6268,6 +6270,10 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         return;
     }
     if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
+    if (t.map != mapId_ && !corpseInside && world_.instanceEntryTooMany(t.map, nowMs)) {
+        Writer w; w.u8(3); send(0x40, w.b);   // SMSG_TRANSFER_ABORTED: TRANSFER_ABORT_TOO_MANY_INSTANCES
+        return;
+    }
     if (t.map == mapId_) ghostTeleport(t.x, t.y, t.z, nowMs);
     else transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
     if (corpseInside) resurrect(50, false, nowMs);   // a ghost whose body is inside comes back at the door
@@ -6864,6 +6870,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                         FieldSet f;
                         f.set(UF::UNIT_POWER1 + 4, pet->petHappiness);
                         f.set(UF::UNIT_BYTES_1, (uint32_t)pet->standState | ((uint32_t)pet->petLoyalty << 8));
+                        if (pet->petHunter) f.set(UF::UNIT_TRAINING_POINTS, world_.petTrainingPointsField(*pet));
                         UpdateBuilder u;
                         addValues(u, pet->guid, f);
                         sendUpdateObject(u.finish());
@@ -7401,7 +7408,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (op == 0x270) { why = world_.stablePet(nowMs); ok = 0x08; }
                 else if (op == 0x271) { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }
                 else if (op == 0x272) { why = world_.buyStableSlot(); ok = 0x0A; if (!why) sendSelfFields(); }
-                else { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }   // (swap: the current one goes in its place)
+                else { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs, true); ok = 0x09; }   // CMSG_STABLE_SWAP_PET
                 Writer w;
                 w.u8(why ? why : ok);
                 send(0x273, w.b);   // SMSG_STABLE_RESULT
@@ -7706,7 +7713,12 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x31D: {   // CMSG_RESET_INSTANCES: vMaNGOS silently skips the current map and bound raids,
                 // SMSG_INSTANCE_RESET (u32 map) per reset map (the client prints the line itself)
                 const auto maps = world_.resetInstances(!g_realm.raidLockouts, nowMs);
-                for (uint32_t m : maps) { Writer w; w.u32(m); send(0x31E, w.b); }
+                for (uint32_t m : maps) {   // T6: a raid reset by hand (lockouts off) clears its recorded lock too
+                    locks().erase(std::remove_if(locks().begin(), locks().end(),
+                                                 [&](const OfflineSaveData::RaidLock& l) { return l.map == m; }),
+                                  locks().end());
+                    Writer w; w.u32(m); send(0x31E, w.b);
+                }
                 if (maps.empty()) sendChat(0x0A, 0, "There are no instances to reset.");
                 break;
             }
@@ -7855,7 +7867,10 @@ void OfflineSession::sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs)
     w.u32(1);
     w.u64(npc);
     w.u32(node);
-    for (uint32_t m : world_.taxiMask) w.u32(m);
+    std::array<uint32_t, 8> mask{};   // T7: only nodes the pack still carries (a stray bit from an old save shows nothing)
+    if (data_) for (const auto& [id, n] : data_->taxiNodes)
+        if (world_.knowsTaxiNode(id) && id >= 1 && id <= 256) mask[(id - 1) / 32] |= 1u << ((id - 1) % 32);
+    for (uint32_t m : mask) w.u32(m);
     send(SMSG_SHOWTAXINODES, w.b);
     if (trace) trace("taxi: menu at node " + std::to_string(node));
 }

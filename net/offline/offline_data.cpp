@@ -1925,6 +1925,24 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         Bin mb(mapsBody.data(), mapsBody.size());
         if (!readSpawnMaps(mb, out, mapsWide)) { err = "malformed section"; return false; }
     }
+    {   // T7: the shipped-map list, built once and explicitly: every map the pack actually carries
+        // spawns for (hasMap answers from this, not from whatever a section happened to mention).
+        // Maps with geometry/triggers but no spawns (the PvP halls 449/450, battlegrounds) stay out
+        // until a pack export gives them their people.
+        out.maps.clear();
+        for (const Spawn& sp : out.spawns) if (sp.map != out.mapId) out.maps.push_back(sp.map);
+        for (const GoSpawn& sp : out.goSpawns) if (sp.map != out.mapId) out.maps.push_back(sp.map);
+        std::sort(out.maps.begin(), out.maps.end());
+        out.maps.erase(std::unique(out.maps.begin(), out.maps.end()), out.maps.end());
+    }
+    if (!out.mapInfo.empty()) {   // T7: stray taxi nodes (Alterac Valley's, a garbage map id) are not
+        // flight points: only continent nodes survive, so they can never be learned or shown.
+        for (auto it = out.taxiNodes.begin(); it != out.taxiNodes.end();) {
+            const auto mi = out.mapInfo.find(it->second.map);
+            if (mi == out.mapInfo.end() || mi->second.type != 0) it = out.taxiNodes.erase(it);
+            else ++it;
+        }
+    }
     if (!spwhBody.empty()) {
         Bin hb(spwhBody.data(), spwhBody.size());
         const uint32_t n = hb.u32();

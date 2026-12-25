@@ -4022,7 +4022,7 @@ pets:
                     CHECK(w.playerProfile().petDead, "dead pet remembered");
                     p->power = (int32_t)p->maxPower;
                     w.castSpell(*p, 883, p->guid, nullptr, h.now, false, 0); h.run(1500);
-                    CHECK(!w.petOf(*p), "Call Pet: not while it's dead");
+                    CHECK(w.petOf(*p) && !w.petOf(*p)->alive(), "Call Pet: not while it's dead (the corpse stays for Revive)");
                     p->power = (int32_t)p->maxPower;
                     const uint8_t rv = w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0);
                 for (int i = 0; i < 24; ++i) { p->hp = (int32_t)p->maxHp; h.run(500); }
@@ -4537,7 +4537,7 @@ edge:
                 CHECK(pet, "tamed");
                 if (pet) { pet->hp = 1; w.engineDamageForTest(*pet, *pet, 0, 0, 0, h.now, 0, false); w.applyDamage(*pet, *pet, 50, 0, 0, h.now); }
                 h.run(6000);
-                CHECK(!w.petOf(*p) && w.playerProfile().petDead, "the pet died");
+                CHECK(w.petOf(*p) && !w.petOf(*p)->alive() && w.playerProfile().petDead, "the pet died, its corpse stays");
                 w.changeMap(1, 9810.0f, 963.0f, 1308.0f, 0, h.now); h.run(1000);   // (Dolanaar: friends of a night elf)
                 CHECK(!w.petOf(*w.player()) && w.playerProfile().petDead, "a map change: still dead, not called back");
                 p = w.player();
@@ -7073,6 +7073,7 @@ kdungeons:
             }
         };
         auto enter = [&](uint32_t map) {
+            h.now += 61u * 60u * 1000u;   // T6: an hour between dungeon visits (five instances an hour)
             for (const auto& [at, t] : data.areaTeleports)
                 if (t.map == map) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
             p = w.player();
@@ -7468,6 +7469,7 @@ ekdungeons:
             }
         };
         auto enter = [&](uint32_t map) {
+            h.now += 61u * 60u * 1000u;   // T6: an hour between dungeon visits (five instances an hour)
             for (const auto& [at, t] : data.areaTeleports)
                 if (t.map == map) { Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
             p = w.player();

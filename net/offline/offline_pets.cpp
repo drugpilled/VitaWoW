@@ -372,9 +372,12 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petName = t ? t->name : std::string("Pet");
     if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
-    beast.respawnAtMs = nowMs + 300000;
-    beast.dead = true; beast.hp = 0;   // (the wild one is gone: it comes back as a pet)
-    emit(SimEvent::Vanish, beast.guid, 0, 0, 0);
+    // P1: the wild spawn comes back on its own respawn timer (spawntimesecs), not a flat five minutes
+    if (!despawnUntilRespawn(beast, nowMs)) {
+        beast.respawnAtMs = nowMs + 300000;
+        beast.dead = true; beast.hp = 0;   // (the wild one is gone: it comes back as a pet)
+        emit(SimEvent::Vanish, beast.guid, 0, 0, 0);
+    }
     beast.x = beast.homeX; beast.y = beast.homeY;
     Entity* p = callHunterPet(owner, nowMs);
     if (p) { p->x = bx; p->y = by; p->z = bz; p->o = bo; }
@@ -525,14 +528,20 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (p.dead) {
         if (p.petKind == 1 && p.petHunter) {   // a hunter's dead pet: kept dead (Revive Pet)
             CharacterProfile& pr = profileOfMutable(*owner);
-            if (!pr.petDead && owner->self) {   // (batch E: Pet::SetDeathState - dying costs a level of happiness)
-                p.petHappiness = p.petHappiness > 333000 ? p.petHappiness - 333000 : 0;
-                pr.petHappiness = p.petHappiness;
+            if (!pr.petDead && owner->self) {   // Pet::SetDeathState: dying costs a level of happiness, battlegrounds excepted
+                const auto mi = data_ ? data_->mapInfo.find(currentMap()) : decltype(data_->mapInfo.end()){};
+                if (!data_ || mi == data_->mapInfo.end() || mi->second.type != 3) {
+                    p.petHappiness = p.petHappiness > 333000 ? p.petHappiness - 333000 : 0;
+                    pr.petHappiness = p.petHappiness;
+                    emit(SimEvent::Message, owner->guid, p.guid, 0, 0, 0, 0xE7);   // the client hears about it
+                }
             }
             pr.petDead = true; pr.petHpPct = 0;
         }
         if (!p.deadSinceMs) p.deadSinceMs = nowMs;
-        if (nowMs - p.deadSinceMs > 5000) despawnSummon(p, nowMs);
+        // Pet::SetDeathState corpse timers: a hunter pet's body stays an hour (Revive Pet), a demon's 15 s
+        const uint32_t corpseMs = p.petKind == 1 ? (p.petHunter ? 3600000u : 15000u) : 5000u;
+        if (nowMs - p.deadSinceMs > corpseMs) despawnSummon(p, nowMs);
         return;
     }
     if (useSpellEngine()) { engineTick(p, nowMs); engineCastTick(p, nowMs); }
@@ -902,6 +911,15 @@ int32_t World::petTrainingPoints(const Entity& pet) const {
     return total - profiles_[0].petTpUsed;
 }
 
+// P1: Pet::SetTP/GetDispTP - the field the Beast Training window reads. The remaining points are
+// stored negated (remaining < 0, e.g. a fresh tame whose abilities cost more than loyalty 1 earns,
+// sends -remaining; otherwise -(remaining + 1)).
+uint32_t World::petTrainingPointsField(const Entity& pet) const {
+    if (!pet.petHunter) return 0;
+    const int32_t tp = petTrainingPoints(pet);
+    return (uint32_t)(tp < 0 ? -tp : -(tp + 1));
+}
+
 // a teaching spell cast on the pet: SPELL_EFFECT_LEARN_PET_SPELL (the rank it replaces gives its points back)
 uint8_t World::petTeach(Entity& pet, uint32_t teachSpell, uint32_t nowMs) {
     (void)nowMs;
@@ -1162,6 +1180,42 @@ uint32_t World::stableSlotPrice(uint8_t slot) const {
     return slot == 1 ? 500u : 5000u;   // (without the converter's StableSlotPrices.dbc)
 }
 
+// P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
+// three of the same letter running. The profane/reserved lists are server DB data the pack does
+// not carry, so those two reasons stay unimplemented (noted in the audit row).
+uint8_t World::petNameInvalid(const std::string& name) {
+    std::vector<uint32_t> w;
+    for (size_t i = 0; i < name.size();) {
+        const uint8_t c = (uint8_t)name[i];
+        uint32_t cp = 0; size_t len = 0;
+        if (c < 0x80) { cp = c; len = 1; }
+        else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
+        else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
+        else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; len = 4; }
+        else return 1;   // PET_NAME_INVALID (not UTF-8)
+        if (i + len > name.size()) return 1;
+        for (size_t k = 1; k < len; ++k) {
+            const uint8_t cc = (uint8_t)name[i + k];
+            if ((cc & 0xC0) != 0x80) return 1;
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        w.push_back(cp);
+        i += len;
+    }
+    if (w.size() > 12) return 4;   // PET_NAME_TOO_LONG
+    if (w.size() < 2) return 3;    // PET_NAME_TOO_SHORT
+    auto letter = [](uint32_t cp) {
+        return (cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z') ||
+               (cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7) ||   // Latin-1 / Latin Extended letters
+               (cp >= 0x370 && cp <= 0x3FF) || (cp >= 0x400 && cp <= 0x4FF);   // Greek, Cyrillic
+    };
+    for (size_t i = 0; i < w.size(); ++i) {
+        if (!letter(w[i])) return 1;   // PET_NAME_INVALID
+        if (i >= 2 && w[i] == w[i - 1] && w[i] == w[i - 2]) return 11;   // PET_NAME_THREE_CONSECUTIVE
+    }
+    return 0;
+}
+
 uint8_t World::buyStableSlot() {
     CharacterProfile& p = profiles_[0];
     if (!player_ || p.stableSlots >= 2) return 6;   // STABLE_ERR_STABLE
@@ -1194,12 +1248,16 @@ uint8_t World::stablePet(uint32_t nowMs) {
     return 0;
 }
 
-// petNumber: 2 / 3 the stable's slots (1: the current pet) - the current one (if any) takes the stabled one's place
-uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs) {
+// petNumber: 2 / 3 the stable's slots (1: the current pet). P1: the two opcodes differ -
+// CMSG_UNSTABLE_PET refuses while a pet is summoned (stable or dismiss it first; a dismissed
+// current pet still swaps, as vMaNGOS handles it), CMSG_STABLE_SWAP_PET needs a current pet.
+uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap) {
     CharacterProfile& p = profiles_[0];
     if (!player_ || petNumber < 2 || petNumber > 3) return 6;
     CharacterProfile::StabledPet& s = p.stabled[petNumber - 2];
     if (!s.entry) return 6;
+    if (swap && !p.petEntry) return 6;
+    if (!swap) if (Entity* cur = petOf(*player_)) if (cur->petHunter) return 6;
     if (Entity* pet = petOf(*player_)) { if (!pet->petHunter) return 6; recordPet(*player_); unsummonPet(*player_, true, nowMs); }
     const CharacterProfile::StabledPet taken = s;
     s = CharacterProfile::StabledPet();

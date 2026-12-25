@@ -1157,14 +1157,16 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     // Creature::IsLootAllowedDueToDamageOrigin / GetXPModifierDueToDamageOrigin: players (and their pets) must have done
     // more than 35 % of the damage for loot, and the XP is their share (CREATURE_STATIC_FLAG_CORPSE_RAID: always)
     const bool corpseRaid = data_ && (data_->staticFlags1(e.entry) & 0x1000u);
-    const bool tapped = e.playerDmgTaken > 0 || corpseRaid;
+    // parity audit N10: a loot recipient exists only from player/pet damage - a corpse-raid creature killed
+    // untouched by NPCs gave free loot/XP/quest credit, and any empty corpse became skinnable (guard kills)
+    const bool tapped = e.playerDmgTaken > 0;
     const bool lootAllowed = corpseRaid || 65ull * e.playerDmgTaken > 35ull * e.otherDmgTaken;
-    const float xpShare = corpseRaid ? 1.0f : !lootAllowed ? 0.0f : (float)e.playerDmgTaken / (float)std::max<uint32_t>(1, e.playerDmgTaken + e.otherDmgTaken);
+    const float xpShare = !tapped || !lootAllowed ? 0.0f : corpseRaid ? 1.0f : (float)e.playerDmgTaken / (float)std::max<uint32_t>(1, e.playerDmgTaken + e.otherDmgTaken);
     if (e.objType == 3) {
         if (tapped && lootAllowed) rollLoot(e);
         else { e.lootCount = 0; e.lootMoney = 0; }
         e.skinState = 0;
-        if (useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // WoWVita step 4: nothing to loot
+        if (useSpellEngine() && tapped && lootAllowed && !e.lootCount && !e.lootMoney) markSkinnable(e);   // UNIT_FLAG_SKINNABLE only with a loot recipient
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
             if (side.self || side.bot || tapped) {   // (the loot recipient: a guard's killing blow on the player's kill still counts)
@@ -1296,24 +1298,39 @@ void World::respawn(Entity& e, uint32_t nowMs) {
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
 // (a roll against the summed chances: explicitly chanced and equal-share entries alike, as the exporter set them)
-std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items) {
+std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items, bool applyRate) {
     std::vector<uint8_t> drop(items.size(), 0);
     uint64_t done[4] = {0, 0, 0, 0};
-    const float rate = std::max(0.01f, g_realm.dropItems);   // (realm rules: Rate.Drop.Item, loot groups)
-    auto chance = [&](const LootItem& li) { return (int32_t)std::min(10000.0f, (float)li.chance * rate); };
+    const float rate = applyRate ? std::max(0.01f, g_realm.dropItems) : 1.0f;   // (realm rules: Rate.Drop.Item)
+    // parity audit N10: the rate scales ungrouped entries only - LootGroup::Roll takes no rate, so an
+    // always-gives-one group must not give nothing at 0.5x, nor a 60/40 group become 100/0 at 2x
+    auto chance = [&](const LootItem& li, bool grouped) {
+        return grouped ? (int32_t)li.chance : (int32_t)std::min(10000L, std::lround((float)li.chance * rate));
+    };
     for (size_t i = 0; i < items.size(); ++i) {
         const uint8_t g = g_realm.lootGroups ? items[i].group : 0;
-        if (!g) { drop[i] = (int32_t)rng_.below(10000) < chance(items[i]); continue; }
+        if (!g) { drop[i] = (int32_t)rng_.below(10000) < chance(items[i], false); continue; }
         if (done[g >> 6] & (1ull << (g & 63))) continue;
         done[g >> 6] |= 1ull << (g & 63);
         int32_t r = (int32_t)rng_.below(10000);
         for (size_t j = i; j < items.size(); ++j) {
             if (items[j].group != g) continue;
-            r -= chance(items[j]);
+            r -= chance(items[j], true);
             if (r < 0) { drop[j] = 1; break; }
         }
     }
     return drop;
+}
+
+bool World::lootStartQuestSuppressed(uint32_t item) const {
+    // LootItem::AllowedForPlayer: a non-repeatable quest-start item stops dropping once the quest is
+    // accepted or completed, unless a quest in the log wants the item itself
+    if (!data_) return false;
+    const ItemStats* is = data_->itemStat(item);
+    if (!is || !is->startQuest) return false;
+    const QuestDef* q = data_->quest(is->startQuest);
+    if (q && (q->flags & kQuestRepeatable)) return false;
+    return (questInLog(is->startQuest) || questDone(is->startQuest)) && !questWantsItem(item);
 }
 
 void World::rollLoot(Entity& e) {
@@ -1332,7 +1349,7 @@ void World::rollLoot(Entity& e) {
     for (size_t k = 0; k < lt->items.size(); ++k) {
         const LootItem& li = lt->items[k];
         if (e.lootCount >= kMaxLoot) break;
-        if (!drop[k]) continue;
+        if (!drop[k] || lootStartQuestSuppressed(li.item)) continue;
         LootSlotState& s = e.loot[e.lootCount++];
         s.item = li.item;
         s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
@@ -1343,7 +1360,10 @@ void World::rollLoot(Entity& e) {
     if (qit != data_->questLoot.end())
         for (const LootItem& li : qit->second) {
             if (e.lootCount >= kMaxLoot) break;
-            if (!questWantsItem(li.item) || (uint32_t)rng_.below(10000) >= li.chance) continue;
+            // parity audit N10: quest entries roll chance*rate like ungrouped ones; a packed 0 is exporter
+            // truncation of a tiny nonzero chance, so floor it at 0.01% instead of never
+            const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
+            if (!questWantsItem(li.item) || (int32_t)rng_.below(10000) >= qc) continue;
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);

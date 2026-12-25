@@ -159,6 +159,7 @@ bool World::removePlayerItems(uint32_t entry, uint32_t count) {
 bool World::questWantsItem(uint32_t item) const {
     if (!data_) return false;
     for (const QuestLogEntry& e : questLog_) {
+        if (e.complete) continue;   // parity audit N10: HasQuestForItem requires QUEST_STATUS_INCOMPLETE
         const QuestDef* q = data_->quest(e.id);
         if (!q) continue;
         for (int k = 0; k < 4; ++k)

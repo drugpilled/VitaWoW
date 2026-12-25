@@ -1371,6 +1371,169 @@ static int parityAuditTests(const WorldData& data) {
             }
         }
     }
+
+    {   // N8: EventAI range events add bounding radii (IsInRange), kill events fire for companions,
+        // owner target types consult the summoner
+        printf("\n== N8 EventAI ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_eventai.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Eventful"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_eventai.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        WorldData& md = const_cast<WorldData&>(data);
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures)
+            if (t.rank == 0 && t.minLevel <= 5 && !data.eventAI.count(t.entry)) { entry = t.entry; break; }
+        CHECK(entry != 0, "a plain creature to script (%u)", entry);
+        if (entry) {
+            const auto savedAI = md.creatureAI; const auto savedEv = md.eventAI.count(entry) ? md.eventAI[entry] : std::vector<EventAIEvent>();
+            const bool hadEv = md.eventAI.count(entry) != 0;
+            md.creatureAI[entry].aiName = 1;
+            EventAIEvent ev; ev.type = 9; ev.chance = 100; ev.flags = 1;   // RANGE, repeatable
+            ev.p[0] = 0; ev.p[1] = 5; ev.p[2] = 60000; ev.p[3] = 60000; ev.action[0] = 990001;
+            EventAIEvent kill; kill.type = 5; kill.chance = 100; kill.p[0] = 0; kill.p[1] = 0; kill.p[2] = 1; kill.action[0] = 990002;
+            md.eventAI[entry] = {ev, kill};
+            ScriptStep ph1; ph1.command = 44; ph1.datalong[0] = 1;
+            ScriptStep ph2; ph2.command = 44; ph2.datalong[0] = 2;
+            md.aiScripts[990001] = {ph1}; md.aiScripts[990002] = {ph2};
+            Entity* c = w.summonCreature(entry, p->x + 5.5f, p->y, p->z, 0, 600000, h.now);
+            CHECK(c != nullptr, "the scripted creature at 5.5 yd");
+            if (c) {
+                c->summoned = false; c->level = 5; c->maxHp = 1000000; c->hp = 1000000; c->dmgMin = c->dmgMax = 1;
+                c->speed = 0; c->boundingRadius = 0.6f; p->boundingRadius = 0.5f;
+                c->victim = c->target = p->guid; w.addThreat(*c, p->guid, 5);
+                h.run(1500);
+                CHECK(w.aiPhase(c->guid) == 1, "a 0-5 range event fires at 5.5 yd centre distance (bounding radii added, phase %u)", w.aiPhase(c->guid));
+                // kill event: a companion victim counts as a player
+                Entity* bot = w.summonCreature(entry, p->x, p->y + 3, p->z, 0, 600000, h.now);
+                if (bot) { bot->bot = true; bot->objType = 4; }
+                w.aiKilledUnit(*c, *bot, h.now);
+                CHECK(w.aiPhase(c->guid) == 2, "the kill event fires when a companion dies (phase %u)", w.aiPhase(c->guid));
+                // owner target types on a summon
+                c->summoner = p->guid; c->petOwner = 0; c->owner = 0;
+                CHECK(w.aiTargetForTest(*c, nullptr, 9, 0, 0) == p, "OWNER finds the summoner");
+                CHECK(w.aiTargetForTest(*c, nullptr, 8, 0, 0) == p, "OWNER_OR_SELF finds the summoner, not itself");
+                c->victim = 0; c->threatCount = 0;
+            }
+            md.creatureAI = savedAI;
+            if (hadEv) md.eventAI[entry] = savedEv; else md.eventAI.erase(entry);
+            md.aiScripts.erase(990001); md.aiScripts.erase(990002);
+        }
+    }
+    {   // N9: DB script commands - TURN_TO orientation mode, REMOVE_AURA from the source,
+        // MODIFY_THREAT percent in x, TELEPORT moves the source, condition failure honours abort
+        printf("\n== N9 DB scripts ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_dbscript.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Scripted"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_dbscript.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (t.rank == 0 && t.minLevel <= 5) { entry = t.entry; break; }
+        Entity* c = entry ? w.summonCreature(entry, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(c != nullptr, "a creature to script (%u)", entry);
+        if (c) {
+            c->level = 5; c->maxHp = 1000000; c->hp = 1000000;
+            ScriptStep turn; turn.command = 35; turn.datalong[0] = 1; turn.o = 2.5f;
+            CHECK(!w.aiCommandForTest(turn, c, p, h.now) && c->o == 2.5f, "TURN_TO mode 1 faces the scripted orientation (%.2f)", c->o);
+            // REMOVE_AURA strips the source, not the target
+            for (int t = 0; t < 5 && !w.engineHasAuraForTest(*c, 1459); ++t) { w.castSpell(*c, 1459, c->guid, nullptr, h.now, true, 0); h.run(100); }
+            for (int t = 0; t < 5 && !w.engineHasAuraForTest(*p, 1459); ++t) { w.castSpell(*p, 1459, p->guid, nullptr, h.now, true, 0); h.run(100); }
+            CHECK(w.engineHasAuraForTest(*c, 1459) && w.engineHasAuraForTest(*p, 1459), "both carry Arcane Intellect (creature %d player %d)", (int)w.engineHasAuraForTest(*c,1459), (int)w.engineHasAuraForTest(*p,1459));
+            ScriptStep rem; rem.command = 14; rem.datalong[0] = 1459;
+            w.aiCommandForTest(rem, c, p, h.now); h.run(100);
+            CHECK(!w.engineHasAuraForTest(*c, 1459) && w.engineHasAuraForTest(*p, 1459),
+                  "REMOVE_AURA removes from the source creature, the player's stays");
+            // MODIFY_THREAT: datalong 8 = all, x = percent
+            c->victim = p->guid; c->threatCount = 0; w.addThreat(*c, p->guid, 1000);
+            ScriptStep mt; mt.command = 29; mt.datalong[0] = 8; mt.x = -30.0f;
+            w.aiCommandForTest(mt, c, p, h.now);
+            int32_t th = 0; for (int i = 0; i < c->threatCount; ++i) if (c->threat[i].who == p->guid) th = c->threat[i].value;
+            CHECK(th == 700, "MODIFY_THREAT -30%% of 1000 leaves 700 (%d)", th);
+            mt.x = -100.0f; w.aiCommandForTest(mt, c, p, h.now);
+            th = 0; for (int i = 0; i < c->threatCount; ++i) if (c->threat[i].who == p->guid) th = c->threat[i].value;
+            CHECK(th == 0, "and -100%% wipes it (%d)", th);
+            // TELEPORT_TO moves the source creature, not the player
+            const float px = p->x, py = p->y;
+            ScriptStep tp; tp.command = 6; tp.x = p->x + 40; tp.y = p->y + 10; tp.z = p->z; tp.o = 1.0f;
+            CHECK(!w.aiCommandForTest(tp, c, p, h.now) && c->x == px + 40 && p->x == px && p->y == py,
+                  "TELEPORT_TO moves the creature source, the player stays put");
+            // condition failure returns the abort flag
+            WorldData& md = const_cast<WorldData&>(data);
+            ConditionDef cd; cd.type = 46; cd.flags = 1;   // IS_ALIVE reversed: false for a living target
+            md.conditions[990001] = cd;
+            ScriptStep cond; cond.command = 35; cond.datalong[0] = 1; cond.o = 0.5f; cond.condition = 990001; cond.dataFlags = 0x08;
+            CHECK(w.aiCommandForTest(cond, c, p, h.now) && c->o != 0.5f, "a failed condition with the abort flag aborts the script");
+            cond.dataFlags = 0;
+            CHECK(!w.aiCommandForTest(cond, c, p, h.now), "without the flag it merely skips");
+            md.conditions.erase(990001);
+            c->victim = 0; c->threatCount = 0;
+        }
+    }
+    {   // N10: creature loot - 16 slots, group rolls take no drop rate, quest rolls do,
+        // quest-start items stop after the quest, untapped corpses are not skinnable
+        printf("\n== N10 creature loot ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_loot.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Looter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_loot.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const float savedRate = g_realm.dropItems;
+        // a group always gives one, whatever the realm drop rate
+        std::vector<LootItem> grp(2);
+        grp[0].item = 2589; grp[0].chance = 5000; grp[0].group = 1; grp[0].minCount = grp[0].maxCount = 1;
+        grp[1] = grp[0];
+        g_realm.dropItems = 0.5f;
+        int ones = 0;
+        for (int i = 0; i < 500; ++i) { auto d = w.rollLootList(grp); if (d[0] + d[1] == 1) ++ones; }
+        CHECK(ones == 500, "a 50/50 group gives exactly one at 0.5x drop rate (%d/500)", ones);
+        g_realm.dropItems = 2.0f;
+        std::vector<LootItem> solo(1); solo[0] = grp[0]; solo[0].group = 0; solo[0].chance = 5000;
+        int drops = 0;
+        for (int i = 0; i < 500; ++i) if (w.rollLootList(solo)[0]) ++drops;
+        CHECK(drops == 500, "an ungrouped 50%% entry always drops at 2x (%d/500)", drops);
+        drops = 0;
+        for (int i = 0; i < 500; ++i) if (w.rollLootList(solo, false)[0]) ++drops;
+        CHECK(drops > 150 && drops < 350, "mail-style rolls take no rate (%d/500 at 50%%)", drops);
+        g_realm.dropItems = savedRate;
+        // 16 loot slots: a holder filled with 16 guaranteed items keeps them all
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (t.rank == 0 && t.minLevel <= 5 && t.creatureType == 1) { entry = t.entry; break; }
+        Entity* c = entry ? w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(c != nullptr, "a beast to loot (%u)", entry);
+        if (c) {
+            std::vector<LootItem> many(16, solo[0]);
+            for (auto& li : many) { li.chance = 10000; li.group = 0; }
+            w.fillLoot(*c, many);
+            CHECK(c->lootCount == 16, "16 guaranteed items fill 16 slots (%d)", (int)c->lootCount);
+            // quest-start suppression: find an item that begins a non-repeatable quest
+            uint32_t startItem = 0, startQuest = 0;
+            for (const auto& [id, is] : data.itemStats) {
+                if (!is.startQuest) continue;
+                const QuestDef* q = data.quest(is.startQuest);
+                bool wantsItself = false;
+                if (q) for (int k = 0; k < 4; ++k) if (q->reqItem[(size_t)k] == id) wantsItself = true;
+                if (q && !(q->flags & 1) && !wantsItself) { startItem = id; startQuest = is.startQuest; break; }
+            }
+            CHECK(startItem != 0, "a quest-start item in the pack (%u begins %u)", startItem, startQuest);
+            if (startItem) {
+                CHECK(!w.lootStartQuestSuppressed(startItem), "it drops while the quest is untaken");
+                w3n::offline::QuestLogEntry qe; qe.id = startQuest; w.questLog_.push_back(qe);
+                CHECK(w.lootStartQuestSuppressed(startItem), "and stops once the quest is in the log (inLog %d done %d wants %d qdef %d)", (int)w.questInLog(startQuest), (int)w.questDone(startQuest), (int)w.questWantsItem(startItem), (int)(data.quest(startQuest)!=nullptr));
+                w.questLog_.pop_back();
+            }
+            // untapped corpse: killed with no player damage, not skinnable, no loot
+            c->lootCount = 0; c->lootMoney = 0; c->skinState = 0;
+            c->playerDmgTaken = 0; c->otherDmgTaken = 1000; c->hp = 1; c->maxHp = 1000;
+            Entity* guard = w.summonCreature(entry, p->x + 5, p->y, p->z, 0, 600000, h.now);
+            if (guard) { w.applyDamage(*guard, *c, 5000, 0, 1, h.now); h.run(300); }
+            CHECK(c->dead && c->skinState == 0 && c->lootCount == 0,
+                  "a guard-killed beast is neither lootable nor skinnable (skin %d, loot %d)", (int)c->skinState, (int)c->lootCount);
+        }
+    }
+
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

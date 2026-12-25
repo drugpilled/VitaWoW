@@ -77,22 +77,33 @@ bool SkyTable::setMap(uint32_t map) {
     FILE* f = std::fopen(path_.c_str(), "rb");
     if (!f) return false;
     char line[512];
-    // pass 1: the volumes of this map
+    // pass 1: the volumes of this map. One without a global light of its own takes the original's default, Eastern Kingdoms' (Light.dbc
+    // row 1): around its local lights, or everywhere when it has none
+    Vol fallback{};
+    bool global = false;
+    auto want = [&](const Vol& v) {
+        vols_.push_back(v);
+        for (uint32_t w : {v.params, v.storm}) {
+            if (!w) continue;
+            bool have = false;
+            for (const Set& s : sets_) have = have || s.params == w;
+            if (!have) { Set s; s.params = w; sets_.push_back(s); }
+        }
+    };
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] != 'L' || line[1] != '\t') continue;
         unsigned m = 0, p = 0, st = 0;
-        float x = 0, y = 0, in = 0, out = 0;
-        const int got = std::sscanf(line + 2, "%u %f %f %f %f %u %u", &m, &x, &y, &in, &out, &p, &st);
-        if (got < 6 || m != map || !p) continue;
+        float x = 0, y = 0, in = 0, out = 0, z = 0;
+        const int got = std::sscanf(line + 2, "%u %f %f %f %f %u %u %f", &m, &x, &y, &in, &out, &p, &st, &z);
+        if (got < 6 || !p) continue;
         if (got < 7) st = 0;
-        vols_.push_back({x, y, in, out, p, st});
-        for (unsigned want : {p, st}) {
-            if (!want) continue;
-            bool have = false;
-            for (const Set& s : sets_) have = have || s.params == want;
-            if (!have) { Set s; s.params = want; sets_.push_back(s); }
-        }
+        const Vol v{x, y, in, out, p, st, z, got >= 8};
+        if (m == 0 && out <= 0 && !fallback.params) fallback = v;
+        if (m != map) continue;
+        global = global || out <= 0;
+        want(v);
     }
+    if (!global && fallback.params) want(fallback);
     // pass 2: their curves (and sky models)
     std::rewind(f);
     while (std::fgets(line, sizeof line, f)) {
@@ -171,18 +182,17 @@ bool SkyTable::setMap(uint32_t map) {
     return !vols_.empty();
 }
 
-uint32_t SkyTable::skyboxAt(float x, float y) const {
+float SkyTable::Vol::share(float px, float py, float pz) const {
+    const float d = ball ? std::hypot(px - x, py - y, pz - z) : std::hypot(px - x, py - y);
+    return d <= inner ? 1.0f : d >= outer ? 0.0f : (outer - d) / (outer - inner);
+}
+
+uint32_t SkyTable::skyboxAt(float x, float y, float z) const {
     const Vol* pick = nullptr;
     const Vol* global = nullptr;
     for (const Vol& v : vols_) {
         if (v.outer <= 0) { if (!global) global = &v; continue; }
-        const float d = std::hypot(x - v.x, y - v.y);
-        float w = 0;
-        if (d <= v.inner) w = 1.0f;
-        else if (d < v.outer) {
-            const float t = std::clamp((d - v.inner) / (v.outer - v.inner), 0.0f, 1.0f);
-            w = 1.0f - t * t * (3.0f - 2.0f * t);
-        }
+        const float w = v.share(x, y, z);
         if (w >= 0.5f && (!pick || v.outer < pick->outer || (v.outer == pick->outer && v.params < pick->params))) pick = &v;
     }
     const Vol* v = pick ? pick : global;
@@ -190,24 +200,18 @@ uint32_t SkyTable::skyboxAt(float x, float y) const {
     return s ? s->skybox : 0;
 }
 
-bool SkyTable::colors(float x, float y, float hour, Colors* out, float storm) const {
+bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float storm) const {
     if (vols_.empty()) return false;
     float hm = std::fmod(hour, 24.0f) * 120.0f;
     if (hm < 0) hm += 2880.0f;
     // the volumes around the spot, smallest first (the most specific; the id breaks ties so the order cannot flicker); each takes its
-    // smoothstep weight of what is left, the global volume (no radius) the rest
+    // linear weight of what is left, the global volume (no radius) the rest
     struct W { const Vol* v; float w; };
     std::vector<W> near;
     const Vol* global = nullptr;
     for (const Vol& v : vols_) {
         if (v.outer <= 0) { if (!global) global = &v; continue; }
-        const float d = std::hypot(x - v.x, y - v.y);
-        float w = 0;
-        if (d <= v.inner) w = 1.0f;
-        else if (d < v.outer) {
-            const float t = std::clamp((d - v.inner) / (v.outer - v.inner), 0.0f, 1.0f);
-            w = 1.0f - t * t * (3.0f - 2.0f * t);
-        }
+        const float w = v.share(x, y, z);
         if (w > 0) near.push_back({&v, w});
     }
     std::sort(near.begin(), near.end(), [](const W& a, const W& b) {
@@ -228,7 +232,7 @@ bool SkyTable::colors(float x, float y, float hour, Colors* out, float storm) co
         if (s->f[0].sample(hm, &fe) && fe > 1.0f) {
             if (!s->f[1].sample(hm, &fm)) fm = 0.25f;
             o.fe = fe;
-            o.fs = fe * std::clamp(fm, 0.0f, 0.95f);
+            o.fs = fe * std::clamp(fm, -1.0f, 0.95f);
             o.fog = true;
         }
         return true;
@@ -309,6 +313,12 @@ Body moon(float hour) {
     const float day = std::clamp((sunEl + 6.0f) / 12.0f, 0.0f, 1.0f);   // (the moon is still there at dawn, just faint)
     b.strength *= 1.0f - 0.75f * day;
     return b;
+}
+
+float nightGlow(float hour) {
+    const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
+    if (h >= 12.0f) return std::clamp(h - 19.5f, 0.0f, 1.0f);
+    return std::clamp(6.5f - h, 0.0f, 1.0f);
 }
 
 Rgb ghostGrade(const Rgb& c, float amount) {

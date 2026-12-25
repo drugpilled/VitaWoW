@@ -106,6 +106,9 @@ static inline const char* w3d_game_version_name(uint32_t v) {
     return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
 }
 // Increment only when a content change requires reconversion.
+// Revision 25 (Wrath 2): the lighting parity work (docs/LIGHTING_PARITY.md) - the ground and the far
+//              shells bake their share of the sun alone (w3d_sun.h), no ambient mixed in. A building's surfaces are indoor, outdoor or a doorway's
+//              blend by render batch (wmo_light.hpp), not by group; windows that glow at night.
 // Revision 24: creature models bake the highest-frequency playable variation of each
 //              animation (ties / all-zero frequencies: the lowest variation index), not always
 //              the lowest variation.
@@ -119,10 +122,10 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 // version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
 // either pair means that version's players reconvert). The converter stamps the pair belonging
 // to --game-version; the client compares against the running profile's minimum only.
-#define W3D_CLASSIC_DATA_REVISION 24u
-#define W3D_CLASSIC_MIN_DATA_REVISION 24u
-#define W3D_WRATH_DATA_REVISION 1u
-#define W3D_WRATH_MIN_DATA_REVISION 1u
+#define W3D_CLASSIC_DATA_REVISION 25u
+#define W3D_CLASSIC_MIN_DATA_REVISION 25u
+#define W3D_WRATH_DATA_REVISION 2u
+#define W3D_WRATH_MIN_DATA_REVISION 2u
 // Classic aliases, kept for the many classic-only call sites. New version-aware code uses the
 // per-version names or w3d_data_revision_for() below.
 #define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
@@ -201,7 +204,7 @@ typedef struct {
 // and drawn with few texture switches.
 typedef struct {
     int16_t x, y, z, w;   // w unused (keeps 8-byte alignment)
-    uint8_t r, g, b, a;   // r = baked lighting, g = tex2 weight (5.47), a = tex1 blend weight
+    uint8_t r, g, b, a;   // r = share of the sun, max(0, N.L) (w3d_sun.h), g = tex2 weight (5.47), a = tex1 blend weight
     int16_t u, v;         // tiling UV * W3D_TERRAIN_UV_SCALE
 } W3dTerrainVertex;       // 16 bytes
 #define W3D_TERRAIN_UV_SCALE (1.0f / 256.0f)
@@ -259,6 +262,10 @@ enum W3dBlend { W3D_BLEND_OPAQUE = 0, W3D_BLEND_ALPHAKEY = 1, W3D_BLEND_ALPHA = 
 #define W3D_SUBF_UNLIT     0x02u
 #define W3D_SUBF_BUILDING  0x04u   // WMO group: drawn with doodads off, no doodad fade
 #define W3D_SUBF_INTERIOR  0x08u   // WMO interior-only group: drawn only when the portal walk reaches it (6.42; packs without portal tables: near the camera)
+// (lighting parity, revision 25)
+#define W3D_SUBF_ROOM_LIT  0x10u   // WMO group whose baked colours also light what stands in it (MOCV, neither EXTERIOR nor EXTERIOR_LIT)
+#define W3D_SUBF_NOFOG     0x20u   // the material takes no fog (M2 render flag 0x2, WMO material flag 0x2)
+#define W3D_SUBF_NIGHTGLOW 0x40u   // WMO material that glows at night (F_SIDN: lit windows): the vertex rgb is the glow's colour
 #define W3D_NO_TEXTURE     0xFFFFu
 
 typedef struct {
@@ -290,7 +297,8 @@ typedef struct {
     // absolute error and the client switches by that error's size on the screen; 0 = levels by share (the radius rule, w3d_lod_for).
     // Absent in older packs.
     float    lodErr[W3D_MODEL_LODS_MAX];
-    uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models
+    uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models: rgb = the baked light, a = the share of the outdoor light instead of it (0 a room, 255 outdoors, between: a doorway; there the rgb is only read by W3D_SUBF_NIGHTGLOW parts)
+    uint32_t offRoomFog;      // revision 25: the fog of an indoor WMO group (W3dRoomFogTable), or 0; absent in older packs
 } W3dModelHeader;
 
 // Stage 6.12: level k (1..W3D_MODEL_LODS) of a submesh: firstIndex[k-1] / indexCount[k-1]; a count of 0 = no lighter version
@@ -308,7 +316,8 @@ typedef struct {
 #define W3D_MODEL_HDR_UVA_END ((uint32_t)offsetof(W3dModelHeader, offPortals))
 #define W3D_MODEL_HDR_PORTAL_END ((uint32_t)offsetof(W3dModelHeader, lodErr))
 #define W3D_MODEL_HDR_LODERR_END ((uint32_t)offsetof(W3dModelHeader, offVertexColors))
-#define W3D_MODEL_HDR_COLOR_END ((uint32_t)sizeof(W3dModelHeader))
+#define W3D_MODEL_HDR_COLOR_END ((uint32_t)offsetof(W3dModelHeader, offRoomFog))
+#define W3D_MODEL_HDR_FOG_END ((uint32_t)sizeof(W3dModelHeader))
 static inline const uint8_t* w3d_model_colors(const uint8_t* blob, uint32_t size) {
     if (!blob || size < W3D_MODEL_HDR_COLOR_END) return 0;
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
@@ -378,6 +387,41 @@ static inline const W3dPortalTable* w3d_model_portals(const uint8_t* blob, uint3
     return t;
 }
 static inline const W3dPortal* w3d_portals_of(const W3dPortalTable* t) { return (const W3dPortal*)(t + 1); }
+
+// ---------------------------------------------------------------- the fog of rooms (revision 25)
+// A WMO's own fogs (MFOG), for the camera inside one of its indoor groups: up to four a group (MOGP), in their order. Each is a sphere:
+// all of it within 'inner', none from 'outer' on, W3D_ROOMFOG_ALL everywhere; where none reaches, the zone's fog holds. Entries the
+// file leaves empty (no radius, not everywhere) are not written.
+#define W3D_ROOMFOG_ALL 1u
+#define W3D_ROOMFOG_MAX 4
+typedef struct {
+    float    pos[3], inner, outer; // model space of the group
+    float    end, start;           // yards from the eye
+    uint8_t  rgb[3], flags;
+} W3dRoomFog;                      // 32 bytes
+typedef struct {
+    uint32_t count;
+    uint32_t pad;                  // W3dRoomFog[count] follow
+} W3dRoomFogTable;
+static inline const W3dRoomFogTable* w3d_model_room_fog(const uint8_t* blob, uint32_t size) {
+    const W3dModelHeader* h = (const W3dModelHeader*)blob;
+    if (!blob || size < W3D_MODEL_HDR_FOG_END || h->offTexIds < W3D_MODEL_HDR_FOG_END || h->offSubmeshes < W3D_MODEL_HDR_FOG_END ||
+        !h->offRoomFog || (h->offRoomFog & 3) || (uint64_t)h->offRoomFog + sizeof(W3dRoomFogTable) > size)
+        return 0;
+    const W3dRoomFogTable* t = (const W3dRoomFogTable*)(blob + h->offRoomFog);
+    return t->count && t->count <= W3D_ROOMFOG_MAX &&
+           (uint64_t)h->offRoomFog + sizeof(W3dRoomFogTable) + (uint64_t)t->count * sizeof(W3dRoomFog) <= size ? t : 0;
+}
+static inline const W3dRoomFog* w3d_room_fogs_of(const W3dRoomFogTable* t) { return (const W3dRoomFog*)(t + 1); }
+// How much of this fog there is at a point of the group's model space, 0..1.
+static inline float w3d_room_fog_share(const W3dRoomFog* f, const float p[3]) {
+    if (f->flags & W3D_ROOMFOG_ALL) return 1.0f;
+    const float x = p[0] - f->pos[0], y = p[1] - f->pos[1], z = p[2] - f->pos[2];
+    const float d2 = x * x + y * y + z * z;
+    if (d2 <= f->inner * f->inner) return 1.0f;
+    if (d2 >= f->outer * f->outer) return 0.0f;
+    return (f->outer - sqrtf(d2)) / (f->outer - f->inner);
+}
 
 // ---------------------------------------------------------------- moving textures (6.41)
 // An M2 texture transform (UV translation / rotation / scale tracks) baked to one looping table per transform:
@@ -460,11 +504,14 @@ typedef struct {
 // Optional sparse lighting trailer. Legacy readers still see the same
 // 16-byte header and 32-byte placement records. pad[0] is the tag,
 // pad[1] the number of entries, pad[2] the byte offset of the trailer.
-#define W3D_PL_LIGHT_TAG 0x31544c50u
+// A building's furniture in a room does not take the zone's light: its own colour (MODD) stands in for the sun and the building's
+// (MOHD) for the ambient. Revision 25 keeps both ("PLT2"; "PLT1" was one flat colour and is no longer read).
+#define W3D_PL_LIGHT_TAG 0x32544c50u
 typedef struct {
     uint32_t placementIndex;
-    uint8_t rgba[4];
-} W3dPlacementLight;
+    uint8_t rgba[4];              // the light from the sun's side (alpha: as authored, unused)
+    uint8_t ambient[4];           // the light all around (alpha 0)
+} W3dPlacementLight;              // 12 bytes
 
 static inline const W3dPlacementLight* w3d_placement_lights(const uint8_t* blob, uint32_t size, uint32_t* count) {
     if (count) *count = 0;
@@ -492,8 +539,8 @@ typedef struct {
     uint32_t collTriCount;
     float    radius;              // around the object's origin, every part and triangle inside
     float    bmin[3], bmax[3];    // of the collision triangles (object space)
-    uint32_t pad[1];
-    // W3dPlacement[partCount]; float[collTriCount * 9]
+    uint32_t lightCount;          // parts lit as furniture in a room (revision 25; 0 before)
+    // W3dPlacement[partCount]; float[collTriCount * 9]; W3dPlacementLight[lightCount] (ascending part index)
 } W3dObjWmoHeader;                // 40 bytes
 // 6.59c: what the client can use - the converter writes nothing bigger (a whole city or dungeon as an object: its collision grid
 // is a tile's, 533 yd, and thousands of parts would stall the frame)
@@ -503,8 +550,17 @@ typedef struct {
 static inline int w3d_objwmo_valid(const uint8_t* b, uint32_t size) {
     if (!b || size < sizeof(W3dObjWmoHeader)) return 0;
     const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b;
-    return h->partCount <= W3D_OBJWMO_MAX_PARTS && h->collTriCount <= W3D_OBJWMO_MAX_COLL &&
-           sizeof(W3dObjWmoHeader) + (uint64_t)h->partCount * sizeof(W3dPlacement) + (uint64_t)h->collTriCount * 36u <= size;
+    if (h->partCount > W3D_OBJWMO_MAX_PARTS || h->collTriCount > W3D_OBJWMO_MAX_COLL || h->lightCount > h->partCount) return 0;
+    const uint64_t offLights = sizeof(W3dObjWmoHeader) + (uint64_t)h->partCount * sizeof(W3dPlacement) + (uint64_t)h->collTriCount * 36u;
+    if (offLights + (uint64_t)h->lightCount * sizeof(W3dPlacementLight) > size) return 0;
+    const W3dPlacementLight* l = (const W3dPlacementLight*)(b + offLights);
+    for (uint32_t i = 0; i < h->lightCount; ++i)
+        if (l[i].placementIndex >= h->partCount || (i && l[i-1].placementIndex >= l[i].placementIndex)) return 0;
+    return 1;
+}
+static inline const W3dPlacementLight* w3d_objwmo_lights(const uint8_t* b) {   // (a valid entry)
+    const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b;
+    return (const W3dPlacementLight*)(b + sizeof(*h) + (size_t)h->partCount * sizeof(W3dPlacement) + (size_t)h->collTriCount * 36u);
 }
 
 // ---------------------------------------------------------------- water

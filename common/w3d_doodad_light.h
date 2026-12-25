@@ -1,18 +1,15 @@
 #pragma once
 #include <stdint.h>
 
-// Authored RGB replaces the outdoor light for eligible placements. Alpha
-// belongs to the material/animation/fade, never to MODD.
-static inline uint32_t w3d_doodad_tint(uint32_t rgba, const uint8_t* light, bool unlit) {
-    if (!light || unlit) return rgba;
-    uint32_t result=rgba & 0xff000000u;
-    for (int k=0;k<3;++k)
-        result |= ((((rgba>>(8*k))&255u)*light[k]+127u)/255u)<<(8*k);
-    return result;
+#include "w3d_sun.h"
+
+// The light on one vertex of a building's furniture in a room, as the original: ambient (the building's MOHD colour) + the
+// doodad's own colour (MODD, in place of the sun's) * max(0, N.L), each channel no brighter than white. n is the unit normal in
+// world space. The renderer does the same in the shader for furniture drawn on its own; static batches keep the result.
+static inline void w3d_doodad_light(const uint8_t ambient[4], const uint8_t diffuse[4], const float n[3], uint8_t out[3]) {
+    const float d = w3d_sun_amount(n[0], n[1], n[2]);
+    for (int k = 0; k < 3; ++k) {
+        const float v = (float)ambient[k] + (float)diffuse[k] * d + 0.5f;
+        out[k] = (uint8_t)(v > 255.0f ? 255.0f : v);
+    }
 }
-static inline bool w3d_doodad_indoor(bool bakedInterior, bool colored, bool authored) {
-    return bakedInterior || (!colored && authored);
-}
-// A part with the model's own unlit flag stays fullbright only if it is a glow (alpha-blended or additive: flames, runes,
-// ghostly wisps). An opaque or cut-out unlit part (a sign's skulls) takes the room's authored tint like the rest of the model.
-static inline bool w3d_doodad_fullbright(bool unlitFlag, bool glowBlend) { return unlitFlag && glowBlend; }

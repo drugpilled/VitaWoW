@@ -8,6 +8,7 @@
 //    camera's group, the character's group and every outdoor group of the building - through portals inside the view;
 //  * otherwise nothing is culled (the caller keeps its old rule).
 #pragma once
+#include <math.h>
 #include <stdint.h>
 
 #include <vector>
@@ -40,7 +41,14 @@ struct Node {
 
 // v turned by the placement's rotation (Rz * Ry * Rx) / by the inverse.
 void rotate(const float rot[3], const float v[3], float out[3]);
-void unrotate(const float rot[3], const float v[3], float out[3]);
+inline void unrotate(const float r[3], const float v[3], float o[3]) {
+    const float cx = cosf(r[0]), sx = sinf(r[0]), cy = cosf(r[1]), sy = sinf(r[1]), cz = cosf(r[2]), sz = sinf(r[2]);
+    const float x1 = cz * v[0] + sz * v[1], y1 = -sz * v[0] + cz * v[1];   // Rz^-1
+    const float x2 = cy * x1 - sy * v[2], z2 = sy * x1 + cy * v[2];        // Ry^-1
+    o[0] = x2;
+    o[1] = cx * y1 + sx * z2;                                               // Rx^-1
+    o[2] = -sx * y1 + cx * z2;
+}
 
 // Is the point inside the group's box (a margin around it)?
 bool inside(const Node& n, const float p[3], float margin);

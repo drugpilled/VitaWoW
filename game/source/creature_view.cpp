@@ -1104,6 +1104,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             ci.mountedPair = true;
             mi.disp = u.mount;
             mi.guid = 0;
+            mi.riderGuid = c.guid;
             mi.seq = ma.seq;
             mi.timeMs = u.mountAnim.timeMs();
             mi.loop = ma.loop;

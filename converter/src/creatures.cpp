@@ -474,9 +474,10 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             // collision, in an OWMO entry; no CDSP (the creature path cannot draw a WMO)
             std::vector<W3dPlacement> parts;
             std::vector<float> coll;
+            std::vector<W3dPlacementLight> lights;
             auto doodad = [&](const std::string& m2) { return addModelFromGame(pack, data, m2, o, st); };
             bool tooBig = false;
-            if (o.noWmo || !wmoObjectParts(pack, data, mdx, o, st, doodad, parts, coll, &tooBig)) {
+            if (o.noWmo || !wmoObjectParts(pack, data, mdx, o, st, doodad, parts, coll, lights, &tooBig)) {
                 ++st.objWmoFailed;
                 if (tooBig) ++st.objWmoTooBig;
                 if (o.verbose)
@@ -487,6 +488,7 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             W3dObjWmoHeader h{};
             h.partCount = (uint32_t)parts.size();
             h.collTriCount = (uint32_t)(coll.size() / 9);
+            h.lightCount = (uint32_t)lights.size();
             float r2 = 0;
             for (int k = 0; k < 3; ++k) { h.bmin[k] = 1e9f; h.bmax[k] = -1e9f; }
             for (size_t i = 0; i + 2 < coll.size(); i += 3) {
@@ -502,6 +504,7 @@ static void convertTransports(const Options& o, const DataDir& data, PackWriter&
             b.put(h);
             for (const W3dPlacement& p : parts) b.put(p);
             for (float f : coll) b.put(f);
+            for (const W3dPlacementLight& l : lights) b.put(l);
             if (!pack.add(W3D_ENTRY_OBJWMO, 0x80000000u | gdi.u32(r, 0), std::move(b.data))) continue;
             ++st.objWmoDisplays;
             st.objWmoParts += parts.size();

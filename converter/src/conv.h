@@ -282,6 +282,7 @@ struct ModelSource {               // engine-neutral mesh before packing
     struct Sub { uint32_t texId; uint8_t blend, flags; std::vector<uint32_t> idx; uint16_t tag = 0, uvAnim = 0xFFFF; };   // tag: stage 5.35; uvAnim: 6.41, an index into uvTracks - both kept apart in the merge
     struct UvTrack { uint32_t periodMs = 0; std::vector<W3dUvKey> keys; };   // 6.41: one baked texture transform (see w3d_format.h)
     std::vector<UvTrack> uvTracks;
+    std::vector<W3dRoomFog> roomFogs;   // the fogs of an indoor WMO group, model space
     std::vector<W3dPortal> portals;   // 6.42: the portals of a WMO group (w3d_format.h), written behind the UV table
     bool hasVertexColors = false;
     std::vector<V> verts;
@@ -353,6 +354,7 @@ struct ConvStats {
     size_t doodadsPosed = 0;   // 6.45: doodads standing in their Stand pose (not the bind pose)
     size_t doodadsFlying = 0;  // #23: doodads whose parts fly about (birds circling), animated instead of posed
     size_t wmoGroupsCut = 0, wmoChunks = 0;   // 6.48: big outside groups cut into pieces / pieces written
+    size_t wmoFogGroups = 0;   // indoor groups with a fog of their own
     size_t wmoPortals = 0, wmoPortalGroups = 0;   // 6.42: portals written (each counted in both groups) / groups that hold any
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;
     size_t wmoPlacements = 0, wmoPlacedGroups = 0, wmoDoodads = 0, duplicatesSkipped = 0;
@@ -371,6 +373,7 @@ struct ConvStats {
     size_t npcEquipGeosets = 0;   // humanoid NPC displays whose equipment changes geometry   // building CMDL blobs (parse, simplify, bake), textures excluded
     size_t itemDisplays = 0, itemLayers = 0, itemLayerBytes = 0, itemLayersMissing = 0, itemModels = 0, itemModelsFailed = 0,
            itemModelTris = 0, itemHelms = 0, itemCapes = 0;
+    size_t wmoBatchesRoom = 0, wmoBatchesDoor = 0, wmoBatchesOutdoor = 0, wmoBatchesGlow = 0;   // which light the WMO batches take (wmo_light.hpp)
     size_t wmoBatchesUntextured = 0;   // WMO batches whose material texture did not resolve (drawn flat)
     size_t transportDisplays = 0, transportDisplaysFailed = 0, transportDecks = 0, transportDecksFromMesh = 0, staticDecks = 0;   // stage 5.21
     size_t objWmoDisplays = 0, objWmoFailed = 0, objWmoParts = 0, objWmoCollTris = 0;   // 6.59: game objects whose model is a WMO
@@ -437,7 +440,7 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
 // for an object (W3D_OBJWMO_MAX_*: a whole city or dungeon) - such a one is refused before its groups go into the pack.
 bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& path, const Options& o, ConvStats& st,
                     const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& parts,
-                    std::vector<float>& coll, bool* tooBig = nullptr);
+                    std::vector<float>& coll, std::vector<W3dPlacementLight>& lights, bool* tooBig = nullptr);
 // A WDBC table (DBFilesClient\\<name>), fields read as u32 / f32 / string offsets.
 struct DbcTable {
     uint32_t records = 0, fields = 0, recSize = 0, strSize = 0;

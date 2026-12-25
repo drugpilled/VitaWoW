@@ -2189,6 +2189,7 @@ public:
     uint8_t selectAmmo(uint32_t entry); // inventory error code; zero on success
     bool needsAmmo(const Entity& a) const;
     const ItemTemplate* loadedAmmo(const Entity& a) const;
+    float companionAmmoDps(const Entity& a) const;   // parity audit I2: a companion's ammo damage a second (selected, else best carried; never consumed)
     float takeAmmo(Entity& a);   // one round used: its damage a second (0 = none)
     float shotAmmoDps_ = 0;   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
     bool isAutoRepeat(const SpellInfo& s) const;
@@ -2798,6 +2799,7 @@ public:
     bool factionFriendly(uint32_t a, uint32_t b) const;
     bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
     bool isFriendOf(const Entity& caster, const Entity& o) const;
+    bool isFriendlyTo(const Entity& caster, const Entity& o) const;   // Unit::IsFriendlyTo (GetReactionTo >= REP_FRIENDLY)
     bool isNotHostileTo(const Entity& src, const Entity& o) const;     // remainders 12 (N8): !Unit::IsHostileTo
     bool friendlySearchCandidate(const Entity& src, const Entity& o) const;   // IsFriendlyTo, player/companions included
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
@@ -2937,6 +2939,7 @@ private:
     // and script casts stay controlled.
     int drAuraTriggerDepth_ = 0;
     bool curDrTriggeredByAura_ = false;
+    bool curReflected_ = false;   // parity audit F9: this share reflected onto the caster (isReflected: no friendly exemption)
     // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
     // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
     int castDepth_ = 0;

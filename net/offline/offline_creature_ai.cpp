@@ -98,6 +98,29 @@ bool World::isFriendOf(const Entity& caster0, const Entity& o) const {
     return !canAttack(caster, o) && factionFriendly(caster.faction, o.faction);
 }
 
+// Unit::IsFriendlyTo: GetReactionTo >= REP_FRIENDLY (vMaNGOS WorldObject::GetReactionTo). Self and
+// the charmer/owner's side are friendly, a duel opponent is hostile, the group is friendly; a
+// reputation faction is friendly to a player caster unless at war, while a creature caster reads
+// the player's standing (friendly only at Friendly or better, at-war capped at neutral); otherwise
+// the faction templates decide, either direction (GetFactionReactionTo). Neutral is not friendly:
+// a neutral creature's stun diminishes, and so does one on a neutral target.
+bool World::isFriendlyTo(const Entity& caster, const Entity& o) const {
+    if (caster.guid == o.guid) return true;
+    const Entity& a = sideOf(caster);
+    const Entity& b = sideOf(o);
+    if (&a == &b || a.guid == b.guid) return true;
+    if (duelActive_ && duelPair(caster, o)) return false;
+    const bool partyA = a.self || a.bot, partyB = b.self || b.bot;
+    if (partyA && partyB) return turned(a) == turned(b);   // the group (a mind-controlled companion is not)
+    if (partyA && b.objType == 3) {
+        if (repReaction(b) >= 0) return !repAtWar(b);      // a reputation faction, not at war: friendly
+    } else if (partyB && a.objType == 3) {
+        const int r = repReaction(a);
+        if (r >= 0) return r >= 4;                         // REP_FRIENDLY
+    }
+    return factionFriendly(a.faction, b.faction) || factionFriendly(b.faction, a.faction);
+}
+
 // remainders 12 (N8): the friendly searches' two upstream predicates. FindFriendlyUnitMissingBuff
 // and FindFriendlyUnitCC only require !IsHostileTo, so a neutral ally (and a neutral-to-the-caster
 // player) counts; SelectRandomFriendlyTarget / FindLowestHpFriendlyUnit require IsFriendlyTo.
@@ -2494,15 +2517,26 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // timers keep counting (and repeat timers rearm) through stun/fear/evade/script-move/flee;
             // a cast action still fails in castSpell while CC'd, as upstream CheckCast does. They froze.
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+            // parity audit N3 (remainders 13): Creature::Update's leash_range and CallForHelp timers
+            // run before the AI whatever holds the creature - only the threat-area extension is held
+            // (UNIT_STATE_NO_FREE_MOVE, leashExtMs above). A stunned/feared creature past its
+            // leash_range evades and still calls for help; both used to pause until the CC ended.
+            if (e.used && e.alive()) leashAndCallChecks();
             return;
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
             if (b.inCombat) b.leashExtMs = nowMs;
-            if (st->rooted) { e.moving = false; e.aiNoMelee = true; aiUpdateEvents(e, b, diff, e.victim != 0, nowMs); return; }   // parity audit N7: root beats fear movement; N8: timers run
+            if (st->rooted) {   // parity audit N7: root beats fear movement; N8: timers run; N3: leash/call run
+                e.moving = false; e.aiNoMelee = true;
+                aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+                if (e.used && e.alive()) leashAndCallChecks();
+                return;
+            }
             heldMovement(e, *st, nowMs);
             e.aiNoMelee = true;
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8
+            if (e.used && e.alive()) leashAndCallChecks();      // parity audit N3 (remainders 13)
             return;
         }
         e.heldMove = 0;
@@ -2536,6 +2570,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         e.aiNoMelee = true;
         aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through a script move
         if (!e.used || !e.alive()) return;
+        if (leashAndCallChecks()) return;   // parity audit N3 (remainders 13): leash_range/CallForHelp run through a script move too
         if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
         else e.moving = false;
         return;

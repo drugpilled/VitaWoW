@@ -4944,6 +4944,23 @@ static int parityAuditTestsD1(const WorldData& data) {
             n.sT[5] = h.now + 100;
             safe(1500);
             CHECK(n.sT[5] > h.now + 290000, "Sapphiron berserk rearms for 5 min, not never (%u ms)", n.sT[5] - h.now);
+            // D3: the air phase lands him again (boss_sapphiron EVENT_LAND/EVENT_LANDED): the breath is a
+            // 7 s cast after its dummy, not instant damage, and he comes down at the lift point's ground
+            // height - he has no spawn in the pack to return to, so he used to stay hovering 15 yd up
+            for (int i = 0; i < 4; ++i) n.sT[i] = h.now + 600000;
+            n.sT[5] = h.now + 600000;
+            n.sT[4] = h.now + 100;
+            safe(1000);
+            CHECK(n.sapAir == 1 && sp->z > 150.0f, "Sapphiron lifts off over the room (z %.1f)", sp->z);
+            n.sapBolts = 5; n.sT[6] = h.now + 100;
+            safe(1000);
+            CHECK(n.sapAir == 2, "the fifth bolt's dummy starts the Frost Breath cast");
+            safe(3000);
+            CHECK(n.sapAir == 2 && sp->z > 150.0f, "mid-cast he is still up: the breath has not landed yet");
+            safe(6000);
+            CHECK(n.sapAir == 3 && sp->z < 140.0f, "the breath lands and he comes down to the floor (z %.1f)", sp->z);
+            safe(5000);
+            CHECK(n.sapAir == 0 && n.sT[4] > h.now + 40000, "landed: ground phase again, next liftoff 50-70 s out");
         } else CHECK(false, "Sapphiron rises at his bones");
     } else CHECK(false, "into Naxxramas");
     // D1: Herod's Trainees flee under 15 % health in a fight, once (mob_scarlet_trainee DoFlee)

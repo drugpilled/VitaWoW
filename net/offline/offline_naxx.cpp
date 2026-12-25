@@ -804,12 +804,15 @@ void World::tickNaxx2(uint32_t nowMs) {
             }
             if (due(n.sT[2], 7000, 10000)) aiTryCast(*sp, sp, 15847, 0, 100, nowMs);
             if (Entity* v = entity(sp->victim); v && due(n.sT[3], 5000, 10000)) aiTryCast(*sp, v, 19983, 0, 100, nowMs);
-            if (nowMs >= n.sT[4] && pctOf(*sp) > 10.0f) {   // up: over the room
-                aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2] + 15.0f, sp->o);
-                sb.combatMovement = false; sb.meleeAttack = false;
-                n.sapAir = 1; n.sapBolts = 0; n.iceBlocked.clear();
-                n.sT[6] = nowMs + 6000;
-                if (Entity* wb = summonCreature(NPC_WING_BUFFET, sp->x, sp->y, sp->z, 0, 0, nowMs)) { n.wingBuffet = wb->guid; wb->unitFlags |= FLAG_NOT_SELECTABLE; aiTryCast(*wb, wb, 29327, 0x2u, 100, nowMs); }
+            if (n.sT[4] && nowMs >= n.sT[4]) {   // EVENT_MOVE_TO_FLY: he does not lift below 10 %, and the event is spent either way
+                n.sT[4] = 0;
+                if (pctOf(*sp) > 10.0f) {   // up: over the room
+                    aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2] + 15.0f, sp->o);
+                    sb.combatMovement = false; sb.meleeAttack = false;
+                    n.sapAir = 1; n.sapBolts = 0; n.iceBlocked.clear();
+                    n.sT[6] = nowMs + 6000;
+                    if (Entity* wb = summonCreature(NPC_WING_BUFFET, sp->x, sp->y, sp->z, 0, 0, nowMs)) { n.wingBuffet = wb->guid; wb->unitFlags |= FLAG_NOT_SELECTABLE; aiTryCast(*wb, wb, 29327, 0x2u, 100, nowMs); }
+                }
             }
         } else if (n.sapAir == 1 && nowMs >= n.sT[6]) {
             if (n.sapBolts < 5) {   // Ice Bolt: someone in a block of ice (safe from the breath)
@@ -817,18 +820,18 @@ void World::tickNaxx2(uint32_t nowMs) {
                 for (Entity* m : group) if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) c.push_back(m);
                 if (!c.empty()) { Entity* t = c[rng_.below((uint32_t)c.size())]; aiTryCast(*sp, t, 28522, 0x2u, 100, nowMs); n.iceBlocked.push_back(t->guid); }
                 ++n.sapBolts;
-                n.sT[6] = nowMs + (n.sapBolts < 5 ? 3500 : 2000);
-            } else {   // Frost Breath: all but those in ice
+                n.sT[6] = nowMs + (n.sapBolts < 5 ? 3500 : 1500);   // RescheduleIcebolt: the breath dummy 1.5 s after the fifth bolt
+            } else {   // Frost Breath dummy (30101); the breath itself is a 7 s cast starting 0.5 s later (28524)
                 if (Entity* wb = entity(n.wingBuffet)) wb->despawnMs = nowMs + 1;
                 aiTryCast(*sp, sp, 30101, 0x2u, 100, nowMs);
-                for (Entity* m : group)
-                    if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) applyDamage(*sp, *m, 100000, 28524, 4, nowMs);
-                n.sapAir = 2; n.sT[6] = nowMs + 7000 + 4000;
+                n.sapAir = 2; n.sT[6] = nowMs + 500 + 7000;
             }
-        } else if (n.sapAir == 2 && nowMs >= n.sT[6]) {   // landed
-            const Spawn* home = nullptr;
-            for (const Spawn& s2 : data_->spawns) if (s2.entry == NPC_SAPPHIRON && s2.map == kMapNaxx) home = &s2;
-            if (home) aqMove(*sp, home->x, home->y, home->z, home->o);
+        } else if (n.sapAir == 2 && nowMs >= n.sT[6]) {   // the breath lands: all but those in ice, then EVENT_LAND / EVENT_LANDED 4 s on
+            for (Entity* m : group)
+                if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) applyDamage(*sp, *m, 100000, 28524, 4, nowMs);
+            aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2], sp->o);   // down where he hovered, at the lift point's ground height
+            n.sapAir = 3; n.sT[6] = nowMs + 4000;
+        } else if (n.sapAir == 3 && nowMs >= n.sT[6]) {   // EVENT_LANDED: the ground timers start over
             sb.combatMovement = true; sb.meleeAttack = true;
             aqResetThreat(*sp);
             n.sapAir = 0; n.iceBlocked.clear();

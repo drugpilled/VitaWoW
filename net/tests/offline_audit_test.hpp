@@ -175,6 +175,57 @@ static int parityAuditTestsA(const WorldData& data) {
                 CHECK(dw > hs + 5.0f, "dual wielding misses 19 %% more (x 0.4 against a level 4 kobold), not with Heroic Strike queued (%.1f %% vs %.1f %%)", dw, hs);
                 pr.equipment = keep;
             }
+            // F1 remainder: the mechanic resistance roll of melee spells (RollMeleeOutcomeAgainst,
+            // after miss) and of an effect whose mechanic differs from its spell's
+            // (Unit::IsEffectResist). (Hamstring's own spell mechanic is 0 in the pack - only its
+            // effect carries the snare - so find a weapon strike whose spell mechanic is set.)
+            const SpellInfo* ham = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                if (!ham && si.dmgClass == 2 && si.mechanic) ham = &si;
+            CHECK(ham != nullptr, "a melee spell with a spell mechanic in the pack (%u, mechanic %u)",
+                  ham ? ham->id : 0u, ham ? ham->mechanic : 0u);
+            if (ham && ham->mechanic) {
+                m->level = p->level;
+                UnitSpellState& ms = w.spellState(*m);
+                const int keepAuras = ms.auraCount;
+                auto grantResist = [&](int32_t mech, int32_t amount) {
+                    ms.auraCount = keepAuras;
+                    EAura& a = ms.auras[ms.auraCount++];
+                    a = EAura{}; a.spell = 990200; a.caster = m->guid; a.effMask = 1;
+                    a.type[0] = 117; a.amount[0] = amount; a.misc[0] = mech;   // MOD_MECHANIC_RESISTANCE
+                };
+                grantResist((int32_t)ham->mechanic, 100);
+                int res[9] = {};
+                for (int i = 0; i < 4000; ++i) ++res[w.rollMelee(*p, *m, ham, nullptr)];
+                CHECK(res[World::MeleeResist] > 3000 && !res[World::MeleeNormal] && !res[World::MeleeCrit] &&
+                      !res[World::MeleeDodge] && !res[World::MeleeParry],
+                      "100%% resistance to its mechanic: the melee spell is resisted whole after the miss roll (%d resist, %d miss)",
+                      res[World::MeleeResist], res[World::MeleeMiss]);
+                grantResist((int32_t)ham->mechanic + 1, 100);   // resistance to some other mechanic
+                int other = 0;
+                for (int i = 0; i < 4000; ++i) other += w.rollMelee(*p, *m, ham, nullptr) == World::MeleeResist;
+                CHECK(!other, "resistance to another mechanic never resists it (%d)", other);
+                // per-effect: a spell whose effect mechanic differs from the spell's rolls its own
+                const SpellInfo* eff = nullptr; int effK = -1;
+                for (const SpellInfo& si : data.spellInfos) {
+                    if (eff || si.dmgClass != 1 || (si.attributes & 0x40u)) continue;
+                    for (int k = 0; k < 3; ++k)
+                        if (si.effect[k] == 6 && si.effMechanic[k] && si.effMechanic[k] != si.mechanic &&
+                            (si.targetA[k] == 6 || si.targetA[k] == 25) && si.aura[k] == 12) { eff = &si; effK = k; break; }
+                }
+                CHECK(eff != nullptr, "a stun-aura spell whose effect mechanic differs from its spell mechanic");
+                if (eff) {
+                    grantResist((int32_t)eff->effMechanic[effK], 100);
+                    m->hp = (int32_t)m->maxHp;
+                    for (int i = 0; i < 10; ++i) w.castSpell(*p, eff->id, m->guid, nullptr, h.now, true, 0);
+                    bool stunned = false;
+                    for (int i = 0; i < ms.auraCount; ++i)
+                        for (int k = 0; k < 3; ++k)
+                            if ((ms.auras[i].effMask & (1 << k)) && ms.auras[i].type[k] == 12 && ms.auras[i].spell == eff->id) stunned = true;
+                    CHECK(!stunned, "100%% resistance to the effect's mechanic: the stun effect never lands (spell %u)", eff->id);
+                }
+                ms.auraCount = keepAuras;
+            }
         }
     }
     {   // F2: dual wield - off-hand damage is half (Unit::UpdateDamagePhysical(OFF_ATTACK), total percent 0.5),
@@ -5055,6 +5106,67 @@ static int parityAuditTestsD1(const WorldData& data) {
         safe(29000);
         Entity* ir = find(7228);
         CHECK(ir && ir->victim == p->guid, "Ironaya wakes and aggros the Keystone user");
+        // boss_ironaya: Arcing Smash every 13 s, Knockaway once under 50 % (threat wiped),
+        // War Stomp once under 25 %
+        CHECK(data.spellInfo(8374) && data.spellInfo(10101) && data.spellInfo(11876),
+              "Ironaya's Arcing Smash / Knockaway / War Stomp are in the pack");
+        if (ir) {
+            goTo(ir->x + 2, ir->y, ir->z);
+            ir = find(7228);
+            if (ir) {
+                ir->victim = ir->target = p->guid;
+                p->maxHp = 50000000; p->hp = (int32_t)p->maxHp;
+                // Arcing Smash is a next-swing strike (SPELL_ATTR_ON_NEXT_SWING): the 13 s timer
+                // queues it and her next swing is the smash, cone in front of her
+                bool queued = false;
+                for (int t = 0; t < 160 && !queued; ++t) {
+                    UnitSpellState& pst = w.spellState(*p);
+                    pst.dodge = pst.parry = pst.block = 0;
+                    w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);   // in front of her, in the cone
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    h.run(100);
+                    queued = w.spellState(*ir).nextSwingSpell == 8374;
+                }
+                CHECK(queued, "Ironaya queues Arcing Smash on the 13 s timer");
+                for (int t = 0; t < 40 && p->hp == (int32_t)p->maxHp; ++t) h.run(250);
+                CHECK(p->hp < (int32_t)p->maxHp, "and the queued smash lands with her swing (%d through)",
+                      (int32_t)p->maxHp - p->hp);
+                w.addThreat(*ir, p->guid, 100000);
+                ir->hp = (int32_t)(ir->maxHp * 49 / 100);
+                h.run(1000);
+                CHECK(w.threatOf(*ir, p->guid) == 0, "under 50%% her Knockaway wipes the victim's threat (%d left)",
+                      w.threatOf(*ir, p->guid));
+                // Knockaway turned her on the next threat (a companion from earlier blocks);
+                // pin her back on the player beside her, or she chases the companion off,
+                // evades and heals back over the thresholds (reset re-arms Knockaway, whose
+                // cast then eats the War Stomp attempt's global cooldown)
+                auto pinIronaya = [&] {
+                    ir->threatCount = 0;
+                    w.addThreat(*ir, p->guid, 100000);
+                    ir->victim = ir->target = p->guid;
+                    w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                };
+                pinIronaya();
+                // wait out the Arcing Smash cycle so its global cooldown cannot eat the War Stomp
+                // attempt (her once-only flag is spent either way, upstream): queue seen, then 2 s
+                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); h.run(100); }
+                for (int t = 0; t < 20; ++t) { pinIronaya(); h.run(100); }
+                pinIronaya();
+                ir->hp = (int32_t)(ir->maxHp * 24 / 100);
+                bool stomped = false;
+                for (int t = 0; t < 8 && !stomped; ++t) {
+                    pinIronaya();
+                    if (ir->hp * 100 >= (int32_t)ir->maxHp * 25) ir->hp = (int32_t)(ir->maxHp * 24 / 100);
+                    h.run(250);
+                    UnitSpellState& ps = w.spellState(*p);
+                    for (int i = 0; i < ps.auraCount && !stomped; ++i)
+                        for (int k = 0; k < 3; ++k)
+                            if ((ps.auras[i].effMask & (1 << k)) && ps.auras[i].type[k] == 12 && ps.auras[i].spell == 11876) stomped = true;
+                }
+                CHECK(stomped, "under 25%% her War Stomp stuns");
+            }
+        }
     } else CHECK(false, "into Uldaman");
     // D2: the Disciple of Naralex does not regenerate while protected (DATA_DISCIPLE_REGEN 0),
     // and does again afterwards (instance_wailing_caverns)

@@ -2018,8 +2018,10 @@ public:
         float tpX = 0, tpY = 0, tpZ = 0;
         // Uldaman
         uint32_t ulIronayaAt = 0, ulArchAt = 0, ulMinionAt = 0, ulTremorAt = 0, ulScanAt = 0, ulMinionSpellAt = 0;
-        uint64_t ulKeeper = 0, ulArch = 0;
+        uint64_t ulKeeper = 0, ulArch = 0, ulIronaya = 0;
+        uint32_t ulIronayaArcingAt = 0;
         bool ulArchOn = false, ulGuardians = false, ulWarders = false;
+        bool ulIronayaKnock = false, ulIronayaStomp = false;
         std::unordered_set<uint64_t> ulAwake;
         std::vector<std::pair<uint64_t, uint32_t>> ulWaking;
         // the Sunken Temple
@@ -2897,7 +2899,7 @@ private:
     void grantSkillsOf(uint32_t spell);
     void combatSkillGain(Entity& player, const Entity& foe, bool defence);
     enum MeleeOutcome : uint8_t { MeleeMiss, MeleeDodge, MeleeParry, MeleeGlancing, MeleeBlock, MeleeCrit, MeleeCrushing,
-                                  MeleeNormal };
+                                  MeleeNormal, MeleeResist };   // resist last: tests index counts by outcome
     MeleeOutcome rollMelee(const Entity& a, const Entity& b, const SpellInfo* s, float* glanceMult);
     // a melee hit from start to end: the roll, damage (crit / glancing / block / crushing), skill gains, procs
     MeleeOutcome meleeHit(Entity& a, Entity& b, int32_t damage, const SpellInfo* s, uint8_t school, uint32_t nowMs);
@@ -3116,6 +3118,7 @@ private:
     // EFFECT_IMMUNITY (37), STATE_IMMUNITY (38), DISPEL_IMMUNITY (41) - Divine Shield, Ice Block, Blessing of Protection, Cat Form ...
     bool unitSchoolImmune(const Entity& dst, uint32_t schoolMask) const;
     float auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask = -1) const;   // the amounts of an aura type (misc & mask, or all)
+    float mechanicResistOf(const Entity& e, uint32_t mechanic) const;   // MOD_MECHANIC_RESISTANCE (117) for one mechanic, %
     bool hasAuraOfType(const Entity& e, uint16_t type) const { return auraTypeSum(e, type) != 0 || hasAuraTypeRaw(e, type); }
     bool hasAuraTypeRaw(const Entity& e, uint16_t type) const;
     void dropAggroOn(Entity& target);   // SPELL_EFFECT_SANCTUARY / Feign Death: whatever fights it lets go (HostileRefManager::deleteReferences)

@@ -369,6 +369,43 @@ void World::tickUldaman(uint32_t nowMs) {
             if (player_ && player_->alive()) { ekHostileTo(*i, *player_); aiSay(*i, 3261, -1, nullptr); }   // SAY_AGGRO
         }
     }
+    // Ironaya in the fight (boss_ironaya): Arcing Smash (8374) on herself at once, then every
+    // 13 s (her Arcing_Timer is never seeded in Reset, so the first tick casts); Knockaway
+    // (10101) once under 50 %, wiping that victim's threat and turning to the next on the list;
+    // War Stomp (11876) once under 25 %. Reset (evade) re-arms the two once-only casts.
+    if (Entity* ir = ek_.ulIronaya ? entity(ek_.ulIronaya) : nearestOfEntry(NPC_IRONAYA, -235.7f, 309.6f, 80.0f)) {
+        if (ek_.ulIronaya != ir->guid) {
+            ek_.ulIronaya = ir->guid;
+            ek_.ulIronayaArcingAt = 0; ek_.ulIronayaKnock = ek_.ulIronayaStomp = false;
+        }
+        if (ir->alive() && ir->victim && !ek_.ulIronayaAt) {
+            const int hpPct = (int)((int64_t)ir->hp * 100 / std::max<uint32_t>(1, ir->maxHp));
+            if (!ek_.ulIronayaKnock && hpPct < 50) {
+                ek_.ulIronayaKnock = true;
+                if (Entity* v = entity(ir->victim)) {
+                    castSpell(*ir, 10101, v->guid, nullptr, nowMs, true, 0);   // SPELL_KNOCKAWAY
+                    for (int i = 0; i < ir->threatCount; ++i)
+                        if (ir->threat[i].who == v->guid) ir->threat[i].value = ir->threat[i].temp = 0;   // modifyThreatPercent(-100)
+                    Entity* next = nullptr; int32_t best = 0;
+                    for (int i = 0; i < ir->threatCount; ++i) {
+                        if (ir->threat[i].who == v->guid || ir->threat[i].value <= best) continue;
+                        if (Entity* o = entity(ir->threat[i].who); o && o->alive()) { next = o; best = ir->threat[i].value; }
+                    }
+                    if (next) { ir->victim = ir->target = next->guid; }
+                }
+            }
+            if (nowMs >= ek_.ulIronayaArcingAt) {
+                aiTryCast(*ir, ir, 8374, 0, 100, nowMs);   // SPELL_ARCINGSMASH, DoCastSpellIfCan on herself
+                ek_.ulIronayaArcingAt = nowMs + 13000;
+            }
+            if (!ek_.ulIronayaStomp && hpPct < 25) {
+                ek_.ulIronayaStomp = true;
+                aiTryCast(*ir, ir, 11876, 0, 100, nowMs);   // SPELL_WSTOMP
+            }
+        } else if (ir->alive() && !ir->victim && !brain(*ir, nowMs).inCombat) {
+            ek_.ulIronayaKnock = ek_.ulIronayaStomp = false;   // Reset
+        }
+    }
     // Archaedas and his minions
     if (!ek_.ulArchOn) return;
     Entity* a = entity(ek_.ulArch);

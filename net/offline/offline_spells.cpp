@@ -1103,6 +1103,19 @@ float World::auraTypeSum(const Entity& e, uint16_t type, int32_t miscMask) const
                 sum += (float)st->auras[i].amount[k] * (float)std::max<uint8_t>(1, st->auras[i].stacks);
     return sum;
 }
+// GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_MECHANIC_RESISTANCE, mechanic): the misc is the
+// mechanic itself, not a mask, so auraTypeSum's mask test cannot read it
+float World::mechanicResistOf(const Entity& e, uint32_t mechanic) const {
+    const UnitSpellState* st = spellStateIf(e);
+    if (!st || !mechanic) return 0;
+    float sum = 0;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 117 &&
+                st->auras[i].misc[k] == (int32_t)mechanic)
+                sum += (float)st->auras[i].amount[k] * (float)std::max<uint8_t>(1, st->auras[i].stacks);
+    return sum;
+}
 bool World::hasAuraTypeRaw(const Entity& e, uint16_t type) const {
     const UnitSpellState* st = spellStateIf(e);
     if (!st) return false;
@@ -2099,6 +2112,15 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             // the victim, even when the share reflects onto the caster)
             const int8_t state = t == &caster ? 1 : resolveTarget(*t);
             if (state < 0) continue;
+            // Unit::IsEffectResist (Spell::DoSpellHitOnUnit): an effect whose own mechanic differs
+            // from the spell's rolls MOD_MECHANIC_RESISTANCE for that mechanic on its own - the
+            // spell-level roll (magic hit / melee outcome) only ever read the spell's mechanic.
+            // A resisted effect simply does not land; the spell's other effects still do.
+            if (s.effMechanic[k] && s.effMechanic[k] != s.mechanic) {
+                Entity* resistT = state == 2 ? &caster : t;
+                const float resist = mechanicResistOf(*resistT, s.effMechanic[k]);
+                if (resist > 0 && frand(rng_) * 100.0f < resist) continue;
+            }
             bool tCrit = crit && t == target;
             if (t != target && canCritSpell) {
                 auto tc = targetCrit.find(t->guid);

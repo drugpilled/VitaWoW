@@ -1165,6 +1165,61 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+
+    {   // procEvent pre-gates (Unit::HandleTriggers / IsAreaOfEffectSpell / TriggerProccedSpell): Deadly
+        // Swiftness only below 20 % victim health, Talisman of Ascendance not on area spells whose area
+        // target sits in targetB, and a killing blow does not waste a charged proc
+        printf("\n== Proc pre-gates: Deadly Swiftness / Talisman / Intimidation ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_procgates.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Proccer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_procgates.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& ct : data.creatures) if (!entry && ct.minLevel >= 50 && ct.minLevel <= 60 && ct.creatureType == 7 && data.hostile(ct.faction, p->faction)) entry = ct.entry;
+        Entity* mob = entry ? w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 900000, h.now) : nullptr;
+        CHECK(mob != nullptr, "a mob for the proc pre-gates");
+        if (mob) {
+            mob->reactState = 0; mob->victim = 0; mob->maxHp = mob->hp = 1000000;
+            auto give = [&](uint32_t id) { if (const SpellInfo* si = data.spellInfo(id)) for (int k = 0; k < 3; ++k) if (si->effect[k] == 6) w.applyEffectForTest(*p, *si, k, p, h.now); };
+            if (data.spellInfo(31255) && data.spellInfo(22588)) {   // Deadly Swiftness -> 22588, victim below 20 % only
+                give(31255);
+                for (int i = 0; i < 3; ++i) { w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(20); }
+                CHECK(!w.hasAura(*p, 22588), "Deadly Swiftness does not proc on a full-health victim");
+                mob->hp = (int32_t)mob->maxHp / 5;   // exactly 20 %: still no (the state is strictly below)
+                w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(20);
+                CHECK(!w.hasAura(*p, 22588), "nor at exactly 20 %% victim health");
+                mob->hp = (int32_t)mob->maxHp / 10;
+                w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(20);
+                CHECK(w.hasAura(*p, 22588), "and procs at once below 20 %% (the gated hits spent no cooldown)");
+                w.removeSpellAura(*p, 31255, 0); w.removeSpellAura(*p, 22588, 0);
+                mob->hp = (int32_t)mob->maxHp;
+            }
+            if (data.spellInfo(28200) && data.spellInfo(28204) && data.spellInfo(122) && data.spellInfo(116)) {
+                give(28200);   // Talisman of Ascendance -> 28204, not on area spells
+                w.procEventForTest(*p, mob, 0x10000, 0x80001, data.spellInfo(122), 1, h.now); h.run(20);   // Frost Nova: area in targetB
+                CHECK(!w.hasAura(*p, 28204), "Talisman of Ascendance does not proc on Frost Nova (area target in targetB)");
+                w.procEventForTest(*p, mob, 0x10000, 0x80001, data.spellInfo(116), 1, h.now); h.run(20);   // Frostbolt: single target
+                CHECK(w.hasAura(*p, 28204), "and procs on Frostbolt");
+                w.removeSpellAura(*p, 28200, 0); w.removeSpellAura(*p, 28204, 0);
+            }
+            if (data.spellInfo(19577) && data.spellInfo(24394)) {   // Intimidation: one charge, stun on the victim
+                give(19577);
+                mob->level = 1; mob->hp = 0; mob->dead = true;
+                w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(20);
+                CHECK(w.hasAura(*p, 19577) && !w.hasAura(*mob, 24394),
+                      "a killing blow does not waste Intimidation's charge");
+                mob->dead = false; mob->hp = (int32_t)mob->maxHp;
+                w.procEventForTest(*p, mob, 0x4, 0x1, nullptr, 100, h.now); h.run(100);
+                CHECK(w.hasAura(*mob, 24394), "the next living target is stunned");
+                CHECK(!w.hasAura(*p, 19577), "and the charge is spent");
+            }
+            w.despawnSummon(*mob, h.now);
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

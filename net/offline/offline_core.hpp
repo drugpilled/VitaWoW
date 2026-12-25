@@ -2571,6 +2571,7 @@ public:
     bool inFlight() const { return flightActive_; }
     const std::vector<Vec3f>& flightPath() const { return flightPts_; }
     uint32_t flightMountDisplay() const { return flightMount_; }
+    uint32_t flightEndNode() const { return flightEndNode_; }
     void flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const;
     void teleportPlayer(float x, float y, float z, float o);   // same continent: the companions come along, fights end
     bool isCompanion(uint64_t guid) const;

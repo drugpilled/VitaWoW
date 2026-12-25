@@ -327,19 +327,37 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
         pts.push_back({n.x, n.y, n.z});
     }
     if (pts.size() < 2) return ERR_TAXINOSUCHPATH;
-    // the mount: the nearest flight master node's (the path's own end nodes aren't in the client's tables)
+    // The mount and the landing node are the path's own: ActivateTaxiPathTo(pathId) flies nodes
+    // {TaxiPath.from, TaxiPath.to} and GetTaxiMountDisplayId(from, team, allowed_alt_team) - the start
+    // node's mount, the other side's when it has none of ours (a quest flight from the other side's
+    // master). taxi.txt's P lines carry the path id since #231, so the ends are known exactly; an older
+    // taxi.txt without ids (or a start node with no mount either side) keeps the nearest-node guess.
     const bool horde = hordeRace(profiles_[0].race);
     uint32_t display = 0, endNode = 0;
-    float bd = 1e18f, be = 1e18f;
-    for (const auto& kv : data_->taxiNodes) {
-        const TaxiNodeInfo& n = kv.second;
-        if (n.map != currentMap()) continue;
-        const uint32_t d = horde ? n.mountHorde : n.mountAlliance;
-        const float ds = dist3(n.x, n.y, n.z, pts[1].x, pts[1].y, pts[1].z), de = dist3(n.x, n.y, n.z, pts.back().x, pts.back().y, pts.back().z);
-        if (d && ds < bd) { bd = ds; display = d; }
-        if (de < be) { be = de; endNode = n.id; }
+    float be = 1e18f;
+    uint32_t fromNode = 0, toNode = 0;
+    if (data_->taxiPaths.pathEnds(pathId, &fromNode, &toNode)) {
+        endNode = toNode;
+        auto src = data_->taxiNodes.find(fromNode);
+        if (src != data_->taxiNodes.end()) {
+            display = horde ? src->second.mountHorde : src->second.mountAlliance;
+            if (!display) display = horde ? src->second.mountAlliance : src->second.mountHorde;
+        }
     }
-    if (!display) display = horde ? 295 : 1149;   // (wind rider / gryphon)
+    if (!display || !endNode) {
+        float bd = 1e18f;
+        uint32_t nearEnd = 0;
+        for (const auto& kv : data_->taxiNodes) {
+            const TaxiNodeInfo& n = kv.second;
+            if (n.map != currentMap()) continue;
+            const uint32_t d = horde ? n.mountHorde : n.mountAlliance;
+            const float ds = dist3(n.x, n.y, n.z, pts[1].x, pts[1].y, pts[1].z), de = dist3(n.x, n.y, n.z, pts.back().x, pts.back().y, pts.back().z);
+            if (!display && d && ds < bd) { bd = ds; display = d; }
+            if (de < be) { be = de; nearEnd = n.id; }
+        }
+        if (!endNode && be < 60.0f) endNode = nearEnd;
+    }
+    if (!display) display = horde ? 295 : 1149;   // (wind rider / gryphon; vMaNGOS flies unmounted, the client needs a mount)
     UnitSpellState& st = spellState(*p);
     for (int i = st.auraCount - 1; i >= 0; --i) {
         bool drop = false;
@@ -353,7 +371,7 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
     flightPts_ = std::move(pts);
     buildFlightDist(flightPts_, flightDist_);
     flightLegs_.clear();
-    flightEndNode_ = be < 60.0f ? endNode : 0;
+    flightEndNode_ = endNode;
     flightPathId_ = pathId;
     if (resumingFlight_) trimFlightToPlayer();
     flightMount_ = display;

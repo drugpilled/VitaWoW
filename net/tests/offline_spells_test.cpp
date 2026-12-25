@@ -7612,6 +7612,13 @@ ekdungeons:
                 CHECK(w.questComplete(309), "the shipment safe: the quest done");
             } else CHECK(false, "Miran");
             goTo(-5763.0f, -3445.0f, 306.0f);
+            // (Miran despawned on his DB respawn timer when the escort above ended - Q5 second
+            // pass; in the quest chain this trigger comes first, so stand him back at Huldar's)
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+                if (x && x->used && x->entry == 1379 && !x->summoned) {
+                    x->dead = false; x->hp = (int32_t)x->maxHp; x->victim = x->target = 0; x->respawnAtMs = 0;
+                    w.setPosition(*x, -5760.0f, -3442.0f, 306.0f, 0);
+                } }
             w.forceQuestForTest(273);
             w.questEventAreaTrigger(171, h.now); safe(500);
             const Entity* sa = find(1380);

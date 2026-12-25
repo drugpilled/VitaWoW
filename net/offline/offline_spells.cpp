@@ -4134,6 +4134,12 @@ void World::stopAutoRepeat(Entity& e) {
 
 // batch K: bows (2), crossbows (18) and guns (3) fire ammo - arrows (projectile subclass 2) or bullets (3); thrown
 // weapons and wands don't. Only the player keeps count (the companions are in-house: their quivers never run dry).
+// Parity audit I2 (remainders 13): never running dry used to also mean never getting the ammo's
+// damage - a companion hunter's shots and ranged abilities missed the ammo DPS a player's carry
+// (Player::_ApplyAmmoBonuses: (min + max) / 2 a second, by the weapon's speed). A companion now
+// gets it from its selected ammo when that fits the weapon (upstream reads PLAYER_AMMO_ID and
+// compatibility only), else the best compatible stack it carries; nothing is consumed and a
+// companion with no ammo at all still shoots, as before.
 uint8_t World::selectAmmo(uint32_t entry) {
     if (!player_ || !player_->alive()) return 38;
     if (player_->charmedBy) return 39;
@@ -4187,7 +4193,28 @@ const ItemTemplate* World::loadedAmmo(const Entity& a) const {
     return nullptr;
 }
 
+float World::companionAmmoDps(const Entity& a) const {
+    if (!a.bot || !data_) return 0.0f;
+    const CharacterProfile& p = profileOf(a);
+    const ItemTemplate* w = data_->item(p.equipment[17]);
+    if (!w || w->cls != 2 || (w->subclass != 2 && w->subclass != 3 && w->subclass != 18)) return 0.0f;
+    uint8_t want = w->subclass == 3 ? 3 : 2;
+    if (const ItemStats* is = data_->itemStat(w->entry)) if (is->ammoType) want = is->ammoType;
+    auto dpsOf = [&](const ItemTemplate* am) -> float {
+        if (!am || am->inventoryType != 24 || am->cls != 6 || am->subclass != want ||
+            am->requiredLevel > a.level)
+            return 0.0f;
+        return (am->dmgMin + am->dmgMax) * 0.5f;
+    };
+    if (const float selected = dpsOf(data_->item(p.selectedAmmo))) return selected;
+    float best = 0.0f;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].count) best = std::max(best, dpsOf(data_->item(p.bag[i].entry)));
+    return best;
+}
+
 float World::takeAmmo(Entity& a) {
+    if (a.bot) return companionAmmoDps(a);   // parity audit I2: the damage counts, the quiver never empties
     if (a.self && data_) {
         const ItemTemplate* weapon = data_->item(profileOf(a).equipment[17]);
         if (weapon && weapon->inventoryType == 25) {

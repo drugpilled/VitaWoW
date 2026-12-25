@@ -14,6 +14,7 @@ static int parityAuditTestsN11(const WorldData& data);
 static int parityAuditTestsI2(const WorldData& data);
 static int parityAuditTestsI4(const WorldData& data);
 static int parityAuditTestsQ1(const WorldData& data);
+static int parityAuditTestsT6(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -24,6 +25,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsN8(data)) return 1;
     if (parityAuditTestsQ1(data)) return 1;
     if (parityAuditTestsQ5(data)) return 1;
+    if (parityAuditTestsT6(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -2973,3 +2975,138 @@ static int parityAuditTestsQ5(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+
+// T6 instances + T7 maps shipped + P1 hunter pets (batch T6/T7/P1)
+static int parityAuditTestsT6(const WorldData& data) {
+    std::string err;
+    {   // T7: the shipped pack's map table and reachability, with the known exclusions named
+        printf("\n== T7 maps shipped ==\n");
+        CHECK(data.mapInfo.size() == 44, "MAPT carries all 44 map_template rows (%zu)", data.mapInfo.size());
+        const uint32_t shipped[] = {0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,329,349,369,389,409,429,469,509,531,533};
+        int missing = 0;
+        for (uint32_t m : shipped) if (!data.hasMap(m)) ++missing;
+        CHECK(missing == 0 && data.maps.size() == 28, "29 spawn maps reachable (28 listed + map 0), none missing (%d missing, %zu listed)", missing, data.maps.size());
+        // Known remainder: Champions' Hall 449 / Hall of Legends 450 have packs+triggers but no offline
+        // spawns, so hasMap refuses them; 35 is the unused Vault. Battlegrounds 30/489/529 likewise.
+        CHECK(!data.hasMap(449) && !data.hasMap(450) && !data.hasMap(35), "halls 449/450 and Vault 35 not in the offline pack (itemised remainder)");
+        int badTarget = 0, badCond = 0;
+        for (const auto& [id, t] : data.areaTeleports) {
+            if (!data.hasMap(t.map) && t.map != 35 && t.map != 449 && t.map != 450) ++badTarget;
+            if (t.condition && !data.conditions.count(t.condition)) ++badCond;
+        }
+        CHECK(badTarget == 0, "every area-trigger target is shipped or a named exclusion (%d bad)", badTarget);
+        CHECK(badCond == 0, "every area-trigger required condition exists in COND (%d missing)", badCond);
+        auto typeOf = [&](uint32_t m) { auto it = data.mapInfo.find(m); return it == data.mapInfo.end() ? 99 : (int)it->second.type; };
+        CHECK(typeOf(0) == 0 && typeOf(36) == 1 && typeOf(409) == 2 && typeOf(30) == 3,
+              "map types: continent/dungeon/raid/battleground (%d/%d/%d/%d)", typeOf(0), typeOf(36), typeOf(409), typeOf(30));
+        int lockFlag = 0;
+        for (const CreatureTemplate& t : data.creatures)
+            if ((data.staticFlags2(t.entry) & 0x4u) && t.rank != 3) ++lockFlag;
+        printf("info: %d non-rank-3 templates carry the raid-lockout static flag\n", lockFlag);
+    }
+    {   // P1 + T6 in one hunter harness
+        printf("\n== P1 hunter pets / T6 instances ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_t6.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Tamer"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_t6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 20; w.recalcStats(*p); p->money = 1000000;
+        for (uint32_t s : {1515u, 883u, 2641u, 982u}) w.learnSpell(s, false);
+        uint32_t beastEntry = 0, tameableRank = 0, notTameable = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const CreatureExtra* x = data.extraOf(t.entry);
+            if (!x || !x->family || t.creatureType != 1) continue;
+            const bool flag = (data.staticFlags1(t.entry) & 0x10u) != 0;
+            if (flag && t.minLevel <= 10 && !beastEntry) beastEntry = t.entry;
+            if (flag && t.rank && !tameableRank) tameableRank = t.entry;
+            if (!flag && !notTameable) notTameable = t.entry;
+        }
+        CHECK(beastEntry != 0, "a static-flag tameable beast exists in the pack (%u)", beastEntry);
+        Entity* beast = beastEntry ? w.summonCreature(beastEntry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(beast && w.tameCheck(*p, *beast) == 0, "tameCheck passes a tameable beast");
+        CHECK(beast && w.tamePet(*p, *beast, h.now), "tamed");
+        h.run(300);
+        Entity* pet = w.petOf(*p);
+        CHECK(pet && pet->petHunter, "the pet is out");
+        const uint32_t keptEntry = w.playerProfile().petEntry;
+        Entity* beast2 = beastEntry ? w.summonCreature(beastEntry, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(beast2 && w.tameCheck(*p, *beast2) == 5, "second tame refused: ANOTHERSUMMONACTIVE (%u)", beast2 ? w.tameCheck(*p, *beast2) : 99);
+        CHECK(beast2 && !w.tamePet(*p, *beast2, h.now) && w.playerProfile().petEntry == keptEntry,
+              "and the existing pet is not deleted by the attempt");
+        if (notTameable) {
+            Entity* nb = w.summonCreature(notTameable, p->x + 5, p->y, p->z, 0, 600000, h.now);
+            CHECK(nb && !w.isTameableBeast(*nb), "family beast without the tameable flag is not tameable (%u)", notTameable);
+        }
+        printf("info: tameable ranked template in pack: %u\n", tameableRank);
+        if (pet) {
+            // Revive on a living pet must not overwrite its health (NOTDEAD / another-summon path)
+            if (beast2) beast2->used = false;   // no bystander eats the pet during the long cast
+            p->x += 5000; pet->x = p->x + 2; pet->y = p->y; pet->z = p->z; pet->victim = 0;
+            pet->hp = (int32_t)(pet->maxHp / 2);
+            const int32_t hpBefore = pet->hp;
+            p->power = (int32_t)p->maxPower;
+            w.castSpell(*p, 982, p->guid, nullptr, h.now, false, 0); h.run(12000);
+            Entity* pet2 = w.petOf(*p);
+            CHECK(pet2 && pet2->hp >= hpBefore && !w.playerProfile().petDead,
+                  "Revive Pet on a living pet leaves it alone (hp %d -> %d)", hpBefore, pet2 ? pet2->hp : -1);
+            pet = pet2;
+        }
+        if (pet) {
+            // kill loyalty bonus: none at the owner's level cap
+            pet->level = p->level; pet->petLoyalty = 3; pet->petLoyaltyPts = 1234;
+            w.petGainXp(*pet, 1000);
+            CHECK(pet->petLoyaltyPts == 1234, "no kill loyalty bonus at the cap (%d)", pet->petLoyaltyPts);
+            pet->level = 10;
+            // four active chains cap + downgrade refusal
+            CharacterProfile& pr = w.playerProfileMutable();
+            auto first0 = [&](uint32_t s) { auto c = data.spellChain.find(s); return c != data.spellChain.end() && c->second.first ? c->second.first : s; };
+            std::vector<uint32_t> actives;
+            for (const auto& [sp, tp] : data.petTp) {
+                const SpellInfo* si = data.spellInfo(sp);
+                if (!si || (si->attributes & 0x40u)) continue;
+                bool dup = false;
+                for (uint32_t a : actives) if (first0(a) == first0(sp)) dup = true;
+                if (!dup) actives.push_back(sp);
+                if (actives.size() >= 6) break;
+            }
+            if (actives.size() >= 5) {
+                pr.petTaught.assign(actives.begin(), actives.begin() + 4);
+                pr.petTpUsed = 0; pet->petLoyalty = 6; pet->level = 20;
+                uint32_t teach5 = 0;
+                for (const auto& [teach, sp] : data.petTeach) if (sp == actives[4]) teach5 = teach;
+                const uint8_t r5 = teach5 ? w.petTeach(*pet, teach5, h.now) : 0;
+                CHECK(teach5 && r5 != 0 && pr.petTaught.size() == 4, "a fifth active chain is refused (teach %u -> %u)", teach5, r5);
+            }
+            // unlearn: cost ladder, taught/TP cleared, money charged
+            pr.petTaught = {actives.empty() ? 2649u : actives[0]}; pr.petTpUsed = 5;
+            pr.petResetCost = 0; pr.petResetTime = 0;
+            const uint32_t money0 = p->money;
+            CHECK(w.petResetTalentsCost() == 1000, "first pet-training reset costs 10s (%u)", w.petResetTalentsCost());
+            CHECK(w.petUnlearn(h.now) && pr.petTaught.empty() && pr.petTpUsed == 0 && p->money == money0 - 1000,
+                  "unlearn clears taught spells and refunds points for 10s");
+            CHECK(w.petResetTalentsCost() == 5000, "same-day second reset costs 50s (%u)", w.petResetTalentsCost());
+            // stable round-trip keeps renamed/reset state (save 41 fields)
+            pr.petRenamed = true; pr.stableSlots = 1;
+            CHECK(w.stablePet(h.now) == 0 && pr.petEntry == 0, "stabled");
+            CHECK(w.unstablePet(2, h.now) == 0 && pr.petEntry == keptEntry && pr.petRenamed && pr.petResetCost == 1000,
+                  "unstabled with renamed/reset state intact");
+            h.run(300);
+        }
+        // T6: manual reset reports each instance once; a second reset has nothing to do
+        w.changeMap(36, p->x, p->y, p->z, 0, h.now); h.run(300);   // Deadmines
+        w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);    // left behind: resettable
+        const auto first = w.resetInstances(true, h.now);
+        const auto second = w.resetInstances(true, h.now);
+        CHECK(first.size() == 1 && second.empty(), "reset instances once (%zu), then nothing (%zu)", first.size(), second.size());
+        // T6: a manual raid reset clears encounter flags on next entry (the 30-min soft reset keeps them)
+        w.changeMap(409, p->x, p->y, p->z, 0, h.now); h.run(300);
+        w.instanceDone_[409].push_back(12018);
+        w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+        w.resetInstances(true, h.now);
+        w.changeMap(409, p->x, p->y, p->z, 0, h.now); h.run(300);
+        CHECK(w.instanceDone_[409].empty(), "manual reset clears raid encounter flags");
+        w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+    }
+    return fails ? 1 : 0;
+}

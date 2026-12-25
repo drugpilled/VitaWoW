@@ -87,6 +87,12 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
     groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear(); forcedSpawns_.clear();
+    // Instance state is per character (vMaNGOS binds): an alt must not inherit the last character's
+    // dead mobs, encounter flags, script data or reset timers from the same process.
+    instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear();
+    goEntryState_.clear(); goSpawnState_.clear(); lockedSpawns.clear(); scriptedDone_.clear();
+    scriptedBossDied_.clear(); inst_ = InstanceRun();
+    std::fill(spawnRespawnAt_.begin(), spawnRespawnAt_.end(), 0);
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -1178,7 +1184,13 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
             if (side.self || side.bot || owned) {   // (the loot recipient: a guard's killing blow on the player's kill still counts; at 30 % it counts for nothing)
                 const uint32_t xp = (uint32_t)std::nearbyint((float)groupKillXp(e, *t) * xpShare);
                 addXp(*player_, xp, nowMs, e.guid, xp && player_->alive() && player_->level < kMaxLevel ? restedBonusFor(xp) : 0);   // (GiveXP: none for the dead or at the cap)   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
-                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
+                if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) {
+                    // GivePetXP: solo, the pet earns as if it killed at its own level (a level-60 hunter's
+                    // pet still levels; a low pet catches up); grouped, it takes the owner's group share.
+                    const uint32_t petXp = botCount() == 0
+                        ? (uint32_t)std::nearbyint((float)killXp(e, *t, pet->level) * xpShare) : xp;
+                    if (petXp) petGainXp(*pet, petXp);
+                }
                 // parity audit Q2: with companions out, kill credit is group credit - RewardGroupAtKill
                 // requires group-reward distance (74 yd, corpse position while dead-but-not-released)
                 // and not a ghost; companions farming across the zone no longer advance objectives.

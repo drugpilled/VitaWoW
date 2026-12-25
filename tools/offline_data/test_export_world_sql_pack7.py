@@ -95,6 +95,16 @@ class Pack7Exporter(unittest.TestCase):
         for tag in ("QGRT", "RSVN", "ATRG"):
             self.assertIn(tag, ews._eod.TAGS)
 
+    def test_no_built_section_is_dropped_by_write_pack(self):
+        # write_pack only writes tags listed in TAGS. BTSN (broadcast sounds, pack2) and
+        # WTHR (game_weather) were built into sec but never listed, so both silently never
+        # reached a pack even on a rebuild - the reader side has handled them all along.
+        import re
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "export_world_sql.py")).read()
+        built = set(re.findall(r'sec\["([A-Z0-9]{4})"\]\s*=', src))
+        self.assertEqual(sorted(t for t in built if t not in ews._eod.TAGS), [])
+
 
 if __name__ == "__main__":
     unittest.main()

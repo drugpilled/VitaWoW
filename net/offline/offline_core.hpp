@@ -1839,10 +1839,16 @@ public:
     struct EkQuests {
         uint32_t scanAt = 0;
         std::unordered_map<uint32_t, uint32_t> cauldronAt;   // the cauldron's spawn guid -> when it may call its lord again
+        std::unordered_map<uint32_t, uint64_t> cauldronLord;   // the lord it called (timed-or-dead: topped up in combat)
         uint64_t unbagwa = 0;
         int unbagwaWave = 0;
-        uint32_t unbagwaAt = 0;
+        uint32_t unbagwaAt = 0, unbagwaFlags = 0;   // his npc flags before StartEvent took the quest-giver mark away
         std::vector<uint64_t> apes;
+        struct ApeSeen { uint64_t guid = 0; uint32_t despawnMs = 0; };
+        std::vector<ApeSeen> apesAlive;   // seen alive last scan; one gone at/after its despawn time timed out alive (event resets)
+        // npc_sickly_critter: Apply Salve landed - cured 1.5 s later, gone at 10 s (ForcedDespawn)
+        struct Sickly { uint64_t guid = 0; uint32_t cureAt = 0, goneAt = 0, cured = 0, display = 0; bool done = false; };
+        std::vector<Sickly> sickly;
         uint64_t bartleby = 0, dashel = 0, thugs[2] = {0, 0};
         int dashelPhase = 0;   // 1 the fight, 2 he yields and goes home, 3..7 the talk (npc_dashel_stonefist's phases)
         uint32_t dashelAt = 0;
@@ -1883,7 +1889,7 @@ public:
         // Stave of the Ancients: a friendly face about to turn, or the demon
         struct Stave { uint64_t guid = 0, hunter = 0, precious = 0, hiddenFriend = 0, hiddenPet = 0; uint32_t transformAt = 0, despawnAt = 0, t1 = 0, t2 = 0; };
         std::vector<Stave> stave;
-        uint64_t piznik = 0; uint32_t piznikAt = 0; int piznikPhase = 0;   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
+        uint64_t piznik = 0; uint32_t piznikAt = 0, piznikTimer = 0; int piznikPhase = 0;   // piznikTimer: out-of-combat time only (UpdateAI)   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
     } ekq_;
     // The Great Masquerade (quest_stormwind_rendezvous.cpp): Squire Rowe's signal, Reginald Windsor's walk through Stormwind, the unmasking of Lady Katrana Prestor
@@ -2547,8 +2553,13 @@ public:
     void kalimdorObjectSummoned(Entity& go, uint32_t nowMs);     // a Ghost Magnet set down
     void kalimdorAreaTrigger(uint32_t id, uint32_t nowMs);       // the Twilight Grove
     void tickKalimdorSummons(uint32_t nowMs);
-    struct GrenkaEvent { bool active = false, fled = false; uint64_t grenka = 0, player = 0; uint32_t nextMs = 0; int wave = 0; } grenka_;
-    struct GhostMagnet { uint64_t go = 0; uint32_t untilMs = 0, nextMs = 0; int left = 0; std::vector<uint64_t> spectres; };
+    struct GrenkaEvent { bool active = false, fled = false; uint64_t grenka = 0, player = 0; uint32_t nextMs = 0; int wave = 0; std::vector<uint64_t> harpies; } grenka_;
+    struct GhostMagnet {
+        uint64_t go = 0; uint32_t untilMs = 0, nextMs = 0; int left = 0;
+        struct Spectre { uint64_t guid = 0; uint32_t curseAt = 0; };
+        std::vector<Spectre> spectres;
+        std::vector<uint32_t> replaceAt;   // a dead spectre's replacement, 20 s after its death (corpseTimer)
+    };
     std::vector<GhostMagnet> magnets_;
     // batch L: a /emote at a creature (CreatureEventAI::ReceiveEmote: EVENT_T_RECEIVE_EMOTE, param1 the text emote,
     // param2 a condition on the player)

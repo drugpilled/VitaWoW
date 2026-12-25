@@ -1295,6 +1295,31 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.reactState = 2;
     e.scriptFly = false;      // Creature::Respawn SetFly(CanFly): no CanFly in the pack, a script re-sets it
     e.sheathState = 1;        // (the addon sheath again when its brain re-inits, LoadCreatureAddon)
+    // D4: Creature::Respawn restores the spawn's own entry (UpdateEntry when a script changed it -
+    // a cured sickly critter comes back sickly, a captured bear rabid) with its faction, npc flags
+    // and model; a running holiday's change for the spawn is re-applied over that.
+    if (e.objType == 3 && !e.summoned && !e.bot && !e.petOwner && data_ && (e.guid >> 48) == 0xF130) {
+        const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        if (idx >= 1 && idx <= data_->spawns.size()) {
+            const GameEventCreatureChange* ch = eventChangeFor(idx - 1);
+            const uint32_t want = ch && ch->entry && data_->creature(ch->entry) ? ch->entry : data_->spawns[idx - 1].entry;
+            if (e.entry != want) updateCreatureEntry(e, want);
+            if (const CreatureTemplate* t = data_->creature(e.entry)) {
+                e.faction = t->faction;
+                e.npcFlags = t->npcFlags | ((t->npcFlags & 0x80u) ? 0x2u : 0u);   // as at spawn creation
+                if (t->entry == 620) e.npcFlags &= ~0x2u;
+                uint32_t display = t->displayId;
+                if (want == data_->spawns[idx - 1].entry && idx - 1 < data_->spawnExtra.size())
+                    if (auto ad = data_->addonDisplay.find(data_->spawnExtra[idx - 1].guid); ad != data_->addonDisplay.end())
+                        display = ad->second;
+                e.displayId = display;
+                emit(SimEvent::UnitField, e.guid, 0, 35, (int32_t)e.faction, 0, 0);
+                emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+                emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)e.displayId, 0, 0);
+            }
+            if (ch) applyEventChange(e, idx - 1, ch, ch, nowMs);   // its model/equipment again, no spell replay
+        }
+    }
     if (e.objType == 3 && !e.bot && !e.petOwner && data_)
         if (const CreatureTemplate* t = data_->creature(e.entry)) {
             initCreatureLevelStats(e, *t);   // parity audit N4: respawn re-rolls the level and its stats

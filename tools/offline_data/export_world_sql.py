@@ -88,9 +88,29 @@ HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Sw
          "Wintersbite", "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom",
          "Gromsblood", "Golden Sansam", "Dreamfoil", "Mountain Silversage", "Plaguebloom", "Icecap", "Black Lotus",
          "Bloodthistle"}
-GO_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 18, 19, 20, 23, 25}   # door, button, quest giver, chest, generic, trap, chair, spell focus,
-                                                      # text, goober, elevator, camera, ritual, mailbox, auction house, meeting stone, fishing hole
+GO_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 18, 19, 20, 22, 23, 25}   # door, button, quest giver, chest, generic, trap, chair, spell focus,
+                                                      # text, goober, transport, camera, ritual, mailbox, auction house, spellcaster,
+                                                      # meeting stone, fishing hole
+# pack5 (T5): the spellcaster (22) was the one omitted type the runtime already handles end to end
+# (offline_objects.cpp case 22: partyOnly, charges) - only summoned ones rode along as templates, so a
+# spawned one (the Portal to Inner Maraudon 178404) never appeared. The rest stay out, on purpose:
+# binder 4 / map object 14 / guardpost 21 have no vMaNGOS Use case and unknown spawn volume (map
+# objects may duplicate the TRAN transports); areadamage 12 needs its periodic-damage tick first;
+# mo_transport 15 is the moving-transport system, not a static spawn; duel arbiter 16 / fishing node 17
+# are summoned-only and their templates already ride along; flagstand 24 / flagdrop 26 are battleground
+# flags; mini-game 27 / lottery 28 are unused in 1.12; capture point 29 / aura generator 30 need the
+# world-PvP event runtime. Admitting any of those is a bundle/runtime item, not a format-compatible fix.
 GO_NO_MODEL = {6}   # (server-only traps have no model: spawned all the same, the client is never told)
+# pack5: spell effects whose misc value is a creature template that must ride along. 73 SUMMON_POSSESSED
+# (the Eye of Kilrogg 4277 - the runtime eye path needs its template) and 74 SUMMON_TOTEM (the slotless
+# totem: Ward of Zum'rah 7785, Ward of Zanzil, Healing Ward, Atal'ai Skeleton Totem, Battle Chicken,
+# Battle Standards) were missing, so those templates never reached the pack. 85 summons a player, 93 is
+# EffectUnused upstream and 109 revives the caster's own pet: none names a template.
+SUMMON_EFFECTS = {28, 41, 42, 56, 73, 74, 87, 88, 89, 90, 97, 112}
+# pack5 (P1): the pet skill lines (SkillLineAbility skill_id): the seventeen families, 231, and the
+# general pet line 270. A pet spell on one of these lines belongs in PTRN even at 0 training points -
+# petCanLearn reads the line, and dropping the row made every pet able to learn it.
+PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 236, 251, 270, 653, 654, 655, 656}
 
 
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
@@ -599,6 +619,48 @@ def pet_aura_wanted(tables):
         want.add(int(num(g(r, "aura"))))
     want.discard(0)
     return want
+
+
+def pet_tp_rows(tables, spells_db):
+    """PTRN's pet spells: spell_id -> [training points, {skill lines}], from skill_line_ability.
+
+    A row rides along when it costs training points (the old rule) or when its skill line is a pet
+    line (PET_SKILL_LINES) even at 0 points: petCanLearn decides by the line, so a dropped 0-TP row
+    read as "every pet may learn this" (audit P1). The points are the max over the spell's rows -
+    the first row seen used to win, so a 0-TP family row ahead of a priced one zeroed the cost."""
+    pet_tp = {}
+    for r in tables.get("skill_line_ability", []):
+        if int(num(g(r, "build", default=0))) > 5875:
+            continue
+        sid = int(num(g(r, "spell_id")))
+        if sid not in spells_db:
+            continue
+        tp = int(num(g(r, "req_train_points", default=0)))
+        sk = int(num(g(r, "skill_id")))
+        if not tp and sk not in PET_SKILL_LINES:
+            continue
+        e_ = pet_tp.setdefault(sid, [0, set()])
+        e_[0] = max(e_[0], tp)
+        e_[1].add(sk)
+    return pet_tp
+
+
+def ptrn_section(pet_tp, pet_teach):
+    """PTRN bytes: (spell, u16 points, u8 line count, u16 lines...), then teaching spell -> pet spell.
+    The line cap was 16, which truncated a general ability's nineteen lines (Growl lost owl, wind
+    serpent and the general line, so petCanLearn refused those families); the reader is count-driven,
+    so writing them all is format-compatible."""
+    pt = Bin()
+    pt.u32(len(pet_tp))
+    for sid, (tp, sk) in sorted(pet_tp.items()):
+        lines = sorted(sk)[:32]
+        pt.u32(sid); pt.u16(tp); pt.u8(len(lines))
+        for x in lines:
+            pt.u16(x)
+    pt.u32(len(pet_teach))
+    for t, l in sorted(pet_teach.items()):
+        pt.u32(t); pt.u32(l)
+    return pt.b
 
 
 def pet_levelstat_rows(tables):
@@ -1695,7 +1757,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                             int(num(g(r, "movement_type", "MovementType", default=0)))))
     used = sorted({s[0] for s in spawn_rows})
     # parity pass: what class spells summon (pets, demons, totems, guardians): their templates come along
-    _SUMMON = {28, 41, 42, 56, 87, 88, 89, 90, 112}
+    _SUMMON = SUMMON_EFFECTS - {97}   # (class spells; critters come in the any-spell pass below)
     summon_entries = set()
     for r in tables.get("spell_template", []):
         try:
@@ -1744,7 +1806,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                     summon_entries.add(int(num(g(r, "datalong"))))   # SUMMON_CREATURE, UPDATE_ENTRY (a kodo tamed ...)
             except Exception:
                 pass
-    _SUMMON_ANY = {28, 41, 42, 56, 87, 88, 89, 90, 97, 112}
+    _SUMMON_ANY = SUMMON_EFFECTS
     for r in tables.get("spell_template", []):
         try:
             if int(num(g(r, "build", default=0))) > 5875: continue
@@ -2421,6 +2483,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         want.update(x for x in (q.get("rewSpell", 0), q.get("rewSpellCast", 0)) if x)
     want.update(t["spawn_spell"] for t in crea if t["spawn_spell"])
     want.update(t["data"][3] for t in go_templates if t["type"] == 6 and t["data"][3])   # the traps' spells (GameObject::Update, TRAP)
+    want.update(t["data"][0] for t in go_templates if t["type"] == 22 and t["data"][0])   # pack5: a spawned spellcaster's spell (the Maraudon portal's 21128; summoned ones were already covered below)
     for r in tables.get("creature_ai_scripts", []) + tables.get("generic_scripts", []):   # WoWVita step 6: EventAI casts / auras
         if I(g(r, "command")) in (14, 15, 74):
             want.add(I(g(r, "datalong")))
@@ -2534,13 +2597,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         for k in (1, 2, 3):
             if I(g(r, f"effect{k}")) == 57 and I(g(r, f"effectTriggerSpell{k}")):
                 pet_teach[sid] = I(g(r, f"effectTriggerSpell{k}"))
-    pet_tp = {}
-    for r in tables.get("skill_line_ability", []):
-        if I(g(r, "build", default=0)) > 5875: continue
-        tp = I(g(r, "req_train_points", default=0))
-        if tp and I(g(r, "spell_id")) in spells_db:
-            e_ = pet_tp.setdefault(I(g(r, "spell_id")), [tp, set()])
-            e_[1].add(I(g(r, "skill_id")))
+    pet_tp = pet_tp_rows(tables, spells_db)   # pack5: 0-TP pet-line rows too (petCanLearn reads the line)
     # (hunter pets' teaching spells are LEARN_SPELL at the pet: effect 36, TARGET_PET)
     for sid, r in spells_db.items():
         for k in (1, 2, 3):
@@ -2584,15 +2641,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                 stack.append(ts)
     spell_ids = sorted(x for x in want if x in spells_db)
     in_pack = set(spell_ids)
-    pt = Bin()   # batch H: PTRN - pet spells' training points and skill lines, teaching spell -> pet spell
-    pt.u32(len(pet_tp))
-    for sid, (tp, sk) in sorted(pet_tp.items()):
-        pt.u32(sid); pt.u16(tp); pt.u8(min(16, len(sk)))
-        for x in sorted(sk)[:16]: pt.u16(x)
-    pt.u32(len(pet_teach))
-    for t, l in sorted(pet_teach.items()):
-        pt.u32(t); pt.u32(l)
-    build_ptrn = pt.b
+    build_ptrn = ptrn_section(pet_tp, pet_teach)   # batch H: PTRN - pet spells' training points and skill lines
     # WoWVita step 3: which spells a spell modifier changes (spell_affect; else the spell's EffectItemType), what makes
     # an aura proc (spell_proc_event), which skill a spell belongs to (skill_line_ability)
     saff = Bin()

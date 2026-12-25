@@ -1991,7 +1991,7 @@ void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
 void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint32_t nowMs) {
     // CritterAI::SpellHit: a hostile spell that is not direct damage (a curse, a root) sends a critter running
     // too, not only a damaging hit; direct damage flees through the damage path instead
-    if (target.objType == 3 && target.alive() && !spellIsPositiveVm(s)) {
+    if (&caster != &target && target.objType == 3 && target.alive() && !spellIsPositiveVm(s)) {   // (not its own spell)
         bool direct = false;
         for (int k = 0; k < 3; ++k) if (s.effect[k] == 2 || s.effect[k] == 31) direct = true;   // SCHOOL_DAMAGE / WEAPON_DAMAGE
         if (!direct) critterHit(target, caster, nowMs);
@@ -2011,7 +2011,7 @@ void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint3
                 if (has) aiProcessEvent(target, b, h, &caster, nowMs);
             }
         }
-        b.leashExtMs = nowMs;   // (UpdateLeashExtensionTime: being hit keeps the chase on)
+        if (&caster != &target) b.leashExtMs = nowMs;   // (UpdateLeashExtensionTime: being hit keeps the chase on; a self-buff is not a hit)
     }
     auto ic = caster.objType == 3 ? brains_.find(caster.guid) : brains_.end();
     if (ic != brains_.end())
@@ -2340,14 +2340,19 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: crowd control holds the leash timer
             e.moving = false;
             e.aiNoMelee = true;
+            // parity audit N8: CreatureEventAI::UpdateAI runs whatever holds the creature - event
+            // timers keep counting (and repeat timers rearm) through stun/fear/evade/script-move/flee;
+            // a cast action still fails in castSpell while CC'd, as upstream CheckCast does. They froze.
+            aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
             return;
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
             if (b.inCombat) b.leashExtMs = nowMs;
-            if (st->rooted) { e.moving = false; e.aiNoMelee = true; return; }   // parity audit N7: root beats fear movement
+            if (st->rooted) { e.moving = false; e.aiNoMelee = true; aiUpdateEvents(e, b, diff, e.victim != 0, nowMs); return; }   // parity audit N7: root beats fear movement; N8: timers run
             heldMovement(e, *st, nowMs);
             e.aiNoMelee = true;
+            aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8
             return;
         }
         e.heldMove = 0;
@@ -2355,6 +2360,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // evading: home at a run, nothing touches it; at home full health, REACHED_HOME
     if (b.evading) {
         e.aiNoMelee = true;
+        aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through evade (TIMER_OOC itself still waits for home)
+        if (!e.used || !e.alive()) return;
         if (st && st->rooted) { e.moving = false; return; }   // parity audit N7: rooted evade waits out the root
         moveAround(e, e.homeX, e.homeY, e.homeZ, nowMs, 0.5f);
         if (!e.moving) {
@@ -2377,6 +2384,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // WoWVita EK dungeons: a script's point (Mr. Smite to his chest ...): there, it waits for the script
     if (b.scriptMove) {
         e.aiNoMelee = true;
+        aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through a script move
+        if (!e.used || !e.alive()) return;
         if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
         else e.moving = false;
         return;
@@ -2384,6 +2393,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // fleeing (a script's flee): away, or to a friend who then joins in
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
+            aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through fleeing
+            if (!e.used || !e.alive()) return;
             if (b.inCombat) b.leashExtMs = nowMs;   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
             if (leashAndCallChecks()) return;      // parity audit N3: but leash_range and CallForHelp keep running while it flees
             if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }

@@ -397,6 +397,36 @@ static int parityAuditTestsA(const WorldData& data) {
             apply(*p, *m, 853);
             CHECK(durOf(*m, 853) == base, "the stun level resets 15 s after the group empties (%u ms)", durOf(*m, 853));
             w.clearAurasForTest(*m);
+            // a proc stun (triggeredByAuraSpell: Blackout 15269) diminishes apart from controlled
+            // stuns, and a controlled cast of the same spell counts as controlled
+            Entity* m2 = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+            CHECK(m2 != nullptr, "a second kobold for the proc-stun group");
+            if (m2) {
+                m2->faction = 14; m2->hp = m2->maxHp = 100000;
+                auto applyTrig = [&](uint32_t id, bool trig) {
+                    const SpellInfo* si = data.spellInfo(id);
+                    CHECK(si, "spell %u in the pack", id);
+                    if (!si) return;
+                    for (int k = 0; k < 3; ++k)
+                        if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                            w.addEngineAura(*p, *m2, *si, k, w.effectValue(*p, *si, k, 0), h.now, trig);
+                };
+                apply(*p, *m2, 853); const uint32_t hoj1 = durOf(*m2, 853); w.clearAurasForTest(*m2);
+                apply(*p, *m2, 853);
+                CHECK(hoj1 > 0 && durOf(*m2, 853) == hoj1 / 2, "controlled stun #2 halves (%u of %u)", durOf(*m2, 853), hoj1);
+                w.clearAurasForTest(*m2);
+                applyTrig(15269, true); const uint32_t bo1 = durOf(*m2, 15269); w.clearAurasForTest(*m2);
+                CHECK(bo1 > 0, "the first proc stun lands full after two controlled stuns (%u ms)", bo1);
+                applyTrig(15269, true);
+                CHECK(durOf(*m2, 15269) == bo1 / 2, "proc stun #2 halves in its own group (%u of %u)", durOf(*m2, 15269), bo1);
+                w.clearAurasForTest(*m2);
+                apply(*p, *m2, 853);
+                CHECK(durOf(*m2, 853) == hoj1 / 4, "controlled stun #3 quarters, untouched by proc stuns (%u of %u)", durOf(*m2, 853), hoj1);
+                w.clearAurasForTest(*m2);
+                applyTrig(15269, false);
+                CHECK(durOf(*m2, 15269) == 0, "the same stun cast controlled is immune at the exhausted controlled level (%u ms)", durOf(*m2, 15269));
+                w.clearAurasForTest(*m2);
+            }
         }
     }
     {   // F10: combat state and evade (Unit::IsInCombat / ClearInCombat, CreatureAI::EnterEvadeMode)
@@ -1917,6 +1947,48 @@ static int parityAuditTestsN8(const WorldData& data) {
                 if (totem) { w.applyDamage(*p, *totem, totem->hp * 4 + 10, 0, 6, h.now); h.run(500); }
                 CHECK(c2 && w.aiPhase(c2->guid) == 4, "its death raises SUMMONED_JUST_DIED on the caster (phase %u)", c2 ? w.aiPhase(c2->guid) : 99);
                 md.aiScripts.erase(990003); md.aiScripts.erase(990004);
+            }
+            // event timers keep running through crowd control, and a self-cast raises
+            // HIT_BY_SPELL / SPELL_HIT_TARGET on the caster itself
+            uint32_t entry2 = 0;
+            for (const CreatureTemplate& t : data.creatures)
+                if (t.entry != entry && t.rank == 0 && t.minLevel <= 5 && !data.eventAI.count(t.entry)) { entry2 = t.entry; break; }
+            CHECK(entry2 != 0, "a second plain creature to script (%u)", entry2);
+            if (entry2) {
+                md.creatureAI[entry2].aiName = 1;
+                EventAIEvent timer; timer.type = 0; timer.chance = 100; timer.flags = 1;   // TIMER_IN_COMBAT
+                timer.p[0] = timer.p[1] = 3000; timer.p[2] = timer.p[3] = 60000; timer.action[0] = 990003;
+                EventAIEvent hitBy; hitBy.type = 8; hitBy.chance = 100; hitBy.flags = 1;    // HIT_BY_SPELL 1459
+                hitBy.p[0] = 1459; hitBy.p[1] = 127; hitBy.p[2] = hitBy.p[3] = 0; hitBy.action[0] = 990004;
+                EventAIEvent hitTgt; hitTgt.type = 36; hitTgt.chance = 100; hitTgt.flags = 1;   // SPELL_HIT_TARGET 1126
+                hitTgt.p[0] = 1126; hitTgt.p[1] = 127; hitTgt.p[2] = hitTgt.p[3] = 0; hitTgt.action[0] = 990005;
+                md.eventAI[entry2] = {timer, hitBy, hitTgt};
+                ScriptStep ph3; ph3.command = 44; ph3.datalong[0] = 3;
+                ScriptStep ph4; ph4.command = 44; ph4.datalong[0] = 4;
+                ScriptStep ph5; ph5.command = 44; ph5.datalong[0] = 5;
+                md.aiScripts[990003] = {ph3}; md.aiScripts[990004] = {ph4}; md.aiScripts[990005] = {ph5};
+                Entity* c2 = w.summonCreature(entry2, p->x + 4, p->y + 4, p->z, 0, 600000, h.now);
+                CHECK(c2 != nullptr, "the second scripted creature");
+                if (c2) {
+                    c2->summoned = false; c2->level = 5; c2->maxHp = 1000000; c2->hp = 1000000;
+                    c2->dmgMin = c2->dmgMax = 1; c2->speed = 0; c2->faction = 14;
+                    c2->victim = c2->target = p->guid; w.addThreat(*c2, p->guid, 5);
+                    h.run(500);   // enter combat: the 3 s timer starts
+                    const SpellInfo* fear = data.spellInfo(5782);
+                    CHECK(fear != nullptr, "Fear in the pack");
+                    if (fear) for (int k = 0; k < 3; ++k)
+                        if (fear->effect[k] == 6) w.addEngineAura(*p, *c2, *fear, k, w.effectValue(*p, *fear, k, 0), h.now);
+                    h.run(3500);   // feared the whole time: the timer still fires
+                    CHECK(w.aiPhase(c2->guid) == 3, "the in-combat timer fires through Fear (phase %u)", w.aiPhase(c2->guid));
+                    w.clearAurasForTest(*c2);
+                    c2->victim = c2->target = 0; c2->threatCount = 0;
+                    for (int t = 0; t < 5 && w.aiPhase(c2->guid) != 4; ++t) { w.castSpell(*c2, 1459, c2->guid, nullptr, h.now, true, 0); h.run(100); }
+                    CHECK(w.aiPhase(c2->guid) == 4, "a self-cast raises HIT_BY_SPELL on the caster (phase %u)", w.aiPhase(c2->guid));
+                    for (int t = 0; t < 5 && w.aiPhase(c2->guid) != 5; ++t) { w.castSpell(*c2, 1126, c2->guid, nullptr, h.now, true, 0); h.run(100); }
+                    CHECK(w.aiPhase(c2->guid) == 5, "a self-cast raises SPELL_HIT_TARGET on the caster (phase %u)", w.aiPhase(c2->guid));
+                }
+                md.eventAI.erase(entry2);
+                md.aiScripts.erase(990003); md.aiScripts.erase(990004); md.aiScripts.erase(990005);
             }
             md.creatureAI = savedAI;
             if (hadEv) md.eventAI[entry] = savedEv; else md.eventAI.erase(entry);

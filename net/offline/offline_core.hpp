@@ -2987,10 +2987,15 @@ private:
         uint32_t escortQuest = 0;
         int8_t defaultMove = -1;   // SCRIPT_COMMAND_MOVEMENT / SET_DEFAULT_MOVEMENT override: -1 none, 0 idle, 1 random
         float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // random: radius and centre
+        bool scriptConfused = false;   // parity audit N7 (remainders 15): SCRIPT_COMMAND_MOVEMENT type 5 (MoveConfused, current generator over the default)
+        float confuseX = 0, confuseY = 0;   // where it stood when confused: ConfusedMovementGenerator wanders within 4 yd of it
+        uint64_t chargeTarget = 0;   // remainders 15: type 18 (MoveCharge) - run at this unit, then RestoreMovement
+        bool chargeAttack = false;   // MoveCharge's bool_param: Attack the victim on arrival (ChargeMovementGenerator::Finalize)
         struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
         std::vector<Pending> pending;
     };
     std::unordered_map<uint64_t, Brain> brains_;
+    bool groupEvading_ = false;   // parity audit N6 (remainders 15): OPTION_EVADE_TOGETHER re-entry guard
     // batch B: the database scripts' queue, escorts, gossip menus scripts switched to
     struct ScriptRun { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t source = 0, target = 0; uint32_t run = 0; };
     std::vector<ScriptRun> scriptQueue_;

@@ -1152,8 +1152,12 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             if (!c || !c->alive()) return fail();
             Brain& b = brain(*c, nowMs);
             const uint32_t type = s.datalong[0];
+            // remainders 15: confused/charge are current generators over the default (path /
+            // defaultMove stay underneath for RestoreMovement); another movement type replaces them
+            auto clearCurrent = [&]() { if (s.command == 20) { b.scriptConfused = false; b.chargeTarget = 0; } };
             if (type == 0) {   // IDLE: stop, and stay stopped (MoveIdle replaces the generator)
                 if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
+                clearCurrent();
                 b.idleMoving = false; b.defaultMove = 0; c->moving = false;
             } else if (type == 1) {   // RANDOM: wander round here (20 bool) or home, x / datalong3 yards
                 if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
@@ -1161,6 +1165,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 b.defaultWander = s.command == 67 ? (float)s.datalong[2] : s.x;
                 const bool here = s.command == 67 || s.datalong[1];
                 b.defaultCentreX = here ? c->x : c->homeX; b.defaultCentreY = here ? c->y : c->homeY;
+                clearCurrent();
                 b.nextIdleMove = nowMs; b.wanderSteps = 0;
             } else if (type == 2 || type == 3) {   // WAYPOINT / CYCLIC: its path again (20 datalong3: path id, unused offline)
                 const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
@@ -1169,23 +1174,29 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 if (sx) { auto wg = data_->waypointsByGuid.find(sx->guid); if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) path = &wg->second; }
                 if (!path) { auto we = data_->waypointsByEntry.find(c->entry); if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second; }
                 if (!path) return fail();
+                clearCurrent();
                 b.defaultMove = -1; b.path = path; b.wp = 0; b.pathOnce = false; b.wpWaitUntil = nowMs; b.idleMoving = false;
             } else if (s.command == 67) return fail();
             else if (type == 6) {   // CHASE: the victim (bool) or the target
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
                 if (!v || v == c || !canAttack(*c, *v)) return fail();
+                clearCurrent();
                 c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
             } else if (type == 7) {   // HOME: walk back to its post and stay there
+                clearCurrent();
                 b.defaultMove = 0; b.path = nullptr; b.pathOnce = false;
                 b.idleMoving = true; b.idleX = c->homeX; b.idleY = c->homeY; b.movePoint = 0;
             } else if (type == 10) {   // FLEEING: from the victim (bool) or the target, datalong3 ms (0: the usual flee)
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
                 if (!v) return fail();
+                clearCurrent();
                 return fleeForAssistance(*c, b, nowMs, false) ? false : fail();
             } else if (type == 11) {   // DISTRACT for datalong3 ms
+                clearCurrent();
                 c->distractMs = c->stunnedUntilMs = nowMs + s.datalong[2]; c->moving = false;
             } else if (type == 15) {   // FOLLOW the target (scriptFollowTarget, command 93's movement)
                 if (!target || target == c || !target->alive() || hostileTowards(*c, *target)) return fail();
+                clearCurrent();
                 c->scriptFollowTarget = target->guid;
             } else if (type == 19) {   // DISTANCING: keep x yd from the target (datalong3: only at/below that mana %)
                 if (!target || target == c) return fail();
@@ -1197,7 +1208,18 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                     b.idleMoving = true; b.movePoint = 0;
                     b.idleX = target->x + std::cos(a) * want; b.idleY = target->y + std::sin(a) * want;
                 }
-            } else return fail();   // (confused / flight / point / assistance / patrol / charge: no pack rows)
+            } else if (type == 5) {   // CONFUSED (MoveConfused): wander within 4 yd of where it stands, walking
+                b.chargeTarget = 0;
+                b.scriptConfused = true; b.confuseX = c->x; b.confuseY = c->y;
+                b.idleMoving = false; c->scriptFollowTarget = 0; c->moving = false;
+            } else if (type == 18) {   // CHARGE (MoveCharge): datalong3 the extrapolation delay (a moving
+                // player victim only upstream), datalong2 trigger the auto-attack on arrival
+                Entity* v = target && target != c ? target : src && src != c ? src : nullptr;
+                if (!v) return false;   // upstream: no target, no move, no abort
+                b.scriptConfused = false;
+                b.chargeTarget = v->guid; b.chargeAttack = s.datalong[1] != 0;
+                b.idleMoving = false; c->scriptFollowTarget = 0;
+            } else return fail();   // flight / point / assistance / patrol: no case in the upstream switch either (default: abort)
             return false;
         }
         case 56: {   // REMOVE_GUARDIANS (datalong: only that entry; 0: all its guardians, not pet/totems)
@@ -1994,6 +2016,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     b.nextCallHelp = nowMs + 1000;
     b.calledAssist = b.noCallAssist;   // an assistance joiner stays silent; anyone else may call once
     b.idleMoving = false;
+    b.scriptConfused = false;   // remainders 15: AttackStart's MoveChase replaces the confused generator
     b.eventUpdate = kEventUpdate;
     b.eventDiff = 0;
     if (e.standState) { e.standState = 0; emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, 0, 0, 0); }   // (a sitting creature gets up)
@@ -2041,6 +2064,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.noCallAssist = false;   // CombatStop: SetNoCallAssistance(false) - the next pull may call again
     b.fleeUntilMs = 0;
+    b.scriptConfused = false; b.chargeTarget = 0;   // remainders 15: evade clears every generator but the default
     b.combatMovement = true;
     b.meleeAttack = true;
     b.assistList.clear();
@@ -2179,6 +2203,16 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
     };
     if (const UnitSpellState* rst = spellStateIf(e); rst && rst->rooted) { e.moving = false; return; }   // parity audit N7: CAN_NOT_MOVE stops idle generators
+    if (b.scriptConfused) {   // remainders 15: ConfusedMovementGenerator - a random point within 4 yd
+        // of where it stood when confused, walking, the next as soon as it gets there; the default
+        // generator (path / defaultMove) stays underneath until another movement replaces this
+        if (e.moving) { stepTo(e.moveX, e.moveY, walk, 0.3f); return; }
+        const float a = (float)rng_.below(628) / 100.0f, r = 4.0f * std::sqrt((float)rng_.below(1000) / 1000.0f);
+        e.moveX = b.confuseX + std::cos(a) * r;
+        e.moveY = b.confuseY + std::sin(a) * r;
+        stepTo(e.moveX, e.moveY, walk, 0.3f);
+        return;
+    }
     if (e.scriptFollowTarget) {
         Entity* target = entity(e.scriptFollowTarget);
         if (target && target->alive() && !hostileTowards(e, *target)) {
@@ -2559,6 +2593,28 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const CreatureAIInfo* cai = data_->creatureAIInfo(e.entry);
         const CreatureTemplate* ct = data_->creature(e.entry);
         if ((cai && cai->aiName == 3) || (ct && ct->creatureType == 8)) { aiEnterEvade(e, b, nowMs); return; }   // (CritterAI: the escape is over)
+    }
+    // remainders 15: a script charge (MoveCharge) - at four times run speed, capped at 24, to
+    // melee reach less half a yard; on arrival RestoreMovement, and Attack if the script asked
+    if (b.chargeTarget) {
+        aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+        if (!e.used || !e.alive()) return;
+        if (leashAndCallChecks()) return;
+        Entity* v = entity(b.chargeTarget);
+        if (!v || !v->alive()) { b.chargeTarget = 0; e.moving = false; return; }
+        if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
+        e.aiNoMelee = true;
+        e.o = std::atan2(v->y - e.y, v->x - e.x);
+        const float saved = e.speed;
+        e.speed = std::min(24.0f, saved * 4.0f);   // ChargeMovementGenerator::ComputePath
+        moveAround(e, v->x, v->y, v->z, nowMs, std::max(0.5f, meleeReachOf(e, *v) - 0.5f));
+        e.speed = saved;
+        if (!e.moving) {
+            const bool attack = b.chargeAttack;
+            b.chargeTarget = 0; b.chargeAttack = false;
+            if (attack && canAttack(e, *v)) { e.victim = e.target = v->guid; addThreat(e, v->guid, 1); }
+        }
+        return;
     }
     // delayed assistance (AssistDelayEvent): each assistant is rechecked with CanAssistTo when the delay
     // lands (it may have been pulled, stunned, pacified or turned passive meanwhile), and a joiner does not

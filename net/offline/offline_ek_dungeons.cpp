@@ -372,6 +372,8 @@ void World::smEventData(uint32_t value, uint32_t nowMs) {
 // InstanceData::GetData64 of a creature: Scarlet Monastery's DATA_MOGRAINE (2) / DATA_WHITEMANE (3); the scripts that ask
 // another instance by a creature's entry (Blackwing Lair's Nefarius) get the nearest of it
 Entity* World::instDataCreature(uint32_t id, const Entity& near) {
+    if (const uint64_t guid = instData64(id))   // SET_INST_DATA64 stored this creature (or object)
+        if (Entity* e = entity(guid)) return e;
     if (inst_.map == kMapSM && (id == 2 || id == 3)) {
         tickScarletMonastery(0);
         return entity(id == 2 ? ek_.mograine : ek_.whitemane);

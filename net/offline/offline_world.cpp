@@ -89,7 +89,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear(); forcedSpawns_.clear();
     // Instance state is per character (vMaNGOS binds): an alt must not inherit the last character's
     // dead mobs, encounter flags, script data or reset timers from the same process.
-    instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear();
+    instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear(); instData64_.clear();
     goEntryState_.clear(); goSpawnState_.clear(); lockedSpawns.clear(); scriptedDone_.clear();
     scriptedBossDied_.clear(); inst_ = InstanceRun();
     std::fill(spawnRespawnAt_.begin(), spawnRespawnAt_.end(), 0);
@@ -632,7 +632,7 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_ || e.flying || e.tramRide) return;
+    if (!groundFn_ || e.flying || e.scriptFly || e.tramRide) return;
     // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
     // floated or sank as the land rose and fell)
     if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
@@ -1293,6 +1293,8 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.playerDmgTaken = e.otherDmgTaken = 0; e.partyTapped = false;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
+    e.scriptFly = false;      // Creature::Respawn SetFly(CanFly): no CanFly in the pack, a script re-sets it
+    e.sheathState = 1;        // (the addon sheath again when its brain re-inits, LoadCreatureAddon)
     if (e.objType == 3 && !e.bot && !e.petOwner && data_)
         if (const CreatureTemplate* t = data_->creature(e.entry)) {
             initCreatureLevelStats(e, *t);   // parity audit N4: respawn re-rolls the level and its stats
@@ -2689,10 +2691,13 @@ bool World::gridResidentAt(float x, float y) const {
     return gridResidency_.count(cellKey(gridOf(x), gridOf(y))) != 0;
 }
 
-// vMaNGOS grid loading/unloading (Map::LoadMapCellsAround, GridStates): the grids the square of the
-// activation distance (Visibility.Distance.Continents 100 / .Instances 170) around the player touches are
-// loaded; the player's own grid is ACTIVE (rechecked every GridCleanUpDelay/10), a neighbour loaded only
-// by that square goes straight to REMOVAL with the full delay. An ACTIVE grid with nobody near it (the
+// vMaNGOS grid loading/unloading (Map::LoadMapCellsAround, GridStates): the grids the activation
+// distance (Visibility.Distance.Continents 100 / .Instances 170) around the player reaches are loaded -
+// Cell::Visit over the 33.333 yd cells of the square, with VisitCircle's octagon cut when the square
+// spans more than 4 cells each way (both stock distances do), so a diagonal neighbour grid touched
+// only by the square's corner cells does not load. The player's own grid is ACTIVE (rechecked every
+// GridCleanUpDelay/10), a neighbour loaded only by that visit goes straight to REMOVAL with the full
+// delay. An ACTIVE grid with nobody near it (the
 // player within the grid expanded by ceil(dist / 33.333) + 1 cells, ActiveObjectsNearGrid) drops to
 // REMOVAL; a REMOVAL grid whose timer runs out with nobody near unloads, and merely being near at expiry
 // only re-arms the timer - walking back into the grid is what rescues it (ACTIVE again). GridUnload off,
@@ -2705,8 +2710,22 @@ void World::updateGridResidency(uint32_t nowMs) {
     const float dist = (map == 0 || map == 1) ? g_realm.visibilityContinents : g_realm.visibilityInstances;
     const float px = player_->x, py = player_->y;
     const int pgx = gridOf(px), pgy = gridOf(py);
-    for (int gy = gridOf(py - dist); gy <= gridOf(py + dist); ++gy)
-        for (int gx = gridOf(px - dist); gx <= gridOf(px + dist); ++gx) {
+    // Cell::CalculateCellArea + Visit/VisitCircle (CellImpl.h), in cells of SIZE_OF_GRIDS/16 whose
+    // boundaries, like the grids', sit at multiples of their width: the visited cells' grids load.
+    constexpr float kGridCellYards = kMapGridYards / 16.0f;
+    auto cellOf33 = [](float v) { return (int)std::floor(v / kGridCellYards); };
+    auto gridOfCell = [](int c) { return c >= 0 ? c / 16 : -((-c + 15) / 16); };
+    const int bx = cellOf33(px - dist), ex = cellOf33(px + dist);
+    const int by = cellOf33(py - dist), ey = cellOf33(py + dist);
+    const bool circle = (ex - bx) > 4 && (ey - by) > 4;
+    const int xShift = circle ? (int)std::ceil((ex - bx) * 0.3f - 0.5f) : 0;
+    for (int cy = by; cy <= ey; ++cy)
+        for (int cx = bx; cx <= ex; ++cx) {
+            if (circle) {   // the octagon: side columns lose a cell at each end per step out
+                const int out = cx < bx + xShift ? bx + xShift - cx : cx > ex - xShift ? cx - (ex - xShift) : 0;
+                if (cy < by + out || cy > ey - out) continue;
+            }
+            const int gx = gridOfCell(cx), gy = gridOfCell(cy);
             const int64_t key = cellKey(gx, gy);
             auto it = gridResidency_.find(key);
             if (it == gridResidency_.end()) {

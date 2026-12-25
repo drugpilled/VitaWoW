@@ -56,6 +56,12 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
         case 22: { const QuestDef* q = data_ ? data_->quest((uint32_t)c.v[0]) : nullptr;                         // QUEST_NONE
                    r = !questInLog((uint32_t)c.v[0]) && !(questDone((uint32_t)c.v[0]) && !(q && (q->flags & kQuestRepeatable))); break; }
         case 19: { const QuestDef* q = data_->quest((uint32_t)c.v[0]); r = q && questBlock(*q) == QuestOk; break; }   // QUESTAVAILABLE
+        case 11: {   // SAVED_VARIABLE (index, value, 0 == / 1 >= / 2 <=; SET_SERVER_VARIABLE writes it)
+            auto v = savedVariables_.find((uint32_t)c.v[0]);
+            const int64_t have = v == savedVariables_.end() ? 0 : (int64_t)v->second;
+            r = c.v[2] == 0 ? have == c.v[1] : c.v[2] == 1 ? have >= c.v[1] : c.v[2] == 2 ? have <= c.v[1] : false;
+            break;
+        }
         case 12: r = gameEventActive((uint16_t)c.v[0]); break;   // ACTIVE_GAME_EVENT (WoWVita: the holidays, offline_events.cpp)
         case 26: r = holidayActive((uint16_t)c.v[0]); break;     // ACTIVE_HOLIDAY
         case 14: r = pl && (!c.v[0] || ((1u << (pr.race - 1)) & (uint32_t)c.v[0])) && (!c.v[1] || ((1u << (pr.cls - 1)) & (uint32_t)c.v[1])); break;

@@ -64,7 +64,8 @@ struct CreatureSeen {
     uint32_t quiverDisp = 0;
     uint8_t quiverKind = 0;
     uint32_t mountDisplay = 0;   // UNIT_FIELD_MOUNTDISPLAYID: riding (the mount is drawn under the unit)
-    bool flying = false;         // on a taxi flight (UNIT_FLAG_TAXI_FLIGHT): the mount flies
+    bool flying = false;         // on a taxi flight (UNIT_FLAG_TAXI_FLIGHT) or script-flown (MOVEFLAG_FLYING): Fly anim
+    uint8_t sheath = 1;          // SheathState (UNIT_FIELD_BYTES_2 byte 0): 0 weapons sheathed, 1 melee out, 2 ranged out
     bool veiled = false;         // stealth / invisibility (UNIT_FIELD_BYTES_1 byte 3, UNIT_VIS_FLAGS_CREEP): drawn translucent
     bool ghost = false;          // 6.62: a ghost player / a spirit healer: translucent and blue
     float farFade = 1.0f;        // stage 6.12: < 1 at the far edge of the distance units are drawn to (main.cpp)
@@ -102,6 +103,8 @@ public:
     // 6.93: players' weapons are in the hand (true) or sheathed. Follows UNIT_FLAG_IN_COMBAT, but changes at the middle of the
     // Sheathe / HipSheathe reach when one plays (the hand arrives at the weapon), at once otherwise.
     bool weaponsDrawn() const { return drawn_; }
+    // A creature's sheath as drawn: the old one until the reach animation's swap point, then the new.
+    uint8_t sheathShown() const { return shownSheath_; }
     void reset() { *this = UnitAnimator(); }
     // A game object: the sequence for its state (Closed / Opened, or the end of Close / Open), the transition while one plays.
     AnimChoice updateGo(const uint8_t* blob, const CreatureSeen& c, uint32_t nowMs);
@@ -129,6 +132,7 @@ private:
     uint32_t lastAimCastMs_ = 0;    // last non-auto-repeat ranged cast activation that sounded
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
+    uint8_t shownSheath_ = 1;
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)
     uint32_t lastSwing_ = 0, lastHit_ = 0, lastEmote_ = 0, lastCastGo_ = 0;
     int jumpLoop_ = -1;            // issue #50: the variation of the air loop picked at the take-off (-1: the first)

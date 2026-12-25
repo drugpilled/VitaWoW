@@ -140,13 +140,19 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     const int k = (int)(g_rng() % (uint32_t)n);
     const Cached* c = cached(r.sound, k, now);
     if (!c) return;
-    int slot = -1;   // a free channel, else the one playing longest
+    int slot = -1;   // a free channel, else the one playing longest - a tagged loop (precast, weather)
+                     // is stolen only when every channel holds one, or it would never come back
     for (int i = 0; i < kWorldChN - kWorldCh0 && slot < 0; ++i)
         if (!ndspChnIsPlaying(kWorldCh0 + i)) slot = i;
     if (slot < 0) {
-        slot = 0;
-        for (int i = 1; i < kWorldChN - kWorldCh0; ++i)
-            if (g_wv[i].startMs < g_wv[slot].startMs) slot = i;
+        slot = -1;
+        for (int i = 0; i < kWorldChN - kWorldCh0; ++i)
+            if (!g_wv[i].tag && (slot < 0 || g_wv[i].startMs < g_wv[slot].startMs)) slot = i;
+        if (slot < 0) {
+            slot = 0;
+            for (int i = 1; i < kWorldChN - kWorldCh0; ++i)
+                if (g_wv[i].startMs < g_wv[slot].startMs) slot = i;
+        }
     }
     const int ch = kWorldCh0 + slot;
     WorldVoice& v = g_wv[slot];
@@ -167,8 +173,12 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     v.tag = r.tag;
     v.startMs = now;
     v.endMs = 0;
-    // a cast sound shorter than the cast repeats until SPELL_GO / failure stops it (the safety end: cast time + 0.8 s)
-    if (r.tag && r.loopMs && (uint64_t)c->samples * 1000 < (uint64_t)c->rate * r.loopMs) {
+    // a cast sound shorter than the cast repeats until SPELL_GO / failure stops it (the safety end: cast time + 0.8 s);
+    // loopMs 0xFFFFFFFF is the weather: loop whatever the clip length, until stopTag, with no safety end
+    if (r.tag && r.loopMs == 0xFFFFFFFFu) {
+        v.wb.looping = true;
+        v.endMs = 0;
+    } else if (r.tag && r.loopMs && (uint64_t)c->samples * 1000 < (uint64_t)c->rate * r.loopMs) {
         v.wb.looping = true;
         v.endMs = now + r.loopMs + 800;
     }

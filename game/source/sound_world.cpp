@@ -16,6 +16,7 @@ void SoundWorld::reset() {
     units_.clear();
     havePos_ = false;
     stepDist_ = 0;
+    weatherSound_ = 0;   // (the caller stops the loop itself: stopTag(kWeatherTag), no out list here)
 }
 
 const snd::CreatureSounds* SoundWorld::soundsOf(const WorldObject& o) const {
@@ -104,9 +105,35 @@ void SoundWorld::eventAt(const GameSession& g, uint64_t guid, const char* event,
 }
 
 void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool onGround, bool walking, uint32_t nowMs,
-                        std::vector<SoundReq>& out, int water) {
+                        std::vector<SoundReq>& out, int water, bool weatherOn) {
     const uint64_t me = g.selfGuid();
     now_ = nowMs;
+    // ---- the weather (SMSG_WEATHER's sound id, 8533-8558 by type and grade): one centred loop,
+    // started/stopped/swapped as the id changes. No fade: the audio layer has no per-voice ramp for
+    // world sounds, so a change is abrupt (the packet's smooth/instant flag is not honoured for sound).
+    // Swimming silences it (under water); the Weather switch silences it with the particles.
+    {
+        const uint32_t want = weatherOn && water != 2 ? g.weather.sound : 0;
+        if (want != weatherSound_) {
+            if (weatherSound_) {
+                SoundReq stop;
+                stop.stop = true;
+                stop.tag = kWeatherTag;
+                stop.what = "weather";
+                out.push_back(stop);
+            }
+            weatherSound_ = want;
+            if (want) {
+                SoundReq r;
+                r.sound = want;
+                r.self = true;   // centred, full volume: it is all around us
+                r.tag = kWeatherTag;
+                r.loopMs = 0xFFFFFFFFu;   // until stopped
+                r.what = "weather";
+                out.push_back(r);
+            }
+        }
+    }
     // ---- the session's events
     for (const GameSession::WorldSound& w : g.worldSounds) {
         const WorldObject* src = g.objects.find(w.src);

@@ -32,6 +32,7 @@ enum : uint16_t {
     UNIT_FIELD_CHANNEL_OBJECT = 20,
     UNIT_FIELD_SUMMON = 8, UNIT_FIELD_PETNUMBER = 139,   // UI stage 13: our pet's guid (2 fields), the pet's number
     UNIT_MOUNTDISPLAYID = 133, UNIT_BYTES_1 = 138, UNIT_DYNAMIC_FLAGS = 143, UNIT_CHANNEL_SPELL = 144, UNIT_NPC_FLAGS = 147,
+    UNIT_BYTES_2 = 164,   // byte 0: SheathState (0 unarmed/sheathed, 1 melee, 2 ranged)
     UNIT_NPC_EMOTESTATE = 148,
     UNIT_END = 188,
     // PLAYER_BYTES/_2 are 193/194 (vMaNGOS UpdateFields_1_12_1.h: GUILDID 191 and GUILDRANK 192 come first;
@@ -124,6 +125,9 @@ struct WorldObject {
     bool castGoAtObject = false;     // 6.36: at a game object (opening, gathering): the caster kneels instead of casting
     bool taxiFlight() const { return isUnitLike() && (field(UF::UNIT_FLAGS) & 0x00100000u) != 0; }   // UNIT_FLAG_TAXI_FLIGHT
     uint8_t standState() const { return (uint8_t)(field(UF::UNIT_BYTES_1) & 0xFF); }   // 0 stand, 1 sit, 3 sleep, 8 kneel ...
+    uint8_t sheathState() const {   // UNIT_FIELD_BYTES_2 byte 0; a unit never sent it holds its melee weapon
+        return fields.size() > UF::UNIT_BYTES_2 ? (uint8_t)(fields[UF::UNIT_BYTES_2] & 0xFF) : (uint8_t)1;
+    }
     uint32_t emoteState() const { return field(UF::UNIT_NPC_EMOTESTATE); }             // looping Emotes.dbc id (work, dance)
 
     uint32_t field(uint16_t i) const { return i < fields.size() ? fields[i] : 0; }

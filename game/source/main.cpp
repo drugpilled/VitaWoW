@@ -2440,6 +2440,7 @@ int main() {
             eyeValid = false;
             gameUi.reset();
             miniSlider.close(); g_miniZoomSlider = false;
+            audio::stopTag(SoundWorld::kWeatherTag);   // the old map's weather loop does not follow us
             soundWorld.reset();
             voices.reset();
             consoleClear();
@@ -4669,7 +4670,7 @@ int main() {
                 if (rs.effects > 0) spellView.update(*game, netMs, cam.pos, spellModels);   // before the sounds take the events
                 else spellModels.clear();
                 perf::lap(perf::kSpells);
-                soundWorld.update(*game, pl, dir != 0, !airborne, po.walk, netMs, soundReqs, inWater);
+                soundWorld.update(*game, pl, dir != 0, !airborne, po.walk, netMs, soundReqs, inWater, padCfg.weather);
                 voices.update(*game, soundWorld.tables(), netMs, soundReqs);   // UI stage 8: NPC greetings, our error lines, emotes
                 for (const SoundReq& q : soundReqs) {
                     if (q.stop) audio::stopTag(q.tag);

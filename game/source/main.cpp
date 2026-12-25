@@ -5202,7 +5202,7 @@ int main() {
                                     ok ? "" : " (none: the fixed sky)");
                     }
                     {   // 6.61: the sky model of the place (SKYB in the pool), kept acquired while it is the one in use
-                        const uint32_t want = skyTab.skyboxAt(cam.pos[0], cam.pos[1]);
+                        const uint32_t want = skyTab.skyboxAt(cam.pos[0], cam.pos[1], cam.pos[2]);
                         if (want != skyBoxId) {
                             rendererSetSkyModel(nullptr);
                             if (skyBoxModel) streamerReleaseItemModel(skyBoxModel);
@@ -5274,15 +5274,7 @@ int main() {
                         cover += std::clamp(want - cover, -cstep, cstep);
                         rendererSetCloudCover(cover);
                     }
-                    if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc, wxStorm)) {
-                        {   // overcast: the sky greys and darkens, as cheap as three mixes
-                            sky::Rgb* cols[5] = {&sc.top, &sc.mid, &sc.band1, &sc.band2, &sc.fog};
-                            const float gk = 0.55f * std::clamp((cover - 0.35f) / 0.65f, 0.0f, 1.0f), dk = 1.0f - 0.22f * cover;
-                            for (sky::Rgb* c : cols) {
-                                const float l = 0.30f * c->r + 0.59f * c->g + 0.11f * c->b;
-                                c->r = (c->r + (l - c->r) * gk) * dk; c->g = (c->g + (l - c->g) * gk) * dk; c->b = (c->b + (l - c->b) * gk) * dk;
-                            }
-                        }
+                    if (skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm)) {
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
                         {   // the zone's light for the hour, its two colours as they are (day light off: the map's global light at noon)
                             static uint32_t refMap = 0xFFFFFFFFu;
@@ -5321,9 +5313,7 @@ int main() {
                                 perf::event("light: hour %.1f ambient %.0f %.0f %.0f sun %.0f %.0f %.0f, zone fog %s %.0f-%.0f yd", hour, am.r, am.g, am.b, su.r, su.g, su.b,
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
-                            // the weather closes the fog in a little more (sand most) - on top of the storm's own distances
-                            const float wxFog = (1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f)) * (1.0f - 0.3f * std::clamp((cover - 0.5f) / 0.5f, 0.0f, 1.0f));   // (misty zones and storms close the fog in)
-                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
+                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart, sc.fogEnd, 1.0f);
                             else rendererSetAtmosphere(0, 0, 0);
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {

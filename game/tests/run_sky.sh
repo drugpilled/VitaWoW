@@ -10,7 +10,7 @@ OUT=${OUT:-/tmp/w3d_sky}; rm -rf "$OUT"; mkdir -p "$OUT/data" "$OUT/sd"
 python3 "$T/../../converter/tests/gen_sky_data.py" "$OUT/data"
 "$B/w3dconv" --data "$OUT/data" --texts-only -o "$OUT/sd/x.w3dp" > "$OUT/conv.log" 2>&1 || true
 grep -E "sky:" "$OUT/conv.log"
-grep -q "sky: 3 light volumes, 15 colour curves of 3 parameter sets" "$OUT/conv.log"
+grep -q "sky: 3 light volumes, 15 colour curves, 0 fog curves of 3 parameter sets" "$OUT/conv.log"
 grep -c "^L" "$OUT/sd/sky.txt" | grep -qx 3
 grep -qP "^B\t2\t5\r?$" "$OUT/sd/sky.txt"; grep -qP "^B\t3\t6\r?$" "$OUT/sd/sky.txt"; ! grep -qP "^B\t1\t" "$OUT/sd/sky.txt"
 "$B/w3dconv" --data "$OUT/data" --skybox -o "$OUT/skybox.w3dp" > "$OUT/skybox.log" 2>&1

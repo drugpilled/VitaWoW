@@ -1892,6 +1892,29 @@ static int parityAuditTestsN8(const WorldData& data) {
                 CHECK(w.aiTargetForTest(*c, nullptr, 9, 0, 0) == p, "OWNER finds the summoner");
                 CHECK(w.aiTargetForTest(*c, nullptr, 8, 0, 0) == p, "OWNER_OR_SELF finds the summoner, not itself");
                 c->victim = 0; c->threatCount = 0;
+                // a spell summon raises SUMMONED_UNIT on its creature caster (JustSummoned), and
+                // that summon's death reaches the caster as SUMMONED_JUST_DIED - only the DB-script
+                // TEMP_SUMMON path raised the first before, and spell summons recorded no summoner
+                EventAIEvent summoned; summoned.type = 17; summoned.chance = 100; summoned.flags = 1;
+                summoned.p[0] = 2523; summoned.p[1] = 0; summoned.p[2] = 0; summoned.action[0] = 990003;
+                EventAIEvent justDied; justDied.type = 25; justDied.chance = 100; justDied.flags = 1;
+                justDied.p[0] = 2523; justDied.action[0] = 990004;
+                md.eventAI[entry] = {ev, kill, summoned, justDied};
+                ScriptStep ph3; ph3.command = 44; ph3.datalong[0] = 3;
+                ScriptStep ph4; ph4.command = 44; ph4.datalong[0] = 4;
+                md.aiScripts[990003] = {ph3}; md.aiScripts[990004] = {ph4};
+                Entity* c2 = w.summonCreature(entry, p->x + 8, p->y, p->z, 0, 600000, h.now);   // (a fresh brain, with the lent events)
+                CHECK(c2 != nullptr, "a second scripted creature");
+                if (c2) { c2->summoned = false; c2->level = 60; c2->maxHp = 1000000; c2->hp = 1000000; c2->speed = 0; }
+                if (c2) w.castSpell(*c2, 3599, c2->guid, nullptr, h.now, true);   // Searing Totem (2523)
+                h.run(500);
+                CHECK(c2 && w.aiPhase(c2->guid) == 3, "a creature's spell summon raises SUMMONED_UNIT (phase %u)", c2 ? w.aiPhase(c2->guid) : 99);
+                Entity* totem = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 2523) totem = x; }
+                CHECK(totem != nullptr, "the totem stands");
+                if (totem) { w.applyDamage(*p, *totem, totem->hp * 4 + 10, 0, 6, h.now); h.run(500); }
+                CHECK(c2 && w.aiPhase(c2->guid) == 4, "its death raises SUMMONED_JUST_DIED on the caster (phase %u)", c2 ? w.aiPhase(c2->guid) : 99);
+                md.aiScripts.erase(990003); md.aiScripts.erase(990004);
             }
             md.creatureAI = savedAI;
             if (hadEv) md.eventAI[entry] = savedEv; else md.eventAI.erase(entry);
@@ -5330,6 +5353,75 @@ static int parityAuditTestsD1(const WorldData& data) {
             p->powerType = 1;
         }
     } else CHECK(false, "into Blackrock Depths");
+    // D1: Mar'li casts only her current form's spells (boss_marli): the troll Poison Bolt Volley /
+    // Drain Life / Enlarge, the spider Corrosive Poison / Thrash (plus the hand-ported webs/charge)
+    if (enter(309)) {
+        Entity* m = goBoss(14510, 309);
+        CHECK(m != nullptr, "Mar'li is there");
+        if (m) {
+            auto pinMarli = [&] {
+                m->threatCount = 0;
+                w.addThreat(*m, p->guid, 100000);
+                m->victim = m->target = p->guid;
+                w.setPosition(*p, m->x + 3, m->y, m->z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false;
+                m->hp = (int32_t)m->maxHp;
+            };
+            w.applyDamage(*p, *m, 1, 0, 0, h.now);
+            for (int t = 0; t < 10; ++t) { pinMarli(); h.run(100); }
+            CHECK(w.brainHasSpellForTest(*m, 24099, h.now) && w.brainHasSpellForTest(*m, 24300, h.now) &&
+                  w.brainHasSpellForTest(*m, 24109, h.now),
+                  "troll Mar'li has Poison Bolt Volley, Drain Life and Enlarge");
+            CHECK(!w.brainHasSpellForTest(*m, 24111, h.now) && !w.brainHasSpellForTest(*m, 3391, h.now),
+                  "but not the spider's Corrosive Poison / Thrash");
+            w.castSpell(*m, 24084, m->guid, nullptr, h.now, true);   // Spider Form, as her 35 s timer casts it
+            for (int t = 0; t < 10; ++t) { pinMarli(); h.run(100); }
+            CHECK(w.engineHasAuraForTest(*m, 24084), "she is in spider form");
+            CHECK(w.brainHasSpellForTest(*m, 24111, h.now) && w.brainHasSpellForTest(*m, 3391, h.now),
+                  "spider Mar'li has Corrosive Poison and Thrash");
+            CHECK(!w.brainHasSpellForTest(*m, 24099, h.now) && !w.brainHasSpellForTest(*m, 24300, h.now) &&
+                  !w.brainHasSpellForTest(*m, 24109, h.now),
+                  "but no longer the troll's Volley / Drain Life / Enlarge");
+        }
+    } else CHECK(false, "into Zul'Gurub");
+    // D1: Archaedas's Ground Tremor and awakens fire once, from the script - the extracted spell
+    // list / health events carried second copies on the same timers (boss_archaedas)
+    if (enter(70)) {
+        Entity* a = goBoss(2748, 70);
+        CHECK(a != nullptr, "Archaedas is there");
+        if (a) {
+            safe(1000);
+            CHECK(!w.brainHasSpellForTest(*a, 6524, h.now),
+                  "the extracted Ground Tremor copy is stripped (the script casts it at 60 s, then 45 s)");
+            for (const GoSpawn& sp : data.goSpawns)
+                if (sp.entry == 133234 && sp.map == 70) {   // the Altar of Archaedas
+                    goTo(sp.x + 1.5f, sp.y, sp.z);
+                    for (int tries = 0; tries < 10 && !w.ek_.ulArchOn; ++tries) {
+                        for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == 133234) { h.gs.useGameObject(g->guid, h.now); break; } }
+                        safe(300);
+                    }
+                    break;
+                }
+            CHECK(w.ek_.ulArchOn, "the altar wakes Archaedas (inst %u)", w.instData(2));
+            auto pinArch = [&](int pct) {
+                a->threatCount = 0;
+                w.addThreat(*a, p->guid, 100000);
+                a->victim = a->target = p->guid;
+                w.setPosition(*p, a->x + 3, a->y, a->z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false;
+                a->hp = (int32_t)(a->maxHp * pct / 100);
+            };
+            for (int t = 0; t < 60; ++t) { pinArch(100); h.run(100); }   // the 4 s awakening
+            for (int t = 0; t < 80; ++t) { pinArch(60); h.run(100); }
+            int guardians = 0, guardiansTotal = 0;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 7076) { ++guardiansTotal; if (!w.ekFrozen(*x)) ++guardians; } }
+            CHECK(guardians >= 1, "under 66%% the Earthen Guardians wake (%d/%d standing, inst %u, on %d, guardians %d, a hp %d/%u victim %llu)",
+                  guardians, guardiansTotal, w.instData(2), (int)w.ek_.ulArchOn, (int)w.ek_.ulGuardians, a->hp, a->maxHp, (unsigned long long)a->victim);
+            CHECK(!w.brainHasSpellForTest(*a, 6524, h.now), "and still no second Ground Tremor in his list");
+        }
+    } else CHECK(false, "into Uldaman");
     return fails ? 1 : 0;
 }
 

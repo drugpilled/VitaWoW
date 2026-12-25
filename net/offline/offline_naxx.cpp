@@ -332,7 +332,7 @@ void World::tickNaxx(uint32_t nowMs) {
     // ---- Heigan the Unclean: Decrepit Fever, the eruptions (the room's four sections in turn), the dance on the platform
     if (Entity* h = aqBossNear(NPC_HEIGAN, 200.0f); h && (engaged(*h) || n.heigDance)) {
         if (!n.heigOn) {
-            n.heigOn = true; n.heigDance = false; n.heigPhase = 0;
+            n.heigOn = true; n.heigDance = false; n.heigPhase = 0; n.heigPorted.clear();
             h->keepFar = true;   // (the port sends three of the raid to the far corridor: the boss must not leave the pool with nobody near)
             n.hT[0] = nowMs + 30000; n.hT[1] = nowMs + 90000; n.hT[2] = nowMs + 15000; n.hT[3] = nowMs + 15000; n.hT[4] = nowMs + 40000; n.hT[5] = 0;
             aiSay(*h, 13041 + (int32_t)rng_.below(3), -1, nullptr);
@@ -359,10 +359,16 @@ void World::tickNaxx(uint32_t nowMs) {
                 for (Entity* x : group) mana = mana || (x->powerType == 0 && x->maxPower > 0 && dxy(*x, *h) < 28.0f);
                 if (mana) { aiTryCast(*h, h, 29310, 0, 100, nowMs); n.hT[3] = nowMs + 3000; } else n.hT[3] = nowMs + 1000;
             }
-            auto port = [&]() {   // three (not the tank) to the far corridor
+            auto port = [&]() {   // three (not the tank) to the far corridor, nobody twice in one rotation (portedPlayersThisPhase)
                 std::vector<Entity*> c;
-                for (Entity* x : group) if (x->guid != h->victim) c.push_back(x);
-                for (int i = 0; i < 3 && !c.empty(); ++i) { const uint32_t k = rng_.below((uint32_t)c.size()); aqMove(*c[k], kHeiganPort[0], kHeiganPort[1], kHeiganPort[2], kHeiganPort[3]); c.erase(c.begin() + k); }
+                for (Entity* x : group)
+                    if (x->guid != h->victim && std::find(n.heigPorted.begin(), n.heigPorted.end(), x->guid) == n.heigPorted.end()) c.push_back(x);
+                for (int i = 0; i < 3 && !c.empty(); ++i) {
+                    const uint32_t k = rng_.below((uint32_t)c.size());
+                    n.heigPorted.push_back(c[k]->guid);
+                    aqMove(*c[k], kHeiganPort[0], kHeiganPort[1], kHeiganPort[2], kHeiganPort[3]);
+                    c.erase(c.begin() + k);
+                }
             };
             if (n.hT[4] && nowMs >= n.hT[4]) { port(); n.hT[4] = n.hT[5]; n.hT[5] = 0; }
             if (nowMs >= n.hT[1]) {   // the dance: to the platform, Plague Cloud, 45 s
@@ -371,7 +377,7 @@ void World::tickNaxx(uint32_t nowMs) {
                 aiSay(*h, 13049, -1, nullptr);
                 h->victim = h->target = 0; h->threatCount = 0;
                 brain(*h, nowMs).combatMovement = false; brain(*h, nowMs).meleeAttack = false;
-                n.heigDance = true; n.heigPhase = 0;
+                n.heigDance = true; n.heigPhase = 0; n.heigPorted.clear();   // EventStartDance: a fresh rotation after the dance
                 n.hT[1] = nowMs + 45000; n.hT[2] = nowMs + 4000;
             }
         } else {

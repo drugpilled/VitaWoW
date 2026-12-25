@@ -1618,7 +1618,7 @@ public:
             std::unordered_map<uint64_t, int> charges;
             // wave 2
             bool razuvAdds = false, razOn = false, gothOn = false, gothGate = false, gothRight = true, horseOn = false, sapOn = false;
-            std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds;
+            std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds, heigPorted;   // heigPorted: boss_heigan portedPlayersThisPhase
             uint32_t mcTryMs = 0, tauntMs = 0, boneMs = 0;   // batch K: the companion priest's understudy
             uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;

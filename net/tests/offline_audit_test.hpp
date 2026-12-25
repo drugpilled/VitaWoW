@@ -4933,6 +4933,36 @@ static int parityAuditTestsD1(const WorldData& data) {
                   "Shadow Bolt cast rearms 1.6-2 s (%u ms)", n.goT[2] - h.now);
             n.gothOn = false;
         } else CHECK(false, "Gothik is there");
+        // D3: Heigan's corridor port never takes the same person twice in one rotation
+        // (boss_heigan portedPlayersThisPhase, cleared when the dance starts); the two ports
+        // after a dance used to be free to pick the same three again
+        if (Entity* heig = goBoss(15936, 533)) {
+            auto& n = w.inst_.naxx;
+            w.applyDamage(*p, *heig, 1, 0, 0, h.now); safe(1000);
+            CHECK(n.heigOn, "Heigan engaged");
+            for (int i = 0; i < 4; ++i) n.hT[i] = h.now + 600000;
+            n.hT[5] = 0;
+            Entity* tank = w.summonCreature(16124, heig->x + 2, heig->y, heig->z, 0, 600000, h.now);
+            CHECK(tank != nullptr, "a stand-in tank for Heigan");
+            if (tank) {
+                tank->maxHp = tank->hp = 10000000;
+                heig->victim = heig->target = tank->guid;
+                w.addThreatForTest(*heig, tank->guid, 1000000);
+                n.hT[4] = h.now + 100; safe(1000);
+                CHECK(n.heigPorted.size() == 1 && n.heigPorted[0] == p->guid &&
+                      std::hypot(p->x - 2917.43f, p->y - (-3769.18f)) < 5.0f,
+                      "the port takes the player (not the tank) to the far corridor");
+                goTo(heig->x + 4, heig->y, heig->z);
+                heig->victim = heig->target = tank->guid;
+                w.addThreatForTest(*heig, tank->guid, 1000000);
+                n.hT[4] = h.now + 100; n.hT[5] = 0; safe(1000);
+                CHECK(n.heigPorted.size() == 1 && std::hypot(p->x - heig->x, p->y - heig->y) < 20.0f,
+                      "the next port in the same rotation leaves the already-ported player alone");
+                n.hT[1] = h.now + 100; safe(1000);   // the dance: a fresh rotation
+                CHECK(n.heigDance && n.heigPorted.empty(), "the dance clears the ported list");
+                kill(heig); kill(tank);
+            }
+        } else CHECK(false, "Heigan is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
         goTo(3522.56f, -5236.76f, 137.626f);
         safe(23000);

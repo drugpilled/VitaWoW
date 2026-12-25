@@ -2968,6 +2968,10 @@ private:
         bool inCombat = false, evading = false, calledAssist = false, noCallAssist = false;   // AssistDelayEvent: a joiner does not call its own
         float startX = 0, startY = 0, startZ = 0, startO = 0;
         uint32_t leashExtMs = 0, nextLeashCheck = 0, nextCallHelp = 0;
+        uint64_t leashShareGuid = 0;   // N6: assistance helpers share the caller's leash timer (shared_ptr upstream)
+        bool combatWithZone = false;   // N6: CSTATE_COMBAT_WITH_ZONE - a 3 s combat pulse to the whole instance group
+        float respawnX = 0, respawnY = 0, respawnZ = 0;   // N6: GetRespawnCoord - spawn/home position, not the last patrol node
+        bool respawnSet = false;
         uint32_t assistAtMs = 0;
         std::vector<uint64_t> assistList;
         uint64_t assistVictim = 0;
@@ -3076,6 +3080,9 @@ private:
     uint32_t summonCounter_ = 0;
     Brain& brain(Entity& e, uint32_t nowMs);
     void expireCurrentMove(Brain& b);   // N7: MotionMaster::MovementExpired / Clear(false) - back to the default generator
+    uint32_t leashExtOf(Brain& b);   // N6: the shared leash-extension time (own, or the assistance caller's)
+    void touchLeash(Brain& b, uint32_t nowMs);   // UpdateLeashExtensionTime on the shared timer
+    void zoneCombatPulse(Entity& e, bool initial);   // N6: Creature::SetInCombatWithZone
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
     void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
     void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);

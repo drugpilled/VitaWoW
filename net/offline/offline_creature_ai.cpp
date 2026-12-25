@@ -252,6 +252,13 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     emit(SimEvent::UnitField, e.guid, 0, kFieldBytes2, e.sheathState, 0, 0);   // (also sheath 0: the create block said melee)
     for (uint32_t a : auras)
         if (data_->spellInfo(a)) castSpell(e, a, e.guid, nullptr, nowMs, true, 0);
+    // N6: the respawn point (GetRespawnCoord) is the spawn position - waypoint arrivals move
+    // homeX to the last node for the evade return, but CallForHelp and random centres read this
+    if (sx && idx >= 1 && idx <= data_->spawns.size()) {
+        const Spawn& sp = data_->spawns[idx - 1];
+        b.respawnX = sp.x; b.respawnY = sp.y; b.respawnZ = sp.z;
+    } else { b.respawnX = e.homeX; b.respawnY = e.homeY; b.respawnZ = e.homeZ; }
+    b.respawnSet = true;
     b.nextIdleMove = nowMs + 1000;   // parity audit N7: RandomMovementGenerator initial timer is 1 s
     b.wanderSteps = (int)((e.guid >> 8) % 9);   // (from the guid, not the shared RNG stream)
     aiEventsOf(e, b, EV_SPAWNED, nullptr, nowMs);
@@ -267,6 +274,62 @@ void World::expireCurrentMove(Brain& b) {
         b.savedPath = nullptr;
     }
     b.curMove = -1;
+}
+
+// N6: assistance helpers share the caller's leash-extension timer (AssistDelayEvent sets the
+// assistant's shared_ptr to the owner's; MemberAssist likewise) - attacking one keeps the rest
+// from evading. The chain resolves to the root brain; CombatStop (evade) clears the share.
+uint32_t World::leashExtOf(Brain& b) {
+    Brain* root = &b;
+    for (int hops = 0; root->leashShareGuid && hops < 8; ++hops) {
+        auto it = brains_.find(root->leashShareGuid);
+        if (it == brains_.end() || &it->second == root) break;
+        root = &it->second;
+    }
+    return root->leashExtMs;
+}
+void World::touchLeash(Brain& b, uint32_t nowMs) {
+    Brain* root = &b;
+    for (int hops = 0; root->leashShareGuid && hops < 8; ++hops) {
+        auto it = brains_.find(root->leashShareGuid);
+        if (it == brains_.end() || &it->second == root) break;
+        root = &it->second;
+    }
+    if (nowMs > root->leashExtMs) root->leashExtMs = nowMs;
+}
+
+// N6: Creature::SetInCombatWithZone - dungeon only; the initial pulse attacks the nearest
+// hostile group member and puts the whole group (and their pets) on the threat list, the
+// 3 s re-pulse (Creature::Update) adds whoever is not in combat yet. Command 49 and the
+// FORCE_RAID_COMBAT static flag set it; before, command 49 pulsed once and never again.
+void World::zoneCombatPulse(Entity& e, bool initial) {
+    if (!inst_.map || !e.alive()) return;
+    Brain& b = brain(e, now_);
+    if (initial && !b.combatWithZone && !e.victim) {
+        Entity* nearest = nullptr;
+        float best = 100.0f;   // MAX_VISIBILITY_DISTANCE
+        auto consider = [&](Entity* m) {
+            if (!m || !m->alive() || !canAttack(e, *m)) return;
+            const float d = dist3e(e, *m);
+            if (d < best) { best = d; nearest = m; }
+        };
+        consider(player_);
+        for (Entity* bot : bots_) consider(bot);
+        if (nearest) { e.victim = e.target = nearest->guid; addThreat(e, nearest->guid, 1); }
+    }
+    b.combatWithZone = true;
+    auto addMember = [&](Entity* m) {
+        if (!m || !m->alive() || !canAttack(e, *m)) return;
+        if (!initial && inCombatWith(*m)) return;   // the re-pulse skips those already in combat
+        bool in = false;
+        for (int i = 0; i < e.threatCount; ++i) in = in || e.threat[i].who == m->guid;
+        if (!in) addThreat(e, m->guid, 1);
+    };
+    addMember(player_);
+    for (Entity* bot : bots_) addMember(bot);
+    for (Entity& o : pool_)
+        if (o.used && o.petOwner && o.alive())
+            if (Entity* owner = entity(o.petOwner); owner && (owner->self || owner->bot)) addMember(&o);
 }
 
 void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs) {
@@ -1223,7 +1286,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                     float wander = (float)s.datalong[2];
                     if (wander <= 0) wander = spawnWander();
                     b.defaultWander = wander;
-                    b.defaultCentreX = c->homeX; b.defaultCentreY = c->homeY;
+                    b.defaultCentreX = b.respawnSet ? b.respawnX : c->homeX; b.defaultCentreY = b.respawnSet ? b.respawnY : c->homeY;
                 }
                 const std::vector<WaypointNode>* path = newDefault == 2 ? spawnPath() : nullptr;
                 if (newDefault == 2 && !path) newDefault = 0;   // the factory falls back to idle
@@ -1263,7 +1326,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                         if (wander <= 0) wander = spawnWander();
                         b.curWander = wander;
                         const bool here = s.datalong[1] != 0;
-                        b.curCentreX = here ? c->x : c->homeX; b.curCentreY = here ? c->y : c->homeY;
+                        b.curCentreX = here ? c->x : b.respawnSet ? b.respawnX : c->homeX; b.curCentreY = here ? c->y : b.respawnSet ? b.respawnY : c->homeY;
                         b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0;   // Initialize: first leg after 1 s
                     }
                 }
@@ -1673,7 +1736,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             activateTaxiPath(s.datalong[0], nowMs);
             return false;
         }
-        case 49: if (src && src->objType == 3 && src->alive()) { naxxZone(*src); if (!src->victim) if (Entity* v = entity(highestThreatTarget(*src))) src->victim = src->target = v->guid; } return false;   // ZONE_COMBAT_PULSE
+        case 49: if (src && src->objType == 3 && src->alive()) {   // ZONE_COMBAT_PULSE (SetInCombatWithZone, initial)
+            if (inst_.map) zoneCombatPulse(*src, true);
+            else naxxZone(*src);
+            if (!src->victim) if (Entity* v = entity(highestThreatTarget(*src))) src->victim = src->target = v->guid;
+        } return false;
         case 57: case 58: {   // ADD_SPELL_COOLDOWN / REMOVE_SPELL_COOLDOWN (batch L; datalong spell, datalong2 seconds)
             Entity* u = target ? target : src;
             if (!u) return fail();
@@ -2132,7 +2199,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     // return. A bespoke hold (wpWaitUntil at the far future) is a pause, not a wait: leave it alone.
     if (b.escortQuest && b.wpWaitUntil > nowMs && b.wpWaitUntil - nowMs < 3600000u)
         b.escortWaitLeftMs = b.wpWaitUntil - nowMs;
-    b.leashExtMs = nowMs;
+    if (!b.leashShareGuid) b.leashExtMs = nowMs;   // N6: a helper inherits the caller's timer as it stands
     b.nextLeashCheck = nowMs + 3000;
     b.nextCallHelp = nowMs + 1000;
     b.calledAssist = b.noCallAssist;   // an assistance joiner stays silent; anyone else may call once
@@ -2149,6 +2216,9 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     }
     aiEventsOf(e, b, EV_AGGRO, &victim, nowMs);
     if (e.used) callAssistance(e, b, nowMs);
+    // N6: CREATURE_STATIC_FLAG_2_FORCE_RAID_COMBAT - entering combat in a dungeon pulses the zone
+    if (e.used && inst_.map && data_ && (data_->staticFlags2(e.entry) & 0x2u) && (victim.self || victim.bot))
+        zoneCombatPulse(e, true);
 }
 
 // CreatureAI::EnterEvadeMode: the fight is over, home at a run, auras and threat gone (OnCombatStop: the spell list
@@ -2180,6 +2250,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     b.inCombat = false;
     b.evading = true;
     expireCurrentMove(b);   // N7: EnterEvadeMode Clear(false) - the default generator resumes at home
+    b.leashShareGuid = 0; b.combatWithZone = false;   // N6: CombatStop clears both
     b.unreachableMs = 0;   // N6: the unreachable clock starts over next pull
     if (b.escortQuest) {   // Q5: back to where the fight began, not the last waypoint reached
         e.homeX = b.startX; e.homeY = b.startY; e.homeZ = b.startZ; e.homeO = b.startO;
@@ -2316,7 +2387,7 @@ void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint3
                 if (has) aiProcessEvent(target, b, h, &caster, nowMs);
             }
         }
-        if (&caster != &target) b.leashExtMs = nowMs;   // (UpdateLeashExtensionTime: being hit keeps the chase on; a self-buff is not a hit)
+        if (&caster != &target) touchLeash(b, nowMs);   // (UpdateLeashExtensionTime: being hit keeps the chase on; a self-buff is not a hit)
     }
     auto ic = caster.objType == 3 ? brains_.find(caster.guid) : brains_.end();
     if (ic != brains_.end())
@@ -2421,6 +2492,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                 if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
                     e.victim = e.target = lv->guid;
                     addThreat(e, lv->guid, 1);
+                    b.leashShareGuid = l.guid;   // N6: MemberAssist shares the leash timer
                     return;
                 }
                 if (!(gl.flags & 0x001u)) { /* parity audit N7: only OPTION_FORMATION_MOVE groups patrol-follow;
@@ -2490,6 +2562,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             if (!escort && !b.path->empty()) {   // N7: a finished one-way path sets home to its last node
                 const WaypointNode& last = b.path->back();
                 e.homeX = last.x; e.homeY = last.y; e.homeZ = last.z;
+                b.respawnX = last.x; b.respawnY = last.y; b.respawnZ = last.z; b.respawnSet = true;
             }
             if (!escort && b.curMove == 2) {
                 // N7: the current waypoint generator expires; the default underneath resumes
@@ -2647,16 +2720,20 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
             const bool leash = cai && cai->leash > 0 &&
                 std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > cai->leash;
-            if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+            if (e.lastDamageMs > leashExtOf(b)) touchLeash(b, e.lastDamageMs);
             // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
             // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
-            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
-            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) touchLeash(b, nowMs);
+            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - leashExtOf(b) > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+            else if (b.combatWithZone) zoneCombatPulse(e, false);   // N6: the raid combat pulse, every 3 s
         }
         if (nowMs >= b.nextCallHelp) {
             b.nextCallHelp = nowMs + 1000;
-            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
-            const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
+            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D)
+            // from the respawn point - not the patrol home (the last waypoint node), which is
+            // where a patroller usually stands, so it never called. N6.
+            const float rx = b.respawnSet ? b.respawnX : e.homeX, ry = b.respawnSet ? b.respawnY : e.homeY, rz = b.respawnSet ? b.respawnZ : e.homeZ;
+            const float homeD = std::sqrt((e.x - rx) * (e.x - rx) + (e.y - ry) * (e.y - ry) + (e.z - rz) * (e.z - rz));
             if (g_socialAggro && cai && cai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, cai->callForHelp, nowMs);
         }
         return false;
@@ -2665,7 +2742,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (st) {
         if (st->stunned || e.stunnedUntilMs > nowMs) {
             if (casting) cancelSpellCast(e, 35, nowMs);
-            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: crowd control holds the leash timer
+            if (b.inCombat) touchLeash(b, nowMs);   // parity audit N6: crowd control holds the leash timer
             e.moving = false;
             e.aiNoMelee = true;
             // parity audit N8: CreatureEventAI::UpdateAI runs whatever holds the creature - event
@@ -2681,7 +2758,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
-            if (b.inCombat) b.leashExtMs = nowMs;
+            if (b.inCombat) touchLeash(b, nowMs);
             if (st->rooted) {   // parity audit N7: root beats fear movement; N8: timers run; N3: leash/call run
                 e.moving = false; e.aiNoMelee = true;
                 aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
@@ -2735,7 +2812,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (nowMs < b.fleeUntilMs) {
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through fleeing
             if (!e.used || !e.alive()) return;
-            if (b.inCombat) b.leashExtMs = nowMs;   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
+            if (b.inCombat) touchLeash(b, nowMs);   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
             if (leashAndCallChecks()) return;      // parity audit N3: but leash_range and CallForHelp keep running while it flees
             if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
             e.aiNoMelee = true;
@@ -2779,6 +2856,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             for (uint64_t g : b.assistList)
                 if (Entity* o = entity(g); o && canAssistTo(*o, e, *v, true, false) && respondsToCallForHelp(*o) && canAttack(*o, *v)) {
                     brain(*o, nowMs).noCallAssist = true;
+                    brain(*o, nowMs).leashShareGuid = e.guid;   // N6: AssistDelayEvent shares the leash timer
                     o->victim = o->target = v->guid;
                     addThreat(*o, v->guid, 1);
                 }

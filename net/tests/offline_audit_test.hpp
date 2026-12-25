@@ -4963,6 +4963,33 @@ static int parityAuditTestsD1(const WorldData& data) {
                 kill(heig); kill(tank);
             }
         } else CHECK(false, "Heigan is there");
+        // D3: Thaddius's ball lightning waits out a 1 s grace of being out of melee reach and
+        // rearms 1.5 s after a cast (boss_thaddius m_uiBallLightningTimer); ours tried to cast
+        // every tick the moment his target stepped away
+        if (Entity* th = goBoss(15928, 533)) {
+            auto& n = w.inst_.naxx;
+            n.thadPhase = 3;
+            n.thadT[1] = n.thadT[2] = n.thadT[3] = n.thadT[5] = h.now + 600000;
+            n.thadT[4] = 0; n.thadT[6] = 0;
+            w.brain(*th, h.now).combatMovement = false;
+            w.brain(*th, h.now).meleeAttack = false;
+            th->victim = th->target = p->guid;
+            w.addThreatForTest(*th, p->guid, 1000000);
+            w.setPosition(*p, th->x + 20.0f, th->y, th->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            const uint32_t grace = n.thadT[6];
+            CHECK(grace > h.now && grace <= h.now + 1000,
+                  "out of reach: the 1 s ball-lightning grace is running, no cast yet (%u ms left)", grace - h.now);
+            safe(1500);
+            CHECK(n.thadT[6] != grace && n.thadT[6] > h.now,
+                  "grace over: ball lightning cast and rearmed (%u ms left)", n.thadT[6] - h.now);
+            w.setPosition(*p, th->x + 2.0f, th->y, th->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            CHECK(n.thadT[6] == 0, "back in melee reach: the grace resets");
+            kill(th);
+        } else CHECK(false, "Thaddius is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
         goTo(3522.56f, -5236.76f, 137.626f);
         safe(23000);

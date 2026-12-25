@@ -543,7 +543,7 @@ void World::tickNaxx(uint32_t nowMs) {
             aiSay(*th, 13086 + (int32_t)rng_.below(3), -1, nullptr);
             if (Entity* t = raidVictim()) sendAt(*th, *t);
             n.thadPhase = 3;
-            n.thadT[1] = nowMs + 10000; n.thadT[2] = nowMs + 5000 + rng_.below(2000); n.thadT[3] = nowMs + 300000; n.thadT[4] = 0; n.thadT[5] = nowMs + 5000;
+            n.thadT[1] = nowMs + 10000; n.thadT[2] = nowMs + 5000 + rng_.below(2000); n.thadT[3] = nowMs + 300000; n.thadT[4] = 0; n.thadT[5] = nowMs + 5000; n.thadT[6] = 0;
         } else if (n.thadPhase == 3 && th->alive()) {
             if (nowMs >= n.thadT[1]) {   // Polarity Shift: each a charge, 3 s later
                 aiTryCast(*th, th, 28089, 0x1u, 100, nowMs);
@@ -581,7 +581,11 @@ void World::tickNaxx(uint32_t nowMs) {
             }
             if (nowMs >= n.thadT[2]) { if (Entity* t = raidVictim()) aiTryCast(*th, t, 28167, 0, 100, nowMs); n.thadT[2] = nowMs + 5000 + rng_.below(2000); }
             if (n.thadT[3] && nowMs >= n.thadT[3]) { aiTryCast(*th, th, 27680, 0x2u, 100, nowMs); n.thadT[3] = 0; }
-            if (Entity* v = entity(th->victim); v && !inMeleeRange(*th, *v)) aiTryCast(*th, v, 28299, 0, 100, nowMs);
+            if (Entity* v = entity(th->victim)) {   // ball lightning (m_uiBallLightningTimer): 1 s of grace out of melee
+                if (inMeleeRange(*th, *v)) n.thadT[6] = 0;   // reach him and the grace starts over
+                else if (!n.thadT[6]) n.thadT[6] = nowMs + 1000;
+                else if (nowMs >= n.thadT[6] && aiTryCast(*th, v, 28299, 0, 100, nowMs) == 0) n.thadT[6] = nowMs + 1500;
+            }
             if (group.empty()) { n.thadPhase = 0; n.charges.clear(); }
         }
     }

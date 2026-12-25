@@ -1610,7 +1610,7 @@ public:
             std::vector<uint64_t> cryptGuards, zombies;
             std::unordered_map<uint64_t, std::array<uint32_t, 4>> cgT;
             uint32_t aT[2] = {}, fT[2] = {}, faerEnrage = 0, mT[5] = {}, nT[7] = {}, hT[6] = {}, lT[5] = {}, loaStart = 0, pT[3] = {}, gT[5] = {},
-                     uT[7] = {}, thadT[6] = {}, stT[2] = {}, feT[2] = {}, addDiedAt = 0;
+                     uT[7] = {}, thadT[7] = {}, stT[2] = {}, feT[2] = {}, addDiedAt = 0;   // thadT[6]: ball-lightning grace/rearm
             int nothPhase = 0, heigPhase = 0, thadPhase = 0;
             uint32_t sporeN = 0;
             std::vector<NaxxTimed> wraps, injected;

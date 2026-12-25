@@ -132,5 +132,99 @@ class ExporterTables(unittest.TestCase):
         self.assertEqual(ews.shipped_maps({33}, report), {33})
 
 
+class Pack6Exporter(unittest.TestCase):
+    """pack6: item_required_target, pet_name_generation and loot condition_id were all dropped
+    by the exporter (the first two tables not WANTED, the column never read), so a rebuild
+    discarded them: target-restricted items worked on anything, every demon kept its template
+    name, and a condition-gated drop fell for everyone."""
+
+    def test_item_required_target_rows_and_section(self):
+        self.assertIn("item_required_target", ews.WANTED)
+        tables = {"item_required_target": [
+            {"entry": 100, "type": 1, "target_entry": 200},
+            {"entry": 100, "type": 2, "target_entry": 201},
+            {"entry": 100, "type": 1, "target_entry": 200},    # duplicate: one row
+            {"entry": 101, "type": 3, "target_entry": 200},    # past MAX_ITEM_REQ_TARGET_TYPE: rejected at load
+            {"entry": 0, "type": 1, "target_entry": 200},
+            {"entry": 102, "type": 1, "target_entry": 0},
+        ]}
+        sec, report = {}, {}
+        rows = ews.build_item_required_target(tables, sec, report)
+        self.assertEqual(rows, [(100, 1, 200), (100, 2, 201)])
+        blob = bytes(sec["IRTG"])
+        self.assertEqual(struct.unpack_from("<I", blob)[0], 2)
+        self.assertEqual(struct.unpack_from("<IBI", blob, 4), (100, 1, 200))
+        self.assertEqual(report["item_required_target"], 2)
+
+    def test_pet_name_parts_rows_and_section(self):
+        self.assertIn("pet_name_generation", ews.WANTED)
+        tables = {"pet_name_generation": [
+            {"word": "Zhar", "entry": 416, "half": 0},
+            {"word": "tik", "entry": 416, "half": 1},
+            {"word": "Piz", "entry": 416, "half": 0},
+            {"word": "", "entry": 416, "half": 1},              # no word: nothing to pick
+            {"word": "Nope", "entry": 0, "half": 0},
+        ]}
+        sec, report = {}, {}
+        rows = ews.build_pet_names(tables, sec, report)
+        # dump order kept: GeneratePetName picks from these lists
+        self.assertEqual(rows, [(416, 0, "Zhar"), (416, 1, "tik"), (416, 0, "Piz")])
+        self.assertEqual(struct.unpack_from("<I", bytes(sec["PNGN"]))[0], 3)
+        self.assertEqual(report["pet_name_parts"], 3)
+
+    def test_loot_conditions_ride_lcnd_and_unknown_condition_skips(self):
+        def crea(entry, name, loot=0):
+            return {"entry": entry, "name": name, "display_id1": 100, "level_min": 5, "level_max": 5,
+                    "faction": 35, "health_min": 100, "armor": 0, "dmg_min": 1, "dmg_max": 2,
+                    "base_attack_time": 2000, "npc_flags": 2, "type": 7, "rank": 0, "scale": 1,
+                    "speed_run": 1.14, "loot_id": loot}
+        def item(entry):
+            return {"entry": entry, "name": f"Item{entry}", "display_id": 1, "quality": 1,
+                    "inventory_type": 0, "item_level": 1, "required_level": 0, "stackable": 1,
+                    "buy_price": 0, "sell_price": 0, "armor": 0, "delay": 0, "dmg_min1": 0,
+                    "dmg_max1": 0, "class": 15, "subclass": 0}
+        def loot(entry, it, chance, cond=0, ref=1, group=0):
+            return {"entry": entry, "item": it, "ChanceOrQuestChance": chance, "groupid": group,
+                    "mincountOrRef": ref, "maxcount": 1, "condition_id": cond}
+        tables = {
+            "creature_template": [crea(1000, "Giver"), crea(1001, "Beast", loot=500)],
+            "creature": [{"id": 1000, "map": 1, "position_x": 0, "position_y": 0, "position_z": 0,
+                          "orientation": 0, "guid": 1, "spawntimesecs": 300},
+                         {"id": 1001, "map": 1, "position_x": 10, "position_y": 0, "position_z": 0,
+                          "orientation": 0, "guid": 2, "spawntimesecs": 300}],
+            "item_template": [item(i) for i in (2001, 2002, 2003, 2004, 2005)],
+            "conditions": [{"condition_entry": 77, "type": 6, "value1": 469, "value2": 0,
+                            "value3": 0, "value4": 0, "flags": 0},
+                           {"condition_entry": 78, "type": 6, "value1": 67, "value2": 0,
+                            "value3": 0, "value4": 0, "flags": 0}],
+            "creature_loot_template": [
+                loot(500, 2001, 100),                    # unconditional
+                loot(500, 2002, 100, cond=77),           # Alliance only
+                loot(500, 2003, 100, cond=999),          # unknown condition: vMaNGOS skips the row
+                loot(500, 0, 100, cond=78, ref=-600),    # a reference gated as a whole
+                loot(500, 2005, -100, cond=77),          # a quest drop with a condition
+            ],
+            "reference_loot_template": [loot(600, 2004, 100)],
+            "quest_template": [{"entry": 700, "Title": "Q", "QuestLevel": 5, "MinLevel": 1,
+                                "ReqItemId1": 2005, "ReqItemCount1": 1}],
+            "creature_questrelation": [{"id": 1000, "quest": 700}],
+            "creature_involvedrelation": [{"id": 1000, "quest": 700}],
+        }
+        report = {"warn": []}
+        sec = ews.build(tables, {}, 1, report)
+        blob = bytes(sec["LCND"])
+        n = struct.unpack_from("<I", blob)[0]
+        rows = [struct.unpack_from("<BIHI", blob, 4 + 11 * i) for i in range(n)]
+        # kind 0 (creature loot 500): the Alliance item and the reference's item carry their
+        # conditions at their written indexes; kind 8: the quest drop. The unknown-condition
+        # item is not in LOOT at all.
+        self.assertIn((8, 500, 0, 77), rows)
+        conds = sorted(c for kind, lid, idx, c in rows if kind == 0 and lid == 500)
+        self.assertEqual(conds, [77, 78])
+        self.assertEqual(report["loot_conditions"], 3)
+        self.assertNotIn(struct.pack("<I", 2003), bytes(sec["LOOT"]))
+        self.assertIn(struct.pack("<I", 2002), bytes(sec["LOOT"]))
+
+
 if __name__ == "__main__":
     unittest.main()

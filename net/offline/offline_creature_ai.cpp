@@ -2280,6 +2280,38 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     UnitSpellState* st = spellState_.count(e.guid) ? &spellState_[e.guid] : nullptr;
     const bool casting = st && (st->castSpell || st->channelSpell);
+    // Creature::Update's combat timers, shared by the fighting and fleeing paths below: the leash
+    // check every 3 s and CallForHelp every 1 s run whatever the movement generator is doing - a
+    // fleeing creature still evades past its leash_range and still calls for help (parity audit N3;
+    // only the threat-area extension is held, by UNIT_STATE_FLEEING in UNIT_STATE_NO_FREE_MOVE).
+    // Returns true when the creature evaded and the tick is over.
+    auto leashAndCallChecks = [&]() -> bool {
+        if (!b.inCombat || !e.victim) return false;
+        Entity* t = entity(e.victim);
+        if (!t || !t->alive()) return false;
+        const CreatureAIInfo* cai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+        if (nowMs >= b.nextLeashCheck) {
+            b.nextLeashCheck = nowMs + 3000;
+            const bool noLeash = (cai && (cai->flagsExtra & EX_NO_LEASH_EVADE)) || inst_.map;   // (IsOutOfThreatArea: none in a dungeon)
+            const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
+            const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
+            const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
+            const bool leash = cai && cai->leash > 0 &&
+                std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > cai->leash;
+            if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+            // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
+            // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
+            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
+            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+        }
+        if (nowMs >= b.nextCallHelp) {
+            b.nextCallHelp = nowMs + 1000;
+            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
+            const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
+            if (g_socialAggro && cai && cai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, cai->callForHelp, nowMs);
+        }
+        return false;
+    };
     // held by spells (stun, fear, confusion, root)
     if (st) {
         if (st->stunned || e.stunnedUntilMs > nowMs) {
@@ -2331,7 +2363,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     // fleeing (a script's flee): away, or to a friend who then joins in
     if (b.fleeUntilMs) {
         if (nowMs < b.fleeUntilMs) {
-            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: fleeing holds the leash timer
+            if (b.inCombat) b.leashExtMs = nowMs;   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
+            if (leashAndCallChecks()) return;      // parity audit N3: but leash_range and CallForHelp keep running while it flees
             if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
             e.aiNoMelee = true;
             e.target = 0;
@@ -2455,26 +2488,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     e.aiState = 2;
     // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
-    if (nowMs >= b.nextLeashCheck) {
-        b.nextLeashCheck = nowMs + 3000;
-        const bool noLeash = (ai && (ai->flagsExtra & EX_NO_LEASH_EVADE)) || inst_.map;   // (IsOutOfThreatArea: none in a dungeon)
-        const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
-        const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
-        const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
-        const bool leash = ai && ai->leash > 0 &&
-            std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > ai->leash;
-        if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
-        // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
-        // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
-        if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
-        if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return; }
-    }
-    if (nowMs >= b.nextCallHelp) {
-        b.nextCallHelp = nowMs + 1000;
-        // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
-        const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
-        if (g_socialAggro && ai && ai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
-    }
+    if (leashAndCallChecks()) return;
     // EventAI, then the spell list
     aiUpdateEvents(e, b, diff, true, nowMs);
     if (!e.used || !e.alive() || !e.victim) return;

@@ -1471,6 +1471,70 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // Mind Control remainder: no 100 yd range break (vMaNGOS HandleModCharm ends on the aura,
+        // the holder's death or a heartbeat miss only), and AOE_CHARM (177) - the only spell with
+        // it in the pack is Chains of Kel'Thuzad (28410), the one HandleAuraAoeCharm routes to
+        // HandleModCharm, so it charms and frees like Mind Control does
+        printf("\n== Charm: no range break, Chains of Kel'Thuzad AOE_CHARM ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_charm.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Chainer"; ci.race = 1; ci.cls = 5;   // priest
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_charm.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        Entity* mc = nullptr;
+        Entity* ch = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            if (ct.minLevel > 5 || ct.rank) continue;
+            if (!mc) { mc = w.summonCreature(ct.entry, p->x + 8, p->y, p->z, 0, 600000, h.now); if (mc && !w.hostileTowards(*mc, *p)) { mc->despawnMs = h.now + 1; mc = nullptr; } }
+            else if (!ch) { ch = w.summonCreature(ct.entry, p->x - 8, p->y, p->z, 0, 600000, h.now); if (ch && !w.hostileTowards(*ch, *p)) { ch->despawnMs = h.now + 1; ch = nullptr; } }
+            if (mc && ch) break;
+        }
+        CHECK(mc && ch && data.spellInfo(605) && data.spellInfo(28410), "two minds and the charm spells in the pack");
+        if (mc && ch && data.spellInfo(605) && data.spellInfo(28410)) {
+            mc->maxHp = mc->hp = 50000; mc->dmgMin = mc->dmgMax = 1; mc->reactState = 0;
+            ch->maxHp = ch->hp = 50000; ch->dmgMin = ch->dmgMax = 1; ch->reactState = 0;
+            const uint64_t mcg = mc->guid, chg = ch->guid;
+            w.castSpell(*p, 605, mcg, nullptr, h.now, true, 0);   // Mind Control
+            h.run(300);
+            mc = w.entity(mcg);
+            CHECK(mc && mc->charmedBy == p->guid, "Mind Control takes it");
+            // 120 yd away (past the old in-house 100 yd break, inside the 130 yd vanish range):
+            // still held, and it sets off back toward its holder instead of turning on them
+            const float hx = p->x, hy = p->y;
+            w.setPosition(*p, hx + 120.0f, hy, p->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(1000);
+            mc = w.entity(mcg);
+            const float dist = mc ? std::hypot(mc->x - p->x, mc->y - p->y) : 0.0f;
+            CHECK(mc && mc->charmedBy == p->guid && dist > 100.0f,
+                  "120 yd from its holder it is still charmed, no range break (%.0f yd)", dist);
+            w.setPosition(*p, hx, hy, p->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            w.removeSpellAura(*mc, 605, 0);   // (checked at once: 112 yd from home its AI then evades and forgets)
+            mc = w.entity(mcg);
+            CHECK(mc && !mc->charmedBy && mc->victim == p->guid, "the aura ending frees it onto its holder, as before");
+            mc->victim = mc->target = 0; mc->threatCount = 0; mc->despawnMs = h.now + 1; h.run(300);
+            // Chains of Kel'Thuzad (AOE_CHARM): charms through HandleModCharm, frees the same way
+            ch = w.entity(chg);
+            w.castSpell(*p, 28410, chg, nullptr, h.now, true, 0);
+            h.run(300);
+            ch = w.entity(chg);
+            CHECK(ch && ch->charmedBy == p->guid, "Chains of Kel'Thuzad (AOE_CHARM) charms its target");
+            if (ch && ch->charmedBy == p->guid) {
+                w.removeSpellAura(*ch, 28410, 0);
+                ch = w.entity(chg);
+                CHECK(ch && !ch->charmedBy && ch->victim == p->guid,
+                      "and its ending frees it onto its holder with the usual threat");
+                CHECK(ch && w.threatOf(*ch, p->guid) >= (int32_t)ch->maxHp,
+                      "threat equal to its whole health (%d of %u)", ch ? w.threatOf(*ch, p->guid) : 0, ch ? ch->maxHp : 0);
+            }
+            if (ch) { ch->victim = ch->target = 0; ch->threatCount = 0; ch->despawnMs = h.now + 1; }
+            h.run(300);
+        }
+    }
+
     {   // procEvent pre-gates (Unit::HandleTriggers / IsAreaOfEffectSpell / TriggerProccedSpell): Deadly
         // Swiftness only below 20 % victim health, Talisman of Ascendance not on area spells whose area
         // target sits in targetB, and a killing blow does not waste a charged proc

@@ -2963,7 +2963,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     if (s.aura[k] == A_TAUNT && target.objType == 3) tauntApply(target, caster);   // (exact: the taunter's threat is lifted to the victim's while it lasts)
     if ((s.aura[k] == 1 || s.aura[k] == 128) && caster.self) { farsightSpell_ = s.id; setFarsight(target.guid); }   // BIND_SIGHT (Mind Vision) / MOD_POSSESS_PET (Eyes of the Beast)
-    if ((s.aura[k] == 6 || s.aura[k] == 2) && target.objType == 3) charmApplied(caster, target, nowMs);
+    // MOD_CHARM / MOD_POSSESS, and AOE_CHARM (177) for the one spell vMaNGOS routes to
+    // HandleModCharm, Chains of Kel'Thuzad (28410) - the only 177 in the pack; HandleAuraAoeCharm
+    // does nothing for any other spell, and neither do we
+    if ((s.aura[k] == 6 || s.aura[k] == 2 || (s.aura[k] == 177 && s.id == 28410)) && target.objType == 3) charmApplied(caster, target, nowMs);
     if (caster.self && target.objType == 3 && ((s.aura[k] == 2 && target.charmedBy == caster.guid) || (s.aura[k] == 128 && target.petOwner == caster.guid))) { farsightSpell_ = s.id; setSteered(target.guid); }   // MOD_POSSESS / MOD_POSSESS_PET: the client moves it   // batch C2: MOD_CHARM / MOD_POSSESS (Mind Control)
     if (s.aura[k] == A_MOUNTED) removeAurasByInterrupt(target, 0x20000u, s.id);          // Unit::Mount: MOUNT_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) removeAurasByInterrupt(target, 0x8000u, s.id);        // SHAPESHIFTING_CANCELS
@@ -3134,7 +3137,8 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_STUN && e.objType == 3) e.stunnedUntilMs = 0;
     for (int k = 0; k < 3; ++k)
-        if ((gone.effMask & (1 << k)) && (gone.type[k] == 6 || gone.type[k] == 2) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
+        if ((gone.effMask & (1 << k)) && (gone.type[k] == 6 || gone.type[k] == 2 ||
+            (gone.type[k] == 177 && gone.spell == 28410)) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
     for (int k = 0; k < 3; ++k)

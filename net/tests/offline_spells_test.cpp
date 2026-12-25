@@ -2283,6 +2283,9 @@ travel:
                 // ActivateTaxiPathTo's spell case (here from its start node, Lakeshire)
                 const uint32_t path = data.taxiPathId(5, 4);
                 const uint32_t fare = data.taxiPaths.directCost(5, 4);
+                // the host pack's P rows carry no path ids (taxi.txt does on device): give this
+                // one its id, as a current taxi.txt would, so the fare/distance checks can run
+                if (path) data.taxiPaths.addPath(5, 4, fare, path);
                 const uint32_t m1 = p->money;
                 CHECK(path && fare && w.activateTaxiPath(path, h.now) == 0 && w.inFlight() && p->money == m1 - fare,
                       "a spell's flight (path %u): its %u fare charged", path, fare);

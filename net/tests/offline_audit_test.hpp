@@ -175,6 +175,57 @@ static int parityAuditTestsA(const WorldData& data) {
                 CHECK(dw > hs + 5.0f, "dual wielding misses 19 %% more (x 0.4 against a level 4 kobold), not with Heroic Strike queued (%.1f %% vs %.1f %%)", dw, hs);
                 pr.equipment = keep;
             }
+            // F1 remainder: the mechanic resistance roll of melee spells (RollMeleeOutcomeAgainst,
+            // after miss) and of an effect whose mechanic differs from its spell's
+            // (Unit::IsEffectResist). (Hamstring's own spell mechanic is 0 in the pack - only its
+            // effect carries the snare - so find a weapon strike whose spell mechanic is set.)
+            const SpellInfo* ham = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                if (!ham && si.dmgClass == 2 && si.mechanic) ham = &si;
+            CHECK(ham != nullptr, "a melee spell with a spell mechanic in the pack (%u, mechanic %u)",
+                  ham ? ham->id : 0u, ham ? ham->mechanic : 0u);
+            if (ham && ham->mechanic) {
+                m->level = p->level;
+                UnitSpellState& ms = w.spellState(*m);
+                const int keepAuras = ms.auraCount;
+                auto grantResist = [&](int32_t mech, int32_t amount) {
+                    ms.auraCount = keepAuras;
+                    EAura& a = ms.auras[ms.auraCount++];
+                    a = EAura{}; a.spell = 990200; a.caster = m->guid; a.effMask = 1;
+                    a.type[0] = 117; a.amount[0] = amount; a.misc[0] = mech;   // MOD_MECHANIC_RESISTANCE
+                };
+                grantResist((int32_t)ham->mechanic, 100);
+                int res[9] = {};
+                for (int i = 0; i < 4000; ++i) ++res[w.rollMelee(*p, *m, ham, nullptr)];
+                CHECK(res[World::MeleeResist] > 3000 && !res[World::MeleeNormal] && !res[World::MeleeCrit] &&
+                      !res[World::MeleeDodge] && !res[World::MeleeParry],
+                      "100%% resistance to its mechanic: the melee spell is resisted whole after the miss roll (%d resist, %d miss)",
+                      res[World::MeleeResist], res[World::MeleeMiss]);
+                grantResist((int32_t)ham->mechanic + 1, 100);   // resistance to some other mechanic
+                int other = 0;
+                for (int i = 0; i < 4000; ++i) other += w.rollMelee(*p, *m, ham, nullptr) == World::MeleeResist;
+                CHECK(!other, "resistance to another mechanic never resists it (%d)", other);
+                // per-effect: a spell whose effect mechanic differs from the spell's rolls its own
+                const SpellInfo* eff = nullptr; int effK = -1;
+                for (const SpellInfo& si : data.spellInfos) {
+                    if (eff || si.dmgClass != 1 || (si.attributes & 0x40u)) continue;
+                    for (int k = 0; k < 3; ++k)
+                        if (si.effect[k] == 6 && si.effMechanic[k] && si.effMechanic[k] != si.mechanic &&
+                            (si.targetA[k] == 6 || si.targetA[k] == 25) && si.aura[k] == 12) { eff = &si; effK = k; break; }
+                }
+                CHECK(eff != nullptr, "a stun-aura spell whose effect mechanic differs from its spell mechanic");
+                if (eff) {
+                    grantResist((int32_t)eff->effMechanic[effK], 100);
+                    m->hp = (int32_t)m->maxHp;
+                    for (int i = 0; i < 10; ++i) w.castSpell(*p, eff->id, m->guid, nullptr, h.now, true, 0);
+                    bool stunned = false;
+                    for (int i = 0; i < ms.auraCount; ++i)
+                        for (int k = 0; k < 3; ++k)
+                            if ((ms.auras[i].effMask & (1 << k)) && ms.auras[i].type[k] == 12 && ms.auras[i].spell == eff->id) stunned = true;
+                    CHECK(!stunned, "100%% resistance to the effect's mechanic: the stun effect never lands (spell %u)", eff->id);
+                }
+                ms.auraCount = keepAuras;
+            }
         }
     }
     {   // F2: dual wield - off-hand damage is half (Unit::UpdateDamagePhysical(OFF_ATTACK), total percent 0.5),

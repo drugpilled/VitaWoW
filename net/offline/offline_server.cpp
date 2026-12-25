@@ -1167,6 +1167,9 @@ void OfflineSession::syncProfiles() {
     save_.commands.healer = world_.bot(1) ? world_.bot(1)->tacticalMode : 1;
     save_.commands.dps1 = world_.bot(2) ? world_.bot(2)->tacticalMode : 1;
     save_.commands.dps2 = world_.bot(3) ? world_.bot(3)->tacticalMode : 1;
+    // save 42: the scripts' saved variables, server-wide like vMaNGOS's database table
+    save_.savedVariables.clear();
+    for (const auto& [index, value] : world_.savedVariables_) save_.savedVariables[index] = value;
     if (save_.active < 4) save_.roster[save_.active] = save_.player;
 }
 
@@ -3414,6 +3417,9 @@ void OfflineSession::setupEngineCharacter(int active) {
             }
         }
     }
+    // save 42: the scripts' saved variables back into the world (an older save: none, all zero)
+    world_.savedVariables_.clear();
+    for (const auto& [index, value] : save_.savedVariables) world_.savedVariables_[index] = value;
     // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
     world_.initReputation();
     if (save_.rosterRepSet[(size_t)active])
@@ -4239,7 +4245,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         saveSoon_ = true;
     }
     sendInitialReputations();   // WoWVita step 7
-    sendForcedReactions();      // (logging in wearing the Corrupted Ashbringer)
+    sendForcedReactions();      // (logging in under a forced-reaction aura / wearing the Corrupted Ashbringer)
     mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
                             (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
@@ -6929,7 +6935,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
                 if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid
                 if (e.flags == 0xF0) { sendReputationChanges(); break; }   // WoWVita step 7
-                if (e.flags == 0xEF) { sendForcedReactions(); break; }   // Corrupted Ashbringer on/off
+                if (e.flags == 0xEF) { sendForcedReactions(); break; }   // forced reactions on/off
                 if (e.flags == 0xFE && a && a->self) {   // a Charge: the client runs there (SMSG_MONSTER_MOVE, running, facing the target)
                     const float* f = world_.chargeFrom();
                     Writer w;
@@ -8193,13 +8199,13 @@ void OfflineSession::sendReputationChanges() {
 }
 
 // SMSG_SET_FORCED_REACTIONS (u32 count, {u32 faction, u32 rank}; the list replaces the client's whole one):
-// the Corrupted Ashbringer forces the Scarlet Crusade (56) to rank 7 while its aura is on the player.
+// aura 139's forced ranks (Scarlet Illusion, Gordok ogre suit, Furbolg form, the Ashbringer's Argent
+// Dawn) plus the Ashbringer script's Scarlet Crusade (56) at rank 7 - ReputationMgr::SendForceReactions.
 void OfflineSession::sendForcedReactions() {
-    const Entity* p = world_.player();
-    const bool on = p && world_.hasAura(*p, 28282);
+    const auto forced = world_.forcedReactions();
     Writer w;
-    w.u32(on ? 1 : 0);
-    if (on) { w.u32(56); w.u32(7); }
+    w.u32((uint32_t)forced.size());
+    for (const auto& [faction, rank] : forced) { w.u32(faction); w.u32(rank); }
     send(0x2A5, w.b);
 }
 

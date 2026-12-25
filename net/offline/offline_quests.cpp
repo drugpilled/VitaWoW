@@ -36,27 +36,58 @@ bool World::questComplete(uint32_t id) const {
 }
 
 World::QuestBlock World::questBlock(const QuestDef& q) const {
+    // parity audit Q1: vMaNGOS CanTakeQuest. No log-full check here (CanAddQuest refuses at accept, so a
+    // full log still shows ! and lists the quest), and level is checked last so the grey-! mark (CanSeeStartQuest)
+    // only appears when every other gate passes.
     if (!player_) return QuestPrev;
     if (questInLog(q.id)) return QuestInLog;
     if (questDone(q.id) && !(q.flags & kQuestRepeatable)) return QuestDone;
     if (!questEventOpen(q.id)) return QuestRaceClass;   // WoWVita: a holiday's quest (game_event_quest) while it does not run
     const CharacterProfile& p = profiles_[0];
-    if (q.races && p.race && !(q.races & (1u << (p.race - 1)))) return QuestRaceClass;
+    if (q.races && p.race && !(q.races & (1u << (p.race - 1)))) return QuestRace;
     if (q.classes && p.cls && !(q.classes & (1u << (p.cls - 1)))) return QuestRaceClass;
     if (!q.prev.empty()) {
-        bool any = false;
+        // SatisfyQuestPreviousQuest: any one prev done; a negative prev must be current (in the log, not
+        // failed, not yet rewarded - the Green Hills chapters). A prev missing from the pack is dropped by
+        // ObjectMgr, so it cannot gate: ten shipped quests were permanently dead behind one (Kirith, the
+        // druid cure-poison chain...).
+        bool any = false, anyKnown = false;
         for (int32_t pq : q.prev) {
             const uint32_t id = (uint32_t)std::abs(pq);
-            any = any || (pq > 0 ? questDone(id) : (questInLog(id) || questDone(id)));
+            if (!data_ || !data_->quest(id)) continue;
+            anyKnown = true;
+            any = any || (pq > 0 ? questDone(id) : (questInLog(id) && !questFailed(id)));
         }
-        if (!any) return QuestPrev;
+        if (anyKnown && !any) return QuestPrev;
     }
-    if (player_->level < std::max<uint16_t>(1, q.minLevel)) return QuestLowLevel;
+    // SatisfyQuestPrevChain / SatisfyQuestNextChain: a chain quest is not offered alongside its
+    // predecessor, and the predecessor not again while its successor is current (163 pack links have
+    // no prev entry, so the chain link is the only gate - Orc 787 in the log hid 788 in vanilla).
+    if (data_) if (auto it = data_->questPrevChain.find(q.id); it != data_->questPrevChain.end())
+        for (uint32_t id : it->second)
+            if (questInLog(id) && !questFailed(id)) return QuestPrev;
+    if (q.nextInChain && questInLog(q.nextInChain) && !questFailed(q.nextInChain)) return QuestPrev;
     if (!repAllowsQuest(q.id)) return QuestRaceClass;   // WoWVita step 7: RequiredMin / MaxRep (not offered)
-    if (auto sk = data_->questSkill.find(q.id); sk != data_->questSkill.end())   // Kalimdor audit: SatisfyQuestSkill
-        if (!skills_.count(sk->second.first) || skills_.at(sk->second.first).value < sk->second.second) return QuestRaceClass;
-    if (questLog_.size() >= kQuestLogMax) return QuestLogFull;
+    if (auto sk = data_->questSkill.find(q.id); sk != data_->questSkill.end())   // SatisfyQuestSkill: GetSkillValue, bonuses included; value 0 never blocks
+        if (skillValue(sk->second.first) < sk->second.second) return QuestRaceClass;
+    if (player_->level < std::max<uint16_t>(1, q.minLevel)) return QuestLowLevel;
     return QuestOk;
+}
+
+uint32_t World::questDialogMark(const QuestDef& q) const {
+    // parity audit Q1: WorldSession::GetDialogStatus for an offered quest. LowLevelHideDiff 4,
+    // HighLevelHideDiff 7 (vMaNGOS defaults).
+    if (!player_) return 0;
+    const QuestBlock b = questBlock(q);
+    if (b == QuestOk) {
+        if ((q.flags & kQuestRepeatable) && questDone(q.id)) return 4;   // DIALOG_STATUS_REWARD_REP: the blue ?
+        // a dynamic-level quest (QuestLevel <= 0) is packed as level 1; its min level gives it away, and
+        // vMaNGOS levels it with the player, so it is never low-level hidden
+        if (player_->level > (uint32_t)q.level + 4 && q.minLevel <= (uint32_t)q.level + 4) return 2;
+        return 5;
+    }
+    if (b == QuestLowLevel && player_->level + 7 >= q.minLevel) return 1;   // the grey !
+    return 0;
 }
 
 namespace {
@@ -98,19 +129,12 @@ std::vector<uint32_t> World::questsEndedBy(uint32_t entry, bool innkeeper) const
 uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     if (!data_ || !player_) return 0;
     if (entry == 620) return 0;   // the chicken: a quest giver only after the /chicken emote (npc_chicken_cluck)
-    uint32_t best = 0;
-    auto take = [&](uint32_t m) {
-        static const int kRank[8] = {0, 1, 0, 2, 0, 3, 0, 4};   // 7 (reward) > 5 (!) > 3 (grey ?) > 1 (grey !)
-        if (kRank[m & 7] > kRank[best & 7]) best = m;
-    };
+    uint32_t best = 0;   // parity audit Q1: the marks rank by value, 7 > 5 > 4 > 3 > 2 > 1
     for (const QuestLogEntry& e : questLog_)
         if (const QuestDef* q = data_->quest(e.id))
-            if (endedBy(*q, entry, innkeeper)) take(e.complete ? 7u : 3u);
+            if (endedBy(*q, entry, innkeeper)) best = std::max(best, e.complete ? 7u : 3u);
     auto consider = [&](const QuestDef& q) {
-        if (!givenBy(q, entry, innkeeper)) return;
-        const QuestBlock b = questBlock(q);
-        if (b == QuestOk) take(5);
-        else if (b == QuestLowLevel && player_->level + 4 >= q.minLevel) take(1);
+        if (givenBy(q, entry, innkeeper)) best = std::max(best, questDialogMark(q));
     };
     auto it = data_->questsByGiver.find(entry);
     if (it != data_->questsByGiver.end())
@@ -119,6 +143,19 @@ uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     if (innkeeper)
         for (uint32_t id = kBasicsQuest + 1; id <= kBasicsQuest + 4; ++id)
             if (const QuestDef* q = data_->quest(id)) consider(*q);
+    return best;
+}
+
+uint32_t World::questMarkForObject(uint32_t goEntry) const {
+    if (!data_ || !player_) return 0;
+    uint32_t best = 0;
+    for (const QuestLogEntry& e : questLog_)
+        if (const QuestDef* q = data_->quest(e.id))
+            if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end())
+                best = std::max(best, e.complete ? 7u : 3u);
+    if (auto it = data_->questsByGoGiver.find(goEntry); it != data_->questsByGoGiver.end())
+        for (uint32_t id : it->second)
+            if (const QuestDef* q = data_->quest(id)) best = std::max(best, questDialogMark(*q));
     return best;
 }
 
@@ -249,10 +286,11 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     if (force)
         for (const QuestLogEntry& le : questLog_) if (le.id == id) { if (reason) *reason = 13; return false; }
     if (b == QuestInLog) { if (reason) *reason = 13; return false; }
-    if (b == QuestLowLevel) { if (reason) *reason = 1; return false; }
-    if (b == QuestRaceClass) { if (reason) *reason = 6; return false; }
-    if (b == QuestLogFull) { if (reason) *reason = 255; return false; }
-    if (b != QuestOk) { if (reason) *reason = 2; return false; }
+    // parity audit Q1: vMaNGOS sends INVALIDREASON_DONT_HAVE_REQ (0) for level/class/skill/rep/prev and
+    // the race text (6) only for race; the log-full refusal is CanAddQuest's, at accept time only
+    if (b == QuestRace) { if (reason) *reason = 6; return false; }
+    if (b != QuestOk) { if (reason) *reason = 0; return false; }
+    if (!force && questLog_.size() >= kQuestLogMax) { if (reason) *reason = 255; return false; }
     if (q->srcItem && freeBagSlots() == 0 && !countPlayerItem(q->srcItem)) { if (reason) *reason = 4; return false; }
     QuestLogEntry e;
     e.id = id;

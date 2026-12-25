@@ -2577,8 +2577,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const Entity* v = world_.entity(npc);
             uint32_t mark = 0;
             if (v && v->objType == 5) {   // WoWVita: a quest giver object (wanted posters ...)
-                for (uint32_t id : world_.questsEndedByObject(v->entry)) mark = std::max(mark, world_.questComplete(id) ? 7u : 3u);
-                if (mark < 7 && !world_.questsOfferedByObject(v->entry).empty()) mark = std::max(mark, 5u);
+                mark = world_.questMarkForObject(v->entry);   // parity audit Q1: grey ! / blue ? / low-level hiding, as for creatures
             } else if (v && v->alive()) {
                 mark = world_.questMarkFor(v->entry, isInnkeeper(*v));
             }

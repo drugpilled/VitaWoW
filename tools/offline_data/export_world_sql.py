@@ -1923,8 +1923,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     next_of = {}   # NextQuestId on A: A unlocks B (mangos adds A to B's previous quests)
     for qid, q in qrows_all.items():
         nq = int(num(g(q, "NextQuestId")))
-        if nq > 0:
-            next_of.setdefault(nq, []).append(qid)
+        if nq:   # parity audit Q1: a negative NextQuestId unlocks B while A is active (prev = -A), not dropped
+            next_of.setdefault(abs(nq), []).append(qid if nq > 0 else -qid)
     if os.environ.get("W3D_QUEST_DEBUG"):   # (a debug pass: where the items quests need come from)
         src = {}
         def addsrc(tbl, col, tag):

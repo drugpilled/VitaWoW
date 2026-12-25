@@ -49,9 +49,11 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             r = c.v[1] == 1 ? v == 0 : (v > 0 && v < (uint32_t)c.v[1]);
             break;
         }
-        case 8: r = questDone((uint32_t)c.v[0]); break;                                                          // QUESTREWARDED
-        case 9: r = questInLog((uint32_t)c.v[0]) && (c.v[1] == 1 ? !questComplete((uint32_t)c.v[0]) : c.v[1] == 2 ? questComplete((uint32_t)c.v[0]) : true); break;   // QUESTTAKEN (value2: 1 incomplete, 2 complete - was inverted)
-        case 22: r = !questInLog((uint32_t)c.v[0]) && !questDone((uint32_t)c.v[0]); break;                       // QUEST_NONE
+        case 8: { const QuestDef* q = data_ ? data_->quest((uint32_t)c.v[0]) : nullptr;                          // QUESTREWARDED: GetQuestRewardStatus is
+                  r = questDone((uint32_t)c.v[0]) && !(q && (q->flags & kQuestRepeatable)); break; }              // always false for a repeatable quest
+        case 9: r = questInLog((uint32_t)c.v[0]) && !questFailed((uint32_t)c.v[0]) && (c.v[1] == 1 ? !questComplete((uint32_t)c.v[0]) : c.v[1] == 2 ? questComplete((uint32_t)c.v[0]) : true); break;   // QUESTTAKEN (value2: 1 incomplete, 2 complete - was inverted; IsCurrentQuest excludes failed)
+        case 22: { const QuestDef* q = data_ ? data_->quest((uint32_t)c.v[0]) : nullptr;                         // QUEST_NONE
+                   r = !questInLog((uint32_t)c.v[0]) && !(questDone((uint32_t)c.v[0]) && !(q && (q->flags & kQuestRepeatable))); break; }
         case 19: { const QuestDef* q = data_->quest((uint32_t)c.v[0]); r = q && questBlock(*q) == QuestOk; break; }   // QUESTAVAILABLE
         case 12: r = gameEventActive((uint16_t)c.v[0]); break;   // ACTIVE_GAME_EVENT (WoWVita: the holidays, offline_events.cpp)
         case 26: r = holidayActive((uint16_t)c.v[0]); break;     // ACTIVE_HOLIDAY

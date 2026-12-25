@@ -830,6 +830,8 @@ struct WorldData {
     // WoWVita: quest lookups (indexQuests after loading)
     std::unordered_map<uint32_t, uint32_t> questIndex;                     // id -> index in quests
     std::unordered_map<uint32_t, std::vector<uint32_t>> questsByGiver, questsByEnder;   // creature entry -> quest ids
+    std::unordered_map<uint32_t, std::vector<uint32_t>> questPrevChain;   // parity audit Q1: quest -> quests whose NextQuestInChain it is
+    std::unordered_map<uint32_t, uint32_t> questStartItem;                // parity audit Q4: quest -> the item that begins it
     const QuestDef* quest(uint32_t id) const;
     void indexQuests();
 
@@ -2158,10 +2160,17 @@ public:
     const CharacterProfile& botProfile(int i) const { return profiles_[1 + ((i < 0 || i >= kMaxGroup) ? 0 : i)]; }
     void syncProfileFromEntity(int index);   // 0 = player, 1..4 = bots
     // Quest state (accept / progress is tracked here; the packet flow lives in the server layer). offline_quests.cpp
-    enum QuestBlock : uint8_t { QuestOk = 0, QuestLowLevel, QuestRaceClass, QuestPrev, QuestDone, QuestInLog, QuestLogFull };
-    QuestBlock questBlock(const QuestDef& q) const;              // can the player take it now?
-    // the client's quest giver mark for a creature (QuestMark: 0 none, 1 grey !, 3 grey ?, 5 !, 7 ?)
+    enum QuestBlock : uint8_t { QuestOk = 0, QuestLowLevel, QuestRaceClass, QuestPrev, QuestDone, QuestInLog, QuestLogFull, QuestRace };
+    QuestBlock questBlock(const QuestDef& q) const;              // can the player take it now? (no log-full: that refuses at accept, vMaNGOS CanAddQuest)
+    // parity audit Q1: the overhead mark for one offered quest (GetDialogStatus: 1 grey !, 2 low-level hidden,
+    // 4 repeatable blue ?, 5 !; 0 = not offered). questMarkFor and the GO status query share it.
+    uint32_t questDialogMark(const QuestDef& q) const;
+    // the client's quest giver mark for a creature (QuestMark: 0 none, 1 grey !, 2 chat, 3 grey ?, 4 blue ?, 5 !, 7 ?)
     uint32_t questMarkFor(uint32_t creatureEntry, bool innkeeper) const;
+    uint32_t questMarkForObject(uint32_t goEntry) const;         // parity audit Q1: wanted posters get grey ! / blue ? too
+    bool canCompleteQuest(const QuestLogEntry& e, const QuestDef& q) const;   // parity audit Q2: CanCompleteQuest, silent (no emit)
+    uint32_t countQuestItem(uint32_t entry) const;               // parity audit Q2: bags + equipped (GetItemCount, no bank)
+    uint32_t removeItemsEverywhere(uint32_t entry, uint32_t count);   // parity audit Q4: bags + bank + equipped; returns removed
     std::vector<uint32_t> questsOfferedBy(uint32_t creatureEntry, bool innkeeper) const;   // can be taken now
     std::vector<uint32_t> questsEndedBy(uint32_t creatureEntry, bool innkeeper) const;     // in the log
     bool acceptQuest(uint32_t questId, uint32_t nowMs, uint8_t* reason = nullptr, bool force = false);   // force: the test mode skips the level / race / log checks

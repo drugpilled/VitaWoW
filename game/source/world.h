@@ -120,7 +120,7 @@ struct Model {
     const W3dUvAnimTable* uva = nullptr;   // 6.41: moving textures of its submeshes (M2 texture transforms), null: none
     const W3dSubLod* lods = nullptr; // stage 6.12: lighter versions of the submeshes (null: none in this pack)
     bool cutout = false;
-    std::vector<charlight::TriRun> floorRuns;   // the boxes of its triangles (char_light.hpp), made when a unit first stands in it
+    charlight::FloorMesh floorMesh;   // its triangles to stand on (char_light.hpp), made when a unit first stands in it
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock

@@ -53,12 +53,12 @@ int main() {
     quad(vs, 0, 0, 20, 10, 4, lamp, lamp);       // the ceiling
     for (int i = 0; i < 40; ++i) quad(vs, 100 + i, 0, 101 + i, 1, 0, room, room);   // the rest of the hall
     const Mesh m = mesh(vs);
-    const auto runs = charlight::buildRuns(m.blob.data(), (uint32_t)m.blob.size());
-    check(runs.size() == 3, "runs of 32 triangles");
+    const auto floor = charlight::buildFloor(m.blob.data(), (uint32_t)m.blob.size());
+    check(floor.tris.size() == 88 && floor.runs.size() == 6, "88 triangles in runs of 16");
     float c[4], z;
     const auto at = [&](float x, float y, float h, float below = 50) {
         const float p[3] = {x, y, h};
-        return charlight::floorUnder(m.blob.data(), runs, m.colours.data(), p, below, c, &z);
+        return charlight::floorUnder(m.blob.data(), floor, m.colours.data(), p, below, c, &z);
     };
     check(at(5, 5, 0.5f) && near(z, 0) && near(c[0], 150 / 255.f) && near(c[1], 100 / 255.f) && near(c[3], 0), "colour between the vertices, not the ceiling's nor the cellar's");
     check(at(2.5f, 7, 0.5f) && near(c[0], 125 / 255.f), "a quarter of the way");
@@ -71,8 +71,40 @@ int main() {
     check(!at(5, 5, 3.5f, 2), "too high above it");
     check(at(120.5f, 0.5f, 1) && near(c[0], 100 / 255.f), "a later run");
     const float p[3] = {5, 5, 0.5f};
-    check(charlight::floorUnder(m.blob.data(), runs, nullptr, p, 50, c, &z) && c[3] == 1.0f, "no colours: outdoors");
-    check(charlight::buildRuns(m.blob.data(), (uint32_t)m.blob.size() - 1).empty(), "a cut mesh is refused");
+    check(charlight::floorUnder(m.blob.data(), floor, nullptr, p, 50, c, &z) && c[3] == 1.0f, "no colours: outdoors");
+    check(charlight::buildFloor(m.blob.data(), (uint32_t)m.blob.size() - 1).runs.empty(), "a cut mesh is refused");
+
+    // a big uneven mesh in no order, with walls: the same answer as looking at every triangle
+    {
+        std::vector<V> big;
+        uint32_t seed = 7;
+        const auto rnd = [&](float a, float b) { seed = seed * 1103515245u + 12345u; return a + (b - a) * (float)((seed >> 16) & 0x7fff) / 32767.0f; };
+        for (int i = 0; i < 3000; ++i) {
+            const float x = rnd(-100, 100), y = rnd(-100, 100), zz = rnd(-20, 20);
+            const bool wall = i % 4 == 0;
+            for (int k = 0; k < 3; ++k)
+                big.push_back({wall ? x : x + rnd(-8, 8), y + rnd(-8, 8), zz + rnd(-2, 2), {(uint8_t)rnd(0, 255), (uint8_t)rnd(0, 255), (uint8_t)rnd(0, 255), (uint8_t)rnd(0, 255)}});
+        }
+        const Mesh b = mesh(big);
+        const auto fast = charlight::buildFloor(b.blob.data(), (uint32_t)b.blob.size());
+        charlight::FloorMesh all = fast;   // one run around everything
+        for (const auto& r : fast.runs)
+            for (int k = 0; k < 3; ++k) { all.runs[0].lo[k] = std::min(all.runs[0].lo[k], r.lo[k]); all.runs[0].hi[k] = std::max(all.runs[0].hi[k], r.hi[k]); }
+        all.runs.resize(1);
+        all.runs[0].first = 0;
+        all.runs[0].count = (uint32_t)all.tris.size();
+        check(fast.tris.size() <= 2250 && fast.tris.size() > 2000, "the walls are left out");
+        int same = 0, hits = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const float q[3] = {rnd(-100, 100), rnd(-100, 100), rnd(-25, 25)};
+            float c1[4] = {}, c2[4] = {}, z1 = 0, z2 = 0;
+            const bool h1 = charlight::floorUnder(b.blob.data(), fast, b.colours.data(), q, 30, c1, &z1);
+            const bool h2 = charlight::floorUnder(b.blob.data(), all, b.colours.data(), q, 30, c2, &z2);
+            same += h1 == h2 && z1 == z2 && !std::memcmp(c1, c2, sizeof c1);
+            hits += h1;
+        }
+        check(same == 2000 && hits > 500, "the runs find what every triangle would");
+    }
 
     float shown[4] = {1, 1, 1, 1};
     const float in[4] = {0.4f, 0.2f, 0.1f, 0}, outdoors[4] = {1, 1, 1, 1};

@@ -2629,9 +2629,9 @@ static const Instance* floorGroupUnder(const float p[3], float rgba[4], float mo
             for (int k = 0; k < 3; ++k) local[k] /= in.scale;
             const W3dModelHeader& h = *m->h;
             if (local[0] < h.bmin[0] || local[0] > h.bmax[0] || local[1] < h.bmin[1] || local[1] > h.bmax[1] || local[2] < h.bmin[2]) continue;
-            if (m->floorRuns.empty()) m->floorRuns = charlight::buildRuns(m->blob, m->size);
+            if (!m->floorMesh.built) m->floorMesh = charlight::buildFloor(m->blob, m->size);
             float c[4], z;
-            if (!charlight::floorUnder(m->blob, m->floorRuns, m->roomLit ? m->vertexColors : nullptr, local, (p[2] - bestZ) / in.scale, c, &z)) continue;
+            if (!charlight::floorUnder(m->blob, m->floorMesh, m->roomLit ? m->vertexColors : nullptr, local, (p[2] - bestZ) / in.scale, c, &z)) continue;
             bestZ = p[2] - (local[2] - z) * in.scale;
             memcpy(rgba, c, sizeof c);
             memcpy(modelP, local, sizeof local);

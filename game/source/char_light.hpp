@@ -14,12 +14,20 @@
 
 namespace charlight {
 
-// The box of each run of triangles of a mesh, so that a look at the floor touches a few dozen triangles of a hall's thousands.
+// The triangles of a mesh that something can stand on, put in order by where they lie and boxed in small runs, so that a look at the
+// floor touches a few dozen of a hall's thousands.
 struct TriRun {
-    static constexpr uint32_t kTris = 32;
-    uint32_t first = 0, count = 0;   // into the index buffer
+    static constexpr uint32_t kTris = 16;
+    uint32_t first = 0, count = 0;   // into FloorMesh::tris
     float lo[3], hi[3];
 };
+struct FloorMesh {
+    std::vector<uint32_t> tris;      // where the triangle starts in the index buffer
+    std::vector<TriRun> runs;
+    bool built = false;
+};
+
+constexpr float kUpright = 1e-6f;   // twice the area seen from above of a triangle that counts as a wall
 
 inline void vertexAt(const W3dModelHeader& h, const W3dModelVertex& v, float out[3]) {
     out[0] = v.x * h.posScale[0] + h.posOffset[0];
@@ -27,9 +35,10 @@ inline void vertexAt(const W3dModelHeader& h, const W3dModelVertex& v, float out
     out[2] = v.z * h.posScale[2] + h.posOffset[2];
 }
 
-// The full-detail triangles of a building group's parts (`blob` is a checked MODL entry of `size` bytes).
-inline std::vector<TriRun> buildRuns(const uint8_t* blob, uint32_t size) {
-    std::vector<TriRun> out;
+// The full-detail triangles of a building group's parts (`blob` is a checked MODL entry of `size` bytes), without its upright walls.
+inline FloorMesh buildFloor(const uint8_t* blob, uint32_t size) {
+    FloorMesh out;
+    out.built = true;
     const W3dModelHeader& h = *(const W3dModelHeader*)blob;
     if ((uint64_t)h.offVertices + (uint64_t)h.vertexCount * sizeof(W3dModelVertex) > size ||
         (uint64_t)h.offIndices + (uint64_t)h.indexCount * 2 > size ||
@@ -37,42 +46,67 @@ inline std::vector<TriRun> buildRuns(const uint8_t* blob, uint32_t size) {
     const W3dSubmesh* subs = (const W3dSubmesh*)(blob + h.offSubmeshes);
     const W3dModelVertex* v = (const W3dModelVertex*)(blob + h.offVertices);
     const uint16_t* idx = (const uint16_t*)(blob + h.offIndices);
+    struct Tri { float lo[3], hi[3]; uint32_t at; };
+    std::vector<Tri> all;
     for (uint32_t s = 0; s < h.submeshCount; ++s) {
         if ((uint64_t)subs[s].firstIndex + subs[s].indexCount > h.indexCount) continue;
-        for (uint32_t at = 0; at + 2 < subs[s].indexCount; at += TriRun::kTris * 3) {
-            TriRun r;
-            r.first = subs[s].firstIndex + at;
-            r.count = std::min(TriRun::kTris * 3, (subs[s].indexCount - at) / 3 * 3);
-            for (int k = 0; k < 3; ++k) { r.lo[k] = 1e30f; r.hi[k] = -1e30f; }
-            for (uint32_t i = r.first; i < r.first + r.count; ++i) {
-                if (idx[i] >= h.vertexCount) { r.count = 0; break; }
-                float p[3];
-                vertexAt(h, v[idx[i]], p);
-                for (int k = 0; k < 3; ++k) { r.lo[k] = std::min(r.lo[k], p[k]); r.hi[k] = std::max(r.hi[k], p[k]); }
+        for (uint32_t at = subs[s].firstIndex; at + 2 < subs[s].firstIndex + subs[s].indexCount; at += 3) {
+            if (idx[at] >= h.vertexCount || idx[at + 1] >= h.vertexCount || idx[at + 2] >= h.vertexCount) continue;
+            float p[3][3];
+            for (int k = 0; k < 3; ++k) vertexAt(h, v[idx[at + k]], p[k]);
+            if (fabsf((p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1])) < kUpright) continue;
+            Tri t;
+            t.at = at;
+            for (int k = 0; k < 3; ++k) {
+                t.lo[k] = std::min({p[0][k], p[1][k], p[2][k]});
+                t.hi[k] = std::max({p[0][k], p[1][k], p[2][k]});
             }
-            if (r.count) out.push_back(r);
+            all.push_back(t);
         }
     }
+    // halves along the longer side of what is left, down to runs
+    const auto cut = [&](const auto& self, size_t a, size_t b) -> void {
+        TriRun r;
+        for (int k = 0; k < 3; ++k) { r.lo[k] = 1e30f; r.hi[k] = -1e30f; }
+        for (size_t i = a; i < b; ++i)
+            for (int k = 0; k < 3; ++k) { r.lo[k] = std::min(r.lo[k], all[i].lo[k]); r.hi[k] = std::max(r.hi[k], all[i].hi[k]); }
+        if (b - a <= TriRun::kTris) {
+            r.first = (uint32_t)a;
+            r.count = (uint32_t)(b - a);
+            if (r.count) out.runs.push_back(r);
+            return;
+        }
+        int k = 0;
+        for (int q = 1; q < 3; ++q) if (r.hi[q] - r.lo[q] > r.hi[k] - r.lo[k]) k = q;
+        const size_t mid = a + ((b - a) / 2 + TriRun::kTris - 1) / TriRun::kTris * TriRun::kTris;   // (full runs)
+        std::nth_element(all.begin() + (ptrdiff_t)a, all.begin() + (ptrdiff_t)mid, all.begin() + (ptrdiff_t)b,
+                         [k](const Tri& x, const Tri& y) { return x.lo[k] + x.hi[k] < y.lo[k] + y.hi[k]; });
+        self(self, a, mid);
+        self(self, mid, b);
+    };
+    cut(cut, 0, all.size());
+    out.tris.reserve(all.size());
+    for (const Tri& t : all) out.tris.push_back(t.at);
     return out;
 }
 
 // The highest triangle under p (model space) no more than `below` under it, and its colour there: r, g, b = the baked light, a = how
 // much of the outdoor light it takes instead (0..1). A mesh without colours (colours == null) is outdoors: a = 1.
-inline bool floorUnder(const uint8_t* blob, const std::vector<TriRun>& runs, const uint8_t* colours, const float p[3], float below,
+inline bool floorUnder(const uint8_t* blob, const FloorMesh& floor, const uint8_t* colours, const float p[3], float below,
                        float rgba[4], float* z) {
     const W3dModelHeader& h = *(const W3dModelHeader*)blob;
     const W3dModelVertex* v = (const W3dModelVertex*)(blob + h.offVertices);
     const uint16_t* idx = (const uint16_t*)(blob + h.offIndices);
     float best = p[2] - below;
     bool hit = false;
-    for (const TriRun& r : runs) {
+    for (const TriRun& r : floor.runs) {
         if (p[0] < r.lo[0] || p[0] > r.hi[0] || p[1] < r.lo[1] || p[1] > r.hi[1] || r.lo[2] > p[2] || r.hi[2] < best) continue;
-        for (uint32_t i = r.first; i < r.first + r.count; i += 3) {
+        for (uint32_t n = r.first; n < r.first + r.count; ++n) {
+            const uint32_t i = floor.tris[n];
             float a[3], b[3], c[3];
             vertexAt(h, v[idx[i]], a); vertexAt(h, v[idx[i + 1]], b); vertexAt(h, v[idx[i + 2]], c);
             const float d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
-            if (fabsf(d) < 1e-6f) continue;   // (a wall)
-            const float wb = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / d;
+                        const float wb = ((p[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (p[1] - a[1])) / d;
             const float wc = ((b[0] - a[0]) * (p[1] - a[1]) - (p[0] - a[0]) * (b[1] - a[1])) / d;
             const float wa = 1.0f - wb - wc;
             if (wa < -1e-3f || wb < -1e-3f || wc < -1e-3f) continue;

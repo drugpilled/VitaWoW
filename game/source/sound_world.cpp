@@ -189,6 +189,11 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                 out.push_back(r);
                 break;
             }
+            case GameSession::WorldSound::DirectSound: {   // SMSG_PLAY_SOUND / SMSG_PLAY_OBJECT_SOUND (script + text sounds)
+                if (w.src) at(g, w.src, w.spell, "script", out);
+                else if (w.spell) { SoundReq r; r.sound = w.spell; r.self = true; r.what = "script"; out.push_back(r); }
+                break;
+            }
             case GameSession::WorldSound::SpellStart: {
                 const snd::SpellSounds* ss = tables_.spell(w.spell);
                 if (ss && w.castMs) at(g, w.src, ss->precast, "precast", out, w.src | 1, w.castMs);

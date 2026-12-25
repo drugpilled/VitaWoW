@@ -1103,6 +1103,13 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
         bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
     sec["BTX2"] = bt.b
+    # ---- BTSN: broadcast_text.sound_id for the texts in the pack (DoScriptText plays it)
+    bt = Bin()
+    tr = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts and I(g(r, "sound_id"))]
+    bt.u32(len(tr))
+    for r in tr:
+        bt.u32(I(g(r, "entry"))); bt.u32(I(g(r, "sound_id")))
+    sec["BTSN"] = bt.b
     report["counts_scripts2"] = dict(script_rows=len(rows), conditions=len(crows), waypoint_paths=len(wp),
                                      gossip_creatures=len(menu_of), gossip_menus=len(mrows), gossip_options=len(orows),
                                      npc_texts=len(trows), quest_hooks=len(qh), escorts=len(esc))

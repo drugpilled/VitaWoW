@@ -290,7 +290,7 @@ struct ScriptStep {
     float x = 0, y = 0, z = 0, o = 0;
     uint32_t condition = 0;
 };
-struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0; };
+struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0, sound = 0; };   // sound: broadcast_text.sound_id (pack BTSN)
 
 struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; float wander = 0; };   // (wander: wander_distance, random moves during the wait)   // (script: creature_movement_scripts)
 // batch B: conditions (vMaNGOS ConditionEntry), gossip menus, escorts, quests' script hooks
@@ -1150,6 +1150,7 @@ struct SimEvent {
         MonsterChat = 24, Emote = 25, UnitField = 26, GameObjectCustomAnim = 27, ItemConsumed = 28, // b: item entry; spell: old bag count; flags: 0 bag, 1 ranged slot
         AiReaction = 29,   // SMSG_AI_REACTION (spell = the reaction: 0 alert)
         TextEmote = 30,    // SMSG_TEXT_EMOTE (spell = TextEmotes.dbc id, a = who, b = target guid): voice + text
+        PlaySound = 31,    // SMSG_PLAY_SOUND (value 0, spell = SoundEntries id) / SMSG_PLAY_OBJECT_SOUND (value 1, a = source)
     };
     uint8_t type = 0;
     uint64_t a = 0, b = 0;             // actor / target (or victim / attacker)
@@ -2244,6 +2245,7 @@ public:
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    void aiSayForTest(Entity& e, int32_t textId, Entity* target) { aiSay(e, textId, -1, target); }
     bool canDetectStealthForTest(const Entity& det, const Entity& tgt, bool* alert, uint32_t now) const { return canDetectStealth(det, tgt, alert, now); }
     bool stealthHiddenForTest(Entity& det, Entity& tgt, uint32_t now) { return stealthHidden(det, tgt, now); }
     // batch B (offline_db_scripts.cpp): conditions, the database scripts, quest hooks, escorts, spell-cast objectives
@@ -2831,6 +2833,8 @@ private:
         bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path
         bool pathRun = false;
         uint32_t escortQuest = 0;
+        int8_t defaultMove = -1;   // SCRIPT_COMMAND_MOVEMENT / SET_DEFAULT_MOVEMENT override: -1 none, 0 idle, 1 random
+        float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // random: radius and centre
         struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
         std::vector<Pending> pending;
     };

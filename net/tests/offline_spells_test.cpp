@@ -4873,7 +4873,9 @@ scripts:
                     auto it = data.groups.find(ids[k]);
                     if (it != data.groups.end()) { hadGroup[k] = true; oldGroups[k] = it->second; }
                     data.spawns[indices[k]].map = (uint16_t)w.currentMap();
-                    const float gridCenterX = (std::floor(p->x / 533.33333f + 32.5f) - 32.0f) * 533.33333f;
+                    // 150 yd toward the centre of the player's own map grid (boundaries at multiples of
+                    // 533.333 yd): distant, but inside the resident grid LOAD_CREATURE_SPAWN needs
+                    const float gridCenterX = (std::floor(p->x / 533.33333f) + 0.5f) * 533.33333f;
                     const float farX = p->x + (p->x >= gridCenterX ? -150.0f : 150.0f);
                     data.spawns[indices[k]].x = farX + k * 3.0f;
                     data.spawns[indices[k]].y = p->y;

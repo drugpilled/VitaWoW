@@ -2654,20 +2654,64 @@ namespace {
 constexpr float kCellYards = 64.0f;
 constexpr float kAppearDist = 100.0f;   // a spawn this close to the player gets a creature
 constexpr float kVanishDist = 130.0f;   // a creature (and its home) this far away goes back to the list
-constexpr float kMapGridYards = 533.33333f; // vMaNGOS SIZE_OF_GRIDS (16 x 33.333 yd cells)
-constexpr float kMapGridActivationDist = 90.0f; // vMaNGOS default continent visibility / grid activation distance
+constexpr float kMapGridYards = 533.33333f; // vMaNGOS SIZE_OF_GRIDS (16 x 33.333 yd cells); grid boundaries
+                                             // sit at multiples of it (ComputeGridPair), not half a grid off
 inline int64_t cellKey(int cx, int cy) { return ((int64_t)cx << 32) ^ (int64_t)(uint32_t)cy; }
 inline int cellOf(float v) { return (int)std::floor(v / kCellYards); }
-inline bool mapGridLoadedAt(float x, float y, float playerX, float playerY) {
-    auto grid = [](float v) { return (int)std::floor(v / kMapGridYards + 32.5f); };
-    const float half = kMapGridYards * 0.5f;
-    const float centerX = (grid(x) - 32) * kMapGridYards;
-    const float centerY = (grid(y) - 32) * kMapGridYards;
-    const float dx = std::max(0.0f, std::fabs(playerX - centerX) - half);
-    const float dy = std::max(0.0f, std::fabs(playerY - centerY) - half);
-    return dx * dx + dy * dy <= kMapGridActivationDist * kMapGridActivationDist;
-}
+inline int gridOf(float v) { return (int)std::floor(v / kMapGridYards); }
 }  // namespace
+
+bool World::gridResidentAt(float x, float y) const {
+    return gridResidency_.count(cellKey(gridOf(x), gridOf(y))) != 0;
+}
+
+// vMaNGOS grid loading/unloading (Map::LoadMapCellsAround, GridStates): the grids the square of the
+// activation distance (Visibility.Distance.Continents 100 / .Instances 170) around the player touches are
+// loaded; the player's own grid is ACTIVE (rechecked every GridCleanUpDelay/10), a neighbour loaded only
+// by that square goes straight to REMOVAL with the full delay. An ACTIVE grid with nobody near it (the
+// player within the grid expanded by ceil(dist / 33.333) + 1 cells, ActiveObjectsNearGrid) drops to
+// REMOVAL; a REMOVAL grid whose timer runs out with nobody near unloads, and merely being near at expiry
+// only re-arms the timer - walking back into the grid is what rescues it (ACTIVE again). GridUnload off,
+// and battleground maps, never unload. Only residency is modelled here: which creatures are in the pool
+// stays the 100/130 yd activation below, as before.
+void World::updateGridResidency(uint32_t nowMs) {
+    if (!player_) return;
+    const uint32_t delay = g_realm.gridCleanUpDelayMs ? g_realm.gridCleanUpDelayMs : 300000;
+    const uint32_t map = currentMap();
+    const float dist = (map == 0 || map == 1) ? g_realm.visibilityContinents : g_realm.visibilityInstances;
+    const float px = player_->x, py = player_->y;
+    const int pgx = gridOf(px), pgy = gridOf(py);
+    for (int gy = gridOf(py - dist); gy <= gridOf(py + dist); ++gy)
+        for (int gx = gridOf(px - dist); gx <= gridOf(px + dist); ++gx) {
+            const int64_t key = cellKey(gx, gy);
+            auto it = gridResidency_.find(key);
+            if (it == gridResidency_.end()) {
+                const bool own = gx == pgx && gy == pgy;
+                gridResidency_[key] = GridResidency{(uint8_t)(own ? 1 : 2), nowMs + (own ? delay / 10 : delay)};
+            } else if (gx == pgx && gy == pgy && it->second.state != 1) {
+                it->second = GridResidency{1, nowMs + delay / 10};   // re-entering rescues a removal grid
+            }
+        }
+    const float near = ((float)std::ceil(dist / 33.33333f) + 1.0f) * 33.33333f;
+    const bool neverUnload = !g_realm.gridUnload || map == 30 || map == 489 || map == 529;
+    for (auto it = gridResidency_.begin(); it != gridResidency_.end();) {
+        GridResidency& g = it->second;
+        if (nowMs < g.nextCheckMs) { ++it; continue; }
+        const int gx = (int)(it->first >> 32), gy = (int)(uint32_t)it->first;
+        const bool nearGrid = px >= gx * kMapGridYards - near && px < (gx + 1) * kMapGridYards + near &&
+                              py >= gy * kMapGridYards - near && py < (gy + 1) * kMapGridYards + near;
+        if (g.state == 1) {
+            if (nearGrid) g.nextCheckMs = nowMs + delay / 10;
+            else g = GridResidency{2, nowMs + delay};
+            ++it;
+        } else if (neverUnload || nearGrid) {
+            g.nextCheckMs = nowMs + delay;
+            ++it;
+        } else {
+            it = gridResidency_.erase(it);   // the grid unloads: its script-loaded creatures go with it
+        }
+    }
+}
 
 void World::buildSpawnCells() {
     spawnCells_.clear();
@@ -2676,6 +2720,7 @@ void World::buildSpawnCells() {
     if (spawnRespawnAt_.size() != cellsSpawnCount_) spawnRespawnAt_.assign(cellsSpawnCount_, 0);   // (step 7: kept across continents)
     spawnActive_.assign(cellsSpawnCount_, 0);
     forcedSpawns_.clear();
+    gridResidency_.clear();
     cellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)cellsSpawnCount_; ++i) {
         const Spawn& sp = data_->spawns[i];
@@ -2695,6 +2740,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
     if (cellsFor_ != data_ || cellsSpawnCount_ != data_->spawns.size() || cellsMap_ != currentMap()) buildSpawnCells();
     if (!initial && nowMs < nextActivationMs_) return;
     nextActivationMs_ = nowMs + 500;
+    updateGridResidency(nowMs);
     const float px = player_->x, py = player_->y;
 
     // 1. creatures far from the player (and not chasing anyone) leave the pool; a dead one keeps its respawn time
@@ -2711,10 +2757,13 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
             if (d <= kVanishDist) continue;
             if (!e.dead && e.victim) continue;
             if (e.keepFar && !e.dead) continue;
-            if (e.loadedByDbScript && mapGridLoadedAt(e.homeX, e.homeY, px, py)) continue;
+            if (e.loadedByDbScript && gridResidentAt(e.homeX, e.homeY)) continue;   // until its grid's unload timer runs out
             if (inst_.map && (e.guid == inst_.domo || e.guid == inst_.rag)) continue;   // batch H: a scripted encounter's own
         }
         const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        // Its grid unloaded (residency is what kept it): a disabled spawn a script force-loaded stays gone
+        // until script 91 loads it again - a grid reload loads without force and skips disabled spawns.
+        if (e.loadedByDbScript && idx >= 1) forcedSpawns_.erase(idx - 1);
         if (idx >= 1 && idx <= spawnRespawnAt_.size()) {
             spawnRespawnAt_[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
             spawnActive_[idx - 1] = 0;
@@ -2843,9 +2892,11 @@ bool World::loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs) {
         Entity* creature = entity(guid);
         if (!creature) {
             if (spawnRespawnAt_[index] > nowMs && !respawnTogether) continue;
-            // LoadCreatureSpawn requires the spawn's map grid to be resident. Track grid coverage
-            // separately from creature activation so distant spawns in the same loaded grid work.
-            if (!player_ || !mapGridLoadedAt(sp.x, sp.y, player_->x, player_->y)) continue;
+            // LoadCreatureSpawn requires the spawn's map grid to be resident (Map::IsLoaded). Residency
+            // is tracked separately from creature activation, so a distant spawn in a loaded grid - or
+            // one whose grid is still in its unload grace - loads, and one in an unloaded grid does not.
+            updateGridResidency(nowMs);
+            if (!player_ || !gridResidentAt(sp.x, sp.y)) continue;
             forcedSpawns_.insert(index);   // (Creature::LoadFromDB with force: a disabled spawn too)
             spawnCreature(sp, nowMs, (int)index);
             creature = entity(guid);

@@ -1041,6 +1041,67 @@ static int parityGapTests(const WorldData& data) {
         CHECK(hordeTotal > 0 && hordeAttackable == 0,
               "no Horde-faction NPC is attackable by the Undead (%d of %d)", hordeAttackable, hordeTotal);
     }
+
+    {   // DB script command 91 grid timers (vMaNGOS GridStates / GridCleanUpDelay): a creature a script
+        // loaded into a resident grid stays for the grid's unload grace after the player leaves, then goes
+        // with the grid; a disabled spawn so loaded does not come back by ordinary activation afterwards
+        printf("\n== LOAD_CREATURE_SPAWN grid unload timer ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_grid91.w3d");
+        const uint32_t oldDelay = g_realm.gridCleanUpDelayMs;
+        g_realm.gridCleanUpDelayMs = 10000;   // (the conf clamps to 60000; the timer itself takes the value)
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Gridtimer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_grid91.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); g_realm.gridCleanUpDelayMs = oldDelay; return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        WorldData& mut = const_cast<WorldData&>(data);
+        // 150 yd toward the centre of the player's own map grid: outside ordinary activation, inside the grid
+        const float gridCenterX = (std::floor(p->x / 533.33333f) + 0.5f) * 533.33333f;
+        const float tx = p->x + (p->x >= gridCenterX ? -150.0f : 150.0f), ty = p->y;
+        uint32_t idx = UINT32_MAX;
+        for (uint32_t i = 0; i < data.spawns.size(); ++i) {   // an unloaded spawn whose own cell is near the spot
+            const Spawn& sp = data.spawns[i];
+            if ((sp.map == 0xFFFF ? data.mapId : sp.map) != w.currentMap()) continue;
+            if (i >= data.spawnExtra.size() || !data.creature(sp.entry)) continue;
+            if (std::hypot(sp.x - tx, sp.y - ty) > 60.0f) continue;
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(i + 1);
+            if (!w.entity(guid)) { idx = i; break; }
+        }
+        CHECK(idx != UINT32_MAX, "an unloaded spawn near the grid-timer spot");
+        if (idx != UINT32_MAX) {
+            const Spawn oldSpawn = data.spawns[idx];
+            const uint32_t dbGuid = data.spawnExtra[idx].guid;
+            mut.spawns[idx].map = (uint16_t)w.currentMap();
+            mut.spawns[idx].x = tx; mut.spawns[idx].y = ty; mut.spawns[idx].z = p->z;
+            mut.spawns[idx].disabled = 1;   // SPAWN_FLAG_DISABLED: only a script loads it
+            const uint64_t guid = 0xF130000000000000ull | ((uint64_t)(data.spawns[idx].entry & 0xFFFFFF) << 24) | (uint64_t)(idx + 1);
+            ScriptStep load; load.command = 91; load.datalong[0] = dbGuid;
+            CHECK(!w.aiCommandForTest(load, p, nullptr, h.now) && w.entity(guid),
+                  "command 91 loads a disabled spawn 150 yd away in the resident grid");
+            if (Entity* c = w.entity(guid)) { c->faction = p->faction; c->hp = c->maxHp = 100000; }
+            const float homeX = p->x, homeY = p->y, homeZ = p->z;
+            p->x = tx + 1000.0f; p->y = ty + 1000.0f;   // far outside the grid and its near band
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(9000);
+            CHECK(w.entity(guid) != nullptr,
+                  "the script-loaded creature is still there 9 s after leaving (grid unload grace, not instant vanish)");
+            h.run(4000);
+            CHECK(w.entity(guid) == nullptr,
+                  "and it unloads with its grid once the 10 s GridCleanUpDelay runs out");
+            p->x = tx - 50.0f; p->y = ty; p->hp = (int32_t)p->maxHp; p->dead = false;
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            h.run(2000);
+            CHECK(w.entity(guid) == nullptr,
+                  "walking back does not resurrect the disabled spawn by ordinary activation");
+            CHECK(!w.aiCommandForTest(load, p, nullptr, h.now) && w.entity(guid),
+                  "command 91 loads it again");
+            p->x = homeX; p->y = homeY; p->z = homeZ;
+            h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+            mut.spawns[idx] = oldSpawn;
+        }
+        g_realm.gridCleanUpDelayMs = oldDelay;
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

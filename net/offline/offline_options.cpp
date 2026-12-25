@@ -116,6 +116,10 @@ void realmResetDefaults() {
     g_realm.drowning = true;
     g_realm.raidAllies = true;
     g_realm.raidSize = 40.0f;
+    g_realm.gridUnload = true;
+    g_realm.gridCleanUpDelayMs = 300000;
+    g_realm.visibilityContinents = 100.0f;
+    g_realm.visibilityInstances = 170.0f;
     int n = 0;
     Opt* t = table(n);
     for (int i = 0; i < n; ++i) {
@@ -151,6 +155,24 @@ bool realmLoad(const char* path) {
             char w[8] = {};
             for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
             g_legacyCompanionAutoGear = std::atoi(w) != 0 || !std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes");
+            continue;
+        }
+        // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
+        // stock 300000, vMaNGOS clamps it to at least MIN_GRID_DELAY 60000), Visibility.Distance.* (the
+        // grid activation distance, clamped like vMaNGOS to [45, a grid's width]).
+        if (key == "GridUnload" || key == "GridCleanUpDelay" ||
+            key == "Visibility.Distance.Continents" || key == "Visibility.Distance.Instances") {
+            char* end = nullptr;
+            const double x = std::strtod(v, &end);
+            if (end != v && std::isfinite(x)) {
+                if (key == "GridUnload") g_realm.gridUnload = x != 0;
+                else if (key == "GridCleanUpDelay")
+                    g_realm.gridCleanUpDelayMs = (uint32_t)std::max(60000.0, x);
+                else if (key == "Visibility.Distance.Continents")
+                    g_realm.visibilityContinents = (float)std::min(532.33, std::max(45.0, x));
+                else
+                    g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
+            }
             continue;
         }
         for (int i = 0; i < n; ++i) {
@@ -198,6 +220,13 @@ bool realmSave(const char* path) {
         }
         text += line;
     }
+    text += "# Map grid residency (vMaNGOS GridUnload / GridCleanUpDelay in ms, minimum 60000 /\n"
+            "# Visibility.Distance.Continents / .Instances, the grid activation distance in yards).\n";
+    snprintf(line, sizeof line, "GridUnload = %d\nGridCleanUpDelay = %u\n"
+             "Visibility.Distance.Continents = %g\nVisibility.Distance.Instances = %g\n",
+             g_realm.gridUnload ? 1 : 0, g_realm.gridCleanUpDelayMs,
+             (double)g_realm.visibilityContinents, (double)g_realm.visibilityInstances);
+    text += line;
     return savepaths::writeFileAtomic(path, text);
 }
 

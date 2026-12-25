@@ -1596,7 +1596,7 @@ public:
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
             uint32_t wormAt = 0, webAt[3] = {};
             int wormsLeft = 0, wormIndex = 0;
-            struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; } visc;
+            struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; std::vector<Timed> toxinDue; } visc;
             uint64_t veknilash = 0, veklor = 0, ouro = 0, ouroFollow = 0;
             uint32_t twinFrozen = 0;
             bool ouroUnder = false, ouroBerserk = false;

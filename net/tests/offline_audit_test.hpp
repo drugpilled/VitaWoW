@@ -4831,6 +4831,22 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(a.skTF > t0 + 9000 && a.skTF <= t0 + 16000, "Skeram's first True Fulfillment is seeded 10-15 s out (%u ms)", a.skTF - t0);
             CHECK(a.skBlink > t0 + 14000 && a.skBlink <= t0 + 21500, "Skeram's first Blink is seeded 15-20 s out (%u ms)", a.skBlink - t0);
         } else CHECK(false, "Skeram is there");
+        // D3: Viscidus's toxin trigger waits 3 s before its cloud (mob_viscidus_trigger
+        // m_uiToxinDelayTimer), instead of the cloud landing the moment it appears
+        if (Entity* vs = goBoss(15299, 531)) {
+            w.applyDamage(*p, *vs, 1, 0, 0, h.now);
+            safe(1000);
+            auto& v = w.inst_.aq.visc;
+            v.phase = 0; v.t[0] = h.now + 60000; v.t[1] = h.now + 60000; v.t[2] = h.now + 100;
+            safe(1000);
+            Entity* tr = find(15922, true);
+            CHECK(tr != nullptr, "Viscidus drops a toxin trigger where someone stands");
+            if (tr) {
+                CHECK(!w.engineHasAuraForTest(*tr, 26575), "no toxin cloud yet: the 3 s delay is still running");
+                safe(3500);
+                CHECK(w.engineHasAuraForTest(*tr, 26575), "the toxin cloud starts after the 3 s delay");
+            }
+        } else CHECK(false, "Viscidus is there");
         // D3: Fankriss's scripted 100 yd aggro radius (boss_fankriss MoveInLineOfSight: a player in
         // line of sight within 100 yd is attacked, feigning death excepted) - his template detection
         // range alone would never reach 80 yd
@@ -4859,6 +4875,34 @@ static int parityAuditTestsD1(const WorldData& data) {
             w.inst_.naxx.cgT[anub->guid][0] = h.now + 100;
             safe(1500);
             CHECK(count(16698) == 10, "the timer bursts the corpse into 10 Corpse Scarabs (%d)", count(16698));
+            // D3: Locust Swarm's extra Crypt Guard and timer happen only on a successful cast, and the
+            // Impale timer pauses while the swarm is up (boss_anubrekhan CAST_OK / HasAura checks;
+            // Impale already kept off his current target by naxxNotTank)
+            auto& n = w.inst_.naxx;
+            n.aT[0] = h.now + 60000; n.aT[1] = h.now + 60000;
+            goTo(anub->x + 2, anub->y, anub->z);   // in melee, so he stands still for the cast
+            const int guards0 = count(16573);
+            // a cast that cannot start: fleeing is the deterministic lever aiTryCast honours
+            // (a hand-started or pinned cast gets interrupted by companions depending on party
+            // state, which flaked this on the merged tree). Timer due: no guard, no rearm.
+            w.brain(*anub, h.now).fleeUntilMs = h.now + 60000;
+            n.aT[1] = h.now + 100; safe(500);
+            CHECK(count(16573) == guards0 && n.aT[1] <= h.now,
+                  "a Locust cast that cannot start summons no guard and does not rearm (%d guards)", count(16573));
+            n.aT[1] = h.now + 60000;   // park the expired timer while he settles, or it fires mid-goTo
+            w.brain(*anub, h.now).fleeUntilMs = 0;
+            goTo(anub->x + 2, anub->y, anub->z); safe(500);
+            n.aT[1] = h.now + 100; safe(750);
+            CHECK(count(16573) == guards0 + 1 && n.aT[1] > h.now + 80000,
+                  "Locust Swarm cast brings its Crypt Guard and rearms 90-110 s (%d guards)", count(16573));
+            // the swarm aura up (triggered, for the same reason), Impale's timer pauses
+            w.cancelSpellCast(*anub, 35, h.now);
+            w.castSpell(*anub, 28785, anub->guid, nullptr, h.now, true, 0);
+            safe(750);
+            CHECK(w.engineHasAuraForTest(*anub, 28785), "Locust Swarm aura is up");
+            n.aT[1] = h.now + 60000;
+            n.aT[0] = h.now + 100; safe(1000);
+            CHECK(n.aT[0] + 500 <= h.now, "Impale timer pauses during Locust Swarm (not rearmed)");
         }
         // D3: Gothik's Harvest Soul lands 1 s into his ground phase and repeats every 20 s
         // (boss_gothik Reset m_uiHarvestSoulTimer = 1000, rearm 20000; was 15 s / 15 s)
@@ -4868,10 +4912,25 @@ static int parityAuditTestsD1(const WorldData& data) {
             safe(1000);
             CHECK(n.gothPhase == 1 && n.goT[3] > h.now && n.goT[3] <= h.now + 1500,
                   "Gothik down: first Harvest Soul ~1 s out (%u ms)", n.goT[3] - h.now);
+            n.goT[2] = h.now + 60000;   // park Shadow Bolt so its cast cannot block Harvest Soul
             n.goT[3] = h.now + 100;
             safe(1500);
             CHECK(n.goT[3] > h.now + 17000 && n.goT[3] <= h.now + 21000,
                   "Harvest Soul repeats every 20 s (%u ms)", n.goT[3] - h.now);
+            // D3: Shadow Bolt picks a random threat-list target in line of sight and spell range and
+            // rearms 1.6-2 s only on CAST_OK (boss_gothik SelectAttackingTarget RANDOM/IN_LOS);
+            // out of range, the timer stays expired instead of firing at anyone in the group
+            n.goT[1] = h.now + 60000; n.goT[3] = h.now + 60000;
+            g->threatCount = 0; g->victim = 0;   // companions on his list in range would qualify as targets; nobody in range must mean nobody
+            goTo(g->x + 80, g->y, g->z);
+            n.goT[2] = h.now + 100; safe(1000);
+            CHECK(n.goT[2] + 500 <= h.now, "Shadow Bolt with nobody in range does not rearm");
+            n.goT[2] = h.now + 60000;
+            goTo(g->x + 4, g->y, g->z);
+            w.addThreatForTest(*g, p->guid, 1000);
+            n.goT[2] = h.now + 100; safe(1000);
+            CHECK(n.goT[2] > h.now + 500 && n.goT[2] <= h.now + 2100,
+                  "Shadow Bolt cast rearms 1.6-2 s (%u ms)", n.goT[2] - h.now);
             n.gothOn = false;
         } else CHECK(false, "Gothik is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)

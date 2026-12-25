@@ -544,12 +544,16 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             out += b;
             ++nr;
         }
-    // batch E: pets' diets, "F family petFoodMask" (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3,
-    // MaxScaleLevel 4, SkillLine 5-6, PetFoodMask 7), and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
+    // batch E: pets' diets, "F family petFoodMask minScale minScaleLevel maxScale maxScaleLevel"
+    // (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3, MaxScaleLevel 4,
+    // SkillLine 5-6, PetFoodMask 7; the scale columns trail so an older build reading only the diet
+    // still parses the line, and a newer build reading an older safelocs.txt just has no family scale),
+    // and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
     DbcTable cf;
     if (cf.load(data, "CreatureFamily.dbc") && cf.fields >= 8)
         for (uint32_t r = 0; r < cf.records; ++r) {
-            std::snprintf(b, sizeof b, "F\t%u\t%u\n", cf.u32(r, 0), cf.u32(r, 7));
+            std::snprintf(b, sizeof b, "F\t%u\t%u\t%g\t%u\t%g\t%u\n", cf.u32(r, 0), cf.u32(r, 7),
+                          (double)cf.f32(r, 1), cf.u32(r, 2), (double)cf.f32(r, 3), cf.u32(r, 4));
             out += b;
         }
     DbcTable sp;

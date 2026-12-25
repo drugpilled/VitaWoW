@@ -43,7 +43,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           "spell_template", "spell_chain", "npc_trainer", "npc_trainer_template", "player_levelstats",
           "player_classlevelstats", "player_xp_for_level", "playercreateinfo", "playercreateinfo_spell",
           "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
-          "player_crit_per_agility", "player_dodge_per_agility", "pet_spell_data",
+          "player_crit_per_agility", "player_dodge_per_agility", "pet_spell_data", "pet_levelstats", "petcreateinfo_spell",
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
           "spell_affect", "spell_proc_event",
           # WoWVita step 4: professions
@@ -415,6 +415,78 @@ def num(v, default=0):
         return float(v)
     except (TypeError, ValueError):
         return default
+
+
+# Battlegrounds have geometry in the converter output but no offline game: their spawns are never
+# exported, so hasMap stays false for them instead of letting a player into an empty battleground.
+BATTLEGROUND_MAPS = {30, 489, 529}
+# The PvP rank halls are ordinary rooms off the capitals (Champions' Hall off Stormwind, Hall of
+# Legends off Orgrimmar): like the Deeprun Tram they ride along with their continent, so a pack
+# rebuild carries their people and hasMap answers true from those spawns.
+HALL_MAPS = {0: 449, 1: 450}
+
+
+def shipped_maps(maps, report=None):
+    """The maps a pack actually exports spawns for: the ones asked for, plus the tram and the PvP
+    hall of each continent asked for, minus the battlegrounds (geometry only, no offline game)."""
+    out = set(maps)
+    if 0 in out:
+        out.add(369)   # Deeprun Tram is public Eastern Kingdoms transit, not an optional dungeon
+    for continent, hall in HALL_MAPS.items():
+        if continent in out:
+            out.add(hall)
+    for bg in sorted(out & BATTLEGROUND_MAPS):
+        out.discard(bg)
+        if report is not None:
+            report["warn"].append(f"map {bg}: battleground spawns not exported (geometry only, no offline battleground game)")
+    return out
+
+
+def pet_aura_wanted(tables):
+    """Every spell_pet_auras talent and the aura it gives the pet. These must join the wanted set
+    before the pack's spell list is frozen, or the PAUR row ships without its spell definition
+    (Soul Link's pet aura 25228 was exactly that)."""
+    want = set()
+    for r in tables.get("spell_pet_auras", []):
+        want.add(int(num(g(r, "spell"))))
+        want.add(int(num(g(r, "aura"))))
+    want.discard(0)
+    return want
+
+
+def pet_levelstat_rows(tables):
+    """pet_levelstats as (entry, level, hp, mana, armor, str, agi, sta, inte, spi, dmg_min, dmg_max),
+    sorted. Both spellings: vMaNGOS (entry/health/strength/.../dmg_min/dmg_max, ObjectMgr::
+    LoadPetLevelInfo) and CMaNGOS (creature_entry/hp/str/...). Rows outside levels 1-63 are dropped,
+    as vMaNGOS drops them."""
+    rows = []
+    for r in tables.get("pet_levelstats", []):
+        entry = int(num(g(r, "entry", "creature_entry")))
+        level = int(num(g(r, "level")))
+        if not entry or not 1 <= level <= 63:
+            continue
+        rows.append((entry, level,
+                     int(num(g(r, "health", "hp"))), int(num(g(r, "mana"))), int(num(g(r, "armor"))),
+                     int(num(g(r, "strength", "str"))), int(num(g(r, "agility", "agi"))),
+                     int(num(g(r, "stamina", "sta"))), int(num(g(r, "intellect", "inte", "int"))),
+                     int(num(g(r, "spirit", "spi"))),
+                     float(num(g(r, "dmg_min", "min_dmg", "mindmg"))),
+                     float(num(g(r, "dmg_max", "max_dmg", "maxdmg")))))
+    return sorted(rows)
+
+
+def petl_section(tables):
+    """PETL: u32 n, n x {u32 entry, u8 level, 8 x u32 stats, f32 dmg_min, f32 dmg_max}. The damage
+    pair trails each row; readers of older packs (no damage columns) tell by the section length."""
+    rows = pet_levelstat_rows(tables)
+    pl = Bin()
+    pl.u32(len(rows))
+    for entry, level, hp, mana, armor, strength, agility, stamina, intellect, spirit, dmg_min, dmg_max in rows:
+        pl.u32(entry); pl.u8(level)
+        for v in (hp, mana, armor, strength, agility, stamina, intellect, spirit):
+            pl.u32(v)
+        pl.f32(dmg_min); pl.f32(dmg_max)
+    return pl.b
 
 
 # --------------------------------------------------------------------------- factions.txt (converter output)
@@ -1411,10 +1483,7 @@ def build_equipment(tables, crea_entries, guids, sec, report):
 
 
 def build(tables, factions, map_id, report, player_faction=1, maps=None, translations_ptbr=None):
-    maps = set(maps) if maps else {map_id}   # WoWVita: one pack for several continents (MAPS section)
-    # Deeprun Tram is public Eastern Kingdoms transit, not an optional dungeon.
-    if 0 in maps:
-        maps.add(369)
+    maps = shipped_maps(set(maps) if maps else {map_id}, report)   # one pack for several continents (MAP2)
     sample = build_sample()
     templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
     items_db = newest_patch(tables.get("item_template", []), ("entry",))
@@ -2233,11 +2302,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
             want.add(sid)
     for r in tables.get("spell_proc_item_enchant", []):
         want.add(I(g(r, "entry")))
-    # spell_pet_auras: the talent and the aura it gives the pet must both be in the pack's spells - the PAUR
-    # section below adds them to `want` too, but after spell_ids is frozen, so Soul Link's aura (25228) was missing
-    for r in tables.get("spell_pet_auras", []):
-        want.add(I(g(r, "spell")))
-        want.add(I(g(r, "aura")))
+    # spell_pet_auras: the talent and the aura it gives the pet must both be in the pack's spells, before
+    # spell_ids is frozen below - the PAUR section adds them to `want` too, but too late (Soul Link's 25228)
+    want.update(pet_aura_wanted(tables))
     want.update({20004, 20005, 20006, 20007, 13897, 24100, 24150})   # enchants' procs: Life Steal, Chilled, Unholy Curse,
                                                                      # Holy Strength (Crusader), Fiery Weapon
     for q in quests_out:
@@ -2589,14 +2656,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         for v in sp: px.u32(v)
         for v in res: px.u16(max(-32000, min(32000, v)) & 0xFFFF)
     sec["PETX"] = px.b
-    pl = Bin()
-    prow = [r for r in tables.get("pet_levelstats", [])]
-    pl.u32(len(prow))
-    for r in prow:
-        pl.u32(int(num(g(r, "creature_entry")))); pl.u8(int(num(g(r, "level"))))
-        for c in ("hp", "mana", "armor", "str", "agi", "sta", "inte", "spi"):
-            pl.u32(int(num(g(r, c))))
-    sec["PETL"] = pl.b
+    sec["PETL"] = petl_section(tables)   # pet_levelstats incl. the damage columns (demon melee)
     pc = Bin()
     crow = [r for r in tables.get("petcreateinfo_spell", []) if int(num(g(r, "patch_min", default=0))) <= 10]
     have_pc = {int(num(g(r, "entry"))) for r in crow}

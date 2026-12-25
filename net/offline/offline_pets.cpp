@@ -78,12 +78,12 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
         if (it != data_->petLevelStats.end()) ls = &it->second;
     }
     const float lvl = (float)p.level;
-    // No pet_levelstats row (the shipped offline pack has none): vMaNGOS's own fallback is the
+    // No pet_levelstats row (a pack built before the exporter read the table has none): vMaNGOS's fallback is the
     // creature class-level stats - hunter pet disregards template multipliers, a demon applies
     // them (InitStatsForLevel HUNTER_PET / SUMMON_PET else-branches)
     const WorldData::CreatureClassStats* cs = nullptr;
     const WorldData::CreatureStatMods* mod = nullptr;
-    if (!ls && data_) {
+    if (data_) {   // also with a levelstats row: a demon whose row has no armor falls back to class armor
         if (auto m = data_->creatureStatMods.find(hunter ? kHunterPetStatsEntry : p.entry); m != data_->creatureStatMods.end()) mod = &m->second;
         else if (auto m2 = data_->creatureStatMods.find(p.entry); m2 != data_->creatureStatMods.end()) mod = &m2->second;
         cs = data_->creatureStatsAt(mod ? mod->unitClass : (uint8_t)1, p.level);
@@ -97,7 +97,10 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
     if (ls) p.maxHp = std::max<uint32_t>(1, ls->hp);
     else if (cs) p.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * (hunter || !mod ? 1.0f : mod->health)));
     else p.maxHp = (uint32_t)(lvl * 25 + 40);
-    const uint32_t baseArmor = ls ? ls->armor : cs ? (uint32_t)std::lround(cs->armor * (hunter || !mod ? 1.0f : mod->armor)) : (uint32_t)(lvl * 20);
+    // vMaNGOS: a hunter pet's armor is the row's; a demon's is the row's only when the row has one,
+    // else class armor x the template multiplier (SUMMON_PET: pInfo && pInfo->armor)
+    const uint32_t baseArmor = ls && (hunter || ls->armor) ? ls->armor
+        : cs ? (uint32_t)std::lround(cs->armor * (hunter || !mod ? 1.0f : mod->armor)) : (uint32_t)(lvl * 20);
     p.armor = baseArmor + (uint32_t)(agi * (hunter ? 2.0f : 1.0f));
     if (p.powerType == 0) {
         p.maxPower = ls ? ls->mana : cs ? (uint32_t)std::lround(cs->mana * (mod ? mod->mana : 1.0f)) : (uint32_t)(lvl * 15);
@@ -112,9 +115,11 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
         const float scale = (float)p.attackMs / 2000.0f;
         mn = lvl * 1.15f * 1.05f * scale;
         mx = lvl * 1.45f * 1.05f * scale;
+    } else if (ls && ls->dmgMin && ls->dmgMax) {
+        mn = ls->dmgMin; mx = ls->dmgMax;   // SUMMON_PET: the pet_levelstats damage columns, when the pack carries them
     } else {
         // SUMMON_PET without pet_levelstats damage: class-level melee x the template's damage
-        // multiplier, +/- its variance (the pack's PETL rows carry no damage columns)
+        // multiplier, +/- its variance
         mn = mx = 0;
         if (data_) if (auto mod = data_->creatureStatMods.find(p.entry); mod != data_->creatureStatMods.end())
             if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, p.level)) {
@@ -128,6 +133,16 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
     }
     p.dmgMin = std::max(0.0f, mn);
     p.dmgMax = std::max(p.dmgMin, mx);
+    if (hunter && data_) {   // CreatureFamily scale by level (Pet::InitStatsForLevel, hunter pets only;
+        const CreatureExtra* x = data_->extraOf(p.entry);   // safelocs.txt "F" columns - absent in older
+        auto fs = x ? data_->petFamilyScale.find(x->family) : data_->petFamilyScale.end();   // conversions, then the template scale stands)
+        if (fs != data_->petFamilyScale.end() && fs->second.minScale > 0.0f && fs->second.maxScaleLevel) {
+            const PetFamilyScale& f = fs->second;
+            p.scale = p.level >= f.maxScaleLevel ? f.maxScale
+                : p.level <= f.minScaleLevel ? f.minScale
+                : f.minScale + float(p.level - f.minScaleLevel) / (float)f.maxScaleLevel * (f.maxScale - f.minScale);
+        }
+    }
     if (p.dmgMax <= 0.0f) p.dmgMax = 5.0f;
     p.aiNoMelee = p.entry == 416;   // PetAI: the warlock Imp has no melee attack
     // the aura recompute snapshots base stats once; a re-init at another level (Call Pet below the

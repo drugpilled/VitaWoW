@@ -43,7 +43,7 @@ enum : uint32_t {
     CF_TARGET_CASTING = 0x100,
 };
 // flags_extra
-enum : uint32_t { EX_NO_LEASH_EVADE = 0x1, EX_NO_AGGRO = 0x2, EX_ALWAYS_RUN = 0x40, EX_NO_ASSIST = 0x10000, EX_NO_TARGET = 0x20000 };
+enum : uint32_t { EX_NO_LEASH_EVADE = 0x1, EX_NO_AGGRO = 0x2, EX_NO_UNREACHABLE_EVADE = 0x8, EX_ALWAYS_RUN = 0x40, EX_NO_ASSIST = 0x10000, EX_NO_TARGET = 0x20000 };
 // event types
 enum : uint8_t {
     EV_TIMER_IN_COMBAT = 0, EV_TIMER_OOC = 1, EV_HP = 2, EV_MANA = 3, EV_AGGRO = 4, EV_KILL = 5, EV_DEATH = 6, EV_EVADE = 7,
@@ -1150,6 +1150,10 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             // 67: datalong type (0 idle, 1 random, 2 waypoint, 3 cyclic), datalong2 always_replace, datalong3 wander.
             Entity* c = src && src->objType == 3 ? src : s.command == 20 && target && target->objType == 3 ? target : nullptr;
             if (!c || !c->alive()) return fail();
+            // parity audit N7: when the creature is the target, the other party is the source
+            // (ScriptCommand_SetMovementType swaps them); chase/flee/follow/distancing used the
+            // target either way, so a script aimed at the creature acted on itself or nobody.
+            Entity* other = c == src ? target : src;
             Brain& b = brain(*c, nowMs);
             const uint32_t type = s.datalong[0];
             // remainders 15: confused/charge are current generators over the default (path /
@@ -1162,11 +1166,20 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             } else if (type == 1) {   // RANDOM: wander round here (20 bool) or home, x / datalong3 yards
                 if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
                 b.idleMoving = false; b.defaultMove = 1;
-                b.defaultWander = s.command == 67 ? (float)s.datalong[2] : s.x;
-                const bool here = s.command == 67 || s.datalong[1];
+                // N7: 67's default random generator is centred on the respawn point, not wherever
+                // the creature happens to stand (RandomMovementGenerator use_current_position is
+                // only command 20's bool); a zero distance falls back to the spawn wander_distance
+                // (the generator constructor's respawn-coord fallback), not to standing still.
+                float wander = s.command == 67 ? (float)s.datalong[2] : s.x;
+                if (wander <= 0) {
+                    const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
+                    if (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) wander = data_->spawnExtra[idx - 1].wander;
+                }
+                b.defaultWander = wander;
+                const bool here = s.command == 20 && s.datalong[1];
                 b.defaultCentreX = here ? c->x : c->homeX; b.defaultCentreY = here ? c->y : c->homeY;
                 clearCurrent();
-                b.nextIdleMove = nowMs; b.wanderSteps = 0;
+                b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0;   // Initialize: first leg after 1 s
             } else if (type == 2 || type == 3) {   // WAYPOINT / CYCLIC: its path again (20 datalong3: path id, unused offline)
                 const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
                 const SpawnExtra* sx = (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
@@ -1175,38 +1188,64 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 if (!path) { auto we = data_->waypointsByEntry.find(c->entry); if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second; }
                 if (!path) return fail();
                 clearCurrent();
-                b.defaultMove = -1; b.path = path; b.wp = 0; b.pathOnce = false; b.wpWaitUntil = nowMs; b.idleMoving = false;
-            } else if (s.command == 67) return fail();
-            else if (type == 6) {   // CHASE: the victim (bool) or the target
-                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
-                if (!v || v == c || !canAttack(*c, *v)) return fail();
+                // N7: command 20's int_param is the start point and its bool_param is repeat
+                // (MoveWaypoint(startPoint, ..., repeat)); both were ignored, always restarting
+                // at node 0 and looping. 67's default waypoint repeats from the start.
+                b.defaultMove = -1; b.path = path; b.idleMoving = false; b.wpWaitUntil = nowMs;
+                b.wp = s.command == 20 ? (int)(s.datalong[2] % path->size()) : 0;
+                b.pathOnce = s.command == 20 && !s.datalong[1];
+            } else if (s.command == 67) {
+                // SetDefaultMovementType takes any type; an unregistered one falls back to idle
+                // in InitializeNewDefault. It never aborts the script.
+                b.defaultMove = 0; b.idleMoving = false; c->moving = false;
+            } else if (type == 6) {   // CHASE: the victim (bool) or the other party
+                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
+                if (!v || v == c) return false;   // N7: no victim/target is a no-op upstream, not an abort
+                if (!canAttack(*c, *v)) return fail();
                 clearCurrent();
                 c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
             } else if (type == 7) {   // HOME: walk back to its post and stay there
                 clearCurrent();
                 b.defaultMove = 0; b.path = nullptr; b.pathOnce = false;
                 b.idleMoving = true; b.idleX = c->homeX; b.idleY = c->homeY; b.movePoint = 0;
-            } else if (type == 10) {   // FLEEING: from the victim (bool) or the target, datalong3 ms (0: the usual flee)
-                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
-                if (!v) return fail();
+            } else if (type == 10) {   // FLEEING: from the victim (bool) or the other party, datalong3 ms
+                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
+                if (!v || v == c) return false;   // N7: MoveFleeing with nobody to flee is a no-op
                 clearCurrent();
-                return fleeForAssistance(*c, b, nowMs, false) ? false : fail();
+                // N7: MoveFleeing is a plain timed flee from that unit - it used to run
+                // fleeForAssistance, which flees the victim (failing with no victim at all),
+                // seeks nobody but still says the flee text, and ignores the scripted duration.
+                b.seekAssist = false; b.fleePause = false; b.fleeFrom = v->guid;
+                const float a = std::atan2(c->y - v->y, c->x - v->x) + ((float)rng_.below(100) / 100.0f - 0.5f);
+                b.fleeX = c->x + std::cos(a) * 30.0f;
+                b.fleeY = c->y + std::sin(a) * 30.0f;
+                b.fleeUntilMs = nowMs + (s.datalong[2] ? s.datalong[2] : kFleeDelay);
+                c->target = 0;
+                cancelSpellCast(*c, 35, nowMs);
             } else if (type == 11) {   // DISTRACT for datalong3 ms
                 clearCurrent();
                 c->distractMs = c->stunnedUntilMs = nowMs + s.datalong[2]; c->moving = false;
-            } else if (type == 15) {   // FOLLOW the target (scriptFollowTarget, command 93's movement)
-                if (!target || target == c || !target->alive() || hostileTowards(*c, *target)) return fail();
+            } else if (type == 15) {   // FOLLOW the other party at x yards, angle o (MoveFollow)
+                if (!other || other == c) return false;   // N7: no target is a no-op upstream
+                // N7: command 20 follows any unit (93's escort follow is the hostile-checked one)
+                // at the scripted distance/angle, not a fixed 1.5 yd behind a friendly target.
                 clearCurrent();
-                c->scriptFollowTarget = target->guid;
-            } else if (type == 19) {   // DISTANCING: keep x yd from the target (datalong3: only at/below that mana %)
-                if (!target || target == c) return fail();
-                if (s.datalong[2] && c->maxPower && (uint64_t)std::max<int32_t>(0, c->power) * 100 > (uint64_t)s.datalong[2] * c->maxPower) return false;
-                const float dx = c->x - target->x, dy = c->y - target->y, d = std::hypot(dx, dy);
+                c->scriptFollowTarget = other->guid;
+                c->scriptFollowAny = true;
+                c->scriptFollowDist = s.x;
+                c->scriptFollowAngle = s.o < 0 ? (float)rng_.below(628) / 100.0f : s.o;
+            } else if (type == 19) {   // DISTANCING: keep x yd from the other party
+                if (!other || other == c) return false;   // N7: no target is a no-op upstream
+                // N7: the mana gate was inverted - upstream moves only while mana percent is at
+                // or above int_param (int_param <= GetPowerPercent(MANA)), not at or below it.
+                if (s.datalong[2] && c->maxPower && (uint64_t)std::max<int32_t>(0, c->power) * 100 < (uint64_t)s.datalong[2] * c->maxPower) return false;
+                clearCurrent();
+                const float dx = c->x - other->x, dy = c->y - other->y, d = std::hypot(dx, dy);
                 const float want = s.x > 0 ? s.x : 10.0f;
                 if (d < want) {
                     const float a = d > 0.1f ? std::atan2(dy, dx) : c->o;
                     b.idleMoving = true; b.movePoint = 0;
-                    b.idleX = target->x + std::cos(a) * want; b.idleY = target->y + std::sin(a) * want;
+                    b.idleX = other->x + std::cos(a) * want; b.idleY = other->y + std::sin(a) * want;
                 }
             } else if (type == 5) {   // CONFUSED (MoveConfused): wander within 4 yd of where it stands, walking
                 b.chargeTarget = 0;
@@ -1546,10 +1585,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
         }
         case 93: {   // FOLLOW_ESCORT (vMaNGOS: a regular creature follows a non-hostile unit)
             if (!src || src->objType != 3 || src->petOwner || src->charmedBy) return fail();
-            if (!s.datalong[0]) { src->scriptFollowTarget = 0; return false; }
+            if (!s.datalong[0]) { src->scriptFollowTarget = 0; src->scriptFollowAny = false; return false; }
             if (!src->alive() || !target || !(target->self || target->bot || target->objType == 3) ||
                 target == src || !target->alive() || hostileTowards(*src, *target)) return fail();
             src->scriptFollowTarget = target->guid;
+            src->scriptFollowAny = false; src->scriptFollowDist = 2.0f; src->scriptFollowAngle = 3.14159265f;   // PET_FOLLOW_DIST, behind
             return false;
         }
         case 91:   // LOAD_CREATURE_SPAWN (datalong: database spawn guid, datalong2: include its creature group)
@@ -1800,6 +1840,7 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek) {
         b.fleeY = e.y + std::sin(a) * 30.0f;
     }
     b.fleePause = false;
+    b.fleeFrom = v->guid;
     // the 7 s delay is the timed flee's; running to a friend ends on arrival (30 s here only as a stuck guard)
     b.fleeUntilMs = nowMs + (helper ? 30000u : kFleeDelay);
     e.target = 0;   // ModConfuseSpell: a fleeing creature drops its target selection (the victim stays)
@@ -1878,12 +1919,25 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     const float bx = e.x, by = e.y;
     moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
     if (!creature) return;
-    // unreachable (vMaNGOS evades a target it cannot get to): no progress for 8 s while away from it
+    // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
+    // whether its path reaches the victim; offline the proxy is a chase making no progress while
+    // still away from it. The timer accumulates only while that holds: past 3 s the creature is
+    // in evade mode (IsEvadeBecauseTargetNotReachable - AI paused, health regen runs, untargetable),
+    // past 24 s it EnterEvadeMode. It used to evade outright at 8 s with none of that. Exempt:
+    // NO_UNREACHABLE_EVADE, a player-charmed creature, and (by never chasing) a distance caster.
     Brain& b = brain(e, nowMs);
+    const CreatureAIInfo* cai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
     const float moved = std::hypot(e.x - bx, e.y - by);
-    if (moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) b.stuckSinceMs = 0;
-    else if (!b.stuckSinceMs) b.stuckSinceMs = nowMs;
-    else if (nowMs - b.stuckSinceMs > 8000) { b.stuckSinceMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
+    if (e.charmedBy || (cai && (cai->flagsExtra & EX_NO_UNREACHABLE_EVADE)) ||
+        moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) {
+        b.unreachableMs = 0;
+    } else if (b.lastChaseMs && nowMs > b.lastChaseMs && nowMs - b.lastChaseMs <= 1000) {
+        b.unreachableMs += nowMs - b.lastChaseMs;
+    } else if (!b.unreachableMs) {
+        b.unreachableMs = 1;   // the first stuck step: the clock is running
+    }
+    b.lastChaseMs = nowMs;
+    if (b.unreachableMs > 24000) { b.unreachableMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
 }
 
 void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
@@ -2060,6 +2114,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.inCombat = false;
     b.evading = true;
+    b.unreachableMs = 0;   // N6: the unreachable clock starts over next pull
     if (b.escortQuest) {   // Q5: back to where the fight began, not the last waypoint reached
         e.homeX = b.startX; e.homeY = b.startY; e.homeZ = b.startZ; e.homeO = b.startO;
     }
@@ -2240,15 +2295,15 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     }
     if (e.scriptFollowTarget) {
         Entity* target = entity(e.scriptFollowTarget);
-        if (target && target->alive() && !hostileTowards(e, *target)) {
-            const float tx = target->x - std::cos(target->o) * 1.5f;
-            const float ty = target->y - std::sin(target->o) * 1.5f;
+        if (target && target->alive() && (e.scriptFollowAny || !hostileTowards(e, *target))) {
+            const float tx = target->x + std::cos(target->o + e.scriptFollowAngle) * e.scriptFollowDist;
+            const float ty = target->y + std::sin(target->o + e.scriptFollowAngle) * e.scriptFollowDist;
             if (dist2(e.x, e.y, tx, ty) > 0.7f * 0.7f)
                 stepTo(tx, ty, target->moving ? std::max(walk, target->speed) : walk, 0.5f);
             else { e.moving = false; e.o = target->o; }
             return;
         }
-        e.scriptFollowTarget = 0;   // a missing, dead, or hostile target ends the follow movement
+        e.scriptFollowTarget = 0; e.scriptFollowAny = false;   // a missing/dead target (or hostile, for 93) ends the follow
     }
     if (!followers_.empty() && followerMove(e, nowMs)) return;   // (Kalimdor audit: a follower follows its leader)
     if (b.idleMoving) {   // a script's / call for help's point
@@ -2595,7 +2650,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             moveAround(e, b.fleeX, b.fleeY, e.z, nowMs, 1.5f);
             e.speed = saved;
             if (!e.moving && !b.seekAssist) {   // (TIMED_FLEEING: on away from the attacker while the time lasts)
-                const Entity* v = e.victim ? entity(e.victim) : nullptr;
+                const Entity* v = b.fleeFrom ? entity(b.fleeFrom) : e.victim ? entity(e.victim) : nullptr;   // N7
                 const float a = (v ? std::atan2(e.y - v->y, e.x - v->x) : 0.0f) + ((float)rng_.below(200) / 100.0f - 1.0f);
                 b.fleeX = e.x + std::cos(a) * 15.0f;
                 b.fleeY = e.y + std::sin(a) * 15.0f;
@@ -2733,10 +2788,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.aiState = 2;
     // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
     if (leashAndCallChecks()) return;
-    // EventAI, then the spell list
-    aiUpdateEvents(e, b, diff, true, nowMs);
-    if (!e.used || !e.alive() || !e.victim) return;
-    aiSpellsList(e, b, diff, nowMs);
+    // EventAI, then the spell list - but not past 3 s unreachable: Creature::Update skips
+    // UpdateAI while IsEvadeBecauseTargetNotReachable (the chase movement itself goes on, and
+    // its clock with it, until the 24 s evade in chaseTo)
+    if (b.unreachableMs <= 3000) {
+        aiUpdateEvents(e, b, diff, true, nowMs);
+        if (!e.used || !e.alive() || !e.victim) return;
+        aiSpellsList(e, b, diff, nowMs);
+    }
     if (!e.used || !e.alive() || !e.victim) return;
     t = entity(e.victim);
     if (!t) return;

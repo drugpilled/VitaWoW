@@ -2409,8 +2409,14 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
     // evading home is out of combat and regens on the way; one momentarily victimless with threat
     // remaining does not suddenly heal a third in combat.
     bool combat = e.victim != 0 || e.threatCount > 0;
-    if (auto bit = brains_.find(e.guid); bit != brains_.end())
+    bool healthCombat = combat;
+    if (auto bit = brains_.find(e.guid); bit != brains_.end()) {
         combat = bit->second.inCombat && !bit->second.evading;
+        // parity audit N6: RegenerateAll(update_diff, IsEvadeBecauseTargetNotReachable) - past 3 s
+        // unreachable the health regen runs as out of combat (skipCombatCheck); mana still
+        // follows IsInCombat, so only the health side drops the combat gate
+        healthCombat = combat && bit->second.unreachableMs <= 3000;
+    }
     const bool owned = e.petOwner != 0 || e.charmedBy != 0;
     bool polymorphed = false;
     if (const UnitSpellState* st = spellStateIf(e))
@@ -2426,7 +2432,7 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
     if (e.noRegen) return;   // a script cleared CSTATE_REGEN_HEALTH (WC Disciple while protected)
     if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN: no health or mana regen, evade included
-    if ((!combat || polymorphed) && e.hp < (int32_t)e.maxHp) {
+    if ((!healthCombat || polymorphed) && e.hp < (int32_t)e.maxHp) {
         int32_t add;
         if (owned && polymorphed) add = (int32_t)(e.maxHp / 10);
         else if (owned) {   // GetRegenHPPerSpirit x 4 per tick

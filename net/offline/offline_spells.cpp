@@ -2381,7 +2381,27 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 const float apSec = (float)std::max(0, st.attackPower + st.apMods) / 14.0f;
                 base = base - apSec * caster.attackMs / 1000.0f + apSec * speed;
             }
-            float d = (base + bonus) * pct;
+            // parity audit I2: EffectWeaponDmg sums CalculateDamage for every weapon damage entry,
+            // not just the primary - a "+X-Y Fire damage" secondary entry counts on Sinister Strike /
+            // Heroic Strike / Aimed Shot too, scaled by the weapon-percent effect, with no attack
+            // power or flat bonus of its own (index > 0 zeroes those), and not in a feral form
+            // (CalculateMinMaxDamage zeroes index > 0 there). It lands in the spell's damage, so
+            // meleeHit must not add it again as a subdamage. An entry whose school the target is
+            // immune to is skipped, as upstream skips it.
+            float secondary = 0;
+            if (engineChar(caster) && st.form != 1 && st.form != 5 && st.form != 8) {
+                const int handIdx = ranged ? 2 : procHand_ == 16 ? 1 : 0;
+                const CreatureAIInfo* tai = data_ ? data_->creatureAIInfo(t->entry) : nullptr;
+                for (int j = 0; j < 4; ++j) {
+                    const float lo = st.extraDmgMin[handIdx][j], hi = st.extraDmgMax[handIdx][j];
+                    if (hi <= 0) continue;
+                    const uint8_t sch = st.extraDmgSchool[handIdx][j];
+                    if (unitSchoolImmune(*t, 1u << sch)) continue;
+                    if (t->objType == 3 && tai && (tai->schoolImmune & (1u << sch))) continue;
+                    secondary += lo + (hi - lo) * frand01(rng_);
+                }
+            }
+            float d = (base + bonus + secondary) * pct;
             if (engineChar(caster)) d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
             const int savedHand = procHand_;
             if (ranged) procHand_ = 17;

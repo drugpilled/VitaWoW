@@ -1036,7 +1036,9 @@ struct Entity {
     bool invisHidden = false;     // hidden by its invisibility (SPELL_AURA_MOD_INVISIBILITY) the player does not detect
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
-    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
+    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93) / MOVEMENT follow (command 20)
+    float scriptFollowDist = 2.0f, scriptFollowAngle = 3.14159265f;   // N7: MoveFollow dist/angle (93: PET_FOLLOW_DIST, behind)
+    bool scriptFollowAny = false;   // N7: command 20 follows any unit; 93's escort follow ends on a hostile target
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
     std::string petDisplayName;   // pack6: a summoned demon's generated name (GeneratePetName); empty: the template's
@@ -2780,6 +2782,7 @@ public:
     bool unitImmune(const Entity& a, const Entity& b) const {
         if (b.objType != 3) return false;
         if (b.aiState == 3 && brains_.count(b.guid) && brains_.at(b.guid).evading) return true;
+        if (brains_.count(b.guid) && brains_.at(b.guid).unreachableMs > 3000) return true;   // N6: IsEvadeBecauseTargetNotReachable - IsInEvadeMode, untargetable
         if (b.unitFlags & (0x2u | 0x80u | 0x10000u | 0x100000u | 0x02000000u)) return true;
         if ((a.self || a.bot) && (b.unitFlags & 0x100u)) return true;
         if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
@@ -2804,6 +2807,7 @@ public:
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
     bool aiEvading(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.evading; }
+    bool aiUnreachableEvade(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.unreachableMs > 3000; }   // N6
     bool aiFleeing(uint64_t guid, uint32_t nowMs) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.fleeUntilMs > nowMs; }
     // ---- WoWVita step 7: dungeons, graveyards, exploration
     uint32_t instanceResets_ = 0;                          // (tests: how many dungeons started over)
@@ -2950,7 +2954,7 @@ private:
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
     struct Brain {
         bool init = false;
-        uint32_t stuckSinceMs = 0;   // batch A: chasing without getting anywhere (unreachable: evade)
+        uint32_t unreachableMs = 0, lastChaseMs = 0;   // parity audit N6: Creature::m_targetNotReachableTimer - accumulated chase time with no progress toward the victim
         struct Spell { const AISpellEntry* e = nullptr; uint32_t cooldown = 0; };
         std::vector<Spell> spells;
         uint32_t castingDelay = 0;
@@ -2968,6 +2972,7 @@ private:
         uint32_t fleeUntilMs = 0;
         bool seekAssist = false, fleePause = false;   // fleePause: MoveSeekAssistanceDistract, standing at the friend
         float fleeX = 0, fleeY = 0;
+        uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;

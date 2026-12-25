@@ -4779,7 +4779,7 @@ los:
             w.trailsClearForTest();
             m->victim = p->guid; w.addThreat(*m, p->guid, 100);
             bool gaveUp = false;
-            for (int i = 0; i < 60 && !gaveUp; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); gaveUp = m->victim == 0; }
+            for (int i = 0; i < 140 && !gaveUp; ++i) { p->hp = (int32_t)p->maxHp; h.run(250); gaveUp = m->victim == 0; }   // N6: evade at 24 s unreachable, not 8
             CHECK(gaveUp, "can't get to us: it evades");
             wallUp = false;
         }

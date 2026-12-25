@@ -2830,7 +2830,7 @@ public:
     Entity* gameObject(uint64_t guid);
     const Entity* gameObjectAt(int i) const { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
     Entity* gameObjectAt(int i) { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
-    void questUseObject(uint32_t goEntry);
+    void questUseObject(const Entity& go);   // Q2: one credit per object spawn per objective, until it resets
     std::vector<uint32_t> questsOfferedByObject(uint32_t goEntry) const;
     // Issue #28 item 4: the Darkmoon Faire fortune chests (Deadmines 180024, Wailing Caverns 180055) stay hidden until
     // "Your Fortune Awaits You..." is complete (vMaNGOS at_dmf_chest_dm / at_dmf_chest_wc: SetVisible on the quest's COMPLETE)
@@ -3164,6 +3164,7 @@ private:
         LootSlotState loot[kMaxLoot];
     };
     std::unordered_map<uint32_t, GoTouched> goTouched_;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);

@@ -2766,12 +2766,26 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // parity audit F8: aura stacking (vMaNGOS Unit::AddSpellAuraHolder + RemoveNoStackAurasDueToAuraHolder,
     // SpellMgr::IsNoStackSpellDueToSpell, Spells::GetSpellSpecific). Before this, ranks of one spell from
     // different casters stacked, a lower rank overwrote a higher one, and exclusive groups (curses, stings,
-    // blessings, seals, mage/warlock armor, aspects, food/drink, snares) all coexisted. Passive and
-    // area-party auras keep their existing paths (paladin auras above; totem/Trueshot area buffs reapply
-    // every tick and must not fight each other here). pack2: spell-group DB rules and elixir specifics
-    // ride the pack's SPGR section (spell_group / spell_group_stack_rules / spell_elixir); a pack
-    // without it keeps exactly the old behaviour.
-    if (data_ && !(s.attributes & ATTR_PASSIVE) && s.effect[k] != E_AREA_AURA_PARTY) {
+    // blessings, seals, mage/warlock armor, aspects, food/drink, snares) all coexisted. pack2: spell-group
+    // DB rules and elixir specifics ride the pack's SPGR section (spell_group / spell_group_stack_rules /
+    // spell_elixir); a pack without it keeps exactly the old behaviour.
+    // Remainders 10: passive and area-party auras are in the check too (they were exempt, so Trueshot /
+    // Devotion / Blood Pact / totem ranks from two casters coexisted and summed, and Aspect of the Pack
+    // sat on top of Aspect of the Hawk). Upstream's gates: a passive with no apply-aura/area-party effect
+    // stacks with its ranks (IsPassiveSpellStackableWithRanks); an existing passive/hidden aura only ever
+    // conflicts with another rank of its own chain, and then only from the same caster or when either
+    // side is area-party - the weaker rank is refused, the stronger replaces; unrelated passive/area
+    // auras (Trueshot + Moonkin + Leader of the Pack) coexist, as does passive against non-passive.
+    auto hasAreaParty = [](const SpellInfo& x) {
+        for (int j = 0; j < 3; ++j) if (x.effect[j] == E_AREA_AURA_PARTY) return true;
+        return false;
+    };
+    const bool newPassive = (s.attributes & ATTR_PASSIVE) != 0;
+    bool stackableWithRanks = (s.attributes & ATTR_PASSIVE) != 0;
+    if (stackableWithRanks)
+        for (int j = 0; j < 3; ++j)
+            if (s.effect[j] == E_APPLY_AURA || s.effect[j] == E_AREA_AURA_PARTY) stackableWithRanks = false;
+    if (data_ && !stackableWithRanks) {
         auto chainFirst = [&](uint32_t id) -> uint32_t {
             auto it = data_->spellChain.find(id);
             return it != data_->spellChain.end() ? it->second.first : 0;
@@ -2785,6 +2799,18 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                     return (simpleVal(a, j) < 0 && simpleVal(b, j) < 0) ? -diff : diff;
                 }
             return 0;
+        };
+        // SpellMgr::IsRankSpellDueToSpell: the chain table, or the generic rank shape (same non-generic
+        // family, family flags, icon, visual, first effect and aura) - paladin auras and most passive
+        // talent ranks have no chain row, and upstream still treats them as ranks of one spell
+        auto rankLike = [&](const SpellInfo& a, const SpellInfo& b) {
+            if (chainFirst(a.id) && chainFirst(a.id) == chainFirst(b.id)) return true;
+            if (!a.family || a.family != b.family || a.familyFlags != b.familyFlags || a.icon != b.icon ||
+                a.icon <= 1 || a.visual != b.visual || a.effect[0] != b.effect[0] || a.aura[0] != b.aura[0])
+                return false;
+            if (a.aura[0] == 107 && a.miscValue[0] != b.miscValue[0]) return false;   // flat modifier of a different kind
+            if (a.aura[0] == 107 && a.itemType[0] && b.itemType[0] && !(a.itemType[0] & b.itemType[0])) return false;
+            return true;
         };
         enum Spec { SP_NONE, SP_CURSE, SP_STING, SP_BLESSING, SP_SEAL, SP_JUDGEMENT, SP_MAGE_ARMOR,
                     SP_WARLOCK_ARMOR, SP_ELEM_SHIELD, SP_ASPECT, SP_SHOUT, SP_POLY, SP_FOOD, SP_DRINK,
@@ -2840,17 +2866,21 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         bool reject = false;
         for (int i = 0; i < ts.auraCount && !reject; ++i) {
             const EAura& ea = ts.auras[i];
-            if (ea.passive) continue;
             const SpellInfo* os = data_->spellInfo(ea.spell);
-            if (!os || (os->attributes & ATTR_PASSIVE)) continue;
+            if (!os) continue;
             if (ea.spell == s.id) {
                 if (ea.caster == caster.guid) continue;                                // refresh / stack below
                 if (s.attrEx & (ATTREX_CHANNELED_1 | ATTREX_CHANNELED_2)) continue;    // two casters may channel
+                // an area-party copy on someone else: the first caster's copy wins and a second
+                // caster's identical aura is not applied at all (AreaAura::Update), instead of the
+                // two casters re-attributing it to each other every refresh tick. The caster's own
+                // copy still replaces a foreign one (a direct cast, AddSpellAuraHolder).
+                if (hasAreaParty(s) && &target != &caster) { reject = true; break; }
                 // DoTs/HoTs of the same spell from different casters coexist, except HoTs (one per chain
                 // per target in 1.x) and Blessing of Light; anything else is single per target
                 bool periodicOnly = true;
                 for (int j = 0; j < 3; ++j)
-                    if ((s.effect[j] == E_APPLY_AURA || s.effect[j] == 119) &&
+                    if ((s.effect[j] == E_APPLY_AURA || s.effect[j] == E_AREA_AURA_PARTY || s.effect[j] == 119) &&
                         !(s.aura[j] == 4 || s.aura[j] == 3 || s.aura[j] == 89 || s.aura[j] == 53 || s.aura[j] == 8 ||
                           s.aura[j] == 20 || s.aura[j] == 64 || s.aura[j] == 21 || s.aura[j] == 162 || s.aura[j] == 86))
                         periodicOnly = false;
@@ -2862,6 +2892,18 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             for (int j = 0; j < 3; ++j)
                 if (s.triggerSpell[j] == ea.spell || os->triggerSpell[j] == s.id) triggered = true;
             if (triggered) continue;
+            // an existing passive/hidden aura (RemoveNoStackAurasDueToAuraHolder's early check, keyed on
+            // the spell's attributes - a party copy of a passive spell is not passive-flagged): only a
+            // rank of its own chain conflicts, only from the same caster or when either side is
+            // area-party; weaker refused, stronger/equal replaces. Anything else coexists with it.
+            if (os->attributes & (ATTR_PASSIVE | ATTR_HIDDEN)) {
+                if (ea.caster != caster.guid && !hasAreaParty(s) && !hasAreaParty(*os)) continue;
+                if (!rankLike(s, *os)) continue;
+                if (compareRanks(s, *os) < 0) { reject = true; break; }
+                removeIdx.push_back(i);
+                continue;
+            }
+            if (ea.passive) continue;   // a locally passive-flagged equip/set aura whose spell is not passive
             // pack2: SpellMgr::CheckSpellGroupStackRules (Unit::RemoveNoStackAurasDueToAuraHolder
             // asks it before the spell specifics). Both spells resolve to their first chain rank;
             // the same chain is DEFAULT there (rank rules below own it). Common groups in group-id
@@ -2889,7 +2931,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                 }
             }
             const Spec ospec = specific(*os);
-            const bool sameChain = chainFirst(s.id) && chainFirst(s.id) == chainFirst(ea.spell);
+            const bool sameChain = rankLike(s, *os);   // ranks of one spell (chain or generic rank shape)
+            // a new passive aura against a non-passive one: IsNoStackSpellDueToSpell always allows the
+            // pair, so only its own chain's ranks (and the spell-group rules above) conflict
+            if (newPassive && !sameChain) continue;
             bool conflict = false;
             if (spec != SP_NONE && ospec != SP_NONE) {
                 const bool foodKind = spec == SP_FOOD || spec == SP_DRINK || spec == SP_FOOD_DRINK;
@@ -3778,7 +3823,9 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                 if (!reach || d2(o.x, o.y, m->x, m->y) > r || std::fabs(o.z - m->z) > r) continue;
                 bool there = false;
                 if (const UnitSpellState* ms = spellStateIf(*m))
-                    for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == si->id && ms->auras[i].caster == o.guid;
+                    // AreaAura::Update: a copy of the same spell from any caster means do not apply
+                    // (first caster wins; a different rank still goes through the stacking check)
+                    for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == si->id;
                 if (there) continue;
                 for (int k = 0; k < 3; ++k)
                     if (si->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *si, k, effectValue(o, *si, k, 0), nowMs);

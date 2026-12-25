@@ -2018,8 +2018,10 @@ public:
         float tpX = 0, tpY = 0, tpZ = 0;
         // Uldaman
         uint32_t ulIronayaAt = 0, ulArchAt = 0, ulMinionAt = 0, ulTremorAt = 0, ulScanAt = 0, ulMinionSpellAt = 0;
-        uint64_t ulKeeper = 0, ulArch = 0;
+        uint64_t ulKeeper = 0, ulArch = 0, ulIronaya = 0;
+        uint32_t ulIronayaArcingAt = 0;
         bool ulArchOn = false, ulGuardians = false, ulWarders = false;
+        bool ulIronayaKnock = false, ulIronayaStomp = false;
         std::unordered_set<uint64_t> ulAwake;
         std::vector<std::pair<uint64_t, uint32_t>> ulWaking;
         // the Sunken Temple

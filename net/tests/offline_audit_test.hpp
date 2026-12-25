@@ -4964,6 +4964,54 @@ static int parityAuditTestsD1(const WorldData& data) {
         safe(29000);
         Entity* ir = find(7228);
         CHECK(ir && ir->victim == p->guid, "Ironaya wakes and aggros the Keystone user");
+        // boss_ironaya: Arcing Smash every 13 s, Knockaway once under 50 % (threat wiped),
+        // War Stomp once under 25 %
+        CHECK(data.spellInfo(8374) && data.spellInfo(10101) && data.spellInfo(11876),
+              "Ironaya's Arcing Smash / Knockaway / War Stomp are in the pack");
+        if (ir) {
+            goTo(ir->x + 2, ir->y, ir->z);
+            ir = find(7228);
+            if (ir) {
+                ir->victim = ir->target = p->guid;
+                p->maxHp = 50000000; p->hp = (int32_t)p->maxHp;
+                // Arcing Smash is a next-swing strike (SPELL_ATTR_ON_NEXT_SWING): the 13 s timer
+                // queues it and her next swing is the smash, cone in front of her
+                bool queued = false;
+                for (int t = 0; t < 160 && !queued; ++t) {
+                    UnitSpellState& pst = w.spellState(*p);
+                    pst.dodge = pst.parry = pst.block = 0;
+                    w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);   // in front of her, in the cone
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    h.run(100);
+                    queued = w.spellState(*ir).nextSwingSpell == 8374;
+                }
+                CHECK(queued, "Ironaya queues Arcing Smash on the 13 s timer");
+                for (int t = 0; t < 40 && p->hp == (int32_t)p->maxHp; ++t) h.run(250);
+                CHECK(p->hp < (int32_t)p->maxHp, "and the queued smash lands with her swing (%d through)",
+                      (int32_t)p->maxHp - p->hp);
+                w.addThreat(*ir, p->guid, 100000);
+                ir->hp = (int32_t)(ir->maxHp * 49 / 100);
+                h.run(1000);
+                CHECK(w.threatOf(*ir, p->guid) == 0, "under 50%% her Knockaway wipes the victim's threat (%d left)",
+                      w.threatOf(*ir, p->guid));
+                // wait out the Arcing Smash cycle so its global cooldown cannot eat the War Stomp
+                // attempt (her once-only flag is spent either way, upstream): queue seen, then 2 s
+                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) h.run(100);
+                h.run(2000);
+                w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                ir->hp = (int32_t)(ir->maxHp * 24 / 100);
+                bool stomped = false;
+                for (int t = 0; t < 8 && !stomped; ++t) {
+                    h.run(250);
+                    UnitSpellState& ps = w.spellState(*p);
+                    for (int i = 0; i < ps.auraCount && !stomped; ++i)
+                        for (int k = 0; k < 3; ++k)
+                            if ((ps.auras[i].effMask & (1 << k)) && ps.auras[i].type[k] == 12 && ps.auras[i].spell == 11876) stomped = true;
+                }
+                CHECK(stomped, "under 25%% her War Stomp stuns");
+            }
+        }
     } else CHECK(false, "into Uldaman");
     // D2: the Disciple of Naralex does not regenerate while protected (DATA_DISCIPLE_REGEN 0),
     // and does again afterwards (instance_wailing_caverns)

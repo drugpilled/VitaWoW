@@ -1348,6 +1348,102 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // gaps5: taxi path ids, Deeprun Tram/elevator create block, item-use consumption
+        printf("\n== gaps5: taxi ids / tram / item use ==\n");
+        {   // taxi.txt path ids: the exact TaxiPath wins over a closer-ends path; an old file falls back to ends
+            WorldData td;
+            td.taxiNodes[2] = TaxiNodeInfo{2, 0, 0, 0, 0, 0, 0, "A"};
+            td.taxiNodes[4] = TaxiNodeInfo{4, 0, 0, 0, 1000, 0, 0, "B"};
+            const char* tr = "# t\nT\t9001\t0\t0\t0\t0\t0\t0\t0\nT\t9001\t1\t0\t1000\t0\t0\t0\t0\n"
+                             "T\t9002\t0\t0\t50\t0\t0\t0\t0\nT\t9002\t1\t0\t950\t0\t0\t0\t0\n";
+            FILE* f = fopen("/tmp/w3d_offline_spells/gaps5_transports.txt", "w"); fputs(tr, f); fclose(f);
+            CHECK(td.pathNodes.load("/tmp/w3d_offline_spells/gaps5_transports.txt"), "synthetic transports.txt");
+            auto writeTaxi = [&](const char* pLine) {
+                FILE* tf = fopen("/tmp/w3d_offline_spells/gaps5_taxi.txt", "w");
+                fputs("# t\nN\t2\t0\t0\t0\t0\tA\nN\t4\t0\t1000\t0\t0\tB\n", tf); fputs(pLine, tf); fclose(tf);
+                td.taxiPathCache_.clear();
+                return td.taxiPaths.load("/tmp/w3d_offline_spells/gaps5_taxi.txt");
+            };
+            CHECK(writeTaxi("P\t2\t4\t150\t9002\n") && td.taxiPathId(2, 4) == 9002,
+                  "the taxi.txt path id wins over the path whose ends are closer (%u)", td.taxiPathId(2, 4));
+            CHECK(writeTaxi("P\t2\t4\t150\n") && td.taxiPathId(2, 4) == 9001,
+                  "an old taxi.txt without ids still matches by ends (%u)", td.taxiPathId(2, 4));
+            CHECK(writeTaxi("P\t2\t4\t150\t9999\n") && td.taxiPathId(2, 4) == 9001,
+                  "an id transports.txt does not carry falls back to ends (%u)", td.taxiPathId(2, 4));
+        }
+        {   // elevator/tram animation math (ElevatorTransport::Update): modulo total, segment lerp, pose sign flip
+            ElevatorAnim anim;
+            anim.add(ElevatorNode{0, 0, 0, 0});
+            anim.add(ElevatorNode{5000, 10, 4, 2});
+            anim.add(ElevatorNode{10000, 20, 4, 2});
+            float off[3] = {-1, -1, -1};
+            CHECK(anim.total() == 10000 && anim.offsetAt(12500, off) && off[0] == 5 && off[1] == 2 && off[2] == 1,
+                  "progress wraps modulo the total time and lerps the segment (%.1f %.1f %.1f)", off[0], off[1], off[2]);
+            CHECK(anim.offsetAt(7500, off) && off[0] == 15 && off[1] == 4, "mid-segment (%.1f %.1f)", off[0], off[1]);
+            anim.add(ElevatorNode{5000, 12, 4, 2});   // a repeated TimeSeg: the later row wins, as Path[timeSeg] does
+            CHECK(anim.size() == 3 && anim.offsetAt(5000, off) && off[0] == 12, "a repeated key time replaces (%.1f)", off[0]);
+            const float stationary[4] = {100, 200, 50, 0.5f};
+            const float identity[4] = {0, 0, 0, 1};
+            const TransportPose pose = elevatorPose(anim, 5000, stationary, identity);
+            CHECK(pose.valid && pose.x == 112 && pose.y == 196 && pose.z == 52 && pose.o == 0.5f,
+                  "the pose is stationary + rotated offset with Y negated (%.0f %.0f %.0f)", pose.x, pose.y, pose.z);
+        }
+        removeSave("/tmp/w3d_offline_spells/gaps5.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Gapsfive"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps5.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player();
+        auto bagIdx = [&](uint32_t entry) {
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == entry) return i;
+            return -1;
+        };
+        if (data.item(10938) && data.spellInfo(13361)) {   // Lesser Magic Essence: its spell's reagent is itself x2, charges -1
+            w.addItemToPlayer(10938, 2, h.now); h.run(200);
+            int idx = bagIdx(10938);
+            const uint8_t rc2 = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            CHECK(rc2 == 92 && w.countPlayerItem(10938) == 2,
+                  "two essences are not enough: the used one is spent on top of the two reagents (use %u, left %u)",
+                  rc2, w.countPlayerItem(10938));
+            w.addItemToPlayer(10938, 1, h.now); h.run(200);
+            idx = bagIdx(10938);
+            const uint8_t rc3 = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            h.run(3000);
+            CHECK(rc3 == 0 && w.countPlayerItem(10938) == 0,
+                  "three essences convert and all three go (use %u, left %u)", rc3, w.countPlayerItem(10938));
+        }
+        if (data.item(1267) && data.spellInfo(431)) {   // Deprecated Cask of Merlot: item category 4, category cooldown -1
+            w.addItemToPlayer(1267, 2, h.now); h.run(200);
+            p->hp = 1; p->power = 0;
+            int idx = bagIdx(1267);
+            const uint8_t rc1 = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            h.run(2000);
+            idx = bagIdx(1267);
+            const uint8_t rcAgain = idx >= 0 ? w.useItem(idx, 0, h.now) : 255;
+            CHECK(rc1 == 0 && rcAgain == 40 && w.countPlayerItem(1267) == 1,
+                  "the potion category cooldown gates the second drink even with category cooldown -1 (use %u then %u, left %u)",
+                  rc1, rcAgain, w.countPlayerItem(1267));
+        }
+        {   // the tram create block: UPDATEFLAG_TRANSPORT progress, GO_FLAG_TRANSPORT|NODESPAWN, level/animprogress
+            Writer trigger; trigger.u32(2173);
+            h.session.onClientPacket(0x0B4, trigger.b, h.now);   // CMSG_AREATRIGGER: Stormwind tram entrance
+            h.run(2000);
+            CHECK(h.session.mapId() == 369, "in the Deeprun Tram (map %u)", h.session.mapId());
+            const WorldObject* carriage = nullptr;
+            for (const auto& [g, o] : h.gs.objects.all())
+                if (o.type == ObjType::GameObject && o.entry() >= 176080 && o.entry() <= 176085) { carriage = &o; break; }
+            const GoTemplate* tpl = carriage ? data.gameObject(carriage->entry()) : nullptr;
+            CHECK(carriage && carriage->hasTransportProgress, "a carriage create carries the transport progress");
+            CHECK(carriage && (carriage->field(UF::GAMEOBJECT_FLAGS) & 0x28u) == 0x28u,
+                  "and GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN (flags 0x%x)", carriage ? carriage->field(UF::GAMEOBJECT_FLAGS) : 0);
+            CHECK(carriage && tpl && carriage->field(UF::GAMEOBJECT_LEVEL) == tpl->data[0] &&
+                  carriage->field(UF::GAMEOBJECT_ANIMPROGRESS) == 100,
+                  "and GAMEOBJECT_LEVEL is the template pause, animprogress the default (%u / %u)",
+                  carriage ? carriage->field(UF::GAMEOBJECT_LEVEL) : 0,
+                  carriage ? carriage->field(UF::GAMEOBJECT_ANIMPROGRESS) : 0);
+        }
+    }
     {   // dual wield / Charge / Blink (UpdateMeleeAttackingState, Spell::OnSpellLaunch, EffectLeapForward):
         // a creature with an off-hand weapon swings it, parry haste follows DealMeleeDamage, Charge delays
         // both swing timers from their remaining time and lands at melee reach, Blink leaps ahead

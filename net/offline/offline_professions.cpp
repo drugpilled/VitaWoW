@@ -676,6 +676,7 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     e.scale = t->size;
     e.goType = (uint8_t)t->type;
     e.goState = 1;
+    if (t->type == 11) e.goFlags |= 0x08u | 0x20u;   // GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN (GameObject::Create)
     e.goSpawn = -1;
     e.dead = true;
     e.owner = caster.guid;
@@ -992,8 +993,15 @@ std::string World::itemUseRequirement(uint32_t entry) const {
 int32_t World::itemTemplateCharges(uint32_t entry) const {
     const ItemStats* is = data_ ? data_->itemStat(entry) : nullptr;
     if (!is) return 0;
-    for (const ItemSpell& sp : is->spells) if (sp.spell && sp.trigger == 0) return sp.charges;
-    return 0;
+    // Spell::TakeCastItem walks every spell slot, not just the on-use one: an expendable (negative) slot anywhere
+    // makes the item used up, so it governs our one stored counter; else the on-use slot, else any charged slot.
+    int32_t any = 0;
+    for (const ItemSpell& sp : is->spells) {
+        if (!sp.spell || !sp.charges) continue;
+        if (sp.charges < 0) return sp.charges;
+        if (!any || sp.trigger == 0) any = sp.charges;
+    }
+    return any;
 }
 int32_t World::itemChargesLeft(uint32_t entry, int16_t stored) const {
     const int32_t full = itemTemplateCharges(entry);
@@ -1062,40 +1070,49 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
             removePlayerItems(entry, 1);
             return 0;
         }
-    // the on-use spell (trigger 0)
+    // the on-use spells (trigger 0): Player::CastItemUseSpell casts every one of them, the later ones triggered
+    // (so charges/cooldowns are spent once, by the first: Spell::TakeCastItem returns early for a triggered spell)
+    int useCount = 0;
+    uint8_t firstError = 0;
+    bool anyCast = false;
     for (const ItemSpell& sp : is->spells) {
         if (!sp.spell || sp.trigger != 0) continue;
         const SpellInfo* s = data_->spellInfo(sp.spell);
-        if (!s) return 28;
+        if (!s) { if (!useCount) return 28; continue; }
+        const bool first = useCount++ == 0;
         // reusing a mount item while mounted is the dismount toggle (castSpell cancels the aura):
-        // the mount category cooldown gates mounting, never dismounting
-        const bool mountToggle = hasAuraTypeRaw(*player_, 78) &&
+        // the mount category cooldown gates mounting, never dismounting, and the toggle spends no charge
+        const bool mountToggle = first && hasAuraTypeRaw(*player_, 78) &&
             (s->aura[0] == 78 || s->aura[1] == 78 || s->aura[2] == 78);
-        if (!mountToggle && sp.cooldown > 0) {
+        if (first && !mountToggle) {
+            // Spell::CheckCast via IsSpellReady(spell, item): the spell's own cooldown (whatever the item's
+            // spellcooldown says - -1 leaves the spell's recovery time, 0 still sees another item's cooldown on
+            // the same spell) and the item's category (whatever its category cooldown says - -1 leaves the
+            // spell's category recovery time, which startSpellCooldown records under the item's category)
             auto c = st.cooldownEnd.find(sp.spell);
             if (c != st.cooldownEnd.end() && nowMs < c->second) return 40;   // ITEM_NOT_READY
-        }
-        if (!mountToggle && sp.category && sp.categoryCooldown > 0) {
-            auto c = st.categoryEnd.find(sp.category);
-            if (c != st.categoryEnd.end() && nowMs < c->second) return 40;
-        }
-        if (sp.charges) {   // CheckItems: NO_CHARGES_REMAIN
-            const int16_t stored = wornSlot >= 0 ? p.equipCharges[(size_t)wornSlot] : p.bag[index].spellCharges;
-            if (itemChargesLeft(entry, stored) <= 0) return 68;
-        }
-        if (it->cls == 0) {   // consumable at full pools is refused, not wasted (1.11 rule; either pool saves a rejuvenation potion)
-            const Entity* tgt = target ? entity(target) : player_;
-            if (tgt && tgt->self) {
-                uint8_t fail = 0;
-                for (int k = 0; k < 3; ++k) {
-                    if (s->effect[k] == 10) {   // HEAL
-                        if (tgt->hp >= (int32_t)tgt->maxHp) fail = 1; else { fail = 0; break; }
-                    } else if (s->effect[k] == 30) {   // ENERGIZE (misc: the power)
-                        if (s->miscValue[k] != (int32_t)tgt->powerType || tgt->power >= (int32_t)tgt->maxPower) fail = 2;
-                        else { fail = 0; break; }
+            if (sp.category) {
+                auto cc = st.categoryEnd.find(sp.category);
+                if (cc != st.categoryEnd.end() && nowMs < cc->second) return 40;
+            }
+            if (itemTemplateCharges(entry)) {   // CheckItems: NO_CHARGES_REMAIN (any charged slot, as TakeCastItem walks them all)
+                const int16_t stored = wornSlot >= 0 ? p.equipCharges[(size_t)wornSlot] : p.bag[index].spellCharges;
+                if (itemChargesLeft(entry, stored) <= 0) return 68;
+            }
+            if (it->cls == 0) {   // consumable at full pools is refused, not wasted (1.11 rule; either pool saves a rejuvenation potion)
+                const Entity* tgt = target ? entity(target) : player_;
+                if (tgt && tgt->self) {
+                    uint8_t fail = 0;
+                    for (int k = 0; k < 3; ++k) {
+                        if (s->effect[k] == 10) {   // HEAL
+                            if (tgt->hp >= (int32_t)tgt->maxHp) fail = 1; else { fail = 0; break; }
+                        } else if (s->effect[k] == 30) {   // ENERGIZE (misc: the power)
+                            if (s->miscValue[k] != (int32_t)tgt->powerType || tgt->power >= (int32_t)tgt->maxPower) fail = 2;
+                            else { fail = 0; break; }
+                        }
                     }
+                    if (fail) return fail;
                 }
-                if (fail) return fail;
             }
         }
         {   // Player::CastItemUseSpell: AURA_INTERRUPT_ITEM_USE_CANCELS (stealth is kept by a spell allowed while stealthed)
@@ -1110,21 +1127,28 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
         }
         uint64_t tg = target;
         if (!tg) tg = player_->guid;
-        itemToConsume_ = 0; itemChargeAt_ = -1;
-        const uint8_t r = castSpell(*player_, sp.spell, tg, dest, nowMs, false, entry);
-        if (r) return r;
-        // cooldowns start in startSpellCooldown at cast finish, not here at cast start
-        // (an interrupted cast-time item keeps both the item and its cooldown)
-        // charges / consumables: batch M - Spell::TakeCastItem in Spell::cast, so an item with a
-        // cast time is spent when the cast finishes; instant and channelled ones at once
-        const bool casting = spellState(*player_).castSpell == sp.spell;
-        if (sp.charges) {
-            const int at = wornSlot >= 0 ? 100 + wornSlot : index;
-            if (casting) { itemToConsume_ = entry; itemChargeAt_ = at; }
-            else spendItemCharge(at, entry);
+        if (first) {
+            // charges / consumables: batch M - Spell::TakeCastItem in Spell::cast, so an item with a cast time is
+            // spent when the cast finishes (executeSpell spends it; an interrupted cast clears this in
+            // cancelSpellCast) and instant and channelled ones at once (executeSpell, before the effects).
+            // Cooldowns likewise start in startSpellCooldown at cast finish, not here at cast start.
+            itemToConsume_ = 0; itemChargeAt_ = -1;
+            if (!mountToggle && itemTemplateCharges(entry)) {
+                itemToConsume_ = entry;
+                itemChargeAt_ = wornSlot >= 0 ? 100 + wornSlot : index;
+            }
         }
-        return 0;
+        const uint8_t r = castSpell(*player_, sp.spell, tg, dest, nowMs, !first, entry);
+        if (!r) anyCast = true;
+        if (first && r) { itemToConsume_ = 0; itemChargeAt_ = -1; firstError = r; }
+        if (first && !r && itemToConsume_ == entry && spellState(*player_).castSpell != sp.spell) {
+            // the cast neither finished through executeSpell (which spends the charge) nor is still running
+            // (which spends it at the finish): spend it here, as before
+            spendItemCharge(itemChargeAt_, entry);
+            itemToConsume_ = 0; itemChargeAt_ = -1;
+        }
     }
+    if (useCount) return anyCast ? 0 : firstError;   // a later on-use spell can still go off when the first is refused
     return 99;
 }
 

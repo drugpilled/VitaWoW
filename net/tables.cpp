@@ -235,7 +235,8 @@ bool TaxiTable::load(const char* path) {
             n.name = c[6];
             nodes_[n.id] = n;
         } else if (c[0] == "P" && c.size() >= 4) {
-            paths_.push_back({num(c[1]), num(c[2]), num(c[3])});
+            // "P from to cost [pathId]": the TaxiPath.dbc id is newer; an old taxi.txt has no fifth field
+            paths_.push_back({num(c[1]), num(c[2]), num(c[3]), c.size() >= 5 ? num(c[4]) : 0});
         }
     }
     fclose(f);
@@ -250,6 +251,12 @@ const TaxiNode* TaxiTable::node(uint32_t id) const {
 uint32_t TaxiTable::directCost(uint32_t from, uint32_t to) const {
     for (const Path& p : paths_)
         if (p.from == from && p.to == to) return p.cost;
+    return 0;
+}
+
+uint32_t TaxiTable::directPathId(uint32_t from, uint32_t to) const {
+    for (const Path& p : paths_)
+        if (p.from == from && p.to == to) return p.id;
     return 0;
 }
 

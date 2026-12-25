@@ -121,6 +121,27 @@ bool World::isFriendlyTo(const Entity& caster, const Entity& o) const {
     return factionFriendly(a.faction, b.faction) || factionFriendly(b.faction, a.faction);
 }
 
+// remainders 12 (N8): the friendly searches' two upstream predicates. FindFriendlyUnitMissingBuff
+// and FindFriendlyUnitCC only require !IsHostileTo, so a neutral ally (and a neutral-to-the-caster
+// player) counts; SelectRandomFriendlyTarget / FindLowestHpFriendlyUnit require IsFriendlyTo.
+// Before this both went through isFriendOf, which demands faction-friendliness and never picks
+// the player or a companion for a creature caster.
+bool World::isNotHostileTo(const Entity& src, const Entity& o) const {
+    if (!o.used || !o.alive()) return false;
+    if (!(o.objType == 3 || o.self || o.bot)) return false;
+    if (&o == &src) return true;
+    return !hostileTowards(src, o);
+}
+
+bool World::friendlySearchCandidate(const Entity& src, const Entity& o) const {
+    if (isFriendOf(src, o)) return true;
+    if (!(o.self || o.bot) || !o.used || !o.alive()) return false;   // creatures: isFriendOf already decided
+    if (hostileTowards(src, o)) return false;
+    const int r = src.objType == 3 ? repReaction(src) : -1;           // a reputation faction: friendly rank or better
+    if (r >= 0) return r >= 4;                                        // REP_FRIENDLY
+    return factionFriendly(src.faction, o.faction);
+}
+
 bool World::hasAuraFrom(const Entity& e, uint32_t spell) const {
     const UnitSpellState* st = spellStateIf(e);
     if (!st) return false;
@@ -569,7 +590,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             Entity* best = nullptr;
             int32_t bestMissing = ev.p[0];
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u)) continue;
+                if (!friendlySearchCandidate(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u)) continue;
                 if (e.victim) {   // only allies fighting the same victim (the victim's hostile references)
                     bool fightingVictim = o.victim == e.victim;
                     for (int i = 0; i < o.threatCount && !fightingVictim; ++i) fightingVictim = o.threat[i].who == e.victim;
@@ -587,7 +608,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             if (!combat) return false;   // (rooted alone does not count upstream)
             Entity* found = nullptr;
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
+                if (!isNotHostileTo(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
                 if (o.charmedBy) { found = &o; break; }
                 const UnitSpellState* os = spellStateIf(o);
                 if (os && (os->stunned || os->feared || os->confused)) { found = &o; break; }
@@ -600,7 +621,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
         case EV_FRIENDLY_MISSING_BUFF: {   // FindFriendlyUnitMissingBuff: the candidate must be in combat
             Entity* found = nullptr;
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
+                if (!isNotHostileTo(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
                 if (!hasAuraFrom(o, (uint32_t)ev.p[0])) { found = &o; break; }
             }
             if (!found) return false;
@@ -841,7 +862,7 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
                       // in line of sight; the caster itself is a candidate, param2 excludes the provided target)
             std::vector<Entity*> v;
             for (Entity& o : pool_)
-                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && (!p2 || &o != provided) &&
+                if (friendlySearchCandidate(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && (!p2 || &o != provided) &&
                     friendlyEligible(o, true)) v.push_back(&o);
             return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
         }
@@ -850,7 +871,7 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             int32_t bestMissing = 0;
             const uint32_t pctMin = p2 ? p2 : 50;
             for (Entity& o : pool_) {
-                if (!isFriendOf(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || (type == 18 && &o == provided)) continue;
+                if (!friendlySearchCandidate(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || (type == 18 && &o == provided)) continue;
                 if (o.unitFlags & 0x02000000u) continue;   // NOT_SELECTABLE
                 // FindLowestHpFriendlyUnit: with a victim, only the friendly units fighting that
                 // victim (its hostile references, the caster included); without one, any friendly
@@ -870,13 +891,13 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
         }
         case 19: case 20: {   // a friend without the aura (in combat, selectable; no LOS check upstream)
             for (Entity& o : pool_)
-                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && !hasAuraFrom(o, p2) &&
+                if (isNotHostileTo(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && !hasAuraFrom(o, p2) &&
                     (type == 19 || &o != provided) && friendlyEligible(o, false)) return &o;
             return nullptr;
         }
         case 21: {   // a friend under crowd control (charmed, or cannot react: stunned/feared/confused)
             for (Entity& o : pool_) {
-                if (!isFriendOf(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || !friendlyEligible(o, false)) continue;
+                if (!isNotHostileTo(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || !friendlyEligible(o, false)) continue;
                 if (o.charmedBy) return &o;
                 const UnitSpellState* os = spellStateIf(o);
                 if (os && (os->stunned || os->feared || os->confused)) return &o;

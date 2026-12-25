@@ -27,6 +27,7 @@ static int parityAuditTestsPack6(const WorldData& data);
 static int parityAuditTestsAggroSwim(const WorldData& data);
 static int parityAuditTestsRem9(const WorldData& data);
 static int parityAuditTestsRem11(const WorldData& data);
+static int parityAuditTestsRem12(const WorldData& data);
 static int parityAuditTestsRem13(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -51,6 +52,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsAggroSwim(data)) return 1;
     if (parityAuditTestsRem9(data)) return 1;
     if (parityAuditTestsRem11(data)) return 1;
+    if (parityAuditTestsRem12(data)) return 1;
     if (parityAuditTestsRem13(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -5732,7 +5734,10 @@ static int parityAuditTestsD1(const WorldData& data) {
             uint32_t boltStarts[8] = {};
             int bolts = 0;
             bool wasBolting = false, immolated = false, cursed = false, banished = false;
-            for (int t = 0; t < 200; ++t) {
+            // 50 s: the first Curse (pull + 14 s) can be resisted, and its repeat is 19-31 s
+            // later - a 20 s window missed it whenever the landing roll failed (remainders 12
+            // shifted the RNG sequence and exposed this)
+            for (int t = 0; t < 500; ++t) {
                 pinPlugger();
                 h.run(100);
                 const bool bolting = w.spellState(*pl).castSpell == 12739;
@@ -7188,6 +7193,240 @@ static int parityAuditTestsRem11(const WorldData& data) {
     }
     return fails ? 1 : 0;
 }
+
+static int parityAuditTestsRem12(const WorldData& data) {
+    std::string err;
+    {   // F8: IsNoStackSpellDueToSpell's hardcoded allow-stack exceptions
+        printf("\n== F8 hardcoded stack exceptions ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem12stack.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Exception"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem12stack.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* m = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(m != nullptr, "a target for the exception pairs");
+        auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "spell %u in the pack", id);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                    w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+        };
+        auto count = [&](Entity& target, uint32_t id) {
+            int n = 0;
+            const UnitSpellState& st = w.spellState(target);
+            for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) ++n;
+            return n;
+        };
+        if (m) {
+            m->maxHp = 1000000; m->hp = 1000000;
+            // Corruption + Curse of Agony from one warlock (the curse slot must not eat Corruption)
+            apply(*p, *m, 172); apply(*p, *m, 980);
+            CHECK(count(*m, 172) == 1 && count(*m, 980) == 1, "Corruption and Curse of Agony coexist");
+            apply(*p, *m, 702);   // a second curse still replaces the first, Corruption stays
+            CHECK(count(*m, 172) == 1 && count(*m, 702) == 1 && count(*m, 980) == 0,
+                  "a second curse replaces Curse of Agony, not Corruption");
+            // Fireball + Pyroblast DoTs from one mage
+            w.clearAurasForTest(*m);
+            apply(*p, *m, 133); apply(*p, *m, 11366);
+            CHECK(count(*m, 133) == 1 && count(*m, 11366) == 1, "Fireball and Pyroblast DoTs coexist (%d/%d)",
+                  count(*m, 133), count(*m, 11366));
+            // Rend + Deep Wounds (found by their family flags, as upstream names them)
+            uint32_t rend = 0, deep = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                if (si.family != 4) continue;
+                bool aura = false;
+                for (int k = 0; k < 3; ++k) aura = aura || si.effect[k] == 6;
+                if (!aura) continue;
+                if (!rend && (si.familyFlags & 0x20ull)) rend = si.id;
+                if (!deep && si.name == "Deep Wounds") deep = si.id;
+            }
+            CHECK(rend && deep, "Rend (%u) and Deep Wounds (%u) in the pack", rend, deep);
+            if (rend && deep) {
+                w.clearAurasForTest(*m);
+                apply(*p, *m, rend); apply(*p, *m, deep);
+                CHECK(count(*m, rend) == 1 && count(*m, deep) == 1, "Rend and Deep Wounds coexist");
+            }
+            // Starshards + Shadow Word: Pain, and resurrection sickness with a buff
+            if (data.spellInfo(10797) && data.spellInfo(589)) {
+                w.clearAurasForTest(*m);
+                apply(*p, *m, 589); apply(*p, *m, 10797);
+                CHECK(count(*m, 589) == 1 && count(*m, 10797) == 1, "Shadow Word: Pain and Starshards coexist");
+            } else printf("    note: Starshards 10797 absent from the pack\n");
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 1243); apply(*p, *p, 15007);
+            CHECK(count(*p, 1243) == 1 && count(*p, 15007) == 1, "resurrection sickness stacks with Fortitude");
+        }
+    }
+    {   // F8: SelectAuraRankForLevel - a low-level party member gets the rank that fits
+        printf("\n== F8 area-aura rank for a lower-level member ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem12rank.w3d");
+        AUDIT_HARNESS(h);
+        CharCreateInfo ci; ci.name = "Devoted"; ci.race = 1; ci.cls = 2;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem12rank.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        Entity* mate = nullptr;
+        for (int i = 0; i < kMaxParty && !mate; ++i) if (Entity* b = w.bot(i); b && b->alive()) mate = b;
+        const uint32_t devotionHi = 10293;
+        const SpellInfo* hi = data.spellInfo(devotionHi);
+        CHECK(mate && hi, "a party member and Devotion Aura rank 7");
+        if (mate && hi) {
+            // the highest Devotion rank a level-1 member may receive (spell level <= 1 + 10)
+            uint32_t expected = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                if (si.family != 10 || si.name != "Devotion Aura" || si.spellLevel > 11) continue;
+                bool area = false;
+                for (int k = 0; k < 3; ++k) area = area || si.effect[k] == 35;
+                if (area && (!expected || si.spellLevel > data.spellInfo(expected)->spellLevel)) expected = si.id;
+            }
+            CHECK(expected && expected != devotionHi && hi->spellLevel > 11,
+                  "a lower Devotion rank fits a level-1 member (%u, high spell level %u)", expected, hi->spellLevel);
+            mate->level = 1; mate->x = p->x + 2; mate->y = p->y; mate->z = p->z; mate->moving = false;
+            const uint8_t castRc = w.castSpell(*p, devotionHi, p->guid, nullptr, h.now, true, 0); h.run(1100);
+            CHECK(w.hasAuraFrom(*p, devotionHi), "the paladin keeps the full rank (cast rc %u)", castRc);
+            mate->x = p->x + 2; mate->y = p->y; mate->z = p->z;
+            CHECK(expected && w.hasAuraFrom(*mate, expected) && !w.hasAuraFrom(*mate, devotionHi),
+                  "the level-1 member gets rank %u, not the full rank", expected);
+            h.run(1100);   // and it is kept, not stripped by the next refresh
+            mate->x = p->x + 2; mate->y = p->y; mate->z = p->z;
+            CHECK(expected && w.hasAuraFrom(*mate, expected), "the re-selected rank survives the refresh");
+            mate->level = 60; h.run(1100);
+            mate->x = p->x + 2; mate->y = p->y; mate->z = p->z;
+            CHECK(w.hasAuraFrom(*mate, devotionHi), "at level 60 the member receives the full rank");
+        }
+    }
+    {   // Q2: pet/companion spell-cast credit (RewardPlayerAndGroupAtCast), taxi explore credit
+        printf("\n== Q2 companion spell-cast and taxi explore credit ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem12quest.w3d");
+        AUDIT_HARNESS(h);
+        CharCreateInfo ci; ci.name = "Credited"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem12quest.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* mate = nullptr;
+        for (int i = 0; i < kMaxParty && !mate; ++i) if (Entity* b = w.bot(i); b && b->alive()) mate = b;
+        // a quest whose objective is a spell cast on a creature, at least three times
+        uint32_t quest = 0, spell = 0, entry = 0;
+        int slot = -1;
+        for (const auto& [qid, hooks] : data.questHooks) {
+            const QuestDef* q = data.quest(qid);
+            if (!q) continue;
+            for (int k = 0; k < 4 && !quest; ++k)
+                if (hooks.spellCast[k] && q->killEntry[(size_t)k] && !(q->killEntry[(size_t)k] & 0x80000000u) &&
+                    q->killCount[(size_t)k] >= 1 && data.creature(q->killEntry[(size_t)k])) {
+                    quest = qid; spell = hooks.spellCast[k]; entry = q->killEntry[(size_t)k]; slot = k;
+                }
+            if (quest) break;
+        }
+        CHECK(mate && quest, "a companion and a spell-cast quest (%u, spell %u on %u)", quest, spell, entry);
+        if (mate && quest) {
+            w.forceQuestForTest(quest);
+            Entity* target = w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            Entity* pet = w.summonCreature(entry, p->x + 1, p->y, p->z, 0, 600000, h.now);
+            Entity* wild = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            CHECK(target && pet && wild, "a target, a pet and a wild creature");
+            if (target && pet && wild) {
+                pet->petKind = 1; pet->petOwner = p->guid;
+                mate->x = p->x + 2; mate->y = p->y; mate->z = p->z;
+                auto kills = [&]() -> int {
+                    for (const w3n::offline::QuestLogEntry& e : w.questLog()) if (e.id == quest) return (int)e.kills[slot];
+                    return -1;
+                };
+                auto resetKills = [&]() {
+                    for (auto& e : w.questLog_) if (e.id == quest) { e.kills[slot] = 0; e.complete = false; }
+                };
+                w.questSpellCast(*pet, spell, *target);
+                CHECK(kills() == 1, "the pet's cast credits its owner (%d)", kills());
+                resetKills();
+                w.questSpellCast(*mate, spell, *target);
+                CHECK(kills() == 1, "a companion's cast credits the player (%d)", kills());
+                resetKills();
+                const float px = p->x, py = p->y;
+                p->x = target->x + 100; p->y = target->y;   // beyond group-reward distance
+                w.questSpellCast(*mate, spell, *target);
+                CHECK(kills() == 0, "a companion's cast across the zone does not credit (%d)", kills());
+                p->x = px; p->y = py;
+                w.questSpellCast(*wild, spell, *target);
+                CHECK(kills() == 0, "a wild creature's cast credits nobody (%d)", kills());
+                w.questSpellCast(*p, spell, *target);
+                CHECK(kills() == 1, "the player's own cast still credits (%d)", kills());
+            }
+        }
+        // exploration: no credit on a taxi flight or while dead, credit on the ground alive
+        uint32_t trigger = 0, exploreQuest = 0;
+        for (const auto& [t, qs] : data.exploreQuests) if (!qs.empty() && data.quest(qs[0])) { trigger = t; exploreQuest = qs[0]; break; }
+        CHECK(trigger && exploreQuest, "an exploration quest (%u via trigger %u)", exploreQuest, trigger);
+        if (trigger && exploreQuest) {
+            bool inLog = false;
+            for (const w3n::offline::QuestLogEntry& e : w.questLog()) inLog = inLog || e.id == exploreQuest;
+            if (!inLog) w.forceQuestForTest(exploreQuest);
+            auto explored = [&]() -> bool {
+                for (const w3n::offline::QuestLogEntry& e : w.questLog()) if (e.id == exploreQuest) return e.explored;
+                return false;
+            };
+            CHECK(!explored(), "the exploration quest starts unexplored");
+            p->flying = true;
+            w.exploreTrigger(trigger);
+            CHECK(!explored(), "flying over it on a taxi gives no explore credit");
+            p->flying = false;
+            w.exploreTrigger(trigger);
+            CHECK(explored(), "reaching it on the ground credits the quest");
+        }
+    }
+    {   // N8: missing-buff/CC searches take a neutral ally; friendly searches take the player
+        printf("\n== N8 neutral and player friendly candidates ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem12friendly.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Searcher"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem12friendly.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 10000; p->hp = 10000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (t.rank == 0 && t.minLevel <= 5) { entry = t.entry; break; }
+        Entity* src = entry ? w.summonCreature(entry, p->x, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* neutral = entry ? w.summonCreature(entry, p->x + 2, p->y + 2, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(src && neutral, "a searcher and a neutral ally");
+        if (src && neutral) {
+            for (Entity* e : {src, neutral}) { e->npcFlags = 0; e->speed = 0; e->maxHp = 10000; e->hp = 10000; e->victim = 0; e->threatCount = 0; }
+            src->faction = 14;
+            uint32_t neutralFaction = 0;
+            for (const auto& [id, tpl] : data.factionTemplates) {
+                (void)tpl;
+                if (id == 14) continue;
+                neutral->faction = id;
+                if (!w.hostileTowards(*src, *neutral) && !w.factionFriendly(src->faction, id)) { neutralFaction = id; break; }
+            }
+            CHECK(neutralFaction != 0, "a faction neutral to the searcher (%u)", neutralFaction);
+            if (neutralFaction) {
+                neutral->faction = neutralFaction;
+                neutral->victim = p->guid;   // in combat; src and the player are not candidates here
+                p->victim = 0;
+                CHECK(w.aiTargetForTest(*src, nullptr, 19, 30, 1459) == neutral,
+                      "missing-buff search finds the neutral ally in combat");
+                const SpellInfo* hoj = data.spellInfo(853);
+                CHECK(hoj != nullptr, "Hammer of Justice in the pack");
+                if (hoj) for (int k = 0; k < 3; ++k)
+                    if (hoj->effect[k] == 6) w.addEngineAura(*p, *neutral, *hoj, k, w.effectValue(*p, *hoj, k, 0), h.now);
+                CHECK(w.aiTargetForTest(*src, nullptr, 21, 30, 0) == neutral,
+                      "friendly-CC search finds the stunned neutral ally");
+                w.clearAurasForTest(*neutral);
+                // a caster friendly to the player: the injured/random searches may pick the player
+                src->faction = p->faction;
+                neutral->victim = 0; neutral->threatCount = 0; neutral->hp = 10000;
+                p->hp = 4000; p->victim = neutral->guid;   // 60 % missing, in combat
+                src->victim = 0; src->threatCount = 0;
+                CHECK(w.aiTargetForTest(*src, nullptr, 17, 30, 50) == p,
+                      "injured search picks the friendly player");
+                CHECK(w.aiTargetForTest(*src, nullptr, 16, 30, 0) == p,
+                      "random friendly picks the friendly player");
+                p->victim = 0; p->hp = 10000;
+            }
+        }
+    }
+    return fails ? 1 : 0;
+}
+
 
 static int parityAuditTestsRem13(const WorldData& data) {
     std::string err;

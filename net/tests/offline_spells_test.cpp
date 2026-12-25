@@ -56,6 +56,30 @@ static void removeSave(const char* path) {
     std::remove((std::string(path) + ".bak").c_str());
     std::remove((std::string(path) + ".tmp").c_str());
 }
+
+// T6: area-trigger required conditions are enforced now (attunements/keys), so a fixture that walks
+// through a gated door first earns what the condition asks for (item in bags, reputation standing).
+static void satisfyTriggerCondition(const WorldData& data, World& w, uint32_t condId, uint32_t now, int depth = 0) {
+    if (!condId || depth > 8) return;
+    auto it = data.conditions.find(condId);
+    if (it == data.conditions.end()) return;
+    const ConditionDef& c = it->second;
+    if (c.type == -1) { for (int i = 0; i < 4; ++i) if (c.v[i]) satisfyTriggerCondition(data, w, (uint32_t)c.v[i], now, depth + 1); }
+    else if (c.type == -2) { if (c.v[0]) satisfyTriggerCondition(data, w, (uint32_t)c.v[0], now, depth + 1); }
+    else if (c.type == 2 || c.type == 23) w.addItemToPlayer((uint32_t)c.v[0], (uint16_t)std::max(1, c.v[1]), now);
+    else if (c.type == 5) w.modifyReputation((uint32_t)c.v[0], 100000);
+    else if (c.type == 8) {   // QUESTREWARDED (e.g. the Naxxramas attunement quest)
+        std::vector<uint32_t> done = w.questsDone();
+        done.push_back((uint32_t)c.v[0]);
+        w.setQuestState(w.questLog(), done);
+    }
+    else printf("    satisfyTrigger: unhandled condition %u type %d v %d %d %d %d\n", condId, c.type, c.v[0], c.v[1], c.v[2], c.v[3]);
+}
+static void satisfyTrigger(const WorldData& data, World& w, uint32_t triggerId, uint32_t now) {
+    auto it = data.areaTeleports.find(triggerId);
+    if (it != data.areaTeleports.end()) satisfyTriggerCondition(data, w, it->second.condition, now);
+}
+
 static int fails = 0;
 #define CHECK(c, ...) do { if (!(c)) { ++fails; printf("FAIL: " __VA_ARGS__); printf("\n"); } else { printf("ok: " __VA_ARGS__); printf("\n"); } } while (0)
 Entity* findNear(World& w, uint32_t entry, float x, float y) {
@@ -5840,7 +5864,7 @@ naxx:
         auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
             for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (b->alive()) b->hp = (int32_t)b->maxHp;   // (the raid standing: the bosses' timers are the test)
             h.run(250); } };
-        w.setQuestState({}, {9378});   // T4: the Naxxramas attunement condition is checked now
+        satisfyTrigger(data, w, 4055, h.now);   // T6: Naxxramas attunement condition enforced
         Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
         CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
@@ -6752,7 +6776,7 @@ onyxia:
                 if (!p->alive()) printf("  (the player died in the lair)\n");
                 trigger(mcOut);
                 p->hp = (int32_t)p->maxHp;
-                w.addItemToPlayerForTest(16309, 1, h.now);   // T4: Drakefire Amulet - the Onyxia attunement condition
+                satisfyTrigger(data, w, onyIn, h.now);   // T6: Drakefire Amulet condition enforced
                 trigger(onyIn);
                 CHECK(h.session.currentMapForTest() == 249 && w.groupCount() == 39, "into Onyxia's Lair, a raid of 40 (%d, map %u, alive %d)", w.groupCount(), h.session.currentMapForTest(), (int)p->alive());
                 const Spawn* os = nullptr;

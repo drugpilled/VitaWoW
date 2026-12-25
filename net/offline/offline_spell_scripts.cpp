@@ -64,6 +64,12 @@ bool isPowerWordShield(const SpellInfo& s) { return s.name == "Power Word: Shiel
 
 // ---- a cast that needs something first (OnCheckCast): 0 fine, else the SpellCastResult
 uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* target) {
+    if (s.name == "Tame Beast" && target) {   // P1: CheckTamingSpell before the channel, not after it
+        if (uint8_t why = tameCheck(caster, *target)) {
+            emit(SimEvent::Message, caster.guid, 0, 0, why, 0, 0xEE);   // SMSG_PET_TAME_FAILURE
+            return 23;   // SPELL_FAILED_DONT_REPORT (the tame-failure packet says why)
+        }
+    }
     if (isConflagrate(s.id)) {   // Immolate of ours on the target
         if (!target) return 10;
         if (!hasAuraNamed(*target, "Immolate", caster.guid)) return 103;   // TARGET_AURASTATE

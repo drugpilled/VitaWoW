@@ -1243,8 +1243,12 @@ struct CharacterProfile {
     bool petTrained = false;
     std::vector<uint32_t> petTaught;
     int32_t petTpUsed = 0;
+    bool petRenamed = false;              // P1 (save 41): renamed once, even to the template/family name
+    uint32_t petResetCost = 0;            // P1 (save 41): last pet-training reset cost/time (vMaNGOS escalating cost)
+    uint32_t petResetTime = 0;
     struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name;
-                        bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0; };
+                        bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0;
+                        bool renamed = false; uint32_t resetCost = 0, resetTime = 0; };
     std::array<StabledPet, 2> stabled{};
     std::array<BagItem, kMaxBank> bank{};   // the bank: its 24 slots and the bank bags' (a stored item's 'slot': 0..23, 24 + 36 * bag + s)
     uint8_t bankCount = 0;
@@ -1589,7 +1593,7 @@ public:
     };
     InstanceRun inst_;
     std::vector<uint32_t> scriptedDone_;   // the scripted bosses beaten under a lockout (the session fills it from the save)
-    uint32_t scriptedBossDied_ = 0;        // one just beaten (the session takes it for the lockout)
+    std::vector<uint32_t> scriptedBossDied_;   // scripted bosses just beaten (the session takes them for the lockout)
     std::unordered_map<uint32_t, std::vector<uint32_t>> instanceDone_;   // map -> scripted bosses beaten in this instance
     void instanceEnter(uint32_t map, uint32_t nowMs);
     void instanceTick(uint32_t nowMs);
@@ -2125,6 +2129,10 @@ public:
     void despawnSummon(Entity& p, uint32_t nowMs);
     void unsummonPet(Entity& owner, bool store, uint32_t nowMs);
     bool tamePet(Entity& owner, Entity& beast, uint32_t nowMs);
+    bool isTameableBeast(const Entity& beast) const;   // P1: Beast + family + CREATURE_STATIC_FLAG_TAMEABLE
+    uint8_t tameCheck(Entity& owner, Entity& beast) const;   // 0 ok, else PetTameFailureReason
+    uint32_t petResetTalentsCost() const;   // P1: Pet::GetResetTalentsCost (10s, 50s, 1g, +1g to 10g; a day resets)
+    bool petUnlearn(uint32_t nowMs);        // P1: CMSG_PET_UNLEARN - charge, clear taught/TP, relearn passives
     Entity* callHunterPet(Entity& owner, uint32_t nowMs);
     bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     void tickPet(Entity& p, uint32_t nowMs);

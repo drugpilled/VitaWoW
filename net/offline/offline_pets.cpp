@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 
 #include "offline_core.hpp"
 #include "offline_options.hpp"
@@ -326,11 +327,36 @@ void World::unsummonPet(Entity& owner, bool store, uint32_t nowMs) {
     despawnSummon(*p, nowMs);
 }
 
-// Tame Beast's channel finished: the beast (not elite, not above the hunter's level, tameable) becomes the pet
+// vMaNGOS Creature::IsTameable: type Beast, a pet family, and CREATURE_STATIC_FLAG_TAMEABLE (0x10).
+// Rank is not part of it - a tameable rare/elite can be tamed, a family beast without the flag cannot.
+// Old packs without CSTF rows fall back to family+type so taming does not break on stale data.
+bool World::isTameableBeast(const Entity& beast) const {
+    if (!data_ || beast.objType != 3) return false;
+    const CreatureTemplate* t = data_->creature(beast.entry);
+    const CreatureExtra* x = data_->extraOf(beast.entry);
+    if (!t || !x || !x->family || t->creatureType != 1) return false;
+    if (data_->staticFlags.empty()) return true;
+    return (data_->staticFlags1(beast.entry) & 0x10u) != 0;
+}
+
+// vMaNGOS Spell::CheckTamingSpell: checked before the channel and again at its end. A hunter with a
+// pet already - summoned, dismissed or dead in the profile - must stable/abandon it first; taming
+// must never silently delete a loyal trained pet.
+uint8_t World::tameCheck(Entity& owner, Entity& beast) const {
+    if (beast.objType != 3) return 1;                       // INVALIDCREATURE
+    if (!beast.alive()) return 10;                          // DEAD
+    if (beast.petOwner || beast.charmedBy) return 3;        // CREATUREALREADYOWNED
+    if (!isTameableBeast(beast)) return 4;                  // NOTTAMEABLE
+    if (beast.level > owner.level) return 9;                // TOOHIGHLEVEL
+    const CharacterProfile& pr = profileOf(owner);
+    if (const_cast<World*>(this)->petOf(owner) || const_cast<World*>(this)->charmOf(owner) || pr.petEntry)
+        return 5;                                           // ANOTHERSUMMONACTIVE
+    return 0;
+}
+
+// Tame Beast's channel finished: the beast becomes the pet (only with no pet already - see tameCheck)
 bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
-    const CreatureExtra* x = data_ ? data_->extraOf(beast.entry) : nullptr;
-    if (!beast.alive() || beast.petOwner || beast.objType != 3 || !x || !x->family || beast.level > owner.level || beast.rank) return false;
-    unsummonPet(owner, false, nowMs);
+    if (tameCheck(owner, beast)) return false;
     CharacterProfile& pr = profileOfMutable(owner);
     pr.petEntry = beast.entry;
     pr.petLevel = beast.level;
@@ -338,6 +364,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petDead = false;
     pr.petHpPct = 100;
     pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
+    pr.petRenamed = false; pr.petResetCost = 0; pr.petResetTime = 0;
     const CreatureTemplate* t = data_->creature(beast.entry);
     pr.petName = t ? t->name : std::string("Pet");
     if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
@@ -355,7 +382,9 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     CharacterProfile& pr = profileOfMutable(owner);
     if (!pr.petEntry || pr.petDead) return nullptr;
     if (Entity* cur = petOf(owner)) return cur;
-    const uint32_t lvl = pr.petLevel ? pr.petLevel : owner.level;
+    // Pet level never above the hunter's (stale/imported state clamps down on call, as on load)
+    const uint32_t lvl = std::min<uint32_t>(pr.petLevel ? pr.petLevel : owner.level, owner.level);
+    pr.petLevel = lvl;
     Entity* p = summonFor(owner, pr.petEntry, 1, 0, -1, nowMs);
     if (!p) return nullptr;
     p->petHunter = true;
@@ -364,11 +393,17 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     p->petHappiness = pr.petLoyalty ? pr.petHappiness : 999000;
     p->petLoyalty = pr.petLoyalty ? pr.petLoyalty : 6;
     p->petLoyaltyPts = pr.petLoyalty ? pr.petLoyaltyPts : (int32_t)17500;
-    { const CreatureTemplate* t = data_->creature(pr.petEntry); p->petRenamed = t && !pr.petName.empty() && pr.petName != t->name; }
+    { const CreatureTemplate* t = data_->creature(pr.petEntry);
+      p->petRenamed = pr.petRenamed || (t && !pr.petName.empty() && pr.petName != t->name); }   // save 41 flag, old saves inferred
     p->hp = 0;
     petStatsForLevel(*p, lvl);
     p->hp = std::max<int32_t>(1, (int32_t)p->maxHp * std::max<int>(1, pr.petHpPct) / 100);
     if (owner.self && !pr.petTrained && data_ && !data_->petTp.empty()) initPetTraining(pr, pr.petEntry, lvl, false);   // (batch H: an older save)
+    if (owner.self && data_)   // P1: pending "learn from pet" actives are derived, not session-only: a taught
+        for (uint32_t sp : pr.petTaught)   // active whose teaching spell the hunter lacks can still teach it
+            if (auto t = data_->petTeachOf.find(sp); t != data_->petTeachOf.end() && !knowsWholeSpell(t->second))
+                if (const SpellInfo* si = data_->spellInfo(sp); si && !(si->attributes & 0x40u))
+                    petTeachPending_.emplace(sp, t->second);
     petLearnSpells(*p);
     if (useSpellEngine()) spellState(*p);
     petDirty_ = true;
@@ -455,7 +490,11 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             return true;
         case 109: {   // SUMMON_DEAD_PET (Revive Pet): at 15 % / the effect's percent
             CharacterProfile& pr = profileOfMutable(caster);
-            if (!pr.petEntry) return true;
+            // vMaNGOS Spell::CheckCast summon-dead-pet: no pet 7, alive summoned 5, alive dismissed 11 (NOTDEAD).
+            // Revive must not double as Call or overwrite a living pet's health.
+            if (!pr.petEntry) { emit(SimEvent::Message, caster.guid, 0, 0, 7, 0, 0xEE); return true; }
+            if (Entity* cur = petOf(caster); cur && cur->alive()) { emit(SimEvent::Message, caster.guid, 0, 0, 5, 0, 0xEE); return true; }
+            if (!pr.petDead) { emit(SimEvent::Message, caster.guid, 0, 0, 11, 0, 0xEE); return true; }
             pr.petDead = false;
             pr.petHpPct = (uint8_t)std::max(1, std::min(100, effectValue(caster, s, k, 0) > 0 && effectValue(caster, s, k, 0) <= 100 ? effectValue(caster, s, k, 0) : 15));
             if (Entity* p = petOf(caster)) if (!p->alive()) despawnSummon(*p, nowMs);
@@ -463,11 +502,8 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             return true;
         }
         case 55:   // TAMECREATURE (13481 at Tame Beast's end)
-            if (t && !tamePet(caster, *t, nowMs)) {   // (why not: SMSG_PET_TAME_FAILURE)
-                const CreatureExtra* x = data_ ? data_->extraOf(t->entry) : nullptr;
-                const int why = t->petOwner ? 3 : (!x || !x->family || t->rank) ? 4 : t->level > caster.level ? 9 : !t->alive() ? 10 : 12;
-                emit(SimEvent::Message, caster.guid, 0, 0, why, 0, 0xEE);
-            }
+            if (t && !tamePet(caster, *t, nowMs))   // (why not: SMSG_PET_TAME_FAILURE)
+                emit(SimEvent::Message, caster.guid, 0, 0, tameCheck(caster, *t) ? tameCheck(caster, *t) : 12, 0, 0xEE);
             return true;
         default: return false;
     }
@@ -666,9 +702,8 @@ uint32_t World::petNextXp(uint32_t level) const { return std::max<uint32_t>(1, x
 // Pet::GivePetXP: up to the owner's level; a level-up's stats and spells
 void World::petGainXp(Entity& p, uint32_t xp) {
     Entity* owner = entity(p.petOwner);
-    if (owner && owner->self && p.petHunter && p.alive() && xp)   // batch E: Pet::KillLoyaltyBonus
-        petModifyLoyalty(p, (int32_t)((100 - std::min<uint32_t>(100, p.level)) / 10 + (6 - std::min<uint8_t>(6, p.petLoyalty))));
-    if (!p.used) return;
+    // Pet::GivePetXP returns at the owner's level cap before the kill loyalty bonus: a capped pet
+    // gains no loyalty from kills, and the bonus uses the level after any level-up.
     if (!owner || !p.petHunter || !p.alive() || !xp || p.level >= owner->level) return;
     uint32_t level = p.level, cur = p.petXp + xp;
     while (cur >= petNextXp(level) && level < owner->level) { cur -= petNextXp(level); ++level; }
@@ -682,6 +717,8 @@ void World::petGainXp(Entity& p, uint32_t xp) {
         emit(SimEvent::LevelUp, p.guid, 0, 0, level);
     }
     profileOfMutable(*owner).petXp = p.petXp;
+    if (owner->self)   // batch E: Pet::KillLoyaltyBonus, at the final level
+        petModifyLoyalty(p, (int32_t)((100 - std::min<uint32_t>(100, p.level)) / 10 + (6 - std::min<uint8_t>(6, p.petLoyalty))));
     petDirty_ = true;
 }
 
@@ -851,7 +888,19 @@ uint8_t World::petTeach(Entity& pet, uint32_t teachSpell, uint32_t nowMs) {
     const SpellInfo* si = data_->spellInfo(sp);
     if (si && si->spellLevel > pet.level) return 0x4F;   // SPELL_FAILED_LOWLEVEL
     const int32_t cost = petTpCost(pet, sp);
+    if (cost < 0) return 12;   // HasTPForSpell: teaching a lower rank never refunds points or downgrades
     if (cost > petTrainingPoints(pet)) return 121;   // SPELL_FAILED_TRAINING_POINTS
+    if (si && !(si->attributes & 0x40u)) {   // ACTIVE_SPELLS_MAX 4: distinct active chains, passives free,
+        auto first0 = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() && c->second.first ? c->second.first : s; };
+        std::vector<uint32_t> chains;
+        for (uint32_t k : profiles_[0].petTaught) {
+            const SpellInfo* ks = data_->spellInfo(k);
+            if (ks && (ks->attributes & 0x40u)) continue;
+            if (std::find(chains.begin(), chains.end(), first0(k)) == chains.end()) chains.push_back(first0(k));
+        }
+        if (chains.size() >= 4 && std::find(chains.begin(), chains.end(), first0(sp)) == chains.end())
+            return 12;   // a fifth active would sit in the spellbook unusable
+    }
     auto first = [&](uint32_t s) { auto c = data_->spellChain.find(s); return c != data_->spellChain.end() && c->second.first ? c->second.first : s; };
     CharacterProfile& pr = profiles_[0];
     const uint32_t f = first(sp);
@@ -991,7 +1040,7 @@ void World::petCareTick(Entity& p, uint32_t nowMs) {
     if (nowMs >= p.petHappyAt) {
         p.petHappyAt = nowMs + 7500;
         int32_t loss = (140 >> std::max<uint8_t>(1, p.petLoyalty)) * 125;   // 70/35/17/8/4 a minute
-        if (p.victim || owner->victim) loss = loss * 3 / 2;
+        if (inCombatWith(p)) loss = loss * 3 / 2;   // Pet::LooseHappiness: the pet's combat, not the hunter's
         p.petHappiness = p.petHappiness > (uint32_t)loss ? p.petHappiness - (uint32_t)loss : 0;
         changed = true;
     }
@@ -1016,6 +1065,12 @@ uint8_t World::feedPetCheck(int bagIndex) const {
     const Entity* pet = const_cast<World*>(this)->petOf(*player_);
     if (!pet || !pet->petHunter) return 61;   // NO_PET
     if (!pet->alive()) return 101;            // TARGETS_DEAD
+    if (const_cast<World*>(this)->inCombatWith(*pet)) return 44;   // SPELL_FAILED_AFFECTING_COMBAT: no feeding mid-fight
+    {   // EffectFeedPet checks range to the pet and line of sight (the generic cast targets the item)
+        const float dx = pet->x - player_->x, dy = pet->y - player_->y, dz = pet->z - player_->z;
+        if (dx * dx + dy * dy + dz * dz > 30.0f * 30.0f) return 84;   // SPELL_FAILED_OUT_OF_RANGE
+        if (!const_cast<World*>(this)->lineOfSight(*player_, *pet)) return 70;   // SPELL_FAILED_LINE_OF_SIGHT
+    }
     const ItemStats* is = data_ ? data_->itemStat(p.bag[bagIndex].entry) : nullptr;
     const ItemTemplate* it = data_ ? data_->item(p.bag[bagIndex].entry) : nullptr;
     const CreatureExtra* x = data_ ? data_->extraOf(pet->entry) : nullptr;
@@ -1041,6 +1096,38 @@ void World::feedPetEffect(Entity& caster, uint32_t nowMs) {
     pet->petFeedLeft = 5;   // (Feed Pet Effect: 10 s, a tick every 2 s)
     pet->petFeedAt = nowMs + 2000;
     if (data_->spellInfo(1539)) castSpell(*pet, 1539, pet->guid, nullptr, nowMs, true, 0);   // (its aura, for the client)
+}
+
+// Pet::GetResetTalentsCost: 10s first (and again after a day), 50s, 1g, then +1g to a 10g cap
+uint32_t World::petResetTalentsCost() const {
+    const CharacterProfile& pr = profiles_[0];
+    const uint32_t days = pr.petResetTime ? (uint32_t)std::max<int64_t>(0, (int64_t)std::time(nullptr) - (int64_t)pr.petResetTime) / 86400u : 1;
+    if (pr.petResetCost < 1000 || days > 0) return 1000;
+    if (pr.petResetCost < 5000) return 5000;
+    if (pr.petResetCost < 10000) return 10000;
+    return std::min<uint32_t>(100000, pr.petResetCost + 10000);
+}
+
+// HandlePetUnlearnOpcode: every taught spell goes, training points come back in full, the family's
+// passives are relearned (petLearnSpells). False: no hunter pet out, nothing taught, or can't pay.
+bool World::petUnlearn(uint32_t nowMs) {
+    (void)nowMs;
+    if (!player_) return false;
+    Entity* pet = petOf(*player_);
+    CharacterProfile& pr = profiles_[0];
+    if (!pet || !pet->petHunter || pr.petTaught.empty()) return false;
+    const uint32_t cost = petResetTalentsCost();
+    if (player_->money < cost) return false;
+    player_->money -= cost;
+    pr.money = player_->money;
+    pr.petTaught.clear();
+    pr.petTpUsed = 0;
+    pr.petResetCost = cost;
+    pr.petResetTime = (uint32_t)std::time(nullptr);
+    petTeachPending_.clear();
+    petLearnSpells(*pet);
+    petDirty_ = true;
+    return true;
 }
 
 // ---- the stable: two slots to buy, a pet put away / taken out (the current one: the profile's pet)
@@ -1072,9 +1159,11 @@ uint8_t World::stablePet(uint32_t nowMs) {
     s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
     s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
     s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
+    s.renamed = p.petRenamed; s.resetCost = p.petResetCost; s.resetTime = p.petResetTime;
     p.petEntry = 0; p.petLevel = 0; p.petXp = 0; p.petName.clear(); p.petDead = false; p.petHpPct = 100;
     p.petHappiness = 0; p.petLoyalty = 0; p.petLoyaltyPts = 0;
     p.petTrained = false; p.petTaught.clear(); p.petTpUsed = 0;
+    p.petRenamed = false; p.petResetCost = 0; p.petResetTime = 0;
     petDirty_ = true;
     return 0;
 }
@@ -1092,8 +1181,10 @@ uint8_t World::unstablePet(uint32_t petNumber, uint32_t nowMs) {
         s.entry = p.petEntry; s.level = p.petLevel; s.xp = p.petXp; s.name = p.petName; s.hpPct = p.petDead ? 0 : p.petHpPct;
         s.happiness = p.petHappiness; s.loyalty = p.petLoyalty; s.loyaltyPts = p.petLoyaltyPts;
         s.trained = p.petTrained; s.taught = p.petTaught; s.tpUsed = p.petTpUsed;
+        s.renamed = p.petRenamed; s.resetCost = p.petResetCost; s.resetTime = p.petResetTime;
     }
     p.petTrained = taken.trained; p.petTaught = taken.taught; p.petTpUsed = taken.tpUsed;
+    p.petRenamed = taken.renamed; p.petResetCost = taken.resetCost; p.petResetTime = taken.resetTime;
     p.petEntry = taken.entry; p.petLevel = taken.level; p.petXp = taken.xp; p.petName = taken.name;
     p.petDead = taken.hpPct == 0; p.petHpPct = taken.hpPct ? taken.hpPct : 100;
     p.petHappiness = taken.happiness; p.petLoyalty = taken.loyalty; p.petLoyaltyPts = taken.loyaltyPts;

@@ -1041,6 +1041,111 @@ static int parityGapTests(const WorldData& data) {
         CHECK(hordeTotal > 0 && hordeAttackable == 0,
               "no Horde-faction NPC is attackable by the Undead (%d of %d)", hordeAttackable, hordeTotal);
     }
+    {   // partial resists / spell hit / Mind Control (vMaNGOS GetLevelForTarget, CalculateDamageAbsorbAndResist,
+        // MagicSpellHitChance, Spell::CheckCast charm rules, SpellAuraHolder::CalculateHeartBeat)
+        printf("\n== Boss spell rolls and Mind Control rules ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_mc.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Controller"; ci.race = 1; ci.cls = 5;   // priest
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_mc.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        Entity* boss = data.creature(6) ? w.summonCreature(6, p->x + 8, p->y, p->z, 0, 600000, h.now) : nullptr;
+        const SpellInfo* fireball = data.spellInfo(133);
+        CHECK(boss && fireball, "a stand-in boss and Fireball");
+        if (boss && fireball) {
+            p->level = 63; boss->level = 63; boss->rank = 3; boss->reactState = 0;
+            // a rank-3 boss counts at opponent + 3, not its template level: 94 - 11 = 83 for us,
+            // and its own spells meet a target three levels under it (the 99 cap)
+            const float ours = w.magicSpellHitChance(*p, *fireball, *boss);
+            const float theirs = w.magicSpellHitChance(*boss, *fireball, *p);
+            CHECK(ours > 82.5f && ours < 83.5f, "spell hit on a world boss is 83%% at even template level (%.1f)", ours);
+            CHECK(theirs > 98.5f, "a world boss's spells land at the 99%% cap (%.1f)", theirs);
+            // innate resistance reads the same levels: 8 x 3 x 63/63 = 24 resist, x 0.15/63
+            const float innate = w.spellResistChance(*p, *boss, 2, true);
+            CHECK(innate > 0.04f && innate < 0.07f, "a boss has innate resistance against an even-level caster (%.3f)", innate);
+            boss->rank = 0;
+            CHECK(w.spellResistChance(*p, *boss, 2, true) == 0.0f, "the same creature unranked has none");
+            // vulnerability amplifies even a binary spell (Frost Nova's root makes it binary):
+            // Curse of Elements takes frost resistance negative, and the partial-resist roll
+            // then adds damage instead of the binary gate skipping it altogether
+            boss->level = 60; p->level = 60;
+            boss->maxHp = boss->hp = 1000000;
+            if (const SpellInfo* coe = data.spellInfo(1490))
+                for (int k = 0; k < 3; ++k)
+                    if (coe->effect[k] == 6) w.addEngineAura(*p, *boss, *coe, k, w.effectValue(*p, *coe, k, 0), h.now);
+            w.recalcStats(*boss);
+            CHECK(w.spellResistChance(*p, *boss, 4, false) < 0.0f, "Curse of Elements makes frost resistance negative (%.3f)",
+                  w.spellResistChance(*p, *boss, 4, false));
+            int32_t most = 0, least = 1 << 30;
+            for (int i = 0; i < 200; ++i) {
+                boss->hp = (int32_t)boss->maxHp;
+                w.engineDamage(*p, *boss, 1000, 122, 4, h.now, 0, false);   // Frost Nova, binary
+                const int32_t dealt = (int32_t)boss->maxHp - boss->hp;
+                most = std::max(most, dealt); least = std::min(least, dealt);
+            }
+            CHECK(most > 1000 && least >= 1000, "vulnerability amplifies a binary spell and never resists it (%d..%d of 1000)", least, most);
+            boss->despawnMs = h.now + 1; h.run(300);
+        }
+        // Mind Control: the level cap, one charm at a time, the heartbeat break, end threat
+        Entity* mc = nullptr;
+        for (const CreatureTemplate& ct : data.creatures)
+            if (!mc && ct.minLevel <= 5 && !ct.rank) {
+                mc = w.summonCreature(ct.entry, p->x + 8, p->y, p->z, 0, 600000, h.now);
+                if (mc && !w.hostileTowards(*mc, *p)) { mc->despawnMs = h.now + 1; mc = nullptr; }
+            }
+        const SpellInfo* mcSpell = data.spellInfo(605);
+        CHECK(mc && mcSpell, "a mind to control");
+        if (mc && mcSpell) {
+            int32_t cap = 0;
+            for (int k = 0; k < 3; ++k) if (mcSpell->aura[k] == 2) cap = w.effectValue(*p, *mcSpell, k, 0);
+            CHECK(cap > 0, "Mind Control rank 1 has a level cap (%d)", cap);
+            w.learnSpell(605, false);
+            p->level = 60; p->powerType = 0; p->maxPower = 5000; p->power = 5000;
+            p->maxHp = p->hp = 100000;
+            mc->maxHp = mc->hp = 50000; mc->dmgMin = mc->dmgMax = 1;
+            mc->level = (uint32_t)(cap + 5);
+            const uint8_t high = w.castSpell(*p, 605, mc->guid, nullptr, h.now, false, 0);
+            CHECK(high == 32 && !mc->charmedBy, "above the cap it is refused as too high level (%u)", high);
+            mc->level = (uint32_t)std::max(1, cap - 2);
+            uint8_t r = 0;
+            for (int i = 0; i < 20 && mc->charmedBy != p->guid; ++i) {
+                p->power = 5000;
+                r = w.castSpell(*p, 605, mc->guid, nullptr, h.now, false, 0);
+                h.run(300);
+                if (mc->charmedBy != p->guid) { w.cancelSpellCast(*p, 35, h.now); h.run(1600); }
+            }
+            CHECK(r == 0 && mc->charmedBy == p->guid, "under the cap Mind Control takes it (%u)", r);
+            // a second charm while holding one is refused (the channel is set aside by hand:
+            // casting through it would break the first control before the check is reached)
+            Entity* foe = w.summonCreature(mc->entry, p->x - 3, p->y, p->z, 0, 600000, h.now);
+            if (foe) {
+                foe->level = (uint32_t)std::max(1, cap - 2); foe->maxHp = foe->hp = 50000;
+                w.resetCooldownsForTest(*p);
+                w.spellState(*p).channelSpell = 0;
+                p->power = 5000;
+                const uint8_t again = w.castSpell(*p, 605, foe->guid, nullptr, h.now, false, 0);
+                CHECK(again == 4 && !foe->charmedBy, "a second charm is refused: already have a charm (%u)", again);
+                foe->despawnMs = h.now + 1;
+            }
+            // the PvE heartbeat: armed at apply, and a missed re-roll breaks the control
+            EAura* held = nullptr;
+            UnitSpellState& ms = w.spellState(*mc);
+            for (int i = 0; i < ms.auraCount; ++i) if (ms.auras[i].spell == 605) held = &ms.auras[i];
+            CHECK(held && held->heartbeatMs > h.now && held->heartbeatHit > 0.0f,
+                  "the heartbeat re-roll is armed (hit %.1f%%)", held ? held->heartbeatHit : 0.0f);
+            if (held) {
+                held->heartbeatHit = 0.0f;   // a certain miss at the next heartbeat
+                held->heartbeatMs = h.now + 1;
+                h.run(600);
+                CHECK(!mc->charmedBy && mc->victim == p->guid, "a missed heartbeat breaks Mind Control and it turns on us");
+                CHECK(w.threatOf(*mc, p->guid) >= (int32_t)mc->maxHp,
+                      "the freed creature holds threat equal to its whole health (%d of %u)",
+                      w.threatOf(*mc, p->guid), mc->maxHp);
+            }
+            mc->despawnMs = h.now + 1; h.run(500);
+        }
+    }
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

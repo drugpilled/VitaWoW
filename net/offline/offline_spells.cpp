@@ -1513,6 +1513,29 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     } else if (!target) {
         target = &caster;
     }
+    // Mind Control / Enslave Demon and kin (vMaNGOS Spell::CheckCast, MOD_POSSESS / MOD_CHARM):
+    // not on an already-charmed target, not above the effect's level cap (it grows
+    // with the caster's level, as CalculateDamage does), not while charmed yourself, and not on top of a pet or an
+    // existing charm - a DISMISS_PET_FIRST spell (Enslave Demon) sends those away instead.
+    // Triggered casts are script business (the Razorgore orb, a companion priest on an
+    // understudy) and keep their old path, as do creature casters.
+    if (!triggered && (caster.self || caster.bot) && target && target != &caster && target->objType == 3)
+        for (int k = 0; k < 3; ++k) {
+            if (s.effect[k] != E_APPLY_AURA || (s.aura[k] != 2 && s.aura[k] != 6)) continue;
+            if (target->charmedBy) return 20;                    // SPELL_FAILED_CHARMED
+            const int32_t cap = effectValue(caster, s, k, 0);
+            if (cap > 0 && (int32_t)target->level > cap) return 32;   // SPELL_FAILED_HIGHLEVEL
+            if (Entity* pet = petOf(caster); pet && pet->alive()) {
+                if (s.attrEx & 0x1u) unsummonPet(caster, true, nowMs);   // SPELL_ATTR_EX_DISMISS_PET_FIRST
+                else return 5;                                   // SPELL_FAILED_ALREADY_HAVE_SUMMON
+            }
+            if (Entity* held = charmOf(caster)) {
+                if (s.attrEx & 0x1u) charmBreak(*held, nowMs);
+                else return 4;                                   // SPELL_FAILED_ALREADY_HAVE_CHARM
+            }
+            if (caster.charmedBy) return 20;                     // SPELL_FAILED_CHARMED
+            break;
+        }
     // the cast
     int32_t castMs = triggered || s.id == 4067 || s.id == 13237 ? 0 :   // (InstantCastScript: Big Bronze Bomb, Goblin Mortar)
                       (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME
@@ -2880,6 +2903,24 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if ((s.aura[k] == 39 && (target.self || target.bot) && !target.charmedBy && spellIsPositive(s)) || s.aura[k] == 93)   // SCHOOL_IMMUNITY (positive,
         removeAurasByInterrupt(target, 0x200000u, s.id);                                // a player's) / MOD_UNATTACKABLE: INVULNERABILITY_BUFF_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
+    // vMaNGOS SpellAuraHolder::CalculateHeartBeat (PvE): a heartbeat-resist spell
+    // (SPELL_ATTR_HEARTBEAT_RESIST) lasting over 10 s on a creature re-rolls its hit
+    // chance every 5 s and breaks early on a miss - Mind Control and Polymorph do not
+    // simply run their full duration on a higher-level mob. Fear / root / pacify-silence /
+    // confuse auras are exempt (IsPvEHeartBeat); permanent and positive auras never roll.
+    a.heartbeatMs = 0;
+    if (target.objType == 3 && !a.positive && a.durationMs > 10000 &&
+        (s.attributes & 0x40000000u) && caster.guid != target.guid) {
+        bool exempt = false;
+        for (int j = 0; j < 3; ++j)
+            if (s.effect[j] == E_APPLY_AURA &&
+                (s.aura[j] == A_FEAR || s.aura[j] == A_ROOT || s.aura[j] == A_PACIFY_SILENCE || s.aura[j] == A_CONFUSE))
+                exempt = true;
+        if (!exempt) {
+            a.heartbeatMs = nowMs + 5000;
+            a.heartbeatHit = magicSpellHitChance(caster, s, target, true);
+        }
+    }
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
     if (s.id == 5229 && k == 0) castSpell(caster, 25503, target.guid, nullptr, nowMs, true, 0);   // Enrage (bear): the armor it costs
@@ -3103,6 +3144,10 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = it->second;
     for (int i = 0; i < st.auraCount;) {
         EAura& a = st.auras[i];
+        if (a.heartbeatMs && nowMs >= a.heartbeatMs) {   // PvE heartbeat resist (CalculateHeartBeat)
+            if (frand(rng_) * 100.0f >= a.heartbeatHit) { removeEngineAura(e, i, false, nowMs); continue; }
+            a.heartbeatMs = nowMs + 5000;
+        }
         if (!a.passive && a.endMs && nowMs >= a.endMs) {
             // the last tick of a periodic aura lands at its end
             for (int k = 0; k < 3; ++k)

@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -65,7 +65,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
           "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
-          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras", "spell_threat",
+          "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras", "spell_threat", "item_required_target", "pet_name_generation",
           # batch G: the C++ scripts' area triggers
           "scripted_areatrigger", "areatrigger_scripts",
           # the 2026 vMaNGOS schema (modernize): creature stats by class and level, the charm spells
@@ -1675,6 +1675,47 @@ def build_item_required_spell(tables, sec, report):
     return rows
 
 
+def build_item_required_target(tables, sec, report):
+    """IRTG: item_required_target (Item::IsTargetValidForItemUse, checked in HandleUseItemOpcode
+    before the cast: SPELL_FAILED_BAD_TARGETS). u32 n, n x {u32 item, u8 type (1 a living creature
+    of the entry, 2 a dead one), u32 target entry}. The table was not WANTED, so a rebuild
+    discarded it and such an item worked on anything. Rows vMaNGOS rejects at load
+    (LoadItemRequiredTarget: type past MAX_ITEM_REQ_TARGET_TYPE) are left out."""
+    rows = []
+    for r in tables.get("item_required_target", []):
+        item, typ, tgt = int(num(g(r, "entry"))), int(num(g(r, "type"))), int(num(g(r, "target_entry")))
+        if item and tgt and 1 <= typ <= 2:
+            rows.append((item, typ, tgt))
+    rows = sorted(set(rows))
+    b = Bin()
+    b.u32(len(rows))
+    for item, typ, tgt in rows:
+        b.u32(item); b.u8(typ); b.u32(tgt)
+    sec["IRTG"] = b.b
+    report["item_required_target"] = len(rows)
+    return rows
+
+
+def build_pet_names(tables, sec, report):
+    """PNGN: pet_name_generation (ObjectMgr::LoadPetNames / GeneratePetName: a summoned demon's
+    name is a random half-0 word + a random half-1 word for its entry; an entry with either half
+    empty falls back to the family/template name). u32 n, n x {u32 entry, u8 half, string word},
+    in dump order (the lists GeneratePetName picks from). The table was not WANTED, so every
+    demon was just "Voidwalker" / "Imp" / ..."""
+    rows = []
+    for r in tables.get("pet_name_generation", []):
+        entry, word = int(num(g(r, "entry"))), str(g(r, "word", default="") or "")
+        if entry and word:
+            rows.append((entry, 1 if int(num(g(r, "half"))) else 0, word))
+    b = Bin()
+    b.u32(len(rows))
+    for entry, half, word in rows:
+        b.u32(entry); b.u8(half); b.s(word)
+    sec["PNGN"] = b.b
+    report["pet_name_parts"] = len(rows)
+    return rows
+
+
 def build_disabled_spawns(tables, sec, report):
     """SPDS: the creature and object spawns vMaNGOS leaves out until a script loads them (spawn_flags SPAWN_FLAG_DISABLED,
     0x02: Creature / GameObject::LoadFromDB without force) - the Dungeon Set 2 bosses' copies, Andorov's party ...
@@ -1995,14 +2036,24 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     quest_drops = {}   # loot id -> [(item, chance, min, max)]: dropped only while a quest wants the item
 
     class LE(tuple):   # (item, chance, min, max) + .grp: its loot group (parity pass; None: rolls on its own)
-        grp = None
+        grp = None     # + .cond: its condition_id (pack6 LCND; 0: unconditional)
 
-    def le(t, grp):
+    def le(t, grp, cond=0):
         e = LE(t)
         e.grp = grp
+        e.cond = cond
         return e
 
-    def entries_of(rows, scale=1.0, depth=0, lid=None, path=""):
+    # pack6: every *_loot_template row carries a condition_id (LootMgr::LoadLootTable); the
+    # exporter dropped it, so a faction/quest/skill-gated drop fell for everyone. A condition
+    # the conditions table does not have makes vMaNGOS skip the row at load, so do the same.
+    condition_ids = {int(num(g(r, "condition_entry"))) for r in tables.get("conditions", [])}
+
+    def loot_cond(r):
+        c = int(num(g(r, "condition_id", default=0)))
+        return c if c in condition_ids else (-1 if c else 0)   # -1: unknown condition, skip the row
+
+    def entries_of(rows, scale=1.0, depth=0, lid=None, path="", ref_cond=0):
         out = []
         groups = {}
         for r in rows:
@@ -2012,22 +2063,31 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
             zero = [r for r in rs if num(g(r, "ChanceOrQuestChance", "chance")) == 0]
             share = max(0.0, 100.0 - explicit) / len(zero) if (gid and zero) else 100.0
             for r in rs:
+                cond = loot_cond(r)
+                if cond < 0:
+                    continue                                   # a condition the dump lacks: vMaNGOS skips the row
                 chance = num(g(r, "ChanceOrQuestChance", "chance"))
                 if chance < 0:                                 # a quest drop: in QLOT (see the quests below)
                     if lid is not None:   # (batch I: a reference table's quest drops too)
                         mq = int(num(g(r, "mincountOrRef", "mincount", default=1)))
                         quest_drops.setdefault(lid, []).append((int(num(g(r, "item"))), -chance * scale, max(1, mq),
-                                                                max(1, mq, int(num(g(r, "maxcount", default=1))))))
+                                                                max(1, mq, int(num(g(r, "maxcount", default=1)))),
+                                                                cond or ref_cond))
                     continue
                 if chance == 0:
                     chance = share
                 mnc = int(num(g(r, "mincountOrRef", "mincount", default=1)))
                 if mnc < 0:
+                    # a reference row's condition gates the whole referenced table
+                    # (LootTemplate::Process); flattening carries it onto each entry that has
+                    # none of its own (both set: the entry's own wins - one field, noted in the audit)
                     if depth < 2 and -mnc in refs:
-                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1, lid=lid, path=f"{path}/{gid}:{-mnc}")
+                        out += entries_of(refs[-mnc], scale * chance / 100.0, depth + 1, lid=lid,
+                                          path=f"{path}/{gid}:{-mnc}", ref_cond=cond or ref_cond)
                     continue
                 out.append(le((int(num(g(r, "item"))), chance * scale, max(1, mnc),
-                               max(1, mnc, int(num(g(r, "maxcount", default=1))))), f"{path}/{gid}" if gid else None))
+                               max(1, mnc, int(num(g(r, "maxcount", default=1))))),
+                              f"{path}/{gid}" if gid else None, cond or ref_cond))
         return out
 
     quest_items = set()   # batch I: items quests ask for stay in a table past its 64-entry cut
@@ -2165,9 +2225,10 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         ents = []
         for r in rows:   # quest-only entries (negative chance) aside, like the creatures'
             ch = num(g(r, "ChanceOrQuestChance", "chance"))
-            if ch < 0:
+            if ch < 0 and loot_cond(r) >= 0:
                 mq = int(num(g(r, "mincountOrRef", "mincount", default=1)))
-                go_qloot.append((lid, int(num(g(r, "item"))), -ch, max(1, mq), max(1, mq, int(num(g(r, "maxcount", default=1))))))
+                go_qloot.append((lid, int(num(g(r, "item"))), -ch, max(1, mq),
+                                 max(1, mq, int(num(g(r, "maxcount", default=1)))), loot_cond(r)))
         ents = [x for x in entries_of([r for r in rows if num(g(r, "ChanceOrQuestChance", "chance")) >= 0]) if x[0] in items_db]
         ents.sort(key=lambda x: -x[1])
         ents = ents[:64]
@@ -2469,9 +2530,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         quest_items.add(x[1])
     qlot = []
     for lid, ds in sorted(quest_drops.items()):
-        for it, ch, mn, mx in ds:
+        for it, ch, mn, mx, cd in ds:
             if it in wanted and it in items_db:
-                qlot.append((lid, it, ch, mn, mx))
+                qlot.append((lid, it, ch, mn, mx, cd))
                 quest_items.add(it)
     item_needed.update(quest_items)
     report["quests_skipped"] = skipped
@@ -3107,7 +3168,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         for item, chance, mnc, mxc in ents:
             gb.u32(item); gb.u16(max(1, min(10000, int(round(chance * 100))))); gb.u16(min(65535, mnc)); gb.u16(min(65535, mxc))
     gb.u32(len(go_qloot))
-    for lid, it, ch, mn, mx in go_qloot:
+    for lid, it, ch, mn, mx, _cd in go_qloot:
         gb.u32(lid); gb.u32(it); gb.u16(int(min(100.0, ch) * 100)); gb.u16(mn); gb.u16(mx)
     sec["GOBJ"] = gb.b
     sec["SPL2"] = sec_spl2
@@ -3253,6 +3314,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     build_disabled_spawns(tables, sec, report)
     build_quest_xp(tables, sec, report)
     build_item_required_spell(tables, sec, report)
+    build_item_required_target(tables, sec, report)
+    build_pet_names(tables, sec, report)
     build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines
@@ -3423,9 +3486,44 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     sec["ISET"] = isb.b
     ql = Bin()
     ql.u32(len(qlot))
-    for lid, it, ch, mn, mx in qlot:
+    for lid, it, ch, mn, mx, _cd in qlot:
         ql.u32(lid); ql.u32(it); ql.u16(int(min(100.0, ch) * 100)); ql.u16(mn); ql.u16(mx)
     sec["QLOT"] = ql.b
+
+    # pack6 LCND: the loot entries' condition_id, sparse - u32 n, n x {u8 kind, u32 loot id,
+    # u16 index in that table as written, u32 condition}. Kinds: 0 creature LOOT, 1 object GOBJ,
+    # 2 skinning, 3 pickpocket, 4 fishing, 5 item loot, 6 disenchant, 7 mail, 8 creature quest
+    # drops (QLOT order, index within the loot id), 9 object quest drops (GOBJ order likewise).
+    # Older readers skip the section and keep dropping for everyone, as before.
+    lc = Bin()
+    lc_rows = []
+    def lc_add(kind, lid, ents):
+        for idx, e in enumerate(ents):
+            if getattr(e, "cond", 0):
+                lc_rows.append((kind, lid, idx, e.cond))
+    for (lid, lo, hi, ents) in loot_tables:
+        lc_add(0, lid, [e for e in ents if e[0] in known_items])
+    for lid, ents in go_loot:
+        lc_add(1, lid, ents)
+    for kind, tabs in ((2, skin_tables), (3, pick_tables), (4, fish_tables),
+                       (5, il_tables), (6, dl_tables), (7, mtabs)):
+        for lid, ents in tabs:
+            lc_add(kind, lid, ents)
+    qidx = {}
+    for lid, it, ch, mn, mx, cd in qlot:
+        idx = qidx.get(lid, 0); qidx[lid] = idx + 1
+        if cd:
+            lc_rows.append((8, lid, idx, cd))
+    qidx = {}
+    for lid, it, ch, mn, mx, cd in go_qloot:
+        idx = qidx.get(lid, 0); qidx[lid] = idx + 1
+        if cd:
+            lc_rows.append((9, lid, idx, cd))
+    lc.u32(len(lc_rows))
+    for kind, lid, idx, cd in lc_rows:
+        lc.u8(kind); lc.u32(lid); lc.u16(idx); lc.u32(cd)
+    sec["LCND"] = lc.b
+    report["loot_conditions"] = len(lc_rows)
 
     # ---- LTXT: quest / creature / item / NPC / object / page / gossip / greeting /
     # broadcast texts in other languages, from the dump's locales_* tables (where

@@ -1575,7 +1575,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         }
     }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
-    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody, wpwdBody;
+    Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody, wpwdBody, lcndBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -1881,6 +1881,27 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 break;
             }
             case fourcc("LGRP"): groupsBody = body; break;
+            case fourcc("LCND"): lcndBody = body; break;   // pack6: loot condition_ids, applied after every loot table is read
+            case fourcc("IRTG"): {   // pack6: item_required_target (u32 n, n x {u32 item, u8 type, u32 target entry})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t it = b.u32(); const uint8_t ty = b.u8(); const uint32_t tg = b.u32();
+                    if (!b.bad && it && tg && ty >= 1 && ty <= 2) out.itemReqTarget[it].push_back({ty, tg});
+                }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("PNGN"): {   // pack6: pet_name_generation (u32 n, n x {u32 entry, u8 half, string word})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t en = b.u32(); const uint8_t half = b.u8(); const std::string word = b.str();
+                    if (!b.bad && en && half <= 1 && !word.empty()) out.petNameParts[en][half].push_back(word);
+                }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); out.questSpells[q] = {rs, rc}; }
@@ -1980,6 +2001,36 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 const uint8_t g = gb.u8();
                 if (v && v->size() == cnt) (*v)[k].group = g;
             }
+        }
+    }
+    if (!lcndBody.empty()) {   // pack6 LCND: u32 n; n x {u8 kind, u32 loot id, u16 index, u32 condition}
+        Bin cb(lcndBody.data(), lcndBody.size());
+        const uint32_t n = cb.u32();
+        std::unordered_map<uint32_t, size_t> lootAt;
+        for (size_t i = 0; i < out.loot.size(); ++i) lootAt[out.loot[i].id] = i;
+        for (uint32_t t = 0; t < n && !cb.bad; ++t) {
+            const uint8_t kind = cb.u8();
+            const uint32_t id = cb.u32();
+            const uint16_t idx = cb.u16();
+            const uint32_t cond = cb.u32();
+            std::vector<LootItem>* v = nullptr;
+            auto pick = [&](std::unordered_map<uint32_t, std::vector<LootItem>>& m) {
+                auto it = m.find(id); if (it != m.end()) v = &it->second;
+            };
+            switch (kind) {   // the exporter's kinds, in its order
+                case 0: { auto it = lootAt.find(id); if (it != lootAt.end()) v = &out.loot[it->second].items; break; }
+                case 1: { auto it = out.goLoot.find(id); if (it != out.goLoot.end()) v = &it->second.items; break; }
+                case 2: pick(out.skinLoot); break;
+                case 3: pick(out.pickLoot); break;
+                case 4: pick(out.fishLoot); break;
+                case 5: pick(out.itemLoot); break;
+                case 6: pick(out.disenchantLoot); break;
+                case 7: pick(out.mailLoot); break;
+                case 8: pick(out.questLoot); break;
+                case 9: pick(out.goQuestLoot); break;
+                default: break;
+            }
+            if (v && idx < v->size()) (*v)[idx].condition = cond;
         }
     }
     if (!mapsBody.empty()) {

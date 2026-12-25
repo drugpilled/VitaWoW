@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "TGRT")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -77,7 +77,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # offline languages (LTXT): the locales_* tables, wherever the dump has them
           "locales_quest", "locales_creature", "locales_item", "locales_npc_text", "locales_gameobject",
           "locales_page_text", "locales_gossip_menu_option", "locales_quest_greeting", "locales_broadcast_text",
-          "quest_greeting"}
+          "quest_greeting", "npc_trainer_greeting"}
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -1645,6 +1645,28 @@ def build_pet_names(tables, sec, report):
         b.u32(entry); b.u8(half); b.s(word)
     sec["PNGN"] = b.b
     report["pet_name_parts"] = len(rows)
+    return rows
+
+
+def build_trainer_greetings(tables, sec, report):
+    """TGRT: npc_trainer_greeting (ObjectMgr::LoadTrainerGreetings / SendTrainerList: the
+    trainer window's greeting line for that creature entry, instead of the generic hello).
+    u32 n, n x {u32 entry, string content_default}, sorted by entry, last row winning as
+    upstream's map assignment does. The table was not WANTED, so a rebuild discarded it and
+    every trainer said the stand-in line. An empty content_default row is kept: upstream
+    sends that empty greeting rather than the generic one. The content_loc1..8 columns are
+    not carried (no db-locale surface offline; the LTXT language packs are separate)."""
+    rows = {}
+    for r in tables.get("npc_trainer_greeting", []):
+        entry = int(num(g(r, "entry")))
+        if entry:
+            rows[entry] = str(g(r, "content_default", default="") or "")
+    b = Bin()
+    b.u32(len(rows))
+    for entry in sorted(rows):
+        b.u32(entry); b.s(rows[entry])
+    sec["TGRT"] = b.b
+    report["trainer_greetings"] = len(rows)
     return rows
 
 
@@ -3248,6 +3270,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     build_item_required_spell(tables, sec, report)
     build_item_required_target(tables, sec, report)
     build_pet_names(tables, sec, report)
+    build_trainer_greetings(tables, sec, report)
     build_events(tables, sec, report, set(getattr(build, "quest_ids", set())))
     sec["CHSP"] = chb.b   # (SPWH: batch H: u16 map ids (the raids: 409, 469, 509, 531, 533 - MAPS was u8)
     # batch M: FGEN - the female creatures (creature_display_info_addon gender 1 of a creature's display): their lines

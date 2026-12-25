@@ -654,6 +654,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<std::pair<uint8_t, uint32_t>>> itemReqTarget;
     // PNGN: pet_name_generation - demon entry -> {half-0 words, half-1 words} (ObjectMgr::GeneratePetName)
     std::unordered_map<uint32_t, std::array<std::vector<std::string>, 2>> petNameParts;
+    std::unordered_map<uint32_t, std::string> trainerGreetings;   // TGRT: npc_trainer_greeting by creature entry (pack8, Q6)
     // AHC1 (docs/AUCTION_HOUSE_DESIGN.md): the items a generated auction house market lists, their historical unit price
     // (copper), selection weight, volatility (+-%), item class, common stack sizes; ahWeightSum: running weight totals
     struct AhCatalogEntry { uint32_t item = 0, price = 0, weight = 0; uint8_t volatility = 0, cls = 0, stack1 = 1, stack2 = 0, flags = 0; };

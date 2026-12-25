@@ -3958,7 +3958,14 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
         w.u32(req ? prev : 0);
         w.u32(0);
     }
-    w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
+    // pack8 (Q6): SendTrainerList's greeting is the npc_trainer_greeting row for this entry
+    // when the pack carries one (TGRT; an empty row sends empty, as upstream), else the
+    // generic hello stand-in (LANG_NPC_TAINER_HELLO's place)
+    const auto git = data_->trainerGreetings.find(v.entry);
+    if (git != data_->trainerGreetings.end())
+        w.cstr(git->second);
+    else
+        w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
     send(SMSG_TRAINER_LIST, w.b);
 }
 

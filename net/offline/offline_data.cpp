@@ -1868,6 +1868,16 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
+            case fourcc("TGRT"): {   // pack8 (Q6): npc_trainer_greeting (u32 n, n x {u32 entry, string greeting})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t en = b.u32(); const std::string text = b.str();
+                    if (!b.bad && en) out.trainerGreetings[en] = text;   // an empty greeting is a row too (upstream sends it)
+                }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); out.questSpells[q] = {rs, rc}; }

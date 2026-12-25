@@ -34,6 +34,7 @@ enum : uint16_t {
     UNIT_MOUNTDISPLAYID = 133, UNIT_BYTES_1 = 138, UNIT_DYNAMIC_FLAGS = 143, UNIT_CHANNEL_SPELL = 144, UNIT_NPC_FLAGS = 147,
     UNIT_BYTES_2 = 164,   // byte 0: SheathState (0 unarmed/sheathed, 1 melee, 2 ranged)
     UNIT_NPC_EMOTESTATE = 148,
+    UNIT_TRAINING_POINTS = 149,   // 1.12.1 UNIT_TRAINING_POINTS (0x095, TWO_SHORT, owner only): a hunter pet's points
     UNIT_END = 188,
     // PLAYER_BYTES/_2 are 193/194 (vMaNGOS UpdateFields_1_12_1.h: GUILDID 191 and GUILDRANK 192 come first;
     // WoWee's classic update_fields.json has 191/192, which reads the guild fields as the look - confirmed on

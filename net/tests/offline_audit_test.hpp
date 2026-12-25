@@ -3923,6 +3923,32 @@ static int parityAuditTestsT6(const WorldData& data) {
         h.run(300);
         Entity* pet = w.petOf(*p);
         CHECK(pet && pet->petHunter, "the pet is out");
+        {   // P1 second pass: a fresh tame knows Growl, and UNIT_TRAINING_POINTS encodes the
+            // remaining points the vMaNGOS way (Pet::GetDispTP: -(remaining + 1), or -remaining when negative)
+            bool growl = false;
+            for (uint32_t sp : w.playerProfile().petTaught)
+                if (const SpellInfo* si = data.spellInfo(sp)) growl = growl || si->name == "Growl";
+            CHECK(growl, "a fresh tame knows Growl");
+            if (pet) {
+                CharacterProfile& pr0 = w.playerProfileMutable();
+                const uint32_t used0 = pr0.petTpUsed;
+                pet->level = 20; pet->petLoyalty = 3; pr0.petTpUsed = 5;   // remaining 20*2-5 = 35
+                CHECK(w.petTrainingPoints(*pet) == 35 && w.petTrainingPointsField(*pet) == (uint32_t)-36,
+                      "training-points field for 35 free (%u)", w.petTrainingPointsField(*pet));
+                pr0.petTpUsed = 100;   // remaining -60: abilities cost more than loyalty has earned
+                CHECK(w.petTrainingPointsField(*pet) == 60, "training-points field when negative (%u)",
+                      w.petTrainingPointsField(*pet));
+                pr0.petTpUsed = used0;
+            }
+            // P1 second pass: rename validation (CheckPetName; profane/reserved lists are not in the pack)
+            CHECK(World::petNameInvalid("Rex") == 0, "a plain name is fine");
+            CHECK(World::petNameInvalid("R") == 3 && World::petNameInvalid("Abcdefghijklm") == 4,
+                  "too short / too long refused");
+            CHECK(World::petNameInvalid("Bad Name") != 0 && World::petNameInvalid("Rex1") != 0,
+                  "spaces and digits refused");
+            CHECK(World::petNameInvalid("Rrrrex") == 11, "three of a letter running refused");
+            CHECK(World::petNameInvalid("R\xC3\xA9x") == 0, "an accented name is fine (UTF-8 letters)");
+        }
         const uint32_t keptEntry = w.playerProfile().petEntry;
         Entity* beast2 = beastEntry ? w.summonCreature(beastEntry, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;
         CHECK(beast2 && w.tameCheck(*p, *beast2) == 5, "second tame refused: ANOTHERSUMMONACTIVE (%u)", beast2 ? w.tameCheck(*p, *beast2) : 99);
@@ -3986,6 +4012,26 @@ static int parityAuditTestsT6(const WorldData& data) {
             CHECK(w.unstablePet(2, h.now) == 0 && pr.petEntry == keptEntry && pr.petRenamed && pr.petResetCost == 1000,
                   "unstabled with renamed/reset state intact");
             h.run(300);
+            // P1 second pass: unstable vs swap - unstable refuses while a pet is summoned, swap needs
+            // a current pet and exchanges it; a dead pet's corpse stays (1 h) and death costs happiness
+            pet = w.petOf(*p);
+            CHECK(pet && pet->alive(), "pet back out for the stable-opcode checks");
+            pr.stabled[0].entry = keptEntry; pr.stabled[0].level = 20; pr.stabled[0].hpPct = 100;
+            pr.stabled[0].name = "Other"; pr.stabled[0].loyalty = 6; pr.stabled[0].happiness = 999000;
+            CHECK(w.unstablePet(2, h.now) == 6, "unstable refused while a pet is summoned");
+            CHECK(w.unstablePet(2, h.now, true) == 0 && pr.stabled[0].entry == keptEntry && pr.petName == "Other",
+                  "swap exchanges the summoned pet for the stabled one");
+            h.run(300);
+            pet = w.petOf(*p);
+            if (pet) {
+                pet->petHappiness = 999000; pr.petHappiness = 999000; pr.petDead = false;
+                w.applyDamage(*p, *pet, pet->hp + 1000, 0, 1, h.now);
+                h.run(6000);   // past the old flat five-second despawn
+                Entity* corpse = w.petOf(*p);
+                CHECK(pr.petDead && corpse && !corpse->alive(), "a hunter pet's corpse stays for Revive Pet");
+                CHECK(pr.petHappiness == 999000 - 333000, "death costs a level of happiness (%u)", pr.petHappiness);
+                w.unsummonPet(*p, true, h.now);
+            }
         }
         // T6: manual reset reports each instance once; a second reset has nothing to do
         w.changeMap(36, p->x, p->y, p->z, 0, h.now); h.run(300);   // Deadmines

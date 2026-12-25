@@ -5379,7 +5379,8 @@ void OfflineSession::petTick(uint32_t nowMs) {
             pf.set(UF::UNIT_LEVEL, pet->level);
             pf.set(UF::UNIT_MAXHEALTH, pet->maxHp);
             pf.set(UF::UNIT_HEALTH, (uint32_t)std::max(0, pet->hp));
-            if (pet->petHunter) { pf.set((uint16_t)141, pet->petXp); pf.set((uint16_t)142, world_.petNextXp(pet->level)); }
+            if (pet->petHunter) { pf.set((uint16_t)141, pet->petXp); pf.set((uint16_t)142, world_.petNextXp(pet->level));
+                                  pf.set(UF::UNIT_TRAINING_POINTS, world_.petTrainingPointsField(*pet)); }
             addValues(u, pet->guid, pf);
         }
         sendUpdateObject(u.finish());
@@ -5469,7 +5470,8 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return;
         case 0x177: {   // CMSG_PET_RENAME
             const std::string name = r.cstr();
-            if (pet->petHunter && !pet->petRenamed && name.size() >= 2 && name.size() <= 12) {
+            if (pet->petHunter && !pet->petRenamed && World::petNameInvalid(name)) { send(376); return; }   // SMSG_PET_NAME_INVALID
+            if (pet->petHunter && !pet->petRenamed && !World::petNameInvalid(name)) {
                 world_.profileOfMutable(*p).petName = name;
                 world_.profileOfMutable(*p).petRenamed = true;   // P1 save 41: once, even renamed to the template name
                 pet->petRenamed = true;
@@ -6851,6 +6853,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                         FieldSet f;
                         f.set(UF::UNIT_POWER1 + 4, pet->petHappiness);
                         f.set(UF::UNIT_BYTES_1, (uint32_t)pet->standState | ((uint32_t)pet->petLoyalty << 8));
+                        if (pet->petHunter) f.set(UF::UNIT_TRAINING_POINTS, world_.petTrainingPointsField(*pet));
                         UpdateBuilder u;
                         addValues(u, pet->guid, f);
                         sendUpdateObject(u.finish());
@@ -7388,7 +7391,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (op == 0x270) { why = world_.stablePet(nowMs); ok = 0x08; }
                 else if (op == 0x271) { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }
                 else if (op == 0x272) { why = world_.buyStableSlot(); ok = 0x0A; if (!why) sendSelfFields(); }
-                else { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs); ok = 0x09; }   // (swap: the current one goes in its place)
+                else { const uint32_t num = r.u32(); why = r.bad ? 6 : world_.unstablePet(num, nowMs, true); ok = 0x09; }   // CMSG_STABLE_SWAP_PET
                 Writer w;
                 w.u8(why ? why : ok);
                 send(0x273, w.b);   // SMSG_STABLE_RESULT

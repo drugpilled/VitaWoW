@@ -1577,6 +1577,36 @@ static bool isAreaSpell(const SpellInfo& s) {
     return false;
 }
 
+// F5: vMaNGOS SpellCaster::MagicSpellHitChance - 96 % - the level difference, past +2 7 (players) / 11
+// (creatures) a level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...)
+// are also resisted by the target's resistance. Shared by the cast roll and persistent-area ticks
+// (Aura::PeriodicTick rolls SpellHitResult per tick and target for SPELL_EFFECT_PERSISTENT_AREA_AURA).
+float World::magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t) {
+    UnitSpellState& st = spellState(caster);
+    const int ld = (int)t.level - (int)caster.level;
+    const int lchance = engineChar(t) ? 7 : 11;
+    float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
+    if (hit < 22.0f) hit = 22.0f;
+    hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
+    hit += st.spellHit;
+    hit += auraTypeSum(t, 186, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_HIT_CHANCE
+    if (const UnitSpellState* ts = spellStateIf(t))
+        for (int i = 0; i < ts->auraCount; ++i)
+            for (int j = 0; j < 3; ++j) {
+                if (!(ts->auras[i].effMask & (1 << j))) continue;
+                // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root)
+                if (s.mechanic && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)s.mechanic)
+                    hit -= (float)ts->auras[i].amount[j];
+                // MOD_DEBUFF_RESISTANCE (parity audit F5): by the spell's dispel type
+                if (ts->auras[i].type[j] == 178 && ts->auras[i].misc[j] == (int32_t)s.dispel)
+                    hit -= (float)ts->auras[i].amount[j];
+            }
+    if (isAreaSpell(s)) hit -= auraTypeSum(t, 160);   // MOD_AOE_AVOIDANCE (Avoidance)
+    // (MagicSpellHitChance: the binary resistance multiplies after every additive term)
+    if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, t, (uint8_t)std::min<uint32_t>(s.school, 6), false);
+    return std::max(1.0f, std::min(99.0f, hit));
+}
+
 void World::finishSpellCast(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = spellState(e);
     const uint32_t spell = st.castSpell;
@@ -1738,61 +1768,62 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     const bool harmful = !isPositiveSpell(s) && !isTradeSpell(s);
     const bool harmfulMagic = harmful && !isWeaponStrike(s) && s.dmgClass != 2 && s.dmgClass != 3 &&
                               !(s.attrEx3 & 0x40000) && !forceHit_;
-    auto spellHitChanceFor = [&](const Entity& t) {
-        // vMaNGOS SpellCaster::MagicSpellHitChance: 96 % - the level difference, past +2 7 (players) / 11 (creatures) a
-        // level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...) are also resisted by
-        // the target's resistance
-        const int ld = (int)t.level - (int)caster.level;
-        const int lchance = engineChar(t) ? 7 : 11;
-        float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
-        if (hit < 22.0f) hit = 22.0f;
-        hit = applySpellMod(caster, s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
-        hit += st.spellHit;
-        hit += auraTypeSum(t, 186, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_HIT_CHANCE
+    auto spellHitChanceFor = [&](const Entity& t) { return magicSpellHitChance(caster, s, t); };
+    // F5: spell reflect is rolled per target, before the hit roll (SpellCaster::SpellHitResult, called from
+    // Spell::AddUnitTarget for every victim - an AoE / cone / chain victim with a ward reflects too, not only
+    // the main target). IsReflectableSpell: magic class, not an ability, no NO_REFLECTION (attrEx 0x80),
+    // no NO_IMMUNITIES, not passive, not positive. Chance: REFLECT_SPELLS (28, reflect trinkets) plus
+    // REFLECT_SPELLS_SCHOOL (74, Fire / Frost Ward - the amount is the chance, only the Frost Warding
+    // talent gives it any; SPELLMOD_RESIST_MISS_CHANCE on the ward spell raises it).
+    const bool reflectable = harmful && s.dmgClass == 1 && !(s.attributes & ATTR_ABILITY) &&
+                             !(s.attrEx & 0x80u) && !(s.attributes & 0x20000000u) &&
+                             !(s.attributes & ATTR_PASSIVE) && !forceHit_ && !reflecting_;
+    auto reflectChanceOf = [&](const Entity& t) {
+        float chance = 0;
         if (const UnitSpellState* ts = spellStateIf(t))
             for (int i = 0; i < ts->auraCount; ++i)
                 for (int j = 0; j < 3; ++j) {
                     if (!(ts->auras[i].effMask & (1 << j))) continue;
-                    // MOD_MECHANIC_RESISTANCE (Unyielding Faith: fear / charm, Surefooted: snare / root)
-                    if (s.mechanic && ts->auras[i].type[j] == 117 && ts->auras[i].misc[j] == (int32_t)s.mechanic)
-                        hit -= (float)ts->auras[i].amount[j];
-                    // MOD_DEBUFF_RESISTANCE (parity audit F5: was missing): by the spell's dispel type
-                    if (ts->auras[i].type[j] == 178 && ts->auras[i].misc[j] == (int32_t)s.dispel)
-                        hit -= (float)ts->auras[i].amount[j];
-                }
-        if (isAreaSpell(s)) hit -= auraTypeSum(t, 160);   // MOD_AOE_AVOIDANCE (Avoidance)
-        // (MagicSpellHitChance: the binary resistance multiplies after every additive term)
-        if (isBinarySpell(s)) hit *= 1.0f - spellResistChance(caster, t, (uint8_t)std::min<uint32_t>(s.school, 6), false);
-        return std::max(1.0f, std::min(99.0f, hit));
-    };
-    bool missed = false;
-    if (harmfulMagic && target && target != &caster && target->alive()) {
-        if (frand(rng_) * 100.0f >= spellHitChanceFor(*target)) missed = true;
-    }
-    if (!missed && harmful && target && target != &caster && target->alive() && !forceHit_ && s.dmgClass != 2 && s.dmgClass != 3 && !reflecting_) {
-        // MOD_REFLECT_SPELLS_SCHOOL (Fire / Frost Ward): the amount is the chance, only the Frost Warding talent gives it any
-        if (const UnitSpellState* ts = spellStateIf(*target))
-            for (int i = 0; i < ts->auraCount && !missed; ++i)
-                for (int j = 0; j < 3 && !missed; ++j)
-                    if ((ts->auras[i].effMask & (1 << j)) && ts->auras[i].type[j] == 74 && (ts->auras[i].misc[j] & (1 << std::min<uint32_t>(s.school, 6)))) {
-                        const SpellInfo* as = data_->spellInfo(ts->auras[i].spell);
-                        float chance = (float)ts->auras[i].amount[j];
-                        if (as) chance = applySpellMod(*target, *as, 16, chance);
-                        if (chance > 0 && frand(rng_) * 100.0f < chance) {
-                            missed = true;
-                            emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x80);   // reflected
-                            reflecting_ = true;
-                            castSpell(*target, s.id, caster.guid, nullptr, nowMs, true, 0);
-                            reflecting_ = false;
-                        }
+                    if (ts->auras[i].type[j] == 28) chance += (float)ts->auras[i].amount[j];
+                    else if (ts->auras[i].type[j] == 74 && (ts->auras[i].misc[j] & (1 << std::min<uint32_t>(s.school, 6)))) {
+                        float c = (float)ts->auras[i].amount[j];
+                        if (const SpellInfo* as = data_->spellInfo(ts->auras[i].spell)) c = applySpellMod(t, *as, 16, c);
+                        chance += c;
                     }
-    }
-    if (missed) {
-        emit(SimEvent::Damage, caster.guid, target->guid, s.id, 0, (uint8_t)s.school, 0x40);   // flags 0x40: resisted
-        if (target->objType == 3) addThreat(*target, caster.guid, 1);
-        return;
-    }
-    if (data_ && target && !(triggered && caster.objType == 3)) {   // Spell::HandleThreatSpells: the spell_threat flat part, on the hit target
+                }
+        return chance;
+    };
+    // Resolve one victim once: 1 landed on the victim, -1 resisted/deflected, 2 reflected - that
+    // victim's share only lands on the caster (Spell::DoAllEffectOnTarget DoSpellHitOnUnit(m_casterUnit);
+    // recasting the whole spell from the reflector would re-centre an AoE / re-chain a chain spell
+    // through the caster's party). A reflected share can itself be deflected by the caster's reflect
+    // chance (reflectResult REFLECT -> PARRY) or resisted by the caster.
+    std::unordered_map<uint64_t, int8_t> targetRoll;   // F5: per-target outcome, decided once across effects
+    auto resolveTarget = [&](Entity& t) -> int8_t {
+        auto it = targetRoll.find(t.guid);
+        if (it != targetRoll.end()) return it->second;
+        int8_t state = 1;
+        if (reflectable && &t != &caster && t.alive() && frand(rng_) * 100.0f < reflectChanceOf(t)) {
+            emit(SimEvent::Damage, caster.guid, t.guid, s.id, 0, (uint8_t)s.school, 0x80);   // reflected
+            const float deflect = reflectChanceOf(caster);
+            if (deflect > 0 && frand(rng_) * 100.0f < deflect) state = -1;
+            else if (harmfulMagic && caster.alive() && frand(rng_) * 100.0f >= spellHitChanceFor(caster)) {
+                emit(SimEvent::Damage, caster.guid, caster.guid, s.id, 0, (uint8_t)s.school, 0x40);   // resisted by the caster
+                state = -1;
+            } else state = 2;
+        } else if (harmfulMagic && &t != &caster && t.alive() && frand(rng_) * 100.0f >= spellHitChanceFor(t)) {
+            emit(SimEvent::Damage, caster.guid, t.guid, s.id, 0, (uint8_t)s.school, 0x40);   // flags 0x40: resisted
+            if (t.objType == 3) addThreat(t, caster.guid, 1);
+            state = -1;
+        }
+        targetRoll[t.guid] = state;
+        return state;
+    };
+    // F5: the main target reflecting / resisting does not abort the cast - the other victims of an
+    // AoE / cone / chain spell still roll their own (Spell::AddUnitTarget per victim).
+    const int8_t mainState = target ? resolveTarget(*target) : 1;
+    const bool missed = mainState < 0;
+    if (data_ && target && !missed && !(triggered && caster.objType == 3)) {   // Spell::HandleThreatSpells: the spell_threat flat part, on the hit target
         auto th = data_->spellThreat.find(s.id);
         if (th != data_->spellThreat.end() && th->second.first > 0 && caster.alive()) {
             float flat = th->second.first;
@@ -1804,16 +1835,20 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     }
     // SpellEntry::CanCrit (parity audit F5: the cant-crit flag is in AttributesEx2, not Attributes - the old
     // check read SPELL_ATTR_NO_IMMUNITIES - and only a spell with a damage / heal effect can crit)
-    bool canCritSpell = !(s.attrEx2 & 0x20000000u) && s.dmgClass == 1;
+    // F5: potions and healthstones crit at a flat 10 % (Unit::GetSpellCritChance: SPELLFAMILY_POTION,
+    // or warlock family with CF_WARLOCK_HEALTHSTONE), whatever the caster's spell crit - and even though
+    // their damage class is none, which otherwise cannot crit.
+    const bool potionCrit = s.family == 13 || (s.family == 5 && (s.familyFlags & 0x10000ull));
+    bool canCritSpell = !(s.attrEx2 & 0x20000000u) && (s.dmgClass == 1 || potionCrit);
     if (canCritSpell) {
         canCritSpell = false;
         for (int k = 0; k < 3; ++k)
             switch (s.effect[k]) { case 2: case 9: case 10: case 17: case 31: case 58: case 62: case 121: case 136: canCritSpell = true; break; default: break; }
     }
     auto spellCritChanceFor = [&](const Entity& t) {
-        float chance = applySpellMod(caster, s, 7, spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
-        chance += auraTypeSum(t, 179, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_CRIT_CHANCE (Winter's Chill)
-        if (const UnitSpellState* cs = spellStateIf(caster)) {   // Shatter (class script 849 / 910 .. 913): a frozen target
+        float chance = applySpellMod(caster, s, 7, potionCrit ? 10.0f : spellCritChance(caster, s.school));   // SPELLMOD_CRITICAL_CHANCE
+        if (!potionCrit) chance += auraTypeSum(t, 179, 1 << std::min<uint32_t>(s.school, 6));   // MOD_ATTACKER_SPELL_CRIT_CHANCE (Winter's Chill)
+        if (!potionCrit) if (const UnitSpellState* cs = spellStateIf(caster)) {   // Shatter (class script 849 / 910 .. 913): a frozen target
             bool frozen = false;
             if (const UnitSpellState* ts = spellStateIf(t))
                 for (int i = 0; i < ts->auraCount && !frozen; ++i)
@@ -1834,8 +1869,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     };
     bool crit = false;
     if (canCritSpell && target) crit = frand(rng_) * 100.0f < spellCritChanceFor(*target);
-    else if (canCritSpell) crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, spellCritChance(caster, s.school));
-    std::unordered_map<uint64_t, int8_t> targetRoll;   // F5: per-target hit roll (1 landed, -1 resisted), decided once across effects
+    else if (canCritSpell) crit = frand(rng_) * 100.0f < applySpellMod(caster, s, 7, potionCrit ? 10.0f : spellCritChance(caster, s.school));
     std::unordered_map<uint64_t, bool> targetCrit;     // F5: per-target crit roll for everyone but the main target
     std::vector<uint64_t> hitTargets;   // (step 6: EventAI's spell hit events, once per unit)
     std::vector<Entity*> procTargets;   // every unit an effect was applied to (the proc events)
@@ -1949,33 +1983,35 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             continue;
         }
         const int32_t value = effectValue(caster, s, k, combo);
-        int32_t chainValue = value;
+        // F5 chain jumps (Spell::InitializeDamageMultipliers / HandleEffects): only a chain effect
+        // (targetA enemy / chain-heal with jump targets) decays, and only its BASE value - the
+        // spell-power coefficient is full on every jump (the bonus is added after HandleEffects in
+        // CalculateSpellDamage / EffectHeal; that is what makes Chain Heal scale). The base dice are
+        // re-rolled per jump (CalculateDamage per target), and the multiplier advances only for a
+        // jump that landed (or reflected and landed), with SPELLMOD_EFFECT_PAST_FIRST on the multiplier.
+        const uint32_t jumpTargets = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 17, (float)s.chainTarget[k]));
+        const bool chainEffect = (ta == T_CHAIN_DAMAGE || ta == T_CHAIN_HEAL) && jumpTargets > 1;
+        float chainFactor = 1.0f;
         for (size_t ti = 0; ti < targets.size(); ++ti) {
             Entity* t = targets[ti];
             const bool deadSummoner = t == &caster && (s.effect[k] == 28 || s.effect[k] == 41 || s.effect[k] == 42);   // (issue #49: Eject Sneed from the dead Shredder)
             if (!t || (!t->alive() && t->objType != 5 && s.effect[k] != E_RESURRECT && !isTradeSpell(s) && !deadSummoner)) continue;
-            // F5: everyone but the main target rolls their own hit (harmful magic) and crit, once per cast
+            // F5: everyone rolls their own reflect/hit and crit, once per cast (crit as rolled against
+            // the victim, even when the share reflects onto the caster)
+            const int8_t state = t == &caster ? 1 : resolveTarget(*t);
+            if (state < 0) continue;
             bool tCrit = crit && t == target;
-            if (t != target) {
-                auto roll = targetRoll.find(t->guid);
-                if (roll == targetRoll.end()) {
-                    int8_t landed = 1;
-                    if (harmfulMagic && t != &caster && t->alive() && frand(rng_) * 100.0f >= spellHitChanceFor(*t)) {
-                        landed = -1;
-                        emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x40);   // resisted
-                        if (t->objType == 3) addThreat(*t, caster.guid, 1);
-                    }
-                    roll = targetRoll.emplace(t->guid, landed).first;
-                    if (landed > 0 && canCritSpell) targetCrit[t->guid] = frand(rng_) * 100.0f < spellCritChanceFor(*t);
-                }
-                if (roll->second < 0) continue;
-                tCrit = targetCrit.count(t->guid) && targetCrit[t->guid];
+            if (t != target && canCritSpell) {
+                auto tc = targetCrit.find(t->guid);
+                if (tc == targetCrit.end()) tc = targetCrit.emplace(t->guid, frand(rng_) * 100.0f < spellCritChanceFor(*t)).first;
+                tCrit = tc->second;
             }
-            applyEffect(caster, s, k, t, dest, nowMs, tCrit, chainValue);
-            if (std::find(procTargets.begin(), procTargets.end(), t) == procTargets.end()) procTargets.push_back(t);
-            if (t != &caster && std::find(hitTargets.begin(), hitTargets.end(), t->guid) == hitTargets.end()) hitTargets.push_back(t->guid);
-            if (s.dmgMultiplier[k] > 0.0f && s.dmgMultiplier[k] < 1.0f && ti + 1 < targets.size())
-                chainValue = (int32_t)(chainValue * s.dmgMultiplier[k]);
+            Entity* effT = state == 2 ? &caster : t;   // reflected share lands on the caster only
+            const int32_t jumpValue = chainEffect ? (int32_t)(effectValue(caster, s, k, combo) * chainFactor) : value;
+            applyEffect(caster, s, k, effT, dest, nowMs, tCrit, jumpValue);
+            if (chainEffect) chainFactor *= applySpellMod(caster, s, 20, s.dmgMultiplier[k]);   // SPELLMOD_EFFECT_PAST_FIRST
+            if (std::find(procTargets.begin(), procTargets.end(), effT) == procTargets.end()) procTargets.push_back(effT);
+            if (effT != &caster && std::find(hitTargets.begin(), hitTargets.end(), effT->guid) == hitTargets.end()) hitTargets.push_back(effT->guid);
         }
     }
     // Spell::DoAllEffectOnTarget: every target the spell hit gets its proc event (heals 0x4000 / 0x8000, helpful and harmful abilities
@@ -2035,9 +2071,9 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             --procDepth_;
         }
     }
-    scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
+    if (!missed) scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
-    if (inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)
+    if (!missed && inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)
     if (inst_.map == 230 && caster.self && s.id == 27517 && !inst_.theldren) inst_.theldren = 1;   // (the Banner of Provocation: BeginTheldrenEvent)
     if (data_->hasCreatureAI)
         for (uint64_t g : hitTargets)
@@ -2137,7 +2173,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 procHand_ = savedHand;
                 break;
             }
-            float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);
+            float d = (float)value + st.dmgDone[school] * (coef > 0 ? coef : 0.0f);   // F5: full coefficient on every chain jump
             d = applySpellMod(caster, s, 0, d);   // SPELLMOD_DAMAGE
             if (!(s.attrEx4 & 0x100)) d += takenFlatBonus(*t, school, coef, d);   // SpellDamageBonusTaken: the target's flat damage-taken auras, by the spell's coefficient (Improved Shadow Bolt ...)
             if (crit) d += applySpellMod(caster, s, 15, d * 0.5f);   // the crit bonus (Ice Shards ...)
@@ -2187,7 +2223,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             break;
         }
         case E_HEAL: {
-            float h = (float)value + st.healDone * (coef > 0 ? coef : 0.0f);
+            float h = (float)value + st.healDone * (coef > 0 ? coef : 0.0f);   // F5: full coefficient on every Chain Heal jump
             h = applySpellMod(caster, s, 0, h);
             if (crit) h += applySpellMod(caster, s, 15, h * 0.5f);
             engineHeal(caster, *t, (int32_t)h, s.id, nowMs, crit, false);
@@ -3281,11 +3317,21 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
                     if (!isEnemyOf(e, o)) continue;   // (any caster's enemies: step 6)
                     if (d2(a.x, a.y, o.x, o.y) > a.radius + o.boundingRadius) continue;
                     const int32_t v = effectValue(e, *s, k, 0) + (int32_t)(st.dmgDone[std::min<uint32_t>(s->school, 6)] * std::max(0.0f, data_->bonusCoefficient(*s, k)));
-                    if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0)
-                        engineDamage(e, o, v, s->id, (uint8_t)std::min<uint32_t>(s->school, 6), nowMs, 0, true);
+                    bool tickResisted = false;
+                    if (s->aura[k] == A_PERIODIC_DAMAGE || s->aura[k] == 0) {
+                        // F5: Aura::PeriodicTick rolls SpellHitResult per tick and target for a persistent
+                        // area (Blizzard, Rain of Fire, Consecration ...), no reflect; a resisted tick
+                        // deals nothing. Before, every tick always landed.
+                        tickResisted = !forceHit_ && s->dmgClass == 1 && !(s->attrEx3 & 0x40000) &&
+                                       frand(rng_) * 100.0f >= magicSpellHitChance(e, *s, o);
+                        if (tickResisted)
+                            emit(SimEvent::Damage, e.guid, o.guid, s->id, 0, (uint8_t)std::min<uint32_t>(s->school, 6), 0x40);   // resisted tick
+                        else
+                            engineDamage(e, o, v, s->id, (uint8_t)std::min<uint32_t>(s->school, 6), nowMs, 0, true);
+                    }
                     else if (s->aura[k] == A_DECREASE_SPEED || s->aura[k] == A_STUN || s->aura[k] == A_ROOT)
                         addEngineAura(e, o, *s, k, v, nowMs);
-                    if (s->family == 3 && s->school == 4 && (s->familyFlags & 0x80) && o.alive())   // Improved Blizzard (class script 836 / 988 / 989): Chilled by rank
+                    if (!tickResisted && s->family == 3 && s->school == 4 && (s->familyFlags & 0x80) && o.alive())   // Improved Blizzard (chill rides the landed tick's proc) (class script 836 / 988 / 989): Chilled by rank
                         for (int ai = 0; ai < st.auraCount; ++ai)
                             for (int aj = 0; aj < 3; ++aj)
                                 if ((st.auras[ai].effMask & (1 << aj)) && st.auras[ai].type[aj] == 112) {

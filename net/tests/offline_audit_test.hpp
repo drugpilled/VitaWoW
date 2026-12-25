@@ -17,6 +17,7 @@ static int parityAuditTestsQ1(const WorldData& data);
 static int parityAuditTestsT6(const WorldData& data);
 static int parityAuditTestsT3(const WorldData& data);
 static int parityAuditTestsP2(const WorldData& data);
+static int parityAuditTestsD4(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -30,6 +31,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsQ5(data)) return 1;
     if (parityAuditTestsP2(data)) return 1;
     if (parityAuditTestsT6(data)) return 1;
+    if (parityAuditTestsD4(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -3519,6 +3521,149 @@ static int parityAuditTestsT6(const WorldData& data) {
         w.changeMap(409, p->x, p->y, p->z, 0, h.now); h.run(300);
         CHECK(w.instanceDone_[409].empty(), "manual reset clears raid encounter flags");
         w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+    }
+    return fails ? 1 : 0;
+}
+
+// D4 + F5 leftovers: persistent-area tick rolls, reflect on secondary targets, potion/healthstone
+// flat crit, chain-jump base decay with full coefficient. (D4 world-script checks join this function.)
+static int parityAuditTestsD4(const WorldData& data) {
+    std::string err;
+    {   // F5: Aura::PeriodicTick rolls SpellHitResult per tick/target for persistent areas; ticks never crit
+        printf("\n== F5 persistent-area ticks ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4area.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Consecrator"; ci.race = 1; ci.cls = 2;   // paladin
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4area.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        Entity* mobs[4] = {};
+        for (int i = 0; i < 4; ++i) {
+            mobs[i] = w.summonCreature(6, p->x + 1.5f + (float)(i % 2), p->y + (float)(i / 2) * 2.0f - 1.0f, p->z, 0, 600000, h.now);
+            if (mobs[i]) { mobs[i]->level = 63; mobs[i]->maxHp = 1000000; mobs[i]->hp = 1000000; }
+        }
+        CHECK(mobs[0] && mobs[3] && data.spellInfo(26573), "four level-63 kobolds and Consecration");
+        if (mobs[0] && mobs[3]) {
+            w.spellState(*p).spellCrit = 100.0f;
+            w.castSpell(*p, 26573, p->guid, nullptr, h.now, true, 0);
+            int resisted = 0, ticks = 0, crits = 0;
+            for (int step = 0; step < 8; ++step) {   // drive the area ticks directly: the session drains events each update
+                w.clearEvents();
+                h.now += 1000;
+                w.engineCastTick(*p, h.now);
+                for (int i = 0; i < w.eventCount(); ++i) {
+                    const SimEvent& e = w.events()[i];
+                    if (e.type != SimEvent::Damage || e.spell != 26573) continue;
+                    if (e.flags & 0x40) ++resisted;
+                    if (e.value > 0) { ++ticks; if (e.flags & 2) ++crits; }
+                }
+            }
+            CHECK(ticks > 10, "Consecration ticks land (%d)", ticks);
+            CHECK(resisted > 0, "and some ticks are resisted by the level-63 kobolds (%d)", resisted);
+            CHECK(crits == 0, "persistent-area ticks never crit, even at 100 %% spell crit (%d)", crits);
+        }
+    }
+    {   // F5: a secondary victim reflects its own share onto the caster (Spell::AddUnitTarget per victim;
+        // Arcane Explosion itself is NO_REFLECTION upstream, so Chain Lightning's second jump carries this)
+        printf("\n== F5 reflect on secondary targets ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4reflect.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Reflector"; ci.race = 2; ci.cls = 7;   // orc shaman
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4reflect.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000;
+        Entity* main_ = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        Entity* ward = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        Entity* third = w.summonCreature(6, p->x + 9, p->y, p->z, 0, 600000, h.now);
+        const SpellInfo* refl = data.spellInfo(20223);   // Magic Reflection: REFLECT_SPELLS
+        CHECK(main_ && ward && third && refl && data.spellInfo(421), "three kobolds, Magic Reflection and Chain Lightning");
+        if (main_ && ward && third && refl) {
+            for (Entity* m : {main_, ward, third}) { m->level = 60; m->maxHp = 1000000; m->hp = 1000000; }
+            for (int k = 0; k < 3; ++k)
+                if (refl->aura[k] == 28) w.addEngineAura(*ward, *ward, *refl, k, 100, h.now);
+            int wardHurt = 0, mainHurt = 0, selfHurt = 0, thirdHurt = 0;
+            for (int cast = 0; cast < 20; ++cast) {
+                p->hp = 1000000; main_->hp = 1000000; ward->hp = 1000000; third->hp = 1000000;
+                w.spellState(*p).spellCrit = 0;
+                w.clearEvents();
+                w.castSpell(*p, 421, main_->guid, nullptr, h.now, true, 0);
+                if (ward->hp < 1000000) ++wardHurt;
+                if (main_->hp < 1000000) ++mainHurt;
+                if (third->hp < 1000000) ++thirdHurt;
+                for (int i = 0; i < w.eventCount(); ++i) {
+                    const SimEvent& e = w.events()[i];
+                    if (e.type == SimEvent::Damage && e.spell == 421 && e.b == p->guid && e.value > 0) { ++selfHurt; break; }
+                }
+            }
+            CHECK(wardHurt == 0, "the reflecting second jump never takes the chain (%d/20)", wardHurt);
+            CHECK(mainHurt >= 15, "the main victim still does (%d/20)", mainHurt);
+            CHECK(selfHurt >= 10, "and its share lands on the caster instead (%d/20)", selfHurt);
+            CHECK(thirdHurt >= 10, "the chain still reaches the third kobold (%d/20)", thirdHurt);
+        }
+    }
+    {   // F5: potions/healthstones crit at a flat 10 %, whatever the caster's spell crit
+        printf("\n== F5 potion and healthstone crit ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4potion.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Drinker"; ci.race = 1; ci.cls = 9;   // warlock
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4potion.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000;
+        CHECK(data.spellInfo(6262) && data.spellInfo(439), "Minor Healthstone and Healing Potion in the pack");
+        for (float critStat : {0.0f, 100.0f}) {
+            int crits = 0, heals = 0;
+            for (int i = 0; i < 400; ++i) {
+                p->hp = 1;
+                w.spellState(*p).spellCrit = critStat;
+                w.clearEvents();
+                w.castSpell(*p, 6262, p->guid, nullptr, h.now, true, 0);
+                for (int j = 0; j < w.eventCount(); ++j) {
+                    const SimEvent& e = w.events()[j];
+                    if (e.type == SimEvent::Heal && e.spell == 6262 && e.value > 0) { ++heals; if (e.flags & 2) ++crits; }
+                }
+            }
+            CHECK(heals == 400 && crits > 12 && crits < 80,
+                  "healthstone crits ~10 %% at spell crit %.0f (%d/%d)", critStat, crits, heals);
+        }
+    }
+    {   // F5: chain jumps decay the base only; the spell-power coefficient is full on every jump
+        printf("\n== F5 chain-jump scaling ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4chain.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stormcaller"; ci.race = 2; ci.cls = 7;   // orc shaman
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4chain.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        Entity* mobs[3] = {};
+        for (int i = 0; i < 3; ++i) {
+            mobs[i] = w.summonCreature(6, p->x + 3.0f + 3.0f * (float)i, p->y, p->z, 0, 600000, h.now);
+            if (mobs[i]) { mobs[i]->level = 60; mobs[i]->maxHp = 1000000; mobs[i]->hp = 1000000; }
+        }
+        CHECK(mobs[0] && mobs[2] && data.spellInfo(421), "three kobolds in a line and Chain Lightning");
+        if (mobs[0] && mobs[2]) {
+            double total[3] = {}; int hits[3] = {};
+            for (int cast = 0; cast < 200; ++cast) {
+                for (Entity* m : mobs) m->hp = 1000000;
+                w.spellState(*p).spellCrit = 0;
+                w.spellState(*p).dmgDone[3] = 1000;   // nature spell power
+                w.clearEvents();
+                w.castSpell(*p, 421, mobs[0]->guid, nullptr, h.now, true, 0);
+                for (int i = 0; i < w.eventCount(); ++i) {
+                    const SimEvent& e = w.events()[i];
+                    if (e.type != SimEvent::Damage || e.spell != 421 || e.value <= 0) continue;
+                    for (int m = 0; m < 3; ++m) if (e.b == mobs[m]->guid) { total[m] += e.value; ++hits[m]; }
+                }
+            }
+            const double mean0 = hits[0] ? total[0] / hits[0] : 0;
+            const double mean1 = hits[1] ? total[1] / hits[1] : 0;
+            const double mean2 = hits[2] ? total[2] / hits[2] : 0;
+            CHECK(hits[0] > 150 && hits[2] > 100, "the chain reaches all three (%d/%d/%d hits)", hits[0], hits[1], hits[2]);
+            // base avg ~203.5 decays x0.7 a jump; +1000 nature x 0.714 coefficient on EVERY jump:
+            // ~917 / ~856 / ~814. Whole-damage decay would give ~917 / ~642 / ~449.
+            CHECK(mean0 > 850 && mean0 < 990, "first jump ~917 (%.0f)", mean0);
+            CHECK(mean2 > 750, "third jump still gets the full coefficient ~814 (%.0f)", mean2);
+            CHECK(mean1 - mean2 > 15 && mean1 - mean2 < 80, "only the base decays between jumps (%.0f)", mean1 - mean2);
+        }
     }
     return fails ? 1 : 0;
 }

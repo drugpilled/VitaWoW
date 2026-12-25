@@ -59,7 +59,15 @@ const Entity& World::sideOf(const Entity& e) const {
     return e;
 }
 
-// ---- stats of a pet / demon at its level (Pet::InitStatsForLevel)
+// ---- stats of a pet / demon at its level (Pet::InitStatsForLevel + Pet::UpdateArmor /
+// UpdateAttackPowerAndDamage / UpdateDamagePhysical, parity audit P2)
+// pet_levelstats health/mana are CREATE values: Creature::UpdateMaxHealth adds only the stamina
+// CHANGE from create (x10), so max health is the table value itself - stamina/intellect are not
+// added on top (before, every pet had (sta-20)*10 extra health and demons (int-20)*15 extra mana).
+// Armor is the table value plus agility (x2 hunter pet, x1 demon). Base damage already carries
+// its attack-power share (UpdateDamagePhysical rescales 70% + 30% by AP now / AP create), so no
+// AP/14 term is added (before, hunter pets hit far too hard). Attack time is the template's
+// base_attack_time, and a hunter pet's base damage scales with it.
 void World::petStatsForLevel(Entity& p, uint32_t level) {
     p.level = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(level, 63));
     const bool hunter = p.petKind == 1 && p.petHunter;
@@ -69,19 +77,43 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
         if (it != data_->petLevelStats.end()) ls = &it->second;
     }
     const float lvl = (float)p.level;
-    float str = ls ? (float)ls->str : 20.0f + lvl, agi = ls ? (float)ls->agi : 20.0f + lvl * 0.5f;
-    float sta = ls ? (float)ls->sta : 20.0f + lvl, inte = ls ? (float)ls->inte : 20.0f + lvl * 0.5f;
-    p.maxHp = ls ? ls->hp + (uint32_t)std::max(0.0f, sta - 20.0f) * 10 : (uint32_t)(lvl * 25 + 40);
-    p.armor = ls ? ls->armor : (uint32_t)(lvl * 20);
-    if (p.powerType == 0) p.maxPower = ls ? ls->mana + (uint32_t)std::max(0.0f, inte - 20.0f) * 15 : (uint32_t)(lvl * 15);
+    const float str = ls ? (float)ls->str : 20.0f + lvl, agi = ls ? (float)ls->agi : 20.0f + lvl * 0.5f;
+    const float sta = ls ? (float)ls->sta : 20.0f + lvl, inte = ls ? (float)ls->inte : 20.0f + lvl * 0.5f;
+    p.createStr = str; p.createAgi = agi; p.createSta = sta; p.createInt = inte;
+    p.createSpi = ls ? (float)ls->spi : 20.0f + lvl * 0.5f;
+    p.maxHp = ls ? std::max<uint32_t>(1, ls->hp) : (uint32_t)(lvl * 25 + 40);
+    p.armor = (ls ? ls->armor : (uint32_t)(lvl * 20)) + (uint32_t)(agi * (hunter ? 2.0f : 1.0f));
+    if (p.powerType == 0) { p.maxPower = ls ? ls->mana : (uint32_t)(lvl * 15); p.baseMana = p.maxPower; }
     if (hunter) { const bool fresh = p.powerType != 2; p.powerType = 2; p.maxPower = 100; if (fresh) p.power = 100; }   // focus (full when it becomes a pet)
-    p.attackMs = 2000;
-    const float ap = std::max(0.0f, str * 2.0f - 20.0f);
-    float mn = lvl * 1.15f * 1.05f, mx = lvl * 1.45f * 1.05f;   // (vMaNGOS hunter pets; demons: the same scale)
-    if (!hunter && p.entry == 416) { mn *= 0.4f; mx *= 0.4f; }   // the Imp hits weakly (it casts)
-    p.dmgMin = (uint32_t)std::max(1.0f, mn + ap / 14.0f * 2.0f);
-    p.dmgMax = (uint32_t)std::max((float)p.dmgMin, mx + ap / 14.0f * 2.0f);
-    (void)agi;
+    if (data_) if (const CreatureTemplate* t = data_->creature(p.entry); t && t->attackMs >= 500) p.attackMs = t->attackMs;
+    if (p.attackMs < 500) p.attackMs = 2000;
+    p.dbAp = std::max(0.0f, p.entry == 416 ? str - 10.0f : str * 2.0f - 20.0f);   // Pet::UpdateAttackPowerAndDamage (the Imp: str - 10)
+    float mn, mx;
+    if (hunter) {
+        const float scale = (float)p.attackMs / 2000.0f;
+        mn = lvl * 1.15f * 1.05f * scale;
+        mx = lvl * 1.45f * 1.05f * scale;
+    } else {
+        // SUMMON_PET without pet_levelstats damage: class-level melee x the template's damage
+        // multiplier, +/- its variance (the pack's PETL rows carry no damage columns)
+        mn = mx = 0;
+        if (data_) if (auto mod = data_->creatureStatMods.find(p.entry); mod != data_->creatureStatMods.end())
+            if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, p.level)) {
+                const float avg = cs->melee * mod->second.damage, var = avg * mod->second.variance;
+                mn = std::max(0.0f, avg - var); mx = avg + var;
+            }
+        if (mx <= 0) {   // no class row in the pack: the old level scale, the Imp weak (it casts, never melees)
+            mn = lvl * 1.15f * 1.05f; mx = lvl * 1.45f * 1.05f;
+            if (p.entry == 416) { mn *= 0.4f; mx *= 0.4f; }
+        }
+    }
+    p.dmgMin = std::max(0.0f, mn);
+    p.dmgMax = std::max(p.dmgMin, mx);
+    if (p.dmgMax <= 0.0f) p.dmgMax = 5.0f;
+    p.aiNoMelee = p.entry == 416;   // PetAI: the warlock Imp has no melee attack
+    // the aura recompute snapshots base stats once; a re-init at another level (Call Pet below the
+    // owner's level, a level-up) must re-snapshot or the old level's numbers come back
+    if (auto it = spellState_.find(p.guid); it != spellState_.end()) it->second.baseKnown = false;
     p.hp = std::min<int32_t>(p.hp > 0 ? p.hp : (int32_t)p.maxHp, (int32_t)p.maxHp);
     if (p.powerType == 0) p.power = std::min<int32_t>(p.power > 0 ? p.power : (int32_t)p.maxPower, (int32_t)p.maxPower);
 }

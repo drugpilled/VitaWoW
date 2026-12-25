@@ -121,6 +121,7 @@ public:
     template <class Usable> std::vector<uint32_t> route(uint32_t from, uint32_t to, const Usable& usable, uint32_t* cost) const;
     uint32_t directCost(uint32_t from, uint32_t to) const;   // 0 when there is no direct path
     uint32_t directPathId(uint32_t from, uint32_t to) const; // the TaxiPath.dbc id of the direct path; 0 = old taxi.txt / none
+    bool pathEnds(uint32_t pathId, uint32_t* from, uint32_t* to) const;   // a TaxiPath row's end nodes by its id; false = old taxi.txt / no such row
 private:
     struct Path { uint32_t from, to, cost, id = 0; };
     std::unordered_map<uint32_t, TaxiNode> nodes_;

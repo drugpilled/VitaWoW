@@ -4,8 +4,10 @@
 //   - PlayerTaxi::InitTaxiNodes (the race's first flight path) and the taximask (bit node - 1, as SMSG_SHOWTAXINODES has it)
 //   - ObjectMgr::GetNearestTaxiNode / GetTaxiMountDisplayId (the flight master's node, the mount of the player's side)
 //   - Player::ActivateTaxiPathTo (the checks and their ERR_TAXI* codes, the route over several paths with
-//     taxi_path_transitions, paying each leg when it starts) and FlightPathMovementGenerator (32 yd/s, flying spline;
-//     at the end: unmounted, UNIT_FLAG_TAXI_FLIGHT off)
+//     taxi_path_transitions, paying each leg when it starts) and FlightPathMovementGenerator (32 yd/s, flying spline:
+//     MoveSplineInit::SetFly is Catmull-Rom, so the server's place is on the same curve the client draws -
+//     net/spline.hpp, the port of Movement/spline/spline.cpp both sides share; at the end: unmounted,
+//     UNIT_FLAG_TAXI_FLIGHT off)
 //   - Spell::EffectTeleportUnits: TARGET_TABLE_X_Y_Z_COORDINATES (17, spell_target_position) and
 //     TARGET_INNKEEPER_COORDINATES (9, the bind point: the hearthstone, Astral Recall)
 // taxi.txt carries each TaxiPath.dbc row's id ("P from to cost pathId"), so a leg's TaxiPathNode path is known
@@ -41,6 +43,16 @@ bool disallowedMountForm(uint8_t form) {
 float dist3(float ax, float ay, float az, float bx, float by, float bz) {
     const float dx = ax - bx, dy = ay - by, dz = az - bz;
     return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+// Cumulative distance along the flight at each point: the Catmull-Rom segment lengths (3 steps a segment,
+// SplineBase::SegLengthCatmullRom) the client's positionAt times by, so server and drawn place agree and the
+// duration is the curve's length at 32 yd/s (MoveSpline::CommonInitializer). Two points have no curve: straight,
+// as the client draws them.
+void buildFlightDist(const std::vector<Vec3f>& pts, std::vector<float>& dist) {
+    dist.assign(pts.size(), 0.0f);
+    for (size_t i = 1; i < pts.size(); ++i)
+        dist[i] = dist[i - 1] + (pts.size() >= 3 ? crSegLength(pts, i - 1)
+                                                 : dist3(pts[i].x, pts[i].y, pts[i].z, pts[i - 1].x, pts[i - 1].y, pts[i - 1].z));
 }
 }  // namespace
 
@@ -285,10 +297,7 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
     if (!resumingFlight_) p->money -= legs[0].cost;   // (taken up again: that leg was paid)
     legs[0].paid = true;
     flightPts_ = std::move(pts);
-    flightDist_.assign(flightPts_.size(), 0.0f);
-    for (size_t i = 1; i < flightPts_.size(); ++i)
-        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
-                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    buildFlightDist(flightPts_, flightDist_);
     flightLegs_ = std::move(legs);
     flightEndNode_ = nodes.back();
     flightPathId_ = 0;
@@ -318,19 +327,37 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
         pts.push_back({n.x, n.y, n.z});
     }
     if (pts.size() < 2) return ERR_TAXINOSUCHPATH;
-    // the mount: the nearest flight master node's (the path's own end nodes aren't in the client's tables)
+    // The mount and the landing node are the path's own: ActivateTaxiPathTo(pathId) flies nodes
+    // {TaxiPath.from, TaxiPath.to} and GetTaxiMountDisplayId(from, team, allowed_alt_team) - the start
+    // node's mount, the other side's when it has none of ours (a quest flight from the other side's
+    // master). taxi.txt's P lines carry the path id since #231, so the ends are known exactly; an older
+    // taxi.txt without ids (or a start node with no mount either side) keeps the nearest-node guess.
     const bool horde = hordeRace(profiles_[0].race);
     uint32_t display = 0, endNode = 0;
-    float bd = 1e18f, be = 1e18f;
-    for (const auto& kv : data_->taxiNodes) {
-        const TaxiNodeInfo& n = kv.second;
-        if (n.map != currentMap()) continue;
-        const uint32_t d = horde ? n.mountHorde : n.mountAlliance;
-        const float ds = dist3(n.x, n.y, n.z, pts[1].x, pts[1].y, pts[1].z), de = dist3(n.x, n.y, n.z, pts.back().x, pts.back().y, pts.back().z);
-        if (d && ds < bd) { bd = ds; display = d; }
-        if (de < be) { be = de; endNode = n.id; }
+    float be = 1e18f;
+    uint32_t fromNode = 0, toNode = 0;
+    if (data_->taxiPaths.pathEnds(pathId, &fromNode, &toNode)) {
+        endNode = toNode;
+        auto src = data_->taxiNodes.find(fromNode);
+        if (src != data_->taxiNodes.end()) {
+            display = horde ? src->second.mountHorde : src->second.mountAlliance;
+            if (!display) display = horde ? src->second.mountAlliance : src->second.mountHorde;
+        }
     }
-    if (!display) display = horde ? 295 : 1149;   // (wind rider / gryphon)
+    if (!display || !endNode) {
+        float bd = 1e18f;
+        uint32_t nearEnd = 0;
+        for (const auto& kv : data_->taxiNodes) {
+            const TaxiNodeInfo& n = kv.second;
+            if (n.map != currentMap()) continue;
+            const uint32_t d = horde ? n.mountHorde : n.mountAlliance;
+            const float ds = dist3(n.x, n.y, n.z, pts[1].x, pts[1].y, pts[1].z), de = dist3(n.x, n.y, n.z, pts.back().x, pts.back().y, pts.back().z);
+            if (!display && d && ds < bd) { bd = ds; display = d; }
+            if (de < be) { be = de; nearEnd = n.id; }
+        }
+        if (!endNode && be < 60.0f) endNode = nearEnd;
+    }
+    if (!display) display = horde ? 295 : 1149;   // (wind rider / gryphon; vMaNGOS flies unmounted, the client needs a mount)
     UnitSpellState& st = spellState(*p);
     for (int i = st.auraCount - 1; i >= 0; --i) {
         bool drop = false;
@@ -342,12 +369,9 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
     }
     p->victim = 0;
     flightPts_ = std::move(pts);
-    flightDist_.assign(flightPts_.size(), 0.0f);
-    for (size_t i = 1; i < flightPts_.size(); ++i)
-        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
-                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    buildFlightDist(flightPts_, flightDist_);
     flightLegs_.clear();
-    flightEndNode_ = be < 60.0f ? endNode : 0;
+    flightEndNode_ = endNode;
     flightPathId_ = pathId;
     if (resumingFlight_) trimFlightToPlayer();
     flightMount_ = display;
@@ -377,10 +401,7 @@ void World::trimFlightToPlayer() {
     flightPts_.erase(flightPts_.begin() + 1, flightPts_.begin() + (long)k);
     const uint32_t cut = (uint32_t)(k - 1);
     for (FlightLeg& l : flightLegs_) l.point = l.point >= k ? l.point - cut : 0;
-    flightDist_.assign(flightPts_.size(), 0.0f);
-    for (size_t i = 1; i < flightPts_.size(); ++i)
-        flightDist_[i] = flightDist_[i - 1] + dist3(flightPts_[i].x, flightPts_[i].y, flightPts_[i].z, flightPts_[i - 1].x,
-                                                    flightPts_[i - 1].y, flightPts_[i - 1].z);
+    buildFlightDist(flightPts_, flightDist_);
     flightDurMs_ = (uint32_t)(flightDist_.back() / kFlightSpeed * 1000.0f) + 1;
 }
 
@@ -410,13 +431,26 @@ bool World::resumeFlight(const std::vector<uint32_t>& route, uint32_t nowMs) {
 }
 
 void World::flightPoint(uint32_t nowMs, float* x, float* y, float* z, float* o) const {
+    // On the Catmull-Rom curve, timed as MoveSpline::ComputePosition and the client's positionAt time it:
+    // a segment takes its curve length at 32 yd/s and the parameter runs evenly through that time.
     const float travelled = std::min(flightDist_.back(), (float)flightElapsed(nowMs) * kFlightSpeed / 1000.0f);
     size_t i = 1;
     while (i + 1 < flightDist_.size() && flightDist_[i] < travelled) ++i;
     const float seg = flightDist_[i] - flightDist_[i - 1];
-    const float f = seg > 0.001f ? (travelled - flightDist_[i - 1]) / seg : 1.0f;
+    const float f = seg > 0.001f ? std::min(1.0f, std::max(0.0f, (travelled - flightDist_[i - 1]) / seg)) : 1.0f;
     const Vec3f& a = flightPts_[i - 1];
     const Vec3f& b = flightPts_[i];
+    if (flightPts_.size() >= 3) {
+        Vec3f p[4];
+        crSegment(flightPts_, i - 1, p);
+        float w[4], dw[4];
+        crWeights(f, w);
+        crDerivWeights(f, dw);
+        const Vec3f at = crEval(p, w), d = crEval(p, dw);
+        *x = at.x; *y = at.y; *z = at.z;
+        if (o) *o = std::fabs(d.x) + std::fabs(d.y) > 1e-4f ? std::atan2(d.y, d.x) : std::atan2(b.y - a.y, b.x - a.x);
+        return;
+    }
     *x = a.x + (b.x - a.x) * f; *y = a.y + (b.y - a.y) * f; *z = a.z + (b.z - a.z) * f;
     if (o) *o = std::atan2(b.y - a.y, b.x - a.x);
 }

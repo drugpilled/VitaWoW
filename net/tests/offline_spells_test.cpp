@@ -1194,6 +1194,9 @@ riding:
             CHECK(epicIndex >= 0, "Epic mount fixture in inventory");
             if (epicIndex >= 0) {
                 w.setIndoorState(false);
+                // both mounts share category 330 (3 s), and the cooldown runs from cast finish
+                // (vMaNGOS Spell::cast -> SendSpellCooldown), so wait out the normal horse's
+                h.run(1500);
                 const auto result = w.useItem(epicIndex, p->guid, h.now);
                 h.run(5000);
                 CHECK(result == 0 && w.mountDisplay(), "Epic mount activates");

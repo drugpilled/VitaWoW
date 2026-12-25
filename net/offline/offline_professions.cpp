@@ -1012,16 +1012,20 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     // the on-use spell (trigger 0)
     for (const ItemSpell& sp : is->spells) {
         if (!sp.spell || sp.trigger != 0) continue;
-        if (sp.cooldown > 0) {
+        const SpellInfo* s = data_->spellInfo(sp.spell);
+        if (!s) return 28;
+        // reusing a mount item while mounted is the dismount toggle (castSpell cancels the aura):
+        // the mount category cooldown gates mounting, never dismounting
+        const bool mountToggle = hasAuraTypeRaw(*player_, 78) &&
+            (s->aura[0] == 78 || s->aura[1] == 78 || s->aura[2] == 78);
+        if (!mountToggle && sp.cooldown > 0) {
             auto c = st.cooldownEnd.find(sp.spell);
             if (c != st.cooldownEnd.end() && nowMs < c->second) return 40;   // ITEM_NOT_READY
         }
-        if (sp.category && sp.categoryCooldown > 0) {
+        if (!mountToggle && sp.category && sp.categoryCooldown > 0) {
             auto c = st.categoryEnd.find(sp.category);
             if (c != st.categoryEnd.end() && nowMs < c->second) return 40;
         }
-        const SpellInfo* s = data_->spellInfo(sp.spell);
-        if (!s) return 28;
         if (sp.charges) {   // CheckItems: NO_CHARGES_REMAIN
             const int16_t stored = wornSlot >= 0 ? p.equipCharges[(size_t)wornSlot] : p.bag[index].spellCharges;
             if (itemChargesLeft(entry, stored) <= 0) return 68;

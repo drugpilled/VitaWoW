@@ -33,26 +33,6 @@ int main() {
     lists.build(std::vector<Placement>{placements[2]});
     assert(lists.emitters.empty());
 
-    h.vertexCount=333;
-    h.posScale[0]=.25f; h.posScale[1]=-.5f; h.posScale[2]=1;
-    h.posOffset[0]=-14;
-    std::vector<W3dModelVertex> vertices(h.vertexCount);
-    for (unsigned i=0;i<h.vertexCount;++i) {
-        auto& v=vertices[i]; v.x=i+rng()%12; v.y=rng()%30; v.z=rng()%12;
-    }
-    std::vector<work::FloorBlock> blocks;
-    work::FloorBlock::build(blocks,vertices.data(),h);
-    unsigned skipped=0;
-    for (int x=-20;x<100;++x) {
-        float p[]={float(x),-8,5};
-        for (unsigned i=0;i<h.vertexCount;++i) {
-            auto& v=vertices[i];
-            if (!blocks[i/64].outside(p,4,-2,3)) continue;
-            ++skipped;
-            assert(fabsf(.25f*v.x-14-x)>4 || fabsf(-.5f*v.y+8)>4 || v.z<3 || v.z>8);
-        }
-    }
-    assert(skipped>0);
     struct Blob {
         W3dLocalLightHeader h{1,67,0,5};
         W3dLocalLight lights[67]{};
@@ -95,5 +75,5 @@ int main() {
     std::string label="ééé";
     HudList::fitTracker(label,1);
     assert(label=="é");
-    printf("World, light, spell and tracker checks passed. %u/39960 vertex visits skipped in fixture.\n",skipped);
+    printf("World, light, spell and tracker checks passed.\n");
 }

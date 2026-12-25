@@ -3713,13 +3713,11 @@ int main() {
                         const std::string a = arg.size() > 4 ? arg.substr(4) : std::string();
                         if (a.find("off") != std::string::npos) renderSetCharLight(false);
                         else if (a.find("on") != std::string::npos) renderSetCharLight(true);
-                        unsigned units = 0, lit = 0, cands = 0;
+                        unsigned units = 0, indoors = 0;
                         float us = 0;
-                        renderCharLightStats(&units, &lit, &cands, &us);
-                        snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u characters last frame, %u tinted by a local light, %u lights near the camera, %.0f us a frame",
-                                 renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
-                        game->addSystem(ln, netMs);
-                        snprintf(ln, sizeof ln, ".dbg: floor colour: %u characters stand on a baked building floor and take its colour", renderCharLightFloorUnits());
+                        renderCharLightStats(&units, &indoors, &us);
+                        snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u units last frame, %u of them lit by a building's floor, %.0f us a frame",
+                                 renderCharLightOn() ? "ON" : "OFF", units, indoors, us);
                         game->addSystem(ln, netMs);
                     } else if (arg.empty() || arg == "stats") {
                         const LocalLightStats st = streamerLocalLightStats();

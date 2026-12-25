@@ -36,31 +36,9 @@ struct TileLists {
             const auto* m=in.model;
             if (!m) continue;
             if (m->fx) emitters.push_back(i);
-            if (m->building && m->vertexColors) floor.push_back(i);
+            if (m->building) floor.push_back(i);
             if (!m->building && m->cutout && m->h &&
                 (m->h->bmax[2]-m->h->bmin[2])*in.scale>=2.5f) trees.push_back(i);
-        }
-    }
-};
-
-// Bounds of consecutive floor vertices in model space. Skip whole runs
-// outside the search prism without reordering the colour accumulation.
-struct FloorBlock {
-    static constexpr unsigned length=64;
-    float lo[3],hi[3];
-    bool outside(const float* p,float r,float below,float above) const {
-        return lo[0]-p[0]>r || hi[0]-p[0]<-r || lo[1]-p[1]>r || hi[1]-p[1]<-r ||
-               lo[2]-p[2]>above || hi[2]-p[2]<below;
-    }
-    static void build(std::vector<FloorBlock>& out,const W3dModelVertex* v,const W3dModelHeader& h) {
-        out.resize((h.vertexCount+length-1)/length);
-        for (unsigned i=0;i<h.vertexCount;++i) {
-            auto& b=out[i/length];
-            const float a[3]={v[i].x*h.posScale[0]+h.posOffset[0],v[i].y*h.posScale[1]+h.posOffset[1],v[i].z*h.posScale[2]+h.posOffset[2]};
-            for (int k=0;k<3;++k) {
-                if (i%length==0) b.lo[k]=b.hi[k]=a[k];
-                else { b.lo[k]=std::min(b.lo[k],a[k]); b.hi[k]=std::max(b.hi[k],a[k]); }
-            }
         }
     }
 };

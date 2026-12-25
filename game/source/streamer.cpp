@@ -2608,57 +2608,38 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
-// Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
-// Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
-// feet's height, nearer ones counting more. `covered`: a roof is over p, so a group not flagged interior counts too (tree and cave
-// rooms that the client does not flag). Returns false when p is in no interior group or no floor vertex is near.
-bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
-    const float reach = 3.0f;
-    double sum[3] = {0, 0, 0}, wsum = 0;
+bool streamerFloorLight(const float p[3], float rgba[4]) {
+    constexpr float kBelow = 60.0f;   // (a flyer in a tall hall)
+    float bestZ = p[2] - kBelow;
+    bool hit = false;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
         const auto& ids = t->lists.floor;
         const size_t count = t->complete ? ids.size() : t->instances.size();
-        for (size_t j=0; j<count; ++j) {
+        for (size_t j = 0; j < count; ++j) {
             const Instance& in = t->instances[t->complete ? ids[j] : j];
-            const Model* m = in.model;
-            if (!m || !m->building || (!m->interior && !covered) || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
+            Model* m = in.model;
+            if (!m || !m->building || !m->h || in.scale <= 0.0f) continue;
             const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
-            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (in.radius + 2) * (in.radius + 2)) continue;
+            const float reach = in.radius + 1.0f;
+            if (d[0] * d[0] + d[1] * d[1] > reach * reach || d[2] > reach + kBelow || d[2] < -reach) continue;
             float local[3];
             wmoportal::unrotate(in.rot, d, local);
-            bool inside = true;
-            for (int k = 0; k < 3; ++k) {
-                local[k] /= in.scale;
-                if (local[k] < m->h->bmin[k] || local[k] > m->h->bmax[k]) inside = false;
-            }
-            if (!inside) continue;
-            const W3dModelHeader* h = m->h;
-            if (!h->offVertices || (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) > m->size) continue;
-            const W3dModelVertex* v = (const W3dModelVertex*)(m->blob + h->offVertices);
-            const float r = reach / in.scale, above = 0.5f/in.scale, below = -2.5f/in.scale;
-            auto& blocks = in.model->floorBlocks;
-            if (blocks.empty() && h->vertexCount >= 256) work::FloorBlock::build(blocks,v,*h);
-            for (uint32_t i = 0; i < h->vertexCount; ++i) {
-                if (!blocks.empty() && i%work::FloorBlock::length==0 &&
-                    blocks[i/work::FloorBlock::length].outside(local,r,below,above)) {
-                    i += work::FloorBlock::length-1;
-                    continue;
-                }
-                const float vx = v[i].x * h->posScale[0] + h->posOffset[0] - local[0];
-                const float vy = v[i].y * h->posScale[1] + h->posOffset[1] - local[1];
-                const float vz = v[i].z * h->posScale[2] + h->posOffset[2] - local[2];
-                if (fabsf(vx) > r || fabsf(vy) > r || vz > above || vz < below) continue;   // the floor: at or just under the feet
-                const float w = 1.0f / (1.0f + sqrtf(vx * vx + vy * vy) + 0.5f * fabsf(vz));
-                const uint8_t* c = m->vertexColors + (size_t)i * 4;
-                for (int k = 0; k < 3; ++k) sum[k] += w * c[k] / 255.0;
-                wsum += w;
-            }
+            for (int k = 0; k < 3; ++k) local[k] /= in.scale;
+            const W3dModelHeader& h = *m->h;
+            if (local[0] < h.bmin[0] || local[0] > h.bmax[0] || local[1] < h.bmin[1] || local[1] > h.bmax[1] || local[2] < h.bmin[2]) continue;
+            if (m->floorRuns.empty()) m->floorRuns = charlight::buildRuns(m->blob, m->size);
+            float c[4], z;
+            if (!charlight::floorUnder(m->blob, m->floorRuns, m->roomLit ? m->vertexColors : nullptr, local, (p[2] - bestZ) / in.scale, c, &z)) continue;
+            bestZ = p[2] - (local[2] - z) * in.scale;
+            memcpy(rgba, c, sizeof c);
+            hit = true;
         }
     }
-    if (wsum <= 0) return false;
-    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
-    return true;
+    float ground;
+    bool hole = false;
+    if (hit && streamerGroundHeightEx(p[0], p[1], &ground, &hole) && !hole && ground <= p[2] && ground > bestZ + 0.05f) return false;   // on the ground over a cellar
+    return hit;
 }
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;

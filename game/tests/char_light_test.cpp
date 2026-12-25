@@ -1,60 +1,87 @@
-// Phase 5 core: which local lights reach a moving object, and the tint they give it (char_light.hpp).
+// The light a unit takes from the floor under it (char_light.hpp)
 #include <cstdio>
+#include <cstring>
 #include <vector>
+
 #include "char_light.hpp"
 
 static int bad = 0;
-#define CHECK(c, what) do { if (!(c)) { std::printf("FAIL %s\n", what); ++bad; } } while (0)
-static bool near(float a, float b, float e = 1e-4f) { return fabsf(a - b) <= e; }
+static void check(bool ok, const char* what) {
+    if (!ok) { ++bad; std::printf("FAIL %s\n", what); }
+}
+static bool near(float a, float b, float e = 0.01f) { return fabsf(a - b) <= e; }
+
+struct V { float x, y, z; uint8_t c[4]; };
+struct Mesh { std::vector<uint8_t> blob, colours; };
+// a mesh of loose triangles in units of 1/100 yd
+static Mesh mesh(const std::vector<V>& vs) {
+    Mesh m;
+    W3dModelHeader h{};
+    for (int k = 0; k < 3; ++k) h.posScale[k] = 0.01f;
+    h.vertexCount = h.indexCount = (uint32_t)vs.size();
+    h.submeshCount = 1;
+    h.offSubmeshes = sizeof h;
+    h.offVertices = h.offSubmeshes + sizeof(W3dSubmesh);
+    h.offIndices = h.offVertices + h.vertexCount * sizeof(W3dModelVertex);
+    m.blob.resize(h.offIndices + h.indexCount * 2);
+    W3dSubmesh s{};
+    s.indexCount = h.indexCount;
+    std::memcpy(m.blob.data(), &h, sizeof h);
+    std::memcpy(m.blob.data() + h.offSubmeshes, &s, sizeof s);
+    for (size_t i = 0; i < vs.size(); ++i) {
+        W3dModelVertex v{};
+        v.x = (int16_t)lroundf(vs[i].x * 100); v.y = (int16_t)lroundf(vs[i].y * 100); v.z = (int16_t)lroundf(vs[i].z * 100);
+        std::memcpy(m.blob.data() + h.offVertices + i * sizeof v, &v, sizeof v);
+        const uint16_t ix = (uint16_t)i;
+        std::memcpy(m.blob.data() + h.offIndices + i * 2, &ix, 2);
+        m.colours.insert(m.colours.end(), vs[i].c, vs[i].c + 4);
+    }
+    return m;
+}
+static void quad(std::vector<V>& v, float x0, float y0, float x1, float y1, float z, const uint8_t l[4], const uint8_t r[4]) {
+    V a{x0, y0, z, {}}, b{x1, y0, z, {}}, c{x1, y1, z, {}}, d{x0, y1, z, {}};
+    std::memcpy(a.c, l, 4); std::memcpy(d.c, l, 4); std::memcpy(b.c, r, 4); std::memcpy(c.c, r, 4);
+    for (const V& q : {a, b, c, a, c, d}) v.push_back(q);
+}
 
 int main() {
-    const float o[3] = {0, 0, 0};
-    CharLightConfig cfg;
-    CHECK(near(charLightFalloff(0, 2, 10), 1) && near(charLightFalloff(2, 2, 10), 1) && near(charLightFalloff(6, 2, 10), 0.5f) &&
-          near(charLightFalloff(10, 2, 10), 0) && near(charLightFalloff(50, 2, 10), 0), "falloff curve");
-    CHECK(near(charLightFalloff(1, 3, 3), 1) && near(charLightFalloff(4, 3, 3), 0) && near(charLightFalloff(1, 0, 0), 0), "degenerate ranges");
-    CharLightResult none = charLightEvaluate(o, nullptr, 0, cfg);
-    CHECK(none.used == 0 && near(none.strength, 0) && near(none.tint[0], 1), "no candidates: untouched");
+    const uint8_t room[4] = {100, 50, 20, 0}, lamp[4] = {200, 150, 120, 0}, door[4] = {100, 50, 20, 255}, cellar[4] = {10, 20, 30, 0};
+    std::vector<V> vs;
+    quad(vs, 0, 0, 10, 10, 0, room, lamp);       // a floor, brighter towards x = 10
+    quad(vs, 10, 0, 20, 10, 0, room, door);      // the strip to the door
+    quad(vs, 0, 0, 20, 10, -5, cellar, cellar);  // a cellar under both
+    quad(vs, 0, 0, 20, 10, 4, lamp, lamp);       // the ceiling
+    for (int i = 0; i < 40; ++i) quad(vs, 100 + i, 0, 101 + i, 1, 0, room, room);   // the rest of the hall
+    const Mesh m = mesh(vs);
+    const auto runs = charlight::buildRuns(m.blob.data(), (uint32_t)m.blob.size());
+    check(runs.size() == 3, "runs of 32 triangles");
+    float c[4], z;
+    const auto at = [&](float x, float y, float h, float below = 50) {
+        const float p[3] = {x, y, h};
+        return charlight::floorUnder(m.blob.data(), runs, m.colours.data(), p, below, c, &z);
+    };
+    check(at(5, 5, 0.5f) && near(z, 0) && near(c[0], 150 / 255.f) && near(c[1], 100 / 255.f) && near(c[3], 0), "colour between the vertices, not the ceiling's nor the cellar's");
+    check(at(2.5f, 7, 0.5f) && near(c[0], 125 / 255.f), "a quarter of the way");
+    check(at(15, 5, 0.5f) && near(c[3], 0.5f) && near(c[0], 100 / 255.f), "half out of the door");
+    check(at(5, 5, 3.0f) && near(z, 0), "in a jump: still the floor");
+    check(at(5, 5, -1.0f) && near(z, -5) && near(c[2], 30 / 255.f), "in the cellar");
+    check(at(5, 5, 0.0f) && near(z, 0), "feet on the floor");
+    check(!at(5, 5, -6), "under everything");
+    check(!at(50, 5, 0.5f), "beside the building");
+    check(!at(5, 5, 3.5f, 2), "too high above it");
+    check(at(120.5f, 0.5f, 1) && near(c[0], 100 / 255.f), "a later run");
+    const float p[3] = {5, 5, 0.5f};
+    check(charlight::floorUnder(m.blob.data(), runs, nullptr, p, 50, c, &z) && c[3] == 1.0f, "no colours: outdoors");
+    check(charlight::buildRuns(m.blob.data(), (uint32_t)m.blob.size() - 1).empty(), "a cut mesh is refused");
 
-    CharLightCandidate warm{{1, 0, 0}, {1.0f, 0.5f, 0.2f}, 1.0f, 2, 10};
-    CharLightResult r = charLightEvaluate(o, &warm, 1, cfg);
-    CHECK(r.used == 1 && near(r.strength, 1) && near(r.tint[0], 1) && near(r.tint[1], 0.5f) && near(r.tint[2], 0.2f), "a lamp beside the object tints it fully, brightest channel kept");
-    warm.pos[0] = 6;   // halfway through the falloff
-    r = charLightEvaluate(o, &warm, 1, cfg);
-    CHECK(near(r.strength, 0.5f) && near(r.tint[0], 1) && near(r.tint[1], 0.75f), "half strength halfway: tint is halfway to white");
-    warm.pos[0] = 12;
-    CHECK(charLightEvaluate(o, &warm, 1, cfg).used == 0, "outside its attenuation: ignored");
-    warm.pos[0] = 1; warm.attEnd = 200;
-    cfg.maxReach = 0.5f;
-    CHECK(charLightEvaluate(o, &warm, 1, cfg).used == 0, "past maxReach: ignored whatever its own range");
-    cfg.maxReach = 40;
-
-    std::vector<CharLightCandidate> many;
-    for (int i = 0; i < 7; ++i) many.push_back({{float(i + 1), 0, 0}, {1, 1, 1}, 1.0f, 0, 20});
-    cfg.maxLights = 3;
-    r = charLightEvaluate(o, many.data(), many.size(), cfg);
-    CHECK(r.used == 3, "only maxLights are used");
-    CharLightCandidate far{{15, 0, 0}, {0, 0, 1}, 1.0f, 0, 20}, close{{1, 0, 0}, {1, 0, 0}, 1.0f, 0, 20};
-    CharLightCandidate two[2] = {far, close};
-    cfg.maxLights = 1;
-    r = charLightEvaluate(o, two, 2, cfg);
-    CHECK(r.used == 1 && near(r.tint[1], 1.0f - r.strength) && r.tint[0] > r.tint[2], "the nearer light wins the single slot (red, not blue)");
-    CharLightCandidate rev[2] = {close, far};
-    CharLightResult r2 = charLightEvaluate(o, rev, 2, cfg);
-    CHECK(near(r.tint[0], r2.tint[0]) && near(r.tint[2], r2.tint[2]), "the order of the candidates does not matter");
-
-    cfg.maxLights = 4; cfg.strengthCap = 0.5f;
-    warm.pos[0] = 1; warm.attEnd = 10;
-    CHECK(near(charLightEvaluate(o, &warm, 1, cfg).strength, 0.5f), "strengthCap limits the tint");
-    CharLightCandidate dim = warm; dim.intensity = 0.25f; cfg.strengthCap = 1;
-    CHECK(near(charLightEvaluate(o, &dim, 1, cfg).strength, 0.25f), "intensity scales the influence");
-
-    float shown[3] = {1, 1, 1}; const float target[3] = {0.5f, 1, 0.9f};
-    charLightSmooth(shown, target, 0.1f);
-    CHECK(near(shown[0], 0.9f) && near(shown[1], 1) && near(shown[2], 0.9f), "smoothing moves by at most the step");
-    for (int i = 0; i < 10; ++i) charLightSmooth(shown, target, 0.1f);
-    CHECK(near(shown[0], 0.5f) && near(shown[2], 0.9f), "smoothing arrives and stops");
-
+    float shown[4] = {1, 1, 1, 1};
+    const float in[4] = {0.4f, 0.2f, 0.1f, 0}, outdoors[4] = {1, 1, 1, 1};
+    charlight::approach(shown, in, 0.25f);
+    check(near(shown[0], 0.4f) && near(shown[3], 0.75f), "in: the room's colour, the daylight fades");
+    for (int i = 0; i < 3; ++i) charlight::approach(shown, in, 0.25f);
+    check(near(shown[3], 0), "all the way in");
+    charlight::approach(shown, outdoors, 0.25f);
+    check(near(shown[0], 0.4f) && near(shown[3], 0.25f), "out: the room's colour stays while it fades");
     std::printf("CHAR LIGHT: %s\n", bad ? "FAIL" : "PASS");
-    return bad ? 1 : 0;
+    return bad != 0;
 }

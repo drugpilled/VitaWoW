@@ -16,6 +16,7 @@
 #include "skin_work.hpp"
 #include "draw_ranges.hpp"
 #include "world_work.hpp"
+#include "char_light.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
@@ -119,7 +120,7 @@ struct Model {
     const W3dUvAnimTable* uva = nullptr;   // 6.41: moving textures of its submeshes (M2 texture transforms), null: none
     const W3dSubLod* lods = nullptr; // stage 6.12: lighter versions of the submeshes (null: none in this pack)
     bool cutout = false;
-    std::vector<work::FloorBlock> floorBlocks;
+    std::vector<charlight::TriRun> floorRuns;   // the boxes of its triangles (char_light.hpp), made when a unit first stands in it
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock
@@ -658,12 +659,13 @@ struct DoodadLightView {
 };
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
-// Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
-bool streamerFloorColor(const float p[3], float rgb[3], bool covered);   // phase 5: baked colour of the interior floor under p
-unsigned renderCharLightFloorUnits();   // .dbg charlight: characters lit by the baked floor colour last frame
+// The floor's light on units (render.cpp). `.dbg charlight [on|off]`.
+// The baked light of the building floor under p (char_light.hpp): r, g, b and, in a, how much of the outdoor light it takes instead (all
+// of it out of doors). False: no building's floor is the first thing under p - the zone's light alone.
+bool streamerFloorLight(const float p[3], float rgba[4]);
 void renderSetCharLight(bool on);
 bool renderCharLightOn();
-void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);
+void renderCharLightStats(unsigned* units, unsigned* indoors, float* usPerFrame);
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max);   // nearest first (debug: a linear scan)
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.

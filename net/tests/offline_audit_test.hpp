@@ -4382,6 +4382,7 @@ static int parityAuditTestsD1(const WorldData& data) {
         }
     };
     auto enter = [&](uint32_t map) {
+        h.now += 61u * 60u * 1000u;   // T6: an hour between dungeon visits (five instances an hour)
         for (const auto& [at, t] : data.areaTeleports)
             if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
         p = w.player();
@@ -4440,6 +4441,16 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(a.yT[2] > t0 && a.yT[2] <= t0 + 10500, "Yauj's first Ravage is seeded 4-9 s out (%u ms)", a.yT[2] - t0);
             CHECK(a.vT[2] > t0 && a.vT[2] <= t0 + 9500, "Vem's first Knockdown is seeded 5-8 s out (%u ms)", a.vT[2] - t0);
         }
+        // D3: Skeram's first True Fulfillment / Blink use the Reset ranges (10-15 s / 15-20 s),
+        // not the repeats (20.5-25 s / 10-18 s) (boss_skeram Reset)
+        if (Entity* sk = goBoss(15263, 531)) {
+            const uint32_t t0 = h.now;
+            w.applyDamage(*p, *sk, 1, 0, 0, h.now);
+            safe(1000);
+            auto& a = w.inst_.aq;
+            CHECK(a.skTF > t0 + 9000 && a.skTF <= t0 + 16000, "Skeram's first True Fulfillment is seeded 10-15 s out (%u ms)", a.skTF - t0);
+            CHECK(a.skBlink > t0 + 14000 && a.skBlink <= t0 + 21500, "Skeram's first Blink is seeded 15-20 s out (%u ms)", a.skBlink - t0);
+        } else CHECK(false, "Skeram is there");
     } else CHECK(false, "into Ahn'Qiraj");
     // D3: Anub'Rekhan's Corpse Explosion bursts ONE dead Crypt Guard into 10 scarabs on its 20-80 s timer,
     // not 5 scarabs the moment a guard dies (boss_anubrekhan ExplodeOneDeadCryptGuard)
@@ -4456,6 +4467,73 @@ static int parityAuditTestsD1(const WorldData& data) {
             safe(1500);
             CHECK(count(16698) == 10, "the timer bursts the corpse into 10 Corpse Scarabs (%d)", count(16698));
         }
+        // D3: Gothik's Harvest Soul lands 1 s into his ground phase and repeats every 20 s
+        // (boss_gothik Reset m_uiHarvestSoulTimer = 1000, rearm 20000; was 15 s / 15 s)
+        if (Entity* g = goBoss(16060, 533)) {
+            auto& n = w.inst_.naxx;
+            n.gothOn = true; n.gothPhase = 0; n.gothWave = 18; n.goT[0] = h.now + 100;
+            safe(1000);
+            CHECK(n.gothPhase == 1 && n.goT[3] > h.now && n.goT[3] <= h.now + 1500,
+                  "Gothik down: first Harvest Soul ~1 s out (%u ms)", n.goT[3] - h.now);
+            n.goT[3] = h.now + 100;
+            safe(1500);
+            CHECK(n.goT[3] > h.now + 17000 && n.goT[3] <= h.now + 21000,
+                  "Harvest Soul repeats every 20 s (%u ms)", n.goT[3] - h.now);
+            n.gothOn = false;
+        } else CHECK(false, "Gothik is there");
+        // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
+        goTo(3522.56f, -5236.76f, 137.626f);
+        safe(23000);
+        if (Entity* sp = find(15989)) {
+            w.applyDamage(*p, *sp, 1, 0, 0, h.now);
+            safe(1000);
+            auto& n = w.inst_.naxx;
+            CHECK(n.sapOn && n.sT[5] > h.now, "Sapphiron engaged: berserk timer running");
+            n.sT[5] = h.now + 100;
+            safe(1500);
+            CHECK(n.sT[5] > h.now + 290000, "Sapphiron berserk rearms for 5 min, not never (%u ms)", n.sT[5] - h.now);
+        } else CHECK(false, "Sapphiron rises at his bones");
     } else CHECK(false, "into Naxxramas");
+    // D1: Herod's Trainees flee under 15 % health in a fight, once (mob_scarlet_trainee DoFlee)
+    if (enter(189)) {
+        kill(goBoss(3975, 189));
+        safe(1000);
+        CHECK(count(6575) == 20, "Herod dead: 20 Trainees come (%d)", count(6575));
+        if (Entity* tr = find(6575, true)) {
+            w.applyDamage(*p, *tr, 1, 0, 0, h.now);
+            safe(500);
+            tr->hp = (int32_t)(tr->maxHp / 10);
+            safe(1000);
+            CHECK(tr->victim == p->guid && tr->target == 0, "a Trainee under 15%% flees (victim kept, target dropped)");
+        } else CHECK(false, "a Trainee is there");
+    } else CHECK(false, "into Scarlet Monastery");
+    // D1: Ironaya wakes 27 s after the Keystone and comes for its user (go_keystone_chamber first victim)
+    if (enter(70)) {
+        bool used = false;
+        for (const GoSpawn& sp : data.goSpawns)
+            if (sp.entry == 124371 && sp.map == 70) {
+                goTo(sp.x + 2, sp.y, sp.z);
+                for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == 124371) { h.gs.useGameObject(g->guid, h.now); used = true; break; } }
+                break;
+            }
+        CHECK(used, "the Keystone is used");
+        safe(29000);
+        Entity* ir = find(7228);
+        CHECK(ir && ir->victim == p->guid, "Ironaya wakes and aggros the Keystone user");
+    } else CHECK(false, "into Uldaman");
+    // D2: the Disciple of Naralex does not regenerate while protected (DATA_DISCIPLE_REGEN 0),
+    // and does again afterwards (instance_wailing_caverns)
+    if (enter(43)) {
+        if (Entity* d = goBoss(3678, 43)) {
+            d->hp = (int32_t)(d->maxHp / 2);
+            const int32_t half = d->hp;
+            w.setInstData(9, 0, h.now);
+            safe(6000);
+            CHECK(d->hp == half, "Disciple protected: no regeneration (%d -> %d)", half, d->hp);
+            w.setInstData(9, 1, h.now);
+            safe(6000);
+            CHECK(d->hp > half, "Disciple afterwards: regeneration back (%d -> %d)", half, d->hp);
+        } else CHECK(false, "the Disciple is there");
+    } else CHECK(false, "into Wailing Caverns");
     return fails ? 1 : 0;
 }

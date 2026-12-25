@@ -3302,6 +3302,7 @@ void World::engineCastTick(Entity& e, uint32_t nowMs) {
 void World::engineTick(Entity& e, uint32_t nowMs) {
     tickSummonedObjects(nowMs);   // WoWVita step 4: the fishing bobber
     tickWorldTraps(nowMs);        // (the database's traps: Onyxia's eggs, the lava fissures, the campfires)
+    tickGameObjects(nowMs);       // T5: auto-close/cooldown reset, consumable despawn, chest restock/partial-loot expiry
     tickInvisibility(nowMs);      // (invisible creatures: the Dungeon Set 2 ghosts, seen with the Ghost Revealer)
     farsightTick(nowMs);          // the camera spells
     if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5

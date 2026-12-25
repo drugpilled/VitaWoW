@@ -1474,7 +1474,10 @@ void World::corpseEmptied(Entity& c, uint32_t nowMs) {
 // parity audit N11: every take revalidates like LootHandler - in reach, and a living target only while its
 // pockets are the loot (a pickpocket window left open on a corpse that died reads the body loot otherwise)
 bool World::lootTakeAllowed(const Entity& corpse) const {
-    if (corpse.objType != 3 || !player_) return true;   // (objects, bobbers and item holders keep their paths)
+    if (!player_) return true;
+    if (corpse.objType == 5)   // T5: object loot is taken in reach (the bobber/item holder has an owner or no spawn)
+        return corpse.owner || corpse.goSpawn < 0 || dist2d(player_->x, player_->y, corpse.x, corpse.y) <= 12.0f;
+    if (corpse.objType != 3) return true;   // (item holders keep their path)
     if (corpse.alive() && !corpse.pickpocketed) return false;
     return dist2d(player_->x, player_->y, corpse.x, corpse.y) <= 12.0f;   // (openLoot's reach)
 }

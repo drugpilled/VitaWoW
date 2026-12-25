@@ -279,9 +279,12 @@ private:
     void stopMirror(uint32_t type);
     struct Mirror { bool active = false; uint32_t ms = 60000, pulseMs = 0; };
     Mirror breath_, fatigue_;
-    uint32_t lavaPulseMs_ = 1500, envLastMs_ = 0, envRestCheckMs_ = 0, exploredSeen_ = 0;
+    int32_t lavaPulseMs_ = 0;   // T3: ms toward the next lava pulse (first at 1000, then every 2000)
+    uint32_t envLastMs_ = 0, envRestCheckMs_ = 0;
     bool falling_ = false;
     float fallStartZ_ = 0.0f;
+    uint32_t fallPrevFlags_ = 0;   // T3: HandleFall needs the previous packet's FALLINGFAR
+    uint64_t fallTransportGuid_ = 0;
     static constexpr uint16_t kExploredZones1 = 1111;   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)
     void sendPetSpells();
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);

@@ -429,24 +429,62 @@ uint8_t World::tradeCastFinalCheck(Entity& caster, const SpellInfo& s, Entity* t
 // ---------------------------------------------------------------- the effects
 void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go, uint32_t nowMs) {
     if (go && go->objType == 3) { skinningEffect(caster, go, nowMs); return; }   // N11: Herb Gathering / Mining on a corpse
-    (void)nowMs;
     if (!go || go->objType != 5 || !caster.self) return;
     const uint32_t lockType = (uint32_t)s.miscValue[k];
     bool has = false;
     const uint16_t req = lockSkillReq(*go, lockType, &has);
     if (!has) return;
     const GoTemplate* t = data_->gameObject(go->entry);
-    if (t && t->data[8] && !questInLog(t->data[8])) return;
-    questUseObject(go->entry);
-    if (player_) triggerLinkedTrap(*go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap)
-    if (!go->goRolled) rollGoLoot(*go);
+    if (!t) return;
+    auto questGate = [&](uint32_t questId) {
+        return !questId || questId == 0xFFFFFFFFu ||
+               (questInLog(questId) && !questComplete(questId) && !questFailed(questId));
+    };
+    // T5: OPEN_LOCK routes by type - only a chest opens loot. A picked goober casts its spell and
+    // flips state (it used to roll "loot" from its quest id); a picked door/button opens/toggles.
+    if (go->goType == 10) {   // goober
+        if (!questGate(t->data[1]) || go->goLootState == 1) return;
+        questUseObject(go->entry);
+        if (player_) triggerLinkedTrap(*go, *player_, nowMs);
+        go->goState = go->goHomeState ? 0 : 1;
+        go->goLootState = 1;
+        go->goFlags |= 0x01u;
+        const uint32_t resetMs = std::max(t->data[3] / 0x10000u, (int32_t)t->data[6] > 0 ? t->data[6] : 0u) * 1000u;
+        go->goCooldownMs = resetMs ? nowMs + resetMs : 0;
+        if (t->data[10] && data_->spellInfo(t->data[10]) && player_)
+            castSpell(*player_, t->data[10], player_->guid, nullptr, nowMs, true, 0);
+    } else if (go->goType == 0 || go->goType == 1) {   // door / button
+        const uint32_t autoCloseMs = (t->data[2] / 0x10000u) * 1000u;
+        if (autoCloseMs && go->goLootState == 1) return;
+        questUseObject(go->entry);
+        if (go->goType == 1 && player_) triggerLinkedTrap(*go, *player_, nowMs);
+        if (autoCloseMs) {
+            go->goState = go->goHomeState ? 0 : 1;
+            go->goLootState = 1;
+            go->goFlags |= 0x01u;
+            go->goCooldownMs = nowMs + autoCloseMs;
+        } else go->goState = go->goState ? 0 : 1;
+    } else if (go->goType == 3) {   // chest
+        if (!questGate(t->data[8]) || go->goLootState == 2) return;
+        const bool firstOpen = go->goLootState == 0;
+        questUseObject(go->entry);
+        if (firstOpen && player_) triggerLinkedTrap(*go, *player_, nowMs);
+        if (!go->goRolled) rollGoLoot(*go);
+        else topUpGoQuestLoot(*go);
+        go->goState = 0;
+        go->goLootState = 1;
+        go->goFlags |= 0x01u;
+        go->goCooldownMs = 0;
+        emit(SimEvent::Message, caster.guid, go->guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
+    } else if (go->goType != 5) {
+        questUseObject(go->entry);
+    }
     // one skill-up per node until it respawns (vMaNGOS AddToSkillupList)
     const uint16_t skill = skillOfLockType(lockType);
     if (skill && !go->gatherSkillup) {
         go->gatherSkillup = true;
         gatherSkillGain(skill, req);
     }
-    emit(SimEvent::Message, caster.guid, go->guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
 }
 
 void World::markSkinnable(Entity& corpse) {
@@ -815,8 +853,9 @@ void World::triggerLinkedTrap(const Entity& go, Entity& user, uint32_t nowMs) {
         const float d = std::hypot(g.x - go.x, g.y - go.y);
         if (d <= best) { best = d; trap = &g; }
     }
-    if (!trap) return;
+    if (!trap || nowMs < trap->trapArmMs) return;   // T5: a linked trap honours its cooldown (data5)
     if (s) castSpell(*trap, s->id, user.guid, nullptr, nowMs, true, 0);
+    if (tt->data[5]) trap->trapArmMs = nowMs + tt->data[5] * 1000u;
     if (tt->data[4] && ++trap->goUses >= tt->data[4]) {
         if (trap->goSpawn >= 0) objectGone(*trap, nowMs);
         else trap->goUses = 0;
@@ -847,9 +886,14 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
     // a fishing hole (a school of fish, type 25) within 20 yards: its loot, once the catch is made (vMaNGOS
     // LookupFishingHoleAround; SkillFail.Possible.FishingPool = 1, so a school does not save a failed catch)
     Entity* hole = nullptr;
-    if (success)
-        for (Entity& g : goPool_)
-            if (g.used && g.goType == 25 && std::hypot(g.x - b.x, g.y - b.y) <= 20.5f) { hole = &g; break; }
+    if (success) {   // T5: the nearest school, not the first in the pool
+        float best = 20.5f;
+        for (Entity& g : goPool_) {
+            if (!g.used || g.goType != 25) continue;
+            const float d = std::hypot(g.x - b.x, g.y - b.y);
+            if (d <= best) { best = d; hole = &g; }
+        }
+    }
     if (success) {   // UpdateFishingSkill (only a catch teaches)
         auto it = skills_.find(kFishing);
         if (it != skills_.end() && it->second.value < it->second.max) {
@@ -879,6 +923,15 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
             const uint32_t lo = std::max<uint32_t>(1, ht->data[2]), hi = std::max(lo, ht->data[3]);
             hole->goUses = (uint8_t)std::min(255, hole->goUses + 1);
             holeSpent = hole->goUses >= lo + rng_.below(hi - lo + 1);
+        }
+    }
+    std::vector<LootItem> withQuest;
+    if (lt && hole) {   // T5: a school's quest loot can be caught while the quest wants it
+        if (const GoTemplate* ht = data_->gameObject(hole->entry)) {
+            auto qt = data_->goQuestLoot.find(ht->data[1]);
+            if (qt != data_->goQuestLoot.end())
+                for (const LootItem& li : qt->second)
+                    if (questWantsItem(li.item)) { withQuest = *lt; withQuest.push_back(li); lt = &withQuest; }
         }
     }
     if (lt) {

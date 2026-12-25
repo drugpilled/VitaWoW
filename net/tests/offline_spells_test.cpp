@@ -4639,7 +4639,7 @@ sweep4:
             const float x = p->x, y = p->y, z = p->z;
             h.gs.mover.reset(x, y, z + 40.0f, 0, h.now); h.run(100);
             h.gs.mover.fall(h.now); h.run(300);
-            h.gs.mover.descend(h.now); h.run(300);
+            h.gs.mover.descend(h.now); h.run(1300);   // T3: HandleFall needs fallTime >= 1229 ms
             h.gs.mover.land(z, h.now); h.run(300);
             CHECK(p->hp < (int32_t)p->maxHp && p->alive(), "a 40 yard fall hurts (%d / %u)", p->hp, p->maxHp);
             p->hp = (int32_t)p->maxHp;

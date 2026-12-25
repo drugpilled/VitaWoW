@@ -228,6 +228,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     ConvStats st;
     struct Done { uint32_t id; std::string dir, file; size_t tiles; uint64_t bytes; };
     std::vector<Done> done;
+    std::vector<std::pair<uint32_t, std::string>> failedMaps;   // expected but not shipped: a problem, never silent
     DbcTable maps;
     if (!maps.load(data, "Map.dbc") || maps.fields < 2) {
         std::fputs("--all: Map.dbc not found\n", stderr);
@@ -274,11 +275,19 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (isDungeonMap(data, dir)) {
             std::printf("== map %u (%s): an instance (one building)\n", id, dir.c_str());
             std::printf("@progress %zu %zu\n", ++planDone, planTotal); std::fflush(stdout);
-            if (!convertDungeon(m, data, mp, st)) continue;
+            if (!convertDungeon(m, data, mp, st)) {
+                std::printf("  map %u (%s): FAILED to convert, not shipped\n", id, dir.c_str());
+                failedMaps.push_back({id, dir}); ++problems; continue;
+            }
         } else {
             std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
             if (tiles.empty()) {
-                std::printf("  map %u (%s): no tiles in this client, skipped\n", id, dir.c_str());
+                // 35 (the Vault) and 44 (unused Monastery) are known-empty in 1.12: a warning, not a failure.
+                // Any other expected map with no tiles means missing client files: fail loudly.
+                const bool knownEmpty = id == 35 || id == 44;
+                std::printf("  map %u (%s): no tiles in this client, %s\n", id, dir.c_str(),
+                            knownEmpty ? "skipped (known empty)" : "FAILED, not shipped");
+                if (!knownEmpty) { failedMaps.push_back({id, dir}); ++problems; }
                 continue;
             }
             std::printf("== map %u (%s): %zu tiles\n", id, dir.c_str(), tiles.size());
@@ -303,12 +312,13 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         emitLocalLights(mp, st);   // lighting phase 4 (was missing from --all: packs had no LLIT)
         trace("map %u (%s): writing", id, dir.c_str());
         if (st.tiles == tilesBefore) {
-            std::printf("  map %u (%s): nothing converted\n", id, dir.c_str());
+            std::printf("  map %u (%s): nothing converted, FAILED, not shipped\n", id, dir.c_str());
+            failedMaps.push_back({id, dir}); ++problems;
             continue;
         }
         if (!mp.write(file)) {
             std::fprintf(stderr, "cannot write %s\n", file.c_str());
-            ++problems;
+            failedMaps.push_back({id, dir}); ++problems;
             continue;
         }
         FILE* f = std::fopen(file.c_str(), "rb");
@@ -348,7 +358,9 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     for (const Done& d : done) mapBytes += d.bytes;
     progressDone("all: %zu maps, pool %.1f MB in %d part(s), maps %.1f MB, in %d min %02d s", done.size(), pool.storedBytes() / 1048576.0,
                  parts, mapBytes / 1048576.0, (int)secs / 60, (int)secs % 60);
-    std::printf("all: build %08x, %zu maps:\n", buildId, done.size());
+    std::printf("all: build %08x, %zu of %zu expected maps shipped\n", buildId, done.size(), list.size());
+    for (const auto& [fid, fdir] : failedMaps)
+        std::printf("  MISSING map %u (%s): not shipped, the game will refuse that door\n", fid, fdir.c_str());
     {   // 5.35h: where the time went (texture encoding runs on a pool of threads: its CPU seconds overlap the rest)
         const TexTiming& tt = textureTiming();
         std::printf("  timing: %.0f s total; game textures %zu: read+decode %.0f s, encode %.0f s of CPU (on %u threads); creature models %.0f s\n",

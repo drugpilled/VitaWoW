@@ -357,19 +357,29 @@ void addBotCreate(UpdateBuilder& u, Entity& b, const CharacterProfile& pr, uint3
 
 
 // An elevator or tram (GAMEOBJECT_TYPE_TRANSPORT, e.g. the Deeprun Tram): vMaNGOS's ElevatorTransport sends its stationary
-// position and the progress along its TransportAnimation key points; the client moves it from there. 0xFFFFFFFF: not one.
+// position and the progress along its TransportAnimation key points (UPDATEFLAG_TRANSPORT, set for every type 11 object
+// whether or not its animation rows are known); the client moves it from there. 0xFFFFFFFF: not one.
 uint32_t elevatorProgress(const WorldData* d, const Entity& e) {
-    if (!d || e.goType != 11) return 0xFFFFFFFFu;
-    const w3n::ElevatorAnim* a = d->pathNodes.elevator(e.entry);
-    if (!a || !a->valid()) return 0xFFFFFFFFu;
-    // Match the millisecond client extrapolation when carriages enter visibility at different times.
+    if (e.goType != 11) return 0xFFFFFFFFu;
+    const w3n::ElevatorAnim* a = d ? d->pathNodes.elevator(e.entry) : nullptr;
+    if (!a || !a->valid()) return 0;   // no TransportAnimation rows (no transports.txt): progress 0, as a fresh ElevatorTransport
+    // vMaNGOS's progress is time since the object was created, modulo the animation's total time. Ours is the wall
+    // clock modulo the same total: the phase is arbitrary either way, but the wall clock keeps every carriage (and a
+    // carriage re-created when it re-enters range) on one phase, matching the client's millisecond extrapolation.
     const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count();
     return (uint32_t)((uint64_t)now % a->total());
 }
+// GAMEOBJECT_LEVEL of a type 11 object is its template's pause (data0), as GameObject::Create sets it.
+uint32_t transportPause(const WorldData* d, const Entity& e) {
+    if (!d || e.goType != 11) return 0;
+    const GoTemplate* t = d->gameObject(e.entry);
+    return t ? t->data[0] : 0;
+}
 
 // WoWVita: a world object's create block (1.12: no LIVING block, its position, its fields)
-void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t dyn, uint32_t elevProgress = 0xFFFFFFFFu) {
+void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t dyn, uint32_t elevProgress = 0xFFFFFFFFu,
+                 uint32_t goLevel = 0) {
     Writer b;
     b.u8(kUpdateCreate2);
     b.packedGuid(e.guid);
@@ -414,6 +424,8 @@ void addGoCreate(UpdateBuilder& u, const Entity& e, const GoSpawn* sp, uint32_t 
     f.set(UF::GAMEOBJECT_DYN_FLAGS, dyn);
     f.set(20, e.faction);                      // GAMEOBJECT_FACTION
     f.set(UF::GAMEOBJECT_TYPE_ID, e.goType);
+    if (e.goType == 11) f.set(UF::GAMEOBJECT_LEVEL, goLevel);   // a transport's pause (GameObject::Create)
+    f.set(UF::GAMEOBJECT_ANIMPROGRESS, 100);   // GO_ANIMPROGRESS_DEFAULT, as every GameObject::Create sends
     writeFields(b, f);
     u.raw(b.b);
 }
@@ -2098,7 +2110,7 @@ void OfflineSession::sendObjectsAround() {
         if (!e || e->hidden) continue;
         const uint32_t dyn = world_.goDynFlags(*e);
         goDyn_[e->guid] = dyn | ((uint32_t)e->goState << 8) | (e->goFlags << 16);
-        addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e));
+        addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e), transportPause(data_, *e));
         if (++n % 48 == 0) { sendUpdateObject(u.finish()); u = UpdateBuilder(); }
     }
     if (n % 48) sendUpdateObject(u.finish());
@@ -2115,7 +2127,7 @@ void OfflineSession::refreshObjectFlags() {
             if (e->hidden) { Writer w; w.u64(e->guid); send(0x0AA, w.b); goDyn_.erase(e->guid); continue; }   // SMSG_DESTROY_OBJECT
             const uint32_t dyn = world_.goDynFlags(*e);
             goDyn_[e->guid] = dyn | ((uint32_t)e->goState << 8) | (e->goFlags << 16);
-            addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e));
+            addGoCreate(u, *e, data_ && e->goSpawn >= 0 ? &data_->goSpawns[(size_t)e->goSpawn] : nullptr, dyn, elevatorProgress(data_, *e), transportPause(data_, *e));
             ++n;
             continue;
         }
@@ -4256,9 +4268,9 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         std::fabs(m.tx) <= 250.0f && std::fabs(m.ty) <= 250.0f && std::fabs(m.tz) <= 100.0f) {
         if (!shipsBuilt_) buildShips();
         for (const Ship& sh : ships_) if (sh.guid == m.transportGuid) rideValid = true;
-        if (!rideValid && mapId_ == 369) {   // a tram carriage
+        if (!rideValid) {   // a tram carriage or any elevator/lift (GAMEOBJECT_TYPE_TRANSPORT, GO_FLAG_TRANSPORT)
             const Entity* go = world_.gameObject(m.transportGuid);
-            rideValid = go && go->goType == 11;
+            rideValid = go && go->goType == 11 && (go->goFlags & 0x08u);
         }
     }
     const bool riding = rideValid;
@@ -4269,8 +4281,11 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         onShip_ = m.transportGuid;
         shipOffset_[0] = m.tx; shipOffset_[1] = m.ty; shipOffset_[2] = m.tz; shipOffset_[3] = m.to;
     } else if (onShip_) {
-        onShip_ = 0;   // off the ship: the companions (who cannot ride yet) catch up
-        for (int i = 0; i < kMaxGroup; ++i)
+        // off the ship/tram: the companions (who cannot ride yet) catch up; stepping off a lift is ordinary ground
+        bool catchUp = mapId_ == 369;
+        if (!catchUp) for (const Ship& sh : ships_) if (sh.guid == onShip_) catchUp = true;
+        onShip_ = 0;
+        for (int i = 0; catchUp && i < kMaxGroup; ++i)
             if (Entity* b = world_.bot(i)) {
                 const float d = std::hypot(b->x - m.x, b->y - m.y);
                 if (d > 30.0f) world_.setPosition(*b, m.x + std::cos((float)i * 1.57f) * 2.0f, m.y + std::sin((float)i * 1.57f) * 2.0f, m.z, o);
@@ -4952,7 +4967,12 @@ void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs)
     if (op == CMSG_REPOP_REQUEST) {   // vMaNGOS Player::BuildPlayerRepop + RepopAtGraveyard
         if (!p->dead) { errorLine("You are not dead.", nowMs); return; }
         if (ghost_) return;
-        if (onShip_) {   // release from a transport: alive at the nearest graveyard, no corpse at sea
+        bool transportRelease = mapId_ == 369 && onShip_;   // the tram: no corpse on the track either
+        if (onShip_ && !transportRelease) {
+            if (!shipsBuilt_) buildShips();
+            for (const Ship& sh : ships_) if (sh.guid == onShip_) transportRelease = true;
+        }
+        if (transportRelease) {   // release from a ship/tram: alive at the nearest graveyard, no corpse at sea
             onShip_ = 0;
             const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId);
             resurrect(100, false, nowMs);
@@ -6382,7 +6402,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (a->objType == 5) {   // WoWVita: a world object
                     const uint32_t dyn = world_.goDynFlags(*a);
                     goDyn_[a->guid] = dyn | ((uint32_t)a->goState << 8) | (a->goFlags << 16);
-                    addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a));
+                    addGoCreate(u, *a, data_ && a->goSpawn >= 0 ? &data_->goSpawns[(size_t)a->goSpawn] : nullptr, dyn, elevatorProgress(data_, *a), transportPause(data_, *a));
                 } else {
                     addCreatureCreate(u, *a);
                 }

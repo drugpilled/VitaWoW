@@ -8,8 +8,9 @@
 //     at the end: unmounted, UNIT_FLAG_TAXI_FLIGHT off)
 //   - Spell::EffectTeleportUnits: TARGET_TABLE_X_Y_Z_COORDINATES (17, spell_target_position) and
 //     TARGET_INNKEEPER_COORDINATES (9, the bind point: the hearthstone, Astral Recall)
-// taxi.txt (TaxiPath.dbc: from, to, cost) has no path ids: the TaxiPathNode path of a leg is the one whose first and last
-// points are at the two nodes (transports.txt has every TaxiPathNode row).
+// taxi.txt carries each TaxiPath.dbc row's id ("P from to cost pathId"), so a leg's TaxiPathNode path is known
+// exactly; an older taxi.txt without the id falls back to the path whose first and last points are at the two
+// nodes (transports.txt has every TaxiPathNode row).
 #include <algorithm>
 #include <cmath>
 
@@ -47,6 +48,14 @@ uint32_t WorldData::taxiPathId(uint32_t from, uint32_t to) const {
     const uint64_t key = ((uint64_t)from << 32) | to;
     auto c = taxiPathCache_.find(key);
     if (c != taxiPathCache_.end()) return c->second;
+    // the exact TaxiPath id from taxi.txt, when it has one and transports.txt carries that path's points
+    if (const uint32_t id = taxiPaths.directPathId(from, to)) {
+        const std::vector<TaxiPathNode>* nodes = pathNodes.nodes(id);
+        if (nodes && nodes->size() >= 2) {
+            taxiPathCache_[key] = id;
+            return id;
+        }
+    }
     uint32_t best = 0;
     auto a = taxiNodes.find(from), b = taxiNodes.find(to);
     const TaxiNode* ta = taxiPaths.node(from);

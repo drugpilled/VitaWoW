@@ -806,8 +806,8 @@ struct WorldData {
     bool hasCreatureAI = false;
     const CreatureAIInfo* creatureAIInfo(uint32_t entry) const { auto it = creatureAI.find(entry); return it == creatureAI.end() ? nullptr : &it->second; }
     const FactionTpl* factionTpl(uint32_t id) const { auto it = factionTemplates.find(id); return it == factionTemplates.end() ? nullptr : &it->second; }
-    w3n::TaxiTable taxiPaths;                                // P from to cost
-    // the TaxiPathNode path of from -> to (taxi.txt has no path ids: the path whose ends are at the two nodes), 0 = none
+    w3n::TaxiTable taxiPaths;                                // P from to cost [pathId]
+    // the TaxiPathNode path of from -> to (taxi.txt's path id; an older file: the path whose ends are at the two nodes), 0 = none
     uint32_t taxiPathId(uint32_t from, uint32_t to) const;
     mutable std::unordered_map<uint64_t, uint32_t> taxiPathCache_;
     mutable w3n::TransportTable pathNodes;                   // T path node map x y z flags delay

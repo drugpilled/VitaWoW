@@ -381,6 +381,7 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     e.goType = (uint8_t)t->type;
     e.goState = e.goHomeState = 1;
     e.goFlags = t->flags;
+    if (t->type == 11) e.goFlags |= 0x08u | 0x20u;   // GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN (GameObject::Create)
     e.goSpawn = -1;
     e.dead = true;
     e.despawnMs = nowMs + (lifeMs ? lifeMs : 300000u);

@@ -1412,10 +1412,18 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         // (batch A: the target must be in sight - SPELL_ATTR_EX2_IGNORE_LINE_OF_SIGHT spells excepted)
         if (targetGuid && targetGuid != caster.guid && !(s.attrEx2 & 0x4))
             if (const Entity* lt = entity(targetGuid)) if (lt->objType != 5 && !lineOfSight(caster, *lt)) return 42;   // LINE_OF_SIGHT
-        if (s.category) {
-            auto cc = st.categoryEnd.find(s.category);
+        // IsSpellReady(spell, item): an item cast's category is the item spell's category outright (0 = no category
+        // check), not the spell's - startSpellCooldown records it under that category (or the spell's when the item
+        // has none, AddCooldown's asymmetry, so a category-0 item is not gated by its spell's category cooldown)
+        uint32_t effCategory = s.category;
+        if (castItem && caster.self)
+            if (const ItemStats* is = data_->itemStat(castItem))
+                for (const ItemSpell& isp : is->spells)
+                    if (isp.spell == s.id) { effCategory = isp.category; break; }
+        if (effCategory) {
+            auto cc = st.categoryEnd.find(effCategory);
             if (cc != st.categoryEnd.end() && caster.self && !castItem && s.categoryRecoveryTime && cc->second != 0xFFFFFFFFu && cc->second > nowMs && cc->second - nowMs > s.categoryRecoveryTime + 1000u) {
-                char b[160]; snprintf(b, sizeof b, "cooldown clamp: category %u of spell %u had %u ms left, the spell's own is %u", s.category, spellId, cc->second - nowMs, (unsigned)s.categoryRecoveryTime);
+                char b[160]; snprintf(b, sizeof b, "cooldown clamp: category %u of spell %u had %u ms left, the spell's own is %u", effCategory, spellId, cc->second - nowMs, (unsigned)s.categoryRecoveryTime);
                 diag.push_back(b);
                 cc->second = nowMs + s.categoryRecoveryTime;
             }
@@ -1435,10 +1443,21 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (s.casterAuraState == 7 && nowMs >= st.reactiveEnd[2]) return 18;
         if (const uint8_t why = scriptCheckCast(caster, s, targetGuid ? entity(targetGuid) : nullptr)) return why;   // (parity pass)
         if (!spellFocusNear(caster, s)) return 94;   // REQUIRES_SPELL_FOCUS (before the reagents, as in Spell::CheckItems)
-        // reagents
+        // reagents (CheckItems: an expendable cast item on its last charge does not count toward a reagent
+        // count above 1 - it is used up on top of the reagents, so one extra unit must be there)
         if (caster.self && !freeReagents(caster, s))
-            for (int r = 0; r < 8; ++r)
-                if (s.reagent[r] && s.reagentCount[r] && countPlayerItem(s.reagent[r]) < s.reagentCount[r]) return 92;
+            for (int r = 0; r < 8; ++r) {
+                if (!s.reagent[r] || !s.reagentCount[r]) continue;
+                uint32_t need = s.reagentCount[r];
+                if (castItem && s.reagent[r] == castItem && need > 1 && itemTemplateCharges(castItem) < 0) {
+                    const CharacterProfile& pr = profiles_[0];
+                    int32_t left = -itemTemplateCharges(castItem);
+                    for (int i = 0; i < pr.bagCount; ++i)
+                        if (pr.bag[i].entry == castItem) { left = itemChargesLeft(castItem, pr.bag[i].spellCharges); break; }
+                    if (left <= 1) ++need;
+                }
+                if (countPlayerItem(s.reagent[r]) < need) return 92;
+            }
         // power (Spell::CheckPower: a cast-item spell is free)
         uint32_t cost = castItem ? 0 : s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
@@ -1769,7 +1788,23 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         }
         if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
-                if (s.reagent[r] && s.reagentCount[r]) removePlayerItems(s.reagent[r], s.reagentCount[r]);
+                if (s.reagent[r] && s.reagentCount[r]) {
+                    // TakeReagents with the cast item as its own reagent: the reagent removal normally takes
+                    // the full count (the cast item is cleared, so TakeCastItem does not also spend it) - except
+                    // an expendable item on its last charge with a count of 1, where the charge spend below is
+                    // that one unit and the reagent removal must not take a second. (Count above 1 there takes
+                    // count + 1 in all: CheckItems requires the extra, the spend is the +1.)
+                    uint32_t need = s.reagentCount[r];
+                    if (castItem && s.reagent[r] == castItem && itemToConsume_ == castItem && need == 1 &&
+                        itemTemplateCharges(castItem) < 0) {
+                        const CharacterProfile& pr = profiles_[0];
+                        const int16_t stored = itemChargeAt_ >= 100 ? pr.equipCharges[(size_t)std::min(18, itemChargeAt_ - 100)]
+                                               : itemChargeAt_ >= 0 && itemChargeAt_ < pr.bagCount ? pr.bag[itemChargeAt_].spellCharges
+                                                                                                    : (int16_t)INT16_MIN;
+                        if (itemChargesLeft(castItem, stored) <= 1) need = 0;
+                    }
+                    if (need) removePlayerItems(s.reagent[r], need);
+                }
         if (caster.self && (s.attributes & ATTR_RANGED) && !ammoExempt(s.id) && !isAutoRepeat(s)) {
             const ItemTemplate* weapon = data_->item(playerProfile().equipment[17]);
             if (weapon && weapon->inventoryType == 25 && weapon->maxStack > 1 &&

@@ -377,9 +377,28 @@ bool World::questFailed(uint32_t id) const {
     return false;
 }
 
-// a spell of the player's landed on a creature / object: the quests that want that spell cast on it
-void World::questSpellCast(uint32_t spell, const Entity& target) {
-    if (!data_ || !spell) return;
+// a spell landed on a creature / object: the quests that want that spell cast on it.
+// remainders 12 (Q2): Player::RewardPlayerAndGroupAtCast - the credit goes to the caster's
+// owner player (GetCharmerOrOwnerPlayerOrPlayerItself: a pet/totem cast is its owner's), and
+// a companion's cast credits the player as a group member's cast. With companions out the
+// player must be at group-reward distance from the target (74 yd, corpse position while
+// dead-but-not-released, never as a ghost at the graveyard), as with kill credit; solo there
+// is no distance check upstream. Upstream also requires QUEST_FLAGS_SHARABLE for a group
+// member's cast to credit the others - QuestFlags is not in the pack (Q1/Q4 remainder, held
+// converter bundle), so a companion's cast credits like kill credit already does.
+void World::questSpellCast(const Entity& caster, uint32_t spell, const Entity& target) {
+    if (!data_ || !spell || !player_) return;
+    const Entity& side = sideOf(caster);
+    if (!side.self && !side.bot) return;   // a wild creature's / script object's cast credits nobody
+    if (botCount() > 0) {
+        float px = player_->x, py = player_->y;
+        if (!player_->alive()) {
+            if (playerCorpseSet && std::hypot(player_->x - playerCorpse[0], player_->y - playerCorpse[1]) <= 40.0f) {
+                px = playerCorpse[0]; py = playerCorpse[1];
+            } else return;   // a ghost at the graveyard
+        }
+        if (std::hypot(px - target.x, py - target.y) > 74.0f) return;
+    }
     const uint32_t key = target.objType == 5 ? (0x80000000u | target.entry) : target.entry;
     for (QuestLogEntry& e : questLog_) {
         const QuestHooks* h = data_->hooksOf(e.id);

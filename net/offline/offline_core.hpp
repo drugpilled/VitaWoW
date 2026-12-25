@@ -2348,7 +2348,7 @@ public:
     void questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs);    // quest_end_scripts
     void failQuest(uint32_t id);
     bool questFailed(uint32_t id) const;
-    void questSpellCast(uint32_t spell, const Entity& target);
+    void questSpellCast(const Entity& caster, uint32_t spell, const Entity& target);
     bool spellCastObjective(uint32_t quest, int k) const;
     bool questCastSpell(uint32_t spell) const {   // some quest wants this spell cast on a creature / object
         if (!data_) return false;
@@ -2795,6 +2795,8 @@ public:
     bool factionFriendly(uint32_t a, uint32_t b) const;
     bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
     bool isFriendOf(const Entity& caster, const Entity& o) const;
+    bool isNotHostileTo(const Entity& src, const Entity& o) const;     // remainders 12 (N8): !Unit::IsHostileTo
+    bool friendlySearchCandidate(const Entity& src, const Entity& o) const;   // IsFriendlyTo, player/companions included
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }

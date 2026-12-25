@@ -1829,6 +1829,7 @@ public:
     void tickDarrowshire(uint32_t nowMs);
     void darrowDespawnAll(uint32_t nowMs);
     void josephHello(Entity& j, uint32_t nowMs);
+    void repairBotHello(Entity& bot, uint32_t nowMs);   // Field Repair Bot 74A teaches a 300-engineer (offline_quest_events.cpp)
     void tickJoseph(uint32_t nowMs);
     const char* worldGossipText(const Entity& e) const;
     bool worldGossipSelect(Entity& e, uint32_t nowMs);

@@ -77,6 +77,49 @@ class ExporterTables(unittest.TestCase):
         self.assertIn(19579, want)    # every other row's aura too, not just Soul Link
         self.assertNotIn(0, want)
 
+    def test_engine_summoned_objects_scan(self):
+        # what a hand-ported script summons by number or GO_ constant (the Ghost Magnet's aura
+        # 177749: no spawn and no spell summons it, so it was absent from the shipped pack)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "a.cpp"), "w") as f:
+                f.write("constexpr uint32_t GO_LATER = 177749, GO_OTHER = 123456;\n"
+                        "void f() { summonObject(180619, 0,0,0,0,0,0); summonObject(GO_LATER, 0,0,0,0,0,0); }\n"
+                        "// summonObject(999999, 0,0,0,0,0,0);   (a comment summons nothing)\n"
+                        "void g() { summonObjectEffect(c, s, k, d, t); summonObject(entry, 0,0,0,0,0,0); }\n")
+            self.assertEqual(ews.engine_summoned_objects(d), {177749, 180619})
+        # and the real engine tree names the Ghost Magnet aura
+        self.assertIn(177749, ews.engine_summoned_objects())
+
+    def test_curing_the_sick_and_ghost_magnet_aura_export(self):
+        # Curing the Sick's objective is the cured entry, which is never spawned: without the
+        # cured templates riding along the quest was dropped ("kill target not on this map")
+        # and the cure credited nothing. The Ghost Magnet aura GO likewise had no spawn/spell.
+        def crea(entry, name):
+            return {"entry": entry, "name": name, "display_id1": 100, "level_min": 5, "level_max": 5,
+                    "faction": 35, "health_min": 100, "armor": 0, "dmg_min": 1, "dmg_max": 2,
+                    "base_attack_time": 2000, "npc_flags": 2, "type": 7, "rank": 0, "scale": 1, "speed_run": 1.14}
+        tables = {
+            "creature_template": [crea(1000, "Giver"), crea(12298, "Sickly Deer"), crea(12299, "Cured Deer"),
+                                  crea(12297, "Cured Gazelle")],
+            "creature": [{"id": 1000, "map": 1, "position_x": 0, "position_y": 0, "position_z": 0,
+                          "orientation": 0, "guid": 1, "spawntimesecs": 300},
+                         {"id": 12298, "map": 1, "position_x": 10, "position_y": 0, "position_z": 0,
+                          "orientation": 0, "guid": 2, "spawntimesecs": 300}],
+            "quest_template": [{"entry": 6124, "Title": "Curing the Sick", "QuestLevel": 12, "MinLevel": 10,
+                                "ReqCreatureOrGOId1": 12299, "ReqCreatureOrGOCount1": 10}],
+            "creature_questrelation": [{"id": 1000, "quest": 6124}],
+            "creature_involvedrelation": [{"id": 1000, "quest": 6124}],
+            "gameobject_template": [{"entry": 177749, "type": 5, "displayId": 123,
+                                     "name": "Ghost Magnet Aura", "faction": 0, "flags": 0, "size": 1}],
+        }
+        report = {"warn": []}
+        sec = ews.build(tables, {}, 1, report)
+        self.assertEqual(report["counts"]["quests"], 1)        # 6124 kept, not dropped for its cured objective
+        self.assertEqual(report["counts"]["creatures"], 4)     # giver + sickly + both cured templates
+        self.assertEqual(report["counts"]["objects"], 1)       # the Ghost Magnet aura template rides along
+        self.assertIn(b"Cured Deer", sec["CREA"])
+        self.assertIn(b"Ghost Magnet Aura", sec["GOBJ"])
+
     def test_shipped_maps_halls_ride_along_battlegrounds_never(self):
         report = {"warn": []}
         self.assertEqual(ews.shipped_maps({0, 1}, report), {0, 1, 369, 449, 450})

@@ -4217,6 +4217,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         saveSoon_ = true;
     }
     sendInitialReputations();   // WoWVita step 7
+    sendForcedReactions();      // (logging in wearing the Corrupted Ashbringer)
     mailArrivals(true);
     sendChat(0x0A, 0, "Offline world: " + (data_ ? data_->name : std::string("unnamed")) +
                             (world_.botCount() ? ". Companions: Social > Allies, or .z commands (.z help)."
@@ -6881,6 +6882,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
                 if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid
                 if (e.flags == 0xF0) { sendReputationChanges(); break; }   // WoWVita step 7
+                if (e.flags == 0xEF) { sendForcedReactions(); break; }   // Corrupted Ashbringer on/off
                 if (e.flags == 0xFE && a && a->self) {   // a Charge: the client runs there (SMSG_MONSTER_MOVE, running, facing the target)
                     const float* f = world_.chargeFrom();
                     Writer w;
@@ -8139,6 +8141,17 @@ void OfflineSession::sendReputationChanges() {
     send(0x124, w.b);
     world_.repChanged.clear();
     saveSoon_ = true;
+}
+
+// SMSG_SET_FORCED_REACTIONS (u32 count, {u32 faction, u32 rank}; the list replaces the client's whole one):
+// the Corrupted Ashbringer forces the Scarlet Crusade (56) to rank 7 while its aura is on the player.
+void OfflineSession::sendForcedReactions() {
+    const Entity* p = world_.player();
+    const bool on = p && world_.hasAura(*p, 28282);
+    Writer w;
+    w.u32(on ? 1 : 0);
+    if (on) { w.u32(56); w.u32(7); }
+    send(0x2A5, w.b);
 }
 
 // ================================================================ WoWVita step 7: mail (vMaNGOS MailHandler)

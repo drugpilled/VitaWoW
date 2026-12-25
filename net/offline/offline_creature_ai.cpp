@@ -541,12 +541,17 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[0], ev.p[1]);
             break;
         }
-        case EV_FRIENDLY_HP: {   // FindLowestHpFriendlyUnit(radius, hp deficit)
+        case EV_FRIENDLY_HP: {   // FindLowestHpFriendlyUnit(radius, hp deficit): strictly more missing
             if (!combat) return false;
             Entity* best = nullptr;
-            int32_t bestMissing = std::max(1, ev.p[0]) - 1;
+            int32_t bestMissing = ev.p[0];
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u)) continue;
+                if (e.victim) {   // only allies fighting the same victim (the victim's hostile references)
+                    bool fightingVictim = o.victim == e.victim;
+                    for (int i = 0; i < o.threatCount && !fightingVictim; ++i) fightingVictim = o.threat[i].who == e.victim;
+                    if (!fightingVictim) continue;
+                } else if (!inCombatWith(o)) continue;
                 const int32_t missing = (int32_t)o.maxHp - o.hp;
                 if (missing > bestMissing) { bestMissing = missing; best = &o; }
             }
@@ -555,23 +560,24 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
             repeat(ev.p[2], ev.p[3]);
             break;
         }
-        case EV_FRIENDLY_IS_CC: {
-            if (!combat) return false;
+        case EV_FRIENDLY_IS_CC: {   // FindFriendlyUnitCC: in combat, selectable, charmed or cannot react
+            if (!combat) return false;   // (rooted alone does not count upstream)
             Entity* found = nullptr;
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || &o == &e || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
+                if (o.charmedBy) { found = &o; break; }
                 const UnitSpellState* os = spellStateIf(o);
-                if (os && (os->stunned || os->feared || os->confused || os->rooted)) { found = &o; break; }
+                if (os && (os->stunned || os->feared || os->confused)) { found = &o; break; }
             }
             if (!found) return false;
             invoker = found;
             repeat(ev.p[2], ev.p[3]);
             break;
         }
-        case EV_FRIENDLY_MISSING_BUFF: {
+        case EV_FRIENDLY_MISSING_BUFF: {   // FindFriendlyUnitMissingBuff: the candidate must be in combat
             Entity* found = nullptr;
             for (Entity& o : pool_) {
-                if (!isFriendOf(e, o) || dist2(e.x, e.y, o.x, o.y) > (float)ev.p[1]) continue;
+                if (!isFriendOf(e, o) || dist3e(e, o) > (float)ev.p[1] || (o.unitFlags & 0x02000000u) || !inCombatWith(o)) continue;
                 if (!hasAuraFrom(o, (uint32_t)ev.p[0])) { found = &o; break; }
             }
             if (!found) return false;
@@ -712,18 +718,74 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
         });
         return v;
     };
+    // parity audit N8 remainder: Creature::SelectAttackingTarget + MeetsSelectAttackingRequirement.
+    // param1 of a hostile target type is the SelectFlags mask (0 = the default, NO_TOTEM); a target
+    // also has to be alive, selectable/attackable, not friendly, and inside the spell's range
+    // (SpellEntry::IsTargetInRange on the combat distance). Before this the flags, the totem
+    // exclusion and the spell range were all ignored, so e.g. a random-target cleave could pick a
+    // totem, a mana-burn could pick a warrior, and a short-range spell could pick someone across
+    // the room (the cast then failed instead of choosing a reachable target).
+    auto hostileEligible = [&](Entity* t, uint32_t flags) {
+        if (!t || !t->alive() || t->flying) return false;
+        if (t->unitFlags & (0x2u | 0x80u | 0x10000u | 0x100000u | 0x02000000u)) return false;   // SPAWNING / NOT_ATTACKABLE / NON_ATTACKABLE / TAXI / NOT_SELECTABLE
+        if (isFriendOf(src, *t) && t != &src) return false;   // IsFriendlyTo
+        const bool player = t->self || t->bot;
+        if ((flags & 0x001u) && !lineOfSight(src, *t)) return false;                 // IN_LOS
+        if ((flags & 0x002u) && !player) return false;                                // PLAYER
+        if ((flags & 0x004u) && t->powerType != 0) return false;                      // POWER_MANA
+        if ((flags & 0x008u) && t->powerType != 1) return false;                      // POWER_RAGE
+        if ((flags & 0x010u) && t->powerType != 3) return false;                      // POWER_ENERGY
+        if ((flags & 0x040u) && !inMeleeRange(src, *t)) return false;                 // IN_MELEE_RANGE
+        if ((flags & 0x080u) && inMeleeRange(src, *t)) return false;                  // NOT_IN_MELEE_RANGE
+        if ((flags & 0x100u) && (t->petKind == 3 || t->creatureType == 11)) return false;   // NO_TOTEM
+        if ((flags & 0x200u) && !player) return false;                                // PLAYER_NOT_GM (no GMs offline)
+        if ((flags & 0x400u) && t->petKind != 1) return false;                        // PET
+        if ((flags & 0x800u) && player) return false;                                 // NOT_PLAYER
+        if ((flags & 0x1000u) && t->powerType == 0) return false;                     // POWER_NOT_MANA
+        if (sp && data_) {
+            if (sp->rangeIndex == 1) return t == &src;                                // self only (no radius/trigger spell here)
+            if (sp->rangeIndex == 2) return inMeleeRange(src, *t);                    // combat range
+            const float maxR = data_->rangeMax(*sp), minR = data_->rangeMin(*sp);
+            if (maxR > 0) {
+                const float combatDist = std::max(0.0f, dist3e(src, *t) - src.combatReach - t->combatReach);
+                if (!(combatDist < maxR && combatDist >= minR)) return false;
+            }
+        }
+        return true;
+    };
+    // the friendly searches' shared eligibility (SelectRandomFriendlyTarget / FindLowestHpFriendlyUnit /
+    // FindFriendlyUnitMissingBuff / FindFriendlyUnitCC): in combat and selectable; the random one
+    // also needs line of sight. Before this an idle or not-selectable ally across a wall was picked.
+    auto friendlyEligible = [&](Entity& o, bool needLos) {
+        if (o.unitFlags & 0x02000000u) return false;   // NOT_SELECTABLE
+        if (!inCombatWith(o)) return false;
+        if (needLos && &o != &src && !lineOfSight(src, o)) return false;
+        return true;
+    };
     switch (type) {
         case 0: return provided;
         case 1: return src.victim ? entity(src.victim) : nullptr;
-        case 2: { auto v = threatList(); return v.size() > 1 ? v[1] : nullptr; }
-        case 3: { auto v = threatList(); return v.empty() ? nullptr : v.back(); }
-        case 4: { auto v = threatList(); return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())]; }
-        case 5: { auto v = threatList(); return v.size() > 1 ? v[1 + rng_.below((uint32_t)v.size() - 1)] : nullptr; }
-        case 6: case 7: {
-            auto v = threatList();
+        case 2: case 3: case 4: case 5: case 6: case 7: {
+            const uint32_t flags = p1 ? p1 : 0x100u;   // param1, else SELECT_FLAG_NO_TOTEM
+            auto v = threatList();   // highest threat first
+            // TOPAGGRO position 1 / RANDOM position 1 skip that many entries of the whole list
+            // (eligible or not) before scanning, as SelectAttackingTarget advances its iterator
+            const size_t skip = (type == 2 || type == 5) ? 1 : 0;
+            std::vector<Entity*> ok;
+            for (size_t i = skip; i < v.size(); ++i)
+                if (hostileEligible(v[i], flags)) ok.push_back(v[i]);
+            if (ok.empty()) return nullptr;
+            if (type == 2) return ok.front();          // second aggro: first eligible below the top
+            if (type == 3) return ok.back();           // last aggro: lowest-threat eligible
+            if (type == 4 || type == 5) return ok[rng_.below((uint32_t)ok.size())];
             Entity* best = nullptr;
             float bd = type == 6 ? 1e30f : -1.0f;
-            for (Entity* t : v) { const float d = dist3e(src, *t); if (type == 6 ? d < bd : d > bd) { bd = d; best = t; } }
+            for (Entity* t : ok) {
+                // nearest by centre distance, farthest by combat distance (upstream's two measures)
+                const float d = type == 6 ? dist3e(src, *t)
+                                          : std::max(0.0f, dist3e(src, *t) - src.combatReach - t->combatReach);
+                if (type == 6 ? d < bd : d > bd) { bd = d; best = t; }
+            }
             return best;
         }
         case 8: {   // OWNER_OR_SELF (GetCharmerOrOwnerOrSelf): a summon's script acts on its summoner
@@ -752,34 +814,47 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             for (Entity& o : pool_) if (o.used && o.objType == 3 && !o.summoned && (uint32_t)(o.guid & 0xFFFFFF) == it->second + 1) return &o;
             return nullptr;
         }
-        case 16: {   // a random friend
+        case 16: {   // a random friend (SelectRandomFriendlyTarget: friendly, in combat, selectable,
+                      // in line of sight; the caster itself is a candidate, param2 excludes the provided target)
             std::vector<Entity*> v;
             for (Entity& o : pool_)
-                if (isFriendOf(src, o) && &o != &src && dist3e(src, o) <= (p1 ? (float)p1 : range) && (!p2 || &o != provided)) v.push_back(&o);
+                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && (!p2 || &o != provided) &&
+                    friendlyEligible(o, true)) v.push_back(&o);
             return v.empty() ? nullptr : v[rng_.below((uint32_t)v.size())];
         }
-        case 17: case 18: {   // the friend missing the most health (at least p2 %)
+        case 17: case 18: {   // the friend missing the most health (more than p2 % missing)
             Entity* best = nullptr;
             int32_t bestMissing = 0;
             const uint32_t pctMin = p2 ? p2 : 50;
             for (Entity& o : pool_) {
                 if (!isFriendOf(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || (type == 18 && &o == provided)) continue;
+                if (o.unitFlags & 0x02000000u) continue;   // NOT_SELECTABLE
+                // FindLowestHpFriendlyUnit: with a victim, only the friendly units fighting that
+                // victim (its hostile references, the caster included); without one, any friendly
+                // unit in combat. No line-of-sight check either way.
+                if (src.victim) {
+                    bool fightingVictim = o.victim == src.victim;
+                    for (int i = 0; i < o.threatCount && !fightingVictim; ++i) fightingVictim = o.threat[i].who == src.victim;
+                    if (!fightingVictim) continue;
+                } else if (!inCombatWith(o)) continue;
                 if (!o.maxHp) continue;
                 const uint32_t missingPct = 100 - (uint32_t)std::min<int64_t>(100, (int64_t)std::max(0, o.hp) * 100 / o.maxHp);
-                if (missingPct < pctMin) continue;   // (FindLowestHpFriendlyUnit, percent: at least that much missing)
+                if (missingPct <= pctMin) continue;   // strictly more than p2 % missing, upstream
                 const int32_t missing = (int32_t)o.maxHp - o.hp;
                 if (missing > bestMissing) { bestMissing = missing; best = &o; }
             }
             return best;
         }
-        case 19: case 20: {   // a friend without the aura
+        case 19: case 20: {   // a friend without the aura (in combat, selectable; no LOS check upstream)
             for (Entity& o : pool_)
-                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && !hasAuraFrom(o, p2) && (type == 19 || &o != provided)) return &o;
+                if (isFriendOf(src, o) && dist3e(src, o) <= (p1 ? (float)p1 : range) && !hasAuraFrom(o, p2) &&
+                    (type == 19 || &o != provided) && friendlyEligible(o, false)) return &o;
             return nullptr;
         }
-        case 21: {
+        case 21: {   // a friend under crowd control (charmed, or cannot react: stunned/feared/confused)
             for (Entity& o : pool_) {
-                if (!isFriendOf(src, o) || &o == &src || dist3e(src, o) > (p1 ? (float)p1 : range)) continue;
+                if (!isFriendOf(src, o) || dist3e(src, o) > (p1 ? (float)p1 : range) || !friendlyEligible(o, false)) continue;
+                if (o.charmedBy) return &o;
                 const UnitSpellState* os = spellStateIf(o);
                 if (os && (os->stunned || os->feared || os->confused)) return &o;
             }

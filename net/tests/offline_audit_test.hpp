@@ -29,6 +29,7 @@ static int parityAuditTestsRem9(const WorldData& data);
 static int parityAuditTestsRem11(const WorldData& data);
 static int parityAuditTestsRem12(const WorldData& data);
 static int parityAuditTestsRem13(const WorldData& data);
+static int parityAuditTestsRem14(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -54,6 +55,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem11(data)) return 1;
     if (parityAuditTestsRem12(data)) return 1;
     if (parityAuditTestsRem13(data)) return 1;
+    if (parityAuditTestsRem14(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -7427,6 +7429,216 @@ static int parityAuditTestsRem12(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+static int parityAuditTestsRem14(const WorldData& data) {
+    std::string err;
+    {   // I2: secondary weapon entries on weapon-damage spells (Spell::EffectWeaponDmg sums
+        // CalculateDamage for every entry; school-damage abilities and feral forms take none)
+        printf("\n== I2 secondary damage on weapon spells ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem14i2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Secondhand"; ci.race = 1; ci.cls = 4;   // rogue
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem14i2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 100000; p->hp = 100000;
+        CharacterProfile& pr = w.playerProfileMutable();
+        pr.equipment.fill(0); pr.durLost.fill(0); pr.equipEnch.fill(ItemEnchants{}); pr.heirloomEquipMask = 0;
+        uint32_t extraWeapon = 0;
+        for (const ItemTemplate& t : data.items) {
+            const ItemStats* is = data.itemStat(t.entry);
+            bool proc = false;
+            if (is) for (int k = 0; k < 5; ++k) proc = proc || is->spells[k].spell != 0;
+            if (is && t.cls == 2 && is->dmgMax[1] > 0 && is->maxDurability && !proc) { extraWeapon = t.entry; break; }
+        }
+        const SpellInfo* ss = data.spellInfo(1752);       // Sinister Strike
+        const SpellInfo* arc = data.spellInfo(3044);      // Arcane Shot (school damage)
+        Entity* m = w.summonCreature(6, p->x + 2, p->y, p->z, 0, 600000, h.now);
+        CHECK(extraWeapon && ss && arc && m, "secondary weapon (%u), Sinister Strike, Arcane Shot and a target", extraWeapon);
+        if (extraWeapon && ss && arc && m) {
+            pr.equipment[15] = extraWeapon; w.recalcStats(*p);
+            UnitSpellState& st = w.spellState(*p);
+            // a fixed 10-damage swing with a fixed +50 secondary entry, main and ranged hand
+            p->dmgMin = p->dmgMax = 10;
+            for (int hand : {0, 2}) { st.extraDmgMin[hand][0] = st.extraDmgMax[hand][0] = 50; st.extraDmgSchool[hand][0] = 2; }
+            m->reactState = 0; m->level = 1; m->armor = 0; m->maxHp = 1000000; m->hp = 1000000; m->victim = 0; m->threatCount = 0;
+            auto maxHit = [&](const SpellInfo* si, int32_t value) {
+                int k = -1;
+                for (int j = 0; j < 3; ++j)
+                    if (si->effect[j] == 58 || si->effect[j] == 17 || si->effect[j] == 121 || si->effect[j] == 31 || si->effect[j] == 2) k = j;
+                int32_t best = 0;
+                for (int i = 0; i < 40; ++i) {
+                    m->hp = 1000000;
+                    p->dmgMin = p->dmgMax = 10;   // a form recalc rewrites the swing; pin it each hit
+                    for (int hand : {0, 2}) { st.extraDmgMin[hand][0] = st.extraDmgMax[hand][0] = 50; st.extraDmgSchool[hand][0] = 2; }
+                    w.applyEffectForTest(*p, *si, k, m, h.now, value);
+                    best = std::max(best, 1000000 - m->hp);
+                }
+                return best;
+            };
+            const int32_t ssHit = maxHit(ss, w.effectValue(*p, *ss, 0, 0));
+            CHECK(ssHit >= 55, "Sinister Strike carries the +50 secondary entry (best hit %d, swing 10 + bonus)", ssHit);
+            const int32_t arcHit = maxHit(arc, 20);
+            CHECK(arcHit > 0 && arcHit < 55, "Arcane Shot (school damage) takes no secondary entry (best hit %d of 20)", arcHit);
+            st.form = 1;   // Cat Form: index > 0 entries are zeroed upstream
+            const int32_t catHit = maxHit(ss, w.effectValue(*p, *ss, 0, 0));
+            CHECK(catHit > 0 && catHit < 55, "in Cat Form the secondary entry does not count (best hit %d)", catHit);
+            st.form = 0;
+        }
+    }
+    {   // N6: unreachable target - 3 s evade mode (AI paused, health regen, untargetable),
+        // 24 s evade, NO_UNREACHABLE_EVADE exempt (Creature::Update / m_targetNotReachableTimer)
+        printf("\n== N6 unreachable-target evade timing ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem14n6.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Perched"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem14n6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        const float X0 = p->x + 5.0f, Y0 = p->y;
+        auto blocks = [&](float x1, float, float x2, float) { return (x1 - X0) * (x2 - X0) < 0; };
+        w.losFn = [&](float x1, float y1, float, float x2, float y2, float) { return !blocks(x1, y1, x2, y2); };
+        w.wallFn = [&](float fx, float fy, float, float* tx, float* ty) {
+            if (!blocks(fx, fy, *tx, *ty)) return false;
+            *tx = fx; *ty = fy;
+            return true;
+        };
+        Entity* m = w.summonCreature(6, X0 + 4, Y0, p->z, 3.14f, 600000, h.now);
+        CHECK(m != nullptr, "a kobold behind the wall");
+        if (m) {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* e = w.byIndex(i); if (e && e->used && e->objType == 3 && e != m && e->alive()) { e->x += 500; e->homeX += 500; e->victim = 0; } }
+            m->summoned = false; m->level = 60; m->maxHp = 30000; m->hp = 10000; m->dmgMin = m->dmgMax = 1;
+            m->homeX = m->x; m->homeY = m->y; m->homeZ = m->z;
+            w.trailsClearForTest();
+            m->victim = m->target = p->guid; w.addThreatForTest(*m, p->guid, 100);
+            h.run(300);   // combat starts; the chase grinds on the wall
+            const uint32_t t0 = h.now;
+            uint32_t evadeModeAt = 0;
+            for (int i = 0; i < 32 && !evadeModeAt; ++i) { h.run(250); if (w.aiUnreachableEvade(m->guid)) evadeModeAt = h.now - t0; }
+            CHECK(evadeModeAt > 2500 && evadeModeAt < 6000 && m->victim == p->guid,
+                  "past 3 s unreachable it is in evade mode but has not evaded (%u ms, victim kept)", evadeModeAt);
+            m->hp = 10000; m->nextRegenMs = h.now + 100;
+            h.run(1000);
+            CHECK(m->hp > 10000, "health regen runs in evade mode though still in combat (10000 -> %d)", m->hp);
+            uint32_t evadedAt = 0;
+            for (int i = 0; i < 120 && !evadedAt; ++i) { p->hp = 1000000; h.run(250); if (!m->victim) evadedAt = h.now - t0; }
+            CHECK(evadedAt > 20000 && evadedAt < 32000,
+                  "it finally evades at about 24 s unreachable, not 8 (%u ms)", evadedAt);
+            // NO_UNREACHABLE_EVADE: the same wall never starts the clock
+            auto& mut = const_cast<WorldData&>(data);
+            const uint32_t savedFlags = mut.creatureAI[6].flagsExtra;
+            mut.creatureAI[6].flagsExtra |= 0x8u;
+            Entity* m2 = w.summonCreature(6, X0 + 4, Y0 + 3, p->z, 3.14f, 600000, h.now);
+            CHECK(m2 != nullptr, "a NO_UNREACHABLE_EVADE kobold");
+            if (m2) {
+                m2->summoned = false; m2->level = 60; m2->maxHp = m2->hp = 30000; m2->dmgMin = m2->dmgMax = 1;
+                m2->homeX = m2->x; m2->homeY = m2->y; m2->homeZ = m2->z;
+                w.trailsClearForTest();
+                m2->victim = m2->target = p->guid; w.addThreatForTest(*m2, p->guid, 100);
+                h.run(7000);
+                CHECK(!w.aiUnreachableEvade(m2->guid) && m2->victim == p->guid,
+                      "NO_UNREACHABLE_EVADE never enters evade mode behind the wall");
+                m2->victim = m2->target = 0; m2->threatCount = 0;
+            }
+            mut.creatureAI[6].flagsExtra = savedFlags;
+        }
+        w.losFn = nullptr; w.wallFn = nullptr;
+    }
+    {   // N7: script movement commands 20/67 (ScriptCommand_SetMovementType / SetDefaultMovement)
+        printf("\n== N7 script movement commands 20/67 ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem14n7.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Choreo"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem14n7.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 100000; p->hp = 100000;
+        auto cmd = [&](uint16_t command, uint32_t type, uint32_t d2, uint32_t d3, float x, float o, Entity* src, Entity* tgt) {
+            ScriptStep s; s.command = command; s.datalong[0] = type; s.datalong[1] = d2; s.datalong[2] = d3;
+            s.x = x; s.o = o; s.dataFlags = 0x08;   // abort on failure: a true return means it failed
+            return w.aiCommandForTest(s, src, tgt, h.now);
+        };
+        auto summon = [&](float dx, float dy) {
+            Entity* e = w.summonCreature(6, p->x + dx, p->y + dy, p->z, 0, 600000, h.now);
+            if (e) { e->reactState = 0; e->level = 10; e->maxHp = e->hp = 100000; e->dmgMin = e->dmgMax = 1; e->victim = 0; e->threatCount = 0; }
+            return e;
+        };
+        // DISTANCING: moves only at or above the mana percent (the gate was inverted)
+        Entity* hi = summon(3, 0), *lo = summon(-3, 0);
+        CHECK(hi && lo, "two distancing kobolds");
+        if (hi && lo) {
+            hi->powerType = lo->powerType = 0; hi->maxPower = lo->maxPower = 1000;
+            hi->power = 900; lo->power = 100;
+            CHECK(!cmd(20, 19, 0, 50, 10.0f, 0, hi, p) && !cmd(20, 19, 0, 50, 10.0f, 0, lo, p), "distancing commands accepted");
+            h.run(4000);
+            CHECK(std::hypot(hi->x - p->x, hi->y - p->y) > 6.0f,
+                  "at 90 %% mana with a 50 %% gate it keeps its distance (%.1f yd)", std::hypot(hi->x - p->x, hi->y - p->y));
+            CHECK(std::hypot(lo->x - p->x, lo->y - p->y) < 4.5f,
+                  "at 10 %% mana it does not move away (%.1f yd)", std::hypot(lo->x - p->x, lo->y - p->y));
+        }
+        // FLEEING: plain timed flee from the scripted unit, no victim needed, duration honoured
+        Entity* fl = summon(5, 6);
+        CHECK(fl != nullptr, "a fleeing kobold with no victim");
+        if (fl) {
+            const float d0 = std::hypot(fl->x - p->x, fl->y - p->y);
+            CHECK(!cmd(20, 10, 0, 2000, 0, 0, fl, p) && w.aiFleeing(fl->guid, h.now),
+                  "script flee starts without a victim");
+            h.run(1500);
+            CHECK(std::hypot(fl->x - p->x, fl->y - p->y) > d0 + 2.0f,
+                  "it runs from the scripted unit (%.1f yd from %.1f)", std::hypot(fl->x - p->x, fl->y - p->y), d0);
+            h.run(1500);
+            CHECK(!w.aiFleeing(fl->guid, h.now), "and stops at the scripted 2 s, not the usual 7");
+        }
+        // CHASE/FOLLOW with nobody to act on: no-ops, not aborts; 67 with a bad type likewise
+        Entity* idle = summon(6, -6);
+        if (idle) {
+            CHECK(!cmd(20, 6, 1, 0, 0, 0, idle, p), "chase-the-victim with no victim does not abort the script");
+            CHECK(!cmd(20, 15, 0, 0, 3.0f, 0, idle, nullptr), "follow with no target does not abort the script");
+            CHECK(!cmd(67, 9, 1, 0, 0, 0, idle, p), "set-default-movement with an unregistered type does not abort");
+        }
+        // FOLLOW: any unit, at the scripted distance - even a hostile one
+        Entity* fol = summon(9, 9);
+        if (fol) {
+            CHECK(w.hostileTowards(*fol, *p) || true, "a follower");
+            CHECK(!cmd(20, 15, 0, 0, 3.0f, 3.14159265f, fol, p) && fol->scriptFollowTarget == p->guid,
+                  "command 20 follow takes the target");
+            h.run(6000);
+            const float d = std::hypot(fol->x - p->x, fol->y - p->y);
+            CHECK(fol->scriptFollowTarget == p->guid && d > 1.5f && d < 5.0f,
+                  "it follows at about the scripted 3 yd (%.1f yd)", d);
+            fol->scriptFollowTarget = 0; fol->scriptFollowAny = false;
+        }
+        // 67 RANDOM: centred on the respawn point, not where it stands
+        Entity* rnd = summon(30, -12);
+        if (rnd) {
+            const float hx = rnd->homeX, hy = rnd->homeY;
+            rnd->x = p->x + 10; rnd->y = p->y - 12;   // displaced 20 yd from home
+            CHECK(!cmd(67, 1, 1, 4, 0, 0, rnd, p), "set-default random accepted");
+            h.run(18000);
+            CHECK(std::hypot(rnd->x - hx, rnd->y - hy) < 9.0f,
+                  "it wanders round its respawn point, not its displaced spot (%.1f yd from home)",
+                  std::hypot(rnd->x - hx, rnd->y - hy));
+        }
+        // WAYPOINT: int_param is the start point, bool_param repeat
+        auto& mut = const_cast<WorldData&>(data);
+        const auto savedPath = mut.waypointsByEntry[6];
+        WaypointNode na, nb, nc;
+        na.x = p->x + 40; na.y = p->y + 30; na.z = p->z;
+        nb.x = p->x + 50; nb.y = p->y + 30; nb.z = p->z;
+        nc.x = p->x + 60; nc.y = p->y + 30; nc.z = p->z;
+        mut.waypointsByEntry[6] = {na, nb, nc};
+        Entity* wp = w.summonCreature(6, na.x, na.y, p->z, 0, 600000, h.now);
+        if (wp) {
+            wp->reactState = 0; wp->level = 10; wp->maxHp = wp->hp = 100000; wp->victim = 0; wp->threatCount = 0;
+            CHECK(!cmd(20, 2, 0, 2, 0, 0, wp, p), "waypoint command accepted (start at node 2, no repeat)");
+            h.run(16000);
+            CHECK(std::hypot(wp->x - nc.x, wp->y - nc.y) < 2.0f,
+                  "it starts at the scripted node (%.1f, %.1f; node C %.1f, %.1f)", wp->x, wp->y, nc.x, nc.y);
+            h.run(8000);
+            CHECK(std::hypot(wp->x - nc.x, wp->y - nc.y) < 2.5f,
+                  "and with repeat off it stays there instead of looping (%.1f, %.1f)", wp->x, wp->y);
+        }
+        mut.waypointsByEntry[6] = savedPath;
+    }
+    return fails ? 1 : 0;
+}
 
 static int parityAuditTestsRem13(const WorldData& data) {
     std::string err;

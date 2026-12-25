@@ -668,7 +668,12 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         // multiplier on all, block only on the main, no AP/flat on the extras (Unit::CalculateDamage)
         const int handIdx = procHand_ == 16 ? 1 : procHand_ == 17 ? 2 : 0;
         const UnitSpellState* ast = engineChar(a) ? spellStateIf(a) : nullptr;
-        const bool weaponSwing = ast && (!s || procHand_ == 17);
+        // A weapon-damage spell already summed the secondary entries into its damage (I2, in
+        // applyEffect); a school-damage ability (Arcane Shot, Bloodthirst) never takes them.
+        // Only a white swing and the auto-repeat shot land them as subdamages, and never in a
+        // feral form, where the weapon's entries past the primary are zeroed upstream.
+        const bool weaponSwing = ast && ast->form != 1 && ast->form != 5 && ast->form != 8 &&
+                                 (!s || (procHand_ == 17 && isAutoRepeat(*s)));
         if (weaponSwing && !s && ast->weaponSchool[handIdx]) school = ast->weaponSchool[handIdx];
         engineDamage(a, b, d, spell, school, nowMs, flags, false);
         if (weaponSwing && b.alive()) {

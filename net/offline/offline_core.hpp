@@ -1081,6 +1081,7 @@ struct EAura {
     uint64_t caster = 0;
     uint8_t effMask = 0, stacks = 1, slot = 0xFF, casterLevel = 1;
     bool positive = true, passive = false;
+    bool triggered = false;   // F8: applied by a proc/trigger (debuff-limit score cap)
     int16_t charges = 0;
     uint32_t startMs = 0, endMs = 0, durationMs = 0;     // endMs 0 = until cancelled
     uint16_t type[3] = {0, 0, 0};
@@ -1594,7 +1595,7 @@ public:
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
-            uint32_t wormAt = 0, webAt[3] = {};
+            uint32_t wormAt = 0, webAt[3] = {}, oocLast = 0;   // oocLast: last tick, for TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT
             int wormsLeft = 0, wormIndex = 0;
             struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; std::vector<Timed> toxinDue; } visc;
             uint64_t veknilash = 0, veklor = 0, ouro = 0, ouroFollow = 0;
@@ -1610,7 +1611,7 @@ public:
             std::vector<uint64_t> cryptGuards, zombies;
             std::unordered_map<uint64_t, std::array<uint32_t, 4>> cgT;
             uint32_t aT[2] = {}, fT[2] = {}, faerEnrage = 0, mT[5] = {}, nT[7] = {}, hT[6] = {}, lT[5] = {}, loaStart = 0, pT[3] = {}, gT[5] = {},
-                     uT[7] = {}, thadT[6] = {}, stT[2] = {}, feT[2] = {}, addDiedAt = 0;
+                     uT[7] = {}, thadT[7] = {}, stT[2] = {}, feT[2] = {}, addDiedAt = 0;   // thadT[6]: ball-lightning grace/rearm
             int nothPhase = 0, heigPhase = 0, thadPhase = 0;
             uint32_t sporeN = 0;
             std::vector<NaxxTimed> wraps, injected;
@@ -1618,11 +1619,12 @@ public:
             std::unordered_map<uint64_t, int> charges;
             // wave 2
             bool razuvAdds = false, razOn = false, gothOn = false, gothGate = false, gothRight = true, horseOn = false, sapOn = false;
-            std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds;
+            std::vector<uint64_t> understudies, gothAdds, iceBlocked, ktAdds, heigPorted;   // heigPorted: boss_heigan portedPlayersThisPhase
             uint32_t mcTryMs = 0, tauntMs = 0, boneMs = 0;   // batch K: the companion priest's understudy
             uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
             int hoSW[4] = {}, gothSpeech = 0;
+            uint32_t hoSWAt[4] = {};   // when the first Shield Wall landed (boss_four_horsemen m_uiShieldWallTimer)
             uint32_t sapBirthAt = 0; bool sapBorn = false;   // (2023 on: he is no spawn - his bones, stepped on, raise him 22 s later)
             uint64_t horse[4] = {}, wingBuffet = 0;
             std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;
@@ -1996,9 +1998,12 @@ public:
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
         uint32_t darkKeeper = 0; uint64_t darkKeeperGuid = 0;   // (BRD: 1-6 the portrait's keeper, 7 dead)
         bool marliHatched = false; uint32_t marliSpawnAt = 0, marliSpiderAt = 0, marliTrollAt = 0, marliWebAt = 0, marliChargeAt = 0;
+        uint32_t marliCd[5] = {}; bool marliCdInit = false;   // her two forms' cast timers, kept across the change (boss_marli)
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;
+        uint32_t herodWwUntil = 0;   // boss_herod: rooted while he whirlwinds (m_uiRootTimer 11 s)
+        bool herodWw = false, herodEnraged = false, herodAggro = false;
         std::vector<uint64_t> myrmidons;
         struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; bool fled = false; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
@@ -2039,6 +2044,7 @@ public:
         // Stratholme
         uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0, strAuriusTriggerAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
+        uint32_t dathSayAt = 0;   // boss_dathrohan_balnazzar: the transform line 4 s after the change (m_uiTransform_Timer)
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;
         // Blackrock Depths
@@ -2050,6 +2056,12 @@ public:
         bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
         uint32_t brdSevenAt = 0, brdSevenCheck = 0;
+        // Plugger Spazzring (boss_plugger_spazzring): idle lines, Demon Armor up, the pickpocket
+        // reaction, and his fight timers (the extracted list's repeats were wrong)
+        uint64_t plugger = 0;
+        uint32_t plugSayAt = 0, plugArmorAt = 0, plugPickAt = 0;
+        uint32_t plugBanishAt = 0, plugImmolateAt = 0, plugBoltAt = 0, plugCurseAt = 0;
+        bool plugAggro = false, plugPickSeen = false;
         // Blackrock Spire
         int brsStage = 0, brsWave = 0, brsDoorStep = 0, brsFlameWave = 0;
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
@@ -2318,7 +2330,9 @@ public:
     Entity* guardianOfForTest(const Entity& owner) { for (Entity& e : pool_) if (e.used && e.petOwner == owner.guid && e.petKind == 2) return &e; return nullptr; }   // P3 second pass
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
-    Entity* aiTargetForTest(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2) { return aiTarget(src, provided, type, p1, p2, nullptr); }
+    Entity* aiTargetForTest(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2, uint32_t spell = 0) {
+        return aiTarget(src, provided, type, p1, p2, spell && data_ ? data_->spellInfo(spell) : nullptr);
+    }
     bool mapEventActiveForTest(uint32_t id) const { return mapEvents_.count(id) != 0; }
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
@@ -2334,7 +2348,7 @@ public:
     void questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs);    // quest_end_scripts
     void failQuest(uint32_t id);
     bool questFailed(uint32_t id) const;
-    void questSpellCast(uint32_t spell, const Entity& target);
+    void questSpellCast(const Entity& caster, uint32_t spell, const Entity& target);
     bool spellCastObjective(uint32_t quest, int k) const;
     bool questCastSpell(uint32_t spell) const {   // some quest wants this spell cast on a creature / object
         if (!data_) return false;
@@ -2437,6 +2451,7 @@ public:
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
+    bool brainHasSpellForTest(Entity& e, uint32_t s, uint32_t nowMs);   // (the extracted list a script gates)
     void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
     void forceQuestCompleteForTest(uint32_t id) {   // (tests: every objective met - questComplete() recomputes live since parity audit Q2, so the cached flag alone no longer forces it; money/reputation objectives still read live)
         for (QuestLogEntry& e : questLog_) if (e.id == id) {
@@ -2780,6 +2795,8 @@ public:
     bool factionFriendly(uint32_t a, uint32_t b) const;
     bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
     bool isFriendOf(const Entity& caster, const Entity& o) const;
+    bool isNotHostileTo(const Entity& src, const Entity& o) const;     // remainders 12 (N8): !Unit::IsHostileTo
+    bool friendlySearchCandidate(const Entity& src, const Entity& o) const;   // IsFriendlyTo, player/companions included
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
@@ -2818,7 +2835,7 @@ public:
     Entity* gameObject(uint64_t guid);
     const Entity* gameObjectAt(int i) const { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
     Entity* gameObjectAt(int i) { return i >= 0 && i < kMaxGameObjects && goPool_[i].used ? &goPool_[i] : nullptr; }
-    void questUseObject(uint32_t goEntry);
+    void questUseObject(const Entity& go);   // Q2: one credit per object spawn per objective, until it resets
     std::vector<uint32_t> questsOfferedByObject(uint32_t goEntry) const;
     // Issue #28 item 4: the Darkmoon Faire fortune chests (Deadmines 180024, Wailing Caverns 180055) stay hidden until
     // "Your Fortune Awaits You..." is complete (vMaNGOS at_dmf_chest_dm / at_dmf_chest_wc: SetVisible on the quest's COMPLETE)
@@ -2910,6 +2927,12 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // parity audit F9: a cast made by a proc/periodic-trigger aura (vMaNGOS triggeredByAuraSpell):
+    // its stun/root diminishes in the trigger group, not the controlled one. executeSpell snapshots
+    // and clears the depth, so a nested SPELL_EFFECT_TRIGGER_SPELL cast (upstream passes no aura)
+    // and script casts stay controlled.
+    int drAuraTriggerDepth_ = 0;
+    bool curDrTriggeredByAura_ = false;
     // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
     // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
     int castDepth_ = 0;
@@ -3110,7 +3133,8 @@ private:
     // F5: SpellCaster::MagicSpellHitChance, shared by the cast roll and persistent-area ticks
     float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat = false);
     int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
-    void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs);
+    void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs,
+                       bool triggeredByAura = false);
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
     void engineAuraTick(Entity& e, uint32_t nowMs);
     bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)
@@ -3145,6 +3169,7 @@ private:
         LootSlotState loot[kMaxLoot];
     };
     std::unordered_map<uint32_t, GoTouched> goTouched_;
+    std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);

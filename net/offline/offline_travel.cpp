@@ -678,6 +678,10 @@ bool World::questNeedsExplore(uint32_t quest) const {
 
 void World::exploreTrigger(uint32_t trigger) {
     if (!data_) return;
+    // remainders 12 (Q2): HandleAreaTriggerOpcode ignores triggers on a taxi flight, and the
+    // quest credit needs a living player - enforced here as well as at the packet handler, so
+    // no other caller can credit exploration mid-flight or while dead/a ghost.
+    if (player_ && (!player_->alive() || player_->flying)) return;
     auto it = data_->exploreQuests.find(trigger);
     if (it == data_->exploreQuests.end()) return;
     for (uint32_t q : it->second)

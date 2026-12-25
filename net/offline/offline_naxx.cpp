@@ -332,7 +332,7 @@ void World::tickNaxx(uint32_t nowMs) {
     // ---- Heigan the Unclean: Decrepit Fever, the eruptions (the room's four sections in turn), the dance on the platform
     if (Entity* h = aqBossNear(NPC_HEIGAN, 200.0f); h && (engaged(*h) || n.heigDance)) {
         if (!n.heigOn) {
-            n.heigOn = true; n.heigDance = false; n.heigPhase = 0;
+            n.heigOn = true; n.heigDance = false; n.heigPhase = 0; n.heigPorted.clear();
             h->keepFar = true;   // (the port sends three of the raid to the far corridor: the boss must not leave the pool with nobody near)
             n.hT[0] = nowMs + 30000; n.hT[1] = nowMs + 90000; n.hT[2] = nowMs + 15000; n.hT[3] = nowMs + 15000; n.hT[4] = nowMs + 40000; n.hT[5] = 0;
             aiSay(*h, 13041 + (int32_t)rng_.below(3), -1, nullptr);
@@ -359,10 +359,16 @@ void World::tickNaxx(uint32_t nowMs) {
                 for (Entity* x : group) mana = mana || (x->powerType == 0 && x->maxPower > 0 && dxy(*x, *h) < 28.0f);
                 if (mana) { aiTryCast(*h, h, 29310, 0, 100, nowMs); n.hT[3] = nowMs + 3000; } else n.hT[3] = nowMs + 1000;
             }
-            auto port = [&]() {   // three (not the tank) to the far corridor
+            auto port = [&]() {   // three (not the tank) to the far corridor, nobody twice in one rotation (portedPlayersThisPhase)
                 std::vector<Entity*> c;
-                for (Entity* x : group) if (x->guid != h->victim) c.push_back(x);
-                for (int i = 0; i < 3 && !c.empty(); ++i) { const uint32_t k = rng_.below((uint32_t)c.size()); aqMove(*c[k], kHeiganPort[0], kHeiganPort[1], kHeiganPort[2], kHeiganPort[3]); c.erase(c.begin() + k); }
+                for (Entity* x : group)
+                    if (x->guid != h->victim && std::find(n.heigPorted.begin(), n.heigPorted.end(), x->guid) == n.heigPorted.end()) c.push_back(x);
+                for (int i = 0; i < 3 && !c.empty(); ++i) {
+                    const uint32_t k = rng_.below((uint32_t)c.size());
+                    n.heigPorted.push_back(c[k]->guid);
+                    aqMove(*c[k], kHeiganPort[0], kHeiganPort[1], kHeiganPort[2], kHeiganPort[3]);
+                    c.erase(c.begin() + k);
+                }
             };
             if (n.hT[4] && nowMs >= n.hT[4]) { port(); n.hT[4] = n.hT[5]; n.hT[5] = 0; }
             if (nowMs >= n.hT[1]) {   // the dance: to the platform, Plague Cloud, 45 s
@@ -371,7 +377,7 @@ void World::tickNaxx(uint32_t nowMs) {
                 aiSay(*h, 13049, -1, nullptr);
                 h->victim = h->target = 0; h->threatCount = 0;
                 brain(*h, nowMs).combatMovement = false; brain(*h, nowMs).meleeAttack = false;
-                n.heigDance = true; n.heigPhase = 0;
+                n.heigDance = true; n.heigPhase = 0; n.heigPorted.clear();   // EventStartDance: a fresh rotation after the dance
                 n.hT[1] = nowMs + 45000; n.hT[2] = nowMs + 4000;
             }
         } else {
@@ -537,7 +543,7 @@ void World::tickNaxx(uint32_t nowMs) {
             aiSay(*th, 13086 + (int32_t)rng_.below(3), -1, nullptr);
             if (Entity* t = raidVictim()) sendAt(*th, *t);
             n.thadPhase = 3;
-            n.thadT[1] = nowMs + 10000; n.thadT[2] = nowMs + 5000 + rng_.below(2000); n.thadT[3] = nowMs + 300000; n.thadT[4] = 0; n.thadT[5] = nowMs + 5000;
+            n.thadT[1] = nowMs + 10000; n.thadT[2] = nowMs + 5000 + rng_.below(2000); n.thadT[3] = nowMs + 300000; n.thadT[4] = 0; n.thadT[5] = nowMs + 5000; n.thadT[6] = 0;
         } else if (n.thadPhase == 3 && th->alive()) {
             if (nowMs >= n.thadT[1]) {   // Polarity Shift: each a charge, 3 s later
                 aiTryCast(*th, th, 28089, 0x1u, 100, nowMs);
@@ -575,7 +581,11 @@ void World::tickNaxx(uint32_t nowMs) {
             }
             if (nowMs >= n.thadT[2]) { if (Entity* t = raidVictim()) aiTryCast(*th, t, 28167, 0, 100, nowMs); n.thadT[2] = nowMs + 5000 + rng_.below(2000); }
             if (n.thadT[3] && nowMs >= n.thadT[3]) { aiTryCast(*th, th, 27680, 0x2u, 100, nowMs); n.thadT[3] = 0; }
-            if (Entity* v = entity(th->victim); v && !inMeleeRange(*th, *v)) aiTryCast(*th, v, 28299, 0, 100, nowMs);
+            if (Entity* v = entity(th->victim)) {   // ball lightning (m_uiBallLightningTimer): 1 s of grace out of melee
+                if (inMeleeRange(*th, *v)) n.thadT[6] = 0;   // reach him and the grace starts over
+                else if (!n.thadT[6]) n.thadT[6] = nowMs + 1000;
+                else if (nowMs >= n.thadT[6] && aiTryCast(*th, v, 28299, 0, 100, nowMs) == 0) n.thadT[6] = nowMs + 1500;
+            }
             if (group.empty()) { n.thadPhase = 0; n.charges.clear(); }
         }
     }
@@ -736,7 +746,7 @@ void World::tickNaxx2(uint32_t nowMs) {
         if (any) {
             if (!n.horseOn) {
                 n.horseOn = true;
-                for (int i = 0; i < 4; ++i) { n.hoT[i][0] = nowMs + 20000; n.hoT[i][1] = nowMs + (i == 2 ? 30000 : 12000); n.hoSW[i] = 0; }
+                for (int i = 0; i < 4; ++i) { n.hoT[i][0] = nowMs + 20000; n.hoT[i][1] = nowMs + (i == 2 ? 30000 : 12000); n.hoSW[i] = 0; n.hoSWAt[i] = 0; }
                 if (h4[0]) aiTryCast(*h4[0], h4[0], 28881, 0x2u, 100, nowMs);   // Mograine's Righteous Fire
                 const int32_t aggro[4] = {13051 + (int32_t)rng_.below(3), 13097, 13034, 13010};
                 for (int i = 0; i < 4; ++i) if (h4[i]) aiSay(*h4[i], aggro[i], -1, nullptr);
@@ -745,9 +755,16 @@ void World::tickNaxx2(uint32_t nowMs) {
             for (int i = 0; i < 4; ++i) {
                 Entity* e = h4[i];
                 if (!e || !e->alive()) continue;
+                // the extracted spell list carries Zeliek's Holy Wrath / Korth'azz's Meteor too;
+                // this port owns those timers (CAST_OK rearm above), so the list copy would double-cast
+                if (i == 1 || i == 2) {
+                    auto& sp = brain(*e, nowMs).spells;
+                    sp.erase(std::remove_if(sp.begin(), sp.end(),
+                                            [](const Brain::Spell& s) { return s.e && (s.e->spell == 28883 || s.e->spell == 28884); }),
+                             sp.end());
+                }
                 if (!e->victim) if (Entity* t = raidVictim()) sendAt(*e, *t);   // (they come together)
-                if (nowMs >= n.hoT[i][0]) {   // the mark: on everyone near, the stacks' damage, threat halved
-                    aiTryCast(*e, e, marks[i], 0x2u, 100, nowMs);
+                if (nowMs >= n.hoT[i][0] && aiTryCast(*e, e, marks[i], 0x2u, 100, nowMs) == 0) {   // the mark, only on CAST_OK: on everyone near, the stacks' damage, threat halved
                     for (Entity* m : group) {
                         if (dxy(*m, *e) > 45.0f) continue;
                         const int st = ++n.marks[marks[i]][m->guid];
@@ -757,14 +774,22 @@ void World::tickNaxx2(uint32_t nowMs) {
                     for (int k = 0; k < e->threatCount; ++k) e->threat[k].value /= 2;
                     n.hoT[i][0] = nowMs + 12000;
                 }
-                if ((n.hoSW[i] == 0 && pctOf(*e) < 50.0f) || (n.hoSW[i] == 1 && pctOf(*e) < 20.0f)) { aiTryCast(*e, e, 29061, 0x2u, 100, nowMs); ++n.hoSW[i]; }
+                // boss_four_horsemen_shared: Shield Wall at 50 %, and again at 20 % only if that took
+                // 30 s or more - taken from 50 % to 20 % faster, the second wall never triggers (and
+                // either wall is spent only on CAST_OK)
+                if (n.hoSW[i] == 0 && pctOf(*e) < 50.0f) {
+                    if (aiTryCast(*e, e, 29061, 0x2u, 100, nowMs) == 0) { n.hoSW[i] = 1; n.hoSWAt[i] = nowMs; }
+                } else if (n.hoSW[i] == 1 && pctOf(*e) < 20.0f) {
+                    if (nowMs - n.hoSWAt[i] < 30000) n.hoSW[i] = 2;
+                    else if (aiTryCast(*e, e, 29061, 0x2u, 100, nowMs) == 0) n.hoSW[i] = 2;
+                }
                 Entity* t = raidVictim();
                 if (i == 3 && t && nowMs >= n.hoT[i][1]) {   // Blaumeux: a Void Zone under someone
                     if (Entity* vz = summonCreature(NPC_VOID_ZONE, t->x, t->y, t->z, 0, 90000, nowMs)) { brain(*vz, nowMs).combatMovement = false; vz->unitFlags |= FLAG_NOT_SELECTABLE; }
                     n.hoT[i][1] = nowMs + 12000;
                 }
-                if (i == 2 && t && nowMs >= n.hoT[i][1]) { aiTryCast(*e, t, 28884, 0, 100, nowMs); n.hoT[i][1] = nowMs + 12000 + rng_.below(3000); }   // Korth'azz: Meteor
-                if (i == 1 && t && nowMs >= n.hoT[i][1]) { aiTryCast(*e, t, 28883, 0, 100, nowMs); n.hoT[i][1] = nowMs + 10000 + rng_.below(4000); }   // Zeliek: Holy Wrath
+                if (i == 2 && t && nowMs >= n.hoT[i][1] && aiTryCast(*e, t, 28884, 0, 100, nowMs) == 0) n.hoT[i][1] = nowMs + 12000 + rng_.below(4) * 1000;   // Korth'azz: Meteor, urand(12,15) s, rearm on CAST_OK
+                if (i == 1 && t && nowMs >= n.hoT[i][1] && aiTryCast(*e, t, 28883, 0, 100, nowMs) == 0) n.hoT[i][1] = nowMs + 10000 + rng_.below(5) * 1000;   // Zeliek: Holy Wrath, urand(10,14) s, rearm on CAST_OK
             }
         } else if (n.horseOn && group.empty()) n.horseOn = false;
         (void)spirits;
@@ -804,12 +829,15 @@ void World::tickNaxx2(uint32_t nowMs) {
             }
             if (due(n.sT[2], 7000, 10000)) aiTryCast(*sp, sp, 15847, 0, 100, nowMs);
             if (Entity* v = entity(sp->victim); v && due(n.sT[3], 5000, 10000)) aiTryCast(*sp, v, 19983, 0, 100, nowMs);
-            if (nowMs >= n.sT[4] && pctOf(*sp) > 10.0f) {   // up: over the room
-                aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2] + 15.0f, sp->o);
-                sb.combatMovement = false; sb.meleeAttack = false;
-                n.sapAir = 1; n.sapBolts = 0; n.iceBlocked.clear();
-                n.sT[6] = nowMs + 6000;
-                if (Entity* wb = summonCreature(NPC_WING_BUFFET, sp->x, sp->y, sp->z, 0, 0, nowMs)) { n.wingBuffet = wb->guid; wb->unitFlags |= FLAG_NOT_SELECTABLE; aiTryCast(*wb, wb, 29327, 0x2u, 100, nowMs); }
+            if (n.sT[4] && nowMs >= n.sT[4]) {   // EVENT_MOVE_TO_FLY: he does not lift below 10 %, and the event is spent either way
+                n.sT[4] = 0;
+                if (pctOf(*sp) > 10.0f) {   // up: over the room
+                    aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2] + 15.0f, sp->o);
+                    sb.combatMovement = false; sb.meleeAttack = false;
+                    n.sapAir = 1; n.sapBolts = 0; n.iceBlocked.clear();
+                    n.sT[6] = nowMs + 6000;
+                    if (Entity* wb = summonCreature(NPC_WING_BUFFET, sp->x, sp->y, sp->z, 0, 0, nowMs)) { n.wingBuffet = wb->guid; wb->unitFlags |= FLAG_NOT_SELECTABLE; aiTryCast(*wb, wb, 29327, 0x2u, 100, nowMs); }
+                }
             }
         } else if (n.sapAir == 1 && nowMs >= n.sT[6]) {
             if (n.sapBolts < 5) {   // Ice Bolt: someone in a block of ice (safe from the breath)
@@ -817,25 +845,27 @@ void World::tickNaxx2(uint32_t nowMs) {
                 for (Entity* m : group) if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) c.push_back(m);
                 if (!c.empty()) { Entity* t = c[rng_.below((uint32_t)c.size())]; aiTryCast(*sp, t, 28522, 0x2u, 100, nowMs); n.iceBlocked.push_back(t->guid); }
                 ++n.sapBolts;
-                n.sT[6] = nowMs + (n.sapBolts < 5 ? 3500 : 2000);
-            } else {   // Frost Breath: all but those in ice
+                n.sT[6] = nowMs + (n.sapBolts < 5 ? 3500 : 1500);   // RescheduleIcebolt: the breath dummy 1.5 s after the fifth bolt
+            } else {   // Frost Breath dummy (30101); the breath itself is a 7 s cast starting 0.5 s later (28524)
                 if (Entity* wb = entity(n.wingBuffet)) wb->despawnMs = nowMs + 1;
                 aiTryCast(*sp, sp, 30101, 0x2u, 100, nowMs);
-                for (Entity* m : group)
-                    if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) applyDamage(*sp, *m, 100000, 28524, 4, nowMs);
-                n.sapAir = 2; n.sT[6] = nowMs + 7000 + 4000;
+                n.sapAir = 2; n.sT[6] = nowMs + 500 + 7000;
             }
-        } else if (n.sapAir == 2 && nowMs >= n.sT[6]) {   // landed
-            const Spawn* home = nullptr;
-            for (const Spawn& s2 : data_->spawns) if (s2.entry == NPC_SAPPHIRON && s2.map == kMapNaxx) home = &s2;
-            if (home) aqMove(*sp, home->x, home->y, home->z, home->o);
+        } else if (n.sapAir == 2 && nowMs >= n.sT[6]) {   // the breath lands: all but those in ice, then EVENT_LAND / EVENT_LANDED 4 s on
+            for (Entity* m : group)
+                if (std::find(n.iceBlocked.begin(), n.iceBlocked.end(), m->guid) == n.iceBlocked.end()) applyDamage(*sp, *m, 100000, 28524, 4, nowMs);
+            aqMove(*sp, kSapphLift[0], kSapphLift[1], kSapphLift[2], sp->o);   // down where he hovered, at the lift point's ground height
+            n.sapAir = 3; n.sT[6] = nowMs + 4000;
+        } else if (n.sapAir == 3 && nowMs >= n.sT[6]) {   // EVENT_LANDED: the ground timers start over
             sb.combatMovement = true; sb.meleeAttack = true;
             aqResetThreat(*sp);
             n.sapAir = 0; n.iceBlocked.clear();
             n.sT[0] = nowMs + 3000; n.sT[1] = nowMs + 1000; n.sT[2] = nowMs + 12000; n.sT[3] = nowMs + 5000; n.sT[4] = nowMs + 50000 + rng_.below(20000);
         }
         if (n.sT[5] && nowMs >= n.sT[5]) { aiTryCast(*sp, sp, 26662, 0x2u, 100, nowMs); n.sT[5] = nowMs + 300000; }   // boss_sapphiron: berserk recasts every 5 min
-    } else n.sapOn = false;
+    } else if (Entity* sp = aqBossNear(NPC_SAPPHIRON, 200.0f);
+               !sp || group.empty() || !(sp->victim || sp->threatCount || brain(*sp, nowMs).inCombat))
+        n.sapOn = false;   // a real reset (gone, wipe, evaded): a victim flicker mid-fight must not restart his timers
 
     // ---- Kel'Thuzad: 5 min 20 s of his minions from the alcoves, then he fights; at 40 % the Guardians of Icecrown
     if (Entity* kt = aqBossNear(NPC_KELTHUZAD, 200.0f); kt && kt->alive()) {

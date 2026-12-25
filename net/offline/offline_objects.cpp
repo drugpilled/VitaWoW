@@ -318,11 +318,11 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             const uint8_t st = (uint8_t)(4 + std::min<uint32_t>(t->data[1], 6));   // 4..10: SIT_LOW_CHAIR .. SIT_HIGH_CHAIR
             teleportPlayer(go.x, go.y, go.z, go.o);
             setStandState(*player_, st);
-            questUseObject(go.entry);
+            questUseObject(go);
             return GoNothing;
         }
         case kGoQuestGiver:
-            questUseObject(go.entry);
+            questUseObject(go);
             return GoQuestGiver;
         case kGoChest: {
             if (t->gather == 1) return GoNeedsHerbalism;
@@ -342,7 +342,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             }
             const bool firstOpen = go.goLootState == 0;
             const bool credit = goDynFlags(go) && t->data[1] == 0;   // a quest chest without loot: using it counts
-            questUseObject(go.entry);
+            questUseObject(go);
             if (firstOpen) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap, once)
             if (credit) { activate(0); return GoQuestCredit; }
             if (!go.goRolled) rollGoLoot(go);
@@ -356,7 +356,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
         case kGoGoober: {
             if (!questGate(t->data[1])) return GoNeedsQuest;   // T5: data1 -1 means no quest required
             if (go.goLootState == 1) return GoNothing;         // T5: already activated - no spell/item farming
-            questUseObject(go.entry);
+            questUseObject(go);
             triggerLinkedTrap(go, *player_, nowMs);
             // autoCloseTime is packed seconds<<16; cooldown is plain seconds (signed)
             const uint32_t resetMs = std::max(t->data[3] / 0x10000u,
@@ -380,7 +380,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
             if (t->data[1] && go.goCharges == 0) return GoNothing;
             if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);
-            questUseObject(go.entry);
+            questUseObject(go);
             if (t->data[1] && --go.goCharges <= 0) {   // T5: spent - summoned goes, spawned respawns
                 if (go.owner) go.despawnMs = nowMs + 100;
                 else if (go.goSpawn >= 0) objectGone(go, nowMs);
@@ -399,20 +399,20 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             const uint32_t autoCloseMs = (t->data[2] / 0x10000u) * 1000u;
             if (autoCloseMs) {   // T5: timed door/button activates once, then resets itself
                 if (go.goLootState == 1) return GoNothing;
-                questUseObject(go.entry);
+                questUseObject(go);
                 if (go.goType == kGoButton) triggerLinkedTrap(go, *player_, nowMs);
                 activate(autoCloseMs);
                 return GoToggled;
             }
             // Deliberate deviation, kept from issue #70: an autoClose=0 door/button toggles by hand
             // (strict upstream would stay toggled until a script reset it, trapping the player).
-            questUseObject(go.entry);
+            questUseObject(go);
             if (go.goType == kGoButton) triggerLinkedTrap(go, *player_, nowMs);
             go.goState = go.goState ? 0 : 1;
             return GoToggled;
         }
         default:
-            questUseObject(go.entry);
+            questUseObject(go);
             return GoNothing;
     }
 }
@@ -460,6 +460,12 @@ void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
     objectGone(go, nowMs);
 }
 
+// Q2: an object's identity for quest-use credit - its spawn, so the same brazier reappearing
+// after a vanish is still the same brazier; a summoned object is its guid.
+static uint64_t goCreditIdentity(const Entity& go) {
+    return go.goSpawn >= 0 ? (0x8000000000000000ull | (uint32_t)go.goSpawn) : go.guid;
+}
+
 // T5: GameObject::Update loot-state timers - timed doors/buttons/goobers reset to their spawn
 // state (consumable goobers despawn instead), restocking chests refill, partly looted chests expire.
 void World::tickGameObjects(uint32_t nowMs) {
@@ -475,6 +481,7 @@ void World::tickGameObjects(uint32_t nowMs) {
             e.lootMoney = 0;
             e.goState = e.goHomeState;
             e.goFlags &= ~0x01u;
+            goQuestCredited_.erase(goCreditIdentity(e));   // Q2: restocked, it may credit again
         } else if (e.goType == kGoChest && e.goLootState == 1) {   // partial-loot expiry
             objectGone(e, nowMs);
         } else if (e.goType == kGoGoober && t && t->data[5]) {     // consumable: used up
@@ -484,6 +491,7 @@ void World::tickGameObjects(uint32_t nowMs) {
             e.goLootState = 0;
             e.goState = e.goHomeState;
             e.goFlags &= ~0x01u;
+            goQuestCredited_.erase(goCreditIdentity(e));   // Q2: reset, it may credit again
         }
     }
 }
@@ -493,6 +501,7 @@ void World::objectGone(Entity& go, uint32_t nowMs) {
     const int32_t idx = go.goSpawn;
     const uint64_t guid = go.guid;
     if (idx >= 0) goTouched_.erase((uint32_t)idx);   // T5: it comes back fresh
+    goQuestCredited_.erase(goCreditIdentity(go));   // Q2: its respawn may credit again
     if (idx >= 0 && (size_t)idx < goActive_.size()) {
         const GoSpawn& sp = data_->goSpawns[(size_t)idx];
         goActive_[(size_t)idx] = 0;
@@ -523,15 +532,32 @@ void World::objectGone(Entity& go, uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- object quests
-void World::questUseObject(uint32_t goEntry) {
+void World::questUseObject(const Entity& go) {
     if (!data_) return;
-    const uint32_t key = 0x80000000u | goEntry;
+    const uint32_t key = 0x80000000u | go.entry;
+    // Q2: one credit per object per objective. Upstream a goober's credit
+    // (GameObject::Use -> RewardPlayerAndGroupAtCast) is gated by the object's own
+    // cooldown/activation, so a quest wanting four objects means four objects; here
+    // plain-use credit also comes from chests, spellcasters, doors and the like, which
+    // have no such gate, and clicking the same one four times completed the quest.
+    // The mark clears when the object resets, restocks or respawns (tickGameObjects /
+    // objectGone), so a reusable object on its cooldown credits again, as upstream.
+    std::vector<uint32_t>& credited = goQuestCredited_[goCreditIdentity(go)];
+    // a quest abandoned and retaken starts at zero: its old marks no longer apply
+    credited.erase(std::remove_if(credited.begin(), credited.end(), [&](uint32_t mark) {
+        for (const QuestLogEntry& e : questLog_)
+            if (e.id == (mark >> 2)) return e.kills[mark & 3] == 0;
+        return true;
+    }), credited.end());
     for (QuestLogEntry& e : questLog_) {
         const QuestDef* q = data_->quest(e.id);
         if (!q || e.complete || e.failed) continue;   // parity audit Q2: a failed quest gains no progress
         for (int k = 0; k < 4; ++k) {
             if (q->killEntry[(size_t)k] != key || e.kills[k] >= q->killCount[(size_t)k]) continue;
             if (spellCastObjective(e.id, k)) continue;   // (batch B: a spell cast on it counts, not using it)
+            const uint32_t mark = (e.id << 2) | (uint32_t)k;
+            if (std::find(credited.begin(), credited.end(), mark) != credited.end()) continue;
+            credited.push_back(mark);
             ++e.kills[k];
             emit(SimEvent::QuestProgress, player_ ? player_->guid : 0, 0, e.id, e.kills[k], 0, (uint8_t)k);
             break;

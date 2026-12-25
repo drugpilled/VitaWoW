@@ -444,7 +444,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     // flips state (it used to roll "loot" from its quest id); a picked door/button opens/toggles.
     if (go->goType == 10) {   // goober
         if (!questGate(t->data[1]) || go->goLootState == 1) return;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (player_) triggerLinkedTrap(*go, *player_, nowMs);
         go->goState = go->goHomeState ? 0 : 1;
         go->goLootState = 1;
@@ -456,7 +456,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     } else if (go->goType == 0 || go->goType == 1) {   // door / button
         const uint32_t autoCloseMs = (t->data[2] / 0x10000u) * 1000u;
         if (autoCloseMs && go->goLootState == 1) return;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (go->goType == 1 && player_) triggerLinkedTrap(*go, *player_, nowMs);
         if (autoCloseMs) {
             go->goState = go->goHomeState ? 0 : 1;
@@ -467,7 +467,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     } else if (go->goType == 3) {   // chest
         if (!questGate(t->data[8]) || go->goLootState == 2) return;
         const bool firstOpen = go->goLootState == 0;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (firstOpen && player_) triggerLinkedTrap(*go, *player_, nowMs);
         if (!go->goRolled) rollGoLoot(*go);
         else topUpGoQuestLoot(*go);
@@ -477,7 +477,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
         go->goCooldownMs = 0;
         emit(SimEvent::Message, caster.guid, go->guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
     } else if (go->goType != 5) {
-        questUseObject(go->entry);
+        questUseObject(*go);
     }
     // one skill-up per node until it respawns (vMaNGOS AddToSkillupList)
     const uint16_t skill = skillOfLockType(lockType);
@@ -725,8 +725,23 @@ void World::tickSummonedObjects(uint32_t nowMs) {
         }
         if (gone) {
             if (e.guid == bobber_) { bobber_ = 0; biteAtMs_ = 0; }
-            emit(SimEvent::Vanish, e.guid, 0, 0, 0);
-            e = Entity();
+            // parity audit N9: a spawned object whose time runs out (RESPAWN_GAMEOBJECT's stay,
+            // REMOVE_OBJECT) keeps its spawn bookkeeping - clearing the entity alone left goActive_
+            // set, so the spawn could never come back. A despawned-by-default spawn (state 0x80,
+            // negative spawntimesecs) goes back to waiting for its script; any other returns on
+            // its respawn time, as GameObject::Delete / the respawn timer do upstream.
+            if (e.goSpawn >= 0 && data_ && (size_t)e.goSpawn < data_->goSpawns.size() &&
+                (data_->goSpawns[(size_t)e.goSpawn].state & 0x80)) {
+                if ((size_t)e.goSpawn < goEnabled_.size()) goEnabled_[(size_t)e.goSpawn] = 0;
+                if ((size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
+                emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+                e = Entity();
+            } else if (e.goSpawn >= 0) {
+                objectGone(e, nowMs);
+            } else {
+                emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+                e = Entity();
+            }
         }
     }
 }

@@ -321,7 +321,7 @@ void World::tickAQ(uint32_t nowMs) {
         if (!a.wormAt) { a.wormAt = nowMs + 20000 + rng_.below(10000); a.wormsLeft = 1; }
         if (nowMs >= a.wormAt) {   // a wave of 1-3 worms, 4-8 s apart; enraged 15 / 20 / 25 s later
             const auto& p = kWormLocs[rng_.below(3)];
-            if (Entity* w = summonCreature(NPC_SPAWN_FANKRISS, p[0], p[1], p[2], 0, 0, nowMs)) {
+            if (Entity* w = summonCreature(NPC_SPAWN_FANKRISS, p[0], p[1], p[2], 0, 50000, nowMs)) {   // TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 50000 (paused below while it fights)
                 if (Entity* t = raidVictim()) sendAt(*w, *t);
                 a.worms.push_back({w->guid, nowMs + 15000 + 5000 * (uint32_t)(a.wormIndex)});
             }
@@ -393,6 +393,22 @@ void World::tickAQ(uint32_t nowMs) {
             if (best) sendAt(*h, *best);
         }
         a.hatchDue.erase(a.hatchDue.begin() + (long)i);
+    }
+    // boss_fankriss summons are TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT (worms 50 s, hatchlings
+    // 65 s): the despawn clock only runs out of combat, so push the deadline out by each tick
+    // spent fighting - a worm used to live forever after a wipe, a hatchling vanished mid-fight
+    // at 65 s however hard it was being hit
+    {
+        const uint32_t delta = a.oocLast && nowMs > a.oocLast && nowMs - a.oocLast <= 5000 ? nowMs - a.oocLast : 0;
+        a.oocLast = nowMs;
+        if (delta) {
+            auto hold = [&](uint64_t g) {
+                if (Entity* e = entity(g); e && e->alive() && e->despawnMs && (e->victim || e->threatCount || brain(*e, nowMs).inCombat))
+                    e->despawnMs += delta;
+            };
+            for (const auto& wm : a.worms) hold(wm.guid);
+            for (uint64_t g : a.hatchlings) hold(g);
+        }
     }
 
     // ---- Viscidus

@@ -184,12 +184,19 @@ void World::ekObjectUse4(Entity& go, uint32_t nowMs) {
             }
         }
         if ((go.entry == GO_ALE_MUG || go.entry == GO_BOAR) && instData(BRD_PLUGGER) != IN_PROGRESS && instData(BRD_PLUGGER) != DONE) {
-            if (++ek_.brdStolen >= 3) {   // the third: Plugger comes for the thief
+            // go_bar_ale_mug / go_roasted_boar: Plugger warns the thief twice, then comes for them
+            Entity* pl = nearestOfEntry(NPC_PLUGGER, go.x, go.y, 80.0f);
+            if (pl && player_) pl->o = std::atan2(player_->y - pl->y, player_->x - pl->x);   // SetFacingToObject
+            if (++ek_.brdStolen >= 3) {   // AttackThief
                 instData_[map][BRD_PLUGGER] = IN_PROGRESS;
-                if (Entity* pl = nearestOfEntry(NPC_PLUGGER, go.x, go.y, 80.0f)) {
+                if (pl) {
+                    aiSay(*pl, rng_.below(2) ? 5267 : 5060, kYell, nullptr);   // YELL_AGRRO_1 / _2
                     pl->faction = FACTION_DARK_IRON; emit(SimEvent::UnitField, pl->guid, 0, 35, (int32_t)pl->faction, 0, 0);
                     ekHostileTo(*pl, *player_);
                 }
+            } else if (pl) {   // WarnThief
+                static const int32_t kWarn[3] = {5054, 5053, 5055};   // YELL_STOLEN_1..3
+                aiSay(*pl, kWarn[rng_.below(3)], kYell, nullptr);
             }
         }
         return;
@@ -417,6 +424,89 @@ void World::tickBlackrockDepths(uint32_t nowMs) {
     if (Entity* m = nearestOfEntry(NPC_MAGMUS, player_->x, player_->y, 120.0f)) {
         if (m->alive() && m->victim && instData(BRD_IRON_HALL) != IN_PROGRESS && instData(BRD_IRON_HALL) != DONE) setInstData(BRD_IRON_HALL, IN_PROGRESS, nowMs);
         else if (m->alive() && !m->victim && !brain(*m, nowMs).inCombat && instData(BRD_IRON_HALL) == IN_PROGRESS) setInstData(BRD_IRON_HALL, FAIL, nowMs);
+    }
+    // Plugger Spazzring (boss_plugger_spazzring): idle lines every 30-35 s, Demon Armor kept
+    // up out of combat, a pickpocket noticed 5 s later (yell, Dark Iron faction, no more idle
+    // lines), and his fight on the script's timers - the extracted list had Shadow Bolt every
+    // 1 s (upstream 3.6-6.3), Banish/Curse repeats from the pull timers, and Demon Armor cast
+    // in combat; this port owns all five casts and the list is pruned of them
+    if (Entity* pl = ek_.plugger ? entity(ek_.plugger) : nearestOfEntry(NPC_PLUGGER, player_->x, player_->y, 150.0f)) {
+        if (ek_.plugger != pl->guid) {
+            ek_.plugger = pl->guid;
+            ek_.plugSayAt = nowMs + 10000;   // m_uiOocSayTimer
+            ek_.plugArmorAt = nowMs + 1000;  // m_uiDemonArmorTimer
+            ek_.plugPickAt = 0;
+            ek_.plugAggro = ek_.plugPickSeen = false;
+        }
+        if (pl->alive()) {
+            Brain& pb = brain(*pl, nowMs);
+            pb.spells.erase(std::remove_if(pb.spells.begin(), pb.spells.end(),
+                                           [](const Brain::Spell& sp) {
+                                               return sp.e && (sp.e->spell == 8994 || sp.e->spell == 13338 || sp.e->spell == 13787 ||
+                                                               sp.e->spell == 12742 || sp.e->spell == 12739);
+                                           }),
+                            pb.spells.end());
+            if (pl->pickpocketed && !ek_.plugPickSeen) {   // SpellHit SPELL_PICKPOCKET
+                ek_.plugPickSeen = true;
+                ek_.plugPickAt = nowMs + 5000;
+            }
+            if (pl->victim) {
+                if (!ek_.plugAggro) {   // Aggro: the pull timers
+                    ek_.plugAggro = true;
+                    ek_.plugBanishAt = nowMs + 9000 + rng_.below(6001);
+                    ek_.plugImmolateAt = nowMs + 5000 + rng_.below(3001);
+                    ek_.plugBoltAt = nowMs + 1000;
+                    ek_.plugCurseAt = nowMs + 14000;
+                }
+                auto randomThreat = [&](bool notVictim, bool manaOnly) -> Entity* {
+                    Entity* pick = nullptr;
+                    int n = 0;
+                    for (int i = 0; i < pl->threatCount; ++i) {
+                        Entity* o = entity(pl->threat[i].who);
+                        if (!o || !o->alive() || (notVictim && o->guid == pl->victim) || (manaOnly && o->powerType != 0)) continue;
+                        if (rng_.below((uint32_t)++n) == 0) pick = o;
+                    }
+                    return pick;
+                };
+                if (nowMs >= ek_.plugBanishAt) {   // Banish: a random attacker but his victim
+                    if (Entity* t = randomThreat(true, false)) {
+                        if (aiTryCast(*pl, t, 8994, 0, 100, nowMs) == 0) ek_.plugBanishAt = nowMs + (26 + rng_.below(3)) * 1000;
+                        else ek_.plugBanishAt = nowMs + 1000;
+                    } else ek_.plugBanishAt = nowMs + 1000;   // (nobody to banish: the timer stays due)
+                }
+                if (nowMs >= ek_.plugImmolateAt) {
+                    if (Entity* v = entity(pl->victim); v && aiTryCast(*pl, v, 12742, 0, 100, nowMs) == 0)
+                        ek_.plugImmolateAt = nowMs + 25000;
+                    else ek_.plugImmolateAt = nowMs + 1000;
+                }
+                if (nowMs >= ek_.plugBoltAt) {
+                    if (Entity* v = entity(pl->victim); v && aiTryCast(*pl, v, 12739, 0, 100, nowMs) == 0)
+                        ek_.plugBoltAt = nowMs + (36 + rng_.below(28)) * 100;   // urand(36, 63) * 100
+                    else ek_.plugBoltAt = nowMs + 1000;
+                }
+                if (nowMs >= ek_.plugCurseAt) {   // Curse of Tongues: a random mana user
+                    if (Entity* t = randomThreat(false, true)) {
+                        if (aiTryCast(*pl, t, 13338, 0, 100, nowMs) == 0) ek_.plugCurseAt = nowMs + (19 + rng_.below(13)) * 1000;
+                        else ek_.plugCurseAt = nowMs + 1000;
+                    } else ek_.plugCurseAt = nowMs + 1000;
+                }
+            } else {
+                ek_.plugAggro = false;
+                if (ek_.plugSayAt && ek_.plugSayAt != UINT32_MAX && nowMs >= ek_.plugSayAt) {
+                    static const int32_t kOoc[4] = {5310, 5308, 5307, 5309};   // SAY_OOC_1..4
+                    aiSay(*pl, kOoc[rng_.below(4)], -1, nullptr);
+                    ek_.plugSayAt = nowMs + 30000 + rng_.below(5001);
+                }
+                if (ek_.plugPickAt && nowMs >= ek_.plugPickAt) {
+                    ek_.plugPickAt = 0;
+                    aiSay(*pl, 5266, kYell, nullptr);   // YELL_PICKPOCKETED
+                    pl->faction = FACTION_DARK_IRON; emit(SimEvent::UnitField, pl->guid, 0, 35, (int32_t)pl->faction, 0, 0);
+                    ek_.plugSayAt = UINT32_MAX;   // m_uiOocSayTimer = 0: no more idle lines
+                }
+                if (nowMs >= ek_.plugArmorAt)   // Demon Armor, kept up out of combat
+                    ek_.plugArmorAt = aiTryCast(*pl, pl, 13787, 0, 100, nowMs) == 0 ? nowMs + 300000 : nowMs + 1000;
+            }
+        }
     }
     // the Tomb of the Seven
     if (instData(BRD_TOMB) == IN_PROGRESS) {

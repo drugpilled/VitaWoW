@@ -34,24 +34,32 @@ Entity* World::gameObject(uint64_t guid) {
 }
 
 void World::buildGoCells() {
+    const size_t n = data_ ? data_->goSpawns.size() : 0;
+    // T5: a same-pack rebuild (continent hop) keeps respawn timers, pool draws and script disables;
+    // only the cell index is per-map. A fresh pack/world starts clean.
+    const bool preserve = goCellsFor_ == data_ && n && goRespawnAt_.size() == n && goEnabled_.size() == n;
     goCells_.clear();
     goPoolMembers_.clear();
     goCellsFor_ = data_;
-    const size_t n = data_ ? data_->goSpawns.size() : 0;
-    goRespawnAt_.assign(n, 0);
-    goActive_.assign(n, 0);
-    goEnabled_.assign(n, 1);
+    goActive_.assign(n, 0);   // the pool is cleared on a map change/reset; a preserved active flag would stick spawns off
+    if (!preserve) {
+        goRespawnAt_.assign(n, 0);
+        goEnabled_.assign(n, 1);
+        goTouched_.clear();
+    }
+    const bool mapInit = preserve && goTouched_.count(0xFFFF0000u | (uint32_t)currentMap());   // sentinel: this map was initialised
     goCellsMap_ = currentMap();
     for (uint32_t i = 0; i < (uint32_t)n; ++i) {
         const GoSpawn& sp = data_->goSpawns[i];
         if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != goCellsMap_) continue;   // WoWVita: only the player's continent (0xFFFF: the pack's)
         goCells_[goKey(goCellOf(sp.x), goCellOf(sp.y))].push_back(i);
         if (sp.pool) goPoolMembers_[sp.pool].push_back(i);
-        if (sp.entry == 179703 || sp.entry == 181366) goEnabled_[i] = 0;   // (and the Four Horsemen Chest: offline_naxx.cpp)
-        if (sp.state & 0x80) goEnabled_[i] = 0;   // (Kalimdor dungeons: despawned until a script respawns it - spawntimesecs < 0)
+        if (!mapInit && (sp.entry == 179703 || sp.entry == 181366)) goEnabled_[i] = 0;   // (and the Four Horsemen Chest: offline_naxx.cpp)
+        if (!mapInit && (sp.state & 0x80)) goEnabled_[i] = 0;   // (Kalimdor dungeons: despawned until a script respawns it - spawntimesecs < 0)
     }
     // a pool shows max_limit of its members at a time (which ones: the world seed)
     for (auto& [pool, members] : goPoolMembers_) {
+        if (mapInit) break;   // T5: the draw stands when returning to a map
         auto it = data_->goPools.find(pool);
         const size_t keep = std::min<size_t>(members.size(), it != data_->goPools.end() ? std::max<uint16_t>(1, it->second) : 1);
         for (uint32_t m : members) goEnabled_[m] = 0;
@@ -66,6 +74,7 @@ void World::buildGoCells() {
         for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)r.below((uint32_t)k)]);
         for (size_t k = 0; k < keep; ++k) goEnabled_[order[k]] = 1;
     }
+    goTouched_[0xFFFF0000u | (uint32_t)currentMap()] = GoTouched{};
 }
 
 void World::updateGoActivation(uint32_t nowMs, bool initial) {
@@ -81,7 +90,16 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         const bool eventGone = e.goSpawn >= 0 && !goSpawnEventOpen((uint32_t)e.goSpawn);
         if (!eventGone && d2(e.x, e.y, px, py) <= kGoVanish) continue;
         if (!eventGone && e.goSpawn < 0 && e.despawnMs && !initial) continue;   // (a summoned object stays until its time: a script's crystal, a brazier)
-        if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
+        if (e.goSpawn >= 0 && (size_t)e.goSpawn < goActive_.size()) {
+            goActive_[(size_t)e.goSpawn] = 0;
+            // T5: mutable state survives leaving range (opened chest loot, half-mined vein, door, charges)
+            GoTouched& tc = goTouched_[(uint32_t)e.goSpawn];
+            tc.goState = e.goState; tc.goHomeState = e.goHomeState; tc.goLootState = e.goLootState;
+            tc.goFlags = e.goFlags; tc.goCooldownMs = e.goCooldownMs; tc.goCharges = e.goCharges;
+            tc.goUses = e.goUses; tc.goMaxUses = e.goMaxUses; tc.gatherSkillup = e.gatherSkillup;
+            tc.goRolled = e.goRolled; tc.looted = e.looted; tc.lootCount = e.lootCount; tc.lootMoney = e.lootMoney;
+            for (int k = 0; k < kMaxLoot; ++k) tc.loot[k] = e.loot[k];
+        }
         if (!initial) emit(SimEvent::Vanish, e.guid, 0, 0, 0);
         e = Entity();
         --used;
@@ -136,7 +154,8 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.scale = t->size;
         e.goType = (uint8_t)t->type;
         e.goState = sp.state & 0x7F;
-        e.hidden = !t->displayId || (t->type == 6 && t->data[8]);   // (a server-only trap, an object with no model: the client never sees it)
+        e.goFlags = t->flags;
+        e.hidden = !t->displayId || (t->type == 6 && (t->data[8] || t->data[9]));   // (server-only/stealthed trap, no model: never seen)
         if (fortuneChestHidden(t->entry)) e.hidden = true;   // (shown with its quest: OfflineSession::refreshObjectFlags)
         if (t->type == 6) {   // a database trap: its level, armed after its start delay (GameObject::Update GO_NOT_READY)
             e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);
@@ -150,7 +169,27 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
             auto m = goSpawnState_.find(currentMap());
             if (m != goSpawnState_.end()) { auto st = m->second.find(c.idx); if (st != m->second.end()) e.goState = st->second; }
         }
+        e.goHomeState = e.goState;
         e.goSpawn = (int32_t)c.idx;
+        if (auto tc = goTouched_.find(c.idx); tc != goTouched_.end()) {   // T5: as it was left
+            e.goState = tc->second.goState; e.goHomeState = tc->second.goHomeState; e.goLootState = tc->second.goLootState;
+            e.goFlags = tc->second.goFlags; e.goCooldownMs = tc->second.goCooldownMs; e.goCharges = tc->second.goCharges;
+            e.goUses = tc->second.goUses; e.goMaxUses = tc->second.goMaxUses; e.gatherSkillup = tc->second.gatherSkillup;
+            e.goRolled = tc->second.goRolled; e.looted = tc->second.looted; e.lootCount = tc->second.lootCount;
+            e.lootMoney = tc->second.lootMoney;
+            for (int k = 0; k < kMaxLoot; ++k) e.loot[k] = tc->second.loot[k];
+        }
+        // a script-set state (boss door opened while we were away) wins over the touched restore
+        bool scriptState = false;
+        if (!goEntryState_.empty()) {
+            auto m = goEntryState_.find(currentMap());
+            if (m != goEntryState_.end()) { auto st = m->second.find(e.entry); if (st != m->second.end()) { e.goState = st->second; scriptState = true; } }
+        }
+        if (!goSpawnState_.empty()) {
+            auto m = goSpawnState_.find(currentMap());
+            if (m != goSpawnState_.end()) { auto st = m->second.find(c.idx); if (st != m->second.end()) { e.goState = st->second; scriptState = true; } }
+        }
+        if (scriptState) { e.goHomeState = e.goState; e.goLootState = 0; e.goCooldownMs = 0; e.goFlags &= ~0x01u; }
         e.dead = true;   // (the loot code's "a corpse may be looted")
         goActive_[c.idx] = 1;
         goRespawnAt_[c.idx] = 0;
@@ -182,103 +221,183 @@ void World::rollGoLoot(Entity& e) {
             s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
     }
-    auto qt = data_->goQuestLoot.find(lid);
-    if (qt != data_->goQuestLoot.end())
-        for (const LootItem& li : qt->second) {
-            if (e.lootCount >= kMaxLoot) break;
-            const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
-            if (!questWantsItem(li.item) || (int32_t)rng_.below(10000) >= qc) continue;
-            LootSlotState& s = e.loot[e.lootCount++];
-            s.item = li.item;
-            s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
-            s.taken = false;
-            s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
-        }
+    topUpGoQuestLoot(e);
     if (!e.lootCount && !e.lootMoney) e.looted = true;
+}
+
+// T5: quest loot is per-player and topped up on each open (Loot::FillNotNormalLootItems), so opening a
+// chest before taking the quest does not bake the quest item out of it. An untaken copy already there
+// is not duplicated.
+void World::topUpGoQuestLoot(Entity& e) {
+    const GoTemplate* t = data_ ? data_->gameObject(e.entry) : nullptr;
+    if (!t) return;
+    auto qt = data_->goQuestLoot.find(t->data[1]);
+    if (qt == data_->goQuestLoot.end()) return;
+    for (const LootItem& li : qt->second) {
+        if (e.lootCount >= kMaxLoot) break;
+        bool present = false;
+        for (int i = 0; i < e.lootCount; ++i) present = present || (e.loot[i].item == li.item && !e.loot[i].taken);
+        if (present || !questWantsItem(li.item)) continue;
+        const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
+        if ((int32_t)rng_.below(10000) >= qc) continue;
+        LootSlotState& s = e.loot[e.lootCount++];
+        s.item = li.item;
+        s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
+        s.taken = false;
+        s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;
+        e.looted = false;
+    }
 }
 
 uint32_t World::goDynFlags(const Entity& go) const {
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return 0;
-    if (go.goType == kGoGoober || go.goType == kGoChest || go.goType == kGoButton) {
-        // an objective "use this object" of a quest in the log that is not done yet
-        for (const QuestLogEntry& e : questLog_) {
-            const QuestDef* q = data_->quest(e.id);
-            if (!q) continue;
-            for (int k = 0; k < 4; ++k)
-                if (q->killEntry[(size_t)k] == (0x80000000u | go.entry) && e.kills[k] < q->killCount[(size_t)k]) return 1;
-        }
-        const uint32_t questId = go.goType == kGoGoober ? t->data[1] : go.goType == kGoChest ? t->data[8] : 0;
-        if (questId && questInLog(questId)) return 1;
-        if (go.goType == kGoChest) {   // a chest with an item a quest in the log still wants
-            auto qt = data_->goQuestLoot.find(t->data[1]);
-            if (qt != data_->goQuestLoot.end())
-                for (const LootItem& li : qt->second)
-                    if (questWantsItem(li.item)) return 1;
-        }
+    // T5: quest sparkle (GO_DYNFLAG_LO_ACTIVATE) - an unfinished "use this object" objective of any
+    // type (door/text/chair included), the object's own quest while incomplete, a questgiver with
+    // something to give or take, or a chest holding an item a quest still wants. Completed quests
+    // no longer sparkle.
+    for (const QuestLogEntry& e : questLog_) {
+        if (e.complete || e.failed) continue;
+        const QuestDef* q = data_->quest(e.id);
+        if (!q) continue;
+        for (int k = 0; k < 4; ++k)
+            if (q->killEntry[(size_t)k] == (0x80000000u | go.entry) && e.kills[k] < q->killCount[(size_t)k]) return 1;
+    }
+    const uint32_t questId = go.goType == kGoGoober ? t->data[1] : go.goType == kGoChest ? t->data[8] : go.goType == 5 ? t->data[5] : 0;
+    if (questId && questId != 0xFFFFFFFFu && questInLog(questId) && !questComplete(questId) && !questFailed(questId)) return 1;
+    if (go.goType == kGoQuestGiver &&
+        (!const_cast<World*>(this)->questsOfferedByObject(go.entry).empty() ||
+         !const_cast<World*>(this)->questsEndedByObject(go.entry).empty())) return 1;
+    if (go.goType == kGoChest) {
+        auto qt = data_->goQuestLoot.find(t->data[1]);
+        if (qt != data_->goQuestLoot.end())
+            for (const LootItem& li : qt->second)
+                if (questWantsItem(li.item)) return 1;
     }
     return 0;
 }
 
 World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (!player_ || !go.used || go.objType != 5) return GoGone;
+    if (!player_->alive()) return GoNothing;   // T5: the dead use nothing (HandleGameObjectUseOpcode)
     if (d2(player_->x, player_->y, go.x, go.y) > kGoUseRange) return GoTooFar;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
     if (!t) return GoNothing;
-    questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...)
+    questEventObject(go, nowMs);   // batch I: a C++ script's object (the Brazier of the Herald ...);
+                                   // script hooks run first: scripts here do not toggle NO_INTERACT
+                                   // on their objects (the Eternal Flames), as upstream scripts do
+    // T5: GO_FLAG_NO_INTERACT refuses every type, not only doors
+    if ((go.goFlags | t->flags) & 0x10u) return GoNeedsQuest;
     if (inst_.map == 469 && go.entry == 177808) return GoNothing;   // (go_orb_of_domination: the script alone, not its spell)
-    if (go.goType == 1 || go.goType == 10) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, BUTTON / GOOBER: the linked trap)
+    if (go.goType == 5) return GoNothing;   // T5: generic objects grant no quest credit (GameObject::Use default refuses)
+    // T5: CannotBeUsedUnderImmunity - chests always; door/button/questgiver/goober by their data flag
+    const bool immuneGate = go.goType == kGoChest || (go.goType == kGoDoor && t->data[3]) ||
+                            (go.goType == kGoButton && t->data[4]) || (go.goType == kGoQuestGiver && t->data[5]) ||
+                            (go.goType == kGoGoober && t->data[11]);
+    if (immuneGate && unitSchoolImmune(*player_, 0x7Fu)) return GoNothing;
+    // T5: IsUsableMounted - mailbox always; questgiver/text/goober/spellcaster by allowMounted.
+    // Anything else dismounts the user first instead of working from the saddle.
+    const bool allowMounted = go.goType == 19 || (go.goType == kGoQuestGiver && t->data[8]) ||
+                              (go.goType == 9 && t->data[3]) || (go.goType == kGoGoober && t->data[17]) ||
+                              (go.goType == 22 && t->data[3]);
+    if (!allowMounted && entityMounted(*player_)) dismount(*player_, nowMs);
+    auto questGate = [&](uint32_t questId) {
+        return !questId || questId == 0xFFFFFFFFu ||
+               (questInLog(questId) && !questComplete(questId) && !questFailed(questId));
+    };
+    auto activate = [&](uint32_t resetMs) {   // GO_READY -> GO_ACTIVATED, IN_USE until tickGameObjects resets it
+        go.goState = go.goHomeState ? 0 : 1;
+        go.goLootState = 1;
+        go.goFlags |= 0x01u;   // GO_FLAG_IN_USE
+        go.goCooldownMs = resetMs ? nowMs + resetMs : 0;
+    };
     switch (go.goType) {
-        case 7: {   // GAMEOBJECT_TYPE_CHAIR (vMaNGOS GameObject::Use): sit on it: seat at the chair, SIT_LOW_CHAIR + the chair's height
-            if (!player_->alive() || player_->inCombat()) return GoNothing;
-            const uint8_t st = (uint8_t)(4 + std::min<uint32_t>(t->data[1], 6));   // 4..10: UNIT_STAND_STATE_SIT_LOW_CHAIR .. SIT_HIGH_CHAIR
+        case 7: {   // GAMEOBJECT_TYPE_CHAIR: sit on it (combat does not forbid sitting)
+            const uint8_t st = (uint8_t)(4 + std::min<uint32_t>(t->data[1], 6));   // 4..10: SIT_LOW_CHAIR .. SIT_HIGH_CHAIR
             teleportPlayer(go.x, go.y, go.z, go.o);
             setStandState(*player_, st);
+            questUseObject(go.entry);
             return GoNothing;
         }
         case kGoQuestGiver:
+            questUseObject(go.entry);
             return GoQuestGiver;
         case kGoChest: {
             if (t->gather == 1) return GoNeedsHerbalism;
             if (t->gather == 2) return GoNeedsMining;
-            if (t->data[8] && !questInLog(t->data[8])) return GoNeedsQuest;
+            if (!questGate(t->data[8])) return GoNeedsQuest;
+            if (go.goLootState == 2) return GoNothing;   // T5: restocking
+            // T5: a locked chest opened by hand needs its key; a skill lock needs Pick Lock/gathering.
+            // (Button/questgiver direct use ignoring locks matches upstream and is left alone.)
+            if (const std::vector<w3n::LockCase>* lock = t->data[0] ? data_->locks.lock(t->data[0]) : nullptr) {
+                bool hasKey = false, skillLock = false;
+                for (const w3n::LockCase& c : *lock) {
+                    if (c.type == 1 && c.index && hasItemInBags(c.index)) hasKey = true;
+                    if (c.type == 2) skillLock = true;
+                }
+                if (skillLock && !hasKey) return GoNeedsQuest;
+                if (!lock->empty() && !hasKey && !skillLock) return GoNeedsQuest;
+            }
+            const bool firstOpen = go.goLootState == 0;
             const bool credit = goDynFlags(go) && t->data[1] == 0;   // a quest chest without loot: using it counts
             questUseObject(go.entry);
-            if (player_) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap)
-            if (credit) return GoQuestCredit;
+            if (firstOpen) triggerLinkedTrap(go, *player_, nowMs);   // (GameObject::Use, CHEST: its linked trap, once)
+            if (credit) { activate(0); return GoQuestCredit; }
             if (!go.goRolled) rollGoLoot(go);
+            else topUpGoQuestLoot(go);   // T5: quest item appears if the quest was taken after first open
+            go.goState = 0;               // T5: the lid shows open
+            go.goLootState = 1;
+            go.goFlags |= 0x01u;
+            go.goCooldownMs = 0;          // reopening cancels the partial-loot expiry
             return GoLoot;
         }
         case kGoGoober: {
-            if (t->data[1] && !questInLog(t->data[1])) return GoNeedsQuest;
+            if (!questGate(t->data[1])) return GoNeedsQuest;   // T5: data1 -1 means no quest required
+            if (go.goLootState == 1) return GoNothing;         // T5: already activated - no spell/item farming
             questUseObject(go.entry);
-            go.goState = go.goState ? 0 : 1;
-            // GAMEOBJECT_TYPE_GOOBER: the object's spell (data 10) is cast on the user - quest pickups, crates and tablets give their
-            // item through it (GameObject::Use)
+            triggerLinkedTrap(go, *player_, nowMs);
+            // autoCloseTime is packed seconds<<16; cooldown is plain seconds (signed)
+            const uint32_t resetMs = std::max(t->data[3] / 0x10000u,
+                                              (int32_t)t->data[6] > 0 ? t->data[6] : 0u) * 1000u;
+            activate(resetMs);
             if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(*player_, t->data[10], player_->guid, nullptr, nowMs, true, 0);
             return GoQuestCredit;
         }
         case 22: {   // GAMEOBJECT_TYPE_SPELLCASTER: data 0 the spell, data 1 the charges (0: no limit)
-            // data 1: the charges (a Lightwell's 5 / 6 / 7 ...): each use takes one, the object goes with the last (GameObject::Use)
             if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
             if (t->data[1] && go.goCharges == 0) return GoNothing;
             if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);
-            if (t->data[1] && --go.goCharges <= 0 && go.owner) go.despawnMs = nowMs + 100;
             questUseObject(go.entry);
+            if (t->data[1] && --go.goCharges <= 0) {   // T5: spent - summoned goes, spawned respawns
+                if (go.owner) go.despawnMs = nowMs + 100;
+                else if (go.goSpawn >= 0) objectGone(go, nowMs);
+            }
             return GoNothing;
         }
-        case kGoDoor:
-            // issue #70, as vMaNGOS: HandleGameObjectUseOpcode refuses GO_FLAG_NO_INTERACT (0x10) only - LOCKED (0x2, a tooltip) and
-            // NODESPAWN (0x20, every dungeon door) do not; GameObject::PlayerCanUse checks the lock's (data 1) key items alone
-            if (t->flags & 0x10u) return GoNeedsQuest;
+        case kGoDoor: {
+            // issue #70, as vMaNGOS: NO_INTERACT (above) refuses; LOCKED/NODESPAWN do not;
+            // PlayerCanUse checks the lock's (data 1) key items alone
             if (const std::vector<w3n::LockCase>* lock = t->data[1] ? data_->locks.lock(t->data[1]) : nullptr)
                 for (const w3n::LockCase& c : *lock)
                     if (c.type == 1 && c.index && !hasItemInBags(c.index)) return GoNeedsQuest;
             [[fallthrough]];
-        case kGoButton:
+        }
+        case kGoButton: {
+            const uint32_t autoCloseMs = (t->data[2] / 0x10000u) * 1000u;
+            if (autoCloseMs) {   // T5: timed door/button activates once, then resets itself
+                if (go.goLootState == 1) return GoNothing;
+                questUseObject(go.entry);
+                if (go.goType == kGoButton) triggerLinkedTrap(go, *player_, nowMs);
+                activate(autoCloseMs);
+                return GoToggled;
+            }
+            // Deliberate deviation, kept from issue #70: an autoClose=0 door/button toggles by hand
+            // (strict upstream would stay toggled until a script reset it, trapping the player).
             questUseObject(go.entry);
+            if (go.goType == kGoButton) triggerLinkedTrap(go, *player_, nowMs);
             go.goState = go.goState ? 0 : 1;
             return GoToggled;
+        }
         default:
             questUseObject(go.entry);
             return GoNothing;
@@ -289,8 +408,16 @@ void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
     if (go.objType != 5 || go.goType != kGoChest) return;
     bool left = go.lootMoney != 0;
     for (int i = 0; i < go.lootCount; ++i) left = left || !go.loot[(size_t)i].taken;
-    if (left) return;
     const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (left) {
+        // T5: a partly looted chest closes and expires after five minutes (GO_ACTIVATED cooldown),
+        // instead of standing half-full forever; reopening cancels it (useGameObject).
+        go.goState = go.goHomeState;
+        go.goFlags &= ~0x01u;
+        if (go.goLootState == 1 && !go.goCooldownMs) go.goCooldownMs = nowMs + 300000u;
+        return;
+    }
+    if (t && t->data[6] && player_) runDbScript(kScriptEvent, t->data[6], player_, &go, nowMs);   // T5: lootedEvent, once, on empty
     if (t && t->gather) {   // a vein or herb with several successful opens (chest data4 min, data5 max): the loot rolls again
         if (!go.goMaxUses) {
             const uint32_t lo = std::max<uint32_t>(1, t->data[4]), hi = std::max(lo, t->data[5]);
@@ -301,16 +428,58 @@ void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
             go.looted = false;
             go.lootCount = 0;
             go.lootMoney = 0;
+            go.goState = go.goHomeState;
+            go.goLootState = 0;
+            go.goFlags &= ~0x01u;
+            go.goCooldownMs = 0;
             return;
         }
     }
+    // T5: chestRestockTime (data2) refills in place unless consumable (data3); otherwise the
+    // emptied chest despawns for its spawn respawn time, as before.
+    if (t && t->data[2] && !t->data[3] && go.goSpawn >= 0) {
+        go.goState = go.goHomeState;
+        go.goLootState = 2;   // GO_JUST_DEACTIVATED: restocking, not usable
+        go.goFlags &= ~0x01u;
+        go.goCooldownMs = nowMs + t->data[2] * 1000u;
+        return;
+    }
     objectGone(go, nowMs);
+}
+
+// T5: GameObject::Update loot-state timers - timed doors/buttons/goobers reset to their spawn
+// state (consumable goobers despawn instead), restocking chests refill, partly looted chests expire.
+void World::tickGameObjects(uint32_t nowMs) {
+    for (Entity& e : goPool_) {
+        if (!e.used || e.objType != 5 || !e.goCooldownMs || nowMs < e.goCooldownMs) continue;
+        const GoTemplate* t = data_ ? data_->gameObject(e.entry) : nullptr;
+        e.goCooldownMs = 0;
+        if (e.goType == kGoChest && e.goLootState == 2) {   // restock: fresh roll next open
+            e.goLootState = 0;
+            e.goRolled = false;
+            e.looted = false;
+            e.lootCount = 0;
+            e.lootMoney = 0;
+            e.goState = e.goHomeState;
+            e.goFlags &= ~0x01u;
+        } else if (e.goType == kGoChest && e.goLootState == 1) {   // partial-loot expiry
+            objectGone(e, nowMs);
+        } else if (e.goType == kGoGoober && t && t->data[5]) {     // consumable: used up
+            if (e.goSpawn >= 0) objectGone(e, nowMs);
+            else e.despawnMs = nowMs;
+        } else {   // door/button/goober auto-close/cooldown reset
+            e.goLootState = 0;
+            e.goState = e.goHomeState;
+            e.goFlags &= ~0x01u;
+        }
+    }
 }
 
 // a spawned object goes, and comes back (or another of its pool does) after its respawn time
 void World::objectGone(Entity& go, uint32_t nowMs) {
     const int32_t idx = go.goSpawn;
     const uint64_t guid = go.guid;
+    if (idx >= 0) goTouched_.erase((uint32_t)idx);   // T5: it comes back fresh
     if (idx >= 0 && (size_t)idx < goActive_.size()) {
         const GoSpawn& sp = data_->goSpawns[(size_t)idx];
         goActive_[(size_t)idx] = 0;
@@ -318,13 +487,17 @@ void World::objectGone(Entity& go, uint32_t nowMs) {
             auto it = goPoolMembers_.find(sp.pool);
             std::vector<uint32_t> off;
             if (it != goPoolMembers_.end())
-                for (uint32_t m : it->second)
-                    if (!goEnabled_[m]) off.push_back(m);
+                for (uint32_t m : it->second) {
+                    const GoSpawn& ms = data_->goSpawns[m];
+                    // T5: never draw a script-disabled / holiday-closed member as the replacement
+                    if (!goEnabled_[m] && !(ms.state & 0x80) && ms.entry != 179703 && ms.entry != 181366 &&
+                        goSpawnEventOpen(m)) off.push_back(m);
+                }
             if (!off.empty()) {
                 const uint32_t next = off[(size_t)rng_.below((uint32_t)off.size())];
                 goEnabled_[(size_t)idx] = 0;
                 goEnabled_[next] = 1;
-                goRespawnAt_[next] = nowMs + sp.respawnMs;
+                goRespawnAt_[next] = nowMs + data_->goSpawns[next].respawnMs;   // T5: the replacement's own respawn
             } else {
                 goRespawnAt_[(size_t)idx] = nowMs + sp.respawnMs;
             }

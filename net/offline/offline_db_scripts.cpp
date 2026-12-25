@@ -348,8 +348,7 @@ void World::objectScripts(Entity& go, uint32_t nowMs) {
     const GoTemplate* t = data_->gameObject(go.entry);
     if (!t) return;
     uint32_t ev = 0;
-    if (go.goType == 10) ev = t->data[2];        // GOOBER: eventId
-    else if (go.goType == 3) ev = t->data[6];    // CHEST: eventId (on use)
+    if (go.goType == 10) ev = t->data[2];        // GOOBER: eventId (a chest's event fires when emptied: gameObjectLooted)
     if (ev) runDbScript(kScriptEvent, ev, player_, &go, nowMs);
 }
 
@@ -380,12 +379,13 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     e.faction = t->faction;
     e.scale = t->size;
     e.goType = (uint8_t)t->type;
-    e.goState = 1;
+    e.goState = e.goHomeState = 1;
+    e.goFlags = t->flags;
     e.goSpawn = -1;
     e.dead = true;
     e.despawnMs = nowMs + (lifeMs ? lifeMs : 300000u);
     if (t->type == 6) {   // a trap a script or a spell put down (Elune's Blessing ...): armed after its start delay, then World::tickWorldTraps
-        e.hidden = !t->displayId || t->data[8];
+        e.hidden = !t->displayId || t->data[8] || t->data[9];   // T5: server-only or stealthed trap
         e.trapArmMs = nowMs + t->data[7] * 1000u;
     }
     emit(SimEvent::Appear, e.guid, 0, 0, 0);

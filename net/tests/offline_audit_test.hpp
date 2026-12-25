@@ -14,6 +14,7 @@ static int parityAuditTestsN11(const WorldData& data);
 static int parityAuditTestsI2(const WorldData& data);
 static int parityAuditTestsI4(const WorldData& data);
 static int parityAuditTestsQ1(const WorldData& data);
+static int parityAuditTestsT3(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -23,6 +24,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsI4(data)) return 1;
     if (parityAuditTestsN8(data)) return 1;
     if (parityAuditTestsQ1(data)) return 1;
+    if (parityAuditTestsT3(data)) return 1;
     if (parityAuditTestsQ5(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -2686,6 +2688,249 @@ static int parityAuditTestsQ1(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+
+static int parityAuditTestsT3(const WorldData& data) {
+    std::string err;
+    printf("\n== T3 falling/environment, T4 exploration/triggers, T5 game objects ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_t3.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Faller"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_t3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+    WorldData& md = const_cast<WorldData&>(data);
+    auto addAura = [&](uint32_t spell, uint16_t type, int32_t amount, int32_t misc = 0) {
+        UnitSpellState& st = w.spellState(*p);
+        EAura& a = st.auras[st.auraCount++];
+        a = EAura{}; a.spell = spell; a.caster = p->guid; a.effMask = 1; a.type[0] = type; a.amount[0] = amount; a.misc[0] = misc;
+    };
+    auto dropAura = [&] { UnitSpellState& st = w.spellState(*p); if (st.auraCount) --st.auraCount; };
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+
+    // T3: fall gate/formula, school immunity, absorb, stealth/sitting side effects, breath scaling
+    CHECK(!w.fallDamage(10.0f, h.now) && p->hp == (int32_t)p->maxHp, "T3 a 10 yard fall is safe");
+    const int32_t hp0 = p->hp;
+    CHECK(w.fallDamage(40.0f, h.now) && hp0 - p->hp > (int32_t)(p->maxHp * 0.46f) && hp0 - p->hp < (int32_t)(p->maxHp * 0.49f),
+          "T3 a 40 yard fall takes about 47.7%% max health (%d / %u)", hp0 - p->hp, p->maxHp);
+    p->hp = (int32_t)p->maxHp;
+    addAura(642, 39, 1, 0x7F);   // school immunity, all schools
+    w.environmentalDamage(3, 100, h.now);
+    CHECK(p->hp == (int32_t)p->maxHp, "T3 lava does nothing through school immunity");
+    dropAura();
+    addAura(990100, 69, 50, 1 << 2);   // fire absorb 50
+    w.environmentalDamage(3, 100, h.now);
+    CHECK(p->maxHp - (uint32_t)p->hp > 0 && p->maxHp - (uint32_t)p->hp <= 50,
+          "T3 a fire absorb soaks lava (%u through)", p->maxHp - (uint32_t)p->hp);
+    dropAura(); p->hp = (int32_t)p->maxHp;
+    addAura(1784, 16, 50);   // stealth
+    p->standState = 1; p->lastDamageMs = 123;
+    w.environmentalDamage(1, 10, h.now);
+    bool stealthed = false;
+    for (int i = 0; i < w.spellState(*p).auraCount; ++i)
+        for (int k = 0; k < 3; ++k) stealthed = stealthed || w.spellState(*p).auras[i].type[k] == 16;
+    CHECK(!stealthed && p->standState == 0 && p->lastDamageMs == 123,
+          "T3 environmental damage breaks stealth/sitting but does not refresh the regen proxy");
+    CHECK(w.breathIntervalMs() == 60000, "T3 breath is 60 s (%u)", w.breathIntervalMs());
+    addAura(990101, 155, 100);
+    CHECK(w.breathIntervalMs() == 120000, "T3 aura 155 +100%% doubles breath (%u)", w.breathIntervalMs());
+    addAura(990102, 82, 1);
+    CHECK(w.breathIntervalMs() == 0, "T3 Water Breathing removes the breath timer");
+    dropAura(); dropAura();
+
+    // T3: liquid timers - drowning pulse at expiry, fatigue at the deep-water surface, lava first tick at 1 s
+    int liquidKind = -1; float liquidLevel = 0; uint8_t liquidFlags = 0;
+    w.liquidInfo = [&](float, float, float, float* lv, uint8_t* fl) {
+        if (liquidKind < 0) return false;
+        *lv = liquidLevel; *fl = liquidFlags; return true;
+    };
+    addAura(990103, 155, -99);   // breath interval 600 ms for the test
+    liquidKind = 0; liquidFlags = 0; liquidLevel = p->z + 5.0f; p->hp = (int32_t)p->maxHp;
+    h.run(1500);
+    CHECK(h.gs.mirror[kMirrorBreath].active && p->hp < (int32_t)p->maxHp,
+          "T3 drowning pulses when the breath bar empties (%d / %u)", p->hp, p->maxHp);
+    dropAura(); liquidKind = -1; h.run(500);
+    CHECK(!h.gs.mirror[kMirrorBreath].active, "T3 leaving the liquid stops the breath bar");
+    liquidKind = 0; liquidFlags = 0x04; liquidLevel = p->z + 0.5f;   // deep water, head above the surface
+    h.run(1000);
+    CHECK(h.gs.mirror[kMirrorFatigue].active, "T3 fatigue runs at the deep-water surface");
+    liquidKind = -1; h.run(500);
+    CHECK(!h.gs.mirror[kMirrorFatigue].active, "T3 leaving deep water stops fatigue");
+    liquidKind = 2; liquidFlags = 2; liquidLevel = p->z + 0.05f; p->hp = (int32_t)p->maxHp;
+    h.run(900);
+    CHECK(p->hp == (int32_t)p->maxHp, "T3 lava has not ticked before 1 s");
+    h.run(400);
+    CHECK(p->hp < (int32_t)p->maxHp, "T3 lava first tick lands at about 1 s (%d / %u)", p->hp, p->maxHp);
+    liquidKind = -1; w.liquidInfo = nullptr; p->hp = (int32_t)p->maxHp;
+
+    // T4: exploration bit 0, discovery on the area tick, inn scan/capital precedence, trigger validation
+    p->level = 10; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    WorldData::AreaInfo bit0; bit0.map = 0; bit0.exploreBit = 0; bit0.level = 10; md.areas[60011] = bit0;
+    WorldData::AreaInfo bit78; bit78.map = 0; bit78.exploreBit = 78; bit78.level = 10; md.areas[60012] = bit78;
+    w.playerProfileMutable().explored[78 / 32] &= ~(1u << (78 % 32));
+    uint32_t xp0 = h.gs.xpGained;
+    w.areaId = 60011; h.run(500);
+    CHECK(h.gs.xpGained == xp0, "T4 explore flag 0 grants no discovery XP");
+    w.areaId = 60012; h.run(500);
+    CHECK((w.playerProfile().explored[78 / 32] & (1u << (78 % 32))) && h.gs.xpGained > xp0,
+          "T4 entering an area discovers it on the tick, no trigger packet needed");
+    w.areaId = 0;
+    WorldData::Tavern inn; inn.id = 60013; inn.map = (uint16_t)w.currentMap();
+    inn.x = p->x; inn.y = p->y; inn.z = p->z; inn.radius = 10; md.taverns[60013] = inn;
+    w.restTrigger = 0; w.zoneId = 0; w.playerProfileMutable().restType = 0;
+    h.run(1500);
+    CHECK(w.playerProfile().restType == 1, "T4 standing in an inn rests without an entry packet (login/hearth case)");
+    const auto saved1519 = md.areas[1519]; md.areas[1519].flags |= 0x100u;
+    w.zoneId = 1519; h.run(1500);   // Stormwind, own capital for a human
+    CHECK(w.playerProfile().restType == 2, "T4 own capital outranks the inn inside it");
+    md.areas[1519] = saved1519;
+    const auto saved1637 = md.areas[1637]; md.areas[1637].flags |= 0x100u;
+    md.taverns.erase(60013); w.zoneId = 1637; h.run(1500);   // Orgrimmar, enemy capital
+    md.areas[1637] = saved1637;
+    CHECK(w.playerProfile().restType == 0, "T4 an enemy capital grants no rest");
+    w.zoneId = 0;
+    WorldData::Tavern farInn; farInn.id = 60014; farInn.map = (uint16_t)w.currentMap();
+    farInn.x = p->x + 100; farInn.y = p->y; farInn.z = p->z; farInn.radius = 5; md.taverns[60014] = farInn;
+    w.restTrigger = 0;
+    { Writer wr; wr.u32(60014); h.session.injectForTest(0x0B4, wr.b); h.run(300); }
+    CHECK(w.restTrigger == 0, "T4 a tavern trigger from outside the inn is refused");
+    md.taverns.erase(60014);
+    AreaTeleport tp; tp.reqLevel = 61; tp.map = w.currentMap(); tp.x = p->x + 50; tp.y = p->y; tp.z = p->z;
+    md.areaTeleports[60015] = tp;
+    const float px0 = p->x;
+    { Writer wr; wr.u32(60015); h.session.injectForTest(0x0B4, wr.b); h.run(300); }
+    CHECK(std::fabs(p->x - px0) < 1.0f, "T4 a teleport trigger above our level does not move us");
+    tp.reqLevel = 0; md.areaTeleports[60015] = tp; p->flying = true;
+    { Writer wr; wr.u32(60015); h.session.injectForTest(0x0B4, wr.b); h.run(300); }
+    CHECK(std::fabs(p->x - px0) < 1.0f, "T4 area triggers do not fire on a taxi");
+    p->flying = false; md.areaTeleports.erase(60015);
+    uint32_t outdoorSpell = 0;
+    for (const SpellInfo& si : data.spellInfos) if (si.attributes & 0x8000u) { outdoorSpell = si.id; break; }
+    CHECK(outdoorSpell != 0, "T4 an ONLY_OUTDOORS spell exists in the pack (%u)", outdoorSpell);
+    if (outdoorSpell) {
+        addAura(outdoorSpell, 31, 10);
+        w.stripOutdoorAuras(h.now);
+        CHECK(!w.engineHasAuraForTest(*p, outdoorSpell), "T4 going indoors strips ONLY_OUTDOORS auras");
+    }
+    md.areas.erase(60011); md.areas.erase(60012);
+
+    // T5: fake templates through summonObject
+    auto addGo = [&](uint32_t entry, uint32_t type, uint32_t flags = 0) {
+        GoTemplate t; t.entry = entry; t.type = type; t.displayId = 1; t.flags = flags; t.name = "audit";
+        md.goIndex[entry] = (uint32_t)md.goTemplates.size();
+        md.goTemplates.push_back(t);
+        return entry;
+    };
+    auto summon = [&](uint32_t entry) { return w.summonObject(entry, p->x + 1.0f, p->y, p->z, 0, 600000, h.now); };
+
+    addGo(990001, 0); md.goTemplates.back().data[2] = 2u << 16;   // timed door, autoClose 2 s
+    Entity* door = summon(990001);
+    CHECK(door && w.useGameObject(*door, h.now) == World::GoToggled && door->goState == 0 &&
+          door->goLootState == 1 && (door->goFlags & 0x01u), "T5 a timed door activates with IN_USE");
+    CHECK(w.useGameObject(*door, h.now) == World::GoNothing, "T5 an activated timed door cannot be re-used");
+    h.run(2200);
+    CHECK(door->goState == 1 && door->goLootState == 0 && !(door->goFlags & 0x01u),
+          "T5 the timed door auto-closes and clears IN_USE");
+
+    addGo(990002, 0);   // manual door (issue #70 deviation)
+    Entity* manual = summon(990002);
+    CHECK(manual && w.useGameObject(*manual, h.now) == World::GoToggled && manual->goState == 0 &&
+          w.useGameObject(*manual, h.now) == World::GoToggled && manual->goState == 1,
+          "T5 an autoClose=0 door still toggles by hand");
+
+    addGo(990003, 10); md.goTemplates.back().data[1] = 0xFFFFFFFFu;
+    md.goTemplates.back().data[3] = 2u << 16; md.goTemplates.back().data[5] = 1;   // consumable goober, no quest
+    Entity* goober = summon(990003);
+    CHECK(goober && w.useGameObject(*goober, h.now) == World::GoQuestCredit && goober->goLootState == 1,
+          "T5 a goober with quest -1 is usable");
+    CHECK(w.useGameObject(*goober, h.now) == World::GoNothing, "T5 an activated goober cannot be farmed");
+    h.run(2700);
+    CHECK(!goober->used, "T5 a consumable goober despawns after its auto-close");
+
+    w.setQuestState({}, {}); w.forceQuestForTest(7);
+    addGo(990004, 10); md.goTemplates.back().data[1] = 7;
+    Entity* questGoober = summon(990004);
+    CHECK(questGoober && w.goDynFlags(*questGoober) == 1, "T5 an incomplete quest goober sparkles");
+    for (auto& e : w.questLog_) if (e.id == 7) e.kills[0] = 999;
+    w.forceQuestCompleteForTest(7);
+    CHECK(w.goDynFlags(*questGoober) == 0 && w.useGameObject(*questGoober, h.now) == World::GoNeedsQuest,
+          "T5 a completed quest goober neither sparkles nor works");
+    w.setQuestState({}, {});
+
+    addGo(990006, 1, 0x10);   // NO_INTERACT button
+    Entity* button = summon(990006);
+    CHECK(button && w.useGameObject(*button, h.now) == World::GoNeedsQuest && button->goState == 1,
+          "T5 NO_INTERACT refuses a button, not only doors");
+    addGo(990007, 5); md.goTemplates.back().data[5] = 7;   // generic
+    Entity* generic = summon(990007);
+    CHECK(generic && w.useGameObject(*generic, h.now) == World::GoNothing,
+          "T5 a generic object grants no use credit");
+
+    // T5 chest: restock, quest-loot top-up, loot distance, partial-loot expiry, open lid
+    const QuestDef* itemQuest = nullptr;
+    for (const QuestDef& q : data.quests)
+        if (q.reqItem[0] && q.reqItem[0] != 159 && !w.countPlayerItem(q.reqItem[0])) { itemQuest = &q; break; }
+    CHECK(itemQuest != nullptr, "T5 a quest wanting an item for chest top-up (%u)", itemQuest ? itemQuest->id : 0);
+    LootTable lt; lt.id = 990101; lt.items.push_back(LootItem{159, 10000, 1, 1, 0}); md.goLoot[990101] = lt;
+    if (itemQuest) md.goQuestLoot[990101] = {LootItem{(uint32_t)itemQuest->reqItem[0], 10000, 1, 1, 0}};
+    addGo(990008, 3); md.goTemplates.back().data[1] = 990101; md.goTemplates.back().data[2] = 2;   // restock 2 s
+    Entity* chest = summon(990008);
+    CHECK(chest && w.useGameObject(*chest, h.now) == World::GoLoot && chest->lootCount == 1 && chest->goState == 0,
+          "T5 a chest opens with its lid open and normal loot only before the quest");
+    if (chest) {
+        chest->goSpawn = 999999;   // a spawned chest for the distance check (no session tick while far)
+        const float cx = p->x;
+        w.setPosition(*p, cx + 30.0f, p->y, p->z, 0);
+        CHECK(!w.takeLoot(*chest, 0, h.now), "T5 chest loot cannot be taken from 30 yards");
+        w.setPosition(*p, cx, p->y, p->z, 0);
+        if (itemQuest) {
+            w.forceQuestForTest(itemQuest->id);
+            CHECK(w.useGameObject(*chest, h.now) == World::GoLoot && chest->lootCount == 2,
+                  "T5 reopening tops up the quest item once the quest is taken");
+            w.setQuestState({}, {});
+        }
+        for (int i = 0; i < chest->lootCount; ++i) w.takeLoot(*chest, i, h.now);
+        w.gameObjectLooted(*chest, h.now);
+        CHECK(chest->goLootState == 2 && w.useGameObject(*chest, h.now) == World::GoNothing,
+              "T5 an emptied restock chest is unusable while restocking");
+        h.run(2200);
+        CHECK(chest->goLootState == 0 && !chest->goRolled, "T5 the chest restocks in place");
+        CHECK(w.useGameObject(*chest, h.now) == World::GoLoot && chest->lootCount >= 1,
+              "T5 the restocked chest rolls fresh loot");
+    }
+    LootTable lt2; lt2.id = 990102;
+    lt2.items.push_back(LootItem{159, 10000, 1, 1, 0}); lt2.items.push_back(LootItem{117, 10000, 1, 1, 0});
+    md.goLoot[990102] = lt2;
+    addGo(990009, 3); md.goTemplates.back().data[1] = 990102;
+    Entity* partial = summon(990009);
+    CHECK(partial && w.useGameObject(*partial, h.now) == World::GoLoot && partial->lootCount == 2,
+          "T5 a two-item chest opens");
+    if (partial) {
+        w.takeLoot(*partial, 0, h.now);
+        w.gameObjectLooted(*partial, h.now);
+        CHECK(partial->goState == partial->goHomeState && partial->goCooldownMs > h.now,
+              "T5 a partly looted chest closes with a five-minute expiry");
+        CHECK(w.useGameObject(*partial, h.now) == World::GoLoot && partial->goCooldownMs == 0,
+              "T5 reopening cancels the partial-loot expiry");
+        w.takeLoot(*partial, 1, h.now);
+        w.gameObjectLooted(*partial, h.now);
+        CHECK(!partial->used, "T5 an emptied non-restock chest despawns");
+    }
+    // T5 questgiver sparkle
+    addGo(990011, 2);
+    uint32_t offerQuest = 0;
+    for (const QuestDef& q : data.quests) if (w.questBlock(q) == World::QuestOk) { offerQuest = q.id; break; }
+    md.questsByGoGiver[990011] = {offerQuest};
+    Entity* giver = summon(990011);
+    CHECK(giver && w.goDynFlags(*giver) == 1, "T5 a questgiver object with a quest sparkles");
+    md.questsByGoGiver.erase(990011);
+
+    for (uint32_t e : {990001u, 990002u, 990003u, 990004u, 990006u, 990007u, 990008u, 990009u, 990011u})
+        md.goIndex.erase(e);
+    md.goTemplates.erase(std::remove_if(md.goTemplates.begin(), md.goTemplates.end(),
+                                        [](const GoTemplate& t) { return t.entry >= 990001 && t.entry <= 990011; }),
+                         md.goTemplates.end());
+    md.goLoot.erase(990101); md.goLoot.erase(990102); md.goQuestLoot.erase(990101);
+    return fails ? 1 : 0;
+}
 static int parityAuditTestsQ5(const WorldData& data) {
     std::string err;
     WorldData& md = const_cast<WorldData&>(data);

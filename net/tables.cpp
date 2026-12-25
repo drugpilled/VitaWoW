@@ -332,7 +332,7 @@ bool AreaTriggerTable::inside(const AreaTrigger& t, const float pos[3]) {
     const float dx = pos[0] - t.x, dy = pos[1] - t.y, dz = pos[2] - t.z;
     if (t.radius > 0) return dx * dx + dy * dy + dz * dz <= t.radius * t.radius;
     const float c = cosf(t.yaw), s = sinf(t.yaw);   // into the box's frame (the server: rotate the player by -yaw)
-    const float rx = dx * c - dy * s, ry = dy * c + dx * s;
+    const float rx = dx * c + dy * s, ry = dy * c - dx * s;   // T4: rotate by -yaw (IsPointInAreaTriggerZone), was mirrored
     return fabsf(rx) <= t.length * 0.5f && fabsf(ry) <= t.width * 0.5f && fabsf(dz) <= t.height * 0.5f;
 }
 

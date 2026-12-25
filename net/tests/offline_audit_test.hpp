@@ -4829,6 +4829,22 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(a.skTF > t0 + 9000 && a.skTF <= t0 + 16000, "Skeram's first True Fulfillment is seeded 10-15 s out (%u ms)", a.skTF - t0);
             CHECK(a.skBlink > t0 + 14000 && a.skBlink <= t0 + 21500, "Skeram's first Blink is seeded 15-20 s out (%u ms)", a.skBlink - t0);
         } else CHECK(false, "Skeram is there");
+        // D3: Viscidus's toxin trigger waits 3 s before its cloud (mob_viscidus_trigger
+        // m_uiToxinDelayTimer), instead of the cloud landing the moment it appears
+        if (Entity* vs = goBoss(15299, 531)) {
+            w.applyDamage(*p, *vs, 1, 0, 0, h.now);
+            safe(1000);
+            auto& v = w.inst_.aq.visc;
+            v.phase = 0; v.t[0] = h.now + 60000; v.t[1] = h.now + 60000; v.t[2] = h.now + 100;
+            safe(1000);
+            Entity* tr = find(15922, true);
+            CHECK(tr != nullptr, "Viscidus drops a toxin trigger where someone stands");
+            if (tr) {
+                CHECK(!w.engineHasAuraForTest(*tr, 26575), "no toxin cloud yet: the 3 s delay is still running");
+                safe(3500);
+                CHECK(w.engineHasAuraForTest(*tr, 26575), "the toxin cloud starts after the 3 s delay");
+            }
+        } else CHECK(false, "Viscidus is there");
     } else CHECK(false, "into Ahn'Qiraj");
     // D3: Anub'Rekhan's Corpse Explosion bursts ONE dead Crypt Guard into 10 scarabs on its 20-80 s timer,
     // not 5 scarabs the moment a guard dies (boss_anubrekhan ExplodeOneDeadCryptGuard)

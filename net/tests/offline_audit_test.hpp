@@ -3665,5 +3665,92 @@ static int parityAuditTestsD4(const WorldData& data) {
             CHECK(mean1 - mean2 > 15 && mean1 - mean2 < 80, "only the base decays between jumps (%.0f)", mean1 - mean2);
         }
     }
+
+    {   // D4: Battle of Darrowshire - Redpath is a timed-or-dead summon; he must survive to his phase
+        printf("\n== D4 Darrowshire Redpath ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4darrow.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Defender"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4darrow.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        Entity* red = w.summonCreature(10937, p->x + 5, p->y, p->z, 0, 120000, h.now);
+        CHECK(red != nullptr, "Captain Redpath summoned with his 120 s life");
+        if (red) {
+            w.ekq_.dsOn = true; w.ekq_.dsStep = 4; w.ekq_.dsRedpath = red->guid;
+            w.ekq_.dsPhaseAt = h.now + 300000;   // the Marduk phase, 300 s out like upstream
+            for (int i = 0; i < 13; ++i) h.run(10000);
+            CHECK(red->used && red->alive(), "Redpath is still there 130 s in (his timer resets while the battle runs)");
+            w.ekq_.dsPhaseAt = h.now + 1000;
+            h.run(9000);
+            Entity* corrupted = w.ekq_.dsCorrupted ? w.entity(w.ekq_.dsCorrupted) : nullptr;
+            CHECK(corrupted && corrupted->entry == 10938, "Marduk comes and Redpath rises corrupted");
+            w.ekq_.dsOn = false;
+        }
+    }
+    {   // D4: Ravenholdt proximity credit, Andorhal beacon credit, Stones of Binding, Stave demon casts
+        printf("\n== D4 world script credits and demons ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4world.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Leafhunter"; ci.race = 4; ci.cls = 3;   // night elf hunter
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4world.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        auto killsOf = [&](uint32_t q, int i) {
+            for (const auto& e : w.questLog()) if (e.id == q) return (int)e.kills[i];
+            return -1;
+        };
+        // Ravenholdt: reaching the manor credits 13936 (at_ravenholdt)
+        w.profiles_[0].mapId = 0;   // the manor and the towers are on the Eastern Kingdoms
+        w.forceQuestForTest(6681);
+        p->x = 0.7f; p->y = -1581.2f;
+        h.run(2500);
+        CHECK(killsOf(6681, 0) == 1, "reaching Ravenholdt Manor credits its objective (the quest also wants its item)");
+        // Andorhal: a Beacon Torch by each tower credits that tower (npc_andorhal_tower)
+        w.forceQuestForTest(5097);
+        p->x = 1314.1f; p->y = -1305.3f;
+        w.summonObject(176093, 1314.1f, -1305.3f, 63.8f, 0, 600000, h.now);
+        h.run(2500);
+        CHECK(killsOf(5097, 0) == 1 && killsOf(5097, 1) == 0, "beacon at tower one credits only tower one (%d/%d)", killsOf(5097,0), killsOf(5097,1));
+        w.summonObject(176093, 1467.7f, -1403.5f, 67.1f, 0, 600000, h.now);
+        w.summonObject(176093, 1553.5f, -1488.1f, 67.7f, 0, 600000, h.now);
+        w.summonObject(176093, 1329.9f, -1588.0f, 61.2f, 0, 600000, h.now);
+        h.run(2500);
+        CHECK(w.questComplete(5097), "beacons at all four towers complete All Along the Watchtowers");
+        // Stones of Binding: using the stone calls its servant (go_stone_of_binding)
+        p->x = -11844.8f; p->y = -3357.1f;
+        Entity* stone = w.summonObject(141812, p->x + 2, p->y, p->z, 0, 600000, h.now);
+        CHECK(stone != nullptr, "a Stone of Binding to use");
+        if (stone) {
+            w.questEventObject(*stone, h.now);
+            Entity* servant = w.nearestAlive(7668, stone->x, stone->y, 60.0f);
+            CHECK(servant && servant->alive(), "the stone summons the Servant of Razelikh");
+            if (servant) servant->despawnMs = h.now + 1;
+            h.run(500);
+        }
+        // Stave demons: Klinfran and Artorius cast Demonic Frenzy (and Artorius Demonic Doom)
+        for (uint32_t demon : {14534u, 14535u}) {
+            Entity* d = w.summonCreature(demon, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            CHECK(d != nullptr, "stave demon %u summoned", demon);
+            if (!d) continue;
+            d->level = 60; d->maxHp = 1000000; d->hp = 1000000; p->hp = 1000000;
+            auto& stave = w.ekq_.stave.emplace_back();
+            stave.guid = d->guid; stave.hunter = p->guid;
+            stave.despawnAt = h.now + 20u * 60000u; stave.t1 = h.now; stave.t2 = h.now;
+            w.ekHostileTo(*d, *p);
+            bool frenzy = false, doom = false;
+            for (int i = 0; i < 40 && !(frenzy && (demon == 14534 || doom)); ++i) {
+                h.run(500);
+                frenzy = frenzy || w.hasAura(*d, 23257);
+                doom = doom || w.hasAura(*p, 23298);
+                if (d->alive() && !d->victim) w.ekHostileTo(*d, *p);
+            }
+            CHECK(frenzy, "demon %u casts Demonic Frenzy", demon);
+            if (demon == 14535) CHECK(doom, "Artorius casts Demonic Doom on the hunter");
+            w.ekq_.stave.clear();
+            d->despawnMs = h.now + 1;
+            h.run(500);
+        }
+    }
     return fails ? 1 : 0;
 }

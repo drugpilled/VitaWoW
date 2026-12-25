@@ -420,6 +420,15 @@ void World::tickDarrowshire(uint32_t nowMs) {
     // SummonedCreatureJustDied
     Entity* horgus = entity(ekq_.dsHorgus); Entity* davil = entity(ekq_.dsDavil);
     Entity* redpath = entity(ekq_.dsRedpath); Entity* corrupted = entity(ekq_.dsCorrupted);
+    // D4: the named phase NPCs are TIMED_OR_DEAD summons upstream - their 120 s timer only counts out
+    // of combat and resets in combat (TemporarySummon), which is how Redpath survives to his 300-350 s
+    // phase. A flat absolute timer despawned him at 120 s and the battle stalled forever (waves kept
+    // spawning, Marduk never came). Keep their timers topped up while the battle runs, and treat a
+    // phase NPC that is simply gone as a failed battle instead of a stall.
+    for (Entity* named : {horgus, davil, redpath, corrupted})
+        if (named && named->alive() && named->despawnMs && named->despawnMs < nowMs + 120000) named->despawnMs = nowMs + 120000;
+    if ((ekq_.dsDavil && !davil && ekq_.dsStep < 3) || (ekq_.dsRedpath && !redpath && ekq_.dsStep < 5) ||
+        (ekq_.dsCorrupted && !corrupted)) { darrowDespawnAll(nowMs); return; }
     if (ekq_.dsHorgus && (!horgus || !horgus->alive())) { say(7368); ekq_.dsHorgus = 0; ekq_.dsStep = 3; ekq_.dsPhaseAt = nowMs + 8000; }
     if (ekq_.dsDavil && davil && !davil->alive() && ekq_.dsStep < 3) { say(7366); darrowDespawnAll(nowMs); return; }
     if (ekq_.dsRedpath && redpath && !redpath->alive() && ekq_.dsStep < 5) { say(7369); darrowDespawnAll(nowMs); return; }
@@ -663,6 +672,8 @@ void World::tickStave(uint32_t nowMs) {
             s.despawnAt = nowMs + 20u * 60000u;
             s.t1 = nowMs + 3000 + rng_.below(3001); s.t2 = nowMs + 3000 + rng_.below(3001);
             if (e->entry == 14530) { s.t1 = nowMs + 3000 + rng_.below(3001); s.t2 = nowMs + 10000 + rng_.below(5001); }
+            if (e->entry == 14535) { s.t1 = nowMs + 5000 + rng_.below(3001); s.t2 = nowMs + 7500; }   // D4: Artorius
+            if (e->entry == 14534) { s.t1 = nowMs + 5000; }                                            // D4: Klinfran
             ++i; continue;
         }
         // the demon
@@ -678,6 +689,11 @@ void World::tickStave(uint32_t nowMs) {
         if (e->entry == 14533 && v) {   // Simone the Seductress: Temptress' Kiss, Chain Lightning
             if (nowMs >= s.t1) { castSpell(*e, 23205, v->guid, nullptr, nowMs, false, 0); s.t1 = nowMs + 45000; }
             if (nowMs >= s.t2) { castSpell(*e, 23206, v->guid, nullptr, nowMs, false, 0); s.t2 = nowMs + 8000 + rng_.below(4001); }
+        } else if (e->entry == 14535 && v) {   // D4 Artorius the Doombringer: Demonic Frenzy (5-8 s, then 15-20 s), Demonic Doom (7.5 s)
+            if (nowMs >= s.t1) { castSpell(*e, 23257, e->guid, nullptr, nowMs, false, 0); s.t1 = nowMs + 15000 + rng_.below(5001); }
+            if (nowMs >= s.t2) { castSpell(*e, 23298, v->guid, nullptr, nowMs, false, 0); s.t2 = nowMs + 7500; }
+        } else if (e->entry == 14534 && v) {   // D4 Klinfran the Crazed: Demonic Frenzy (5 s, then 15 s; Scorpid Sting removes it)
+            if (nowMs >= s.t1) { castSpell(*e, 23257, e->guid, nullptr, nowMs, false, 0); aiSay(*e, 7797, -1, nullptr); s.t1 = nowMs + 15000; }
         } else if (e->entry == 14530 && v) {   // Solenor the Slayer: Creeping Doom, Dreadful Fright (beyond 5 yd)
             if (nowMs >= s.t1) { castSpell(*e, 23589, e->guid, nullptr, nowMs, false, 0); s.t1 = nowMs + 15000; }
             if (nowMs >= s.t2 && std::hypot(v->x - e->x, v->y - e->y) > 5.0f) { castSpell(*e, 23275, v->guid, nullptr, nowMs, false, 0); s.t2 = nowMs + 15000 + rng_.below(5001); }
@@ -865,6 +881,21 @@ void World::tickEkQuests(uint32_t nowMs) {
     if (currentMap() == 229) tickUrok(nowMs);
     if (nowMs < ekq_.scanAt) return;
     ekq_.scanAt = nowMs + 1000;
+    // D4 The Manor, Ravenholdt (6681): at_ravenholdt credits 13936 on reaching the manor; the trigger
+    // id is not in the pack, so credit by proximity to the quest ender's spawn (Fahrad, map 0).
+    if (currentMap() == 0 && player_->alive() && !playerGhost && questInLog(6681) && !questComplete(6681) &&
+        std::hypot(player_->x - 0.7f, player_->y + 1581.2f) < 50.0f)
+        questCredit(13936, 0);
+    // D4 All Along the Watchtowers (5097/5098): npc_andorhal_tower credits its entry when a Beacon
+    // Torch (176093, summoned by the torch item) stands within 20 yd of the tower.
+    if (currentMap() == 0 && player_->alive() &&
+        ((questInLog(5097) && !questComplete(5097)) || (questInLog(5098) && !questComplete(5098)))) {
+        static const struct { uint32_t entry; float x, y; } kTowers[4] = {
+            {10902, 1314.1f, -1305.3f}, {10903, 1467.7f, -1403.5f}, {10904, 1553.5f, -1488.1f}, {10905, 1329.9f, -1588.0f}};
+        for (const auto& tw : kTowers)
+            for (Entity& g : goPool_)
+                if (g.used && g.entry == 176093 && std::hypot(g.x - tw.x, g.y - tw.y) < 20.0f) { questCredit(tw.entry, 0); break; }
+    }
     // the Scourge Cauldrons
     if (currentMap() == 0)
         for (const Cauldron& c : kCauldrons) {
@@ -872,11 +903,14 @@ void World::tickEkQuests(uint32_t nowMs) {
             auto it = data_->spawnByGuid.find(c.dbGuid);
             if (it == data_->spawnByGuid.end()) continue;
             const Spawn& sp = data_->spawns[it->second];
+            if (!player_->alive() || playerGhost) continue;   // D4: MoveInLineOfSight - a corpse/ghost calls no lord
             if (std::hypot(player_->x - sp.x, player_->y - sp.y) > 20.0f) continue;
             uint32_t& at = ekq_.cauldronAt[c.dbGuid];
             if (at && nowMs < at) continue;
-            at = nowMs + 600000;
-            if (Entity* l = summonCreature(c.lord, sp.x, sp.y, sp.z, 0, 600000, nowMs)) ekHostileTo(*l, *player_);
+            if (Entity* l = summonCreature(c.lord, sp.x, sp.y, sp.z, 0, 600000, nowMs)) {
+                at = nowMs + 600000;   // D4: the cooldown starts on a successful summon, not a failed one
+                ekHostileTo(*l, *player_);
+            }
         }
     // Unbagwa's apes
     if (ekq_.unbagwaWave) {
@@ -914,6 +948,8 @@ void World::tickObsidion(uint32_t nowMs) {
     }
     Brain& b = brain(*ob, nowMs);
     Entity* d = ekq_.dorius ? entity(ekq_.dorius) : nullptr;
+    // D4: Dorius/Lathoric is a timed-or-dead summon upstream; his 180 s must not run out mid-talk/fight
+    if (d && d->alive() && ekq_.obsRunning && d->despawnMs && d->despawnMs < nowMs + 180000) d->despawnMs = nowMs + 180000;
     if (!ob->alive()) { ekq_.obsRunning = false; return; }
     if (!ekq_.obsRunning || (ekq_.obsRunning && !d && !ob->victim && !b.inCombat)) {   // Reset (and Lathoric gone, the fight not on)
         ekq_.obsRunning = false;
@@ -962,6 +998,18 @@ bool World::ekQuestObject(Entity& go, uint32_t nowMs) {
             }
         }
         return true;
+    }
+    // D4 GOHello_go_stone_of_binding (blasted_lands.cpp): using a stone calls its servant. The summon
+    // spells (10805/10834/10835/10836) are not in the pack, so summon the servant directly.
+    {
+        static const struct { uint32_t go, servant; } kStones[4] = {
+            {141812, 7668}, {141857, 7669}, {141858, 7670}, {141859, 7671}};
+        for (const auto& st : kStones) if (go.entry == st.go) {
+            if (!player_) return true;
+            if (!nearestAlive(st.servant, go.x, go.y, 60.0f))
+                if (Entity* m = summonCreature(st.servant, go.x + 2.0f, go.y, go.z, go.o, 600000, nowMs)) ekHostileTo(*m, *player_);
+            return true;
+        }
     }
     if (go.entry == 179910) {   // GOHello_go_lards_picnic_basket
         if (nowMs < ekq_.basketFreeAt || !player_) return true;
@@ -1214,6 +1262,8 @@ void World::tickDashel(uint32_t nowMs) {
     }
     Brain& db = brain(*d, nowMs);
     if (ekq_.dashelPhase == 1) {
+        // D4: the thugs are timed-or-dead summons; 30 s must not run out mid-fight
+        for (int i = 0; i < 2; ++i) if (Entity* t = thug(i)) if (t->despawnMs && t->despawnMs < nowMs + 30000) t->despawnMs = nowMs + 30000;
         if (d->hp <= (int32_t)(d->maxHp / 5) + 1) {   // DamageTaken: he yields
             aiSay(*d, SAY_DAS_2, -1, nullptr);
             setFactionOf(*d, FACTION_FRIENDLY_ALL);

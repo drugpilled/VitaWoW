@@ -1803,7 +1803,8 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         auto it = targetRoll.find(t.guid);
         if (it != targetRoll.end()) return it->second;
         int8_t state = 1;
-        if (reflectable && &t != &caster && t.alive() && frand(rng_) * 100.0f < reflectChanceOf(t)) {
+        const float reflectChance = reflectable && &t != &caster && t.alive() ? reflectChanceOf(t) : 0.0f;
+        if (reflectChance > 0 && frand(rng_) * 100.0f < reflectChance) {
             emit(SimEvent::Damage, caster.guid, t.guid, s.id, 0, (uint8_t)s.school, 0x80);   // reflected
             const float deflect = reflectChanceOf(caster);
             if (deflect > 0 && frand(rng_) * 100.0f < deflect) state = -1;

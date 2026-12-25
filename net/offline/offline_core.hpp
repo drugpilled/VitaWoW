@@ -2198,7 +2198,7 @@ public:
     uint32_t petResetTalentsCost() const;   // P1: Pet::GetResetTalentsCost (10s, 50s, 1g, +1g to 10g; a day resets)
     bool petUnlearn(uint32_t nowMs);        // P1: CMSG_PET_UNLEARN - charge, clear taught/TP, relearn passives
     Entity* callHunterPet(Entity& owner, uint32_t nowMs);
-    bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
+    bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs, int32_t value = 0);   // value: a totem's health (EffectSummonTotem)
     void tickPet(Entity& p, uint32_t nowMs);
     void petOwnerLeveled(Entity& owner, uint32_t nowMs);
     void petGainXp(Entity& pet, uint32_t xp);   // Pet::GivePetXP

@@ -243,8 +243,9 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     if (kind == 3 && os >= 0 && totemSlot >= 0 && totemSlot < 4)
         if (Entity* old = entity(totemsOf_[(size_t)os][(size_t)totemSlot])) despawnSummon(*old, nowMs);
     float x = owner.x, y = owner.y;
-    if (kind == 3) {   // totems: in front of the shaman, one a slot side by side
-        const float a = owner.o + (totemSlot - 1.5f) * 0.6f;
+    if (kind == 3) {   // totems: in front of the shaman, one a slot side by side; a slotless ward
+                      // (SUMMON_TOTEM, TOTEM_SLOT_NONE) stands straight ahead (EffectSummonTotem angle 0)
+        const float a = totemSlot >= 0 ? owner.o + (totemSlot - 1.5f) * 0.6f : owner.o;
         x += std::cos(a) * 2.0f; y += std::sin(a) * 2.0f;
     } else {   // CreatureCreatePos(owner, PET_FOLLOW_DIST, PET_FOLLOW_ANGLE): beside the owner (P4 second pass)
         const float fa = owner.o + (kind == 4 ? 0.78539816f : 1.57079633f);   // MINI_PET_SUMMON_ANGLE pi/4
@@ -449,7 +450,7 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
 }
 
 // the effects (Spell::EffectSummon*, EffectTameCreature, EffectDismissPet, EffectSummonDeadPet)
-bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs) {
+bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs, int32_t value) {
     const uint32_t eff = s.effect[k];
     const uint32_t entry = (uint32_t)std::max<int32_t>(0, s.miscValue[k]);
     const uint32_t dur = data_ ? (uint32_t)std::max<int32_t>(0, data_->durationMs(s, caster.level)) : 0;
@@ -466,9 +467,16 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             summonFor(caster, entry, 1, 0, -1, nowMs);
             return true;
         }
-        case 87: case 88: case 89: case 90:   // SUMMON_TOTEM_SLOT1-4 (fire, earth, water, air)
-            summonFor(caster, entry, 3, dur, (int)(eff - 87), nowMs);
+        case 74:   // SUMMON_TOTEM: the slotless totem/ward (Ward of Zum'rah, Healing Ward, Battle
+                   // Chicken, Battle Standard) - no slot to replace, straight ahead of the caster.
+                   // It was never dispatched, so those spells summoned nothing at all (pack5).
+        case 87: case 88: case 89: case 90: {   // SUMMON_TOTEM_SLOT1-4 (fire, earth, water, air)
+            Entity* totem = summonFor(caster, entry, 3, dur, eff == 74 ? -1 : (int)(eff - 87), nowMs);
+            // EffectSummonTotem: the spell's damage value is the totem's health when set
+            // (Ward of Zum'rah 5, Atal'ai Skeleton Totem 50, Battle Chicken 800)
+            if (totem && value > 0) { totem->maxHp = (uint32_t)value; totem->hp = value; }
             return true;
+        }
         case 28: case 41: case 42: case 112: {   // a guardian on the caster's side (Summon Wild, Guardian, Demon)
             if (eff == 41 && launchFirework(caster, entry, t != &caster ? t : nullptr, nowMs)) return true;   // (the Lunar Festival's rockets: offline_events.cpp)
             if (eff == 41 && entry == 10290) {   // (Releasing Corrupt Ooze: a wild Captured Felwood Ooze - offline_ek_quests.cpp)

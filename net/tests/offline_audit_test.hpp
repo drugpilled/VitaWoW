@@ -20,6 +20,7 @@ static int parityAuditTestsP2(const WorldData& data);
 static int parityAuditTestsD1(const WorldData& data);
 static int parityAuditTestsD4(const WorldData& data);
 static int parityAuditTestsPack2(const WorldData& data);
+static int parityAuditTestsPack5(const WorldData& data);
 static int parityAuditTestsPack4(const WorldData& data);
 static int parityAuditTestsPack6(const WorldData& data);
 
@@ -38,6 +39,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsD1(data)) return 1;
     if (parityAuditTestsD4(data)) return 1;
     if (parityAuditTestsPack2(data)) return 1;
+    if (parityAuditTestsPack5(data)) return 1;
     if (parityAuditTestsPack4(data)) return 1;
     if (parityAuditTestsPack6(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -5053,6 +5055,117 @@ static int parityAuditTestsPack2(const WorldData& data) {
             if (saved) pack.texts[id] = *saved; else pack.texts.erase(id);
         }
         if (savedPath) pack.waypointsByEntry[10977] = *savedPath; else pack.waypointsByEntry.erase(10977);
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsPack5(const WorldData& data) {
+    std::string err;
+    {   // pack5: slotless totem summons (effect 74), 0-TP pet lines (PTRN), spawned spellcasters (GO 22).
+        printf("\n== pack5 ward totems / pet lines / spellcasters ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_pack5.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packfive"; ci.race = 1; ci.cls = 5;   // priest (Renew below)
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_pack5.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->o = 0;
+        // D2: SPELL_EFFECT_SUMMON_TOTEM (74) was never dispatched - Ward of Zum'rah (11086 -> 7785),
+        // Healing Ward, Battle Chicken and friends summoned nothing, and the exporter carried none
+        // of their templates either. The Atal'ai Skeleton Totem spell is in the shipped pack; its
+        // template is lent here until the converter-bundle rebuild carries it (SUMMON_EFFECTS).
+        WorldData& pack = const_cast<WorldData&>(data);
+        const bool lentTotem = !data.creature(8510);
+        if (lentTotem) {
+            CreatureTemplate ct; ct.entry = 8510; ct.name = "Atal'ai Skeleton Totem";
+            ct.displayId = 1; ct.minLevel = ct.maxLevel = 50; ct.hp = 999;
+            pack.creatures.push_back(ct);
+        }
+        const SpellInfo* totemSpell = data.spellInfo(12506);
+        CHECK(totemSpell && totemSpell->effect[0] == 74 && data.creature(8510),
+              "Atal'ai Skeleton Totem spell 12506 is effect 74, template 8510 %s",
+              lentTotem ? "lent (exporter fix lands with the bundle rebuild)" : "in the pack");
+        if (totemSpell) {
+            w.applyEffectForTest(*p, *totemSpell, 0, p, h.now, 50);   // basePoints 49 + 1: its health
+            Entity* totem = w.nearestOfEntry(8510, p->x, p->y, 10.0f);
+            CHECK(totem && totem->petKind == 3 && totem->totemSlot == -1,
+                  "a slotless totem stands for its caster (kind %d, slot %d)",
+                  totem ? totem->petKind : -1, totem ? totem->totemSlot : -9);
+            CHECK(totem && totem->hp == 50 && totem->maxHp == 50,
+                  "the spell's value is the totem's health (EffectSummonTotem: %d / %u)",
+                  totem ? totem->hp : -1, totem ? totem->maxHp : 0);
+            CHECK(totem && std::fabs(totem->x - (p->x + 2.0f)) < 0.1f && std::fabs(totem->y - p->y) < 0.1f,
+                  "straight ahead of the caster, 2 yd (%.1f, %.1f from %.1f, %.1f)",
+                  totem ? totem->x : 0, totem ? totem->y : 0, p->x, p->y);
+            if (totem) {
+                const uint64_t first = totem->guid;
+                w.applyEffectForTest(*p, *totemSpell, 0, p, h.now, 50);
+                Entity* again = w.nearestOfEntry(8510, p->x, p->y, 10.0f);
+                CHECK(totem->used && totem->alive() && again && again->guid != first,
+                      "a second slotless totem replaces nothing (TOTEM_SLOT_NONE)");
+            }
+        }
+        if (data.creature(7785)) {   // after the bundle rebuild: Zum'rah's ward itself
+            const SpellInfo* ward = data.spellInfo(11086);
+            CHECK(ward && ward->effect[0] == 74, "Ward of Zum'rah spell 11086 is effect 74");
+            if (ward) {
+                w.applyEffectForTest(*p, *ward, 0, p, h.now, 5);
+                Entity* wardEnt = w.nearestOfEntry(7785, p->x, p->y, 10.0f);
+                CHECK(wardEnt && wardEnt->hp == 5, "the Ward of Zum'rah stands with 5 health (%d)",
+                      wardEnt ? wardEnt->hp : -1);
+            }
+        } else printf("  (ward template 7785 not in this pack yet: exporter fix lands with the bundle rebuild)\n");
+        // P1: a 0-TP family-only row in PTRN - petCanLearn decides by the line. Lent to the shared
+        // pack (the shipped PTRN predates the exporter fix) and taken back out afterwards.
+        const auto savedTp = pack.petTp;
+        auto beastOfFamily = [&](uint8_t fam) -> Entity* {
+            for (const auto& [entry, extra] : data.creatureExtra)
+                if (extra.family == fam && data.creature(entry))
+                    return w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            return nullptr;
+        };
+        Entity* cat = beastOfFamily(2);    // CreatureFamily 2 -> skill line 209
+        Entity* wolf = beastOfFamily(1);   // CreatureFamily 1 -> skill line 208
+        Entity* owl = beastOfFamily(26);   // CreatureFamily 26 -> skill line 655 (past the old 16-line cap)
+        CHECK(cat && wolf && owl, "a cat, a wolf and an owl to ask (%u / %u / %u)",
+              cat ? cat->entry : 0, wolf ? wolf->entry : 0, owl ? owl->entry : 0);
+        if (cat && wolf && owl) {
+            WorldData::PetTp freeCat; freeCat.tp = 0; freeCat.skills = {209};
+            pack.petTp[990501] = freeCat;
+            CHECK(w.petCanLearn(*cat, 990501) && !w.petCanLearn(*wolf, 990501),
+                  "a free cat-only ability: the cat may learn it, the wolf may not");
+            WorldData::PetTp general; general.tp = 1;
+            general.skills = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 236, 251, 270, 653, 654, 655, 656};
+            pack.petTp[990502] = general;
+            CHECK(w.petCanLearn(*owl, 990502) && w.petCanLearn(*cat, 990502),
+                  "a general ability's full nineteen lines reach the owl (655) too");
+        }
+        pack.petTp = savedTp;
+        // T5: a spawned spellcaster (GO type 22, admitted by the exporter now - the Portal to Inner
+        // Maraudon 178404 is the shipped template; its spawn arrives with the bundle rebuild).
+        const GoTemplate* portal = data.gameObject(178404);
+        CHECK(portal && portal->type == 22 && portal->data[0] == 21128 && data.spellInfo(21128),
+              "Portal to Inner Maraudon template + its spell are carried (type %u, spell %u)",
+              portal ? portal->type : 0, portal ? portal->data[0] : 0);
+        GoTemplate t; t.entry = 990503; t.type = 22; t.displayId = 1; t.name = "audit spellcaster";
+        t.data[0] = 139; t.data[1] = 2;   // Renew, two charges, not party-only
+        pack.goIndex[990503] = (uint32_t)pack.goTemplates.size();
+        pack.goTemplates.push_back(t);
+        Entity* caster = w.summonObject(990503, p->x + 1.0f, p->y, p->z, 0, 600000, h.now);
+        CHECK(caster && w.useGameObject(*caster, h.now) == World::GoNothing &&
+              w.engineHasAuraForTest(*p, 139) && caster->goCharges == 1,
+              "a spellcaster casts its spell on the user and spends a charge (%d left)",
+              caster ? caster->goCharges : -9);
+        if (caster) {
+            w.useGameObject(*caster, h.now);
+            CHECK(caster->goCharges == 0, "the second use spends the last charge");
+            w.clearAurasForTest(*p);
+            CHECK(w.useGameObject(*caster, h.now) == World::GoNothing &&
+                  !w.engineHasAuraForTest(*p, 139),
+                  "a spent spellcaster casts nothing");
+        }
+        pack.goTemplates.pop_back();
+        pack.goIndex.erase(990503);
+        if (lentTotem) pack.creatures.pop_back();
     }
     return fails ? 1 : 0;
 }

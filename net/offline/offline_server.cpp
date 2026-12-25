@@ -5427,6 +5427,7 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const Entity& owner = world_.sideOf(*pet);
             const CharacterProfile& pr = world_.profileOf(owner);
             if (pet->petHunter && !pr.petName.empty()) name = pr.petName;
+            else if (!pet->petDisplayName.empty()) name = pet->petDisplayName;   // pack6: the demon's generated name
             else if (const CreatureTemplate* t = data_->creature(pet->entry))
                 name = loc(LocSurface::Creature, pet->entry, LocField::Name, t->name);
         }

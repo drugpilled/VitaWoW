@@ -1363,7 +1363,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
 
 // vMaNGOS LootTemplate::Process: an entry with no group rolls on its own; a group gives at most one of its entries
 // (a roll against the summed chances: explicitly chanced and equal-share entries alike, as the exporter set them)
-std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items, bool applyRate) {
+std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items, bool applyRate, const Entity* source) {
     std::vector<uint8_t> drop(items.size(), 0);
     uint64_t done[4] = {0, 0, 0, 0};
     const float rate = applyRate ? std::max(0.01f, g_realm.dropItems) : 1.0f;   // (realm rules: Rate.Drop.Item)
@@ -1372,14 +1372,20 @@ std::vector<uint8_t> World::rollLootList(const std::vector<LootItem>& items, boo
     auto chance = [&](const LootItem& li, bool grouped) {
         return grouped ? (int32_t)li.chance : (int32_t)std::min(10000L, std::lround((float)li.chance * rate));
     };
+    // pack6: a condition_id entry the player does not meet never drops (LootItem::AllowedForPlayer;
+    // in a group it is skipped without eating its share, as LootGroup::Roll skips a team-disallowed
+    // entry). The condition is read against the player and the looted source.
+    auto allowed = [&](const LootItem& li) {
+        return !li.condition || conditionMet(li.condition, player_, source ? source : player_);
+    };
     for (size_t i = 0; i < items.size(); ++i) {
         const uint8_t g = g_realm.lootGroups ? items[i].group : 0;
-        if (!g) { drop[i] = (int32_t)rng_.below(10000) < chance(items[i], false); continue; }
+        if (!g) { drop[i] = allowed(items[i]) && (int32_t)rng_.below(10000) < chance(items[i], false); continue; }
         if (done[g >> 6] & (1ull << (g & 63))) continue;
         done[g >> 6] |= 1ull << (g & 63);
         int32_t r = (int32_t)rng_.below(10000);
         for (size_t j = i; j < items.size(); ++j) {
-            if (items[j].group != g) continue;
+            if (items[j].group != g || !allowed(items[j])) continue;
             r -= chance(items[j], true);
             if (r < 0) { drop[j] = 1; break; }
         }
@@ -1410,7 +1416,7 @@ void World::rollLoot(Entity& e) {
     if (lt->moneyMax > lt->moneyMin) e.lootMoney = (uint32_t)rng_.range((int32_t)lt->moneyMin, (int32_t)lt->moneyMax);
     else e.lootMoney = lt->moneyMin;
     e.lootMoney = (uint32_t)((float)e.lootMoney * g_realm.dropMoney);   // (realm rule: Rate.Drop.Money)
-    const std::vector<uint8_t> drop = rollLootList(lt->items);   // (parity pass: loot groups)
+    const std::vector<uint8_t> drop = rollLootList(lt->items, true, &e);   // (parity pass: loot groups)
     for (size_t k = 0; k < lt->items.size(); ++k) {
         const LootItem& li = lt->items[k];
         if (e.lootCount >= kMaxLoot) break;
@@ -1429,7 +1435,8 @@ void World::rollLoot(Entity& e) {
             // parity audit N10: quest entries roll chance*rate like ungrouped ones; a packed 0 is exporter
             // truncation of a tiny nonzero chance, so floor it at 0.01% instead of never
             const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
-            if (!questWantsItem(li.item) || (int32_t)rng_.below(10000) >= qc) continue;
+            if (!questWantsItem(li.item) || (li.condition && !conditionMet(li.condition, player_, &e)) ||
+                (int32_t)rng_.below(10000) >= qc) continue;   // pack6: a quest drop's condition_id too
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);

@@ -508,7 +508,7 @@ void World::pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs) {
         if (pi != data_->pickpocket.end()) {
             auto lt = data_->pickLoot.find(pi->second);
             if (lt != data_->pickLoot.end()) {
-                const std::vector<uint8_t> drop = rollLootList(lt->second);
+                const std::vector<uint8_t> drop = rollLootList(lt->second, true, t);
                 for (size_t k = 0; k < lt->second.size() && t->lootCount < kMaxLoot; ++k) {
                     if (!drop[k]) continue;
                     LootSlotState& s = t->loot[t->lootCount++];
@@ -532,7 +532,7 @@ void World::pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs) {
             auto lt = data_->pickLoot.end();
             if (pi != data_->pickpocket.end()) lt = data_->pickLoot.find(pi->second);
             if (lt != data_->pickLoot.end()) {
-                const std::vector<uint8_t> drop = rollLootList(lt->second);
+                const std::vector<uint8_t> drop = rollLootList(lt->second, true, t);
                 for (size_t k = 0; k < lt->second.size() && t->lootCount < kMaxLoot; ++k) {
                     if (!drop[k] || !questWantsItem(lt->second[k].item)) continue;
                     LootSlotState& s = t->loot[t->lootCount++];
@@ -563,7 +563,7 @@ void World::skinningEffect(Entity& caster, Entity* c, uint32_t nowMs) {
     c->looted = false;
     auto lt = data_->skinLoot.find(it->second.lootId);
     if (lt != data_->skinLoot.end()) {
-        const std::vector<uint8_t> drop = rollLootList(lt->second);   // (parity pass: loot groups)
+        const std::vector<uint8_t> drop = rollLootList(lt->second, true, c);   // (parity pass: loot groups)
         for (size_t k = 0; k < lt->second.size(); ++k) {
             const LootItem& li = lt->second[k];
             if (c->lootCount >= kMaxLoot) break;
@@ -936,11 +936,16 @@ uint8_t World::useBobber(Entity& b, uint32_t nowMs) {
         }
     }
     if (lt) {
-        // fishing loot is one item (a group): pick by the chances
+        // fishing loot is one item (a group): pick by the chances; a condition_id entry the
+        // player does not meet is not in the pick at all (pack6 LCND, LootGroup::Roll)
+        auto fishAllowed = [&](const LootItem& li) {
+            return !li.condition || conditionMet(li.condition, player_, hole ? hole : player_);
+        };
         uint32_t total = 0;
-        for (const LootItem& li : *lt) total += li.chance;
+        for (const LootItem& li : *lt) if (fishAllowed(li)) total += li.chance;
         uint32_t r = total ? rng_.below(total) : 0;
         for (const LootItem& li : *lt) {
+            if (!fishAllowed(li)) continue;
             if (r < li.chance) {
                 LootSlotState& s = b.loot[b.lootCount++];
                 s.item = li.item;
@@ -1057,6 +1062,18 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     if (is->bonding == 1 || is->bonding == 3 || is->bonding == 4) {
         if (wornSlot >= 0) p.equipBound |= 1u << wornSlot;
         else p.bag[index].flags |= kBagSoulbound;
+    }
+    // pack6: item_required_target (Item::IsTargetValidForItemUse, after the binding above as in
+    // HandleUseItemOpcode): with rows for this item, the unit target must be a creature of a
+    // listed entry, living for type 1 and dead for type 2 - no target, a player or the wrong
+    // creature is SPELL_FAILED_BAD_TARGETS and nothing is cast or spent
+    if (auto rt = data_->itemReqTarget.find(entry); rt != data_->itemReqTarget.end()) {
+        const Entity* tgt = target ? entity(target) : nullptr;
+        bool fit = false;
+        if (tgt && tgt->objType == 3)
+            for (const auto& [ty, te] : rt->second)
+                fit = fit || (tgt->entry == te && (ty == 1 ? tgt->alive() : !tgt->alive()));
+        if (!fit) return 10;   // BAD_TARGETS
     }
     UnitSpellState& st = spellState(*player_);
     // a recipe / a book: its "learn" spell (trigger 6)

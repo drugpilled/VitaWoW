@@ -210,7 +210,7 @@ void World::rollGoLoot(Entity& e) {
     const uint32_t lid = t->data[1];
     auto lt = data_->goLoot.find(lid);
     if (lt != data_->goLoot.end()) {
-        const std::vector<uint8_t> drop = rollLootList(lt->second.items);   // (parity pass: loot groups)
+        const std::vector<uint8_t> drop = rollLootList(lt->second.items, true, &e);   // (parity pass: loot groups)
         for (size_t k = 0; k < lt->second.items.size(); ++k) {
             const LootItem& li = lt->second.items[k];
             if (e.lootCount >= kMaxLoot) break;
@@ -239,6 +239,7 @@ void World::topUpGoQuestLoot(Entity& e) {
         bool present = false;
         for (int i = 0; i < e.lootCount; ++i) present = present || (e.loot[i].item == li.item && !e.loot[i].taken);
         if (present || !questWantsItem(li.item)) continue;
+        if (li.condition && !conditionMet(li.condition, player_, &e)) continue;   // pack6: condition_id
         const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
         if ((int32_t)rng_.below(10000) >= qc) continue;
         LootSlotState& s = e.loot[e.lootCount++];

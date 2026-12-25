@@ -280,6 +280,23 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     if (kind == 4) { p->petReact = 0; return p; }
     if (kind == 1) {
         if (os >= 0) petOf_[(size_t)os] = p->guid;
+        // pack6: a warlock's demon gets a generated name (ObjectMgr::GeneratePetName over
+        // pet_name_generation, PNGN): a random half-0 + half-1 word for its entry, kept in the
+        // profile (petName/petDemon already save) so the same demon keeps it across a map change
+        // or a relog; an entry with either half missing keeps the template name, as upstream.
+        // A hunter's pet is named by its profile instead (callHunterPet), never generated here.
+        if (os >= 0 && profileOfMutable(owner).cls == 9) {
+            CharacterProfile& pr = profileOfMutable(owner);
+            if (pr.petDemon == entry && !pr.petName.empty()) {
+                p->petDisplayName = pr.petName;
+            } else if (auto np = data_->petNameParts.find(entry);
+                       np != data_->petNameParts.end() && !np->second[0].empty() && !np->second[1].empty()) {
+                p->petDisplayName = np->second[0][rng_.below((uint32_t)np->second[0].size())] +
+                                    np->second[1][rng_.below((uint32_t)np->second[1].size())];
+                pr.petName = p->petDisplayName;
+                pr.petDemon = entry;
+            }
+        }
         p->petNumber = ++petNumberCounter_;
         p->dead = false;
         p->hp = 0;
@@ -831,7 +848,10 @@ void World::recordPet(Entity& owner) {
         pr.petHappiness = p->petHappiness; pr.petLoyalty = p->petLoyalty; pr.petLoyaltyPts = p->petLoyaltyPts;
         pr.petHpPct = p->maxHp ? (uint8_t)std::min<uint32_t>(100, (uint32_t)std::max(0, p->hp) * 100 / p->maxHp) : 100;
         pr.petDemon = 0;
-    } else pr.petDemon = p->alive() ? p->entry : 0;
+    } else {
+        pr.petDemon = p->alive() ? p->entry : 0;
+        if (!p->petDisplayName.empty()) pr.petName = p->petDisplayName;   // pack6: its generated name rides the save
+    }
 }
 
 void World::stashPets(uint32_t nowMs) {

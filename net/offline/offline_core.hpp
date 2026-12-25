@@ -128,6 +128,7 @@ struct LootItem {
     uint16_t chance = 0;               // 0..10000 (10000 = always)
     uint16_t minCount = 1, maxCount = 1;
     uint8_t group = 0;                 // parity pass: a loot group (one of the group drops, vMaNGOS LootGroup); 0 = on its own
+    uint32_t condition = 0;            // pack6 LCND: condition_id (LootItem::AllowedForPlayer / LootStoreItem::AllowedForTeam); 0 = unconditional
 };
 
 struct LootTable {
@@ -649,6 +650,10 @@ struct WorldData {
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
     std::unordered_map<uint32_t, QuestSpells> questSpells;
     std::unordered_map<uint32_t, uint32_t> itemReqSpell;   // IRSP: item_template.required_spell (Player::CanUseItem)
+    // IRTG: item_required_target - item -> {(1 living / 2 dead, creature entry)} (Item::IsTargetValidForItemUse)
+    std::unordered_map<uint32_t, std::vector<std::pair<uint8_t, uint32_t>>> itemReqTarget;
+    // PNGN: pet_name_generation - demon entry -> {half-0 words, half-1 words} (ObjectMgr::GeneratePetName)
+    std::unordered_map<uint32_t, std::array<std::vector<std::string>, 2>> petNameParts;
     // AHC1 (docs/AUCTION_HOUSE_DESIGN.md): the items a generated auction house market lists, their historical unit price
     // (copper), selection weight, volatility (+-%), item class, common stack sizes; ahWeightSum: running weight totals
     struct AhCatalogEntry { uint32_t item = 0, price = 0, weight = 0; uint8_t volatility = 0, cls = 0, stack1 = 1, stack2 = 0, flags = 0; };
@@ -1020,6 +1025,7 @@ struct Entity {
     uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
+    std::string petDisplayName;   // pack6: a summoned demon's generated name (GeneratePetName); empty: the template's
     uint32_t petHappiness = 999000;   // batch E: POWER_HAPPINESS (333000 a state: unhappy / content / happy)
     uint8_t petLoyalty = 6;
     int32_t petLoyaltyPts = 0;
@@ -2523,7 +2529,9 @@ public:
     void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags, uint32_t except = 0);
     bool veiled(const Entity& e) const { return hasAuraTypeRaw(e, 16) || hasAuraTypeRaw(e, 18); }   // stealth / invisibility
     void dismount(Entity& e, uint32_t nowMs);              // ends every SPELL_AURA_MOUNTED aura (hit, or an attack started)
-    std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items, bool applyRate = true);   // which drop: each on its own, one a group (mail loot takes no rate)
+    // which drop: each on its own, one a group (mail loot takes no rate); source is the looted
+    // creature/object for a loot entry's condition_id (pack6 LCND), nullptr where there is none
+    std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items, bool applyRate = true, const Entity* source = nullptr);
     bool lootStartQuestSuppressed(uint32_t item) const;   // parity audit N10: a quest-start item stops dropping once its quest is taken/done
     void setStandState(Entity& e, uint8_t state);
     void critterHit(Entity& critter, Entity& from, uint32_t nowMs);   // CritterAI::DamageTaken: it runs (30 s)   // UNIT_FIELD_BYTES_1 (and SMSG_STANDSTATE_UPDATE for the player)

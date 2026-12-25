@@ -21,6 +21,7 @@ static int parityAuditTestsD1(const WorldData& data);
 static int parityAuditTestsD4(const WorldData& data);
 static int parityAuditTestsPack2(const WorldData& data);
 static int parityAuditTestsPack4(const WorldData& data);
+static int parityAuditTestsPack6(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -38,6 +39,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsD4(data)) return 1;
     if (parityAuditTestsPack2(data)) return 1;
     if (parityAuditTestsPack4(data)) return 1;
+    if (parityAuditTestsPack6(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -5328,6 +5330,111 @@ static int parityAuditTestsPack4(const WorldData& data) {
         for (auto& [id, saved] : savedTexts) {
             if (saved) pack.texts[id] = *saved; else pack.texts.erase(id);
         }
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsPack6(const WorldData& data) {
+    std::string err;
+    {   // pack6: item_required_target (IRTG), pet_name_generation (PNGN) and loot condition_id
+        // (LCND) - three things the exporter dropped, so a pack rebuild discarded them. The
+        // shipped pack predates the sections, so the rows are lent (what the bundle rebuild
+        // will carry) and restored after.
+        printf("\n== pack6 item targets, demon names, loot conditions ==\n");
+        WorldData& pack = const_cast<WorldData&>(data);
+        auto savedParts416 = pack.petNameParts.count(416)
+            ? std::optional<decltype(pack.petNameParts)::mapped_type>{pack.petNameParts[416]} : std::nullopt;
+        auto savedParts1860 = pack.petNameParts.count(1860)
+            ? std::optional<decltype(pack.petNameParts)::mapped_type>{pack.petNameParts[1860]} : std::nullopt;
+        pack.petNameParts[416] = {std::vector<std::string>{"Zhar", "Piz"}, std::vector<std::string>{"tik", "nib"}};
+        pack.petNameParts.erase(1860);   // an entry with no halves: the template name, as upstream
+        ConditionDef horde; horde.type = 6; horde.v[0] = 67;        // TEAM: Horde
+        ConditionDef alliance; alliance.type = 6; alliance.v[0] = 469;
+        pack.conditions[990002] = horde;
+        pack.conditions[990003] = alliance;
+        removeSave("/tmp/w3d_offline_spells/audit_pack6.w3d");
+        {
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packsix"; ci.race = 1; ci.cls = 9;   // human warlock
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        CharacterProfile& pr = w.profiles_[0];
+        p->level = 60; p->maxHp = 100000; p->hp = 100000;
+
+        // ---- demon names: half-0 + half-1 for the entry, kept for the same demon
+        CHECK(data.creature(416) && data.creature(1860), "imp and voidwalker templates in the pack");
+        Entity* imp = w.summonFor(*p, 416, 1, 0, -1, h.now);
+        const std::string impName = imp ? imp->petDisplayName : "";
+        CHECK(impName == "Zhartik" || impName == "Zharnib" || impName == "Piztik" || impName == "Piznib",
+              "a summoned imp gets a generated name (%s)", impName.c_str());
+        CHECK(pr.petName == impName && pr.petDemon == 416, "and it is kept in the profile for the save");
+        Entity* imp2 = w.summonFor(*p, 416, 1, 0, -1, h.now);
+        CHECK(imp2 && imp2->petDisplayName == impName, "resummoning the same demon keeps its name (%s)",
+              imp2 ? imp2->petDisplayName.c_str() : "");
+        Entity* vw = w.summonFor(*p, 1860, 1, 0, -1, h.now);
+        CHECK(vw && vw->petDisplayName.empty(), "a demon with no name parts keeps its template name");
+
+        // ---- item_required_target: wrong/no/dead target is BAD_TARGETS, nothing spent
+        uint32_t beastEntry = 0;
+        for (const CreatureTemplate& t : data.creatures)
+            if (t.rank == 0 && t.minLevel <= 5 && t.creatureType == 1) { beastEntry = t.entry; break; }
+        Entity* beast = beastEntry ? w.summonCreature(beastEntry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(beast != nullptr, "a beast to aim at (%u)", beastEntry);
+        auto bagIndex = [&](uint32_t entry) {
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == entry) return i;
+            return -1;
+        };
+        w.addItemToPlayer(13446, 2, h.now);   // Major Healing Potion, lent a required target
+        pack.itemReqTarget[13446] = {{1, beastEntry}};   // a living creature of this entry
+        p->hp = p->maxHp - 100;
+        w.resetCooldownsForTest(*p);
+        CHECK(w.useItem(bagIndex(13446), p->guid, h.now) == 10 && w.countPlayerItem(13446) == 2,
+              "used on the player it is BAD_TARGETS and kept");
+        CHECK(w.useItem(bagIndex(13446), 0, h.now) == 10 && w.countPlayerItem(13446) == 2,
+              "used with no unit target it is BAD_TARGETS and kept");
+        if (beast) {
+            w.resetCooldownsForTest(*p);
+            CHECK(w.useItem(bagIndex(13446), beast->guid, h.now) != 10,
+                  "used on a living creature of the listed entry the gate passes");
+            pack.itemReqTarget[13446] = {{2, beastEntry}};   // now a dead one
+            w.addItemToPlayer(13446, 1, h.now);
+            w.resetCooldownsForTest(*p);
+            const uint32_t have = w.countPlayerItem(13446);
+            CHECK(w.useItem(bagIndex(13446), beast->guid, h.now) == 10 && w.countPlayerItem(13446) == have,
+                  "a type-2 row refuses the living creature");
+            beast->hp = 0; beast->dead = true;
+            w.resetCooldownsForTest(*p);
+            CHECK(w.useItem(bagIndex(13446), beast->guid, h.now) != 10,
+                  "and passes on its corpse");
+        }
+        pack.itemReqTarget.erase(13446);
+
+        // ---- loot conditions: unmet never drops; in a group it eats no share
+        std::vector<LootItem> solo(1);
+        solo[0].item = 2589; solo[0].chance = 10000; solo[0].minCount = solo[0].maxCount = 1;
+        solo[0].condition = 990002;   // Horde only; the player is Alliance
+        int drops = 0;
+        for (int i = 0; i < 50; ++i) if (w.rollLootList(solo, true, beast)[0]) ++drops;
+        CHECK(drops == 0, "a Horde-only drop never falls for an Alliance player (%d/50)", drops);
+        solo[0].condition = 990003;
+        drops = 0;
+        for (int i = 0; i < 50; ++i) if (w.rollLootList(solo, true, beast)[0]) ++drops;
+        CHECK(drops == 50, "an Alliance drop at 100%% always falls (%d/50)", drops);
+        std::vector<LootItem> grp(2);
+        grp[0] = solo[0]; grp[0].group = 1; grp[0].condition = 990002;
+        grp[1] = solo[0]; grp[1].group = 1; grp[1].condition = 0;
+        int second = 0, first = 0;
+        for (int i = 0; i < 50; ++i) {
+            auto d = w.rollLootList(grp, true, beast);
+            first += d[0]; second += d[1];
+        }
+        CHECK(first == 0 && second == 50,
+              "in a group the unmet entry is skipped without eating its share (%d/%d)", first, second);
+        }
+        pack.conditions.erase(990002);
+        pack.conditions.erase(990003);
+        if (savedParts416) pack.petNameParts[416] = *savedParts416; else pack.petNameParts.erase(416);
+        if (savedParts1860) pack.petNameParts[1860] = *savedParts1860; else pack.petNameParts.erase(1860);
     }
     return fails ? 1 : 0;
 }

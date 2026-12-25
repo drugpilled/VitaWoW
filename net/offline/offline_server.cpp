@@ -2496,7 +2496,14 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
             Writer w; w.u64(npc); send(0x222, w.b);   // SMSG_SPIRIT_HEALER_CONFIRM
             return true;
         }
-        case 10: case 12: case 7: case 17: case 11:   // petitioner / battlemaster / spirit guide / pet unlearn / tabard
+        case 17: {   // unlearn pet skills: SMSG_PET_UNLEARN_CONFIRM (pet guid + cost), client answers CMSG_PET_UNLEARN
+            close(); runScript();
+            if (Entity* pet = world_.petOf(*world_.player()); pet && pet->petHunter) {
+                Writer w; w.u64(pet->guid); w.u32(world_.petResetTalentsCost()); send(0x2F1, w.b);
+            } else errorLine("You do not have a pet.", nowMs);
+            return true;
+        }
+        case 10: case 12: case 7: case 11:   // petitioner / battlemaster / spirit guide / tabard
             close(); runScript();
             errorLine("This service is not available offline yet.", nowMs);
             return true;
@@ -3109,7 +3116,9 @@ void OfflineSession::sendCreatureQuery(uint32_t entry) {
         uint32_t tf = 0;
         if (auto it = data_->skinning.find(entry); it != data_->skinning.end()) tf = it->second.typeFlags;
         const CreatureExtra* x = data_->extraOf(entry);
-        if (x && x->family && t->creatureType == 1) tf |= 0x1;   // CREATURE_TYPEFLAGS_TAMEABLE
+        // P1: the client's tameable verb matches the server's rule (Beast + family + static tameable flag)
+        if (x && x->family && t->creatureType == 1 &&
+            (data_->staticFlags.empty() || (data_->staticFlags1(entry) & 0x10u))) tf |= 0x1;
         w.u32(tf);
         w.u32(t->creatureType);
         w.u32(x ? x->family : 0);
@@ -5354,6 +5363,9 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             return;
         }
+        case 0x2F0:   // CMSG_PET_UNLEARN (P1): the trainer confirm's yes
+            if (world_.petUnlearn(nowMs)) saveSoon_ = true;
+            return;
         case 0x2EA: world_.stopAttack(*pet, nowMs); return;   // CMSG_PET_STOP_ATTACK
         case 0x2F3: {   // CMSG_PET_SPELL_AUTOCAST: u32 spell, u8 on
             const uint32_t sp = r.u32();
@@ -5371,6 +5383,7 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const std::string name = r.cstr();
             if (pet->petHunter && !pet->petRenamed && name.size() >= 2 && name.size() <= 12) {
                 world_.profileOfMutable(*p).petName = name;
+                world_.profileOfMutable(*p).petRenamed = true;   // P1 save 41: once, even renamed to the template name
                 pet->petRenamed = true;
                 saveSoon_ = true;
                 FieldSet f;
@@ -6123,14 +6136,30 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         send(0x2B8, w.b);   // SMSG_AREA_TRIGGER_MESSAGE
     };
     if (trace) trace("area trigger " + std::to_string(id) + " -> map " + std::to_string(t.map) + " (" + t.name + ")");
-    const bool corpseInside = ghost_ && corpse_.set && corpse_.map == t.map;
+    // vMaNGOS walks MapEntry.parent from the corpse's map: a ghost at the BRD/UBRS door whose body
+    // is in MC/BWL may enter (the pack's parent column is all zero, so the two nested pairs are named)
+    bool corpseInside = ghost_ && corpse_.set && corpse_.map == t.map;
+    if (ghost_ && corpse_.set && !corpseInside) {
+        uint32_t m = corpse_.map;
+        for (int hop = 0; hop < 4 && m && m != t.map; ++hop) {
+            auto mi = data_->mapInfo.find(m);
+            uint32_t parent = mi != data_->mapInfo.end() ? mi->second.parent : 0;
+            if (!parent) parent = m == 409 ? 230 : m == 469 ? 229 : 0;   // MC in BRD, BWL in UBRS
+            m = parent;
+        }
+        corpseInside = m == t.map && corpse_.map != t.map;
+        if (corpseInside && !data_->hasMap(corpse_.map)) corpseInside = false;
+    }
     if (!p->alive() && !ghost_) return;
     if (ghost_ && !corpseInside && data_->isInstance(t.map)) { message("You can't enter while dead."); return; }
-    // T4: required level and required_condition gate everyone, ghosts included
-    if ((t.reqLevel && p->level < t.reqLevel) || (t.condition && !world_.conditionMet(t.condition, p, p))) {
-        message(!t.message.empty() ? t.message
-                : t.reqLevel && p->level < t.reqLevel ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter."
-                : "You can't enter yet.");
+    // vMaNGOS HandleAreaTriggerOpcode: level and required_condition both gate, ghosts included
+    // (a ghost whose corpse is inside already passed them alive, so it is exempt)
+    if (!corpseInside && t.reqLevel && p->level < t.reqLevel) {
+        message(t.message.empty() ? "You must be at least level " + std::to_string(t.reqLevel) + " to enter." : t.message);
+        return;
+    }
+    if (!corpseInside && t.condition && !world_.conditionMet(t.condition, p, p)) {
+        if (!t.message.empty()) message(t.message);
         return;
     }
     if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
@@ -6322,7 +6351,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (a->objType == 3 && data_ && raidSizeFor(mapId_) && (a->guid >> 52) == 0xF13) {   // batch H: a raid boss's lockout
                     const CreatureTemplate* ct = data_->creature(a->entry);
                     const uint32_t idx = (uint32_t)(a->guid & 0xFFFFFF);
-                    if (ct && ct->rank == 3 && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
+                    // vMaNGOS binds the raid on any LOCK_TAPPERS_TO_RAID_ON_DEATH creature, not only rank 3
+                    if (ct && (ct->rank == 3 || (data_->staticFlags2(a->entry) & 0x4u)) && idx && idx <= data_->spawns.size()) raidBossDied(mapId_, idx - 1);
                 }
                 if (a->objType == 3 && b && (b->self || b->bot)) basicsEvent(4, nowMs);   // WoWVita: The Basics' fights
                 if (a->petOwner) speakCompanion(world_.botSlotOf(a->petOwner), CompanionDialogue::AbilityPetDeath, nowMs);
@@ -7070,10 +7100,9 @@ void OfflineSession::update(uint32_t nowMs) {
         }
         if (!resumed) { sendSelfFields(); saveSoon_ = true; }
     }
-    if (world_.scriptedBossDied_) {   // batch H: Majordomo / Ragnaros beaten - their lockout
-        raidBossDied(mapId_, 0x80000000u | world_.scriptedBossDied_);
-        world_.scriptedBossDied_ = 0;
-    }
+    for (uint32_t b : world_.scriptedBossDied_)   // batch H: scripted bosses beaten - their lockout
+        raidBossDied(mapId_, 0x80000000u | b);
+    world_.scriptedBossDied_.clear();
     std::vector<std::pair<uint16_t, Bytes>> in;
     in.swap(incoming_);
     for (auto& p : in) {
@@ -7091,7 +7120,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (Entity* pl = world_.player()) world_.stopAutoRepeat(*pl);   // (melee ends the shooting)
                 handleAttack(p.second, nowMs);
                 break;
-            case 0x175: case 0x176: case 0x177: case 0x052: case 0x2EA: case 0x2F3:   // the pet (parity pass)
+            case 0x175: case 0x176: case 0x177: case 0x052: case 0x2EA: case 0x2F3: case 0x2F0:   // the pet (parity pass; 0x2F0 pet unlearn P1)
                 handlePet(op, p.second, nowMs);
                 break;
             case 0x075: {   // CMSG_GROUP_UNINVITE name: kicks a companion (the party list's "Kick", /uninvite Name)
@@ -7540,16 +7569,11 @@ void OfflineSession::update(uint32_t nowMs) {
                 Writer w; w.u32(6); send(0x120, w.b); break;
             }
             case 0x0B4: handleAreaTrigger(p.second, nowMs); break;   // WoWVita step 7: CMSG_AREATRIGGER
-            case 0x31D: {   // batch J: CMSG_RESET_INSTANCES - SMSG_INSTANCE_RESET (u32 map) each, a line naming it
-                if (data_ && data_->isInstance(mapId_)) {   // (inside one: that one cannot be)
-                    Writer w; w.u32(0); w.u32(mapId_); send(0x31F, w.b);
-                }
+            case 0x31D: {   // CMSG_RESET_INSTANCES: vMaNGOS silently skips the current map and bound raids,
+                // SMSG_INSTANCE_RESET (u32 map) per reset map (the client prints the line itself)
                 const auto maps = world_.resetInstances(!g_realm.raidLockouts, nowMs);
-                for (uint32_t m : maps) {
-                    auto mi = data_ ? data_->mapInfo.find(m) : decltype(data_->mapInfo.end()){};
-                    sendChat(0x0A, 0, (data_ && mi != data_->mapInfo.end() && !mi->second.name.empty() ? mi->second.name : std::string("An instance")) + " has been reset.");
-                }
-                if (maps.empty() && !(data_ && data_->isInstance(mapId_))) sendChat(0x0A, 0, "There are no instances to reset.");
+                for (uint32_t m : maps) { Writer w; w.u32(m); send(0x31E, w.b); }
+                if (maps.empty()) sendChat(0x0A, 0, "There are no instances to reset.");
                 break;
             }
             case 0x2A8: handleRepair(p.second, nowMs); break;        // WoWVita: CMSG_REPAIR_ITEM
@@ -7957,11 +7981,9 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
     }
     applyRaidLocks(map);
     for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = world_.bot(i)) b->tramRide = 0;
-    world_.changeMap(map, x, y, z, o, nowMs);
+    world_.changeMap(map, x, y, z, o, nowMs);   // (changeMap runs instanceEnter once; locks applied above)
     mapId_ = map;
     openLockedDoors();
-    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533)
-        world_.instanceEnter(map, nowMs);   // (again, now with the lockouts: Majordomo where he waits)
     raidAlliesForMap(map, nowMs);   // batch H: a raid's allies (gone elsewhere)
     sendWorldAfterTransfer(nowMs);
     if (data_ && oldMap != map && data_->isInstance(map)) speakParty(CompanionDialogue::WorldDungeonEnter, nowMs);

@@ -519,6 +519,7 @@ int main(int argc, char** argv) {
         std::vector<DungeonMap> list = listDungeonMaps(data);
         if (list.empty()) { std::fputs("no instance maps (WDT with a global building) found in Map.dbc\n", stderr); return 2; }
         int okCount = 0, dungeonNo = 0;
+        std::vector<std::string> failedDungeons;
         for (const DungeonMap& d : list) {
             std::printf("@progress %d %zu\n", ++dungeonNo, list.size()); std::fflush(stdout);   // (the GUI's progress bar)
             Options m = o;
@@ -533,19 +534,29 @@ int main(int argc, char** argv) {
             dp.setInfo(dungeonInfo);
             ConvStats ds;
             if (!dp.setSpillPath(m.out + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", m.out.c_str());
-            if (!convertDungeon(m, data, dp, ds)) continue;
+            if (!convertDungeon(m, data, dp, ds)) {
+                std::printf("  dungeon map %u (%s): FAILED to convert, not shipped\n", d.id, d.dir.c_str());
+                failedDungeons.push_back(std::to_string(d.id) + " (" + d.dir + ")");
+                continue;
+            }
             emitLocalLights(dp, ds);
             emitCollision(m, dp, ds);
             emitLiquids(m, &data, dp, ds);
             if (m.creatures || m.players || m.gameobjects) convertCreatures(m, data, dp, ds);
-            if (!dp.write(m.out)) { std::fprintf(stderr, "cannot write %s\n", m.out.c_str()); continue; }
+            if (!dp.write(m.out)) {
+                std::fprintf(stderr, "cannot write %s\n", m.out.c_str());
+                failedDungeons.push_back(std::to_string(d.id) + " (" + d.dir + ")");
+                continue;
+            }
             std::printf("  wrote %s: %zu buildings, %zu models, %zu textures, floors %zu triangles\n", m.out.c_str(), ds.wmoOk,
                         ds.modelsOk, ds.texturesOk, ds.collSource);
             ++okCount;
         }
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::printf("done: %d of %zu dungeon packs in %.0f s\n", okCount, list.size(), secs);
-        return okCount ? 0 : 4;
+        for (const std::string& f : failedDungeons)
+            std::printf("  MISSING dungeon map %s: not shipped\n", f.c_str());
+        return failedDungeons.empty() && okCount ? 0 : 4;
     }
     if (!o.synthetic && !pack.setSpillPath(o.out + ".spill"))
         std::fprintf(stderr, "note: cannot create %s.spill, the pack is built in memory\n", o.out.c_str());

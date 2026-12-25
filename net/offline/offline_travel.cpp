@@ -506,6 +506,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     if (data_ && data_->isInstance(oldMap)) instanceResetAt_[oldMap] = nowMs + 30u * 60u * 1000u;
     if (data_ && data_->isInstance(map)) {
         auto it = instanceResetAt_.find(map);
+        const bool manualReset = it != instanceResetAt_.end() && it->second == 0;   // resetInstances marks 0
         if (it == instanceResetAt_.end() || nowMs >= it->second) {
             for (size_t i = 0; i < data_->spawns.size() && i < spawnRespawnAt_.size(); ++i)
                 if (data_->spawns[i].map == map) spawnRespawnAt_[i] = 0;   // a new instance: everything is back
@@ -513,8 +514,14 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
             instanceResets_++;
             goEntryState_.erase(map);   // (batch H: its doors shut again)
             goSpawnState_.erase(map);
-            instanceDone_.erase(map);
-            instData_.erase(map);   // (Kalimdor dungeons: the instance script's data)
+            // A raid's soft reset (trash back after 30 min out) is not a new raid: encounter flags and
+            // script data live until the lockout/manual reset, or MC runes would need re-dousing while
+            // their bosses stay locked dead. Dungeons start over whole.
+            const auto mi = data_->mapInfo.find(map);
+            if (manualReset || mi == data_->mapInfo.end() || mi->second.type != 2) {
+                instanceDone_.erase(map);
+                instData_.erase(map);   // (Kalimdor dungeons: the instance script's data)
+            }
         }
     }
     for (Entity& e : goPool_) e = Entity();
@@ -526,7 +533,7 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     updateGoActivation(nowMs, true);
     restorePets(nowMs);
     inst_ = InstanceRun();
-    if (map == 409 || map == 249 || map == 469 || map == 230 || map == 329 || map == 531 || map == 533 || scriptedMap(map)) instanceEnter(map, nowMs);   // batch H (the session calls it again after its lockouts)
+    if (data_ && data_->isInstance(map)) instanceEnter(map, nowMs);   // every instance, scripted or not (inst_.map, leash, died/tick dispatch)
 }
 
 // batch J: CMSG_RESET_INSTANCES (vMaNGOS Player::ResetInstances): the instances left behind are new next time; not the
@@ -537,7 +544,7 @@ std::vector<uint32_t> World::resetInstances(bool raidsToo, uint32_t nowMs) {
     for (auto it = instanceResetAt_.begin(); it != instanceResetAt_.end();) {
         const uint32_t map = it->first;
         const MapInfo* mi = data_ ? [&]() -> const MapInfo* { auto m = data_->mapInfo.find(map); return m == data_->mapInfo.end() ? nullptr : &m->second; }() : nullptr;
-        if (map == currentMap() || (mi && mi->type == 2 && !raidsToo)) { ++it; continue; }
+        if (map == currentMap() || it->second == 0 || (mi && mi->type == 2 && !raidsToo)) { ++it; continue; }   // already reset: not reported again
         done.push_back(map);
         it->second = 0;   // (gone: the next entry is a new instance)
         ++it;

@@ -371,6 +371,7 @@ struct ConvStats {
     size_t npcEquipGeosets = 0;   // humanoid NPC displays whose equipment changes geometry   // building CMDL blobs (parse, simplify, bake), textures excluded
     size_t itemDisplays = 0, itemLayers = 0, itemLayerBytes = 0, itemLayersMissing = 0, itemModels = 0, itemModelsFailed = 0,
            itemModelTris = 0, itemHelms = 0, itemCapes = 0;
+    size_t wmoBatchesRoom = 0, wmoBatchesDoor = 0, wmoBatchesOutdoor = 0, wmoBatchesGlow = 0;   // which light the WMO batches take (wmo_light.hpp)
     size_t wmoBatchesUntextured = 0;   // WMO batches whose material texture did not resolve (drawn flat)
     size_t transportDisplays = 0, transportDisplaysFailed = 0, transportDecks = 0, transportDecksFromMesh = 0, staticDecks = 0;   // stage 5.21
     size_t objWmoDisplays = 0, objWmoFailed = 0, objWmoParts = 0, objWmoCollTris = 0;   // 6.59: game objects whose model is a WMO

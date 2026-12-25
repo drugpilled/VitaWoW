@@ -36,16 +36,20 @@ offs[0] = len(hdr) + 64 + 64 + 1024; sizes[0] = len(pix)
 write("Textures/Test/Wall.blp", hdr + struct.pack("<16I", *offs) + struct.pack("<16I", *sizes) + pal + pix)
 
 # ------------------------------------------------------------ WMO writer
-def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(0, 0), tri_flag=0x20, mobr=()):
-    """Axis-aligned box (12 tris), one batch with material 'mat'. reverse = clockwise winding.
-    quads: render these (a, b, c, d, normal) quads instead of the box (lo/hi stay the group bounds)."""
+def box_faces(lo, hi):
     (x0, y0, z0), (x1, y1, z1) = lo, hi
-    faces = quads if quads is not None else [((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), (0, -1, 0)),
-             ((x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (0, 1, 0)),
-             ((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (-1, 0, 0)),
-             ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1), (1, 0, 0)),
-             ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (0, 0, 1)),
-             ((x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0), (0, 0, -1))]
+    return [((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1), (0, -1, 0)),
+            ((x1, y1, z0), (x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (0, 1, 0)),
+            ((x0, y1, z0), (x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (-1, 0, 0)),
+            ((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1), (1, 0, 0)),
+            ((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1), (0, 0, 1)),
+            ((x0, y1, z0), (x1, y1, z0), (x1, y0, z0), (x0, y0, z0), (0, 0, -1))]
+
+def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(0, 0), tri_flag=0x20, mobr=(), light=None):
+    """Axis-aligned box (12 tris), one batch with material 'mat'. reverse = clockwise winding.
+    quads: render these (a, b, c, d, normal) quads instead of the box (lo/hi stay the group bounds).
+    light: ((r, g, b), (trans, int, ext) faces): MOCV of that colour and one batch per run of faces."""
+    faces = quads if quads is not None else box_faces(lo, hi)
     V, N, T, I = [], [], [], []
     for a, b, c, d, n in faces:
         base = len(V)
@@ -64,10 +68,18 @@ def box_group(lo, hi, flags, mat, reverse=False, extra=(), quads=None, portals=(
     sub += chunk("MOVT", b"".join(struct.pack("<fff", *v) for v in V))
     sub += chunk("MONR", b"".join(struct.pack("<fff", *n) for n in N))
     sub += chunk("MOTV", b"".join(struct.pack("<ff", *t) for t in T))
-    sub += chunk("MOBA", struct.pack("<6hIHHHBB", 0, 0, 0, 0, 0, 0, 0, render_tris * 3, 0, len(V) - 1, 0, mat))
+    runs = [n for n in light[1] if n] if light else [render_tris // 2]
+    at, moba = 0, b""
+    for n in runs:
+        moba += struct.pack("<6hIHHHBB", 0, 0, 0, 0, 0, 0, at * 6, n * 6, at * 4, (at + n) * 4 - 1, 0, mat)
+        at += n
+    sub += chunk("MOBA", moba)
+    if light:
+        flags |= 0x4
+        sub += chunk("MOCV", bytes((light[0][2], light[0][1], light[0][0], 0)) * len(V))
     if mobr:   # BSP face references (stage 2a metadata): u16 face indices
         sub += chunk("MOBR", struct.pack(f"<{len(mobr)}H", *mobr))
-    mogp = struct.pack("<III", 0, 0, flags) + struct.pack("<6f", *lo, *hi) + struct.pack("<HHHHHH", portals[0], portals[1], 0, 0, 1, 0)
+    mogp = struct.pack("<III", 0, 0, flags) + struct.pack("<6f", *lo, *hi) + struct.pack("<HHHHHH", portals[0], portals[1], *([1 if n else 0 for n in light[1]] if light else (0, 0, 1)), 0)
     mogp += bytes(4) + struct.pack("<III", 0, 0, 0) + bytes(4)
     assert len(mogp) == 68, len(mogp)
     return chunk("MVER", struct.pack("<I", 17)) + chunk("MOGP", mogp + sub)
@@ -110,7 +122,11 @@ house_sets = [("Set_$DefaultGlobal", 0, 2), ("Set_Extra", 2, 1)]
 house_portals = ([(-1, -4, 0.2), (1, -4, 0.2), (1, -4, 3), (-1, -4, 3)], [(0, 4, (0, -1, 0), -4.0)], [(0, 1, 1), (0, 0, -1)])
 write("World/wmo/Test/House.wmo", wmo_root(house_groups, "Textures\\Test\\Wall.blp", house_doodads, house_sets, house_portals))
 for i, (lo, hi, fl) in enumerate(house_groups):
-    write(f"World/wmo/Test/House_{i:03d}.wmo", box_group(lo, hi, fl, 0, portals=(i, 1)))
+    # the room is lit like the original's: a strip of the door wall blends to daylight (trans), four faces are baked (int), the floor and
+    # the ceiling stand in for surfaces of the outside in an inside group (ext); check_wmo_light.py
+    door = [((-4, -4, 0.2), (4, -4, 0.2), (4, -4, 6), (-4, -4, 6), (0, -1, 0))]
+    light = ((90, 70, 50), (1, 4, 2)) if i == 1 else None
+    write(f"World/wmo/Test/House_{i:03d}.wmo", box_group(lo, hi, fl, 0, portals=(i, 1), quads=door + box_faces(lo, hi) if light else None, light=light))
 tower_groups = [((-3, -3, 0), (3, 3, 20), 0x8)]
 # Stairs: a platform (box 8..16 x -3..3, top at z 4.5) reached by an invisible collision ramp
 # (F_COLLISION only, not rendered) from z 0 at x 0 to z 4.5 at x 8, plus a carpet on the

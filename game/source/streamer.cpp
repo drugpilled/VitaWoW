@@ -1673,6 +1673,7 @@ void onJobDone(Job* j) {
             }
             m->building = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_BUILDING);
             m->interior = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_INTERIOR);
+            m->roomLit = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_ROOM_LIT);
             m->vertexColors = w3d_model_colors(m->blob, m->size);
             m->lods = w3d_model_lods(m->blob, m->size);   // stage 6.12
             m->foliage = false;   // 6.84
@@ -2704,7 +2705,7 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
             v.bakedInterior = v.bakedColors && in.model->interior;
             v.hasAuthoredLight = in.hasAuthoredLight;
             memcpy(v.authoredLight, in.authoredLight, 4);
-            v.indoorRule = w3d_doodad_indoor(v.bakedInterior, v.bakedColors, in.hasAuthoredLight);
+            v.indoorRule = !v.bakedColors && in.hasAuthoredLight;
             v.batched = in.sgroup >= 0;
             v.owner = in.owner;
             if (in.model->h && in.model->subs) {

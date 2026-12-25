@@ -714,6 +714,8 @@ int main(int argc, char** argv) {
                     secs, tt.count, tt.readDecodeSec, tt.encodeSec, st.creatureSec);
         if (tt.dxtKept) std::printf("  DXT: %zu of %zu game textures kept as stored in their BLP\n", tt.dxtKept, tt.count);
     }
+    std::printf("  WMO batches by light: %zu indoors, %zu doorway blend, %zu outdoors (%zu of them glow at night)\n", st.wmoBatchesRoom,
+                st.wmoBatchesDoor, st.wmoBatchesOutdoor, st.wmoBatchesGlow);
     std::printf("  WMO batches drawn untextured (material texture did not resolve): %zu\n", st.wmoBatchesUntextured);
     std::printf("  textures: %zu ok, %zu failed; %.1f KB in pack\n", st.texturesOk, st.texturesFailed,
                 pack.totalBytes(W3D_ENTRY_TEXTURE) / 1024.0);

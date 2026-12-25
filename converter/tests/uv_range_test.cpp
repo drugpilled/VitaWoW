@@ -244,11 +244,6 @@ static void testDoodadTint() {
     CHECK(w3d_doodad_tint(0x40804020u,light,true)==0x40804020u,"unlit unchanged");
     CHECK(w3d_doodad_tint(0x40804020u,nullptr,false)==0x40804020u,"legacy unchanged");
     CHECK(!w3d_doodad_fullbright(false,true)&&!w3d_doodad_fullbright(true,false)&&w3d_doodad_fullbright(true,true),"only unlit glows stay fullbright");
-    CHECK(w3d_doodad_indoor(false,false,true),"indoor instance");
-    CHECK(!w3d_doodad_indoor(false,false,false),"outdoor instance of same model");
-    CHECK(w3d_doodad_indoor(false,false,true),"return to indoor instance");
-    CHECK(!w3d_doodad_indoor(false,true,true),"avoid double lighting exterior colored model");
-    CHECK(w3d_doodad_indoor(true,true,false),"baked interior unchanged");
 }
 static void testRawLights() {
     auto chunk=[](const char* tag,const std::vector<uint8_t>& payload) {

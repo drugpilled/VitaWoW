@@ -9,6 +9,7 @@
 // placements. Placement maths follows WoWee terrain_manager.cpp:
 //   wmoMatrix = T(pos) * Rz * Ry * Rx (placementEuler), doodad = wmoMatrix * T * R(quat) * S.
 #include "conv.h"
+#include "wmo_light.hpp"
 #include "wmo_colors.hpp"
 #include "wmo_lights.hpp"
 #include "w3d_collision.h"
@@ -334,6 +335,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
     a.lightRefs.resize(w.nGroups);
     a.lightRefsValid.resize(w.nGroups);
     std::vector<std::vector<std::array<uint8_t, 4>>> groupColors(w.nGroups);
+    std::vector<wmolight::BatchRuns> groupRuns(w.nGroups);
     std::vector<GroupCollSource> groupColl(w.nGroups);   // stage 2a: raw MOPY/MOBR per group
     std::vector<uint8_t> membership(w.doodads.size(), 0);
     bool membershipComplete = true;
@@ -366,6 +368,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             }
             if (gi < w.groups.size())
                 groupColors[gi] = groupVertexColors(gb, w.groups[gi].vertices.size());
+            wmolight::batchRuns(gb, &groupRuns[gi]);
             groupColl[gi] = groupCollSource(gb);
             ++st.mdGroups;
             if ((groupFlagsOf(gb) & 0x4) && (gi >= groupColors.size() || groupColors[gi].empty())) {
@@ -532,7 +535,8 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
 
     // 6.42: the portals between the groups. A group's centre is the middle of the vertices its render batches use (below); the
     // neighbour's is needed to tell which side of a portal it lies on and to carry the portal's polygon over to the group's frame.
-    const RootPortals rp = o.noPortals ? RootPortals{} : rootPortals(bytes);
+    const RootPortals allPortals = rootPortals(bytes);   // (the doorways' light needs them whatever --no-portals says)
+    const RootPortals rp = o.noPortals ? RootPortals{} : allPortals;
     auto centerOfGroup = [&](const wowee::pipeline::WMOGroup& g, glm::vec3* out) {
         glm::vec3 lo(1e30f), hi(-1e30f);
         for (const auto& b : g.batches) {
@@ -599,6 +603,32 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         return out;
     };
 
+    // the portals of a group as the doorway light needs them (wmo_light.hpp), WMO space
+    auto lightPortals = [&](uint32_t gi, const glm::vec3& center) {
+        std::vector<wmolight::Portal> out;
+        const auto& g = w.groups[gi];
+        for (uint32_t k = g.portalStart; k < (uint32_t)g.portalStart + g.portalCount && k < allPortals.refs.size(); ++k) {
+            const RootPortals::Ref& ref = allPortals.refs[k];
+            if (ref.portal >= allPortals.portals.size() || ref.group >= w.groups.size()) continue;
+            const RootPortals::P& pt = allPortals.portals[ref.portal];
+            const float nl = glm::length(pt.n);
+            if (pt.count < 3 || (size_t)pt.first + pt.count > allPortals.verts.size() || !(nl > 1e-6f)) continue;
+            wmolight::Portal q;
+            for (uint32_t i = 0; i < pt.count; ++i) {
+                const glm::vec3& v = allPortals.verts[pt.first + i];
+                q.poly.push_back({v.x, v.y, v.z});
+            }
+            q.n = {pt.n.x / nl, pt.n.y / nl, pt.n.z / nl};
+            q.d = -wmolight::dot(q.n, q.poly[0]);
+            // the file's side is believed when the group's middle agrees: taken the wrong way round, a whole room would be outdoors
+            const float mid = wmolight::dot(q.n, {center.x, center.y, center.z}) + q.d;
+            if ((ref.side > 0 && mid > 0) || (ref.side < 0 && mid < 0)) q.side = ref.side > 0 ? 1 : -1;
+            q.outdoors = (w.groups[ref.group].flags & (wmolight::kGroupExterior | wmolight::kGroupExteriorLit)) != 0;
+            out.push_back(std::move(q));
+        }
+        return out;
+    };
+
     std::set<uint32_t> portalTarget;   // 6.48: groups some portal leads to (their model id must stay one model)
     for (const auto& ref : rp.refs) portalTarget.insert(ref.group);
     size_t groupsOk = 0;
@@ -623,8 +653,22 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         glm::vec3 center = 0.5f * (lo + hi);
 
         ModelSource src;
-        src.hasVertexColors = gi < groupColors.size() && !groupColors[gi].empty();
-        if (src.hasVertexColors)
+        const bool baked = gi < groupColors.size() && !groupColors[gi].empty();   // the group has baked colours (MOCV)
+        // which light each batch takes; colours are written when any surface is not plainly outdoors, or glows at night
+        std::vector<wmolight::Class> batchCls(g.batches.size(), wmolight::Ext);
+        std::vector<uint8_t> batchGlow(g.batches.size(), 0);
+        for (size_t bi = 0; bi < g.batches.size(); ++bi) {
+            const auto& b = g.batches[bi];
+            if (b.materialId == 0xFF || b.indexCount < 3) continue;
+            const uint32_t mf = b.materialId < w.materials.size() ? w.materials[b.materialId].flags : 0;
+            batchCls[bi] = wmolight::batchClass(groupRuns[gi], bi, g.batches.size(), g.flags, mf, baked);
+            batchGlow[bi] = batchCls[bi] == wmolight::Ext && (mf & wmolight::kMatNightGlow) && !(mf & wmolight::kMatUnlit) &&
+                            (w.materials[b.materialId].color1 & 0xFFFFFFu);
+            if (batchCls[bi] != wmolight::Ext || batchGlow[bi]) src.hasVertexColors = true;
+            ++(batchCls[bi] == wmolight::Trans ? st.wmoBatchesDoor : batchCls[bi] == wmolight::Int ? st.wmoBatchesRoom : st.wmoBatchesOutdoor);
+            st.wmoBatchesGlow += batchGlow[bi];
+        }
+        if (baked)
             trace("WMO %s group %u: %zu authored vertex colors", path.c_str(), gi, groupColors[gi].size());
         src.verts.resize(g.vertices.size());
         for (size_t i = 0; i < g.vertices.size(); ++i) {
@@ -633,18 +677,51 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             d.p[0] = v.position.x - center.x; d.p[1] = v.position.y - center.y; d.p[2] = v.position.z - center.z;
             d.n[0] = v.normal.x; d.n[1] = v.normal.y; d.n[2] = v.normal.z;
             d.uv[0] = v.texCoord.x; d.uv[1] = v.texCoord.y;
-            if (src.hasVertexColors)
-                for (int k = 0; k < 4; ++k) d.rgba[k] = groupColors[gi][i][k] / 255.0f;
         }
+        // A vertex belongs to one kind of light; one that batches of two kinds share is written once for each.
+        // key: the class, and the glow's colour for a glowing surface
+        std::vector<uint32_t> vertKey(src.verts.size(), 0);
+        std::map<std::pair<uint32_t, uint32_t>, uint32_t> twins;
+        std::vector<wmolight::Portal> doors;
+        bool doorsRead = false;
+        auto litVertex = [&](uint32_t i, wmolight::Class cls, uint32_t glow) -> uint32_t {
+            const uint32_t key2 = 0x80000000u | (uint32_t)cls << 24 | glow;
+            uint32_t at = i;
+            if (vertKey[i] && vertKey[i] != key2) {
+                auto [it, fresh] = twins.emplace(std::make_pair(i, key2), (uint32_t)src.verts.size());
+                if (!fresh) return it->second;
+                const ModelSource::V copy = src.verts[i];
+                src.verts.push_back(copy);
+                at = it->second;
+            } else if (vertKey[i]) return i;
+            else vertKey[i] = key2;
+            auto& d = src.verts[at];
+            if (cls == wmolight::Ext) {
+                for (int k = 0; k < 3; ++k) d.rgba[k] = glow ? (float)((glow >> (16 - 8 * k)) & 255) / 255.0f : 1.0f;   // (MOMT colours are BGRA)
+                d.rgba[3] = 1.0f;
+                return at;
+            }
+            for (int k = 0; k < 3; ++k) d.rgba[k] = groupColors[gi][i][k] / 255.0f;
+            d.rgba[3] = 0.0f;
+            if (cls == wmolight::Trans) {
+                if (!doorsRead) { doors = lightPortals(gi, center); doorsRead = true; }
+                const auto& p = g.vertices[i].position;
+                d.rgba[3] = wmolight::outdoorShare({p.x, p.y, p.z}, doors);
+            }
+            return at;
+        };
         std::map<uint32_t, uint32_t> slot;   // TEX id -> slot in this model's table
-        for (const auto& b : g.batches) {
+        for (size_t bi = 0; bi < g.batches.size(); ++bi) {
+            const auto& b = g.batches[bi];
             if (b.materialId == 0xFF || b.indexCount < 3) continue;
             if ((size_t)b.startIndex + b.indexCount > g.indices.size()) continue;
             // (an index count that is not a multiple of 3 is trimmed by buildModelBlob)
             ModelSource::Sub s;
             s.texId = UINT32_MAX;
             s.blend = W3D_BLEND_OPAQUE;
-            s.flags = W3D_SUBF_BUILDING | (((g.flags & 0x2000) && !(g.flags & 0x8)) ? W3D_SUBF_INTERIOR : 0);
+            s.flags = W3D_SUBF_BUILDING | (((g.flags & 0x2000) && !(g.flags & 0x8)) ? W3D_SUBF_INTERIOR : 0) |
+                      ((baked && !(g.flags & (wmolight::kGroupExterior | wmolight::kGroupExteriorLit))) ? W3D_SUBF_ROOM_LIT : 0) |
+                      (batchGlow[bi] ? W3D_SUBF_NIGHTGLOW : 0);
             if (b.materialId < w.materials.size()) {
                 const auto& m = w.materials[b.materialId];
                 s.blend = mapWmoBlend(m.blendMode);
@@ -672,7 +749,11 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
                 }
             }
             s.idx.assign(g.indices.begin() + b.startIndex, g.indices.begin() + b.startIndex + b.indexCount);
-            for (uint32_t& i : s.idx) if (i >= src.verts.size()) i = 0;
+            const uint32_t glow = batchGlow[bi] ? w.materials[b.materialId].color1 & 0xFFFFFFu : 0;
+            for (uint32_t& i : s.idx) {
+                if (i >= g.vertices.size()) i = 0;
+                if (src.hasVertexColors) i = litVertex(i, batchCls[bi], glow);
+            }
             src.subs.push_back(std::move(s));
         }
         if (src.subs.empty()) continue;

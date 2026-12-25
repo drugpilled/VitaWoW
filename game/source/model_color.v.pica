@@ -8,6 +8,7 @@
 .fvec mvp[4], modelView[4]
 .fvec lightDir          ; xyz = direction to the sun in MODEL space, divided by 127
 .fvec lightAmb          ; xyz = ambient light of the place and hour, w = minimum brightness (1 = unlit)
+.fvec lightGlow         ; xyz = how much of the vertex colour an outdoor surface gives off itself (lit windows at night), else 0
 .fvec lightDif          ; xyz = the sun's light
 .fvec fogParams         ; x = 1/(end-start), y = end/(end-start)
 .fvec uvRowA            ; u' = uvRowA . (u, v, 1)   (identity: uvScale, 0, 0)
@@ -51,17 +52,22 @@
 	dp3 outtc0.y, uvRowB, r2
 	mov outtc0.zw, zeroOne
 
-	; light = clamp(max(min, ambient + sun * max(0, N.L)), 0..1) -> colour rgb
+	; outdoor light = clamp(ambient + sun * max(0, N.L) + glow, 0..1)
 	dp3 r4.x, lightDir, innrm
 	max r4.x, zeros, r4.x
 	mul r4.xyz, lightDif.xyz, r4.xxxx
 	add r4.xyz, lightAmb.xyz, r4.xyz
-	max r4.xyz, lightAmb.wwww, r4.xyz
+	mul r6, inrgba, colorScale.xxxx
+	mul r8.xyz, lightGlow.xyz, r6.xyz
+	add r4.xyz, r8.xyz, r4.xyz
 	min r4.xyz, ones, r4.xyz
-	; times the vertex colour (an unlit part keeps its minimum)
-	mul r6.xyz, inrgba.xyz, colorScale.xxxx
-	mul r6.xyz, r6.xyz, r4.xyz
-	max outclr.xyz, r6.xyz, lightAmb.wwww
+	; the baked light and the outdoor light by the vertex alpha: 0 a room, 1 outdoors, between a doorway
+	add r7.x, ones, -r6.wwww
+	mul r6.xyz, r6.xyz, r7.xxxx
+	mul r4.xyz, r4.xyz, r6.wwww
+	add r6.xyz, r6.xyz, r4.xyz
+	max r6.xyz, lightAmb.wwww, r6.xyz
+	min outclr.xyz, ones, r6.xyz
 
 	; fog visibility = clamp(fogY - dist * fogX) -> alpha
 	dp3 r5.x, r1, r1

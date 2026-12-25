@@ -91,6 +91,8 @@ float clockHour(float baseMinutes, double elapsedSec, float minutesPerSec);
 struct Body { float dir[3]; float strength; };
 Body sun(float hour);
 Body moon(float hour);
+// How brightly the windows that glow at night (F_SIDN materials) do at this hour, 0..1: from dusk to dawn, an hour's change at each end.
+float nightGlow(float hour);
 
 // 6.62: the colour of the spirit world: 'amount' 0 (alive) .. 1 (a ghost): towards grey, a little darker and blue.
 Rgb ghostGrade(const Rgb& c, float amount);

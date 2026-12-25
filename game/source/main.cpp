@@ -5305,6 +5305,7 @@ int main() {
                             const auto share = [&](float now, float noon) { return hourLit && refOk && noon > 8.0f ? std::min(now / noon, 1.0f) : 1.0f; };
                             const float liquid[3] = {share(am.r + su.r, a0.r + d0.r), share(am.g + su.g, a0.g + d0.g), share(am.b + su.b, a0.b + d0.b)};
                             rendererSetWorldLight(amb, sun, liquid, lit);
+                            rendererSetNightGlow(hourLit ? sky::nightGlow(hour) : 0.0f);
                             {   // WoWVita: the sun's colour for the glare and the rays: the hour's direct light, brightest channel 1
                                 float c[3] = {1.0f, 0.92f, 0.75f};
                                 if (sc.haveLight) {

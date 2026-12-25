@@ -124,7 +124,7 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 o.uv[1] = q.v * uvs;
                 for (int k = 0; k < 3; ++k)
                     o.rgba[k] = m.authoredLight ? m.authoredLight[k] : 255;   // (batches hold opaque / cut-out parts only: an unlit one takes the tint too, w3d_doodad_fullbright)
-                o.rgba[3] = 255; // placement alpha is not opacity
+                o.rgba[3] = 0;   // all of it: none of the outdoor light (model_color.v.pica)
                 a.v.push_back(o);
             }
             for (int k = 0; k < kLevels; ++k)

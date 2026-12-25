@@ -104,6 +104,7 @@ struct Model {
     float anchor[3] = {0, 0, 0};     // the nearest placement known (read order of the model and its textures)
     uint8_t cls = 0;
     bool interior = false;           // interior-only WMO group (W3D_SUBF_INTERIOR)
+    bool roomLit = false;            // its baked colours light what stands in it (W3D_SUBF_ROOM_LIT)
     // stage 5.32: particle emitters and glow sprites (common/w3d_fx.h) at the end of the blob, or null; their textures
     // are tex[fxTexBase ...] (acquired with the model's own, so drawable covers them too)
     const W3dFxHeader* fx = nullptr;
@@ -647,7 +648,7 @@ struct DoodadLightView {
     bool bakedInterior = false;      // ... and is an interior-only group: drawn with the baked colours alone
     bool hasAuthoredLight = false;   // a MODD placement colour was attached
     uint8_t authoredLight[4] = {255, 255, 255, 255};
-    bool indoorRule = false;         // w3d_doodad_indoor: flat authored lighting (else the outdoor 0.55 / 0.6 sun lighting)
+    bool indoorRule = false;         // lit by its building (its placement colour), not by the sun
     bool batched = false;            // merged into a static batch (sgroup)
     uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
     char partMap[28] = {0};          // one letter per submesh: O opaque, K cut-out, A alpha, D additive; lower case = the model's unlit flag
@@ -821,6 +822,7 @@ void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landsc
 // The light of the place and hour on the world outdoors (Light.dbc, 0..1 each): ambient + sun * max(0, N.L), clamped. liquid: the
 // liquids' baked colours are multiplied by this. off: the neutral studio light (no light curves known)
 void rendererSetWorldLight(const float ambient[3], const float sun[3], const float liquid[3], bool on);
+void rendererSetNightGlow(float amount);   // 0..1: how lit the buildings' windows are (sky::nightGlow)
 // WoWVita: the zone's fog for the hour (Light.dbc floats, yards): the fog ends no farther than 'end' and starts by 'start'; 0 = none.
 // 'strength' 0..1 how far towards it (pad.txt 'atmofog')
 void rendererSetAtmosphere(float start, float end, float strength);

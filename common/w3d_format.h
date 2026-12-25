@@ -107,7 +107,8 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 }
 // Increment only when a content change requires reconversion.
 // Revision 25 (Wrath 2): the lighting parity work (docs/LIGHTING_PARITY.md) - the ground and the far
-//              shells bake their share of the sun alone (w3d_sun.h), no ambient mixed in.
+//              shells bake their share of the sun alone (w3d_sun.h), no ambient mixed in. A building's surfaces are indoor, outdoor or a doorway's
+//              blend by render batch (wmo_light.hpp), not by group; windows that glow at night.
 // Revision 24: creature models bake the highest-frequency playable variation of each
 //              animation (ties / all-zero frequencies: the lowest variation index), not always
 //              the lowest variation.
@@ -261,6 +262,9 @@ enum W3dBlend { W3D_BLEND_OPAQUE = 0, W3D_BLEND_ALPHAKEY = 1, W3D_BLEND_ALPHA = 
 #define W3D_SUBF_UNLIT     0x02u
 #define W3D_SUBF_BUILDING  0x04u   // WMO group: drawn with doodads off, no doodad fade
 #define W3D_SUBF_INTERIOR  0x08u   // WMO interior-only group: drawn only when the portal walk reaches it (6.42; packs without portal tables: near the camera)
+// (lighting parity, revision 25)
+#define W3D_SUBF_ROOM_LIT  0x10u   // WMO group whose baked colours also light what stands in it (MOCV, neither EXTERIOR nor EXTERIOR_LIT)
+#define W3D_SUBF_NIGHTGLOW 0x40u   // WMO material that glows at night (F_SIDN: lit windows): the vertex rgb is the glow's colour
 #define W3D_NO_TEXTURE     0xFFFFu
 
 typedef struct {
@@ -292,7 +296,7 @@ typedef struct {
     // absolute error and the client switches by that error's size on the screen; 0 = levels by share (the radius rule, w3d_lod_for).
     // Absent in older packs.
     float    lodErr[W3D_MODEL_LODS_MAX];
-    uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models
+    uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models: rgb = the baked light, a = the share of the outdoor light instead of it (0 a room, 255 outdoors, between: a doorway; there the rgb is only read by W3D_SUBF_NIGHTGLOW parts)
 } W3dModelHeader;
 
 // Stage 6.12: level k (1..W3D_MODEL_LODS) of a submesh: firstIndex[k-1] / indexCount[k-1]; a count of 0 = no lighter version

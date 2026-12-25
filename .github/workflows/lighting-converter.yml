@@ -40,6 +40,10 @@ jobs:
         run: |
           ./build-lighting/uv_range_test
           ./build-lighting/wmo_lod_test
+          g++ -std=c++20 -Wall -fsanitize=address,undefined converter/tests/wmo_light_test.cpp -o wmo_light_test && ./wmo_light_test
+          python3 converter/tests/gen_wmo_data.py wmo-data wmo-expect.json
+          ./build-lighting/w3dconv --data wmo-data --map Test --tiles 32 48 33 48 -o wmo-light.w3dp > /dev/null
+          python3 converter/tests/check_wmo_light.py wmo-light.w3dp
       - name: Verify generated pack revision
         run: |
           ./build-lighting/w3dconv --synthetic -o revision-test.w3dp

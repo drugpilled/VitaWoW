@@ -311,6 +311,12 @@ Body moon(float hour) {
     return b;
 }
 
+float nightGlow(float hour) {
+    const float h = std::fmod(std::fmod(hour, 24.0f) + 24.0f, 24.0f);
+    if (h >= 12.0f) return std::clamp(h - 19.5f, 0.0f, 1.0f);
+    return std::clamp(6.5f - h, 0.0f, 1.0f);
+}
+
 Rgb ghostGrade(const Rgb& c, float amount) {
     const float a = std::clamp(amount, 0.0f, 1.0f);
     const float grey = 0.30f * c.r + 0.59f * c.g + 0.11f * c.b;

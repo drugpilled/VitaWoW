@@ -10,9 +10,6 @@ static inline uint32_t w3d_doodad_tint(uint32_t rgba, const uint8_t* light, bool
         result |= ((((rgba>>(8*k))&255u)*light[k]+127u)/255u)<<(8*k);
     return result;
 }
-static inline bool w3d_doodad_indoor(bool bakedInterior, bool colored, bool authored) {
-    return bakedInterior || (!colored && authored);
-}
 // A part with the model's own unlit flag stays fullbright only if it is a glow (alpha-blended or additive: flames, runes,
 // ghostly wisps). An opaque or cut-out unlit part (a sign's skulls) takes the room's authored tint like the rest of the model.
 static inline bool w3d_doodad_fullbright(bool unlitFlag, bool glowBlend) { return unlitFlag && glowBlend; }

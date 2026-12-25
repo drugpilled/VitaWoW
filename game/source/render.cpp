@@ -64,7 +64,7 @@ u32 g_fogColor = fogConstColor(g_skyCol[kSkyFog]);   // this frame's fog: the ho
 struct Shader {
     DVLB_s* dvlb = nullptr;
     shaderProgram_s prog;
-    int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightAmb = -1, uLightDif = -1, uFog = -1, uBones = -1;
+    int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightAmb = -1, uLightDif = -1, uLightGlow = -1, uFog = -1, uBones = -1;
     int uMask = -1;
     int uLitAmb = -1, uLitDif = -1, uLitOwn = -1;   // the terrain shader's light: ambient, sun, the vertex's own colour
     int uShadow = -1;           // WoWVita: the terrain shader's baked-sun shadow weights
@@ -207,6 +207,7 @@ void initShader(Shader& s, const u8* bin, u32 size) {
     s.uLight = loc("lightDir");
     s.uLightAmb = loc("lightAmb");
     s.uLightDif = loc("lightDif");
+    s.uLightGlow = loc("lightGlow");
     s.uLitAmb = loc("litAmb");
     s.uLitDif = loc("litDif");
     s.uLitOwn = loc("litOwn");
@@ -517,6 +518,7 @@ constexpr float kSun[3] = {W3D_SUN_X, W3D_SUN_Y, W3D_SUN_Z};
 bool g_worldPass = false;
 bool g_worldLightOn = false;
 LightSet g_worldLight = kStudioLight;
+float g_nightGlow = 0;   // how brightly the windows that glow at night do now (rendererSetNightGlow), 0..1
 float g_waterTint[3] = {1, 1, 1};   // the liquids' colours are baked at the converter's hour: the hour's light against that
 float g_atmoStart = 0, g_atmoEnd = 0, g_atmoStrength = 1.0f;
 bool worldLit() { return g_worldPass && g_worldLightOn && !g_ghostPass; }
@@ -524,6 +526,9 @@ const LightSet& outdoorLight() { return worldLit() ? g_worldLight : kStudioLight
 void setModelLight(const Shader& sh, const LightSet& l, float minimum) {
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightAmb, l.amb[0], l.amb[1], l.amb[2], minimum);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightDif, l.sun[0], l.sun[1], l.sun[2], 0);
+}
+void setModelGlow(const Shader& sh, float glow) {
+    if (sh.uLightGlow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightGlow, glow, glow, glow, 0);
 }
 // what the terrain shader draws: the ground and the far shells (r = their share of the sun), the far trees' cards (the shading is
 // in the picture already, around a mean of kCardShade; a crown takes about kCardSun of the sun), the liquids (their own colour)
@@ -1628,7 +1633,6 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
         const auto span = m->passes.span(blendedPass, m->fadeCount, m->visible.size(), h->submeshCount);
         if (!span.count) { ++fc.emptyPasses; continue; }
         const bool colored = m->vertexColors != nullptr;
-        const bool bakedInterior = colored && m->interior;
         if (colored != coloredPath) {
             coloredPath = colored;
             bindProgram(colored ? g_modelColorSh : g_modelSh);
@@ -1706,7 +1710,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             }
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
             const float unlit = (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
-            setModelLight(*g_boundModelSh, bakedInterior ? kFlatLight : outdoorLight(), unlit);   // (6.10: once a part)
+            // (a building with vertex colours: their alpha chooses between the baked light and this one)
+            setModelLight(*g_boundModelSh, outdoorLight(), unlit);
+            setModelGlow(*g_boundModelSh, (sm.flags & W3D_SUBF_NIGHTGLOW) && worldLit() ? g_nightGlow : 0.0f);   // (6.10: once a part)
             if (const W3dUvAnim* ua = m->uva ? w3d_uv_of(m->blob, m->uva, s) : nullptr) {   // 6.41: a moving texture (lava, falls, portals, runes)
                 float r0[4], r1[4];
                 w3d_uv_rows(m->blob, ua, g_nowMs, r0, r1);
@@ -1717,7 +1723,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 setUvIdentity();
                 uvMoved = false;
             }
-            bool flatLight = bakedInterior;
+            bool flatLight = false;
             const float* lastLight = nullptr;
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
@@ -1726,10 +1732,10 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 if ((in->fade < 1.0f || lodFade) ? !blendedPass : fadeOnly) continue;   // LOD and availability fades use the transparent pass
                 const bool authored = in->hasAuthoredLight && !colored;
                 // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
-                const bool roomLit = g_clRoom && !m->building && !bakedInterior && !colored && !in->hasAuthoredLight;
-                const bool indoor = w3d_doodad_indoor(bakedInterior, colored, in->hasAuthoredLight) || roomLit;
+                const bool roomLit = g_clRoom && !m->building && !colored && !in->hasAuthoredLight;
+                const bool indoor = authored || roomLit;
                 if (indoor != flatLight) {
-                    setModelLight(*g_boundModelSh, indoor ? (bakedInterior ? kFlatLight : furnLight) : outdoorLight(), unlit);
+                    setModelLight(*g_boundModelSh, indoor ? furnLight : outdoorLight(), unlit);
                     flatLight = indoor;
                 }
                 auto applyAuthored = [&](u32 rgba) {
@@ -1876,6 +1882,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
                 setModelLight(*g_boundModelSh, flat ? furnLight : outdoorLight(), unlit);
+                setModelGlow(*g_boundModelSh, 0);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);
@@ -3694,6 +3701,8 @@ void rendererSetWorldLight(const float ambient[3], const float sun[3], const flo
         g_waterTint[k] = std::clamp(liquid[k], 0.0f, 1.0f);
     }
 }
+
+void rendererSetNightGlow(float amount) { g_nightGlow = std::clamp(amount, 0.0f, 1.0f); }
 
 void rendererSetSkyMask(bool on) { g_skyMask = on; }
 

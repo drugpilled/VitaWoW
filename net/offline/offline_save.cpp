@@ -402,6 +402,13 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(pr.transportEntry);
         for (float f : pr.transportOffset) payload.f32(f);
     }
+    // Version 41: pet renamed-once and training-reset cost/time, current pet and both stable slots (P1)
+    for (const auto& pr : d.roster) {
+        payload.u8(pr.petRenamed ? 1 : 0);
+        for (const auto& s : pr.stabled) payload.u8(s.renamed ? 1 : 0);
+        payload.u32(pr.petResetCost); payload.u32(pr.petResetTime);
+        for (const auto& s : pr.stabled) { payload.u32(s.resetCost); payload.u32(s.resetTime); }
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -986,6 +993,19 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         if (d.active < 4) {
             d.player.transportEntry = d.roster[d.active].transportEntry;
             for (int i = 0; i < 4; ++i) d.player.transportOffset[i] = d.roster[d.active].transportOffset[i];
+        }
+    }
+    if (ver >= 41) {   // P1: older saves default renamed=false (inferred from the name) and reset cost 10s
+        for (auto& pr : d.roster) {
+            pr.petRenamed = p.u8() != 0;
+            for (auto& s : pr.stabled) s.renamed = p.u8() != 0;
+            pr.petResetCost = p.u32(); pr.petResetTime = p.u32();
+            for (auto& s : pr.stabled) { s.resetCost = p.u32(); s.resetTime = p.u32(); }
+        }
+        if (d.active < 4) {
+            const CharacterProfile& pr = d.roster[d.active];
+            d.player.petRenamed = pr.petRenamed; d.player.petResetCost = pr.petResetCost; d.player.petResetTime = pr.petResetTime;
+            d.player.stabled = pr.stabled;
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

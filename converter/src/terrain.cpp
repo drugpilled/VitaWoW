@@ -2,6 +2,7 @@
 #include "conv.h"
 
 #include "w3d_ground.h"
+#include "w3d_sun.h"
 #include "core/coordinates.hpp"
 #include "pipeline/adt_alpha.hpp"
 #include "pipeline/adt_loader.hpp"
@@ -22,8 +23,6 @@ namespace {
 constexpr float TS = wowee::core::coords::TILE_SIZE;
 constexpr float CHUNK = TS / 16.0f;
 constexpr float kTexRepeatPerChunk = 4.0f;          // same as WoWee
-const float kSun[3] = {0.30f, 0.40f, 0.866f};        // towards the sun, render space
-constexpr float kAmbient = 0.50f, kDiffuse = 0.60f;
 
 // Same Euler convention as WoWee's placementEuler()/placementModelMatrix().
 void placementEuler(const float r[3], float out[3]) {
@@ -31,11 +30,6 @@ void placementEuler(const float r[3], float out[3]) {
     out[0] = r[2] * kDeg;            // about X
     out[1] = r[0] * kDeg;            // about Y
     out[2] = (r[1] + 180.0f) * kDeg; // about Z
-}
-
-uint8_t bakeLight(float nx, float ny, float nz) {
-    float d = std::max(0.0f, nx * kSun[0] + ny * kSun[1] + nz * kSun[2]);
-    return (uint8_t)std::lround(std::min(1.0f, kAmbient + kDiffuse * d) * 255.0f);
 }
 }  // namespace
 
@@ -511,7 +505,7 @@ bool emitTile(const Options& o, const wowee::pipeline::ADTTerrain& adt, const st
                       nz = ch.normals[nidx * 3 + 2] / 127.0f;
                 float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
                 if (nl < 1e-4f) { nx = ny = 0; nz = 1; nl = 1; }
-                uint8_t light = bakeLight(nx / nl, ny / nl, nz / nl);
+                uint8_t light = w3d_sun_byte(nx / nl, ny / nl, nz / nl);
                 if (!mcsh.empty() && !o.sunShadows) {   // WoWVita: the ADT's baked shade (with sun shadows it is a channel of its own)
                     const float sh = shadeAt(cx, cy, gridX - (float)cy * 8.0f, gridY - (float)cx * 8.0f);
                     light = (uint8_t)std::lround((float)light * (1.0f - o.groundShadows * sh));

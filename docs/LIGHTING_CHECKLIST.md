@@ -1,5 +1,7 @@
 # Lighting restoration checklist
 
+> **History.** The current behaviour, its sources and the known differences are in `LIGHTING_PARITY.md`. The tints and flat estimates described below are gone since data revision 25.
+
 Goal: Vanilla 1.12.1 lighting parity within Vita performance limits. Checkboxes mean completed; implementation, build verification and device verification are distinct. Update with each implementation commit. No dynamic shadows. Defaults and budgets provisional.
 
 ## Initial audit findings

@@ -867,7 +867,8 @@ struct Dialect {
 
 std::string srcExpr(int s, int stage, u32& texUsed) {
     switch (s) {
-        case GPU_PRIMARY_COLOR: case GPU_FRAGMENT_PRIMARY_COLOR: return "pri";
+        case GPU_PRIMARY_COLOR: return "pri";
+        case GPU_FRAGMENT_PRIMARY_COLOR: return "lit";   // WoWVita: the vertex shader's second colour (.out color2)
         case GPU_FRAGMENT_SECONDARY_COLOR: return "zero4";
         case GPU_TEXTURE0: texUsed |= 1; return "t0";
         case GPU_TEXTURE1: texUsed |= 2; return "t1";
@@ -932,7 +933,7 @@ std::string combine(int func, const std::string& a, const std::string& b, const 
 
 const char* scaleStr(int s) { return s == GPU_TEVSCALE_2 ? "2.0" : s == GPU_TEVSCALE_4 ? "4.0" : nullptr; }
 
-// outMask: varyings the vertex shader writes (bit n texcoord n, bit 8 colour).
+// outMask: varyings the vertex shader writes (bit n texcoord n, bit 8 colour, bit 9 second colour).
 std::string genFragment(const Dialect& d, u32 outMask, u32& texUsed) {
     texUsed = 0;
     std::string body;
@@ -993,15 +994,18 @@ std::string genFragment(const Dialect& d, u32 outMask, u32& texUsed) {
         consts += line;
     }
     const std::string priExpr = (outMask & 0x100) ? std::string("clamp(vcol, 0.0, 1.0)") : std::string(d.v4()) + "(1.0)";
+    // WoWVita: the second colour; a shader without one (never asked for by the game) reads its first
+    const std::string litExpr = (outMask & 0x200) ? std::string("clamp(vlit, 0.0, 1.0)") : std::string("pri");
     if (!d.cg) {
         s = "#version 100\nprecision mediump float;\n";
         for (int n = 0; n < 3; ++n)
             if (outMask & (1u << n)) { snprintf(line, sizeof line, "varying vec2 vtc%d;\n", n); s += line; }
         if (outMask & 0x100) s += "varying vec4 vcol;\n";
+        if (outMask & 0x200) s += "varying vec4 vlit;\n";
         s += "uniform sampler2D tex0;\nuniform sampler2D tex1;\nuniform sampler2D tex2;\n";
         s += "uniform vec4 u_const[6];\nuniform vec4 u_buf;\nuniform vec4 u_misc;\nuniform vec4 u_flip[3];\n";
         s += "void main() {\n";
-        s += "  vec4 zero4 = vec4(0.0);\n  vec4 pri = " + priExpr + ";\n  vec4 buf = u_buf;\n  vec4 prev = vec4(0.0);\n";
+        s += "  vec4 zero4 = vec4(0.0);\n  vec4 pri = " + priExpr + ";\n  vec4 lit = " + litExpr + ";\n  vec4 buf = u_buf;\n  vec4 prev = vec4(0.0);\n";
         s += consts + head + body;
         if (!alphaCond.empty()) s += "  if (" + alphaCond + ") discard;\n";
         s += "  gl_FragColor = prev;\n}\n";
@@ -1010,10 +1014,11 @@ std::string genFragment(const Dialect& d, u32 outMask, u32& texUsed) {
         for (int n = 0; n < 3; ++n)
             if (outMask & (1u << n)) { snprintf(line, sizeof line, "float2 vtc%d : TEXCOORD%d, ", n, n); params += line; }
         if (outMask & 0x100) params += "float4 vcol : COLOR, ";
+        if (outMask & 0x200) params += "float4 vlit : TEXCOORD3, ";
         params += "uniform sampler2D tex0, uniform sampler2D tex1, uniform sampler2D tex2, ";
         params += "uniform float4 u_const[6], uniform float4 u_buf, uniform float4 u_misc, uniform float4 u_flip[3]";
         s = "float4 main(" + params + ") : COLOR {\n";
-        s += "  float4 zero4 = float4(0.0);\n  float4 pri = " + priExpr + ";\n  float4 buf = u_buf;\n  float4 prev = float4(0.0);\n";
+        s += "  float4 zero4 = float4(0.0);\n  float4 pri = " + priExpr + ";\n  float4 lit = " + litExpr + ";\n  float4 buf = u_buf;\n  float4 prev = float4(0.0);\n";
         s += consts + head + body;
         if (!alphaCond.empty()) s += "  if (" + alphaCond + ") discard;\n";
         s += "  return prev;\n}\n";

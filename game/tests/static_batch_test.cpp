@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "static_batch.hpp"
+#include "w3d_doodad_light.h"
 #include "draw_ranges.hpp"
 #include "spatial_visits.hpp"
 #include <random>
@@ -124,8 +125,8 @@ static void testDrawRanges() {
         const float c = cosf(-angle), s = sinf(-angle);
         check(yaw.angle == angle && m.r[0].x == c && m.r[0].y == s && m.r[1].x == -s &&
               m.r[1].y == c && m.r[2].x == c-s && m.r[2].y == c+s &&
-              fabsf(yaw.light[0] - (c*0.30f - s*0.40f)) < 1e-6f &&
-              fabsf(yaw.light[1] - (s*0.30f + c*0.40f)) < 1e-6f && yaw.light[2] == 0.866f,
+              fabsf(yaw.light[0] - (c*W3D_SUN_X - s*W3D_SUN_Y)) < 1e-6f &&
+              fabsf(yaw.light[1] - (s*W3D_SUN_X + c*W3D_SUN_Y)) < 1e-6f && yaw.light[2] == W3D_SUN_Z,
               "grass matrix and lighting");
     }
     draws::Range full{5,65532};
@@ -285,8 +286,9 @@ int main() {
         const uint8_t red[4]={255,30,10,0}, green[4]={10,255,30,77};
         auto members=mem;
         for(auto& member:members) member.blob=lit.data();
-        members[0].authoredLight=red;
-        members[1].authoredLight=green;
+        const uint8_t dim[4]={20,20,20,0}, bright[4]={200,0,0,0};
+        members[0].authoredLight=red;   members[0].ambientLight=dim;
+        members[1].authoredLight=green; members[1].ambientLight=bright;
         auto batches=sbatch::build(members,origin);
         check(batches.size()==4,"indoor and outdoor separated, colors share batches");
         int indoor=0,outdoor=0;
@@ -305,11 +307,14 @@ int main() {
                     int member=i>=b.v.size()/2;
                     seen[member]=true;
                     const auto* color=&b.rgba[4*i];
-                    const auto* expected=member?green:red;
-                    for(int ch=0;ch<3;++ch) ok &= color[ch]==expected[ch];   // (an unlit cut-out part takes the tint too; glows are never batched)
-                    ok &= color[3]==255;
+                    // ambient + own colour * max(0, N.L), no brighter than white; an unlit part is white
+                    const float n[3]={b.v[i].nx/127.f,b.v[i].ny/127.f,b.v[i].nz/127.f};
+                    uint8_t expected[3]={255,255,255};
+                    if(!unlit) w3d_doodad_light(member?bright:dim,member?green:red,n,expected);
+                    for(int ch=0;ch<3;++ch) ok &= std::abs(color[ch]-expected[ch])<=2;
+                    ok &= color[3]==0;
                 }
-                check(ok&&seen[0]&&seen[1],"LOD colors, unlit cut-outs tinted, opaque vertex alpha");
+                check(ok&&seen[0]&&seen[1],"LOD colors, unlit parts white, none of the outdoor light");
             }
         }
         check(indoor==2&&outdoor==2,"both material paths present");

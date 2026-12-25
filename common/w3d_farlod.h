@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "w3d_format.h"
+#include "w3d_sun.h"
 
 #define W3D_FAR_MAGIC 0x31524146u   // "FAR1"
 #define W3D_FAR_N 17                // heights per tile edge
@@ -73,15 +74,8 @@ static inline void w3d_far_tile_origin(int tx, int ty, float* minX, float* minY)
     *minY = (32.0f - (float)tx - 1.0f) * W3D_FAR_TILE_SIZE;
 }
 
-// The ground light the converter bakes into terrain vertices (terrain.cpp bakeLight): towards the sun (0.30, 0.40, 0.866),
-// ambient 0.5, diffuse 0.6.
-static inline uint8_t w3d_far_light(float nx, float ny, float nz) {
-    float d = nx * 0.30f + ny * 0.40f + nz * 0.866f;
-    if (d < 0) d = 0;
-    float v = 0.50f + 0.60f * d;
-    if (v > 1.0f) v = 1.0f;
-    return (uint8_t)(v * 255.0f + 0.5f);
-}
+// The ground light the converter bakes into terrain vertices: the share of the sun the surface takes, 0..255 (w3d_sun.h).
+static inline uint8_t w3d_far_light(float nx, float ny, float nz) { return w3d_sun_byte(nx, ny, nz); }
 
 // Draw constants of a tile for the terrain shader: position = s16 * scale + offset (tile-local, the model-view translates to
 // the tile origin), uv = s16 * uvScale.

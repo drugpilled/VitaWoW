@@ -808,7 +808,18 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
         b.align(4);
     }
 
+    size_t offFog = 0;
+    if (!m.roomFogs.empty() && m.roomFogs.size() <= W3D_ROOMFOG_MAX) {
+        b.align(4);
+        offFog = b.data.size();
+        W3dRoomFogTable ft{};
+        ft.count = (uint32_t)m.roomFogs.size();
+        b.put(ft);
+        for (const W3dRoomFog& f : m.roomFogs) b.put(f);
+    }
+
     auto* hp = b.at<W3dModelHeader>(0);
+    hp->offRoomFog = (uint32_t)offFog;
     hp->offPortals = (uint32_t)offPortals;
     hp->offUvAnim = (uint32_t)offUva;
     hp->offTexIds = (uint32_t)offTex;
@@ -1595,7 +1606,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
             continue;
         }
         s.blend = mapBlend(blendMode);
-        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
+        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((mflags & 0x2) ? W3D_SUBF_NOFOG : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {
             uint16_t ti = mdl.textureLookup[b.textureIndex];
             // #24: a replaceable slot (object skin 2, blade 3, handle 4) takes the skin texture given for the model; a model with
@@ -1826,7 +1837,7 @@ static uint32_t addItemModelImpl(PackWriter& pack, const DataDir& data, const st
             mflags = mdl.materials[b.materialIndex].flags;
         }
         s.blend = mapBlend(blendMode);
-        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
+        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((mflags & 0x2) ? W3D_SUBF_NOFOG : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {
             uint16_t ti = mdl.textureLookup[b.textureIndex];
             if (ti < mdl.textures.size()) {

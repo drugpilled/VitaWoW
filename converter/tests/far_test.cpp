@@ -71,6 +71,7 @@ int main(int argc, char** argv) {
     w3d_far_build_vertices(hd, t, v.data());
     double posErr = 0;
     bool uvIn = true, lightOk = true;
+    double sun = 0;
     for (int i = 0; i < 17; ++i)
         for (int j = 0; j < 17; ++j) {
             const W3dTerrainVertex& q = v[i * 17 + j];
@@ -79,11 +80,13 @@ int main(int argc, char** argv) {
             posErr = std::fmax(posErr, std::fabs(y - (minY + (1.0f - j / 16.0f) * W3D_FAR_TILE_SIZE)));
             const float u = q.u * W3D_FAR_UV_SCALE * hd->atlasW, tv = (1.0f - q.v * W3D_FAR_UV_SCALE) * hd->atlasH;
             uvIn &= u > t->cellX + 0.4f && u < t->cellX + 15.6f && tv > t->cellY + 0.4f && tv < t->cellY + 15.6f;
-            lightOk &= q.r >= 127 && q.a == 0;
+            lightOk &= q.a == 0;
+            sun += q.r / 255.0 / 289;
         }
     CHECK(posErr < 0.02, "vertex positions (worst %.4f yd)", posErr);
     CHECK(uvIn, "uvs on the tile's own atlas cell (texel centres)");
-    CHECK(lightOk, "baked light in r (>= the ambient), a = 0");
+    // (level ground takes 0.60 of the sun: no ambient light mixed in)
+    CHECK(lightOk && sun > 0.45 && sun < 0.75, "the share of the sun in r (mean %.2f), a = 0", sun);
     std::vector<uint16_t> idx(W3D_FAR_INDICES);
     w3d_far_build_indices(idx.data());
     int ccw = 0;

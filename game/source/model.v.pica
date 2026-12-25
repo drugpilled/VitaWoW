@@ -3,11 +3,12 @@
 ;   mvp       = projection * modelView * T(posOffset) * S(posScale)   -> clip position straight from the stored shorts
 ;   modelView = modelView * T(posOffset) * S(posScale)                -> rows 0..2: the view-space point for the fog distance
 ;   uvRowA/B  : the u, v terms already times the uv scale; lightDir already / 127 (the normal's bytes are used as they are)
-; Outputs as before: position, texcoord0 = (u', v', 0, 1), colour = (light, fog visibility, 0, 1).
+; Outputs: position, texcoord0 = (u', v', 0, 1), colour = (light rgb, fog visibility).
 
 .fvec mvp[4], modelView[4]
 .fvec lightDir          ; xyz = direction to the sun in MODEL space, divided by 127
-.fvec lightParams       ; x = ambient, y = diffuse, w = minimum brightness (1 = unlit)
+.fvec lightAmb          ; xyz = ambient light of the place and hour, w = minimum brightness (1 = unlit)
+.fvec lightDif          ; xyz = the sun's light
 .fvec fogParams         ; x = 1/(end-start), y = end/(end-start)
 .fvec uvRowA            ; u' = uvRowA . (u, v, 1)   (identity: uvScale, 0, 0)
 .fvec uvRowB            ; v' = uvRowB . (u, v, 1)   (identity: 0, uvScale, 0)
@@ -48,23 +49,22 @@
 	dp3 outtc0.y, uvRowB, r2
 	mov outtc0.zw, zeroOne
 
-	; light = clamp(max(min, ambient + diffuse * max(0, N.L)), 0..1) -> colour red
+	; light = clamp(max(min, ambient + sun * max(0, N.L)), 0..1) -> colour rgb
 	dp3 r4.x, lightDir, innrm
 	max r4.x, zeros, r4.x
-	mul r4.x, lightParams.yyyy, r4.x
-	add r4.x, lightParams.xxxx, r4.x
-	max r4.x, lightParams.wwww, r4.x
-	min outclr.x, ones, r4.x
+	mul r4.xyz, lightDif.xyz, r4.xxxx
+	add r4.xyz, lightAmb.xyz, r4.xyz
+	max r4.xyz, lightAmb.wwww, r4.xyz
+	min outclr.xyz, ones, r4.xyz
 
-	; fog visibility = clamp(fogY - dist * fogX) -> colour green
+	; fog visibility = clamp(fogY - dist * fogX) -> alpha
 	dp3 r5.x, r1, r1
 	rsq r5.y, r5.x
 	mul r5.x, r5.x, r5.y          ; dist = d2 * rsq(d2)
 	mul r5.x, fogParams.xxxx, r5.x
 	add r5.x, fogParams.yyyy, -r5.x
 	max r5.x, zeros, r5.x
-	min outclr.y, ones, r5.x
-	mov outclr.zw, zeroOne
+	min outclr.w, ones, r5.x
 
 	end
 .end

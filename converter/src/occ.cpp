@@ -30,6 +30,7 @@
 #include "w3d_hlod.h"
 #include "wmo_portals.hpp"   // 6.57c: the client's portal graph (game/source/wmo_portals.cpp)
 #include "w3d_farlod.h"
+#include "w3d_sun.h"
 #include "rg_etc1.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
@@ -2162,7 +2163,7 @@ void renderTreeView(const ModelData& m, int view, int cell, const std::function<
             for (float& c : n) c /= nl;
             const float toViewer[3] = {view == 0 ? 0.0f : 1.0f, view == 0 ? -1.0f : 0.0f, 0.0f};
             if (n[0] * toViewer[0] + n[1] * toViewer[1] < 0) for (float& c : n) c = -c;   // (two-sided: the side facing us)
-            const float light = std::clamp(0.55f + 0.55f * std::max(0.0f, n[0] * 0.30f + n[1] * -0.40f + n[2] * 0.866f), 0.0f, 1.0f);
+            const float light = std::clamp(0.55f + 0.55f * std::max(0.0f, n[0] * W3D_SUN_X + n[1] * -W3D_SUN_Y + n[2] * W3D_SUN_Z), 0.0f, 1.0f);
             const float area = (sx[1] - sx[0]) * (sy[2] - sy[0]) - (sx[2] - sx[0]) * (sy[1] - sy[0]);
             if (std::fabs(area) < 1e-6f) continue;
             const int x0 = std::max(0, (int)std::floor(std::min({sx[0], sx[1], sx[2]}))), x1 = std::min(R - 1, (int)std::ceil(std::max({sx[0], sx[1], sx[2]})));

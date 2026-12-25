@@ -1,6 +1,6 @@
 """6.60: Light.dbc + LightIntBand.dbc for the sky colours (w3dconv --texts-only -> sky.txt; game/tests/sky_test.cpp reads it).
   Map 0: a global light (LightParams 1: the sky top goes from dark blue at midnight to blue at noon; every other channel is constant) and
-         a zone light at world (-8800, -100), inner radius 100 yd, outer 300 yd (LightParams 2: red, constant).
+         a zone light at world (-8800, -100, 40), inner radius 100 yd, outer 300 yd (LightParams 2: red, constant).
   Map 1: a global light only (LightParams 3: green, constant).
   gen_sky_data.py <data dir>"""
 import os, struct, sys
@@ -16,7 +16,7 @@ wx, wy = -8800.0, -100.0
 dbcX, dbcY = (ZP - wy) * 36, (ZP - wx) * 36     # lightPositionToWorld inverted: world x = ZP - dbcY / 36, world y = ZP - dbcX / 36
 light = [
     [1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 0, 0, 0, 0],
-    [2, 0, dbcX, 0.0, dbcY, 100.0 * 36, 300.0 * 36, 2, 0, 0, 0, 0],
+    [2, 0, dbcX, 40.0 * 36, dbcY, 100.0 * 36, 300.0 * 36, 2, 0, 0, 0, 0],
     [3, 1, 0.0, 0.0, 0.0, 0.0, 0.0, 3, 0, 0, 0, 0],
 ]
 write("DBFilesClient/Light.dbc", dbc(12, light))

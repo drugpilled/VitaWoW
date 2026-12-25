@@ -30,7 +30,8 @@ struct MemberIn {
     const uint8_t* blob;                // the model (W3dModelHeader at the start)
     float pos[3], rot[3], scale;        // the placement (T * Rz * Ry * Rx * S)
     const uintptr_t* texKeys;           // per submesh: the texture it is drawn with (any identity; 0 = untextured)
-    const uint8_t* authoredLight = nullptr; // optional placement RGBA, copied during build
+    const uint8_t* authoredLight = nullptr; // furniture of a room: its light from the sun's side (RGBA, w3d_doodad_light); null outdoors
+    const uint8_t* ambientLight = nullptr;  // ... and all around (set with it)
 };
 
 struct BatchOut {

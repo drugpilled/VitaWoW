@@ -208,14 +208,14 @@ static void testMembership() {
 
 static void testPlacementLights() {
     std::vector<W3dPlacement> placements(3);
-    std::vector<W3dPlacementLight> authored={{0,{255,100,20,0}},{2,{10,20,30,255}}};
+    std::vector<W3dPlacementLight> authored={{0,{255,100,20,0},{1,2,3,0}},{2,{10,20,30,255},{4,5,6,0}}};
     auto legacy=placementBlob(placements,{});
     auto encoded=placementBlob(placements,authored);
     uint32_t actual=0;
     const auto* decoded=w3d_placement_lights(encoded.data(),encoded.size(),&actual);
     CHECK(legacy.size()==16+3*32,"no unlit storage overhead");
-    CHECK(encoded.size()==legacy.size()+16 && decoded && actual==2,"writer round trip");
-    if(decoded) CHECK(!std::memcmp(decoded,authored.data(),16),"writer preserves indices and RGBA");
+    CHECK(encoded.size()==legacy.size()+24 && decoded && actual==2,"writer round trip");
+    if(decoded) CHECK(!std::memcmp(decoded,authored.data(),24),"writer preserves indices and RGBA");
     const uint32_t base=sizeof(W3dPlacementHeader)+3*sizeof(W3dPlacement);
     std::vector<uint8_t> b(base+2*sizeof(W3dPlacementLight),0);
     auto* h=reinterpret_cast<W3dPlacementHeader*>(b.data());
@@ -224,7 +224,7 @@ static void testPlacementLights() {
     CHECK(!w3d_placement_lights(b.data(),base,&n)&&n==0,"legacy placement");
     h->pad[0]=W3D_PL_LIGHT_TAG; h->pad[1]=2; h->pad[2]=base;
     auto* l=reinterpret_cast<W3dPlacementLight*>(b.data()+base);
-    l[0]={0,{255,100,20,0}}; l[1]={2,{10,20,30,255}};
+    l[0]={0,{255,100,20,0},{1,2,3,0}}; l[1]={2,{10,20,30,255},{4,5,6,0}};
     CHECK(w3d_placement_lights(b.data(),b.size(),&n)==l && n==2,"sparse trailer");
     CHECK(l[0].rgba[1]==100 && l[0].rgba[3]==0,"raw color preserved");
     CHECK(!w3d_placement_lights(b.data(),b.size()-1,&n),"truncated trailer");
@@ -237,18 +237,16 @@ static void testPlacementLights() {
     CHECK(sizeof(W3dPlacement)==32 && sizeof(W3dPlacementHeader)==16,"legacy strides");
 }
 
-static void testDoodadTint() {
-    const uint8_t light[]={255,128,0,0};
-    CHECK(w3d_doodad_tint(0x80ffffffu,light,false)==0x800080ffu,"authored RGB preserves fade alpha");
-    CHECK(w3d_doodad_tint(0x40804020u,light,false)==0x40002020u,"animated tint modulation");
-    CHECK(w3d_doodad_tint(0x40804020u,light,true)==0x40804020u,"unlit unchanged");
-    CHECK(w3d_doodad_tint(0x40804020u,nullptr,false)==0x40804020u,"legacy unchanged");
-    CHECK(!w3d_doodad_fullbright(false,true)&&!w3d_doodad_fullbright(true,false)&&w3d_doodad_fullbright(true,true),"only unlit glows stay fullbright");
-    CHECK(w3d_doodad_indoor(false,false,true),"indoor instance");
-    CHECK(!w3d_doodad_indoor(false,false,false),"outdoor instance of same model");
-    CHECK(w3d_doodad_indoor(false,false,true),"return to indoor instance");
-    CHECK(!w3d_doodad_indoor(false,true,true),"avoid double lighting exterior colored model");
-    CHECK(w3d_doodad_indoor(true,true,false),"baked interior unchanged");
+static void testDoodadLight() {
+    const uint8_t amb[4]={40,50,60,0}, dif[4]={200,100,250,255};
+    uint8_t c[3];
+    const float up[3]={0,0,1}, away[3]={-W3D_SUN_X,-W3D_SUN_Y,-W3D_SUN_Z}, facing[3]={W3D_SUN_X,W3D_SUN_Y,W3D_SUN_Z};
+    w3d_doodad_light(amb,dif,away,c);
+    CHECK(c[0]==40&&c[1]==50&&c[2]==60,"away from the sun: the building's ambient alone");
+    w3d_doodad_light(amb,dif,up,c);
+    CHECK(c[0]==(uint8_t)(40+200*W3D_SUN_Z+.5f)&&c[1]==(uint8_t)(50+100*W3D_SUN_Z+.5f),"its own colour by the angle");
+    w3d_doodad_light(amb,dif,facing,c);
+    CHECK(c[0]>=239&&c[1]>=149&&c[2]==255,"no brighter than white");
 }
 static void testRawLights() {
     auto chunk=[](const char* tag,const std::vector<uint8_t>& payload) {
@@ -421,7 +419,7 @@ int main() {
         }
     }
     testRawLights();
-    testDoodadTint();
+    testDoodadLight();
     testPlacementLights();
     testMembership();
     testColorGradient();

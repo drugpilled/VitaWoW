@@ -15,15 +15,6 @@ void rotate(const float r[3], const float v[3], float o[3]) {
     o[2] = z2;
 }
 
-void unrotate(const float r[3], const float v[3], float o[3]) {
-    const float cx = cosf(r[0]), sx = sinf(r[0]), cy = cosf(r[1]), sy = sinf(r[1]), cz = cosf(r[2]), sz = sinf(r[2]);
-    const float x1 = cz * v[0] + sz * v[1], y1 = -sz * v[0] + cz * v[1];   // Rz^-1
-    const float x2 = cy * x1 - sy * v[2], z2 = sy * x1 + cy * v[2];        // Ry^-1
-    o[0] = x2;
-    o[1] = cx * y1 + sx * z2;                                               // Rx^-1
-    o[2] = -sx * y1 + cx * z2;
-}
-
 bool inside(const Node& n, const float p[3], float margin) {
     float d[3] = {p[0] - n.pos[0], p[1] - n.pos[1], p[2] - n.pos[2]}, l[3];
     unrotate(n.rot, d, l);

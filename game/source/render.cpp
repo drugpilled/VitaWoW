@@ -49,14 +49,6 @@ enum { kSkyTop, kSkyMid, kSkyBand1, kSkyBand2, kSkyFog, kSkyN };
 uint8_t g_skyCol[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};
 inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 8) | ((u32)c[2] << 16) | 0xFF000000u; }
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
-bool g_clInside = false;
-unsigned g_clRoomN = 0;
-bool g_clUnitFlat = false;   // phase 5: the character being drawn stands on a baked interior floor (flat light)
-unsigned g_clFloorUnits = 0, g_clFloorShown = 0;
-bool g_clRoom = false;   // phase 5: inside a building with furniture colours: characters and unlit-by-authoring doodads take the room (flat) light
-float g_clRoomRgb[3] = {1, 1, 1};
-uint8_t g_clRoomRgba[4] = {255, 255, 255, 255};
-float g_furnGain = 1.0f;   // `.dbg lights gain <0.3-1>`: brightness of authored-colour furniture (tuning)
 float g_ghostFogShare = 0.55f;   // 6.80
 float g_ghost = 0.0f;   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 u32 g_fogColor = fogConstColor(g_skyCol[kSkyFog]);   // this frame's fog: the horizon, or the water's colour under the surface
@@ -64,8 +56,9 @@ u32 g_fogColor = fogConstColor(g_skyCol[kSkyFog]);   // this frame's fog: the ho
 struct Shader {
     DVLB_s* dvlb = nullptr;
     shaderProgram_s prog;
-    int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightParams = -1, uFog = -1, uBones = -1;
+    int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightAmb = -1, uLightDif = -1, uLightGlow = -1, uFog = -1, uBones = -1;
     int uMask = -1;
+    int uLitAmb = -1, uLitDif = -1, uLitOwn = -1;   // the terrain shader's light: ambient, sun, the vertex's own colour
     int uShadow = -1;           // WoWVita: the terrain shader's baked-sun shadow weights
     int uUvA = -1, uUvB = -1;   // 6.41: the model shader's texture transform rows
     int uMvp = -1;              // 6.70: the model shader's projection * modelView * T(offset) * S(scale)
@@ -117,6 +110,7 @@ struct ModelVs {
 };
 ModelVs g_mvs;
 const C3D_Mtx* g_foldedLast = nullptr;   // 7.05: whose folded matrices the registers hold (mvsFolded; null: unknown)
+bool g_boundTerrain = false;   // the terrain shader is the bound one
 bool g_progModel = false;   // the model program is the bound one (drawFlush folds its uniforms)
 vsfold::M4 toM4(const C3D_Mtx& c) {
     vsfold::M4 r;
@@ -132,6 +126,7 @@ float g_sunShadowW[4] = {0, 0, 0, 0};   // WoWVita: weights of the baked morning
 void bindProgram(Shader& sh) {
     C3D_BindProgram(&sh.prog);
     if (sh.uShadow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uShadow, 0, 0, 0, 0);   // (only the near ground has the baked shadows)
+    g_boundTerrain = &sh == &g_terrainSh;
     g_progModel = &sh == &g_modelSh || &sh == &g_modelColorSh;
     if (g_progModel) g_boundModelSh = &sh;
     if (g_progModel) g_mvs.matDirty = g_mvs.uvDirty = g_mvs.lightDirty = true;   // (another program may have used the registers)
@@ -202,7 +197,12 @@ void initShader(Shader& s, const u8* bin, u32 size) {
     s.uOffset = loc("posOffset");
     s.uUV = loc("uvOffset");
     s.uLight = loc("lightDir");
-    s.uLightParams = loc("lightParams");
+    s.uLightAmb = loc("lightAmb");
+    s.uLightDif = loc("lightDif");
+    s.uLightGlow = loc("lightGlow");
+    s.uLitAmb = loc("litAmb");
+    s.uLitDif = loc("litDif");
+    s.uLitOwn = loc("litOwn");
     s.uFog = loc("fogParams");
     s.uBones = loc("bones");
     s.uMask = loc("fogMask");
@@ -500,36 +500,70 @@ bool g_skyMask = false;
 extern "C" void compatAlphaMode(int mode);
 #endif
 
-// WoWVita: the light of the hour (rendererSetWorldLight): one stage, rgb *= the hour's colour, while the main world is drawn (not
-// the portraits, the HUD, the login scenes) and not as a ghost (the spirit world is grey and lit as it is)
+// The light of the place and hour, as the original has it: two colours of the zone's Light.dbc curves (rendererSetWorldLight), light =
+// ambient + sun * max(0, N.L), clamped. The vertex shaders do it. The portraits, the login scenes and the grey spirit world have a
+// light of their own.
+struct LightSet { float amb[3], sun[3]; };
+constexpr LightSet kStudioLight = {{0.55f, 0.55f, 0.55f}, {0.6f, 0.6f, 0.6f}};
+constexpr LightSet kFlatLight = {{1, 1, 1}, {0, 0, 0}};   // the light is in the vertex or the tint already
+constexpr float kSun[3] = {W3D_SUN_X, W3D_SUN_Y, W3D_SUN_Z};
 bool g_worldPass = false;
 bool g_worldLightOn = false;
-u32 g_worldLight = 0xFFFFFFFFu;
+LightSet g_worldLight = kStudioLight;
+float g_nightGlow = 0;   // how brightly the windows that glow at night do now (rendererSetNightGlow), 0..1
+float g_waterTint[3] = {1, 1, 1};   // the liquids' colours are baked at the converter's hour: the hour's light against that
 float g_atmoStart = 0, g_atmoEnd = 0, g_atmoStrength = 1.0f;
-int worldLightStage(int stage) {
-    if (!g_worldPass || !g_worldLightOn || g_ghostPass) return stage;
-    C3D_TexEnv* env = C3D_GetTexEnv(stage);
-    C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PREVIOUS);
-    C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
-    C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
-    C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-    C3D_TexEnvColor(env, g_worldLight);
-    return stage + 1;
+RoomFog g_roomFog;   // what is shown of the fog of the room the camera is in (rendererSetRoomFog)
+bool worldLit() { return g_worldPass && g_worldLightOn && !g_ghostPass; }
+const LightSet& outdoorLight() { return worldLit() ? g_worldLight : kStudioLight; }
+void setModelLight(const Shader& sh, const LightSet& l, float minimum) {
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightAmb, l.amb[0], l.amb[1], l.amb[2], minimum);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightDif, l.sun[0], l.sun[1], l.sun[2], 0);
+}
+LightSet furnitureLight(const Instance& in) {   // furniture of a room (in.hasAuthoredLight)
+    LightSet l;
+    for (int k = 0; k < 3; ++k) { l.amb[k] = in.ambientLight[k] / 255.0f; l.sun[k] = in.authoredLight[k] / 255.0f; }
+    return l;
+}
+void setModelGlow(const Shader& sh, float glow) {
+    if (sh.uLightGlow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightGlow, glow, glow, glow, 0);
+}
+// what the terrain shader draws: the ground and the far shells (r = their share of the sun), the far trees' cards (the shading is
+// in the picture already, around a mean of kCardShade; a crown takes about kCardSun of the sun), the liquids (their own colour)
+// and lava and slime, which are never lit (their texture as it is, day and night)
+enum class GroundLight { Ground, Cards, Liquid, Glow };
+void setGroundLight(GroundLight what) {
+    constexpr float kCardShade = 0.75f, kCardSun = 0.35f;
+    const LightSet& l = outdoorLight();
+    float a[3] = {0, 0, 0}, d[3] = {0, 0, 0}, o[3] = {0, 0, 0};
+    for (int k = 0; k < 3; ++k) {
+        if (what == GroundLight::Ground) { a[k] = l.amb[k]; d[k] = l.sun[k]; }
+        else if (what == GroundLight::Cards) a[k] = (l.amb[k] + kCardSun * l.sun[k]) / kCardShade;
+        else o[k] = what == GroundLight::Liquid && worldLit() ? g_waterTint[k] : 1.0f;
+    }
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, a[0], a[1], a[2], 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, d[0], d[1], d[2], 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitOwn, o[0], o[1], o[2], 0);
 }
 
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
-int fogStage(int stage, bool grey = true, bool colored = false, bool bakedInterior = false) {
-    if (!bakedInterior) stage = worldLightStage(stage);   // WoWVita (before the fog: the haze is not darkened twice - its colour is the sky's own)
+// (the fog visibility is in the vertex colour: the terrain shader's green, the model shaders' alpha)
+// (its constant is g_fogColor until setPartFog asks otherwise)
+enum class PartFog : uint8_t { Zone, Black, None };
+int g_fogStageAt = -1;
+PartFog g_partFog = PartFog::Zone;
+int fogStage(int stage, bool grey = true) {
     if (grey) stage = ghostStages(stage);
     C3D_TexEnv* env = C3D_GetTexEnv(stage);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_ALPHA : GPU_TEVOP_RGB_SRC_G);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, g_boundTerrain ? GPU_TEVOP_RGB_SRC_G : GPU_TEVOP_RGB_SRC_ALPHA);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_INTERPOLATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
     C3D_TexEnvColor(env, g_fogColor);
+    g_fogStageAt = stage;
+    g_partFog = PartFog::Zone;
     return stage + 1;
 }
 
@@ -541,6 +575,20 @@ void setFogUniform(const Shader& sh, bool on, bool world) {
     C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
     if (on) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uFog, g_fogX, g_fogY, world ? 1.0f : 0.0f, 0);
     else C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uFog, 0.0f, 1.0f, world ? 1.0f : 0.0f, 0);
+}
+
+// The fog of one part, as the original: light added to the picture fades to black (fading to the fog's colour would add the fog a
+// second time: glows in the distance turned into bright squares), a material marked "unfogged" takes none. After fogStage and
+// setFogUniform of the same shader; `on`: the fog switch.
+void setPartFog(const Shader& sh, bool on, uint8_t blend, uint8_t flags) {
+    const PartFog want = !on ? PartFog::Zone : (flags & W3D_SUBF_NOFOG) ? PartFog::None : blend == W3D_BLEND_ADD ? PartFog::Black : PartFog::Zone;
+    if (want == g_partFog) return;
+    if ((want == PartFog::None) != (g_partFog == PartFog::None)) setFogUniform(sh, want != PartFog::None, true);
+    if (want != PartFog::None) {
+        C3D_TexEnv* env = C3D_GetTexEnv(g_fogStageAt);   // (marks it dirty)
+        C3D_TexEnvColor(env, want == PartFog::Black ? 0xFF000000u : g_fogColor);
+    }
+    g_partFog = want;
 }
 
 void camRelative(C3D_Mtx* mv, const C3D_Mtx& view, const float pos[3], const float cam[3]) {
@@ -599,7 +647,7 @@ void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& 
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -657,7 +705,7 @@ void drawSkyModel(const C3D_Mtx& view, const RenderSettings& rs, FrameCounters& 
 #endif
             C3D_DepthTest(false, GPU_ALWAYS, GPU_WRITE_COLOR);   // (the sky never touches the depth)
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 1.0f, 1.0f, 0, 1.0f);   // unlit
+            setModelLight(g_modelSh, kFlatLight, 1.0f);   // unlit
             drawFlush();
             C3D_DrawElements(GPU_TRIANGLES, sm.indexCount, C3D_UNSIGNED_SHORT, idx + sm.firstIndex);
             ++fc.drawCalls;
@@ -715,7 +763,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_terrainSh.uProj, &g_proj);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, 0, 0, 0, 0);
 
-    // 2 layers: stage 0 rgb = lerp(tex0, tex1, vertex.a); stage 1 *= baked light (vertex red); stage 2 fog.
+    // 2 layers: stage 0 rgb = lerp(tex0, tex1, vertex.a); stage 1 *= light (the shader's second colour); stage 2 fog.
     // 3 layers (5.47): stage 1 rgb = lerp(prev, tex2, vertex.b = second overlay weight), light and fog move up one.
     int envLayers = 0;   // 0 = not set yet this frame
     auto setTerrainEnv = [&](int layers) {
@@ -744,15 +792,15 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
             C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
         }
-        env = C3D_GetTexEnv(next++);   // rgb *= baked light (vertex colour red)
+        env = C3D_GetTexEnv(next++);   // rgb *= light (the shader's second colour)
         C3D_TexEnvInit(env);
-        C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvSrc(env, C3D_RGB, GPU_PREVIOUS, GPU_FRAGMENT_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
         C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
         next = fogStage(next);
         resetStages(next);
     };
     setFogUniform(g_terrainSh, rs.fog, true);
+    setGroundLight(GroundLight::Ground);
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -856,14 +904,14 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             envLayers = -1;   // (a stage set of its own: setTerrainEnv sets its own again next time)
             C3D_TexEnv* env = C3D_GetTexEnv(0);
             C3D_TexEnvInit(env);
-            C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
             C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
             C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
             C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
             resetStages(fogStage(1));
             bc.bind(0, at, fc);
             bc.bind(1, at, fc);
+            setGroundLight(GroundLight::Cards);
             C3D_AlphaTest(true, GPU_GREATER, 0x80);
             C3D_CullFace(GPU_CULL_NONE);
             for (const hlod::Draw& d : cd) {
@@ -881,6 +929,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 ++fc.drawCalls;
                 fc.tris += d.count / 3;
             }
+            setGroundLight(GroundLight::Ground);
             C3D_AlphaTest(false, GPU_ALWAYS, 0);
             C3D_CullFace(GPU_CULL_BACK_CCW);
         }
@@ -1255,6 +1304,7 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         mi.scale = in.scale;
         mi.texKeys = keys[k].data();
         mi.authoredLight = in.hasAuthoredLight ? in.authoredLight : nullptr;
+        mi.ambientLight = in.ambientLight;
         mem.push_back(mi);
     }
     std::vector<sbatch::BatchOut> out = sbatch::build(mem, g.center);
@@ -1576,9 +1626,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     mvsProj(g_proj);
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
-    // rgb = texture * light (vertex colour red), alpha = texture alpha
+    // rgb = texture * light (vertex colour), alpha = texture alpha
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -1596,24 +1646,19 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     if (!g_mvReady) buildMatrices(cam, view);
     BindCache bc;
     bool coloredPath = false;
-    bool bakedInteriorPath = false;
-    bool indoorEnv = false;
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
         const W3dModelHeader* h = m->h;
         const auto span = m->passes.span(blendedPass, m->fadeCount, m->visible.size(), h->submeshCount);
         if (!span.count) { ++fc.emptyPasses; continue; }
         const bool colored = m->vertexColors != nullptr;
-        const bool bakedInterior = colored && m->interior;
-        if (colored != coloredPath || bakedInterior != bakedInteriorPath) {
+        if (colored != coloredPath) {
             coloredPath = colored;
-            bakedInteriorPath = bakedInterior;
             bindProgram(colored ? g_modelColorSh : g_modelSh);
             C3D_SetAttrInfo(colored ? &g_modelColorAttr : &g_modelAttr);
-            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, colored ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
             C3D_DirtyTexEnv(env);
-            resetStages(fogStage(2, true, colored, bakedInterior));
-            indoorEnv = bakedInterior;
+            resetStages(fogStage(2));
             setFogUniform(*g_boundModelSh, rs.fog, true);
         }
         // 6.52: the GPU test's phase "vertices in VRAM" draws from a copy of the blob there once it is made (null otherwise)
@@ -1662,6 +1707,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             // (5.31: drawing buildings from both sides did not close the holes in Stormwind's walls - they were cracks
             // from the simplification, fixed in the converter - so buildings are culled again: the GPU time matters.)
             setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(*g_boundModelSh, rs.fog, sm.blend, sm.flags);
             if (fadeOnly) {
                 C3D_AlphaTest(sm.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
@@ -1684,7 +1730,9 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             }
             bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
             const float unlit = (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, bakedInterior ? 1.0f : 0.55f, bakedInterior ? 0.0f : 0.6f, 0, unlit);   // (6.10: once a part)
+            // (a building with vertex colours: their alpha chooses between the baked light and this one)
+            setModelLight(*g_boundModelSh, outdoorLight(), unlit);
+            setModelGlow(*g_boundModelSh, (sm.flags & W3D_SUBF_NIGHTGLOW) && worldLit() ? g_nightGlow : 0.0f);   // (6.10: once a part)
             if (const W3dUvAnim* ua = m->uva ? w3d_uv_of(m->blob, m->uva, s) : nullptr) {   // 6.41: a moving texture (lava, falls, portals, runes)
                 float r0[4], r1[4];
                 w3d_uv_rows(m->blob, ua, g_nowMs, r0, r1);
@@ -1695,28 +1743,19 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 setUvIdentity();
                 uvMoved = false;
             }
-            bool flatLight = bakedInterior;
+            const Instance* litAs = nullptr;   // the furniture whose light the shader holds (null: the outdoors)
             const float* lastLight = nullptr;
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
                 const Instance* in = m->visible[vi];
                 const bool lodFade = in->lodBlend < 1.0f && in->lodFrom != in->lod;
                 if ((in->fade < 1.0f || lodFade) ? !blendedPass : fadeOnly) continue;   // LOD and availability fades use the transparent pass
-                const bool authored = in->hasAuthoredLight && !colored;
-                // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
-                const bool roomLit = g_clRoom && !m->building && !bakedInterior && !colored && !in->hasAuthoredLight;
-                const bool indoor = w3d_doodad_indoor(bakedInterior, colored, in->hasAuthoredLight) || roomLit;
-                if (indoor != indoorEnv) {
-                    resetStages(fogStage(2, true, colored, indoor));
-                    indoorEnv = indoor;
+                // furniture of a room: its own colour from the sun's side and the building's ambient (w3d_doodad_light, in the shader)
+                const Instance* room = in->hasAuthoredLight && !colored ? in : nullptr;
+                if (room != litAs && !(room && litAs && !memcmp(room->authoredLight, litAs->authoredLight, 3) && !memcmp(room->ambientLight, litAs->ambientLight, 3))) {
+                    setModelLight(*g_boundModelSh, room ? furnitureLight(*room) : outdoorLight(), unlit);
+                    litAs = room;
                 }
-                if (indoor != flatLight) {
-                    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, (indoor ? (bakedInterior ? 1.f : g_furnGain) : 0.55f), indoor ? 0.f : 0.6f, 0, unlit);
-                    flatLight = indoor;
-                }
-                auto applyAuthored = [&](u32 rgba) {
-                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : roomLit ? g_clRoomRgba : nullptr, w3d_doodad_fullbright(unlit != 0.f, isBlended));
-                };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)
                     float a[12];
@@ -1736,11 +1775,11 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                         if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) cc[k] *= cc[3];
                         if (sm.blend == W3D_BLEND_ADD && cc[0] + cc[1] + cc[2] < 0.01f) return;
                         if (sm.blend == W3D_BLEND_ALPHA && cc[3] < 0.01f) return;
-                        const u32 rgba = applyAuthored((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
+                        const u32 rgba = ((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
                                                        (u32)(cc[2] * 255.0f + 0.5f) << 16 | (u32)(cc[3] * 255.0f + 0.5f) << 24);
                         if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
                     } else {
-                        const u32 want = applyAuthored(opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
+                        const u32 want = opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
                         if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
                     }
                     if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]); else mvsMV(mv);
@@ -1780,10 +1819,10 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
     }
     // 6.44: the merged small doodads (opaque / cut-out parts only), sorted by texture
     if (!blendedPass && !g_activeBatches.empty()) {
-        if (coloredPath || indoorEnv) {
+        if (coloredPath) {
             bindProgram(g_modelSh);
             C3D_SetAttrInfo(&g_modelAttr);
-            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
             C3D_DirtyTexEnv(env);
             resetStages(fogStage(2));
             setFogUniform(g_modelSh, rs.fog, true);
@@ -1805,10 +1844,10 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             tintAlphaConst = false;
         }
         if (uvMoved) { setUvIdentity(); uvMoved = false; }
-        mvsLight(0.30f, 0.40f, 0.866f, 0);   // (world space: the batches are not turned)
+        mvsLight(kSun[0], kSun[1], kSun[2], 0);   // (world space: the batches are not turned)
         const Tile::StaticGroup* lastG = nullptr;
         float lastUnlit = -1;
-        int batchMode = 0;   // 0 outdoor sun, 1 the room's flat light with its colour (phase 5), 2 authored colours per vertex
+        bool batchRoom = false;   // the shader is the one with a light per vertex (furniture of rooms)
         for (const ActiveBatch& ab : g_activeBatches) {
             if (ab.batch >= ab.t->sbatches.size() || ab.group >= ab.t->sgroups.size()) continue;   // (never: a guard)
             const Tile::StaticBatch& b = ab.t->sbatches[ab.batch];
@@ -1817,22 +1856,16 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (!b.count[lod] || !b.v || !b.idx) continue;
             if ((g_gtOff & kGtAlphaKey) && b.blend == W3D_BLEND_ALPHAKEY) continue;   // 6.51: the GPU test
             const bool indoor = b.rgba != nullptr;
-            const int mode = indoor ? 2 : g_clRoom ? 1 : 0;
-            const bool flat = mode != 0;
-            if (mode != batchMode) {
-                batchMode = mode;
-                const u32 roomTint = mode == 1 ? ((u32)g_clRoomRgba[0] | (u32)g_clRoomRgba[1] << 8 | (u32)g_clRoomRgba[2] << 16 | 0xFF000000u) : 0xFFFFFFFFu;
-                C3D_TexEnvColor(tintEnv, roomTint);
-                C3D_DirtyTexEnv(tintEnv);
-                tintNow = roomTint;
+            if (indoor != batchRoom) {
+                batchRoom = indoor;
                 bindProgram(indoor ? g_modelColorSh : g_modelSh);
                 C3D_SetAttrInfo(indoor ? &g_modelColorAttr : &g_modelAttr);
-                C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, indoor ? GPU_TEVOP_RGB_SRC_COLOR : GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+                C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
                 C3D_DirtyTexEnv(env);
-                resetStages(fogStage(2,true,indoor,flat));
+                resetStages(fogStage(2));
                 setFogUniform(*g_boundModelSh,rs.fog,true);
                 setUvIdentity();
-                mvsLight(0.30f,0.40f,0.866f,0);
+                mvsLight(kSun[0], kSun[1], kSun[2], 0);
                 lastG = nullptr;
                 lastUnlit = -1;
             }
@@ -1855,9 +1888,11 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             mvsScale(b.scale[0], b.scale[1], b.scale[2], b.uvScale);
             mvsOffset(b.offset[0], b.offset[1], b.offset[2], 0);
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(*g_boundModelSh, rs.fog, b.blend, b.flags);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_boundModelSh->uLightParams, flat ? g_furnGain : 0.55f, flat ? 0.f : 0.6f, 0, unlit);
+                setModelLight(*g_boundModelSh, outdoorLight(), unlit);
+                setModelGlow(*g_boundModelSh, 0);
                 lastUnlit = unlit;
             }
             bc.bind(0, b.tex ? b.tex : streamerWhiteTexture(), fc);
@@ -1874,7 +1909,6 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 ++fc.sbDrawsBl[bi];
             }
         }
-        if (batchMode == 1) { C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu); C3D_DirtyTexEnv(tintEnv); tintNow = 0xFFFFFFFFu; }   // (the room's colour was the constant)
     }
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -1893,7 +1927,7 @@ void drawMarkers(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
     const float q = 1.0f / kMarkerQ;
     mvsScale(q, q, q, 0);
     mvsOffset(0, 0, 0, 0);
-    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, 0.5f, 0.6f, 0, 0.35f);
+    setModelLight(g_modelSh, kStudioLight, 0.35f);
     resetStages(fogStage(1));
     setFogUniform(g_modelSh, rs.fog, true);
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
@@ -1921,7 +1955,7 @@ void drawMarkers(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
         C3D_TexEnv* env = C3D_GetTexEnv(0);
         C3D_TexEnvInit(env);
         C3D_TexEnvSrc(env, C3D_RGB, GPU_CONSTANT, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+        C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
         C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
         C3D_TexEnvSrc(env, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
         C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -1958,7 +1992,6 @@ void drawMarkers(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
 // Animated creatures: the pose is evaluated on the CPU (w3d_anim.h, a few hundred
 // matrix products per creature) and each bone palette (<= 24 bones, 72 uniforms) is
 // uploaded before the submeshes that use it; the vertex shader blends 2 bones.
-const float kSun[3] = {0.42f, 0.30f, 0.86f};   // world-space direction to the sun (as markers)
 
 GpuTex* creatureTex(const CreatureDisplay* d, const W3dCreatureHeader* h, const W3dCreatureTex* ct, uint16_t slot) {
     if (slot >= h->texCount) return streamerWhiteTexture();
@@ -1975,8 +2008,8 @@ struct WornDraw {
     C3D_Mtx mv;
     Model* model;
     float light[3];
-    u32 tint = 0xFFFFFFFFu;   // phase 5: same local-light / room tint as the unit
-    float lightParams[2] = {0.55f, 0.6f};   // flat room light or sun
+    u32 tint = 0xFFFFFFFFu;
+    LightSet lit;   // the unit's own light (unitLight)
 };
 std::vector<WornDraw> g_worn;
 
@@ -1989,7 +2022,7 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -2019,9 +2052,10 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
                 const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
                 if (blended != (pass == 1)) continue;
                 setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+                setPartFog(g_modelSh, rs.fog, sm.blend, sm.flags);
                 bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
                 if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
-                C3D_FVUnifSet(GPU_VERTEX_SHADER, g_modelSh.uLightParams, w.lightParams[0], w.lightParams[1], 0, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+                setModelLight(g_modelSh, w.lit, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
                 drawFlush();
                 C3D_DrawElements(GPU_TRIANGLES, sm.indexCount, C3D_UNSIGNED_SHORT, idx + sm.firstIndex);
                 ++fc.drawCalls;
@@ -2305,104 +2339,66 @@ void posesShutdownImpl() {
     g_poseThread = nullptr;
 }
 
-// ---- lighting phase 5: local lights on characters. One scan of the catalog near the camera every few frames (a short candidate
-// list), then each character evaluates that list on its own stagger, is smoothed, and multiplies its TexEnv tint.
+// ---- the light on units (char_light.hpp): the floor's under them in a building, the zone's elsewhere. The floor is looked up when a
+// unit has moved and now and then besides, a few units a frame; what is shown moves there over some frames.
 static bool g_charLightOn = true;
-static std::vector<CharLightCandidate> g_clCands;
-static float g_clCandPos[3] = {1e9f, 1e9f, 1e9f};
-static u32 g_clFrame = 0, g_clScanFrame = 0;
-struct CharLightState { float shown[3] = {1, 1, 1}, target[3] = {1, 1, 1}; u32 evalFrame = 0, seen = 0, floorFrame = 0; bool inited = false; bool floorOn = false; float floorRgb[3] = {1, 1, 1}; };
-static std::unordered_map<uint64_t, CharLightState> g_clState;
-static unsigned g_clUnits = 0, g_clLit = 0;
+static u32 g_clFrame = 0, g_clGap = 3;   // (g_clGap: frames between two looks at a moving unit - more in a crowd, so that everyone gets a turn)
+struct UnitLight {
+    float shown[4] = {1, 1, 1, 1}, target[4] = {1, 1, 1, 1};   // the room's light and the share of the outdoor light
+    float at[3] = {0, 0, 0};
+    u32 looked = 0, seen = 0;
+    bool inited = false;
+};
+static std::unordered_map<uint64_t, UnitLight> g_clState;
+static unsigned g_clUnits = 0, g_clIndoors = 0, g_clLooks = 0;
 static u64 g_clTicks = 0;
 static float g_clUsShown = 0;
-static void charLightFrameBegin(const float camPos[3]) {
+static void charLightFrameBegin() {
     ++g_clFrame;
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
-    g_clUnits = g_clLit = 0;
-    g_clFloorShown = g_clFloorUnits;
-    g_clFloorUnits = 0;
+    g_clGap = std::max(3u, g_clUnits / 2);
+    g_clUnits = g_clIndoors = g_clLooks = 0;
     g_clTicks = 0;
-    if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; g_clInside = false; g_clRoomN = 0; return; }
-    const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
-    if (g_clFrame - g_clScanFrame >= 12 || dx * dx + dy * dy + dz * dz > 100.0f) {   // (5.10: the catalog scan is the costly part)
-        g_clScanFrame = g_clFrame;
-        memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
-        float rr[3];
-        // inside: well under the terrain (Undercity: some of its halls are outdoor-flagged groups), or the portal walk says so AND
-        // there is a roof over the camera. Issue #71: the portal walk alone also answered "inside" in Stormwind's streets (its canal
-        // walls and halls are interior groups) and flipped as the camera moved; every tree, sign and the fountain then switched
-        // between the room's flat light and the night-darkened sun every few frames - a flicker that only showed at night
-        float gnd, ceil;
-        const bool underground = streamerGroundHeight(camPos[0], camPos[1], &gnd) && camPos[2] < gnd - 6.0f;
-        const bool inside = underground || (rendererCameraInside() && streamerCeilingAbove(camPos[0], camPos[1], camPos[2], &ceil));
-        g_clInside = inside;
-        g_clRoomN = inside ? (unsigned)streamerRoomColor(camPos, 16.0f, rr) : 0;
-        g_clRoom = g_clRoomN >= 1;   // (the room: the furniture's own colour)
-        if (g_clRoom) {   // the room's hue at full brightness, half-way to white: the authored colours are dark (38,35,72 ...), a character multiplied by them went black
-            float mx = rr[0] > rr[1] ? rr[0] : rr[1]; if (rr[2] > mx) mx = rr[2];
-            for (int k = 0; k < 3; ++k) {
-                const float c = mx > 0.01f ? rr[k] / mx : 1.0f;
-                g_clRoomRgb[k] = 0.5f + 0.5f * c;
-                g_clRoomRgba[k] = (uint8_t)(g_clRoomRgb[k] * 255.0f + 0.5f);
-            }
-        }
-        LocalLightView v[48];
-        const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
-        g_clCands.clear();
-        for (size_t i = 0; i < n; ++i) {
-            if (v[i].control[0] > 1) continue;   // omni and spot lamps only (direct / ambient are not local lamps)
-            CharLightCandidate c;
-            for (int k = 0; k < 3; ++k) { c.pos[k] = v[i].pos[k]; c.rgb[k] = v[i].rgba[k] / 255.0f; }
-            c.intensity = v[i].intensity; c.attStart = v[i].attStart; c.attEnd = v[i].attEnd;
-            g_clCands.push_back(c);
-        }
-    }
-    if (!(g_clFrame & 255)) {   // forget characters not drawn for a while
+    if (!(g_clFrame & 255)) {   // forget units not drawn for a while
         for (auto it = g_clState.begin(); it != g_clState.end();)
             it = (g_clFrame - it->second.seen > 240) ? g_clState.erase(it) : std::next(it);
     }
 }
-// The multiplier (R low byte) for one character at pos; white when off / no light near.
-static u32 charLightTint(uint64_t key, const float pos[3]) {
-    g_clUnitFlat = false;
-    if (!g_charLightOn) return 0x00FFFFFFu;
+static LightSet unitLight(uint64_t key, const float pos[3]) {
+    LightSet l = outdoorLight();
+    if (!g_charLightOn || !g_worldPass || g_ghostPass) return l;   // (portraits, the login scenes, the spirit world)
     const u64 t0 = svcGetSystemTick();
     ++g_clUnits;
-    CharLightState& st = g_clState[key];
-    st.seen = g_clFrame;
-    if (!st.inited || g_clFrame - st.floorFrame >= 24 + (u32)(key & 7)) {   // the floor under it: the building's baked colour (the scan is the costly part: staggered)
-        st.floorFrame = g_clFrame;
+    UnitLight& u = g_clState[key];
+    if (g_clFrame - u.seen > 30) u.inited = false;   // (back after a while: nothing to fade from)
+    u.seen = g_clFrame;
+    const float dx = pos[0] - u.at[0], dy = pos[1] - u.at[1], dz = pos[2] - u.at[2];
+    const u32 age = g_clFrame - u.looked;
+    const bool due = age >= 30 + (u32)(key & 15) || (age >= g_clGap && dx * dx + dy * dy + dz * dz > 0.25f);
+    if (!u.inited || (due && g_clLooks < (age >= 60 ? 4u : 2u))) {
+        ++g_clLooks;
+        u.looked = g_clFrame;
+        memcpy(u.at, pos, sizeof u.at);
         const float feet[3] = {pos[0], pos[1], pos[2] + 0.5f};
-        float fc[3], ceil;
-        const bool covered = streamerCeilingAbove(feet[0], feet[1], pos[2] + 1.0f, &ceil);   // a roof over it: indoors even where the group is not flagged interior
-        st.floorOn = (g_clInside || covered) && streamerFloorColor(feet, fc, covered);
-        if (st.floorOn) for (int k = 0; k < 3; ++k) { const float v = fc[k] + 0.15f; st.floorRgb[k] = v > 1.0f ? 1.0f : v; }
+        if (!streamerFloorLight(feet, u.target)) for (float& v : u.target) v = 1.0f;
+        if (!u.inited) { memcpy(u.shown, u.target, sizeof u.shown); u.inited = true; }
     }
-    if (st.floorOn) { g_clUnitFlat = true; ++g_clFloorUnits; }
-    if (!st.inited || g_clFrame - st.evalFrame >= 6 + (u32)(key & 3)) {   // (5.11: staggered)
-        st.evalFrame = g_clFrame;
-        float chest[3] = {pos[0], pos[1], pos[2] + 1.0f};
-        const CharLightResult r = charLightEvaluate(chest, g_clCands.data(), g_clCands.size(), CharLightConfig());
-        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (st.floorOn ? st.floorRgb[k] : g_clRoom ? g_clRoomRgb[k] : 1.0f);
-        if (!st.inited) { for (int k = 0; k < 3; ++k) st.shown[k] = st.target[k]; st.inited = true; }
+    charlight::approach(u.shown, u.target, 0.06f);
+    const float out = u.shown[3], in = 1.0f - out;
+    if (in > 0.0f) {
+        ++g_clIndoors;
+        for (int k = 0; k < 3; ++k) {
+            l.amb[k] = in * u.shown[k] + out * l.amb[k];
+            l.sun[k] *= out;
+        }
     }
-    charLightSmooth(st.shown, st.target, 0.04f);
-    u32 c = 0;
-    bool lit = false;
-    for (int k = 0; k < 3; ++k) {
-        float v = st.shown[k] < 0 ? 0 : st.shown[k] > 1 ? 1 : st.shown[k];
-        if (v < 0.995f) lit = true;
-        c |= (u32)(v * 255.0f + 0.5f) << (8 * k);
-    }
-    if (lit) ++g_clLit;
     g_clTicks += svcGetSystemTick() - t0;
-    return c;
+    return l;
 }
 
 void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const RenderSettings& rs,
                    const std::vector<CreatureInstance>& list, FrameCounters& fc) {
-    charLightFrameBegin(cam.pos);
+    charLightFrameBegin();
     if (list.empty()) return;
     const bool posed = g_posedList == &list && g_poseOff.size() == list.size();
     g_worn.clear();
@@ -2412,7 +2408,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
     C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_R, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
@@ -2455,7 +2451,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         ++fc.creatures;
         if (ci.fade < 1.0f) ++fc.fading;   // (6.12: counted with the objects for the HUD / log)
 
-        const u32 lampTint = charLightTint(ci.guid ? ci.guid : (1ull << 63 | ci_i), ci.pos);   // phase 5: the lamps near it
+        const LightSet unitLit = unitLight(ci.guid ? ci.guid : ci.riderGuid ? ~ci.riderGuid : (1ull << 63 | ci_i), ci.pos);
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, blob + h->offVertices, sizeof(W3dSkinVertex), 4, 0x3210);
@@ -2507,16 +2503,9 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             }
             wd.model = wi.model;
             wd.light[0] = lightObj[0]; wd.light[1] = lightObj[1]; wd.light[2] = lightObj[2];
-            // share the unit's lighting (local lamps + room flat light)
-            u32 base = ci.tint & 0x00FFFFFFu;
-            if (lampTint != 0x00FFFFFFu)
-                for (int k = 0; k < 3; ++k) base = (base & ~(0xFFu << (8 * k))) | (((((base >> (8 * k)) & 255u) * ((lampTint >> (8 * k)) & 255u) + 127u) / 255u) << (8 * k));
-            const bool lamp = lampTint != 0x00FFFFFFu;
             const bool fading = ci.fade < 1.0f;
-            wd.tint = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
-            const bool flat = g_clRoom || g_clUnitFlat;
-            wd.lightParams[0] = flat ? 1.0f : 0.55f;
-            wd.lightParams[1] = flat ? 0.0f : 0.6f;
+            wd.tint = fading ? (ci.tint & 0x00FFFFFFu) | (u32)(std::max(0.0f, ci.fade) * 255.0f + 0.5f) << 24 : 0xFFFFFFFFu;
+            wd.lit = unitLit;
             g_worn.push_back(wd);
         }
 
@@ -2556,6 +2545,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
                 if (written) ++fc.boneUploads;
             }
             setModelBlend(m.blend, m.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(g_skinSh, rs.fog, m.blend, m.flags);
             // stage 6.12: a unit that is appearing / at the far edge is alpha-blended (depth still written)
             const bool fading = ci.fade < 1.0f;
             if (fading && m.blend != W3D_BLEND_ALPHA && m.blend != W3D_BLEND_ADD) {
@@ -2578,15 +2568,10 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
                 // kept pointer were silently lost: 6.11/6.12 fades drew fully opaque - perf log 6m: r_fading ~28, nothing seen)
                 C3D_DirtyTexEnv(tintEnv);
             }
-            u32 base = ci.tint & 0x00FFFFFFu;   // (white = none) times the lamps' tint
-            if (lampTint != 0x00FFFFFFu)
-                for (int k = 0; k < 3; ++k) base = (base & ~(0xFFu << (8 * k))) | (((((base >> (8 * k)) & 255u) * ((lampTint >> (8 * k)) & 255u) + 127u) / 255u) << (8 * k));
-            const bool lamp = lampTint != 0x00FFFFFFu;
-            const u32 want = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;   // (6.62: ci.tint colours it: a ghost's blue)
+            const u32 want = fading ? (ci.tint & 0x00FFFFFFu) | (u32)(std::max(0.0f, ci.fade) * 255.0f + 0.5f) << 24 : 0xFFFFFFFFu;   // (6.62: ci.tint colours it: a ghost's blue)
             if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
             bc.bind(0, m.texSlot == W3D_NO_TEXTURE ? streamerWhiteTexture() : creatureTex(d, h, ct, m.texSlot), fc);
-            // phase 5: in a furnished room the light is flat (as the furniture's) and the room's colour is in the tint
-            C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLightParams, (g_clRoom || g_clUnitFlat) ? 1.0f : 0.55f, (g_clRoom || g_clUnitFlat) ? 0.0f : 0.6f, 0, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+            setModelLight(g_skinSh, unitLit, (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
             uint32_t first = m.firstIndex, count = m.indexCount;
             const W3dSubLod* lods = subLods;
             const int lod = unitLod;
@@ -2621,13 +2606,13 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     // texture (packs before stage 5.26) scrolls instead.
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
-    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
-    C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+    C3D_TexEnvSrc(env, C3D_RGB, GPU_TEXTURE0, GPU_FRAGMENT_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
     C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR, GPU_PRIMARY_COLOR);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
     resetStages(fogStage(1));
     setFogUniform(g_terrainSh, rs.fog, true);
+    setGroundLight(GroundLight::Liquid);
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_COLOR);
@@ -2635,6 +2620,7 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     const u32 timeMs = (u32)(t * 1000.0f);
 
     BindCache bc;
+    bool glows = false;
     for (Tile* tile : streamerReadyTiles()) {
         const W3dWaterHeader* h = tile->wh;
         if (!h || !tile->waterReady) continue;
@@ -2669,6 +2655,10 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
                 scrolling = animated ? 0 : 1;
                 if (animated) C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, 0, 0, 0, 0);
                 else C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, fmodf(t * 0.05f, 64.0f), fmodf(t * 0.03f, 64.0f), 0, 0);
+            }
+            if (const bool glow = b.liquid == W3D_LIQUID_MAGMA || b.liquid == W3D_LIQUID_SLIME; glow != glows) {
+                glows = glow;
+                setGroundLight(glow ? GroundLight::Glow : GroundLight::Liquid);
             }
             bc.bind(0, tile->wtex[tex], fc);
             drawFlush();
@@ -2957,8 +2947,9 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
     else { vx = 14.0f; vy = 4.0f; vz = -0.6f; }
     const float t = (float)now / 1000.0f;
     // colour: the particle's own, darkened by the hour's light (a night storm is not bright white)
-    const float lr = g_worldLightOn ? (float)(g_worldLight & 255) / 255.0f : 1.0f, lg = g_worldLightOn ? (float)((g_worldLight >> 8) & 255) / 255.0f : 1.0f,
-                lb = g_worldLightOn ? (float)((g_worldLight >> 16) & 255) / 255.0f : 1.0f;
+    const LightSet& wl = outdoorLight();
+    const auto lit = [&](int k) { return std::min(wl.amb[k] + 0.5f * wl.sun[k], 1.0f); };
+    const float lr = lit(0), lg = lit(1), lb = lit(2);
     int cr, cg, cb, ca;
     if (g_wxType == 1) { cr = 200; cg = 210; cb = 228; ca = 150; }
     else if (g_wxType == 2) { cr = 245; cg = 245; cb = 255; ca = 220; }
@@ -3053,14 +3044,10 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 }  // namespace
 
 // (outside the anonymous namespace: main.cpp calls these)
-void renderSetFurnGain(float g) { g_furnGain = g < 0.3f ? 0.3f : g > 1.0f ? 1.0f : g; }
-float renderFurnGain() { return g_furnGain; }
-unsigned renderCharLightFloorUnits() { return g_clFloorShown; }
-void renderCharLightRoom(bool* inside, unsigned* furniture, bool* on) { *inside = g_clInside; *furniture = g_clRoomN; *on = g_clRoom; }
 void renderSetCharLight(bool on) { g_charLightOn = on; }
 bool renderCharLightOn() { return g_charLightOn; }
-void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {
-    *units = g_clUnits; *lit = g_clLit; *candidates = (unsigned)g_clCands.size(); *us = g_clUsShown;
+void renderCharLightStats(unsigned* units, unsigned* indoors, float* us) {
+    *units = g_clUnits; *indoors = g_clIndoors; *us = g_clUsShown;
 }
 
 // ================================================================== API
@@ -3183,6 +3170,16 @@ void rendererSetProjection(float drawDist) {
     g_fogY = end / (end - start);
 }
 
+void rendererSetRoomFog(const RoomFog* f) {
+    const float step = 0.08f, want = f ? f->share : 0.0f;
+    if (f) {
+        const float k = g_roomFog.share < 0.01f ? 1.0f : step;   // (nothing to fade from: at once)
+        for (int c = 0; c < 3; ++c) g_roomFog.rgb[c] += (f->rgb[c] - g_roomFog.rgb[c]) * k;
+        g_roomFog.start += (f->start - g_roomFog.start) * k;
+        g_roomFog.end += (f->end - g_roomFog.end) * k;
+    }
+    g_roomFog.share += std::clamp(want - g_roomFog.share, -step, step);
+}
 void rendererSetHorizon(float yards) { g_horizonWant = yards; }
 const NearBldgDiag& rendererNearBldgDiag() { return g_nearDiag; }
 bool rendererCameraInside() { return g_camInside; }   // WoWVita: (world.h)
@@ -3264,7 +3261,7 @@ bool rendererPosesStart(const Camera& cam, const RenderSettings& rs, const std::
 void rendererPosesShutdown() { posesShutdownImpl(); }
 
 static void sunInModel(const float rot[3], float out[3]) {
-    float v[3] = {0.30f, 0.40f, 0.866f};   // (the tiles' sun: streamer.cpp lightToModel)
+    float v[3] = {kSun[0], kSun[1], kSun[2]};
     float c, s, tmp;
     c = cosf(-rot[2]); s = sinf(-rot[2]);
     tmp = c * v[0] - s * v[1]; v[1] = s * v[0] + c * v[1]; v[0] = tmp;
@@ -3454,6 +3451,11 @@ static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounter
                 in.radius = m->h->radius * sm.scale;
                 in.animMs = g_nowMs;
                 sunInModel(in.rot, in.lightModel);
+                if (sm.light) {
+                    memcpy(in.authoredLight, sm.light->rgba, 4);
+                    memcpy(in.ambientLight, sm.light->ambient, 4);
+                    in.hasAuthoredLight = true;
+                }
                 g_effInst.push_back(in);
                 ++fc.objWmoParts;
                 continue;
@@ -3586,11 +3588,17 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     const float keepX = g_fogX, keepY = g_fogY;
     if (!rs.underwater && g_atmoEnd > 1.0f && g_atmoStrength > 0.0f && keepX > 1e-6f) {   // WoWVita: the zone's fog for the hour
         const float e = keepY / keepX, s0 = e - 1.0f / keepX;
-        const float want = std::max(std::min(e, g_atmoEnd), 90.0f);
+        const float want = std::max(std::min(e, g_atmoEnd), 10.0f);
         const float e2 = e + (want - e) * g_atmoStrength;
-        // the start: the zone's (pulled in by its multiplier), never nearer than a third of the end - the Vita's sight is short
-        const float zs = std::max(g_atmoStart, e2 * 0.33f);
-        const float s2 = std::min(s0 + (std::min(s0, zs) - s0) * g_atmoStrength, e2 - 20.0f);
+        // the start: the zone's own (a share of its end, before the eye in the mistiest), where our sight does not end first
+        const float s2 = std::min(s0 + (std::min(s0, g_atmoStart) - s0) * g_atmoStrength, e2 - 5.0f);
+        g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
+        g_fogY = e2 * g_fogX;
+    }
+    if (!rs.underwater && g_roomFog.share > 0.0f && keepX > 1e-6f) {   // the room's own instead, where the camera is in one
+        const float e = g_fogY / g_fogX, s0 = e - 1.0f / g_fogX, full = keepY / keepX;
+        const float e2 = e + (std::min(full, g_roomFog.end) - e) * g_roomFog.share;
+        const float s2 = std::min(s0 + (g_roomFog.start - s0) * g_roomFog.share, e2 - 5.0f);
         g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
         g_fogY = e2 * g_fogX;
     }
@@ -3606,7 +3614,9 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
         g_fogY = 1.0f;
         g_fogColor = fogConstColor(rs.waterFog);
     } else {
-        g_fogColor = fogConstColor(g_skyCol[kSkyFog]);
+        uint8_t c[3];
+        for (int k = 0; k < 3; ++k) c[k] = (uint8_t)(g_skyCol[kSkyFog][k] + (g_roomFog.rgb[k] * 255.0f - g_skyCol[kSkyFog][k]) * g_roomFog.share + 0.5f);
+        g_fogColor = fogConstColor(c);
     }
 
     // stage 6 (perf log): each pass's CPU time, draws and triangles
@@ -3669,11 +3679,16 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     g_worldPass = false;
 }
 
-void rendererSetWorldLight(const float rgb[3], bool on) {
+void rendererSetWorldLight(const float ambient[3], const float sun[3], const float liquid[3], bool on) {
     g_worldLightOn = on;
-    auto b = [](float v) { return (u32)std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f); };
-    g_worldLight = 0xFF000000u | b(rgb[0]) | (b(rgb[1]) << 8) | (b(rgb[2]) << 16);
+    for (int k = 0; k < 3; ++k) {
+        g_worldLight.amb[k] = std::clamp(ambient[k], 0.0f, 1.0f);
+        g_worldLight.sun[k] = std::clamp(sun[k], 0.0f, 1.0f);
+        g_waterTint[k] = std::clamp(liquid[k], 0.0f, 1.0f);
+    }
 }
+
+void rendererSetNightGlow(float amount) { g_nightGlow = std::clamp(amount, 0.0f, 1.0f); }
 
 void rendererSetSkyMask(bool on) { g_skyMask = on; }
 

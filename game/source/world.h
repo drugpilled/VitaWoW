@@ -11,10 +11,12 @@
 #include <vector>
 
 #include "w3d_format.h"
+#include "w3d_sun.h"
 #include "crowd_render.hpp"
 #include "skin_work.hpp"
 #include "draw_ranges.hpp"
 #include "world_work.hpp"
+#include "char_light.hpp"
 #include "w3d_local_light.h"
 #include "wmo_portals.hpp"
 #include "w3d_terrain_lod.h"
@@ -103,6 +105,7 @@ struct Model {
     float anchor[3] = {0, 0, 0};     // the nearest placement known (read order of the model and its textures)
     uint8_t cls = 0;
     bool interior = false;           // interior-only WMO group (W3D_SUBF_INTERIOR)
+    bool roomLit = false;            // its baked colours light what stands in it (W3D_SUBF_ROOM_LIT)
     // stage 5.32: particle emitters and glow sprites (common/w3d_fx.h) at the end of the blob, or null; their textures
     // are tex[fxTexBase ...] (acquired with the model's own, so drawable covers them too)
     const W3dFxHeader* fx = nullptr;
@@ -117,7 +120,7 @@ struct Model {
     const W3dUvAnimTable* uva = nullptr;   // 6.41: moving textures of its submeshes (M2 texture transforms), null: none
     const W3dSubLod* lods = nullptr; // stage 6.12: lighter versions of the submeshes (null: none in this pack)
     bool cutout = false;
-    std::vector<work::FloorBlock> floorBlocks;
+    charlight::FloorMesh floorMesh;   // its triangles to stand on (char_light.hpp), made when a unit first stands in it
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock
@@ -145,7 +148,8 @@ struct Instance {
     float fade = 1.0f;               // stage 6.11: opacity this frame (the renderer sets it while the instance appears / at the edge)
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
-    uint8_t authoredLight[4] = {255,255,255,255}; // MODD RGBA; alpha is not opacity
+    uint8_t authoredLight[4] = {255,255,255,255}; // furniture of a room: MODD RGBA, its light from the sun's side; alpha is not opacity
+    uint8_t ambientLight[4] = {0, 0, 0, 0};       // ... and the building's MOHD ambient around it
     bool hasAuthoredLight = false;
     uint32_t pl = 0;                 // 6.54: its index in the tile's PLCM (buildChunks reorders 'instances')
 };
@@ -190,6 +194,7 @@ struct CreatureDisplay {
 struct CreatureInstance {
     const CreatureDisplay* disp;
     uint64_t guid = 0;               // stage 5.33: the unit (0 for a mount): the renderer records its hands / chest / head
+    uint64_t riderGuid = 0;          // a mount's: who sits on it (its light is remembered by that)
     float pos[3];                    // feet, render space
     float yaw;
     float scale;                     // object scale (display scale is applied by the renderer)
@@ -597,9 +602,10 @@ const char* streamerIoStatus();   // WoWVita: workers, glued reads, counters (pe
 // 6.59: a game object whose model is a building (OWMO entry, id 0x80000000 | display): its parts (groups + furniture, models
 // acquired on the first ask) in the object's own space and its collision triangles (9 floats each). nullptr: none in the pack.
 // 'at' = where the object stands (the parts' read priority). Unused ones are released by streamerObjWmoTick after 30 s.
-struct ObjWmoPart { Model* model; float pos[3], rot[3], scale; };
+struct ObjWmoPart { Model* model; float pos[3], rot[3], scale; const W3dPlacementLight* light = nullptr; };   // light: furniture of a room (into ObjWmo::lights)
 struct ObjWmo {
     std::vector<ObjWmoPart> parts;
+    std::vector<W3dPlacementLight> lights;
     std::vector<float> coll;       // object space
     std::vector<uint8_t> collBlob; // the same as a COLL blob (objcoll::build), empty when there is nothing to collide with
     float radius = 0, bmin[3] = {0, 0, 0}, bmax[3] = {0, 0, 0};
@@ -645,8 +651,8 @@ struct DoodadLightView {
     bool bakedColors = false;        // the model has a vertex colour stream (WMO architecture)
     bool bakedInterior = false;      // ... and is an interior-only group: drawn with the baked colours alone
     bool hasAuthoredLight = false;   // a MODD placement colour was attached
-    uint8_t authoredLight[4] = {255, 255, 255, 255};
-    bool indoorRule = false;         // w3d_doodad_indoor: flat authored lighting (else the outdoor 0.55 / 0.6 sun lighting)
+    uint8_t authoredLight[4] = {255, 255, 255, 255}, ambientLight[4] = {0, 0, 0, 0};
+    bool indoorRule = false;         // lit by its building (its placement colour), not by the sun
     bool batched = false;            // merged into a static batch (sgroup)
     uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
     char partMap[28] = {0};          // one letter per submesh: O opaque, K cut-out, A alpha, D additive; lower case = the model's unlit flag
@@ -654,16 +660,17 @@ struct DoodadLightView {
 };
 LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
-// Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
-bool streamerFloorColor(const float p[3], float rgb[3], bool covered);   // phase 5: baked colour of the interior floor under p
-size_t streamerRoomColor(const float p[3], float radius, float rgb[3]);   // authored colour of the furniture around p (0 = none)
-void renderSetFurnGain(float g);
-float renderFurnGain();
-unsigned renderCharLightFloorUnits();   // .dbg charlight: characters lit by the baked floor colour last frame
-void renderCharLightRoom(bool* inside, unsigned* furniture, bool* roomOn);   // .dbg charlight: why the room light is on or off
+// The floor's light on units (render.cpp). `.dbg charlight [on|off]`.
+// The baked light of the building floor under p (char_light.hpp): r, g, b and, in a, how much of the outdoor light it takes instead (all
+// of it out of doors). False: no building's floor is the first thing under p - the zone's light alone.
+bool streamerFloorLight(const float p[3], float rgba[4]);
+// The fog of the indoor group whose floor is under p (W3dRoomFog: MFOG): its colour (0..1) and distances, and in *share how much of it
+// there is instead of the zone's (0..1). False: none.
+struct RoomFog { float rgb[3] = {0, 0, 0}, start = 0, end = 0, share = 0; };
+bool streamerRoomFog(const float p[3], RoomFog* out);
 void renderSetCharLight(bool on);
 bool renderCharLightOn();
-void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);
+void renderCharLightStats(unsigned* units, unsigned* indoors, float* usPerFrame);
 size_t streamerLocalLightsNear(const float p[3], float radius, LocalLightView* out, size_t max);   // active ones, nearest first
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max);   // nearest first (debug: a linear scan)
 // Worn items (stage 5.19): an ITEM entry (nullptr if the pack has none; check state / ok) and the item models.
@@ -813,13 +820,15 @@ struct NearBldgDiag {
     int tilesReady = 0, bldgsClosedNear = 0;
 };
 const NearBldgDiag& rendererNearBldgDiag();
+void rendererSetRoomFog(const RoomFog* f);   // the fog of the room the camera is in (null: the zone's); eased in and out
 bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the camera inside a building (no horizon meshes then)
 void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen
-// WoWVita: the light of the hour - the world (terrain, buildings, doodads, units, water, horizon) multiplied by this colour (0..1
-// each; white = as baked). off: no tint stage at all
-void rendererSetWorldLight(const float rgb[3], bool on);
+// The light of the place and hour on the world outdoors (Light.dbc, 0..1 each): ambient + sun * max(0, N.L), clamped. liquid: the
+// liquids' baked colours are multiplied by this. off: the neutral studio light (no light curves known)
+void rendererSetWorldLight(const float ambient[3], const float sun[3], const float liquid[3], bool on);
+void rendererSetNightGlow(float amount);   // 0..1: how lit the buildings' windows are (sky::nightGlow)
 // WoWVita: the zone's fog for the hour (Light.dbc floats, yards): the fog ends no farther than 'end' and starts by 'start'; 0 = none.
 // 'strength' 0..1 how far towards it (pad.txt 'atmofog')
 void rendererSetAtmosphere(float start, float end, float strength);
@@ -845,6 +854,7 @@ struct SceneModel {
     bool emit = true;
     uint32_t fxAgeMs = 0;       // stage 5.35: since the effect started (the bone animation of the model)
     bool building = false;      // 6.59: a part of a game object that is a building: lit as the world's buildings, drawn with effects off too
+    const W3dPlacementLight* light = nullptr;   // ... that is furniture of one of its rooms: its light
 };
 // Stage 5.33: where a point of a unit drawn in the last frames is (W3dSpellSlot: hands, chest, head, feet), from its
 // animated skeleton; false when the unit was not drawn lately or its model has no such attachment.

@@ -128,7 +128,7 @@ int main(int argc, char** argv) {
                 const W3dTerrainVertex& d = vb[at];
                 const float q[3] = {minX + d.x * W3D_FAROBJ_XY_SCALE, minY + d.y * W3D_FAROBJ_XY_SCALE, d.z * 0.25f};
                 worst = std::max({worst, std::fabs(q[0] - p[0]), std::fabs(q[1] - p[1]), std::fabs(q[2] - p[2])});
-                CHECK(d.a == 0 && d.r == d.b && d.r >= 127, "vertex colour: a 0, r = b = light");
+                CHECK(d.a == 0 && d.r == d.b, "vertex colour: a 0, r = b = the share of the sun (0 on the shady side)");
             }
         }
         CHECK(worst <= 0.13f, "tile %d_%d: built vertices where the shell is placed (worst %.3f yd)", tx, ty, worst);

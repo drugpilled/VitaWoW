@@ -51,14 +51,14 @@ static W3dPackInfo info(uint16_t kind, uint32_t revision, uint32_t fromRevision 
 }
 
 // One conversion at baseRevision (map + pool, creature model 42 = "old"), plus optionally a commonu.w3dp
-// update overlay to revision 24 made from revision 23 (creature model 42 = "new!").
+// update overlay to revision 25 made from revision 24 (creature model 42 = "new!").
 static void writeSet(const std::string& dir, uint32_t baseRevision, bool withUpdate) {
     writePack(dir + "/map0.w3dp", info(W3D_PACK_MAP, baseRevision),
               {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
     writePack(dir + "/common.w3dp", info(W3D_PACK_POOL, baseRevision),
               {{W3D_ENTRY_CREATURE, 42, "old"}});
     if (withUpdate)
-        writePack(dir + "/commonu.w3dp", info(W3D_PACK_UPDATE, 24, 23),
+        writePack(dir + "/commonu.w3dp", info(W3D_PACK_UPDATE, 25, 24),
                   {{W3D_ENTRY_CREATURE, 42, "new!"}});
     else
         std::remove((dir + "/commonu.w3dp").c_str());
@@ -74,41 +74,41 @@ int main(int argc, char** argv) {
     char err[160];
 
     // Pure applicability: base at the from-revision applies; older base and newer base do not.
-    check("applies on its base revision", w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 24, 23)));
-    check("older base does not apply", !w3dUpdateApplies(22, info(W3D_PACK_UPDATE, 24, 23)));
-    check("newer base does not apply", !w3dUpdateApplies(25, info(W3D_PACK_UPDATE, 24, 23)));
-    check("pool is not an update", !w3dUpdateApplies(23, info(W3D_PACK_POOL, 24, 23)));
-    check("effective revision credited", w3dEffectiveRevision(23, info(W3D_PACK_UPDATE, 24, 23)) == 24);
+    check("applies on its base revision", w3dUpdateApplies(24, info(W3D_PACK_UPDATE, 25, 24)));
+    check("older base does not apply", !w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 25, 24)));
+    check("newer base does not apply", !w3dUpdateApplies(26, info(W3D_PACK_UPDATE, 25, 24)));
+    check("pool is not an update", !w3dUpdateApplies(24, info(W3D_PACK_POOL, 25, 24)));
+    check("effective revision credited", w3dEffectiveRevision(24, info(W3D_PACK_UPDATE, 25, 24)) == 25);
     check("effective revision not credited when inapplicable",
-          w3dEffectiveRevision(22, info(W3D_PACK_UPDATE, 24, 23)) == 22);
+          w3dEffectiveRevision(23, info(W3D_PACK_UPDATE, 25, 24)) == 23);
 
-    {   // revision 23 data + revision 24 creature update: entries replace, no reconvert notice
+    {   // revision 24 data + revision 25 creature update: entries replace, no reconvert notice
+        writeSet(dir, 24, true);
+        PackIndex index;
+        check("rev24 + update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("update entry wins", creatureIsNew(index));
+        check("installed revision is 25", index.dataRevision == 25);
+        check("no reconvert notice", !index.needsReconversion());
+    }
+    {   // revision 23 data + the same update: ignored whole, notice stays (no skipping revision 24)
         writeSet(dir, 23, true);
         PackIndex index;
         check("rev23 + update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("update entry wins", creatureIsNew(index));
-        check("installed revision is 24", index.dataRevision == 24);
-        check("no reconvert notice", !index.needsReconversion());
-    }
-    {   // revision 22 data + the same update: ignored whole, notice stays (no skipping revision 23)
-        writeSet(dir, 22, true);
-        PackIndex index;
-        check("rev22 + update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("inapplicable update ignored", !creatureIsNew(index));
-        check("installed revision stays 22", index.dataRevision == 22);
+        check("installed revision stays 23", index.dataRevision == 23);
         check("reconvert notice stays", index.needsReconversion());
     }
     {   // stale update left behind after a newer full conversion: ignored, never regresses
-        writeSet(dir, 25, true);
+        writeSet(dir, 26, true);
         PackIndex index;
-        check("rev25 + stale update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("rev26 + stale update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("stale update ignored", !creatureIsNew(index));
-        check("installed revision stays 25", index.dataRevision == 25);
+        check("installed revision stays 26", index.dataRevision == 26);
     }
     {   // no update file: exactly the old behaviour
-        writeSet(dir, 23, false);
+        writeSet(dir, 24, false);
         PackIndex index;
-        check("rev23 alone opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("rev24 alone opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("pool entry used", !creatureIsNew(index));
         check("reconvert notice without update", index.needsReconversion());
     }
@@ -116,84 +116,84 @@ int main(int argc, char** argv) {
 
     // Overlay trust bounds: equal-revision stale overlay, reserved[0]==0, absurd
     // revisions, and a bound buildId from another conversion never apply; the update
-    // script's unbound overlay (buildId 0, revision 23 base -> 24) still does.
-    check("equal revision does not re-apply", !w3dUpdateApplies(24, info(W3D_PACK_UPDATE, 24, 23)));
-    check("reserved0 zero never applies", !w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 24, 0)));
+    // script's unbound overlay (buildId 0, revision 24 base -> 25) still does.
+    check("equal revision does not re-apply", !w3dUpdateApplies(25, info(W3D_PACK_UPDATE, 25, 24)));
+    check("reserved0 zero never applies", !w3dUpdateApplies(24, info(W3D_PACK_UPDATE, 25, 0)));
     check("huge overlay revision never applies",
-          !w3dUpdateApplies(23, info(W3D_PACK_UPDATE, 0xFFFFFFFFu, 23)));
-    check("huge base revision never applies", !w3dUpdateApplies(0xFFFFFFFFu, info(W3D_PACK_UPDATE, 24, 23)));
+          !w3dUpdateApplies(24, info(W3D_PACK_UPDATE, 0xFFFFFFFFu, 24)));
+    check("huge base revision never applies", !w3dUpdateApplies(0xFFFFFFFFu, info(W3D_PACK_UPDATE, 25, 24)));
     {
-        W3dPackInfo unbound = info(W3D_PACK_UPDATE, 24, 23);
+        W3dPackInfo unbound = info(W3D_PACK_UPDATE, 25, 24);
         unbound.buildId = 0;   // what convertUpdateCreatures writes
         check("unbound overlay build ok", w3dUpdateBuildOk(7, unbound));
-        W3dPackInfo bound = info(W3D_PACK_UPDATE, 24, 23);   // buildId 7
+        W3dPackInfo bound = info(W3D_PACK_UPDATE, 25, 24);   // buildId 7
         check("bound overlay same build ok", w3dUpdateBuildOk(7, bound));
         check("bound overlay other build refused", !w3dUpdateBuildOk(8, bound));
     }
-    {   // full reconvert to 24 left the rev24 overlay behind: base entries win
-        writeSet(dir, 24, true);
+    {   // full reconvert to 25 left the rev25 overlay behind: base entries win
+        writeSet(dir, 25, true);
         PackIndex index;
-        check("rev24 + stale rev24 overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("rev25 + stale rev25 overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("stale equal-revision overlay ignored", !creatureIsNew(index));
-        check("installed revision stays 24", index.dataRevision == 24);
+        check("installed revision stays 25", index.dataRevision == 25);
     }
     {   // overlay bound to another conversion: ignored and named in warnings
-        writeSet(dir, 23, false);
-        W3dPackInfo alien = info(W3D_PACK_UPDATE, 24, 23);
+        writeSet(dir, 24, false);
+        W3dPackInfo alien = info(W3D_PACK_UPDATE, 25, 24);
         alien.buildId = 99;
         writePack(dir + "/commonu.w3dp", alien, {{W3D_ENTRY_CREATURE, 42, "new!"}});
         PackIndex index;
         check("alien-build overlay opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("alien-build overlay ignored", !creatureIsNew(index) && index.dataRevision == 23);
+        check("alien-build overlay ignored", !creatureIsNew(index) && index.dataRevision == 24);
         check("alien-build overlay named", index.warnings.find("commonu.w3dp") != std::string::npos);
         std::remove((dir + "/commonu.w3dp").c_str());
     }
-    {   // the script's overlay exactly: buildId 0 over a revision 23 base
-        writeSet(dir, 23, false);
-        W3dPackInfo script = info(W3D_PACK_UPDATE, 24, 23);
+    {   // the script's overlay exactly: buildId 0 over a revision 24 base
+        writeSet(dir, 24, false);
+        W3dPackInfo script = info(W3D_PACK_UPDATE, 25, 24);
         script.buildId = 0;
         writePack(dir + "/commonu.w3dp", script, {{W3D_ENTRY_CREATURE, 42, "new!"}});
         PackIndex index;
         check("script overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("script overlay applies", creatureIsNew(index) && index.dataRevision == 24);
+        check("script overlay applies", creatureIsNew(index) && index.dataRevision == 25);
         std::remove((dir + "/commonu.w3dp").c_str());
     }
 
     {   // The map's own overlay (map0u.w3dp) follows the same rules as commonu, and
         // when both apply the map overlay's entry wins the tie (it is read first).
-        writeSet(dir, 23, false);
-        W3dPackInfo mapUpd = info(W3D_PACK_UPDATE, 24, 23);
+        writeSet(dir, 24, false);
+        W3dPackInfo mapUpd = info(W3D_PACK_UPDATE, 25, 24);
         mapUpd.buildId = 0;
         writePack(dir + "/map0u.w3dp", mapUpd, {{W3D_ENTRY_CREATURE, 42, "map!"}});
         PackIndex index;
         check("map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         const W3dEntry* e = index.find(W3D_ENTRY_CREATURE, 42);
         check("map overlay entry wins", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
-        check("map overlay credits revision 24", index.dataRevision == 24 && !index.needsReconversion());
-        W3dPackInfo commonUpd = info(W3D_PACK_UPDATE, 24, 23);
+        check("map overlay credits revision 25", index.dataRevision == 25 && !index.needsReconversion());
+        W3dPackInfo commonUpd = info(W3D_PACK_UPDATE, 25, 24);
         commonUpd.buildId = 0;
         writePack(dir + "/commonu.w3dp", commonUpd, {{W3D_ENTRY_CREATURE, 42, "new!"}});
         check("both overlays open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         e = index.find(W3D_ENTRY_CREATURE, 42);
         check("map overlay wins over common overlay", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
         std::remove((dir + "/commonu.w3dp").c_str());
-        // Stale map overlay after a full reconvert to 24: ignored, never regresses.
-        writeSet(dir, 24, false);
-        check("rev24 + stale map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("stale map overlay ignored", !creatureIsNew(index) && index.dataRevision == 24);
+        // Stale map overlay after a full reconvert to 25: ignored, never regresses.
+        writeSet(dir, 25, false);
+        check("rev25 + stale map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("stale map overlay ignored", !creatureIsNew(index) && index.dataRevision == 25);
         e = index.find(W3D_ENTRY_CREATURE, 42);
         check("stale map overlay entry not used",
               e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") == nullptr);
         // Corrupt map overlay: ignored and named, base data still opens.
-        writeSet(dir, 23, false);
+        writeSet(dir, 24, false);
         { FILE* f = std::fopen((dir + "/map0u.w3dp").c_str(), "wb"); std::fputs("junk", f); std::fclose(f); }
         check("corrupt map overlay does not brick open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("corrupt map overlay named", index.warnings.find("map0u.w3dp") != std::string::npos);
-        check("corrupt map overlay credits nothing", index.dataRevision == 23 && index.needsReconversion());
+        check("corrupt map overlay credits nothing", index.dataRevision == 24 && index.needsReconversion());
         std::remove((dir + "/map0u.w3dp").c_str());
         // An overlay file that is not an overlay (pool kind in the update slot):
         // ignored and named, never applied.
-        writePack(dir + "/commonu.w3dp", info(W3D_PACK_POOL, 24), {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        writePack(dir + "/commonu.w3dp", info(W3D_PACK_POOL, 25), {{W3D_ENTRY_CREATURE, 42, "new!"}});
         check("non-overlay in update slot opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("non-overlay ignored and named", !creatureIsNew(index) &&
               index.warnings.find("commonu.w3dp") != std::string::npos);

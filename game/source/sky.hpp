@@ -64,16 +64,20 @@ public:
     uint32_t map() const { return map_; }
     // 6.61: the LightSkybox id (SKYB entry of the pool) of the place: the smallest volume the spot lies at least half inside, else the
     // map's global light; 0: that light has no sky model (or nothing is known)
-    uint32_t skyboxAt(float x, float y) const;
+    uint32_t skyboxAt(float x, float y, float z) const;
     size_t volumes() const { return vols_.size(); }
-    // The colours at world (x, y) (server yards) at 'hour' (0..24, the server's clock). false: nothing known for the spot.
+    // The colours at world (x, y, z) (server yards) at 'hour' (0..24, the server's clock). false: nothing known for the spot.
     // storm 0..1: towards the volumes' storm parameters (rain, snow, sand), where they have them
-    bool colors(float x, float y, float hour, Colors* out, float storm = 0.0f) const;
+    bool colors(float x, float y, float z, float hour, Colors* out, float storm = 0.0f) const;
     // WoWVita: the map's global light at noon (the reference the day's light is measured against); false: none
     bool noonReference(Rgb* ambient, Rgb* diffuse) const;
 
 private:
-    struct Vol { float x, y, inner, outer; uint32_t params, storm = 0; };
+    struct Vol {
+        float x, y, inner, outer; uint32_t params, storm = 0; float z = 0; bool ball = false;   // ball: the file has its height
+        // how much of it there is at a point: all within the inner radius, evenly less to none at the outer one (as the original)
+        float share(float px, float py, float pz) const;
+    };
     struct Set { uint32_t params; Curve c[7]; FCurve f[2]; uint32_t skybox = 0; };   // top, middle, band 1, band 2, fog, ambient, diffuse; fog end, fog multiplier
     const Set* find(uint32_t params) const;
     std::string path_;
@@ -91,6 +95,8 @@ float clockHour(float baseMinutes, double elapsedSec, float minutesPerSec);
 struct Body { float dir[3]; float strength; };
 Body sun(float hour);
 Body moon(float hour);
+// How brightly the windows that glow at night (F_SIDN materials) do at this hour, 0..1: from dusk to dawn, an hour's change at each end.
+float nightGlow(float hour);
 
 // 6.62: the colour of the spirit world: 'amount' 0 (alive) .. 1 (a ghost): towards grey, a little darker and blue.
 Rgb ghostGrade(const Rgb& c, float amount);

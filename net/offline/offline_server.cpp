@@ -849,7 +849,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     if (petEntryIn && data_ && data_->creature(petEntryIn) && p.cls == 3) {   // the hunter's pet
         CharacterProfile& rp = save_.roster[slot];
         rp.petEntry = petEntryIn; rp.petLevel = std::max<uint32_t>(1, std::min<uint32_t>(petLvlIn, p.level));
-        rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->creature(petEntryIn)->name : petNameIn;
+        rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->petDefaultName(petEntryIn) : petNameIn;   // pack8: family name
         rp.petHappiness = petHappIn; rp.petLoyalty = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(petLoyIn, 6));
         rp.petLoyaltyPts = (int32_t)petLoyaltyStartPoints(rp.petLoyalty);
         rp.petHpPct = (uint8_t)std::max<uint32_t>(1, petHpIn); rp.petDead = false;

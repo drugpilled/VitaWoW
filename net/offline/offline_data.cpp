@@ -2883,10 +2883,17 @@ bool WorldData::loadSafeLocs(const char* path) {
         if (line[0] == 'F') {   // batch E: F family petFoodMask [minScale minScaleLevel maxScale maxScaleLevel] (CreatureFamily.dbc;
             unsigned fam = 0, mask = 0;   // the scale columns are optional: an older safelocs.txt has only the diet)
             PetFamilyScale fs;
-            const int got = sscanf(line + 1, "%u %u %f %u %f %u", &fam, &mask, &fs.minScale, &fs.minScaleLevel, &fs.maxScale, &fs.maxScaleLevel);
+            int used = 0;
+            const int got = sscanf(line + 1, "%u %u %f %u %f %u%n", &fam, &mask, &fs.minScale, &fs.minScaleLevel, &fs.maxScale, &fs.maxScaleLevel, &used);
             if (got >= 2 && fam) {
                 petFoodMask[fam] = mask;
                 if (got == 6 && fs.minScale > 0.0f) petFamilyScale[fam] = fs;
+                if (got == 6 && used > 0) {   // pack8: the family name trails after a tab (may hold spaces)
+                    std::string famName = line + 1 + used;
+                    const size_t b0 = famName.find_first_not_of(" \t\r\n");
+                    const size_t e0 = famName.find_last_not_of(" \t\r\n");
+                    if (b0 != std::string::npos) petFamilyName[fam] = famName.substr(b0, e0 - b0 + 1);
+                }
             }
         }
         if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)

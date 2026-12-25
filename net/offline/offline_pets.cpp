@@ -401,8 +401,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petHpPct = 100;
     pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
     pr.petRenamed = false; pr.petResetCost = 0; pr.petResetTime = 0;
-    const CreatureTemplate* t = data_->creature(beast.entry);
-    pr.petName = t ? t->name : std::string("Pet");
+    pr.petName = data_ ? data_->petDefaultName(beast.entry) : std::string("Pet");   // pack8: the family name
     if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
     // P1: the wild spawn comes back on its own respawn timer (spawntimesecs), not a flat five minutes
@@ -433,7 +432,10 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     p->petLoyalty = pr.petLoyalty ? pr.petLoyalty : 6;
     p->petLoyaltyPts = pr.petLoyalty ? pr.petLoyaltyPts : (int32_t)17500;
     { const CreatureTemplate* t = data_->creature(pr.petEntry);
-      p->petRenamed = pr.petRenamed || (t && !pr.petName.empty() && pr.petName != t->name); }   // save 41 flag, old saves inferred
+      // save 41 flag, old saves inferred: neither the family name (pack8) nor the template
+      // name (what an older build called a fresh tame) counts as a rename
+      p->petRenamed = pr.petRenamed || (t && !pr.petName.empty() && pr.petName != t->name &&
+                                        (!data_ || pr.petName != data_->petDefaultName(pr.petEntry))); }
     p->hp = 0;
     petStatsForLevel(*p, lvl);
     p->hp = std::max<int32_t>(1, (int32_t)p->maxHp * std::max<int>(1, pr.petHpPct) / 100);
@@ -901,7 +903,7 @@ void World::companionPets(Entity& b, uint32_t nowMs) {
             if (ok.empty()) return;
             pr.petEntry = ok[(size_t)rng_.below((uint32_t)ok.size())];
             pr.petLevel = b.level; pr.petHpPct = 100; pr.petDead = false;
-            if (const CreatureTemplate* t = data_->creature(pr.petEntry)) pr.petName = t->name;
+            if (data_ && data_->creature(pr.petEntry)) pr.petName = data_->petDefaultName(pr.petEntry);   // pack8: family name
         }
         if (pr.petDead) { pr.petDead = false; pr.petHpPct = 100; }   // (out of combat: Revive Pet)
         if (!b.inCombat()) callHunterPet(b, nowMs);
@@ -1267,6 +1269,18 @@ bool World::petUnlearn(uint32_t nowMs) {
 }
 
 // ---- the stable: two slots to buy, a pet put away / taken out (the current one: the profile's pet)
+// pack8 (P1): Pet::InitializeDefaultName - a hunter's (or summon) pet of a player owner is
+// named for its CreatureFamily ("Cat"), falling back to the template name with no family row
+// (an older conversion's safelocs.txt has no name column, so those pets keep the template name
+// until a texts update - no reconvert is forced for this).
+std::string WorldData::petDefaultName(uint32_t entry) const {
+    if (const CreatureExtra* x = extraOf(entry); x && x->family)
+        if (auto it = petFamilyName.find(x->family); it != petFamilyName.end() && !it->second.empty())
+            return it->second;
+    if (const CreatureTemplate* t = creature(entry)) return t->name;
+    return "Pet";
+}
+
 uint32_t World::stableSlotPrice(uint8_t slot) const {
     if (data_) if (auto it = data_->stablePrices.find(slot); it != data_->stablePrices.end()) return it->second;
     return slot == 1 ? 500u : 5000u;   // (without the converter's StableSlotPrices.dbc)

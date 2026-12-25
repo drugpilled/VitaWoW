@@ -548,13 +548,21 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
     // (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3, MaxScaleLevel 4,
     // SkillLine 5-6, PetFoodMask 7; the scale columns trail so an older build reading only the diet
     // still parses the line, and a newer build reading an older safelocs.txt just has no family scale),
+    // pack8: the family's Name[8] at 8 trails after a tab (Pet::InitializeDefaultName: a newly
+    // tamed pet is called by its family - "Cat", "Wolf" - not by its template; an older build's
+    // sscanf stops before it, a newer build reading an older file keeps the template name),
     // and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
     DbcTable cf;
     if (cf.load(data, "CreatureFamily.dbc") && cf.fields >= 8)
         for (uint32_t r = 0; r < cf.records; ++r) {
-            std::snprintf(b, sizeof b, "F\t%u\t%u\t%g\t%u\t%g\t%u\n", cf.u32(r, 0), cf.u32(r, 7),
+            std::snprintf(b, sizeof b, "F\t%u\t%u\t%g\t%u\t%g\t%u", cf.u32(r, 0), cf.u32(r, 7),
                           (double)cf.f32(r, 1), cf.u32(r, 2), (double)cf.f32(r, 3), cf.u32(r, 4));
             out += b;
+            if (cf.fields >= 9) {
+                const std::string famName = clean(cf.loc(r, 8));
+                if (!famName.empty()) { out += '\t'; out += famName; }
+            }
+            out += '\n';
         }
     DbcTable sp;
     if (sp.load(data, "StableSlotPrices.dbc") && sp.fields >= 2)

@@ -781,6 +781,8 @@ struct WorldData {
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
     std::unordered_map<uint32_t, PetFamilyScale> petFamilyScale;            // CreatureFamily.dbc scale by level (safelocs.txt "F", optional columns)
+    std::unordered_map<uint32_t, std::string> petFamilyName;                // pack8: CreatureFamily.dbc Name (safelocs.txt "F", trailing tab field)
+    std::string petDefaultName(uint32_t entry) const;                       // pack8: Pet::InitializeDefaultName (family name, else template name)
     std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };

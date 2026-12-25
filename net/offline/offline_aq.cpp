@@ -401,17 +401,37 @@ void World::tickAQ(uint32_t nowMs) {
         v.boss = vs->guid;
         if (!vs->victim && v.phase != 2) { v.phase = 0; v.hits = 0; }
         if (vs->victim && v.phase == 0) {
-            if (aqDue(v.t[0], 7000, 12000, nowMs)) aiTryCast(*vs, vs, SPELL_POISON_SHOCK, 0, 100, nowMs);
-            if (aqDue(v.t[1], 10000, 15000, nowMs)) aiTryCast(*vs, vs, SPELL_POISONBOLT_VOLLEY, 0, 100, nowMs);
-            if (aqDue(v.t[2], 30000, 40000, nowMs))   // a toxin cloud where someone stands
-                if (Entity* t = raidVictim())
-                    if (Entity* tr = summonCreature(NPC_VISCIDUS_TRIGGER, t->x, t->y, t->z, 0, 180000, nowMs)) {
+            // boss_viscidus: Poison Shock / Poison Bolt Volley rearm only on CAST_OK
+            if (!v.t[0]) v.t[0] = nowMs + 7000 + rng_.below(5001);
+            else if (nowMs >= v.t[0] && aiTryCast(*vs, vs, SPELL_POISON_SHOCK, 0, 100, nowMs) == 0) v.t[0] = nowMs + 7000 + rng_.below(5001);
+            if (!v.t[1]) v.t[1] = nowMs + 10000 + rng_.below(5001);
+            else if (nowMs >= v.t[1] && aiTryCast(*vs, vs, SPELL_POISONBOLT_VOLLEY, 0, 100, nowMs) == 0) v.t[1] = nowMs + 10000 + rng_.below(5001);
+            if (!v.t[2]) v.t[2] = nowMs + 30000 + rng_.below(10001);
+            else if (nowMs >= v.t[2]) {   // a toxin cloud where someone stands: random threat-list target in line of sight
+                std::vector<Entity*> cand;
+                for (int i = 0; i < vs->threatCount; ++i)
+                    if (Entity* m = entity(vs->threat[i].who); m && m->alive() && lineOfSight(*vs, *m)) cand.push_back(m);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    v.t[2] = nowMs + 30000 + rng_.below(10001);
+                    if (Entity* tr = summonCreature(NPC_VISCIDUS_TRIGGER, t->x, t->y, t->z, t->o, 180000, nowMs)) {
                         aiTryCast(*vs, tr, SPELL_TOXIN_BOLT, 0x2u | 0x4u, 100, nowMs);
-                        tr->faction = 14;
                         brain(*tr, nowMs).combatMovement = false;
-                        aiTryCast(*tr, tr, SPELL_TOXIN_CLOUD, 0x2u, 100, nowMs);
-                        aiTryCast(*tr, tr, SPELL_TOXIN, 0x2u, 100, nowMs);
+                        // mob_viscidus_trigger: the cloud itself waits 3 s (m_uiToxinDelayTimer), then the
+                        // trigger turns hostile and casts Toxin Cloud + Toxin once
+                        v.toxinDue.push_back({tr->guid, nowMs + 3000});
                     }
+                }
+            }
+        }
+        for (size_t i = 0; i < v.toxinDue.size();) {
+            if (nowMs < v.toxinDue[i].at) { ++i; continue; }
+            if (Entity* tr = entity(v.toxinDue[i].guid); tr && tr->alive()) {
+                tr->faction = 14;   // hostile, so the cloud hurts the raid and not the boss
+                aiTryCast(*tr, tr, SPELL_TOXIN_CLOUD, 0x2u, 100, nowMs);
+                aiTryCast(*tr, tr, SPELL_TOXIN, 0x2u, 100, nowMs);
+            }
+            v.toxinDue.erase(v.toxinDue.begin() + (long)i);
         }
         if (v.phase == 1 && !v.shatter && nowMs >= v.frozenEnd) { v.phase = 0; v.hits = 0; }   // the freeze wore off
         if (v.phase == 1 && v.shatter) {   // Viscidus Explode: globs (one per 5 %), he is gone till they are dead or back

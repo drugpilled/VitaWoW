@@ -4844,6 +4844,31 @@ static int parityAuditTestsD1(const WorldData& data) {
             w.inst_.naxx.cgT[anub->guid][0] = h.now + 100;
             safe(1500);
             CHECK(count(16698) == 10, "the timer bursts the corpse into 10 Corpse Scarabs (%d)", count(16698));
+            // D3: Locust Swarm's extra Crypt Guard and timer happen only on a successful cast, and the
+            // Impale timer pauses while the swarm is up (boss_anubrekhan CAST_OK / HasAura checks;
+            // Impale already kept off his current target by naxxNotTank)
+            auto& n = w.inst_.naxx;
+            n.aT[0] = h.now + 60000; n.aT[1] = h.now + 60000;
+            goTo(anub->x + 2, anub->y, anub->z);   // in melee, so he stands still for the cast
+            const int guards0 = count(16573);
+            // busy mid-cast (started by hand, so companion interrupts cannot flake this): the timer
+            // coming due cannot start Locust Swarm, so no guard and no rearm
+            w.castSpell(*anub, 28785, anub->guid, nullptr, h.now, false, 0);
+            n.aT[1] = h.now + 100; safe(500);
+            CHECK(count(16573) == guards0 && n.aT[1] <= h.now,
+                  "a Locust cast that cannot start summons no guard and does not rearm (%d guards)", count(16573));
+            w.cancelSpellCast(*anub, 35, h.now);
+            n.aT[1] = h.now + 100; safe(750);
+            CHECK(count(16573) == guards0 + 1 && n.aT[1] > h.now + 80000,
+                  "Locust Swarm cast brings its Crypt Guard and rearms 90-110 s (%d guards)", count(16573));
+            // the swarm aura up (triggered, for the same reason), Impale's timer pauses
+            w.cancelSpellCast(*anub, 35, h.now);
+            w.castSpell(*anub, 28785, anub->guid, nullptr, h.now, true, 0);
+            safe(750);
+            CHECK(w.engineHasAuraForTest(*anub, 28785), "Locust Swarm aura is up");
+            n.aT[1] = h.now + 60000;
+            n.aT[0] = h.now + 100; safe(1000);
+            CHECK(n.aT[0] + 500 <= h.now, "Impale timer pauses during Locust Swarm (not rearmed)");
         }
         // D3: Gothik's Harvest Soul lands 1 s into his ground phase and repeats every 20 s
         // (boss_gothik Reset m_uiHarvestSoulTimer = 1000, rearm 20000; was 15 s / 15 s)

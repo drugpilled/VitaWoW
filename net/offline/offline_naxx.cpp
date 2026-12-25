@@ -182,9 +182,15 @@ void World::tickNaxx(uint32_t nowMs) {
                 n.aT[0] = nowMs + 12000 + rng_.below(6000); n.aT[1] = nowMs + 80000 + rng_.below(40000);
                 n.cgT[a->guid][0] = nowMs + 20000 + rng_.below(60001);   // Corpse Explosion (boss_anubrekhan Reset: urand(20000, 80000); kept in cgT under his own guid, no guard shares it)
             }
-            if (due(n.aT[0], 12000, 18000)) if (Entity* t = naxxNotTank(*a)) aiTryCast(*a, t, 28783, 0, 100, nowMs);
-            if (due(n.aT[1], 90000, 110000)) {
-                aiTryCast(*a, a, 28785, 0, 100, nowMs);
+            // Impale (boss_anubrekhan): the timer pauses while Locust Swarm is up or he is mid-cast, and only
+            // rearms once a target is picked (upstream picks at random from the threat list, tank included;
+            // naxxNotTank already keeps it off his current target, which stays)
+            if (!hasAuraFrom(*a, 28785) && !busyCasting(*a) && n.aT[0] && nowMs >= n.aT[0])
+                if (Entity* t = naxxNotTank(*a)) { n.aT[0] = nowMs + 12000 + rng_.below(6001); aiTryCast(*a, t, 28783, 0, 100, nowMs); }
+            // Locust Swarm: the timer and the extra Crypt Guard only happen on a successful cast (CAST_OK);
+            // a failed cast leaves the timer expired to retry, no free guard
+            if (n.aT[1] && nowMs >= n.aT[1] && aiTryCast(*a, a, 28785, 0, 100, nowMs) == 0) {
+                n.aT[1] = nowMs + 90000 + rng_.below(20001);
                 if (Entity* g = summonCreature(NPC_CRYPT_GUARD, kCryptGuards[2][0], kCryptGuards[2][1], kCryptGuards[2][2], kCryptGuards[2][3], 0, nowMs)) {
                     n.cryptGuards.push_back(g->guid);
                     if (Entity* t = raidVictim()) sendAt(*g, *t);
@@ -213,9 +219,13 @@ void World::tickNaxx(uint32_t nowMs) {
         if (!g || !g->alive() || !g->victim) continue;
         auto& ct = n.cgT[gg];
         Entity* v = entity(g->victim);
-        if (due(ct[0], 12000, 12000)) aiTryCast(*g, g, 28991, 0, 100, nowMs);
-        if (v && due(ct[1], 5000, 5000)) aiTryCast(*g, v, 28969, 0, 100, nowMs);
-        if (v && due(ct[2], 6000, 6000)) aiTryCast(*g, v, 26350, 0, 100, nowMs);
+        // mob_cryptguards: each timer rearms only on CAST_OK, and a landed Web resets the guard's threat
+        if (!ct[0]) ct[0] = nowMs + 12000;
+        else if (nowMs >= ct[0] && aiTryCast(*g, g, 28991, 0, 100, nowMs) == 0) { ct[0] = nowMs + 12000; aqResetThreat(*g); }
+        if (!ct[1]) ct[1] = nowMs + 5000;
+        else if (v && nowMs >= ct[1] && aiTryCast(*g, v, 28969, 0, 100, nowMs) == 0) ct[1] = nowMs + 5000;
+        if (!ct[2]) ct[2] = nowMs + 6000;
+        else if (v && nowMs >= ct[2] && aiTryCast(*g, v, 26350, 0, 100, nowMs) == 0) ct[2] = nowMs + 6000;
         if (!ct[3] && pctOf(*g) <= 50.0f) { aiTryCast(*g, g, 28747, 0x2u, 100, nowMs); ct[3] = 1; }
     }
 

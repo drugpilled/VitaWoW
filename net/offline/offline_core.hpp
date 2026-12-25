@@ -2188,6 +2188,7 @@ public:
     bool needsAmmo(const Entity& a) const;
     const ItemTemplate* loadedAmmo(const Entity& a) const;
     float companionAmmoDps(const Entity& a) const;   // parity audit I2: a companion's ammo damage a second (selected, else best carried; never consumed)
+    float ammoDpsFor(const Entity& a) const;   // parity audit I2 (remainders 15): the ammo DPS in the ranged damage fields (Player::_ApplyAmmoBonuses)
     float takeAmmo(Entity& a);   // one round used: its damage a second (0 = none)
     float shotAmmoDps_ = 0;   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
     bool isAutoRepeat(const SpellInfo& s) const;

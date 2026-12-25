@@ -4055,7 +4055,7 @@ static int parityAuditTestsT6(const WorldData& data) {
         g_realm.raidLockouts = true;
         CHECK(h.session.raidBossLocked(409, 424242), "lockouts turned on: the earlier kill now binds");
         g_realm.raidLockouts = false;
-        h.session.onClientPacket(0x31D, {}, h.now);   // CMSG_RESET_INSTANCES
+        h.session.onClientPacket(0x31D, {}, h.now); h.run(300);   // CMSG_RESET_INSTANCES (queued packet)
         CHECK(!h.session.raidBossLocked(409, 424242) && h.session.locks().empty(),
               "manual raid reset clears the recorded lock (%zu left)", h.session.locks().size());
         // T6 second pass: five distinct instances an hour; the same instance again is free.

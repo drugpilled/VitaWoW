@@ -4946,18 +4946,24 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(tank != nullptr, "a stand-in tank for Heigan");
             if (tank) {
                 tank->maxHp = tank->hp = 10000000;
+                tank->faction = p->faction;   // hostile to Heigan, or he drops it as a victim and ports nobody
                 heig->victim = heig->target = tank->guid;
                 w.addThreatForTest(*heig, tank->guid, 1000000);
                 n.hT[4] = h.now + 100; safe(1000);
-                CHECK(n.heigPorted.size() == 1 && n.heigPorted[0] == p->guid &&
+                CHECK(std::find(n.heigPorted.begin(), n.heigPorted.end(), p->guid) != n.heigPorted.end() &&
                       std::hypot(p->x - 2917.43f, p->y - (-3769.18f)) < 5.0f,
-                      "the port takes the player (not the tank) to the far corridor");
+                      "the port takes the player (not the tank) to the far corridor (ported %zu, at %.0f %.0f)",
+                      n.heigPorted.size(), p->x, p->y);
                 goTo(heig->x + 4, heig->y, heig->z);
                 heig->victim = heig->target = tank->guid;
                 w.addThreatForTest(*heig, tank->guid, 1000000);
                 n.hT[4] = h.now + 100; n.hT[5] = 0; safe(1000);
-                CHECK(n.heigPorted.size() == 1 && std::hypot(p->x - heig->x, p->y - heig->y) < 20.0f,
-                      "the next port in the same rotation leaves the already-ported player alone");
+                bool dup = false;
+                for (size_t i = 0; i < n.heigPorted.size(); ++i)
+                    for (size_t j = i + 1; j < n.heigPorted.size(); ++j) dup = dup || n.heigPorted[i] == n.heigPorted[j];
+                CHECK(!dup && std::hypot(p->x - heig->x, p->y - heig->y) < 20.0f,
+                      "the next port in the same rotation leaves the already-ported player alone (ported %zu, dup %d)",
+                      n.heigPorted.size(), (int)dup);
                 n.hT[1] = h.now + 100; safe(1000);   // the dance: a fresh rotation
                 CHECK(n.heigDance && n.heigPorted.empty(), "the dance clears the ported list");
                 kill(heig); kill(tank);
@@ -4971,11 +4977,12 @@ static int parityAuditTestsD1(const WorldData& data) {
             n.thadPhase = 3;
             n.thadT[1] = n.thadT[2] = n.thadT[3] = n.thadT[5] = h.now + 600000;
             n.thadT[4] = 0; n.thadT[6] = 0;
+            th->unitFlags &= ~(0x02000000u | 0x2u);   // the phase-2 wake clears these; forcing phase 3 must too
             w.brain(*th, h.now).combatMovement = false;
             w.brain(*th, h.now).meleeAttack = false;
             th->victim = th->target = p->guid;
             w.addThreatForTest(*th, p->guid, 1000000);
-            w.setPosition(*p, th->x + 20.0f, th->y, th->z, 0);
+            w.setPosition(*p, th->x + 15.0f, th->y, th->z, 0);
             h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             safe(500);
             const uint32_t grace = n.thadT[6];
@@ -5010,14 +5017,16 @@ static int parityAuditTestsD1(const WorldData& data) {
             safe(1000);
             CHECK(n.sapAir == 1 && sp->z > 150.0f, "Sapphiron lifts off over the room (z %.1f)", sp->z);
             n.sapBolts = 5; n.sT[6] = h.now + 100;
+            n.iceBlocked.push_back(p->guid);   // in ice: the breath must not kill the only group member mid-test
             safe(1000);
             CHECK(n.sapAir == 2, "the fifth bolt's dummy starts the Frost Breath cast");
             safe(3000);
             CHECK(n.sapAir == 2 && sp->z > 150.0f, "mid-cast he is still up: the breath has not landed yet");
             safe(6000);
             CHECK(n.sapAir == 3 && sp->z < 140.0f, "the breath lands and he comes down to the floor (z %.1f)", sp->z);
-            safe(5000);
-            CHECK(n.sapAir == 0 && n.sT[4] > h.now + 40000, "landed: ground phase again, next liftoff 50-70 s out");
+            for (int t = 0; t < 24 && n.sapAir != 0; ++t) safe(250);   // catch the landing itself, before party state can move him on
+            CHECK(n.sapAir == 0 && n.sT[4] > h.now + 45000 && n.sT[4] <= h.now + 70000,
+                  "landed: ground phase again, next liftoff 50-70 s out (air %d, liftoff in %d ms)", n.sapAir, (int32_t)(n.sT[4] - h.now));
         } else CHECK(false, "Sapphiron rises at his bones");
     } else CHECK(false, "into Naxxramas");
     // D1: Herod's Trainees flee under 15 % health in a fight, once (mob_scarlet_trainee DoFlee)

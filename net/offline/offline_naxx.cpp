@@ -848,7 +848,9 @@ void World::tickNaxx2(uint32_t nowMs) {
             n.sT[0] = nowMs + 3000; n.sT[1] = nowMs + 1000; n.sT[2] = nowMs + 12000; n.sT[3] = nowMs + 5000; n.sT[4] = nowMs + 50000 + rng_.below(20000);
         }
         if (n.sT[5] && nowMs >= n.sT[5]) { aiTryCast(*sp, sp, 26662, 0x2u, 100, nowMs); n.sT[5] = nowMs + 300000; }   // boss_sapphiron: berserk recasts every 5 min
-    } else n.sapOn = false;
+    } else if (Entity* sp = aqBossNear(NPC_SAPPHIRON, 200.0f);
+               !sp || group.empty() || !(sp->victim || sp->threatCount || brain(*sp, nowMs).inCombat))
+        n.sapOn = false;   // a real reset (gone, wipe, evaded): a victim flicker mid-fight must not restart his timers
 
     // ---- Kel'Thuzad: 5 min 20 s of his minions from the alcoves, then he fights; at 40 % the Guardians of Icecrown
     if (Entity* kt = aqBossNear(NPC_KELTHUZAD, 200.0f); kt && kt->alive()) {

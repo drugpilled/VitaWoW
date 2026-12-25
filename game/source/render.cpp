@@ -2366,7 +2366,7 @@ static void charLightFrameBegin() {
 }
 static LightSet unitLight(uint64_t key, const float pos[3]) {
     LightSet l = outdoorLight();
-    if (!g_charLightOn || !worldLit()) return l;   // (portraits, the login scenes, the spirit world)
+    if (!g_charLightOn || !g_worldPass || g_ghostPass) return l;   // (portraits, the login scenes, the spirit world)
     const u64 t0 = svcGetSystemTick();
     ++g_clUnits;
     UnitLight& u = g_clState[key];

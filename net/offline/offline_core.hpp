@@ -2795,6 +2795,7 @@ public:
     bool factionFriendly(uint32_t a, uint32_t b) const;
     bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
     bool isFriendOf(const Entity& caster, const Entity& o) const;
+    bool isFriendlyTo(const Entity& caster, const Entity& o) const;   // Unit::IsFriendlyTo (GetReactionTo >= REP_FRIENDLY)
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
@@ -2931,6 +2932,7 @@ private:
     // and script casts stay controlled.
     int drAuraTriggerDepth_ = 0;
     bool curDrTriggeredByAura_ = false;
+    bool curReflected_ = false;   // parity audit F9: this share reflected onto the caster (isReflected: no friendly exemption)
     // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
     // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
     int castDepth_ = 0;

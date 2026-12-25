@@ -98,6 +98,29 @@ bool World::isFriendOf(const Entity& caster0, const Entity& o) const {
     return !canAttack(caster, o) && factionFriendly(caster.faction, o.faction);
 }
 
+// Unit::IsFriendlyTo: GetReactionTo >= REP_FRIENDLY (vMaNGOS WorldObject::GetReactionTo). Self and
+// the charmer/owner's side are friendly, a duel opponent is hostile, the group is friendly; a
+// reputation faction is friendly to a player caster unless at war, while a creature caster reads
+// the player's standing (friendly only at Friendly or better, at-war capped at neutral); otherwise
+// the faction templates decide, either direction (GetFactionReactionTo). Neutral is not friendly:
+// a neutral creature's stun diminishes, and so does one on a neutral target.
+bool World::isFriendlyTo(const Entity& caster, const Entity& o) const {
+    if (caster.guid == o.guid) return true;
+    const Entity& a = sideOf(caster);
+    const Entity& b = sideOf(o);
+    if (&a == &b || a.guid == b.guid) return true;
+    if (duelActive_ && duelPair(caster, o)) return false;
+    const bool partyA = a.self || a.bot, partyB = b.self || b.bot;
+    if (partyA && partyB) return turned(a) == turned(b);   // the group (a mind-controlled companion is not)
+    if (partyA && b.objType == 3) {
+        if (repReaction(b) >= 0) return !repAtWar(b);      // a reputation faction, not at war: friendly
+    } else if (partyB && a.objType == 3) {
+        const int r = repReaction(a);
+        if (r >= 0) return r >= 4;                         // REP_FRIENDLY
+    }
+    return factionFriendly(a.faction, b.faction) || factionFriendly(b.faction, a.faction);
+}
+
 bool World::hasAuraFrom(const Entity& e, uint32_t spell) const {
     const UnitSpellState* st = spellStateIf(e);
     if (!st) return false;

@@ -1037,7 +1037,11 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
     for (const auto& [i, k] : dummyProcs) {
         if (!actor.alive() || !other || i >= st.auraCount) break;
         const EAura a = st.auras[i];
+        // parity audit F9: HandleDummyAuraProc passes triggeredByAura to its CastSpell/CastCustomSpell,
+        // so a dummy proc's stun/root diminishes in the trigger group like any other proc aura's
+        ++drAuraTriggerDepth_;
         if (const SpellInfo* s = data_->spellInfo(a.spell)) scriptDummyProc(actor, *other, a, k, *s, nowMs);
+        --drAuraTriggerDepth_;
     }
     for (const Fire& f : fire) {
         if (!actor.alive()) break;

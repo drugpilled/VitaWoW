@@ -444,7 +444,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     // flips state (it used to roll "loot" from its quest id); a picked door/button opens/toggles.
     if (go->goType == 10) {   // goober
         if (!questGate(t->data[1]) || go->goLootState == 1) return;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (player_) triggerLinkedTrap(*go, *player_, nowMs);
         go->goState = go->goHomeState ? 0 : 1;
         go->goLootState = 1;
@@ -456,7 +456,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     } else if (go->goType == 0 || go->goType == 1) {   // door / button
         const uint32_t autoCloseMs = (t->data[2] / 0x10000u) * 1000u;
         if (autoCloseMs && go->goLootState == 1) return;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (go->goType == 1 && player_) triggerLinkedTrap(*go, *player_, nowMs);
         if (autoCloseMs) {
             go->goState = go->goHomeState ? 0 : 1;
@@ -467,7 +467,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
     } else if (go->goType == 3) {   // chest
         if (!questGate(t->data[8]) || go->goLootState == 2) return;
         const bool firstOpen = go->goLootState == 0;
-        questUseObject(go->entry);
+        questUseObject(*go);
         if (firstOpen && player_) triggerLinkedTrap(*go, *player_, nowMs);
         if (!go->goRolled) rollGoLoot(*go);
         else topUpGoQuestLoot(*go);
@@ -477,7 +477,7 @@ void World::openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* go
         go->goCooldownMs = 0;
         emit(SimEvent::Message, caster.guid, go->guid, s.id, 0, 0, 0xFA);   // 0xFA: open its loot window
     } else if (go->goType != 5) {
-        questUseObject(go->entry);
+        questUseObject(*go);
     }
     // one skill-up per node until it respawns (vMaNGOS AddToSkillupList)
     const uint16_t skill = skillOfLockType(lockType);

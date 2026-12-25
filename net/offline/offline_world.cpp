@@ -1851,11 +1851,12 @@ int World::bagEquip(int index, int wornSlot) {
             if (!home) return 5;
         }
     }
-    if (t->cls == 11) {   // vMaNGOS: one quiver and one ammo pouch (EQUIP_ERR_CAN_EQUIP_ONLY1_QUIVER 33 / _AMMOPOUCH 42)
+    if (t->cls == 11) {   // vMaNGOS CanEquipItem: one quiver/ammo pouch in total (33 / 42 by the worn one's kind);
+                          // swapping it for another in the same slot is allowed (!swap || slot != eslot)
         for (int j = 0; j < 4; ++j) {
             if (j == wornSlot || !p.wornBag[j]) continue;
             const ItemTemplate* o = data_->item(p.wornBag[j]);
-            if (o && o->cls == 11 && o->subclass == t->subclass) return t->subclass == 3 ? 42 : 33;
+            if (o && o->cls == 11) return o->subclass == 3 ? 42 : 33;
         }
     }
     p.wornBag[wornSlot] = entry;

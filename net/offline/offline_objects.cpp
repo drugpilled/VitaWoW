@@ -155,6 +155,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
         e.goType = (uint8_t)t->type;
         e.goState = sp.state & 0x7F;
         e.goFlags = t->flags;
+        if (t->type == 11) e.goFlags |= 0x08u | 0x20u;   // GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN (GameObject::Create)
         e.hidden = !t->displayId || (t->type == 6 && (t->data[8] || t->data[9]));   // (server-only/stealthed trap, no model: never seen)
         if (fortuneChestHidden(t->entry)) e.hidden = true;   // (shown with its quest: OfflineSession::refreshObjectFlags)
         if (t->type == 6) {   // a database trap: its level, armed after its start delay (GameObject::Update GO_NOT_READY)

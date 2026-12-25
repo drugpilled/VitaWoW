@@ -37,7 +37,8 @@ static int parityGapTests(const WorldData& data) {
                 CHECK(!(c->npcFlags & 2u), "with the quest taken a /chicken does nothing");
                 w.receiveEmote(*p, 21, cg, h.now);
                 CHECK(!(c->npcFlags & 2u), "a /cheer before the quest is complete does nothing");
-                w.forceQuestCompleteForTest(3861);
+                w.forceQuestCompleteForTest(3861);   // (the Special Chicken Feed objective met, as a player who bought it)
+                CHECK(w.questComplete(3861), "the quest reads complete with its feed objective met");
                 w.receiveEmote(*p, 21, cg, h.now);
                 CHECK((c->npcFlags & 2u) && c->faction == 35, "a /cheer with the quest complete opens it at once");
             }

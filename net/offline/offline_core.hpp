@@ -2348,7 +2348,13 @@ public:
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
-    void forceQuestCompleteForTest(uint32_t id) { for (QuestLogEntry& e : questLog_) if (e.id == id) { e.complete = true; e.explored = true; } }
+    void forceQuestCompleteForTest(uint32_t id) {   // (tests: every objective met - questComplete() recomputes live since parity audit Q2, so the cached flag alone no longer forces it; money/reputation objectives still read live)
+        for (QuestLogEntry& e : questLog_) if (e.id == id) {
+            e.complete = true; e.explored = true; e.failed = false;
+            if (const QuestDef* q = data_ ? data_->quest(id) : nullptr)
+                for (int k = 0; k < 4; ++k) { e.kills[k] = q->killCount[k]; e.items[k] = q->reqItemCount[k]; }
+        }
+    }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
         QuestLogEntry e; e.id = id; questLog_.push_back(e);
         if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) updateQuestComplete(questLog_.back(), *q);

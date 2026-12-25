@@ -4,7 +4,9 @@
 //                PrereqRank[3] 12-14; TalentTab: ID, Name[8] 1-8, flags 9, icon 10, race mask 11, class mask 12,
 //                pet mask 13, order 14, background 15)
 //   taxi.txt     "N id map x y z name" per TaxiNodes.dbc row (ID, map, X, Y, Z, Name[8] 5-12) and
-//                "P from to cost" per TaxiPath.dbc row (ID, from, to, cost)
+//                "P from to cost pathId" per TaxiPath.dbc row (ID, from, to, cost; the id last, so an older
+//                build reading a newer file ignores it and a newer build reading an older file falls back
+//                to matching a leg's path by its ends)
 #include "conv.h"
 #include "../../common/w3d_transport_periods.h"
 
@@ -288,7 +290,7 @@ bool exportTaxi(const DataDir& data, const std::string& path, bool verbose) {
         return false;
     }
     bool havePaths = paths.load(data, "TaxiPath.dbc") && paths.fields >= 4;
-    std::string out = "# wow3ds flight masters: N id map x y z name | P from to cost\n";
+    std::string out = "# wow3ds flight masters: N id map x y z name | P from to cost pathId\n";
     size_t nn = 0, np = 0;
     char b[96];
     for (uint32_t r = 0; r < nodes.records; ++r) {
@@ -301,7 +303,8 @@ bool exportTaxi(const DataDir& data, const std::string& path, bool verbose) {
     if (havePaths)
         for (uint32_t r = 0; r < paths.records; ++r) {
             if (!paths.u32(r, 0)) continue;
-            out += "P\t" + std::to_string(paths.u32(r, 1)) + "\t" + std::to_string(paths.u32(r, 2)) + "\t" + std::to_string(paths.u32(r, 3)) + "\n";
+            out += "P\t" + std::to_string(paths.u32(r, 1)) + "\t" + std::to_string(paths.u32(r, 2)) + "\t" + std::to_string(paths.u32(r, 3)) +
+                   "\t" + std::to_string(paths.u32(r, 0)) + "\n";
             ++np;
         }
     if (!writeText(path, out)) return false;

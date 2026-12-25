@@ -114,14 +114,15 @@ public:
     bool load(const char* path);
     bool loaded() const { return !nodes_.empty(); }
     void addNode(const TaxiNode& n) { nodes_[n.id] = n; }
-    void addPath(uint32_t from, uint32_t to, uint32_t cost) { paths_.push_back({from, to, cost}); }
+    void addPath(uint32_t from, uint32_t to, uint32_t cost, uint32_t id = 0) { paths_.push_back({from, to, cost, id}); }
     const TaxiNode* node(uint32_t id) const;
     const std::unordered_map<uint32_t, TaxiNode>& nodes() const { return nodes_; }
     // The cheapest route from -> to over the nodes 'usable' allows (both ends included); empty when none.
     template <class Usable> std::vector<uint32_t> route(uint32_t from, uint32_t to, const Usable& usable, uint32_t* cost) const;
     uint32_t directCost(uint32_t from, uint32_t to) const;   // 0 when there is no direct path
+    uint32_t directPathId(uint32_t from, uint32_t to) const; // the TaxiPath.dbc id of the direct path; 0 = old taxi.txt / none
 private:
-    struct Path { uint32_t from, to, cost; };
+    struct Path { uint32_t from, to, cost, id = 0; };
     std::unordered_map<uint32_t, TaxiNode> nodes_;
     std::vector<Path> paths_;
 };

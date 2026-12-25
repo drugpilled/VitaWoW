@@ -1161,6 +1161,9 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         if (e.netMoveState == 1) e.netMoveState = 2;
         emit(SimEvent::Death, e.guid, killer.guid, 0, 0);
         petDirty_ = true;
+        // Unit::DealDamage: JustDied and the summoner's SummonedCreatureJustDied run for pets and
+        // totems too - this branch returned before either (N8)
+        if (e.objType == 3 && useSpellEngine() && data_ && data_->hasCreatureAI) aiJustDied(e, &killer, nowMs);
         return;
     }
     if ((e.self || e.bot) && !e.dead && petOf(e)) {   // (bug pass: vMaNGOS UnsummonPetTemporaryIfAny - the pet waits for its owner)

@@ -254,6 +254,12 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     Entity* p = summonCreature(entry, x, y, owner.z, owner.o, durationMs, nowMs);
     if (!p) return nullptr;
     p->petOwner = owner.guid;
+    p->summoner = owner.guid;   // (so SUMMONED_JUST_DIED / _DESPAWN reach a spell summon's caster too)
+    // CreatureEventAI::JustSummoned: a creature that summons by spell (pet, guardian, totem,
+    // critter) hears SUMMONED_UNIT - only the DB-script TEMP_SUMMON path raised it before (N8)
+    auto justSummoned = [&] {
+        if (owner.objType == 3 && !owner.self && !owner.bot) aiEventsOf(owner, brain(owner, nowMs), 17, p, nowMs);
+    };
     p->petKind = kind;
     p->owner = owner.guid;
     p->faction = owner.faction ? owner.faction : (player_ ? player_->faction : p->faction);
@@ -276,9 +282,10 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
             const SpellInfo* si = s && data_ ? data_->spellInfo(s) : nullptr;
             if (si && spellIsPositive(*si)) castSpell(*p, s, p->guid, nullptr, nowMs, true, 0);
         }
+        justSummoned();
         return p;
     }
-    if (kind == 4) { p->petReact = 0; return p; }
+    if (kind == 4) { p->petReact = 0; justSummoned(); return p; }
     if (kind == 1) {
         if (os >= 0) petOf_[(size_t)os] = p->guid;
         // pack6: a warlock's demon gets a generated name (ObjectMgr::GeneratePetName over
@@ -310,6 +317,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     }
     if (useSpellEngine()) spellState(*p);
     petDirty_ = true;
+    justSummoned();
     return p;
 }
 
@@ -483,7 +491,8 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
             if (eff == 41 && launchFirework(caster, entry, t != &caster ? t : nullptr, nowMs)) return true;   // (the Lunar Festival's rockets: offline_events.cpp)
             if (eff == 41 && entry == 10290) {   // (Releasing Corrupt Ooze: a wild Captured Felwood Ooze - offline_ek_quests.cpp)
                 const float a = caster.o;
-                summonCreature(entry, caster.x + std::cos(a) * 2.0f, caster.y + std::sin(a) * 2.0f, caster.z, a, dur ? dur : 60000, nowMs);
+                if (Entity* m = summonCreature(entry, caster.x + std::cos(a) * 2.0f, caster.y + std::sin(a) * 2.0f, caster.z, a, dur ? dur : 60000, nowMs))
+                    if (caster.objType == 3 && !caster.self && !caster.bot) aiEventsOf(caster, brain(caster, nowMs), 17, m, nowMs);
                 return true;
             }
             if (caster.objType == 5 && !caster.owner && entry) {   // an object's summon (a trap: the Serpentbloom's snake, Onyxia's eggs) - wild, after whoever sprang it
@@ -511,6 +520,7 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                         m->faction = caster.faction;
                         m->summoner = caster.guid;
                         if (caster.victim) { if (Entity* v = entity(caster.victim)) sendAt(*m, *v); }
+                        aiEventsOf(caster, brain(caster, nowMs), 17, m, nowMs);   // JustSummoned (SUMMONED_UNIT)
                     }
                 }
                 return true;

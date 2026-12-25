@@ -1090,6 +1090,7 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     setupEngineCharacter(active);   // WoWVita step 2
     corpse_ = Corpse();
     envLastMs_ = 0; falling_ = false; fallPrevFlags_ = 0; fallTransportGuid_ = 0; lavaPulseMs_ = 0; breath_ = Mirror(); fatigue_ = Mirror();
+    feignMirrorSpell_ = 0; feignMirrorEndMs_ = 0;
     if (world_.useSpellEngine() && save_.player.logoutTime > 0) {   // (parity sweep 4: the rest gathered while logged out)
         const int64_t away = (int64_t)std::time(nullptr) - save_.player.logoutTime;
         if (away > 0) world_.restOffline(away);
@@ -5210,8 +5211,8 @@ uint32_t OfflineSession::playerBytes2() const {
     return (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16) | (restState << 24);   // byte 2: the bank bag slots bought
 }
 
-void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale) {   // SMSG_START_MIRROR_TIMER
-    Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(0);
+void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale, uint32_t spell) {   // SMSG_START_MIRROR_TIMER
+    Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(spell);
     send(0x1D9, w.b);
 }
 void OfflineSession::stopMirror(uint32_t type) { Writer w; w.u32(type); send(0x1DB, w.b); }
@@ -5303,6 +5304,21 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         lavaPulseMs_ += (int32_t)dt;
         if (lavaPulseMs_ >= 1000) { lavaPulseMs_ -= 2000; world_.environmentalDamage(3, 605 + world_.rng().below(6), nowMs); }
     } else lavaPulseMs_ = std::max<int32_t>(0, lavaPulseMs_ - (int32_t)dt * 10);   // regenerates 10x out of the hazard
+    // T3: the Feign Death bar (mirror type 2) mirrors the aura: sent when feigning starts (or the
+    // aura is refreshed), stopped when it ends for any reason; running out kills (offline_spells.cpp)
+    uint32_t feignSpell = 0, feignLeft = 0, feignMax = 0;
+    if (!ghost_ && world_.feignMirror(nowMs, &feignSpell, &feignLeft, &feignMax)) {
+        const uint32_t endMs = nowMs + feignLeft;
+        if (feignSpell != feignMirrorSpell_ || endMs != feignMirrorEndMs_) {
+            feignMirrorSpell_ = feignSpell;
+            feignMirrorEndMs_ = endMs;
+            sendMirror(2, feignLeft, feignMax, -1, feignSpell);
+        }
+    } else if (feignMirrorSpell_) {
+        feignMirrorSpell_ = 0;
+        feignMirrorEndMs_ = 0;
+        stopMirror(2);
+    }
 }
 
 // ---- parity pass: the player's pet (vMaNGOS Player::PetSpellInitialize, WorldSession::HandlePetAction ...)
@@ -7658,9 +7674,17 @@ void OfflineSession::update(uint32_t nowMs) {
                 break;
             }
             case 0x7FF0: handleCompanionGear(p.second, nowMs); break;
-            case 0x7FF4:
+            case 0x7FF4: {
+                const bool wasIndoor = world_.indoorState() == 1;
                 if (!p.second.empty()) world_.setIndoorState(p.second[0] != 0);
-                if (!p.second.empty() && !p.second[0]) break;
+                if (!p.second.empty() && !p.second[0]) {
+                    // T4: back outdoors, the outdoor-only passives stripped indoors return
+                    // (CheckAreaExploreAndOutdoor reapplies IsNeedCastSpellAtOutdoor spells);
+                    // only on the transition - the client reports this repeatedly
+                    if (wasIndoor && world_.useSpellEngine())
+                        if (Entity* pl = world_.player()) world_.applyPassives(*pl);
+                    break;
+                }
                 world_.stripOutdoorAuras(nowMs);   // T4: Travel Form/Ghost Wolf/Cheetah end indoors
                 if (Entity* pl = world_.player()) {
                     // The client reports indoor geometry. Only notify on an actual
@@ -7672,6 +7696,7 @@ void OfflineSession::update(uint32_t nowMs) {
                     }
                 }
                 break;
+            }
             case 0x7FF2: handleTransmog(p.second, nowMs); break;   // the wardrobe window  // Social > Allies: active companion gear manager
             case 0x116: { // obsolete offline trade request: decline instead of leaving the client waiting
                 Writer w; w.u32(6); send(0x120, w.b); break;

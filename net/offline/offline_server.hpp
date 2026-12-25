@@ -276,10 +276,11 @@ private:
     void environmentTick(uint32_t nowMs);
     uint32_t playerFlags() const;
     uint32_t playerBytes2() const;
-    void sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale);
+    void sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale, uint32_t spell = 0);
     void stopMirror(uint32_t type);
     struct Mirror { bool active = false; uint32_t ms = 60000, pulseMs = 0; };
     Mirror breath_, fatigue_;
+    uint32_t feignMirrorSpell_ = 0, feignMirrorEndMs_ = 0;   // T3: the feign bar last sent (resent only on change)
     int32_t lavaPulseMs_ = 0;   // T3: ms toward the next lava pulse (first at 1000, then every 2000)
     uint32_t envLastMs_ = 0, envRestCheckMs_ = 0;
     bool falling_ = false;

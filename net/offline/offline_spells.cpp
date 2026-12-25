@@ -957,6 +957,10 @@ void World::applyPassives(Entity& e) {
     auto addPassive = [&](uint32_t id, uint32_t item) {
         const SpellInfo* s = data_->spellInfo(id);
         if (!s) return;
+        // T4: an ONLY_OUTDOORS passive (Feline Swiftness, Bestial Swiftness) is not applied indoors;
+        // leaving the building reapplies it (CheckAreaExploreAndOutdoor / IsNeedCastSpellAtOutdoor).
+        // The indoor report is the player's own geometry, so companions are not gated on it.
+        if (e.self && indoorState_ == 1 && (s->attributes & 0x8000u)) return;
         // two items (or an item and a set bonus / enchant) sharing one equip spell each count:
         // vMaNGOS casts per item and the holders sum; here the duplicate becomes another stack
         for (int i = 0; i < st.auraCount; ++i)
@@ -3153,6 +3157,17 @@ void World::removeEngineAura(Entity& e, int i, bool expired, uint32_t nowMs) {
             (gone.type[k] == 177 && gone.spell == 28410)) && e.charmedBy) charmRemoved(e, nowMs);   // batch C2: the charm ends
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == 66 && (e.self || e.bot) && e.standState == 7) setStandState(e, 0);   // feign death ends
+    // T3: the Feign Death mirror bar running out kills for real (Player::OnMirrorTimerExpirationPulse:
+    // DealDamage(this, GetHealth(), ...)) - only a natural expiry, not standing up / a dispel, and
+    // only if no other feign aura is still holding the bar up
+    if (expired && (e.self || e.bot) && e.alive()) {
+        bool feigned = false, still = false;
+        for (int k = 0; k < 3; ++k) feigned = feigned || ((gone.effMask & (1 << k)) && gone.type[k] == 66);
+        for (int i = 0; i < st.auraCount && !still; ++i)
+            for (int k = 0; k < 3; ++k)
+                still = still || ((st.auras[i].effMask & (1 << k)) && st.auras[i].type[k] == 66 && !st.auras[i].passive);
+        if (feigned && !still) engineDamage(e, e, (int32_t)e.hp + 1000000, gone.spell, 0, nowMs, 0, false);
+    }
     for (int k = 0; k < 3; ++k)
         if ((gone.effMask & (1 << k)) && gone.type[k] == A_MOUNTED) { removeAurasByInterrupt(e, 0x40u, gone.spell); break; }   // Unit::Unmount: DISMOUNT_CANCELS
     // an "on event" cooldown starts when its own aura leaves the caster (Spell::... AddCooldown after the aura fades)

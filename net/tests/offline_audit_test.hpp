@@ -2931,10 +2931,73 @@ static int parityAuditTestsT3(const WorldData& data) {
     CHECK(giver && w.goDynFlags(*giver) == 1, "T5 a questgiver object with a quest sparkles");
     md.questsByGoGiver.erase(990011);
 
-    for (uint32_t e : {990001u, 990002u, 990003u, 990004u, 990006u, 990007u, 990008u, 990009u, 990011u})
+    // T4 second pass: outdoor-only passives (Feline Swiftness 17002) strip indoors, stay off while
+    // indoors even when passives are rebuilt, and return on leaving the building
+    w.setIndoorState(false);
+    CHECK(data.spellInfo(17002) && (data.spellInfo(17002)->attributes & 0x8040u) == 0x8040u,
+          "T4 Feline Swiftness is an outdoor-only passive in the pack");
+    w.learnSpell(17002, false);
+    w.applyPassives(*p);
+    CHECK(w.engineHasAuraForTest(*p, 17002), "T4 the outdoor passive is up outdoors");
+    { Writer wr; wr.u8(1); h.session.injectForTest(0x7FF4, wr.b); h.run(300); }
+    CHECK(!w.engineHasAuraForTest(*p, 17002), "T4 going indoors strips the outdoor passive");
+    w.applyPassives(*p);
+    CHECK(!w.engineHasAuraForTest(*p, 17002), "T4 rebuilding passives indoors does not restore it");
+    { Writer wr; wr.u8(0); h.session.injectForTest(0x7FF4, wr.b); h.run(300); }
+    CHECK(w.engineHasAuraForTest(*p, 17002), "T4 leaving the building reapplies the outdoor passive");
+
+    // T5 second pass: partyOnly spellcaster (Lightwell/portal rules)
+    addGo(990012, 22); md.goTemplates.back().data[0] = 7001;   // Lightwell Renew
+    md.goTemplates.back().data[1] = 5; md.goTemplates.back().data[2] = 1;   // 5 charges, partyOnly
+    Entity* well = summon(990012);
+    CHECK(well && w.useGameObject(*well, h.now) == World::GoNothing && well->goCharges == -1,
+          "T5 a summoned partyOnly spellcaster with no owner refuses, no charge spent");
+    if (well) {
+        well->owner = p->guid;
+        CHECK(w.useGameObject(*well, h.now) == World::GoNothing && well->goCharges == 4,
+              "T5 the owner's party may use it (charge spent, %d left)", well->goCharges);
+        Entity* mob = data.spawns.empty() ? nullptr
+            : w.summonCreature(data.spawns[0].entry, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        if (mob) {
+            well->owner = mob->guid;
+            CHECK(w.useGameObject(*well, h.now) == World::GoNothing && well->goCharges == 4,
+                  "T5 a creature's partyOnly spellcaster refuses the player");
+        }
+        well->owner = 0; well->goSpawn = 999998;   // a spawned world object (the Maraudon portal)
+        CHECK(w.useGameObject(*well, h.now) == World::GoNothing && well->goCharges == 3,
+              "T5 a spawned partyOnly spellcaster stays usable");
+        well->goSpawn = -1;
+    }
+
+    // T3 second pass: the Feign Death mirror bar, and expiry killing for real
+    p->hp = (int32_t)p->maxHp; p->dead = false;
+    auto feign = [&](uint32_t durMs) {
+        addAura(5384, 66, 1);
+        UnitSpellState& st = w.spellState(*p);
+        st.auras[st.auraCount - 1].durationMs = durMs;
+        st.auras[st.auraCount - 1].endMs = h.now + durMs;
+        p->standState = 7;
+    };
+    feign(360000);
+    h.run(300);
+    CHECK(h.gs.mirror[kMirrorFeign].active && h.gs.mirror[kMirrorFeign].spell == 5384 &&
+          h.gs.mirror[kMirrorFeign].maxMs == 360000,
+          "T3 feigning shows the Feign Death bar (spell %u, max %u)",
+          h.gs.mirror[kMirrorFeign].spell, h.gs.mirror[kMirrorFeign].maxMs);
+    w.removeAurasOf(*p, 5384, h.now);   // standing up early: no death, bar stops
+    h.run(300);
+    CHECK(!h.gs.mirror[kMirrorFeign].active && p->alive() && p->hp == (int32_t)p->maxHp,
+          "T3 ending Feign Death early stops the bar and does not kill");
+    feign(600);
+    h.run(1500);
+    CHECK(!p->alive() && !h.gs.mirror[kMirrorFeign].active,
+          "T3 letting the Feign Death bar run out kills for real (hp %d)", p->hp);
+    p->dead = false; p->hp = (int32_t)p->maxHp; p->standState = 0;
+
+    for (uint32_t e : {990001u, 990002u, 990003u, 990004u, 990006u, 990007u, 990008u, 990009u, 990011u, 990012u})
         md.goIndex.erase(e);
     md.goTemplates.erase(std::remove_if(md.goTemplates.begin(), md.goTemplates.end(),
-                                        [](const GoTemplate& t) { return t.entry >= 990001 && t.entry <= 990011; }),
+                                        [](const GoTemplate& t) { return t.entry >= 990001 && t.entry <= 990012; }),
                          md.goTemplates.end());
     md.goLoot.erase(990101); md.goLoot.erase(990102); md.goQuestLoot.erase(990101);
     return fails ? 1 : 0;

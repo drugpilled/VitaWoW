@@ -203,6 +203,27 @@ void World::stripOutdoorAuras(uint32_t nowMs) {
     }
 }
 
+// T3: Player::GetMirrorTimerBuff(FEIGNDEATH) - the bar mirrors the feign aura itself (the longest
+// one, if several), so it empties exactly when the aura does; expiration then kills (offline_spells.cpp).
+bool World::feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, uint32_t* durationMs) const {
+    if (!player_ || !player_->alive()) return false;
+    const UnitSpellState* st = spellStateIf(*player_);
+    if (!st) return false;
+    const EAura* best = nullptr;
+    for (int i = 0; i < st->auraCount; ++i) {
+        const EAura& a = st->auras[i];
+        if (a.passive || !a.endMs || nowMs >= a.endMs) continue;
+        bool feign = false;
+        for (int k = 0; k < 3; ++k) feign = feign || ((a.effMask & (1 << k)) && a.type[k] == 66);
+        if (feign && (!best || a.durationMs > best->durationMs)) best = &a;
+    }
+    if (!best) return false;
+    if (spell) *spell = best->spell;
+    if (remainingMs) *remainingMs = best->endMs - nowMs;
+    if (durationMs) *durationMs = best->durationMs ? best->durationMs : best->endMs - nowMs;
+    return true;
+}
+
 uint32_t World::breathIntervalMs() const {
     if (!player_ || waterBreathing()) return 0;
     float mult = 1.0f;

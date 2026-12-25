@@ -1763,6 +1763,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (!innkeeper) {
                 if (opt == 1 && vendorFlag && near) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendListInventory(npc); }
+                if (opt == 4 && v && near && v->alive() && isFlightMaster(*v) && world_.useSpellEngine()) {   // "Show me where I can fly"
+                    Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                    learnTaxiAt(*v, nowMs);
+                    sendTaxiMenu(npc, *v, nowMs);
+                }
                 if (opt == 5 && v && near && trainerFor(*v)) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); sendTrainerList(npc, *v); }
                 if (opt == 6 && v && near && trainerFor(*v)) sendTalentResetMenu(npc);   // WoWVita step 3: unlearn talents
                 if (opt == 7 && v && near && trainerFor(*v)) {
@@ -2428,7 +2433,7 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         };
         addSynthetic(kGossipOptVendor, 1, "Let me browse your goods.");
         addSynthetic(kGossipOptTrainer, 3, "Train me.");
-        addSynthetic(4, 2, "I would like to fly somewhere.");
+        addSynthetic(4, 2, "Show me where I can fly");   // the default menu's taxi option text
         addSynthetic(kGossipOptBanker, 6, "I would like to check my deposit box.");
         addSynthetic(13, 1, "Let me check the auction house.");
         addSynthetic(14, 3, "I would like to stable my pet here.");
@@ -2562,12 +2567,14 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     if (ended.empty() && offered.empty()) return false;
     const bool trainer = trainerFor(v) != nullptr;   // WoWVita step 2
     const bool banker = (v.npcFlags & 0x100u) != 0;   // (Karus, Idriana: bankers that end a quest - GOSSIP_OPTION_BANKER beside it)
-    if (vendor || trainer || banker) {   // its wares / training / the bank and its quests in one menu (the original's gossip)
+    const bool taxi = isFlightMaster(v) && world_.useSpellEngine();   // GOSSIP_OPTION_TAXIVENDOR beside its quests (PrepareGossipMenu)
+    if (vendor || trainer || banker || taxi) {   // its wares / training / the bank / flights and its quests in one menu (the original's gossip)
         Writer w;
         w.u64(npc);
         w.u32(kGreetingText);
-        w.u32((vendor ? 1u : 0u) + (trainer ? 1u : 0u) + (banker ? 1u : 0u));
+        w.u32((vendor ? 1u : 0u) + (trainer ? 1u : 0u) + (banker ? 1u : 0u) + (taxi ? 1u : 0u));
         if (vendor) { w.u32(1); w.u8(1); w.u8(0); w.cstr("Let me browse your goods."); }
+        if (taxi) { w.u32(4); w.u8(2); w.u8(0); w.cstr("Show me where I can fly"); }
         if (trainer) { w.u32(5); w.u8(3); w.u8(0); w.cstr("Train me."); }
         if (banker) { w.u32(11); w.u8(6); w.u8(0); w.cstr("I would like to check my deposit box."); }
         writeGossipQuests(w, v, false);

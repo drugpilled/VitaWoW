@@ -1663,6 +1663,117 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // gaps7: flight curve, flight master quest menu, spell flight mount/end node
+        printf("\n== gaps7: taxi curve / gossip / send-taxi mount ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps7.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Gapsseven"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps7.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(800);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        WorldData& md = const_cast<WorldData&>(data);
+        {   // a flight master who also gives a quest: "Show me where I can fly" beside the quest, and it opens the map
+            const Spawn* fm = nullptr;
+            uint32_t fmQuest = 0;
+            for (const Spawn& sp : data.spawns) {
+                const CreatureTemplate* t = data.creature(sp.entry);
+                if (!t || sp.map != 0 || !(t->npcFlags & 0x8u) || !(t->npcFlags & 0x2u) || (t->npcFlags & 0x80u)) continue;
+                bool hook = false;
+                for (const auto& hk : data.cppQuestHooks) hook = hook || (hk.kind == 2 && hk.id == sp.entry);
+                if (hook) continue;
+                for (const QuestDef& q : data.quests)
+                    if (std::find(q.enders.begin(), q.enders.end(), sp.entry) != q.enders.end()) { fmQuest = q.id; break; }
+                if (!fmQuest) continue;
+                fm = &sp;
+                break;
+            }
+            CHECK(fm != nullptr, "the pack has a flight master who ends a quest (quest %u)", fmQuest);
+            if (fm) {
+                md.gossipMenuOf[fm->entry] = 0;   // the built-in quest menu path (a database menu already added a taxi option)
+                w.forceQuestForTest(fmQuest);   // in the log, so its menu lists the quest beside the flights
+                Entity* npc = w.summonCreature(fm->entry, fm->x, fm->y, fm->z, 0, 600000, h.now);
+                CHECK(npc && (npc->npcFlags & 0x8u), "summoned flight master %u", fm->entry);
+                if (npc) {
+                    w.setPosition(*p, fm->x + 2, fm->y, fm->z, 0);
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    h.run(600);
+                    h.gs.talkTo(npc->guid, h.now);
+                    h.run(400);
+                    size_t fly = 99;
+                    for (size_t i = 0; i < h.gs.gossip.options.size(); ++i)
+                        if (h.gs.gossip.options[i].text == "Show me where I can fly") fly = i;
+                    CHECK(h.gs.gossip.open && fly != 99 && !h.gs.gossip.quests.empty(),
+                          "its menu holds the flights beside %zu quest(s) (%zu options)", h.gs.gossip.quests.size(),
+                          h.gs.gossip.options.size());
+                    if (fly != 99) {
+                        h.gs.selectGossip(fly, h.now);
+                        h.run(400);
+                        CHECK(h.gs.taxi.open, "choosing it opens the flight map (node %u)", h.gs.taxi.current);
+                    }
+                }
+            }
+        }
+        {   // a bent spell flight: on the Catmull-Rom curve, timed by its length; mount/end from the path's own nodes
+            const float bx = -20000.0f, by = 20000.0f;
+            char tr[1024];
+            std::snprintf(tr, sizeof tr,
+                          "T\t990001\t0\t0\t%.0f\t%.0f\t100\t0\t0\nT\t990001\t1\t0\t%.0f\t%.0f\t100\t0\t0\n"
+                          "T\t990001\t2\t0\t%.0f\t%.0f\t100\t0\t0\nT\t990001\t3\t0\t%.0f\t%.0f\t100\t0\t0\n"
+                          "T\t990002\t0\t0\t%.0f\t%.0f\t100\t0\t0\nT\t990002\t1\t0\t%.0f\t%.0f\t100\t0\t0\n"
+                          "T\t990002\t2\t0\t%.0f\t%.0f\t100\t0\t0\nT\t990002\t3\t0\t%.0f\t%.0f\t100\t0\t0\n",
+                          bx, by, bx + 100, by, bx + 100, by + 100, bx + 200, by + 100,
+                          bx, by, bx + 100, by, bx + 100, by + 100, bx + 200, by + 100);
+            CHECK(md.pathNodes.parse(tr), "synthetic taxi paths");
+            // the path's start node has only a Horde mount; a nearer Alliance node must not win over it
+            md.taxiNodes[9901] = TaxiNodeInfo{9901, 0, 777, 0, bx, by, 100, "Horde only"};
+            md.taxiNodes[9902] = TaxiNodeInfo{9902, 0, 0, 888, bx + 5000, by + 5000, 100, "Far end"};
+            md.taxiNodes[9903] = TaxiNodeInfo{9903, 0, 0, 555, bx, by, 100, "Nearest"};
+            md.taxiPaths.addPath(9901, 9902, 0, 990001);
+            uint32_t from = 0, to = 0;
+            CHECK(md.taxiPaths.pathEnds(990001, &from, &to) && from == 9901 && to == 9902, "pathEnds reads the P row's ends");
+            CHECK(!md.taxiPaths.pathEnds(990002, &from, &to), "a path with no P row (old taxi.txt) has no known ends");
+            w.setPosition(*p, bx - 100, by, 100, 0);
+            const uint32_t t0 = h.now;
+            CHECK(w.activateTaxiPath(990001, t0) == 0 && w.inFlight(), "the spell flight starts");
+            CHECK(w.flightMountDisplay() == 777, "its mount is the start node's, other side allowed (%u)", w.flightMountDisplay());
+            CHECK(w.flightEndNode() == 9902, "its landing node is the path's own end (%u)", w.flightEndNode());
+            const std::vector<Vec3f>& pts = w.flightPath();
+            float curve = 0, straight = 0;
+            for (size_t i = 1; i < pts.size(); ++i) { curve += crSegLength(pts, i - 1); straight += dist3(pts[i - 1], pts[i]); }
+            CHECK(pts.size() == 5 && w.flightDurationMs() == (uint32_t)(curve / 32.0f * 1000.0f) + 1 &&
+                      w.flightDurationMs() != (uint32_t)(straight / 32.0f * 1000.0f) + 1,
+                  "the duration is the curve's length at 32 yd/s (%u ms, curve %.1f yd, straight %.1f yd)",
+                  w.flightDurationMs(), curve, straight);
+            // mid-flight the server's place is off the straight polyline (the curve cuts the corner), on the drawn curve
+            float worst = 0;
+            for (uint32_t t = 0; t <= w.flightDurationMs(); t += 100) {
+                float x, y, z, o;
+                w.flightPoint(t0 + t, &x, &y, &z, &o);
+                float best = 1e18f;
+                for (size_t i = 1; i < pts.size(); ++i) {
+                    const float vx = pts[i].x - pts[i - 1].x, vy = pts[i].y - pts[i - 1].y;
+                    const float vv = vx * vx + vy * vy;
+                    float f = vv > 0 ? ((x - pts[i - 1].x) * vx + (y - pts[i - 1].y) * vy) / vv : 0;
+                    f = std::min(1.0f, std::max(0.0f, f));
+                    best = std::min(best, std::hypot(x - (pts[i - 1].x + vx * f), y - (pts[i - 1].y + vy * f)));
+                }
+                worst = std::max(worst, best);
+            }
+            CHECK(worst > 2.0f, "mid-flight it is on the curve, %.1f yd off the straight lines at the corner", worst);
+            float x, y, z, o;
+            w.flightPoint(t0 + w.flightDurationMs(), &x, &y, &z, &o);
+            CHECK(std::hypot(x - pts.back().x, y - pts.back().y) < 0.5f, "and it still lands on the last point");
+            h.run(w.flightDurationMs() + 1000);
+            CHECK(!w.inFlight(), "landed");
+            // the same path with no P row: the old nearest-node guess still flies it
+            w.setPosition(*p, bx - 100, by, 100, 0);
+            CHECK(w.activateTaxiPath(990002, h.now) == 0 && w.inFlight(), "an old taxi.txt's spell flight still starts");
+            CHECK(w.flightMountDisplay() == 555, "with the nearest node's mount as before (%u)", w.flightMountDisplay());
+            CHECK(w.flightEndNode() == 0, "and no landing node guessed from far away (%u)", w.flightEndNode());
+            h.run(w.flightDurationMs() + 1000);
+        }
+    }
 
     {   // gaps6: escorts - abandoned and left behind, the escortee resets (npc_escortAI UpdateAI:
         // JustDied + ResetEscort on the player-distance check, quest in the log or not)

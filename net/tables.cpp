@@ -260,6 +260,13 @@ uint32_t TaxiTable::directPathId(uint32_t from, uint32_t to) const {
     return 0;
 }
 
+bool TaxiTable::pathEnds(uint32_t pathId, uint32_t* from, uint32_t* to) const {
+    if (!pathId) return false;
+    for (const Path& p : paths_)
+        if (p.id == pathId) { *from = p.from; *to = p.to; return true; }
+    return false;
+}
+
 bool EmoteTable::load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) return false;

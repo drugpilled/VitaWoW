@@ -74,7 +74,7 @@ char g_status[128] = "sound: off";
 std::string g_soundsTxt;
 // world sounds
 snd::WorldBank g_world;
-struct Req { uint32_t sound; float x, y, z; bool self, stop; uint64_t tag; float gain; uint32_t loopMs; };
+struct Req { uint32_t sound; float x, y, z; bool self, stop; uint64_t tag; float gain; uint32_t loopMs; uint32_t fadeMs; };
 Req g_reqs[64];
 int g_reqHead = 0, g_reqTail = 0;
 float g_lx = 0, g_ly = 0, g_lz = 0, g_lyaw = 0;
@@ -82,7 +82,12 @@ LightEvent g_wake;
 struct Cached { int16_t* pcm = nullptr; uint32_t samples = 0, rate = 0, lastUse = 0; float volume = 1; };
 std::unordered_map<uint32_t, Cached> g_cache;   // (id << 3 | variant) -> samples
 size_t g_cacheBytes = 0;
-struct WorldVoice { uint32_t key = 0; uint64_t tag = 0; uint32_t startMs = 0, endMs = 0; ndspWaveBuf wb; };   // endMs: a looping precast's last moment
+struct WorldVoice {   // endMs: a looping precast's last moment; the fade fields ramp the mix (the weather crossfade)
+    uint32_t key = 0; uint64_t tag = 0; uint32_t startMs = 0, endMs = 0; ndspWaveBuf wb;
+    float mixL = 0, mixR = 0;                    // the full-volume mix the fade scales
+    float fadeVol = 1, fadeFrom = 1, fadeTo = 1; // where the ramp is, and its ends (fadeTo 0: stop at the end)
+    uint32_t fadeStartMs = 0, fadeMs = 0;        // fadeMs 0: no ramp running
+};
 WorldVoice g_wv[kWorldChN - kWorldCh0];
 // stage 6 (perf log)
 int g_core = -1;
@@ -128,8 +133,19 @@ const Cached* cached(uint32_t id, int k, uint32_t now) {
 
 void runRequest(const Req& r, uint32_t now, float sfxVol) {
     if (r.stop) {
-        for (int i = 0; i < kWorldChN - kWorldCh0; ++i)
-            if (g_wv[i].tag == r.tag && r.tag) { ndspChnWaveBufClear(kWorldCh0 + i); g_wv[i].tag = 0; g_wv[i].endMs = 0; }
+        for (int i = 0; i < kWorldChN - kWorldCh0; ++i) {
+            WorldVoice& v = g_wv[i];
+            if (v.tag != r.tag || !r.tag) continue;
+            if (r.fadeMs && ndspChnIsPlaying(kWorldCh0 + i)) {   // ramp out from wherever it is, then stop (the thread ends it)
+                v.fadeFrom = v.fadeVol;
+                v.fadeTo = 0;
+                v.fadeStartMs = now;
+                v.fadeMs = r.fadeMs;
+            } else {
+                ndspChnWaveBufClear(kWorldCh0 + i);
+                v.tag = 0; v.endMs = 0; v.fadeMs = 0; v.fadeVol = 1;
+            }
+        }
         return;
     }
     const int n = g_world.variants(r.sound);
@@ -140,13 +156,19 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     const int k = (int)(g_rng() % (uint32_t)n);
     const Cached* c = cached(r.sound, k, now);
     if (!c) return;
-    int slot = -1;   // a free channel, else the one playing longest
+    int slot = -1;   // a free channel, else the one playing longest - a tagged loop (precast, weather,
+                     // one still fading out) is stolen only when every channel holds one, or it would never come back
     for (int i = 0; i < kWorldChN - kWorldCh0 && slot < 0; ++i)
         if (!ndspChnIsPlaying(kWorldCh0 + i)) slot = i;
     if (slot < 0) {
-        slot = 0;
-        for (int i = 1; i < kWorldChN - kWorldCh0; ++i)
-            if (g_wv[i].startMs < g_wv[slot].startMs) slot = i;
+        slot = -1;
+        for (int i = 0; i < kWorldChN - kWorldCh0; ++i)
+            if (!g_wv[i].tag && (slot < 0 || g_wv[i].startMs < g_wv[slot].startMs)) slot = i;
+        if (slot < 0) {
+            slot = 0;
+            for (int i = 1; i < kWorldChN - kWorldCh0; ++i)
+                if (g_wv[i].startMs < g_wv[slot].startMs) slot = i;
+        }
     }
     const int ch = kWorldCh0 + slot;
     WorldVoice& v = g_wv[slot];
@@ -155,10 +177,17 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     ndspChnSetInterp(ch, NDSP_INTERP_LINEAR);
     ndspChnSetRate(ch, (float)c->rate);
     ndspChnSetFormat(ch, NDSP_FORMAT_MONO_PCM16);
-    float mix[12] = {};
     const float g = sfxVol * c->volume * r.gain;
-    mix[0] = l * g;
-    mix[1] = rr * g;
+    v.mixL = l * g;
+    v.mixR = rr * g;
+    v.fadeVol = r.fadeMs ? 0.0f : 1.0f;   // a faded start begins silent and ramps in (the thread steers it)
+    v.fadeFrom = v.fadeVol;
+    v.fadeTo = 1.0f;
+    v.fadeStartMs = now;
+    v.fadeMs = r.fadeMs;
+    float mix[12] = {};
+    mix[0] = v.mixL * v.fadeVol;
+    mix[1] = v.mixR * v.fadeVol;
     ndspChnSetMix(ch, mix);
     memset(&v.wb, 0, sizeof v.wb);
     v.wb.data_vaddr = c->pcm;
@@ -167,8 +196,12 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     v.tag = r.tag;
     v.startMs = now;
     v.endMs = 0;
-    // a cast sound shorter than the cast repeats until SPELL_GO / failure stops it (the safety end: cast time + 0.8 s)
-    if (r.tag && r.loopMs && (uint64_t)c->samples * 1000 < (uint64_t)c->rate * r.loopMs) {
+    // a cast sound shorter than the cast repeats until SPELL_GO / failure stops it (the safety end: cast time + 0.8 s);
+    // loopMs 0xFFFFFFFF is the weather: loop whatever the clip length, until stopTag, with no safety end
+    if (r.tag && r.loopMs == 0xFFFFFFFFu) {
+        v.wb.looping = true;
+        v.endMs = 0;
+    } else if (r.tag && r.loopMs && (uint64_t)c->samples * 1000 < (uint64_t)c->rate * r.loopMs) {
         v.wb.looping = true;
         v.endMs = now + r.loopMs + 800;
     }
@@ -285,8 +318,21 @@ void threadMain(void*) {
         }
         LightLock_Unlock(&g_lock);
         for (int i = 0; i < nb; ++i) runRequest(batch[i], now, sfxVol);
-        for (int i = 0; i < kWorldChN - kWorldCh0; ++i)   // a looping precast whose stop never came
-            if (g_wv[i].endMs && (int32_t)(now - g_wv[i].endMs) >= 0) { ndspChnWaveBufClear(kWorldCh0 + i); g_wv[i].endMs = 0; g_wv[i].tag = 0; }
+        for (int i = 0; i < kWorldChN - kWorldCh0; ++i) {   // a looping precast whose stop never came; the voice fades
+            WorldVoice& v = g_wv[i];
+            if (v.endMs && (int32_t)(now - v.endMs) >= 0) { ndspChnWaveBufClear(kWorldCh0 + i); v.endMs = 0; v.tag = 0; v.fadeMs = 0; }
+            if (!v.fadeMs) continue;
+            const float f = std::min(1.0f, std::max(0.0f, (float)(int32_t)(now - v.fadeStartMs) / (float)v.fadeMs));
+            v.fadeVol = v.fadeFrom + (v.fadeTo - v.fadeFrom) * f;
+            float mix[12] = {};
+            mix[0] = v.mixL * v.fadeVol;
+            mix[1] = v.mixR * v.fadeVol;
+            ndspChnSetMix(kWorldCh0 + i, mix);
+            if (f >= 1.0f) {
+                v.fadeMs = 0;
+                if (v.fadeTo <= 0.0f) { ndspChnWaveBufClear(kWorldCh0 + i); v.tag = 0; v.endMs = 0; v.fadeVol = 1; }
+            }
+        }
         if (g_music.loaded()) {
             const time_t t = time(nullptr);
             const struct tm* lt = localtime(&t);
@@ -504,12 +550,12 @@ static void push(const Req& r) {
     LightEvent_Signal(&g_wake);
 }
 
-void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag, float gain, uint32_t loopMs) {
+void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag, float gain, uint32_t loopMs, uint32_t fadeMs) {
     if (!sound || !g_world.loaded()) return;
-    push({sound, x, y, z, self, false, tag, gain, loopMs});
+    push({sound, x, y, z, self, false, tag, gain, loopMs, fadeMs});
 }
 
-void stopTag(uint64_t tag) { push({0, 0, 0, 0, false, true, tag, 1.0f, 0}); }
+void stopTag(uint64_t tag, uint32_t fadeMs) { push({0, 0, 0, 0, false, true, tag, 1.0f, 0, fadeMs}); }
 
 const char* soundsTxt() { return g_soundsTxt.c_str(); }
 

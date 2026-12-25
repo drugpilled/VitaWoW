@@ -8124,7 +8124,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             }
             // TAKE_ITEM (cash on delivery: paid now, the money goes to the sender in a letter)
             if (!m->item) { result(id, 2, 6); return; }
-            if (!world_.freeBagSlots()) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (bags full)
+            if (world_.roomFor(m->item) < std::max<uint32_t>(1, m->itemCount)) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (no room, stacking counted)
             if (m->cod && p->money < m->cod) { result(id, 2, 3); return; }
             BagItem attachment; attachment.entry = m->item;
             attachment.count = (uint16_t)std::max<uint32_t>(1, m->itemCount);

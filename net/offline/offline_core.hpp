@@ -2172,6 +2172,10 @@ public:
     uint32_t questXpBase(const QuestDef& q) const;
     uint32_t countPlayerItem(uint32_t entry, bool withBank = false) const;   // (vMaNGOS HasItemCount(.., inBankAlso))
     uint32_t roomFor(uint32_t entry) const;   // batch K
+    // I6: would these grants all fit after those removals? (quest rewards: CanStoreItems; simulated, bags restored)
+    bool canStoreAfter(const std::vector<std::pair<uint32_t, uint32_t>>& removes,
+                       const std::vector<std::pair<uint32_t, uint32_t>>& adds);
+    bool quietItemGrants_ = false;   // simulation: no ItemGained events
     bool lootFull_ = false;                    // batch K: the last takeLoot found the bags full
     bool removePlayerItems(uint32_t entry, uint32_t count);
     uint32_t freeBagSlots() const;

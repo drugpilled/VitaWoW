@@ -253,7 +253,7 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     if (b == QuestRaceClass) { if (reason) *reason = 6; return false; }
     if (b == QuestLogFull) { if (reason) *reason = 255; return false; }
     if (b != QuestOk) { if (reason) *reason = 2; return false; }
-    if (q->srcItem && freeBagSlots() == 0 && !countPlayerItem(q->srcItem)) { if (reason) *reason = 4; return false; }
+    if (q->srcItem && !canStoreAfter({}, {{q->srcItem, q->srcCount ? q->srcCount : 1}})) { if (reason) *reason = 4; return false; }   // CanStoreNewItem: stack room and bag family count, not raw slots
     QuestLogEntry e;
     e.id = id;
     questLog_.push_back(e);
@@ -325,22 +325,26 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     refreshQuestItems();
     if (!questLog_[at].complete) return 20;
     if (q->money < 0 && player_->money < (uint32_t)(-q->money)) return 22;
-    // room for the rewards (what the required items free counts too)
-    uint32_t want = 0;
-    for (int k = 0; k < 4; ++k) want += q->rewItem[(size_t)k] ? 1u : 0u;
+    // room for the rewards (RewardQuest pre-checks CanStoreNewItem for each): simulate the whole
+    // exchange - required/source items out, rewards in, stacking and bag families honoured - so a
+    // reward that only fits a herb bag, or needs two slots, refuses the turn-in instead of vanishing,
+    // and one that merges into an existing stack is not refused for want of a free slot
     bool anyChoice = false;
     for (int k = 0; k < 6; ++k) anyChoice = anyChoice || q->choiceItem[(size_t)k];
-    if (anyChoice) {
-        if (choice >= 6 || !q->choiceItem[choice]) {
-            choice = 0;
-            while (choice < 6 && !q->choiceItem[choice]) ++choice;
-        }
-        want += 1;
+    if (anyChoice && (choice >= 6 || !q->choiceItem[choice])) {
+        choice = 0;
+        while (choice < 6 && !q->choiceItem[choice]) ++choice;
     }
-    uint32_t freed = 0;
-    for (int k = 0; k < 4; ++k)
-        if (q->reqItem[(size_t)k] && countPlayerItem(q->reqItem[(size_t)k]) <= q->reqItemCount[(size_t)k]) ++freed;
-    if (want > freeBagSlots() + freed) return 4;
+    {
+        std::vector<std::pair<uint32_t, uint32_t>> removes, adds;
+        for (int k = 0; k < 4; ++k)
+            if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) removes.push_back({q->reqItem[(size_t)k], q->reqItemCount[(size_t)k]});
+        if (q->srcItem) removes.push_back({q->srcItem, q->srcCount ? q->srcCount : 1});
+        for (int k = 0; k < 4; ++k)
+            if (q->rewItem[(size_t)k]) adds.push_back({q->rewItem[(size_t)k], q->rewCount[(size_t)k] ? q->rewCount[(size_t)k] : 1});
+        if (anyChoice && choice < 6) adds.push_back({q->choiceItem[choice], q->choiceCount[choice] ? q->choiceCount[choice] : 1});
+        if (!canStoreAfter(removes, adds)) return 4;
+    }
     for (int k = 0; k < 4; ++k)
         if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) removePlayerItems(q->reqItem[(size_t)k], q->reqItemCount[(size_t)k]);
     if (q->srcItem && countPlayerItem(q->srcItem))

@@ -771,7 +771,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
             if (b.materialId < w.materials.size()) {
                 const auto& m = w.materials[b.materialId];
                 s.blend = mapWmoBlend(m.blendMode);
-                s.flags |= (uint8_t)(((m.flags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((m.flags & 0x1) ? W3D_SUBF_UNLIT : 0));
+                s.flags |= (uint8_t)(((m.flags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((m.flags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((m.flags & 0x2) ? W3D_SUBF_NOFOG : 0));
                 uint32_t tid = texFor(m.texture1, s.blend != W3D_BLEND_OPAQUE);
                 if (tramAudit)
                     std::printf("TRAM BATCH group=%u groupFlags=%x material=%u indices=%u texture=%s id=%u vertexColors=%d\n",

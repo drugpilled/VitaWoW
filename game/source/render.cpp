@@ -547,6 +547,10 @@ void setGroundLight(GroundLight what) {
 
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
 // (the fog visibility is in the vertex colour: the terrain shader's green, the model shaders' alpha)
+// (its constant is g_fogColor until setPartFog asks otherwise)
+enum class PartFog : uint8_t { Zone, Black, None };
+int g_fogStageAt = -1;
+PartFog g_partFog = PartFog::Zone;
 int fogStage(int stage, bool grey = true) {
     if (grey) stage = ghostStages(stage);
     C3D_TexEnv* env = C3D_GetTexEnv(stage);
@@ -557,6 +561,8 @@ int fogStage(int stage, bool grey = true) {
     C3D_TexEnvSrc(env, C3D_Alpha, GPU_PREVIOUS, GPU_PREVIOUS, GPU_PREVIOUS);
     C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
     C3D_TexEnvColor(env, g_fogColor);
+    g_fogStageAt = stage;
+    g_partFog = PartFog::Zone;
     return stage + 1;
 }
 
@@ -568,6 +574,20 @@ void setFogUniform(const Shader& sh, bool on, bool world) {
     C3D_FogGasMode(GPU_NO_FOG, GPU_PLAIN_DENSITY, false);
     if (on) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uFog, g_fogX, g_fogY, world ? 1.0f : 0.0f, 0);
     else C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uFog, 0.0f, 1.0f, world ? 1.0f : 0.0f, 0);
+}
+
+// The fog of one part, as the original: light added to the picture fades to black (fading to the fog's colour would add the fog a
+// second time: glows in the distance turned into bright squares), a material marked "unfogged" takes none. After fogStage and
+// setFogUniform of the same shader; `on`: the fog switch.
+void setPartFog(const Shader& sh, bool on, uint8_t blend, uint8_t flags) {
+    const PartFog want = !on ? PartFog::Zone : (flags & W3D_SUBF_NOFOG) ? PartFog::None : blend == W3D_BLEND_ADD ? PartFog::Black : PartFog::Zone;
+    if (want == g_partFog) return;
+    if ((want == PartFog::None) != (g_partFog == PartFog::None)) setFogUniform(sh, want != PartFog::None, true);
+    if (want != PartFog::None) {
+        C3D_TexEnv* env = C3D_GetTexEnv(g_fogStageAt);   // (marks it dirty)
+        C3D_TexEnvColor(env, want == PartFog::Black ? 0xFF000000u : g_fogColor);
+    }
+    g_partFog = want;
 }
 
 void camRelative(C3D_Mtx* mv, const C3D_Mtx& view, const float pos[3], const float cam[3]) {
@@ -1686,6 +1706,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             // (5.31: drawing buildings from both sides did not close the holes in Stormwind's walls - they were cracks
             // from the simplification, fixed in the converter - so buildings are culled again: the GPU time matters.)
             setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(*g_boundModelSh, rs.fog, sm.blend, sm.flags);
             if (fadeOnly) {
                 C3D_AlphaTest(sm.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
@@ -1866,6 +1887,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             mvsScale(b.scale[0], b.scale[1], b.scale[2], b.uvScale);
             mvsOffset(b.offset[0], b.offset[1], b.offset[2], 0);
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(*g_boundModelSh, rs.fog, b.blend, b.flags);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
                 setModelLight(*g_boundModelSh, outdoorLight(), unlit);
@@ -2029,6 +2051,7 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
                 const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
                 if (blended != (pass == 1)) continue;
                 setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+                setPartFog(g_modelSh, rs.fog, sm.blend, sm.flags);
                 bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
                 if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
                 setModelLight(g_modelSh, w.lit, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
@@ -2520,6 +2543,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
                 if (written) ++fc.boneUploads;
             }
             setModelBlend(m.blend, m.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+            setPartFog(g_skinSh, rs.fog, m.blend, m.flags);
             // stage 6.12: a unit that is appearing / at the far edge is alpha-blended (depth still written)
             const bool fading = ci.fade < 1.0f;
             if (fading && m.blend != W3D_BLEND_ALPHA && m.blend != W3D_BLEND_ADD) {

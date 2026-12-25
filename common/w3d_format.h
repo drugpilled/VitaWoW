@@ -264,6 +264,7 @@ enum W3dBlend { W3D_BLEND_OPAQUE = 0, W3D_BLEND_ALPHAKEY = 1, W3D_BLEND_ALPHA = 
 #define W3D_SUBF_INTERIOR  0x08u   // WMO interior-only group: drawn only when the portal walk reaches it (6.42; packs without portal tables: near the camera)
 // (lighting parity, revision 25)
 #define W3D_SUBF_ROOM_LIT  0x10u   // WMO group whose baked colours also light what stands in it (MOCV, neither EXTERIOR nor EXTERIOR_LIT)
+#define W3D_SUBF_NOFOG     0x20u   // the material takes no fog (M2 render flag 0x2, WMO material flag 0x2)
 #define W3D_SUBF_NIGHTGLOW 0x40u   // WMO material that glows at night (F_SIDN: lit windows): the vertex rgb is the glow's colour
 #define W3D_NO_TEXTURE     0xFFFFu
 

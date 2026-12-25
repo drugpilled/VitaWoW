@@ -105,7 +105,7 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 for (uint32_t i = f[k]; i < f[k] + c[k]; ++i) { lo = std::min<uint32_t>(lo, mi[i]); hi = std::max<uint32_t>(hi, mi[i]); }
             if (lo > hi || hi >= h->vertexCount) continue;
             const uint32_t nv = hi - lo + 1;
-            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT)), m.authoredLight != nullptr);
+            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT | W3D_SUBF_NOFOG)), m.authoredLight != nullptr);
             auto& list = open[key];
             if (list.empty() || acc[list.back()].v.size() + nv > 65535) {
                 acc.push_back(Acc{std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key), {}, {}});

@@ -1606,7 +1606,7 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
             continue;
         }
         s.blend = mapBlend(blendMode);
-        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
+        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((mflags & 0x2) ? W3D_SUBF_NOFOG : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {
             uint16_t ti = mdl.textureLookup[b.textureIndex];
             // #24: a replaceable slot (object skin 2, blade 3, handle 4) takes the skin texture given for the model; a model with
@@ -1837,7 +1837,7 @@ static uint32_t addItemModelImpl(PackWriter& pack, const DataDir& data, const st
             mflags = mdl.materials[b.materialIndex].flags;
         }
         s.blend = mapBlend(blendMode);
-        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
+        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((mflags & 0x2) ? W3D_SUBF_NOFOG : 0));
         if (b.textureIndex < mdl.textureLookup.size()) {
             uint16_t ti = mdl.textureLookup[b.textureIndex];
             if (ti < mdl.textures.size()) {

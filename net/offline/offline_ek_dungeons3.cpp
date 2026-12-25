@@ -296,22 +296,59 @@ void World::tickStratholme(uint32_t nowMs) {
         ek_.strRewardAt = 0;
         if (Entity* y = entity(ek_.ysida)) aiSay(*y, YSIDA_SAY_REWARD, -1, nullptr);
     }
-    // Grand Crusader Dathrohan: his line at the pull, Balnazzar at 40 %
+    // Grand Crusader Dathrohan: his line at the pull, Balnazzar under 40 %
     Entity* d = ek_.dathrohan ? entity(ek_.dathrohan) : nullptr;
-    if (!d) { d = nearestOfEntry(NPC_DATHROHAN, player_->x, player_->y, 80.0f); if (d) { ek_.dathrohan = d->guid; ek_.dathPhase = 0; } }
+    if (!d) { d = nearestOfEntry(NPC_DATHROHAN, player_->x, player_->y, 80.0f); if (d) { ek_.dathrohan = d->guid; ek_.dathPhase = 0; ek_.dathSayAt = 0; } }
     // boss_dathrohan_balnazzarAI::Reset: a wipe puts him back as Dathrohan (entry, model, faction), to transform again
     if (d && d->alive() && d->entry == NPC_BALNAZZAR && !d->victim && !brain(*d, nowMs).inCombat) {
         ekUpdateEntry(*d, NPC_DATHROHAN);
         ek_.dathPhase = 0;
+        ek_.dathSayAt = 0;
+    }
+    if (d && d->alive()) {
+        // The extracted spell list carries both forms' casts (the script's timers, merged):
+        // Dathrohan was casting Shadow Shock / Psychic Scream / Sleep / Mind Control before
+        // the transform and Balnazzar kept Crusader's Hammer / Strike / Holy Strike after it.
+        // Gate the list to the form he is in (Mind Blast is both); the other form's timers
+        // only start counting once he is that form, as upstream. During the 4 s transform
+        // pause he casts nothing at all.
+        static const uint32_t kDathSpells[] = {17286, 17281, 17284, 17287};            // Hammer, Crusader Strike, Holy Strike, Mind Blast
+        static const uint32_t kBalnSpells[] = {17287, 17399, 13704, 12098, 17405};    // Mind Blast, Shadow Shock, Psychic Scream, Sleep, Mind Control
+        const bool transforming = ek_.dathSayAt && nowMs < ek_.dathSayAt;
+        const uint32_t* allow = transforming ? nullptr : d->entry == NPC_BALNAZZAR ? kBalnSpells : kDathSpells;
+        const size_t nAllow = transforming ? 0 : d->entry == NPC_BALNAZZAR ? 5 : 4;
+        Brain& db = brain(*d, nowMs);
+        bool gated = db.spells.size() == nAllow;
+        if (gated) for (const Brain::Spell& sp : db.spells)
+            if (!sp.e || std::find(allow, allow + nAllow, sp.e->spell) == allow + nAllow) gated = false;
+        if (!gated && data_) {
+            std::vector<Brain::Spell> kept;
+            if (const CreatureAIInfo* ai = data_->creatureAIInfo(NPC_DATHROHAN); ai && ai->spellList)
+                if (auto it = data_->spellLists.find(ai->spellList); it != data_->spellLists.end())
+                    for (const AISpellEntry& s : it->second) {
+                        if (std::find(allow, allow + nAllow, s.spell) == allow + nAllow) continue;
+                        uint32_t cd = s.initMin;   // (the script's Reset timer for this cast)
+                        for (const Brain::Spell& sp : db.spells) if (sp.e && sp.e->spell == s.spell) cd = sp.cooldown;
+                        kept.push_back({&s, cd});
+                    }
+            db.spells = std::move(kept);
+        }
+        if (transforming) db.combatMovement = db.meleeAttack = false;   // UpdateAI returns through the pause
+        if (ek_.dathSayAt && nowMs >= ek_.dathSayAt) {   // m_uiTransform_Timer out: his line, then the fight resumes
+            ek_.dathSayAt = 0;
+            db.combatMovement = db.meleeAttack = true;
+            aiSay(*d, SAY_DATHROHAN_TRANSFORM, -1, nullptr);
+        }
     }
     if (d && d->alive() && d->victim) {
         if (ek_.dathPhase == 0) { ek_.dathPhase = 1; aiSay(*d, SAY_DATHROHAN_AGGRO, -1, nullptr); }
-        if (ek_.dathPhase == 1 && d->entry == NPC_DATHROHAN && d->hp < (int32_t)d->maxHp * 2 / 5) {
+        if (ek_.dathPhase == 1 && d->entry == NPC_DATHROHAN && (int64_t)d->hp * 100 < (int64_t)d->maxHp * 40) {
             ek_.dathPhase = 2;
+            cancelSpellCast(*d, 35, nowMs);   // InterruptNonMeleeSpells(false)
             castSpell(*d, SPELL_BALNAZZAR_TRANSFORM, d->guid, nullptr, nowMs, true, 0);
             ekUpdateEntry(*d, NPC_BALNAZZAR);
-            d->hp = (int32_t)d->maxHp;
-            aiSay(*d, SAY_DATHROHAN_TRANSFORM, -1, nullptr);
+            d->hp = (int32_t)d->maxHp;   // (the transform spell restores him whole)
+            ek_.dathSayAt = nowMs + 4000;
         }
     }
 }

@@ -116,7 +116,8 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876)}
+HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
+                    "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739)}   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -124,10 +125,14 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
             3400, 6536, 6537, 4490, 4364, 6220, 6216, 4485,
             6527, 6289, 6398, 6425, 6415, 6401, 11812, 11813, 11815, 11816, 11814, 11817, 11931, 6150, 6441, 6447, 6442,
-            5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929}
+            5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929,
+            6195, 6534,   # Herod's enrage / Whirlwind lines (boss_herod; the extracted events only carried the emote)
+            5053, 5054, 5055, 5060, 5266, 5267, 5307, 5308, 5309, 5310}   # Plugger's warns, aggro and pickpocket yells, his idle lines
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130, 8374, 11876,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
-             27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106}
+             27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106,
+             8260, 8269, 8989, 15496,   # Herod (boss_herod: Rushing Charge, Frenzy, Whirlwind, Cleave)
+             8994, 13338, 13787, 12742, 12739}   # Plugger (boss_plugger_spazzring: Banish, Curse of Tongues, Demon Armor, Immolate, Shadow Bolt)
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,

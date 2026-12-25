@@ -5188,6 +5188,148 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(d->hp > half, "Disciple afterwards: regeneration back (%d -> %d)", half, d->hp);
         } else CHECK(false, "the Disciple is there");
     } else CHECK(false, "into Wailing Caverns");
+    // D1: Herod's fight (boss_herod): Rushing Charge only at range, Whirlwind roots him 11 s,
+    // Frenzy once under half health
+    if (enter(189)) {
+        Entity* hd = goBoss(3975, 189);
+        CHECK(hd != nullptr, "Herod is there again");
+        CHECK(data.spellInfo(8260) && data.spellInfo(8989) && data.spellInfo(15496) && data.spellInfo(8269),
+              "Herod's Rushing Charge / Whirlwind / Cleave / Frenzy are in the pack");
+        if (hd) {
+            const float hx = hd->x, hy = hd->y, hz = hd->z;
+            auto pinHerod = [&](float dist) {
+                hd->threatCount = 0;
+                w.addThreat(*hd, p->guid, 100000);
+                hd->victim = hd->target = p->guid;
+                w.setPosition(*hd, hx, hy, hz, 0);
+                w.setPosition(*p, hx + dist, hy, hz, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->hp = (int32_t)p->maxHp; p->dead = false;
+            };
+            w.applyDamage(*p, *hd, 1, 0, 0, h.now);
+            safe(1000);
+            w.removeAurasOf(*hd, 8260, h.now);   // (the pull's Rushing Charge, spent)
+            bool rushedInMelee = false;
+            for (int t = 0; t < 30; ++t) { pinHerod(3); h.run(100); rushedInMelee = rushedInMelee || w.engineHasAuraForTest(*hd, 8260); }
+            CHECK(!rushedInMelee, "Herod does not Rushing Charge a victim in melee");
+            CHECK(!w.brainHasSpellForTest(*hd, 8260, h.now), "and the cast is gated out of his list there");
+            bool rushedAtRange = false;
+            for (int t = 0; t < 30 && !rushedAtRange; ++t) { pinHerod(25); h.run(100); rushedAtRange = w.engineHasAuraForTest(*hd, 8260); }
+            CHECK(rushedAtRange, "at range he Rushing Charges");
+            hd->hp = (int32_t)(hd->maxHp * 49 / 100);
+            bool frenzied = false;
+            for (int t = 0; t < 40 && !frenzied; ++t) {
+                pinHerod(3);
+                if (hd->hp * 100 >= (int32_t)hd->maxHp * 50) hd->hp = (int32_t)(hd->maxHp * 49 / 100);
+                h.run(100);
+                frenzied = w.engineHasAuraForTest(*hd, 8269);
+            }
+            CHECK(frenzied, "under half health Herod Frenzies");
+            if (!w.engineHasAuraForTest(*hd, 8989)) w.castSpell(*hd, 8989, hd->guid, nullptr, h.now, true, 0);
+            safe(500);
+            const float wx = hd->x, wy = hd->y;
+            for (int t = 0; t < 30; ++t) {   // rooted: he does not chase, however far the victim stands
+                hd->threatCount = 0;
+                w.addThreat(*hd, p->guid, 100000);
+                hd->victim = hd->target = p->guid;
+                w.setPosition(*p, wx + 25, wy, hz, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->hp = (int32_t)p->maxHp; p->dead = false;
+                h.run(100);
+            }
+            CHECK(std::hypot(hd->x - wx, hd->y - wy) < 1.0f, "Whirlwind roots Herod where he stands (moved %.1f yd)",
+                  std::hypot(hd->x - wx, hd->y - wy));
+        }
+    } else CHECK(false, "into Scarlet Monastery again");
+    // D1: Dathrohan and Balnazzar cast only their own form's spells, and the transform line
+    // comes 4 s after the change (boss_dathrohan_balnazzar)
+    if (enter(329)) {
+        Entity* d = goBoss(10812, 329);
+        CHECK(d != nullptr, "Dathrohan is there again");
+        if (d) {
+            auto pinDath = [&] {
+                d->threatCount = 0;
+                w.addThreat(*d, p->guid, 100000);
+                d->victim = d->target = p->guid;
+                w.setPosition(*p, d->x + 3, d->y, d->z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->hp = (int32_t)p->maxHp; p->dead = false;
+            };
+            w.applyDamage(*p, *d, 1, 0, 0, h.now);
+            safe(1000);
+            pinDath();
+            CHECK(w.brainHasSpellForTest(*d, 17286, h.now) && w.brainHasSpellForTest(*d, 17287, h.now),
+                  "Dathrohan has Crusader's Hammer and Mind Blast");
+            CHECK(!w.brainHasSpellForTest(*d, 17399, h.now) && !w.brainHasSpellForTest(*d, 13704, h.now) &&
+                  !w.brainHasSpellForTest(*d, 12098, h.now) && !w.brainHasSpellForTest(*d, 17405, h.now),
+                  "but not Balnazzar's Shadow Shock / Psychic Scream / Sleep / Mind Control");
+            d->hp = (int32_t)(d->maxHp * 39 / 100);
+            for (int t = 0; t < 20 && d->entry != 10813; ++t) { pinDath(); d->hp = (int32_t)(d->maxHp * 39 / 100); h.run(100); }
+            CHECK(d->entry == 10813, "under 40%% he becomes Balnazzar");
+            CHECK(d->hp == (int32_t)d->maxHp, "whole again after the transform (%d/%u)", d->hp, d->maxHp);
+            CHECK(!w.brainHasSpellForTest(*d, 17399, h.now), "through the 4 s pause he casts nothing");
+            for (int t = 0; t < 60; ++t) { pinDath(); h.run(100); }
+            CHECK(w.brainHasSpellForTest(*d, 17399, h.now) && w.brainHasSpellForTest(*d, 17405, h.now),
+                  "after the pause Balnazzar has Shadow Shock and Mind Control");
+            CHECK(!w.brainHasSpellForTest(*d, 17286, h.now) && !w.brainHasSpellForTest(*d, 17281, h.now) &&
+                  !w.brainHasSpellForTest(*d, 17284, h.now),
+                  "and no longer Dathrohan's Hammer / Crusader Strike / Holy Strike");
+        }
+    } else CHECK(false, "into Stratholme again");
+    // D1: Plugger Spazzring (boss_plugger_spazzring): Demon Armor up out of combat, a
+    // pickpocket noticed after 5 s, Shadow Bolts on the script's 3.6-6.3 s timer (not 1 s),
+    // Immolate and Curse of Tongues on the victim, no Banish with nobody else to banish
+    if (enter(230)) {
+        Entity* pl = goBoss(9499, 230);
+        CHECK(pl != nullptr, "Plugger is at his bar");
+        CHECK(data.spellInfo(8994) && data.spellInfo(13338) && data.spellInfo(13787) &&
+              data.spellInfo(12742) && data.spellInfo(12739),
+              "Plugger's Banish / Curse / Demon Armor / Immolate / Shadow Bolt are in the pack");
+        if (pl) {
+            bool armored = false;
+            for (int t = 0; t < 40 && !armored; ++t) { safe(250); armored = w.engineHasAuraForTest(*pl, 13787); }
+            CHECK(armored, "Plugger keeps Demon Armor up out of combat");
+            pl->pickpocketed = true;   // (a rogue's hand in his pocket: SpellHit)
+            goTo(pl->x + 40, pl->y, pl->z);
+            safe(7000);
+            CHECK(pl->faction == 54, "five seconds on he notices the pickpocket and turns Dark Iron (faction %u)", pl->faction);
+            const float px = pl->x, py = pl->y, pz = pl->z;
+            auto pinPlugger = [&] {
+                pl->threatCount = 0;
+                w.addThreat(*pl, p->guid, 100000);
+                pl->victim = pl->target = p->guid;
+                w.setPosition(*pl, px, py, pz, 0);
+                w.setPosition(*p, px + 15, py, pz, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                p->hp = (int32_t)p->maxHp; p->dead = false;
+                p->powerType = 0;   // (a mana user, for Curse of Tongues)
+                UnitSpellState& ps = w.spellState(*p);
+                for (int i = 0; i < 7; ++i) ps.resist[i] = 0;   // (one Immolate in the window: no resist roll)
+            };
+            w.applyDamage(*p, *pl, 1, 0, 0, h.now);
+            uint32_t boltStarts[8] = {};
+            int bolts = 0;
+            bool wasBolting = false, immolated = false, cursed = false, banished = false;
+            for (int t = 0; t < 200; ++t) {
+                pinPlugger();
+                h.run(100);
+                const bool bolting = w.spellState(*pl).castSpell == 12739;
+                if (bolting && !wasBolting && bolts < 8) boltStarts[bolts++] = h.now;
+                wasBolting = bolting;
+                immolated = immolated || w.spellState(*pl).castSpell == 12742 || w.engineHasAuraForTest(*p, 12742);   // (one cast in the window; its landing roll is the generic engine's)
+                cursed = cursed || w.engineHasAuraForTest(*p, 13338);
+                banished = banished || w.engineHasAuraForTest(*p, 8994);
+            }
+            CHECK(bolts >= 2, "Plugger Shadow Bolts his victim (%d casts in 20 s)", bolts);
+            if (bolts >= 2)
+                CHECK(boltStarts[1] - boltStarts[0] >= 3000, "on the script's timer, not every second (%u ms apart)",
+                      boltStarts[1] - boltStarts[0]);
+            CHECK(immolated, "and casts Immolate at them");
+            CHECK(cursed, "and Curses their Tongues");
+            CHECK(!banished, "with nobody else there, he Banishes nobody");
+            p->powerType = 1;
+        }
+    } else CHECK(false, "into Blackrock Depths");
     return fails ? 1 : 0;
 }
 

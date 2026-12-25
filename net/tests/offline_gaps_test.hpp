@@ -102,13 +102,26 @@ static int parityGapTests(const WorldData& data) {
         Entity* b = w.summonCreature(68, p->x + 34, p->y + 3, p->z, 0, 600000, h.now);
         if (a && b) {
             CHECK(!w.groupLeaderOf(*a) && !w.groupLeaderOf(*b), "two summoned guards are in no group");
+            // vMaNGOS CreatureGroups: formation following needs OPTION_FORMATION_MOVE (0x001) in the
+            // join options (datalong); PatrolMovementGenerator::InitPatrol refuses a group without it,
+            // and JoinCreatureGroup only re-initialises movement for a formation. Options 0 (aggro /
+            // evade / respawn together only) keeps the member on its own post (parity audit N7).
             ScriptStep st; st.command = 78; st.x = 3; st.o = 3.14159265f;
             w.aiCommandForTest(st, a, b, h.now);
             CHECK(w.groupLeaderOf(*a) == b->guid && w.groupLeaderOf(*b) == b->guid, "JOIN_CREATURE_GROUP makes the target the leader");
             CHECK(w.groupMembersOf(*b).size() == 2, "the group has two members");
             w.setPosition(*b, p->x + 50, p->y + 10, p->z, 0);
             h.run(8000);
-            const float d = std::hypot(a->x - (b->x - 3), a->y - b->y);
+            float d = std::hypot(a->x - (b->x - 3), a->y - b->y);
+            CHECK(d > 10.0f, "without OPTION_FORMATION_MOVE the member keeps its own post (%.1f yd off)", d);
+            st = ScriptStep(); st.command = 79;
+            w.aiCommandForTest(st, a, nullptr, h.now);
+            CHECK(!w.groupLeaderOf(*a) && !w.groupLeaderOf(*b), "LEAVE_CREATURE_GROUP: no group is left");
+            st = ScriptStep(); st.command = 78; st.x = 3; st.o = 3.14159265f; st.datalong[0] = 1;   // OPTION_FORMATION_MOVE
+            w.aiCommandForTest(st, a, b, h.now);
+            CHECK(w.groupLeaderOf(*a) == b->guid, "rejoined with OPTION_FORMATION_MOVE");
+            h.run(12000);
+            d = std::hypot(a->x - (b->x - 3), a->y - b->y);
             CHECK(d < 3.0f, "the member walks to its place behind the leader (%.1f yd off)", d);
             st = ScriptStep(); st.command = 79;
             w.aiCommandForTest(st, a, nullptr, h.now);

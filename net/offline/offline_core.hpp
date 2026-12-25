@@ -369,7 +369,8 @@ struct GraveyardLink { uint32_t safeLoc = 0, zone = 0, faction = 0; };
 struct ZoneWeather { uint8_t chance[4][3] = {}; };   // WoWVita: game_weather - [season spring..winter][rain, snow, storm] %
 struct CreatureLevelRange { uint16_t maxLevel = 0; uint32_t hpMax = 0, manaMax = 0; };
 struct CreatureExtra { uint8_t family = 0; uint32_t spells[4] = {0, 0, 0, 0}; int16_t resist[6] = {0, 0, 0, 0, 0, 0}; };   // PETX
-struct PetLevelStats { uint32_t hp = 0, mana = 0, armor = 0, str = 0, agi = 0, sta = 0, inte = 0, spi = 0; };            // PETL
+struct PetLevelStats { uint32_t hp = 0, mana = 0, armor = 0, str = 0, agi = 0, sta = 0, inte = 0, spi = 0; float dmgMin = 0, dmgMax = 0; };   // PETL (dmg: demon melee, 0 in older packs)
+struct PetFamilyScale { float minScale = 0, maxScale = 0; uint32_t minScaleLevel = 0, maxScaleLevel = 0; };   // CreatureFamily.dbc (safelocs.txt "F" trailing columns)
 struct SafeLoc { uint32_t map = 0; float x = 0, y = 0, z = 0; };
 
 // WoWVita step 5: travel
@@ -769,6 +770,7 @@ struct WorldData {
     std::unordered_map<uint32_t, uint16_t> enchantCharges;                  // spell_enchant_charges (ENCH)
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
+    std::unordered_map<uint32_t, PetFamilyScale> petFamilyScale;            // CreatureFamily.dbc scale by level (safelocs.txt "F", optional columns)
     std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };

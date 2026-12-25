@@ -755,11 +755,16 @@ bool readCreatureExtra(Bin& b, WorldData& w) {
 bool readPetLevels(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     if (b.bad || n > 500000) return false;
+    // Rows written before the damage columns are 37 bytes; with dmg_min/dmg_max trailing, 45.
+    // The section length says which (a shipped pack with no rows at all reads as either).
+    const size_t rowBytes = n && b.n - b.pos >= (size_t)n * 45 ? 45 : 37;
+    if (b.n - b.pos < (size_t)n * rowBytes) return false;
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
         const uint32_t e = b.u32();
         const uint8_t l = b.u8();
         PetLevelStats s;
         s.hp = b.u32(); s.mana = b.u32(); s.armor = b.u32(); s.str = b.u32(); s.agi = b.u32(); s.sta = b.u32(); s.inte = b.u32(); s.spi = b.u32();
+        if (rowBytes == 45) { s.dmgMin = b.f32(); s.dmgMax = b.f32(); }
         if (!b.bad) w.petLevelStats[(e << 8) | l] = s;
     }
     return !b.bad;
@@ -1927,8 +1932,9 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     {   // T7: the shipped-map list, built once and explicitly: every map the pack actually carries
         // spawns for (hasMap answers from this, not from whatever a section happened to mention).
-        // Maps with geometry/triggers but no spawns (the PvP halls 449/450, battlegrounds) stay out
-        // until a pack export gives them their people.
+        // Maps with geometry/triggers but no spawns stay out: the battlegrounds (30/489/529, no
+        // offline game, the exporter never carries their spawns) and, until a pack rebuild, the
+        // PvP halls 449/450 (the exporter now rides them along with their continent).
         out.maps.clear();
         for (const Spawn& sp : out.spawns) if (sp.map != out.mapId) out.maps.push_back(sp.map);
         for (const GoSpawn& sp : out.goSpawns) if (sp.map != out.mapId) out.maps.push_back(sp.map);
@@ -2801,9 +2807,14 @@ bool WorldData::loadSafeLocs(const char* path) {
             if (sscanf(line + 1, "%u %u %u %u %u %d", &aid, &amap, &azone, &abit, &aflags, &alevel) == 6 && aid)
                 areas[aid] = AreaInfo{(uint16_t)amap, azone, (uint16_t)abit, aflags, (int16_t)alevel};
         }
-        if (line[0] == 'F') {   // batch E: F family petFoodMask (CreatureFamily.dbc)
-            unsigned fam = 0, mask = 0;
-            if (sscanf(line + 1, "%u %u", &fam, &mask) == 2 && fam) petFoodMask[fam] = mask;
+        if (line[0] == 'F') {   // batch E: F family petFoodMask [minScale minScaleLevel maxScale maxScaleLevel] (CreatureFamily.dbc;
+            unsigned fam = 0, mask = 0;   // the scale columns are optional: an older safelocs.txt has only the diet)
+            PetFamilyScale fs;
+            const int got = sscanf(line + 1, "%u %u %f %u %f %u", &fam, &mask, &fs.minScale, &fs.minScaleLevel, &fs.maxScale, &fs.maxScaleLevel);
+            if (got >= 2 && fam) {
+                petFoodMask[fam] = mask;
+                if (got == 6 && fs.minScale > 0.0f) petFamilyScale[fam] = fs;
+            }
         }
         if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
             unsigned slot = 0, cost = 0;

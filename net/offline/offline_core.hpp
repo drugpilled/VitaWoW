@@ -1251,6 +1251,8 @@ struct CharacterProfile {
     float restBonus = 0.0f;
     uint8_t restType = 0;      // 0 none, 1 an inn, 2 a capital
     int64_t logoutTime = 0;    // unix seconds at the last save
+    uint32_t transportEntry = 0;   // T2 (save 40): logged out aboard a ship/zeppelin - its entry and deck offset
+    float transportOffset[4] = {0, 0, 0, 0};
     bool ghost = false;   // logged out as a ghost (save 11): back as one, the body where it was
     uint32_t corpseMap = 0;
     float corpseX = 0, corpseY = 0, corpseZ = 0;   // the demon that was out (summoned again at login / after a map change)
@@ -2248,6 +2250,7 @@ public:
     void cppQuestHook(uint8_t kind, uint32_t id);                     // gameobject_scripts, a goober's / chest's event
     Entity* objectBySpawnGuid(uint32_t dbGuid);
     void setObjectState(Entity& go, uint8_t state);
+    bool escortCreditNear(const Entity& npc) const;   // Q5: GroupEventHappens credit gate
     bool escortActive(uint64_t npc) const { for (const EscortRun& r : escorts_) if (r.npc == npc) return true; return false; }
     size_t escortCount() const { return escorts_.size(); }
     uint32_t gossipMenuOf(const Entity& npc) const {

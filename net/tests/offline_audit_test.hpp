@@ -9,6 +9,7 @@
 // ran (merge of #217 into #218). Keep new batch blocks in a fresh function when adding them.
 static int parityAuditTestsA(const WorldData& data);
 static int parityAuditTestsN8(const WorldData& data);
+static int parityAuditTestsQ5(const WorldData& data);
 static int parityAuditTestsN11(const WorldData& data);
 static int parityAuditTestsI2(const WorldData& data);
 static int parityAuditTestsI4(const WorldData& data);
@@ -22,6 +23,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsI4(data)) return 1;
     if (parityAuditTestsN8(data)) return 1;
     if (parityAuditTestsQ1(data)) return 1;
+    if (parityAuditTestsQ5(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -2683,3 +2685,291 @@ static int parityAuditTestsQ1(const WorldData& data) {
     }
     return fails ? 1 : 0;
 }
+
+static int parityAuditTestsQ5(const WorldData& data) {
+    std::string err;
+    WorldData& md = const_cast<WorldData&>(data);
+    {   // Q5: escorts - death beside the escortee is not a fail, credit needs 74 yd and a living
+        // player, abandon does not stop the walk, a completed quest cannot be failed afterwards
+        printf("\n== Q5 escorts ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_escort.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (data.quest(d.quest) && len > 40 && len < 250 && !ed) { ed = &d; edEntry = kv.first; }
+            }
+        CHECK(ed != nullptr, "a short escort in the pack");
+        if (ed) {
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2;
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, g, h.now);
+                CHECK(w.escortActive(g), "the escort sets out");
+                // credit gate: 74 yd, alive
+                w.setPosition(*p, npc->x + 90, npc->y, npc->z, 0);
+                CHECK(!w.escortCreditNear(*npc), "no completion credit from 90 yd (MaxGroupXPDistance 74)");
+                w.setPosition(*p, npc->x + 50, npc->y, npc->z, 0);
+                CHECK(w.escortCreditNear(*npc), "credit within 74 yd");
+                // dying beside it: the corpse counts, no instant fail
+                w.setPosition(*p, npc->x + 2, npc->y, npc->z, 0);
+                p->hp = 0; p->dead = true;
+                CHECK(!w.escortCreditNear(*npc), "no credit while dead");
+                h.run(2000);
+                CHECK(w.escortActive(g) && !w.questFailed(ed->quest), "death beside the escortee does not fail it");
+                // ghost-running far away does fail it
+                w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                for (int i = 0; i < 20 && w.escortActive(g); ++i) h.run(250);
+                CHECK(!w.escortActive(g) && w.questFailed(ed->quest), "leaving the corpse 400 yd behind fails it");
+                p->dead = false; p->hp = (int32_t)p->maxHp;
+                // a failed quest cannot be completed by an event; a completed one cannot be failed
+                w.questEventHappens(ed->quest);
+                CHECK(w.questFailed(ed->quest) && !w.questComplete(ed->quest), "an event does not complete a failed quest");
+                w.abandonQuest(0);
+                w.forceQuestForTest(ed->quest);
+                w.forceQuestCompleteForTest(ed->quest);
+                w.failQuest(ed->quest);
+                CHECK(!w.questFailed(ed->quest) && w.questComplete(ed->quest), "a completed quest is not failed afterwards");
+                w.abandonQuest(0);
+                // abandon mid-escort: it keeps walking (no escort hook), no credit at the end
+                Entity* back = w.entity(g);
+                if (back) {
+                    back->x = ed->path[0].x; back->y = ed->path[0].y; back->z = ed->path[0].z;
+                    back->homeX = back->x; back->homeY = back->y; back->homeZ = back->z;
+                    w.setPosition(*p, back->x + 2, back->y, back->z, 0);
+                    w.forceQuestForTest(ed->quest);
+                    w.questAccepted(ed->quest, g, h.now);
+                    h.run(1500);
+                    CHECK(w.escortActive(g), "the escort sets out again");
+                    w.abandonQuest(0);
+                    h.run(1000);
+                    CHECK(w.escortActive(g), "abandoning does not stop the escortee walking");
+                    w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                    for (int i = 0; i < 20 && w.escortActive(g); ++i) h.run(250);
+                    CHECK(!w.escortActive(g) && !w.questInLog(ed->quest), "left behind after abandon: it ends, nothing to fail");
+                }
+            }
+        }
+    }
+    {   // Q6: gossip menus - all service option types survive, quest entries gated, text by highest
+        // condition id, select stay/close semantics, box money not charged, conditions 40/44/53
+        printf("\n== Q6 gossip and conditions ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_gossip.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Gossiped"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_gossip.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->money = 100000;
+        uint32_t entry = 0;
+        for (const auto& kv : data.vendors) if (!kv.second.empty() && data.creature(kv.first)) { entry = kv.first; break; }
+        CHECK(entry != 0, "a vendor to gossip with (%u)", entry);
+        Entity* npc = entry ? w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 0, h.now) : nullptr;
+        CHECK(npc != nullptr, "the gossip NPC");
+        if (npc) {
+            npc->npcFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x100;   // gossip, questgiver, vendor, flight, banker
+            // synthetic menu: chat-stay, chat-close (box money), taxi, questgiver gated off
+            const uint32_t menu = 990001;
+            auto opt = [&](uint32_t id, uint32_t optionId, const char* text, int32_t actionMenu) {
+                GossipOptionDef o; o.menu = menu; o.id = id; o.optionId = optionId; o.text = text;
+                o.actionMenu = actionMenu; o.npcFlag = 0x1; return o;
+            };
+            GossipOptionDef stay = opt(1, 1, "Stay a while", 0);
+            GossipOptionDef bye = opt(2, 1, "Farewell", -1); bye.boxMoney = 5000;
+            GossipOptionDef taxi = opt(3, 4, "Fly me", -1);
+            GossipOptionDef qgate = opt(4, 2, "", -1);
+            ConditionDef never; never.type = 8; never.v[0] = 990001;   // QUESTREWARDED a quest that does not exist
+            md.conditions[990002] = never;
+            qgate.condition = 990002;
+            const auto savedOpts = md.gossipOptions.count(menu) ? md.gossipOptions[menu] : std::vector<GossipOptionDef>();
+            const auto savedRows = md.gossipMenus.count(menu) ? md.gossipMenus[menu] : std::vector<GossipMenuRow>();
+            const uint32_t savedMenuOf = md.gossipMenuOf.count(entry) ? md.gossipMenuOf[entry] : 0;
+            md.gossipOptions[menu] = {stay, bye, taxi, qgate};
+            // text rows: unconditional first in the list, then two conditional - highest condition id wins.
+            // condition 990003 is always true (patch), 990004 also true with the higher id
+            ConditionDef always; always.type = 24; always.v[0] = 10; always.v[1] = 0;
+            md.conditions[990003] = always; md.conditions[990004] = always;
+            uint32_t textA = 0, textB = 0;
+            for (const auto& kv : data.npcTexts) { if (!textA) textA = kv.first; else if (!textB && kv.first != textA) { textB = kv.first; break; } }
+            GossipMenuRow r0; r0.text = textA; r0.condition = 0;
+            GossipMenuRow r1; r1.text = textA; r1.condition = 990003;
+            GossipMenuRow r2; r2.text = textB; r2.condition = 990004;
+            md.gossipMenus[menu] = {r0, r1, r2};
+            md.gossipMenuOf[entry] = menu;
+            struct Menu { uint32_t text = 0; std::vector<std::string> opts; uint32_t quests = 0; bool got = false; };
+            Menu last; int closes = 0;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                if (op == 0x17E) ++closes;
+                if (op == 0x17D && b.size() >= 16) {
+                    last = Menu(); last.got = true;
+                    size_t o = 8;
+                    auto rd32 = [&] { uint32_t v = b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24; o += 4; return v; };
+                    last.text = rd32();
+                    const uint32_t n = rd32();
+                    for (uint32_t i = 0; i < n && o + 6 <= b.size(); ++i) {
+                        o += 4; o += 2;
+                        std::string t; while (o < b.size() && b[o]) t += (char)b[o++];
+                        ++o; last.opts.push_back(t);
+                    }
+                    if (o + 4 <= b.size()) last.quests = rd32();
+                }
+                h.gs.handle(op, b, h.now);
+            });
+            auto guidBytes = [](uint64_t g) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(g >> (8 * i))); return b; };
+            auto hello = [&] { last = Menu(); h.session.onClientPacket(0x17B, guidBytes(npc->guid), h.now); h.run(100); };
+            auto select = [&](uint32_t i) {
+                Bytes b = guidBytes(npc->guid);
+                for (int k = 0; k < 4; ++k) b.push_back((uint8_t)((10000 + i) >> (8 * k)));
+                h.session.onClientPacket(0x17C, b, h.now); h.run(100);
+            };
+            hello();
+            CHECK(last.got && last.text == textB, "gossip text from the highest fitting condition id (%u, want %u)", last.text, textB);
+            bool hasTaxi = false, hasVendor = false, hasBanker = false;
+            for (const std::string& t : last.opts) {
+                hasTaxi = hasTaxi || t == "Fly me";
+                hasVendor = hasVendor || t.find("browse") != std::string::npos;
+                hasBanker = hasBanker || t.find("deposit") != std::string::npos;
+            }
+            CHECK(hasTaxi, "a taxi option in a DB menu survives (combo NPC keeps its flight service)");
+            CHECK(hasVendor && hasBanker, "flag services the menu lacks are appended (vendor %d banker %d)", (int)hasVendor, (int)hasBanker);
+            CHECK(last.quests == 0, "a failed questgiver-option condition suppresses the quest entries (%u)", last.quests);
+            // stay option: no close packet, menu still selectable
+            const int closes0 = closes;
+            select(0);
+            CHECK(closes == closes0, "actionMenu 0 stays at the menu (no SMSG_GOSSIP_COMPLETE)");
+            // farewell: closes, box money NOT charged (vMaNGOS loader ignores box_money)
+            const uint32_t money0 = p->money;
+            select(1);
+            CHECK(closes == closes0 + 1, "actionMenu -1 closes the gossip");
+            CHECK(p->money == money0, "box money is not charged (%u)", p->money);
+            // conditions: has-pet, reaction, local time, instance data off a scripted map
+            ConditionDef cd;
+            cd.type = 40; md.conditions[990010] = cd;
+            CHECK(!w.conditionMet(990010, p, npc), "HAS_PET false with no pet");
+            cd.type = 44; cd.v[0] = 4; cd.v[1] = 1; md.conditions[990011] = cd;   // reaction at least friendly
+            npc->faction = p->faction;
+            CHECK(w.conditionMet(990011, p, npc), "REACTION friendly-or-better for a same-faction NPC");
+            cd.type = 53; cd.v[0] = 0; cd.v[1] = 0; cd.v[2] = 23; cd.v[3] = 59; md.conditions[990012] = cd;
+            CHECK(w.conditionMet(990012, p, npc), "LOCAL_TIME all day holds");
+            cd.v[0] = 25; cd.v[2] = 26; md.conditions[990012] = cd;
+            CHECK(!w.conditionMet(990012, p, npc), "LOCAL_TIME an impossible window does not");
+            cd.type = 34; cd.v[0] = 0; cd.v[1] = 0; cd.v[2] = 0; md.conditions[990013] = cd;
+            CHECK(!w.conditionMet(990013, p, npc), "INSTANCE_DATA does not fail open off a scripted map");
+            for (uint32_t id : {990002u, 990003u, 990004u, 990010u, 990011u, 990012u, 990013u}) md.conditions.erase(id);
+            md.gossipOptions[menu] = savedOpts; md.gossipMenus[menu] = savedRows;
+            if (savedMenuOf) md.gossipMenuOf[entry] = savedMenuOf; else md.gossipMenuOf.erase(entry);
+        }
+    }
+    {   // T2: transports - elevator first-key stationary, save v40 transport roundtrip,
+        // bogus ride claims rejected, release aboard resurrects alive at the graveyard
+        printf("\n== T2 transports ==\n");
+        ElevatorAnim anim;
+        ElevatorNode n1; n1.t = 5000; n1.x = 10; n1.y = 0; n1.z = 0;
+        ElevatorNode n2; n2.t = 10000; n2.x = 20; n2.y = 0; n2.z = 0;
+        anim.add(n1); anim.add(n2);
+        float off[3] = {-1, -1, -1};
+        CHECK(anim.offsetAt(0, off) && off[0] == 0, "before the first animation key the object stays stationary (%.1f)", off[0]);
+        CHECK(anim.offsetAt(5000, off) && off[0] == 10, "at the first key it is at the key (%.1f)", off[0]);
+        CHECK(anim.offsetAt(7500, off) && off[0] == 15, "mid-segment interpolates (%.1f)", off[0]);
+        {   // save v40: transport entry + offset roundtrip; old fields untouched
+            OfflineSaveData d;
+            d.rosterCount = 1; d.active = 0;
+            d.roster[0].used = true; d.roster[0].name = "Sailor";
+            d.roster[0].transportEntry = 164871;
+            d.roster[0].transportOffset[0] = 1.5f; d.roster[0].transportOffset[1] = -2.5f;
+            d.roster[0].transportOffset[2] = 3.5f; d.roster[0].transportOffset[3] = 0.5f;
+            std::string se;
+            CHECK(saveOffline("/tmp/w3d_offline_spells/audit_ship.w3d", d, se), "save with a transport (%s)", se.c_str());
+            OfflineSaveData back;
+            CHECK(loadOffline("/tmp/w3d_offline_spells/audit_ship.w3d", back, se), "load it back (%s)", se.c_str());
+            CHECK(back.roster[0].transportEntry == 164871 && back.roster[0].transportOffset[0] == 1.5f &&
+                  back.roster[0].transportOffset[1] == -2.5f && back.player.transportEntry == 164871,
+                  "the ship and deck offset survive the save (entry %u)", back.roster[0].transportEntry);
+        }
+        // the host pack carries no transports.txt side file: give the first ship a synthetic path
+        const auto savedTransports = md.transports;
+        if (!md.transports.empty()) {
+            if (const GoTemplate* sg = data.gameObject(md.transports[0].entry)) {
+                std::string tr;
+                auto add = [&](int i, uint32_t map, float x, float y, uint32_t flags, uint32_t delay) {
+                    char l[160];
+                    snprintf(l, sizeof l, "T\t%u\t%d\t%u\t%.1f\t%.1f\t0.0\t%u\t%u\n", sg->data[0], i, map, x, y, flags, delay);
+                    tr += l;
+                };
+                add(0, 0, -9000, 400, 0, 0); add(1, 0, -9010, 400, 2, 8);
+                for (int i = 1; i <= 6; ++i) add(1 + i, 0, -9010 - i * 60.0f, 400, 0, 0);
+                add(8, 0, -9430, 400, 0, 0);
+                add(9, 1, 9000, 1000, 0, 0); add(10, 1, 9060, 1000, 0, 0); add(11, 1, 9120, 1000, 2, 8);
+                for (int i = 1; i <= 6; ++i) add(11 + i, 1, 9120 + i * 60.0f, 1000, 0, 0);
+                add(18, 1, 9540, 1000, 0, 0);
+                FILE* f = fopen("/tmp/w3d_offline_spells/audit_transports.txt", "w");
+                if (f) { fputs(tr.c_str(), f); fclose(f); }
+                md.pathNodes.load("/tmp/w3d_offline_spells/audit_transports.txt");
+                if (const TransportPath* sp = data.pathNodes.path(sg->data[0], (float)sg->data[1], (float)sg->data[2])) {
+                    md.transports.resize(1);
+                    md.transports[0].periodMs = sp->period();
+                }
+            }
+        }
+        removeSave("/tmp/w3d_offline_spells/audit_boat.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sailor"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_boat.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player();
+        h.session.shipEpochOverride = 1;
+        h.run(800);
+        const uint64_t sguid = h.session.shipGuid(0);
+        CHECK(sguid != 0, "the pack's first ship exists (%llx)", (unsigned long long)sguid);
+        if (sguid) {
+            auto board = [&](uint64_t guid, float tx) {
+                MovementInfo m; m.flags = MoveFlag::OnTransport; m.time = h.now;
+                m.x = p->x; m.y = p->y; m.z = p->z;
+                m.transportGuid = guid; m.tx = tx; m.ty = 0; m.tz = 2; m.to = 0;
+                Writer wm; writeMovementInfo(wm, m);
+                h.session.onClientPacket(MoveOp::Heartbeat, wm.b, h.now);
+                h.run(100);
+            };
+            auto dieAndRelease = [&] {
+                p->hp = 0; p->dead = true;
+                h.session.onClientPacket(0x15A, Bytes{}, h.now);   // CMSG_REPOP_REQUEST
+                h.run(200);
+            };
+            // a bogus transport claim is not a ride: release is the ordinary ghost path
+            board(0x1FC0000000009999ull, 1);
+            dieAndRelease();
+            CHECK(p->dead && p->hp == 1, "a bogus transport GUID does not resurrect on release (hp %d dead %d)", p->hp, (int)p->dead);
+            auto revive = [&] {   // a spirit healer beside the ghost
+                uint32_t healer = 0;
+                for (const CreatureTemplate& t : data.creatures) if (t.npcFlags & 0x20) { healer = t.entry; break; }
+                Entity* sh = healer ? w.summonCreature(healer, p->x + 2, p->y, p->z, 0, 60000, h.now) : nullptr;
+                if (sh) {
+                    Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(sh->guid >> (8 * i)));
+                    h.session.onClientPacket(0x21C, b, h.now); h.run(200);
+                }
+                p->hp = (int32_t)p->maxHp;
+            };
+            revive();
+            // an absurd deck offset is not a ride either
+            board(sguid, 1000);
+            dieAndRelease();
+            CHECK(p->dead && p->hp == 1, "an offset 1000 yd off deck does not resurrect on release (hp %d)", p->hp);
+            revive();
+            // aboard for real: release resurrects alive at the graveyard, no corpse at sea
+            board(sguid, 1);
+            dieAndRelease();
+            CHECK(!p->dead && p->hp == (int32_t)p->maxHp, "release aboard a ship: alive at full health (hp %d/%u dead %d)",
+                  p->hp, p->maxHp, (int)p->dead);
+        }
+        md.transports = savedTransports;
+    }
+    return fails ? 1 : 0;
+}
+

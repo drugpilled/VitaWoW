@@ -1068,7 +1068,8 @@ int main(int argc, char** argv) {
         CHECK(w.botCount() == 1, "the second needs The Basics");
         c.gs.talkTo(inn->guid, c.now);
         c.run(200);
-        CHECK(c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].icon == 7, "the menu: The Basics I to hand in");
+        // menu icon 4 (DIALOG_STATUS_REWARD_REP, PrepareQuestMenu); 7 is only the overhead mark
+        CHECK(c.gs.gossip.quests.size() == 1 && c.gs.gossip.quests[0].icon == 4, "the menu: The Basics I to hand in");
         c.gs.selectGossipQuest(0, c.now);
         c.run(200);
         CHECK(c.gs.questDialog.kind == w3n::QuestDialog::Kind::OfferReward, "the reward window");

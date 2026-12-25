@@ -1024,6 +1024,24 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     if (save_.player.hp <= 0 && !engineChar) save_.player.hp = (int32_t)save_.player.maxHp;
     playerGuid_ = guid;
     playerName_ = save_.player.name;
+    onShip_ = 0;
+    if (save_.player.transportEntry && !save_.player.ghost) {   // T2: back aboard where the ship is now
+        if (!shipsBuilt_) buildShips();
+        for (Ship& sh : ships_) if (sh.entry == save_.player.transportEntry) {
+            const TransportPose pose = sh.path->at(shipProgress(sh, nowMs), sh.period);
+            if (pose.valid && data_->hasMap(pose.map)) {
+                float wpos[3], wo = 0;
+                transportToWorld(pose, save_.player.transportOffset[0], save_.player.transportOffset[1],
+                                 save_.player.transportOffset[2], save_.player.transportOffset[3], wpos, &wo);
+                save_.player.mapId = pose.map;
+                save_.player.x = wpos[0]; save_.player.y = wpos[1]; save_.player.z = wpos[2];
+                save_.player.o = normalizeAngle(wo);
+                onShip_ = sh.guid;
+                for (int i = 0; i < 4; ++i) shipOffset_[i] = save_.player.transportOffset[i];
+            }
+            break;
+        }
+    }
     mapId_ = data_->hasMap(save_.player.mapId) ? save_.player.mapId : data_->mapId;   // WoWVita: a continent the pack has
     if (save_.player.mapId != mapId_) {   // (a character saved on a continent this pack lacks: back to the pack's start)
         save_.player.mapId = mapId_;
@@ -1081,6 +1099,14 @@ void OfflineSession::syncProfiles() {
     for (int i = 0; i < kMaxParty + 1; ++i) world_.syncProfileFromEntity(i);
     save_.player = world_.playerProfile();
     save_.player.logoutTime = (int64_t)std::time(nullptr);   // (parity sweep 4: rest builds up while away)
+    save_.player.transportEntry = 0;   // T2: logged out aboard - back on its deck at login, not in the sea
+    if (onShip_ && !ghost_) {
+        if (!shipsBuilt_) buildShips();
+        for (const Ship& sh : ships_) if (sh.guid == onShip_) {
+            save_.player.transportEntry = sh.entry;
+            for (int i = 0; i < 4; ++i) save_.player.transportOffset[i] = shipOffset_[i];
+        }
+    }
     save_.player.ghost = ghost_ && corpse_.set;   // (parity pass: a ghost stays one over a logout)
     save_.player.corpseMap = corpse_.map; save_.player.corpseX = corpse_.x; save_.player.corpseY = corpse_.y; save_.player.corpseZ = corpse_.z;
     for (int i = 0; i < kMaxParty; ++i) save_.bots[(size_t)i] = world_.botProfile(i);
@@ -2158,9 +2184,12 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
                 // menu has one (a window), else a line - never the default NPC greeting, which reads as a person talking
                 uint32_t text = 0;
                 if (t && t->data[3])
-                    if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end())
+                    if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end()) {
+                        int32_t bestCond = -1;   // GetGossipTextId: highest fitting condition id
                         for (const GossipMenuRow& m : it->second)
-                            if (!m.condition || world_.conditionMet(m.condition, world_.player(), go)) text = m.text;
+                            if ((!m.condition || world_.conditionMet(m.condition, world_.player(), go)) &&
+                                (int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; }
+                    }
                 if (text && data_->npcTexts.count(text)) {
                     Writer w;
                     w.u64(guid);
@@ -2216,7 +2245,7 @@ bool OfflineSession::questObjectHello(uint64_t guid, const Entity& go) {
     w.u32(0);
     w.u32(0);
     std::vector<std::pair<uint32_t, uint32_t>> list;
-    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
+    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 4u : 3u});
     for (uint32_t id : offered) list.push_back({id, 5u});
     if (list.size() > 20) list.resize(20);
     w.u8((uint8_t)list.size());
@@ -2294,9 +2323,12 @@ void OfflineSession::resendBag(uint8_t before) {
 
 void OfflineSession::writeGossipQuests(Writer& w, const Entity& v, bool innkeeper) {
     std::vector<std::pair<uint32_t, uint32_t>> list;   // quest, mark
-    for (uint32_t id : world_.questsEndedBy(v.entry, innkeeper)) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
-    for (uint32_t id : world_.questsOfferedBy(v.entry, innkeeper)) list.push_back({id, 5u});
-    if (list.size() > 20) list.resize(20);
+    // PrepareQuestMenu: quests only from a quest giver (the innkeeper menu is the in-house exception)
+    if (innkeeper || (v.npcFlags & 0x2u)) {
+        for (uint32_t id : world_.questsEndedBy(v.entry, innkeeper)) list.push_back({id, world_.questComplete(id) ? 4u : 3u});
+        for (uint32_t id : world_.questsOfferedBy(v.entry, innkeeper)) list.push_back({id, 5u});
+    }
+    if (list.size() > 32) list.resize(32);   // GOSSIP_MAX_MENU_QUESTS
     w.u32((uint32_t)list.size());
     for (const auto& q : list) {
         const QuestDef* d = data_->quest(q.first);
@@ -2324,23 +2356,87 @@ bool OfflineSession::dbGossipHello(uint64_t npc, Entity& v, uint32_t nowMs) {
 bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs) {
     Entity* p = world_.player();
     if (!p) return false;
+    // Player::PrepareGossipMenu: every option type the NPC's flags/eligibility allow, in menu/id order;
+    // a questgiver option (id 2) is not shown - its condition gates the quest entries instead
     std::vector<const GossipOptionDef*> opts;
-    bool scripted = false;
+    bool questGate = true, hasChat = false;
+    auto eligible = [&](const GossipOptionDef& o) {
+        switch (o.optionId) {
+            case kGossipOptGossip: return true;
+            case kGossipOptVendor: case 15: {   // vendor / armorer
+                auto it = data_->vendors.find(v.entry);
+                return it != data_->vendors.end() && !it->second.empty();
+            }
+            case 4: return isFlightMaster(v);                                   // taxi
+            case kGossipOptTrainer: return trainerFor(v) != nullptr;
+            case kGossipOptUnlearn: {                                           // CanTrainAndResetTalentsOf
+                const TrainerInfo* ti = trainerFor(v);
+                return ti && ti->type == 0 && ti->cls == world_.playerProfile().cls && p->level >= 10;
+            }
+            case 6: return ghost_ && (v.npcFlags & 0x20u);                      // spirit healer
+            case 8: return (v.npcFlags & 0x80u) != 0;                           // innkeeper (bind)
+            case kGossipOptBanker: return (v.npcFlags & 0x100u) != 0;
+            case 13: return (v.npcFlags & 0x1000u) != 0;                        // auctioneer
+            case 14: return (v.npcFlags & 0x2000u) && world_.playerProfile().cls == 3;   // stable master (hunter)
+            case 11: return (v.npcFlags & 0x400u) != 0;                         // tabard designer
+            case 10: return (v.npcFlags & 0x200u) != 0;                         // petitioner
+            case 12: return (v.npcFlags & 0x800u) != 0;                         // battlemaster
+            case 7: return (v.npcFlags & 0x40u) != 0;                           // spirit guide
+            case 17: return trainerFor(v) != nullptr;                           // unlearn pet skills
+            default: return false;
+        }
+    };
     if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
         for (const GossipOptionDef& o : it->second) {
-            if (o.condition && !world_.conditionMet(o.condition, p, &v)) continue;
             if (o.npcFlag && !(v.npcFlags & o.npcFlag)) continue;
-            // parity audit Q2: action_menu < 0 is a talk-to objective (TalkedToCreature), so it is scripted too
-            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu != 0; }
-            else if (o.optionId == kGossipOptVendor && data_->vendors.count(v.entry)) opts.push_back(&o);
-            else if ((o.optionId == kGossipOptTrainer || o.optionId == kGossipOptUnlearn) && trainerFor(v)) opts.push_back(&o);
-            else if (o.optionId == kGossipOptBanker && (v.npcFlags & 0x100u)) opts.push_back(&o);
+            if (o.optionId == 2) {   // questgiver: condition gates the quest entries, option itself unshown
+                if (o.condition && !world_.conditionMet(o.condition, p, &v)) questGate = false;
+                continue;
+            }
+            if (o.condition && !world_.conditionMet(o.condition, p, &v)) continue;
+            if (!eligible(o)) continue;
+            opts.push_back(&o);
+            hasChat = hasChat || o.optionId == kGossipOptGossip;
         }
-    if (!force && !scripted) return false;
+    if (!force && opts.empty()) return false;
+    // The pack has no menu-0 default options, so a combo NPC whose DB menu lacks a service option would
+    // lose that service: append the missing flag services (generic text, as the hardcoded menus used)
+    dbGossipSynthetic_.clear();
+    if (!force) {
+        auto have = [&](uint32_t id) { for (const GossipOptionDef* o : opts) if (o->optionId == id) return true; return false; };
+        auto addSynthetic = [&](uint32_t id, uint8_t icon, const char* text) {
+            GossipOptionDef o; o.optionId = id; o.icon = icon; o.text = text; o.actionMenu = -1;
+            if (eligible(o) && !have(id)) dbGossipSynthetic_.push_back(o);
+        };
+        addSynthetic(kGossipOptVendor, 1, "Let me browse your goods.");
+        addSynthetic(kGossipOptTrainer, 3, "Train me.");
+        addSynthetic(4, 2, "I would like to fly somewhere.");
+        addSynthetic(kGossipOptBanker, 6, "I would like to check my deposit box.");
+        addSynthetic(13, 1, "Let me check the auction house.");
+        addSynthetic(14, 3, "I would like to stable my pet here.");
+        addSynthetic(8, 5, "Make this inn my home.");
+        for (const GossipOptionDef& o : dbGossipSynthetic_) opts.push_back(&o);
+    }
+    // the 1.12 GossipFrame auto-selects a sole service option when no quests are listed; this client
+    // does not, so let the direct service path (flight map, bank, vendor...) handle that case instead
+    // of showing a one-option menu
+    if (!force && opts.size() == 1 && !opts[0]->script) {
+        const uint32_t id = opts[0]->optionId;
+        const bool direct = id == kGossipOptVendor || id == 15 || id == 4 || id == kGossipOptTrainer ||
+                            id == kGossipOptBanker || id == 13 || id == 14;
+        const bool questsListed = questGate && (v.npcFlags & 0x2u) &&
+            (!world_.questsEndedBy(v.entry, false).empty() || !world_.questsOfferedBy(v.entry, false).empty());
+        if (direct && !questsListed) return false;
+    }
+    // GetGossipTextId: the fitting row with the highest condition id; an unconditional row only
+    // wins when no conditional row matched
     uint32_t text = 0, script = 0;
+    int32_t bestCond = -1;
     if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
-        for (const GossipMenuRow& m : it->second)
-            if (!m.condition || world_.conditionMet(m.condition, p, &v)) { text = m.text; script = m.script; }
+        for (const GossipMenuRow& m : it->second) {
+            if (m.condition && !world_.conditionMet(m.condition, p, &v)) continue;
+            if ((int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; script = m.script; }
+        }
     if (opts.size() > 15) opts.resize(15);
     dbGossipNpc_ = npc;
     dbGossipMenu_ = menu;
@@ -2355,37 +2451,59 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
                                       LocField::Text, opts[i]->text);
         w.cstr(text.empty() ? std::string("...") : text);
     }
-    writeGossipQuests(w, v, false);
+    // quests only on the default menu (not submenus), gated by the questgiver option's condition
+    if (!force && questGate) writeGossipQuests(w, v, false);
+    else w.u32(0);
     send(SMSG_GOSSIP_MESSAGE, w.b);
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
+    (void)hasChat;
     return true;
 }
 
 bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) {
-    if (opt >= dbGossipOpts_.size()) return false;
-    const GossipOptionDef& o = *dbGossipOpts_[opt];
+    if (opt >= dbGossipOpts_.size() || !v.alive()) return false;
+    const GossipOptionDef o = *dbGossipOpts_[opt];   // copy: a submenu send rebuilds the snapshot
     Entity* p = world_.player();
     if (!p) return false;
     auto close = [&] { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); };
-    if (o.boxMoney) {
-        if (p->money < o.boxMoney) { close(); errorLine("You don't have enough money.", nowMs); return true; }
-        p->money -= o.boxMoney;
-        world_.playerProfile().money = p->money;
-        sendSelfFields();
-    }
+    // Player::OnGossipSelect: a coded option without its code is refused (the client sends none yet);
+    // box_money is not charged - vMaNGOS's loader ignores it and 1.12 has no confirmation field
+    if (o.boxCoded) { close(); errorLine("That requires a code.", nowMs); return true; }
+    const uint32_t script = o.script;
+    auto runScript = [&] { if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs); };
     switch (o.optionId) {
-        case kGossipOptVendor: close(); sendListInventory(npc); return true;
-        case kGossipOptTrainer: close(); sendTrainerList(npc, v); return true;
-        case kGossipOptUnlearn: sendTalentResetMenu(npc); return true;
-        case kGossipOptBanker: close(); showBank(npc); return true;
+        case kGossipOptVendor: case 15: close(); runScript(); sendListInventory(npc); return true;
+        case kGossipOptTrainer: close(); runScript(); sendTrainerList(npc, v); return true;
+        case kGossipOptUnlearn: runScript(); sendTalentResetMenu(npc); return true;
+        case kGossipOptBanker: close(); runScript(); showBank(npc); return true;
+        case 4: close(); runScript(); learnTaxiAt(v, nowMs); sendTaxiMenu(npc, v, nowMs); return true;
+        case 13: {   // auctioneer
+            close(); runScript();
+            Writer w; w.u64(npc); w.u32(auctionHouseOf(v)); send(0x255, w.b);   // MSG_AUCTION_HELLO
+            return true;
+        }
+        case 14: close(); runScript(); sendStableList(npc); return true;
+        case 8: {   // innkeeper: bind here (SMSG_BINDER_CONFIRM, as the hardcoded menu)
+            close(); runScript();
+            Writer w; w.u64(npc); send(SMSG_BINDER_CONFIRM, w.b);
+            return true;
+        }
+        case 6: {   // spirit healer
+            close(); runScript();
+            Writer w; w.u64(npc); send(0x222, w.b);   // SMSG_SPIRIT_HEALER_CONFIRM
+            return true;
+        }
+        case 10: case 12: case 7: case 17: case 11:   // petitioner / battlemaster / spirit guide / pet unlearn / tabard
+            close(); runScript();
+            errorLine("This service is not available offline yet.", nowMs);
+            return true;
         default: break;
     }
-    const uint32_t script = o.script;
-    const int32_t next = o.actionMenu;
-    if (next < 0) world_.questCredit(v.entry, v.guid);   // parity audit Q2: Player::TalkedToCreature
-    if (next > 0) dbGossipSend(npc, v, (uint32_t)next, true, nowMs);
-    else close();
-    if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
+    // a plain gossip option: actionMenu > 0 submenu, == 0 stay at this menu (no packet), < 0 close
+    // and TalkedToCreature quest credit
+    if (o.actionMenu > 0) dbGossipSend(npc, v, (uint32_t)o.actionMenu, true, nowMs);
+    else if (o.actionMenu < 0) { close(); world_.questCredit(v.entry, v.guid); }
+    runScript();
     sendQuestLog();
     return true;
 }
@@ -2448,7 +2566,7 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     w.u32(0);   // emote delay
     w.u32(0);   // emote
     std::vector<std::pair<uint32_t, uint32_t>> list;
-    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 7u : 3u});
+    for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 4u : 3u});
     for (uint32_t id : offered) list.push_back({id, 5u});
     if (list.size() > 20) list.resize(20);
     w.u8((uint8_t)list.size());
@@ -4119,7 +4237,18 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     if (!(o >= 0.0f)) o = 0.0f;
     if (world_.inFlight()) return;   // WoWVita step 5: on a flight path the server moves us
     // WoWVita step 5: standing on a ship / zeppelin (its guid and our place on it): it carries us to the other continent
-    const bool riding = (m.flags & (uint32_t)MoveFlag::OnTransport) && m.transportGuid;
+    // VerifyMovementInfo: the transport must exist here and the deck offset be sane, else it is not a ride
+    bool rideValid = false;
+    if ((m.flags & (uint32_t)MoveFlag::OnTransport) && m.transportGuid &&
+        std::fabs(m.tx) <= 250.0f && std::fabs(m.ty) <= 250.0f && std::fabs(m.tz) <= 100.0f) {
+        if (!shipsBuilt_) buildShips();
+        for (const Ship& sh : ships_) if (sh.guid == m.transportGuid) rideValid = true;
+        if (!rideValid && mapId_ == 369) {   // a tram carriage
+            const Entity* go = world_.gameObject(m.transportGuid);
+            rideValid = go && go->goType == 11;
+        }
+    }
+    const bool riding = rideValid;
     const bool sameRide = riding && onShip_ == m.transportGuid;
     const bool localMoved = sameRide && (std::fabs(m.tx - shipOffset_[0]) > 0.05f ||
         std::fabs(m.ty - shipOffset_[1]) > 0.05f || std::fabs(m.tz - shipOffset_[2]) > 0.5f);
@@ -4801,6 +4930,14 @@ void OfflineSession::handleDeath(uint16_t op, const Bytes& data, uint32_t nowMs)
     if (op == CMSG_REPOP_REQUEST) {   // vMaNGOS Player::BuildPlayerRepop + RepopAtGraveyard
         if (!p->dead) { errorLine("You are not dead.", nowMs); return; }
         if (ghost_) return;
+        if (onShip_) {   // release from a transport: alive at the nearest graveyard, no corpse at sea
+            onShip_ = 0;
+            const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId);
+            resurrect(100, false, nowMs);
+            if (g && g->map == mapId_) ghostTeleport(g->x, g->y, g->z, nowMs);
+            else if (g && data_->hasMap(g->map)) transferTo(g->map, g->x, g->y, g->z, p->o, nowMs);
+            return;
+        }
         ghost_ = true;
         p->hp = 1;
         p->victim = 0;
@@ -7719,9 +7856,10 @@ void OfflineSession::sendShipCreate(Ship& s, uint32_t nowMs) {
     f.set((uint16_t)(UF::OBJECT_GUID + 1), (uint32_t)(s.guid >> 32));
     f.set(UF::OBJECT_TYPE, 0x21);
     f.set(UF::OBJECT_ENTRY, s.entry);
-    f.set(UF::OBJECT_SCALE_X, 0x3F800000u);
+    { const float sc = gt && gt->size > 0 ? gt->size : 1.0f; uint32_t bits; std::memcpy(&bits, &sc, 4);
+      f.set(UF::OBJECT_SCALE_X, bits); }   // ShipTransport::Create: SetObjectScale(goinfo->size)
     f.set(UF::GAMEOBJECT_DISPLAYID, s.display);
-    f.set(UF::GAMEOBJECT_FLAGS, gt ? gt->flags : 0);
+    f.set(UF::GAMEOBJECT_FLAGS, (gt ? gt->flags : 0) | 0x8u | 0x20u);   // GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN
     f.set((uint16_t)(UF::GAMEOBJECT_ROTATION + 3), 0x3F800000u);
     f.set(UF::GAMEOBJECT_STATE, 1);
     const float pos[4] = {pose.x, pose.y, pose.z, pose.o};
@@ -7763,6 +7901,7 @@ void OfflineSession::sendWorldAfterTransfer(uint32_t nowMs) {
 void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o, uint32_t nowMs, uint32_t shipEntry,
                                 const float* shipOffset) {
     const uint32_t oldMap = mapId_;
+    if (!shipEntry) onShip_ = 0;   // T2: a teleport/hearthstone/death transfer ends any ride claim
     dialogueCombat_ = false;
     dialoguePetGuid_.fill(0);
     dialoguePetAlive_.fill(false);
@@ -7850,6 +7989,7 @@ void OfflineSession::travelTick(uint32_t nowMs) {
     World::Teleport t;
     if (world_.takeTeleport(&t)) {
         if (t.map == mapId_) {
+            onShip_ = 0;
             world_.teleportPlayer(t.x, t.y, t.z, t.o);
             Writer w;
             w.packedGuid(p->guid);
@@ -7874,7 +8014,9 @@ void OfflineSession::travelTick(uint32_t nowMs) {
         const TransportPose pose = s.path->at(shipProgress(s, nowMs), s.period);
         if (!pose.valid) continue;
         if (onShip_ == s.guid && pose.map != mapId_ && data_->hasMap(pose.map)) {
-            // the ship has crossed to the other continent with us on it: we go with it, at our place on the deck
+            // the ship has crossed to the other continent with us on it: we go with it, at our place on the deck.
+            // A dead passenger is resurrected by the crossing (Transport::TeleportTransport), not carried as a corpse
+            if (p->dead || ghost_) resurrect(100, false, nowMs);
             float wpos[3], wo = 0;
             transportToWorld(pose, shipOffset_[0], shipOffset_[1], shipOffset_[2], shipOffset_[3], wpos, &wo);
             float off[4] = {shipOffset_[0], shipOffset_[1], shipOffset_[2], shipOffset_[3]};

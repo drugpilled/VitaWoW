@@ -550,7 +550,7 @@ struct WorldData {
     std::string name;
     uint32_t mapId = 0, zoneId = 0;
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
-    std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
+    std::vector<uint32_t> maps;   // T7: the shipped maps besides mapId, sorted (built at load from the spawns carried)
     std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
     std::unordered_map<uint32_t, uint32_t> creatureSpawnSpells;     // vMaNGOS creature_template.spawn_spell_id (CSPR)
     struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };
@@ -1494,6 +1494,7 @@ public:
     void tickQuestEvents(uint32_t nowMs);
     // batch H: Beast Training (offline_pets.cpp)
     int32_t petTrainingPoints(const Entity& pet) const;   // free points: level x (loyalty - 1) - used
+    uint32_t petTrainingPointsField(const Entity& pet) const;   // P1: UNIT_TRAINING_POINTS as the client reads it (Pet::GetDispTP)
     int32_t petTpCost(const Entity& pet, uint32_t petSpell) const;   // its points, less those of the rank it knows
     bool petKnows(const Entity& pet, uint32_t petSpell) const;       // that one or a higher rank
     uint8_t petTeach(Entity& pet, uint32_t teachSpell, uint32_t nowMs);   // 0 taught, else SPELL_FAILED_*
@@ -2031,6 +2032,7 @@ public:
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
     void tickTurned(uint32_t nowMs);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
+    bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
@@ -2334,7 +2336,8 @@ public:
     uint8_t feedPetCheck(int bagIndex) const;
     void feedPetEffect(Entity& caster, uint32_t nowMs);
     uint8_t stablePet(uint32_t nowMs);          // 0 ok, else SMSG_STABLE_RESULT's error
-    uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs);
+    uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap = false);   // P1: CMSG_UNSTABLE_PET vs CMSG_STABLE_SWAP_PET
+    static uint8_t petNameInvalid(const std::string& name);   // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason)
     uint8_t buyStableSlot();
     uint32_t stableSlotPrice(uint8_t slot) const;
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)
@@ -2948,6 +2951,8 @@ private:
     void aiSay(Entity& e, int32_t textId, int chatType, Entity* target);
     bool hasAuraFrom(const Entity& e, uint32_t spell) const;
     std::unordered_map<uint32_t, uint32_t> instanceResetAt_;   // step 7: dungeon map -> when it resets (left empty)
+    std::unordered_map<uint32_t, uint32_t> instanceGen_;       // T6: map -> current instance generation (a reset is a new instance)
+    std::vector<std::pair<uint64_t, uint32_t>> instanceEnterTimes_;   // T6: (map<<32|generation, first entered) for the hourly limit
     struct FlightLeg { uint32_t node = 0, cost = 0, point = 0; bool paid = false; };
     std::vector<w3n::Vec3f> flightPts_;
     std::vector<float> flightDist_;

@@ -589,7 +589,19 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     if (data_ && data_->isInstance(map)) {
         auto it = instanceResetAt_.find(map);
         const bool manualReset = it != instanceResetAt_.end() && it->second == 0;   // resetInstances marks 0
-        if (it == instanceResetAt_.end() || nowMs >= it->second) {
+        const bool newInstance = it == instanceResetAt_.end() || nowMs >= it->second;
+        if (oldMap != map) {   // T6: the hourly limit counts distinct instances; re-entering the same one is free
+            if (newInstance) ++instanceGen_[map];
+            if (!instanceGen_[map]) instanceGen_[map] = 1;
+            const uint64_t identity = ((uint64_t)map << 32) | instanceGen_[map];
+            instanceEnterTimes_.erase(std::remove_if(instanceEnterTimes_.begin(), instanceEnterTimes_.end(),
+                [&](const std::pair<uint64_t, uint32_t>& e) { return (int32_t)(nowMs - e.second) > 3600000; }),
+                instanceEnterTimes_.end());
+            bool known = false;
+            for (const auto& e : instanceEnterTimes_) known = known || e.first == identity;
+            if (!known) instanceEnterTimes_.push_back({identity, nowMs});
+        }
+        if (newInstance) {
             for (size_t i = 0; i < data_->spawns.size() && i < spawnRespawnAt_.size(); ++i)
                 if (data_->spawns[i].map == map) spawnRespawnAt_[i] = 0;   // a new instance: everything is back
             instanceResetAt_.erase(map);
@@ -616,6 +628,23 @@ void World::changeMap(uint32_t map, float x, float y, float z, float o, uint32_t
     restorePets(nowMs);
     inst_ = InstanceRun();
     if (data_ && data_->isInstance(map)) instanceEnter(map, nowMs);   // every instance, scripted or not (inst_.map, leash, died/tick dispatch)
+}
+
+// T6: vMaNGOS MapManager::CanPlayerEnter + AccountMgr::CheckInstanceCount - at most 5 distinct
+// instances entered in an hour (MAX_INSTANCE_PER_ACCOUNT_PER_HOUR); the same instance again is free,
+// a reset one is a new instance and counts again.
+bool World::instanceEntryTooMany(uint32_t map, uint32_t nowMs) {
+    if (!data_ || !data_->isInstance(map)) return false;
+    instanceEnterTimes_.erase(std::remove_if(instanceEnterTimes_.begin(), instanceEnterTimes_.end(),
+        [&](const std::pair<uint64_t, uint32_t>& e) { return (int32_t)(nowMs - e.second) > 3600000; }),
+        instanceEnterTimes_.end());
+    const auto it = instanceResetAt_.find(map);
+    const bool live = it != instanceResetAt_.end() && it->second != 0 && nowMs < it->second;   // still the same instance
+    if (live) {
+        const uint64_t identity = ((uint64_t)map << 32) | instanceGen_[map];
+        for (const auto& e : instanceEnterTimes_) if (e.first == identity) return false;
+    }
+    return instanceEnterTimes_.size() >= 5;
 }
 
 // batch J: CMSG_RESET_INSTANCES (vMaNGOS Player::ResetInstances): the instances left behind are new next time; not the

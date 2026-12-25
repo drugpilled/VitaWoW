@@ -297,6 +297,7 @@ typedef struct {
     // Absent in older packs.
     float    lodErr[W3D_MODEL_LODS_MAX];
     uint32_t offVertexColors; // optional RGBA8[vertexCount], zero for uncolored models: rgb = the baked light, a = the share of the outdoor light instead of it (0 a room, 255 outdoors, between: a doorway; there the rgb is only read by W3D_SUBF_NIGHTGLOW parts)
+    uint32_t offRoomFog;      // revision 25: the fog of an indoor WMO group (W3dRoomFogTable), or 0; absent in older packs
 } W3dModelHeader;
 
 // Stage 6.12: level k (1..W3D_MODEL_LODS) of a submesh: firstIndex[k-1] / indexCount[k-1]; a count of 0 = no lighter version
@@ -314,7 +315,8 @@ typedef struct {
 #define W3D_MODEL_HDR_UVA_END ((uint32_t)offsetof(W3dModelHeader, offPortals))
 #define W3D_MODEL_HDR_PORTAL_END ((uint32_t)offsetof(W3dModelHeader, lodErr))
 #define W3D_MODEL_HDR_LODERR_END ((uint32_t)offsetof(W3dModelHeader, offVertexColors))
-#define W3D_MODEL_HDR_COLOR_END ((uint32_t)sizeof(W3dModelHeader))
+#define W3D_MODEL_HDR_COLOR_END ((uint32_t)offsetof(W3dModelHeader, offRoomFog))
+#define W3D_MODEL_HDR_FOG_END ((uint32_t)sizeof(W3dModelHeader))
 static inline const uint8_t* w3d_model_colors(const uint8_t* blob, uint32_t size) {
     if (!blob || size < W3D_MODEL_HDR_COLOR_END) return 0;
     const W3dModelHeader* h = (const W3dModelHeader*)blob;
@@ -384,6 +386,41 @@ static inline const W3dPortalTable* w3d_model_portals(const uint8_t* blob, uint3
     return t;
 }
 static inline const W3dPortal* w3d_portals_of(const W3dPortalTable* t) { return (const W3dPortal*)(t + 1); }
+
+// ---------------------------------------------------------------- the fog of rooms (revision 25)
+// A WMO's own fogs (MFOG), for the camera inside one of its indoor groups: up to four a group (MOGP), in their order. Each is a sphere:
+// all of it within 'inner', none from 'outer' on, W3D_ROOMFOG_ALL everywhere; where none reaches, the zone's fog holds. Entries the
+// file leaves empty (no radius, not everywhere) are not written.
+#define W3D_ROOMFOG_ALL 1u
+#define W3D_ROOMFOG_MAX 4
+typedef struct {
+    float    pos[3], inner, outer; // model space of the group
+    float    end, start;           // yards from the eye
+    uint8_t  rgb[3], flags;
+} W3dRoomFog;                      // 32 bytes
+typedef struct {
+    uint32_t count;
+    uint32_t pad;                  // W3dRoomFog[count] follow
+} W3dRoomFogTable;
+static inline const W3dRoomFogTable* w3d_model_room_fog(const uint8_t* blob, uint32_t size) {
+    const W3dModelHeader* h = (const W3dModelHeader*)blob;
+    if (!blob || size < W3D_MODEL_HDR_FOG_END || h->offTexIds < W3D_MODEL_HDR_FOG_END || h->offSubmeshes < W3D_MODEL_HDR_FOG_END ||
+        !h->offRoomFog || (h->offRoomFog & 3) || (uint64_t)h->offRoomFog + sizeof(W3dRoomFogTable) > size)
+        return 0;
+    const W3dRoomFogTable* t = (const W3dRoomFogTable*)(blob + h->offRoomFog);
+    return t->count && t->count <= W3D_ROOMFOG_MAX &&
+           (uint64_t)h->offRoomFog + sizeof(W3dRoomFogTable) + (uint64_t)t->count * sizeof(W3dRoomFog) <= size ? t : 0;
+}
+static inline const W3dRoomFog* w3d_room_fogs_of(const W3dRoomFogTable* t) { return (const W3dRoomFog*)(t + 1); }
+// How much of this fog there is at a point of the group's model space, 0..1.
+static inline float w3d_room_fog_share(const W3dRoomFog* f, const float p[3]) {
+    if (f->flags & W3D_ROOMFOG_ALL) return 1.0f;
+    const float x = p[0] - f->pos[0], y = p[1] - f->pos[1], z = p[2] - f->pos[2];
+    const float d2 = x * x + y * y + z * z;
+    if (d2 <= f->inner * f->inner) return 1.0f;
+    if (d2 >= f->outer * f->outer) return 0.0f;
+    return (f->outer - sqrtf(d2)) / (f->outer - f->inner);
+}
 
 // ---------------------------------------------------------------- moving textures (6.41)
 // An M2 texture transform (UV translation / rotation / scale tracks) baked to one looping table per transform:

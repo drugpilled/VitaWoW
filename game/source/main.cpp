@@ -5139,6 +5139,14 @@ int main() {
                 rs.waterFogEnd = lc.look.fogEnd;
             }
         }
+        // --- in a room with a fog of its own (WMO MFOG), that fog instead of the zone's
+        {
+            static RoomFog room;
+            static bool have = false;
+            static uint32_t frame = 0;
+            if (++frame % 4 == 0 || !online) have = online && !loginUi && !rs.underwater && padCfg.zoneFog && streamerRoomFog(cam.pos, &room);
+            rendererSetRoomFog(have ? &room : nullptr);
+        }
         // --- 6.62: the spirit world: the sky and the fog go grey while we are a ghost (a little for the body before the spirit is released)
         float ghostAmt = 0.0f;
         if (online && !loginUi) {

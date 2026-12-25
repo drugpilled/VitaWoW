@@ -282,6 +282,7 @@ struct ModelSource {               // engine-neutral mesh before packing
     struct Sub { uint32_t texId; uint8_t blend, flags; std::vector<uint32_t> idx; uint16_t tag = 0, uvAnim = 0xFFFF; };   // tag: stage 5.35; uvAnim: 6.41, an index into uvTracks - both kept apart in the merge
     struct UvTrack { uint32_t periodMs = 0; std::vector<W3dUvKey> keys; };   // 6.41: one baked texture transform (see w3d_format.h)
     std::vector<UvTrack> uvTracks;
+    std::vector<W3dRoomFog> roomFogs;   // the fogs of an indoor WMO group, model space
     std::vector<W3dPortal> portals;   // 6.42: the portals of a WMO group (w3d_format.h), written behind the UV table
     bool hasVertexColors = false;
     std::vector<V> verts;
@@ -353,6 +354,7 @@ struct ConvStats {
     size_t doodadsPosed = 0;   // 6.45: doodads standing in their Stand pose (not the bind pose)
     size_t doodadsFlying = 0;  // #23: doodads whose parts fly about (birds circling), animated instead of posed
     size_t wmoGroupsCut = 0, wmoChunks = 0;   // 6.48: big outside groups cut into pieces / pieces written
+    size_t wmoFogGroups = 0;   // indoor groups with a fog of their own
     size_t wmoPortals = 0, wmoPortalGroups = 0;   // 6.42: portals written (each counted in both groups) / groups that hold any
     size_t wmoOk = 0, wmoFailed = 0, wmoGroups = 0, wmoGroupsFailed = 0, wmoGroupsSkipped = 0, wmoTris = 0;
     size_t wmoPlacements = 0, wmoPlacedGroups = 0, wmoDoodads = 0, duplicatesSkipped = 0;

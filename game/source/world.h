@@ -663,6 +663,10 @@ const char* streamerLocalLightStatusName(LocalLightLoad s);
 // The baked light of the building floor under p (char_light.hpp): r, g, b and, in a, how much of the outdoor light it takes instead (all
 // of it out of doors). False: no building's floor is the first thing under p - the zone's light alone.
 bool streamerFloorLight(const float p[3], float rgba[4]);
+// The fog of the indoor group whose floor is under p (W3dRoomFog: MFOG): its colour (0..1) and distances, and in *share how much of it
+// there is instead of the zone's (0..1). False: none.
+struct RoomFog { float rgb[3] = {0, 0, 0}, start = 0, end = 0, share = 0; };
+bool streamerRoomFog(const float p[3], RoomFog* out);
 void renderSetCharLight(bool on);
 bool renderCharLightOn();
 void renderCharLightStats(unsigned* units, unsigned* indoors, float* usPerFrame);
@@ -815,6 +819,7 @@ struct NearBldgDiag {
     int tilesReady = 0, bldgsClosedNear = 0;
 };
 const NearBldgDiag& rendererNearBldgDiag();
+void rendererSetRoomFog(const RoomFog* f);   // the fog of the room the camera is in (null: the zone's); eased in and out
 bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the camera inside a building (no horizon meshes then)
 void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)

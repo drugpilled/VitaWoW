@@ -186,6 +186,40 @@ void rootHeader(const std::vector<uint8_t>& b, uint32_t* flags, uint32_t* id) {
     }
 }
 
+// The root file's fogs (MFOG, 48 bytes each: flags - 1 everywhere -, position, inner and outer radius, end, start as a share of the
+// end, colour BGRA, then the same three for under water, which the liquids' own look covers). Kept in the file's order (the groups
+// name them by index); an entry without any reach, the file's stand-in for "none", keeps outer = 0 and is not written.
+std::vector<W3dRoomFog> rootFogs(const std::vector<uint8_t>& b) {
+    std::vector<W3dRoomFog> r;
+    for (size_t p = 0; p + 8 <= b.size();) {
+        uint32_t len;
+        std::memcpy(&len, &b[p + 4], 4);
+        if (len > b.size() - p - 8) break;
+        if (!std::memcmp(&b[p], "GOFM", 4))
+            for (uint32_t i = 0; i + 48 <= len; i += 48) {
+                const uint8_t* d = &b[p + 8 + i];
+                uint32_t flags;
+                float v[7];
+                std::memcpy(&flags, d, 4);
+                std::memcpy(v, d + 4, sizeof v);
+                W3dRoomFog f{};
+                bool ok = true;
+                for (float x : v) ok = ok && std::isfinite(x);
+                if (ok && v[5] > 0.0f) {
+                    for (int k = 0; k < 3; ++k) { f.pos[k] = v[k]; f.rgb[k] = d[32 + 2 - k]; }
+                    f.inner = std::max(v[3], 0.0f);
+                    f.outer = std::max(v[4], f.inner);
+                    f.end = v[5];
+                    f.start = v[5] * std::clamp(v[6], -1.0f, 0.99f);
+                    f.flags = (flags & 1) ? W3D_ROOMFOG_ALL : 0;
+                }
+                r.push_back(f);
+            }
+        p += 8 + (size_t)len;
+    }
+    return r;
+}
+
 // 6.42: the root file's portals: MOPV (vertices, 12 bytes), MOPT (portal: first vertex u16, count u16, plane normal + distance,
 // 20 bytes), MOPR (reference: portal u16, group u16 on the other side, side i16, filler u16; 8 bytes). Group g's references are
 // MOPR[portalStart .. +portalCount] (its MOGP header).
@@ -551,6 +585,19 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         *out = 0.5f * (lo + hi);
         return true;
     };
+    const std::vector<W3dRoomFog> fogs = rootFogs(bytes);
+    auto fogsOfGroup = [&](uint32_t gi, const glm::vec3& center) {
+        std::vector<W3dRoomFog> out;
+        std::set<uint32_t> seen;
+        for (uint32_t id : w.groups[gi].fogIndices) {
+            if (id >= fogs.size() || !seen.insert(id).second) continue;
+            W3dRoomFog f = fogs[id];
+            if (!(f.flags & W3D_ROOMFOG_ALL) && !(f.outer > 0.0f)) continue;
+            for (int k = 0; k < 3; ++k) f.pos[k] -= center[k];
+            out.push_back(f);
+        }
+        return out;
+    };
     auto portalsOfGroup = [&](uint32_t gi, const glm::vec3& center) {
         std::vector<W3dPortal> out;
         const auto& g = w.groups[gi];
@@ -758,6 +805,7 @@ static const WmoAsset& loadWmoImpl(PackWriter& pack, const DataDir& data, const 
         if (src.subs.empty()) continue;
         size_t tris = 0;
         if (!rp.refs.empty()) { src.portals = portalsOfGroup(gi, center); st.wmoPortals += src.portals.size(); if (!src.portals.empty()) ++st.wmoPortalGroups; }
+        if ((g.flags & 0x2000) && !(g.flags & 0x8)) { src.roomFogs = fogsOfGroup(gi, center); if (!src.roomFogs.empty()) ++st.wmoFogGroups; }
         if (!o.dumpWmo.empty()) {   // 6.47d
             char dk[600];
             std::snprintf(dk, sizeof dk, "%s#%u", key.c_str(), gi);

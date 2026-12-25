@@ -2608,10 +2608,11 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
-bool streamerFloorLight(const float p[3], float rgba[4]) {
+// The building group whose floor is the first thing under p, with p in its model space and the floor's light there; null: none.
+static const Instance* floorGroupUnder(const float p[3], float rgba[4], float modelP[3]) {
     constexpr float kBelow = 60.0f;   // (a flyer in a tall hall)
     float bestZ = p[2] - kBelow;
-    bool hit = false;
+    const Instance* hit = nullptr;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
         const auto& ids = t->lists.floor;
@@ -2633,13 +2634,38 @@ bool streamerFloorLight(const float p[3], float rgba[4]) {
             if (!charlight::floorUnder(m->blob, m->floorRuns, m->roomLit ? m->vertexColors : nullptr, local, (p[2] - bestZ) / in.scale, c, &z)) continue;
             bestZ = p[2] - (local[2] - z) * in.scale;
             memcpy(rgba, c, sizeof c);
-            hit = true;
+            memcpy(modelP, local, sizeof local);
+            hit = &in;
         }
     }
     float ground;
     bool hole = false;
-    if (hit && streamerGroundHeightEx(p[0], p[1], &ground, &hole) && !hole && ground <= p[2] && ground > bestZ + 0.05f) return false;   // on the ground over a cellar
+    if (hit && streamerGroundHeightEx(p[0], p[1], &ground, &hole) && !hole && ground <= p[2] && ground > bestZ + 0.05f) return nullptr;   // on the ground over a cellar
     return hit;
+}
+bool streamerFloorLight(const float p[3], float rgba[4]) {
+    float local[3];
+    return floorGroupUnder(p, rgba, local) != nullptr;
+}
+bool streamerRoomFog(const float p[3], RoomFog* out) {
+    float c[4], local[3];
+    const Instance* in = floorGroupUnder(p, c, local);
+    const W3dRoomFogTable* t = in && in->model->interior ? w3d_model_room_fog(in->model->blob, in->model->size) : nullptr;
+    if (!t) return false;
+    RoomFog r;
+    for (uint32_t i = 0; i < t->count; ++i) {
+        const W3dRoomFog& f = w3d_room_fogs_of(t)[i];
+        const float w = w3d_room_fog_share(&f, local);
+        if (w <= 0.0f) continue;
+        // over what is there already (the zone's fog counts as the rest of the share)
+        const float keep = r.share * (1.0f - w), all = keep + w;
+        for (int k = 0; k < 3; ++k) r.rgb[k] = (r.rgb[k] * keep + f.rgb[k] / 255.0f * w) / all;
+        r.start = (r.start * keep + f.start * w) / all;
+        r.end = (r.end * keep + f.end * w) / all;
+        r.share = all;
+    }
+    *out = r;
+    return r.share > 0.0f;
 }
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;

@@ -808,7 +808,18 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
         b.align(4);
     }
 
+    size_t offFog = 0;
+    if (!m.roomFogs.empty() && m.roomFogs.size() <= W3D_ROOMFOG_MAX) {
+        b.align(4);
+        offFog = b.data.size();
+        W3dRoomFogTable ft{};
+        ft.count = (uint32_t)m.roomFogs.size();
+        b.put(ft);
+        for (const W3dRoomFog& f : m.roomFogs) b.put(f);
+    }
+
     auto* hp = b.at<W3dModelHeader>(0);
+    hp->offRoomFog = (uint32_t)offFog;
     hp->offPortals = (uint32_t)offPortals;
     hp->offUvAnim = (uint32_t)offUva;
     hp->offTexIds = (uint32_t)offTex;

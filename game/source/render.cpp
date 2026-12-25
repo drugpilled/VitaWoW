@@ -513,6 +513,7 @@ LightSet g_worldLight = kStudioLight;
 float g_nightGlow = 0;   // how brightly the windows that glow at night do now (rendererSetNightGlow), 0..1
 float g_waterTint[3] = {1, 1, 1};   // the liquids' colours are baked at the converter's hour: the hour's light against that
 float g_atmoStart = 0, g_atmoEnd = 0, g_atmoStrength = 1.0f;
+RoomFog g_roomFog;   // what is shown of the fog of the room the camera is in (rendererSetRoomFog)
 bool worldLit() { return g_worldPass && g_worldLightOn && !g_ghostPass; }
 const LightSet& outdoorLight() { return worldLit() ? g_worldLight : kStudioLight; }
 void setModelLight(const Shader& sh, const LightSet& l, float minimum) {
@@ -3138,6 +3139,16 @@ void rendererSetProjection(float drawDist) {
     g_fogY = end / (end - start);
 }
 
+void rendererSetRoomFog(const RoomFog* f) {
+    const float step = 0.08f, want = f ? f->share : 0.0f;
+    if (f) {
+        const float k = g_roomFog.share < 0.01f ? 1.0f : step;   // (nothing to fade from: at once)
+        for (int c = 0; c < 3; ++c) g_roomFog.rgb[c] += (f->rgb[c] - g_roomFog.rgb[c]) * k;
+        g_roomFog.start += (f->start - g_roomFog.start) * k;
+        g_roomFog.end += (f->end - g_roomFog.end) * k;
+    }
+    g_roomFog.share += std::clamp(want - g_roomFog.share, -step, step);
+}
 void rendererSetHorizon(float yards) { g_horizonWant = yards; }
 const NearBldgDiag& rendererNearBldgDiag() { return g_nearDiag; }
 bool rendererCameraInside() { return g_camInside; }   // WoWVita: (world.h)
@@ -3546,11 +3557,17 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     const float keepX = g_fogX, keepY = g_fogY;
     if (!rs.underwater && g_atmoEnd > 1.0f && g_atmoStrength > 0.0f && keepX > 1e-6f) {   // WoWVita: the zone's fog for the hour
         const float e = keepY / keepX, s0 = e - 1.0f / keepX;
-        const float want = std::max(std::min(e, g_atmoEnd), 90.0f);
+        const float want = std::max(std::min(e, g_atmoEnd), 10.0f);
         const float e2 = e + (want - e) * g_atmoStrength;
-        // the start: the zone's (pulled in by its multiplier), never nearer than a third of the end - the Vita's sight is short
-        const float zs = std::max(g_atmoStart, e2 * 0.33f);
-        const float s2 = std::min(s0 + (std::min(s0, zs) - s0) * g_atmoStrength, e2 - 20.0f);
+        // the start: the zone's own (a share of its end, before the eye in the mistiest), where our sight does not end first
+        const float s2 = std::min(s0 + (std::min(s0, g_atmoStart) - s0) * g_atmoStrength, e2 - 5.0f);
+        g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
+        g_fogY = e2 * g_fogX;
+    }
+    if (!rs.underwater && g_roomFog.share > 0.0f && keepX > 1e-6f) {   // the room's own instead, where the camera is in one
+        const float e = g_fogY / g_fogX, s0 = e - 1.0f / g_fogX, full = keepY / keepX;
+        const float e2 = e + (std::min(full, g_roomFog.end) - e) * g_roomFog.share;
+        const float s2 = std::min(s0 + (g_roomFog.start - s0) * g_roomFog.share, e2 - 5.0f);
         g_fogX = 1.0f / std::max(e2 - s2, 1.0f);
         g_fogY = e2 * g_fogX;
     }
@@ -3566,7 +3583,9 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
         g_fogY = 1.0f;
         g_fogColor = fogConstColor(rs.waterFog);
     } else {
-        g_fogColor = fogConstColor(g_skyCol[kSkyFog]);
+        uint8_t c[3];
+        for (int k = 0; k < 3; ++k) c[k] = (uint8_t)(g_skyCol[kSkyFog][k] + (g_roomFog.rgb[k] * 255.0f - g_skyCol[kSkyFog][k]) * g_roomFog.share + 0.5f);
+        g_fogColor = fogConstColor(c);
     }
 
     // stage 6 (perf log): each pass's CPU time, draws and triangles

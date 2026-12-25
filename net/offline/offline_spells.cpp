@@ -2195,6 +2195,17 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
     if (s.effect[k] == 101) { feedPetEffect(caster, nowMs); return; }   // batch E: FEED_PET
     if (!t) return;
+    // pack2: npc_umi_yetiAI::SpellHit - Unsummon Yeti (17163) idles the yeti and despawns it 1 s
+    // later. The yeti is the creature Release Umi's Yeti (17166) summons, whatever entry that is.
+    if (s.id == 17163 && t->petOwner && data_) {
+        if (const SpellInfo* rel = data_->spellInfo(17166))
+            for (int j = 0; j < 3; ++j)
+                if ((rel->effect[j] == 28 || rel->effect[j] == 41 || rel->effect[j] == 42) &&
+                    rel->miscValue[j] > 0 && (uint32_t)rel->miscValue[j] == t->entry) {
+                    t->petFollowGuid = 0; t->petCommand = 0; t->moving = false;
+                    if (!t->despawnMs || t->despawnMs > nowMs + 1000) t->despawnMs = nowMs + 1000;
+                }
+    }
     if (s.id == 5246 && k != 0 && t->guid == curMainTarget_) return;   // WarriorIntimidatingShoutScript::OnCheckTarget: the AoE fear skips the main target (it has the stun)
     // Creature::IsImmuneToSpell / IsImmuneToSpellEffect: creature_template's mechanic_immune_mask (the effect's mechanic, else
     // the spell's) and school_immune_mask (a harmful spell of that school) - not for its own spells, nor SPELL_ATTR_NO_IMMUNITIES
@@ -2723,8 +2734,9 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // different casters stacked, a lower rank overwrote a higher one, and exclusive groups (curses, stings,
     // blessings, seals, mage/warlock armor, aspects, food/drink, snares) all coexisted. Passive and
     // area-party auras keep their existing paths (paladin auras above; totem/Trueshot area buffs reapply
-    // every tick and must not fight each other here). Spell-group DB rules and elixir specifics are not in
-    // the pack, so those remain outstanding.
+    // every tick and must not fight each other here). pack2: spell-group DB rules and elixir specifics
+    // ride the pack's SPGR section (spell_group / spell_group_stack_rules / spell_elixir); a pack
+    // without it keeps exactly the old behaviour.
     if (data_ && !(s.attributes & ATTR_PASSIVE) && s.effect[k] != E_AREA_AURA_PARTY) {
         auto chainFirst = [&](uint32_t id) -> uint32_t {
             auto it = data_->spellChain.find(id);
@@ -2742,8 +2754,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         };
         enum Spec { SP_NONE, SP_CURSE, SP_STING, SP_BLESSING, SP_SEAL, SP_JUDGEMENT, SP_MAGE_ARMOR,
                     SP_WARLOCK_ARMOR, SP_ELEM_SHIELD, SP_ASPECT, SP_SHOUT, SP_POLY, SP_FOOD, SP_DRINK,
-                    SP_FOOD_DRINK, SP_WELLFED, SP_SNARE, SP_NEG_HASTE };
-        auto specific = [](const SpellInfo& x) -> Spec {
+                    SP_FOOD_DRINK, SP_WELLFED, SP_SNARE, SP_NEG_HASTE, SP_FLASK };
+        auto specific = [&](const SpellInfo& x) -> Spec {
             if (x.family == 5 && x.dispel == 2) return SP_CURSE;                       // warlock curses
             if (x.family == 9 && x.dispel == 4) return SP_STING;                       // hunter stings
             if (x.family == 10 && (x.familyFlags & ((1ull << 9) | (1ull << 25) | (1ull << 27)))) return SP_SEAL;
@@ -2767,6 +2779,13 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                 if (food && drink) return SP_FOOD_DRINK;
                 if (food) return SP_FOOD;
                 if (drink) return SP_DRINK;
+            }
+            // pack2: SpellMgr::GetSpellElixirSpecific - a flask (both low mask bits) is single per
+            // target; a battle/guardian elixir alone (one bit) is SPELL_NORMAL in vanilla and stacks
+            // with everything, flask included; the well-fed bit is SPELL_WELL_FED.
+            if (data_) if (auto em = data_->spellElixir.find(x.id); em != data_->spellElixir.end()) {
+                if ((em->second & 0x03) == 0x03) return SP_FLASK;
+                if (em->second & 0x10) return SP_WELLFED;
             }
             int auraEffects = 0, single = -1;
             for (int j = 0; j < 3; ++j)
@@ -2809,6 +2828,32 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             for (int j = 0; j < 3; ++j)
                 if (s.triggerSpell[j] == ea.spell || os->triggerSpell[j] == s.id) triggered = true;
             if (triggered) continue;
+            // pack2: SpellMgr::CheckSpellGroupStackRules (Unit::RemoveNoStackAurasDueToAuraHolder
+            // asks it before the spell specifics). Both spells resolve to their first chain rank;
+            // the same chain is DEFAULT there (rank rules below own it). Common groups in group-id
+            // order, the first non-default rule wins. Exclusive removes the old aura whoever cast
+            // it; a powerful chain refuses the new aura when the old spell sits later in the group
+            // (IsMorePowerfulSpell), else removes the old one.
+            if (!data_->spellGroups.empty()) {
+                const uint32_t firstNew = chainFirst(s.id) ? chainFirst(s.id) : s.id;
+                const uint32_t firstOld = chainFirst(ea.spell) ? chainFirst(ea.spell) : ea.spell;
+                if (firstNew != firstOld) {
+                    auto git = data_->spellGroups.find(firstNew);
+                    auto goit = data_->spellGroups.find(firstOld);
+                    if (git != data_->spellGroups.end() && goit != data_->spellGroups.end()) {
+                        const SpellGroupMember* best = nullptr;
+                        const SpellGroupMember* bestOld = nullptr;
+                        for (const SpellGroupMember& gm : git->second)
+                            for (const SpellGroupMember& om : goit->second)
+                                if (gm.group == om.group && gm.rule && (!best || gm.group < best->group)) { best = &gm; bestOld = &om; }
+                        if (best) {
+                            if (best->rule == 3 && bestOld->order > best->order) { reject = true; break; }
+                            removeIdx.push_back(i);
+                            continue;
+                        }
+                    }
+                }
+            }
             const Spec ospec = specific(*os);
             const bool sameChain = chainFirst(s.id) && chainFirst(s.id) == chainFirst(ea.spell);
             bool conflict = false;
@@ -2820,7 +2865,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                 else if (spec == ospec) {
                     switch (spec) {
                         case SP_SEAL: case SP_MAGE_ARMOR: case SP_WARLOCK_ARMOR: case SP_ELEM_SHIELD:
-                        case SP_POLY: case SP_WELLFED: case SP_SNARE: case SP_NEG_HASTE:
+                        case SP_POLY: case SP_WELLFED: case SP_SNARE: case SP_NEG_HASTE: case SP_FLASK:
                             conflict = true; break;                                    // one per target, any caster
                         case SP_CURSE: case SP_BLESSING: case SP_JUDGEMENT: case SP_ASPECT:
                             conflict = ea.caster == caster.guid || sameChain; break;   // one per caster; same spell/rank strongest only

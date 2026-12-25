@@ -19,6 +19,7 @@ static int parityAuditTestsT3(const WorldData& data);
 static int parityAuditTestsP2(const WorldData& data);
 static int parityAuditTestsD1(const WorldData& data);
 static int parityAuditTestsD4(const WorldData& data);
+static int parityAuditTestsPack2(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -34,6 +35,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsT6(data)) return 1;
     if (parityAuditTestsD1(data)) return 1;
     if (parityAuditTestsD4(data)) return 1;
+    if (parityAuditTestsPack2(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -4903,5 +4905,150 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(d->hp > half, "Disciple afterwards: regeneration back (%d -> %d)", half, d->hp);
         } else CHECK(false, "the Disciple is there");
     } else CHECK(false, "into Wailing Caverns");
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsPack2(const WorldData& data) {
+    std::string err;
+    {   // pack2: spell-group stack rules + elixir masks (SPGR), Eranikus whispers, Umi's Yeti.
+        // Synthetic rows lent to the shared pack (the shipped pack predates SPGR and the item
+        // scripts' texts - exactly the fallback being pinned) and taken back out afterwards.
+        printf("\n== pack2 spell groups / elixirs / Eranikus / Yeti ==\n");
+        CHECK(!data.quest(2969) && !data.quest(7622) && !data.quest(7632),
+              "the epic quests stay out until their C++ events are ported (exporter carries their data only)");
+        WorldData& pack = const_cast<WorldData&>(data);
+        const auto savedGroups = pack.spellGroups;
+        const auto savedElixir = pack.spellElixir;
+        std::vector<std::pair<uint32_t, std::optional<BroadcastText>>> savedTexts;
+        auto lendText = [&](uint32_t id, const char* male, uint8_t chatType) {
+            auto it = pack.texts.find(id);
+            savedTexts.push_back({id, it == pack.texts.end() ? std::optional<BroadcastText>{} : std::optional<BroadcastText>{it->second}});
+            BroadcastText t; t.male = male; t.chatType = chatType;
+            pack.texts[id] = t;
+        };
+        for (uint32_t id = 4438; id <= 4445; ++id) lendText(id, "Eranikus whispers to $n.", 4);
+        lendText(6327, "The yeti looks around.", 2);
+        lendText(9055, "The yeti says hello.", 0);
+        lendText(6314, "Quixxil answers the yeti.", 0);
+        const auto savedPath = pack.waypointsByEntry.count(10977)
+            ? std::optional<std::vector<WaypointNode>>{pack.waypointsByEntry[10977]} : std::optional<std::vector<WaypointNode>>{};
+        removeSave("/tmp/w3d_offline_spells/audit_pack2.w3d");
+        {
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packtwo"; ci.race = 1; ci.cls = 5;   // priest
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* other = w.summonCreature(68, p->x - 3, p->y, p->z, 0, 600000, h.now);
+        auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "spell %u in the pack", id);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                    w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+        };
+        auto count = [&](Entity& target, uint32_t id) {
+            int n = 0;
+            const UnitSpellState& st = w.spellState(target);
+            for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) ++n;
+            return n;
+        };
+        CHECK(other != nullptr, "a second caster");
+        if (other) {
+            // exclusive group: Renew and Rejuvenation normally coexist (F8); in one ruled group
+            // the second removes the first, whoever cast it
+            pack.spellGroups[139] = {SpellGroupMember{9001, 1, 0}};
+            pack.spellGroups[774] = {SpellGroupMember{9001, 1, 1}};
+            apply(*p, *p, 139);
+            apply(*other, *p, 774);
+            CHECK(count(*p, 774) == 1 && count(*p, 139) == 0,
+                  "an exclusive spell group: Rejuvenation removes another caster's Renew");
+            apply(*p, *p, 139);
+            CHECK(count(*p, 139) == 1 && count(*p, 774) == 0, "and Renew removes it back");
+            // powerful chain: the later spell in the group wins; the weaker is refused
+            pack.spellGroups[139] = {SpellGroupMember{9002, 3, 0}};
+            pack.spellGroups[774] = {SpellGroupMember{9002, 3, 1}};
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 774);
+            apply(*other, *p, 139);
+            CHECK(count(*p, 774) == 1 && count(*p, 139) == 0,
+                  "a powerful chain refuses the weaker spell already covered by the stronger");
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 139);
+            apply(*other, *p, 774);
+            CHECK(count(*p, 774) == 1 && count(*p, 139) == 0, "and the stronger replaces the weaker");
+            pack.spellGroups.erase(139); pack.spellGroups.erase(774);
+            // elixirs: a flask (mask 3) is single per target across casters; a battle elixir
+            // (mask 1) is SPELL_NORMAL in vanilla and stacks with the flask
+            pack.spellElixir[1243] = 3; pack.spellElixir[1459] = 3; pack.spellElixir[1126] = 1;
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 1243);       // Power Word: Fortitude, lent a flask mask
+            apply(*other, *p, 1459);   // Arcane Intellect, lent a flask mask
+            CHECK(count(*p, 1459) == 1 && count(*p, 1243) == 0, "one flask at a time, whoever drank it");
+            apply(*p, *p, 1126);       // Mark of the Wild, lent a battle-elixir mask
+            CHECK(count(*p, 1459) == 1 && count(*p, 1126) == 1, "a battle elixir stacks with a flask");
+            w.clearAurasForTest(*p);
+        }
+        // Eranikus: summoning by 12766 whispers one of 4438-4445 to the caster
+        auto summonBySpell = [&](uint32_t spellId) -> Entity* {
+            const SpellInfo* si = data.spellInfo(spellId);
+            CHECK(si, "spell %u in the pack", spellId);
+            if (!si) return nullptr;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 28 || si->effect[k] == 41 || si->effect[k] == 42 || si->effect[k] == 112) {
+                    if (w.summonEffect(*p, *si, k, p, h.now)) return w.guardianOfForTest(*p);
+                }
+            return nullptr;
+        };
+        h.gs.chat.clear();
+        Entity* shade = summonBySpell(12766);
+        h.run(400);
+        bool whispered = false;
+        for (const auto& line : h.gs.chat) if (line.text.find("Eranikus whispers") != std::string::npos) whispered = true;
+        CHECK(shade && whispered, "the Chained Essence summon whispers to its caster (shade %u, %zu chat lines)",
+              shade ? shade->entry : 0, h.gs.chat.size());
+        if (shade) w.despawnSummon(*shade, h.now);
+        h.run(400);
+        // Umi's Yeti: lines, the NPC answers and runs his path, the yeti trails him, unsummon ends it
+        Entity* npc = data.creature(10977) ? w.summonCreature(10977, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(npc != nullptr, "Quixxil beside the player");
+        if (npc) {
+            WaypointNode a; a.x = npc->x + 18; a.y = npc->y; a.z = npc->z;
+            WaypointNode b; b.x = npc->x + 36; b.y = npc->y; b.z = npc->z;
+            pack.waypointsByEntry[10977] = {a, b};
+            const float npcX0 = npc->x;
+            h.gs.chat.clear();
+            Entity* yeti = summonBySpell(17166);
+            h.run(400);
+            bool yetiLine = false, npcLine = false;
+            for (const auto& line : h.gs.chat) {
+                if (line.text.find("yeti says hello") != std::string::npos) yetiLine = true;
+                if (line.text.find("Quixxil answers") != std::string::npos) npcLine = true;
+            }
+            CHECK(yeti && yetiLine && npcLine, "the yeti speaks and Quixxil answers");
+            CHECK(yeti && yeti->petFollowGuid == npc->guid && yeti->petReact == 0,
+                  "the yeti trails Quixxil and never fights");
+            h.run(4000);
+            CHECK(npc->x > npcX0 + 3.0f, "Quixxil runs his waypoint path (%.1f -> %.1f)", npcX0, npc->x);
+            CHECK(yeti && std::hypot(yeti->x - npc->x, yeti->y - npc->y) < 6.0f,
+                  "the yeti keeps up behind him (%.1f yd)", yeti ? std::hypot(yeti->x - npc->x, yeti->y - npc->y) : -1.0f);
+            if (yeti) {   // Unsummon Yeti (17163) SpellHit: idle, gone 1 s later
+                SpellInfo unsummon; unsummon.id = 17163;
+                const uint32_t at = h.now;
+                w.applyEffectForTest(*p, unsummon, 0, yeti, h.now, 0);
+                CHECK(yeti->petFollowGuid == 0 && yeti->despawnMs && yeti->despawnMs <= at + 1000,
+                      "Unsummon Yeti idles it and despawns it a second later");
+                h.run(1500);
+                CHECK(!yeti->used || yeti->dead, "and then it is gone");
+            }
+        }
+        }
+        pack.spellGroups = savedGroups;
+        pack.spellElixir = savedElixir;
+        for (auto& [id, saved] : savedTexts) {
+            if (saved) pack.texts[id] = *saved; else pack.texts.erase(id);
+        }
+        if (savedPath) pack.waypointsByEntry[10977] = *savedPath; else pack.waypointsByEntry.erase(10977);
+    }
     return fails ? 1 : 0;
 }

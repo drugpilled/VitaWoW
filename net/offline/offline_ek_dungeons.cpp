@@ -448,9 +448,60 @@ void World::tickScarletMonastery(uint32_t nowMs) {
     // Herod: his Myrmidons on his pull (four, idle by the door); joining him once his target leaves the armory; gone again
     // when he resets
     Entity* hd = ek_.herod ? entity(ek_.herod) : nullptr;
-    if (!hd && player_) if (Entity* h = nearestOfEntry(3975, 1965.09f, -431.61f, 150.0f)) { hd = h; ek_.herod = h->guid; }
+    if (!hd && player_) if (Entity* h = nearestOfEntry(3975, 1965.09f, -431.61f, 150.0f)) {
+        hd = h; ek_.herod = h->guid;
+        ek_.herodWwUntil = 0; ek_.herodWw = ek_.herodEnraged = ek_.herodAggro = false;
+    }
     if (hd && hd->alive()) {
         const bool fighting = hd->victim != 0;
+        // boss_herod's own fight, over the extracted spell list (its timers match the script):
+        // Rushing Charge on the pull and afterwards only at a victim beyond melee + 10 yd (the
+        // list cast it in melee too), Whirlwind roots him for its 11 s with his line (he chased
+        // you spinning, and kept cleaving through it), Frenzy at half health gets its line as
+        // well as the extracted emote
+        Brain& hb = brain(*hd, nowMs);
+        if (fighting && !ek_.herodAggro) {
+            ek_.herodAggro = true;
+            aiTryCast(*hd, hd, 8260, 0, 100, nowMs);   // SPELL_RUSHINGCHARGE, Aggro
+        }
+        if (!fighting && !hb.inCombat) {   // Reset / EnterEvadeMode
+            ek_.herodAggro = ek_.herodEnraged = ek_.herodWw = false;
+            ek_.herodWwUntil = 0;
+            hb.combatMovement = hb.meleeAttack = true;
+        }
+        if (fighting) {
+            Entity* v = entity(hd->victim);
+            const bool rushWanted = v && std::hypot(hd->x - v->x, hd->y - v->y) > meleeReachOf(*hd, *v) + 10.0f;
+            bool rushListed = false;
+            for (const Brain::Spell& sp : hb.spells) if (sp.e && sp.e->spell == 8260) rushListed = true;
+            if (!rushWanted && rushListed)
+                hb.spells.erase(std::remove_if(hb.spells.begin(), hb.spells.end(),
+                                               [](const Brain::Spell& sp) { return sp.e && sp.e->spell == 8260; }),
+                                hb.spells.end());
+            else if (rushWanted && !rushListed && data_)
+                if (const CreatureAIInfo* ai = data_->creatureAIInfo(3975); ai && ai->spellList)
+                    if (auto it = data_->spellLists.find(ai->spellList); it != data_->spellLists.end())
+                        for (const AISpellEntry& s : it->second)
+                            if (s.spell == 8260) hb.spells.push_back({&s, 0});   // (its timer stayed expired in melee)
+            const bool ww = hasAura(*hd, 8989);   // SPELL_WHIRLWIND
+            if (ww && !ek_.herodWw) {
+                ek_.herodWw = true;
+                ek_.herodWwUntil = nowMs + 11000;   // m_uiRootTimer
+                aiSay(*hd, 6534, -1, nullptr);   // SAY_WHIRLWIND
+                hb.combatMovement = hb.meleeAttack = false;
+                hb.castingDelay = 11000;   // UpdateAI returns: his other timers wait too
+                hd->moving = false;
+            }
+            if (!ek_.herodEnraged && hasAura(*hd, 8269)) {   // SPELL_FRENZY, once at half health
+                ek_.herodEnraged = true;
+                aiSay(*hd, 6195, -1, nullptr);   // SAY_ENRAGE (the emote rides the extracted event)
+            }
+        }
+        if (ek_.herodWw && nowMs >= ek_.herodWwUntil) {
+            ek_.herodWw = false;
+            ek_.herodWwUntil = 0;
+            hb.combatMovement = hb.meleeAttack = true;
+        }
         if (fighting && ek_.myrmidons.empty())
             for (int i = 0; i < 4; ++i)
                 if (Entity* m = summonCreature(4295, 1926.03f + ((float)rng_.below(600) - 300.0f) / 100.0f, -370.61f + ((float)rng_.below(600) - 300.0f) / 100.0f,

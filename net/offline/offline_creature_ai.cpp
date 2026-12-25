@@ -137,6 +137,11 @@ float World::attackDistance(const Entity& c, const Entity& t) const {
 }
 
 // ---------------------------------------------------------------- the brain
+bool World::brainHasSpellForTest(Entity& e, uint32_t s, uint32_t nowMs) {
+    for (const Brain::Spell& sp : brain(e, nowMs).spells) if (sp.e && sp.e->spell == s) return true;
+    return false;
+}
+
 World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     Brain& b = brains_[e.guid];
     if (b.init) return b;

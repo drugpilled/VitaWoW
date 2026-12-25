@@ -2375,23 +2375,56 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             teleportEffect(caster, s, k, nowMs);
             break;
         case E_CHARGE: case E_LEAP: {
-            // to the target's side (no pathing yet: straight), then the swing
-            const float a = std::atan2(caster.y - t->y, caster.x - t->x);
-            const float r = t->boundingRadius + caster.boundingRadius + 0.5f;
             chargeFrom_[0] = caster.x; chargeFrom_[1] = caster.y; chargeFrom_[2] = caster.z;
-            if (s.effect[k] == E_CHARGE && caster.self) {   // Spell::OnSpellLaunch: the swing timers wait 200 + 40 ms a yard
-                const float dd = std::hypot(caster.x - t->x, caster.y - t->y);
-                caster.nextSwingMs += (uint32_t)(200.0f + 40.0f * dd);
+            if (s.effect[k] == E_LEAP) {
+                // EffectLeapForward (Blink): teleport to the spell's destination - TARGET_LOCATION_CASTER_FRONT_LEAP
+                // is the effect radius straight ahead of the caster, cut short where sight is blocked
+                // (GetLosHitPosition), never to a target's side
+                float dx, dy, dz = caster.z;
+                if (dest) { dx = dest[0]; dy = dest[1]; dz = dest[2]; }
+                else {
+                    float dist = data_->radius(s, k);
+                    if (dist <= 0) dist = 20.0f;
+                    dx = caster.x + std::cos(caster.o) * dist;
+                    dy = caster.y + std::sin(caster.o) * dist;
+                    while (dist > 1.0f && losFn && !losFn(caster.x, caster.y, caster.z + 1.6f, dx, dy, dz + 1.6f)) {
+                        dist *= 0.5f;
+                        dx = caster.x + std::cos(caster.o) * dist;
+                        dy = caster.y + std::sin(caster.o) * dist;
+                    }
+                }
+                caster.x = dx; caster.y = dy; caster.z = dz;
+                emit(SimEvent::Message, caster.guid, t->guid, s.id, 0, 0, 0xFD);   // put there
+                break;
             }
-            caster.x = t->x + std::cos(a) * r;
-            caster.y = t->y + std::sin(a) * r;
-            caster.z = t->z;
+            // Charge (Spell::OnSpellLaunch + ChargeMovementGenerator; no navmesh here: straight, line of sight
+            // was checked at cast). A player's swing timers - both hands - wait their remaining time plus
+            // 200 + 40 ms a yard, so a ready swing does not land the instant the charge does.
+            if (caster.self || caster.bot) {
+                const float dd = distance(caster, *t);
+                const uint32_t delay = (uint32_t)(200.0f + 40.0f * dd);
+                caster.nextSwingMs = std::max(nowMs, caster.nextSwingMs) + delay;
+                UnitSpellState& cst = spellState(caster);
+                if (cst.offAttackMs) cst.nextOffSwingMs = std::max(nowMs, cst.nextOffSwingMs) + delay;
+            }
+            // the path ends meleeReach - 0.5 from the target (MoveCharge / PathInfo::UpdateForMelee), and
+            // does not move at all when already inside that
+            const float r = std::max(0.5f, meleeReachOf(caster, *t) - 0.5f);
+            if (std::hypot(caster.x - t->x, caster.y - t->y) > r) {
+                const float a = std::atan2(caster.y - t->y, caster.x - t->x);
+                caster.x = t->x + std::cos(a) * r;
+                caster.y = t->y + std::sin(a) * r;
+                caster.z = t->z;
+            }
+            caster.o = std::atan2(t->y - caster.y, t->x - caster.x);   // the spline faces the target
             {   // flags 0xFE: a charge the client runs as a spline (ChargeMovementGenerator: 4 x run speed, at most 24 yd/s); 0xFD: put there
                 const float dist3 = std::sqrt((caster.x - chargeFrom_[0]) * (caster.x - chargeFrom_[0]) + (caster.y - chargeFrom_[1]) * (caster.y - chargeFrom_[1]) + (caster.z - chargeFrom_[2]) * (caster.z - chargeFrom_[2]));
                 const float sp = std::min(24.0f, std::max(1.0f, caster.speed) * 4.0f);
-                emit(SimEvent::Message, caster.guid, t->guid, s.id, (int32_t)(dist3 / sp * 1000.0f), 0, (s.effect[k] == E_CHARGE && caster.self) ? 0xFE : 0xFD);
+                emit(SimEvent::Message, caster.guid, t->guid, s.id, (int32_t)(dist3 / sp * 1000.0f), 0, caster.self ? 0xFE : 0xFD);
             }
-            if (s.effect[k] == E_CHARGE && !caster.victim) startAttack(caster, t->guid, nowMs);
+            // Finalize: auto-attack starts on the charge target (switching from any previous victim), unless
+            // the spell is positive or cancels auto-attack combat
+            if (t != &caster && !isPositiveSpell(s) && !(s.attributes & 0x100000u)) startAttack(caster, t->guid, nowMs);
             break;
         }
         case E_INSTAKILL:

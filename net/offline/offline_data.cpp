@@ -150,7 +150,7 @@ bool readLoot(Bin& b, WorldData& w) {
         t.moneyMin = b.u32();
         t.moneyMax = b.u32();
         uint16_t m = b.u16();
-        if (m > 64) return false;
+        if (m > 128) return false;   // parity audit N10: exporter can write up to 96; rejecting failed the whole pack load
         for (uint16_t k = 0; k < m && !b.bad; ++k) {
             LootItem it;
             it.item = b.u32();
@@ -361,7 +361,7 @@ bool readGameObjects(Bin& b, WorldData& w) {
         LootTable t;
         t.id = b.u32();
         const uint16_t m = b.u16();
-        if (m > 64) return false;
+        if (m > 128) return false;
         for (uint16_t k = 0; k < m && !b.bad; ++k) {
             LootItem it;
             it.item = b.u32(); it.chance = b.u16(); it.minCount = b.u16(); it.maxCount = b.u16();

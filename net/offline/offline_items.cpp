@@ -152,7 +152,7 @@ void World::fillLoot(Entity& holder, const std::vector<LootItem>& items) {
     holder.looted = false;
     const std::vector<uint8_t> drop = rollLootList(items);
     for (size_t k = 0; k < items.size() && holder.lootCount < kMaxLoot; ++k) {
-        if (!drop[k]) continue;
+        if (!drop[k] || lootStartQuestSuppressed(items[k].item)) continue;
         LootSlotState& s = holder.loot[holder.lootCount++];
         s.item = items[k].item;
         s.count = (uint16_t)rng_.range(items[k].minCount, std::max(items[k].minCount, items[k].maxCount));

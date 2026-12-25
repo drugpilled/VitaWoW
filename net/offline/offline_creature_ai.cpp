@@ -486,6 +486,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
         case EV_MOVEMENT_INFORM:   // batch M: a MOVE_TO point reached (POINT_MOTION_TYPE, the point id: 9 since vMaNGOS added
             // CYCLIC_MOTION_TYPE 3 - 8 in the 2021 database)
             if (((uint32_t)ev.p[0] != 9 && (uint32_t)ev.p[0] != 8) || (uint32_t)ev.p[1] != movedPoint_) return false;
+            repeat(ev.p[2], ev.p[3]);   // parity audit N8: the repeat cooldown (was never set: refired every arrival)
             break;
         case EV_QUEST_ACCEPT: case EV_QUEST_COMPLETE:   // p[0]: the quest (0: any); raised by questAccepted / questRewarded with the giver / ender as the creature
             if (ev.p[0] > 0 && (uint32_t)ev.p[0] != heardQuest_) return false;
@@ -501,7 +502,7 @@ bool World::aiProcessEvent(Entity& e, Brain& b, Brain::Holder& h, Entity* invoke
         case EV_GROUP_MEMBER_DIED:
             break;
         case EV_KILL:
-            if (ev.p[2] && invoker && !invoker->self) return false;
+            if (ev.p[2] && invoker && !invoker->self && !invoker->bot) return false;   // parity audit N8: companions are players
             repeat(ev.p[0], ev.p[1]);
             break;
         case EV_HIT_BY_SPELL: case EV_SPELL_HIT_TARGET: repeat(ev.p[2], ev.p[3]); break;
@@ -640,7 +641,10 @@ void World::aiUpdateEvents(Entity& e, Brain& b, uint32_t diff, bool combat, uint
                     Entity* v = entity(e.victim);
                     if (v) {
                         const float d = dist3e(e, *v);
-                        if (d >= (float)h.ev->p[0] && d <= (float)h.ev->p[1]) aiProcessEvent(e, b, h, nullptr, nowMs);
+                        // parity audit N8: IsInRange adds both bounding radii (min skipped when 0), strict max:
+                        // a 0-5 cleave event fires out to ~6.1 yd centre distance, not 5.0
+                        const float sf = e.boundingRadius + v->boundingRadius;
+                        if ((!h.ev->p[0] || d >= (float)h.ev->p[0] + sf) && d < (float)h.ev->p[1] + sf) aiProcessEvent(e, b, h, nullptr, nowMs);
                     }
                 }
                 break;
@@ -702,7 +706,11 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             for (Entity* t : v) { const float d = dist3e(src, *t); if (type == 6 ? d < bd : d > bd) { bd = d; best = t; } }
             return best;
         }
-        case 8: return &src;
+        case 8: {   // OWNER_OR_SELF (GetCharmerOrOwnerOrSelf): a summon's script acts on its summoner
+            const uint64_t ow = src.petOwner ? src.petOwner : src.summoner ? src.summoner : src.charmedBy ? src.charmedBy : src.owner;
+            Entity* o = ow ? entity(ow) : nullptr;
+            return o ? o : &src;
+        }
         case 12: return instDataCreature(p1, src);   // CREATURE_FROM_INSTANCE_DATA (InstanceData::GetData64)
         case 10: case 28: {   // nearest / random creature with the entry
             std::vector<Entity*> found;
@@ -786,7 +794,7 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
             return best;
         }
         case 14: return objectBySpawnGuid(p1);   // batch B: the object with this database guid
-        case 9: return src.petOwner ? entity(src.petOwner) : src.owner ? entity(src.owner) : nullptr;   // OWNER (Unit::GetOwner)
+        case 9: { const uint64_t ow = src.petOwner ? src.petOwner : src.summoner ? src.summoner : src.charmedBy ? src.charmedBy : src.owner; return ow ? entity(ow) : nullptr; }   // OWNER (Unit::GetOwner)
         case 15: {   // GAMEOBJECT_FROM_INSTANCE_DATA: no database script uses it; an object entry asked by an instance gets the nearest
             if (p1 <= 1000) return nullptr;
             Entity* best = nullptr;
@@ -885,7 +893,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
     }
     if (s.dataFlags & SF_SWAP_FINAL) std::swap(source, target);
     if (s.dataFlags & SF_TARGET_SELF) target = source;
-    if (s.condition && !conditionMet(s.condition, target, source)) return false;   // batch B: the step's condition (skipped)
+    if (s.condition && !conditionMet(s.condition, target, source)) return abortOnFail;   // parity audit N9: condition failure honours the abort flag (Map.cpp)
     Entity* src = source;
     auto fail = [&]() { return abortOnFail; };
     auto setField = [&](Entity& u, uint32_t field, uint32_t value) { emit(SimEvent::UnitField, u.guid, 0, field, (int32_t)value, 0, 0); };
@@ -946,7 +954,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             Entity* obj = src && !pc(src) ? src : target && !pc(target) ? target : nullptr;
             if (!pl) return fail();
             if (s.command == 7) {
-                if (s.datalong[1] && obj && std::hypot(obj->x - pl->x, obj->y - pl->y) > (float)s.datalong[1]) return false;   // (out of range: vMaNGOS fails it)
+                if (s.datalong[1] && obj && dist3e(*obj, *pl) > (float)s.datalong[1]) { failQuest(s.datalong[0]); return false; }   // parity audit N9: out of range fails the quest (3D)
                 questEventHappens(s.datalong[0]);
             } else if (s.command == 8) questCredit(s.datalong[0], obj ? obj->guid : 0);
             else if (obj) questCredit(obj->entry, obj->guid);
@@ -973,7 +981,16 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             if (src->objType == 3) aiEventsOf(*src, brain(*src, nowMs), EV_SUMMONED_UNIT, m, nowMs);
             return false;
         }
-        case 14: if (target) removeSpellAura(*target, s.datalong[0], 0); return false;   // REMOVE_AURA
+        case 14: {   // REMOVE_AURA: from the SOURCE (a creature dropping its own buff stripped the victim); 0 removes all
+            if (!src) return fail();
+            if (s.datalong[0]) removeSpellAura(*src, s.datalong[0], 0);
+            else if (auto sit = spellState_.find(src->guid); sit != spellState_.end()) {
+                uint32_t ids[64]; int n = 0;
+                for (int i = 0; i < sit->second.auraCount && n < 64; ++i) ids[n++] = sit->second.auras[i].spell;
+                for (int i = 0; i < n; ++i) removeSpellAura(*src, ids[i], 0);
+            }
+            return false;
+        }
         case 15: {   // CAST_SPELL (datalong2: the cast flags)
             if (!src || !target) return fail();
             const uint8_t r = src->objType == 3 ? aiTryCast(*src, target, s.datalong[0], s.datalong[1], 100, nowMs)
@@ -1023,17 +1040,24 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             setField(*src, kFieldBytes1, src->standState);
             return false;
         }
-        case 29: {   // MODIFY_THREAT (all: datalong = 1 all, else the victim; dataint = percent)
+        case 29: {   // MODIFY_THREAT: datalong is the target type (8 = all attackers), x the percent (was: dataint, always 0 in the pack - every row a no-op)
             if (!src || src->objType != 3) return fail();
+            Entity* who = s.datalong[0] == 8 ? nullptr : aiTarget(*src, target, (uint8_t)s.datalong[0], 0, 0, nullptr);
             for (int i = 0; i < src->threatCount; ++i)
-                if (s.datalong[0] == 1 || src->threat[i].who == src->victim)
-                    src->threat[i].value = std::max<int32_t>(0, src->threat[i].value + src->threat[i].value * s.dataint[0] / 100);
+                if (s.datalong[0] == 8 || (who && src->threat[i].who == who->guid))
+                    src->threat[i].value = std::max<int32_t>(0, (int32_t)std::lround((float)src->threat[i].value * (100.0f + s.x) / 100.0f));
             return false;
         }
         case 31: return true;   // TERMINATE_SCRIPT (the rest of this action does not run)
         case 33: if (src && src->objType == 3) aiEnterEvade(*src, brain(*src, nowMs), nowMs); return false;   // ENTER_EVADE_MODE
         case 34: if (src) { src->homeX = s.x ? s.x : src->x; src->homeY = s.y ? s.y : src->y; src->homeZ = s.z ? s.z : src->z; } return false;
-        case 35: if (src && target) src->o = std::atan2(target->y - src->y, target->x - src->x); return false;   // TURN_TO
+        case 35: {   // TURN_TO: datalong 1 faces the provided orientation (273 of 369 pack rows), 0 faces the target
+            if (!src || !src->alive()) return fail();
+            if (s.datalong[0] == 1) { src->o = s.o; src->moving = false; return false; }
+            if (!target) return fail();
+            src->o = std::atan2(target->y - src->y, target->x - src->x);
+            return false;
+        }
         case 39: {   // START_SCRIPT: one of datalong1-4 (dataint1-4 their chances)
             if (!src) return fail();
             uint32_t total = 0;
@@ -1115,10 +1139,13 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             return false;
         }
         // ---- batch B: what the event / gossip / quest / spell / object / waypoint scripts use
-        case 6: {   // TELEPORT_TO (the player: map, coordinates)
-            Entity* pl = src && src->self ? src : target && target->self ? target : nullptr;
-            if (!pl) return fail();
-            teleport_ = Teleport{s.datalong[0], s.x, s.y, s.z, s.o, true};
+        case 6: {   // TELEPORT_TO: the SOURCE unit moves (a creature teleport used to move the player to its destination)
+            if (!src) return fail();
+            if (src->self) { teleport_ = Teleport{s.datalong[0], s.x, s.y, s.z, s.o, true}; return false; }
+            if (src->objType != 3) return fail();
+            src->x = s.x; src->y = s.y; src->z = s.z; src->o = s.o; src->moving = false;
+            if (auto bit = brains_.find(src->guid); bit != brains_.end()) { bit->second.scriptMove = 0; bit->second.idleMoving = false; }
+            emit(SimEvent::UnitField, src->guid, 0, 0, 0, 0, 0);   // (position resync rides the next update)
             return false;
         }
         case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, datalong2: how long it stays)
@@ -1301,9 +1328,10 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 setInstData(s.datalong[0], v, nowMs);
             }
             return false;
-        case 92: {   // ADD_AURA_TO_ALL_IN_ZONE-style (datalong the spell, datalong2 the zone; 0 = anywhere): the player in that zone gets it
-            Entity* pl = player_;
-            if (pl && pl->alive() && (!s.datalong[1] || zoneId == s.datalong[1]) && s.datalong[0]) castSpell(*pl, s.datalong[0], pl->guid, nullptr, nowMs, true, 0);
+        case 92: {   // START_SCRIPT_ON_ZONE: run generic script datalong for every player in zone datalong2 (was: cast spell datalong on the player)
+            if (s.datalong[1] && zoneId != s.datalong[1]) return false;
+            if (player_ && player_->alive()) runDbScript(1, s.datalong[0], player_, target, nowMs);
+            for (Entity* bt : bots_) if (bt && bt->alive()) runDbScript(1, s.datalong[0], bt, target, nowMs);
             return false;
         }
         case 85: if (src && src->objType == 3 && src->alive()) sendScriptEvent(*src, s.datalong[0], s.datalong[1], target, nowMs);
@@ -1773,14 +1801,14 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
     // a summoner hears its summon die
     for (Entity& o : pool_) {
         auto ob = o.used && o.objType == 3 && o.alive() ? brains_.find(o.guid) : brains_.end();
-        if (ob == brains_.end() || !e.summoned || (e.summoner && o.guid != e.summoner)) continue;   // (its summoner's, when known)
+        if (ob == brains_.end() || !e.summoned || !e.summoner || o.guid != e.summoner) continue;   // parity audit N8: only the actual summoner hears it (unknown summoner broadcast to everyone)
         for (Brain::Holder& h : ob->second.events)
             if (h.ev->type == EV_SUMMONED_JUST_DIED && (uint32_t)h.ev->p[0] == e.entry) aiProcessEvent(o, ob->second, h, &e, nowMs);
     }
 }
 
 void World::aiKilledUnit(Entity& killer, Entity& victim, uint32_t nowMs) {
-    if (killer.objType != 3 || !victim.self) return;
+    if (killer.objType != 3 || (!victim.self && !victim.bot)) return;   // parity audit N8: KilledUnit fires for any player, companions included
     auto it = brains_.find(killer.guid);
     if (it != brains_.end()) aiEventsOf(killer, it->second, EV_KILL, &victim, nowMs);
 }
@@ -2204,7 +2232,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             const float d = dist2(e.x, e.y, p->x, p->y);
             // OOC line of sight events (any / hostile / not hostile within their range)
             for (Brain::Holder& h : b.events) {
-                if (h.ev->type != EV_OOC_LOS || d > (float)h.ev->p[1]) continue;
+                // parity audit N8: OOC LOS is 3D (plus bounding radii) and needs line of sight - it fired through walls/floors
+                if (h.ev->type != EV_OOC_LOS || dist3e(e, *p) > (float)h.ev->p[1] + e.boundingRadius + p->boundingRadius || !lineOfSight(e, *p)) continue;
                 const bool hostile = hostileTowards(e, *p);
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }

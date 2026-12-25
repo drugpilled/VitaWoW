@@ -43,7 +43,7 @@ constexpr int kEventReserve = 512;           // the last of them are kept for th
 constexpr int kMaxThreat = 12;
 constexpr int kMaxAuras = 8;
 constexpr int kMaxCooldowns = 8;
-constexpr int kMaxLoot = 8;
+constexpr int kMaxLoot = 16;   // parity audit N10: MAX_NR_LOOT_ITEMS (was 8: boss rolls lost the rares, quest drops crowded out)
 constexpr int kMaxGameObjects = 384;   // WoWVita: world objects around the player (their own pool)
 constexpr int kMaxParty = 4;    // companions (hired, saved)
 constexpr int kMaxGroup = 39;   // batch H: the whole group - companion slots 0..3, then the raid's temporary allies 4..38
@@ -2416,7 +2416,8 @@ public:
     void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags, uint32_t except = 0);
     bool veiled(const Entity& e) const { return hasAuraTypeRaw(e, 16) || hasAuraTypeRaw(e, 18); }   // stealth / invisibility
     void dismount(Entity& e, uint32_t nowMs);              // ends every SPELL_AURA_MOUNTED aura (hit, or an attack started)
-    std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items);   // which drop: each on its own, one a group
+    std::vector<uint8_t> rollLootList(const std::vector<LootItem>& items, bool applyRate = true);   // which drop: each on its own, one a group (mail loot takes no rate)
+    bool lootStartQuestSuppressed(uint32_t item) const;   // parity audit N10: a quest-start item stops dropping once its quest is taken/done
     void setStandState(Entity& e, uint8_t state);
     void critterHit(Entity& critter, Entity& from, uint32_t nowMs);   // CritterAI::DamageTaken: it runs (30 s)   // UNIT_FIELD_BYTES_1 (and SMSG_STANDSTATE_UPDATE for the player)
     // ---- WoWVita step 5 (offline_travel.cpp): flight paths, the hearthstone's bind point, teleports, other continents

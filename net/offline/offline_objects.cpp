@@ -174,7 +174,7 @@ void World::rollGoLoot(Entity& e) {
         for (size_t k = 0; k < lt->second.items.size(); ++k) {
             const LootItem& li = lt->second.items[k];
             if (e.lootCount >= kMaxLoot) break;
-            if (!drop[k]) continue;
+            if (!drop[k] || lootStartQuestSuppressed(li.item)) continue;
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
@@ -186,7 +186,8 @@ void World::rollGoLoot(Entity& e) {
     if (qt != data_->goQuestLoot.end())
         for (const LootItem& li : qt->second) {
             if (e.lootCount >= kMaxLoot) break;
-            if (!questWantsItem(li.item) || (uint32_t)rng_.below(10000) >= li.chance) continue;
+            const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
+            if (!questWantsItem(li.item) || (int32_t)rng_.below(10000) >= qc) continue;
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);

@@ -2442,15 +2442,26 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // timers keep counting (and repeat timers rearm) through stun/fear/evade/script-move/flee;
             // a cast action still fails in castSpell while CC'd, as upstream CheckCast does. They froze.
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+            // parity audit N3 (remainders 13): Creature::Update's leash_range and CallForHelp timers
+            // run before the AI whatever holds the creature - only the threat-area extension is held
+            // (UNIT_STATE_NO_FREE_MOVE, leashExtMs above). A stunned/feared creature past its
+            // leash_range evades and still calls for help; both used to pause until the CC ended.
+            if (e.used && e.alive()) leashAndCallChecks();
             return;
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
             if (b.inCombat) b.leashExtMs = nowMs;
-            if (st->rooted) { e.moving = false; e.aiNoMelee = true; aiUpdateEvents(e, b, diff, e.victim != 0, nowMs); return; }   // parity audit N7: root beats fear movement; N8: timers run
+            if (st->rooted) {   // parity audit N7: root beats fear movement; N8: timers run; N3: leash/call run
+                e.moving = false; e.aiNoMelee = true;
+                aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+                if (e.used && e.alive()) leashAndCallChecks();
+                return;
+            }
             heldMovement(e, *st, nowMs);
             e.aiNoMelee = true;
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8
+            if (e.used && e.alive()) leashAndCallChecks();      // parity audit N3 (remainders 13)
             return;
         }
         e.heldMove = 0;
@@ -2484,6 +2495,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         e.aiNoMelee = true;
         aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through a script move
         if (!e.used || !e.alive()) return;
+        if (leashAndCallChecks()) return;   // parity audit N3 (remainders 13): leash_range/CallForHelp run through a script move too
         if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
         else e.moving = false;
         return;

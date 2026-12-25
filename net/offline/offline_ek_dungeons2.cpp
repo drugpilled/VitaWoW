@@ -406,6 +406,29 @@ void World::tickUldaman(uint32_t nowMs) {
             ek_.ulIronayaKnock = ek_.ulIronayaStomp = false;   // Reset
         }
     }
+    // Archaedas's extracted copies: the pack's spell list carries his Ground Tremor (60 s, then
+    // every 45 s) and its health events cast Awaken Earthen Guardians / Vault Warder at 66 / 33 %
+    // with his summon lines - all of which the script below already does on the same timers, so
+    // both fired twice. Strip the extracted copies at runtime (the shipped pack is fixed too);
+    // the exporter now keeps them out via HANDPORTED_CASTS, landing with the bundle rebuild.
+    if (Entity* a0 = nearestOfEntry(NPC_ARCHAEDAS, kArchX, kArchY, 80.0f); a0 && a0->alive()) {
+        Brain& ab = brain(*a0, nowMs);
+        ab.spells.erase(std::remove_if(ab.spells.begin(), ab.spells.end(),
+                                       [](const Brain::Spell& sp) { return sp.e && sp.e->spell == SPELL_GROUND_TREMOR; }),
+                        ab.spells.end());
+        ab.events.erase(std::remove_if(ab.events.begin(), ab.events.end(), [&](const Brain::Holder& h) {
+                            if (!h.ev || h.ev->type != 2 || !data_) return false;   // EV_HP
+                            for (uint32_t act : h.ev->action) {
+                                auto it = data_->aiScripts.find(act);
+                                if (it == data_->aiScripts.end()) continue;
+                                for (const ScriptStep& st : it->second)
+                                    if (st.command == 15 && (st.datalong[0] == SPELL_AWAKEN_EARTHEN_GUARDIAN ||
+                                                             st.datalong[0] == SPELL_AWAKEN_VAULT_WARDER)) return true;
+                            }
+                            return false;
+                        }),
+                        ab.events.end());
+    }
     // Archaedas and his minions
     if (!ek_.ulArchOn) return;
     Entity* a = entity(ek_.ulArch);

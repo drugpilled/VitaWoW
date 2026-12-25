@@ -117,7 +117,8 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
-                    "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739)}   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
+                    "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
+                    "boss_archaedas": (6524, 10252, 10258)}   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon

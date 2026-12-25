@@ -165,7 +165,9 @@ bool OfflineSession::raidBossLocked(uint32_t map, uint32_t spawnIndex) const {
 }
 
 void OfflineSession::raidBossDied(uint32_t map, uint32_t spawnIndex) {
-    if (!g_realm.raidLockouts || !raidResetDays(map)) return;
+    // T6: record the kill even with Raid.Lockouts off, so turning the rule on binds the bosses already
+    // dead this reset (retro-binding); applyRaidLocks/raidBossLocked stay gated on the rule itself.
+    if (!raidResetDays(map)) return;
     const int64_t now = (int64_t)std::time(nullptr);
     locks().erase(std::remove_if(locks().begin(), locks().end(),
                                          [&](const OfflineSaveData::RaidLock& l) { return l.resetAt <= now; }),

@@ -2031,6 +2031,7 @@ public:
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
     void tickTurned(uint32_t nowMs);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
+    bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);
     void cthunReset(uint32_t nowMs);
     void cthunGrabTick(Entity& body, uint32_t nowMs);
@@ -2944,6 +2945,8 @@ private:
     void aiSay(Entity& e, int32_t textId, int chatType, Entity* target);
     bool hasAuraFrom(const Entity& e, uint32_t spell) const;
     std::unordered_map<uint32_t, uint32_t> instanceResetAt_;   // step 7: dungeon map -> when it resets (left empty)
+    std::unordered_map<uint32_t, uint32_t> instanceGen_;       // T6: map -> current instance generation (a reset is a new instance)
+    std::vector<std::pair<uint64_t, uint32_t>> instanceEnterTimes_;   // T6: (map<<32|generation, first entered) for the hourly limit
     struct FlightLeg { uint32_t node = 0, cost = 0, point = 0; bool paid = false; };
     std::vector<w3n::Vec3f> flightPts_;
     std::vector<float> flightDist_;

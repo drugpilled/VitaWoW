@@ -6251,6 +6251,10 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
         return;
     }
     if (t.map != mapId_ && !data_->hasMap(t.map)) { message("That place is not in this world pack."); return; }
+    if (t.map != mapId_ && !corpseInside && world_.instanceEntryTooMany(t.map, nowMs)) {
+        Writer w; w.u8(3); send(0x40, w.b);   // SMSG_TRANSFER_ABORTED: TRANSFER_ABORT_TOO_MANY_INSTANCES
+        return;
+    }
     if (t.map == mapId_) ghostTeleport(t.x, t.y, t.z, nowMs);
     else transferTo(t.map, t.x, t.y, t.z, t.o, nowMs);
     if (corpseInside) resurrect(50, false, nowMs);   // a ghost whose body is inside comes back at the door
@@ -7680,7 +7684,12 @@ void OfflineSession::update(uint32_t nowMs) {
             case 0x31D: {   // CMSG_RESET_INSTANCES: vMaNGOS silently skips the current map and bound raids,
                 // SMSG_INSTANCE_RESET (u32 map) per reset map (the client prints the line itself)
                 const auto maps = world_.resetInstances(!g_realm.raidLockouts, nowMs);
-                for (uint32_t m : maps) { Writer w; w.u32(m); send(0x31E, w.b); }
+                for (uint32_t m : maps) {   // T6: a raid reset by hand (lockouts off) clears its recorded lock too
+                    locks().erase(std::remove_if(locks().begin(), locks().end(),
+                                                 [&](const OfflineSaveData::RaidLock& l) { return l.map == m; }),
+                                  locks().end());
+                    Writer w; w.u32(m); send(0x31E, w.b);
+                }
                 if (maps.empty()) sendChat(0x0A, 0, "There are no instances to reset.");
                 break;
             }

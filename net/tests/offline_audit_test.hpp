@@ -3983,6 +3983,27 @@ static int parityAuditTestsT6(const WorldData& data) {
         w.changeMap(409, p->x, p->y, p->z, 0, h.now); h.run(300);
         CHECK(w.instanceDone_[409].empty(), "manual reset clears raid encounter flags");
         w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+        // T6 second pass: a boss killed with Raid.Lockouts off is recorded, so turning the rule on
+        // binds it (retro-binding); a manual reset with the rule off clears the recorded lock.
+        g_realm.raidLockouts = false;
+        h.session.raidBossDied(409, 424242);
+        CHECK(!h.session.raidBossLocked(409, 424242), "lockouts off: the recorded kill does not bind yet");
+        g_realm.raidLockouts = true;
+        CHECK(h.session.raidBossLocked(409, 424242), "lockouts turned on: the earlier kill now binds");
+        g_realm.raidLockouts = false;
+        h.session.onClientPacket(0x31D, {}, h.now);   // CMSG_RESET_INSTANCES
+        CHECK(!h.session.raidBossLocked(409, 424242) && h.session.locks().empty(),
+              "manual raid reset clears the recorded lock (%zu left)", h.session.locks().size());
+        // T6 second pass: five distinct instances an hour; the same instance again is free.
+        // Entered so far: Deadmines, Molten Core, Molten Core again after its manual reset (3).
+        w.changeMap(34, p->x, p->y, p->z, 0, h.now); h.run(300);   // Stockade (4)
+        w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+        w.changeMap(43, p->x, p->y, p->z, 0, h.now); h.run(300);   // Wailing Caverns (5)
+        w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
+        CHECK(w.instanceEntryTooMany(47, h.now), "a sixth distinct instance within the hour is refused");
+        CHECK(!w.instanceEntryTooMany(34, h.now), "re-entering the same live instance is free");
+        CHECK(!w.instanceEntryTooMany(0, h.now), "continents never count");
+        CHECK(!w.instanceEntryTooMany(47, h.now + 3600001u), "after an hour the limit lifts");
     }
     return fails ? 1 : 0;
 }

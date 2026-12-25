@@ -1812,7 +1812,11 @@ void World::critterHit(Entity& e, Entity& from, uint32_t nowMs) {
 // ---------------------------------------------------------------- combat state
 void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     b.inCombat = true;
-    b.startX = e.x; b.startY = e.y; b.startZ = e.z;
+    b.startX = e.x; b.startY = e.y; b.startZ = e.z; b.startO = e.o;   // (an escortee returns here after the fight: ReturnToCombatStartPosition)
+    // Q5: the waypoint wait timer only runs out of combat (UpdateAI) - keep what is left of it for the
+    // return. A bespoke hold (wpWaitUntil at the far future) is a pause, not a wait: leave it alone.
+    if (b.escortQuest && b.wpWaitUntil > nowMs && b.wpWaitUntil - nowMs < 3600000u)
+        b.escortWaitLeftMs = b.wpWaitUntil - nowMs;
     b.leashExtMs = nowMs;
     b.nextLeashCheck = nowMs + 3000;
     b.nextCallHelp = nowMs + 1000;
@@ -1860,6 +1864,9 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.inCombat = false;
     b.evading = true;
+    if (b.escortQuest) {   // Q5: back to where the fight began, not the last waypoint reached
+        e.homeX = b.startX; e.homeY = b.startY; e.homeZ = b.startZ; e.homeO = b.startO;
+    }
     b.noCallAssist = false;   // CombatStop: SetNoCallAssistance(false) - the next pull may call again
     b.fleeUntilMs = 0;
     b.combatMovement = true;
@@ -2271,6 +2278,10 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // while returning and after arrival is the whole reset heal, and a NO_AUTOMATIC_REGEN
             // creature stays damaged. (Was: instant full health/mana at the door.)
             e.x = e.homeX; e.y = e.homeY; e.z = e.homeZ; e.o = e.homeO;
+            if (b.escortQuest && b.escortWaitLeftMs) {   // Q5: the rest of the waypoint wait, from the return
+                b.wpWaitUntil = nowMs + b.escortWaitLeftMs;
+                b.escortWaitLeftMs = 0;
+            }
             aiEventsOf(e, b, EV_REACHED_HOME, nullptr, nowMs);
             for (Brain::Holder& h : b.events)
                 if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }

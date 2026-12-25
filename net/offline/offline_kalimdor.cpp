@@ -236,16 +236,20 @@ void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs)
     }
 }
 
-void World::followerEnd(FollowerRun& f, bool failed) {
+void World::followerEnd(FollowerRun& f, bool failed, uint32_t nowMs) {
     Entity* e = entity(f.npc);
     if (failed) failQuest(f.quest);
-    if (e) {   // (DisappearAndDie: it is back at its spawn, itself again)
+    if (e) {   // DisappearAndDie: gone until its database respawn time, then back at its spawn, itself
+               // again (a summoned follower returns at once, as before)
         e->faction = f.faction;
         e->npcFlags = f.npcFlags;
         emit(SimEvent::UnitField, e->guid, 0, 35, (int32_t)e->faction, 0, 0);
         emit(SimEvent::UnitField, e->guid, 0, 147, (int32_t)e->npcFlags, 0, 0);
         if (e->standState) setStandState(*e, 0);
-        if (e->alive()) { e->victim = e->target = 0; e->threatCount = 0; setPosition(*e, e->homeX, e->homeY, e->homeZ, e->homeO); e->netMoveState = 1; }
+        if (e->alive()) {
+            e->victim = e->target = 0; e->threatCount = 0;
+            if (!despawnUntilRespawn(*e, nowMs)) { setPosition(*e, e->homeX, e->homeY, e->homeZ, e->homeO); e->netMoveState = 1; }
+        }
     }
     f.npc = 0;
 }
@@ -294,15 +298,34 @@ void World::tickFollowers(uint32_t nowMs) {
     for (FollowerRun& f : followers_) {
         if (!f.npc) continue;
         Entity* e = entity(f.npc);
-        if (!e || !e->alive()) { followerEnd(f, !f.complete); continue; }   // JustDied: the quest fails
+        if (!e || !e->alive()) { followerEnd(f, !f.complete, nowMs); continue; }   // JustDied: the quest fails
         if (!player_) continue;
         const float dPlayer = std::hypot(e->x - player_->x, e->y - player_->y);
-        // (FollowerAI::UpdateAI: the leader too far, or the quest no longer in progress - it gives up)
-        if (!f.complete && (dPlayer > 100.0f || !questInLog(f.quest) || questComplete(f.quest))) {
-            if (questComplete(f.quest)) { f.complete = true; } else { followerEnd(f, dPlayer > 100.0f); continue; }
+        if (f.endAt && nowMs >= f.endAt) { followerEnd(f, !f.complete, nowMs); continue; }
+        // AssistPlayerInCombat (ScriptedFollowerAI: 100 yd, not the escortee's 40): what attacks the
+        // player (or a companion / the player's pet) - busy or not, threat first, switch after.
+        if (!f.complete && player_->alive() && e->stunnedUntilMs <= nowMs)
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner || &o == e) continue;
+                const Entity* vic = entity(o.victim);
+                if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
+                if (std::hypot(o.x - e->x, o.y - e->y) > 100.0f || factionFriendly(e->faction, o.faction) ||
+                    unitImmune(*e, o) || o.hidden || !lineOfSight(*e, o)) continue;   // never attack friendly
+                if (!e->victim) e->victim = e->target = o.guid;
+                addThreat(*e, o.guid, 1);
+                break;
+            }
+        if (e->victim) continue;   // (fighting: the creature AI swings; it follows again after - and the
+                                   // distance/quest abort below only runs out of combat, UpdateAI)
+        // (FollowerAI::UpdateAI: the party too far - a companion in range counts, as a group member
+        // does - or the quest no longer in progress: it gives up. Completed from outside (not at its
+        // destination talk): it despawns instead of following forever.)
+        bool inRange = dPlayer <= 100.0f;
+        for (Entity* b : bots_) inRange = inRange || (b && std::hypot(e->x - b->x, e->y - b->y) <= 100.0f);
+        if (!f.complete && (!inRange || !questInLog(f.quest) || questComplete(f.quest))) {
+            followerEnd(f, !inRange && questInLog(f.quest) && !questComplete(f.quest), nowMs);
+            continue;
         }
-        if (f.endAt && nowMs >= f.endAt) { followerEnd(f, !f.complete); continue; }
-        if (e->victim) continue;   // (fighting: the creature AI swings; it follows again after)
         // the destination: the target creature within reach
         if (!f.complete && !f.post) {
             Entity* tgt = nullptr;
@@ -332,13 +355,13 @@ void World::tickFollowers(uint32_t nowMs) {
         // the end talk
         if (f.post && nowMs >= f.timer) {
             Entity* tgt = entity(f.targetGuid);
-            if (!tgt || !tgt->alive()) { followerEnd(f, false); continue; }
+            if (!tgt || !tgt->alive()) { followerEnd(f, false, nowMs); continue; }
             if (f.kind == F_TOOGA) {
                 static const int32_t kTalk[6] = {2137, 2138, 2139, 2140, 2141, 2145};
                 if (f.step <= 6) aiSay(f.step % 2 ? *e : *tgt, kTalk[f.step - 1], -1, nullptr);
                 if (f.step == 6) { f.moveX = -7032.66f; f.moveY = -4906.20f; }   // (to the water)
                 f.timer = nowMs + 5000;
-                if (f.step == 7) { followerEnd(f, false); continue; }
+                if (f.step == 7) { followerEnd(f, false, nowMs); continue; }
             } else if (f.kind == F_RINGO) {
                 switch (f.step) {
                     case 1: aiSay(*e, 5402, -1, nullptr); f.timer = nowMs + 3000; break;
@@ -349,7 +372,7 @@ void World::tickFollowers(uint32_t nowMs) {
                     case 6: aiSay(*e, 5404, -1, nullptr); f.timer = nowMs + 3000; break;
                     case 7: aiSay(*tgt, 5406, -1, nullptr); f.timer = nowMs + 10000; break;
                     case 8: f.timer = nowMs + 5000; break;
-                    default: followerEnd(f, false); continue;
+                    default: followerEnd(f, false, nowMs); continue;
                 }
             }
             ++f.step;

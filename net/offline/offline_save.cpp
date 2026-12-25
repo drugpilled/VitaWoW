@@ -409,6 +409,13 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(pr.petResetCost); payload.u32(pr.petResetTime);
         for (const auto& s : pr.stabled) { payload.u32(s.resetCost); payload.u32(s.resetTime); }
     }
+    // Version 42: script saved variables (index/value pairs, map order)
+    payload.u16((uint16_t)std::min<size_t>(d.savedVariables.size(), 4096));
+    size_t svWritten = 0;
+    for (const auto& [index, value] : d.savedVariables) {
+        if (svWritten++ >= 4096) break;
+        payload.u32(index); payload.u32(value);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -1006,6 +1013,13 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             const CharacterProfile& pr = d.roster[d.active];
             d.player.petRenamed = pr.petRenamed; d.player.petResetCost = pr.petResetCost; d.player.petResetTime = pr.petResetTime;
             d.player.stabled = pr.stabled;
+        }
+    }
+    if (ver >= 42) {   // script saved variables; older saves read empty (all zero)
+        const uint16_t n = p.u16();
+        for (uint16_t i = 0; i < n && !p.bad; ++i) {
+            const uint32_t index = p.u32();
+            d.savedVariables[index] = p.u32();
         }
     }
     if (p.bad) { err = "malformed save payload"; return false; }

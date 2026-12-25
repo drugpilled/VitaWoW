@@ -1623,7 +1623,7 @@ public:
     std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> instData_;   // map -> type -> value (until the instance resets)
     std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint64_t>> instData64_;   // SET_INST_DATA64 (38): map -> type -> guid/value
     std::unordered_map<uint32_t, uint32_t> savedVariables_;   // SET_SERVER_VARIABLE (54) / CONDITION_SAVED_VARIABLE (11):
-                                                              // vMaNGOS persists these in its database; here they live for the session
+                                                              // vMaNGOS persists these in its database; here in the save (v42), server-wide
     static bool kdMap(uint32_t map);
     uint32_t instData(uint32_t type) const;
     void setInstData(uint32_t type, uint32_t value, uint32_t nowMs);
@@ -2632,8 +2632,12 @@ public:
     static uint8_t repRankOf(int32_t standing);            // ReputationToRank: 0 hated .. 7 exalted
     uint8_t repRank(uint32_t factionId) const { return repRankOf(reputationOf(factionId)); }
     int repReaction(const Entity& unit) const;             // its faction's rank for the player (-1: no reputation)
-    void ashbringerTick(uint32_t nowMs);                    // Corrupted Ashbringer aura on/off: StopAttackFaction + tell the client
-    bool ashbringerForced_ = false;
+    // SPELL_AURA_FORCE_REACTION (139) + the Corrupted Ashbringer script: faction id -> forced rank,
+    // derived from the player's auras (misc value = faction, amount = rank; the Ashbringer's script
+    // entry, Scarlet Crusade 56 at rank 7, is laid over its own aura's Argent Dawn entry last)
+    std::map<uint32_t, uint32_t> forcedReactions() const;
+    void forcedReactionTick(uint32_t nowMs);                // forced list changed: StopAttackFaction + tell the client
+    std::map<uint32_t, uint32_t> forcedReactionsSent_;      // the list the client was last told (poll: equip auras have no apply hook)
     bool repAtWar(const Entity& unit) const;               // the player has At War ticked for its faction (FACTION_FLAG_AT_WAR)
     bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
     void rewardKillReputation(const Entity& victim);

@@ -82,7 +82,10 @@ Entity* World::charmOf(const Entity& owner) {
 void World::charmedTick(Entity& e, uint32_t nowMs) {
     if (inst_.map == 469 && e.guid == inst_.raz && razorgoreEggTick(e, nowMs)) return;   // (sent to an egg)
     Entity* owner = entity(e.charmedBy);
-    if (!owner || !owner->alive() || dd2(e, *owner) > 100.0f) { charmBreak(e, nowMs); return; }
+    // vMaNGOS has no range break on a charm (HandleModCharm / ModPossess end on the aura, the
+    // holder's death, or a heartbeat miss): a held creature left 100+ yd behind stays held and
+    // comes back, it does not turn on the holder for distance alone
+    if (!owner || !owner->alive()) { charmBreak(e, nowMs); return; }
     Entity* t = e.victim ? entity(e.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(e, *t))) t = nullptr;
     if (!t && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
@@ -109,7 +112,8 @@ void World::charmBreak(Entity& e, uint32_t nowMs) {
         UnitSpellState& st = it->second;
         for (int i = st.auraCount - 1; i >= 0; --i)
             for (int k = 0; k < 3; ++k)
-                if ((st.auras[i].effMask & (1 << k)) && (st.auras[i].type[k] == 6 || st.auras[i].type[k] == 2)) { removeEngineAura(e, i, false, nowMs); k = 3; }
+                if ((st.auras[i].effMask & (1 << k)) && (st.auras[i].type[k] == 6 || st.auras[i].type[k] == 2 ||
+                    (st.auras[i].type[k] == 177 && st.auras[i].spell == 28410))) { removeEngineAura(e, i, false, nowMs); k = 3; }
     }
     if (e.charmedBy) charmRemoved(e, nowMs);
 }

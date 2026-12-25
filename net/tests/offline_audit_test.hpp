@@ -3762,6 +3762,82 @@ static int parityAuditTestsP2(const WorldData& data) {
             if (data.creature(e) && data.extraOf(e) && data.extraOf(e)->family) return e;
         return 0;
     };
+    {   // pack1: pet_levelstats rows when the pack carries them (demon damage columns, armor
+        // fallback), family scale by level, and hasMap honesty for the halls / battlegrounds.
+        // Synthetic rows on a copy of the pack data: the shipped pack may still predate the
+        // exporter reading pet_levelstats at all, which is exactly the fallback being pinned.
+        printf("\n== pack1 pet_levelstats / family scale / shipped maps ==\n");
+        for (uint32_t m : {449u, 450u, 30u, 489u, 529u}) {
+            bool spawns = false;
+            for (const Spawn& sp : data.spawns) if (sp.map == m) { spawns = true; break; }
+            if (!spawns) for (const GoSpawn& sp : data.goSpawns) if (sp.map == m) { spawns = true; break; }
+            CHECK(data.hasMap(m) == spawns, "hasMap(%u) answers from carried spawns only (%d vs spawns %d)", m, (int)data.hasMap(m), (int)spawns);
+        }
+        // WorldData holds unique_ptrs and cannot be copied: lend the synthetic rows to the shared
+        // pack for this block and take them back out afterwards (restoring any real rows).
+        WorldData& pack = const_cast<WorldData&>(data);
+        auto savedRow = [&](uint32_t key) {
+            auto it = pack.petLevelStats.find(key);
+            return it == pack.petLevelStats.end() ? std::optional<PetLevelStats>{} : std::optional<PetLevelStats>{it->second};
+        };
+        const auto savedVw = savedRow((1860u << 8) | 60), savedImp = savedRow((416u << 8) | 60);
+        PetLevelStats vw{};   // Voidwalker 1860 at 60, with damage columns
+        vw.hp = 4000; vw.mana = 2000; vw.armor = 5000; vw.str = 160; vw.agi = 90; vw.sta = 200; vw.inte = 80; vw.spi = 90;
+        vw.dmgMin = 90.5f; vw.dmgMax = 120.5f;
+        pack.petLevelStats[(1860u << 8) | 60] = vw;
+        PetLevelStats imp = vw; imp.armor = 0; imp.dmgMin = imp.dmgMax = 0;   // no armor/damage in the row
+        pack.petLevelStats[(416u << 8) | 60] = imp;
+        const uint32_t beast = beastEntry();
+        const uint32_t fam = beast && pack.extraOf(beast) ? pack.extraOf(beast)->family : 0;
+        const auto savedScale = fam && pack.petFamilyScale.count(fam)
+            ? std::optional<PetFamilyScale>{pack.petFamilyScale[fam]} : std::optional<PetFamilyScale>{};
+        if (fam) pack.petFamilyScale[fam] = PetFamilyScale{0.5f, 1.0f, 10, 50};
+        removeSave("/tmp/w3d_offline_spells/audit_pack1.w3d");
+        {   // the harness (and its world pointing at pack) dies before the rows are restored
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packone"; ci.race = 1; ci.cls = 9;
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p);
+        Entity* demon = pack.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
+        CHECK(demon, "the Voidwalker summoned");
+        if (demon) {
+            w.petStatsForLevel(*demon, 60);
+            CHECK(demon->maxHp == 4000 && demon->maxPower == 2000, "demon health/mana are the row's (%u/%u)", demon->maxHp, demon->maxPower);
+            CHECK(demon->armor == 5000 + 90, "demon armor is the row's + agility (%u)", demon->armor);
+            CHECK(std::fabs(demon->dmgMin - 90.5f) < 0.01f && std::fabs(demon->dmgMax - 120.5f) < 0.01f,
+                  "demon melee is the row's damage columns (%.1f-%.1f)", demon->dmgMin, demon->dmgMax);
+        }
+        Entity* impE = pack.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+        CHECK(impE, "the Imp summoned");
+        if (impE) {
+            w.petStatsForLevel(*impE, 60);
+            const WorldData::CreatureStatMods* imod = nullptr;
+            if (auto m = pack.creatureStatMods.find(416); m != pack.creatureStatMods.end()) imod = &m->second;
+            const WorldData::CreatureClassStats* ics = pack.creatureStatsAt(imod ? imod->unitClass : (uint8_t)1, 60);
+            if (ics) CHECK(impE->armor == (uint32_t)std::lround(ics->armor * (imod ? imod->armor : 1.0f)) + 90,
+                           "a row with no armor falls back to class armor + agility (%u)", impE->armor);
+            CHECK(impE->dmgMax > impE->dmgMin && impE->dmgMin > 0, "a row with no damage keeps the class-level fallback (%.1f-%.1f)", impE->dmgMin, impE->dmgMax);
+        }
+        Entity* pet = beast ? w.summonFor(*p, beast, 1, 0, -1, h.now) : nullptr;
+        CHECK(pet && fam, "a beast (%u) of family %u for the scale check", beast, fam);
+        if (pet && fam) {
+            pet->petHunter = true;
+            w.petStatsForLevel(*pet, 10);
+            CHECK(std::fabs(pet->scale - 0.5f) < 0.001f, "family scale at minScaleLevel is minScale (%.3f)", pet->scale);
+            w.petStatsForLevel(*pet, 50);
+            CHECK(std::fabs(pet->scale - 1.0f) < 0.001f, "family scale at maxScaleLevel is maxScale (%.3f)", pet->scale);
+            w.petStatsForLevel(*pet, 30);
+            CHECK(std::fabs(pet->scale - 0.7f) < 0.001f, "family scale interpolates the vMaNGOS way (%.3f)", pet->scale);
+        }
+        }
+        auto restoreRow = [&](uint32_t key, const std::optional<PetLevelStats>& saved) {
+            if (saved) pack.petLevelStats[key] = *saved; else pack.petLevelStats.erase(key);
+        };
+        restoreRow((1860u << 8) | 60, savedVw);
+        restoreRow((416u << 8) | 60, savedImp);
+        if (fam) { if (savedScale) pack.petFamilyScale[fam] = *savedScale; else pack.petFamilyScale.erase(fam); }
+    }
     {   // P2: hunter pet + demon stats are the pet_levelstats create values, armor adds agility
         printf("\n== P2 pet stats ==\n");
         removeSave("/tmp/w3d_offline_spells/audit_p2.w3d");

@@ -1400,6 +1400,10 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (w->subclass != 19 && d < 8.0f) return 118;           // TOO_CLOSE (bows, guns, thrown)
         if (!ammoExempt(s.id) && needsAmmo(caster) && !loadedAmmo(caster)) return 67;   // NO_AMMO (batch K)
         if (!lineOfSight(caster, *t)) return 42;                 // LINE_OF_SIGHT (batch A)
+        if (caster.self && !(s.attributes & 0x01000000u)) {      // SPELL_ATTR_ALLOW_WHILE_MOUNTED (CheckCast, below)
+            if (flightActive_) return 58;                        // NOT_ON_TAXI
+            if (hasAuraTypeRaw(caster, A_MOUNTED)) dismount(caster, nowMs);
+        }
         st.autoRepeatSpell = spellId;
         st.autoRepeatTarget = targetGuid;
         st.nextRangedMs = std::max(st.nextRangedMs, nowMs + 500);   // (the first shot: half a second)
@@ -1583,6 +1587,15 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
             if (caster.charmedBy) return 20;                     // SPELL_FAILED_CHARMED
             break;
         }
+    // Spell::CheckCast (parity audit I5): a mounted player casting anything that is not passive,
+    // triggered or SPELL_ATTR_ALLOW_WHILE_MOUNTED dismounts first and the cast goes ahead - a
+    // potion, a heal, a buff all put you on foot. On a taxi it is refused instead (NOT_ON_TAXI).
+    // (Companions keep their saddles: they are in-house, not players. The mount toggle above and
+    // item casts - useItem's first spell is untriggered - already ride this path.)
+    if (!triggered && caster.self && !(s.attributes & (ATTR_PASSIVE | 0x01000000u))) {
+        if (flightActive_) return 58;                            // NOT_ON_TAXI
+        if (hasAuraTypeRaw(caster, A_MOUNTED)) dismount(caster, nowMs);
+    }
     // the cast
     int32_t castMs = triggered || s.id == 4067 || s.id == 13237 ? 0 :   // (InstantCastScript: Big Bronze Bomb, Goblin Mortar)
                       (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME

@@ -25,6 +25,7 @@ static int parityAuditTestsPack4(const WorldData& data);
 static int parityAuditTestsPack7(const WorldData& data);
 static int parityAuditTestsPack6(const WorldData& data);
 static int parityAuditTestsAggroSwim(const WorldData& data);
+static int parityAuditTestsRem9(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -46,6 +47,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsPack7(data)) return 1;
     if (parityAuditTestsPack6(data)) return 1;
     if (parityAuditTestsAggroSwim(data)) return 1;
+    if (parityAuditTestsRem9(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -6553,5 +6555,166 @@ static int parityAuditTestsAggroSwim(const WorldData& data) {
     }
     w.liquidInfo = nullptr;
     w.setGroundQuery(nullptr);
+    return fails ? 1 : 0;
+}
+
+// Remainders 9 (2026-12-25): N3 flee timers, I5 dismount-on-cast, N9 RESPAWN/REMOVE_OBJECT game objects.
+static int parityAuditTestsRem9(const WorldData& data) {
+    std::string err;
+    {   // N3/N6: Creature::Update's leash_range and CallForHelp timers run while a creature flees
+        // (only the threat-area extension is held, by UNIT_STATE_FLEEING in UNIT_STATE_NO_FREE_MOVE)
+        printf("\n== N3 fleeing leash and call for help ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem9flee.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Runner"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem9flee.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ft && (ft->flags & 1) && !(ft->flags & 0x400) && t.rank == 0 && t.minLevel <= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a hostile creature with friends (%u)", entry);
+        if (entry) {
+            WorldData& md = const_cast<WorldData&>(data);
+            const auto savedAI = md.creatureAI;
+            CreatureAIInfo lent; lent.detection = 1; lent.callForHelp = 30; lent.leash = 10;
+            md.creatureAI[entry] = lent;
+            auto summon = [&](float dx) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            Entity* f = summon(3);
+            CHECK(f != nullptr, "a fleer");
+            if (f) {
+                f->victim = f->target = p->guid; w.addThreat(*f, p->guid, 5);
+                h.run(300);   // in combat: start/home here, timers armed
+                Entity* helper = summon(22);
+                f->x = p->x + 20;   // 17 yd from where the fight began and from home, past the 10 yd leash
+                ScriptStep flee; flee.command = 47; flee.datalong[0] = 0; flee.dataFlags = 0x08;
+                CHECK(!w.aiCommandForTest(flee, f, p, h.now) && w.aiFleeing(f->guid, h.now), "plain flee starts far from home");
+                w.brain(*f, h.now).nextCallHelp = h.now;
+                w.brain(*f, h.now).nextLeashCheck = h.now + 60000;   // call first, leash after
+                h.run(300);
+                CHECK(helper && helper->victim == p->guid && w.aiFleeing(f->guid, h.now),
+                      "CallForHelp answers while it is still fleeing (helper victim %llu)",
+                      helper ? (unsigned long long)helper->victim : 0ull);
+                w.brain(*f, h.now).nextLeashCheck = h.now;
+                h.run(300);
+                CHECK(!w.aiFleeing(f->guid, h.now) && f->victim == 0 && w.aiEvading(f->guid),
+                      "past leash_range it evades mid-flee instead of running on (victim %llu)",
+                      (unsigned long long)f->victim);
+                if (helper) { helper->victim = helper->target = 0; helper->threatCount = 0; }
+            }
+            md.creatureAI = savedAI;
+        }
+    }
+    {   // I5: Spell::CheckCast - casting while mounted dismounts first (ALLOW_WHILE_MOUNTED excepted);
+        // a cast that fails its checks leaves the rider mounted
+        printf("\n== I5 dismount on cast ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem9mount.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Rider"; ci.race = 1; ci.cls = 8;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem9mount.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 100000; p->hp = 100000; p->maxPower = 100000; p->power = 100000;
+        uint32_t mount = 0;
+        for (const SpellInfo& si : data.spellInfos)
+            for (int k = 0; k < 3; ++k) if (!mount && si.aura[k] == 78) mount = si.id;   // SPELL_AURA_MOUNTED
+        CHECK(mount != 0 && data.spellInfo(1459), "a mount spell (%u) and Arcane Intellect", mount);
+        if (mount) {
+            w.learnSpell(1459, false);
+            auto mountUp = [&]() {
+                for (int t = 0; t < 5 && !w.engineHasAuraForTest(*p, mount); ++t) {
+                    w.castSpell(*p, mount, p->guid, nullptr, h.now, true, 0); h.run(100);
+                }
+                return w.engineHasAuraForTest(*p, mount);
+            };
+            CHECK(mountUp(), "mounted");
+            WorldData& md = const_cast<WorldData&>(data);
+            SpellInfo* intel = nullptr;
+            for (SpellInfo& si : md.spellInfos) if (si.id == 1459) intel = &si;
+            if (intel) intel->attributes |= 0x01000000u;   // lent: SPELL_ATTR_ALLOW_WHILE_MOUNTED
+            CHECK(w.castSpell(*p, 1459, p->guid, nullptr, h.now, false, 0) == 0 && w.engineHasAuraForTest(*p, mount),
+                  "an ALLOW_WHILE_MOUNTED cast keeps the saddle");
+            if (intel) intel->attributes &= ~0x01000000u;
+            h.run(2000);   // past the global cooldown
+            CHECK(w.castSpell(*p, 1459, p->guid, nullptr, h.now, false, 0) == 0 && !w.engineHasAuraForTest(*p, mount),
+                  "an ordinary cast dismounts first and still goes off");
+            CHECK(mountUp(), "mounted again");
+            // a cast refused on the global cooldown does not dismount: spend the GCD, remount, retry at once
+            h.run(2000);
+            w.castSpell(*p, 1459, p->guid, nullptr, h.now, false, 0);
+            CHECK(mountUp(), "remounted inside the global cooldown");
+            const uint8_t why = w.castSpell(*p, 1459, p->guid, nullptr, h.now, false, 0);
+            CHECK(why == 60 && w.engineHasAuraForTest(*p, mount),
+                  "a NOT_READY cast leaves the rider mounted (why %u)", why);
+        }
+    }
+    {   // N9: RESPAWN_GAMEOBJECT (already-spawned aborts, stay is at least 5 s, a despawned-by-default
+        // object waits for its script again afterwards) and REMOVE_OBJECT on a game object source
+        printf("\n== N9 respawn and remove game object ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem9go.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stagehand"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem9go.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        int32_t idx = -1; float best = 1e9f;
+        for (size_t i = 0; i < data.goSpawns.size(); ++i) {
+            const GoSpawn& sp = data.goSpawns[i];
+            const GoTemplate* t = data.gameObject(sp.entry);
+            if (!t || t->type == 0 || t->type == 17 || t->type == 11 || !t->displayId || sp.pool || (sp.state & 0x80)) continue;
+            if (sp.map != 0xFFFF && sp.map != w.currentMap()) continue;
+            const float d = std::hypot(sp.x - p->x, sp.y - p->y);
+            if (d < best) { best = d; idx = (int32_t)i; }
+        }
+        CHECK(idx >= 0, "a spawned object on this map to script (%.0f yd away)", best);
+        if (idx >= 0) {
+            WorldData& md = const_cast<WorldData&>(data);
+            const uint8_t savedState = md.goSpawns[(size_t)idx].state;
+            const float px = p->x, py = p->y, pz = p->z;
+            const GoSpawn& sp = data.goSpawns[(size_t)idx];
+            w.setPosition(*p, sp.x + 2.0f, sp.y, sp.z, 0);
+            h.run(600);
+            auto findGo = [&]() -> Entity* {
+                for (int i = 0; i < kMaxGameObjects; ++i) {
+                    Entity* g = const_cast<Entity*>(w.gameObjectAt(i));
+                    if (g && g->used && g->goSpawn == idx) return g;
+                }
+                return nullptr;
+            };
+            Entity* go = findGo();
+            CHECK(go != nullptr, "the object is materialised beside the player");
+            if (go) {
+                md.goSpawns[(size_t)idx].state |= 0x80;   // lent: despawned by default, script-respawned
+                md.goSpawnByGuid[990777] = (uint32_t)idx;
+                ScriptStep respawn; respawn.command = 9; respawn.datalong[0] = 990777; respawn.datalong[1] = 0;
+                respawn.dataFlags = 0x08;   // abort on failure, so the return says whether it refused
+                CHECK(w.aiCommandForTest(respawn, p, nullptr, h.now) && !go->despawnMs,
+                      "RESPAWN_GAMEOBJECT on an already-spawned object aborts and does not refresh it");
+                ScriptStep remove; remove.command = 41; remove.dataFlags = 0x08;
+                CHECK(!w.aiCommandForTest(remove, go, p, h.now), "REMOVE_OBJECT accepts a game object source");
+                h.run(400);
+                CHECK(!findGo(), "the removed object is gone");
+                CHECK(!w.aiCommandForTest(respawn, p, nullptr, h.now), "RESPAWN_GAMEOBJECT brings it back");
+                go = findGo();
+                CHECK(go && go->despawnMs > h.now + 4000 && go->despawnMs <= h.now + 5000,
+                      "a stay of 0 still means the 5 s minimum (despawn in %u ms)",
+                      go ? go->despawnMs - h.now : 0u);
+                h.run(5600);
+                CHECK(!findGo(), "after its stay it despawns again instead of staying up");
+                CHECK(!w.aiCommandForTest(respawn, p, nullptr, h.now) && findGo(),
+                      "and a later script can respawn it again (the spawn is not bricked)");
+                if (Entity* g2 = findGo()) w.aiCommandForTest(remove, g2, p, h.now);
+                h.run(400);
+                md.goSpawns[(size_t)idx].state = savedState;
+                md.goSpawnByGuid.erase(990777);
+            }
+            w.setPosition(*p, px, py, pz, 0);
+            h.run(300);
+        }
+    }
     return fails ? 1 : 0;
 }

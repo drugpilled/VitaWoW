@@ -1156,7 +1156,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             }
             return false;
         }
-        case 41: if (src && src->objType == 3) src->despawnMs = nowMs + 1; return false;   // REMOVE_OBJECT
+        case 41: {   // REMOVE_OBJECT (Map::ScriptCommand_RemoveObject): a creature or a game object source
+            if (!src || (src->objType != 3 && src->objType != 5)) return fail();
+            src->despawnMs = nowMs + 1;   // (a GO's spawn bookkeeping rides tickSummonedObjects)
+            return false;
+        }
         case 42: if (src && src->objType == 3) brain(*src, nowMs).meleeAttack = s.datalong[0] != 0; return false;
         case 43: if (src && src->objType == 3) brain(*src, nowMs).combatMovement = s.datalong[0] != 0; return false;
         case 44: {   // SET_PHASE (0 raw, 1 +, 2 -)
@@ -1234,14 +1238,31 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             emit(SimEvent::UnitField, src->guid, 0, 0, 0, 0, 0);   // (position resync rides the next update)
             return false;
         }
-        case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, datalong2: how long it stays)
+        case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, 0 = the target/source object;
+            // datalong2: how long it stays, at least 5 s - Map::ScriptCommand_RespawnGameObject)
             if (!data_) return fail();
-            auto it = data_->goSpawnByGuid.find(s.datalong[0]);
-            if (it == data_->goSpawnByGuid.end()) return fail();
-            const uint32_t idx = it->second;
+            uint32_t idx = 0;
+            if (s.datalong[0]) {
+                auto it = data_->goSpawnByGuid.find(s.datalong[0]);
+                if (it == data_->goSpawnByGuid.end()) return fail();
+                idx = it->second;
+            } else if (target && target->objType == 5 && target->goSpawn >= 0) idx = (uint32_t)target->goSpawn;
+            else if (src && src->objType == 5 && src->goSpawn >= 0) idx = (uint32_t)src->goSpawn;
+            else return fail();
+            if (idx >= data_->goSpawns.size()) return fail();
+            const GoTemplate* gt = data_->gameObject(data_->goSpawns[idx].entry);
+            if (gt && (gt->type == 0 || gt->type == 17)) return fail();   // a door or fishing node cannot be respawned this way
+            // already spawned (enabled and not waiting out a respawn): upstream aborts, it does not refresh it
+            if (idx < goEnabled_.size() && goEnabled_[idx] && !(idx < goRespawnAt_.size() && goRespawnAt_[idx] > nowMs))
+                return fail();
             if (idx < goEnabled_.size()) { goEnabled_[idx] = 1; goRespawnAt_[idx] = 0; }
-            if (Entity* go = objectBySpawnGuid(s.datalong[0])) { if (s.datalong[1]) go->despawnMs = nowMs + s.datalong[1] * 1000u; }
-            else updateGoActivation(nowMs, false);
+            updateGoActivation(nowMs, false);
+            for (Entity& go : goPool_)
+                if (go.used && go.goSpawn == (int32_t)idx) {
+                    go.goLootState = 0;   // GO_READY
+                    go.despawnMs = nowMs + std::max(5u, s.datalong[1]) * 1000u;
+                    break;
+                }
             return false;
         }
         case 11: case 12: case 13: case 80: case 87: {   // OPEN_DOOR / CLOSE_DOOR / ACTIVATE_OBJECT / SET_GO_STATE / RESET_DOOR
@@ -2280,6 +2301,38 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     UnitSpellState* st = spellState_.count(e.guid) ? &spellState_[e.guid] : nullptr;
     const bool casting = st && (st->castSpell || st->channelSpell);
+    // Creature::Update's combat timers, shared by the fighting and fleeing paths below: the leash
+    // check every 3 s and CallForHelp every 1 s run whatever the movement generator is doing - a
+    // fleeing creature still evades past its leash_range and still calls for help (parity audit N3;
+    // only the threat-area extension is held, by UNIT_STATE_FLEEING in UNIT_STATE_NO_FREE_MOVE).
+    // Returns true when the creature evaded and the tick is over.
+    auto leashAndCallChecks = [&]() -> bool {
+        if (!b.inCombat || !e.victim) return false;
+        Entity* t = entity(e.victim);
+        if (!t || !t->alive()) return false;
+        const CreatureAIInfo* cai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+        if (nowMs >= b.nextLeashCheck) {
+            b.nextLeashCheck = nowMs + 3000;
+            const bool noLeash = (cai && (cai->flagsExtra & EX_NO_LEASH_EVADE)) || inst_.map;   // (IsOutOfThreatArea: none in a dungeon)
+            const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
+            const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
+            const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
+            const bool leash = cai && cai->leash > 0 &&
+                std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > cai->leash;
+            if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+            // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
+            // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
+            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
+            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+        }
+        if (nowMs >= b.nextCallHelp) {
+            b.nextCallHelp = nowMs + 1000;
+            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
+            const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
+            if (g_socialAggro && cai && cai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, cai->callForHelp, nowMs);
+        }
+        return false;
+    };
     // held by spells (stun, fear, confusion, root)
     if (st) {
         if (st->stunned || e.stunnedUntilMs > nowMs) {
@@ -2342,7 +2395,8 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (nowMs < b.fleeUntilMs) {
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through fleeing
             if (!e.used || !e.alive()) return;
-            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: fleeing holds the leash timer
+            if (b.inCombat) b.leashExtMs = nowMs;   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
+            if (leashAndCallChecks()) return;      // parity audit N3: but leash_range and CallForHelp keep running while it flees
             if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
             e.aiNoMelee = true;
             e.target = 0;
@@ -2466,26 +2520,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     }
     e.aiState = 2;
     // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
-    if (nowMs >= b.nextLeashCheck) {
-        b.nextLeashCheck = nowMs + 3000;
-        const bool noLeash = (ai && (ai->flagsExtra & EX_NO_LEASH_EVADE)) || inst_.map;   // (IsOutOfThreatArea: none in a dungeon)
-        const float area = std::max(attackDistance(e, *t) * 1.5f, kThreatRadius);
-        const bool selfIn = std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) <= area;
-        const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
-        const bool leash = ai && ai->leash > 0 &&
-            std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > ai->leash;
-        if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
-        // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
-        // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
-        if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
-        if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return; }
-    }
-    if (nowMs >= b.nextCallHelp) {
-        b.nextCallHelp = nowMs + 1000;
-        // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
-        const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
-        if (g_socialAggro && ai && ai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, ai->callForHelp, nowMs);
-    }
+    if (leashAndCallChecks()) return;
     // EventAI, then the spell list
     aiUpdateEvents(e, b, diff, true, nowMs);
     if (!e.used || !e.alive() || !e.victim) return;

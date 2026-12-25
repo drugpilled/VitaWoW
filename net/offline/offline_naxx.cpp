@@ -662,7 +662,7 @@ void World::tickNaxx2(uint32_t nowMs) {
                     brain(*g, nowMs).combatMovement = true; brain(*g, nowMs).meleeAttack = true;
                     aqResetThreat(*g);
                     n.gothPhase = 1; n.gothRight = true;
-                    n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 1000; n.goT[3] = nowMs + 15000;
+                    n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 1000; n.goT[3] = nowMs + 1000;   // boss_gothik Reset: Harvest Soul 1 s into the ground phase
                 } else {
                     for (int k = 0; k < 3; ++k) {
                         const uint32_t who = kGothWaves[n.gothWave][k];
@@ -690,12 +690,12 @@ void World::tickNaxx2(uint32_t nowMs) {
                 aiTryCast(*g, g, n.gothRight ? 28025 : 28026, 0x2u | 0x4u, 100, nowMs);
                 n.gothRight = !n.gothRight;
                 aqResetThreat(*g);
-                n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 2000;
+                n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 1300;   // Shadow Bolt 1 s after a teleport + 300 ms cast delay
                 if (++n.gothTps >= 4) openGate();
             }
             if (!n.gothGate && pctOf(*g) < 30.0f) openGate();
             if (nowMs >= n.goT[2]) { if (Entity* t = raidVictim()) aiTryCast(*g, t, 29317, 0, 100, nowMs); n.goT[2] = nowMs + 1600 + rng_.below(400); }
-            if (due(n.goT[3], 15000, 15000)) aiTryCast(*g, g, 28679, 0, 100, nowMs);
+            if (due(n.goT[3], 20000, 20000)) aiTryCast(*g, g, 28679, 0, 100, nowMs);   // Harvest Soul repeats every 20 s
         }
     }
 
@@ -808,7 +808,7 @@ void World::tickNaxx2(uint32_t nowMs) {
             n.sapAir = 0; n.iceBlocked.clear();
             n.sT[0] = nowMs + 3000; n.sT[1] = nowMs + 1000; n.sT[2] = nowMs + 12000; n.sT[3] = nowMs + 5000; n.sT[4] = nowMs + 50000 + rng_.below(20000);
         }
-        if (n.sT[5] && nowMs >= n.sT[5]) { aiTryCast(*sp, sp, 26662, 0x2u, 100, nowMs); n.sT[5] = 0; }
+        if (n.sT[5] && nowMs >= n.sT[5]) { aiTryCast(*sp, sp, 26662, 0x2u, 100, nowMs); n.sT[5] = nowMs + 300000; }   // boss_sapphiron: berserk recasts every 5 min
     } else n.sapOn = false;
 
     // ---- Kel'Thuzad: 5 min 20 s of his minions from the alcoves, then he fights; at 40 % the Guardians of Icecrown

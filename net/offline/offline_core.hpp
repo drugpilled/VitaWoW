@@ -996,6 +996,7 @@ struct Entity {
     uint8_t unitClass = 0;                 // a creature's class (creature_template unit_class)
     uint32_t nextRegenMs = 0;              // Creature::RegenerateAll: every REGEN_TIME_CREATURE_FULL (5 s)   // a creature's created Strength / Agility (the AP from a change is the difference)
     bool aiNoMelee = false;       // casting, or a ranged caster / script turned melee off
+    bool noRegen = false;         // CSTATE_REGEN_HEALTH cleared by a script (the WC Disciple while protected): no automatic regen
     bool summoned = false;        // by a script (no respawn: despawnMs)
     uint64_t summoner = 0;        // who summoned it (SummonedCreatureJustDied / Despawn go to it)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
@@ -1937,7 +1938,7 @@ public:
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;
         std::vector<uint64_t> myrmidons;
-        struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; };
+        struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; bool fled = false; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
         // Gnomeregan: Blastmaster Emi Shortfuse's walk (Grubbis)
         uint64_t gmEmi = 0, gmGrubbis = 0;

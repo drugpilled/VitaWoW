@@ -3243,7 +3243,13 @@ static int parityAuditTestsQ5(const WorldData& data) {
         Entity* npc = entry ? w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 0, h.now) : nullptr;
         CHECK(npc != nullptr, "the gossip NPC");
         if (npc) {
-            npc->npcFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x100;   // gossip, questgiver, vendor, flight, banker
+            npc->npcFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x100;   // gossip, questgiver, vendor, flight, trainer, banker
+            // a paladin trainer (the player is a warrior): IsTrainerOf hides its training option
+            const bool hadTrainer = md.trainers.count(entry) != 0;
+            const TrainerInfo savedTrainer = hadTrainer ? md.trainers[entry] : TrainerInfo();
+            TrainerInfo wrongClass; wrongClass.type = 0; wrongClass.cls = 2;
+            wrongClass.lines.push_back(TrainerLine{});
+            md.trainers[entry] = wrongClass;
             // synthetic menu: chat-stay, chat-close (box money), taxi, questgiver gated off
             const uint32_t menu = 990001;
             auto opt = [&](uint32_t id, uint32_t optionId, const char* text, int32_t actionMenu) {
@@ -3254,13 +3260,17 @@ static int parityAuditTestsQ5(const WorldData& data) {
             GossipOptionDef bye = opt(2, 1, "Farewell", -1); bye.boxMoney = 5000;
             GossipOptionDef taxi = opt(3, 4, "Fly me", -1);
             GossipOptionDef qgate = opt(4, 2, "", -1);
+            GossipOptionDef armorer = opt(5, 15, "Repair my armor", -1);
+            GossipOptionDef petUnlearn = opt(6, 17, "Unlearn pet skills", -1);
+            GossipOptionDef noFlag = opt(7, 1, "No flag chat", -1); noFlag.npcFlag = 0;
+            GossipOptionDef trainOpt = opt(8, 5, "Wrong class training", -1);
             ConditionDef never; never.type = 8; never.v[0] = 990001;   // QUESTREWARDED a quest that does not exist
             md.conditions[990002] = never;
             qgate.condition = 990002;
             const auto savedOpts = md.gossipOptions.count(menu) ? md.gossipOptions[menu] : std::vector<GossipOptionDef>();
             const auto savedRows = md.gossipMenus.count(menu) ? md.gossipMenus[menu] : std::vector<GossipMenuRow>();
             const uint32_t savedMenuOf = md.gossipMenuOf.count(entry) ? md.gossipMenuOf[entry] : 0;
-            md.gossipOptions[menu] = {stay, bye, taxi, qgate};
+            md.gossipOptions[menu] = {stay, bye, taxi, qgate, armorer, petUnlearn, noFlag, trainOpt};
             // text rows: unconditional first in the list, then two conditional - highest condition id wins.
             // condition 990003 is always true (patch), 990004 also true with the higher id
             ConditionDef always; always.type = 24; always.v[0] = 10; always.v[1] = 0;
@@ -3308,6 +3318,17 @@ static int parityAuditTestsQ5(const WorldData& data) {
             }
             CHECK(hasTaxi, "a taxi option in a DB menu survives (combo NPC keeps its flight service)");
             CHECK(hasVendor && hasBanker, "flag services the menu lacks are appended (vendor %d banker %d)", (int)hasVendor, (int)hasBanker);
+            bool hasArmorer = false, hasPetUnlearn = false, hasNoFlag = false, hasTrain = false;
+            for (const std::string& t : last.opts) {
+                hasArmorer = hasArmorer || t == "Repair my armor";
+                hasPetUnlearn = hasPetUnlearn || t == "Unlearn pet skills";
+                hasNoFlag = hasNoFlag || t == "No flag chat";
+                hasTrain = hasTrain || t.find("training") != std::string::npos || t == "Train me.";
+            }
+            CHECK(!hasArmorer, "the armorer option is never prepared");
+            CHECK(!hasPetUnlearn, "pet-unlearn hides without a hunter pet trainer and a pet with skills");
+            CHECK(!hasNoFlag, "a 0-flag gossip option never shows");
+            CHECK(!hasTrain, "a wrong-class trainer offers no training option (IsTrainerOf)");
             CHECK(last.quests == 0, "a failed questgiver-option condition suppresses the quest entries (%u)", last.quests);
             // stay option: no close packet, menu still selectable
             const int closes0 = closes;
@@ -3318,6 +3339,12 @@ static int parityAuditTestsQ5(const WorldData& data) {
             select(1);
             CHECK(closes == closes0 + 1, "actionMenu -1 closes the gossip");
             CHECK(p->money == money0, "box money is not charged (%u)", p->money);
+            md.trainers[entry].cls = 1;   // a warrior trainer now: the option appears
+            hello();
+            bool hasTrain2 = false;
+            for (const std::string& t : last.opts) hasTrain2 = hasTrain2 || t == "Wrong class training";
+            CHECK(hasTrain2, "an own-class trainer offers its training option");
+            if (hadTrainer) md.trainers[entry] = savedTrainer; else md.trainers.erase(entry);
             // conditions: has-pet, reaction, local time, instance data off a scripted map
             ConditionDef cd;
             cd.type = 40; md.conditions[990010] = cd;
@@ -3331,7 +3358,148 @@ static int parityAuditTestsQ5(const WorldData& data) {
             CHECK(!w.conditionMet(990012, p, npc), "LOCAL_TIME an impossible window does not");
             cd.type = 34; cd.v[0] = 0; cd.v[1] = 0; cd.v[2] = 0; md.conditions[990013] = cd;
             CHECK(!w.conditionMet(990013, p, npc), "INSTANCE_DATA does not fail open off a scripted map");
-            for (uint32_t id : {990002u, 990003u, 990004u, 990010u, 990011u, 990012u, 990013u}) md.conditions.erase(id);
+            // Q6 second pass conditions: explored, PvP rank, GO spawned/loot/fit, has-flag,
+            // creature group, nearby-player hostile/friendly, combat by threat, mana percent, is-player owned
+            uint32_t areaId = 0, exploreBit = 0;
+            for (const auto& kv : data.areas)
+                if (kv.second.exploreBit > 0 && kv.second.exploreBit < 64 * 32) { areaId = kv.first; exploreBit = kv.second.exploreBit; break; }
+            if (!areaId) {   // the host pack carries no area rows: inject one (converted data has them)
+                areaId = 990001; exploreBit = 123;
+                WorldData::AreaInfo ai; ai.exploreBit = (uint16_t)exploreBit;
+                md.areas[areaId] = ai;
+            }
+            CHECK(areaId != 0, "an area with an explore bit (%u)", areaId);
+            if (areaId) {
+                auto& explored = w.playerProfileMutable().explored;
+                const uint32_t savedWord = explored[exploreBit / 32];
+                cd = ConditionDef(); cd.type = 59; cd.v[0] = (int32_t)areaId; md.conditions[990020] = cd;
+                explored[exploreBit / 32] &= ~(1u << (exploreBit % 32));
+                CHECK(!w.conditionMet(990020, p, npc), "AREA_EXPLORED false before exploring it");
+                explored[exploreBit / 32] |= (1u << (exploreBit % 32));
+                CHECK(w.conditionMet(990020, p, npc), "AREA_EXPLORED true once its bit is set");
+                explored[exploreBit / 32] = savedWord;
+                cd.v[0] = 990002; md.conditions[990020] = cd;
+                CHECK(!w.conditionMet(990020, p, npc), "AREA_EXPLORED an unknown area does not fail open");
+                if (areaId == 990001) md.areas.erase(areaId);
+            }
+            cd = ConditionDef(); cd.type = 51; cd.v[0] = 1; cd.v[1] = 1; md.conditions[990021] = cd;
+            CHECK(!w.conditionMet(990021, p, npc), "PVP_RANK at least 1 is false with no honor ranks offline");
+            cd.v[0] = 0; cd.v[1] = 0; md.conditions[990021] = cd;
+            CHECK(w.conditionMet(990021, p, npc), "PVP_RANK exactly 0 holds");
+            Entity* go = nullptr;
+            for (int i = 0; i < kMaxGameObjects && !go; ++i) {
+                Entity* e = w.gameObjectAt(i);
+                if (e && e->goSpawn >= 0 && (size_t)e->goSpawn < data.goSpawnGuid.size() &&
+                    data.goSpawnGuid[(size_t)e->goSpawn]) go = e;
+            }
+            CHECK(go != nullptr, "a spawned gameobject with a database guid");
+            if (go) {
+                const uint8_t savedLoot = go->goLootState;
+                const bool savedHidden = go->hidden;
+                go->hidden = false;
+                cd = ConditionDef(); cd.type = 48; md.conditions[990022] = cd;
+                CHECK(w.conditionMet(990022, go, npc), "OBJECT_IS_SPAWNED for a spawned object");
+                go->hidden = true;
+                CHECK(!w.conditionMet(990022, go, npc), "OBJECT_IS_SPAWNED false while it is gone/hidden");
+                go->hidden = savedHidden;
+                cd = ConditionDef(); cd.type = 49; cd.v[0] = 1; md.conditions[990023] = cd;
+                go->goLootState = 0;
+                CHECK(w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE ready is vMaNGOS 1");
+                cd.v[0] = 2; md.conditions[990023] = cd;
+                CHECK(!w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE ready is not activated");
+                go->goLootState = 1;
+                CHECK(w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE activated is vMaNGOS 2");
+                go->goLootState = savedLoot;
+                cd = ConditionDef(); cd.type = 50;
+                cd.v[0] = (int32_t)data.goSpawnGuid[(size_t)go->goSpawn]; cd.v[1] = 990003;   // always-true patch condition
+                md.conditions[990024] = cd;
+                CHECK(w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION finds the object by database guid");
+                cd.v[1] = 990002; md.conditions[990024] = cd;   // never-true
+                CHECK(!w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION carries the sub-condition's answer");
+                cd.v[0] = 990001; cd.v[1] = 990003; md.conditions[990024] = cd;
+                CHECK(!w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION an absent guid does not fail open");
+            }
+            cd = ConditionDef(); cd.type = 31; cd.v[0] = 147; cd.v[1] = 0x1; md.conditions[990025] = cd;
+            CHECK(w.conditionMet(990025, p, npc), "HAS_FLAG UNIT_NPC_FLAGS gossip bit");
+            cd.v[1] = 0x8000; md.conditions[990025] = cd;
+            CHECK(!w.conditionMet(990025, p, npc), "HAS_FLAG a bit the NPC does not carry");
+            cd.v[0] = 999; cd.v[1] = 0x1; md.conditions[990025] = cd;
+            CHECK(!w.conditionMet(990025, p, npc), "HAS_FLAG an unmapped field does not fail open");
+            // nearby player: value1 is hostile/friendly to the target, not alive/dead
+            cd = ConditionDef(); cd.type = 56; cd.v[0] = 2; cd.v[1] = 30; md.conditions[990026] = cd;
+            npc->faction = p->faction;
+            CHECK(w.conditionMet(990026, npc, npc), "NEARBY_PLAYER friendly for a same-faction NPC");
+            cd.v[0] = 1; md.conditions[990026] = cd;
+            CHECK(!w.conditionMet(990026, npc, npc), "NEARBY_PLAYER hostile is false for a same-faction NPC");
+            {   // a faction the pack itself calls hostile to the player's
+                uint32_t hostileFaction = 0;
+                const uint32_t savedFlags0 = npc->npcFlags;
+                const uint32_t savedUnitFlags = npc->unitFlags;
+                npc->npcFlags = 0;   // (a gossip/quest NPC is never hostile in this subset)
+                npc->unitFlags = 0;  // (nor an immune-to-player vendor)
+                for (const HostilePair& hp : data.hostility) {
+                    const uint32_t a = hp.a & ~WorldData::kNeutralFlag;
+                    if (hp.a & WorldData::kNeutralFlag) continue;
+                    const uint32_t cand = hp.b == p->faction ? a : a == p->faction ? hp.b : 0;
+                    if (!cand || cand == p->faction) continue;
+                    npc->faction = cand;   // (a reputation faction can override the pair: keep looking)
+                    if (w.hostileTowards(*npc, *p)) { hostileFaction = cand; break; }
+                }
+                npc->faction = p->faction;
+                npc->npcFlags = savedFlags0;
+                npc->unitFlags = savedUnitFlags;
+                CHECK(hostileFaction != 0, "a faction hostile to the player's (%u vs %u)", hostileFaction, p->faction);
+                if (hostileFaction) {
+                    npc->faction = hostileFaction;
+                    npc->npcFlags = 0;
+                    npc->unitFlags = 0;
+                    CHECK(w.conditionMet(990026, npc, npc), "NEARBY_PLAYER hostile for a hostile-faction NPC");
+                    cd.v[0] = 2; md.conditions[990026] = cd;
+                    CHECK(!w.conditionMet(990026, npc, npc), "NEARBY_PLAYER friendly is false for a hostile-faction NPC");
+                    npc->faction = p->faction;
+                    npc->npcFlags = savedFlags0;
+                    npc->unitFlags = savedUnitFlags;
+                }
+            }
+            // mana percent is mana only; is-player value1 counts player-owned; combat is the threat list
+            const uint8_t savedPowerType = p->powerType;
+            p->power = (int32_t)p->maxPower;
+            cd = ConditionDef(); cd.type = 42; cd.v[0] = 50; cd.v[1] = 1; md.conditions[990027] = cd;
+            p->powerType = 1;   // rage
+            CHECK(!w.conditionMet(990027, p, npc), "MANA_PERCENT a full rage bar is 0 %% mana");
+            p->powerType = 0;
+            CHECK(w.conditionMet(990027, p, npc), "MANA_PERCENT a full mana bar is at least 50 %%");
+            p->powerType = savedPowerType;
+            Entity* mob = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            CHECK(mob != nullptr, "a mob for is-player/combat/group conditions");
+            if (mob) {
+                mob->petOwner = p->guid;
+                cd = ConditionDef(); cd.type = 28; cd.v[0] = 0; md.conditions[990028] = cd;
+                CHECK(!w.conditionMet(990028, mob, npc), "IS_PLAYER player-only excludes a pet");
+                cd.v[0] = 1; md.conditions[990028] = cd;
+                CHECK(w.conditionMet(990028, mob, npc), "IS_PLAYER player-owned counts with value1");
+                mob->petOwner = 0;
+                mob->victim = mob->target = 0;
+                w.addThreatForTest(*mob, npc->guid, 10);
+                cd = ConditionDef(); cd.type = 43; md.conditions[990029] = cd;
+                CHECK(w.conditionMet(990029, npc, mob),
+                      "IS_IN_COMBAT by threat list alone, no swing target");
+                // creature group: script-joined member, leader alive then dead
+                w.joinCreatureGroup(*mob, *npc, 2.0f, 0.0f, 1);
+                cd = ConditionDef(); cd.type = 57; md.conditions[990030] = cd;
+                CHECK(w.conditionMet(990030, p, mob), "CREATURE_GROUP_MEMBER for a joined member");
+                cd.v[0] = 990001; md.conditions[990030] = cd;
+                CHECK(!w.conditionMet(990030, p, mob), "CREATURE_GROUP_MEMBER a named database leader does not match a script group");
+                cd = ConditionDef(); cd.type = 58; md.conditions[990031] = cd;
+                CHECK(!w.conditionMet(990031, p, mob), "CREATURE_GROUP_DEAD false while the leader lives");
+                npc->hp = 0; npc->dead = true;
+                CHECK(w.conditionMet(990031, p, mob), "CREATURE_GROUP_DEAD true once the rest of the group is dead");
+                cd = ConditionDef(); cd.type = 58; md.conditions[990031] = cd;
+                CHECK(w.conditionMet(990031, p, p), "CREATURE_GROUP_DEAD true with no group at all");
+            }
+            for (uint32_t id : {990002u, 990003u, 990004u, 990010u, 990011u, 990012u, 990013u, 990020u, 990021u,
+                                990022u, 990023u, 990024u, 990025u, 990026u, 990027u, 990028u, 990029u, 990030u, 990031u})
+                md.conditions.erase(id);
             md.gossipOptions[menu] = savedOpts; md.gossipMenus[menu] = savedRows;
             if (savedMenuOf) md.gossipMenuOf[entry] = savedMenuOf; else md.gossipMenuOf.erase(entry);
         }

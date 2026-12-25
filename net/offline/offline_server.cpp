@@ -1900,7 +1900,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendTaxiMenu(npc, *v, nowMs);
                 return;
             }
-            if (op != CMSG_LIST_INVENTORY && v->alive() && trainerFor(*v)) {   // WoWVita step 2: a trainer
+            if (op != CMSG_LIST_INVENTORY && v->alive() && trainerEligible(*v)) {   // WoWVita step 2: a trainer of yours
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (vendorFlag) {   // a trainer that also sells (profession trainers' supplies): both in one menu
                     Writer w;
@@ -2389,12 +2389,14 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
     auto eligible = [&](const GossipOptionDef& o) {
         switch (o.optionId) {
             case kGossipOptGossip: return true;
-            case kGossipOptVendor: case 15: {   // vendor / armorer
+            case 15: return false;   // armorer: PrepareGossipMenu never shows it (added in special mode);
+                                     // the vendor option beside it is the service
+            case kGossipOptVendor: {
                 auto it = data_->vendors.find(v.entry);
                 return it != data_->vendors.end() && !it->second.empty();
             }
             case 4: return isFlightMaster(v);                                   // taxi
-            case kGossipOptTrainer: return trainerFor(v) != nullptr;
+            case kGossipOptTrainer: return trainerEligible(v);   // IsTrainerOf, not just a trainer flag
             case kGossipOptUnlearn: {                                           // CanTrainAndResetTalentsOf
                 const TrainerInfo* ti = trainerFor(v);
                 return ti && ti->type == 0 && ti->cls == world_.playerProfile().cls && p->level >= 10;
@@ -2408,13 +2410,19 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
             case 10: return (v.npcFlags & 0x200u) != 0;                         // petitioner
             case 12: return (v.npcFlags & 0x800u) != 0;                         // battlemaster
             case 7: return (v.npcFlags & 0x40u) != 0;                           // spirit guide
-            case 17: return trainerFor(v) != nullptr;                           // unlearn pet skills
+            case 17: {   // unlearn pet skills: a hunter pet trainer, and a pet with skills to unlearn
+                const TrainerInfo* ti = trainerFor(v);
+                Entity* pet = world_.petOf(*p);
+                int petSpells = 0;
+                if (pet) for (uint32_t s : pet->petSpells) petSpells += s != 0;
+                return ti && ti->type == 3 && ti->cls == 3 && pet && pet->petHunter && petSpells > 1;
+            }
             default: return false;
         }
     };
     if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
         for (const GossipOptionDef& o : it->second) {
-            if (o.npcFlag && !(v.npcFlags & o.npcFlag)) continue;
+            if (!(v.npcFlags & o.npcFlag)) continue;   // PrepareGossipMenu: a 0-flag option never shows
             if (o.optionId == 2) {   // questgiver: condition gates the quest entries, option itself unshown
                 if (o.condition && !world_.conditionMet(o.condition, p, &v)) questGate = false;
                 continue;
@@ -2568,7 +2576,7 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     const std::vector<uint32_t> ended = world_.questsEndedBy(v.entry, false);
     const std::vector<uint32_t> offered = world_.questsOfferedBy(v.entry, false);
     if (ended.empty() && offered.empty()) return false;
-    const bool trainer = trainerFor(v) != nullptr;   // WoWVita step 2
+    const bool trainer = trainerEligible(v);   // WoWVita step 2 (IsTrainerOf: no Train-me for another class)
     const bool banker = (v.npcFlags & 0x100u) != 0;   // (Karus, Idriana: bankers that end a quest - GOSSIP_OPTION_BANKER beside it)
     const bool taxi = isFlightMaster(v) && world_.useSpellEngine();   // GOSSIP_OPTION_TAXIVENDOR beside its quests (PrepareGossipMenu)
     if (vendor || trainer || banker || taxi) {   // its wares / training / the bank / flights and its quests in one menu (the original's gossip)
@@ -3714,6 +3722,11 @@ const TrainerInfo* OfflineSession::trainerFor(const Entity& v) const {
     return it == data_->trainers.end() || it->second.lines.empty() ? nullptr : &it->second;
 }
 
+bool OfflineSession::trainerEligible(const Entity& v) const {
+    const TrainerInfo* t = trainerFor(v);
+    return t && trainerRequirement(*t, v).empty();
+}
+
 std::string OfflineSession::trainerRequirement(const TrainerInfo& t, const Entity& v) const {
     const CharacterProfile& pr = world_.playerProfile();
     if (t.type == 0 && t.cls && t.cls != pr.cls) return "This trainer teaches a different class.";
@@ -3727,6 +3740,10 @@ std::string OfflineSession::trainerRequirement(const TrainerInfo& t, const Entit
         }
     }
     if (t.type == 3 && pr.cls != 3) return "Only hunters can use this pet trainer.";
+    if (t.type == 2 && t.spell) {   // TRAINER_TYPE_TRADESKILLS: the trainer_spell must be known
+        const Entity* p = world_.player();
+        if (!p || !world_.knowsSpell(*p, t.spell)) return "You do not know the required profession.";
+    }
     return {};
 }
 

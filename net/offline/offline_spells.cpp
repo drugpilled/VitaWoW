@@ -3268,6 +3268,8 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
         return true;
     }
     a.nextSwingMs = nowMs + a.attackMs;
+    // UpdateMeleeAttackingState: the off hand due within 200 ms of this swing waits the 200 ms out
+    if (st.offAttackMs && st.nextOffSwingMs && st.nextOffSwingMs < nowMs + 200) st.nextOffSwingMs = nowMs + 200;
     // a next-swing ability (Heroic Strike ...): costs its rage now, or a plain swing when there is not enough
     if (st.nextSwingSpell) {
         const uint32_t sid = st.nextSwingSpell;

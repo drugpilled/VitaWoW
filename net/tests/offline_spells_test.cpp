@@ -3383,7 +3383,8 @@ companions:
         }
         // the player dies; the priest resurrects it
         p->hp = 0; p->dead = true; h.session.sendSelfFieldsForTest(); h.run(300);
-        for (int t = 0; t < 30 && !h.gs.resurrectOffer.active; ++t) h.run(500);
+        // (the priest may first have to drink up to Resurrection's 75 % of base mana, then its 10 s cast)
+        for (int t = 0; t < 60 && !h.gs.resurrectOffer.active; ++t) h.run(500);
         CHECK(h.gs.resurrectOffer.active, "a resurrection is offered");
         h.gs.answerResurrect(true, h.now); h.run(300);
         CHECK(p->alive() && h.gs.life() == Life::Alive, "accepted: alive again (%d%%)", p->maxHp ? p->hp * 100 / (int)p->maxHp : 0);

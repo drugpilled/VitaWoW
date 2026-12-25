@@ -2456,7 +2456,12 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
 
 void World::tickCreature(Entity& e, uint32_t nowMs) {
     if (e.guid == steered_ && e.alive()) return;   // the client moves it (Unit::Possess: its AI is off while the player holds it)
-    if (e.petOwner) { tickPet(e, nowMs); return; }   // (parity pass: a pet, totem or guardian of the party's)
+    if (e.petOwner) {
+        if (e.tramRide && !e.victim) { e.moving = false; return; }   // T2: a ship/tram passenger is carried, not pathed
+        e.tramRide = 0;
+        tickPet(e, nowMs);
+        return;
+    }   // (parity pass: a pet, totem or guardian of the party's)
     if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);

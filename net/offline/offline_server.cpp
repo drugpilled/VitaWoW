@@ -1041,20 +1041,34 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     playerName_ = save_.player.name;
     onShip_ = 0;
     if (save_.player.transportEntry && !save_.player.ghost) {   // T2: back aboard where the ship is now
-        if (!shipsBuilt_) buildShips();
-        for (Ship& sh : ships_) if (sh.entry == save_.player.transportEntry) {
-            const TransportPose pose = sh.path->at(shipProgress(sh, nowMs), sh.period);
-            if (pose.valid && data_->hasMap(pose.map)) {
-                float wpos[3], wo = 0;
-                transportToWorld(pose, save_.player.transportOffset[0], save_.player.transportOffset[1],
-                                 save_.player.transportOffset[2], save_.player.transportOffset[3], wpos, &wo);
-                save_.player.mapId = pose.map;
-                save_.player.x = wpos[0]; save_.player.y = wpos[1]; save_.player.z = wpos[2];
-                save_.player.o = normalizeAngle(wo);
-                onShip_ = sh.guid;
-                for (int i = 0; i < 4; ++i) shipOffset_[i] = save_.player.transportOffset[i];
+        // the saved deck offset is bounded like a movement claim (VerifyMovementInfo): a corrupt or
+        // hand-edited save must not place the character arbitrarily far from its ship, and a ship the
+        // pack no longer carries leaves it at the pack start, not saved coordinates in the sea
+        const float* off = save_.player.transportOffset;
+        const bool offsetOk = std::isfinite(off[0]) && std::isfinite(off[1]) && std::isfinite(off[2]) &&
+                              std::isfinite(off[3]) && std::fabs(off[0]) <= 250.0f && std::fabs(off[1]) <= 250.0f &&
+                              std::fabs(off[2]) <= 100.0f;
+        if (offsetOk) {
+            if (!shipsBuilt_) buildShips();
+            for (Ship& sh : ships_) if (sh.entry == save_.player.transportEntry) {
+                const TransportPose pose = sh.path->at(shipProgress(sh, nowMs), sh.period);
+                if (pose.valid && data_->hasMap(pose.map)) {
+                    float wpos[3], wo = 0;
+                    transportToWorld(pose, off[0], off[1], off[2], off[3], wpos, &wo);
+                    save_.player.mapId = pose.map;
+                    save_.player.x = wpos[0]; save_.player.y = wpos[1]; save_.player.z = wpos[2];
+                    save_.player.o = normalizeAngle(wo);
+                    onShip_ = sh.guid;
+                    for (int i = 0; i < 4; ++i) shipOffset_[i] = off[i];
+                }
+                break;
             }
-            break;
+        }
+        if (!onShip_) {
+            save_.player.transportEntry = 0;
+            save_.player.mapId = data_->mapId;
+            save_.player.x = data_->spawnX; save_.player.y = data_->spawnY; save_.player.z = data_->spawnZ;
+            save_.player.o = data_->spawnO;
         }
     }
     mapId_ = data_->hasMap(save_.player.mapId) ? save_.player.mapId : data_->mapId;   // WoWVita: a continent the pack has
@@ -1949,7 +1963,7 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                                 if (!pn) continue;
                                 bool here = false;
                                 for (const TaxiPathNode& n : *pn)
-                                    if (n.flags == 2 && n.map == mapId_ && std::hypot(n.x - v->x, n.y - v->y) < 250.0f) here = true;
+                                    if ((n.flags & 2) && n.map == mapId_ && std::hypot(n.x - v->x, n.y - v->y) < 250.0f) here = true;
                                 if (!here) continue;
                                 for (const TransportInfo& t : data_->transports)
                                     if (t.entry == sh.entry && routes.size() < 8) routes.push_back(t.name);
@@ -4314,7 +4328,7 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         onShip_ = m.transportGuid;
         shipOffset_[0] = m.tx; shipOffset_[1] = m.ty; shipOffset_[2] = m.tz; shipOffset_[3] = m.to;
     } else if (onShip_) {
-        // off the ship/tram: the companions (who cannot ride yet) catch up; stepping off a lift is ordinary ground
+        // off the ship/tram: any companion left behind (stay/retreat, fighting) catches up; stepping off a lift is ordinary ground
         bool catchUp = mapId_ == 369;
         if (!catchUp) for (const Ship& sh : ships_) if (sh.guid == onShip_) catchUp = true;
         onShip_ = 0;
@@ -4344,24 +4358,42 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     fallPrevFlags_ = m.flags;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     const float turned = std::fabs(normalizeAngle(o) - p->o);
-    // Attach nearby followers at boarding and retain their position relative to the player.
+    // Attach followers as passengers and retain their position relative to the player: nearby
+    // companions on a tram carriage, and - T2 - follow-mode companions and the player's pet on a
+    // ship/zeppelin (vMaNGOS adds pet/summon as passenger; companions are this game's party).
+    // A ship passenger who is not beside the player at boarding (login aboard, left at the dock)
+    // is placed on deck beside them - follow-mode companions already catch up by design; a
+    // stay/retreat companion is left where it was ordered.
     const Entity* tram = riding && mapId_ == 369 ? world_.gameObject(m.transportGuid) : nullptr;
     const bool tramRide = tram && tram->goType == 11 && tram->entry >= 176080 && tram->entry <= 176085;
+    bool shipRide = false;
+    if (riding && !tramRide) for (const Ship& sh : ships_) shipRide = shipRide || sh.guid == m.transportGuid;
+    auto carryPassenger = [&](Entity& b, int slot) {
+        if (b.tramRide != m.transportGuid) {
+            b.tramRide = 0;
+            if (tramRide && (std::hypot(b.x - p->x, b.y - p->y) > 5.0f || std::fabs(b.z - p->z) > 2.0f)) return;
+            if (shipRide && std::hypot(b.x - m.x, b.y - m.y) > 10.0f)
+                world_.setPosition(b, m.x + std::cos((float)slot * 1.57f) * 2.0f,
+                                   m.y + std::sin((float)slot * 1.57f) * 2.0f, m.z, b.o);
+            b.tramRide = m.transportGuid;
+        }
+        world_.setPosition(b, b.x + m.x - p->x, b.y + m.y - p->y, b.z + m.z - p->z, b.o);
+        b.moving = false;
+        b.netMoveState = 1;
+    };
     for (int i = 0; i < kMaxGroup; ++i) {
         Entity* b = world_.bot(i);
         if (!b) continue;
-        if (!tramRide || !b->alive() || b->victim || b->tacticalMode == 2 || b->pausedUntilMs) {
+        if (!(tramRide || shipRide) || !b->alive() || b->victim || b->tacticalMode == 2 ||
+            (shipRide && b->tacticalMode == 3) || b->pausedUntilMs) {
             b->tramRide = 0;
             continue;
         }
-        if (b->tramRide != m.transportGuid) {
-            b->tramRide = 0;
-            if (std::hypot(b->x - p->x, b->y - p->y) > 5.0f || std::fabs(b->z - p->z) > 2.0f) continue;
-            b->tramRide = m.transportGuid;
-        }
-        world_.setPosition(*b, b->x + m.x - p->x, b->y + m.y - p->y, b->z + m.z - p->z, b->o);
-        b->moving = false;
-        b->netMoveState = 1;
+        carryPassenger(*b, i);
+    }
+    if (Entity* pet = world_.petOf(*p)) {
+        if (!(tramRide || shipRide) || !pet->alive() || pet->victim) pet->tramRide = 0;
+        else carryPassenger(*pet, kMaxGroup);
     }
     world_.setPosition(*p, m.x, m.y, m.z, normalizeAngle(o));
     p->playerTranslating = (m.flags & MoveFlag::MaskMoving) != 0;
@@ -7956,6 +7988,9 @@ void OfflineSession::buildShips() {
     if (!data_) return;
     shipEpochMs_ = shipEpochOverride ? shipEpochOverride : (uint64_t)std::time(nullptr) * 1000ull;
     for (const TransportInfo& t : data_->transports) {
+        bool duplicate = false;   // T2: one entry, one ship - a duplicate would share its GUID
+        for (const Ship& sh : ships_) duplicate = duplicate || sh.entry == t.entry;
+        if (duplicate) continue;
         const GoTemplate* gt = data_->gameObject(t.entry);
         if (!gt || gt->type != 15) continue;
         Ship s;
@@ -8057,6 +8092,7 @@ void OfflineSession::transferTo(uint32_t map, float x, float y, float z, float o
     }
     applyRaidLocks(map);
     for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = world_.bot(i)) b->tramRide = 0;
+    if (Entity* pp = world_.player()) if (Entity* pet = world_.petOf(*pp)) pet->tramRide = 0;   // T2: re-attaches aboard after the crossing
     world_.changeMap(map, x, y, z, o, nowMs);   // (changeMap runs instanceEnter once; locks applied above)
     mapId_ = map;
     openLockedDoors();
@@ -8159,6 +8195,29 @@ void OfflineSession::travelTick(uint32_t nowMs) {
             sendShipCreate(s, nowMs);   // the client waits for it to put us on its deck
             s.lastMap = pose.map;
             continue;
+        }
+        if (onShip_ == s.guid && pose.map == mapId_) {
+            // T2: between the client's movement heartbeats the server position is the ship's pose
+            // plus the deck offset (Transport::UpdatePassengerPosition), not the last claimed
+            // world coordinates - a fast ship otherwise leaves the sim up to a heartbeat behind.
+            // Attached companions/pet move by the same delta.
+            float wpos[3], wo = 0;
+            transportToWorld(pose, shipOffset_[0], shipOffset_[1], shipOffset_[2], shipOffset_[3], wpos, &wo);
+            const float dx = wpos[0] - p->x, dy = wpos[1] - p->y, dz = wpos[2] - p->z;
+            if (dx || dy || dz) {
+                for (int i = 0; i < kMaxGroup; ++i)
+                    if (Entity* b = world_.bot(i); b && b->tramRide == s.guid) {
+                        world_.setPosition(*b, b->x + dx, b->y + dy, b->z + dz, b->o);
+                        b->moving = false;
+                        b->netMoveState = 1;
+                    }
+                if (Entity* pet = world_.petOf(*p); pet && pet->tramRide == s.guid) {
+                    world_.setPosition(*pet, pet->x + dx, pet->y + dy, pet->z + dz, pet->o);
+                    pet->moving = false;
+                    pet->netMoveState = 1;
+                }
+                world_.setPosition(*p, wpos[0], wpos[1], wpos[2], normalizeAngle(wo));
+            }
         }
         if (pose.map == mapId_ && !s.sent) sendShipCreate(s, nowMs);
         else if (pose.map != mapId_ && s.sent) {

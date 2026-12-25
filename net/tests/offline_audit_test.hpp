@@ -3604,6 +3604,83 @@ static int parityAuditTestsQ5(const WorldData& data) {
             CHECK(!p->dead && p->hp == (int32_t)p->maxHp, "release aboard a ship: alive at full health (hp %d/%u dead %d)",
                   p->hp, p->maxHp, (int)p->dead);
         }
+        {   // T2 second pass: route inventory validation - a gapped, duplicated or non-finite
+            // node list sails no ship, while nodes() stays permissive for taxi flights; the stop
+            // action flag is a bit, not the whole value
+            TransportTable tt;
+            std::string tr;
+            auto node = [&](uint32_t path, int idx, const char* x, uint32_t flags, uint32_t delay) {
+                char l[160];
+                snprintf(l, sizeof l, "T\t%u\t%d\t0\t%s\t0.0\t0.0\t%u\t%u\n", path, idx, x, flags, delay);
+                tr += l;
+            };
+            const char* xs[6] = {"0.0", "60.0", "120.0", "180.0", "240.0", "300.0"};
+            for (int i = 0; i < 6; ++i) if (i != 2) node(990001, i, xs[i], 0, 0);          // index gap
+            for (int i = 0; i < 6; ++i) node(990002, i == 2 ? 1 : i, xs[i], 0, 0);       // duplicate index
+            for (int i = 0; i < 6; ++i) node(990003, i, i == 2 ? "nan" : xs[i], 0, 0);   // non-finite
+            for (int i = 0; i < 6; ++i) node(990004, i, xs[i], i == 2 ? 6 : 0, i == 2 ? 8 : 0);   // stop bit + other bit
+            for (int i = 0; i < 6; ++i) node(990005, i, xs[i], i == 2 ? 4 : 0, i == 2 ? 8 : 0);   // other bit only
+            tt.parse(tr);
+            CHECK(tt.path(990001, 10, 1) == nullptr && tt.nodes(990001), "a gapped route builds no ship path, nodes still readable");
+            CHECK(tt.path(990002, 10, 1) == nullptr, "a duplicated node index builds no ship path");
+            CHECK(tt.path(990003, 10, 1) == nullptr, "a non-finite node coordinate builds no ship path");
+            const TransportPath* withStop = tt.path(990004, 10, 1);
+            const TransportPath* noStop = tt.path(990005, 10, 1);
+            CHECK(withStop && noStop && withStop->period() > noStop->period() + 4000,
+                  "the stop flag is a bit: flags 6 waits at the stop, flags 4 does not (%u vs %u ms)",
+                  withStop ? withStop->period() : 0, noStop ? noStop->period() : 0);
+        }
+        {   // T2 second pass: companions and the pet are ship passengers, and between movement
+            // heartbeats the server position follows the ship's pose plus the deck offset
+            removeSave("/tmp/w3d_offline_spells/audit_boat2.w3d");
+            AUDIT_HARNESS(h2);   // party on: a companion to carry
+            CharCreateInfo ci2; ci2.name = "Sailortwo"; ci2.race = 1; ci2.cls = 1;
+            if (!h2.start(data, "/tmp/w3d_offline_spells/audit_boat2.w3d", err, -1, &ci2)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w2 = h2.session.world(); Entity* p2 = w2.player();
+            h2.session.shipEpochOverride = 1;
+            h2.run(800);
+            const uint64_t sguid2 = h2.session.shipGuid(0);
+            Entity* bot = w2.bot(0);
+            uint32_t beast = 0;
+            for (uint32_t e : {565u, 681u, 822u, 831u, 1108u, 1190u, 1554u})
+                if (data.creature(e) && data.extraOf(e) && data.extraOf(e)->family) { beast = e; break; }
+            Entity* pet = beast ? w2.summonFor(*p2, beast, 1, 0, -1, h2.now) : nullptr;
+            CHECK(sguid2 && bot && pet, "ship, companion and pet for the passenger test (%llx %p %p)",
+                  (unsigned long long)sguid2, (void*)bot, (void*)pet);
+            if (sguid2 && bot && pet) {
+                bot->victim = 0; bot->tacticalMode = 0; bot->pausedUntilMs = 0;
+                w2.setPosition(*bot, p2->x + 500, p2->y, p2->z, 0);   // left at the dock
+                w2.setPosition(*pet, p2->x + 600, p2->y, p2->z, 0);
+                auto move2 = [&](bool aboard) {
+                    MovementInfo m; m.time = h2.now;
+                    m.x = p2->x; m.y = p2->y; m.z = p2->z;
+                    if (aboard) { m.flags = MoveFlag::OnTransport; m.transportGuid = sguid2; m.tx = 1; m.ty = 0; m.tz = 2; m.to = 0; }
+                    Writer wm; writeMovementInfo(wm, m);
+                    h2.session.onClientPacket(MoveOp::Heartbeat, wm.b, h2.now);
+                    h2.run(100);
+                };
+                move2(true);
+                CHECK(bot->tramRide == sguid2 && std::hypot(bot->x - p2->x, bot->y - p2->y) < 10.0f,
+                      "a follow companion left at the dock is carried aboard (ride %llx, %.1f yd away)",
+                      (unsigned long long)bot->tramRide, std::hypot(bot->x - p2->x, bot->y - p2->y));
+                CHECK(pet->tramRide == sguid2 && std::hypot(pet->x - p2->x, pet->y - p2->y) < 10.0f,
+                      "the pet is a ship passenger too (ride %llx, %.1f yd away)",
+                      (unsigned long long)pet->tramRide, std::hypot(pet->x - p2->x, pet->y - p2->y));
+                const float px = p2->x, py = p2->y;
+                h2.run(3000);   // no movement packets: the sim must sail with the ship anyway
+                TransportPose pose;
+                const bool havePose = h2.session.shipPose(0, h2.now, &pose);
+                CHECK(havePose && std::hypot(p2->x - pose.x, p2->y - pose.y) < 5.0f,
+                      "server position derived from pose + deck offset between heartbeats (%.1f yd from the ship, moved %.1f)",
+                      havePose ? std::hypot(p2->x - pose.x, p2->y - pose.y) : -1.0f, std::hypot(p2->x - px, p2->y - py));
+                CHECK(bot->tramRide == sguid2 && std::hypot(bot->x - p2->x, bot->y - p2->y) < 10.0f &&
+                      pet->tramRide == sguid2 && std::hypot(pet->x - p2->x, pet->y - p2->y) < 10.0f,
+                      "companion and pet sail with the derived position (%.1f / %.1f yd away)",
+                      std::hypot(bot->x - p2->x, bot->y - p2->y), std::hypot(pet->x - p2->x, pet->y - p2->y));
+                move2(false);
+                CHECK(!bot->tramRide && !pet->tramRide, "companion and pet detach on disembarking");
+            }
+        }
         md.transports = savedTransports;
     }
     return fails ? 1 : 0;

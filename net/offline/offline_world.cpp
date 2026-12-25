@@ -1179,7 +1179,21 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
                 const uint32_t xp = (uint32_t)std::nearbyint((float)groupKillXp(e, *t) * xpShare);
                 addXp(*player_, xp, nowMs, e.guid, xp && player_->alive() && player_->level < kMaxLevel ? restedBonusFor(xp) : 0);   // (GiveXP: none for the dead or at the cap)   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
-                questKill(e);   // WoWVita: offline_quests.cpp
+                // parity audit Q2: with companions out, kill credit is group credit - RewardGroupAtKill
+                // requires group-reward distance (74 yd, corpse position while dead-but-not-released)
+                // and not a ghost; companions farming across the zone no longer advance objectives.
+                // Solo (pet included) has no distance check in vMaNGOS and none here.
+                bool questCreditOk = true;
+                if (botCount() > 0 && player_) {
+                    float px = player_->x, py = player_->y;
+                    if (!player_->alive()) {
+                        if (playerCorpseSet && std::hypot(player_->x - playerCorpse[0], player_->y - playerCorpse[1]) <= 40.0f) {
+                            px = playerCorpse[0]; py = playerCorpse[1];
+                        } else questCreditOk = false;   // a ghost at the graveyard
+                    }
+                    if (questCreditOk && std::hypot(px - e.x, py - e.y) > 74.0f) questCreditOk = false;
+                }
+                if (questCreditOk) questKill(e);   // WoWVita: offline_quests.cpp
                 rewardKillReputation(e);   // WoWVita step 7
             }
         }
@@ -1930,6 +1944,7 @@ int World::unequipToBag(int slot) {
     p.durLost[(size_t)slot] = 0;
     p.equipEnch[(size_t)slot] = ItemEnchants();
     recomputeGear();
+    refreshQuestItems();   // parity audit Q2
     return 0;
 }
 
@@ -1948,6 +1963,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
         if (slot < 0 || slot > 18 || !p.equipment[(size_t)slot]) return false;
         if (count > 0 && count < (int)p.equipCount[(size_t)slot]) {
             p.equipCount[(size_t)slot] = (uint16_t)(p.equipCount[(size_t)slot] - count);
+            refreshQuestItems();
             return true;
         }
         p.equipment[(size_t)slot] = 0;
@@ -1957,16 +1973,19 @@ bool World::destroyItem(bool worn, int slot, int count) {
         p.equipBound &= ~(1u << slot);
         p.equipCrafted &= ~(1u << slot);
         recomputeGear();
+        refreshQuestItems();   // parity audit Q2: destroying a quest item un-completes at once
         return true;
     }
     if (slot < 0 || slot >= p.bagCount || !p.bag[slot].entry) return false;
     if (count > 0 && count < (int)p.bag[slot].count) {   // part of a stack
         p.bag[slot].count = (uint16_t)(p.bag[slot].count - count);
+        refreshQuestItems();
         return true;
     }
     for (int i = slot; i + 1 < p.bagCount; ++i) { p.bag[i] = p.bag[i + 1]; }
     --p.bagCount;
     p.bag[p.bagCount] = BagItem();
+    refreshQuestItems();
     return true;
 }
 
@@ -2058,6 +2077,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         slotsOut[1] = freeSlot;
     }
     recomputeGear();
+    refreshQuestItems();   // parity audit Q2
     return 0;
 }
 
@@ -2065,6 +2085,7 @@ void World::addMoneyToPlayer(uint32_t copper, uint32_t nowMs) {
     if (!player_ || !copper) return;
     player_->money += copper;
     profiles_[0].money = player_->money;
+    refreshQuestItems();   // parity audit Q2: Player::MoneyChanged toggles a money objective complete
     emit(SimEvent::Looted, player_->guid, 0, 0, (int32_t)copper);
     (void)nowMs;
 }

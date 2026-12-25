@@ -2186,6 +2186,7 @@ public:
     uint32_t countPlayerItem(uint32_t entry, bool withBank = false) const;   // (vMaNGOS HasItemCount(.., inBankAlso))
     uint32_t roomFor(uint32_t entry) const;   // batch K
     bool lootFull_ = false;                    // batch K: the last takeLoot found the bags full
+    bool questRefreshSuppress_ = false;        // parity audit Q2: turn-in removes req items without un-completing mid-reward
     bool removePlayerItems(uint32_t entry, uint32_t count);
     uint32_t freeBagSlots() const;
     bool questWantsItem(uint32_t itemEntry) const;               // an active quest still needs more of it (quest drops)

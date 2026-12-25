@@ -2318,7 +2318,8 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         for (const GossipOptionDef& o : it->second) {
             if (o.condition && !world_.conditionMet(o.condition, p, &v)) continue;
             if (o.npcFlag && !(v.npcFlags & o.npcFlag)) continue;
-            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu > 0; }
+            // parity audit Q2: action_menu < 0 is a talk-to objective (TalkedToCreature), so it is scripted too
+            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu != 0; }
             else if (o.optionId == kGossipOptVendor && data_->vendors.count(v.entry)) opts.push_back(&o);
             else if ((o.optionId == kGossipOptTrainer || o.optionId == kGossipOptUnlearn) && trainerFor(v)) opts.push_back(&o);
             else if (o.optionId == kGossipOptBanker && (v.npcFlags & 0x100u)) opts.push_back(&o);
@@ -2369,6 +2370,7 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
     }
     const uint32_t script = o.script;
     const int32_t next = o.actionMenu;
+    if (next < 0) world_.questCredit(v.entry, v.guid);   // parity audit Q2: Player::TalkedToCreature
     if (next > 0) dbGossipSend(npc, v, (uint32_t)next, true, nowMs);
     else close();
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);

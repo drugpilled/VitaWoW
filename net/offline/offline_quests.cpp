@@ -170,6 +170,52 @@ uint32_t World::countPlayerItem(uint32_t entry, bool withBank) const {
     return n;
 }
 
+uint32_t World::countQuestItem(uint32_t entry) const {
+    // parity audit Q2: GetItemCount(entry, false) counts bags and equipment, not the bank - a worn
+    // required item still completes its objective (countPlayerItem stays bags-only for reagents)
+    uint32_t n = countPlayerItem(entry);
+    const CharacterProfile& p = profiles_[0];
+    for (int i = 0; i < 19; ++i)
+        if (p.equipment[(size_t)i] == entry) n += p.equipCount[(size_t)i] ? p.equipCount[(size_t)i] : 1;
+    return n;
+}
+
+uint32_t World::removeItemsEverywhere(uint32_t entry, uint32_t count) {
+    // parity audit Q4: RemoveQuestAtSlot destroys quest-bonded items in bags, bank and equipment alike
+    CharacterProfile& p = profiles_[0];
+    uint32_t removed = 0;
+    auto fromBags = [&](BagItem* items, uint8_t& n) {
+        for (int i = (int)n - 1; i >= 0 && removed < count; --i) {
+            if (items[i].entry != entry) continue;
+            const uint32_t have = items[i].count ? items[i].count : 1;
+            const uint32_t take = std::min(have, count - removed);
+            removed += take;
+            if (take < have) { items[i].count = (uint16_t)(have - take); break; }
+            for (int k = i; k + 1 < n; ++k) items[k] = items[k + 1];
+            items[--n] = BagItem();
+        }
+    };
+    fromBags(p.bag, p.bagCount);
+    fromBags(p.bank.data(), p.bankCount);
+    bool gearChanged = false;
+    for (int i = 0; i < 19 && removed < count; ++i) {
+        if (p.equipment[(size_t)i] != entry) continue;
+        const uint32_t have = p.equipCount[(size_t)i] ? p.equipCount[(size_t)i] : 1;
+        const uint32_t take = std::min(have, count - removed);
+        removed += take;
+        gearChanged = true;
+        if (take < have) { p.equipCount[(size_t)i] = (uint16_t)(have - take); break; }
+        p.equipment[(size_t)i] = 0;
+        p.equipCount[(size_t)i] = 1;
+        p.durLost[(size_t)i] = 0;
+        p.equipEnch[(size_t)i] = ItemEnchants();
+        p.equipBound &= ~(1u << i);
+        p.equipCrafted &= ~(1u << i);
+    }
+    if (gearChanged) recomputeGear();
+    return removed;
+}
+
 uint32_t World::freeBagSlots() const {
     int used = 0;   // (the keyring is its own place)
     for (int i = 0; i < profiles_[0].bagCount; ++i) if (profiles_[0].bag[i].slot < kKeyringV) ++used;
@@ -190,6 +236,7 @@ bool World::removePlayerItems(uint32_t entry, uint32_t count) {
         --p.bagCount;
         p.bag[p.bagCount] = BagItem();
     }
+    refreshQuestItems();   // parity audit Q2: a reagent/script removal can un-complete an objective
     return true;
 }
 
@@ -200,21 +247,29 @@ bool World::questWantsItem(uint32_t item) const {
         const QuestDef* q = data_->quest(e.id);
         if (!q) continue;
         for (int k = 0; k < 4; ++k)
-            if (q->reqItem[(size_t)k] == item && countPlayerItem(item) < q->reqItemCount[(size_t)k]) return true;
+            if (q->reqItem[(size_t)k] == item && countQuestItem(item) < q->reqItemCount[(size_t)k]) return true;
     }
     return false;
 }
 
-void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
-    bool done = true;
+bool World::canCompleteQuest(const QuestLogEntry& e, const QuestDef& q) const {
+    // parity audit Q2: Player::CanCompleteQuest, silent so loading a save can use it without emitting
+    // a completion event per already-complete quest. The load path used to recompute from kills/items
+    // only, so an exploration/event quest saved incomplete loaded complete and could be handed in.
+    if (e.failed) return false;   // (batch B: a failed escort)
     for (int k = 0; k < 4; ++k) {
-        if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && e.kills[k] < q.killCount[(size_t)k]) done = false;
-        if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) done = false;
+        if (q.killEntry[(size_t)k] && q.killCount[(size_t)k] && e.kills[k] < q.killCount[(size_t)k]) return false;
+        if (q.reqItem[(size_t)k] && q.reqItemCount[(size_t)k] && e.items[k] < q.reqItemCount[(size_t)k]) return false;
     }
-    if (!e.explored && (questNeedsExplore(q.id) || (q.flags & kQuestEvent))) done = false;   // an exploration / event quest
-    if (e.failed) done = false;   // (batch B: a failed escort)
+    if (!e.explored && (questNeedsExplore(q.id) || (q.flags & kQuestEvent))) return false;   // an exploration / event quest
+    if (q.money < 0 && player_ && player_->money < (uint32_t)(-q.money)) return false;        // a money objective
     if (auto rq = data_->questRep.find(q.id); rq != data_->questRep.end() && rq->second.objFaction &&   // Kalimdor audit:
-        reputationOf(rq->second.objFaction) < rq->second.objValue) done = false;                     // RepObjective
+        reputationOf(rq->second.objFaction) < rq->second.objValue) return false;                     // RepObjective
+    return true;
+}
+
+void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
+    const bool done = canCompleteQuest(e, q);
     if (done != e.complete) {
         e.complete = done;
         // value 1 = complete now, 0 = not any more (an item was sold / used)
@@ -223,13 +278,13 @@ void World::updateQuestComplete(QuestLogEntry& e, const QuestDef& q) {
 }
 
 void World::refreshQuestItems() {
-    if (!data_) return;
+    if (!data_ || questRefreshSuppress_) return;
     for (QuestLogEntry& e : questLog_) {
         const QuestDef* q = data_->quest(e.id);
         if (!q) continue;
         for (int k = 0; k < 4; ++k)
             if (q->reqItem[(size_t)k])
-                e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
+                e.items[k] = (uint16_t)std::min<uint32_t>(countQuestItem(q->reqItem[(size_t)k]), 65535u);
         updateQuestComplete(e, *q);
     }
 }
@@ -254,7 +309,7 @@ void World::questKill(const Entity& victim) { questCredit(victim.entry, victim.g
 void World::questEventHappens(uint32_t quest) {
     if (!data_) return;
     for (QuestLogEntry& e : questLog_)
-        if (e.id == quest && !e.explored) {
+        if (e.id == quest && !e.explored && !e.failed) {   // parity audit Q2: AreaExploredOrEventHappens refuses a failed quest
             e.explored = true;
             if (const QuestDef* d = data_->quest(quest)) updateQuestComplete(e, *d);
         }
@@ -265,7 +320,7 @@ void World::questCredit(uint32_t entry, uint64_t guid) {
     struct { uint32_t entry; uint64_t guid; } victim{entry, guid};
     for (QuestLogEntry& e : questLog_) {
         const QuestDef* q = data_->quest(e.id);
-        if (!q || e.complete) continue;
+        if (!q || e.complete || e.failed) continue;   // parity audit Q2: KilledMonsterCredit needs QUEST_STATUS_INCOMPLETE
         for (int k = 0; k < 4; ++k) {
             if (q->killEntry[(size_t)k] != victim.entry || !q->killCount[(size_t)k]) continue;
             if (spellCastObjective(e.id, k)) continue;   // (batch B: a spell cast on it counts, not the kill)
@@ -297,12 +352,9 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     questLog_.push_back(e);
     if (q->srcItem) addItemToPlayer(q->srcItem, q->srcCount ? q->srcCount : 1, nowMs);
     emit(SimEvent::QuestProgress, player_->guid, 0, id, 0, 0, 0xFF);   // flags 0xFF: accepted (the log changed)
-    refreshQuestItems();   // items it wants may be in the bags already
-    if (!q->killCount[0] && !q->killCount[1] && !q->killCount[2] && !q->killCount[3]) {
-        bool items = false;
-        for (int k = 0; k < 4; ++k) items = items || (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]);
-        if (!items && !(q->flags & kQuestEvent)) questLog_.back().complete = true;   // a delivery / talk-to quest: complete at once
-    }
+    refreshQuestItems();   // items it wants may be in the bags already; a delivery/talk-to quest completes
+                           // through canCompleteQuest there (parity audit Q2: the old force-set overrode
+                           // the reputation and money objectives refresh had just checked)
     return true;
 }
 
@@ -379,10 +431,31 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     for (int k = 0; k < 4; ++k)
         if (q->reqItem[(size_t)k] && countPlayerItem(q->reqItem[(size_t)k]) <= q->reqItemCount[(size_t)k]) ++freed;
     if (want > freeBagSlots() + freed) return 4;
+    questRefreshSuppress_ = true;   // removing the required items must not un-complete the quest being rewarded
     for (int k = 0; k < 4; ++k)
-        if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) removePlayerItems(q->reqItem[(size_t)k], q->reqItemCount[(size_t)k]);
+        if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) {
+            // parity audit Q2: the worn copy counted toward the objective, so it is taken too (the bank's is not)
+            const uint32_t inBags = std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), q->reqItemCount[(size_t)k]);
+            if (inBags) removePlayerItems(q->reqItem[(size_t)k], inBags);
+            if (inBags < q->reqItemCount[(size_t)k]) {
+                CharacterProfile& p = profiles_[0];
+                uint32_t left = q->reqItemCount[(size_t)k] - inBags;
+                for (int i = 0; i < 19 && left; ++i) {
+                    if (p.equipment[(size_t)i] != q->reqItem[(size_t)k]) continue;
+                    const uint32_t have = p.equipCount[(size_t)i] ? p.equipCount[(size_t)i] : 1;
+                    const uint32_t take = std::min(have, left);
+                    left -= take;
+                    if (take < have) { p.equipCount[(size_t)i] = (uint16_t)(have - take); break; }
+                    p.equipment[(size_t)i] = 0; p.equipCount[(size_t)i] = 1; p.durLost[(size_t)i] = 0;
+                    p.equipEnch[(size_t)i] = ItemEnchants();
+                    p.equipBound &= ~(1u << i); p.equipCrafted &= ~(1u << i);
+                }
+                recomputeGear();
+            }
+        }
     if (q->srcItem && countPlayerItem(q->srcItem))
         removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
+    questRefreshSuppress_ = false;
     questLog_.erase(questLog_.begin() + (long)at);
     if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);
     // (parity sweep 4: at the last level the quest's XP is gold instead, RewMoneyMaxLevel x Rate.Drop.Money - patch 1.10)
@@ -426,13 +499,8 @@ void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vect
         for (QuestLogEntry& e : questLog_)
             if (const QuestDef* q = data_->quest(e.id)) {
                 for (int k = 0; k < 4; ++k)
-                    if (q->reqItem[(size_t)k]) e.items[k] = (uint16_t)std::min<uint32_t>(countPlayerItem(q->reqItem[(size_t)k]), 65535u);
-                bool d = true;
-                for (int k = 0; k < 4; ++k) {
-                    if (q->killEntry[(size_t)k] && q->killCount[(size_t)k] && e.kills[k] < q->killCount[(size_t)k]) d = false;
-                    if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k] && e.items[k] < q->reqItemCount[(size_t)k]) d = false;
-                }
-                e.complete = d && !e.failed;
+                    if (q->reqItem[(size_t)k]) e.items[k] = (uint16_t)std::min<uint32_t>(countQuestItem(q->reqItem[(size_t)k]), 65535u);
+                e.complete = canCompleteQuest(e, *q);   // parity audit Q2: explored/event/rep/money count at load too
             }
 }
 

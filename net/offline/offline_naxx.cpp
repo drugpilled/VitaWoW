@@ -746,7 +746,7 @@ void World::tickNaxx2(uint32_t nowMs) {
         if (any) {
             if (!n.horseOn) {
                 n.horseOn = true;
-                for (int i = 0; i < 4; ++i) { n.hoT[i][0] = nowMs + 20000; n.hoT[i][1] = nowMs + (i == 2 ? 30000 : 12000); n.hoSW[i] = 0; }
+                for (int i = 0; i < 4; ++i) { n.hoT[i][0] = nowMs + 20000; n.hoT[i][1] = nowMs + (i == 2 ? 30000 : 12000); n.hoSW[i] = 0; n.hoSWAt[i] = 0; }
                 if (h4[0]) aiTryCast(*h4[0], h4[0], 28881, 0x2u, 100, nowMs);   // Mograine's Righteous Fire
                 const int32_t aggro[4] = {13051 + (int32_t)rng_.below(3), 13097, 13034, 13010};
                 for (int i = 0; i < 4; ++i) if (h4[i]) aiSay(*h4[i], aggro[i], -1, nullptr);
@@ -755,9 +755,16 @@ void World::tickNaxx2(uint32_t nowMs) {
             for (int i = 0; i < 4; ++i) {
                 Entity* e = h4[i];
                 if (!e || !e->alive()) continue;
+                // the extracted spell list carries Zeliek's Holy Wrath / Korth'azz's Meteor too;
+                // this port owns those timers (CAST_OK rearm above), so the list copy would double-cast
+                if (i == 1 || i == 2) {
+                    auto& sp = brain(*e, nowMs).spells;
+                    sp.erase(std::remove_if(sp.begin(), sp.end(),
+                                            [](const Brain::Spell& s) { return s.e && (s.e->spell == 28883 || s.e->spell == 28884); }),
+                             sp.end());
+                }
                 if (!e->victim) if (Entity* t = raidVictim()) sendAt(*e, *t);   // (they come together)
-                if (nowMs >= n.hoT[i][0]) {   // the mark: on everyone near, the stacks' damage, threat halved
-                    aiTryCast(*e, e, marks[i], 0x2u, 100, nowMs);
+                if (nowMs >= n.hoT[i][0] && aiTryCast(*e, e, marks[i], 0x2u, 100, nowMs) == 0) {   // the mark, only on CAST_OK: on everyone near, the stacks' damage, threat halved
                     for (Entity* m : group) {
                         if (dxy(*m, *e) > 45.0f) continue;
                         const int st = ++n.marks[marks[i]][m->guid];
@@ -767,14 +774,22 @@ void World::tickNaxx2(uint32_t nowMs) {
                     for (int k = 0; k < e->threatCount; ++k) e->threat[k].value /= 2;
                     n.hoT[i][0] = nowMs + 12000;
                 }
-                if ((n.hoSW[i] == 0 && pctOf(*e) < 50.0f) || (n.hoSW[i] == 1 && pctOf(*e) < 20.0f)) { aiTryCast(*e, e, 29061, 0x2u, 100, nowMs); ++n.hoSW[i]; }
+                // boss_four_horsemen_shared: Shield Wall at 50 %, and again at 20 % only if that took
+                // 30 s or more - taken from 50 % to 20 % faster, the second wall never triggers (and
+                // either wall is spent only on CAST_OK)
+                if (n.hoSW[i] == 0 && pctOf(*e) < 50.0f) {
+                    if (aiTryCast(*e, e, 29061, 0x2u, 100, nowMs) == 0) { n.hoSW[i] = 1; n.hoSWAt[i] = nowMs; }
+                } else if (n.hoSW[i] == 1 && pctOf(*e) < 20.0f) {
+                    if (nowMs - n.hoSWAt[i] < 30000) n.hoSW[i] = 2;
+                    else if (aiTryCast(*e, e, 29061, 0x2u, 100, nowMs) == 0) n.hoSW[i] = 2;
+                }
                 Entity* t = raidVictim();
                 if (i == 3 && t && nowMs >= n.hoT[i][1]) {   // Blaumeux: a Void Zone under someone
                     if (Entity* vz = summonCreature(NPC_VOID_ZONE, t->x, t->y, t->z, 0, 90000, nowMs)) { brain(*vz, nowMs).combatMovement = false; vz->unitFlags |= FLAG_NOT_SELECTABLE; }
                     n.hoT[i][1] = nowMs + 12000;
                 }
-                if (i == 2 && t && nowMs >= n.hoT[i][1]) { aiTryCast(*e, t, 28884, 0, 100, nowMs); n.hoT[i][1] = nowMs + 12000 + rng_.below(3000); }   // Korth'azz: Meteor
-                if (i == 1 && t && nowMs >= n.hoT[i][1]) { aiTryCast(*e, t, 28883, 0, 100, nowMs); n.hoT[i][1] = nowMs + 10000 + rng_.below(4000); }   // Zeliek: Holy Wrath
+                if (i == 2 && t && nowMs >= n.hoT[i][1] && aiTryCast(*e, t, 28884, 0, 100, nowMs) == 0) n.hoT[i][1] = nowMs + 12000 + rng_.below(4) * 1000;   // Korth'azz: Meteor, urand(12,15) s, rearm on CAST_OK
+                if (i == 1 && t && nowMs >= n.hoT[i][1] && aiTryCast(*e, t, 28883, 0, 100, nowMs) == 0) n.hoT[i][1] = nowMs + 10000 + rng_.below(5) * 1000;   // Zeliek: Holy Wrath, urand(10,14) s, rearm on CAST_OK
             }
         } else if (n.horseOn && group.empty()) n.horseOn = false;
         (void)spirits;

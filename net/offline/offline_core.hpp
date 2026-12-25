@@ -2687,6 +2687,7 @@ public:
     struct GroupLink { uint64_t leader = 0; float dist = 0, angle = 0; uint32_t flags = 0; };
     std::unordered_map<uint64_t, GroupLink> groupJoined_;   // a creature that joined a group by script -> its leader
     std::unordered_set<uint64_t> groupLeft_;                 // creatures out of their creature_groups group (left, or its leader left)
+    std::unordered_map<uint64_t, uint64_t> groupTempLeader_;   // N7: original leader guid -> temporary leader (CreatureGroup leader succession)
     Entity* spawnEntity(uint32_t spawnGuid);                 // the live creature of a database spawn guid
     uint64_t groupLeaderOf(const Entity& e, GroupLink* link = nullptr);   // the leader's guid (e's own if it leads), 0: no group
     std::vector<Entity*> groupMembersOf(const Entity& e);    // every live creature of e's group, e included (empty: no group)
@@ -2991,8 +2992,21 @@ private:
         bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path
         bool pathRun = false;
         uint32_t escortQuest = 0;
-        int8_t defaultMove = -1;   // SCRIPT_COMMAND_MOVEMENT / SET_DEFAULT_MOVEMENT override: -1 none, 0 idle, 1 random
-        float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // random: radius and centre
+        int8_t defaultMove = -1;   // SET_DEFAULT_MOVEMENT (67): -1 the spawn default, 0 idle, 1 random, 2 waypoint
+        float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // default random: radius and centre
+        // N7: MotionMaster is a stack - command 20 pushes a current generator over the default,
+        // which resumes when the current expires (evade/home clears to the default, a one-way
+        // waypoint path ends). curMove: -1 none (the default runs), 0 idle, 1 random, 2 waypoint.
+        // curIsDefault: command 20's clear flag wiped the stack, so the current generator is the
+        // bottom and survives an evade. A current waypoint path borrows path/wp; the default's
+        // path state waits in saved*.
+        int8_t curMove = -1;
+        bool curIsDefault = false;
+        float curWander = 0, curCentreX = 0, curCentreY = 0;   // current random: radius and centre
+        const std::vector<WaypointNode>* savedPath = nullptr;
+        int savedWp = 0;
+        uint32_t savedWpWaitUntil = 0;
+        bool savedPathOnce = false;
         struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
         std::vector<Pending> pending;
     };
@@ -3061,6 +3075,7 @@ private:
     bool dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     uint32_t summonCounter_ = 0;
     Brain& brain(Entity& e, uint32_t nowMs);
+    void expireCurrentMove(Brain& b);   // N7: MotionMaster::MovementExpired / Clear(false) - back to the default generator
     void aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs);
     void aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs);
     void aiEventsOf(Entity& e, Brain& b, uint8_t type, Entity* invoker, uint32_t nowMs);

@@ -5335,7 +5335,7 @@ void OfflineSession::sendPetSpells() {
             for (uint32_t a : it->second) if (a && data_->spellInfo(a) && n < 4) sp[n++] = a;
         w.u64(ch->guid);
         w.u32(0);
-        w.u8(1); w.u8(1); w.u8(0); w.u8(0);
+        w.u8(1); w.u8(1); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // disabled while the holder is mounted
         w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
         for (int i = 0; i < 4; ++i) w.u32(sp[i] ? sp[i] | (0x81u << 24) : 0);
         w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
@@ -5348,7 +5348,7 @@ void OfflineSession::sendPetSpells() {
     if (!pet || pet->petKind != 1) { w.u64(0); send(0x179, w.b); return; }
     w.u64(pet->guid);
     w.u32(0);
-    w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(pet->alive() ? 0 : 0x8);
+    w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(pet->alive() && !pet->petDisabled ? 0 : 0x8);   // enabledFlags: disabled while the owner is mounted (CharmInfo::SetEnabled)
     // the bar: Attack, Follow, Stay, four spells, Aggressive, Defensive, Passive (CharmInfo::InitPetActionBar)
     w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
     for (int i = 0; i < 4; ++i)
@@ -5429,6 +5429,7 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Entity* pet = world_.petOf(*p);
     if (!pet) pet = world_.charmOf(*p);   // (a creature held: its bar)
     if (!pet || pet->guid != g) return;
+    if (pet->petDisabled && op == 0x175) return;   // HandlePetAction: a disabled pet (owner mounted) takes no orders
     switch (op) {
         case 0x175: {   // CMSG_PET_ACTION: u32 action | type << 24, u64 target
             const uint32_t a = r.u32();

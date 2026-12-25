@@ -86,10 +86,14 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     // holder's death, or a heartbeat miss): a held creature left 100+ yd behind stays held and
     // comes back, it does not turn on the holder for distance alone
     if (!owner || !owner->alive()) { charmBreak(e, nowMs); return; }
+    // P4 second pass: a held creature is disabled while its holder is mounted too
+    // (Player::Mount: charm SetEnabled(false); PetAI::_needToStop) - it follows, it does not fight
+    const bool disabled = hasAuraTypeRaw(*owner, 78);   // SPELL_AURA_MOUNTED
+    if (disabled != e.petDisabled) { e.petDisabled = disabled; petDirty_ = true; }
     Entity* t = e.victim ? entity(e.victim) : nullptr;
-    if (t && (!t->alive() || !canAttack(e, *t))) t = nullptr;
-    if (!t && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
-    if (!t)
+    if (t && (!t->alive() || !canAttack(e, *t) || disabled)) t = nullptr;
+    if (!t && !disabled && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
+    if (!t && !disabled)
         for (Entity& o : pool_)
             if (o.used && o.objType == 3 && o.alive() && &o != &e && (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
     if (t) {
@@ -102,7 +106,10 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
         return;
     }
     e.victim = e.target = 0;
-    const float fx = owner->x - std::cos(owner->o) * 2.5f, fy = owner->y - std::sin(owner->o) * 2.5f;
+    // Creature::GetFollowAngle: a charmed creature follows beside its holder (PET_FOLLOW_ANGLE
+    // pi/2, PET_FOLLOW_DIST 2 yd), not directly behind (P4 second pass)
+    const float fa = owner->o + 1.57079633f;
+    const float fx = owner->x + std::cos(fa) * 2.0f, fy = owner->y + std::sin(fa) * 2.0f;
     if (std::hypot(e.x - fx, e.y - fy) > 3.0f) moveAround(e, fx, fy, owner->z, nowMs, 0.5f);
     else e.moving = false;
 }

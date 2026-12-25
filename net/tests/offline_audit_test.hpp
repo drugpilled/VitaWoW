@@ -3912,6 +3912,82 @@ static int parityAuditTestsP2(const WorldData& data) {
             CHECK(followSent && !pet->petStaySet, "Follow clears the stay spot");
         }
     }
+    {   // second pass: pet spell crit / parry / block mods (P2), Summon Demon level (P3),
+        // follow beside the owner and disabled while mounted (P4)
+        printf("\n== P2/P3/P4 second pass ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_p2b.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Secondpass"; ci.race = 1; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_p2b.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 50; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+        CHECK(imp, "the Imp is out");
+        if (imp) {
+            w.recalcStats(*imp);
+            CHECK(std::fabs(w.spellCritChance(*imp, 2) - 5.0f) < 0.01f,
+                  "a pet's spells crit at the flat 5 %% (Firebolt: %.1f)", w.spellCritChance(*imp, 2));
+            UnitSpellState& ist = w.spellState(*imp);
+            auto addAura = [&](uint16_t type, int32_t amount, int32_t misc) {
+                EAura& a = ist.auras[ist.auraCount++];
+                a = EAura{}; a.spell = 999020 + type; a.caster = imp->guid; a.effMask = 1;
+                a.type[0] = type; a.amount[0] = amount; a.misc[0] = misc;
+                a.endMs = h.now + 600000; a.durationMs = 600000;
+            };
+            addAura(57, 3, 0);          // MOD_SPELL_CRIT_CHANCE +3
+            addAura(71, 2, 1 << 2);     // MOD_SPELL_CRIT_CHANCE_SCHOOL fire +2
+            addAura(47, 4, 0);          // MOD_PARRY_PERCENT +4
+            addAura(51, 6, 0);          // MOD_BLOCK_PERCENT +6
+            w.recalcStats(*imp);
+            CHECK(std::fabs(w.spellCritChance(*imp, 2) - 10.0f) < 0.01f && std::fabs(w.spellCritChance(*imp, 6) - 8.0f) < 0.01f,
+                  "spell-crit aura mods count, school mod only its school (fire %.1f, arcane %.1f)",
+                  w.spellCritChance(*imp, 2), w.spellCritChance(*imp, 6));
+            CHECK(std::fabs(ist.parry - 4.0f) < 0.01f && std::fabs(ist.block - 6.0f) < 0.01f,
+                  "parry/block aura mods are stored for the attack table's flat 5 %% (%.0f/%.0f)", ist.parry, ist.block);
+            ist.auraCount = 0; w.recalcStats(*imp);
+            Entity* mob = w.summonCreature(6, p->x + 30, p->y, p->z, 0, 600000, h.now);
+            if (mob) {
+                w.recalcStats(*mob);
+                CHECK(w.spellCritChance(*mob, 2) == 0.0f, "a wild mob's spells still never crit");
+                mob->hp = 0; mob->dead = true;
+            }
+            // P3: Inferno's demon takes the caster's level (EffectSummonDemon SetLevel)
+            const SpellInfo* inferno = data.spellInfo(1122);
+            int ik = -1;
+            if (inferno) for (int k = 0; k < 3; ++k) if (inferno->effect[k] == 112) ik = k;
+            CHECK(inferno && ik >= 0, "Inferno (1122) carries SUMMON_DEMON");
+            if (inferno && ik >= 0) {
+                w.applyEffectForTest(*p, *inferno, ik, p, h.now);
+                Entity* inf = w.guardianOfForTest(*p);
+                CHECK(inf && inf->level == 50, "the Infernal is the caster's level, not its template's (%u)",
+                      inf ? inf->level : 0);
+                if (inf) w.despawnSummon(*inf, h.now);
+            }
+            // P4: follow is beside the owner (facing +x: the spot is +y of the owner), not behind
+            p->o = 0; imp->petReact = 0; imp->petCommand = 1; imp->petStaySet = false; imp->victim = 0;
+            imp->x = p->x + 12; imp->y = p->y; imp->z = p->z; imp->moving = false;
+            for (int i = 0; i < 40 && std::hypot(imp->x - p->x, imp->y - (p->y + 2.0f)) > 1.6f; ++i) h.run(250);
+            CHECK(std::hypot(imp->x - p->x, imp->y - (p->y + 2.0f)) <= 1.6f && imp->y - p->y > 1.0f,
+                  "the pet follows beside the owner (at %+.1f, %+.1f)", imp->x - p->x, imp->y - p->y);
+            // P4: mounted owner - the pet is disabled: it stops attacking and picks no target
+            Entity* mob2 = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+            if (mob2) {
+                mob2->level = 50; mob2->maxHp = 100000; mob2->hp = 100000; mob2->dmgMin = mob2->dmgMax = 1;
+                imp->petReact = 2; imp->victim = mob2->guid;
+                UnitSpellState& pst = w.spellState(*p);
+                EAura& ma = pst.auras[pst.auraCount++];
+                ma = EAura{}; ma.spell = 999030; ma.caster = p->guid; ma.effMask = 1;
+                ma.type[0] = 78; ma.endMs = h.now + 600000; ma.durationMs = 600000;   // SPELL_AURA_MOUNTED
+                h.run(1000);
+                CHECK(imp->petDisabled && imp->victim != mob2->guid,
+                      "mounted owner: pet disabled and off its target (disabled %d, victim %llu)",
+                      (int)imp->petDisabled, (unsigned long long)imp->victim);
+                --pst.auraCount;
+                h.run(1000);
+                CHECK(!imp->petDisabled, "dismounted: the pet is enabled again");
+            }
+        }
+    }
     return fails ? 1 : 0;
 }
 

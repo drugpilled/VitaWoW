@@ -231,7 +231,10 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     if (kind == 3) {   // totems: in front of the shaman, one a slot side by side
         const float a = owner.o + (totemSlot - 1.5f) * 0.6f;
         x += std::cos(a) * 2.0f; y += std::sin(a) * 2.0f;
-    } else { x -= std::cos(owner.o) * 2.0f; y -= std::sin(owner.o) * 2.0f; }
+    } else {   // CreatureCreatePos(owner, PET_FOLLOW_DIST, PET_FOLLOW_ANGLE): beside the owner (P4 second pass)
+        const float fa = owner.o + (kind == 4 ? 0.78539816f : 1.57079633f);   // MINI_PET_SUMMON_ANGLE pi/4
+        x += std::cos(fa) * 2.0f; y += std::sin(fa) * 2.0f;
+    }
     Entity* p = summonCreature(entry, x, y, owner.z, owner.o, durationMs, nowMs);
     if (!p) return nullptr;
     p->petOwner = owner.guid;
@@ -479,6 +482,10 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                     sm->petCommand = 0;
                 }
                 if (sm && s.id == 26391) sm->petCommand = 0;   // VanquishedTentacleofCthunScript: it stays where it was called
+                // P3 second pass (Spell::EffectSummonDemon): a summoned demon (Infernal, Doomguard)
+                // takes the caster's level, with guardian stats at that level - it kept its template
+                // level (60) for a lower-level warlock before.
+                if (sm && eff == 112) { petStatsForLevel(*sm, caster.level); sm->hp = (int32_t)sm->maxHp; sm->power = (int32_t)sm->maxPower; }
                 // Inferno (WarlockInfernoScript::OnSummon): the infernal lands with Inferno Effect (22703: the damage and the stun round it);
                 // Enslave Demon 20882 is the guardian here already; the short root (22707) first, then Inferno Effect
                 if (sm && (s.id == 1122 || s.id == 24670)) {
@@ -548,6 +555,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     }
     const bool think = nowMs >= p.petNextThinkMs;   // (choices four times a second, the steps every tick)
     if (think) p.petNextThinkMs = nowMs + 250;
+    // P4 second pass (CharmInfo::SetEnabled, Player::Mount/Unmount; PetAI::_needToStop / CanAttack):
+    // while the owner is mounted the pet is disabled - it stops attacking and picks no targets,
+    // but still follows; the pet bar greys out (enabledFlags 0x8, sent on the change). Before,
+    // it kept fighting beside a mounted owner.
+    const bool disabled = p.petKind == 1 && hasAuraTypeRaw(*owner, 78);   // SPELL_AURA_MOUNTED
+    if (disabled != p.petDisabled) { p.petDisabled = disabled; petDirty_ = true; }
+    if (disabled && p.victim) { stopAttack(p, nowMs); p.victim = 0; }
     // the target: the owner's command, or (defensive) whoever attacks the owner or the pet, or (aggressive) anything near
     Entity* t = p.victim ? entity(p.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(p, *t))) { t = nullptr; p.victim = 0; }
@@ -591,7 +605,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
         return false;
     };
-    if (!t && p.petReact != 0 && think) {
+    if (!t && !disabled && p.petReact != 0 && think) {
         for (Entity& o : pool_) {
             if (!o.used || o.objType != 3 || !o.alive() || o.petOwner) continue;
             if ((o.victim == owner->guid || o.victim == p.guid) && canAttack(p, o)) { t = &o; break; }
@@ -630,9 +644,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     // nothing positive cast out of combat). Not recast over its own aura; a heal not at full
     // health. Phase Shift stays manual (its autocast defaults off; Prowl-like spells likewise
     // would break the pet's attack - CanAutoCast's CANCELS_AUTO_ATTACK_COMBAT rule).
+    // P4 second pass (PetAI::UpdateAI): every ready autocast spell is a candidate and one is
+    // picked at random - a fixed order meant the first spell always won. The start slot rotates
+    // by think tick (not rng_: consuming the shared RNG shifts every later roll in the world).
+    const int autoRot = (int)(((nowMs / 250) + p.petNumber) % 4);
     auto positiveAutocast = [&]() -> bool {
         if (!useSpellEngine() || !think || p.petKind != 1) return false;
-        for (int i = 0; i < 4; ++i) {
+        for (int n = 0; n < 4; ++n) { const int i = (autoRot + n) % 4;
             if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
             const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
             if (!s || !spellIsPositive(*s) || s->name == "Phase Shift") continue;
@@ -658,6 +676,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
         return false;
     };
+    if (t && disabled) t = nullptr;
     if (t) {
         if (p.victim != t->guid) startAttack(p, t->guid, nowMs);
         // its spells: taunt when the target is on someone else, the rest when ready (the engine
@@ -665,7 +684,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         // random - a fixed order meant Firebolt always beat Fire Shield; a coin flip between the
         // harmful and helpful sets approximates it.
         auto harmfulAutocast = [&]() {
-            for (int i = 0; i < 4 && useSpellEngine() && think; ++i) {
+            for (int n = 0; n < 4 && useSpellEngine() && think; ++n) { const int i = (autoRot + n) % 4;
                 if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
                 const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
                 if (!s || spellIsPositive(*s)) continue;
@@ -690,14 +709,17 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (p.victim) stopAttack(p, nowMs);
     positiveAutocast();
     // PetAI::HandleReturnMovement: stay returns to the spot where Stay was clicked (also after a
-    // commanded attack from stay); follow: behind the owner (PET_FOLLOW_DIST 2 yd), run to catch up
+    // commanded attack from stay); follow: beside the owner (PET_FOLLOW_DIST 2 yd at
+    // PET_FOLLOW_ANGLE pi/2 from the owner's facing; a cosmetic mini-pet behind, angle pi),
+    // run to catch up. P4 second pass: it followed directly behind before.
     if (p.petStaySet) {
         if (sq2(p.x, p.y, p.petStayX, p.petStayY) > 1.0f) moveAround(p, p.petStayX, p.petStayY, p.z, nowMs, 0.5f);
         else p.moving = false;
     } else if (p.petCommand == 1) {
-        const float fx = owner->x - std::cos(owner->o) * 2.0f, fy = owner->y - std::sin(owner->o) * 2.0f;
+        const float fa = owner->o + (p.petKind == 4 ? 3.14159265f : 1.57079633f);
+        const float fx = owner->x + std::cos(fa) * 2.0f, fy = owner->y + std::sin(fa) * 2.0f;
         if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; }
-        else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveAround(p, fx, fy, owner->z, nowMs, 0.5f); }   // (follow round corners instead of grinding on the wall)
+        else if (sq2(p.x, p.y, fx, fy) > 1.5f * 1.5f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveAround(p, fx, fy, owner->z, nowMs, 0.5f); }   // (follow round corners instead of grinding on the wall)
         else p.moving = false;
     } else p.moving = false;
 }

@@ -1064,6 +1064,7 @@ bool readEscorts(Bin& b, WorldData& w) {
         for (uint16_t j = 0; j < k && !b.bad; ++j) {
             WaypointNode p;
             p.x = b.f32(); p.y = b.f32(); p.z = b.f32(); p.waitMs = b.u32();
+            p.o = 100.0f;   // Q5: escort waypoints carry no orientation - keep facing the way it walked, not east
             d.path.push_back(p);
         }
         if (!b.bad && !d.path.empty()) w.escorts[e].push_back(std::move(d));

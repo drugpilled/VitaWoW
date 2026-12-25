@@ -226,6 +226,7 @@ TransportPose TransportPath::at(uint32_t progressMs, uint32_t serverPeriodMs) co
 
 bool TransportTable::parse(const std::string& text) {
     paths_.clear();
+    badPaths_.clear();
     decks_.clear();
     staticDecks_.clear();
     elevators_.clear();
@@ -247,32 +248,48 @@ bool TransportTable::parse(const std::string& text) {
         if (line.size() >= 3 && line[0] == 'M' && line[1] == '\t') {
             unsigned id = 0;
             DeckInfo d;
-            if (std::sscanf(line.c_str() + 2, "%u %f %f %f %f %f", &id, &d.z, &d.x0, &d.y0, &d.x1, &d.y1) == 6) decks_[id] = d;
+            if (std::sscanf(line.c_str() + 2, "%u %f %f %f %f %f", &id, &d.z, &d.x0, &d.y0, &d.x1, &d.y1) == 6 &&
+                std::isfinite(d.z) && std::isfinite(d.x0) && std::isfinite(d.y0) && std::isfinite(d.x1) && std::isfinite(d.y1))
+                decks_[id] = d;
             continue;
         }
         if (line.size() >= 3 && line[0] == 'S' && line[1] == '\t') {   // 6.14: a platform among the ordinary objects
             unsigned id = 0;
             DeckInfo d;
-            if (std::sscanf(line.c_str() + 2, "%u %f %f %f %f %f", &id, &d.z, &d.x0, &d.y0, &d.x1, &d.y1) == 6) staticDecks_[id] = d;
+            if (std::sscanf(line.c_str() + 2, "%u %f %f %f %f %f", &id, &d.z, &d.x0, &d.y0, &d.x1, &d.y1) == 6 &&
+                std::isfinite(d.z) && std::isfinite(d.x0) && std::isfinite(d.y0) && std::isfinite(d.x1) && std::isfinite(d.y1))
+                staticDecks_[id] = d;
             continue;
         }
         if (line.size() >= 3 && line[0] == 'A' && line[1] == '\t') {
             unsigned entry = 0, t = 0;
             ElevatorNode n;
-            if (std::sscanf(line.c_str() + 2, "%u %u %f %f %f", &entry, &t, &n.x, &n.y, &n.z) == 5) { n.t = t; elevators_[entry].add(n); }
+            if (std::sscanf(line.c_str() + 2, "%u %u %f %f %f", &entry, &t, &n.x, &n.y, &n.z) == 5 &&
+                std::isfinite(n.x) && std::isfinite(n.y) && std::isfinite(n.z)) { n.t = t; elevators_[entry].add(n); }
             continue;
         }
         if (line.size() < 3 || line[0] != 'T' || line[1] != '\t') continue;
         unsigned path = 0, idx = 0, map = 0, flags = 0, delay = 0;
         float x = 0, y = 0, z = 0;
         if (std::sscanf(line.c_str() + 2, "%u %u %u %f %f %f %u %u", &path, &idx, &map, &x, &y, &z, &flags, &delay) != 8) continue;
+        // T2 route inventory validation: a duplicate index or a non-finite coordinate (nan/inf parse
+        // as floats) makes the path unusable as a ship route instead of a silently wrong spline.
+        // nodes() stays permissive - taxi flights share this table.
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) || tmp[path].count(idx)) badPaths_.insert(path);
         TaxiPathNode n;
         n.map = map; n.x = x; n.y = y; n.z = z; n.flags = flags; n.delay = delay;
         tmp[path][idx] = n;
     }
     for (auto& kv : tmp) {
         auto& v = paths_[kv.first];
-        for (auto& nd : kv.second) v.push_back(nd.second);
+        uint32_t expect = 0;
+        bool first = true;
+        for (auto& nd : kv.second) {
+            if (!first && nd.first != expect) badPaths_.insert(kv.first);   // a gap in the node indices
+            first = false;
+            expect = nd.first + 1;
+            v.push_back(nd.second);
+        }
     }
     loaded_ = !paths_.empty() || !decks_.empty() || !staticDecks_.empty() || !elevators_.empty();
     return loaded_;
@@ -347,6 +364,7 @@ const std::vector<TaxiPathNode>* TransportTable::nodes(uint32_t pathId) const {
 }
 
 const TransportPath* TransportTable::path(uint32_t pathId, float speed, float accel) {
+    if (badPaths_.count(pathId)) return nullptr;   // T2: a broken route inventory sails no ship
     uint32_t sb, ab;
     std::memcpy(&sb, &speed, 4);
     std::memcpy(&ab, &accel, 4);

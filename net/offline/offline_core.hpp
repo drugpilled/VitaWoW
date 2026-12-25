@@ -2529,7 +2529,7 @@ public:
     std::vector<FollowerRun> followers_;
     FollowerRun* followerOf(uint64_t guid);
     void followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
-    void followerEnd(FollowerRun& f, bool failed);
+    void followerEnd(FollowerRun& f, bool failed, uint32_t nowMs);
     bool followerMove(Entity& e, uint32_t nowMs);                // its out-of-combat movement (true: handled)
     void followerSpell(Entity& caster, uint32_t spell, uint32_t nowMs);
     void tickFollowers(uint32_t nowMs);
@@ -2830,7 +2830,7 @@ private:
         uint8_t phase = 0;
         uint32_t eventUpdate = 500, eventDiff = 0;
         bool inCombat = false, evading = false, calledAssist = false, noCallAssist = false;   // AssistDelayEvent: a joiner does not call its own
-        float startX = 0, startY = 0, startZ = 0;
+        float startX = 0, startY = 0, startZ = 0, startO = 0;
         uint32_t leashExtMs = 0, nextLeashCheck = 0, nextCallHelp = 0;
         uint32_t assistAtMs = 0;
         std::vector<uint64_t> assistList;
@@ -2848,6 +2848,7 @@ private:
         const std::vector<WaypointNode>* path = nullptr;
         int wp = 0;
         uint32_t wpWaitUntil = 0;
+        uint32_t escortWaitLeftMs = 0;   // Q5: an escortee's waypoint wait left when combat began (preserved over the fight)
         float wpWanderX = 0, wpWanderY = 0, wpWander = 0;   // a point's wander_distance: random moves round it while waiting
         uint32_t invincibleHp = 0;
         uint32_t lastTick = 0;
@@ -2887,6 +2888,7 @@ private:
         uint64_t npc = 0;
         uint32_t quest = 0, faction = 0, npcFlags = 0;
         bool completed = false, fighting = false;
+        bool completionPointPassed = false;   // Q5: its script's completion waypoint fired (no second chance at path end)
         const EscortDef* def = nullptr;
         float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     };
@@ -3064,6 +3066,7 @@ private:
     void noteBadFacing(Entity& e, Entity& t, uint32_t nowMs);   // throttled AttackError event for the player
     void onDeath(Entity& e, Entity& killer, uint32_t nowMs);
     void respawn(Entity& e, uint32_t nowMs);
+    bool despawnUntilRespawn(Entity& e, uint32_t nowMs);   // Q5: DisappearAndDie - gone until its spawn's respawn time (false: a summon, no spawn)
     void rollLoot(Entity& e);
     void updateThreatDecay(uint32_t nowMs);
     uint64_t tickCount() const { return tick_; }

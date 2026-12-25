@@ -9,6 +9,7 @@
 #include <ctime>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"   // g_realm.respawn (the escort despawn timer)
 
 namespace w3n {
 namespace offline {
@@ -99,14 +100,19 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             break;
         }
         case 27: r = pl && pr.gender == (uint32_t)c.v[0]; break;    // GENDER
-        case 28: r = target && (target->self || target->bot || target->playerLike); break;   // IS_PLAYER
+        case 28: r = target && (target->self || target->bot || target->playerLike || (c.v[0] && target->petOwner)); break;   // IS_PLAYER (value1: player-owned counts too)
         case 33: r = currentMap() == (uint32_t)c.v[0]; break;       // MAP_ID
         case 37: r = source && target && lineOfSight(*source, *target); break;
         case 38: r = source && target && compare((int64_t)distance(*source, *target), c.v[0], c.v[1]); break;
         case 39: r = target && target->moving; break;
         case 41: r = target && target->maxHp && compare((int64_t)target->hp * 100 / (int64_t)target->maxHp, c.v[0], c.v[1]); break;
-        case 42: r = target && target->maxPower && compare((int64_t)target->power * 100 / (int64_t)target->maxPower, c.v[0], c.v[1]); break;
-        case 43: r = target && (target->victim != 0); break;
+        case 42: {   // MANA_PERCENT: mana only - a rage/energy unit has 0 % mana, not its rage percent
+            const int64_t pct = target && target->powerType == 0 && target->maxPower
+                ? (int64_t)target->power * 100 / (int64_t)target->maxPower : 0;
+            r = target && compare(pct, c.v[0], c.v[1]);
+            break;
+        }
+        case 43: r = target && inCombatWith(*target); break;   // IS_IN_COMBAT: the threat lists, not just the swing target
         case 45: r = pl && botCount() > 0; break;                   // IS_IN_GROUP (the companions)
         case 46: r = target && target->alive(); break;
         case 35: {                                                   // MAP_EVENT_DATA (event, index, value, 0 == / 1 >= / 2 <=)
@@ -169,11 +175,90 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             break;
         }
         case 55: r = target && target->objType == 5 && (int32_t)target->goState == c.v[0]; break;   // GO_STATE
-        case 56: {   // NEARBY_PLAYER: value1 0 any / 1 alive / 2 dead, within value2
+        case 56: {   // NEARBY_PLAYER: value1 0 any / 1 hostile / 2 friendly (to the target), within value2
             r = false;
             const Entity* from = target ? target : source;
-            if (from && player_ && (c.v[0] == 0 || (c.v[0] == 1) == player_->alive()))
-                r = d2(player_->x, player_->y, from->x, from->y) <= (float)std::max(1, c.v[1]);
+            if (from && player_ && d2(player_->x, player_->y, from->x, from->y) <= (float)std::max(1, c.v[1]))
+                r = c.v[0] == 0 || (c.v[0] == 1 ? hostileTowards(*from, *player_)
+                                                : c.v[0] == 2 && factionFriendly(from->faction, player_->faction));
+            break;
+        }
+        case 59: {   // AREA_EXPLORED: the area's explore bit in PLAYER_EXPLORED_ZONES
+            if (data_->areas.empty()) { r = true; break; }   // (an old pack without area data: no gate)
+            const WorldData::AreaInfo* a = data_->areaInfo((uint32_t)c.v[0]);
+            r = pl && a && a->exploreBit < 64 * 32 &&
+                (pr.explored[a->exploreBit / 32] & (1u << (a->exploreBit % 32))) != 0;
+            break;
+        }
+        case 48: r = target && target->objType == 5 && target->used && !target->hidden; break;   // OBJECT_IS_SPAWNED
+        case 49:   // OBJECT_LOOT_STATE: vMaNGOS GO_READY 1 / GO_ACTIVATED 2 / GO_JUST_DEACTIVATED 3;
+                   // the pack-side state is one less (0 ready / 1 activated / 2 restocking)
+            r = target && target->objType == 5 && (int32_t)target->goLootState + 1 == c.v[0];
+            break;
+        case 50: {   // OBJECT_FIT_CONDITION: the gameobject with this database guid meets a condition
+            r = false;
+            for (const Entity& go : goPool_)
+                if (go.used && go.goSpawn >= 0 && (size_t)go.goSpawn < data_->goSpawnGuid.size() &&
+                    data_->goSpawnGuid[(size_t)go.goSpawn] == (uint32_t)c.v[0]) {
+                    r = conditionMet((uint32_t)c.v[1], &go, source, depth + 1);
+                    break;
+                }
+            break;
+        }
+        case 51: r = pl && compare(0, c.v[0], c.v[1]); break;   // PVP_RANK: no honor ranks offline, rank 0 is the truth
+        case 31: {   // HAS_FLAG: the source's update field carries the flag (the fields the sim keeps)
+            r = false;
+            if (source) {
+                uint32_t field = 0;
+                bool known = true;
+                switch (c.v[0]) {
+                    case 46: field = source->unitFlags; break;        // UNIT_FIELD_FLAGS
+                    case 147: field = source->npcFlags; break;        // UNIT_NPC_FLAGS
+                    case 9: field = source->goFlags; break;           // GAMEOBJECT_FLAGS
+                    case 19: field = goDynFlags(*source); break;      // GAMEOBJECT_DYN_FLAGS
+                    default: known = false; break;
+                }
+                r = known && (field & (uint32_t)c.v[1]) != 0;
+            }
+            break;
+        }
+        case 57: case 58: {   // CREATURE_GROUP_MEMBER / _DEAD (creature_groups + script-joined groups)
+            auto spawnGuid = [&](const Entity& e) -> uint32_t {
+                const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+                return (!e.summoned && e.objType == 3 && idx >= 1 && idx <= data_->spawnExtra.size())
+                    ? data_->spawnExtra[idx - 1].guid : 0;
+            };
+            // the source's group: a database leader guid, or a script leader's entity guid
+            uint32_t dbLeader = 0;
+            uint64_t scriptLeader = 0;
+            if (source && !groupLeft_.count(source->guid)) {
+                if (auto j = groupJoined_.find(source->guid); j != groupJoined_.end()) scriptLeader = j->second.leader;
+                else if (const uint32_t sg = spawnGuid(*source)) {
+                    if (auto gm = data_->groups.find(sg); gm != data_->groups.end()) dbLeader = gm->second.leader;
+                }
+                if (!scriptLeader && !dbLeader)
+                    for (const auto& kv : groupJoined_) if (kv.second.leader == source->guid) { scriptLeader = source->guid; break; }
+            }
+            if (c.type == 57) {
+                r = (dbLeader || scriptLeader) && (!c.v[0] || dbLeader == (uint32_t)c.v[0]);
+            } else if (!dbLeader && !scriptLeader) {
+                r = true;   // no group: the group is dead (vMaNGOS)
+            } else {
+                r = true;
+                for (const Entity& o : pool_) {
+                    if (!o.used || o.objType != 3 || !o.alive() || &o == source || groupLeft_.count(o.guid)) continue;
+                    bool member = false;
+                    if (dbLeader) {
+                        const uint32_t sg = spawnGuid(o);
+                        auto gm = sg ? data_->groups.find(sg) : data_->groups.end();
+                        member = gm != data_->groups.end() && gm->second.leader == dbLeader;
+                    } else {
+                        auto j = groupJoined_.find(o.guid);
+                        member = o.guid == scriptLeader || (j != groupJoined_.end() && j->second.leader == scriptLeader);
+                    }
+                    if (member) { r = false; break; }
+                }
+            }
             break;
         }
         case 54: r = target && std::sqrt((target->x - (float)c.v[0]) * (target->x - (float)c.v[0]) + (target->y - (float)c.v[1]) * (target->y - (float)c.v[1]) +
@@ -182,7 +267,8 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             r = false;
             if (scriptedMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
             break;
-        default: r = true; break;   // instance / map event data and the like: no gate offline
+        default: r = true; break;   // 13 cant-path (no pathing state), 18 instance script (no per-instance
+                                    // criteria ids), 32 last waypoint (semantics unverified): no gate offline
     }
     if (c.flags & 0x1) r = !r;   // CONDITION_FLAG_REVERSE_RESULT
     return r;
@@ -459,7 +545,11 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
                 if (m) { m->victim = m->target = npc.guid; addThreat(*m, npc.guid, 10); }
                 break;
             }
-            case 3: if (questInLog(a.a) && !run->completed && escortCreditNear(npc)) { questEventHappens(a.a); run->completed = true; } break;
+            case 3:   // the script completes the quest here (WaypointReached GroupEventHappens) - only here:
+                      // passed too far away for credit, path end must not complete it after all
+                if (a.a == run->quest) run->completionPointPassed = true;
+                if (questInLog(a.a) && !run->completed && escortCreditNear(npc)) { questEventHappens(a.a); run->completed = true; }
+                break;
             case 4: brain(npc, nowMs).pathRun = a.a != 0; break;
             case 5: if (data_ && data_->spellInfo(a.a)) castSpell(npc, a.a, npc.guid, nullptr, nowMs, true, 0); break;
             default: break;
@@ -474,13 +564,35 @@ bool World::escortCreditNear(const Entity& npc) const {
            d2(npc.x, npc.y, player_->x, player_->y) <= 74.0f;
 }
 
+// Creature::DisappearAndDie + the database respawn timer (spawntimesecs): an escortee/follower whose
+// walk is over is gone until its spawn comes back, not instantly reusable at full health. A summoned
+// escortee (a script's own spawn, no database respawn) keeps the instant return - return false for it.
+bool World::despawnUntilRespawn(Entity& e, uint32_t nowMs) {
+    if (!data_ || e.summoned || e.bot || e.petOwner) return false;
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    if ((e.guid >> 48) != 0xF130 || idx < 1 || idx > data_->spawns.size()) return false;
+    emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+    e.victim = e.target = 0;
+    e.threatCount = 0;
+    e.moving = false;
+    e.dead = true;
+    e.hp = 0;
+    e.diedAtMs = nowMs;
+    e.respawnDelayMs = (uint32_t)((float)data_->spawns[idx - 1].respawnMs * g_realm.respawn);
+    e.respawnAtMs = nowMs + std::max(e.respawnDelayMs, 1000u);
+    brains_.erase(e.guid);
+    chase_.erase(e.guid);
+    for (Entity& o : pool_) if (o.used) { if (o.victim == e.guid) o.victim = 0; if (o.target == e.guid) o.target = 0; }
+    return true;
+}
+
 void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
     Entity* npc = entity(r.npc);
     if (!r.quest) {}   // (no quest to complete or fail)
-    else if (success) { if (!r.completed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
+    else if (success) { if (!r.completed && !r.completionPointPassed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
     else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     if (!npc) return;
     if (kdMap(currentMap())) kdEscortEnded(*npc, success);
@@ -489,12 +601,15 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     npc->faction = r.faction;
     npc->npcFlags = r.npcFlags;
     npc->homeX = r.homeX; npc->homeY = r.homeY; npc->homeZ = r.homeZ; npc->homeO = r.homeO;
-    if (npc->alive()) {   // DisappearAndDie + Respawn: back where it stood, a quest giver again
+    if (npc->alive()) {   // DisappearAndDie: gone until its database respawn time, then back where it
+                          // stood, a quest giver again (a summoned escortee returns at once, as before)
         npc->victim = npc->target = 0;
         npc->threatCount = 0;
-        respawn(*npc, nowMs);
-        brains_.erase(npc->guid);
-        chase_.erase(npc->guid);
+        if (!despawnUntilRespawn(*npc, nowMs)) {
+            respawn(*npc, nowMs);
+            brains_.erase(npc->guid);
+            chase_.erase(npc->guid);
+        }
     }
     emit(SimEvent::UnitField, npc->guid, 0, 35, npc->faction, 0, 0);
     emit(SimEvent::UnitField, npc->guid, 0, 147, npc->npcFlags, 0, 0);
@@ -527,17 +642,22 @@ void World::tickEscorts(uint32_t nowMs) {
             // (the check is on the escorted player, not the quest: a questless escort - the Disciple
             // of Naralex - resets too; failQuest finds nothing after an abandon: no fail, just the reset)
             if (!near && !returning) { endEscort(i, false, nowMs); continue; }
-            // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach
-            if (player_->alive() && npc->stunnedUntilMs <= nowMs)
-                for (Entity& o : pool_) {
-                    if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner) continue;
-                    const Entity* vic = entity(o.victim);
-                    if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
-                    if (!escortWithin(*npc, o, kEscortAssistDist) || !canAttack(*npc, o) || !lineOfSight(*npc, o)) continue;
-                    if (!npc->victim) npc->victim = npc->target = o.guid;
-                    addThreat(*npc, o.guid, 1);   // (already fighting: it switches once its target dies)
-                    break;
-                }
+        }
+        // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach.
+        // It runs busy or not (MoveInLineOfSight): with a victim of its own it still takes threat on the
+        // player's attacker and switches once its target dies.
+        if (player_->alive() && npc->stunnedUntilMs <= nowMs)
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner || &o == npc) continue;
+                const Entity* vic = entity(o.victim);
+                if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
+                if (!escortWithin(*npc, o, kEscortAssistDist) || factionFriendly(npc->faction, o.faction) ||
+                    unitImmune(*npc, o) || o.hidden || !lineOfSight(*npc, o)) continue;   // never attack friendly
+                if (!npc->victim) npc->victim = npc->target = o.guid;
+                addThreat(*npc, o.guid, 1);
+                break;
+            }
+        if (!fighting) {
             // UpdateEscortAI: the nearest nearby enemy takes on a passive escortee
             // (SelectNearestHostileUnitInAggroRange: aggressive, non-civilian attackers only)
             if (!npc->victim && npc->stunnedUntilMs <= nowMs && ((nowMs / 250) & 1)) {

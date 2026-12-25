@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -51,7 +52,7 @@ private:
         float distFromPrev = -1, nextDistFromPrev = 0, distSinceStop = -1, distUntilStop = -1, timeFrom = 0, timeTo = 0;
         bool teleport = false;
         uint32_t arrive = 0, depart = 0, nextArrive = 0;
-        bool stop() const { return node.flags == 2; }
+        bool stop() const { return (node.flags & 2) != 0; }   // TaxiPathNode action flag: stop
     };
     float segmentPos(const Frame& f, float nowSec) const;
     std::vector<Frame> kf_;
@@ -143,6 +144,7 @@ public:
 private:
     bool loaded_ = false;
     std::map<uint32_t, std::vector<TaxiPathNode>> paths_;
+    std::set<uint32_t> badPaths_;   // T2: duplicate/gapped node indices or non-finite coordinates - no ship sails it
     std::map<uint32_t, DeckInfo> decks_;
     std::map<uint32_t, DeckInfo> staticDecks_;
     std::map<uint32_t, ElevatorAnim> elevators_;

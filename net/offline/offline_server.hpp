@@ -231,6 +231,7 @@ private:
     void setupEngineCharacter(int active);                              // spell book + action bar of the character
     void startingKit(CharacterProfile& p, std::vector<uint32_t>& book, std::vector<uint32_t>& bar) const;
     const TrainerInfo* trainerFor(const Entity& v) const;
+    bool trainerEligible(const Entity& v) const;   // IsTrainerOf: the option shows only for a trainer of yours
     std::string trainerRequirement(const TrainerInfo& t, const Entity& v) const;
     void sendTrainerList(uint64_t npc, const Entity& v);
     void trainerBuy(uint64_t npc, uint32_t spell, uint32_t nowMs);

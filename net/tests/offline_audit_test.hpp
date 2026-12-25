@@ -3076,6 +3076,221 @@ static int parityAuditTestsQ5(const WorldData& data) {
             }
         }
     }
+    {   // Q5 second pass: busy assist, completion point passed, combat-start return, despawn timer,
+        // follower assist/distance, escort waypoint orientation
+        printf("\n== Q5 escorts second pass ==\n");
+        bool orientOk = true;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second)
+                for (const WaypointNode& n : d.path) orientOk = orientOk && n.o == 100.0f;
+        CHECK(orientOk, "escort waypoints carry no orientation (no snap east at a wait stop)");
+        // a short escort with a scripted completion point and no ambush summons
+        const EscortDef* cd = nullptr; uint32_t cdEntry = 0; float cdLen = 1e9f;
+        const EscortDef* sd = nullptr; uint32_t sdEntry = 0; float sdLen = 1e9f;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (!data.quest(d.quest) || len < 40 || len > 400) continue;
+                if (len < sdLen) { sd = &d; sdEntry = kv.first; sdLen = len; }
+                bool completes = false, ambush = false;
+                for (const EscortAction& a : d.actions) {
+                    completes = completes || (a.kind == 3 && a.a == d.quest);
+                    ambush = ambush || a.kind == 2;
+                }
+                if (completes && !ambush && len < cdLen) { cd = &d; cdEntry = kv.first; cdLen = len; }
+            }
+        CHECK(sd != nullptr, "a short escort in the pack (%.0f yd)", sdLen);
+        CHECK(cd != nullptr, "a short escort whose script completes it at a waypoint (%.0f yd)", cdLen);
+        auto threatHas = [](const Entity& e, uint64_t who) {
+            for (int i = 0; i < e.threatCount && i < kMaxThreat; ++i) if (e.threat[i].who == who) return true;
+            return false;
+        };
+        if (sd) {
+            removeSave("/tmp/w3d_offline_spells/audit_escort2.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.setPosition(*p, sd->path[0].x, sd->path[0].y, sd->path[0].z, 0);
+            Entity* npc = w.summonCreature(sdEntry, sd->path[0].x, sd->path[0].y, sd->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee (busy assist)");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2;
+                w.forceQuestForTest(sd->quest);
+                w.questAccepted(sd->quest, g, h.now);
+                CHECK(w.escortActive(g), "the escort sets out (busy assist)");
+                Entity* mobA = w.summonCreature(6, npc->x + 3, npc->y, npc->z, 0, 600000, h.now);
+                Entity* mobB = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+                CHECK(mobA && mobB, "two attackers");
+                if (mobA && mobB) {
+                    for (Entity* m : {mobA, mobB}) { m->maxHp = 100000; m->hp = 100000; m->dmgMin = m->dmgMax = 1; }
+                    npc->maxHp = 100000; npc->hp = 100000;
+                    npc->victim = npc->target = mobA->guid;   // busy with its own fight
+                    mobB->victim = mobB->target = p->guid;    // ...while mobB beats on the player
+                    h.run(300);
+                    Entity* n2 = w.entity(g);
+                    CHECK(n2 && threatHas(*n2, mobB->guid),
+                          "a busy escortee still takes threat on the player's attacker");
+                    // combat-start return: fight begins mid-leg, evade comes back there, not to path[0]
+                    if (n2 && sd->path.size() > 1) {
+                        const float mx = (sd->path[0].x + sd->path[1].x) / 2, my = (sd->path[0].y + sd->path[1].y) / 2;
+                        mobB->hp = 0; mobB->dead = true; mobB->victim = mobB->target = 0;
+                        n2->x = mx; n2->y = my; n2->z = sd->path[0].z;
+                        n2->homeX = sd->path[0].x; n2->homeY = sd->path[0].y; n2->homeZ = sd->path[0].z;
+                        mobA->x = mx + 2; mobA->y = my; mobA->z = n2->z;
+                        n2->victim = n2->target = mobA->guid;
+                        w.setPosition(*p, mx + 2, my, n2->z, 0);
+                        h.run(300);   // enters combat at the mid-leg point
+                        mobA->hp = 0; mobA->dead = true; mobA->victim = mobA->target = 0;
+                        float bestD = 1e9f;
+                        for (int i = 0; i < 80 && w.escortActive(g); ++i) {
+                            h.run(250);
+                            Entity* n3 = w.entity(g);
+                            if (!n3) break;
+                            w.setPosition(*p, n3->x + 2, n3->y, n3->z, 0);
+                            if (!n3->victim) bestD = std::min(bestD, std::hypot(n3->x - mx, n3->y - my));
+                            if (bestD < 2.5f) break;
+                        }
+                        CHECK(bestD < 2.5f, "after the fight the escortee returns to where it began (%.1f yd off)", bestD);
+                    }
+                }
+            }
+        }
+        if (cd) {
+            removeSave("/tmp/w3d_offline_spells/audit_escort3.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.setPosition(*p, cd->path[0].x, cd->path[0].y, cd->path[0].z, 0);
+            Entity* npc = w.summonCreature(cdEntry, cd->path[0].x, cd->path[0].y, cd->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee (completion point)");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2;
+                npc->maxHp = 100000; npc->hp = 100000;
+                w.forceQuestForTest(cd->quest);
+                w.questAccepted(cd->quest, g, h.now);
+                // trail it at 90 yd: inside the 100 yd fail range, outside the 74 yd credit range -
+                // the completion waypoint fires without credit, and path end must not complete it
+                for (int i = 0; i < 2400 && w.escortActive(g); ++i) {
+                    Entity* n2 = w.entity(g);
+                    if (!n2) break;
+                    n2->hp = (int32_t)n2->maxHp;
+                    w.setPosition(*p, n2->x + 90, n2->y, n2->z, 0);
+                    h.run(250);
+                }
+                CHECK(!w.escortActive(g), "the escort walked its path at 90 yd");
+                CHECK(w.questInLog(cd->quest) && !w.questComplete(cd->quest),
+                      "a completion point passed too far away is not completed at path end");
+            }
+        }
+        {   // despawn + database respawn timer: a real spawn escortee, failed by leaving it behind
+            const EscortDef* dd = nullptr; uint32_t ddEntry = 0; const Spawn* dsp = nullptr;
+            for (const auto& kv : data.escorts)
+                for (const EscortDef& d : kv.second) {
+                    if (!data.quest(d.quest)) continue;
+                    for (const Spawn& sp : data.spawns)
+                        if (sp.entry == kv.first && (sp.map == 0 || sp.map == 0xFFFF) &&
+                            sp.respawnMs >= 60000 && sp.respawnMs <= 240000 &&
+                            (!dsp || sp.respawnMs < dsp->respawnMs)) {
+                            dd = &d; ddEntry = kv.first; dsp = &sp;
+                        }
+                }
+            CHECK(dd != nullptr, "an escortee with a real spawn and a respawn time (%u)", ddEntry);
+            if (dd && dsp) {
+                removeSave("/tmp/w3d_offline_spells/audit_escort4.w3d");
+                AUDIT_HARNESS(h); h.party = false;
+                CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+                if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+                World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+                w.setPosition(*p, dsp->x, dsp->y, dsp->z, 0);
+                h.run(1000);
+                Entity* npc = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) {
+                    Entity* e = w.byIndex(i);
+                    if (e && e->used && e->alive() && e->entry == ddEntry && !e->summoned &&
+                        std::hypot(e->x - dsp->x, e->y - dsp->y) < 30) { npc = e; break; }
+                }
+                CHECK(npc != nullptr, "the spawned escortee is in the world");
+                if (npc) {
+                    const uint64_t g = npc->guid;
+                    const uint32_t flags0 = npc->npcFlags;
+                    w.forceQuestForTest(dd->quest);
+                    w.questAccepted(dd->quest, g, h.now);
+                    CHECK(w.escortActive(g), "the spawned escort sets out");
+                    w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                    for (int i = 0; i < 40 && w.escortActive(g); ++i) h.run(250);
+                    CHECK(!w.escortActive(g) && w.questFailed(dd->quest), "leaving it behind fails the quest");
+                    Entity* gone = w.entity(g);
+                    CHECK(!gone || !gone->alive(), "the escortee despawned instead of being instantly reusable");
+                    if (gone && gone->respawnAtMs > h.now)
+                        CHECK(gone->respawnAtMs >= h.now + 30000,
+                              "its return waits for the database respawn time (%u ms out)",
+                              gone->respawnAtMs - h.now);
+                    // back at the spawn at once: still gone; after the timer: back, itself again
+                    w.setPosition(*p, dsp->x, dsp->y, dsp->z, 0);
+                    h.run(1000);
+                    auto aliveAtSpawn = [&] {
+                        for (int i = 0; i < kMaxEntities; ++i) {
+                            Entity* e = w.byIndex(i);
+                            if (e && e->used && e->alive() && e->entry == ddEntry && !e->summoned &&
+                                std::hypot(e->x - dsp->x, e->y - dsp->y) < 30) return e;
+                        }
+                        return (Entity*)nullptr;
+                    };
+                    CHECK(!aliveAtSpawn(), "right after the fail it is not back at its spawn yet");
+                    if (Entity* g2 = w.entity(g); g2 && g2->respawnAtMs > h.now + 1) g2->respawnAtMs = h.now + 1;
+                    else for (uint32_t waited = 0; waited < dsp->respawnMs + 10000 && !aliveAtSpawn(); waited += 1000) h.run(1000);
+                    h.run(1000);
+                    Entity* back = aliveAtSpawn();
+                    CHECK(back && back->npcFlags == flags0,
+                          "after the respawn timer it is back at its spawn, itself again (flags %u, was %u)",
+                          back ? back->npcFlags : 0, flags0);
+                }
+            }
+        }
+        if (data.creature(5955) && data.quest(1560)) {   // Tooga the follower, when the pack carries him
+            removeSave("/tmp/w3d_offline_spells/audit_follower.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_follower.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            Entity* tooga = w.summonCreature(5955, p->x + 2, p->y, p->z, 0, 0, h.now);
+            CHECK(tooga != nullptr, "Tooga");
+            if (tooga) {
+                const uint64_t g = tooga->guid;
+                tooga->maxHp = 100000; tooga->hp = 100000;
+                w.forceQuestForTest(1560);
+                w.questAccepted(1560, g, h.now);
+                Entity* mob = w.summonCreature(6, p->x + 50, p->y, p->z, 0, 600000, h.now);
+                CHECK(mob != nullptr, "an attacker 50 yd off (inside follower assist, outside escort assist)");
+                if (mob) {
+                    mob->maxHp = 100000; mob->hp = 100000; mob->dmgMin = mob->dmgMax = 1;
+                    mob->victim = mob->target = p->guid;
+                    h.run(300);
+                    Entity* t2 = w.entity(g);
+                    CHECK(t2 && (t2->victim == mob->guid || threatHas(*t2, mob->guid)),
+                          "the follower assists at 50 yd");
+                    // distance abort is suppressed in combat, applies out of it
+                    if (t2) {
+                        t2->victim = t2->target = mob->guid;
+                        w.setPosition(*p, p->x + 150, p->y, p->z, 0);
+                        h.run(500);
+                        CHECK(w.questInLog(1560) && !w.questFailed(1560),
+                              "150 yd away mid-fight does not fail the follower quest");
+                        mob->hp = 0; mob->dead = true; mob->victim = mob->target = 0;
+                        Entity* t3 = w.entity(g);
+                        if (t3) { t3->victim = t3->target = 0; t3->threatCount = 0; }
+                        for (int i = 0; i < 40 && !w.questFailed(1560); ++i) h.run(250);
+                        CHECK(w.questFailed(1560), "out of combat at 150 yd the follower gives up and fails it");
+                    }
+                }
+            }
+        } else printf("  (Tooga/quest 1560 not in this pack: follower checks skipped)\n");
+    }
     {   // Q6: gossip menus - all service option types survive, quest entries gated, text by highest
         // condition id, select stay/close semantics, box money not charged, conditions 40/44/53
         printf("\n== Q6 gossip and conditions ==\n");
@@ -3091,7 +3306,13 @@ static int parityAuditTestsQ5(const WorldData& data) {
         Entity* npc = entry ? w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 0, h.now) : nullptr;
         CHECK(npc != nullptr, "the gossip NPC");
         if (npc) {
-            npc->npcFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x100;   // gossip, questgiver, vendor, flight, banker
+            npc->npcFlags = 0x1 | 0x2 | 0x4 | 0x8 | 0x10 | 0x100;   // gossip, questgiver, vendor, flight, trainer, banker
+            // a paladin trainer (the player is a warrior): IsTrainerOf hides its training option
+            const bool hadTrainer = md.trainers.count(entry) != 0;
+            const TrainerInfo savedTrainer = hadTrainer ? md.trainers[entry] : TrainerInfo();
+            TrainerInfo wrongClass; wrongClass.type = 0; wrongClass.cls = 2;
+            wrongClass.lines.push_back(TrainerLine{});
+            md.trainers[entry] = wrongClass;
             // synthetic menu: chat-stay, chat-close (box money), taxi, questgiver gated off
             const uint32_t menu = 990001;
             auto opt = [&](uint32_t id, uint32_t optionId, const char* text, int32_t actionMenu) {
@@ -3102,13 +3323,17 @@ static int parityAuditTestsQ5(const WorldData& data) {
             GossipOptionDef bye = opt(2, 1, "Farewell", -1); bye.boxMoney = 5000;
             GossipOptionDef taxi = opt(3, 4, "Fly me", -1);
             GossipOptionDef qgate = opt(4, 2, "", -1);
+            GossipOptionDef armorer = opt(5, 15, "Repair my armor", -1);
+            GossipOptionDef petUnlearn = opt(6, 17, "Unlearn pet skills", -1);
+            GossipOptionDef noFlag = opt(7, 1, "No flag chat", -1); noFlag.npcFlag = 0;
+            GossipOptionDef trainOpt = opt(8, 5, "Wrong class training", -1);
             ConditionDef never; never.type = 8; never.v[0] = 990001;   // QUESTREWARDED a quest that does not exist
             md.conditions[990002] = never;
             qgate.condition = 990002;
             const auto savedOpts = md.gossipOptions.count(menu) ? md.gossipOptions[menu] : std::vector<GossipOptionDef>();
             const auto savedRows = md.gossipMenus.count(menu) ? md.gossipMenus[menu] : std::vector<GossipMenuRow>();
             const uint32_t savedMenuOf = md.gossipMenuOf.count(entry) ? md.gossipMenuOf[entry] : 0;
-            md.gossipOptions[menu] = {stay, bye, taxi, qgate};
+            md.gossipOptions[menu] = {stay, bye, taxi, qgate, armorer, petUnlearn, noFlag, trainOpt};
             // text rows: unconditional first in the list, then two conditional - highest condition id wins.
             // condition 990003 is always true (patch), 990004 also true with the higher id
             ConditionDef always; always.type = 24; always.v[0] = 10; always.v[1] = 0;
@@ -3156,6 +3381,17 @@ static int parityAuditTestsQ5(const WorldData& data) {
             }
             CHECK(hasTaxi, "a taxi option in a DB menu survives (combo NPC keeps its flight service)");
             CHECK(hasVendor && hasBanker, "flag services the menu lacks are appended (vendor %d banker %d)", (int)hasVendor, (int)hasBanker);
+            bool hasArmorer = false, hasPetUnlearn = false, hasNoFlag = false, hasTrain = false;
+            for (const std::string& t : last.opts) {
+                hasArmorer = hasArmorer || t == "Repair my armor";
+                hasPetUnlearn = hasPetUnlearn || t == "Unlearn pet skills";
+                hasNoFlag = hasNoFlag || t == "No flag chat";
+                hasTrain = hasTrain || t.find("training") != std::string::npos || t == "Train me.";
+            }
+            CHECK(!hasArmorer, "the armorer option is never prepared");
+            CHECK(!hasPetUnlearn, "pet-unlearn hides without a hunter pet trainer and a pet with skills");
+            CHECK(!hasNoFlag, "a 0-flag gossip option never shows");
+            CHECK(!hasTrain, "a wrong-class trainer offers no training option (IsTrainerOf)");
             CHECK(last.quests == 0, "a failed questgiver-option condition suppresses the quest entries (%u)", last.quests);
             // stay option: no close packet, menu still selectable
             const int closes0 = closes;
@@ -3166,6 +3402,12 @@ static int parityAuditTestsQ5(const WorldData& data) {
             select(1);
             CHECK(closes == closes0 + 1, "actionMenu -1 closes the gossip");
             CHECK(p->money == money0, "box money is not charged (%u)", p->money);
+            md.trainers[entry].cls = 1;   // a warrior trainer now: the option appears
+            hello();
+            bool hasTrain2 = false;
+            for (const std::string& t : last.opts) hasTrain2 = hasTrain2 || t == "Wrong class training";
+            CHECK(hasTrain2, "an own-class trainer offers its training option");
+            if (hadTrainer) md.trainers[entry] = savedTrainer; else md.trainers.erase(entry);
             // conditions: has-pet, reaction, local time, instance data off a scripted map
             ConditionDef cd;
             cd.type = 40; md.conditions[990010] = cd;
@@ -3179,7 +3421,148 @@ static int parityAuditTestsQ5(const WorldData& data) {
             CHECK(!w.conditionMet(990012, p, npc), "LOCAL_TIME an impossible window does not");
             cd.type = 34; cd.v[0] = 0; cd.v[1] = 0; cd.v[2] = 0; md.conditions[990013] = cd;
             CHECK(!w.conditionMet(990013, p, npc), "INSTANCE_DATA does not fail open off a scripted map");
-            for (uint32_t id : {990002u, 990003u, 990004u, 990010u, 990011u, 990012u, 990013u}) md.conditions.erase(id);
+            // Q6 second pass conditions: explored, PvP rank, GO spawned/loot/fit, has-flag,
+            // creature group, nearby-player hostile/friendly, combat by threat, mana percent, is-player owned
+            uint32_t areaId = 0, exploreBit = 0;
+            for (const auto& kv : data.areas)
+                if (kv.second.exploreBit > 0 && kv.second.exploreBit < 64 * 32) { areaId = kv.first; exploreBit = kv.second.exploreBit; break; }
+            if (!areaId) {   // the host pack carries no area rows: inject one (converted data has them)
+                areaId = 990001; exploreBit = 123;
+                WorldData::AreaInfo ai; ai.exploreBit = (uint16_t)exploreBit;
+                md.areas[areaId] = ai;
+            }
+            CHECK(areaId != 0, "an area with an explore bit (%u)", areaId);
+            if (areaId) {
+                auto& explored = w.playerProfileMutable().explored;
+                const uint32_t savedWord = explored[exploreBit / 32];
+                cd = ConditionDef(); cd.type = 59; cd.v[0] = (int32_t)areaId; md.conditions[990020] = cd;
+                explored[exploreBit / 32] &= ~(1u << (exploreBit % 32));
+                CHECK(!w.conditionMet(990020, p, npc), "AREA_EXPLORED false before exploring it");
+                explored[exploreBit / 32] |= (1u << (exploreBit % 32));
+                CHECK(w.conditionMet(990020, p, npc), "AREA_EXPLORED true once its bit is set");
+                explored[exploreBit / 32] = savedWord;
+                cd.v[0] = 990002; md.conditions[990020] = cd;
+                CHECK(!w.conditionMet(990020, p, npc), "AREA_EXPLORED an unknown area does not fail open");
+                if (areaId == 990001) md.areas.erase(areaId);
+            }
+            cd = ConditionDef(); cd.type = 51; cd.v[0] = 1; cd.v[1] = 1; md.conditions[990021] = cd;
+            CHECK(!w.conditionMet(990021, p, npc), "PVP_RANK at least 1 is false with no honor ranks offline");
+            cd.v[0] = 0; cd.v[1] = 0; md.conditions[990021] = cd;
+            CHECK(w.conditionMet(990021, p, npc), "PVP_RANK exactly 0 holds");
+            Entity* go = nullptr;
+            for (int i = 0; i < kMaxGameObjects && !go; ++i) {
+                Entity* e = w.gameObjectAt(i);
+                if (e && e->goSpawn >= 0 && (size_t)e->goSpawn < data.goSpawnGuid.size() &&
+                    data.goSpawnGuid[(size_t)e->goSpawn]) go = e;
+            }
+            CHECK(go != nullptr, "a spawned gameobject with a database guid");
+            if (go) {
+                const uint8_t savedLoot = go->goLootState;
+                const bool savedHidden = go->hidden;
+                go->hidden = false;
+                cd = ConditionDef(); cd.type = 48; md.conditions[990022] = cd;
+                CHECK(w.conditionMet(990022, go, npc), "OBJECT_IS_SPAWNED for a spawned object");
+                go->hidden = true;
+                CHECK(!w.conditionMet(990022, go, npc), "OBJECT_IS_SPAWNED false while it is gone/hidden");
+                go->hidden = savedHidden;
+                cd = ConditionDef(); cd.type = 49; cd.v[0] = 1; md.conditions[990023] = cd;
+                go->goLootState = 0;
+                CHECK(w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE ready is vMaNGOS 1");
+                cd.v[0] = 2; md.conditions[990023] = cd;
+                CHECK(!w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE ready is not activated");
+                go->goLootState = 1;
+                CHECK(w.conditionMet(990023, go, npc), "OBJECT_LOOT_STATE activated is vMaNGOS 2");
+                go->goLootState = savedLoot;
+                cd = ConditionDef(); cd.type = 50;
+                cd.v[0] = (int32_t)data.goSpawnGuid[(size_t)go->goSpawn]; cd.v[1] = 990003;   // always-true patch condition
+                md.conditions[990024] = cd;
+                CHECK(w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION finds the object by database guid");
+                cd.v[1] = 990002; md.conditions[990024] = cd;   // never-true
+                CHECK(!w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION carries the sub-condition's answer");
+                cd.v[0] = 990001; cd.v[1] = 990003; md.conditions[990024] = cd;
+                CHECK(!w.conditionMet(990024, p, npc), "OBJECT_FIT_CONDITION an absent guid does not fail open");
+            }
+            cd = ConditionDef(); cd.type = 31; cd.v[0] = 147; cd.v[1] = 0x1; md.conditions[990025] = cd;
+            CHECK(w.conditionMet(990025, p, npc), "HAS_FLAG UNIT_NPC_FLAGS gossip bit");
+            cd.v[1] = 0x8000; md.conditions[990025] = cd;
+            CHECK(!w.conditionMet(990025, p, npc), "HAS_FLAG a bit the NPC does not carry");
+            cd.v[0] = 999; cd.v[1] = 0x1; md.conditions[990025] = cd;
+            CHECK(!w.conditionMet(990025, p, npc), "HAS_FLAG an unmapped field does not fail open");
+            // nearby player: value1 is hostile/friendly to the target, not alive/dead
+            cd = ConditionDef(); cd.type = 56; cd.v[0] = 2; cd.v[1] = 30; md.conditions[990026] = cd;
+            npc->faction = p->faction;
+            CHECK(w.conditionMet(990026, npc, npc), "NEARBY_PLAYER friendly for a same-faction NPC");
+            cd.v[0] = 1; md.conditions[990026] = cd;
+            CHECK(!w.conditionMet(990026, npc, npc), "NEARBY_PLAYER hostile is false for a same-faction NPC");
+            {   // a faction the pack itself calls hostile to the player's
+                uint32_t hostileFaction = 0;
+                const uint32_t savedFlags0 = npc->npcFlags;
+                const uint32_t savedUnitFlags = npc->unitFlags;
+                npc->npcFlags = 0;   // (a gossip/quest NPC is never hostile in this subset)
+                npc->unitFlags = 0;  // (nor an immune-to-player vendor)
+                for (const HostilePair& hp : data.hostility) {
+                    const uint32_t a = hp.a & ~WorldData::kNeutralFlag;
+                    if (hp.a & WorldData::kNeutralFlag) continue;
+                    const uint32_t cand = hp.b == p->faction ? a : a == p->faction ? hp.b : 0;
+                    if (!cand || cand == p->faction) continue;
+                    npc->faction = cand;   // (a reputation faction can override the pair: keep looking)
+                    if (w.hostileTowards(*npc, *p)) { hostileFaction = cand; break; }
+                }
+                npc->faction = p->faction;
+                npc->npcFlags = savedFlags0;
+                npc->unitFlags = savedUnitFlags;
+                CHECK(hostileFaction != 0, "a faction hostile to the player's (%u vs %u)", hostileFaction, p->faction);
+                if (hostileFaction) {
+                    npc->faction = hostileFaction;
+                    npc->npcFlags = 0;
+                    npc->unitFlags = 0;
+                    CHECK(w.conditionMet(990026, npc, npc), "NEARBY_PLAYER hostile for a hostile-faction NPC");
+                    cd.v[0] = 2; md.conditions[990026] = cd;
+                    CHECK(!w.conditionMet(990026, npc, npc), "NEARBY_PLAYER friendly is false for a hostile-faction NPC");
+                    npc->faction = p->faction;
+                    npc->npcFlags = savedFlags0;
+                    npc->unitFlags = savedUnitFlags;
+                }
+            }
+            // mana percent is mana only; is-player value1 counts player-owned; combat is the threat list
+            const uint8_t savedPowerType = p->powerType;
+            p->power = (int32_t)p->maxPower;
+            cd = ConditionDef(); cd.type = 42; cd.v[0] = 50; cd.v[1] = 1; md.conditions[990027] = cd;
+            p->powerType = 1;   // rage
+            CHECK(!w.conditionMet(990027, p, npc), "MANA_PERCENT a full rage bar is 0 %% mana");
+            p->powerType = 0;
+            CHECK(w.conditionMet(990027, p, npc), "MANA_PERCENT a full mana bar is at least 50 %%");
+            p->powerType = savedPowerType;
+            Entity* mob = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            CHECK(mob != nullptr, "a mob for is-player/combat/group conditions");
+            if (mob) {
+                mob->petOwner = p->guid;
+                cd = ConditionDef(); cd.type = 28; cd.v[0] = 0; md.conditions[990028] = cd;
+                CHECK(!w.conditionMet(990028, mob, npc), "IS_PLAYER player-only excludes a pet");
+                cd.v[0] = 1; md.conditions[990028] = cd;
+                CHECK(w.conditionMet(990028, mob, npc), "IS_PLAYER player-owned counts with value1");
+                mob->petOwner = 0;
+                mob->victim = mob->target = 0;
+                w.addThreatForTest(*mob, npc->guid, 10);
+                cd = ConditionDef(); cd.type = 43; md.conditions[990029] = cd;
+                CHECK(w.conditionMet(990029, npc, mob),
+                      "IS_IN_COMBAT by threat list alone, no swing target");
+                // creature group: script-joined member, leader alive then dead
+                w.joinCreatureGroup(*mob, *npc, 2.0f, 0.0f, 1);
+                cd = ConditionDef(); cd.type = 57; md.conditions[990030] = cd;
+                CHECK(w.conditionMet(990030, p, mob), "CREATURE_GROUP_MEMBER for a joined member");
+                cd.v[0] = 990001; md.conditions[990030] = cd;
+                CHECK(!w.conditionMet(990030, p, mob), "CREATURE_GROUP_MEMBER a named database leader does not match a script group");
+                cd = ConditionDef(); cd.type = 58; md.conditions[990031] = cd;
+                CHECK(!w.conditionMet(990031, p, mob), "CREATURE_GROUP_DEAD false while the leader lives");
+                npc->hp = 0; npc->dead = true;
+                CHECK(w.conditionMet(990031, p, mob), "CREATURE_GROUP_DEAD true once the rest of the group is dead");
+                cd = ConditionDef(); cd.type = 58; md.conditions[990031] = cd;
+                CHECK(w.conditionMet(990031, p, p), "CREATURE_GROUP_DEAD true with no group at all");
+            }
+            for (uint32_t id : {990002u, 990003u, 990004u, 990010u, 990011u, 990012u, 990013u, 990020u, 990021u,
+                                990022u, 990023u, 990024u, 990025u, 990026u, 990027u, 990028u, 990029u, 990030u, 990031u})
+                md.conditions.erase(id);
             md.gossipOptions[menu] = savedOpts; md.gossipMenus[menu] = savedRows;
             if (savedMenuOf) md.gossipMenuOf[entry] = savedMenuOf; else md.gossipMenuOf.erase(entry);
         }
@@ -3283,6 +3666,83 @@ static int parityAuditTestsQ5(const WorldData& data) {
             dieAndRelease();
             CHECK(!p->dead && p->hp == (int32_t)p->maxHp, "release aboard a ship: alive at full health (hp %d/%u dead %d)",
                   p->hp, p->maxHp, (int)p->dead);
+        }
+        {   // T2 second pass: route inventory validation - a gapped, duplicated or non-finite
+            // node list sails no ship, while nodes() stays permissive for taxi flights; the stop
+            // action flag is a bit, not the whole value
+            TransportTable tt;
+            std::string tr;
+            auto node = [&](uint32_t path, int idx, const char* x, uint32_t flags, uint32_t delay) {
+                char l[160];
+                snprintf(l, sizeof l, "T\t%u\t%d\t0\t%s\t0.0\t0.0\t%u\t%u\n", path, idx, x, flags, delay);
+                tr += l;
+            };
+            const char* xs[6] = {"0.0", "60.0", "120.0", "180.0", "240.0", "300.0"};
+            for (int i = 0; i < 6; ++i) if (i != 2) node(990001, i, xs[i], 0, 0);          // index gap
+            for (int i = 0; i < 6; ++i) node(990002, i == 2 ? 1 : i, xs[i], 0, 0);       // duplicate index
+            for (int i = 0; i < 6; ++i) node(990003, i, i == 2 ? "nan" : xs[i], 0, 0);   // non-finite
+            for (int i = 0; i < 6; ++i) node(990004, i, xs[i], i == 2 ? 6 : 0, i == 2 ? 8 : 0);   // stop bit + other bit
+            for (int i = 0; i < 6; ++i) node(990005, i, xs[i], i == 2 ? 4 : 0, i == 2 ? 8 : 0);   // other bit only
+            tt.parse(tr);
+            CHECK(tt.path(990001, 10, 1) == nullptr && tt.nodes(990001), "a gapped route builds no ship path, nodes still readable");
+            CHECK(tt.path(990002, 10, 1) == nullptr, "a duplicated node index builds no ship path");
+            CHECK(tt.path(990003, 10, 1) == nullptr, "a non-finite node coordinate builds no ship path");
+            const TransportPath* withStop = tt.path(990004, 10, 1);
+            const TransportPath* noStop = tt.path(990005, 10, 1);
+            CHECK(withStop && noStop && withStop->period() > noStop->period() + 4000,
+                  "the stop flag is a bit: flags 6 waits at the stop, flags 4 does not (%u vs %u ms)",
+                  withStop ? withStop->period() : 0, noStop ? noStop->period() : 0);
+        }
+        {   // T2 second pass: companions and the pet are ship passengers, and between movement
+            // heartbeats the server position follows the ship's pose plus the deck offset
+            removeSave("/tmp/w3d_offline_spells/audit_boat2.w3d");
+            AUDIT_HARNESS(h2);   // party on: a companion to carry
+            CharCreateInfo ci2; ci2.name = "Sailortwo"; ci2.race = 1; ci2.cls = 1;
+            if (!h2.start(data, "/tmp/w3d_offline_spells/audit_boat2.w3d", err, -1, &ci2)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w2 = h2.session.world(); Entity* p2 = w2.player();
+            h2.session.shipEpochOverride = 1;
+            h2.run(800);
+            const uint64_t sguid2 = h2.session.shipGuid(0);
+            Entity* bot = w2.bot(0);
+            uint32_t beast = 0;
+            for (uint32_t e : {565u, 681u, 822u, 831u, 1108u, 1190u, 1554u})
+                if (data.creature(e) && data.extraOf(e) && data.extraOf(e)->family) { beast = e; break; }
+            Entity* pet = beast ? w2.summonFor(*p2, beast, 1, 0, -1, h2.now) : nullptr;
+            CHECK(sguid2 && bot && pet, "ship, companion and pet for the passenger test (%llx %p %p)",
+                  (unsigned long long)sguid2, (void*)bot, (void*)pet);
+            if (sguid2 && bot && pet) {
+                bot->victim = 0; bot->tacticalMode = 0; bot->pausedUntilMs = 0;
+                w2.setPosition(*bot, p2->x + 500, p2->y, p2->z, 0);   // left at the dock
+                w2.setPosition(*pet, p2->x + 600, p2->y, p2->z, 0);
+                auto move2 = [&](bool aboard) {
+                    MovementInfo m; m.time = h2.now;
+                    m.x = p2->x; m.y = p2->y; m.z = p2->z;
+                    if (aboard) { m.flags = MoveFlag::OnTransport; m.transportGuid = sguid2; m.tx = 1; m.ty = 0; m.tz = 2; m.to = 0; }
+                    Writer wm; writeMovementInfo(wm, m);
+                    h2.session.onClientPacket(MoveOp::Heartbeat, wm.b, h2.now);
+                    h2.run(100);
+                };
+                move2(true);
+                CHECK(bot->tramRide == sguid2 && std::hypot(bot->x - p2->x, bot->y - p2->y) < 10.0f,
+                      "a follow companion left at the dock is carried aboard (ride %llx, %.1f yd away)",
+                      (unsigned long long)bot->tramRide, std::hypot(bot->x - p2->x, bot->y - p2->y));
+                CHECK(pet->tramRide == sguid2 && std::hypot(pet->x - p2->x, pet->y - p2->y) < 10.0f,
+                      "the pet is a ship passenger too (ride %llx, %.1f yd away)",
+                      (unsigned long long)pet->tramRide, std::hypot(pet->x - p2->x, pet->y - p2->y));
+                const float px = p2->x, py = p2->y;
+                h2.run(3000);   // no movement packets: the sim must sail with the ship anyway
+                TransportPose pose;
+                const bool havePose = h2.session.shipPose(0, h2.now, &pose);
+                CHECK(havePose && std::hypot(p2->x - pose.x, p2->y - pose.y) < 5.0f,
+                      "server position derived from pose + deck offset between heartbeats (%.1f yd from the ship, moved %.1f)",
+                      havePose ? std::hypot(p2->x - pose.x, p2->y - pose.y) : -1.0f, std::hypot(p2->x - px, p2->y - py));
+                CHECK(bot->tramRide == sguid2 && std::hypot(bot->x - p2->x, bot->y - p2->y) < 10.0f &&
+                      pet->tramRide == sguid2 && std::hypot(pet->x - p2->x, pet->y - p2->y) < 10.0f,
+                      "companion and pet sail with the derived position (%.1f / %.1f yd away)",
+                      std::hypot(bot->x - p2->x, bot->y - p2->y), std::hypot(pet->x - p2->x, pet->y - p2->y));
+                move2(false);
+                CHECK(!bot->tramRide && !pet->tramRide, "companion and pet detach on disembarking");
+            }
         }
         md.transports = savedTransports;
     }

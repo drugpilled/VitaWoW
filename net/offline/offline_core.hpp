@@ -1155,7 +1155,8 @@ struct SimEvent {
 
 // ---------------------------------------------------------------- character profile (persisted)
 // batch C: an item's enchantments (ITEM_FIELD_ENCHANTMENT: the permanent one, the temporary one - its time and charges)
-struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; uint16_t crafted = 0; };   // durLost: WoWVita durability; flags: batch C (kBagUnlocked); crafted: see craftedOf
+struct BagItem { uint32_t entry = 0; uint16_t count = 1; uint8_t slot = 0; uint16_t durLost = 0; uint8_t flags = 0; ItemEnchants ench; uint16_t crafted = 0;
+    int16_t spellCharges = INT16_MIN; };   // I5: on-use charges left (INT16_MIN = untouched, the template's full count)   // durLost: WoWVita durability; flags: batch C (kBagUnlocked); crafted: see craftedOf
 // docs/AUCTION_HOUSE_DESIGN.md section 5: how many units of a stack the player made with a profession (save version 37).
 // Read it through craftedOf: a stack that lost units lost its ordinary ones first, so crafted is capped by the count.
 inline uint16_t craftedOf(const BagItem& b) { return b.crafted < b.count ? b.crafted : b.count; }
@@ -1198,6 +1199,7 @@ struct CharacterProfile {
     std::array<uint16_t, 19> equipCount{{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1}};
     std::array<uint16_t, 19> durLost{};     // WoWVita: durability points the worn items have lost (0 = whole)
     std::array<ItemEnchants, 19> equipEnch{};   // batch C: the worn items' enchantments
+    std::array<int16_t, 19> equipCharges{{INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN,INT16_MIN}};   // I5: worn on-use charges left
     uint32_t equipmentLockMask = 0;             // locked slots are never changed by companion auto-gear
     // Companion equipment overhaul (save 29)
     bool autoGear = true;                       // this companion equips the upgrades it is given or finds by itself
@@ -2185,6 +2187,10 @@ public:
     uint32_t questXpBase(const QuestDef& q) const;
     uint32_t countPlayerItem(uint32_t entry, bool withBank = false) const;   // (vMaNGOS HasItemCount(.., inBankAlso))
     uint32_t roomFor(uint32_t entry) const;   // batch K
+    // I6: would these grants all fit after those removals? (quest rewards: CanStoreItems; simulated, bags restored)
+    bool canStoreAfter(const std::vector<std::pair<uint32_t, uint32_t>>& removes,
+                       const std::vector<std::pair<uint32_t, uint32_t>>& adds);
+    bool quietItemGrants_ = false;   // simulation: no ItemGained events
     bool lootFull_ = false;                    // batch K: the last takeLoot found the bags full
     bool questRefreshSuppress_ = false;        // parity audit Q2: turn-in removes req items without un-completing mid-reward
     bool removePlayerItems(uint32_t entry, uint32_t count);
@@ -2419,6 +2425,9 @@ public:
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)
     std::string itemUseRequirement(uint32_t entry) const;
     uint8_t useItem(int index, uint64_t target, uint32_t nowMs, const float* dest = nullptr, int wornSlot = -1);   // wornSlot: a worn item (trinkets); dest: a ground target (quest items)
+    int32_t itemTemplateCharges(uint32_t entry) const;   // I5: the on-use spell's charges (signed: negative = expendable)
+    int32_t itemChargesLeft(uint32_t entry, int16_t stored) const;   // charges left on one item (0 = none / not a charged item)
+    void spendItemCharge(int at, uint32_t entry);   // one charge off the bag item at 'at' (100+slot: worn); expendables go at 0
     // a click on our bobber: 0 not hooked yet, 1 the fish escaped, 2 caught (the bobber's loot is rolled), 3 not ours
     uint8_t useBobber(Entity& bobber, uint32_t nowMs);
     uint64_t bobber() const { return bobber_; }
@@ -2523,6 +2532,7 @@ public:
     void setVirtualItem(Entity& e, int slot, uint32_t item);  // Creature::SetVirtualItem (0: none)
     void sendVirtualItems(Entity& e);
     uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)
+    int itemChargeAt_ = -2;        // I5: where that item sits (-1: none pending, 0.. bag index, 100+slot worn)
     // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
     // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and

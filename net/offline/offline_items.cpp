@@ -49,11 +49,14 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
             if (!sp.spell || sp.trigger != 2) continue;
             const SpellInfo* si = data_->spellInfo(sp.spell);
             if (!si) continue;
-            // GetPPMProcChance (weapon speed x PPM / 600) when the item has a rate, else the spell's own chance
-            const float chance = x && x->ppm[k] > 0 ? speedMs * x->ppm[k] / 600.0f : (float)(si->procChance ? si->procChance : 0);
+            // GetPPMProcChance (weapon speed x PPM / 600) when the item has a rate, else the spell's own chance;
+            // a chance over 100 is the PPM sentinel with no rate exported: vMaNGOS falls back to 1 PPM
+            // (CastItemCombatSpell), it does not mean "every hit" (205 pack procs carried 101 with no rate)
+            const float chance = x && x->ppm[k] > 0 ? speedMs * x->ppm[k] / 600.0f
+                               : si->procChance > 100 ? speedMs / 600.0f : (float)si->procChance;
             if (chance <= 0 || (float)rng_.below(1000000) / 10000.0f >= chance) continue;
             ++procDepth_;
-            castSpell(a, sp.spell, victim.guid, nullptr, nowMs, true, entry);
+            castSpell(a, sp.spell, spellIsPositive(*si) ? a.guid : victim.guid, nullptr, nowMs, true, entry);
             --procDepth_;
             if (!victim.alive() || !a.alive()) return;
         }
@@ -83,13 +86,15 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
                                : d->amount[k] ? (float)d->amount[k] : speedMs / 600.0f;
             if ((float)rng_.below(1000000) / 10000.0f >= applySpellMod(a, *si, 18, chance)) continue;   // SPELLMOD_CHANCE_OF_SUCCESS (Improved Poisons)
             ++procDepth_;
-            castSpell(a, d->spell[k], victim.guid, nullptr, nowMs, true, mh->entry);
+            // CastItemCombatSpell: a positive proc spell is cast on the wielder, not the victim
+            castSpell(a, d->spell[k], spellIsPositive(*si) ? a.guid : victim.guid, nullptr, nowMs, true, mh->entry);
             --procDepth_;
             if (slot == 1 && en.charges) {   // a poison's charges (the temporary slot)
                 if (--en.charges == 0) {
                     en.temp = 0; en.tempMs = 0;
+                    recalcStats(a); applyPassives(a);   // (ApplyEnchantment(false): its stats go with it)
                     if (a.self) emit(SimEvent::Message, a.guid, 0, 115, 0, 0, 0xEA);
-                }
+                } else if (a.self) emit(SimEvent::Message, a.guid, 0, 115, 0, 0, 0xEA);   // (the charge count shown is current)
             }
             if (!victim.alive() || !a.alive()) return;
         }
@@ -133,6 +138,7 @@ void World::tickEnchants(uint32_t nowMs) {
     CharacterProfile& p = profiles_[0];
     for (int s = 0; s < 19; ++s) run(p.equipEnch[(size_t)s], true);
     for (int i = 0; i < p.bagCount; ++i) run(p.bag[i].ench, false);
+    for (int i = 0; i < p.bankCount; ++i) run(p.bank[(size_t)i].ench, false);   // (banked items stay in the duration list)
     if (worn) { recalcStats(*player_); applyPassives(*player_); }
     if (any) emit(SimEvent::Message, player_->guid, 0, 0, 0, 0, 0xEA);
     for (Entity* b : bots_) {   // (batch D: the companions' poisons and imbues)
@@ -224,11 +230,10 @@ uint8_t World::checkItemTargetCast(const SpellInfo& s, int index) {
         if (s.effect[k] == 53 || s.effect[k] == 54) {   // ENCHANT_ITEM / _TEMPORARY: the item class the spell names
             const ItemTemplate* it = data_->item(itemTargetEntry(index));
             if (!it) return 10;
-            if (s.equippedItemClass >= 0) {
-                if ((int32_t)it->cls != s.equippedItemClass) return 25;   // EQUIPPED_ITEM_CLASS
-                if (s.equippedItemSubClassMask && !(s.equippedItemSubClassMask & (1u << it->subclass))) return 25;
-                if (s.equippedItemInvTypeMask && !(s.equippedItemInvTypeMask & (1u << it->inventoryType))) return 25;
-            }
+            if ((s.attributes & 0x200u) && index != 115) return 26;   // HELD_ITEM_ONLY: the main hand only
+            if (s.equippedItemClass >= 0 && (int32_t)it->cls != s.equippedItemClass) return 25;   // EQUIPPED_ITEM_CLASS
+            if (s.equippedItemClass >= 0 && s.equippedItemSubClassMask && !(s.equippedItemSubClassMask & (1u << it->subclass))) return 25;
+            if (s.equippedItemInvTypeMask && it->inventoryType < 32 && !(s.equippedItemInvTypeMask & (1u << it->inventoryType))) return 25;
         }
         if (s.effect[k] == 99) {   // DISENCHANT
             if (index < 0 || index >= p.bagCount) return 14;   // CANT_BE_DISENCHANTED

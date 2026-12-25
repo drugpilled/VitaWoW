@@ -366,7 +366,8 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     // used to duplicate it)
     const uint32_t srcNeed = q->srcItem ? (q->srcCount ? q->srcCount : 1) : 0;
     const uint32_t srcHeld = q->srcItem ? countPlayerItem(q->srcItem, true) + (countQuestItem(q->srcItem) - countPlayerItem(q->srcItem)) : 0;
-    if (srcNeed > srcHeld && roomFor(q->srcItem) < srcNeed - srcHeld) { if (reason) *reason = 4; return false; }
+    // I6: CanStoreNewItem simulation for the missing copies - stack room and bag family count, not raw slots
+    if (srcNeed > srcHeld && !canStoreAfter({}, {{q->srcItem, srcNeed - srcHeld}})) { if (reason) *reason = 4; return false; }
     if (failedSlot >= 0) questLog_[(size_t)failedSlot] = QuestLogEntry{id};
     else { QuestLogEntry e; e.id = id; questLog_.push_back(e); }
     // parity audit Q4: AddQuest destroys the quest-starting item unless it is also a required or
@@ -467,23 +468,27 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     refreshQuestItems();
     if (!questLog_[at].complete) return 20;
     if (q->money < 0 && player_->money < (uint32_t)(-q->money)) return 22;
-    // room for the rewards (what the required items free counts too)
-    uint32_t want = 0;
-    for (int k = 0; k < 4; ++k) want += q->rewItem[(size_t)k] ? 1u : 0u;
+    // room for the rewards (RewardQuest pre-checks CanStoreNewItem for each): simulate the whole
+    // exchange - required/source items out, rewards in, stacking and bag families honoured - so a
+    // reward that only fits a herb bag, or needs two slots, refuses the turn-in instead of vanishing,
+    // and one that merges into an existing stack is not refused for want of a free slot
     bool anyChoice = false;
     for (int k = 0; k < 6; ++k) anyChoice = anyChoice || q->choiceItem[(size_t)k];
-    if (anyChoice) {
-        if (choice >= 6 || !q->choiceItem[choice]) {
-            choice = 0;
-            while (choice < 6 && !q->choiceItem[choice]) ++choice;
-        }
-        want += 1;
+    if (anyChoice && (choice >= 6 || !q->choiceItem[choice])) {
+        choice = 0;
+        while (choice < 6 && !q->choiceItem[choice]) ++choice;
     }
-    uint32_t freed = 0;
-    for (int k = 0; k < 4; ++k)
-        if (q->reqItem[(size_t)k] && countPlayerItem(q->reqItem[(size_t)k]) <= q->reqItemCount[(size_t)k]) ++freed;
-    if (want > freeBagSlots() + freed) return 4;
-    questRefreshSuppress_ = true;   // removing the required items must not un-complete the quest being rewarded
+    {
+        std::vector<std::pair<uint32_t, uint32_t>> removes, adds;
+        for (int k = 0; k < 4; ++k)
+            if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) removes.push_back({q->reqItem[(size_t)k], q->reqItemCount[(size_t)k]});
+        if (q->srcItem) removes.push_back({q->srcItem, q->srcCount ? q->srcCount : 1});
+        for (int k = 0; k < 4; ++k)
+            if (q->rewItem[(size_t)k]) adds.push_back({q->rewItem[(size_t)k], q->rewCount[(size_t)k] ? q->rewCount[(size_t)k] : 1});
+        if (anyChoice && choice < 6) adds.push_back({q->choiceItem[choice], q->choiceCount[choice] ? q->choiceCount[choice] : 1});
+        if (!canStoreAfter(removes, adds)) return 4;
+    }
+    questRefreshSuppress_ = true;   // parity audit Q2: removing the required items must not un-complete the quest being rewarded
     for (int k = 0; k < 4; ++k)
         if (q->reqItem[(size_t)k] && q->reqItemCount[(size_t)k]) {
             // parity audit Q2: the worn copy counted toward the objective, so it is taken too (the bank's is not)

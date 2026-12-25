@@ -126,12 +126,54 @@ int World::splitAny(bool fromBank, int fv, bool toBank, int tv, int count) {
     const uint32_t holder = toBank ? (tv < kBankMain ? 0u : p.bankBag[(tv - kBankMain) / kBagStride]) : 0u;
     if (toBank ? !bankBagTakes(data_, holder, A.entry) : !fitsVSlot(tv, A.entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
     const int ti = toBank ? indexAtBankVSlot(tv) : indexAtVSlot(tv);
-    if (ti >= 0) {   // onto a stack of the same item with room for all of it (_CanStoreItem_InSpecificSlot)
+    if (ti >= 0) {   // onto a stack of the same item (_CanStoreItem_InSpecificSlot, then autostore the rest)
         BagItem& B = toBank ? p.bank[(size_t)ti] : p.bag[ti];
         const ItemTemplate* t = data_ ? data_->item(A.entry) : nullptr;
         const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
         if (&A == &B) return 27;
-        if (B.entry != A.entry || B.count + (uint32_t)count > maxStack) return 19;   // ITEM_CANT_STACK
+        if (B.entry != A.entry || B.count >= maxStack) return 19;   // ITEM_CANT_STACK
+        const uint32_t fill = std::min<uint32_t>(maxStack - B.count, (uint32_t)count);
+        uint32_t rest = (uint32_t)count - fill;
+        // the remainder joins other stacks with room or a free slot on that side; all-or-nothing
+        std::vector<int> others;
+        uint32_t room = 0;
+        if (rest) {
+            const int n = toBank ? p.bankCount : p.bagCount;
+            for (int i = 0; i < n; ++i) {
+                const BagItem& o = toBank ? p.bank[(size_t)i] : p.bag[i];
+                if (i == ti || o.entry != A.entry || o.count >= maxStack) continue;
+                if (toBank ? !bankBagTakes(data_, o.slot < kBankMain ? 0u : p.bankBag[(o.slot - kBankMain) / kBagStride], A.entry)
+                           : !fitsVSlot(o.slot, A.entry)) continue;
+                others.push_back(i);
+                room += maxStack - o.count;
+            }
+            const int fs = rest > room ? (toBank ? freeBankVSlot(A.entry) : freeVSlotFor(A.entry)) : -1;
+            if (rest > room && (fs < 0 || (toBank ? p.bankCount >= kMaxBank : p.bagCount >= kMaxBag))) return 19;
+            // apply: fill the target, then the others, then a new stack in the free slot
+            B.crafted = (uint16_t)(craftedOf(B) + takeCrafted(A, (uint16_t)fill));
+            B.count = (uint16_t)(B.count + fill);
+            A.count = (uint16_t)(A.count - fill);
+            for (int i : others) {
+                if (!rest) break;
+                BagItem& o = toBank ? p.bank[(size_t)i] : p.bag[i];
+                const uint32_t mv = std::min<uint32_t>(maxStack - o.count, rest);
+                o.crafted = (uint16_t)(craftedOf(o) + takeCrafted(A, (uint16_t)mv));
+                o.count = (uint16_t)(o.count + mv);
+                A.count = (uint16_t)(A.count - mv);
+                rest -= mv;
+            }
+            if (rest) {
+                BagItem nb = A;
+                nb.count = (uint16_t)rest;
+                nb.crafted = takeCrafted(A, (uint16_t)rest);
+                nb.slot = (uint8_t)fs;
+                A.count = (uint16_t)(A.count - rest);
+                if (toBank) p.bank[(size_t)p.bankCount++] = nb;
+                else p.bag[p.bagCount++] = nb;
+            }
+            refreshQuestItems();
+            return 0;
+        }
         B.crafted = (uint16_t)(craftedOf(B) + takeCrafted(A, (uint16_t)count));
         B.count = (uint16_t)(B.count + count);
         A.count = (uint16_t)(A.count - count);
@@ -219,9 +261,9 @@ int World::moveAny(bool fromBank, int fv, bool toBank, int tv) {
     const int ti = toBank ? indexAtBankVSlot(tv) : indexAtVSlot(tv);
     BagItem* A = fromBank ? &p.bank[(size_t)fi] : &p.bag[fi];
     BagItem* B = ti < 0 ? nullptr : (toBank ? &p.bank[(size_t)ti] : &p.bag[ti]);
-    auto holderOf = [&](bool bank, int v) -> uint32_t {   // the bag a slot is inside (0: the main slots)
+    auto holderOf = [&](bool bank, int v) -> uint32_t {   // the bag a slot is inside (0: the main slots / keyring)
         if (bank) return v < kBankMain ? 0u : p.bankBag[(v - kBankMain) / kBagStride];
-        return v < kBackpackSlots ? 0u : p.wornBag[(v - kBackpackSlots) / kBagStride];
+        return v < kBackpackSlots || v >= kKeyringV ? 0u : p.wornBag[(v - kBackpackSlots) / kBagStride];
     };
     if (!bankBagTakes(data_, holderOf(toBank, tv), A->entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
     if (B && !bankBagTakes(data_, holderOf(fromBank, fv), B->entry)) return 7;
@@ -269,13 +311,25 @@ int World::bankBagEquip(int storedIndex, int j) {
     const ItemTemplate* t = data_->item(entry);
     const ItemStats* st = data_->itemStat(entry);
     if (!t || t->inventoryType != 18 || !st || !st->containerSlots) return 3;
+    if (canEquip(entry)) return 3;   // CanBankItem/CanUseItem for the bag itself
     const uint32_t old = p.bankBag[j];
+    std::vector<int> contents;   // swapping with contents, as bagEquip
     if (old) {
         const int lo = kBankMain + j * kBagStride;
-        for (int i = 0; i < p.bankCount; ++i) if (p.bank[(size_t)i].slot >= lo && p.bank[(size_t)i].slot < lo + kBagStride) return 5;
+        for (int i = 0; i < p.bankCount; ++i)
+            if (p.bank[(size_t)i].slot >= lo && p.bank[(size_t)i].slot < lo + kBagStride) contents.push_back(i);
+        std::sort(contents.begin(), contents.end(), [&](int a, int b) { return p.bank[(size_t)a].slot < p.bank[(size_t)b].slot; });
+        if ((int)contents.size() > (int)std::min<uint32_t>(st->containerSlots, (uint32_t)kBagStride)) return 5;
+        for (int i : contents) if (!itemFitsBag(data_, entry, p.bank[(size_t)i].entry)) return 5;
     }
     p.bankBag[j] = entry;
-    if (old) { p.bag[storedIndex].entry = old; p.bag[storedIndex].count = 1; p.bag[storedIndex].durLost = 0; p.bag[storedIndex].flags = slottedBagFlags(old); p.bag[storedIndex].ench = ItemEnchants(); p.bag[storedIndex].crafted = 0; }
+    if (old) {
+        const int lo = kBankMain + j * kBagStride;
+        for (size_t k = 0; k < contents.size(); ++k) p.bank[(size_t)contents[k]].slot = (uint8_t)(lo + (int)k);
+        p.bag[storedIndex].entry = old; p.bag[storedIndex].count = 1; p.bag[storedIndex].durLost = 0;
+        p.bag[storedIndex].flags = slottedBagFlags(old); p.bag[storedIndex].ench = ItemEnchants(); p.bag[storedIndex].crafted = 0;
+        p.bag[storedIndex].spellCharges = INT16_MIN;
+    }
     else { for (int k = storedIndex; k + 1 < p.bagCount; ++k) p.bag[k] = p.bag[k + 1]; p.bag[--p.bagCount] = BagItem(); }
     refreshQuestItems();
     return 0;

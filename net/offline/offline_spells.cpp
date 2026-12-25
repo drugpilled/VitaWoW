@@ -953,6 +953,13 @@ void World::applyPassives(Entity& e) {
     auto addPassive = [&](uint32_t id, uint32_t item) {
         const SpellInfo* s = data_->spellInfo(id);
         if (!s) return;
+        // two items (or an item and a set bonus / enchant) sharing one equip spell each count:
+        // vMaNGOS casts per item and the holders sum; here the duplicate becomes another stack
+        for (int i = 0; i < st.auraCount; ++i)
+            if (st.auras[i].passive && st.auras[i].spell == id && st.auras[i].caster == e.guid) {
+                if (st.auras[i].stacks < 255) ++st.auras[i].stacks;
+                return;
+            }
         for (int k = 0; k < 3; ++k) {
             if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
             const int32_t v = effectValue(e, *s, k, 0);
@@ -1305,7 +1312,17 @@ uint8_t World::castSpell(Entity& caster, uint32_t spellId, uint64_t targetGuid, 
     curItemTargetEntry_ = it >= 0 ? itemTargetEntry(it) : 0;
     if (caster.self) spellItemTarget_ = -1;
     uint8_t r = 0;
-    if (it >= 0 && data_)
+    if (caster.self && data_ && !triggered)
+        if (const SpellInfo* si = data_->spellInfo(spellId)) {
+            bool enchantsItem = false;
+            for (int k = 0; k < 3; ++k) enchantsItem = enchantsItem || si->effect[k] == 53 || si->effect[k] == 54;
+            if (enchantsItem && it < 0) {   // Spell::CheckItems: no item target, no cast (the vial is kept)
+                if ((si->attributes & 0x200u) && profiles_[0].equipment[15]) {   // HELD_ITEM_ONLY: the main hand
+                    it = 115; curItemTarget_ = it; curItemTargetEntry_ = itemTargetEntry(it);
+                } else r = 38;   // ITEM_GONE
+            }
+        }
+    if (!r && it >= 0 && data_)
         if (const SpellInfo* si = data_->spellInfo(spellId)) {
             r = checkItemTargetCast(*si, it);
             if (!r && (si->effect[0] == 101 || si->effect[1] == 101 || si->effect[2] == 101)) r = feedPetCheck(it);   // batch E
@@ -1413,8 +1430,8 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         if (caster.self && !freeReagents(caster, s))
             for (int r = 0; r < 8; ++r)
                 if (s.reagent[r] && s.reagentCount[r] && countPlayerItem(s.reagent[r]) < s.reagentCount[r]) return 92;
-        // power
-        uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
+        // power (Spell::CheckPower: a cast-item spell is free)
+        uint32_t cost = castItem ? 0 : s.manaCost + s.manaCostPerLevel * caster.level;
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
         cost = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 14, (float)cost));   // SPELLMOD_COST
         const uint32_t pt = s.powerType == 1 ? 1 : s.powerType == 2 ? 2 : s.powerType == 3 ? 3 : s.powerType == (uint32_t)-2 ? 99 : 0;   // (2: a hunter pet's focus - issue #51: Growl, Bite, Claw were all NO_POWER)
@@ -1524,7 +1541,7 @@ void World::cancelSpellCast(Entity& caster, uint8_t reason, uint32_t nowMs) {
     UnitSpellState& st = spellState(caster);
     const uint32_t spell = st.castSpell ? st.castSpell : st.channelSpell;
     if (!spell) return;
-    if (caster.self && st.castSpell) itemToConsume_ = 0;   // (batch M: an item's cast interrupted - the item stays)
+    if (caster.self && st.castSpell) { itemToConsume_ = 0; itemChargeAt_ = -1; }   // (batch M: an item's cast interrupted - the item stays)
     st.castSpell = 0;
     if (st.channelSpell) {
         // the channel's auras on the target go with it
@@ -1657,7 +1674,7 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         ~FinalThrownScope() { finish(); }
     } finalThrownScope{finishThrown};
     if (!triggered) {
-        uint32_t cost = s.manaCost + s.manaCostPerLevel * caster.level;
+        uint32_t cost = castItem ? 0 : s.manaCost + s.manaCostPerLevel * caster.level;   // (TakePower: cast-item spells are free)
         if (s.manaCostPct) cost += st.baseMana * s.manaCostPct / 100;
         cost = (uint32_t)std::max(0.0f, applySpellMod(caster, s, 14, (float)cost, true));   // (uses up Clearcasting)
         if (s.powerType == (uint32_t)-2) {
@@ -1681,7 +1698,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         bool selfAura = false;   // ("on event" held only for an aura on the caster; a summon's or object's event starts it at once here)
         for (int k = 0; k < 3; ++k) selfAura = selfAura || (s.effect[k] == E_APPLY_AURA && s.targetA[k] == T_SELF);
         startSpellCooldown(caster, s, castItem, nowMs, (s.attributes & 0x02000000u) != 0 && selfAura);
-        if (castItem && caster.self && itemToConsume_ == castItem) { removePlayerItems(castItem, 1); itemToConsume_ = 0; }   // (batch M)
+        if (castItem && caster.self && itemToConsume_ == castItem) {   // (batch M / I5: spend the charge at cast finish)
+            if (itemChargeAt_ >= 0) spendItemCharge(itemChargeAt_, castItem);
+            else removePlayerItems(castItem, 1);
+            itemToConsume_ = 0; itemChargeAt_ = -1;
+        }
         if (castItem && caster.self) emit(SimEvent::ItemGained, caster.guid, castItem, 0, 0, 0, 0xFF);   // (an item was used up)
     }
     if (combo && (s.attrEx & ATTREX_REQ_COMBO_POINTS)) {

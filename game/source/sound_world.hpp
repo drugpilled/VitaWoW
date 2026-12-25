@@ -16,7 +16,8 @@ struct SoundReq {
     bool self = false;           // ours: centred, full volume
     uint64_t tag = 0;            // precast loops: stopped by a request with stop = true and the same tag
     bool stop = false;
-    uint32_t loopMs = 0;         // with a tag: repeat the clip while it is shorter than this (a cast's length) or until stopped
+    uint32_t loopMs = 0;         // with a tag: repeat the clip while it is shorter than this (a cast's length) or until stopped;
+                                 // 0xFFFFFFFF: loop until stopped (the weather)
     float gain = 1.0f;           // volume factor (own footsteps are quiet)
     const char* event = nullptr; // a built-in / sfx.w3ds event instead of a world sound (audio::play): our own spell with no data
     const char* what = "";       // for the tests / the debug page: "impact", "wound", "death", "aggro", "step", ...
@@ -24,13 +25,17 @@ struct SoundReq {
 
 class SoundWorld {
 public:
+    // The weather loop's tag (precast loops are tagged guid|1): stopTag(kWeatherTag) ends it at once,
+    // for leaving the world where update() no longer runs to notice the weather is gone.
+    static constexpr uint64_t kWeatherTag = 0xFFFFFFFFFFFFFFFEull;
     bool load(const char* soundsTxt) { return tables_.load(soundsTxt); }
     bool loaded() const { return tables_.loaded(); }
     snd::SoundTables& tables() { return tables_; }
     // Every frame while in the world. pos = our character; moving / onGround from the movement code; water (stage
     // 5.26): 0 dry, 1 wading (feet under a surface), 2 swimming - strokes instead of steps, splashing steps.
+    // weatherOn is the player's Weather switch: off silences the weather loop with the particles.
     void update(w3n::GameSession& g, const float pos[3], bool moving, bool onGround, bool walking, uint32_t nowMs,
-                std::vector<SoundReq>& out, int water = 0);
+                std::vector<SoundReq>& out, int water = 0, bool weatherOn = true);
     // Into deep water (stage 5.26): a splash, louder the faster we came down (speed in yards per second).
     void splash(const float pos[3], float speed, uint32_t nowMs, std::vector<SoundReq>& out);
     void reset();
@@ -45,6 +50,7 @@ private:
     std::minstd_rand rng_{99};
     struct UnitState { bool dead = false; uint64_t target = 0; uint32_t aggroMs = 0; uint32_t seenMs = 0; };
     std::unordered_map<uint64_t, UnitState> units_;
+    uint32_t weatherSound_ = 0;   // the SMSG_WEATHER sound id now looping (0: none)
     float stepDist_ = 0, lastPos_[3] = {0, 0, 0};
     uint32_t strokeMs_ = 0, biteMs_ = 0, castBlipMs_ = 0, failBlipMs_ = 0, dotMs_ = 0;
     bool havePos_ = false;

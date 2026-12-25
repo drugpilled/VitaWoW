@@ -69,8 +69,47 @@ static Run replay(const std::vector<LoggedPacket>& pk, const std::string& tables
     return run;
 }
 
+// The weather loop (SMSG_WEATHER's sound id): starts centred and indefinite, swaps on a change
+// (stop + start), stops when the weather clears, the Weather switch goes off, or we swim.
+static void weatherChecks() {
+    GameSession s;
+    SoundWorld w;
+    std::vector<SoundReq> out;
+    float pos[3] = {0, 0, 0};
+    auto frame = [&](uint32_t t, int water = 0, bool on = true) {
+        out.clear();
+        w.update(s, pos, false, true, false, t, out, water, on);
+        std::vector<SoundReq> wx;
+        for (const SoundReq& q : out) if (std::string(q.what) == "weather") wx.push_back(q);
+        return wx;
+    };
+    CHECK(frame(0).empty(), "weather: fine, no loop");
+    s.weather.type = 1; s.weather.grade = 0.5f; s.weather.sound = 8534;
+    auto a = frame(33);
+    CHECK(a.size() == 1 && !a[0].stop && a[0].sound == 8534 && a[0].self && a[0].tag == SoundWorld::kWeatherTag &&
+          a[0].loopMs == 0xFFFFFFFFu, "weather: rain starts one centred indefinite loop");
+    CHECK(frame(66).empty(), "weather: the same rain does not restart");
+    s.weather.sound = 8558;   // storm, heavy
+    auto b = frame(99);
+    CHECK(b.size() == 2 && b[0].stop && b[0].tag == SoundWorld::kWeatherTag && !b[1].stop && b[1].sound == 8558,
+          "weather: a change stops the old loop and starts the new");
+    CHECK(frame(132, 2).size() == 1, "weather: swimming silences it");
+    auto c = frame(165);
+    CHECK(c.size() == 1 && !c[0].stop && c[0].sound == 8558, "weather: surfacing brings it back");
+    CHECK(frame(198, 0, false).size() == 1, "weather: the Weather switch off silences it");
+    CHECK(frame(231).size() == 1, "weather: switch back on restarts it");
+    s.weather.type = 0; s.weather.grade = 0; s.weather.sound = 0;
+    auto d = frame(264);
+    CHECK(d.size() == 1 && d[0].stop, "weather: clearing stops the loop");
+    CHECK(frame(297).empty(), "weather: and stays stopped");
+}
+
 int main(int argc, char** argv) {
-    if (argc < 2) { std::puts("usage: sound_world_test fight.w3dl [...]"); return 2; }
+    weatherChecks();
+    if (argc < 2) {
+        std::printf("SOUND WORLD: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
+        return g_fail ? 1 : 0;
+    }
     const std::string tables = "/tmp/sound_world_test_sounds.txt";
     for (int a = 1; a < argc; ++a) {
         std::vector<LoggedPacket> pk;

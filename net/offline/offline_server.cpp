@@ -8926,7 +8926,10 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
             a.deposit = deposit; a.leftMs = minutes * 60000u; a.owner = me; a.durLost = bi.durLost;
             a.crafted = craftedOf(bi);   // (section 5: the listed units' provenance goes with them, and back on a return)
-            a.ench.perm = bi.ench.perm; a.ench.prop = bi.ench.prop;   // parity audit I4: listing must not strip the suffix (a temporary enchant still expires)
+            a.ench = bi.ench;   // parity audit I4/I9: listing strips nothing - suffix and temporary
+                                // enchant alike ride with the item (upstream the item row keeps its
+                                // enchantments; the temp duration only ticks in a player's bags, so
+                                // it is frozen while listed and returns on cancel/expiry/sale)
             save_.auctions.push_back(a);   // (no sale is evaluated now: only at the market's scheduled refreshes)
             resendBag(before);
             sendSelfFields();

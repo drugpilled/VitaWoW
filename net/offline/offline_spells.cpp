@@ -3143,8 +3143,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                 }
     // (parity pass, vMaNGOS Spell::cast: an aura that needs sitting - food, drink - sits the caster down)
     if ((s.auraInterruptFlags & 0x40000u) && &target == &caster && target.standState != 1 && target.standState != 3) setStandState(target, 1);
+    bool freshAura = false;   // F8: a new holder, not a refresh (the visible-slot limit is checked on add)
     if (idx < 0) {
         if (ts.auraCount >= UnitSpellState::kMaxAuras) return;
+        freshAura = true;
         idx = ts.auraCount++;
         EAura a;
         a.spell = s.id;
@@ -3155,6 +3157,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         ts.auras[idx] = a;
         if (drGroup) ++ts.drActive[drGroup];   // F9: an aura of the group is up (the reset clock waits for it)
     } else if (ts.auras[idx].spell != s.id) {
+        freshAura = true;
         if (ts.auras[idx].drGroup) {   // F9: the replaced aura leaves its group
             const uint8_t og = ts.auras[idx].drGroup;
             if (ts.drActive[og] && --ts.drActive[og] == 0) ts.drResetMs[og] = nowMs + 15000;
@@ -3169,6 +3172,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         ++ts.auras[idx].stacks;
     }
     EAura& a = ts.auras[idx];
+    if (freshAura) a.triggered = triggeredByAura;
     if (drGroup) { a.drGroup = drGroup; a.drLevel = drLevelUsed; }
     a.effMask |= (uint8_t)(1 << k);
     a.type[k] = (uint16_t)s.aura[k];
@@ -3255,7 +3259,136 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
     if (s.id == 5229 && k == 0) castSpell(caster, 25503, target.guid, nullptr, nowMs, true, 0);   // Enrage (bear): the armor it costs
     emit(SimEvent::AuraApplied, target.guid, caster.guid, s.id, (int32_t)a.durationMs, (uint8_t)s.school, 0xFF);   // 0xFF: the engine's
+
+    // parity audit F8: visible buff/debuff slot limits (vMaNGOS Unit::AddSpellAuraHolder's
+    // debuff-limit check, SpellAuraHolder::CalculateForBuffLimit / CalculateForDebuffLimit,
+    // RemoveAuraDueToVisibleSlotLimit). The display already capped at 32 buff / 16 debuff
+    // slots, but every aura beyond that stayed up and kept working; upstream the least
+    // important visible aura of that kind is removed instead (lowest category, oldest of
+    // those), and if that is the new aura itself it simply does not take. Hidden and
+    // passive auras take no slot and do not count. Checked once, on the spell's last aura
+    // effect, and only for a fresh aura - a refresh changes no count.
+    if (freshAura && data_) {
+        bool lastAuraEffect = true;
+        for (int j = k + 1; j < 3; ++j)
+            if (s.effect[j] == E_APPLY_AURA || s.effect[j] == E_AREA_AURA_PARTY || s.effect[j] == 119) lastAuraEffect = false;
+        auto visible = [&](const EAura& x) {
+            const SpellInfo* si = data_->spellInfo(x.spell);
+            if (x.passive || !si || (si->attributes & ATTR_HIDDEN)) return false;
+            // a passive applied to oneself (talent/equip, marked passive just after this
+            // returns) takes no slot; an area-party passive on someone else does
+            if ((si->attributes & ATTR_PASSIVE) && x.caster == target.guid) {
+                bool areaParty = false;
+                for (int j = 0; j < 3; ++j) areaParty = areaParty || si->effect[j] == E_AREA_AURA_PARTY;
+                if (!areaParty) return false;
+            }
+            return true;
+        };
+        // the aura just applied (it may have shifted if a form boost removed another)
+        int mine = -1;
+        for (int i = 0; i < ts.auraCount; ++i)
+            if (ts.auras[i].spell == s.id && ts.auras[i].caster == caster.guid) mine = i;
+        if (lastAuraEffect && mine >= 0 && visible(ts.auras[mine])) {
+            const bool positive = ts.auras[mine].positive;
+            const int limit = positive ? 32 : 16;   // MAX_POSITIVE_AURAS; DebuffLimit 16 from patch 1.7
+            int count = 0;
+            for (int i = 0; i < ts.auraCount; ++i)
+                if (visible(ts.auras[i]) && ts.auras[i].positive == positive) ++count;
+            if (count > limit) {
+                auto score = [&](const EAura& x) -> int {
+                    const SpellInfo* si = data_->spellInfo(x.spell);
+                    if (!si) return 0;
+                    if (positive) {
+                        // CalculateForBuffLimit (the cast-item tier, 1, is not tracked here)
+                        if (!x.endMs) return 3;
+                        if (x.caster != target.guid) return 2;
+                        return 0;
+                    }
+                    // CalculateForDebuffLimit: family categories first
+                    const uint64_t ff = si->familyFlags;
+                    auto fam = [&](uint32_t family, int bit) { return si->family == family && (ff & (1ull << bit)); };
+                    if (fam(8, 3)) return 1;                                            // Gouge
+                    if (fam(8, 8) || fam(8, 20) || fam(4, 5) || fam(7, 12) || fam(7, 23)) return 2;   // Garrote/Rupture/Rend/Rake/Rip
+                    if (fam(4, 1) || fam(8, 21) || fam(7, 13) || fam(8, 19) || fam(4, 14) ||
+                        fam(4, 7) || fam(8, 25) || fam(4, 27) || fam(4, 25)) return 3;  // Hamstring/Kidney/Bash/Expose/Sunder/Thunder Clap/Hemorrhage/Mocking/Mortal
+                    if (fam(4, 17) || fam(7, 3)) return 4;                              // Demoralizing Shout/Roar
+                    // then the first-rank table
+            static constexpr uint32_t kCat0[] = {118, 133, 339, 605, 710, 1604, 2094, 2908, 3355, 3409, 3600, 4066,
+4067, 4069, 4507, 5246, 5484, 5530, 6358, 6770, 6788, 8034, 8056, 8122,
+9672, 11201, 11366, 12328, 12421, 12562, 12721, 13237, 13318, 13327, 13526, 13747,
+13752, 13808, 14251, 14308, 14309, 14914, 15235, 15487, 16406, 16454, 17153, 17196,
+17407, 17483, 17484, 17504, 17511, 18075, 18093, 18118, 18202, 18223, 18798, 19229,
+19410, 19755, 19784, 19872, 19970, 19971, 19972, 19973, 19974, 19975, 20066, 20586,
+21151, 21159, 21162, 24375, 24388, 24394,};
+            static constexpr uint32_t kCat1[] = {453, 1714, 1833, 2096, 2974, 3043, 5917, 7922, 9658, 10578, 11103, 11113,
+16413, 16415, 17330, 17506, 17639, 18289, 18425, 18469, 18498, 19821, 20184, 20511,
+22639, 23023, 28272,};
+            static constexpr uint32_t kCat2[] = {67, 172, 348, 589, 702, 980, 1978, 2818, 2943, 2944, 8050, 8921,
+9035, 11374, 12579, 12654, 12766, 13003, 13797, 15258, 16528, 16928, 17315, 17877,
+18265, 19249, 19251, 19252, 19253, 19254, 21992, 23415, 23577, 23605, 24640, 26017,
+26018,};
+            static constexpr uint32_t kCat3[] = {10, 116, 120, 122, 355, 603, 676, 689, 704, 770, 853, 1120,
+1130, 1161, 1490, 1510, 1543, 2120, 2637, 2855, 3034, 4068, 5116, 5138,
+5209, 5570, 5740, 5760, 5782, 6789, 8692, 10797, 11071, 11398, 12323, 12543,
+12798, 12809, 13218, 13810, 13812, 15268, 15286, 15407, 16857, 16914, 16922, 17364,
+17794, 17862, 18656, 19185, 19503, 19675, 19769, 20006, 20116, 20185, 20186, 20188,
+20253, 20300, 20301, 20302, 20303, 20344, 20345, 20346, 20354, 20355, 20549, 20614,
+20615, 21152, 21183, 22959, 23454, 23694, 24423, 25999, 26573,};
+            static constexpr uint32_t kCat4[] = {6136, 6795, 7321, 16597, 17331, 20005, 24322, 24323, 25177, 25178, 25180, 25181,
+25183, 27648, 28732,};
+                    const auto chain = data_->spellChain.find(si->id);
+                    const uint32_t first = chain != data_->spellChain.end() && chain->second.first ? chain->second.first : si->id;
+                    auto inCat = [&](const uint32_t* ids, size_t n) {
+                        return std::binary_search(ids, ids + n, first);
+                    };
+                    if (inCat(kCat0, sizeof(kCat0) / sizeof(uint32_t))) return 0;
+                    if (inCat(kCat1, sizeof(kCat1) / sizeof(uint32_t))) return 1;
+                    if (inCat(kCat2, sizeof(kCat2) / sizeof(uint32_t))) return 2;
+                    if (inCat(kCat3, sizeof(kCat3) / sizeof(uint32_t))) return 3;
+                    if (inCat(kCat4, sizeof(kCat4) / sizeof(uint32_t))) return 4;
+                    // then by aura type
+                    int best = 0;
+                    for (int j = 0; j < 3; ++j) {
+                        const uint32_t at = si->aura[j];
+                        if (!at) continue;
+                        if (at == 127) return 3;                                        // RANGED_ATTACK_POWER_ATTACKER_BONUS
+                        if (at == A_DUMMY && si->visual == 3582 && si->icon == 150) return 3;   // Vampiric Embrace
+                        int cur = 0;
+                        switch (at) {
+                            case 11: case 10: case 6: case A_FEAR: case A_CONFUSE: case 2: case A_STUN:
+                                cur = 4; break;                                         // taunt/threat/charm/fear/confuse/possess/stun
+                            case 22: case 75: case 68: case 67: case 87: case 92: case 179:
+                            case A_MELEE_HASTE: case A_ATTACK_POWER: case A_DAMAGE_DONE:
+                            case A_DAMAGE_TAKEN: case A_HEALING_PCT:
+                                cur = 3; break;
+                            case A_PERIODIC_DAMAGE: case A_PERIODIC_DAMAGE_PCT: case A_PERIODIC_LEECH:
+                                cur = 1; break;
+                            default: break;
+                        }
+                        if (cur > best) best = cur;
+                    }
+                    if (x.triggered) best = best > 2 ? 2 : 0;
+                    else if ((si->attrEx & (ATTREX_CHANNELED_1 | ATTREX_CHANNELED_2)) && best < 1) best = 1;
+                    return best;
+                };
+                int useless = -1, uselessScore = 0;
+                for (int i = 0; i < ts.auraCount; ++i) {
+                    const EAura& x = ts.auras[i];
+                    if (!visible(x) || x.positive != positive) continue;
+                    const int sc = score(x);
+                    // IsMoreImportantVisualAuraThan: higher category, then later applied;
+                    // the victim is the least important (lowest category, oldest)
+                    if (useless < 0 || uselessScore > sc ||
+                        (uselessScore == sc && ts.auras[useless].startMs > x.startMs)) {
+                        useless = i; uselessScore = sc;
+                    }
+                }
+                if (useless >= 0) removeEngineAura(target, useless, false, nowMs);
+            }
+        }
+    }
 }
+
 
 // vMaNGOS Aura::HandleShapeshiftBoosts: a form brings its own passive spells with it (Bear Form: +armor, +health, +attack power;
 // Cat Form: attack power and a threat; the warrior stances: the damage and threat they trade, Berserker's crit ...), gone with it

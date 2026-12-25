@@ -26,6 +26,7 @@ static int parityAuditTestsPack7(const WorldData& data);
 static int parityAuditTestsPack6(const WorldData& data);
 static int parityAuditTestsAggroSwim(const WorldData& data);
 static int parityAuditTestsRem9(const WorldData& data);
+static int parityAuditTestsRem11(const WorldData& data);
 static int parityAuditTestsRem12(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -49,6 +50,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsPack6(data)) return 1;
     if (parityAuditTestsAggroSwim(data)) return 1;
     if (parityAuditTestsRem9(data)) return 1;
+    if (parityAuditTestsRem11(data)) return 1;
     if (parityAuditTestsRem12(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -6960,6 +6962,235 @@ static int parityAuditTestsRem9(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+static int parityAuditTestsRem11(const WorldData& data) {
+    std::string err;
+    {   // Q2: GO-use credit is once per object per objective until it resets - a quest wanting
+        // three objects means three objects (upstream the goober's own cooldown/activation gates
+        // its RewardPlayerAndGroupAtCast credit; chests/spellcasters/doors here had no gate at all)
+        printf("\n== Q2 game-object use credit repeatability ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem11go.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Lamplighter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem11go.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        WorldData& md = const_cast<WorldData&>(data);
+        // a lent quest: use three of object A (a goober), two of object B (a spellcaster)
+        QuestDef q; q.id = 990201; q.title = "audit";
+        q.killEntry[0] = 0x80000000u | 990202u; q.killCount[0] = 3;
+        q.killEntry[1] = 0x80000000u | 990203u; q.killCount[1] = 2;
+        md.questIndex[q.id] = (uint32_t)md.quests.size(); md.quests.push_back(q);
+        auto addGo = [&](uint32_t entry, uint32_t type) {
+            GoTemplate t; t.entry = entry; t.type = type; t.displayId = 1; t.name = "audit";
+            md.goIndex[entry] = (uint32_t)md.goTemplates.size(); md.goTemplates.push_back(t);
+        };
+        addGo(990202, 10); md.goTemplates.back().data[1] = 0xFFFFFFFFu;   // goober, no quest gate
+        md.goTemplates.back().data[3] = 2u << 16;                        // autoClose 2 s
+        addGo(990203, 22);                                               // spellcaster, no spell/charges
+        auto summon = [&](uint32_t entry) { return w.summonObject(entry, p->x + 1.0f, p->y, p->z, 0, 600000, h.now); };
+        w.setQuestState({}, {}); w.forceQuestForTest(990201);
+        auto kills = [&]() -> std::pair<int, int> {
+            for (const auto& e : w.questLog()) if (e.id == 990201) return {e.kills[0], e.kills[1]};
+            return {-1, -1};
+        };
+        Entity* caster1 = summon(990203);
+        CHECK(caster1 != nullptr, "a spellcaster object");
+        if (caster1) {
+            w.useGameObject(*caster1, h.now); w.useGameObject(*caster1, h.now); w.useGameObject(*caster1, h.now);
+            CHECK(kills().second == 1, "clicking the same spellcaster three times credits once (%d/2)", kills().second);
+            Entity* caster2 = summon(990203);
+            if (caster2) w.useGameObject(*caster2, h.now);
+            CHECK(kills().second == 2, "a second, distinct object credits the second (%d/2)", kills().second);
+        }
+        Entity* goober1 = summon(990202);
+        CHECK(goober1 != nullptr, "a goober object");
+        if (goober1) {
+            CHECK(w.useGameObject(*goober1, h.now) == World::GoQuestCredit && kills().first == 1,
+                  "the goober credits once (%d/3)", kills().first);
+            CHECK(w.useGameObject(*goober1, h.now) == World::GoNothing && kills().first == 1,
+                  "an activated goober cannot be farmed (%d/3)", kills().first);
+            h.run(2300);   // autoClose: it resets
+            CHECK(goober1->goLootState == 0 && w.useGameObject(*goober1, h.now) == World::GoQuestCredit &&
+                  kills().first == 2, "after its reset the same goober credits again (%d/3)", kills().first);
+            Entity* goober2 = summon(990202);
+            if (goober2) w.useGameObject(*goober2, h.now);
+            CHECK(kills().first == 3 && w.questComplete(990201),
+                  "a third distinct object completes it (%d/3)", kills().first);
+        }
+        w.setQuestState({}, {});
+        md.questIndex.erase(990201); md.quests.pop_back();
+    }
+
+    {   // F8: visible buff/debuff slot limits - 32 buffs / 16 debuffs (MAX_POSITIVE_AURAS,
+        // DebuffLimit 16); past that the least important visible aura is removed
+        // (RemoveAuraDueToVisibleSlotLimit: lowest category, oldest of those), and a new
+        // aura that is itself the least important does not take
+        printf("\n== F8 visible aura slot limits ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem11slots.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Festooned"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem11slots.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        WorldData& md = const_cast<WorldData&>(data);
+        const uint32_t durIdx = 990300;   // a lent 30-minute duration row (the host pack's table may be absent)
+        md.durations[durIdx] = SpellDurationRow{1800000, 0, 1800000};
+        auto fakeSpell = [&](uint32_t id, uint32_t auraType, int32_t points) -> const SpellInfo* {
+            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = auraType;
+            si.basePoints[0] = points; si.baseDice[0] = 1; si.targetA[0] = 1;
+            si.durationIndex = durIdx; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
+            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
+            return &md.spellInfos.back();
+        };
+        auto visibleCount = [&](Entity& e, bool positive) {
+            int n = 0;
+            const UnitSpellState& st = w.spellState(e);
+            for (int i = 0; i < st.auraCount; ++i) {
+                const EAura& a = st.auras[i];
+                const SpellInfo* si = data.spellInfo(a.spell);
+                if (!a.passive && si && !(si->attributes & 0x80u) && a.positive == positive) ++n;
+            }
+            return n;
+        };
+        // buffs: fill to 32 with self-cast timed buffs (category 0), then one from someone
+        // else (category 2) - the oldest self buff goes, the count stays 32
+        const int baseBuffs = visibleCount(*p, true);
+        uint32_t firstFake = 0;
+        for (int i = 0; visibleCount(*p, true) < 32; ++i) {
+            const uint32_t id = 990300 + (uint32_t)i;
+            if (!firstFake) firstFake = id;
+            const SpellInfo* si = fakeSpell(id, 29, 5);   // +stat, positive
+            w.addEngineAura(*p, *p, *si, 0, 5, h.now + (uint32_t)i * 10);
+        }
+        CHECK(visibleCount(*p, true) == 32 && w.engineHasAuraForTest(*p, firstFake),
+              "32 visible buffs up (%d before)", baseBuffs);
+        uint32_t mobEntry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ft && (ft->flags & 1) && t.rank == 0 && t.minLevel <= 10) { mobEntry = t.entry; break; }
+        }
+        Entity* mob = mobEntry ? w.summonCreature(mobEntry, p->x + 5, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(mob != nullptr, "a second caster / debuff target (%u)", mobEntry);
+        if (mob) {
+            const SpellInfo* gift = fakeSpell(990399, 29, 5);
+            w.addEngineAura(*mob, *p, *gift, 0, 5, h.now + 10000);
+            CHECK(visibleCount(*p, true) == 32 && w.engineHasAuraForTest(*p, 990399) &&
+                  !w.engineHasAuraForTest(*p, firstFake),
+                  "the 33rd buff (from another caster) pushes out the oldest self buff");
+            // a fresh self buff is now the least important kind and the newest: it goes itself
+            // (every other category-0 buff is older, so this checks category before age only
+            // if the gift survives - it must)
+            const SpellInfo* extra = fakeSpell(990398, 29, 5);
+            w.addEngineAura(*p, *p, *extra, 0, 5, h.now + 20000);
+            CHECK(visibleCount(*p, true) == 32 && w.engineHasAuraForTest(*p, 990399),
+                  "another buff still caps at 32 and the other-caster buff survives");
+
+            // debuffs on the mob: a stun (category 4 by aura type) first, then DoTs
+            // (category 1) to 16; the 17th DoT pushes out the oldest DoT, not the stun
+            const SpellInfo* stun = fakeSpell(990400, 12, 0);
+            w.addEngineAura(*p, *mob, *stun, 0, 0, h.now);
+            for (int i = 1; i < 16; ++i) {
+                const SpellInfo* dot = fakeSpell(990400 + (uint32_t)i, 3, 5);
+                w.addEngineAura(*p, *mob, *dot, 0, 5, h.now + (uint32_t)i * 10);
+            }
+            CHECK(visibleCount(*mob, false) == 16, "16 visible debuffs up (%d)", visibleCount(*mob, false));
+            const SpellInfo* dot17 = fakeSpell(990416, 3, 5);
+            w.addEngineAura(*p, *mob, *dot17, 0, 5, h.now + 10000);
+            CHECK(visibleCount(*mob, false) == 16 && w.engineHasAuraForTest(*mob, 990400) &&
+                  !w.engineHasAuraForTest(*mob, 990401) && w.engineHasAuraForTest(*mob, 990416),
+                  "the 17th debuff pushes out the oldest DoT; the stun (category 4) stays");
+            // Polymorph's first rank is category 0 in the table despite its confuse aura
+            // (fallback would be 4): at a full 16 it is itself the least important
+            const auto savedPoly = md.spellInfoIndex.find(118);
+            const uint32_t savedPolyIdx = savedPoly != md.spellInfoIndex.end() ? savedPoly->second : 0xFFFFFFFFu;
+            const SpellInfo* poly = fakeSpell(118, 5, 0);
+            w.addEngineAura(*p, *mob, *poly, 0, 0, h.now + 20000);
+            CHECK(visibleCount(*mob, false) == 16 && !w.engineHasAuraForTest(*mob, 118) &&
+                  w.engineHasAuraForTest(*mob, 990400),
+                  "a category-0 debuff at the cap does not take (Polymorph table row)");
+            if (savedPolyIdx != 0xFFFFFFFFu) md.spellInfoIndex[118] = savedPolyIdx;
+            else md.spellInfoIndex.erase(118);
+        }
+    }
+
+    {   // I9: a temporary enchant survives auction listing (upstream the item row keeps its
+        // enchantments; the temp duration ticks only in a player's bags, so it is frozen
+        // while listed and comes back on cancel/expiry, or goes to the buyer on a sale).
+        // Listing used to copy only perm + random property and strip the poison/sharpening.
+        printf("\n== I9 temporary enchant through the auction house ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem11ah.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Poisoner"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem11ah.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->money = 50000000; w.playerProfileMutable().money = p->money;
+        OfflineSaveData& sv = h.session.saveForTest();
+        Entity* ah = nullptr;
+        for (const CreatureTemplate& ct : data.creatures)
+            if ((ct.npcFlags & 0x1000) && (ct.faction == 12 || ct.faction == 11)) {
+                ah = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now);
+                if (ah) break;
+            }
+        uint32_t weapon = 0;
+        for (const ItemTemplate& t : data.items)
+            if (!weapon && t.cls == 2 && t.quality == 2) if (const ItemStats* is = data.itemStat(t.entry); is && !is->bonding) weapon = t.entry;
+        CHECK(ah && weapon, "an auctioneer and a sellable weapon (%u)", weapon);
+        if (ah && weapon) {
+            auto guidBytes = [](uint64_t g) { Bytes b; for (int i = 0; i < 8; ++i) b.push_back((uint8_t)(g >> (8 * i))); return b; };
+            auto put32 = [](Bytes& b, uint32_t v) { for (int i = 0; i < 4; ++i) b.push_back((uint8_t)(v >> (8 * i))); };
+            w.addItemToPlayerForTest(weapon, 1, h.now);
+            CharacterProfile& pr = w.playerProfileMutable();
+            int idx = -1;
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == weapon) idx = i;
+            CHECK(idx >= 0, "the weapon is in the bags");
+            if (idx >= 0) {
+                pr.bag[idx].ench.perm = 55;
+                pr.bag[idx].ench.temp = 1234; pr.bag[idx].ench.tempMs = 1800000; pr.bag[idx].ench.charges = 7;
+                Bytes sell = guidBytes(ah->guid);
+                const uint64_t g = 0x40000000u | (0x2000u + (uint32_t)idx);
+                for (int i = 0; i < 8; ++i) sell.push_back((uint8_t)(g >> (8 * i)));
+                put32(sell, 10000); put32(sell, 20000); put32(sell, 480);
+                h.session.onClientPacket(0x256, sell, h.now); h.run(100);
+                OfflineSaveData::Auction* mine = nullptr;
+                for (auto& a : sv.auctions) if (a.owner && a.item == weapon) mine = &a;
+                CHECK(mine && mine->ench.perm == 55 && mine->ench.temp == 1234 &&
+                      mine->ench.tempMs == 1800000 && mine->ench.charges == 7,
+                      "listed with its temporary enchant, time and charges (temp %u, %u ms, %u charges)",
+                      mine ? mine->ench.temp : 0, mine ? mine->ench.tempMs : 0, mine ? mine->ench.charges : 0);
+                if (mine) {
+                    const uint32_t auctionId = mine->id;
+                    // the save keeps it too (version 43)
+                    const std::string path = "/tmp/w3d_offline_spells/audit_rem11ah_save.w3d";
+                    removeSave(path.c_str());
+                    auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox;
+                    std::string serr;
+                    const bool ok = saveOffline(path.c_str(), sv, serr) && loadOffline(path.c_str(), back, serr);
+                    removeSave(path.c_str());
+                    bool kept = false;
+                    if (ok) for (const auto& a : back.auctions)
+                        kept = kept || (a.id == auctionId && a.ench.temp == 1234 && a.ench.tempMs == 1800000 && a.ench.charges == 7);
+                    CHECK(ok && kept, "the listed temp enchant survives the save (%s)", serr.c_str());
+                    // cancel: it comes back by mail with the enchant, and into the bags
+                    Bytes cancel = guidBytes(ah->guid); put32(cancel, auctionId);
+                    h.session.onClientPacket(0x257, cancel, h.now); h.run(100);
+                    const auto& box = sv.rosterMail[sv.active];
+                    CHECK(!box.empty() && box.back().item == weapon && box.back().itemEnch.temp == 1234 &&
+                          box.back().itemEnch.tempMs == 1800000 && box.back().itemEnch.charges == 7,
+                          "cancelled: the letter carries the temporary enchant back");
+                    if (!box.empty()) {
+                        Bytes take; for (int i = 0; i < 8; ++i) take.push_back(0); put32(take, box.back().id);
+                        h.session.onClientPacket(0x246, take, h.now); h.run(100);
+                        bool inBag = false;
+                        for (int i = 0; i < pr.bagCount; ++i)
+                            inBag = inBag || (pr.bag[i].entry == weapon && pr.bag[i].ench.temp == 1234 &&
+                                              pr.bag[i].ench.charges == 7 && pr.bag[i].ench.tempMs > 0 &&
+                                              pr.bag[i].ench.tempMs <= 1800000);
+                        CHECK(inBag, "taken from the mail: the weapon still has its poison and charges");
+                    }
+                }
+            }
+        }
+    }
+    return fails ? 1 : 0;
+}
 static int parityAuditTestsRem12(const WorldData& data) {
     std::string err;
     {   // F8: IsNoStackSpellDueToSpell's hardcoded allow-stack exceptions

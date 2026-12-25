@@ -2035,6 +2035,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
 // starts over)
 void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     if (!e.alive()) return;
+    const bool wasInCombat = b.inCombat;   // remainders 15: group evade hangs off leaving combat (Creature::OnLeaveCombat)
     if (currentMap() == 109 && instData(7) == 1 &&
         (e.entry == 8440 || e.entry == 8443 || e.entry == 8437 || e.entry == 8438 || e.entry == 8497))
         setInstData(7, 2, nowMs);   // any Avatar of Hakkar event creature evading resets the encounter
@@ -2082,6 +2083,30 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     emit(SimEvent::ThreatChanged, e.guid, 0, 0, 0);
     aiEventsOf(e, b, EV_LEAVE_COMBAT, nullptr, nowMs);
     aiEventsOf(e, b, EV_EVADE, nullptr, nowMs);
+    // Parity audit N6 (remainders 15): CreatureGroup::OnLeaveCombat - with OPTION_EVADE_TOGETHER
+    // (0x004, the OR of the members' flags) one member leaving combat sends every other living
+    // member into evade too, leader included, in combat or not. A scripted evade out of combat
+    // (command 33 calls EnterEvadeMode directly upstream) does not take the group with it.
+    if (wasInCombat && !groupEvading_ && e.used && e.alive()) {
+        std::vector<uint64_t> members;
+        uint32_t options = 0;
+        for (Entity* m : groupMembersOf(e)) {
+            members.push_back(m->guid);
+            GroupLink gl;
+            if (groupLeaderOf(*m, &gl)) options |= gl.flags;
+            if (data_) if (const uint32_t sg = spawnGuidOf(*data_, *m))
+                if (auto gm = data_->groups.find(sg); gm != data_->groups.end()) options |= gm->second.flags;
+        }
+        if ((options & 0x004u) && members.size() > 1) {
+            groupEvading_ = true;
+            for (const uint64_t g : members) {
+                if (g == e.guid) continue;
+                if (Entity* m = entity(g); m && m->alive() && m->objType == 3)
+                    aiEnterEvade(*m, brain(*m, nowMs), nowMs);
+            }
+            groupEvading_ = false;
+        }
+    }
 }
 
 void World::openBossDoors(uint32_t creatureEntry) {

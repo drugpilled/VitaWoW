@@ -196,6 +196,8 @@ private:
     uint32_t lastAuctionTick_ = 0;
 public:
     OfflineSaveData& saveForTest() { return save_; }
+    bool dbGossipSendForTest(uint64_t npc, Entity& v, uint32_t menu, uint32_t nowMs) { return dbGossipSend(npc, v, menu, true, nowMs); }
+    bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) { return dbGossipSelect(npc, v, opt, nowMs); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
     AhMarket& ahMarketForTest() { return ahMarket_; }
 private:

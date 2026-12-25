@@ -342,7 +342,7 @@ void World::questUseObject(uint32_t goEntry) {
     const uint32_t key = 0x80000000u | goEntry;
     for (QuestLogEntry& e : questLog_) {
         const QuestDef* q = data_->quest(e.id);
-        if (!q || e.complete) continue;
+        if (!q || e.complete || e.failed) continue;   // parity audit Q2: a failed quest gains no progress
         for (int k = 0; k < 4; ++k) {
             if (q->killEntry[(size_t)k] != key || e.kills[k] >= q->killCount[(size_t)k]) continue;
             if (spellCastObjective(e.id, k)) continue;   // (batch B: a spell cast on it counts, not using it)
@@ -369,8 +369,9 @@ std::vector<uint32_t> World::questsEndedByObject(uint32_t goEntry) const {
     std::vector<uint32_t> out;
     if (!data_) return out;
     for (const QuestLogEntry& e : questLog_)
-        if (const QuestDef* q = data_->quest(e.id))
-            if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end()) out.push_back(q->id);
+        if (!e.failed)   // parity audit Q4: offered again instead
+            if (const QuestDef* q = data_->quest(e.id))
+                if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end()) out.push_back(q->id);
     return out;
 }
 

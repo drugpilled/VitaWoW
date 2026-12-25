@@ -564,7 +564,7 @@ void World::exploreTrigger(uint32_t trigger) {
     if (it == data_->exploreQuests.end()) return;
     for (uint32_t q : it->second)
         for (QuestLogEntry& e : questLog_)
-            if (e.id == q && !e.explored) {
+            if (e.id == q && !e.explored && !e.failed) {   // parity audit Q2: a failed quest gains no progress
                 e.explored = true;
                 if (const QuestDef* d = data_->quest(q)) updateQuestComplete(e, *d);
             }

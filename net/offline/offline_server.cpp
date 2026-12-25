@@ -2259,7 +2259,7 @@ void OfflineSession::sendQuestLog() {
             const QuestLogEntry& e = log[(size_t)s];
             uint32_t v = 0;
             for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
-            if (e.complete) v |= 1u << 24;
+            if (world_.questComplete(e.id)) v |= 1u << 24;   // live: a money/rep objective may have flipped since the cache
             else if (e.failed) v |= 2u << 24;   // (batch B: QUEST_STATE_FAIL)
             f.set(base, e.id);
             f.set((uint16_t)(base + 1), v);
@@ -2330,7 +2330,8 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         for (const GossipOptionDef& o : it->second) {
             if (o.condition && !world_.conditionMet(o.condition, p, &v)) continue;
             if (o.npcFlag && !(v.npcFlags & o.npcFlag)) continue;
-            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu > 0; }
+            // parity audit Q2: action_menu < 0 is a talk-to objective (TalkedToCreature), so it is scripted too
+            if (o.optionId == kGossipOptGossip) { opts.push_back(&o); scripted = scripted || o.script || o.actionMenu != 0; }
             else if (o.optionId == kGossipOptVendor && data_->vendors.count(v.entry)) opts.push_back(&o);
             else if ((o.optionId == kGossipOptTrainer || o.optionId == kGossipOptUnlearn) && trainerFor(v)) opts.push_back(&o);
             else if (o.optionId == kGossipOptBanker && (v.npcFlags & 0x100u)) opts.push_back(&o);
@@ -2381,6 +2382,7 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
     }
     const uint32_t script = o.script;
     const int32_t next = o.actionMenu;
+    if (next < 0) world_.questCredit(v.entry, v.guid);   // parity audit Q2: Player::TalkedToCreature
     if (next > 0) dbGossipSend(npc, v, (uint32_t)next, true, nowMs);
     else close();
     if (script) world_.runDbScript(kScriptGossip, script, &v, p, nowMs);
@@ -2589,8 +2591,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const Entity* v = world_.entity(npc);
             uint32_t mark = 0;
             if (v && v->objType == 5) {   // WoWVita: a quest giver object (wanted posters ...)
-                for (uint32_t id : world_.questsEndedByObject(v->entry)) mark = std::max(mark, world_.questComplete(id) ? 7u : 3u);
-                if (mark < 7 && !world_.questsOfferedByObject(v->entry).empty()) mark = std::max(mark, 5u);
+                mark = world_.questMarkForObject(v->entry);   // parity audit Q1: grey ! / blue ? / low-level hiding, as for creatures
             } else if (v && v->alive()) {
                 mark = world_.questMarkFor(v->entry, isInnkeeper(*v));
             }
@@ -2608,7 +2609,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const uint8_t before = world_.playerProfile().bagCount;
             const uint32_t id = slot < world_.questLog().size() ? world_.questLog()[slot].id : 0;
             if (world_.abandonQuest(slot)) {
-                if (world_.playerProfile().bagCount != before) resendBag(before);
+                resendBag(std::max(before, world_.playerProfile().bagCount));   // parity audit Q4: a partial-stack cleanup changes no count
                 sendQuestLog();
                 saveSoon_ = true;
                 if (trace) trace("quest abandoned: " + std::to_string(id));
@@ -2629,7 +2630,9 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
         const ItemStats* is = idx < pr.bagCount ? data_->itemStat(pr.bag[(size_t)idx].entry) : nullptr;
         if (!q || !is || is->startQuest != id) return;
         if (op == CMSG_QUESTGIVER_QUERY_QUEST) {
-            if (!world_.questInLog(id) && !world_.questDone(id)) sendQuestDetails(npc, *q);
+            // parity audit Q4: a repeatable item-started quest can be read and re-taken after a turn-in
+            if ((!world_.questInLog(id) || world_.questFailed(id)) &&
+                (!world_.questDone(id) || (q->flags & kQuestRepeatable))) sendQuestDetails(npc, *q);
             return;
         }
         uint8_t why = 0;

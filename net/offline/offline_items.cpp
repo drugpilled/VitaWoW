@@ -215,10 +215,11 @@ void World::removeBagItemAt(int idx, uint16_t count) {
     if (idx < 0 || idx >= p.bagCount) return;
     BagItem& b = p.bag[idx];
     const uint32_t entry = b.entry;
-    if (b.count > count) { b.count = (uint16_t)(b.count - count); return; }
+    if (b.count > count) { b.count = (uint16_t)(b.count - count); refreshQuestItems(); return; }
     for (int i = idx; i + 1 < p.bagCount; ++i) p.bag[i] = p.bag[i + 1];
     p.bag[--p.bagCount] = BagItem();
     (void)entry;
+    refreshQuestItems();   // parity audit Q2
 }
 
 // ---------------------------------------------------------------- spells on an item: Pick Lock, Disenchant

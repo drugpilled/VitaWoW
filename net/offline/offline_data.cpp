@@ -2425,6 +2425,8 @@ void WorldData::indexQuests() {
     questsByEnder.clear();
     questsByGoGiver.clear();
     questsByGoEnder.clear();
+    questPrevChain.clear();
+    questStartItem.clear();
     for (size_t i = 0; i < quests.size(); ++i) {
         const QuestDef& q = quests[i];
         questIndex[q.id] = (uint32_t)i;
@@ -2432,7 +2434,10 @@ void WorldData::indexQuests() {
         for (uint32_t e : q.enders) questsByEnder[e].push_back(q.id);
         for (uint32_t g : q.goGivers) questsByGoGiver[g].push_back(q.id);
         for (uint32_t e : q.goEnders) questsByGoEnder[e].push_back(q.id);
+        if (q.nextInChain) questPrevChain[q.nextInChain].push_back(q.id);   // parity audit Q1: SatisfyQuestPrevChain
     }
+    for (const auto& [entry, st] : itemStats)
+        if (st.startQuest && !questStartItem.count(st.startQuest)) questStartItem[st.startQuest] = entry;
 }
 
 // Microbot WoW's companion quests. Its wiki: from the <Companions> NPC, handed in at the companion NPCs in city inns,

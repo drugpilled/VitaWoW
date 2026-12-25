@@ -7093,11 +7093,11 @@ kdungeons:
                     for (const GoSpawn& sp : data.goSpawns)
                         if (sp.entry == f && sp.map == 48) { goTo(sp.x + 2, sp.y, sp.z); if (Entity* g = goObj(f)) { h.gs.useGameObject(g->guid, h.now); safe(300); } break; }
                 safe(4000);
-                CHECK(count(4825) == 4 && count(4978) == 2 && count(4815) == 4 && count(4977) == 8, "four fires lit: the four waves (%d %d %d %d)",
-                      count(4825), count(4978), count(4815), count(4977));
+                CHECK(count(4825) == 4 && count(4978) == 2 && count(4823) == 4 && count(4977) == 8, "four fires lit: the four waves (%d %d %d %d)",
+                      count(4825), count(4978), count(4823), count(4977));
                 Entity* door = goObj(21117);
                 CHECK(door && door->goState != 0, "the Portal of Aku'mai still shut");
-                for (uint32_t e : {4825u, 4978u, 4815u, 4977u}) killAll(e);
+                for (uint32_t e : {4825u, 4978u, 4823u, 4977u}) killAll(e);
                 safe(2500);
                 door = goObj(21117);
                 CHECK(w.instData(11) == 3 && door && door->goState == 0, "the waves dead: the shrine done, the portal open");
@@ -7785,7 +7785,7 @@ ekdungeons:
                 }
                 CHECK(w.ek_.gnFace[2] == 0, "its button: the face stops");
                 kill(t); safe(500);
-                CHECK(w.instData(1) == 3 && count(7915) == 0, "dead: done, the bombs gone");
+                CHECK(w.instData(1) == 3 && count(7915) >= 1, "dead: done, the bombs left standing (upstream despawns them only on FAIL) (%d)", count(7915));
             } else CHECK(false, "Mekgineer Thermaplugg");
         } else CHECK(false, "into Gnomeregan");
         // ---- Uldaman
@@ -7945,7 +7945,7 @@ ekdungeons:
                 d->hp = (int32_t)d->maxHp * 3 / 10; safe(600);
                 CHECK(d->entry == 10813 && d->hp == (int32_t)d->maxHp, "Dathrohan at 40 %%: Balnazzar, whole again");
                 kill(d); safe(300);
-                CHECK(count(10391) + count(10390) == 8, "his death raises the skeletons (%d)", count(10391) + count(10390));
+                CHECK(count(10391) + count(10390) == 32, "his death raises the 32 skeletons at their fixed points (%d)", count(10391) + count(10390));
             } else CHECK(false, "Grand Crusader Dathrohan");
         } else CHECK(false, "into Stratholme");
         // ---- Blackrock Depths

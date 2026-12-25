@@ -16,6 +16,7 @@ static int parityAuditTestsI4(const WorldData& data);
 static int parityAuditTestsQ1(const WorldData& data);
 static int parityAuditTestsT6(const WorldData& data);
 static int parityAuditTestsT3(const WorldData& data);
+static int parityAuditTestsD1(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -28,6 +29,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsT3(data)) return 1;
     if (parityAuditTestsQ5(data)) return 1;
     if (parityAuditTestsT6(data)) return 1;
+    if (parityAuditTestsD1(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -3353,5 +3355,100 @@ static int parityAuditTestsT6(const WorldData& data) {
         CHECK(w.instanceDone_[409].empty(), "manual reset clears raid encounter flags");
         w.changeMap(0, p->x, p->y, p->z, 0, h.now); h.run(300);
     }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsD1(const WorldData& data) {
+    std::string err;
+    printf("\n== D1/D2/D3 dungeons and raids ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_d1.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Delver"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_d1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p);
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == map;
+    };
+    auto spawnOf = [&](uint32_t e, uint32_t map) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) return &sp; return nullptr; };
+    auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1200); };
+    auto find = [&](uint32_t e, bool summonedOnly = false) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && (!summonedOnly || x->summoned)) return x; }
+        return nullptr;
+    };
+    auto count = [&](uint32_t e) { int c = 0; for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && x->summoned) ++c; } return c; };
+    auto kill = [&](Entity* x) { if (x && x->alive()) { w.applyDamage(*p, *x, x->hp * 4 + 10, 0, 6, h.now); safe(500); } };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        const Spawn* sp = spawnOf(e, map);
+        if (!sp) return nullptr;
+        goTo(sp->x + 4, sp->y, sp->z);
+        return find(e);
+    };
+    // D2: BFD shrine waves are softshells/servants/snapjaws/crustaceans (4823, not Murkshallow Snapclaw 4815),
+    // each fire a random remaining wave (instance_blackfathom_deeps TakeRandomWave)
+    if (enter(48)) {
+        kill(goBoss(4832, 48));
+        for (uint32_t f = 21118; f <= 21121; ++f)
+            for (const GoSpawn& sp : data.goSpawns)
+                if (sp.entry == f && sp.map == 48) { goTo(sp.x + 2, sp.y, sp.z); for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = const_cast<Entity*>(w.gameObjectAt(i)); if (g && g->used && g->entry == f) { h.gs.useGameObject(g->guid, h.now); break; } } safe(300); break; }
+        safe(4000);
+        CHECK(count(4825) == 4 && count(4978) == 2 && count(4823) == 4 && count(4977) == 8 && count(4815) == 0,
+              "BFD: the four shrine waves, crustaceans not snapclaws (%d %d %d %d, snapclaw %d)",
+              count(4825), count(4978), count(4823), count(4977), count(4815));
+    } else CHECK(false, "into Blackfathom Deeps");
+    // D2: Tendris Warpwood's death summons the Ancient Equine Spirit (boss_tendris_warpwood JustDied)
+    if (enter(429)) {
+        kill(goBoss(11489, 429));
+        CHECK(find(14566, true) != nullptr, "Tendris dead: the Ancient Equine Spirit comes for the paladin quest");
+    } else CHECK(false, "into Dire Maul");
+    // D1: Balnazzar's death summons 32 skeletons at the fixed Scarlet-side points, not 8 at the corpse
+    // (boss_dathrohan_balnazzar JustDied, m_aSummonPoint)
+    if (enter(329)) {
+        kill(goBoss(10812, 329));
+        safe(1000);
+        CHECK(count(10390) + count(10391) == 32, "Dathrohan dead: 32 skeletons rise (%d guardians, %d berserkers)", count(10390), count(10391));
+    } else CHECK(false, "into Stratholme");
+    // D3: Bug Trio first casts use the Reset ranges (Ravage 4-9 s, Knockdown 5-8 s), not the repeats (12-20 / 15-20)
+    if (enter(531)) {
+        Entity* kri = goBoss(15511, 531);
+        Entity* yj = find(15543); Entity* vm = find(15544);
+        CHECK(kri && yj && vm, "the Bug Trio are there");
+        if (kri && yj && vm) {
+            const uint32_t t0 = h.now;
+            w.applyDamage(*p, *kri, 1, 0, 0, h.now);
+            w.applyDamage(*p, *yj, 1, 0, 0, h.now);
+            w.applyDamage(*p, *vm, 1, 0, 0, h.now);
+            safe(1000);
+            auto& a = w.inst_.aq;
+            CHECK(a.yT[2] > t0 && a.yT[2] <= t0 + 10500, "Yauj's first Ravage is seeded 4-9 s out (%u ms)", a.yT[2] - t0);
+            CHECK(a.vT[2] > t0 && a.vT[2] <= t0 + 9500, "Vem's first Knockdown is seeded 5-8 s out (%u ms)", a.vT[2] - t0);
+        }
+    } else CHECK(false, "into Ahn'Qiraj");
+    // D3: Anub'Rekhan's Corpse Explosion bursts ONE dead Crypt Guard into 10 scarabs on its 20-80 s timer,
+    // not 5 scarabs the moment a guard dies (boss_anubrekhan ExplodeOneDeadCryptGuard)
+    if (enter(533)) {
+        Entity* anub = goBoss(15956, 533);
+        CHECK(anub != nullptr, "Anub'Rekhan is there");
+        if (anub) {
+            w.applyDamage(*p, *anub, 1, 0, 0, h.now); safe(1000);
+            CHECK(count(16573) >= 2, "two Crypt Guards at the pull (%d)", count(16573));
+            kill(find(16573, true));
+            safe(1000);
+            CHECK(count(16698) == 0, "a guard dies: no scarabs until the Corpse Explosion timer (%d)", count(16698));
+            w.inst_.naxx.cgT[anub->guid][0] = h.now + 100;
+            safe(1500);
+            CHECK(count(16698) == 10, "the timer bursts the corpse into 10 Corpse Scarabs (%d)", count(16698));
+        }
+    } else CHECK(false, "into Naxxramas");
     return fails ? 1 : 0;
 }

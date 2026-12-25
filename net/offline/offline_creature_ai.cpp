@@ -1002,7 +1002,70 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             src->despawnMs = nowMs + std::max<uint32_t>(1, s.datalong[0]);
             return false;
         }
-        case 20: return false;   // MOVEMENT (generators: idle / random / waypoints): the defaults keep going
+        case 20: case 67: {   // MOVEMENT / SET_DEFAULT_MOVEMENT (Map::ScriptCommand_SetMovementType / SetDefaultMovement)
+            // 20: datalong type, datalong2 bool (random: centre here; chase/flee: the victim), datalong3 int
+            //     (waypoint path id / distract ms), datalong4 clear, x distance, o angle.
+            // 67: datalong type (0 idle, 1 random, 2 waypoint, 3 cyclic), datalong2 always_replace, datalong3 wander.
+            Entity* c = src && src->objType == 3 ? src : s.command == 20 && target && target->objType == 3 ? target : nullptr;
+            if (!c || !c->alive()) return fail();
+            Brain& b = brain(*c, nowMs);
+            const uint32_t type = s.datalong[0];
+            if (type == 0) {   // IDLE: stop, and stay stopped (MoveIdle replaces the generator)
+                if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
+                b.idleMoving = false; b.defaultMove = 0; c->moving = false;
+            } else if (type == 1) {   // RANDOM: wander round here (20 bool) or home, x / datalong3 yards
+                if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
+                b.idleMoving = false; b.defaultMove = 1;
+                b.defaultWander = s.command == 67 ? (float)s.datalong[2] : s.x;
+                const bool here = s.command == 67 || s.datalong[1];
+                b.defaultCentreX = here ? c->x : c->homeX; b.defaultCentreY = here ? c->y : c->homeY;
+                b.nextIdleMove = nowMs; b.wanderSteps = 0;
+            } else if (type == 2 || type == 3) {   // WAYPOINT / CYCLIC: its path again (20 datalong3: path id, unused offline)
+                const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
+                const SpawnExtra* sx = (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+                const std::vector<WaypointNode>* path = nullptr;
+                if (sx) { auto wg = data_->waypointsByGuid.find(sx->guid); if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) path = &wg->second; }
+                if (!path) { auto we = data_->waypointsByEntry.find(c->entry); if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second; }
+                if (!path) return fail();
+                b.defaultMove = -1; b.path = path; b.wp = 0; b.pathOnce = false; b.wpWaitUntil = nowMs; b.idleMoving = false;
+            } else if (s.command == 67) return fail();
+            else if (type == 6) {   // CHASE: the victim (bool) or the target
+                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
+                if (!v || v == c || !canAttack(*c, *v)) return fail();
+                c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
+            } else if (type == 7) {   // HOME: walk back to its post and stay there
+                b.defaultMove = 0; b.path = nullptr; b.pathOnce = false;
+                b.idleMoving = true; b.idleX = c->homeX; b.idleY = c->homeY; b.movePoint = 0;
+            } else if (type == 10) {   // FLEEING: from the victim (bool) or the target, datalong3 ms (0: the usual flee)
+                Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : target;
+                if (!v) return fail();
+                return fleeForAssistance(*c, b, nowMs, false) ? false : fail();
+            } else if (type == 11) {   // DISTRACT for datalong3 ms
+                c->distractMs = c->stunnedUntilMs = nowMs + s.datalong[2]; c->moving = false;
+            } else if (type == 15) {   // FOLLOW the target (scriptFollowTarget, command 93's movement)
+                if (!target || target == c || !target->alive() || hostileTowards(*c, *target)) return fail();
+                c->scriptFollowTarget = target->guid;
+            } else if (type == 19) {   // DISTANCING: keep x yd from the target (datalong3: only at/below that mana %)
+                if (!target || target == c) return fail();
+                if (s.datalong[2] && c->maxPower && (uint64_t)std::max<int32_t>(0, c->power) * 100 > (uint64_t)s.datalong[2] * c->maxPower) return false;
+                const float dx = c->x - target->x, dy = c->y - target->y, d = std::hypot(dx, dy);
+                const float want = s.x > 0 ? s.x : 10.0f;
+                if (d < want) {
+                    const float a = d > 0.1f ? std::atan2(dy, dx) : c->o;
+                    b.idleMoving = true; b.movePoint = 0;
+                    b.idleX = target->x + std::cos(a) * want; b.idleY = target->y + std::sin(a) * want;
+                }
+            } else return fail();   // (confused / flight / point / assistance / patrol / charge: no pack rows)
+            return false;
+        }
+        case 56: {   // REMOVE_GUARDIANS (datalong: only that entry; 0: all its guardians, not pet/totems)
+            if (!src) return fail();
+            std::vector<uint64_t> gone;
+            for (Entity& o : pool_)
+                if (o.used && o.petOwner == src->guid && o.petKind == 2 && (!s.datalong[0] || o.entry == s.datalong[0])) gone.push_back(o.guid);
+            for (uint64_t g : gone) if (Entity* o = entity(g)) despawnSummon(*o, nowMs);
+            return false;
+        }
         case 22: {   // SET_FACTION (0: the template's)
             if (!src || src->objType != 3) return fail();
             const CreatureTemplate* t = data_->creature(src->entry);
@@ -1169,7 +1232,12 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 doorTimers_.push_back({go->guid, (uint8_t)(st ? 0 : 1), nowMs + s.datalong[1] * 1000u});
             return false;
         }
-        case 16: return false;   // PLAY_SOUND (the client plays the object's sounds itself)
+        case 16: {   // PLAY_SOUND (datalong sound id, datalong2 flags: 1 only to target, 2 distance, 4 zone)
+            if (!src) return fail();
+            if ((s.datalong[1] & 1) && !(target && target->self)) return fail();   // (only-to-target needs a player target)
+            if (s.datalong[0]) emit(SimEvent::PlaySound, src->guid, 0, s.datalong[0], (s.datalong[1] & 2) ? 1 : 0, 0, 0);
+            return false;
+        }
         case 17: {   // CREATE_ITEM (datalong count datalong2)
             Entity* pl = src && src->self ? src : target && target->self ? target : nullptr;
             if (!pl) return fail();
@@ -1397,6 +1465,7 @@ void World::aiSay(Entity& e, int32_t textId, int chatType, Entity* target) {
     auto it = data_->texts.find((uint32_t)textId);
     if (it == data_->texts.end()) return;
     const int type = chatType >= 0 ? chatType : it->second.chatType;
+    if (it->second.sound) emit(SimEvent::PlaySound, e.guid, 0, it->second.sound, 0, 0, 0);   // DoScriptText: PlayDirectSound (zone types: to the map)
     emit(SimEvent::MonsterChat, e.guid, target ? target->guid : 0, (uint32_t)textId, type, 0, 0);
     if (it->second.emote) emit(SimEvent::Emote, e.guid, 0, it->second.emote, 0, 0, 0);
 }
@@ -1909,6 +1978,22 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
                 aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs);
                 movedPoint_ = 0;
             }
+        }
+        return;
+    }
+    if (b.defaultMove == 0 && !b.escortQuest) { e.moving = false; return; }   // MOVEMENT idle / SET_DEFAULT_MOVEMENT idle: MoveIdle replaces the generator
+    if (b.defaultMove == 1 && !b.escortQuest) {   // MOVEMENT random: wander round the centre the command chose
+        const float radius = b.defaultWander;
+        if (radius <= 0.1f) { e.moving = false; return; }
+        if (e.moving) {
+            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) wanderArrived(radius);
+            return;
+        }
+        if (nowMs >= b.nextIdleMove) {
+            const float a = (float)rng_.below(628) / 100.0f, r = radius * std::sqrt((float)rng_.below(1000) / 1000.0f);
+            e.moveX = b.defaultCentreX + std::cos(a) * r;
+            e.moveY = b.defaultCentreY + std::sin(a) * r;
+            stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f);
         }
         return;
     }

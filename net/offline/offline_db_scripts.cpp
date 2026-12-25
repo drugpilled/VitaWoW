@@ -498,7 +498,9 @@ void World::tickEscorts(uint32_t nowMs) {
         EscortRun& r = escorts_[i];
         Entity* npc = entity(r.npc);
         if (!npc || !npc->alive() || !player_) { endEscort(i, false, nowMs); continue; }   // JustDied: GroupEventFailHappens
-        // (abandoned / turned in: no escort hook in vMaNGOS - it walks to the end, credit and fail find no quest)
+        // (abandoned / turned in: no escort hook in vMaNGOS - it keeps walking while the party stays
+        // near, but the player-distance check below still resets it once they leave: UpdateAI calls
+        // JustDied + ResetEscort whether or not the quest is still in the log)
         const bool fighting = npc->victim != 0;
         if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
             aiSay(*npc, (int32_t)r.def->aggroTexts[rng_.below((uint32_t)r.def->aggroTexts.size())], -1, entity(npc->victim));
@@ -510,7 +512,7 @@ void World::tickEscorts(uint32_t nowMs) {
             const bool returning = npc->threatCount > 0 || (bit != brains_.end() && bit->second.evading);
             bool near = d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
             for (Entity* b : bots_) near = near || (b && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
-            if (!near && !returning && r.quest && questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }
+            if (!near && !returning && r.quest) { endEscort(i, false, nowMs); continue; }   // (failQuest finds nothing after an abandon: no fail, just the reset)
             // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach
             if (player_->alive() && npc->stunnedUntilMs <= nowMs)
                 for (Entity& o : pool_) {

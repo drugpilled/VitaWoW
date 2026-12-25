@@ -1676,6 +1676,124 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // gaps6: escorts - abandoned and left behind, the escortee resets (npc_escortAI UpdateAI:
+        // JustDied + ResetEscort on the player-distance check, quest in the log or not)
+        printf("\n== Escort abandoned and left behind ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_escort.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Escorter"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_escort.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (data.quest(d.quest) && len > 400 && !ed) { ed = &d; edEntry = kv.first; }
+            }
+        CHECK(ed != nullptr, "a long escort in the pack");
+        if (ed) {
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, g, h.now);
+                h.run(1500);
+                CHECK(w.escortActive(g), "the escort sets out");
+                w.abandonQuest(0);
+                h.run(1000);
+                CHECK(w.escortActive(g), "abandoning beside it does not stop the walk");
+                w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                for (int i = 0; i < 8 && w.escortActive(g); ++i) h.run(250);
+                CHECK(!w.escortActive(g) && !w.questInLog(ed->quest),
+                      "left 400 yd behind after abandoning: it resets at once, not at the path's end");
+            }
+        }
+    }
+    {   // gaps6: script commands MOVEMENT (20), PLAY_SOUND (16), REMOVE_GUARDIANS (56),
+        // SET_DEFAULT_MOVEMENT (67); creature chat $n/$c by the companion it addresses
+        printf("\n== Script movement, sounds, guardians, chat names ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_scriptmove.w3d");
+        GAP_HARNESS(h);   // party on: a companion to address
+        CharCreateInfo ci; ci.name = "Scripted"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_scriptmove.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(1500);
+        Entity* c = data.creature(68) ? w.summonCreature(68, p->x + 6, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(c != nullptr, "a creature to script");
+        if (c) {
+            const uint64_t cg = c->guid;
+            auto cmd = [&](uint32_t command, uint32_t d0, uint32_t d1, uint32_t d2, float x, Entity* tgt) {
+                ScriptStep st; st.command = command; st.datalong[0] = d0; st.datalong[1] = d1; st.datalong[2] = d2; st.x = x;
+                return w.aiCommandForTest(st, w.entity(cg), tgt, h.now);
+            };
+            // PLAY_SOUND reaches the client as a DirectSound world sound (direct and distance)
+            h.gs.worldSounds.clear();
+            cmd(16, 6250, 0, 0, 0, p); h.run(300);
+            bool direct = false;
+            for (const auto& ws : h.gs.worldSounds)
+                if (ws.kind == GameSession::WorldSound::DirectSound && ws.spell == 6250 && !ws.src) direct = true;
+            CHECK(direct, "PLAY_SOUND sends SMSG_PLAY_SOUND to the client");
+            h.gs.worldSounds.clear();
+            cmd(16, 6251, 2, 0, 0, p); h.run(300);
+            bool dist = false;
+            for (const auto& ws : h.gs.worldSounds)
+                if (ws.kind == GameSession::WorldSound::DirectSound && ws.spell == 6251 && ws.src == cg) dist = true;
+            CHECK(dist, "PLAY_SOUND distance sends SMSG_PLAY_OBJECT_SOUND from the source");
+            // MOVEMENT random: it wanders round where it stands; idle: it stops and stays
+            c = w.entity(cg);
+            const float sx = c->x, sy = c->y;
+            cmd(20, 1, 1, 0, 6.0f, nullptr);
+            float far = 0;
+            for (int i = 0; i < 40; ++i) { h.run(250); c = w.entity(cg); if (c) far = std::max(far, std::hypot(c->x - sx, c->y - sy)); }
+            CHECK(far > 1.0f && far < 9.0f, "MOVEMENT random wanders round its spot (%.1f yd)", far);
+            cmd(20, 0, 0, 0, 0, nullptr); h.run(500);
+            c = w.entity(cg);
+            const float ix = c->x, iy = c->y;
+            h.run(4000);
+            c = w.entity(cg);
+            CHECK(c && std::hypot(c->x - ix, c->y - iy) < 0.6f, "MOVEMENT idle stops it and it stays");
+            // SET_DEFAULT_MOVEMENT random with its wander distance, then idle again
+            cmd(67, 1, 1, 6, 0, nullptr);
+            far = 0;
+            for (int i = 0; i < 40; ++i) { h.run(250); c = w.entity(cg); if (c) far = std::max(far, std::hypot(c->x - ix, c->y - iy)); }
+            CHECK(far > 1.0f, "SET_DEFAULT_MOVEMENT random sets it wandering again (%.1f yd)", far);
+            cmd(67, 0, 1, 0, 0, nullptr); h.run(500);
+            // REMOVE_GUARDIANS: its guardians go, a totem of its stays
+            Entity* gd = w.summonCreature(68, p->x + 8, p->y, p->z, 0, 600000, h.now);
+            Entity* tt = w.summonCreature(68, p->x + 9, p->y, p->z, 0, 600000, h.now);
+            CHECK(gd && tt, "a guardian and a totem to remove");
+            if (gd && tt) {
+                const uint64_t gg = gd->guid, tg = tt->guid;
+                gd->petOwner = cg; gd->petKind = 2;
+                tt->petOwner = cg; tt->petKind = 3;
+                cmd(56, 0, 0, 0, 0, nullptr); h.run(500);
+                Entity* g2 = w.entity(gg);
+                CHECK(!g2 || !g2->used, "REMOVE_GUARDIANS dismisses the guardian");
+                Entity* t2 = w.entity(tg);
+                CHECK(t2 && t2->used, "and leaves the totem");
+            }
+            // creature chat addressed to a companion names the companion, not the player / nobody
+            Entity* bot = nullptr;
+            for (int i = 0; i < kMaxParty && !bot; ++i) if (Entity* b = w.bot(i); b && b->alive()) bot = b;
+            uint32_t textId = 0;
+            for (const auto& kv : data.texts)
+                if (kv.second.male.find("$n") != std::string::npos && kv.second.chatType == 0) { textId = kv.first; break; }
+            CHECK(bot && textId, "a companion and a $n text (%u)", textId);
+            if (bot && textId) {
+                const std::string botName = w.profileOf(*bot).name;
+                h.gs.chat.clear();
+                c = w.entity(cg);
+                w.aiSayForTest(*c, (int32_t)textId, bot);
+                h.run(300);
+                bool named = false;
+                for (const auto& line : h.gs.chat) if (line.text.find(botName) != std::string::npos) named = true;
+                CHECK(named && !botName.empty(), "the line names the companion it addresses (%s)", botName.c_str());
+            }
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

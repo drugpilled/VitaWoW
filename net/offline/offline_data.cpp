@@ -1686,6 +1686,16 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("WPS2"): ok = readWaypoints2(b, out); break;
             case fourcc("GOSP"): ok = readGossip(b, out); break;
             case fourcc("BTX2"): ok = readTexts(b, out); break;
+            case fourcc("BTSN"): {   // broadcast_text.sound_id: u32 n, n x {u32 text id, u32 sound id}
+                const uint32_t n = b.u32();
+                ok = !b.bad && n <= 500000;
+                for (uint32_t i = 0; ok && i < n; ++i) {
+                    const uint32_t id = b.u32(), sound = b.u32();
+                    if (b.bad) { ok = false; break; }
+                    if (auto it = out.texts.find(id); it != out.texts.end()) it->second.sound = sound;
+                }
+                break;
+            }
             case fourcc("SHOK"): ok = readHooks(b, out); break;
             case fourcc("ESCT"): ok = readEscorts(b, out); break;
             case fourcc("ITM3"): ok = readItems3(b, out); break;

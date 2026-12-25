@@ -9,7 +9,7 @@ namespace w3n {
 namespace {
 enum : uint16_t {
     SMSG_NEW_WORLD = 0x03E, SMSG_TRANSFER_PENDING = 0x03F,
-    SMSG_WEATHER = 0x2F4, SMSG_LOGIN_SETTIMESPEED = 0x042, SMSG_GAMETIME_UPDATE = 0x043, SMSG_GAMETIME_SET = 0x045, SMSG_GAMESPEED_SET = 0x047,
+    SMSG_WEATHER = 0x2F4, SMSG_PLAY_SOUND = 722, SMSG_PLAY_OBJECT_SOUND = 632, SMSG_LOGIN_SETTIMESPEED = 0x042, SMSG_GAMETIME_UPDATE = 0x043, SMSG_GAMETIME_SET = 0x045, SMSG_GAMESPEED_SET = 0x047,
     SMSG_FORCE_RUN_SPEED_CHANGE = 0x0E2, CMSG_FORCE_RUN_SPEED_CHANGE_ACK = 0x0E3,
     SMSG_FORCE_RUN_BACK_SPEED_CHANGE = 0x0E4, CMSG_FORCE_RUN_BACK_SPEED_CHANGE_ACK = 0x0E5,
     SMSG_FORCE_SWIM_SPEED_CHANGE = 0x0E6, CMSG_FORCE_SWIM_SPEED_CHANGE_ACK = 0x0E7,
@@ -663,6 +663,15 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         // 6.60: the server's clock (the sky's time of day): a packed time (minute 0-5, hour 6-10, weekday 11-13, day 14-19, month 20-23,
         // year 24-28 - the realm's real time of day, vMaNGOS sends the wall clock) and, in two of them, the speed in game minutes per
         // second (1/60: the clock keeps realm time)
+        case SMSG_PLAY_SOUND:      // u32 SoundEntries id (a script's / a text's sound, centred)
+        case SMSG_PLAY_OBJECT_SOUND: {   // u32 sound, u64 source (positioned at it)
+            WorldSound w;
+            w.kind = WorldSound::DirectSound;
+            w.spell = r.u32();
+            if (op == SMSG_PLAY_OBJECT_SOUND) w.src = r.u64();
+            if (!r.bad && w.spell) worldSound(w);
+            return true;
+        }
         case SMSG_WEATHER: {   // WoWVita: u32 type, f32 grade, u32 sound, u8 change
             const uint32_t type = r.u32();
             const float grade = r.f32();

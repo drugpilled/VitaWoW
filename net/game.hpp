@@ -914,7 +914,7 @@ public:
     struct WorldSound {
         // 6.95: SpellDamage - a spell / periodic tick hurt dst (victimState = the school mask, hitInfo 1 = periodic);
         // Environment - dst took environmental damage (victimState = SMSG_ENVIRONMENTALDAMAGELOG type: fall, lava, drowning ...)
-        enum Kind : uint8_t { Melee, SpellStart, SpellGo, SpellFail, SpellDamage, Environment };
+        enum Kind : uint8_t { Melee, SpellStart, SpellGo, SpellFail, SpellDamage, Environment, DirectSound };   // DirectSound: spell = SoundEntries id, src = source (0: centred)
         Kind kind = Melee;
         uint64_t src = 0, dst = 0;
         uint32_t spell = 0, hitInfo = 0, victimState = 0, castMs = 0;

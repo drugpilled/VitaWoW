@@ -2716,7 +2716,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             for (int i = hs.auraCount - 1; i >= 0; --i) {
                 if (hs.auras[i].caster != caster.guid || hs.auras[i].spell == s.id || hs.auras[i].passive) continue;
                 const SpellInfo* os = data_->spellInfo(hs.auras[i].spell);
-                if (os && isPaladinAura(*os)) removeEngineAura(*e, i, false, nowMs);
+                // remainders 12: a re-selected lower rank of the same aura on a low-level member
+                // is not a different aura - it must not strip the caster's own full rank
+                const bool sameAuraRank = os && os->name == s.name && os->icon == s.icon && os->visual == s.visual;
+                if (os && isPaladinAura(*os) && !sameAuraRank) removeEngineAura(*e, i, false, nowMs);
             }
         }
     }

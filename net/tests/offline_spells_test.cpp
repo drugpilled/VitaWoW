@@ -2279,10 +2279,13 @@ travel:
                 CHECK(w.activateTaxi(r245, dungar, h.now) == 0 && p->money == m0 - 150, "a two-leg flight: the first leg paid");
                 h.run(w.flightDurationMs() + 1500);
                 CHECK(!w.inFlight() && p->money == m0 - 350 && std::hypot(p->x - node(5)->x, p->y - node(5)->y) < 5, "Lakeshire, both legs paid (money %u)", p->money);
-                // batch K: SEND_TAXI - a spell's flight: that TaxiPath, free, from wherever it is cast
+                // batch K: SEND_TAXI - a spell's flight: that TaxiPath, charged its cost like
+                // ActivateTaxiPathTo's spell case (here from its start node, Lakeshire)
                 const uint32_t path = data.taxiPathId(5, 4);
+                const uint32_t fare = data.taxiPaths.directCost(5, 4);
                 const uint32_t m1 = p->money;
-                CHECK(path && w.activateTaxiPath(path, h.now) == 0 && w.inFlight() && p->money == m1, "a spell's flight (path %u): free", path);
+                CHECK(path && fare && w.activateTaxiPath(path, h.now) == 0 && w.inFlight() && p->money == m1 - fare,
+                      "a spell's flight (path %u): its %u fare charged", path, fare);
                 h.run(w.flightDurationMs() + 1500);
                 CHECK(!w.inFlight() && std::hypot(p->x - node(4)->x, p->y - node(4)->y) < 30, "it lands at its path's end (%.0f %.0f)", p->x, p->y);
             }

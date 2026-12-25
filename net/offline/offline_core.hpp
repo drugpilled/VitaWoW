@@ -2560,7 +2560,9 @@ public:
     void sendVirtualItems(Entity& e);
     uint32_t itemToConsume_ = 0;   // batch M: an item whose cast is still running (used up when it finishes)
     int itemChargeAt_ = -2;        // I5: where that item sits (-1: none pending, 0.. bag index, 100+slot worn)
-    // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell): that TaxiPath, free, from anywhere
+    // batch K: Spell::EffectSendTaxi -> Player::ActivateTaxiPathTo(path id, spell, nocheck): that TaxiPath,
+    // charged its TaxiPath cost and refused in combat / too far from its start node / short of money
+    // (an older taxi.txt without path ids knows neither end nor cost: free, from wherever cast)
     uint8_t activateTaxiPath(uint32_t pathId, uint32_t nowMs);
     // batch K: logging out in the air (vMaNGOS SaveTaxiDestinationsToString / ContinueTaxiFlight): the route left, and
     // the flight taken up again from the nearest point of it (its current leg already paid)

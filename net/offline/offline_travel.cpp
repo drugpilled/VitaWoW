@@ -318,8 +318,46 @@ uint8_t World::activateTaxi(const std::vector<uint32_t>& nodes, const Entity* np
 uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
     Entity* p = player_;
     if (!p || !data_ || flightActive_) return ERR_TAXIPLAYERBUSY;
+    // ActivateTaxiPathTo(pathId, spellid, nocheck=true) - the spell (EffectSendTaxi) and script
+    // (SEND_TAXI_PATH) case: nocheck only skips the known-node check. Combat still refuses
+    // (ERR_TAXIPLAYERBUSY), the start node must be near (below), and the path's TaxiPath cost is
+    // charged at full price (discount is 1 with no flight master) - a quest flight can fail for
+    // distance or money, answered with SMSG_ACTIVATETAXIREPLY like the flight master's (0xF8 here).
+    // A flight taken up again after a login (ContinueTaxiFlight) is neither checked nor charged.
+    auto reply = [&](uint8_t code) {
+        if (!resumingFlight_) emit(SimEvent::Message, p->guid, 0, 0, (int32_t)code, 0, 0xF8);
+        return code;
+    };
+    if (!resumingFlight_) {
+        bool combat = p->victim != 0;
+        for (const Entity& e : pool_)
+            if (e.used && !e.dead && e.objType == 3 && e.victim == p->guid) combat = true;
+        if (combat) return reply(ERR_TAXIPLAYERBUSY);
+    }
     const auto* pn = data_->pathNodes.nodes(pathId);
     if (!pn || pn->size() < 2) return ERR_TAXINOSUCHPATH;
+    uint32_t fromNode = 0, toNode = 0;
+    const bool endsKnown = data_->taxiPaths.pathEnds(pathId, &fromNode, &toNode);
+    uint32_t cost = 0;
+    if (!resumingFlight_ && endsKnown) {
+        // the start node's place (the pack's, else taxi.txt's N line): vMaNGOS compares the squared
+        // distance with (2 * INTERACTION_DISTANCE) cubed - 1000, so about 31.6 yd, not 10 - and a
+        // node on another map is too far whatever the coordinates say. A node with no place set
+        // (all zeroes) skips the check, as there. An older taxi.txt without path ids knows neither
+        // the start node nor the cost, so its spell flights stay free and from wherever cast.
+        float nx = 0, ny = 0, nz = 0;
+        uint32_t nmap = currentMap();
+        auto src = data_->taxiNodes.find(fromNode);
+        if (src != data_->taxiNodes.end()) { nx = src->second.x; ny = src->second.y; nz = src->second.z; nmap = src->second.map; }
+        else if (const TaxiNode* n = data_->taxiPaths.node(fromNode)) { nx = n->x; ny = n->y; nz = n->z; nmap = n->map; }
+        if (nx != 0 || ny != 0 || nz != 0) {
+            const float dx = nx - p->x, dy = ny - p->y, dz = nz - p->z;
+            const float lim = 2 * kInteractionDistance;
+            if (nmap != currentMap() || dx * dx + dy * dy + dz * dz > lim * lim * lim) return reply(ERR_TAXITOOFARAWAY);
+        }
+        cost = data_->taxiPaths.directCost(fromNode, toNode);   // the P line's TaxiPath cost
+        if (p->money < cost) return reply(ERR_TAXINOTENOUGHMONEY);
+    }
     std::vector<Vec3f> pts;
     pts.push_back({p->x, p->y, p->z});
     for (const auto& n : *pn) {
@@ -335,8 +373,7 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
     const bool horde = hordeRace(profiles_[0].race);
     uint32_t display = 0, endNode = 0;
     float be = 1e18f;
-    uint32_t fromNode = 0, toNode = 0;
-    if (data_->taxiPaths.pathEnds(pathId, &fromNode, &toNode)) {
+    if (endsKnown) {
         endNode = toNode;
         auto src = data_->taxiNodes.find(fromNode);
         if (src != data_->taxiNodes.end()) {
@@ -368,6 +405,7 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
         if (drop) removeAura(*p, i);
     }
     p->victim = 0;
+    p->money -= cost;   // ModifyMoney(-sourceCost), once the flight is really going
     flightPts_ = std::move(pts);
     buildFlightDist(flightPts_, flightDist_);
     flightLegs_.clear();
@@ -383,6 +421,7 @@ uint8_t World::activateTaxiPath(uint32_t pathId, uint32_t nowMs) {
     p->moving = false;
     for (Entity& e : pool_)
         if (e.used && e.objType == 3 && e.victim == p->guid) { e.victim = 0; e.target = 0; e.aiState = 3; }
+    if (!resumingFlight_) emit(SimEvent::Message, p->guid, 0, 0, ERR_TAXIOK, 0, 0xF8);   // the reply, then the flight
     emit(SimEvent::Message, p->guid, 0, 0, (int32_t)flightDurMs_, 0, 0xF3);
     return ERR_TAXIOK;
 }

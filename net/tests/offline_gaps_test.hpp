@@ -1630,13 +1630,32 @@ static int parityGapTests(const WorldData& data) {
             md.taxiNodes[9901] = TaxiNodeInfo{9901, 0, 777, 0, bx, by, 100, "Horde only"};
             md.taxiNodes[9902] = TaxiNodeInfo{9902, 0, 0, 888, bx + 5000, by + 5000, 100, "Far end"};
             md.taxiNodes[9903] = TaxiNodeInfo{9903, 0, 0, 555, bx, by, 100, "Nearest"};
-            md.taxiPaths.addPath(9901, 9902, 0, 990001);
+            md.taxiPaths.addPath(9901, 9902, 250, 990001);   // the P row's TaxiPath cost: 2s50c
             uint32_t from = 0, to = 0;
             CHECK(md.taxiPaths.pathEnds(990001, &from, &to) && from == 9901 && to == 9902, "pathEnds reads the P row's ends");
             CHECK(!md.taxiPaths.pathEnds(990002, &from, &to), "a path with no P row (old taxi.txt) has no known ends");
+            // ActivateTaxiPathTo's spell/script checks (nocheck skips only the known-node check):
+            // too far from the start node (squared distance over (2*5)^3 = 1000, about 31.6 yd),
+            // then short of the fare; both answered, neither flies nor charges
+            p->money = 1000;
             w.setPosition(*p, bx - 100, by, 100, 0);
+            CHECK(w.activateTaxiPath(990001, h.now) == 4 && !w.inFlight() && p->money == 1000,
+                  "a spell flight from 100 yd away is refused too-far, uncharged");
+            h.run(200);
+            CHECK(!h.gs.uiErrors.empty() && h.gs.uiErrors.back().text.find("too far") != std::string::npos,
+                  "and the player is told (%s)", h.gs.uiErrors.empty() ? "nothing" : h.gs.uiErrors.back().text.c_str());
+            w.setPosition(*p, bx - 20, by, 100, 0);   // inside the 31.6 yd the cubed check allows
+            p->money = 100;
+            CHECK(w.activateTaxiPath(990001, h.now) == 3 && !w.inFlight() && p->money == 100,
+                  "near the start node but short of the 250 fare: refused, uncharged");
+            h.run(200);
+            CHECK(!h.gs.uiErrors.empty() && h.gs.uiErrors.back().text.find("enough money") != std::string::npos,
+                  "and the player is told (%s)", h.gs.uiErrors.empty() ? "nothing" : h.gs.uiErrors.back().text.c_str());
+            p->money = 1000;
+            w.setPosition(*p, bx - 10, by, 100, 0);
             const uint32_t t0 = h.now;
-            CHECK(w.activateTaxiPath(990001, t0) == 0 && w.inFlight(), "the spell flight starts");
+            CHECK(w.activateTaxiPath(990001, t0) == 0 && w.inFlight() && p->money == 750,
+                  "the spell flight starts and charges the path's 250 (money %u)", p->money);
             CHECK(w.flightMountDisplay() == 777, "its mount is the start node's, other side allowed (%u)", w.flightMountDisplay());
             CHECK(w.flightEndNode() == 9902, "its landing node is the path's own end (%u)", w.flightEndNode());
             const std::vector<Vec3f>& pts = w.flightPath();
@@ -1667,9 +1686,11 @@ static int parityGapTests(const WorldData& data) {
             CHECK(std::hypot(x - pts.back().x, y - pts.back().y) < 0.5f, "and it still lands on the last point");
             h.run(w.flightDurationMs() + 1000);
             CHECK(!w.inFlight(), "landed");
-            // the same path with no P row: the old nearest-node guess still flies it
+            // the same path with no P row: the old nearest-node guess still flies it, free and from
+            // wherever cast (neither end nor cost is known without the path id)
             w.setPosition(*p, bx - 100, by, 100, 0);
-            CHECK(w.activateTaxiPath(990002, h.now) == 0 && w.inFlight(), "an old taxi.txt's spell flight still starts");
+            CHECK(w.activateTaxiPath(990002, h.now) == 0 && w.inFlight() && p->money == 750,
+                  "an old taxi.txt's spell flight still starts, uncharged");
             CHECK(w.flightMountDisplay() == 555, "with the nearest node's mount as before (%u)", w.flightMountDisplay());
             CHECK(w.flightEndNode() == 0, "and no landing node guessed from far away (%u)", w.flightEndNode());
             h.run(w.flightDurationMs() + 1000);

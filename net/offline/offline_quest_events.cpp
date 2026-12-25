@@ -77,6 +77,16 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
         summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);
         return true;
     }
+    // go_field_repair_bot_74A: a 300-engineer who does not know the bot yet learns it from one
+    // standing deployed. (The bot's own GO template, 14337 - what spell 22700 summons - is absent
+    // from the shipped pack, so no bot can be deployed until the exporter adds it; this hook is
+    // the script itself, ready for that pack.)
+    if (go.entry == 14337) {
+        const auto eng = skills().find(202);   // SKILL_ENGINEERING, base value (GetSkillValueBase)
+        if (eng != skills().end() && eng->second.value >= 300 && !knowsWholeSpell(22704))
+            castSpell(*player_, 22864, player_->guid, nullptr, nowMs, true, 0);
+        return true;
+    }
     if (go.entry == GO_RESONITE_CASK) {
         if (nearestAlive(NPC_GOGGEROC, go.x, go.y, 60.0f)) return true;
         if (Entity* g = summonCreature(NPC_GOGGEROC, go.x + 2.0f, go.y, go.z, go.o, 300000, nowMs)) sendAt(*g, *player_);
@@ -114,6 +124,29 @@ void World::questEventAreaTrigger(uint32_t id, uint32_t nowMs) {
 }
 
 void World::questEventSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t nowMs) {
+    // npc_sickly_critter (Curing the Sick): Apply Salve on a Sickly Deer/Gazelle - it bolts, and
+    // 1.5 s later it is cured (the cured entry and model follow the player's team, not the critter:
+    // Alliance a deer, Horde a gazelle), credited then, gone at 10 s. Once only (m_bIsHit).
+    if (spell == 19512 && caster.self && target.alive() && (target.entry == 12298 || target.entry == 12296)) {
+        bool already = false;
+        for (const auto& sk : ekq_.sickly) already = already || sk.guid == target.guid;
+        if (!already) {
+            const uint8_t race = profiles_[0].race;
+            const bool horde = race == 2 || race == 5 || race == 6 || race == 8;
+            EkQuests::Sickly sk;
+            sk.guid = target.guid; sk.cureAt = nowMs + 1500; sk.goneAt = nowMs + 10000;
+            sk.cured = horde ? 12297 : 12299;         // NPC_CURED_GAZELLE / NPC_CURED_DEER
+            sk.display = horde ? 1547 : 347;          // MODEL_CURED_GAZELLE / MODEL_CURED_DEER
+            ekq_.sickly.push_back(sk);
+            target.victim = target.target = 0; target.threatCount = 0;
+            Brain& b = brain(target, nowMs);          // MoveFleeing(player)
+            const float ang = std::atan2(target.y - caster.y, target.x - caster.x);
+            b.seekAssist = false; b.fleePause = false;
+            b.fleeX = target.x + std::cos(ang) * 25.0f;
+            b.fleeY = target.y + std::sin(ang) * 25.0f;
+            b.fleeUntilMs = nowMs + 10000;
+        }
+    }
     if (spell == 26374 && target.entry == 15467 && target.alive())   // boss_omen SpellHit: Elune's Candle makes Omen hurt himself (Self Damage)
         castSpell(target, 26544, target.guid, nullptr, nowMs, true);
     if (spell == SPELL_TRAPPED_BEAR && target.entry == NPC_RABID_THISTLE_BEAR && caster.self && target.alive()) {

@@ -246,9 +246,14 @@ void World::followerEnd(FollowerRun& f, bool failed, uint32_t nowMs) {
         emit(SimEvent::UnitField, e->guid, 0, 35, (int32_t)e->faction, 0, 0);
         emit(SimEvent::UnitField, e->guid, 0, 147, (int32_t)e->npcFlags, 0, 0);
         if (e->standState) setStandState(*e, 0);
+        removeAurasOf(*e, 25148, nowMs);   // Kerlonian's sleep does not outlast the follow
         if (e->alive()) {
             e->victim = e->target = 0; e->threatCount = 0;
-            if (!despawnUntilRespawn(*e, nowMs)) { setPosition(*e, e->homeX, e->homeY, e->homeZ, e->homeO); e->netMoveState = 1; }
+            if (!despawnUntilRespawn(*e, nowMs)) {   // D4: a summoned follower returns whole (health, power, auras), as endEscort does
+                respawn(*e, nowMs);
+                brains_.erase(e->guid);
+                chase_.erase(e->guid);
+            }
         }
     }
     f.npc = 0;
@@ -322,6 +327,10 @@ void World::tickFollowers(uint32_t nowMs) {
         // destination talk): it despawns instead of following forever.)
         bool inRange = dPlayer <= 100.0f;
         for (Entity* b : bots_) inRange = inRange || (b && std::hypot(e->x - b->x, e->y - b->y) <= 100.0f);
+        // D4: FollowerAI::UpdateAI aborts on distance even in the complete/post-event state (only
+        // the quest-status check is skipped once complete) - leaving the end talk behind despawns
+        // the follower instead of letting it talk to nobody. No quest failure: it already credited.
+        if (f.complete && !inRange) { followerEnd(f, false, nowMs); continue; }
         if (!f.complete && (!inRange || !questInLog(f.quest) || questComplete(f.quest))) {
             followerEnd(f, !inRange && questInLog(f.quest) && !questComplete(f.quest), nowMs);
             continue;
@@ -342,8 +351,8 @@ void World::tickFollowers(uint32_t nowMs) {
                 questEventHappens(f.quest);   // GroupEventHappens
                 f.paused = false; f.wandering = false;
                 e->moving = false;
-                if (f.kind == F_KERLONIAN) { aiSay(*e, 6643, -1, nullptr); f.complete = true; f.endAt = nowMs + 5000; }
-                else if (f.kind == F_MIST) { f.complete = true; f.endAt = nowMs + 5000; }
+                if (f.kind == F_KERLONIAN) { aiSay(*e, 6643, -1, nullptr); f.complete = true; f.endAt = nowMs + 2500; }   // SetFollowComplete(): gone at the next follow check
+                else if (f.kind == F_MIST) { f.complete = true; f.endAt = nowMs + 2500; }
                 else if (f.kind == F_SHAY) {
                     aiSay(*e, 3917, -1, nullptr); aiSay(*tgt, 3922, -1, nullptr);
                     f.complete = true; f.endAt = nowMs + 30000;
@@ -471,7 +480,7 @@ Entity* World::nearestOfEntry(uint32_t entry, float x, float y, float r) {
 void World::kalimdorSummonUse(const Entity& go, uint32_t nowMs) {
     if (!player_) return;
     if (go.entry == GO_HARPY_FOODSTUFFS && !grenka_.active && !nearestOfEntry(NPC_GRENKA, go.x, go.y, 100.0f)) {
-        if (Entity* g = summonCreature(NPC_GRENKA, kHarpy[1][0], kHarpy[1][1], kHarpy[1][2], kHarpy[1][3], 600000, nowMs)) {
+        if (Entity* g = summonCreature(NPC_GRENKA, kHarpy[1][0], kHarpy[1][1], kHarpy[1][2], kHarpy[1][3], 60000, nowMs)) {   // TEMPSUMMON_TIMED_OR_DEAD_DESPAWN, MINUTE
             g->reactState = 0;
             g->hidden = true;   // (VISIBILITY_OFF until the third wave)
             emit(SimEvent::Vanish, g->guid, 0, 0, 0);
@@ -490,6 +499,7 @@ void World::kalimdorObjectSummoned(Entity& go, uint32_t nowMs) {
     GhostMagnet m;
     m.go = go.guid; m.untilMs = nowMs + 120000; m.left = 8; m.nextMs = nowMs + 5000;
     magnets_.push_back(m);
+    summonObject(177749, go.x, go.y, go.z, 0, 120000, nowMs);   // GO_GHOST_MAGNET_AURA, the 120 s swirl
 }
 
 void World::kalimdorAreaTrigger(uint32_t id, uint32_t nowMs) {
@@ -505,9 +515,17 @@ void World::tickKalimdorSummons(uint32_t nowMs) {
         Entity* pl = entity(grenka_.player);
         if (!g || !g->alive()) { grenka_.active = false; }
         else {
+            // D4: timed-or-dead - the 60 s counts only out of combat and resets in it, for Grenka
+            // (once she shows herself and fights) and for each harpy. Before the third wave she is
+            // not in combat, so a player who is dead or gone at the reveal loses her at 60 s.
+            if (g->victim && g->despawnMs && g->despawnMs < nowMs + 60000) g->despawnMs = nowMs + 60000;
+            for (uint64_t hg : grenka_.harpies)
+                if (Entity* h = entity(hg); h && h->alive() && h->victim && h->despawnMs && h->despawnMs < nowMs + 60000)
+                    h->despawnMs = nowMs + 60000;
             if (grenka_.wave < 3 && nowMs >= grenka_.nextMs) {
                 auto harpy = [&](int i) {
                     if (Entity* h = summonCreature(NPC_SCREECHING_HARPY, kHarpy[i][0], kHarpy[i][1], kHarpy[i][2], kHarpy[i][3], 60000, nowMs)) {
+                        grenka_.harpies.push_back(h->guid);
                         h->lootCount = 0; h->noLoot = true;   // (SummonedCreatureJustDied: loot.clear())
                         if (pl && pl->alive()) sendAt(*h, *pl);
                     }
@@ -536,27 +554,47 @@ void World::tickKalimdorSummons(uint32_t nowMs) {
         const Entity* go = gameObject(m.go);
         const bool on = go && go->used && nowMs < m.untilMs;
         auto spawnSpectre = [&]() {
-            const float a = (float)rng_.below(628) / 100.0f, r = 10.0f + (float)rng_.below(3000) / 100.0f;
+            const float a = (float)rng_.below(628) / 100.0f, r = (float)rng_.below(4000) / 100.0f;   // GetRandomPoint(40)
             if (Entity* s = summonCreature(NPC_MAGRAMI_SPECTRE, go->x + std::cos(a) * r, go->y + std::sin(a) * r, go->z, 0, 120000, nowMs)) {
                 s->reactState = 0;   // (the blue aura: drifting, harmless)
+                if (data_ && data_->spellInfo(17327)) castSpell(*s, 17327, s->guid, nullptr, nowMs, true, 0);   // SPELL_BLUE_AURA
                 Brain& b = brain(*s, nowMs);
                 b.idleMoving = true; b.idleX = go->x; b.idleY = go->y;
-                m.spectres.push_back(s->guid);
+                m.spectres.push_back({s->guid, nowMs + 5000 + rng_.below(4000)});   // curseTimer = urand(5000, 9000)
             }
         };
         if (on && m.left > 0 && nowMs >= m.nextMs) { spawnSpectre(); --m.left; m.nextMs = nowMs + 3000 + rng_.below(5000); }
+        // D4: a dead spectre is replaced 20 s after its death (UpdateAI_corpse's corpseTimer), and
+        // only if the magnet is still working then; the replacement does not spend a spawn slot.
+        for (size_t i = 0; i < m.replaceAt.size();) {
+            if (nowMs < m.replaceAt[i]) { ++i; continue; }
+            m.replaceAt.erase(m.replaceAt.begin() + (long)i);
+            if (on) spawnSpectre();
+        }
         for (size_t i = 0; i < m.spectres.size();) {
-            Entity* s = entity(m.spectres[i]);
-            if (!s || !s->alive()) {   // MagramiSpectreDied: another comes while the magnet works
+            Entity* s = entity(m.spectres[i].guid);
+            if (!s || !s->alive()) {
                 m.spectres.erase(m.spectres.begin() + (long)i);
-                if (on) { ++m.left; m.nextMs = std::max(m.nextMs, nowMs + 3000); }
+                if (s) m.replaceAt.push_back(nowMs + 20000);   // it died here; a vanished one schedules nothing
                 continue;
             }
+            if (s->victim && s->despawnMs && s->despawnMs < nowMs + 120000) s->despawnMs = nowMs + 120000;   // timed-or-dead
             if (s->reactState == 0 && go && std::hypot(s->x - go->x, s->y - go->y) < 4.0f) {   // turnGreen: at the magnet, hostile
                 s->reactState = 2;
-                s->faction = 14;
-                emit(SimEvent::UnitField, s->guid, 0, 35, 14, 0, 0);
+                s->faction = 16;   // FACTION_ENNEMY
+                emit(SimEvent::UnitField, s->guid, 0, 35, 16, 0, 0);
+                removeAurasOf(*s, 17327, nowMs);
+                if (data_ && data_->spellInfo(18951)) castSpell(*s, 18951, s->guid, nullptr, nowMs, true, 0);   // SPELL_GREEN_AURA
                 s->homeX = s->x; s->homeY = s->y; s->homeZ = s->z;
+            }
+            // npc_magrami_spetreAI::UpdateAI: Curse of the Fallen Magram on its victim
+            if (s->victim && nowMs >= m.spectres[i].curseAt) {
+                if (Entity* v = entity(s->victim); v && v->alive()) {
+                    if (hasAura(*v, 18159)) m.spectres[i].curseAt = nowMs + 5000;
+                    else if (castSpell(*s, 18159, v->guid, nullptr, nowMs, false, 0) == 0)
+                        m.spectres[i].curseAt = nowMs + 15000 + rng_.below(6000);   // urand(15000, 21000)
+                    else m.spectres[i].curseAt = nowMs + 1000;   // DoCastSpellIfCan failed: try again shortly
+                } else m.spectres[i].curseAt = nowMs + 5000;
             }
             ++i;
         }

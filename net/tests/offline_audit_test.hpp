@@ -4438,6 +4438,215 @@ static int parityAuditTestsD4(const WorldData& data) {
             h.run(500);
         }
     }
+    {   // D4 second pass: cauldron line-of-sight, sickly critter cure, repair-bot teaching, respawn restore
+        printf("\n== D4 cauldron sight, salve, repair bot, respawn ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4b1.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Salver"; ci.race = 1; ci.cls = 1;   // human (Alliance: cured deer)
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4b1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        // cauldron: MoveInLineOfSight - no sight, no lord; sight, lord (Felstone cauldron spawn)
+        w.profiles_[0].mapId = 0;
+        w.forceQuestForTest(5216);
+        p->x = 1680.6f + 10.0f; p->y = -2282.8f; p->z = 59.2f;
+        w.losFn = [](float, float, float, float, float, float) { return false; };
+        h.run(2500);
+        CHECK(w.nearestAlive(11075, p->x, p->y, 60.0f) == nullptr, "cauldron behind a wall calls no lord");
+        w.losFn = [](float, float, float, float, float, float) { return true; };
+        h.run(2500);
+        Entity* lord = w.nearestAlive(11075, p->x, p->y, 60.0f);
+        CHECK(lord != nullptr, "cauldron in sight calls Cauldron Lord Bilemaw");
+        if (lord) { lord->despawnMs = h.now + 1; h.run(500); }
+        w.losFn = nullptr;
+        // sickly deer: Apply Salve - bolts, cured model at 1.5 s (the cured template and the
+        // Curing the Sick quests are absent from the pack), gone at 10 s, once only
+        Entity* deer = w.summonCreature(12298, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(deer != nullptr && data.spellInfo(19512), "a Sickly Deer and Apply Salve");
+        if (deer) {
+            const uint64_t deerGuid = deer->guid;
+            w.questEventSpellHit(*deer, *p, 19512, h.now);
+            w.questEventSpellHit(*deer, *p, 19512, h.now);
+            CHECK(w.ekq_.sickly.size() == 1, "salve registers once (m_bIsHit)");
+            CHECK(w.brain(*deer, h.now).fleeUntilMs > h.now, "the sickly deer bolts (MoveFleeing)");
+            h.run(2000);
+            CHECK(deer->used && deer->displayId == 347, "1.5 s on: the cured deer model (%u)", (uint32_t)deer->displayId);
+            h.run(9000);
+            CHECK(w.entity(deerGuid) == nullptr || !w.entity(deerGuid)->used, "at 10 s the cured deer is gone (ForcedDespawn)");
+        }
+        // Field Repair Bot 74A: a 300-engineer learns it from a deployed bot; 299 does not.
+        // (The bot GO template 14337 is absent from the pack; the hook is exercised directly.)
+        Entity bot; bot.entry = 14337; bot.objType = 5; bot.used = true;
+        w.dbgSetSkill(202, 299, 300);
+        w.questEventObject(bot, h.now);
+        CHECK(!w.knowsWholeSpell(22704), "299 engineering learns nothing from the bot");
+        w.dbgSetSkill(202, 300, 300);
+        p->dead = false; p->maxHp = 1000000; p->hp = 1000000;   // the Plaguelands may have killed him; the learn cast needs a living caster
+        w.questEventObject(bot, h.now);
+        h.run(3000);   // the learn spell's cast completes
+        CHECK(w.knowsWholeSpell(22704), "300 engineering learns Field Repair Bot 74A from it");
+        // respawn restores the spawn's entry/faction/flags (Creature::Respawn UpdateEntry)
+        Entity* spawned = nullptr;
+        for (int i = 0; i < kMaxEntities && !spawned; ++i) {
+            Entity* x = w.byIndex(i);
+            if (x && x->used && x->objType == 3 && !x->summoned && !x->bot && (x->guid >> 48) == 0xF130 && data.creature(x->entry)) spawned = x;
+        }
+        CHECK(spawned != nullptr, "a spawned creature to re-enter and respawn");
+        if (spawned) {
+            const uint32_t entry0 = spawned->entry;
+            const CreatureTemplate* t0 = data.creature(entry0);
+            w.updateCreatureEntry(*spawned, 6);   // a script changed it (Kobold Vermin)
+            spawned->faction = 999; spawned->npcFlags = 0;
+            w.respawn(*spawned, h.now);
+            CHECK(spawned->entry == entry0, "respawn is the spawn's own entry again (%u)", spawned->entry);
+            CHECK(spawned->faction == t0->faction, "and its own faction (%u)", spawned->faction);
+            CHECK((spawned->npcFlags & ~2u) == (t0->npcFlags & ~2u), "and its npc flags (%u)", spawned->npcFlags);
+        }
+    }
+    {   // D4 second pass: Grenka's 60 s timed-or-dead, Ghost Magnet spectre faction/replacement
+        printf("\n== D4 Grenka and Ghost Magnet ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4b2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Endurer"; ci.race = 2; ci.cls = 1;   // orc warrior
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4b2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        p->x = -5589.63f; p->y = -1575.89f; p->z = 11.75f;
+        Entity food; food.entry = 20447; food.objType = 5; food.used = true; food.x = p->x; food.y = p->y; food.z = p->z;
+        w.kalimdorSummonUse(food, h.now);
+        Entity* g = w.grenka_.grenka ? w.entity(w.grenka_.grenka) : nullptr;
+        CHECK(g != nullptr && g->hidden, "Grenka summoned, hidden until the third wave");
+        if (g) {
+            CHECK(g->despawnMs > h.now + 55000 && g->despawnMs <= h.now + 60000,
+                  "her life is 60 s timed-or-dead, not 600 s (%u ms)", g->despawnMs - h.now);
+            for (int i = 0; i < 4; ++i) { p->dead = false; p->maxHp = 1000000; p->hp = 1000000; h.run(10000); }   // waves at 5/20/35 s
+            CHECK(g->used && g->alive() && !g->hidden, "third wave: Grenka shows herself");
+            p->dead = false; p->maxHp = 1000000; p->hp = 1000000;
+            g->despawnMs = h.now + 5000; g->victim = g->target = p->guid; w.addThreat(*g, p->guid, 10);   // in combat: the timer resets
+            h.run(1000);
+            CHECK(g->despawnMs > h.now + 50000, "in combat her 60 s is topped up (%u ms left)", g->despawnMs - h.now);
+            g->victim = 0; g->target = 0; g->threatCount = 0;
+            g->despawnMs = h.now + 2000;
+            p->x += 500.0f;   // out of combat and out of reach: the timer runs out
+            h.run(3000);
+            CHECK(!w.grenka_.active, "out of combat the 60 s runs out and she is gone");
+        }
+        // Ghost Magnet: spectres drift in blue, turn green (faction 16) at the magnet, and a
+        // dead one is replaced 20 s after its death, not at once
+        p->x = -2000.0f; p->y = 1000.0f; p->z = 50.0f; p->hp = 1000000;
+        Entity* magnet = w.summonObject(177746, p->x + 2, p->y, p->z, 0, 120000, h.now);
+        CHECK(magnet != nullptr, "a Ghost Magnet to set down");
+        if (magnet) {
+            w.kalimdorObjectSummoned(*magnet, h.now);
+            CHECK(w.magnets_.size() == 1, "the magnet starts working");
+            h.run(6000);
+            CHECK(w.magnets_.size() == 1 && w.magnets_[0].spectres.size() == 1, "first spectre after 5 s");
+            if (w.magnets_.size() == 1) w.magnets_[0].left = 0;   // isolate the replacement from the remaining spawns
+            if (w.magnets_.size() == 1 && w.magnets_[0].spectres.size() == 1) {
+                Entity* s = w.entity(w.magnets_[0].spectres[0].guid);
+                CHECK(s && ((s->reactState == 0 && s->faction == 7) || (s->reactState == 2 && s->faction == 16)),
+                      "it drifts in harmless (blue, faction 7) unless it spawned at the magnet (faction %u)", s ? s->faction : 0);
+                if (s) {
+                    s->x = magnet->x; s->y = magnet->y; s->z = magnet->z;
+                    h.run(1000);
+                    CHECK(s->reactState == 2 && s->faction == 16, "at the magnet it turns green: hostile, faction 16 (%u)", s->faction);
+                    w.applyDamage(*p, *s, s->hp * 4 + 10, 0, 6, h.now);
+                    h.run(3000);
+                    CHECK(w.magnets_[0].spectres.empty(), "killed: no instant replacement");
+                    h.run(19000);
+                    CHECK(w.magnets_[0].spectres.size() == 1, "20 s after its death a replacement drifts in (%zu)", w.magnets_[0].spectres.size());
+                }
+            }
+        }
+    }
+    {   // D4 second pass: Unbagwa passive during the waves, Piznik's timer pausing in combat
+        printf("\n== D4 Unbagwa and Piznik ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4b3.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Feverish"; ci.race = 2; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4b3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        p->x = -13770.0f; p->y = -3.9f; p->z = 41.6f;   // Unbagwa's clearing: the apes spawn beside him
+        Entity* u = w.summonCreature(1449, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(u != nullptr, "Witch Doctor Unbagwa");
+        if (u) {
+            u->maxHp = 1000000; u->hp = 1000000; u->dmgMin = u->dmgMax = 1;
+            w.ekQuestRewarded(349, u, h.now);
+            CHECK(u->faction == 113 && !(u->npcFlags & 2u) && u->reactState == 1,
+                  "StartEvent: passive escort faction, no quest-giver mark (faction %u flags %u)", u->faction, u->npcFlags);
+            auto killApes = [&]() {
+                for (uint64_t guid : w.ekq_.apes)
+                    if (Entity* a = w.entity(guid); a && a->alive()) w.applyDamage(*p, *a, a->hp * 4 + 10, 0, 6, h.now);
+            };
+            h.run(11500);
+            CHECK(w.ekq_.apes.size() == 3, "first wave: 3 silverbacks (%zu)", w.ekq_.apes.size());
+            bool onU = true;
+            for (uint64_t guid : w.ekq_.apes) if (Entity* a = w.entity(guid)) onU = onU && a->victim == u->guid;
+            CHECK(onU, "the apes come for Unbagwa");
+            killApes(); h.run(12500);
+            CHECK(w.ekq_.apes.size() == 8, "second wave: 5 more, Konda last (%zu)", w.ekq_.apes.size());
+            killApes(); h.run(12500);
+            CHECK(w.ekq_.apes.size() == 14, "third wave: 6 more, Mokk last (%zu)", w.ekq_.apes.size());
+            killApes(); h.run(3000);
+            CHECK(w.ekq_.unbagwaWave == 0 && u->faction == 35 && (u->npcFlags & 2u) && u->reactState == 2,
+                  "waves done: ResetCreature - his faction and quest-giver mark back");
+        }
+        Entity* pz = w.summonCreature(4276, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(pz != nullptr, "Piznik");
+        if (pz) {
+            pz->maxHp = 1000000; pz->hp = 1000000;
+            w.forceQuestForTest(1090);
+            w.ekQuestAccepted(1090, pz, h.now);
+            CHECK(pz->faction == 495 && pz->reactState == 1, "StartEvent: escort-friend faction, never starts a fight");
+            h.run(1000);
+            CHECK(w.ekq_.piznikPhase == 1, "first Venture Co. wave on the first out-of-combat update");
+            Entity* foe = w.summonCreature(6, pz->x + 2, pz->y, pz->z, 0, 600000, h.now);
+            if (foe) { foe->maxHp = 1000000; foe->hp = 1000000; }
+            pz->victim = foe ? foe->guid : p->guid;
+            const uint32_t timer0 = w.ekq_.piznikTimer;
+            h.run(10000);
+            CHECK(w.ekq_.piznikTimer == timer0 && w.ekq_.piznikPhase == 1,
+                  "in combat his event timer is paused (%u ms)", w.ekq_.piznikTimer);
+            pz->victim = 0; pz->target = 0; pz->threatCount = 0;
+            if (foe) { foe->despawnMs = h.now + 1; }
+            h.run(62000);
+            CHECK(w.ekq_.piznikPhase == 2, "out of combat the clock runs: second wave past 60 s");
+            pz->victim = 0; pz->target = 0; pz->threatCount = 0;
+            w.ekq_.piznikPhase = 3; w.ekq_.piznikTimer = 180500;
+            h.run(1000);
+            CHECK(w.ekq_.piznik == 0 && pz->faction == 35 && pz->reactState == 2,
+                  "past 180 s out of combat: event over, his faction restored");
+        }
+    }
+    {   // D4 second pass: a follower in its complete state left behind despawns and is restored
+        printf("\n== D4 follower complete-state restore ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_d4b4.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Turtlefriend"; ci.race = 2; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_d4b4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        Entity* tooga = w.summonCreature(5955, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        Entity* torta = w.summonCreature(6015, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        CHECK(tooga != nullptr && torta != nullptr, "Tooga and Torta");
+        if (tooga && torta) {
+            w.forceQuestForTest(1560);
+            w.followerQuestAccepted(1560, tooga, h.now);
+            auto* f = w.followerOf(tooga->guid);
+            CHECK(f != nullptr && tooga->npcFlags == 0, "Tooga follows, quest-giver mark off");
+            if (f) {
+                f->complete = true; f->post = true; f->step = 1; f->timer = h.now + 60000;
+                f->targetGuid = torta->guid;
+                tooga->hp = 10;
+                p->x += 150.0f;   // leave the end talk behind
+                w.tickFollowers(h.now);   // the abort itself, before the spawn grid vanishes him
+                CHECK(w.followerOf(tooga->guid) == nullptr, "left >100 yd behind in the complete state: he despawns");
+                CHECK(tooga->faction == 35 && (tooga->npcFlags & 2u), "restored: his faction and quest-giver mark back");
+                CHECK(tooga->hp == (int32_t)tooga->maxHp, "and whole again (%d/%u)", tooga->hp, tooga->maxHp);
+            }
+        }
+    }
     return fails ? 1 : 0;
 }
 

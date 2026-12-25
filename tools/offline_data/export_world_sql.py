@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR")   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -45,7 +45,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           "playercreateinfo_item", "playercreateinfo_action", "skill_line_ability", "creature_spells", "faction_template",
           "player_crit_per_agility", "player_dodge_per_agility", "pet_spell_data",
           # WoWVita step 3: talents' spell modifiers, procs, the skills spells give
-          "spell_affect", "spell_proc_event",
+          "spell_affect", "spell_proc_event", "spell_group", "spell_group_stack_rules", "spell_elixir",
           # WoWVita step 4: professions
           "skinning_loot_template", "pickpocketing_loot_template", "fishing_loot_template", "skill_fishing_base_level",
           # WoWVita step 5: travel
@@ -130,6 +130,27 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 EK_EVENT_QUESTS = {6403, 8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
+
+# pack2: the item scripts' broadcast texts (spell_item.cpp). No database script names them, so no
+# text set ever picked them up: the Chained Essence of Eranikus whispers one of 4438-4445 on summon
+# (12766), Umi's Yeti emotes/says 6327/9055 and the NPC it is released beside answers (Quixxil
+# 6314, Sprinkle 6301, Legacki 6306). The runtime hooks are in offline_pets.cpp summonEffect.
+ITEM_SCRIPT_TEXTS = set(range(4438, 4446)) | {6327, 9055, 6314, 6301, 6306}
+# pack2: the epic quests 2969 (Freedom for All Creatures), 7622 (Balance of Light and Shadow) and
+# 7632 (The Ancient Leaf) are absent from the shipped pack and stay out until their C++ events are
+# ported - admitting them now would hand players quests nothing can complete (2969/7622 are event
+# quests whose completion is the Kindal follower / Eris defence script, not in event_done; 7632's
+# ender Vartrus is only summoned by the Irontree area-trigger script, so he has no spawn for the
+# giver/ender gate). What the exporter can do safely is carry everything those events need, so the
+# runtime port is not pack-blocked after a rebuild: the event creatures' templates (captured
+# sprite darters, Eris's peasants/warrior/archer/cleaner, the three Ancients), their lines and
+# their spells, and Eris's light/death-post/slain-peasant objects.
+EPIC_EVENT_QUESTS = {2969, 7622, 7632}   # deliberately NOT in event_done: see above
+EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526}
+EPIC_EVENT_TEXTS = {4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125,
+                    9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728}
+EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127}
+EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699}
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -415,6 +436,93 @@ def num(v, default=0):
         return float(v)
     except (TypeError, ValueError):
         return default
+
+
+
+def _in_build_5875(row):
+    """A spell_group / spell_elixir row for the 1.12.1 client (build 5875): vMaNGOS loads
+    `5875 BETWEEN build_min AND build_max`; a dump without the columns (CMaNGOS) reads as
+    0/0 here and is kept, like the exporter's other build checks."""
+    bmin = int(num(g(row, "build_min", default=0)))
+    bmax = int(num(g(row, "build_max", default=0)))
+    return bmin <= 5875 and (bmax == 0 or bmax >= 5875)
+
+
+def spell_group_rows(tables):
+    """pack2 (audit F8): spell_group + spell_group_stack_rules + spell_elixir, the stacking data
+    that was not in the pack at all (the tables were not even WANTED, so a rebuild discarded
+    them). Mirrors SpellMgr::LoadSpellGroups / LoadSpellGroupStackRules / LoadSpellElixirs:
+    groups keep their database order (group_spell_id, then spell_id - the powerful-chain order),
+    a negative spell_id is a subgroup and expands in place (a missing subgroup is dropped, as
+    upstream drops it), stack rules take the newest build up to 5875 per group and a rule
+    outside 0..3 or for a group that does not exist is dropped. Only groups with a non-default
+    rule are packed: CheckSpellGroupStackRules answers DEFAULT for the rest, so their membership
+    can never change stacking. Returns (members, elixirs): members are
+    (spell, group, rule, order) sorted by (group, order, spell) - order is the spell's place in
+    its group's expanded list, later is more powerful - and elixirs are (spell, mask)."""
+    raw = {}
+    for r in tables.get("spell_group", []):
+        if not _in_build_5875(r):
+            continue
+        gid = int(num(g(r, "group_id")))
+        sid = int(num(g(r, "spell_id")))
+        if gid and sid:
+            raw.setdefault(gid, []).append((int(num(g(r, "group_spell_id", default=0))), sid))
+    for gid in raw:
+        raw[gid] = [sid for _ord, sid in sorted(raw[gid])]
+    rules = {}
+    for r in tables.get("spell_group_stack_rules", []):
+        gid = int(num(g(r, "group_id")))
+        build = int(num(g(r, "build", default=0)))
+        rule = int(num(g(r, "stack_rule")))
+        if not gid or build > 5875 or gid not in raw:
+            continue
+        if gid not in rules or build >= rules[gid][0]:
+            rules[gid] = (build, rule)
+    rules = {gid: v for gid, v in rules.items() if v[1] < 4}   # upstream drops an invalid newest rule, it does not fall back
+    def expand(gid, seen):
+        out = []
+        for sid in raw.get(gid, []):
+            if sid < 0:
+                if -sid in raw and -sid not in seen:
+                    out += expand(-sid, seen | {-sid})
+            else:
+                out.append(sid)
+        return out
+    members = []
+    for gid in sorted(rules):
+        rule = rules[gid][1]
+        if not rule:
+            continue
+        seen_spells = set()
+        order = 0
+        for sid in expand(gid, {gid}):
+            if sid in seen_spells:
+                continue
+            seen_spells.add(sid)
+            members.append((sid, gid, rule, order))
+            order += 1
+    members.sort(key=lambda m: (m[1], m[3], m[0]))
+    elixirs = {}
+    for r in tables.get("spell_elixir", []):
+        entry = int(num(g(r, "entry")))
+        if entry and _in_build_5875(r):
+            elixirs[entry] = int(num(g(r, "mask"))) & 0xFF
+    return members, sorted(elixirs.items())
+
+
+def spell_group_section(tables):
+    """SPGR: u32 nMembers, n x {u32 spell, u32 group, u8 rule, u16 order},
+    u32 nElixirs, n x {u32 spell, u8 mask}. Older readers skip the unknown tag."""
+    members, elixirs = spell_group_rows(tables)
+    b = Bin()
+    b.u32(len(members))
+    for spell, gid, rule, order in members:
+        b.u32(spell); b.u32(gid); b.u8(rule); b.u16(min(order, 65535))
+    b.u32(len(elixirs))
+    for spell, mask in elixirs:
+        b.u32(spell); b.u8(mask)
+    return b.b
 
 
 # --------------------------------------------------------------------------- factions.txt (converter output)
@@ -745,6 +853,8 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 4166, 9705, 9702, 9703, 9704, 9706, 9727, 9768, 8953, 8954, 8949, 8955, 8952, 8950,
                   8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
+    texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
+    texts.update(EPIC_EVENT_TEXTS)   # pack2: Kindal / Eris lines (the epic quests stay out until their events are ported)
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -1103,12 +1213,18 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         bt.u32(I(g(r, "entry"))); bt.s(str(g(r, "male_text", default="") or "")); bt.s(str(g(r, "female_text", default="") or ""))
         bt.u8(I(g(r, "chat_type"))); bt.u32(I(g(r, "language_id"))); bt.u32(I(g(r, "emote_id1")))
     sec["BTX2"] = bt.b
-    # ---- BTSN: broadcast_text.sound_id for the texts in the pack (DoScriptText plays it)
+    # ---- BTSN: broadcast_text.sound_id for the texts in the pack (DoScriptText plays it).
+    # pack2: `texts` here is only this function's set (SCR2/GOSP/ESC2 lines); the BTXT texts
+    # build_creature_ai packed are in `have`, and their sounds were silently left out.
     bt = Bin()
-    tr = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts and I(g(r, "sound_id"))]
-    bt.u32(len(tr))
-    for r in tr:
-        bt.u32(I(g(r, "entry"))); bt.u32(I(g(r, "sound_id")))
+    sounds = {}
+    for r in tables.get("broadcast_text", []):
+        entry, sound = I(g(r, "entry")), I(g(r, "sound_id"))
+        if sound and (entry in texts or entry in have):
+            sounds.setdefault(entry, sound)
+    bt.u32(len(sounds))
+    for entry, sound in sorted(sounds.items()):
+        bt.u32(entry); bt.u32(sound)
     sec["BTSN"] = bt.b
     report["counts_scripts2"] = dict(script_rows=len(rows), conditions=len(crows), waypoint_paths=len(wp),
                                      gossip_creatures=len(menu_of), gossip_menus=len(mrows), gossip_options=len(orows),
@@ -1505,6 +1621,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     summon_entries.update(e for e in (8138, 14500, 14482, 14483, 14502, 14506, 14504, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
+    summon_entries.update(e for e in EPIC_EVENT_CREATURES if e in templates)   # pack2: Kindal's darters, Eris's event, the Ancients
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
@@ -1771,6 +1888,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
     summoned = {35591, 152097, 144065, 178964, 178965, 180619, 180647}   # (and Belnistrasz's Brazier, Weegli's charge, Celebras's aura and book: offline_kalimdor_dungeons.cpp)
     summoned |= EK_OBJECTS
+    summoned |= EPIC_EVENT_OBJECTS   # pack2: Eris's light / death posts / slain peasants
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):
@@ -2289,6 +2407,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                  26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612})
     want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
     want.update(EK_SPELLS)   # the Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp)
+    want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells
+    want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
                  27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 25176, 25177, 25178,
                  25180, 25183, 25181, 25160, 25656})   # the Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
@@ -3039,6 +3159,8 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         pab.u32(sp_); pab.u32(pe_); pab.u32(au_)
         want.add(sp_); want.add(au_)
     sec["PAUR"] = pab.b
+    # pack2 (audit F8): spell-group stack rules + elixir masks (SPGR) - not in the pack before
+    sec["SPGR"] = spell_group_section(tables)
     # spell_threat: (spell, flat threat, multiplier) -- the multiplier scales the damage / heal threat, the flat part is Spell::HandleThreatSpells
     thb = Bin()
     thr = [(int(num(g(r, "entry"))), int(num(g(r, "threat", "Threat", default=0))), float(num(g(r, "multiplier", default=1)))) for r in tables.get("spell_threat", [])]

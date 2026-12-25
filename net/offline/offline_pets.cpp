@@ -482,6 +482,46 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                     sm->petCommand = 0;
                 }
                 if (sm && s.id == 26391) sm->petCommand = 0;   // VanquishedTentacleofCthunScript: it stays where it was called
+                // pack2: ChainedEssenceOfEranikusScript (12766): the summon whispers one of texts
+                // 4438-4445 to its caster. The texts ride the pack now (ITEM_SCRIPT_TEXTS); on an
+                // older pack aiSay finds none and stays silent, as before.
+                if (sm && s.id == 12766) aiSay(*sm, 4438 + (int32_t)rng_.below(8), -1, &caster);
+                // pack2: ReleaseUmisYetiScript (17166): the yeti emotes and says its lines, then
+                // trails the quest NPC it was released beside (Quixxil in Un'Goro, Sprinkle in
+                // Tanaris, Legacki in Winterspring - upstream switches on the summon's area and
+                // finds that NPC within 30 yd; those NPCs only stand in those areas, so the
+                // nearest-of-the-three search is the same observable), who answers and runs his
+                // waypoint path. npc_umi_yetiAI never fights: passive, following the NPC.
+                if (sm && s.id == 17166) {
+                    aiSay(*sm, 6327, -1, nullptr);   // MonsterTextEmote
+                    aiSay(*sm, 9055, -1, nullptr);   // MonsterSay
+                    sm->petReact = 0;
+                    struct YetiNpc { uint32_t entry; int32_t text; };
+                    Entity* npc = nullptr; int32_t npcText = 0; float bestD = 30.0f;
+                    for (const YetiNpc yn : {YetiNpc{10977, 6314}, YetiNpc{7583, 6301}, YetiNpc{10978, 6306}})
+                        for (Entity& o : pool_)
+                            if (o.used && o.objType == 3 && o.entry == yn.entry && o.alive() && !o.petOwner) {
+                                const float d = d3(*sm, o);
+                                if (d < bestD) { bestD = d; npc = &o; npcText = yn.text; }
+                            }
+                    if (npc) {
+                        sm->petFollowGuid = npc->guid;   // MoveFollow(npc, 0.6, pi)
+                        sm->petCommand = 1;
+                        aiSay(*npc, npcText, -1, nullptr);
+                        if (data_) {   // SetWalk(false); MoveWaypoint: his packed path, once, running
+                            Brain& b = brain(*npc, nowMs);
+                            const uint32_t idx = (uint32_t)(npc->guid & 0xFFFFFF);
+                            const SpawnExtra* sx = (!npc->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+                            auto pick = [&](const std::unordered_map<uint32_t, std::vector<WaypointNode>>& m, uint32_t key) {
+                                auto it = m.find(key);
+                                return it == m.end() || it->second.empty() ? nullptr : &it->second;
+                            };
+                            const std::vector<WaypointNode>* path = sx ? pick(data_->waypointsByGuid, sx->guid) : nullptr;
+                            if (!path) path = pick(data_->waypointsByEntry, npc->entry);
+                            if (path) { b.path = path; b.wp = 0; b.pathOnce = true; b.pathRun = true; b.wpWaitUntil = nowMs; b.idleMoving = false; }
+                        }
+                    }
+                }
                 // P3 second pass (Spell::EffectSummonDemon): a summoned demon (Infernal, Doomguard)
                 // takes the caster's level, with guardian stats at that level - it kept its template
                 // level (60) for a lower-level warlock before.
@@ -676,6 +716,10 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
         return false;
     };
+    if (p.petFollowGuid) {   // pack2: MoveFollow a creature (Umi's Yeti): no fight of its own
+        if (p.victim) stopAttack(p, nowMs);
+        t = nullptr;
+    }
     if (t && disabled) t = nullptr;
     if (t) {
         if (p.victim != t->guid) startAttack(p, t->guid, nowMs);
@@ -712,7 +756,12 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     // commanded attack from stay); follow: beside the owner (PET_FOLLOW_DIST 2 yd at
     // PET_FOLLOW_ANGLE pi/2 from the owner's facing; a cosmetic mini-pet behind, angle pi),
     // run to catch up. P4 second pass: it followed directly behind before.
-    if (p.petStaySet) {
+    if (Entity* follow = p.petFollowGuid ? entity(p.petFollowGuid) : nullptr; follow && follow->alive()) {
+        // pack2: MoveFollow(follow, 0.6, pi): 0.6 yd behind it, at its pace
+        const float fx = follow->x - std::cos(follow->o) * 0.6f, fy = follow->y - std::sin(follow->o) * 0.6f;
+        if (sq2(p.x, p.y, fx, fy) > 0.7f * 0.7f) { p.speed = std::max(p.speed, follow->speed > 0 ? follow->speed : 7.0f); moveAround(p, fx, fy, follow->z, nowMs, 0.5f); }
+        else { p.moving = false; p.o = follow->o; }
+    } else if (p.petStaySet) {
         if (sq2(p.x, p.y, p.petStayX, p.petStayY) > 1.0f) moveAround(p, p.petStayX, p.petStayY, p.z, nowMs, 0.5f);
         else p.moving = false;
     } else if (p.petCommand == 1) {

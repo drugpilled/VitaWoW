@@ -755,6 +755,14 @@ void World::tickNaxx2(uint32_t nowMs) {
             for (int i = 0; i < 4; ++i) {
                 Entity* e = h4[i];
                 if (!e || !e->alive()) continue;
+                // the extracted spell list carries Zeliek's Holy Wrath / Korth'azz's Meteor too;
+                // this port owns those timers (CAST_OK rearm above), so the list copy would double-cast
+                if (i == 1 || i == 2) {
+                    auto& sp = brain(*e, nowMs).spells;
+                    sp.erase(std::remove_if(sp.begin(), sp.end(),
+                                            [](const Brain::Spell& s) { return s.e && (s.e->spell == 28883 || s.e->spell == 28884); }),
+                             sp.end());
+                }
                 if (!e->victim) if (Entity* t = raidVictim()) sendAt(*e, *t);   // (they come together)
                 if (nowMs >= n.hoT[i][0] && aiTryCast(*e, e, marks[i], 0x2u, 100, nowMs) == 0) {   // the mark, only on CAST_OK: on everyone near, the stacks' damage, threat halved
                     for (Entity* m : group) {

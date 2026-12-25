@@ -1046,8 +1046,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
         } else {
             Entity* by = f.by ? entity(f.by) : &actor;
             if (by && by->alive()) {
+                ++drAuraTriggerDepth_;   // parity audit F9: a proc aura's cast (triggeredByAuraSpell)
                 if (f.bp != INT32_MIN) castCustom(*by, f.spell, f.target, f.bp, nowMs);
                 else castSpell(*by, f.spell, f.target, nullptr, nowMs, true, 0);
+                --drAuraTriggerDepth_;
             }
         }
     }

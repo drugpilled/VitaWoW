@@ -1773,6 +1773,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                          uint32_t castItem, bool triggered) {
     UnitSpellState& st = spellState(caster);
     struct MainScope { uint64_t& r; uint64_t saved; MainScope(uint64_t& x, uint64_t v) : r(x), saved(x) { r = v; } ~MainScope() { r = saved; } } mainScope(curMainTarget_, targetGuid);
+    // parity audit F9: this cast's triggeredByAuraSpell for DR grouping; cleared for nested casts
+    struct DrScope { World& w; bool saved; int savedDepth;
+        DrScope(World& w_) : w(w_), saved(w_.curDrTriggeredByAura_), savedDepth(w_.drAuraTriggerDepth_) {
+            w.curDrTriggeredByAura_ = savedDepth > 0; w.drAuraTriggerDepth_ = 0; }
+        ~DrScope() { w.curDrTriggeredByAura_ = saved; w.drAuraTriggerDepth_ = savedDepth; } } drScope(*this);
     // costs: power, reagents, combo points (taken now; the effects read the points first)
     uint8_t combo = 0;
     if (usesComboPoints(s) && st.comboTarget == targetGuid) combo = st.comboPoints;
@@ -2132,7 +2137,10 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             applyEffect(caster, s, k, effT, dest, nowMs, tCrit, jumpValue);
             if (chainEffect) chainFactor *= applySpellMod(caster, s, 20, s.dmgMultiplier[k]);   // SPELLMOD_EFFECT_PAST_FIRST
             if (std::find(procTargets.begin(), procTargets.end(), effT) == procTargets.end()) procTargets.push_back(effT);
-            if (effT != &caster && std::find(hitTargets.begin(), hitTargets.end(), effT->guid) == hitTargets.end()) hitTargets.push_back(effT->guid);
+            // parity audit N8: no self exclusion upstream (Spell::DoSpellHitOnUnit calls SpellHit /
+            // SpellHitTarget for the caster-as-target too): a creature buffing/healing itself raises
+            // HIT_BY_SPELL and SPELL_HIT_TARGET on itself
+            if (std::find(hitTargets.begin(), hitTargets.end(), effT->guid) == hitTargets.end()) hitTargets.push_back(effT->guid);
         }
     }
     // Spell::DoAllEffectOnTarget: every target the spell hit gets its proc event (heals 0x4000 / 0x8000, helpful and harmful abilities
@@ -2187,9 +2195,9 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
         }
         for (auto& c : casts) {
             if (!caster.alive()) break;
-            ++procDepth_;
+            ++procDepth_; ++drAuraTriggerDepth_;   // HandleAddTargetTriggerAuras passes the aura (F9)
             castSpell(caster, c.first->id, (uint64_t)c.second.second, nullptr, nowMs, true, 0);
-            --procDepth_;
+            --drAuraTriggerDepth_; --procDepth_;
         }
     }
     if (!missed) scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
@@ -2392,7 +2400,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             break;
         }
         case E_APPLY_AURA: case E_AREA_AURA_PARTY: case 119:   // (119: SPELL_EFFECT_APPLY_AREA_AURA_PET - Master Demonologist, Spirit Bond)
-            addEngineAura(caster, *t, s, k, value, nowMs);
+            addEngineAura(caster, *t, s, k, value, nowMs, curDrTriggeredByAura_);
             break;
         case E_ADD_COMBO: {
             if (t == &caster) break;
@@ -2639,7 +2647,8 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
 }
 
 // ---------------------------------------------------------------- auras
-void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs) {
+void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs,
+                          bool triggeredByAura) {
     UnitSpellState& ts = spellState(target);
     if (k == 0 && s.id == 4060) dismount(target, nowMs);   // DiscombobulateAuraScript: off the mount
     if (k == 0 && s.id == 13493) value = 100 + (int32_t)rng_.below(401);   // GDRPeriodicDamageScript: urand(100, 500) a tick
@@ -2688,14 +2697,15 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // stuns on a creature landed at full duration forever. Stun groups diminish on every target; the
     // other groups only player-vs-player (so Fear/Polymorph/root on creatures keep full duration, as
     // in vanilla PvE). Level resets 15 s after the last aura of the group leaves; the fourth
-    // application inside the window is immune. Triggered-vs-controlled stun/root is only distinguished
-    // for the spells vMaNGOS names (Impact, Pyroclasm, Charge, Intercept); generic proc stuns count as
-    // controlled. The level is counted once per application, not once per effect.
+    // application inside the window is immune. A stun/root cast by a proc aura (triggeredByAuraSpell:
+    // Blackout, Mace Specialization, Frostbite, Entrapment ...) diminishes in the trigger group, apart
+    // from controlled stuns/roots; Impact/Pyroclasm are named trigger, Charge/Intercept named controlled
+    // (their trigger-spell cast carries no aura upstream either). The level counts once per application.
     uint8_t drGroup = 0, drLevelUsed = 0;
     bool drCounted = false;
     if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s) && caster.guid != target.guid &&
         isEnemyOf(caster, target)) {
-        auto drGroupOf = [](const SpellInfo& x) -> uint8_t {
+        auto drGroupOf = [&](const SpellInfo& x) -> uint8_t {
             // groups in vMaNGOS DiminishingGroup order
             enum { DR_NONE, DR_CONTROL_STUN, DR_TRIGGER_STUN, DR_SLEEP, DR_CONTROL_ROOT, DR_TRIGGER_ROOT,
                    DR_FEAR, DR_CHARM, DR_POLYMORPH, DR_KIDNEY, DR_DEATHCOIL, DR_WARLOCK_FEAR, DR_DISARM,
@@ -2720,10 +2730,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
                 return false;
             };
             (void)mech;
-            if (has(12)) return DR_CONTROL_STUN;
+            if (has(12)) return triggeredByAura ? DR_TRIGGER_STUN : DR_CONTROL_STUN;
             if (has(10)) return DR_SLEEP;
             if (has(17)) return DR_POLYMORPH;
-            if (has(7)) return DR_CONTROL_ROOT;
+            if (has(7)) return triggeredByAura ? DR_TRIGGER_ROOT : DR_CONTROL_ROOT;
             if (has(5)) return DR_FEAR;
             if (has(1)) return DR_CHARM;
             if (has(9)) return DR_SILENCE;
@@ -3412,7 +3422,7 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                             UnitSpellState& cs = spellState(*caster);
                             tg = cs.channelTarget ? cs.channelTarget : caster->victim ? caster->victim : caster->target;
                         }
-                        if (caster) castSpell(*caster, s->triggerSpell[k], tg, nullptr, nowMs, true);
+                        if (caster) { ++drAuraTriggerDepth_; castSpell(*caster, s->triggerSpell[k], tg, nullptr, nowMs, true); --drAuraTriggerDepth_; }   // Aura::TriggerSpell passes the aura (F9)
                     }
                     // HunterFrostTrapAuraScript::OnPeriodicTrigger: every tick of the Frost Trap's aura is a PROC_FLAG_ON_TRAP_ACTIVATION
                     // for the trapper (Entrapment's chance to root)

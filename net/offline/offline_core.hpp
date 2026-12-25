@@ -2922,6 +2922,12 @@ private:
     void procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t procEx, const SpellInfo* procSpell,
                    int32_t amount, uint32_t nowMs);
     int procDepth_ = 0;
+    // parity audit F9: a cast made by a proc/periodic-trigger aura (vMaNGOS triggeredByAuraSpell):
+    // its stun/root diminishes in the trigger group, not the controlled one. executeSpell snapshots
+    // and clears the depth, so a nested SPELL_EFFECT_TRIGGER_SPELL cast (upstream passes no aura)
+    // and script casts stay controlled.
+    int drAuraTriggerDepth_ = 0;
+    bool curDrTriggeredByAura_ = false;
     // vMaNGOS Spell::DoAllEffectOnTarget -> ProcDamageAndSpell: which (spell, target) pairs already fired their proc event this cast,
     // and the heals done (so a heal / helpful / non-damaging ability fires exactly one event per target)
     int castDepth_ = 0;
@@ -3122,7 +3128,8 @@ private:
     // F5: SpellCaster::MagicSpellHitChance, shared by the cast roll and persistent-area ticks
     float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat = false);
     int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
-    void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs);
+    void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs,
+                       bool triggeredByAura = false);
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);
     void engineAuraTick(Entity& e, uint32_t nowMs);
     bool engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs);   // the player's swing (attack table, next-swing spells)

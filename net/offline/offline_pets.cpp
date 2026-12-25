@@ -672,8 +672,8 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         if (((nowMs / 1000) + p.petNumber) % 2) { if (!positiveAutocast()) harmfulAutocast(); }
         else if (!harmfulAutocast()) positiveAutocast();
         const bool caster = p.entry == 416;   // the Imp stays back and casts
-        if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
-        else if (!inMeleeRange(p, *t)) moveToward(p, t->x, t->y, nowMs, std::max(1.0f, p.combatReach));
+        if (caster) { if (d3(p, *t) > 28.0f) moveAround(p, t->x, t->y, t->z, nowMs, 25.0f); else p.moving = false; }   // (round walls, as a creature's chase does)
+        else if (!inMeleeRange(p, *t)) chaseTo(p, *t, nowMs, std::max(1.0f, p.combatReach));   // (the creature chase: footsteps, then a way round the walls)
         else p.moving = false;
         if (!p.moving) p.o = std::atan2(t->y - p.y, t->x - p.x);   // #204: standing (a caster pet at range) faces its target
         return;
@@ -683,12 +683,12 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     // PetAI::HandleReturnMovement: stay returns to the spot where Stay was clicked (also after a
     // commanded attack from stay); follow: behind the owner (PET_FOLLOW_DIST 2 yd), run to catch up
     if (p.petStaySet) {
-        if (sq2(p.x, p.y, p.petStayX, p.petStayY) > 1.0f) moveToward(p, p.petStayX, p.petStayY, nowMs, 0.5f);
+        if (sq2(p.x, p.y, p.petStayX, p.petStayY) > 1.0f) moveAround(p, p.petStayX, p.petStayY, p.z, nowMs, 0.5f);
         else p.moving = false;
     } else if (p.petCommand == 1) {
         const float fx = owner->x - std::cos(owner->o) * 2.0f, fy = owner->y - std::sin(owner->o) * 2.0f;
         if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; }
-        else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveToward(p, fx, fy, nowMs, 0.5f); }
+        else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveAround(p, fx, fy, owner->z, nowMs, 0.5f); }   // (follow round corners instead of grinding on the wall)
         else p.moving = false;
     } else p.moving = false;
 }

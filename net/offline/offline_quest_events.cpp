@@ -6,7 +6,7 @@
 //   - The Affray (The Barrens, at_twiggy_flathead / npc_twiggy_flathead): the ring, entered with the quest - six
 //     challengers come at you one at a time, then Big Will
 //   - Plagued Lands (Darkshore, npc_rabid_thistle_bear): the Thistle Bear trap's spell on a Rabid Thistle Bear - it is
-//     captured (Captured Rabid Thistle Bear, the quest's credit) and goes after two minutes (the original follows you)
+//     captured (Captured Rabid Thistle Bear, the quest's credit) and follows you for 500 s
 #include <algorithm>
 #include <cmath>
 
@@ -124,7 +124,8 @@ void World::questEventSpellHit(Entity& target, Entity& caster, uint32_t spell, u
         target.threatCount = 0;
         for (Entity& o : pool_) if (o.used && o.victim == target.guid) o.victim = 0;
         questCredit(NPC_CAPTURED_BEAR, target.guid);
-        target.despawnMs = nowMs + 120000;   // (it wanders off: the original follows you for 500 s, here it waits for you a while)
+        target.scriptFollowTarget = caster.guid;   // MoveFollow: it trails you back to Tharnariun Treetender
+        target.despawnMs = nowMs + 500000;
         target.summoned = true;
     }
 }

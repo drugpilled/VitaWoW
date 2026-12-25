@@ -19,6 +19,12 @@ bool compare(int64_t have, int64_t want, int32_t how) { return how == 0 ? have =
 uint32_t teamOf(uint8_t race) { return (race == 1 || race == 3 || race == 4 || race == 7) ? 469u : 67u; }
 constexpr float kEscortMaxPlayerDist = 100.0f;   // DEFAULT_MAX_PLAYER_DISTANCE
 constexpr float kEscortAssistDist = 40.0f;       // DEFAULT_MAX_ASSIST_DISTANCE
+// IsWithinDistInMap's default: 3D, less both bounding radii - a party 100 yd straight above the
+// escortee (a cliff, a bridge) is out of range, where a 2D check kept the escort alive
+bool escortWithin(const Entity& a, const Entity& b, float dist) {
+    const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+    return std::sqrt(dx * dx + dy * dy + dz * dz) - a.boundingRadius - b.boundingRadius <= dist;
+}
 }  // namespace
 
 // ---------------------------------------------------------------- conditions
@@ -516,16 +522,18 @@ void World::tickEscorts(uint32_t nowMs) {
             // check (a corpse/ghost beside it counts) and is suppressed in combat / STATE_ESCORT_RETURNING
             const auto bit = brains_.find(npc->guid);
             const bool returning = npc->threatCount > 0 || (bit != brains_.end() && bit->second.evading);
-            bool near = d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
-            for (Entity* b : bots_) near = near || (b && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
-            if (!near && !returning && r.quest) { endEscort(i, false, nowMs); continue; }   // (failQuest finds nothing after an abandon: no fail, just the reset)
+            bool near = escortWithin(*npc, *player_, kEscortMaxPlayerDist);
+            for (Entity* b : bots_) near = near || (b && escortWithin(*npc, *b, kEscortMaxPlayerDist));
+            // (the check is on the escorted player, not the quest: a questless escort - the Disciple
+            // of Naralex - resets too; failQuest finds nothing after an abandon: no fail, just the reset)
+            if (!near && !returning) { endEscort(i, false, nowMs); continue; }
             // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach
             if (player_->alive() && npc->stunnedUntilMs <= nowMs)
                 for (Entity& o : pool_) {
                     if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner) continue;
                     const Entity* vic = entity(o.victim);
                     if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
-                    if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || !canAttack(*npc, o) || !lineOfSight(*npc, o)) continue;
+                    if (!escortWithin(*npc, o, kEscortAssistDist) || !canAttack(*npc, o) || !lineOfSight(*npc, o)) continue;
                     if (!npc->victim) npc->victim = npc->target = o.guid;
                     addThreat(*npc, o.guid, 1);   // (already fighting: it switches once its target dies)
                     break;

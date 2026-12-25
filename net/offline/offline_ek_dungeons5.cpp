@@ -260,7 +260,43 @@ void World::tickMarli(Entity& m, uint32_t nowMs) {
             if (m.alive()) for (Entity& e : pool_) if (e.used && e.summoned && e.entry == 15041 && e.alive()) e.despawnMs = nowMs + 1;
         }
         ek_.marliHatched = false; ek_.marliSpiderAt = ek_.marliTrollAt = 0; ek_.marliWebAt = ek_.marliChargeAt = 0;
+        ek_.marliCdInit = false;   // Reset re-seeds her cast timers
+        if (m.alive()) brain(m, nowMs).spells.clear();   // (the gate below rebuilds the troll list at the pull)
         return;
+    }
+    // The extracted spell list carries both forms' casts (the script's timers, merged): the troll
+    // was casting Corrosive Poison / Thrash and the spider kept Poison Bolt Volley / Drain Life /
+    // Enlarge. Gate the list to the form she is in; each form's timers keep their remaining time
+    // across the change, as upstream (they only tick in their own phase).
+    {
+        static const uint32_t kMarliSpells[5] = {24099, 24300, 24109, 24111, 3391};   // troll: Volley, Drain Life, Enlarge; spider: Corrosive Poison, Thrash
+        const bool spiderForm = hasAura(m, 24084);
+        const size_t lo = spiderForm ? 3 : 0, hi = spiderForm ? 5 : 3;
+        Brain& mb = brain(m, nowMs);
+        if (!ek_.marliCdInit && data_) {
+            ek_.marliCdInit = true;
+            if (const CreatureAIInfo* ai = data_->creatureAIInfo(NPC_MARLI); ai && ai->spellList)
+                if (auto it = data_->spellLists.find(ai->spellList); it != data_->spellLists.end())
+                    for (size_t i = 0; i < 5; ++i)
+                        for (const AISpellEntry& e : it->second) if (e.spell == kMarliSpells[i]) ek_.marliCd[i] = e.initMin;
+        }
+        bool gated = mb.spells.size() == hi - lo;
+        if (gated) for (const Brain::Spell& sp : mb.spells) {
+            bool in = false;
+            for (size_t i = lo; i < hi; ++i) in = in || (sp.e && sp.e->spell == kMarliSpells[i]);
+            if (!in) gated = false;
+        }
+        if (!gated && data_) {
+            for (const Brain::Spell& sp : mb.spells)   // the outgoing form's timers, kept for her return
+                for (size_t i = 0; i < 5; ++i) if (sp.e && sp.e->spell == kMarliSpells[i]) ek_.marliCd[i] = sp.cooldown;
+            std::vector<Brain::Spell> kept;
+            if (const CreatureAIInfo* ai = data_->creatureAIInfo(NPC_MARLI); ai && ai->spellList)
+                if (auto it = data_->spellLists.find(ai->spellList); it != data_->spellLists.end())
+                    for (size_t i = lo; i < hi; ++i)
+                        for (const AISpellEntry& e : it->second)
+                            if (e.spell == kMarliSpells[i]) kept.push_back({&e, ek_.marliCd[i]});
+            mb.spells = std::move(kept);
+        }
     }
     if (!ek_.marliHatched) {   // Aggro
         ek_.marliHatched = true;

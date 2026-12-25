@@ -1933,13 +1933,14 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
     if (data_ && !data_->bossDoors.empty() && data_->bossDoors.count(e.entry)) openBossDoors(e.entry);   // batch H
     if (inst_.map) instanceDied(e, nowMs);
     auto it = brains_.find(e.guid);
-    if (it == brains_.end()) return;
-    Brain& b = it->second;
-    for (Brain::Holder& h : b.events) if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }
-    aiEventsOf(e, b, EV_DEATH, killer, nowMs);
-    b.phase = 0;
-    b.inCombat = false;
-    b.pending.clear();
+    if (it != brains_.end()) {   // (a brainless summon - a totem - still has a summoner to tell, below)
+        Brain& b = it->second;
+        for (Brain::Holder& h : b.events) if (h.ev->type == EV_TIMER_OOC) { h.enabled = true; h.time = randRange(rng_, (uint32_t)std::max(0, h.ev->p[0]), (uint32_t)std::max(0, h.ev->p[1])); }
+        aiEventsOf(e, b, EV_DEATH, killer, nowMs);
+        b.phase = 0;
+        b.inCombat = false;
+        b.pending.clear();
+    }
     // a group member died: the others' EventAI hears it (GROUP_MEMBER_DIED)
     if (const uint64_t leader = groupLeaderOf(e)) {
         for (Entity* o : groupMembersOf(e)) {

@@ -1997,6 +1997,7 @@ public:
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
         uint32_t darkKeeper = 0; uint64_t darkKeeperGuid = 0;   // (BRD: 1-6 the portrait's keeper, 7 dead)
         bool marliHatched = false; uint32_t marliSpawnAt = 0, marliSpiderAt = 0, marliTrollAt = 0, marliWebAt = 0, marliChargeAt = 0;
+        uint32_t marliCd[5] = {}; bool marliCdInit = false;   // her two forms' cast timers, kept across the change (boss_marli)
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;

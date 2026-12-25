@@ -2414,21 +2414,33 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             if (s.effect[k] == E_LEAP) {
                 // EffectLeapForward (Blink): teleport to the spell's destination - TARGET_LOCATION_CASTER_FRONT_LEAP
                 // is the effect radius straight ahead of the caster, cut short where sight is blocked
-                // (GetLosHitPosition), never to a target's side
+                // (GetLosHitPosition), never to a target's side. The destination's height is the
+                // ground there (vMaNGOS GetWalkHitPosition over the navmesh, z search 20 yd): the
+                // game's floor query answers that here - blinking uphill lands on the slope instead
+                // of inside it, downhill on the lower ground instead of falling from the old height.
+                // Where it has no believable floor (a cliff edge, deep water - the query refuses
+                // both) the caster's height stands and the client falls/swims from there; stopping
+                // at the cliff edge and the falling/water cases are the navmesh's, still out.
                 float dx, dy, dz = caster.z;
                 if (dest) { dx = dest[0]; dy = dest[1]; dz = dest[2]; }
                 else {
                     float dist = data_->radius(s, k);
                     if (dist <= 0) dist = 20.0f;
-                    dx = caster.x + std::cos(caster.o) * dist;
-                    dy = caster.y + std::sin(caster.o) * dist;
-                    while (dist > 1.0f && losFn && !losFn(caster.x, caster.y, caster.z + 1.6f, dx, dy, dz + 1.6f)) {
-                        dist *= 0.5f;
+                    auto place = [&]() {
                         dx = caster.x + std::cos(caster.o) * dist;
                         dy = caster.y + std::sin(caster.o) * dist;
+                        dz = caster.z;
+                        float g = 0;
+                        if (groundFn_ && groundFn_(dx, dy, caster.z, &g)) dz = g;
+                    };
+                    place();
+                    while (dist > 1.0f && losFn && !losFn(caster.x, caster.y, caster.z + 1.6f, dx, dy, dz + 1.6f)) {
+                        dist *= 0.5f;
+                        place();
                     }
                 }
                 caster.x = dx; caster.y = dy; caster.z = dz;
+                caster.groundQx = dx; caster.groundQy = dy;   // the ground here was just asked
                 emit(SimEvent::Message, caster.guid, t->guid, s.id, 0, 0, 0xFD);   // put there
                 break;
             }

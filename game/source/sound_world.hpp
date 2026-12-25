@@ -18,6 +18,7 @@ struct SoundReq {
     bool stop = false;
     uint32_t loopMs = 0;         // with a tag: repeat the clip while it is shorter than this (a cast's length) or until stopped;
                                  // 0xFFFFFFFF: loop until stopped (the weather)
+    uint32_t fadeMs = 0;         // ramp this voice in (a start) or out then stop it (a stop) over this long; 0: at once
     float gain = 1.0f;           // volume factor (own footsteps are quiet)
     const char* event = nullptr; // a built-in / sfx.w3ds event instead of a world sound (audio::play): our own spell with no data
     const char* what = "";       // for the tests / the debug page: "impact", "wound", "death", "aggro", "step", ...
@@ -28,6 +29,7 @@ public:
     // The weather loop's tag (precast loops are tagged guid|1): stopTag(kWeatherTag) ends it at once,
     // for leaving the world where update() no longer runs to notice the weather is gone.
     static constexpr uint64_t kWeatherTag = 0xFFFFFFFFFFFFFFFEull;
+    static constexpr uint32_t kWeatherFadeMs = 4000;   // a smooth SMSG_WEATHER change crossfades the loop over this
     bool load(const char* soundsTxt) { return tables_.load(soundsTxt); }
     bool loaded() const { return tables_.loaded(); }
     snd::SoundTables& tables() { return tables_; }
@@ -50,7 +52,8 @@ private:
     std::minstd_rand rng_{99};
     struct UnitState { bool dead = false; uint64_t target = 0; uint32_t aggroMs = 0; uint32_t seenMs = 0; };
     std::unordered_map<uint64_t, UnitState> units_;
-    uint32_t weatherSound_ = 0;   // the SMSG_WEATHER sound id now looping (0: none)
+    uint32_t weatherSound_ = 0;    // the SMSG_WEATHER sound id now looping (0: none)
+    uint32_t weatherUpdates_ = 0;  // the weather packet last acted on (its smooth/instant flag decides the fade)
     float stepDist_ = 0, lastPos_[3] = {0, 0, 0};
     uint32_t strokeMs_ = 0, biteMs_ = 0, castBlipMs_ = 0, failBlipMs_ = 0, dotMs_ = 0;
     bool havePos_ = false;

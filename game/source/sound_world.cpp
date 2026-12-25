@@ -17,6 +17,7 @@ void SoundWorld::reset() {
     havePos_ = false;
     stepDist_ = 0;
     weatherSound_ = 0;   // (the caller stops the loop itself: stopTag(kWeatherTag), no out list here)
+    weatherUpdates_ = 0;
 }
 
 const snd::CreatureSounds* SoundWorld::soundsOf(const WorldObject& o) const {
@@ -109,16 +110,24 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
     const uint64_t me = g.selfGuid();
     now_ = nowMs;
     // ---- the weather (SMSG_WEATHER's sound id, 8533-8558 by type and grade): one centred loop,
-    // started/stopped/swapped as the id changes. No fade: the audio layer has no per-voice ramp for
-    // world sounds, so a change is abrupt (the packet's smooth/instant flag is not honoured for sound).
-    // Swimming silences it (under water); the Weather switch silences it with the particles.
+    // started/stopped/swapped as the id changes. The packet's smooth/instant flag is honoured for
+    // sound as it is for the picture: a smooth change (the weather turning) crossfades the old
+    // loop out and the new one in over kWeatherFadeMs, an instant one (entering a zone) swaps at
+    // once. Swimming and the Weather switch silence it with a short fade of their own - neither
+    // is a packet, so neither borrows the packet's flag. (Indoors is not muffled: the only indoor
+    // signal is the mount restriction's, which excludes the capitals and is a covered/interior
+    // heuristic - not reliable enough to quiet rain by.)
     {
         const uint32_t want = weatherOn && water != 2 ? g.weather.sound : 0;
+        const bool packet = g.weather.updates != weatherUpdates_;
+        if (packet) weatherUpdates_ = g.weather.updates;
         if (want != weatherSound_) {
+            const uint32_t fade = packet ? (g.weather.instant ? 0 : kWeatherFadeMs) : 800;
             if (weatherSound_) {
                 SoundReq stop;
                 stop.stop = true;
                 stop.tag = kWeatherTag;
+                stop.fadeMs = fade;
                 stop.what = "weather";
                 out.push_back(stop);
             }
@@ -129,6 +138,7 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                 r.self = true;   // centred, full volume: it is all around us
                 r.tag = kWeatherTag;
                 r.loopMs = 0xFFFFFFFFu;   // until stopped
+                r.fadeMs = fade;
                 r.what = "weather";
                 out.push_back(r);
             }

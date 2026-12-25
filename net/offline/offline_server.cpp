@@ -6924,6 +6924,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xF8) {   // a spell/script flight's answer (ActivateTaxiPathTo's reply: ok, busy, too far, no money)
+                    Writer w;
+                    w.u32((uint32_t)e.value);
+                    send(SMSG_ACTIVATETAXIREPLY, w.b);
+                    if (e.value == 0) sendSelfFields();   // the fare left the purse
+                    break;
+                }
                 if (e.flags == 0xF3) { travelTick(nowMs); sendFlightSpline(nowMs); break; }   // WoWVita step 5: a flight began
                 if (e.flags == 0xF2) { travelTick(nowMs); sendSelfFields(); saveSoon_ = true; break; }   // landed
                 if (e.flags == 0xF1) { sendSelfFields(); break; }   // a flight leg paid

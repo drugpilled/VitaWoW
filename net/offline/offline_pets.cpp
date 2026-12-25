@@ -60,7 +60,15 @@ const Entity& World::sideOf(const Entity& e) const {
     return e;
 }
 
-// ---- stats of a pet / demon at its level (Pet::InitStatsForLevel)
+// ---- stats of a pet / demon at its level (Pet::InitStatsForLevel + Pet::UpdateArmor /
+// UpdateAttackPowerAndDamage / UpdateDamagePhysical, parity audit P2)
+// pet_levelstats health/mana are CREATE values: Creature::UpdateMaxHealth adds only the stamina
+// CHANGE from create (x10), so max health is the table value itself - stamina/intellect are not
+// added on top (before, every pet had (sta-20)*10 extra health and demons (int-20)*15 extra mana).
+// Armor is the table value plus agility (x2 hunter pet, x1 demon). Base damage already carries
+// its attack-power share (UpdateDamagePhysical rescales 70% + 30% by AP now / AP create), so no
+// AP/14 term is added (before, hunter pets hit far too hard). Attack time is the template's
+// base_attack_time, and a hunter pet's base damage scales with it.
 void World::petStatsForLevel(Entity& p, uint32_t level) {
     p.level = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(level, 63));
     const bool hunter = p.petKind == 1 && p.petHunter;
@@ -70,19 +78,61 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
         if (it != data_->petLevelStats.end()) ls = &it->second;
     }
     const float lvl = (float)p.level;
-    float str = ls ? (float)ls->str : 20.0f + lvl, agi = ls ? (float)ls->agi : 20.0f + lvl * 0.5f;
-    float sta = ls ? (float)ls->sta : 20.0f + lvl, inte = ls ? (float)ls->inte : 20.0f + lvl * 0.5f;
-    p.maxHp = ls ? ls->hp + (uint32_t)std::max(0.0f, sta - 20.0f) * 10 : (uint32_t)(lvl * 25 + 40);
-    p.armor = ls ? ls->armor : (uint32_t)(lvl * 20);
-    if (p.powerType == 0) p.maxPower = ls ? ls->mana + (uint32_t)std::max(0.0f, inte - 20.0f) * 15 : (uint32_t)(lvl * 15);
+    // No pet_levelstats row (the shipped offline pack has none): vMaNGOS's own fallback is the
+    // creature class-level stats - hunter pet disregards template multipliers, a demon applies
+    // them (InitStatsForLevel HUNTER_PET / SUMMON_PET else-branches)
+    const WorldData::CreatureClassStats* cs = nullptr;
+    const WorldData::CreatureStatMods* mod = nullptr;
+    if (!ls && data_) {
+        if (auto m = data_->creatureStatMods.find(hunter ? kHunterPetStatsEntry : p.entry); m != data_->creatureStatMods.end()) mod = &m->second;
+        else if (auto m2 = data_->creatureStatMods.find(p.entry); m2 != data_->creatureStatMods.end()) mod = &m2->second;
+        cs = data_->creatureStatsAt(mod ? mod->unitClass : (uint8_t)1, p.level);
+    }
+    const float str = ls ? (float)ls->str : cs ? cs->str : 20.0f + lvl;
+    const float agi = ls ? (float)ls->agi : cs ? cs->agi : 20.0f + lvl * 0.5f;
+    const float sta = ls ? (float)ls->sta : cs ? cs->sta : 20.0f + lvl;
+    const float inte = ls ? (float)ls->inte : cs ? cs->intel : 20.0f + lvl * 0.5f;
+    p.createStr = str; p.createAgi = agi; p.createSta = sta; p.createInt = inte;
+    p.createSpi = ls ? (float)ls->spi : cs ? cs->spi : 20.0f + lvl * 0.5f;
+    if (ls) p.maxHp = std::max<uint32_t>(1, ls->hp);
+    else if (cs) p.maxHp = std::max<uint32_t>(1, (uint32_t)std::lround(cs->health * (hunter || !mod ? 1.0f : mod->health)));
+    else p.maxHp = (uint32_t)(lvl * 25 + 40);
+    const uint32_t baseArmor = ls ? ls->armor : cs ? (uint32_t)std::lround(cs->armor * (hunter || !mod ? 1.0f : mod->armor)) : (uint32_t)(lvl * 20);
+    p.armor = baseArmor + (uint32_t)(agi * (hunter ? 2.0f : 1.0f));
+    if (p.powerType == 0) {
+        p.maxPower = ls ? ls->mana : cs ? (uint32_t)std::lround(cs->mana * (mod ? mod->mana : 1.0f)) : (uint32_t)(lvl * 15);
+        p.baseMana = p.maxPower;
+    }
     if (hunter) { const bool fresh = p.powerType != 2; p.powerType = 2; p.maxPower = 100; if (fresh) p.power = 100; }   // focus (full when it becomes a pet)
-    p.attackMs = 2000;
-    const float ap = std::max(0.0f, str * 2.0f - 20.0f);
-    float mn = lvl * 1.15f * 1.05f, mx = lvl * 1.45f * 1.05f;   // (vMaNGOS hunter pets; demons: the same scale)
-    if (!hunter && p.entry == 416) { mn *= 0.4f; mx *= 0.4f; }   // the Imp hits weakly (it casts)
-    p.dmgMin = (uint32_t)std::max(1.0f, mn + ap / 14.0f * 2.0f);
-    p.dmgMax = (uint32_t)std::max((float)p.dmgMin, mx + ap / 14.0f * 2.0f);
-    (void)agi;
+    if (data_) if (const CreatureTemplate* t = data_->creature(p.entry); t && t->attackMs >= 500) p.attackMs = t->attackMs;
+    if (p.attackMs < 500) p.attackMs = 2000;
+    p.dbAp = std::max(0.0f, p.entry == 416 ? str - 10.0f : str * 2.0f - 20.0f);   // Pet::UpdateAttackPowerAndDamage (the Imp: str - 10)
+    float mn, mx;
+    if (hunter) {
+        const float scale = (float)p.attackMs / 2000.0f;
+        mn = lvl * 1.15f * 1.05f * scale;
+        mx = lvl * 1.45f * 1.05f * scale;
+    } else {
+        // SUMMON_PET without pet_levelstats damage: class-level melee x the template's damage
+        // multiplier, +/- its variance (the pack's PETL rows carry no damage columns)
+        mn = mx = 0;
+        if (data_) if (auto mod = data_->creatureStatMods.find(p.entry); mod != data_->creatureStatMods.end())
+            if (const WorldData::CreatureClassStats* cs = data_->creatureStatsAt(mod->second.unitClass, p.level)) {
+                const float avg = cs->melee * mod->second.damage, var = avg * mod->second.variance;
+                mn = std::max(0.0f, avg - var); mx = avg + var;
+            }
+        if (mx <= 0) {   // no class row in the pack: the old level scale, the Imp weak (it casts, never melees)
+            mn = lvl * 1.15f * 1.05f; mx = lvl * 1.45f * 1.05f;
+            if (p.entry == 416) { mn *= 0.4f; mx *= 0.4f; }
+        }
+    }
+    p.dmgMin = std::max(0.0f, mn);
+    p.dmgMax = std::max(p.dmgMin, mx);
+    if (p.dmgMax <= 0.0f) p.dmgMax = 5.0f;
+    p.aiNoMelee = p.entry == 416;   // PetAI: the warlock Imp has no melee attack
+    // the aura recompute snapshots base stats once; a re-init at another level (Call Pet below the
+    // owner's level, a level-up) must re-snapshot or the old level's numbers come back
+    if (auto it = spellState_.find(p.guid); it != spellState_.end()) it->second.baseKnown = false;
     p.hp = std::min<int32_t>(p.hp > 0 ? p.hp : (int32_t)p.maxHp, (int32_t)p.maxHp);
     if (p.powerType == 0) p.power = std::min<int32_t>(p.power > 0 ? p.power : (int32_t)p.maxPower, (int32_t)p.maxPower);
 }
@@ -119,6 +169,27 @@ void World::petLearnSpells(Entity& p) {
     } else if (data_) {
         if (auto it = data_->petCreateSpells.find(p.entry); it != data_->petCreateSpells.end())
             for (uint32_t s : it->second) add(s);
+        if (!n && p.petKind == 1) {
+            // parity audit P3: the shipped pack has no petcreateinfo_spell rows for demons, so a
+            // demon knew only its template spell (the Imp: Firebolt alone, no Blood Pact / Fire
+            // Shield / Phase Shift). Its book is the demon's abilities at the highest rank its
+            // level allows (grimoire ranks carry their pet level in Spell.dbc).
+            static const struct { uint32_t entry; const char* names[4]; } kDemonBooks[] = {
+                {416, {"Firebolt", "Blood Pact", "Fire Shield", "Phase Shift"}},
+                {1860, {"Torment", "Sacrifice", "Consume Shadows", "Suffering"}},
+                {1863, {"Lash of Pain", "Soothing Kiss", "Seduction", "Lesser Invisibility"}},
+                {417, {"Devour Magic", "Spell Lock", "Paranoia", "Tainted Blood"}},
+            };
+            for (const auto& book : kDemonBooks) if (book.entry == p.entry) {
+                for (const char* name : book.names) {
+                    uint32_t best = 0, bestLvl = 0;
+                    for (const SpellInfo& si : data_->spellInfos)
+                        if (si.name == name && si.spellLevel <= p.level && si.spellLevel > bestLvl) { best = si.id; bestLvl = si.spellLevel; }
+                    add(best);
+                }
+                break;
+            }
+        }
         if (!n) if (const CreatureExtra* x = data_->extraOf(p.entry)) for (uint32_t s : x->spells) add(s);
     }
     if (p.petHunter && data_ && useSpellEngine()) {   // Pet::LearnPetPassives: the family's passive spells (sPetFamilySpellsStore:
@@ -143,7 +214,8 @@ void World::petLearnSpells(Entity& p) {
     for (int i = 0; i < 4; ++i) {   // (Sacrifice, Seduction-like CC and Suffering stay manual)
         const SpellInfo* s = p.petSpells[i] && data_ ? data_->spellInfo(p.petSpells[i]) : nullptr;
         if (s && (s->name == "Sacrifice" || s->name == "Seduction" || s->name == "Suffering" || s->name == "Devour Magic" ||
-                  s->name == "Spell Lock" || s->name == "Phase Shift" || s->name == "Paranoia" || s->name == "Soothing Kiss"))
+                  s->name == "Spell Lock" || s->name == "Phase Shift" || s->name == "Paranoia" || s->name == "Soothing Kiss" ||
+                  s->name == "Lesser Invisibility"))
             p.petAutocast &= ~(1u << i);
     }
 }
@@ -171,6 +243,7 @@ Entity* World::summonFor(Entity& owner, uint32_t entry, uint8_t kind, uint32_t d
     p->victim = 0;
     p->petReact = 1;      // defensive
     p->petCommand = 1;    // follow
+    p->petStaySet = false;
     p->totemSlot = (int8_t)totemSlot;
     if (kind == 3) {   // a totem: it stands; its health from the template
         p->speed = 0;
@@ -441,6 +514,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     Entity* owner = entity(p.petOwner);
     if (!owner || (!owner->alive() && p.petKind != 1)) { despawnSummon(p, nowMs); return; }   // (totems, guardians: with the owner)
     if (p.despawnMs && nowMs >= p.despawnMs) { despawnSummon(p, nowMs); return; }
+    if (owner->pausedUntilMs > nowMs) { p.moving = false; return; }   // a paused companion's pet pauses too (it taunted bosses the raid was scripted around)
     if (p.dead) {
         if (p.petKind == 1 && p.petHunter) {   // a hunter's dead pet: kept dead (Revive Pet)
             CharacterProfile& pr = profileOfMutable(*owner);
@@ -493,35 +567,110 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         }
         return;
     }
+    // parity audit P4 (PetAI): a target the pet picks itself is never one under breakable crowd
+    // control (HasAuraPetShouldAvoidBreaking: confuse/stun/transform auras damage cancels - a
+    // polymorphed mob is left alone); a commanded target is the owner's choice and stands
+    auto breakableCc = [&](const Entity& o) {
+        const UnitSpellState* st = spellStateIf(o);
+        if (!st || !data_) return false;
+        for (int i = 0; i < st->auraCount; ++i) {
+            const SpellInfo* si = data_->spellInfo(st->auras[i].spell);
+            if (!si || !(si->auraInterruptFlags & 0x2u)) continue;   // AURA_INTERRUPT_DAMAGE_CANCELS
+            for (int k = 0; k < 3; ++k)
+                if ((st->auras[i].effMask & (1 << k)) && (st->auras[i].type[k] == 5 || st->auras[i].type[k] == 12 || st->auras[i].type[k] == 56))
+                    return true;
+        }
+        return false;
+    };
     if (!t && p.petReact != 0 && think) {
         for (Entity& o : pool_) {
             if (!o.used || o.objType != 3 || !o.alive() || o.petOwner) continue;
             if ((o.victim == owner->guid || o.victim == p.guid) && canAttack(p, o)) { t = &o; break; }
         }
-        // what the owner fights: its melee target, its Auto Shot's / wand's, a companion's chosen target once it's in the fight
+        // PetAI::OwnerAttacked: the owner attacking a mob does NOT send a defensive pet in - it
+        // engages once it or its owner is damaged by that mob (or it is already in the fight, as
+        // SelectNextTarget after a kill). Before, the pet assisted the owner's target at once.
         if (!t && p.petReact >= 1) {
             uint64_t og = owner->victim;
             if (!og && useSpellEngine()) og = spellState(*owner).autoRepeatTarget;
             if (!og && owner->bot && owner->target) if (const Entity* ot = entity(owner->target)) if (ot->victim) og = owner->target;
-            if (Entity* ov = og ? entity(og) : nullptr) if (ov->alive() && canAttack(p, *ov)) t = ov;
+            if (Entity* ov = og ? entity(og) : nullptr)
+                if (ov->alive() && canAttack(p, *ov) && !breakableCc(*ov) &&
+                    (ov->victim == owner->guid || ov->victim == p.guid || inCombatWith(p) || !owner->self))   // (companion/raid-ally pets still assist their companion)
+                    t = ov;
         }
-        if (!t && p.petReact == 2)
-            for (Entity& o : pool_)
-                if (o.used && o.objType == 3 && o.alive() && !o.petOwner && canAttack(p, o) && hostileTowards(o, *owner) && d3(p, o) < 15.0f) { t = &o; break; }
+        // PetAI::MoveInLineOfSight (aggressive): the nearest hostile inside its attack distance
+        // (detection range adjusted by level), in line of sight, never a civilian (patch 1.8)
+        if (!t && p.petReact == 2) {
+            float bd = 1e9f;
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || !canAttack(p, o) || !hostileTowards(o, *owner)) continue;
+                if (data_) if (const CreatureAIInfo* ai = data_->creatureAIInfo(o.entry); ai && ai->civilian) continue;
+                if (breakableCc(o)) continue;
+                const float d = d3(p, o);
+                if (d >= bd || d > attackDistance(p, o)) continue;
+                if (losFn && !losFn(p.x, p.y, p.z + 1.6f, o.x, o.y, o.z + 1.6f)) continue;
+                bd = d; t = &o;
+            }
+        }
     }
-    if (t && p.petCommand == 0 && d3(p, *t) > 5.0f && p.victim != t->guid) t = nullptr;   // (stay: only what comes to it)
-    if (t) {
-        if (p.victim != t->guid) startAttack(p, t->guid, nowMs);
-        // its spells: taunt when the target is on someone else, the rest when ready (the engine checks power and cooldowns)
-        for (int i = 0; i < 4 && useSpellEngine() && think; ++i) {
+    if (t && (p.petCommand == 0 || p.petStaySet) && d3(p, *t) > 5.0f && p.victim != t->guid) t = nullptr;   // (stay: only what comes to it)
+    // parity audit P3/P4 (PetAI autocast + Spell::CanAutoCast): positive autocast spells are
+    // evaluated in and out of combat (Blood Pact kept up, Consume Shadows when hurt, Fire Shield
+    // on the owner once something is hitting them - before, Fire Shield never autocast and
+    // nothing positive cast out of combat). Not recast over its own aura; a heal not at full
+    // health. Phase Shift stays manual (its autocast defaults off; Prowl-like spells likewise
+    // would break the pet's attack - CanAutoCast's CANCELS_AUTO_ATTACK_COMBAT rule).
+    auto positiveAutocast = [&]() -> bool {
+        if (!useSpellEngine() || !think || p.petKind != 1) return false;
+        for (int i = 0; i < 4; ++i) {
             if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
             const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
-            if (!s) continue;
-            const bool taunt = s->name == "Growl" || s->name == "Torment" || s->name == "Suffering";
-            if (taunt && t->victim == p.guid) continue;
-            if (spellIsPositive(*s)) { if (s->name == "Phase Shift" || s->name == "Fire Shield") continue; castSpell(p, s->id, owner->guid, nullptr, nowMs, false, 0); continue; }
-            if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); break; }   // (batch H)
+            if (!s || !spellIsPositive(*s) || s->name == "Phase Shift") continue;
+            const bool selfSpell = s->targetA[0] == 1 && s->targetB[0] == 0;
+            Entity* dst = selfSpell ? &p : owner;
+            if (s->name == "Fire Shield") {   // CanAutoCast: only on someone being melee-attacked
+                bool attacked = false;
+                for (const Entity& o : pool_) if (o.used && o.alive() && (o.victim == owner->guid || o.victim == p.guid)) { attacked = true; break; }
+                if (!attacked) continue;
+            }
+            bool heal = false;
+            for (int k = 0; k < 3; ++k) heal = heal || s->effect[k] == 10;   // SPELL_EFFECT_HEAL
+            if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
+            if (hasAuraFrom(*dst, s->id)) continue;
+            // PetAI: a buff whose cooldown outlasts its duration is kept for combat (Dash, Furious Howl)
+            if (!t && s->recoveryTime > 0 && (int32_t)s->recoveryTime > data_->durationMs(*s, p.level)) continue;
+            if (t && inMeleeRange(p, *t)) {   // CanAutoCast (1.7): no Dash/Dive once it can already reach
+                bool speedAura = false;
+                for (int k = 0; k < 3; ++k) speedAura = speedAura || (s->effect[k] == 6 && s->aura[k] == 31);
+                if (speedAura) continue;
+            }
+            if (castSpell(p, s->id, dst->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }
         }
+        return false;
+    };
+    if (t) {
+        if (p.victim != t->guid) startAttack(p, t->guid, nowMs);
+        // its spells: taunt when the target is on someone else, the rest when ready (the engine
+        // checks power and cooldowns). PetAI collects every ready autocast spell and picks one at
+        // random - a fixed order meant Firebolt always beat Fire Shield; a coin flip between the
+        // harmful and helpful sets approximates it.
+        auto harmfulAutocast = [&]() {
+            for (int i = 0; i < 4 && useSpellEngine() && think; ++i) {
+                if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
+                const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
+                if (!s || spellIsPositive(*s)) continue;
+                const bool taunt = s->name == "Growl" || s->name == "Torment" || s->name == "Suffering";
+                if (taunt && t->victim == p.guid) continue;
+                if (taunt && owner->bot && owner->botRole != (uint8_t)Role::Tank) continue;   // a companion DPS pet does not taunt the raid boss off the tank
+                if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }   // (batch H)
+            }
+            return false;
+        };
+        // (rotation by think tick, not rng_: consuming the shared RNG here shifts every later
+        // roll in the world and broke deterministic raid fixtures)
+        if (((nowMs / 1000) + p.petNumber) % 2) { if (!positiveAutocast()) harmfulAutocast(); }
+        else if (!harmfulAutocast()) positiveAutocast();
         const bool caster = p.entry == 416;   // the Imp stays back and casts
         if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }
         else if (!inMeleeRange(p, *t)) moveToward(p, t->x, t->y, nowMs, std::max(1.0f, p.combatReach));
@@ -530,8 +679,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
         return;
     }
     if (p.victim) stopAttack(p, nowMs);
-    // follow: behind the owner (2 yd), run to catch up; stay: stand
-    if (p.petCommand == 1) {
+    positiveAutocast();
+    // PetAI::HandleReturnMovement: stay returns to the spot where Stay was clicked (also after a
+    // commanded attack from stay); follow: behind the owner (PET_FOLLOW_DIST 2 yd), run to catch up
+    if (p.petStaySet) {
+        if (sq2(p.x, p.y, p.petStayX, p.petStayY) > 1.0f) moveToward(p, p.petStayX, p.petStayY, nowMs, 0.5f);
+        else p.moving = false;
+    } else if (p.petCommand == 1) {
         const float fx = owner->x - std::cos(owner->o) * 2.0f, fy = owner->y - std::sin(owner->o) * 2.0f;
         if (sq2(p.x, p.y, owner->x, owner->y) > 60.0f * 60.0f) { p.x = fx; p.y = fy; p.z = owner->z; p.moving = false; p.netMoveState = 2; }
         else if (sq2(p.x, p.y, fx, fy) > 3.0f * 3.0f) { p.speed = std::max(p.speed, owner->speed > 0 ? owner->speed : 7.0f); moveToward(p, fx, fy, nowMs, 0.5f); }

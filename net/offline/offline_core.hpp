@@ -1011,6 +1011,8 @@ struct Entity {
     uint32_t petHappyAt = 0, petLoyalAt = 0, petFeedLeft = 0, petFeedAmount = 0, petFeedAt = 0;
     uint32_t petXp = 0;   // a hunter's pet's experience toward its next level (GetXPForPetLevel: a quarter of a player's)
     uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
+    bool petStaySet = false;               // parity audit P4: COMMAND_STAY's spot (CharmInfo stay position): it returns there
+    float petStayX = 0, petStayY = 0, petStayZ = 0;
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;

@@ -1236,12 +1236,14 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             Entity* owner = entity(src->petOwner);
             if (!owner) return false;   // HandlePetCommand is inert without a charmer / owner.
             switch (s.datalong[0]) {
-                case 0:   // COMMAND_STAY
+                case 0:   // COMMAND_STAY (P4: the stay spot is where it stands now; it returns there)
                     src->petCommand = 0;
+                    src->petStaySet = true; src->petStayX = src->x; src->petStayY = src->y; src->petStayZ = src->z;
                     return false;
                 case 1:   // COMMAND_FOLLOW
                     stopAttack(*src, nowMs);
                     src->petCommand = 1;
+                    src->petStaySet = false;
                     return false;
                 case 2:   // COMMAND_ATTACK
                     if (!target || !target->alive() || !canAttack(*owner, *target) || !canAttack(*src, *target)) return false;

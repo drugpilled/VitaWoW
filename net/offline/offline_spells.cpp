@@ -680,8 +680,9 @@ void World::recalcStats(Entity& e) {
         const int32_t hp = (int32_t)((st.bMaxHp + auraStat[2] * 10 + auraHp) * hpPct);
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
-        // parity audit N4: Creature::UpdateArmor - create armor (agility already in bArmor) + aura agility change
-        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0] + (float)auraStat[1]) * resistPct[0]));
+        // parity audit N4: Creature::UpdateArmor - create armor (agility already in bArmor) + aura agility change;
+        // P2: Pet::UpdateArmor - a hunter pet's agility counts double, a demon's once
+        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0] + (float)auraStat[1] * (e.petHunter ? 2.0f : 1.0f)) * resistPct[0]));
         if (e.powerType == 0) {   // Creature::UpdateMaxPower: intellect change x 15, flat and percent pool auras
             e.maxPower = (uint32_t)std::max<int32_t>(0, (int32_t)(((float)st.bMaxPower + (float)auraStat[3] * 15.0f + (float)auraMana) * mpPctMax));
             if (e.power > (int32_t)e.maxPower) e.power = (int32_t)e.maxPower;
@@ -691,7 +692,8 @@ void World::recalcStats(Entity& e) {
             if (auto md = data_->creatureStatMods.find(e.entry); md != data_->creatureStatMods.end()) uc = md->second.unitClass;
             const float dStr = (float)auraStat[0], dAgi = (float)auraStat[1];   // (Creature::UpdateAttackPowerAndDamage: only a change of Strength / Agility counts)
             float fromStats = 0;
-            switch (uc) {   // Unit::GetAttackPowerFromStrengthAndAgility, the difference of the current and the created stats
+            if (e.petKind == 1) fromStats = e.entry == 416 ? dStr : 2.0f * dStr;   // P2: Pet::UpdateAttackPowerAndDamage (2x strength, the Imp 1x)
+            else switch (uc) {   // Unit::GetAttackPowerFromStrengthAndAgility, the difference of the current and the created stats
                 case 4: case 3: fromStats = dStr + dAgi; break;
                 case 1: case 2: case 7: case 11: fromStats = 2.0f * dStr; break;
                 default: fromStats = dStr; break;
@@ -714,7 +716,9 @@ void World::recalcStats(Entity& e) {
             st.backMult = std::max(0.1f, 1.0f + speedDown);
         }
         e.speed = st.bSpeed * st.speedMult;
-        const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ ? data_->extraOf(e.entry) : nullptr;   // the template's resistances (holy .. arcane)
+        // the template's resistances (holy .. arcane); P2: a hunter pet does not keep its wild resistances
+        // (Pet::InitStatsForLevel, post-1.3) - demons and guardians do
+        const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ && !e.petHunter ? data_->extraOf(e.entry) : nullptr;
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 1 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * resistPct[i]);   // parity audit N4: percent auras count with or without a template row; holy template resist is forced 0 (UpdateResistances)
         st.resist[0] = (int32_t)e.armor;
         st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
@@ -1179,7 +1183,7 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         return;
     }
     float dmg = (float)amount;
-    if (src.petHunter && !periodic) dmg *= petHappinessDamage(src);   // batch E: a happy pet hits 25 % harder, an unhappy one less
+    if (src.petHunter && !periodic && !spell) dmg *= petHappinessDamage(src);   // batch E/P2: happiness scales the pet's base melee damage only (Pet::UpdateDamagePhysical), not Claw/Bite spell damage
     if (UnitSpellState* ss = spellState_.count(src.guid) ? &spellState_[src.guid] : nullptr)
         dmg *= ss->dmgDoneMult[std::min<uint8_t>(school, 6)];
     UnitSpellState* ds = spellState_.count(dst.guid) ? &spellState_[dst.guid] : nullptr;
@@ -3528,8 +3532,8 @@ float World::spellResistChance(const Entity& caster, const Entity& victim, uint8
     // parity audit N4: template resistances are create resistances (UpdateEntry) - live from spawn, not
     // only once an aura happens to create spell state and recalc. Holy template resist is forced 0.
     float res = vs ? (float)vs->resist[school]
-                   : (victim.objType == 3 && school > 1 && data_ && data_->extraOf(victim.entry)
-                          ? (float)data_->extraOf(victim.entry)->resist[school - 1] : 0.0f);
+                   : (victim.objType == 3 && school > 1 && data_ && !victim.petHunter && data_->extraOf(victim.entry)
+                          ? (float)data_->extraOf(victim.entry)->resist[school - 1] : 0.0f);   // P2: no wild resistances on a hunter pet
     res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
     if (res < 0.0f) {   // vulnerability (GetSpellResistChance): only from a negative base resistance, against the victim's skill
         if (res - auraTypeSum(caster, 123, 1 << school) >= 0.0f) return 0.0f;   // vulnerability only from a negative base

@@ -16,6 +16,7 @@ static int parityAuditTestsI4(const WorldData& data);
 static int parityAuditTestsQ1(const WorldData& data);
 static int parityAuditTestsT6(const WorldData& data);
 static int parityAuditTestsT3(const WorldData& data);
+static int parityAuditTestsP2(const WorldData& data);
 static int parityAuditTestsD1(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -28,6 +29,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsQ1(data)) return 1;
     if (parityAuditTestsT3(data)) return 1;
     if (parityAuditTestsQ5(data)) return 1;
+    if (parityAuditTestsP2(data)) return 1;
     if (parityAuditTestsT6(data)) return 1;
     if (parityAuditTestsD1(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -3222,6 +3224,171 @@ static int parityAuditTestsQ5(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+
+// P2 pet stats and scaling, P3 warlock pets, P4 pet AI (Pet::InitStatsForLevel / UpdateArmor /
+// UpdateDamagePhysical, PetAI::OwnerAttacked / MoveInLineOfSight / HandleReturnMovement,
+// Spell::CanAutoCast). Own function: stack frame (see dispatcher note).
+static int parityAuditTestsP2(const WorldData& data) {
+    std::string err;
+    auto beastEntry = [&]() -> uint32_t {
+        for (uint32_t e : {565u, 681u, 822u, 831u, 1108u, 1190u, 1554u})
+            if (data.creature(e) && data.extraOf(e) && data.extraOf(e)->family) return e;
+        return 0;
+    };
+    {   // P2: hunter pet + demon stats are the pet_levelstats create values, armor adds agility
+        printf("\n== P2 pet stats ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_p2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Petstat"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_p2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const uint32_t beast = beastEntry();
+        const uint32_t petLvl = 60;
+        p->level = 60; w.recalcStats(*p);
+        // the shipped pack may carry no pet_levelstats rows: then vMaNGOS's class-level fallback
+        // is the expectation (warrior class stats, template multipliers disregarded)
+        auto lsIt = data.petLevelStats.find((1u << 8) | petLvl);
+        const WorldData::CreatureClassStats* cs = data.creatureStatsAt(1, petLvl);
+        CHECK(beast && (lsIt != data.petLevelStats.end() || cs), "a beast (%u) and pet stat source (%zu levelstat rows)", beast, data.petLevelStats.size());
+        if (beast && (lsIt != data.petLevelStats.end() || cs)) {
+            const bool haveLs = lsIt != data.petLevelStats.end();
+            const PetLevelStats ls = haveLs ? lsIt->second : PetLevelStats{(uint32_t)std::lround(cs->health), 0, (uint32_t)std::lround(cs->armor),
+                (uint32_t)cs->str, (uint32_t)cs->agi, (uint32_t)cs->sta, (uint32_t)cs->intel, (uint32_t)cs->spi};
+            Entity* pet = w.summonFor(*p, beast, 1, 0, -1, h.now);
+            CHECK(pet, "the beast summoned");
+            if (pet) {
+                pet->petHunter = true;
+                w.petStatsForLevel(*pet, petLvl);
+                CHECK(pet->maxHp == ls.hp, "max health is the table value, stamina not added on top (%u vs %u, sta %u)", pet->maxHp, ls.hp, ls.sta);
+                CHECK(pet->armor == ls.armor + ls.agi * 2, "armor is the table value + agility x2 (%u vs %u + %u)", pet->armor, ls.armor, ls.agi * 2);
+                const CreatureTemplate* t = data.creature(beast);
+                CHECK(t && pet->attackMs == t->attackMs, "attack time is the template's (%u vs %u)", pet->attackMs, t ? t->attackMs : 0);
+                const float wantMin = (float)petLvl * 1.15f * 1.05f * (float)pet->attackMs / 2000.0f;
+                CHECK(std::fabs(pet->dmgMin - wantMin) < 0.6f, "base damage level x 1.15 x 1.05 x speed, no AP term (%.1f vs %.1f)", pet->dmgMin, wantMin);
+                CHECK(pet->dbAp == std::max(0.0f, (float)ls.str * 2.0f - 20.0f), "create AP is 2x strength - 20 (%.0f)", pet->dbAp);
+                // happiness scales melee only, not pet spell damage (Claw/Bite)
+                Entity* mob = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+                if (mob) {
+                    mob->armor = 0; mob->level = (uint8_t)petLvl; mob->maxHp = 100000; mob->hp = 100000;
+                    pet->petHappiness = 999000;
+                    w.engineDamageForTest(*pet, *mob, 100, 17253, 0, h.now, 0, false);
+                    CHECK(mob->hp == 100000 - 100, "happy pet spell damage unscaled (%d lost)", 100000 - mob->hp);
+                    w.engineDamageForTest(*pet, *mob, 100, 0, 0, h.now, 0, false);
+                    CHECK(mob->hp == 100000 - 225, "happy pet melee +25%% (%d lost in all)", 100000 - mob->hp);
+                    pet->petHappiness = 0;
+                    w.engineDamageForTest(*pet, *mob, 100, 0, 0, h.now, 0, false);
+                    CHECK(mob->hp == 100000 - 300, "unhappy pet melee -25%% (%d lost in all)", 100000 - mob->hp);
+                }
+            }
+        }
+    }
+    {   // P3: the Imp's stats, no melee, positive autocast in/out of combat; P4 defensive/aggressive/stay
+        printf("\n== P3 warlock pet + P4 pet AI ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_p3.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Demonstat"; ci.race = 1; ci.cls = 9;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_p3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const uint32_t impLvl = 30;
+        p->level = 30; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+        auto impLs = data.petLevelStats.find((416u << 8) | impLvl);
+        const WorldData::CreatureStatMods* imod = nullptr;
+        if (auto m = data.creatureStatMods.find(416); m != data.creatureStatMods.end()) imod = &m->second;
+        const WorldData::CreatureClassStats* ics = data.creatureStatsAt(imod ? imod->unitClass : (uint8_t)1, impLvl);
+        CHECK(imp && (impLs != data.petLevelStats.end() || ics), "the Imp and its stat source");
+        if (imp && (impLs != data.petLevelStats.end() || ics)) {
+            const bool haveLs = impLs != data.petLevelStats.end();
+            const PetLevelStats ls = haveLs ? impLs->second : PetLevelStats{
+                (uint32_t)std::lround(ics->health * (imod ? imod->health : 1.0f)),
+                (uint32_t)std::lround(ics->mana * (imod ? imod->mana : 1.0f)),
+                (uint32_t)std::lround(ics->armor * (imod ? imod->armor : 1.0f)),
+                (uint32_t)ics->str, (uint32_t)ics->agi, (uint32_t)ics->sta, (uint32_t)ics->intel, (uint32_t)ics->spi};
+            CHECK(imp->maxHp == ls.hp && imp->maxPower == ls.mana, "Imp health/mana are the table values (%u/%u vs %u/%u)", imp->maxHp, imp->maxPower, ls.hp, ls.mana);
+            CHECK(imp->armor == ls.armor + ls.agi, "Imp armor is the table value + agility (%u vs %u + %u)", imp->armor, ls.armor, ls.agi);
+            CHECK(imp->aiNoMelee, "the Imp has no melee attack");
+            CHECK(imp->dbAp == std::max(0.0f, (float)ls.str - 10.0f), "Imp create AP is strength - 10 (%.0f)", imp->dbAp);
+            uint32_t bloodPact = 0, fireShield = 0;
+            for (uint32_t sp : imp->petSpells) if (const SpellInfo* si = data.spellInfo(sp)) {
+                if (si->name == "Blood Pact") bloodPact = sp;
+                if (si->name == "Fire Shield") fireShield = sp;
+            }
+            CHECK(bloodPact && fireShield, "the Imp knows Blood Pact and Fire Shield, not Firebolt alone");
+            printf("  imp spells %u %u %u %u, Blood Pact %u Fire Shield %u\n", imp->petSpells[0], imp->petSpells[1], imp->petSpells[2], imp->petSpells[3], bloodPact, fireShield);
+            if (auto pc = data.petCreateSpells.find(416); pc != data.petCreateSpells.end())
+                printf("  petcreateinfo 416: %u %u %u %u (%zu rows)\n", pc->second[0], pc->second[1], pc->second[2], pc->second[3], data.petCreateSpells.size());
+            else printf("  no petcreateinfo row for 416 (%zu rows)\n", data.petCreateSpells.size());
+            imp->petAutocast = 0xF;
+            imp->power = (int32_t)imp->maxPower;
+            h.run(6000);
+            if (bloodPact)
+                CHECK(w.engineHasAuraForTest(*imp, bloodPact) || w.engineHasAuraForTest(*p, bloodPact), "Blood Pact autocast out of combat");
+            if (fireShield)
+                CHECK(!w.engineHasAuraForTest(*p, fireShield), "Fire Shield not autocast while nobody is hitting the owner");
+            Entity* mob = w.summonCreature(6, p->x + 4, p->y, p->z, 0, 600000, h.now);
+            if (mob && fireShield) {
+                mob->level = (uint8_t)impLvl; mob->maxHp = 100000; mob->hp = 100000; mob->dmgMin = mob->dmgMax = 1;
+                mob->victim = p->guid; mob->target = p->guid;
+                imp->power = (int32_t)imp->maxPower;
+                for (int i = 0; i < 24 && !w.engineHasAuraForTest(*p, fireShield); ++i) { mob->victim = p->guid; h.run(250); }
+                CHECK(w.engineHasAuraForTest(*p, fireShield), "Fire Shield autocast once the owner is being hit");
+            }
+        }
+    }
+    {   // P4: defensive pet waits for damage, aggressive picks up nearby hostiles, stay returns
+        removeSave("/tmp/w3d_offline_spells/audit_p4.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Petai"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_p4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 10; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        const uint32_t beast = beastEntry();
+        CharacterProfile& pr = w.playerProfileMutable();
+        pr.petEntry = beast; pr.petLevel = 10; pr.petHpPct = 100; pr.petDead = false; pr.petName = "Auditpet";
+        Entity* pet = beast ? w.callHunterPet(*p, h.now) : nullptr;
+        CHECK(pet, "the hunter pet is out");
+        Entity* mob = w.summonCreature(6, p->x + 12, p->y, p->z, 0, 600000, h.now);
+        CHECK(mob && pet && w.canAttack(*pet, *mob), "a hostile mob the pet may attack");
+        if (pet && mob) {
+            mob->level = 10; mob->maxHp = 100000; mob->hp = 100000; mob->dmgMin = mob->dmgMax = 1;
+            pet->petReact = 1; pet->petCommand = 1; pet->petStaySet = false;
+            pet->x = p->x - 2; pet->y = p->y; pet->z = p->z;
+            p->victim = mob->guid;   // the owner attacks it; it has not damaged anyone yet
+            mob->victim = 0; mob->target = 0;
+            h.run(1500);
+            CHECK(pet->victim != mob->guid, "defensive pet does not assist the owner's target before damage (victim %llu)", (unsigned long long)pet->victim);
+            mob->victim = p->guid; mob->target = p->guid;   // now it is hitting the owner
+            for (int i = 0; i < 12 && pet->victim != mob->guid; ++i) { mob->victim = p->guid; h.run(250); }
+            CHECK(pet->victim == mob->guid, "defensive pet engages once the owner is being hit");
+            // aggressive: a fresh hostile in detection range is picked up on its own
+            w.stopAttack(*pet, h.now); pet->victim = 0; p->victim = 0;
+            mob->hp = 0; mob->dead = true;
+            Entity* mob2 = w.summonCreature(6, pet->x + 12, pet->y, pet->z, 0, 600000, h.now);
+            if (mob2) {
+                mob2->level = 10; mob2->maxHp = 100000; mob2->hp = 100000; mob2->dmgMin = mob2->dmgMax = 1; mob2->victim = 0;
+                pet->petReact = 2;
+                for (int i = 0; i < 12 && pet->victim != mob2->guid; ++i) h.run(250);
+                CHECK(pet->victim == mob2->guid, "aggressive pet picks up a hostile in detection range");
+                w.stopAttack(*pet, h.now); pet->victim = 0;
+                mob2->hp = 0; mob2->dead = true;
+            }
+            // stay: it returns to the spot where Stay was clicked
+            pet->petReact = 0;
+            h.run(500);
+            CHECK(h.gs.petCommand(0, h.now), "Stay from the pet bar");
+            h.run(300);
+            CHECK(pet->petStaySet, "the stay spot is remembered");
+            const float sx = pet->petStayX, sy = pet->petStayY;
+            pet->x = sx + 12; pet->y = sy; pet->moving = false;
+            for (int i = 0; i < 40 && std::hypot(pet->x - sx, pet->y - sy) > 2.0f; ++i) h.run(250);
+            CHECK(std::hypot(pet->x - sx, pet->y - sy) <= 2.0f, "the pet returns to its stay spot (%.1f yd away)", std::hypot(pet->x - sx, pet->y - sy));
+            const bool followSent = h.gs.petCommand(1, h.now);
+            h.run(500);
+            CHECK(followSent && !pet->petStaySet, "Follow clears the stay spot");
+        }
+    }
+    return fails ? 1 : 0;
+}
 
 // T6 instances + T7 maps shipped + P1 hunter pets (batch T6/T7/P1)
 static int parityAuditTestsT6(const WorldData& data) {

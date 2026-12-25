@@ -6752,11 +6752,13 @@ raid:
                     safe(16000);
                     CHECK(rag && !(rag->unitFlags & 0x02000000u), "Ragnaros can be fought");
                     if (rag) {
-                        w.addThreat(*rag, p->guid, 100); rag->victim = p->guid;
-                        safe(1000);
-                        w.inst_.nextA = h.now;   // (straight to the submerge)
+                        // (straight to the submerge: put him in combat ourselves - the tester stands
+                        // out of his reach, and since the P2 pet-stat correction the companion Imp no
+                        // longer survives to keep him in combat for us; he evades and resets)
+                        w.addThreat(*rag, p->guid, 100000); rag->victim = p->guid;
+                        w.inst_.nextA = h.now;
                         safe(500);
-                        printf("  (rag: stage %d sub %d victim %llx flags %x now %u nextA %u, used %d)\n", w.inst_.stage, (int)w.inst_.submerged, (unsigned long long)rag->victim, rag->unitFlags, h.now, w.inst_.nextA, w.botCount());
+                        printf("  (rag: stage %d sub %d victim %llx flags %x now %u nextA %u, used %d, p alive %d hp %d, threat %d, aiCombat %d, rag hp %d/%u pos %.0f %.0f p %.0f %.0f)\n", w.inst_.stage, (int)w.inst_.submerged, (unsigned long long)rag->victim, rag->unitFlags, h.now, w.inst_.nextA, w.botCount(), (int)p->alive(), p->hp, rag->threatCount, (int)w.aiInCombat(rag->guid), rag->hp, rag->maxHp, rag->x, rag->y, p->x, p->y);
                         CHECK(w.inst_.submerged && w.inst_.sons.size() == 8, "he submerges: eight Sons of Flame (%zu)", w.inst_.sons.size());
                         for (uint64_t g : w.inst_.sons) if (Entity* sn = w.entity(g)) if (sn->alive()) w.applyDamage(*p, *sn, sn->hp + 10, 0, 1, h.now);
                         safe(500);
@@ -7394,20 +7396,15 @@ kdungeons:
                 CHECK(count(15555) >= 1, "Paralyze: a larva comes for the held one");
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
                 // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
-                // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
+                // would need instead of assuming every randomized victim starts within a few seconds of melee travel.
+                // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her) and swings from
+                // there; it does not close to the narrower authored combatReach+boundingRadius (~3.5 yd), so
+                // that is the distance this fixture can require - requiring 3.5 only passed when the victim
+                // happened to walk toward her.
                 for (int q = 0; q < 240; ++q) {
                     Entity* vv = w.entity(a->victim);
-                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    const float reach = vv ? w.meleeReachOf(*a, *vv) : 0.0f;
                     if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;
-                    // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her), wider
-                    // than the authored reach checked below: landing inside chase range but outside authored
-                    // reach, she correctly stands and swings and never closes. Step her out whenever she settles there so this
-                    // fixture exercises the chase closing to authored reach instead of the landing spot.
-                    if (w.kd_.ayaGround && vv && !a->moving) {
-                        const float d = std::hypot(vv->x - a->x, vv->y - a->y);
-                        if (d > reach && d <= w.meleeReachOf(*a, *vv))
-                            w.setPosition(*a, vv->x + 8, vv->y, a->z, a->o);
-                    }
                     // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
                     // post-wipe victim alive long enough for a distant approach to complete.
                     if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }
@@ -7421,9 +7418,9 @@ kdungeons:
                 {
                     Entity* vv = w.entity(a->victim);
                     const float d = vv ? std::hypot(vv->x - a->x, vv->y - a->y) : -1.0f;
-                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    const float reach = vv ? w.meleeReachOf(*a, *vv) : 0.0f;
                     CHECK(w.kd_.ayaGround && vv && d <= reach,
-                          "at 70 %% she lands within authored combat reach (ground %d, victim %llu, distance %.1f, reach %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
+                          "at 70 %% she lands and closes to melee reach (ground %d, victim %llu, distance %.1f, reach %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
                           (int)w.kd_.ayaGround, (unsigned long long)a->victim, (double)d, (double)reach,
                           (double)a->x, (double)a->y, vv ? (double)vv->x : 0.0, vv ? (double)vv->y : 0.0, (int)a->moving);
                 } (void)z0;

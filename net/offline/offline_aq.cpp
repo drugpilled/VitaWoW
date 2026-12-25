@@ -259,36 +259,52 @@ void World::tickAQ(uint32_t nowMs) {
         ++i;
     }
     auto eating = [&](const Entity& e) { for (const auto& d : a.devour) if (d.guid == e.guid) return true; return false; };
+    // boss_bug_trio Reset() seeds each timer differently from its repeat (Ravage first at 4-9 s, then 12-20 s;
+    // Knockdown first at 5-8 s, then 15-20 s; ...): seed a zeroed timer with the Reset range, repeat with the other
+    auto dueInit = [&](uint32_t& at, uint32_t iLo, uint32_t iHi, uint32_t lo, uint32_t hi) {
+        if (!at) { at = nowMs + iLo + rng_.below(iHi - iLo + 1); return false; }
+        if (nowMs < at) return false;
+        at = nowMs + lo + rng_.below(hi - lo + 1);
+        return true;
+    };
     if (Entity* kri = aqBossNear(NPC_KRI, 150.0f); kri && kri->victim && !eating(*kri)) {
         Entity* v = entity(kri->victim);
-        if (v && aqDue(a.kT[0], 5000, 12000, nowMs)) aiTryCast(*kri, v, SPELL_CLEAVE, 0, 100, nowMs);
-        if (aqDue(a.kT[1], 8000, 14000, nowMs)) aiTryCast(*kri, kri, SPELL_TOXIC_VOLLEY, 0, 100, nowMs);
-        if (aqDue(a.kT[2], 2000, 8000, nowMs)) aiTryCast(*kri, kri, SPELL_THRASH, 0, 100, nowMs);
+        if (v && dueInit(a.kT[0], 4000, 8000, 5000, 12000)) aiTryCast(*kri, v, SPELL_CLEAVE, 0, 100, nowMs);
+        if (dueInit(a.kT[1], 8000, 10000, 8000, 14000)) aiTryCast(*kri, kri, SPELL_TOXIC_VOLLEY, 0, 100, nowMs);
+        if (dueInit(a.kT[2], 4000, 7000, 2000, 8000)) aiTryCast(*kri, kri, SPELL_THRASH, 0, 100, nowMs);
     }
     if (Entity* yj = aqBossNear(NPC_YAUJ, 150.0f); yj && yj->victim && !eating(*yj)) {
         Entity* v = entity(yj->victim);
-        if (aqDue(a.yT[0], 20000, 20000, nowMs)) { aiTryCast(*yj, yj, SPELL_PANIC, 0, 100, nowMs); aqResetThreat(*yj); }
-        if (aqDue(a.yT[1], 12000, 12000, nowMs)) {
+        if (dueInit(a.yT[0], 10000, 20000, 20000, 20000)) { aiTryCast(*yj, yj, SPELL_PANIC, 0, 100, nowMs); aqResetThreat(*yj); }
+        if (dueInit(a.yT[1], 10000, 20000, 12000, 12000)) {
             Entity* low = yj;
             if (pctOf(*yj) > 93.0f)
                 for (uint32_t id : {NPC_KRI, NPC_VEM}) if (Entity* o = nearestAlive(id, yj->x, yj->y, 100.0f); o && pctOf(*o) < pctOf(*low)) low = o;
-            if (pctOf(*low) < 100.0f) aiTryCast(*yj, low, SPELL_GREAT_HEAL, 0, 100, nowMs);
+            // upstream's heal timer only resets on a cast: all whole, it stays expired and she heals the first hurt
+            if (pctOf(*low) < 100.0f) aiTryCast(*yj, low, SPELL_GREAT_HEAL, 0, 100, nowMs); else a.yT[1] = nowMs;
         }
-        if (v && aqDue(a.yT[2], 12000, 20000, nowMs)) aiTryCast(*yj, v, SPELL_RAVAGE, 0, 100, nowMs);
+        if (v && dueInit(a.yT[2], 4000, 9000, 12000, 20000)) aiTryCast(*yj, v, SPELL_RAVAGE, 0, 100, nowMs);
     }
     if (Entity* vm = aqBossNear(NPC_VEM, 150.0f); vm && vm->victim && !eating(*vm)) {
         Entity* v = entity(vm->victim);
-        if (aqDue(a.vT[0], 15000, 20000, nowMs)) {
+        if (dueInit(a.vT[0], 10000, 15000, 15000, 20000)) {
+            // likewise the charge timer: nobody out of melee, it stays expired instead of skipping a whole cycle
             if (Entity* t = raidVictim(); t && !inMeleeRange(*vm, *t)) aiTryCast(*vm, t, SPELL_BERSERKER_CHARGE, 0, 100, nowMs);
+            else a.vT[0] = nowMs;
         }
-        if (v && inMeleeRange(*vm, *v) && aqDue(a.vT[1], 10000, 14000, nowMs)) {
+        if (v && inMeleeRange(*vm, *v) && dueInit(a.vT[1], 15000, 20000, 10000, 14000)) {
             aiTryCast(*vm, v, SPELL_KNOCK_AWAY, 0, 100, nowMs);
             for (int i = 0; i < vm->threatCount; ++i) if (vm->threat[i].who == v->guid) vm->threat[i].value = vm->threat[i].value / 5;   // (-80 %)
         }
-        if (v && inMeleeRange(*vm, *v) && aqDue(a.vT[2], 15000, 20000, nowMs)) aiTryCast(*vm, v, SPELL_KNOCKDOWN, 0, 100, nowMs);
+        if (v && inMeleeRange(*vm, *v) && dueInit(a.vT[2], 5000, 8000, 15000, 20000)) aiTryCast(*vm, v, SPELL_KNOCKDOWN, 0, 100, nowMs);
     }
     if (!aqBossNear(NPC_KRI, 300) && !aqBossNear(NPC_YAUJ, 300) && !aqBossNear(NPC_VEM, 300)) {}   // (all down)
-    else if (!raidVictim()) { a.bugsDead = 0; a.devour.clear(); }
+    else if (!raidVictim()) {   // a wipe: Reset() again, so the next pull gets the first-cast timers, not stale ones
+        a.bugsDead = 0; a.devour.clear();
+        for (uint32_t& t : a.kT) t = 0;
+        for (uint32_t& t : a.yT) t = 0;
+        for (uint32_t& t : a.vT) t = 0;
+    }
 
     // ---- Fankriss
     if (Entity* fk = aqBossNear(NPC_FANKRISS, 200.0f); fk && (fk->victim || fk->threatCount) && !brain(*fk, nowMs).evading) {
@@ -310,12 +326,24 @@ void World::tickAQ(uint32_t nowMs) {
                 a.wormsLeft = (int)n; a.wormIndex = 0;
             }
         }
+        // the webs (boss_fankriss ReinitializeWebTimers/HandleHatchlings): one rotation is three Entangles, the
+        // webs shuffled, at 2-18 / 15-28 / 25-45 s (the first rotation delayed 8 s, so none before 10 s); the next
+        // rotation starts only once all three have cast AND the 45 s rotation timer (53 s first) has run out.
+        // A cast web's webAt is ~0u; the rotation timer rides in hatchDue as a guid-0 entry (the hatchling loop
+        // below drops it when due, which is exactly "rotation timer elapsed" from then on).
+        auto initWebs = [&](uint32_t add) {
+            int order[3] = {0, 1, 2};
+            for (int i = 2; i > 0; --i) std::swap(order[i], order[rng_.below((uint32_t)i + 1)]);
+            const uint32_t lo[3] = {2000, 15000, 25000}, span[3] = {16000, 13000, 20000};
+            for (int i = 0; i < 3; ++i) a.webAt[order[i]] = nowMs + add + lo[i] + rng_.below(span[i] + 1);
+            a.hatchDue.push_back({0, nowMs + add + 45000});
+        };
+        if (!a.webAt[0] && !a.webAt[1] && !a.webAt[2]) initWebs(8000);
         for (int k = 0; k < 3; ++k) {   // the webs: someone to a web, hatchlings at all three
-            if (!a.webAt[k]) a.webAt[k] = nowMs + (k == 0 ? 10000 + rng_.below(16000) : k == 1 ? 23000 + rng_.below(13000) : 33000 + rng_.below(20000));
-            if (nowMs < a.webAt[k]) continue;
-            a.webAt[k] = nowMs + 45000 + rng_.below(10000);
+            if (a.webAt[k] == ~0u || nowMs < a.webAt[k]) continue;
             Entity* t = raidVictim();
-            if (!t) continue;
+            if (!t) continue;   // (upstream's timer likewise stays expired until a target is webbed)
+            a.webAt[k] = ~0u;
             aqMove(*t, kWebs[k][0], kWebs[k][1], kWebs[k][2], kWebs[k][3]);
             castSpell(*fk, kEntangle[k], t->guid, nullptr, nowMs, true, 0);
             int alive = 0;
@@ -330,7 +358,17 @@ void World::tickAQ(uint32_t nowMs) {
                     }
             }
         }
-    } else if (fk || !raidVictim()) { a.wormAt = 0; a.webAt[0] = a.webAt[1] = a.webAt[2] = 0; }
+        if (a.webAt[0] == ~0u && a.webAt[1] == ~0u && a.webAt[2] == ~0u) {   // all three cast: next rotation when its timer is out
+            auto rot = std::find_if(a.hatchDue.begin(), a.hatchDue.end(), [](const auto& d) { return d.guid == 0; });
+            if (rot == a.hatchDue.end() || nowMs >= rot->at) {
+                if (rot != a.hatchDue.end()) a.hatchDue.erase(rot);
+                initWebs(0);
+            }
+        }
+    } else if (fk || !raidVictim()) {
+        a.wormAt = 0; a.webAt[0] = a.webAt[1] = a.webAt[2] = 0;
+        a.hatchDue.erase(std::remove_if(a.hatchDue.begin(), a.hatchDue.end(), [](const auto& d) { return d.guid == 0; }), a.hatchDue.end());
+    }
     for (size_t i = 0; i < a.worms.size();) {
         Entity* w = entity(a.worms[i].guid);
         if (!w || !w->alive()) { a.worms.erase(a.worms.begin() + (long)i); continue; }
@@ -376,9 +414,9 @@ void World::tickAQ(uint32_t nowMs) {
             else {
                 v.phase = 2; v.hits = 0; v.globSpeedAt = nowMs + 4000;
                 const int n = (int)(pctOf(*vs) / 5.0f);
-                for (int i = 0; i < n; ++i) {
+                for (int i = 0; i < n; ++i) {   // boss_viscidus JustSummoned: the globs spawn on a 52 yd circle around the room's centre
                     const float ang = 6.2831853f * (float)i / (float)n;
-                    if (Entity* g = summonCreature(NPC_GLOB, vs->x + std::cos(ang) * 25.0f, vs->y + std::sin(ang) * 25.0f, vs->z, 0, 0, nowMs)) {
+                    if (Entity* g = summonCreature(NPC_GLOB, kViscidusCenter[0] + std::cos(ang) * 52.0f, kViscidusCenter[1] + std::sin(ang) * 52.0f, kViscidusCenter[2], 0, 0, nowMs)) {
                         v.globs.push_back(g->guid);
                         Brain& gb = brain(*g, nowMs); gb.meleeAttack = false; gb.combatMovement = false;
                         g->speed = 1.0f;   // (slow, then faster: SPELL_GLOB_SPEED)

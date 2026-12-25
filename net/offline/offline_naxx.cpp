@@ -104,10 +104,8 @@ void World::naxxDied(Entity& e, uint32_t nowMs) {
             removeAurasOf(*f, 28798, nowMs);
             n.faerEnrage = std::max(n.faerEnrage, nowMs + 30000);
         }
-    // a dead Crypt Guard: corpse scarabs (Anub'Rekhan's Corpse Explosion; here when it dies)
-    if (e.entry == NPC_CRYPT_GUARD && n.anubOn)
-        for (int i = 0; i < 5; ++i)
-            if (Entity* s = summonCreature(NPC_CORPSE_SCARAB, e.x + (float)(i - 2), e.y, e.z, 0, 0, nowMs)) if (Entity* t = raidVictim()) sendAt(*s, *t);
+    // a dead Crypt Guard: no scarabs yet - its corpse waits for Anub'Rekhan's Corpse Explosion timer (tickNaxx;
+    // boss_anubrekhan SummonedCreatureJustDied only records the corpse, ExplodeOneDeadCryptGuard does the rest)
     // a Maexxna web wrap killed: its victim free
     if (e.entry == NPC_WEB_WRAP)
         for (size_t i = 0; i < n.wraps.size(); ++i)
@@ -170,12 +168,19 @@ void World::tickNaxx(uint32_t nowMs) {
         if (engaged(*a)) {
             if (!n.anubOn) {
                 n.anubOn = true;
+                // a previous attempt's corpses are gone before the pull (JustReachedHome despawns them), so the
+                // Corpse Explosion timer below can only pick a guard killed this attempt
+                for (uint64_t gg : n.cryptGuards) if (Entity* g = entity(gg); g && !g->alive()) g->despawnMs = nowMs + 1;
+                n.cryptGuards.erase(std::remove_if(n.cryptGuards.begin(), n.cryptGuards.end(),
+                                                   [&](uint64_t gg) { Entity* g = entity(gg); return !g || !g->alive(); }),
+                                    n.cryptGuards.end());
                 for (int i = 0; i < 2; ++i)
                     if (Entity* g = summonCreature(NPC_CRYPT_GUARD, kCryptGuards[i][0], kCryptGuards[i][1], kCryptGuards[i][2], kCryptGuards[i][3], 0, nowMs)) {
                         n.cryptGuards.push_back(g->guid);
                         if (Entity* t = raidVictim()) sendAt(*g, *t);
                     }
                 n.aT[0] = nowMs + 12000 + rng_.below(6000); n.aT[1] = nowMs + 80000 + rng_.below(40000);
+                n.cgT[a->guid][0] = nowMs + 20000 + rng_.below(60001);   // Corpse Explosion (boss_anubrekhan Reset: urand(20000, 80000); kept in cgT under his own guid, no guard shares it)
             }
             if (due(n.aT[0], 12000, 18000)) if (Entity* t = naxxNotTank(*a)) aiTryCast(*a, t, 28783, 0, 100, nowMs);
             if (due(n.aT[1], 90000, 110000)) {
@@ -183,6 +188,22 @@ void World::tickNaxx(uint32_t nowMs) {
                 if (Entity* g = summonCreature(NPC_CRYPT_GUARD, kCryptGuards[2][0], kCryptGuards[2][1], kCryptGuards[2][2], kCryptGuards[2][3], 0, nowMs)) {
                     n.cryptGuards.push_back(g->guid);
                     if (Entity* t = raidVictim()) sendAt(*g, *t);
+                }
+            }
+            // Corpse Explosion (ExplodeOneDeadCryptGuard): one dead guard bursts into 10 Corpse Scarabs and is
+            // gone; no corpse waiting, the timer retries in 10-20 s instead of the full 20-80 s
+            if (uint32_t& corpseAt = n.cgT[a->guid][0]; corpseAt && nowMs >= corpseAt) {
+                std::vector<Entity*> dead;
+                for (uint64_t gg : n.cryptGuards) if (Entity* g = entity(gg); g && !g->alive()) dead.push_back(g);
+                if (dead.empty()) corpseAt = nowMs + 10000 + rng_.below(10001);
+                else {
+                    Entity* cg = dead[rng_.below((uint32_t)dead.size())];
+                    for (int i = 0; i < 10; ++i)
+                        if (Entity* s = summonCreature(NPC_CORPSE_SCARAB, cg->x + (float)(i % 5 - 2), cg->y + (float)(i / 5), cg->z, 0, 0, nowMs))
+                            if (Entity* t = raidVictim()) { sendAt(*s, *t); addThreat(*s, t->guid, 5000); }   // (they stick to their target)
+                    cg->despawnMs = nowMs + 250;
+                    n.cryptGuards.erase(std::remove(n.cryptGuards.begin(), n.cryptGuards.end(), cg->guid), n.cryptGuards.end());
+                    corpseAt = nowMs + 20000 + rng_.below(60001);
                 }
             }
         } else if (n.anubOn && group.empty()) n.anubOn = false;

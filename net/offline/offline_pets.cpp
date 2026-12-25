@@ -12,7 +12,6 @@
 // its spells: autocast (taunts when its target is on someone else, damage spells when ready, Sacrifice-like left off).
 #include <algorithm>
 #include <cmath>
-#include <regex>
 #include <cstring>
 #include <ctime>
 
@@ -1287,6 +1286,240 @@ uint32_t World::stableSlotPrice(uint8_t slot) const {
     return slot == 1 ? 500u : 5000u;   // (without the converter's StableSlotPrices.dbc)
 }
 
+// ValidateName's DBC patterns are regexes, but the Vita build is -fno-exceptions (and
+// std::regex throws on a bad pattern / missing locale facet), so they run on this small
+// Thompson-NFA matcher instead: literals, ., classes/ranges/negation, \d\w\s (+negations),
+// groups, alternation, ^ $, and * + ? {n} {n,} {n,m}, case-insensitive. A pattern it
+// cannot parse is skipped (upstream asserts at load; offline must not refuse every rename
+// over one bad row). Names are at most 12 letters, so the simulation is trivially bounded.
+struct NamePattern {
+    struct Pred {   // one character test
+        uint8_t kind = 0;   // 0 literal, 1 any, 2 class
+        uint32_t lit = 0;
+        bool neg = false;
+        uint8_t sets = 0;   // bit0 digit, bit1 word, bit2 space (negated forms via negSets)
+        uint8_t negSets = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> ranges;
+        bool test(uint32_t cp) const {
+            if (kind == 0) return cp == lit;
+            if (kind == 1) return cp != '\n';
+            bool in = false;
+            for (const auto& r : ranges) if (cp >= r.first && cp <= r.second) in = true;
+            const bool dig = cp >= '0' && cp <= '9';
+            const bool word = dig || (cp >= 'a' && cp <= 'z') || cp == '_' || cp >= 0xC0;
+            const bool space = cp == ' ' || cp == '\t' || cp == '\n' || cp == '\r';
+            if ((sets & 1) && dig) in = true;
+            if ((sets & 2) && word) in = true;
+            if ((sets & 4) && space) in = true;
+            if ((negSets & 1) && !dig) in = true;
+            if ((negSets & 2) && !word) in = true;
+            if ((negSets & 4) && !space) in = true;
+            return neg ? !in : in;
+        }
+    };
+    struct State {
+        uint8_t kind = 0;   // 0 char, 1 split, 2 assert-start, 3 assert-end, 4 match
+        Pred pred;
+        int out = -1, out2 = -1;
+    };
+    std::vector<State> st;
+    int start = -1;
+    static uint32_t fold(uint32_t cp) {
+        if (cp >= 'A' && cp <= 'Z') return cp + 32;
+        if (cp >= 0xC0 && cp <= 0xDE && cp != 0xD7) return cp + 32;   // Latin-1 capitals
+        if ((cp >= 0x391 && cp <= 0x3A1) || (cp >= 0x3A3 && cp <= 0x3AB)) return cp + 32;
+        if (cp >= 0x410 && cp <= 0x42F) return cp + 32;   // Cyrillic capitals
+        return cp;
+    }
+    int add(State s) { if (st.size() >= 16384) { ok = false; return 0; } st.push_back(std::move(s)); return (int)st.size() - 1; }
+    // Parser over codepoints; a fragment is (start state, dangling out-slots to patch).
+    struct Frag { int start; std::vector<std::pair<int, int>> outs; };   // (state, 0=out 1=out2)
+    const std::vector<uint32_t>* p = nullptr;
+    size_t at = 0;
+    bool ok = true;
+    uint32_t peek() const { return at < p->size() ? (*p)[at] : 0; }
+    void patch(const Frag& f, int to) {
+        for (const auto& o : f.outs) (o.second ? st[(size_t)o.first].out2 : st[(size_t)o.first].out) = to;
+    }
+    Frag chr(Pred pred) { State s; s.pred = std::move(pred); const int i = add(std::move(s)); return {i, {{i, 0}}}; }
+    Frag eps() { State s; s.kind = 1; const int i = add(s); return {i, {{i, 0}}}; }   // split with one arm used
+    Frag cat(Frag a, Frag b) { patch(a, b.start); return {a.start, std::move(b.outs)}; }
+    Frag alt(Frag a, Frag b) {
+        State s; s.kind = 1; s.out = a.start; s.out2 = b.start; const int i = add(s);
+        a.outs.insert(a.outs.end(), b.outs.begin(), b.outs.end());
+        return {i, std::move(a.outs)};
+    }
+    Frag star(Frag a, bool plus) {
+        State s; s.kind = 1; s.out = a.start; const int i = add(s);
+        patch(a, i);
+        if (plus) return {a.start, {{i, 1}}};
+        return {i, {{i, 1}}};
+    }
+    Frag quest(Frag a) {
+        State s; s.kind = 1; s.out = a.start; const int i = add(s);
+        a.outs.push_back({i, 1});
+        return {i, std::move(a.outs)};
+    }
+    bool parseClass(Pred& pred) {   // at '[', consumes through ']'
+        ++at; pred.kind = 2;
+        if (peek() == '^') { pred.neg = true; ++at; }
+        bool first = true;
+        while (at < p->size() && (peek() != ']' || first)) {
+            first = false;
+            uint32_t lo = 0;
+            if (peek() == '\\') {
+                ++at; if (at >= p->size()) return false;
+                const uint32_t e = (*p)[at++];
+                if (e == 'd' || e == 'w' || e == 's') { pred.sets |= e == 'd' ? 1 : e == 'w' ? 2 : 4; continue; }
+                if (e == 'D' || e == 'W' || e == 'S') { pred.negSets |= e == 'D' ? 1 : e == 'W' ? 2 : 4; continue; }
+                lo = e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e;
+            } else lo = (*p)[at++];
+            if (peek() == '-' && at + 1 < p->size() && (*p)[at + 1] != ']') {
+                at += 2;
+                uint32_t hi = (*p)[at - 1];
+                if (hi == '\\') { if (at >= p->size()) return false; hi = (*p)[at++]; }
+                pred.ranges.push_back({fold(lo), fold(hi)});
+            } else pred.ranges.push_back({fold(lo), fold(lo)});
+        }
+        if (peek() != ']') return false;
+        ++at;
+        return true;
+    }
+    Frag parseAtom() {
+        const uint32_t c = peek();
+        if (c == '(') {
+            ++at;
+            if (peek() == '?') {   // (?:...) / (?i) and friends: flags carry no meaning here
+                ++at;
+                while (at < p->size() && peek() != ':' && peek() != ')') ++at;
+                if (peek() == ')') { ++at; return eps(); }
+                if (peek() != ':') { ok = false; return eps(); }
+                ++at;
+            }
+            Frag f = parseAlt();
+            if (peek() != ')') { ok = false; return f; }
+            ++at;
+            return f;
+        }
+        if (c == '[') { Pred pred; if (!parseClass(pred)) ok = false; return chr(std::move(pred)); }
+        if (c == '^' || c == '$') {
+            ++at; State s; s.kind = c == '^' ? 2 : 3; const int i = add(s); return {i, {{i, 0}}};
+        }
+        if (c == '.') { ++at; Pred pred; pred.kind = 1; return chr(pred); }
+        if (c == '\\') {
+            ++at; if (at >= p->size()) { ok = false; return eps(); }
+            const uint32_t e = (*p)[at++];
+            if (e == 'd' || e == 'w' || e == 's' || e == 'D' || e == 'W' || e == 'S') {
+                Pred pred; pred.kind = 2;
+                const uint32_t l = e >= 'A' && e <= 'Z' ? e + 32 : e;
+                (e >= 'A' && e <= 'Z' ? pred.negSets : pred.sets) |= l == 'd' ? 1 : l == 'w' ? 2 : 4;
+                return chr(pred);
+            }
+            Pred pred; pred.lit = fold(e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : e);
+            return chr(pred);
+        }
+        if (c == '*' || c == '+' || c == '?' || c == '{' || c == '|' || c == ')' || c == 0) { ok = false; return eps(); }
+        ++at; Pred pred; pred.lit = fold(c); return chr(pred);
+    }
+    // One atom with its quantifier. The atom's source span is re-parsed for {n,m} copies.
+    Frag parseRepeat() {
+        const size_t spanBegin = at;
+        Frag f = parseAtom();
+        if (!ok) return f;
+        const size_t spanEnd = at;
+        int lo = 1, hi = 1;   // hi -1: unbounded
+        const uint32_t c = peek();
+        if (c == '*') { ++at; lo = 0; hi = -1; }
+        else if (c == '+') { ++at; lo = 1; hi = -1; }
+        else if (c == '?') { ++at; lo = 0; hi = 1; }
+        else if (c == '{') {
+            size_t j = at + 1; long a = -1, b = -2;
+            while (j < p->size() && (*p)[j] >= '0' && (*p)[j] <= '9') { a = (a < 0 ? 0 : a) * 10 + (long)((*p)[j] - '0'); ++j; }
+            if (j < p->size() && (*p)[j] == ',') {
+                ++j; b = -1;
+                while (j < p->size() && (*p)[j] >= '0' && (*p)[j] <= '9') { b = (b < 0 ? 0 : b) * 10 + (long)((*p)[j] - '0'); ++j; }
+            }
+            if (a < 0 || j >= p->size() || (*p)[j] != '}' || a > 64 || b > 64 || (b >= 0 && b < a)) return f;   // not a quantifier: '{' is a literal next round
+            at = j + 1; lo = (int)a; hi = b == -2 ? (int)a : (int)b;
+        } else return f;
+        if (peek() == '?') ++at;   // lazy marker: same language for a search
+        const size_t afterQuant = at;   // {n,m} copies re-parse the atom span; restore past the quantifier after
+        if (lo == 0 && hi == -1) return star(std::move(f), false);
+        if (lo == 1 && hi == -1) return star(std::move(f), true);
+        if (lo == 0 && hi == 1) return quest(std::move(f));
+        // {n,m}: n copies, then (m-n) optional copies or a star. First copy is f itself.
+        Frag out = lo > 0 ? std::move(f) : eps();
+        for (int i = 1; i < lo && ok; ++i) { at = spanBegin; Frag g = parseAtom(); at = spanEnd; out = cat(std::move(out), std::move(g)); }
+        if (hi < 0) {
+            at = spanBegin; Frag g = parseAtom(); at = spanEnd;
+            out = cat(std::move(out), star(std::move(g), false));
+        } else for (int i = lo; i < hi && ok; ++i) {
+            at = spanBegin; Frag g = parseAtom(); at = spanEnd;
+            out = cat(std::move(out), quest(std::move(g)));
+        }
+        at = afterQuant;
+        if (lo == 0 && hi == 0) return eps();
+        return out;
+    }
+    Frag parseSeq() {
+        Frag f = eps();
+        bool any = false;
+        while (at < p->size() && peek() != '|' && peek() != ')') {
+            Frag g = parseRepeat();
+            if (!ok) return f;
+            f = any ? cat(std::move(f), std::move(g)) : std::move(g);
+            any = true;
+        }
+        return f;
+    }
+    Frag parseAlt() {
+        Frag f = parseSeq();
+        while (ok && peek() == '|') { ++at; Frag g = parseSeq(); f = alt(std::move(f), std::move(g)); }
+        return f;
+    }
+    bool compile(const std::vector<uint32_t>& pat) {
+        if (pat.empty() || pat.size() > 512) return false;
+        p = &pat; at = 0; ok = true; st.clear();
+        Frag f = parseAlt();
+        if (!ok || at != pat.size()) return false;
+        State m; m.kind = 4; const int mi = add(m);
+        patch(f, mi);
+        start = f.start;
+        return true;
+    }
+    bool search(const std::vector<uint32_t>& name) const {
+        std::vector<uint32_t> folded;
+        for (uint32_t cp : name) folded.push_back(fold(cp));
+        for (size_t from = 0; from <= folded.size(); ++from) {
+            std::vector<int> cur, next;
+            std::vector<char> seen(st.size(), 0);
+            auto closure = [&](std::vector<int>& list, int s, size_t pos, auto&& self) -> void {
+                if (s < 0 || seen[(size_t)s]) return;
+                seen[(size_t)s] = 1;
+                const State& q = st[(size_t)s];
+                if (q.kind == 1) { self(list, q.out, pos, self); self(list, q.out2, pos, self); }
+                else if (q.kind == 2) { if (pos == 0) self(list, q.out, pos, self); }
+                else if (q.kind == 3) { if (pos == folded.size()) self(list, q.out, pos, self); }
+                else list.push_back(s);
+            };
+            closure(cur, start, from, closure);
+            for (size_t pos = from;; ++pos) {
+                for (int s : cur) if (st[(size_t)s].kind == 4) return true;
+                if (pos >= folded.size()) break;
+                next.clear();
+                std::fill(seen.begin(), seen.end(), 0);
+                for (int s : cur) {
+                    const State& q = st[(size_t)s];
+                    if (q.kind == 0 && q.pred.test(folded[pos])) closure(next, q.out, pos + 1, closure);
+                }
+                cur = next;
+                if (cur.empty()) break;
+            }
+        }
+        return false;
+    }
+};
+
 // P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
 // three of the same letter running, then ValidateName: the NamesProfanity / NamesReserved DBC
 // regex lists (pack8, safelocs X/Y; an older conversion has none and those reasons stay off),
@@ -1330,9 +1563,8 @@ uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::st
     // every rename - upstream asserts at load, which offline must not do on player data.
     auto matchesAny = [&w](const std::vector<std::string>* patterns) {
         if (!patterns) return false;
-        const std::wstring wname(w.begin(), w.end());
         for (const std::string& raw : *patterns) {
-            std::wstring pat;
+            std::vector<uint32_t> pat;
             bool bad = false;
             for (size_t i = 0; i < raw.size() && !bad;) {
                 const uint8_t c = (uint8_t)raw[i];
@@ -1348,15 +1580,17 @@ uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::st
                     if ((cc & 0xC0) != 0x80) { bad = true; break; }
                     cp = (cp << 6) | (cc & 0x3F);
                 }
-                if (!bad) { pat.push_back((wchar_t)cp); i += len; }
+                if (!bad) { pat.push_back(cp); i += len; }
             }
             if (bad || pat.empty()) continue;
-            if (const size_t at = pat.find(L"\\`"); at != std::wstring::npos) pat.replace(at, 2, L"^");
-            if (const size_t at = pat.find(L"\\'"); at != std::wstring::npos) pat.replace(at, 2, L"$");
-            try {
-                if (std::regex_search(wname, std::wregex(pat, std::regex::icase))) return true;
-            } catch (const std::exception&) {   // a bad pattern, or a locale facet the device lacks
-            }
+            auto anchorOnce = [&pat](uint32_t second, uint32_t repl) {
+                for (size_t i = 0; i + 1 < pat.size(); ++i)
+                    if (pat[i] == '\\' && pat[i + 1] == second) { pat[i] = repl; pat.erase(pat.begin() + (long)i + 1); return; }
+            };
+            anchorOnce('`', '^');
+            anchorOnce('\'', '$');
+            NamePattern np;   // exception-free matcher: the Vita build is -fno-exceptions
+            if (np.compile(pat) && np.search(w)) return true;   // an unparseable pattern is skipped
         }
         return false;
     };

@@ -111,12 +111,17 @@ float World::attackDistance(const Entity& c, const Entity& t) const {
     if (c.hidden) return 0.0f;   // batch I: an invisible trigger never aggroes
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(c.entry) : nullptr;
     const float detection = ai ? ai->detection : 20.0f;
-    if (detection < 1) return 0.0f;
+    // A scripted aggro radius of its own (the Blackrock Spire stadium's spectators, 1 yd) replaces the
+    // template's detection range outright - no level-difference widening. This path is the one the AI
+    // tick actually takes; the override used to be read only by the no-AI-data fallback in
+    // selectCreatureTarget, so the spectators aggroed from full detection range.
+    const bool overridden = c.aggroOverride > 0.0f;
+    if (!overridden && detection < 1) return 0.0f;
     const Entity* lvlOf = &t;   // (a pet or charmed unit: its owner's level)
     if (t.petOwner) if (const Entity* o = entity(t.petOwner)) lvlOf = o;
     int diff = (int)lvlOf->level - (int)c.level;
     if (diff < -kMaxLevelDiffAggro) diff = -kMaxLevelDiffAggro;
-    float d = detection - (float)diff;
+    float d = overridden ? c.aggroOverride : detection - (float)diff;
     // SPELL_AURA_MOD_DETECT_RANGE (91) on the creature while its level is within the spell's MaxTargetLevel (Soothe Animal),
     // SPELL_AURA_MOD_DETECTED_RANGE (152) on the target (92 is PREVENTS_FLEEING: Curse of Recklessness must not widen aggro)
     if (const UnitSpellState* st = spellStateIf(c))
@@ -126,6 +131,7 @@ float World::attackDistance(const Entity& c, const Entity& t) const {
                     if (const SpellInfo* si = data_ ? data_->spellInfo(st->auras[i].spell) : nullptr; si && si->maxTargetLevel >= c.level)
                         d += (float)st->auras[i].amount[k];
     d += auraTypeSum(t, 152);
+    if (overridden) return std::max(d, 0.0f);   // (soothe can still shrink it; no 5 yd floor under a scripted radius)
     const float minD = std::min(detection, 5.0f);
     return std::max(d, minD);
 }
@@ -175,12 +181,19 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     if (ai && !e.tmplFlags) e.unitFlags = ai->unitFlags & ~0x00080000u;   // (not "in combat" from the template)
     e.tmplFlags = true;
     // the static flags (Creature::SetDefaultValuesFromStaticFlags and the spawn's): UNKILLABLE - 1 HP at the least; SESSILE -
-    // it does not move; NO_MELEE; IGNORE_COMBAT - passive
-    if (const uint32_t sf1 = data_ ? data_->staticFlags1(e.entry) : 0) {
+    // it does not move; NO_MELEE; IGNORE_COMBAT - passive; CAN_SWIM - UNIT_FLAG_USE_SWIM_ANIMATION
+    // (ToggleUnitFlagsFromStaticFlags; without it the client walks the unit on the sea floor). The pack's
+    // CSTF carries static_flags1 already, so this needs no new data. Set-only, and only the swim bit:
+    // upstream toggles IMMUNE_TO_PC/NPC and NOT_SELECTABLE at creation too, but brain init here is lazy -
+    // re-deriving those after a script has cleared them (Jammal'an's shield, the Shade of Eranikus waking)
+    // would put the immunity back. No script toggles the swim bit.
+    if (data_ && data_->staticFlags.count(e.entry)) {
+        const uint32_t sf1 = data_->staticFlags1(e.entry);
         if (sf1 & 0x8u) b.invincibleHp = 1;
         if (sf1 & 0x100u) b.combatMovement = false;
         if (sf1 & 0x100000u) b.meleeAttack = false;
         if (sf1 & 0x2000000u) e.reactState = 0;
+        if (sf1 & 0x10000000u) e.unitFlags |= 0x8000u;
     }
     // (the client got the create block before this: the fields follow)
     if (e.unitFlags) emit(SimEvent::UnitField, e.guid, 0, kFieldUnitFlags, (int32_t)e.unitFlags, 0, 0);
@@ -2379,7 +2392,11 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
             if (passive || !hostileTowards(e, *p) || std::fabs(e.z - p->z) > kZAttackRange) return;
-            if (d <= attackDistance(e, *p) && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
+            float range = attackDistance(e, *p);
+            // boss_fankriss MoveInLineOfSight: an extremely large aggro radius - a player (not a companion)
+            // within 100 yd in line of sight is attacked, unless feigning death (SPELL_AURA_FEIGN_DEATH 66)
+            if (e.entry == 15510 && p == player_ && !hasAuraOfType(*p, 66)) range = std::max(range, 100.0f);
+            if (d <= range && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);

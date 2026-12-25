@@ -632,12 +632,35 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_ || e.flying || e.scriptFly || e.tramRide) return;
+    if (e.flying || e.scriptFly || e.tramRide) return;
     // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
     // floated or sank as the land rose and fell)
     if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
-    float z = e.z;
-    if (groundFn_(e.x, e.y, e.z, &z)) { e.z = z; e.groundQx = e.x; e.groundQy = e.y; }
+    float groundZ = e.z;
+    const bool haveGround = groundFn_ && groundFn_(e.x, e.y, e.z, &groundZ);
+    // Swimming (PARITY_GAPS swim row, the part the pack already carries): a swim-capable unit - static
+    // CAN_SWIM / AQUATIC / AMPHIBIOUS from CSTF, a pet (Creature::CanSwim: pets always), a companion -
+    // floats with its feet 1.45 yd under the surface (W3D_SWIM_DEPTH, the player's own float line)
+    // instead of snapping to the bottom or keeping its shore height across deep water. Only inside the
+    // surface band: a fish spawned deep keeps its depth (vertical pursuit is still out), a unit on a
+    // bridge above the water is not pulled down, and shallow water still walks the bottom. The player
+    // is the client's own swim physics and is never lifted here. Magma/slime do not float anyone.
+    if (!e.self && liquidInfo) {
+        const uint32_t sf1 = data_ ? data_->staticFlags1(e.entry) : 0;
+        const bool canSwim = e.bot || e.petOwner || (sf1 & 0x100C0000u) != 0;
+        float level = 0;
+        uint8_t flags = 0xFF;
+        if (canSwim && liquidInfo(e.x, e.y, e.z + 2.0f, &level, &flags) && flags != 0xFF && (flags & 0x03) <= 1) {
+            const float swimZ = level - 1.45f;
+            if (e.z >= swimZ - 2.0f && e.z <= level + 0.5f && (!haveGround || swimZ > groundZ)) {
+                e.z = swimZ;
+                e.groundQx = e.x; e.groundQy = e.y;
+                return;
+            }
+            if (haveGround && swimZ > groundZ) return;   // deep water, below the band: keep depth, do not sink to the bottom
+        }
+    }
+    if (haveGround) { e.z = groundZ; e.groundQx = e.x; e.groundQy = e.y; }
 }
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {
@@ -2473,7 +2496,8 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
     auto consider = [&](Entity* p) {
         if (!p || !p->alive() || !hostileTowards(e, *p)) return;
         const float d = dist2d(e.x, e.y, p->x, p->y);
-        const float range = std::max(0.0f, aggro + auraTypeSum(*p, 91));   // MOD_DETECT_RANGE (Soothe Animal, Mind Soothe)
+        // MOD_DETECT_RANGE (91) sits on the creature (Soothe Animal, Mind Soothe), MOD_DETECTED_RANGE (152) on the target
+        const float range = std::max(0.0f, aggro + auraTypeSum(e, 91) + auraTypeSum(*p, 152));
         if (d < range && d < bestD) {
             if (stealthHidden(e, *p, nowMs)) return;   // (Unit::CanDetectStealthOf)
             bestD = d; best = p;

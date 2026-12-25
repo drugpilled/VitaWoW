@@ -20,8 +20,8 @@ void setPlace(uint32_t map, float x, float y, bool inWorld, uint32_t musicArea =
 // facing). self: our own sound, centred. tag: a precast loop that stopTag(tag) ends early.
 void setListener(float x, float y, float z, float yaw);
 void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag = 0, float gain = 1.0f,
-            uint32_t loopMs = 0);
-void stopTag(uint64_t tag);
+            uint32_t loopMs = 0, uint32_t fadeMs = 0);   // fadeMs: ramp this voice in over that long
+void stopTag(uint64_t tag, uint32_t fadeMs = 0);        // fadeMs: ramp it out over that long, then stop it
 const char* soundsTxt();                            // sounds.txt next to world.w3ds (for SoundWorld::load)
 const char* status();                               // one line for the debug page
 uint32_t area();                                    // the area id the player is in (0 unknown)

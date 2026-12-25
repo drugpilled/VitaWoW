@@ -69,8 +69,10 @@ static Run replay(const std::vector<LoggedPacket>& pk, const std::string& tables
     return run;
 }
 
-// The weather loop (SMSG_WEATHER's sound id): starts centred and indefinite, swaps on a change
-// (stop + start), stops when the weather clears, the Weather switch goes off, or we swim.
+// The weather loop (SMSG_WEATHER's sound id): one centred indefinite loop, swapped as the id
+// changes, silenced by swimming and by the Weather switch - and the packet's smooth/instant
+// flag decides the fade: smooth crossfades, instant (entering a zone) swaps at once, the
+// switch/water silence with a short fade of their own.
 static void weatherChecks() {
     GameSession s;
     SoundWorld w;
@@ -84,24 +86,38 @@ static void weatherChecks() {
         return wx;
     };
     CHECK(frame(0).empty(), "weather: fine, no loop");
-    s.weather.type = 1; s.weather.grade = 0.5f; s.weather.sound = 8534;
+    // entering a zone: instant packet, the loop starts at once, no fade
+    s.weather.type = 1; s.weather.grade = 0.5f; s.weather.sound = 8534; s.weather.instant = true; ++s.weather.updates;
     auto a = frame(33);
     CHECK(a.size() == 1 && !a[0].stop && a[0].sound == 8534 && a[0].self && a[0].tag == SoundWorld::kWeatherTag &&
-          a[0].loopMs == 0xFFFFFFFFu, "weather: rain starts one centred indefinite loop");
+          a[0].loopMs == 0xFFFFFFFFu && a[0].fadeMs == 0, "weather: rain starts one centred indefinite loop, no fade on entry");
     CHECK(frame(66).empty(), "weather: the same rain does not restart");
-    s.weather.sound = 8558;   // storm, heavy
+    // the weather turns: a smooth packet crossfades old out and new in
+    s.weather.sound = 8558; s.weather.instant = false; ++s.weather.updates;   // storm, heavy
     auto b = frame(99);
-    CHECK(b.size() == 2 && b[0].stop && b[0].tag == SoundWorld::kWeatherTag && !b[1].stop && b[1].sound == 8558,
-          "weather: a change stops the old loop and starts the new");
-    CHECK(frame(132, 2).size() == 1, "weather: swimming silences it");
-    auto c = frame(165);
-    CHECK(c.size() == 1 && !c[0].stop && c[0].sound == 8558, "weather: surfacing brings it back");
-    CHECK(frame(198, 0, false).size() == 1, "weather: the Weather switch off silences it");
-    CHECK(frame(231).size() == 1, "weather: switch back on restarts it");
-    s.weather.type = 0; s.weather.grade = 0; s.weather.sound = 0;
-    auto d = frame(264);
-    CHECK(d.size() == 1 && d[0].stop, "weather: clearing stops the loop");
-    CHECK(frame(297).empty(), "weather: and stays stopped");
+    CHECK(b.size() == 2 && b[0].stop && b[0].tag == SoundWorld::kWeatherTag && b[0].fadeMs == SoundWorld::kWeatherFadeMs &&
+          !b[1].stop && b[1].sound == 8558 && b[1].fadeMs == SoundWorld::kWeatherFadeMs,
+          "weather: a smooth change crossfades (stop and start both ramp %u ms)", SoundWorld::kWeatherFadeMs);
+    CHECK(frame(132).empty(), "weather: and does not re-fade the next frame");
+    // swimming silences it (short fade, no packet), surfacing brings it back the same way
+    auto sw = frame(165, 2);
+    CHECK(sw.size() == 1 && sw[0].stop && sw[0].fadeMs == 800, "weather: swimming fades it out");
+    auto up = frame(198);
+    CHECK(up.size() == 1 && !up[0].stop && up[0].sound == 8558 && up[0].fadeMs == 800, "weather: surfacing fades it back in");
+    auto off = frame(231, 0, false);
+    CHECK(off.size() == 1 && off[0].stop && off[0].fadeMs == 800, "weather: the Weather switch off fades it out");
+    CHECK(frame(264).size() == 1, "weather: switch back on restarts it");
+    // clearing smoothly fades out; an instant clear (a new zone, fine) stops at once
+    s.weather.type = 0; s.weather.grade = 0; s.weather.sound = 0; s.weather.instant = false; ++s.weather.updates;
+    auto d = frame(297);
+    CHECK(d.size() == 1 && d[0].stop && d[0].fadeMs == SoundWorld::kWeatherFadeMs, "weather: clearing smoothly fades the loop out");
+    CHECK(frame(330).empty(), "weather: and stays stopped");
+    s.weather.type = 1; s.weather.sound = 8534; s.weather.instant = true; ++s.weather.updates;
+    auto e = frame(363);
+    CHECK(e.size() == 1 && !e[0].stop && e[0].fadeMs == 0, "weather: an instant packet starts at once");
+    s.weather.type = 0; s.weather.sound = 0; s.weather.instant = true; ++s.weather.updates;
+    auto f = frame(396);
+    CHECK(f.size() == 1 && f[0].stop && f[0].fadeMs == 0, "weather: an instant clear stops at once");
 }
 
 int main(int argc, char** argv) {

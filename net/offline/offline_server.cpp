@@ -1244,7 +1244,15 @@ void OfflineSession::sendChat(uint8_t type, uint64_t sender, const std::string& 
     Writer w;
     w.u8(type);
     w.u32(7);   // LANG_COMMON
-    if (type == 0x0B || type == 0x0C || type == 0x0D || type == 0x1A) {
+    if (type == 0x0D || type == 0x1A) {
+        // pack2: monster emote / whisper carry the sender's name first, then the target guid -
+        // no sender guid. Writing the guid first (as monster say/yell do) made every such line
+        // unparseable: the client read the guid as the name length and dropped the packet, so
+        // no creature whisper or emote line ever showed.
+        w.u32((uint32_t)name.size() + 1);
+        w.raw(name.c_str(), name.size() + 1);
+        w.u64(0);
+    } else if (type == 0x0B || type == 0x0C) {
         w.u64(sender);
         w.u32((uint32_t)name.size() + 1);
         w.raw(name.c_str(), name.size() + 1);

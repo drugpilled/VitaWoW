@@ -1182,6 +1182,7 @@ bool readTexts(Bin& b, WorldData& w) {
         const uint32_t id = b.u32();
         BroadcastText t;
         t.male = b.str(); t.female = b.str(); t.chatType = b.u8(); t.language = b.u32(); t.emote = b.u32();
+        if (auto sn = w.textSounds.find(id); sn != w.textSounds.end()) t.sound = sn->second;   // pack2: BTSN read before this section
         if (!b.bad) w.texts[id] = std::move(t);
     }
     return !b.bad;
@@ -1698,7 +1699,28 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 for (uint32_t i = 0; ok && i < n; ++i) {
                     const uint32_t id = b.u32(), sound = b.u32();
                     if (b.bad) { ok = false; break; }
+                    out.textSounds[id] = sound;   // pack2: kept, so section order cannot drop a sound
                     if (auto it = out.texts.find(id); it != out.texts.end()) it->second.sound = sound;
+                }
+                break;
+            }
+            case fourcc("SPGR"): {   // pack2 (audit F8): spell-group stack rules + elixir masks
+                const uint32_t nm = b.u32();
+                ok = !b.bad && nm <= 500000;
+                for (uint32_t i = 0; ok && i < nm; ++i) {
+                    const uint32_t spell = b.u32(), group = b.u32();
+                    const uint8_t rule = b.u8();
+                    const uint16_t order = b.u16();
+                    if (b.bad) { ok = false; break; }
+                    if (spell && group && rule) out.spellGroups[spell].push_back(SpellGroupMember{group, rule, order});
+                }
+                const uint32_t ne = ok ? b.u32() : 0;
+                ok = ok && !b.bad && ne <= 500000;
+                for (uint32_t i = 0; ok && i < ne; ++i) {
+                    const uint32_t spell = b.u32();
+                    const uint8_t mask = b.u8();
+                    if (b.bad) { ok = false; break; }
+                    if (spell) out.spellElixir[spell] = mask;
                 }
                 break;
             }

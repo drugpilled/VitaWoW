@@ -291,6 +291,11 @@ struct ScriptStep {
     uint32_t condition = 0;
 };
 struct BroadcastText { std::string male, female; uint8_t chatType = 0; uint32_t language = 0, emote = 0, sound = 0; };   // sound: broadcast_text.sound_id (pack BTSN)
+// pack2 (audit F8): one spell_group membership with a stack rule (pack SPGR). rule: 1 exclusive,
+// 3 powerful chain (SpellGroupStackRule); order: the spell's place in the group, later is more
+// powerful (SpellMgr::IsMorePowerfulSpell). Keyed by spell id; the stacking check resolves both
+// spells to their first chain rank first, as CheckSpellGroupStackRules does.
+struct SpellGroupMember { uint32_t group = 0; uint8_t rule = 0; uint16_t order = 0; };
 
 struct WaypointNode { float x = 0, y = 0, z = 0, o = 0; uint32_t waitMs = 0; uint32_t script = 0; float wander = 0; };   // (wander: wander_distance, random moves during the wait)   // (script: creature_movement_scripts)
 // batch B: conditions (vMaNGOS ConditionEntry), gossip menus, escorts, quests' script hooks
@@ -789,6 +794,9 @@ struct WorldData {
     const ItemExtra* itemExtraOf(uint32_t entry) const { auto it = itemExtra.find(entry); return it == itemExtra.end() ? nullptr : &it->second; }
     const QuestHooks* hooksOf(uint32_t quest) const { auto it = questHooks.find(quest); return it == questHooks.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, BroadcastText> texts;
+    std::unordered_map<uint32_t, uint32_t> textSounds;   // pack2: BTSN rows, kept so a BTSN section read before its BTXT/BTX2 still lands
+    std::unordered_map<uint32_t, std::vector<SpellGroupMember>> spellGroups;   // pack2 (SPGR): spell -> its ruled groups
+    std::unordered_map<uint32_t, uint8_t> spellElixir;   // pack2 (SPGR): spell -> spell_elixir mask (flask = both low bits, well-fed 0x10)
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
     std::unordered_map<uint32_t, GroupMember> groups;                    // by member's spawn guid
     std::unordered_map<uint32_t, CreatureLink> links;                    // by spawn guid
@@ -1020,6 +1028,7 @@ struct Entity {
     uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
     bool petDisabled = false;             // parity audit P4 second pass: CharmInfo disabled while the owner is mounted
     bool petStaySet = false;               // parity audit P4: COMMAND_STAY's spot (CharmInfo stay position): it returns there
+    uint64_t petFollowGuid = 0;            // pack2: MoveFollow a creature, not the owner (Umi's Yeti trails the NPC it is released beside)
     float petStayX = 0, petStayY = 0, petStayZ = 0;
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};

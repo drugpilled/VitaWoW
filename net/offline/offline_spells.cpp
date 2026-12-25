@@ -2886,6 +2886,84 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             if (s.aura[j] == A_PERIODIC_HEAL || s.aura[j] == 20) hot = true;
             if (s.aura[j] == A_PERIODIC_DAMAGE || s.aura[j] == A_PERIODIC_DAMAGE_PCT || s.aura[j] == A_PERIODIC_LEECH) dot = true;
         }
+        // remainders 12 (F8): IsNoStackSpellDueToSpell's hardcoded exceptions - pairs upstream
+        // explicitly allows to stack, which the generic icon/family/identical-effect rules below
+        // would otherwise remove (Fireball + Pyroblast DoTs, Corruption + Curse of Agony, Rend +
+        // Deep Wounds, ...). Symmetric; family guards kept where upstream has them. The pre-1.7 /
+        // pre-1.8 conditional exceptions do not apply to 1.12 and are not ported.
+        auto stackException = [](const SpellInfo& a, const SpellInfo& b) {
+            auto pair = [&](uint32_t x, uint32_t y) { return (a.id == x && b.id == y) || (a.id == y && b.id == x); };
+            auto iconPair = [&](uint32_t x, uint32_t y) { return (a.icon == x && b.icon == y) || (a.icon == y && b.icon == x); };
+            auto flagPair = [&](uint64_t x, uint64_t y) {
+                return ((a.familyFlags & x) && (b.familyFlags & y)) || ((a.familyFlags & y) && (b.familyFlags & x));
+            };
+            if ((a.id == 15007) != (b.id == 15007)) return true;                  // resurrection sickness stacks with everything
+            if (pair(21992, 27648) || pair(23170, 23171) || pair(8326, 20584)) return true;   // Thunderfury, Brood Affliction: Bronze, ghosts
+            if (a.family == 0 && b.family == 0) {
+                if (a.icon == 46 && b.icon == 46) return true;                    // Atiesh aura + Moonkin Aura
+                if (a.icon == 2606 && b.icon == 2606) return true;                // personalized weather
+                if (a.icon == 92 && b.icon == 92 && ((a.visual == 99 && !b.visual) || (b.visual == 99 && !a.visual))) return true;   // Soulstone + Twisting Nether
+                if (a.icon == 240 && b.icon == 240 && ((a.visual == 0 && b.visual == 78) || (b.visual == 0 && a.visual == 78))) return true;   // Heart of the Wild
+            }
+            // multi-family pairs (one side generic)
+            if (iconPair(125, 125) && (a.id == 18820 || b.id == 18820)) return true;   // Arcane Intellect + Insight
+            if (((a.icon == 276 && a.visual == 196 && b.id == 71) || (b.icon == 276 && b.visual == 196 && a.id == 71))) return true;   // Scroll of Protection + Defensive Stance
+            if (((a.familyFlags & 0x2ull) && b.id == 23694) || ((b.familyFlags & 0x2ull) && a.id == 23694)) return true;   // Hamstring + Improved Hamstring
+            if (((a.icon == 312 && a.visual == 216 && b.id == 24932) || (b.icon == 312 && b.visual == 216 && a.id == 24932))) return true;   // Scroll of Stamina + Leader of the Pack
+            if (a.icon == 498 && b.icon == 498 && (!a.visual || !b.visual)) return true;   // Garrote + Garrote - Silence
+            if (pair(19410, 5116)) return true;                                   // Improved Concussive Shot + Concussive Shot
+            if (((a.familyFlags & 0x40ull) && b.id == 19229) || ((b.familyFlags & 0x40ull) && a.id == 19229)) return true;   // Wing Clip + Improved Wing Clip
+            if (a.icon == 502 && b.icon == 502 && (a.visual == 969 || b.visual == 969)) return true;   // Unstable Currents + Sanctity Aura
+            if (((a.id == 132 && b.icon == 209 && b.visual == 968) || (b.id == 132 && a.icon == 209 && a.visual == 968))) return true;   // Detect Invisibility + Mana Shield
+            if (((a.id == 11129 && b.icon == 33 && b.visual == 321) || (b.id == 11129 && a.icon == 33 && a.visual == 321))) return true;   // Combustion + Fire Protection Aura
+            if (((a.id == 2825 && b.icon == 38 && !b.visual) || (b.id == 2825 && a.icon == 38 && !a.visual))) return true;   // Bloodlust + Bloodthirst
+            if (a.family == b.family) switch (a.family) {
+                case 3:   // mage
+                    if (iconPair(184, 185)) return true;
+                    if (flagPair(0x80ull, 0x100000ull)) return true;             // Blizzard + Chilled
+                    if (((a.familyFlags & 0x10000ull) && b.visual == 72 && b.icon == 1499) ||
+                        ((b.familyFlags & 0x10000ull) && a.visual == 72 && a.icon == 1499)) return true;   // Blink + Improved Blink
+                    if (flagPair(0x1ull, 0x400000ull)) return true;              // Fireball + Pyroblast DoTs
+                    if ((a.familyFlags & 0x800ull) && (b.familyFlags & 0x800ull)) return true;   // Arcane Missiles channel
+                    break;
+                case 5:   // warlock
+                    if (iconPair(152, 546)) return true;                          // Siphon Life + Drain Life
+                    if ((a.icon == 313 && (b.icon == 544 || b.icon == 91)) ||
+                        (b.icon == 313 && (a.icon == 544 || a.icon == 91))) return true;   // Corruption + Curse of Agony/Doom
+                    break;
+                case 4:   // warrior
+                    if (flagPair(0x20ull, 0x1000000000ull)) return true;          // Rend + Deep Wounds
+                    if (iconPair(456, 2006)) return true;                         // Battle Shout + Rampage
+                    if ((a.visual == 246 && b.visual == 210) || (b.visual == 246 && a.visual == 210)) return true;   // Demoralizing + Battle Shout visuals
+                    break;
+                case 6:   // priest
+                    if (a.id == 22009 || b.id == 22009) return true;              // Greater Heal Renew + Renew
+                    if (a.icon == b.icon && ((a.id == 15258 && b.familyFlags == 0x2000000ull) ||
+                                             (b.id == 15258 && a.familyFlags == 0x2000000ull))) return true;   // Shadow Vulnerability + Devouring Plague
+                    if (flagPair(0x2000000ull, 0x800000000ull)) return true;
+                    if (flagPair(0x200000ull, 0x8000ull)) return true;            // Starshards + Shadow Word: Pain
+                    break;
+                case 7:   // druid
+                    if (a.icon == 493 && b.icon == 493) return true;              // Cat Form + Feline Swiftness
+                    if (((!a.familyFlags && a.icon == 108) && (b.familyFlags & 0x20000000000000ull)) ||
+                        ((!b.familyFlags && b.icon == 108) && (a.familyFlags & 0x20000000000000ull))) return true;   // Omen of Clarity + Blood Frenzy
+                    break;
+                case 9:   // hunter
+                    if (flagPair(0x20ull, 0x20000000000ull)) return true;         // Rapid Fire + Quick Shots
+                    if (flagPair(0x4ull, 0x4000ull)) return true;                 // Serpent Sting + trap effect
+                    if (flagPair(0x10000ull, 0x4ull)) return true;                // Wyvern Sting DoT + trap effect
+                    if (a.icon == 1680 && b.icon == 1680) return true;            // Bestial Wrath
+                    break;
+                case 10:  // paladin
+                    if (a.icon == 1487 && b.icon == 1487) return true;            // Concentration Aura + Improved / Aura Mastery
+                    break;
+                case 11:  // shaman
+                    if (a.icon == 220 && b.icon == 220 && !(a.familyFlags & b.familyFlags)) return true;   // Windfury Weapon ranks/forms
+                    break;
+                default: break;
+            }
+            return false;
+        };
         std::vector<int> removeIdx;
         bool reject = false;
         for (int i = 0; i < ts.auraCount && !reject; ++i) {
@@ -2916,6 +2994,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             for (int j = 0; j < 3; ++j)
                 if (s.triggerSpell[j] == ea.spell || os->triggerSpell[j] == s.id) triggered = true;
             if (triggered) continue;
+            if (stackException(s, *os)) continue;   // remainders 12: upstream's hardcoded allow-stack pairs
             // an existing passive/hidden aura (RemoveNoStackAurasDueToAuraHolder's early check, keyed on
             // the spell's attributes - a party copy of a passive spell is not passive-flagged): only a
             // rank of its own chain conflicts, only from the same caster or when either side is
@@ -3833,6 +3912,34 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             for (int j = 0; j < 3; ++j) if (si.effect[j] == E_AREA_AURA_PARTY) { *k = j; return true; }
             return false;
         };
+        // remainders 12 (F8): SpellMgr::SelectAuraRankForLevel - a party member more than ten
+        // levels below the aura's spell level gets the highest rank that fits (level + 10), and
+        // nothing if even rank 1 is too high; the caster's own copy is never re-selected and a
+        // passive spell is exempt upstream. The chain table is walked first; paladin auras have
+        // no chain row in the pack, so the generic rank shape (same name/family/icon/visual/
+        // effect/aura, area-party) is the fallback, as in the stacking check.
+        auto selectRank = [&](const SpellInfo& si, uint32_t level) -> const SpellInfo* {
+            if (level + 10 >= si.spellLevel || (si.attributes & ATTR_PASSIVE)) return &si;
+            uint32_t id = si.id;
+            for (int guard = 0; guard < 32; ++guard) {
+                auto it = data_->spellChain.find(id);
+                if (it == data_->spellChain.end() || !it->second.prev) break;
+                id = it->second.prev;
+                const SpellInfo* prev = data_->spellInfo(id);
+                if (!prev) break;
+                if (level + 10 >= prev->spellLevel) return prev;
+            }
+            const SpellInfo* best = nullptr;
+            for (const SpellInfo& c : data_->spellInfos) {
+                if (c.id == si.id || c.name != si.name || c.family != si.family || c.icon != si.icon ||
+                    c.visual != si.visual || c.effect[0] != si.effect[0] || c.aura[0] != si.aura[0]) continue;
+                int ck = 0;
+                if (!areaOf(c, &ck)) continue;
+                if (c.spellLevel > level + 10 || c.spellLevel >= si.spellLevel) continue;
+                if (!best || c.spellLevel > best->spellLevel) best = &c;
+            }
+            return best;   // nullptr: no rank fits this member yet
+        };
         // what the caster carries now (its own copies)
         std::vector<std::pair<const SpellInfo*, int>> mine;
         for (int i = 0; i < st.auraCount; ++i) {
@@ -3846,14 +3953,16 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             for (const auto& [si, k0] : mine) {
                 const float r = std::max(1.0f, data_->radius(*si, k0) > 0 ? data_->radius(*si, k0) : 30.0f);
                 if (!reach || d2(o.x, o.y, m->x, m->y) > r || std::fabs(o.z - m->z) > r) continue;
+                const SpellInfo* actual = selectRank(*si, m->level);   // remainders 12: the rank that fits this member
+                if (!actual) continue;
                 bool there = false;
                 if (const UnitSpellState* ms = spellStateIf(*m))
-                    // AreaAura::Update: a copy of the same spell from any caster means do not apply
-                    // (first caster wins; a different rank still goes through the stacking check)
-                    for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == si->id;
+                    // AreaAura::Update: a copy of the same (re-selected) spell from any caster means
+                    // do not apply (first caster wins; a different rank goes through the stacking check)
+                    for (int i = 0; i < ms->auraCount && !there; ++i) there = ms->auras[i].spell == actual->id;
                 if (there) continue;
                 for (int k = 0; k < 3; ++k)
-                    if (si->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *si, k, effectValue(o, *si, k, 0), nowMs);
+                    if (actual->effect[k] == E_AREA_AURA_PARTY) addEngineAura(o, *m, *actual, k, effectValue(o, *actual, k, 0), nowMs);
             }
             if (UnitSpellState* ms = spellStateIfMutable(*m))
                 for (int i = ms->auraCount - 1; i >= 0; --i) {
@@ -3861,7 +3970,11 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                     const SpellInfo* si = data_->spellInfo(ms->auras[i].spell);
                     int k = 0;
                     if (!si || !areaOf(*si, &k)) continue;
-                    const bool kept = std::any_of(mine.begin(), mine.end(), [&](const auto& x) { return x.first == si; });
+                    // a re-selected lower rank is kept while the caster still carries the aura it came from
+                    const bool kept = std::any_of(mine.begin(), mine.end(), [&](const auto& x) {
+                        const SpellInfo* actual = selectRank(*x.first, m->level);
+                        return actual && actual->id == si->id;
+                    });
                     const float r = std::max(1.0f, data_->radius(*si, k) > 0 ? data_->radius(*si, k) : 30.0f);
                     if (!kept || !reach || d2(o.x, o.y, m->x, m->y) > r + 2.0f) removeEngineAura(*m, i, false, nowMs);   // (a little slack: no flicker at the edge)
                 }

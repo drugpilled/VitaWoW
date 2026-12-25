@@ -932,6 +932,8 @@ void World::finishCast(Entity& e, uint32_t nowMs) {
 
 void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs) {
     if (!dst.alive() || amount <= 0 || (dst.self && playerInvulnerable_)) return;
+    // pack4: npc_eris_havenfire_peasantAI::DamageTaken - an archer's hit on a peasant is urand(80, 105), whatever it rolled
+    if (ekq_.eris.active && src.entry == 14489 && (dst.entry == 14484 || dst.entry == 14485)) amount = 80 + (int32_t)rng_.below(26);
     if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: blows do nothing either (SpellCaster: no damage under 27827)
     int32_t dmg = amount;
     if (school == 0) {   // SpellCaster::CalcArmorReducedDamage: armor / (armor + 85 * level + 400), at most 75 %, rounded down;
@@ -2696,7 +2698,7 @@ void World::step(uint32_t nowMs) {
         if (!windSummons_.empty()) tickWindSummons(now_);   // Kalimdor audit
         if (!followers_.empty()) tickFollowers(now_);
         tickEkQuests(now_);   // EK audit
-        if (grenka_.active || !magnets_.empty()) tickKalimdorSummons(now_);
+        if (grenka_.active || !magnets_.empty() || kindal_.active) tickKalimdorSummons(now_);
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         ++steps;
     }

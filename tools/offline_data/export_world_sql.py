@@ -177,16 +177,17 @@ EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script res
 # (12766), Umi's Yeti emotes/says 6327/9055 and the NPC it is released beside answers (Quixxil
 # 6314, Sprinkle 6301, Legacki 6306). The runtime hooks are in offline_pets.cpp summonEffect.
 ITEM_SCRIPT_TEXTS = set(range(4438, 4446)) | {6327, 9055, 6314, 6301, 6306}
-# pack2: the epic quests 2969 (Freedom for All Creatures), 7622 (Balance of Light and Shadow) and
-# 7632 (The Ancient Leaf) are absent from the shipped pack and stay out until their C++ events are
-# ported - admitting them now would hand players quests nothing can complete (2969/7622 are event
-# quests whose completion is the Kindal follower / Eris defence script, not in event_done; 7632's
-# ender Vartrus is only summoned by the Irontree area-trigger script, so he has no spawn for the
-# giver/ender gate). What the exporter can do safely is carry everything those events need, so the
-# runtime port is not pack-blocked after a rebuild: the event creatures' templates (captured
-# sprite darters, Eris's peasants/warrior/archer/cleaner, the three Ancients), their lines and
-# their spells, and Eris's light/death-post/slain-peasant objects.
-EPIC_EVENT_QUESTS = {2969, 7622, 7632}   # deliberately NOT in event_done: see above
+# pack2 carried everything the epic quests' events need (the event creatures' templates - captured
+# sprite darters, Eris's peasants/warrior/archer/cleaner, the three Ancients - their lines and
+# spells, and Eris's light/death-post/slain-peasant objects) while deliberately not admitting the
+# quests themselves: 2969 (Freedom for All Creatures) and 7622 (Balance of Light and Shadow) are
+# event quests only their C++ scripts complete, and 7632 (The Ancient Leaf)'s ender Vartrus is only
+# summoned by the Irontree area-trigger script. pack4 ports those three events (Kindal's follower
+# event in offline_kalimdor.cpp, Eris's defence in offline_ek_quests.cpp, at_irontree_wood in
+# offline_kalimdor.cpp), so the quests are admitted below: 2969/7622 join event_done, and Vartrus
+# joins the spawned set for the giver/ender gate. The shipped pack is unchanged until the bundle
+# rebuild; this is format-compatible and reconvert-no.
+EPIC_EVENT_QUESTS = {2969, 7622, 7632}   # admitted in pack4: their events are ported (see above)
 EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526}
 EPIC_EVENT_TEXTS = {4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125,
                     9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728}
@@ -965,7 +966,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
-    texts.update(EPIC_EVENT_TEXTS)   # pack2: Kindal / Eris lines (the epic quests stay out until their events are ported)
+    texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -2085,6 +2086,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
     spawned.update(EK_SUMMONS)   # (Eastern Kingdoms dungeons: their summons give and take quests, and count as kills)
+    spawned.add(14524)   # pack4: Vartrus the Ancient, summoned by at_irontree_wood - he takes The Ancient Leaf (7632) and gives its follow-ups
     spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
     # spawned (Kodo Roundup's tamed kodos ...)
@@ -2218,6 +2220,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
     event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
     event_done.update(EK_EVENT_QUESTS)   # Eastern Kingdoms dungeons: quests their scripts complete (offline_ek_dungeons*.cpp)
+    event_done.update(EPIC_EVENT_QUESTS)   # pack4: Kindal's darters (2969), Eris's defence (7622), the Irontree Ancients (7632)
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
     KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}

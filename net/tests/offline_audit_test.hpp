@@ -20,6 +20,7 @@ static int parityAuditTestsP2(const WorldData& data);
 static int parityAuditTestsD1(const WorldData& data);
 static int parityAuditTestsD4(const WorldData& data);
 static int parityAuditTestsPack2(const WorldData& data);
+static int parityAuditTestsPack4(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -36,6 +37,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsD1(data)) return 1;
     if (parityAuditTestsD4(data)) return 1;
     if (parityAuditTestsPack2(data)) return 1;
+    if (parityAuditTestsPack4(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -4915,7 +4917,7 @@ static int parityAuditTestsPack2(const WorldData& data) {
         // scripts' texts - exactly the fallback being pinned) and taken back out afterwards.
         printf("\n== pack2 spell groups / elixirs / Eranikus / Yeti ==\n");
         CHECK(!data.quest(2969) && !data.quest(7622) && !data.quest(7632),
-              "the epic quests stay out until their C++ events are ported (exporter carries their data only)");
+              "the shipped pack predates the epic quests' admission (pack4 ports their events; they land on the bundle rebuild)");
         WorldData& pack = const_cast<WorldData&>(data);
         const auto savedGroups = pack.spellGroups;
         const auto savedElixir = pack.spellElixir;
@@ -5049,6 +5051,283 @@ static int parityAuditTestsPack2(const WorldData& data) {
             if (saved) pack.texts[id] = *saved; else pack.texts.erase(id);
         }
         if (savedPath) pack.waypointsByEntry[10977] = *savedPath; else pack.waypointsByEntry.erase(10977);
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsPack4(const WorldData& data) {
+    std::string err;
+    {   // pack4: the epic-quest events - Kindal's sprite darters (2969), Eris's defence (7622),
+        // the Irontree Ancients (7632). The shipped pack predates their admission, so the quest,
+        // creature, object and text rows are lent (exactly what the bundle rebuild will carry).
+        printf("\n== pack4 epic-quest events: Kindal, Eris, Irontree ==\n");
+        WorldData& pack = const_cast<WorldData&>(data);
+        std::vector<std::pair<uint32_t, std::optional<BroadcastText>>> savedTexts;
+        auto lendText = [&](uint32_t id, const char* male) {
+            auto it = pack.texts.find(id);
+            savedTexts.push_back({id, it == pack.texts.end() ? std::optional<BroadcastText>{} : std::optional<BroadcastText>{it->second}});
+            BroadcastText t; t.male = male; t.chatType = 0;
+            pack.texts[id] = t;
+        };
+        lendText(4079, "Kindal begins."); lendText(4080, "Kindal success.");
+        lendText(4081, "Kindal sprites failed."); lendText(5285, "Kindal timer failed.");
+        for (uint32_t id = 4122; id <= 4125; ++id) lendText(id, "Kindal aggro.");
+        for (uint32_t id = 9712; id <= 9715; ++id) lendText(id, "Peasant spawn.");
+        lendText(9648, "Eris fail."); lendText(9649, "Eris fail.");
+        lendText(9655, "Eris heal."); lendText(9728, "Eris end.");
+        int lentCreatures = 0, lentObjects = 0, lentQuests = 0;
+        auto lendCreature = [&](uint32_t entry, uint32_t faction) {
+            if (data.creature(entry)) return;
+            CreatureTemplate t;
+            t.entry = entry; t.name = "Lent"; t.displayId = 1;
+            t.minLevel = t.maxLevel = 60; t.faction = faction; t.hp = 100000;
+            t.dmgMin = 1; t.dmgMax = 2; t.speed = 7.0f;
+            pack.creatures.push_back(t);
+            ++lentCreatures;
+        };
+        lendCreature(7997, 35);    // captured sprite darter
+        lendCreature(14484, 35); lendCreature(14485, 35);   // Eris's peasants
+        lendCreature(14486, 14); lendCreature(14489, 14);   // her warriors and archers
+        lendCreature(14494, 35);   // Eris herself
+        lendCreature(14524, 35); lendCreature(14525, 35); lendCreature(14526, 35);   // the Ancients
+        auto lendObject = [&](uint32_t entry) {
+            if (data.gameObject(entry)) return;
+            GoTemplate g;
+            g.entry = entry; g.type = 5; g.displayId = 1; g.name = "Lent";
+            pack.goIndex[entry] = (uint32_t)pack.goTemplates.size();
+            pack.goTemplates.push_back(g);
+            ++lentObjects;
+        };
+        lendObject(143979);   // the cage door
+        for (uint32_t e : {179693u, 179694u, 179695u, 179696u, 179698u, 179699u}) lendObject(e);
+        auto lendQuest = [&](uint32_t id, const char* title) {
+            if (data.quest(id)) return;
+            QuestDef q;
+            q.id = id; q.title = title; q.flags = 2;   // exploration/event: only the script completes it
+            pack.quests.push_back(q);
+            ++lentQuests;
+        };
+        lendQuest(2969, "Freedom for All Creatures");
+        lendQuest(7622, "The Balance of Light and Shadow");
+        lendQuest(7632, "The Ancient Leaf");
+        pack.indexQuests();
+        removeSave("/tmp/w3d_offline_spells/audit_pack4.w3d");
+        {
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Epicpriest"; ci.race = 1; ci.cls = 5;   // priest (the Eye of Divinity's class)
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        auto chatHas = [&](const char* needle) {
+            for (const auto& line : h.gs.chat) if (line.text.find(needle) != std::string::npos) return true;
+            return false;
+        };
+        // ---- Kindal: accept arms the darters and shuts the cage; opening it lets them run; six saved completes
+        static const float kSpritePoint[11][2] = {
+            {-4531.78f, 807.50f}, {-4513.14f, 765.45f}, {-4529.44f, 825.49f}, {-4563.52f, 877.13f},
+            {-4578.42f, 891.02f}, {-4592.71f, 890.61f}, {-4582.46f, 751.20f}, {-4572.83f, 741.11f},
+            {-4557.85f, 730.01f}, {-4529.02f, 706.96f}, {-4515.88f, 696.60f}};
+        static const uint8_t kSpritePath[11][2] = {{2,3},{2,4},{2,5},{0,6},{0,7},{0,8},{1,6},{1,7},{1,8},{1,9},{1,10}};
+        auto kindalSetup = [&](int sprites) -> Entity* {
+            w.setQuestState({}, {});
+            Entity* gate = w.summonObject(143979, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            if (gate) w.setObjectState(*gate, 0);   // standing open before she shuts it
+            for (int i = 0; i < sprites; ++i)
+                if (Entity* s = w.summonCreature(7997, p->x + 2 + (float)(i % 4), p->y + 2 + (float)(i / 4), p->z, 0, 600000, h.now)) {
+                    s->maxHp = 1000000; s->hp = 1000000;
+                }
+            Entity* kindal = w.summonCreature(68, p->x + 3, p->y, p->z, 0, 600000, h.now);   // a stand-in giver: the quest names her
+            if (kindal) { kindal->maxHp = 1000000; kindal->hp = 1000000; }
+            w.forceQuestForTest(2969);
+            h.gs.chat.clear();
+            if (kindal) w.questAccepted(2969, kindal->guid, h.now);
+            return kindal;
+        };
+        w.profiles_[0].mapId = 1;
+        p->x = -4529.44f; p->y = 825.49f; p->z = 60.51f;
+        h.run(800);
+        Entity* kindal = kindalSetup(8);
+        CHECK(kindal && w.kindal_.active && w.kindal_.sprites.size() >= 8,
+              "accepting 2969 arms the cage's darters (%zu)", w.kindal_.sprites.size());
+        Entity* gate = w.kindal_.gate ? w.gameObject(w.kindal_.gate) : nullptr;
+        CHECK(gate && gate->goState == 1, "BeginEvent shuts the cage door");
+        h.run(200);   // drain her begin line into the chat log
+        CHECK(kindal && kindal->faction == 231 && chatHas("Kindal begins."),
+              "Kindal takes her escortee faction and speaks (faction %u)", kindal ? kindal->faction : 0);
+        h.run(4000);
+        CHECK(kindal && w.followerOf(kindal->guid) && !w.followerOf(kindal->guid)->paused,
+              "her follow unpauses after 3 s");
+        CHECK(w.kindal_.saved == 0 && !w.questComplete(2969), "no darter is saved while the door is shut");
+        if (gate) w.setObjectState(*gate, 0);   // the player opens the cage
+        h.run(5000);
+        int running = 0;
+        for (const auto& s : w.kindal_.sprites) if (s.running && !s.counted) ++running;
+        CHECK(running >= 6, "opening the door lets the darters out (%d running)", running);
+        Entity* aRunner = nullptr;
+        for (const auto& s : w.kindal_.sprites) if (s.running && !s.counted) { aRunner = w.entity(s.guid); break; }
+        CHECK(aRunner && aRunner->faction == 10, "a running darter takes the escortee sprite faction (%u)",
+              aRunner ? aRunner->faction : 0);
+        int sent = 0;   // drive six of them to their scripted end points
+        for (auto& s : w.kindal_.sprites) {
+            if (sent >= 6 || s.counted) continue;
+            if (Entity* e = w.entity(s.guid); e && e->alive()) {
+                const float* pt = kSpritePoint[kSpritePath[s.path][1]];
+                e->x = pt[0]; e->y = pt[1]; s.point = 1; s.running = true;
+                ++sent;
+            }
+        }
+        h.gs.chat.clear();
+        h.run(3000);
+        CHECK(w.kindal_.saved >= 6 && w.questComplete(2969) && chatHas("Kindal success."),
+              "six darters saved completes Freedom for All Creatures (saved %d)", w.kindal_.saved);
+        h.run(4000);
+        CHECK(kindal && !w.followerOf(kindal->guid), "Kindal's follow ends after the success (SetFollowComplete)");
+        // ---- Kindal failure: six dead darters fail the quest
+        kindal = kindalSetup(8);
+        CHECK(kindal && w.kindal_.active, "2969 taken again for the failure run");
+        int killed = 0;
+        for (auto& s : w.kindal_.sprites) {
+            if (killed >= 6 || s.counted) continue;
+            if (Entity* e = w.entity(s.guid); e && e->alive()) { e->hp = 0; ++killed; }
+        }
+        h.gs.chat.clear();
+        h.run(3000);
+        CHECK(w.kindal_.died > 5 && w.questFailed(2969) && chatHas("Kindal sprites failed."),
+              "six dead darters fail the quest (died %d)", w.kindal_.died);
+        // ---- Kindal abort: leaving her behind speaks her timer line and does not fail the quest
+        kindal = kindalSetup(0);
+        h.run(4000);   // unpaused
+        if (kindal) { kindal->victim = kindal->target = 0; kindal->threatCount = 0; }
+        p->x += 150.0f;
+        h.gs.chat.clear();
+        h.run(3000);
+        CHECK(kindal && !w.followerOf(kindal->guid) && !w.questFailed(2969) && chatHas("Kindal timer failed."),
+              "leaving Kindal 100 yd behind aborts with her timer line, quest not failed");
+        p->x -= 150.0f;
+        // ---- Eris: archers and light up, peasant and warrior waves, archer damage, 50 through completes
+        w.profiles_[0].mapId = 0;
+        p->x = 3358.0f; p->y = -3049.0f; p->z = 166.0f;
+        h.run(800);
+        auto erisSetup = [&]() -> Entity* {
+            w.setQuestState({}, {});
+            Entity* eris = w.summonCreature(14494, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (eris) { eris->maxHp = 1000000; eris->hp = 1000000; }
+            w.forceQuestForTest(7622);
+            h.gs.chat.clear();
+            if (eris) w.questAccepted(7622, eris->guid, h.now);
+            return eris;
+        };
+        Entity* eris = erisSetup();
+        auto& ev = w.ekq_.eris;
+        int archers = 0;
+        for (uint64_t g : ev.archers) if (g) if (Entity* a = w.entity(g); a && a->alive()) ++archers;
+        CHECK(eris && ev.active && archers == 8 && ev.light && w.gameObject(ev.light),
+              "accepting 7622 puts eight archers on the hills and the light up (%d archers)", archers);
+        ev.peasantAt = h.now;
+        h.run(1000);
+        CHECK(ev.wave == 1 && ev.peasants.size() == 12 && chatHas("Peasant spawn."),
+              "the first peasant wave is twelve (wave %d, %zu peasants)", ev.wave, ev.peasants.size());
+        int plagued = 0;
+        Entity* aPeasant = nullptr;
+        for (auto& ps : ev.peasants) if (Entity* e = w.entity(ps.guid); e && e->alive()) {
+            e->maxHp = 1000000; e->hp = 1000000;
+            if (e->entry == 14485) ++plagued;
+            if (!aPeasant) aPeasant = e;
+        }
+        CHECK(plagued >= 1 && plagued <= 4, "the first few of the wave are plagued (%d)", plagued);
+        CHECK(aPeasant && aPeasant->reactState == 0 && (aPeasant->speed == 1.0f || aPeasant->speed == 1.7f),
+              "peasants walk (1.0 injured / 1.7 plagued) and never fight (speed %.1f)", aPeasant ? aPeasant->speed : -1.0f);
+        for (int i = 0; i < 12 && ev.warriors.empty(); ++i) { ev.warriorAt = h.now; h.run(500); }
+        CHECK(!ev.warriors.empty(), "warriors come for the peasants and the player (%zu)", ev.warriors.size());
+        Entity* aWarrior = ev.warriors.empty() ? nullptr : w.entity(ev.warriors.front());
+        CHECK(aWarrior && (aWarrior->victim || aWarrior->threatCount > 0),
+              "a warrior arrives with threat on the peasants/player (threat entries %u)",
+              aWarrior ? (unsigned)aWarrior->threatCount : 0);
+        Entity* anArcher = ev.archers[0] ? w.entity(ev.archers[0]) : nullptr;
+        if (anArcher && aPeasant) {   // DamageTaken: an archer's hit is urand(80, 105) whatever it rolled
+            const int32_t hp0 = aPeasant->hp;
+            w.applyDamage(*anArcher, *aPeasant, 10000, 23073, 0, h.now);
+            const int32_t dealt = hp0 - aPeasant->hp;
+            CHECK(dealt >= 1 && dealt <= 105, "an archer's hit on a peasant is capped to the 80-105 roll (%d)", dealt);
+        }
+        ev.survived = 49;   // one more through the light completes it
+        bool sentOne = false;
+        for (auto& ps : ev.peasants) {
+            if (sentOne || ps.counted) continue;
+            if (Entity* e = w.entity(ps.guid); e && e->alive()) {
+                e->x = ps.dx; e->y = ps.dy; ps.stage = 1;
+                sentOne = true;
+            }
+        }
+        h.gs.chat.clear();
+        h.run(2000);
+        CHECK(sentOne && w.questComplete(7622) && !ev.active && chatHas("Eris end."),
+              "fifty peasants through completes The Balance of Light and Shadow");
+        // ---- Eris failure: death posts for the first fourteen, the fifteenth dead fails it and she goes
+        eris = erisSetup();
+        ev.peasantAt = h.now;
+        h.run(1000);
+        ev.peasantAt = h.now;
+        h.run(1000);
+        CHECK(ev.peasants.size() >= 15, "two waves give enough peasants to lose (%zu)", ev.peasants.size());
+        auto killPeasants = [&](int n) {
+            int done = 0;
+            for (auto& ps : ev.peasants) {
+                if (done >= n || ps.counted) continue;
+                if (Entity* e = w.entity(ps.guid); e && e->alive()) { e->hp = 0; ++done; }
+            }
+            return done;
+        };
+        for (auto& ps : ev.peasants) if (Entity* e = w.entity(ps.guid); e && e->alive()) { e->maxHp = 1000000; e->hp = 1000000; }
+        killPeasants(14);
+        h.run(2000);
+        CHECK(ev.active && ev.died == 14 && ev.posts[13] && w.gameObject(ev.posts[13]),
+              "fourteen dead peasants leave fourteen death posts (died %d)", ev.died);
+        h.gs.chat.clear();
+        killPeasants(1);
+        h.run(3000);
+        CHECK(w.questFailed(7622) && !ev.active && chatHas("Eris fail."),
+              "the fifteenth dead peasant fails the quest");
+        CHECK(eris && (!eris->used || !eris->alive()), "and Eris disappears (DisappearAndDie)");
+        // ---- Irontree: the Ancients answer a hunter whose Ancient Leaf is complete, nobody else
+        w.profiles_[0].mapId = 1;
+        w.profiles_[0].cls = 3;   // hunter
+        p->x = 6194.55f; p->y = -1176.35f; p->z = 369.056f;
+        h.run(800);
+        w.setQuestState({}, {});
+        w.forceQuestForTest(7632);
+        CHECK(!w.questComplete(7632), "the leaf quest is not complete before its event credit");
+        w.kalimdorAreaTrigger(3587, h.now);
+        CHECK(!w.nearestAlive(14524, p->x, p->y, 100.0f), "no Ancients while the leaf is incomplete");
+        w.questEventHappens(7632);
+        CHECK(w.questComplete(7632), "the event credit completes The Ancient Leaf");
+        w.kalimdorAreaTrigger(3587, h.now);
+        Entity* vartrus = w.nearestAlive(14524, p->x, p->y, 100.0f);
+        CHECK(vartrus && w.nearestAlive(14525, p->x, p->y, 150.0f) && w.nearestAlive(14526, p->x, p->y, 150.0f),
+              "Vartrus, Stome and Hastat answer at Irontree Wood");
+        CHECK(vartrus && vartrus->despawnMs > h.now + 590000 && vartrus->despawnMs <= h.now + 600000,
+              "for ten minutes (despawn in %u ms)", vartrus ? vartrus->despawnMs - h.now : 0);
+        w.kalimdorAreaTrigger(3587, h.now);
+        int vartruses = 0;
+        for (Entity& e : w.pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == 14524) ++vartruses;
+        CHECK(vartruses == 1, "stepping on the trigger again summons no second Vartrus (%d)", vartruses);
+        if (vartrus) vartrus->despawnMs = h.now + 1;
+        for (uint32_t e : {14525u, 14526u}) if (Entity* a = w.nearestAlive(e, p->x, p->y, 150.0f)) a->despawnMs = h.now + 1;
+        h.run(1000);
+        w.profiles_[0].cls = 5;   // not a hunter
+        w.kalimdorAreaTrigger(3587, h.now);
+        CHECK(!w.nearestAlive(14524, p->x, p->y, 100.0f), "no Ancients for a non-hunter");
+        }
+        for (int i = 0; i < lentQuests; ++i) pack.quests.pop_back();
+        pack.indexQuests();
+        for (int i = 0; i < lentObjects; ++i) {
+            pack.goIndex.erase(pack.goTemplates.back().entry);
+            pack.goTemplates.pop_back();
+        }
+        for (int i = 0; i < lentCreatures; ++i) pack.creatures.pop_back();
+        for (auto& [id, saved] : savedTexts) {
+            if (saved) pack.texts[id] = *saved; else pack.texts.erase(id);
+        }
     }
     return fails ? 1 : 0;
 }

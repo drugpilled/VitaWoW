@@ -2967,6 +2967,8 @@ private:
                       uint32_t castItem, bool triggered);
     void applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, const float* dest, uint32_t nowMs,
                      bool crit, int32_t value);
+    // F5: SpellCaster::MagicSpellHitChance, shared by the cast roll and persistent-area ticks
+    float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t);
     int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
     void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs);
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);

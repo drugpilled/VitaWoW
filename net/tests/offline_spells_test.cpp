@@ -8067,7 +8067,8 @@ ekdungeons:
                 safe(2500);
                 CHECK(w.ek_.zgStacks == 5 && w.engineHasAuraForTest(*hk, 24692), "Hakkar's Power: five stacks while the priests live (%d)", w.ek_.zgStacks);
                 if (Entity* v = bossAt(14507, 309)) kill(v);
-                goTo(hk->x + 3, hk->y, hk->z); safe(2500);
+                goTo(hk->x + 3, hk->y, hk->z);
+                for (int t = 0; t < 20 && w.ek_.zgStacks != 4; ++t) safe(500);   // the stacks recompute on a 2 s timer
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
                 Entity* thekal = bossAt(14509, 309);
                 Entity* lorkhan = bossAt(11347, 309);

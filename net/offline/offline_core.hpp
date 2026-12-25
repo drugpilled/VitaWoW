@@ -1999,6 +1999,8 @@ public:
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;
+        uint32_t herodWwUntil = 0;   // boss_herod: rooted while he whirlwinds (m_uiRootTimer 11 s)
+        bool herodWw = false, herodEnraged = false, herodAggro = false;
         std::vector<uint64_t> myrmidons;
         struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; bool fled = false; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)
@@ -2039,6 +2041,7 @@ public:
         // Stratholme
         uint32_t strRunEnd = 0, strSentriesAt = 0, strRewardAt = 0, strRamsteinAt = 0, strAuriusTriggerAt = 0;
         int strRunPhase = 0, strGuardsDead = 0, dathPhase = 0;
+        uint32_t dathSayAt = 0;   // boss_dathrohan_balnazzar: the transform line 4 s after the change (m_uiTransform_Timer)
         uint64_t ysida = 0, dathrohan = 0;
         bool strRamsteinSeen = false;
         // Blackrock Depths
@@ -2050,6 +2053,12 @@ public:
         bool brdJailDoorReacted = false, brdJailFightStarted = false;
         int brdStolen = 0, brdSeven = 0;
         uint32_t brdSevenAt = 0, brdSevenCheck = 0;
+        // Plugger Spazzring (boss_plugger_spazzring): idle lines, Demon Armor up, the pickpocket
+        // reaction, and his fight timers (the extracted list's repeats were wrong)
+        uint64_t plugger = 0;
+        uint32_t plugSayAt = 0, plugArmorAt = 0, plugPickAt = 0;
+        uint32_t plugBanishAt = 0, plugImmolateAt = 0, plugBoltAt = 0, plugCurseAt = 0;
+        bool plugAggro = false, plugPickSeen = false;
         // Blackrock Spire
         int brsStage = 0, brsWave = 0, brsDoorStep = 0, brsFlameWave = 0;
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
@@ -2437,6 +2446,7 @@ public:
     struct PendingMail { uint32_t mailTemplate = 0, sender = 0, money = 0, delaySecs = 0; std::vector<std::pair<uint32_t, uint32_t>> items; };
     std::vector<PendingMail> pendingMail;
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
+    bool brainHasSpellForTest(Entity& e, uint32_t s, uint32_t nowMs);   // (the extracted list a script gates)
     void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
     void forceQuestCompleteForTest(uint32_t id) {   // (tests: every objective met - questComplete() recomputes live since parity audit Q2, so the cached flag alone no longer forces it; money/reputation objectives still read live)
         for (QuestLogEntry& e : questLog_) if (e.id == id) {

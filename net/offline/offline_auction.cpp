@@ -61,6 +61,23 @@ std::vector<AhGenListing> ahGenerateStock(const WorldData& d, uint64_t seed, uin
         const uint64_t buyout = (uint64_t)ahRollUnitPrice(d, e, r) * l.count;
         l.buyout = (uint32_t)std::min<uint64_t>(buyout, kAhMaxPrice);
         l.startBid = std::max<uint32_t>(1, (uint32_t)((double)l.buyout * (0.80 + 0.15 * r.unit())));
+        {   // parity audit I4: the listing's random property, from its own stream so stock/prices don't shift
+            AhRng pr(ahMix(seed, (uint64_t)k + 0x50524F50ull));
+            auto ip = d.itemRandomProp.find(l.item);
+            auto tpl = ip != d.itemRandomProp.end() ? d.randTemplate.find(ip->second) : d.randTemplate.end();
+            if (tpl != d.randTemplate.end()) {
+                float sum = 0;
+                for (const auto& re : tpl->second) if (re.chance > 0.000001f && re.chance <= 100.0f) sum += re.chance;
+                if (sum > 0) {
+                    float roll = (float)pr.unit() * sum, acc = 0;
+                    for (const auto& re : tpl->second) {
+                        if (!(re.chance > 0.000001f && re.chance <= 100.0f)) continue;
+                        acc += re.chance;
+                        if (acc >= roll) { l.prop = d.randProps.count(re.prop) ? re.prop : 0; break; }
+                    }
+                }
+            }
+        }
         out.push_back(l);
     }
     return out;
@@ -135,13 +152,13 @@ OfflineSaveData::Auction AhMarket::listing(const OfflineSaveData& s, uint32_t ma
     OfflineSaveData::Auction a;
     a.id = ahGeneratedId(market, s.ahMarkets[market].generation, index);
     a.house = (uint8_t)kMarketHouse[market];
-    a.item = l.item; a.count = l.count; a.startBid = l.startBid; a.buyout = l.buyout;
+    a.item = l.item; a.count = l.count; a.startBid = l.startBid; a.buyout = l.buyout; a.ench.prop = l.prop;   // I4
     a.leftMs = s.ahRefreshLeftMs;
     return a;
 }
 
 void AhMarket::mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result,
-                    uint16_t durLost, uint16_t crafted) {
+                    uint16_t durLost, uint16_t crafted, const ItemEnchants& ench) {
     OfflineSaveData::Letter m;
     m.id = s.nextMailId++;
     m.type = 2;                         // MAIL_AUCTION
@@ -149,6 +166,7 @@ void AhMarket::mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t
     m.subject = std::to_string(item) + ":0:" + std::to_string(result);   // (the client words it: "Auction won: ...")
     m.item = item; m.itemCount = item ? count : 0; m.money = money; m.itemDurLost = durLost;
     m.itemCrafted = item ? std::min<uint32_t>(crafted, count) : 0;
+    if (item) m.itemEnch = ench;   // parity audit I4: the property/enchant comes back with it
     m.deliverAt = (uint32_t)std::time(nullptr);
     m.expireAt = m.deliverAt + 30u * 86400u;
     if (toSlot < 4) s.rosterMail[toSlot].push_back(m);
@@ -157,7 +175,7 @@ void AhMarket::mail(OfflineSaveData& s, uint8_t toSlot, uint32_t house, uint32_t
 
 void AhMarket::finish(OfflineSaveData& s, const OfflineSaveData::Auction& a) {
     // AUCTION_WON: a purchase, never crafted for the buyer (section 5)
-    if (a.bidder && a.bidder != 0xFF) mail(s, (uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost, 0);
+    if (a.bidder && a.bidder != 0xFF) mail(s, (uint8_t)(a.bidder - 1), a.house, a.item, a.count, 0, 1, a.durLost, 0, a.ench);
     if (a.owner) {
         const uint64_t money = (uint64_t)a.bid + a.deposit - ahAuctionCut(a.house, a.bid);
         mail(s, (uint8_t)(a.owner - 1), a.house, 0, 0, (uint32_t)std::min<uint64_t>(money, kAhMaxPrice), 2);   // AUCTION_SUCCESSFUL
@@ -201,7 +219,7 @@ void AhMarket::tick(const WorldData* d, OfflineSaveData& s, uint32_t elapsedMs, 
         a.leftMs = a.leftMs > elapsedMs ? a.leftMs - elapsedMs : 0;
         if (!a.leftMs) {   // (run out: won by its bidder, else back to its owner without another evaluation)
             if (a.bidder) finish(s, a);
-            else if (a.owner) mail(s, (uint8_t)(a.owner - 1), a.house, a.item, a.count, 0, 3, a.durLost, a.crafted);   // AUCTION_EXPIRED
+            else if (a.owner) mail(s, (uint8_t)(a.owner - 1), a.house, a.item, a.count, 0, 3, a.durLost, a.crafted, a.ench);   // AUCTION_EXPIRED
             s.auctions.erase(s.auctions.begin() + (long)i);
             changed = true;
             continue;

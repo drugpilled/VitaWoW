@@ -289,9 +289,13 @@ void addCreatureCreate(UpdateBuilder& u, Entity& ent) {
     f.set(UF::UNIT_NPC_FLAGS, e->npcFlags);
     f.set(UF::UNIT_BOUNDINGRADIUS, 0x3F000000u);
     f.set(UF::UNIT_COMBATREACH, 0x3FC00000u);
-    if (e->dead) f.set(UF::UNIT_DYNAMIC_FLAGS, 1);
+    if (e->dead) {   // parity audit N11: lootable sparkle only with loot left; skinnable survives re-entry
+        bool any = e->lootMoney != 0;
+        for (int i = 0; i < e->lootCount; ++i) any = any || !e->loot[(size_t)i].taken;
+        if (any) f.set(UF::UNIT_DYNAMIC_FLAGS, 1);
+    }
     // WoWVita step 6: creature_addon / template / scripts
-    if (e->unitFlags) f.set(UF::UNIT_FLAGS, e->unitFlags);
+    if (e->unitFlags || e->skinState == 1) f.set(UF::UNIT_FLAGS, e->unitFlags | (e->skinState == 1 ? 0x04000000u : 0u));
     if (e->standState) f.set(UF::UNIT_BYTES_1, e->standState);
     if (e->emoteState) f.set(UF::UNIT_NPC_EMOTESTATE, e->emoteState);
     if (e->mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, e->mountDisplay);
@@ -2040,8 +2044,8 @@ void OfflineSession::sendLootWindow(Entity& corpse) {
         w.u32(corpse.loot[i].item);
         w.u32(corpse.loot[i].count);
         w.u32(it ? it->displayId : 0);
-        w.u32(0);
-        w.u32(0);
+        w.u32(0);   // random suffix factor (none in 1.12)
+        w.u32(corpse.loot[i].prop);   // parity audit I4: the property rolled when the loot was made
         w.u8(0);
     }
     send(SMSG_LOOT_RESPONSE, w.b);
@@ -6424,9 +6428,11 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 break;
             }
             case SimEvent::LootReady:
-                if (a) {
+                if (a) {   // parity audit N11: an untapped/empty corpse gets no lootable sparkle
+                    bool any = a->lootMoney != 0;
+                    for (int i = 0; i < a->lootCount; ++i) any = any || !a->loot[(size_t)i].taken;
                     FieldSet f;
-                    f.set(UF::UNIT_DYNAMIC_FLAGS, 1);
+                    f.set(UF::UNIT_DYNAMIC_FLAGS, any ? 1u : 0u);
                     UpdateBuilder u;
                     addValues(u, a->guid, f);
                     sendUpdateObject(u.finish());
@@ -6627,10 +6633,13 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     send(0x135, w.b);
                     break;
                 }
-                if (e.flags == 0xF6) {   // a looted corpse that can be skinned: UNIT_FLAG_SKINNABLE
+                if (e.flags == 0xF6 || e.flags == 0xF7) {   // skinnable on (0xF6) / off after skinning (0xF7, parity audit N11)
                     FieldSet f;
-                    f.set(UF::UNIT_FLAGS, 0x04000000u);
-                    f.set(UF::UNIT_DYNAMIC_FLAGS, 0);   // (no longer lootable)
+                    const uint32_t base = a ? a->unitFlags : 0;
+                    f.set(UF::UNIT_FLAGS, e.flags == 0xF6 ? base | 0x04000000u : base);
+                    bool any = false;
+                    if (a) { any = a->lootMoney != 0; for (int i = 0; i < a->lootCount; ++i) any = any || !a->loot[(size_t)i].taken; }
+                    f.set(UF::UNIT_DYNAMIC_FLAGS, e.flags == 0xF6 ? 0u : (any ? 1u : 0u));
                     UpdateBuilder u;
                     addValues(u, e.b, f);
                     sendUpdateObject(u.finish());
@@ -7967,7 +7976,7 @@ void OfflineSession::sendMailList(uint64_t box) {
         body.u32(0);                           // package
         body.u32(m.type == 0 ? 41 : m.type == 2 ? 62 : 61);   // stationery: default / auction / creature
         body.u32(m.item);
-        body.u32(0); body.u32(0); body.u32(0);  // enchant, random property, suffix
+        body.u32(m.itemEnch.perm); body.u32(m.itemEnch.prop); body.u32(0);  // enchant, random property, suffix (I4: a COD suffix is visible before paying)
         body.u8((uint8_t)std::min<uint32_t>(255, m.item ? std::max<uint32_t>(1, m.itemCount) : 0));
         body.u32(0); body.u32(0); body.u32(0);  // charges, durability
         body.u32(m.money);
@@ -8325,7 +8334,7 @@ uint32_t outBidOf(uint32_t bid) {   // AuctionEntry::GetAuctionOutBid
 void OfflineSession::writeAuction(Writer& w, const OfflineSaveData::Auction& a) {
     w.u32(a.id);
     w.u32(a.item);
-    w.u32(0); w.u32(0); w.u32(0);   // enchant, random property, suffix
+    w.u32(a.ench.perm); w.u32(a.ench.prop); w.u32(0);   // enchant, random property, suffix (parity audit I4)
     w.u32(a.count);
     w.u32(0);                       // charges
     w.u64(a.owner ? kRosterGuid + (a.owner - 1) : 0);
@@ -8337,8 +8346,8 @@ void OfflineSession::writeAuction(Writer& w, const OfflineSaveData::Auction& a) 
     w.u32(a.bid);
 }
 
-void OfflineSession::auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost, uint16_t crafted) {
-    ahMarket_.mail(save_, toSlot, house, item, count, money, result, durLost, crafted);
+void OfflineSession::auctionMail(uint8_t toSlot, uint32_t house, uint32_t item, uint32_t count, uint32_t money, uint32_t result, uint16_t durLost, uint16_t crafted, const ItemEnchants& ench) {
+    ahMarket_.mail(save_, toSlot, house, item, count, money, result, durLost, crafted, ench);
     saveSoon_ = true;
 }
 
@@ -8475,6 +8484,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             a.house = (uint8_t)house; a.item = bi.entry; a.count = bi.count ? bi.count : 1; a.startBid = bid; a.buyout = buyout;
             a.deposit = deposit; a.leftMs = minutes * 60000u; a.owner = me; a.durLost = bi.durLost;
             a.crafted = craftedOf(bi);   // (section 5: the listed units' provenance goes with them, and back on a return)
+            a.ench.perm = bi.ench.perm; a.ench.prop = bi.ench.prop;   // parity audit I4: listing must not strip the suffix (a temporary enchant still expires)
             save_.auctions.push_back(a);   // (no sale is evaluated now: only at the market's scheduled refreshes)
             resendBag(before);
             sendSelfFields();
@@ -8498,7 +8508,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                 p->money -= pay;
                 world_.playerProfileMutable().money = p->money;
                 save_.ahMarkets[market].taken.push_back((uint16_t)i);
-                if (buyoutNow) auctionMail(me - 1, g.house, g.item, g.count, 0, 1);   // AUCTION_WON (bought from the market: never crafted)
+                if (buyoutNow) auctionMail(me - 1, g.house, g.item, g.count, 0, 1, 0, 0, g.ench);   // AUCTION_WON (bought from the market: never crafted, its property kept)
                 else { g.bid = pay; g.bidder = me; save_.auctions.push_back(g); }
                 sendSelfFields();
                 result(id, 2, 0, 0);
@@ -8538,7 +8548,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                     world_.playerProfileMutable().money = p->money;
                     if (a.bidder && a.bidder != 0xFF) auctionMail((uint8_t)(a.bidder - 1), a.house, 0, 0, a.bid, 4);
                 }
-                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost, a.crafted);   // AUCTION_CANCELED (the deposit is kept)
+                auctionMail(me - 1, a.house, a.item, a.count, 0, 4, a.durLost, a.crafted, a.ench);   // AUCTION_CANCELED (the deposit is kept, the suffix returns)
                 save_.auctions.erase(save_.auctions.begin() + (long)i);
                 sendSelfFields();
                 result(id, 1, 0);

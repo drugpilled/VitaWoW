@@ -389,6 +389,8 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(pr.equipCrafted);
     }
     for (const auto& box : d.rosterMail) for (const auto& m : box) payload.u16(m.itemCrafted);
+    // Version 38: each auction's permanent enchant and random property (parity audit I4)
+    for (const auto& a : d.auctions) { payload.u32(a.ench.perm); payload.u32(a.ench.prop); }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -937,6 +939,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 pr.equipCrafted = p.u32();
             }
             for (auto& box : d.rosterMail) for (auto& m : box) m.itemCrafted = p.u16();
+            if (ver >= 38) for (auto& a : d.auctions) { a.ench.perm = p.u32(); a.ench.prop = p.u32(); }   // parity audit I4
             if (d.active < 4) {   // (the active character's working copy)
                 const CharacterProfile& pr = d.roster[d.active];
                 if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].crafted = pr.bag[i].crafted;

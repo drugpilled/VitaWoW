@@ -867,7 +867,7 @@ struct Aura {
 
 struct Cooldown { uint32_t spell = 0, endMs = 0, lengthMs = 0; };
 
-struct LootSlotState { uint32_t item = 0; uint16_t count = 0; bool taken = false; };
+struct LootSlotState { uint32_t item = 0; uint16_t count = 0; bool taken = false; uint32_t prop = 0; };   // prop: parity audit I4, rolled at generation (LootItem constructor), shown in the window, kept on take
 
 struct Entity {
     bool used = false;
@@ -981,6 +981,7 @@ struct Entity {
     bool tmplFlags = false;       // its template's unit flags are on (at spawn / respawn / UPDATE_ENTRY, as the core: not when its AI first wakes)
     uint8_t standState = 0;
     uint32_t playerDmgTaken = 0, otherDmgTaken = 0;   // parity audit: Creature::CountDamageTaken (players and their pets / everyone else)
+    bool partyTapped = false;   // parity audit N11: the party (not itself) damaged it - Creature::SetLootRecipient's tap
     float dbAp = 0, dbRap = 0;   // a creature's database attack power (creature_classlevelstats): its weapon damage scales with the AP it has now over this
     float createStr = 0, createAgi = 0, createInt = 0, createSpi = 0, createSta = 0;   // (Creature::GetCreateStat)
     uint32_t baseMana = 0;   // creature_classlevelstats base_mana (not x mana_mod): percent-of-base-mana costs
@@ -1075,6 +1076,10 @@ struct UnitSpellState {
     int32_t mp5Aura = 0;                    // the part from auras (drinks, Blessing of Wisdom, gear): not stopped by casting
     // parity pass: the ranged weapon and the off hand (Player::UpdateDamagePhysical for RANGED / OFF_ATTACK)
     float rangedDmgMin = 0, rangedDmgMax = 0, offDmgMin = 0, offDmgMax = 0;
+    // parity audit I2: a weapon's secondary damage entries (dmg2..5, "+X-Y Fire damage") and each hand's
+    // primary school, by hand index 0 main / 1 off / 2 ranged (Player::_ApplyItemBonuses registers all five)
+    float extraDmgMin[3][4] = {}, extraDmgMax[3][4] = {};
+    uint8_t extraDmgSchool[3][4] = {}, weaponSchool[3] = {};
     uint32_t rangedAttackMs = 0, offAttackMs = 0, nextOffSwingMs = 0;
     uint32_t autoRepeatSpell = 0, nextRangedMs = 0, lastMovedMs = 0;   // Auto Shot / Shoot / Throw
     uint32_t badFacingMs = 0;   // #204: last BADFACING told to the player (throttled; the swing / shot is held meanwhile)
@@ -1394,10 +1399,11 @@ public:
 
     // ---- loot (called by the server on CMSG_LOOT / loot take)
     bool openLoot(Entity& corpse, uint32_t nowMs, std::string* why = nullptr);
+    bool lootTakeAllowed(const Entity& corpse) const;   // parity audit N11: LootHandler's per-take revalidation
     bool takeLoot(Entity& corpse, int slot, uint32_t nowMs);
     bool claimLoot(Entity& corpse, int slot, BagItem& out);   // the item for a companion (not the player's bags)
     uint32_t takeLootMoney(Entity& corpse, uint32_t nowMs);
-    void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs);
+    void addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs, uint32_t presetProp = 0);   // I4: loot's already-rolled property
     bool addItemToPlayer(const BagItem& item, uint32_t nowMs);   // preserve durability and enchants when taking companion gear
     // WoWVita: vendors. buyItem: false = not enough money (*why = 1) or no room in the backpack (*why = 2).
     bool buyItem(uint32_t entry, uint32_t count, uint32_t price, uint32_t nowMs, int* why);
@@ -2613,6 +2619,7 @@ public:
     // ---- WoWVita: durability (offline_durability.cpp)
     uint32_t maxDurability(uint32_t entry) const;
     bool slotBroken(int slot) const;                       // a worn item at 0 durability: its stats are off
+    bool slotBrokenFor(const CharacterProfile& p, int slot) const;   // parity audit I2: companions' broken gear too
     uint32_t slotDurability(int slot) const;               // (what the client is shown; full when the switch is off)
     uint32_t bagDurability(int index) const;
     void durabilityLossAll(double percent, bool inventory);
@@ -2879,6 +2886,7 @@ private:
     void openLockEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, uint32_t nowMs);
     void pickpocketEffect(Entity& caster, Entity* t, uint32_t nowMs);
     void skinningEffect(Entity& caster, Entity* target, uint32_t nowMs);
+    uint8_t skinningCheck(Entity* target);   // parity audit N11: Spell::CheckCast SKINNING, shared by herb/mine corpses (OPEN_LOCK)
     void createItemEffect(Entity& caster, const SpellInfo& s, int k, int32_t count, uint32_t nowMs);
     bool craftingGrant_ = false;   // createItemEffect of a profession recipe: the units addItemToPlayer adds are crafted
     void summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const float* dest, uint32_t nowMs);

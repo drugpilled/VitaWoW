@@ -4,7 +4,27 @@
 #include <memory>
 #define AUDIT_HARNESS(h) auto h##_box = std::make_unique<Harness>(); Harness& h = *h##_box
 
+// The N11/I2/I4 and N8/N9/N10 blocks live in their own functions: with every batch in one function
+// the -O0 stack frame (on top of main's) overflowed the default 8 MB stack before the first check
+// ran (merge of #217 into #218). Keep new batch blocks in a fresh function when adding them.
+static int parityAuditTestsA(const WorldData& data);
+static int parityAuditTestsN8(const WorldData& data);
+static int parityAuditTestsN11(const WorldData& data);
+static int parityAuditTestsI2(const WorldData& data);
+static int parityAuditTestsI4(const WorldData& data);
+
 static int parityAuditTests(const WorldData& data) {
+    // Thin dispatcher: each part function's frame is freed before the next runs (see above).
+    if (parityAuditTestsA(data)) return 1;
+    if (parityAuditTestsN11(data)) return 1;
+    if (parityAuditTestsI2(data)) return 1;
+    if (parityAuditTestsI4(data)) return 1;
+    if (parityAuditTestsN8(data)) return 1;
+    printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsA(const WorldData& data) {
     std::string err;
     {   // S4: Player::GetResetTalentsCost / UpdateResetTalentsMultiplier (vMaNGOS defaults 1 / 5 / min 2 / max 10)
         printf("\n== S4 talent reset cost ==\n");
@@ -1372,6 +1392,386 @@ static int parityAuditTests(const WorldData& data) {
         }
     }
 
+    return 0;
+}
+
+static int parityAuditTestsN11(const WorldData& data) {
+    std::string err;
+    {   // N11: skinning / pickpocket ownership (Creature::SetLootRecipient, Spell::CheckCast SKINNING / PICKPOCKET)
+        printf("\n== N11 skinning and pickpocket ownership ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_n11.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Skinner"; ci.race = 1; ci.cls = 4;   // rogue
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_n11.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        w.learnSpell(8613, false); w.learnSpell(921, false); w.learnSpell(1784, false); w.learnSpell(2366, false); w.learnSpell(2575, false);
+        w.dbgSetSkill(393, 300, 300); w.dbgSetSkill(182, 300, 300); w.dbgSetSkill(186, 300, 300);
+        w.addItemToPlayer(7005, 1, h.now);   // Skinning Knife
+        w.addItemToPlayer(2901, 1, h.now);   // Mining Pick
+        auto ready = [&] { w.resetCooldownsForTest(*p); w.spellState(*p).castSpell = 0; w.spellState(*p).channelSpell = 0; p->hp = (int32_t)p->maxHp; p->power = (int32_t)p->maxPower; };
+        auto cast = [&](uint32_t spell, Entity* t) {
+            ready();
+            if (spell == 921) {   // Pick Pocket needs Stealth (ONLY_SHAPESHIFT otherwise)
+                t->victim = t->target = 0; t->threatCount = 0; p->victim = 0;
+                w.castSpell(*p, 1784, p->guid, nullptr, h.now, false, 0); h.run(100); ready();
+            }
+            return w.castSpell(*p, spell, t->guid, nullptr, h.now, false, 0);
+        };
+        Entity* guard = w.summonCreature(68, p->x - 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(guard && data.skinning.count(3466) && !data.pickpocket.count(3466), "a guard, and the Zhevra Courser is skinnable with no pockets");
+        // pickpocket: no pockets, no cast; pockets once, then quest items only (none here), no money refill
+        if (Entity* beast = w.summonCreature(3466, p->x + 2, p->y, p->z, 0, 600000, h.now)) {
+            beast->level = 1; beast->hp = beast->maxHp = 100000; beast->armor = 0;
+            CHECK(cast(921, beast) == 114 && !beast->pickpocketed, "a beast has no pockets: TARGET_NO_POCKETS, nothing taken");
+            beast->x = p->x + 100; beast->victim = beast->target = 0; beast->threatCount = 0;
+        }
+        Entity* mark = nullptr;
+        for (uint32_t entry : {6u, 95u, 448u, 589u, 80u}) {
+            if (!data.pickpocket.count(entry)) continue;
+            Entity* e = w.summonCreature(entry, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            if (e && w.canAttack(*p, *e)) { mark = e; break; }
+            if (e) { e->x = p->x + 100; e->victim = e->target = 0; e->threatCount = 0; }
+        }
+        CHECK(mark != nullptr, "a pickpocketable humanoid (%u)", mark ? mark->entry : 0u);
+        if (mark) {
+            mark->level = 10; mark->hp = mark->maxHp = 100000; mark->armor = 0;
+            const uint8_t rc = cast(921, mark); h.run(300);
+            CHECK(rc == 0 && mark->pickpocketed && mark->lootMoney <= 50,
+                  "pick pocket fills the pockets once (cast %u, %u copper, formula bound 50)", rc, mark->lootMoney);
+            w.takeLootMoney(*mark, h.now);
+            for (int i = 0; i < mark->lootCount; ++i) w.takeLoot(*mark, i, h.now);
+            const uint8_t rc2 = cast(921, mark); h.run(300);
+            bool left = mark->lootMoney != 0;
+            for (int i = 0; i < mark->lootCount; ++i) left = left || !mark->loot[(size_t)i].taken;
+            CHECK(rc2 == 0 && !left, "emptied pockets refill with no money and no junk (cast %u)", rc2);
+            mark->x = p->x + 100; mark->victim = mark->target = 0; mark->threatCount = 0;
+        }
+        // ownership: guard-only and 30 % kills are nobody's to loot or skin; 50 % is the player's
+        auto fight = [&](int32_t mine) {
+            Entity* m = w.summonCreature(3466, p->x + 3, p->y, p->z, 0, 600000, h.now);
+            if (!m) return m;
+            m->level = 1; m->hp = m->maxHp = 1000; m->armor = 0;
+            if (mine) w.applyDamage(*p, *m, mine, 0, 1, h.now);
+            if (m->alive() && guard) w.applyDamage(*guard, *m, m->hp, 0, 1, h.now);
+            return m;
+        };
+        if (Entity* m = fight(0))
+            CHECK(m->dead && !m->partyTapped && m->skinState == 0 && !w.openLoot(*m, h.now) && cast(8613, m) == 116,
+                  "a guard-killed beast: no loot window, unskinnable");
+        if (Entity* m = fight(300))
+            CHECK(m->dead && m->partyTapped && !m->lootCount && !m->lootMoney && m->skinState == 0 && cast(8613, m) == 116,
+                  "30 %% of the damage: tapped but not loot-allowed, still unskinnable");
+        if (Entity* m = fight(500)) {
+            w.takeLootMoney(*m, h.now);
+            for (int i = 0; i < m->lootCount; ++i) w.takeLoot(*m, i, h.now);
+            CHECK(m->skinState == 1, "50 %% of the damage: looted, then skinnable (state %u)", m->skinState);
+            const uint8_t rc = cast(8613, m); h.run(3500);
+            CHECK(rc == 0 && m->skinState == 2, "and skinned (cast %u, state %u)", rc, m->skinState);
+            // money alone is still body loot: Not looted, not Unskinnable
+            m->skinState = 0; m->lootCount = 0; m->lootMoney = 123; m->looted = false;
+            CHECK(cast(8613, m) == 112, "money left on the corpse: Not looted");
+            CHECK(w.takeLootMoney(*m, h.now) == 123 && m->skinState == 1, "the money taken, it becomes skinnable");
+            // every take revalidates reach
+            m->lootCount = 1; m->loot[0].item = 2934; m->loot[0].count = 1; m->loot[0].taken = false; m->loot[0].prop = 0;
+            m->lootMoney = 50; m->looted = false;
+            const float px = p->x; p->x = m->x + 20;
+            CHECK(!w.takeLoot(*m, 0, h.now) && w.takeLootMoney(*m, h.now) == 0 && !m->loot[0].taken && m->lootMoney == 50,
+                  "from 20 yd the loot window takes nothing");
+            p->x = px;
+            CHECK(w.takeLoot(*m, 0, h.now) && w.takeLootMoney(*m, h.now) == 50, "back in reach it takes again");
+        }
+        // herb / mine corpses gather through OPEN_LOCK; a tapped critter skins unlooted
+        uint32_t critterEntry = 0;
+        for (const auto& [entry, si] : data.skinning) {
+            if (!si.lootId || !data.skinLoot.count(si.lootId)) continue;
+            const CreatureTemplate* ct = data.creature(entry);
+            if (!critterEntry && ct && ct->creatureType == 8) critterEntry = entry;
+        }
+        CHECK(critterEntry != 0, "a skinnable critter (%u) in the pack", critterEntry);
+        // (the EK pack has no herb/mine-loot corpses: flag the test beast, as a Bog Lord / mine creature would be)
+        WorldData& md = const_cast<WorldData&>(data);
+        const uint32_t savedFlags = md.skinning[3466].typeFlags;
+        auto gather = [&](uint32_t entry, uint32_t spell, bool lootFirst, const char* what) {
+            Entity* e = entry ? w.summonCreature(entry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+            if (!e) { CHECK(false, "%s: summoned", what); return; }
+            e->level = 1; e->hp = e->maxHp = 1000; e->armor = 0;
+            w.applyDamage(*p, *e, 1000, 0, 1, h.now);
+            if (lootFirst) {
+                w.takeLootMoney(*e, h.now);
+                for (int i = 0; i < e->lootCount; ++i) w.takeLoot(*e, i, h.now);
+            }
+            const uint8_t rc = cast(spell, e); h.run(8000);
+            CHECK(rc == 0 && e->skinState == 2, "%s (cast %u, state %u)", what, rc, e->skinState);
+        };
+        md.skinning[3466].typeFlags = savedFlags | 0x100;
+        gather(3466, 2366, true, "Herb Gathering gathers an herb corpse");
+        md.skinning[3466].typeFlags = savedFlags | 0x200;
+        gather(3466, 2575, true, "Mining gathers a mine corpse");
+        md.skinning[3466].typeFlags = savedFlags;
+        gather(critterEntry, 8613, false, "a tapped critter skins unlooted");
+    }
+    return 0;
+}
+
+static int parityAuditTestsI2(const WorldData& data) {
+    std::string err;
+    {   // I2: item stats applied (Player::_ApplyItemMods: base vs total values, broken gear, weapon damage entries)
+        printf("\n== I2 item stats ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_i2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Itemised"; ci.race = 1; ci.cls = 1;   // warrior
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_i2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        CharacterProfile& pr = w.playerProfileMutable();
+        WorldData& md = const_cast<WorldData&>(data);
+        auto clearGear = [&](CharacterProfile& q) {
+            q.equipment.fill(0); q.durLost.fill(0); q.equipEnch.fill(ItemEnchants{}); q.heirloomEquipMask = 0;
+        };
+        clearGear(pr); w.recalcStats(*p);
+        uint32_t extraWeapon = 0, elemWeapon = 0, plainSword = 0, shield = 0, holyItem = 0, negFireItem = 0, staArmor = 0;
+        for (const ItemTemplate& t : data.items) {
+            const ItemStats* is = data.itemStat(t.entry);
+            if (!is) continue;
+            if (!extraWeapon && t.cls == 2 && is->dmgMax[1] > 0 && is->maxDurability) extraWeapon = t.entry;
+            if (!elemWeapon && t.cls == 2 && is->dmgType[0] && is->dmgMax[0] > 0) elemWeapon = t.entry;
+            if (!shield && t.inventoryType == 14 && is->block && is->maxDurability) shield = t.entry;
+            if (!holyItem && is->resist[0] > 0) holyItem = t.entry;
+            if (!negFireItem && is->resist[1] < 0) negFireItem = t.entry;
+            if (!staArmor && t.cls == 4 && t.armor && is->maxDurability)
+                for (int k = 0; k < 10; ++k) if (is->statType[k] == 7 && is->statValue[k] >= 5) staArmor = t.entry;
+            if (!plainSword && t.cls == 2 && t.subclass == 7 && t.inventoryType == 13 && is->maxDurability) {
+                bool sta = false;
+                for (int k = 0; k < 10; ++k) sta = sta || (is->statType[k] == 7 && is->statValue[k]);
+                if (!sta) plainSword = t.entry;
+            }
+        }
+        CHECK(extraWeapon && elemWeapon && plainSword && shield && holyItem && negFireItem && staArmor,
+              "secondary-damage (%u), elemental (%u), sword (%u), shield (%u), holy (%u), negative-fire (%u) items and stamina armor (%u)",
+              extraWeapon, elemWeapon, plainSword, shield, holyItem, negFireItem, staArmor);
+        if (extraWeapon) {
+            const ItemStats* is = data.itemStat(extraWeapon);
+            pr.equipment[15] = extraWeapon; w.recalcStats(*p);
+            UnitSpellState& st = w.spellState(*p);
+            CHECK(st.extraDmgMax[0][0] == is->dmgMax[1] && st.extraDmgSchool[0][0] == is->dmgType[1],
+                  "the weapon's secondary damage entry is registered (%.0f-%.0f school %u)", st.extraDmgMin[0][0], st.extraDmgMax[0][0], st.extraDmgSchool[0][0]);
+            pr.durLost[15] = (uint16_t)w.maxDurability(extraWeapon); w.recalcStats(*p);
+            CHECK(st.extraDmgMax[0][0] == 0 && st.weaponSchool[0] == 0, "broken, its secondary damage and school are gone");
+            clearGear(pr);
+        }
+        if (elemWeapon) {
+            const ItemStats* is = data.itemStat(elemWeapon);
+            pr.equipment[15] = elemWeapon; w.recalcStats(*p);
+            CHECK(w.spellState(*p).weaponSchool[0] == is->dmgType[0],
+                  "an elemental weapon's primary school is kept (school %u, resisted not armor-reduced)", is->dmgType[0]);
+            clearGear(pr);
+        }
+        if (holyItem && negFireItem) {
+            pr.equipment[4] = holyItem; w.recalcStats(*p);
+            CHECK(w.spellState(*p).resist[1] == 0, "+holy resistance gear is inert (holy %d)", w.spellState(*p).resist[1]);
+            clearGear(pr); pr.equipment[4] = negFireItem; w.recalcStats(*p);
+            CHECK(w.spellState(*p).resist[2] == 0, "net-negative fire resistance clamps at 0 (fire %d)", w.spellState(*p).resist[2]);
+            clearGear(pr); w.recalcStats(*p);
+        }
+        if (plainSword) {   // enchant stamina is a TOTAL value: base-percent auras do not scale it, total-percent do
+            EnchantDef def; def.type[0] = 5; def.amount[0] = 10; def.spell[0] = 7;   // +10 Stamina
+            md.enchants[999001] = def;
+            pr.equipment[15] = plainSword;
+            auto staWith = [&](bool ench) {
+                pr.equipEnch[15].perm = ench ? 999001 : 0;
+                w.recalcStats(*p);
+                return w.spellState(*p).stat[2];
+            };
+            CHECK(staWith(true) - staWith(false) == 10, "a +10 stamina enchant gives 10");
+            UnitSpellState& st = w.spellState(*p);
+            EAura a; a.spell = 999002; a.caster = p->guid; a.effMask = 1; a.type[0] = 80; a.amount[0] = 10; a.misc[0] = 2;
+            st.auras[st.auraCount++] = a;   // MOD_PERCENT_STAT +10 % stamina (base percent)
+            CHECK(staWith(true) - staWith(false) == 10, "under +10 %% base stamina the enchant still gives 10, not 11");
+            st.auras[st.auraCount - 1].type[0] = 137;   // MOD_TOTAL_STAT_PERCENTAGE
+            CHECK(staWith(true) - staWith(false) == 11, "under +10 %% total stamina it gives 11");
+            --st.auraCount;
+            md.enchants.erase(999001);
+            clearGear(pr); w.recalcStats(*p);
+        }
+        if (shield) {   // block value: the shield, aura 158 flat, and nothing from a broken shield
+            const ItemStats* is = data.itemStat(shield);
+            w.learnSpell(107, false);   // Block
+            pr.equipment[16] = shield; w.recalcStats(*p);
+            const uint32_t whole = w.blockValueOf(*p);
+            UnitSpellState& st = w.spellState(*p);
+            EAura a; a.spell = 999003; a.caster = p->guid; a.effMask = 1; a.type[0] = 158; a.amount[0] = 20;
+            st.auras[st.auraCount++] = a;   // MOD_SHIELD_BLOCKVALUE +20
+            CHECK(w.blockValueOf(*p) == whole + 20, "aura 158 adds its flat block value (%u -> %u)", whole, w.blockValueOf(*p));
+            pr.durLost[16] = (uint16_t)w.maxDurability(shield); w.recalcStats(*p);
+            CHECK(w.blockValueOf(*p) + is->block == whole + 20 && st.block == 0,
+                  "a broken shield gives no block value or block chance, the aura stays (%u)", w.blockValueOf(*p));
+            --st.auraCount;
+            clearGear(pr); w.recalcStats(*p);
+        }
+        if (staArmor && plainSword) {   // a companion: broken gear gives nothing, +defense / +weapon-skill gear counts
+            Entity* bot = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);
+            CHECK(bot != nullptr, "a companion stand-in");
+            if (bot) {
+                bot->bot = true; bot->botIndex = 0; bot->profileIndex = 1; bot->playerLike = true; bot->level = 10;
+                CharacterProfile& bp = w.botProfile(0);
+                bp.used = true; bp.race = 1; bp.cls = 1; bp.level = 10; bp.skinLook[0] = 1;
+                clearGear(bp);
+                bp.equipment[4] = staArmor; bp.equipment[15] = plainSword;
+                w.recalcStats(*bot);
+                UnitSpellState& bst = w.spellState(*bot);
+                const int32_t staWhole = bst.stat[2], armorWhole = bst.resist[0];
+                bp.durLost[4] = (uint16_t)w.maxDurability(staArmor); w.recalcStats(*bot);
+                CHECK(bst.stat[2] < staWhole && bst.resist[0] < armorWhole,
+                      "a companion's broken armor gives no stamina or armor (%d/%d -> %d/%d)", staWhole, armorWhole, bst.stat[2], bst.resist[0]);
+                EAura a; a.spell = 999004; a.caster = bot->guid; a.effMask = 3;
+                a.type[0] = 30; a.amount[0] = 7; a.misc[0] = 95;    // +7 Defense
+                a.type[1] = 30; a.amount[1] = 5; a.misc[1] = 43;    // +5 Swords
+                bst.auras[bst.auraCount++] = a;
+                CHECK(w.defenseSkillOf(*bot) == 57 && w.weaponSkillOf(*bot) == 55,
+                      "a companion's +defense and +sword gear counts (defense %u, swords %u)", w.defenseSkillOf(*bot), w.weaponSkillOf(*bot));
+                --bst.auraCount;
+                bot->x = p->x + 100; bot->victim = bot->target = 0; bot->threatCount = 0;
+            }
+        }
+    }
+    return 0;
+}
+
+static int parityAuditTestsI4(const WorldData& data) {
+    std::string err;
+    {   // I4: random properties (Item::GenerateItemRandomPropertyId, GetItemEnchantMod)
+        printf("\n== I4 random properties ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_i4.w3d");
+        AUDIT_HARNESS(h);   // (the party too: generated companion gear is checked below)
+        CharCreateInfo ci; ci.name = "Suffix"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_i4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        WorldData& md = const_cast<WorldData&>(data);
+        // the weighted roll, and invalid chance rows (LoadItemEnchantments skips chance <= 1e-6 or > 100)
+        const auto savedProp = md.itemRandomProp.find(25);
+        const bool hadProp = savedProp != md.itemRandomProp.end();
+        const uint32_t savedPropVal = hadProp ? savedProp->second : 0;
+        md.itemRandomProp[25] = 999010;
+        md.randProps[999011] = {0, 0, 0}; md.randProps[999012] = {0, 0, 0};
+        md.randTemplate[999010] = {{999011, 1.0f}, {999012, 3.0f}};
+        Rng rng; rng.seed(12345);
+        int first = 0;
+        for (int i = 0; i < 4000; ++i) first += data.rollRandomProperty(25, rng) == 999011;
+        CHECK(first > 800 && first < 1200, "chances 1 and 3 roll about 25/75 (%d of 4000 for the first)", first);
+        md.randTemplate[999010] = {{999011, 0.0f}, {999012, 101.0f}};
+        int any = 0;
+        for (int i = 0; i < 100; ++i) any += data.rollRandomProperty(25, rng) != 0;
+        CHECK(!any, "an all-invalid template gives no property, not its first row");
+        // loot keeps the property rolled at generation, for the player and for a companion claim
+        md.randTemplate[999010] = {{999011, 100.0f}};
+        if (Entity* m = w.summonCreature(3466, p->x + 3, p->y, p->z, 0, 600000, h.now)) {
+            m->level = 1; m->hp = m->maxHp = 1000; m->armor = 0;
+            w.applyDamage(*p, *m, 1000, 0, 1, h.now);
+            m->lootCount = 2; m->lootMoney = 0; m->looted = false;
+            for (int i = 0; i < 2; ++i) {
+                m->loot[(size_t)i].item = 25; m->loot[(size_t)i].count = 1;
+                m->loot[(size_t)i].taken = false; m->loot[(size_t)i].prop = 999011;
+            }
+            CHECK(w.takeLoot(*m, 0, h.now), "the loot slot is taken");
+            bool inBag = false;
+            const CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) inBag = inBag || (pr.bag[i].entry == 25 && pr.bag[i].ench.prop == 999011);
+            BagItem claimed;
+            CHECK(inBag && w.claimLoot(*m, 1, claimed) && claimed.ench.prop == 999011,
+                  "the bag item and the companion claim carry the loot's rolled property");
+        }
+        if (hadProp) md.itemRandomProp[25] = savedPropVal; else md.itemRandomProp.erase(25);
+        md.randTemplate.erase(999010); md.randProps.erase(999011); md.randProps.erase(999012);
+        // generated auction stock rolls properties, deterministically (the host pack carries no
+        // ItemRandomProperties definitions - safelocs "R" lines - so supply empty ones for these templates)
+        std::vector<uint32_t> suppliedProps;
+        for (const auto& l : ahGenerateStock(data, 12345)) {
+            auto ip = data.itemRandomProp.find(l.item);
+            if (ip == data.itemRandomProp.end()) continue;
+            auto tpl = data.randTemplate.find(ip->second);
+            if (tpl == data.randTemplate.end()) continue;
+            for (const auto& re : tpl->second)
+                if (!md.randProps.count(re.prop)) { md.randProps[re.prop] = {0, 0, 0}; suppliedProps.push_back(re.prop); }
+        }
+        const auto stockA = ahGenerateStock(data, 12345), stockB = ahGenerateStock(data, 12345);
+        bool same = stockA.size() == stockB.size();
+        int eligible = 0, rolled = 0;
+        for (size_t i = 0; i < stockA.size() && i < stockB.size(); ++i) {
+            same = same && stockA[i].item == stockB[i].item && stockA[i].count == stockB[i].count &&
+                   stockA[i].buyout == stockB[i].buyout && stockA[i].prop == stockB[i].prop;
+            if (data.itemRandomProp.count(stockA[i].item)) { ++eligible; rolled += stockA[i].prop != 0 && data.randProps.count(stockA[i].prop); }
+        }
+        CHECK(same && eligible > 0 && rolled == eligible,
+              "generated listings roll their property and rebuild identically (%d of %d eligible)", rolled, eligible);
+        for (uint32_t id : suppliedProps) md.randProps.erase(id);
+        // an auction keeps perm + property through a win, an expiry, and the save (version 38)
+        {
+            auto sBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& s = *sBox;   // (heap: a save is ~0.4 MB, three on the stack overflowed it)
+            s.rosterCount = 1; s.active = 0; s.roster[0].used = true; s.player = s.roster[0];
+            OfflineSaveData::Auction a;
+            a.id = s.nextAuctionId++; a.house = 1; a.item = 25; a.count = 1;
+            a.startBid = a.bid = 100; a.deposit = 10; a.owner = 1; a.bidder = 1; a.leftMs = 3600000;
+            a.ench.perm = 123; a.ench.prop = 999011;
+            s.auctions.push_back(a);
+            const std::string path = "/tmp/w3d_offline_spells/audit_i4_ah.w3d";
+            removeSave(path.c_str());
+            auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox; std::string serr;
+            const bool ok = saveOffline(path.c_str(), s, serr) && loadOffline(path.c_str(), back, serr);
+            removeSave(path.c_str());
+            CHECK(ok && back.auctions.size() == 1 && back.auctions[0].ench.perm == 123 && back.auctions[0].ench.prop == 999011,
+                  "a listed item's enchant and property survive the save (%s)", serr.c_str());
+            AhMarket market;
+            market.finish(s, a);
+            bool won = false;
+            for (const auto& l : s.rosterMail[0]) won = won || (l.item == 25 && l.itemEnch.perm == 123 && l.itemEnch.prop == 999011);
+            CHECK(won, "the won item is mailed with its enchant and property");
+            auto s2Box = std::make_unique<OfflineSaveData>(); OfflineSaveData& s2 = *s2Box; s2.rosterCount = 1; s2.active = 0; s2.roster[0].used = true;
+            a.bidder = 0; a.bid = 0; a.leftMs = 1000;
+            s2.auctions.push_back(a);
+            market.tick(&data, s2, 2000, false, 7200000);
+            bool expired = false;
+            for (const auto& l : s2.rosterMail[0]) expired = expired || (l.item == 25 && l.itemEnch.perm == 123 && l.itemEnch.prop == 999011);
+            CHECK(expired && s2.auctions.empty(), "an expired auction mails the item back with its suffix");
+        }
+        // generated companion gear rolls its property
+        {
+            CharacterProfile& bp = w.botProfile(0);
+            bp.level = 60; bp.cls = 1;
+            auto regen = [&] {
+                bp.equipment.fill(0); bp.durLost.fill(0); bp.equipEnch.fill(ItemEnchants{});
+                bp.equipInit = false; bp.heirloomEquipMask = 0; bp.recruitEquipMask = 0;
+                w.companionGenerateStart(0);
+            };
+            regen();
+            // (its picks are fixed-stat pieces here; give every pick a 100 % property template and regenerate)
+            std::vector<std::pair<uint32_t, uint32_t>> savedTpl;   // entry -> its old template (0: none)
+            md.randTemplate[999020] = {{999021, 100.0f}};
+            md.randProps[999021] = {0, 0, 0};
+            for (int slot = 0; slot < 19; ++slot) {
+                const uint32_t entry = bp.equipment[(size_t)slot];
+                if (!entry) continue;
+                savedTpl.push_back({entry, data.itemRandomProp.count(entry) ? data.itemRandomProp.at(entry) : 0});
+                md.itemRandomProp[entry] = 999020;
+            }
+            regen();
+            int elig = 0, withProp = 0;
+            for (int slot = 0; slot < 19; ++slot) {
+                const uint32_t entry = bp.equipment[(size_t)slot];
+                if (entry && data.itemRandomProp.count(entry)) {
+                    ++elig;
+                    withProp += bp.equipEnch[(size_t)slot].prop != 0 && data.randProps.count(bp.equipEnch[(size_t)slot].prop);
+                }
+            }
+            CHECK(elig > 0 && withProp == elig, "generated companion gear rolls its property (%d of %d eligible)", withProp, elig);
+            for (const auto& [entry, oldTpl] : savedTpl) { if (oldTpl) md.itemRandomProp[entry] = oldTpl; else md.itemRandomProp.erase(entry); }
+            md.randTemplate.erase(999020); md.randProps.erase(999021);
+        }
+    }
+
+    return 0;
+}
+
+static int parityAuditTestsN8(const WorldData& data) {
+    std::string err;
     {   // N8: EventAI range events add bounding radii (IsInRange), kill events fire for companions,
         // owner target types consult the summoner
         printf("\n== N8 EventAI ==\n");

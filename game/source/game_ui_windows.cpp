@@ -157,7 +157,7 @@ void GameUi::drawLoot(w3n::GameSession& g, const Input& in) {
         if (y + h > kTabY - 30) break;
         list_.rect(10, y, kTouchW - 20, h, i % 2 ? kRowAlt : kRow);
         iconBox(12, y + 1, 21, itemIcon(g, s.itemId), g.itemName(s.itemId), qualityColor(info ? info->quality : 1));
-        std::string nm = g.itemName(s.itemId) + (s.count > 1 ? " x" + std::to_string(s.count) : std::string());
+        std::string nm = g.itemNameProp(s.itemId, s.randomProp) + (s.count > 1 ? " x" + std::to_string(s.count) : std::string());   // I4: suffix in the window
         const int textW = nBetter ? kTouchW - 110 : kTouchW - 60;
         list_.textFit(38, y + 4, nm, textW, qualityColor(info ? info->quality : 1), true, Font::Normal);
         Button& b = region(10, y, nBetter ? kTouchW - 100 : kTouchW - 20, h, Act::LootItem, (int)i);
@@ -186,7 +186,7 @@ void GameUi::drawLootPicker(w3n::GameSession& g) {
     const w3n::ItemInfo* info = g.itemInfo(s.itemId);
     list_.text(10, kTop + 8, tr("GIVE AND EQUIP", "ОТДАТЬ И НАДЕТЬ"), kGold, true, Font::Small);
     btn(kTouchW - 30, kTop + 5, 24, 14, "X", Act::LootPickClose, 0, Style::Normal, Font::Small);
-    list_.textFit(10, kTop + 22, g.itemName(s.itemId), kTouchW - 20, qualityColor(info ? info->quality : 1), true, Font::Normal);
+    list_.textFit(10, kTop + 22, g.itemNameProp(s.itemId, s.randomProp), kTouchW - 20, qualityColor(info ? info->quality : 1), true, Font::Normal);
     int y = kTop + 42;
     if (info) for (const w3n::CompanionGearView& v : g.companionGearCache) {
         if (v.status || gearcalc::suitable(*info, v.cls, v.level)) continue;

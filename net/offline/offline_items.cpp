@@ -40,6 +40,7 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
     for (int slot = 0; slot < 19; ++slot) {
         const uint32_t entry = pr.equipment[(size_t)slot];
         if (!entry || (slot >= 15 && slot <= 17 && slot != hand)) continue;   // (the other hand's weapon and the ranged weapon have their own swings)
+        if (slotBrokenFor(pr, slot)) continue;   // parity audit I2: a broken item procs nothing (GetWeaponForAttack non-broken)
         const ItemStats* is = data_->itemStat(entry);
         if (!is) continue;
         const ItemExtra* x = data_->itemExtraOf(entry);
@@ -59,10 +60,14 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
     }
     // the main hand's enchantments of the "combat spell" kind (Crusader, poisons, Fiery Weapon ...)
     if (!mh || hand == 17) return;   // (no enchant on a bow)
+    if (slotBrokenFor(pr, hand)) return;   // I2: nor its enchants
     CharacterProfile& mpr = const_cast<CharacterProfile&>(pr);
     ItemEnchants& en = mpr.equipEnch[(size_t)hand];
-    for (int slot = 0; slot < 2; ++slot) {
-        const uint32_t id = slot == 0 ? en.perm : en.temp;
+    // I2: every enchantment slot can carry a combat spell, the random property's included (CastItemCombatSpell
+    // loops all slots); only the temporary one spends charges
+    const std::array<uint32_t, 5> enchIds = data_->itemEnchantIds(en);
+    for (int slot = 0; slot < 5; ++slot) {
+        const uint32_t id = enchIds[(size_t)slot];
         const EnchantDef* d = id ? data_->enchant(id) : nullptr;
         if (!d) continue;
         for (int k = 0; k < 3; ++k) {
@@ -80,7 +85,7 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
             ++procDepth_;
             castSpell(a, d->spell[k], victim.guid, nullptr, nowMs, true, mh->entry);
             --procDepth_;
-            if (slot == 1 && en.charges) {   // a poison's charges
+            if (slot == 1 && en.charges) {   // a poison's charges (the temporary slot)
                 if (--en.charges == 0) {
                     en.temp = 0; en.tempMs = 0;
                     if (a.self) emit(SimEvent::Message, a.guid, 0, 115, 0, 0, 0xEA);
@@ -152,6 +157,7 @@ void World::fillLoot(Entity& holder, const std::vector<LootItem>& items) {
         s.item = items[k].item;
         s.count = (uint16_t)rng_.range(items[k].minCount, std::max(items[k].minCount, items[k].maxCount));
         s.taken = false;
+        s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
     }
 }
 

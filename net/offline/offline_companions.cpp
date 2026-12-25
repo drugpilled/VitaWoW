@@ -428,9 +428,10 @@ void World::companionGenerateStart(int slot) {
         if (!best[(size_t)s] || p.equipment[(size_t)s]) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
         p.durLost[(size_t)s] = 0;
+        p.equipEnch[(size_t)s].prop = data_->rollRandomProperty(best[(size_t)s], rng_);   // parity audit I4: generated greens roll their property
         (casual ? p.heirloomEquipMask : p.recruitEquipMask) |= 1u << s;
     }
-    if (!p.equipment[3] && data_->item(38)) p.equipment[3] = 38;   // a shirt
+    if (!p.equipment[3] && data_->item(38)) { p.equipment[3] = 38; p.equipEnch[3].prop = data_->rollRandomProperty(38, rng_); }   // a shirt
     companionGearDirty[(size_t)slot] = true;
 }
 
@@ -446,6 +447,7 @@ void World::companionRescaleHeirlooms(int slot) {
         p.equipment[(size_t)s] = best[(size_t)s];
         p.durLost[(size_t)s] = 0;
         p.equipEnch[(size_t)s] = ItemEnchants();
+        p.equipEnch[(size_t)s].prop = data_->rollRandomProperty(best[(size_t)s], rng_);   // I4: a changed heirloom re-rolls
     }
     companionGearDirty[(size_t)slot] = true;
 }
@@ -460,6 +462,7 @@ void World::companionAutoGear(int slot, bool) {
     for (int s = 0; s < 19; ++s) {
         if (((p.equipmentLockMask | companionTempLocks[(size_t)slot]) & (1u << s)) || p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s))) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
+        p.equipEnch[(size_t)s].prop = data_->rollRandomProperty(best[(size_t)s], rng_);   // I4
     }
     companionGearDirty[(size_t)slot] = true;
 }

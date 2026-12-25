@@ -224,12 +224,18 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
 }
 
 void World::failQuest(uint32_t id) {
-    for (QuestLogEntry& e : questLog_)
-        if (e.id == id && !e.failed) {
-            e.failed = true;
-            e.complete = false;
-            emit(SimEvent::QuestComplete, player_ ? player_->guid : 0, 0, id, 2);   // value 2: failed (SMSG_QUESTUPDATE_FAILED)
-        }
+    for (int i = 0; i < (int)questLog_.size(); ++i) {
+        QuestLogEntry& e = questLog_[(size_t)i];
+        if (e.id != id || e.failed) continue;
+        emit(SimEvent::QuestComplete, player_ ? player_->guid : 0, 0, id, 2);   // value 2: failed (SMSG_QUESTUPDATE_FAILED)
+        // parity audit Q4: FailQuest removes a repeatable (non-timed) quest from the log entirely,
+        // with abandon cleanup, instead of leaving a failed entry to abandon by hand
+        const QuestDef* q = data_ ? data_->quest(id) : nullptr;
+        if (q && (q->flags & kQuestRepeatable)) { abandonQuest(i); return; }
+        e.failed = true;
+        e.complete = false;
+        return;
+    }
 }
 
 bool World::questFailed(uint32_t id) const {

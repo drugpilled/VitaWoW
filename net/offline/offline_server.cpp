@@ -2597,7 +2597,7 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const uint8_t before = world_.playerProfile().bagCount;
             const uint32_t id = slot < world_.questLog().size() ? world_.questLog()[slot].id : 0;
             if (world_.abandonQuest(slot)) {
-                if (world_.playerProfile().bagCount != before) resendBag(before);
+                resendBag(std::max(before, world_.playerProfile().bagCount));   // parity audit Q4: a partial-stack cleanup changes no count
                 sendQuestLog();
                 saveSoon_ = true;
                 if (trace) trace("quest abandoned: " + std::to_string(id));
@@ -2618,7 +2618,9 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
         const ItemStats* is = idx < pr.bagCount ? data_->itemStat(pr.bag[(size_t)idx].entry) : nullptr;
         if (!q || !is || is->startQuest != id) return;
         if (op == CMSG_QUESTGIVER_QUERY_QUEST) {
-            if (!world_.questInLog(id) && !world_.questDone(id)) sendQuestDetails(npc, *q);
+            // parity audit Q4: a repeatable item-started quest can be read and re-taken after a turn-in
+            if ((!world_.questInLog(id) || world_.questFailed(id)) &&
+                (!world_.questDone(id) || (q->flags & kQuestRepeatable))) sendQuestDetails(npc, *q);
             return;
         }
         uint8_t why = 0;

@@ -40,7 +40,9 @@ World::QuestBlock World::questBlock(const QuestDef& q) const {
     // full log still shows ! and lists the quest), and level is checked last so the grey-! mark (CanSeeStartQuest)
     // only appears when every other gate passes.
     if (!player_) return QuestPrev;
-    if (questInLog(q.id)) return QuestInLog;
+    // parity audit Q4: a failed quest is re-offered by its giver (SatisfyQuestStatus allows FAILED);
+    // re-accepting resets it in its existing slot, so it is not "in log" for availability
+    if (questInLog(q.id) && !questFailed(q.id)) return QuestInLog;
     if (questDone(q.id) && !(q.flags & kQuestRepeatable)) return QuestDone;
     if (!questEventOpen(q.id)) return QuestRaceClass;   // WoWVita: a holiday's quest (game_event_quest) while it does not run
     const CharacterProfile& p = profiles_[0];
@@ -121,8 +123,9 @@ std::vector<uint32_t> World::questsEndedBy(uint32_t entry, bool innkeeper) const
     std::vector<uint32_t> out;
     if (!data_) return out;
     for (const QuestLogEntry& e : questLog_)
-        if (const QuestDef* q = data_->quest(e.id))
-            if (endedBy(*q, entry, innkeeper)) out.push_back(q->id);
+        if (!e.failed)   // parity audit Q4: a failed quest is offered again, not listed as an ender too
+            if (const QuestDef* q = data_->quest(e.id))
+                if (endedBy(*q, entry, innkeeper)) out.push_back(q->id);
     return out;
 }
 
@@ -131,8 +134,9 @@ uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     if (entry == 620) return 0;   // the chicken: a quest giver only after the /chicken emote (npc_chicken_cluck)
     uint32_t best = 0;   // parity audit Q1: the marks rank by value, 7 > 5 > 4 > 3 > 2 > 1
     for (const QuestLogEntry& e : questLog_)
-        if (const QuestDef* q = data_->quest(e.id))
-            if (endedBy(*q, entry, innkeeper)) best = std::max(best, e.complete ? 7u : 3u);
+        if (!e.failed)
+            if (const QuestDef* q = data_->quest(e.id))
+                if (endedBy(*q, entry, innkeeper)) best = std::max(best, e.complete ? 7u : 3u);
     auto consider = [&](const QuestDef& q) {
         if (givenBy(q, entry, innkeeper)) best = std::max(best, questDialogMark(q));
     };
@@ -150,9 +154,10 @@ uint32_t World::questMarkForObject(uint32_t goEntry) const {
     if (!data_ || !player_) return 0;
     uint32_t best = 0;
     for (const QuestLogEntry& e : questLog_)
-        if (const QuestDef* q = data_->quest(e.id))
-            if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end())
-                best = std::max(best, e.complete ? 7u : 3u);
+        if (!e.failed)
+            if (const QuestDef* q = data_->quest(e.id))
+                if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end())
+                    best = std::max(best, e.complete ? 7u : 3u);
     if (auto it = data_->questsByGoGiver.find(goEntry); it != data_->questsByGoGiver.end())
         for (uint32_t id : it->second)
             if (const QuestDef* q = data_->quest(id)) best = std::max(best, questDialogMark(*q));
@@ -338,19 +343,33 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     const QuestDef* q = data_ ? data_->quest(id) : nullptr;
     if (!q || !player_) { if (reason) *reason = 2; return false; }
     const QuestBlock b = force ? QuestOk : questBlock(*q);
-    if (force)
+    int failedSlot = -1;   // parity audit Q4: re-taking a failed quest resets it in its existing slot
+    for (int i = 0; i < (int)questLog_.size(); ++i)
+        if (questLog_[(size_t)i].id == id && questLog_[(size_t)i].failed) failedSlot = i;
+    if (force && failedSlot < 0)
         for (const QuestLogEntry& le : questLog_) if (le.id == id) { if (reason) *reason = 13; return false; }
     if (b == QuestInLog) { if (reason) *reason = 13; return false; }
     // parity audit Q1: vMaNGOS sends INVALIDREASON_DONT_HAVE_REQ (0) for level/class/skill/rep/prev and
     // the race text (6) only for race; the log-full refusal is CanAddQuest's, at accept time only
     if (b == QuestRace) { if (reason) *reason = 6; return false; }
     if (b != QuestOk) { if (reason) *reason = 0; return false; }
-    if (!force && questLog_.size() >= kQuestLogMax) { if (reason) *reason = 255; return false; }
-    if (q->srcItem && freeBagSlots() == 0 && !countPlayerItem(q->srcItem)) { if (reason) *reason = 4; return false; }
-    QuestLogEntry e;
-    e.id = id;
-    questLog_.push_back(e);
-    if (q->srcItem) addItemToPlayer(q->srcItem, q->srcCount ? q->srcCount : 1, nowMs);
+    if (!force && failedSlot < 0 && questLog_.size() >= kQuestLogMax) { if (reason) *reason = 255; return false; }
+    // parity audit Q4: GiveQuestSourceItemIfNeed tops up only the missing source items, counting the
+    // bank and what is worn; already stocked needs no bag space (banking the src item and re-accepting
+    // used to duplicate it)
+    const uint32_t srcNeed = q->srcItem ? (q->srcCount ? q->srcCount : 1) : 0;
+    const uint32_t srcHeld = q->srcItem ? countPlayerItem(q->srcItem, true) + (countQuestItem(q->srcItem) - countPlayerItem(q->srcItem)) : 0;
+    if (srcNeed > srcHeld && roomFor(q->srcItem) < srcNeed - srcHeld) { if (reason) *reason = 4; return false; }
+    if (failedSlot >= 0) questLog_[(size_t)failedSlot] = QuestLogEntry{id};
+    else { QuestLogEntry e; e.id = id; questLog_.push_back(e); }
+    // parity audit Q4: AddQuest destroys the quest-starting item unless it is also a required or
+    // source item (abandon hands it back); a dead "This Item Begins a Quest" item no longer lingers
+    if (data_) if (auto it = data_->questStartItem.find(id); it != data_->questStartItem.end() && it->second != q->srcItem) {
+        bool required = false;
+        for (int k = 0; k < 4; ++k) required = required || q->reqItem[(size_t)k] == it->second;
+        if (!required) removeItemsEverywhere(it->second, 1);
+    }
+    if (srcNeed > srcHeld) addItemToPlayer(q->srcItem, (uint16_t)(srcNeed - srcHeld), nowMs);
     emit(SimEvent::QuestProgress, player_->guid, 0, id, 0, 0, 0xFF);   // flags 0xFF: accepted (the log changed)
     refreshQuestItems();   // items it wants may be in the bags already; a delivery/talk-to quest completes
                            // through canCompleteQuest there (parity audit Q2: the old force-set overrode
@@ -360,9 +379,34 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
 
 bool World::abandonQuest(int slot) {
     if (slot < 0 || slot >= (int)questLog_.size()) return false;
-    const QuestDef* q = data_ ? data_->quest(questLog_[(size_t)slot].id) : nullptr;
-    if (q && q->srcItem) removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
+    const uint32_t id = questLog_[(size_t)slot].id;
+    const QuestDef* q = data_ ? data_->quest(id) : nullptr;
     questLog_.erase(questLog_.begin() + slot);
+    if (q) {
+        // parity audit Q4: RemoveQuestAtSlot destroys every copy (bags, bank, equipped) of a required
+        // item bonded to the quest (BIND_QUEST_ITEM 4/5); abandon/re-accept no longer instantly
+        // re-completes from kept quest items. Non-bonded requirements (cloth, ore) are kept.
+        for (int k = 0; k < 4; ++k) {
+            const uint32_t item = q->reqItem[(size_t)k];
+            const ItemStats* is = item && data_ ? data_->itemStat(item) : nullptr;
+            if (is && (is->bonding == 4 || is->bonding == 5)) removeItemsEverywhere(item, 0xFFFFFFFFu);
+        }
+        const uint32_t startItem = data_ ? (data_->questStartItem.count(id) ? data_->questStartItem.at(id) : 0) : 0;
+        // TakeOrReplaceQuestStartItems: the source items go only when the full count is held (bank and
+        // worn included); the quest-starting item itself stays, or is handed back if accept consumed it
+        if (q->srcItem && q->srcItem != startItem) {
+            const uint32_t need = q->srcCount ? q->srcCount : 1;
+            const uint32_t held = countPlayerItem(q->srcItem, true) + (countQuestItem(q->srcItem) - countPlayerItem(q->srcItem));
+            if (held >= need) removeItemsEverywhere(q->srcItem, need);
+        }
+        if (startItem && startItem != q->srcItem) {
+            bool required = false;
+            for (int k = 0; k < 4; ++k) required = required || q->reqItem[(size_t)k] == startItem;
+            const uint32_t held = countPlayerItem(startItem, true) + (countQuestItem(startItem) - countPlayerItem(startItem));
+            if (!required && !held) addItemToPlayer(startItem, 1, 0);
+        }
+    }
+    refreshQuestItems();   // another quest may want an item this abandon destroyed
     return true;
 }
 
@@ -412,6 +456,7 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
     for (size_t i = 0; i < questLog_.size(); ++i)
         if (questLog_[i].id == id) at = i;
     if (at == questLog_.size()) return 2;
+    if (questDone(id) && !(q->flags & kQuestRepeatable)) return 2;   // parity audit Q4: CanRewardQuest, no double reward
     refreshQuestItems();
     if (!questLog_[at].complete) return 20;
     if (q->money < 0 && player_->money < (uint32_t)(-q->money)) return 22;
@@ -453,8 +498,8 @@ int World::turnInQuest(uint32_t id, uint32_t choice, uint32_t nowMs, uint32_t* x
                 recomputeGear();
             }
         }
-    if (q->srcItem && countPlayerItem(q->srcItem))
-        removePlayerItems(q->srcItem, std::min<uint32_t>(countPlayerItem(q->srcItem), q->srcCount ? q->srcCount : 1));
+    if (q->srcItem)   // parity audit Q4: banked/worn copies escape no longer (vMaNGOS leaves a non-required
+        removeItemsEverywhere(q->srcItem, q->srcCount ? q->srcCount : 1);   // src item; VitaWoW cleaning it is kept, consistently)
     questRefreshSuppress_ = false;
     questLog_.erase(questLog_.begin() + (long)at);
     if (!questDone(id)) questsDone_.insert(std::upper_bound(questsDone_.begin(), questsDone_.end(), id), id);

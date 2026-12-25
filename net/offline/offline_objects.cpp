@@ -369,8 +369,9 @@ std::vector<uint32_t> World::questsEndedByObject(uint32_t goEntry) const {
     std::vector<uint32_t> out;
     if (!data_) return out;
     for (const QuestLogEntry& e : questLog_)
-        if (const QuestDef* q = data_->quest(e.id))
-            if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end()) out.push_back(q->id);
+        if (!e.failed)   // parity audit Q4: offered again instead
+            if (const QuestDef* q = data_->quest(e.id))
+                if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end()) out.push_back(q->id);
     return out;
 }
 

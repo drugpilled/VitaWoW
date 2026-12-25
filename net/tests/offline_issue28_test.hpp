@@ -17,7 +17,9 @@ static int issue28Tests(const WorldData& data) {
         p->level = 60; w.recalcStats(*p);
         Entity* mate = nullptr;
         for (int i = 0; i < kMaxParty && !mate; ++i) if (Entity* b = w.bot(i); b && b->alive()) mate = b;
-        if (mate) { mate->x = p->x + 2; mate->y = p->y; mate->z = p->z; mate->moving = false; }
+        // Same level as the paladin: a much lower-level member now receives the aura rank that
+        // fits their level (SelectAuraRankForLevel, remainders 12), not the caster's exact rank.
+        if (mate) { mate->level = 60; w.recalcStats(*mate); mate->x = p->x + 2; mate->y = p->y; mate->z = p->z; mate->moving = false; }
         const uint32_t devotion = 10293, retribution = 10301, concentration = 19746, devotionLow = 465;
         CHECK(data.spellInfo(devotion) && data.spellInfo(retribution) && data.spellInfo(concentration), "the aura spells are in the pack");
         if (data.spellInfo(devotion) && data.spellInfo(retribution) && data.spellInfo(concentration)) {

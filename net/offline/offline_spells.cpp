@@ -2279,10 +2279,14 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
         if (k == first) emit(SimEvent::Damage, caster.guid, t->guid, s.id, 0, (uint8_t)s.school, 0x10);
         return;
     }
-    if (caster.self && !t->self && data_) {
+    // remainders 12 (Q2): Spell::DoAllEffectOnTarget credits the caster's owner player (a pet's
+    // cast counts for its owner) and, through the group, a companion's cast too - not only the
+    // player's own casts. A pet target is excluded upstream; autorepeat/next-melee spells have
+    // no quest objectives and questSpellCast's hook lookup already filters them out.
+    if (!t->self && t->petKind != 1 && data_) {
         int first = 0;
         while (first < 2 && !s.effect[first]) ++first;
-        if (k == first && !data_->questHooks.empty()) questSpellCast(s.id, *t);
+        if (k == first && !data_->questHooks.empty()) questSpellCast(caster, s.id, *t);
     }
     UnitSpellState& st = spellState(caster);
     const uint8_t school = (uint8_t)std::min<uint32_t>(s.school, 6);

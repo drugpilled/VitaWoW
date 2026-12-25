@@ -2347,7 +2347,7 @@ public:
     void questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs);    // quest_end_scripts
     void failQuest(uint32_t id);
     bool questFailed(uint32_t id) const;
-    void questSpellCast(uint32_t spell, const Entity& target);
+    void questSpellCast(const Entity& caster, uint32_t spell, const Entity& target);
     bool spellCastObjective(uint32_t quest, int k) const;
     bool questCastSpell(uint32_t spell) const {   // some quest wants this spell cast on a creature / object
         if (!data_) return false;

@@ -5338,8 +5338,10 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     if (!t || !t->alive() || !world_.canAttack(*pet, *t)) { Writer w; w.u8(3); send(0x2C6, w.b); return; }
                     pet->petCommand = 1;
                     world_.startAttack(*pet, tg, nowMs);
-                } else if (v <= 1) {   // stay / follow
+                } else if (v <= 1) {   // stay / follow (P4: Stay remembers the spot; Follow clears it)
                     pet->petCommand = (uint8_t)v;
+                    if (v == 0) { pet->petStaySet = true; pet->petStayX = pet->x; pet->petStayY = pet->y; pet->petStayZ = pet->z; }
+                    else pet->petStaySet = false;
                     world_.stopAttack(*pet, nowMs);
                 } else {   // 3: dismiss (COMMAND_ABANDON on the bar: a demon goes, a hunter's pet is put away)
                     if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;

@@ -7,3 +7,6 @@ build-conv/
 build/offline/
 logs/
 build-pc-lite/
+
+# a device path committed by accident once (sdmc:/...): never again
+sdmc:/

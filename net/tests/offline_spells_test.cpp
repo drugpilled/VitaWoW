@@ -6752,11 +6752,13 @@ raid:
                     safe(16000);
                     CHECK(rag && !(rag->unitFlags & 0x02000000u), "Ragnaros can be fought");
                     if (rag) {
-                        w.addThreat(*rag, p->guid, 100); rag->victim = p->guid;
-                        safe(1000);
-                        w.inst_.nextA = h.now;   // (straight to the submerge)
+                        // (straight to the submerge: put him in combat ourselves - the tester stands
+                        // out of his reach, and since the P2 pet-stat correction the companion Imp no
+                        // longer survives to keep him in combat for us; he evades and resets)
+                        w.addThreat(*rag, p->guid, 100000); rag->victim = p->guid;
+                        w.inst_.nextA = h.now;
                         safe(500);
-                        printf("  (rag: stage %d sub %d victim %llx flags %x now %u nextA %u, used %d)\n", w.inst_.stage, (int)w.inst_.submerged, (unsigned long long)rag->victim, rag->unitFlags, h.now, w.inst_.nextA, w.botCount());
+                        printf("  (rag: stage %d sub %d victim %llx flags %x now %u nextA %u, used %d, p alive %d hp %d, threat %d, aiCombat %d, rag hp %d/%u pos %.0f %.0f p %.0f %.0f)\n", w.inst_.stage, (int)w.inst_.submerged, (unsigned long long)rag->victim, rag->unitFlags, h.now, w.inst_.nextA, w.botCount(), (int)p->alive(), p->hp, rag->threatCount, (int)w.aiInCombat(rag->guid), rag->hp, rag->maxHp, rag->x, rag->y, p->x, p->y);
                         CHECK(w.inst_.submerged && w.inst_.sons.size() == 8, "he submerges: eight Sons of Flame (%zu)", w.inst_.sons.size());
                         for (uint64_t g : w.inst_.sons) if (Entity* sn = w.entity(g)) if (sn->alive()) w.applyDamage(*p, *sn, sn->hp + 10, 0, 1, h.now);
                         safe(500);

@@ -193,8 +193,8 @@ namespace offline {
 //   (darkshore.cpp npc_kerlonian: falls asleep until the Horn of Awakening; to Liladris). A follower that dies, or whose
 //   leader goes past 100 yd, fails the quest and goes home.
 namespace {
-enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN, F_MIST, F_KERNOBEE };
-struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist, tx = 0, ty = 0; };   // (target 0: the point tx, ty)
+enum : uint8_t { F_TOOGA = 0, F_SHAY, F_RINGO, F_KERLONIAN, F_MIST, F_KERNOBEE, F_KINDAL };
+struct FollowerDef { uint8_t kind; uint32_t npc, quest, target; float reach, followDist, tx = 0, ty = 0; };   // (target 0: the point tx, ty; npc 0: the quest's giver, whoever she is)
 constexpr FollowerDef kFollowers[] = {
     {F_TOOGA, 5955, 1560, 6015, 5.0f, 2.5f},
     {F_SHAY, 7774, 2845, 7765, 20.0f, 5.0f},
@@ -202,6 +202,7 @@ constexpr FollowerDef kFollowers[] = {
     {F_KERLONIAN, 11218, 5321, 11219, 25.0f, 2.5f},
     {F_MIST, 3568, 938, 3519, 10.0f, 2.5f},   // (npc_mist: to Sentinel Arynia Cloudsbreak)
     {F_KERNOBEE, 7850, 2904, 0, 6.0f, 2.5f, -330.92f, -3.03f},   // EK audit: Gnomeregan's npc_kernobee, out of the Clockwerk Run
+    {F_KINDAL, 0, 2969, 0, 0.0f, 2.5f},   // pack4: npc_kindal_moonweaver - no destination; the sprite darters decide (tickKindal)
 };
 constexpr uint32_t SPELL_SHAYS_BELL = 11402, SPELL_REVIVE_RINGO = 15591, SPELL_AWAKEN = 17536;
 template <size_t N> int32_t pick(Rng& r, const int32_t (&a)[N]) { return a[r.below((uint32_t)N)]; }
@@ -215,7 +216,7 @@ World::FollowerRun* World::followerOf(uint64_t guid) {
 void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
     if (!giver || giver->objType != 3 || !giver->alive() || !player_ || followerOf(giver->guid)) return;
     for (const FollowerDef& d : kFollowers) {
-        if (d.quest != quest || d.npc != giver->entry) continue;
+        if (d.quest != quest || (d.npc && d.npc != giver->entry)) continue;
         FollowerRun f;
         f.npc = giver->guid; f.quest = quest; f.kind = d.kind; f.target = d.target; f.reach = d.reach; f.followDist = d.followDist;
         f.faction = giver->faction; f.npcFlags = giver->npcFlags;
@@ -223,15 +224,23 @@ void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs)
         f.timer = nowMs + (d.kind == F_TOOGA ? 30000 + rng_.below(30000) : d.kind == F_SHAY ? 30000 : d.kind == F_RINGO ? 30000 + rng_.below(30000)
                                                                                                     : 10000 + rng_.below(35000));
         if (d.kind == F_SHAY) f.endAt = nowMs + 910000;   // (her despawn timer)
+        if (d.kind == F_KINDAL) { f.paused = true; f.timer = nowMs + 3000; }   // SetFollowPaused(true), unpaused 3 s later
         followers_.push_back(f);
         giver->npcFlags = 0;
         emit(SimEvent::UnitField, giver->guid, 0, 147, 0, 0, 0);
-        giver->faction = player_->faction;   // (FACTION_ESCORT_*_PASSIVE: on the party's side)
+        giver->faction = d.kind == F_KINDAL ? 231 : player_->faction;   // FACTION_ESCORTEE_KINDAL; else FACTION_ESCORT_*_PASSIVE
         emit(SimEvent::UnitField, giver->guid, 0, 35, (int32_t)giver->faction, 0, 0);
         if (giver->standState) setStandState(*giver, 0);
         if (d.kind == F_SHAY) aiSay(*giver, 3921, -1, player_);
         if (d.kind == F_KERLONIAN) aiSay(*giver, 6540, -1, player_);
         if (d.kind == F_KERNOBEE) aiSay(*giver, 3881, -1, player_);
+        if (d.kind == F_KINDAL) {   // QuestAccept_npc_kindal_moonweaver
+            giver->unitFlags &= ~0x200u;   // RemoveFlag(UNIT_FLAG_IMMUNE_TO_NPC): the cage's guards can reach her now
+            emit(SimEvent::UnitField, giver->guid, 0, 46, (int32_t)giver->unitFlags, 0, 0);
+            giver->sheathState = 0;   // SetSheath(SHEATH_STATE_UNARMED)
+            aiSay(*giver, 4079, -1, player_);   // SAY_KINDAL_BEGIN
+            kindalBegin(*giver, nowMs);
+        }
         return;
     }
 }
@@ -303,7 +312,12 @@ void World::tickFollowers(uint32_t nowMs) {
     for (FollowerRun& f : followers_) {
         if (!f.npc) continue;
         Entity* e = entity(f.npc);
-        if (!e || !e->alive()) { followerEnd(f, !f.complete, nowMs); continue; }   // JustDied: the quest fails
+        if (!e || !e->alive()) {   // JustDied: the quest fails
+            const bool kindal = f.kind == F_KINDAL;
+            followerEnd(f, !f.complete, nowMs);
+            if (kindal) { kindal_.clampRespawn = true; kindalCleanup(nowMs); }   // JustDied: SetRespawnTime(10)
+            continue;
+        }
         if (!player_) continue;
         const float dPlayer = std::hypot(e->x - player_->x, e->y - player_->y);
         if (f.endAt && nowMs >= f.endAt) { followerEnd(f, !f.complete, nowMs); continue; }
@@ -332,14 +346,19 @@ void World::tickFollowers(uint32_t nowMs) {
         // the follower instead of letting it talk to nobody. No quest failure: it already credited.
         if (f.complete && !inRange) { followerEnd(f, false, nowMs); continue; }
         if (!f.complete && (!inRange || !questInLog(f.quest) || questComplete(f.quest))) {
-            followerEnd(f, !inRange && questInLog(f.quest) && !questComplete(f.quest), nowMs);
+            if (f.kind == F_KINDAL) {   // OnEscortFailed(false): her timer line, she goes, the quest itself is not failed
+                aiSay(*e, 5285, -1, nullptr);   // SAY_KINDAL_FAIL_TIMER
+                followerEnd(f, false, nowMs);
+                kindalCleanup(nowMs);
+            } else
+                followerEnd(f, !inRange && questInLog(f.quest) && !questComplete(f.quest), nowMs);
             continue;
         }
         // the destination: the target creature within reach
         if (!f.complete && !f.post) {
             Entity* tgt = nullptr;
             for (Entity& o : pool_) if (f.target && o.used && o.objType == 3 && o.alive() && o.entry == f.target && std::hypot(o.x - e->x, o.y - e->y) <= f.reach) { tgt = &o; break; }
-            if (!f.target && std::hypot(f.tx - e->x, f.ty - e->y) <= f.reach) {   // (a point: Kernobee at the way out)
+            if (f.kind == F_KERNOBEE && !f.target && std::hypot(f.tx - e->x, f.ty - e->y) <= f.reach) {   // (a point: Kernobee at the way out)
                 questEventHappens(f.quest);
                 aiSay(*e, 3929, -1, nullptr);
                 f.complete = true; f.endAt = nowMs + 5000;
@@ -389,7 +408,8 @@ void World::tickFollowers(uint32_t nowMs) {
         }
         if (f.complete) continue;
         // on the way: each one's habit
-        if (f.kind == F_TOOGA && nowMs >= f.timer) {
+        if (f.kind == F_KINDAL && f.paused && nowMs >= f.timer) f.paused = false;   // the 3 s SetFollowPaused(false)
+        else if (f.kind == F_TOOGA && nowMs >= f.timer) {
             static const int32_t kRand[8] = {2221, 2222, 2223, 2224, 2225, 2226, 2227, 2228};
             aiSay(*e, pick(rng_, kRand), -1, player_);
             f.timer = nowMs + 30000 + rng_.below(30000);
@@ -427,6 +447,163 @@ void World::tickFollowers(uint32_t nowMs) {
         }
     }
     followers_.erase(std::remove_if(followers_.begin(), followers_.end(), [](const FollowerRun& f) { return !f.npc; }), followers_.end());
+}
+
+// ---------------------------------------------------------------- Freedom for All Creatures (2969)
+//   feralas.cpp npc_kindal_moonweaver (a FollowerAI, above) + npc_captured_sprite_darter: BeginEvent shuts the
+//   cage door (143979) and arms every captured sprite darter (7997) within 40 yd of it. Opening the door lets
+//   them out one by one (0-3 s apart): faction 10, then a run along one of eleven scripted paths (a start point,
+//   then an end point) and gone - saved. A darter in a fight fights back (Mana Burn on a mana user) and only
+//   runs on when free; evading steps it back a point. Six saved: GroupEventHappens, her success line, she
+//   despawns and is back in 10 s. Six dead: the quest fails with her sprites line. Her death fails it too
+//   (FollowerAI::JustDied, back in 10 s); leaving her 100 yd behind aborts with her timer line and does not
+//   fail it. In-house: an abort or her death settles the darters where they stand (upstream they would run on
+//   and could still credit a quest whose follower is gone).
+namespace {
+constexpr uint32_t NPC_CAPTURED_SPRITE_DARTER = 7997, GO_CAGE_DOOR = 143979, QUEST_FREEDOM = 2969;
+constexpr uint32_t SPELL_MANA_BURN = 11981;
+constexpr int32_t SAY_KINDAL_SUCCESS = 4080, SAY_KINDAL_FAIL_SPRITES = 4081;
+constexpr uint8_t kSpritePath[11][2] = {{2, 3}, {2, 4}, {2, 5}, {0, 6}, {0, 7}, {0, 8}, {1, 6}, {1, 7}, {1, 8}, {1, 9}, {1, 10}};
+constexpr float kSpritePoint[11][3] = {
+    {-4531.78f, 807.50f, 59.92f}, {-4513.14f, 765.45f, 60.72f}, {-4529.44f, 825.49f, 60.51f},
+    {-4563.52f, 877.13f, 61.07f}, {-4578.42f, 891.02f, 65.79f}, {-4592.71f, 890.61f, 69.11f},
+    {-4582.46f, 751.20f, 49.65f}, {-4572.83f, 741.11f, 45.69f}, {-4557.85f, 730.01f, 45.57f},
+    {-4529.02f, 706.96f, 60.70f}, {-4515.88f, 696.60f, 64.38f}};
+}  // namespace
+
+void World::kindalBegin(Entity& kindal, uint32_t nowMs) {
+    kindal_ = KindalEvent();
+    kindal_.kindal = kindal.guid;
+    // GetClosestGameObjectWithEntry(GO_CAGE_DOOR, 100)
+    Entity* gate = nullptr;
+    float best = 100.0f;
+    for (Entity& o : goPool_) {
+        if (!o.used || o.entry != GO_CAGE_DOOR) continue;
+        const float d = std::hypot(o.x - kindal.x, o.y - kindal.y);
+        if (d <= best) { best = d; gate = &o; }
+    }
+    if (!gate) return;   // BeginEvent returns: she follows, but no darters are armed
+    kindal_.active = true;
+    kindal_.gate = gate->guid;
+    setObjectState(*gate, 1);   // SetGoState(GO_STATE_READY): shut (the engine's 1 is closed/ready, 0 open/active)
+    for (Entity& o : pool_) {
+        if (!o.used || o.objType != 3 || !o.alive() || o.entry != NPC_CAPTURED_SPRITE_DARTER) continue;
+        if (std::hypot(o.x - gate->x, o.y - gate->y) > 40.0f) continue;
+        KindalEvent::Sprite s;
+        s.guid = o.guid;
+        s.path = (uint8_t)rng_.below(11);          // Reset: m_uiRunPath = urand(0, 10)
+        s.runAt = rng_.below(3001);                // m_uiRunStart_Timer = urand(0, 3000), counted only while the door is open
+        s.manaAt = nowMs + 3000 + rng_.below(3001);
+        kindal_.sprites.push_back(s);
+        o.unitFlags &= ~0x200u;   // RemoveFlag(UNIT_FLAG_IMMUNE_TO_NPC)
+        emit(SimEvent::UnitField, o.guid, 0, 46, (int32_t)o.unitFlags, 0, 0);
+        Brain& b = brain(o, nowMs);
+        b.scriptMove = 0; b.idleMoving = false;   // Reset: it waits in the cage
+        o.victim = o.target = 0; o.threatCount = 0;
+    }
+}
+
+void World::kindalCleanup(uint32_t nowMs) {
+    for (auto& s : kindal_.sprites) {
+        if (Entity* e = entity(s.guid); e && e->alive()) {
+            Brain& b = brain(*e, nowMs);
+            b.scriptMove = 0; b.idleMoving = false;
+            if (s.running) {   // its temporary faction (10) goes back to the template's
+                if (const CreatureTemplate* t = data_ ? data_->creature(e->entry) : nullptr) setFactionOf(*e, t->faction);
+                e->homeX = e->x; e->homeY = e->y; e->homeZ = e->z;
+            }
+        }
+    }
+    kindal_.sprites.clear();
+    if (kindal_.clampRespawn) {
+        if (Entity* k = entity(kindal_.kindal); k && k->dead && k->respawnAtMs > nowMs + 10000) {
+            k->respawnAtMs = nowMs + 10000;
+            kindal_.clampRespawn = false;
+        }
+    }
+    if (!kindal_.clampRespawn) kindal_.active = false;
+}
+
+void World::tickKindal(uint32_t nowMs) {
+    if (!kindal_.active) return;
+    Entity* kindal = entity(kindal_.kindal);
+    if (kindal_.clampRespawn && kindal && kindal->dead && kindal->respawnAtMs > nowMs + 10000) {
+        kindal->respawnAtMs = nowMs + 10000;   // SetRespawnTime(10)
+        kindal_.clampRespawn = false;
+    }
+    // EnterCombat: one of her aggro lines, on a new victim
+    if (kindal && kindal->alive() && kindal->victim && kindal->victim != kindal_.lastVictim) {
+        if (Entity* v = entity(kindal->victim)) aiSay(*kindal, 4122 + (int32_t)rng_.below(4), -1, v);
+    }
+    kindal_.lastVictim = kindal ? kindal->victim : 0;
+    Entity* gate = kindal_.gate ? gameObject(kindal_.gate) : nullptr;
+    const bool gateOpen = gate && gate->goState == 0;   // GO_STATE_ACTIVE
+    bool spritesDone = true;
+    for (auto& s : kindal_.sprites) {
+        if (s.counted) continue;
+        Entity* e = entity(s.guid);
+        if (!e || !e->used) { s.counted = true; continue; }
+        if (!e->alive()) {   // JustDied: SpriteDied, and the corpse is gone at once (ForcedDespawn(10))
+            s.counted = true;
+            e->despawnMs = nowMs + 1;
+            if (++kindal_.died > 5 && kindal && kindal->alive()) {
+                if (questInLog(QUEST_FREEDOM) && !questComplete(QUEST_FREEDOM) && !questFailed(QUEST_FREEDOM)) {
+                    failQuest(QUEST_FREEDOM);
+                    aiSay(*kindal, SAY_KINDAL_FAIL_SPRITES, -1, player_);
+                }
+                if (FollowerRun* f = followerOf(kindal_.kindal); f && !f->complete) {   // SetFollowComplete(false)
+                    f->complete = true; f->paused = false; f->endAt = nowMs + 2500;
+                }
+            }
+            continue;
+        }
+        spritesDone = false;
+        Brain& b = brain(*e, nowMs);
+        if (e->victim) {   // in a fight it stays and fights: Mana Burn on a mana user, melee otherwise (the AI swings)
+            b.scriptMove = 0;
+            if (Entity* v = entity(e->victim); v && v->powerType == 0 && nowMs >= s.manaAt) {   // POWER_MANA
+                if (data_ && data_->spellInfo(SPELL_MANA_BURN) && castSpell(*e, SPELL_MANA_BURN, v->guid, nullptr, nowMs, false, 0) == 0)
+                    s.manaAt = nowMs + 7000 + rng_.below(3001);
+                else
+                    s.manaAt = nowMs + 1000;
+            }
+            continue;
+        }
+        if (!s.running) {
+            if (!gateOpen) continue;
+            if (!s.armed) { s.armed = true; s.runAt = nowMs + s.runAt; }
+            // the door is open: its 0-3 s timer runs down, then it goes (faction 10 first)
+            if (nowMs < s.runAt) continue;
+            s.running = true;
+            setFactionOf(*e, 10);   // FACTION_ESCORTEE_SPRITE, temporary until respawn
+            s.point = 0;
+        }
+        // running: start point, then end point, then saved (MovePoint; arrival is the next point)
+        if (b.evading) { b.scriptMove = 0; continue; }   // EnterEvadeMode: home first, then the same point is re-issued
+        if (s.point >= 2) continue;
+        const float* pt = kSpritePoint[kSpritePath[s.path][s.point]];
+        if (std::hypot(e->x - pt[0], e->y - pt[1]) <= 1.5f) {
+            ++s.point;
+            b.scriptMove = 0;
+            if (s.point >= 2) {   // SpriteSaved, then ForcedDespawn
+                s.counted = true;
+                e->despawnMs = nowMs + 1;
+                if (++kindal_.saved >= 6 && kindal && kindal->alive()) {
+                    if (questInLog(QUEST_FREEDOM) && !questComplete(QUEST_FREEDOM) && !questFailed(QUEST_FREEDOM)) {
+                        questEventHappens(QUEST_FREEDOM);   // GroupEventHappens
+                        aiSay(*kindal, SAY_KINDAL_SUCCESS, -1, player_);
+                    }
+                    if (FollowerRun* f = followerOf(kindal_.kindal); f && !f->complete) {   // SetFollowComplete + EndEvent
+                        f->complete = true; f->paused = false; f->endAt = nowMs + 2500;
+                        kindal_.clampRespawn = true;
+                    }
+                }
+            }
+            continue;
+        }
+        b.scriptMove = 1; b.scriptX = pt[0]; b.scriptY = pt[1];
+    }
+    if (spritesDone && !followerOf(kindal_.kindal) && !kindal_.clampRespawn) kindal_.active = false;
 }
 
 }  // namespace offline
@@ -506,9 +683,19 @@ void World::kalimdorAreaTrigger(uint32_t id, uint32_t nowMs) {
     if (id == AT_TWILIGHT_GROVE && player_ && questInLog(QUEST_NIGHTMARE_CORRUPTION) && !questComplete(QUEST_NIGHTMARE_CORRUPTION) &&
         !nearestOfEntry(NPC_TWILIGHT_CORRUPTER, player_->x, player_->y, 350.0f))
         summonCreature(NPC_TWILIGHT_CORRUPTER, -10335.9f, -489.051f, 50.6233f, 2.59373f, 0, nowMs);   // (TEMPSUMMON_DEAD_DESPAWN)
+    // pack4: at_irontree_wood (felwood.cpp) - a hunter with The Ancient Leaf (7632) complete (the leaf
+    // itself is the whole quest) calls the three Ancients for ten minutes; Vartrus takes the leaf.
+    // Upstream checks only Hastat within 100 yd before summoning all three again.
+    if (id == 3587 && player_ && profiles_[0].cls == 3 && questInLog(7632) && questComplete(7632) &&
+        !nearestOfEntry(14526, player_->x, player_->y, 100.0f)) {
+        summonCreature(14524, 6194.55f, -1176.35f, 369.056f, 1.1098f, 600000, nowMs);    // Vartrus the Ancient
+        summonCreature(14525, 6197.12f, -1135.42f, 366.31f, 5.28025f, 600000, nowMs);    // Stome the Ancient
+        summonCreature(14526, 6245.91f, -1165.98f, 366.325f, 2.60598f, 600000, nowMs);   // Hastat the Ancient
+    }
 }
 
 void World::tickKalimdorSummons(uint32_t nowMs) {
+    if (kindal_.active) tickKindal(nowMs);   // pack4: Freedom for All Creatures' darters
     // Grenka's waves
     if (grenka_.active) {
         Entity* g = entity(grenka_.grenka);

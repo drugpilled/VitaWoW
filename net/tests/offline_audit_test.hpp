@@ -12,6 +12,7 @@ static int parityAuditTestsN8(const WorldData& data);
 static int parityAuditTestsN11(const WorldData& data);
 static int parityAuditTestsI2(const WorldData& data);
 static int parityAuditTestsI4(const WorldData& data);
+static int parityAuditTestsQ1(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -20,6 +21,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsI2(data)) return 1;
     if (parityAuditTestsI4(data)) return 1;
     if (parityAuditTestsN8(data)) return 1;
+    if (parityAuditTestsQ1(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -1935,5 +1937,290 @@ static int parityAuditTestsN8(const WorldData& data) {
     }
 
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
+    return fails ? 1 : 0;
+}
+
+
+// Q1 quest availability + Q2 objectives + Q4 repeatable/abandon: own function (stack frame, see top).
+static int parityAuditTestsQ1(const WorldData& data) {
+    std::string err;
+    {   // Q1: prev-chain gating, negative prev, dead prev, marks, skill gate
+        printf("\n== Q1 quest availability ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_q1.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Chain"; ci.race = 2; ci.cls = 1;   // Orc warrior
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q1.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        CHECK(data.quest(787) && data.quest(788), "the Orc starter chain is in the pack");
+        w.setQuestState({w3n::offline::QuestLogEntry{787}}, {});
+        const auto offered = w.questsOfferedBy(3143, false);
+        CHECK(w.questBlock(*data.quest(788)) != World::QuestOk &&
+              std::find(offered.begin(), offered.end(), 788u) == offered.end(),
+              "788 Cutting Teeth is not offered while 787 is in the log (block %d)", (int)w.questBlock(*data.quest(788)));
+        w.setQuestState({}, {787});
+        CHECK(w.questBlock(*data.quest(788)) == World::QuestOk, "and is offered once 787 is done");
+        // negative prev: the Green Hills chapters only while 338 is current
+        p->level = 30;
+        w.setQuestState({w3n::offline::QuestLogEntry{338}}, {});
+        CHECK(w.questBlock(*data.quest(339)) == World::QuestOk, "339 Chapter I while 338 is in the log");
+        w.setQuestState({}, {338});
+        CHECK(w.questBlock(*data.quest(339)) != World::QuestOk, "339 no longer offered after 338 is turned in");
+        // marks: low-level hiding, grey ! window, repeatable blue ?
+        p->level = 5;
+        CHECK(w.questDialogMark(*data.quest(783)) == 5, "783 at level 5 shows ! (%u)", w.questDialogMark(*data.quest(783)));
+        p->level = 6;
+        CHECK(w.questDialogMark(*data.quest(783)) == 2, "783 at level 6 is low-level hidden (%u)", w.questDialogMark(*data.quest(783)));
+        p->level = 3;
+        CHECK(w.questDialogMark(*data.quest(1638)) == 1, "1638 (min 10) at level 3 shows grey ! (%u)", w.questDialogMark(*data.quest(1638)));
+        p->level = 2;
+        CHECK(w.questDialogMark(*data.quest(1638)) == 0, "1638 at level 2 shows nothing (%u)", w.questDialogMark(*data.quest(1638)));
+        p->level = 5;
+        w.setQuestState({}, {16});
+        CHECK(w.questDialogMark(*data.quest(16)) == 4, "repeatable 16 after a turn-in shows blue ? (%u)", w.questDialogMark(*data.quest(16)));
+        // (the wanted poster is Alliance: its grey ! is checked with the human below)
+        // skill gate: required value 0 never blocks; bonuses count through skillValue
+        w.setQuestState({}, {});
+        p->level = 18;
+        CHECK(w.questBlock(*data.quest(384)) == World::QuestOk, "384 (Cooking 185/0) offered without Cooking");
+        w.dbgSetSkill(185, 49, 75);
+        CHECK(w.questBlock(*data.quest(90)) != World::QuestOk, "90 blocked at Cooking 49 (block %d)", (int)w.questBlock(*data.quest(90)));
+        w.dbgSetSkill(185, 50, 75);
+        CHECK(w.questBlock(*data.quest(90)) == World::QuestOk, "90 offered at Cooking 50");
+    }
+    {   // Q1: a prerequisite missing from the pack does not leave the quest dead (6125, druid cure poison)
+        removeSave("/tmp/w3d_offline_spells/audit_q1druid.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Poison"; ci.race = 4; ci.cls = 11;   // Night Elf druid
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q1druid.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        w.player()->level = 14;
+        CHECK(data.quest(6125) && !data.quest(6124), "6125 is in the pack, its prev 6124 is not");
+        CHECK(w.questBlock(*data.quest(6125)) == World::QuestOk, "6125 Power over Poison is takeable (block %d)", (int)w.questBlock(*data.quest(6125)));
+    }
+    {   // Q1/Q4: a full log still shows and lists quests; accept refuses with the log-full reason
+        removeSave("/tmp/w3d_offline_spells/audit_q1full.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Full"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q1full.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        w.player()->level = 3;
+        CHECK(w.questDialogMark(*data.quest(176)) == 1 && w.questMarkForObject(68) >= 1,
+              "wanted poster 176 shows a grey ! at level 3 (dialog %u object %u)", w.questDialogMark(*data.quest(176)), w.questMarkForObject(68));
+        w.player()->level = 5;
+        std::vector<w3n::offline::QuestLogEntry> log;
+        for (const w3n::offline::QuestDef& q : data.quests) {
+            if (log.size() >= 20) break;
+            if (q.id == 16) continue;
+            log.push_back(w3n::offline::QuestLogEntry{q.id});
+        }
+        w.setQuestState(log, {});
+        const auto offered = w.questsOfferedBy(255, false);
+        CHECK(std::find(offered.begin(), offered.end(), 16u) != offered.end(), "16 still listed with a full log");
+        CHECK(w.questMarkFor(255, false) == 5, "and its giver still shows ! (%u)", w.questMarkFor(255, false));
+        uint8_t why = 0;
+        CHECK(!w.acceptQuest(16, h.now, &why) && why == 255, "accept refuses log-full (why %u)", why);
+    }
+    {   // Q2: exploration/event and money objectives in the complete predicate, incl. at load
+        printf("\n== Q2 quest objectives ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_q2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Explore"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60;
+        CHECK(data.quest(7141) && (data.quest(7141)->flags & kQuestEvent), "7141 is an event quest in the pack");
+        w.forceQuestForTest(7141);
+        CHECK(!w.questComplete(7141), "7141 not complete on accept");
+        w.setQuestState(w.questLog(), {});   // the save-load recompute
+        CHECK(!w.questComplete(7141), "7141 still not complete after a load recompute");
+        w3n::offline::QuestLogEntry explored{7141}; explored.explored = true;
+        w.setQuestState({explored}, {});
+        CHECK(w.questComplete(7141), "7141 complete once explored, at load too");
+        // a failed quest gains no progress
+        w.setQuestState({}, {});
+        w.forceQuestForTest(7);
+        w.failQuest(7);
+        const uint32_t killEntry = data.quest(7)->killEntry[0];
+        w.questCredit(killEntry, 0);
+        CHECK(w.questKillProgress(7) == 0, "a failed quest's kill counter does not advance (%d)", w.questKillProgress(7));
+        // money objective
+        const w3n::offline::QuestDef* moneyQ = nullptr;
+        for (const w3n::offline::QuestDef& q : data.quests) {
+            if (q.money >= 0 || (q.flags & kQuestEvent)) continue;
+            bool other = false;
+            for (int k = 0; k < 4; ++k) other = other || q.killCount[(size_t)k] || q.reqItemCount[(size_t)k];
+            if (!other) { moneyQ = &q; break; }
+        }
+        CHECK(moneyQ != nullptr, "a money-only quest in the pack (%u)", moneyQ ? moneyQ->id : 0);
+        if (moneyQ) {
+            w.setQuestState({}, {});
+            p->money = 0; w.playerProfileMutable().money = 0;
+            w.forceQuestForTest(moneyQ->id);
+            w.refreshQuestItems();
+            CHECK(!w.questComplete(moneyQ->id), "money quest %u not complete while broke", moneyQ->id);
+            w.addMoneyToPlayer((uint32_t)(-moneyQ->money), h.now);
+            CHECK(w.questComplete(moneyQ->id), "money quest %u completes when the money arrives", moneyQ->id);
+        }
+    }
+    {   // Q2: worn required items count; destroying one un-completes at once
+        removeSave("/tmp/w3d_offline_spells/audit_q2wear.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Worn"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q2wear.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        w.player()->level = 60;
+        const w3n::offline::QuestDef* wearQ = nullptr;
+        for (const w3n::offline::QuestDef& q : data.quests) {
+            if (!q.reqItem[0] || q.reqItemCount[0] != 1 || q.reqItem[1] || q.money < 0 || (q.flags & kQuestEvent)) continue;
+            bool kills = false;
+            for (int k = 0; k < 4; ++k) kills = kills || q.killCount[(size_t)k];
+            const w3n::offline::ItemTemplate* it = data.item(q.reqItem[0]);
+            if (!kills && it && it->inventoryType >= 1 && it->inventoryType <= 20 && it->requiredLevel <= 60) { wearQ = &q; break; }
+        }
+        CHECK(wearQ != nullptr, "a quest wanting one equippable item (%u wants %u)", wearQ ? wearQ->id : 0, wearQ ? wearQ->reqItem[0] : 0);
+        if (wearQ) {
+            const uint32_t item = wearQ->reqItem[0];
+            w.forceQuestForTest(wearQ->id);
+            w.addItemToPlayerForTest(item, 1, h.now);
+            w.refreshQuestItems();
+            CHECK(w.questComplete(wearQ->id), "complete with the item in the bags");
+            int idx = -1, slots[2] = {-1, -1};
+            const w3n::offline::CharacterProfile& pr = w.playerProfile();
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == item) idx = i;
+            const int rc = idx >= 0 ? w.equipFromBag(idx, slots) : -1;
+            CHECK(rc == 0 && w.countPlayerItem(item) == 0 && w.countQuestItem(item) == 1,
+                  "worn, it still counts for the quest (rc %d bags %u quest %u)", rc, w.countPlayerItem(item), w.countQuestItem(item));
+            CHECK(w.questComplete(wearQ->id) && !w.questWantsItem(item), "still complete worn, and no more drops wanted");
+            CHECK(slots[0] >= 0 && w.destroyItem(true, slots[0], 1), "destroy the worn copy");
+            CHECK(!w.questComplete(wearQ->id), "destroying it un-completes at once");
+        }
+    }
+    {   // Q2: talk-to objective credits through a negative action-menu gossip option
+        removeSave("/tmp/w3d_offline_spells/audit_q2talk.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Talker"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q2talk.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60;
+        uint32_t npcEntry = 0, menu = 0, questId = 0, npcFlagNeed = 0;
+        int optIndex = -1;
+        for (const auto& [entry, m] : data.gossipMenuOf) {
+            auto oit = data.gossipOptions.find(m);
+            if (oit == data.gossipOptions.end()) continue;
+            int idx = 0; bool clean = true;
+            for (const w3n::offline::GossipOptionDef& o : oit->second) {
+                if (o.optionId != 1 || o.condition) { clean = false; break; }   // the filtered list is then exactly these, in order
+                if (o.actionMenu < 0 && !o.condition) {
+                    for (const w3n::offline::QuestDef& q : data.quests)
+                        for (int k = 0; k < 4; ++k)
+                            if (q.killEntry[(size_t)k] == entry && q.killCount[(size_t)k] && !w.spellCastObjective(q.id, k)) {
+                                npcEntry = entry; menu = m; questId = q.id; optIndex = idx; npcFlagNeed = o.npcFlag;
+                            }
+                    if (questId) break;
+                }
+                ++idx;
+            }
+            if (questId && clean) break;
+            npcEntry = menu = questId = npcFlagNeed = 0; optIndex = -1;
+        }
+        CHECK(questId != 0, "a talk-to quest in the pack (quest %u, npc %u, menu %u)", questId, npcEntry, menu);
+        if (questId) {
+            Entity* npc = w.summonCreature(npcEntry, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            if (npc) npc->npcFlags |= npcFlagNeed;
+            CHECK(npc != nullptr, "the talk-to NPC summoned");
+            w.forceQuestForTest(questId);
+            if (npc) {
+                const bool sent = h.session.dbGossipSendForTest(npc->guid, *npc, menu, h.now);
+                const bool picked = sent && h.session.dbGossipSelectForTest(npc->guid, *npc, (uint32_t)optIndex, h.now);
+                CHECK(picked && w.questKillProgress(questId) >= 1,
+                      "choosing the talk option credits quest %u (sent %d picked %d progress %d)",
+                      questId, (int)sent, (int)picked, w.questKillProgress(questId));
+            }
+        }
+    }
+    {   // Q4: repeatable cycle, failed re-take, abandon cleanup, src/start items
+        printf("\n== Q4 repeatable and abandon ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_q4.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Again"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_q4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 10;
+        // 16 Give Gerard a Drink: repeatable, req item 159
+        w.addItemToPlayerForTest(159, 2, h.now);
+        CHECK(w.acceptQuest(16, h.now) && w.questComplete(16), "16 accepted and complete with the drink");
+        CHECK(w.turnInQuest(16, 0, h.now) == 0 && w.questDone(16), "16 turned in, done recorded");
+        const auto offered = w.questsOfferedBy(255, false);
+        CHECK(std::find(offered.begin(), offered.end(), 16u) != offered.end(), "16 offered again at once");
+        CHECK(w.acceptQuest(16, h.now) && w.questComplete(16), "16 re-accepted, second drink counts");
+        CHECK(w.turnInQuest(16, 0, h.now) == 0, "16 turned in a second time");
+        // failed re-take reuses its slot, even with a full log
+        w.setQuestState({}, {});
+        w.forceQuestForTest(3861);
+        w.failQuest(3861);
+        CHECK(w.questFailed(3861), "3861 failed in the log");
+        const size_t logSize = w.questLog().size();
+        CHECK(w.acceptQuest(3861, h.now) && !w.questFailed(3861) && w.questLog().size() == logSize,
+              "failed 3861 re-taken in place (log %zu)", w.questLog().size());
+        // abandon destroys quest-bonded required items everywhere, keeps non-bonded
+        w.setQuestState({}, {});
+        w.addItemToPlayerForTest(782, 3, h.now);   // Riverpaw Gnoll Bounty paw, bonding 4
+        w3n::offline::CharacterProfile& pr = w.playerProfileMutable();
+        pr.bank[pr.bankCount] = w3n::offline::BagItem(); pr.bank[pr.bankCount].entry = 782; pr.bank[pr.bankCount].count = 2; ++pr.bankCount;
+        CHECK(w.acceptQuest(11, h.now, nullptr, true), "11 accepted");
+        int slot11 = -1;
+        for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == 11) slot11 = i;
+        CHECK(slot11 >= 0 && w.abandonQuest(slot11), "11 abandoned");
+        CHECK(w.countPlayerItem(782, true) == 0, "bonded paws gone from bags and bank (%u)", w.countPlayerItem(782, true));
+        // src item top-up: banked copy counts, re-accept does not duplicate
+        const w3n::offline::QuestDef* srcQ = nullptr;
+        for (const w3n::offline::QuestDef& q : data.quests)
+            if (q.srcItem && q.srcCount == 1 && !data.questStartItem.count(q.id)) { srcQ = &q; break; }
+        CHECK(srcQ != nullptr, "a quest with one source item (%u src %u)", srcQ ? srcQ->id : 0, srcQ ? srcQ->srcItem : 0);
+        if (srcQ) {
+            w.setQuestState({}, {});
+            CHECK(w.acceptQuest(srcQ->id, h.now, nullptr, true) && w.countPlayerItem(srcQ->srcItem, true) == 1,
+                  "src item granted once (%u)", w.countPlayerItem(srcQ->srcItem, true));
+            // move it to the bank, abandon (full count held: it is taken), re-accept: still exactly one
+            int idx = -1;
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == srcQ->srcItem) idx = i;
+            if (idx >= 0) {
+                pr.bank[pr.bankCount] = pr.bag[idx]; ++pr.bankCount;
+                for (int k = idx; k + 1 < pr.bagCount; ++k) pr.bag[k] = pr.bag[k + 1];
+                --pr.bagCount;
+            }
+            int slot = -1;
+            for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == srcQ->id) slot = i;
+            CHECK(slot >= 0 && w.abandonQuest(slot) && w.countPlayerItem(srcQ->srcItem, true) == 0,
+                  "abandon takes the banked src item (%u left)", w.countPlayerItem(srcQ->srcItem, true));
+            CHECK(w.acceptQuest(srcQ->id, h.now, nullptr, true) && w.countPlayerItem(srcQ->srcItem, true) == 1,
+                  "re-accept grants exactly one again (%u)", w.countPlayerItem(srcQ->srcItem, true));
+            // already stocked: abandon keeps a partial holding, accept tops up only the missing part
+            slot = -1;
+            for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == srcQ->id) slot = i;
+            if (slot >= 0) w.abandonQuest(slot);
+            w.addItemToPlayerForTest(srcQ->srcItem, 1, h.now);
+            CHECK(w.acceptQuest(srcQ->id, h.now, nullptr, true) && w.countPlayerItem(srcQ->srcItem, true) == 1,
+                  "accept with the src item already held grants no second copy (%u)", w.countPlayerItem(srcQ->srcItem, true));
+        }
+        // item-started quest: accept consumes the start item, abandon hands it back (123 The Collector)
+        w.setQuestState({}, {});
+        if (data.quest(123)) {
+            w.addItemToPlayerForTest(1307, 1, h.now);
+            CHECK(w.acceptQuest(123, h.now, nullptr, true), "123 accepted from its item");
+            CHECK(w.countPlayerItem(1307, true) == 0, "the start item 1307 was consumed");
+            int slot = -1;
+            for (int i = 0; i < (int)w.questLog().size(); ++i) if (w.questLog()[(size_t)i].id == 123) slot = i;
+            CHECK(slot >= 0 && w.abandonQuest(slot), "123 abandoned");
+            CHECK(w.countPlayerItem(1307, true) == 1, "abandon hands the start item back (%u)", w.countPlayerItem(1307, true));
+            CHECK(w.countPlayerItem(2223, true) == 0, "and the source item 2223 is gone (%u)", w.countPlayerItem(2223, true));
+        }
+        // a repeatable quest that fails leaves the log entirely
+        w.setQuestState({}, {});
+        w.forceQuestForTest(16);
+        w.failQuest(16);
+        CHECK(!w.questInLog(16), "failed repeatable 16 is removed from the log");
+    }
     return fails ? 1 : 0;
 }

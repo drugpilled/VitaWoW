@@ -1081,6 +1081,7 @@ struct EAura {
     uint64_t caster = 0;
     uint8_t effMask = 0, stacks = 1, slot = 0xFF, casterLevel = 1;
     bool positive = true, passive = false;
+    bool triggered = false;   // F8: applied by a proc/trigger (debuff-limit score cap)
     int16_t charges = 0;
     uint32_t startMs = 0, endMs = 0, durationMs = 0;     // endMs 0 = until cancelled
     uint16_t type[3] = {0, 0, 0};

@@ -2226,6 +2226,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
             want.add(sid)
     for r in tables.get("spell_proc_item_enchant", []):
         want.add(I(g(r, "entry")))
+    # spell_pet_auras: the talent and the aura it gives the pet must both be in the pack's spells - the PAUR
+    # section below adds them to `want` too, but after spell_ids is frozen, so Soul Link's aura (25228) was missing
+    for r in tables.get("spell_pet_auras", []):
+        want.add(I(g(r, "spell")))
+        want.add(I(g(r, "aura")))
     want.update({20004, 20005, 20006, 20007, 13897, 24100, 24150})   # enchants' procs: Life Steal, Chilled, Unholy Curse,
                                                                      # Holy Strength (Crusader), Fiery Weapon
     for q in quests_out:

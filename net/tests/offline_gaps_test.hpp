@@ -1444,6 +1444,126 @@ static int parityGapTests(const WorldData& data) {
                   carriage ? carriage->field(UF::GAMEOBJECT_ANIMPROGRESS) : 0);
         }
     }
+    {   // dual wield / Charge / Blink (UpdateMeleeAttackingState, Spell::OnSpellLaunch, EffectLeapForward):
+        // a creature with an off-hand weapon swings it, parry haste follows DealMeleeDamage, Charge delays
+        // both swing timers from their remaining time and lands at melee reach, Blink leaps ahead
+        printf("\n== Dual wield, Charge and Blink ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_dwcharge.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Charger"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_dwcharge.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p); p->maxHp = p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& ct : data.creatures) if (!entry && ct.minLevel >= 50 && ct.minLevel <= 60 && data.hostile(ct.faction, p->faction)) entry = ct.entry;
+        Entity* mob = entry ? w.summonCreature(entry, p->x + 20, p->y, p->z, 0, 900000, h.now) : nullptr;
+        CHECK(mob != nullptr, "a mob for the charge");
+        if (mob && data.spellInfo(100)) {
+            mob->reactState = 0; mob->maxHp = mob->hp = 1000000;
+            p->victim = 0; p->nextSwingMs = h.now - 5000;   // both timers long ready
+            UnitSpellState& pst = w.spellState(*p);
+            pst.offAttackMs = 2000; pst.nextOffSwingMs = h.now - 5000;
+            const float reach = w.meleeReachOf(*p, *mob);
+            w.applyEffectForTest(*p, *data.spellInfo(100), 0, mob, h.now);   // Charge
+            const float landed = std::hypot(p->x - mob->x, p->y - mob->y);
+            CHECK(std::fabs(landed - (reach - 0.5f)) < 0.1f, "Charge lands at melee reach - 0.5 (%.2f yd, reach %.2f)", landed, reach);
+            CHECK(p->nextSwingMs >= h.now + 950 && pst.nextOffSwingMs >= h.now + 950,
+                  "both swing timers wait 200 + 40 ms/yd from ready (main +%u, off +%u)",
+                  p->nextSwingMs - h.now, pst.nextOffSwingMs - h.now);
+            CHECK(p->victim == mob->guid, "and auto-attack starts on the charge target");
+            // Blink: straight ahead of the facing, not east to a target's side
+            if (data.spellInfo(1953)) {
+                const float bx = p->x, by = p->y;
+                p->o = 1.5707963f;   // north
+                w.applyEffectForTest(*p, *data.spellInfo(1953), 0, p, h.now);
+                CHECK(p->y - by > 5.0f && std::fabs(p->x - bx) < 0.1f,
+                      "Blink leaps ahead of the facing (dx %.2f, dy %.2f)", p->x - bx, p->y - by);
+            }
+            // creature dual wield: a weapon in the virtual off hand swings on its own timer
+            w.setPosition(*mob, p->x + 3, p->y, p->z, 0);
+            mob->virtInfo[1][0] = 2;   // ITEM_CLASS_WEAPON
+            mob->reactState = 2; mob->spellCount = 0;
+            mob->level = 60; mob->attackMs = 2000; mob->dmgMin = mob->dmgMax = 400;
+            mob->victim = mob->target = p->guid; mob->nextSwingMs = h.now + 100;
+            p->victim = 0;
+            int offTimers = 0; uint32_t lastOff = 0;
+            for (int i = 0; i < 100; ++i) {
+                h.run(50);
+                if (!mob->victim) mob->victim = mob->target = p->guid;
+                const uint32_t off = w.spellState(*mob).nextOffSwingMs;
+                if (off && off != lastOff) { ++offTimers; lastOff = off; }
+            }
+            CHECK(offTimers >= 2 && p->hp < 1000000, "the creature's off hand swings too (%d off timers in 5 s, victim %d cast %u dist %.1f hp %d)",
+                  offTimers, mob->victim == p->guid, mob->castSpell, std::hypot(mob->x - p->x, mob->y - p->y), p->hp);
+            // parry haste: remaining 50 % of a 2 s swing drops to 20 %; the sooner timer is the one hasted
+            mob->virtInfo[1][0] = 0; mob->victim = 0;
+            UnitSpellState& bs = w.spellState(*p);
+            bs.parry = 100; bs.dodge = 0; bs.block = 0; p->attackMs = 2000;
+            bool parried = false;
+            for (int i = 0; i < 30 && !parried; ++i) {
+                bs.parry = 100; bs.dodge = 0; bs.block = 0;   // (a recalc inside meleeHit may reset these)
+                p->nextSwingMs = h.now + 1000; bs.nextOffSwingMs = h.now + 3000; bs.offAttackMs = 2000;
+                w.meleeHit(*mob, *p, 10, nullptr, 0, h.now);
+                parried = p->nextSwingMs == h.now + 400 && bs.nextOffSwingMs == h.now + 3000;
+            }
+            CHECK(parried, "a parry hastes the main timer from 50 %% to 20 %% of the swing");
+            parried = false;
+            for (int i = 0; i < 30 && !parried; ++i) {
+                bs.parry = 100; bs.dodge = 0; bs.block = 0;
+                p->nextSwingMs = h.now + 3000; bs.nextOffSwingMs = h.now + 1000; bs.offAttackMs = 2000;
+                w.meleeHit(*mob, *p, 10, nullptr, 0, h.now);
+                parried = bs.nextOffSwingMs == h.now + 400 && p->nextSwingMs == h.now + 3000;
+            }
+            CHECK(parried, "and the off timer instead when it is sooner");
+            w.despawnSummon(*mob, h.now);
+        }
+    }
+    {   // pet-modifying talents: an APPLY_AREA_AURA_PET aura (Spirit Bond, Master Demonologist) is held by
+        // the pet and reaches the owner in radius; both copies go when the talent or the pet goes
+        printf("\n== Pet talent auras reach the owner ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_petaura.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Bonded"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_petaura.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player(); p->level = 60; w.recalcStats(*p);
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const CreatureExtra* x = data.extraOf(ct.entry);
+            if (beast || !x || x->family != 1 || ct.minLevel > 8 || ct.rank) continue;
+            beast = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now);
+            if (beast) beast->summoned = false;
+        }
+        if (beast && data.spellInfo(19579)) {
+            w.tamePet(*p, *beast, h.now); h.run(500);
+            Entity* pet = w.petOf(*p);
+            CHECK(pet != nullptr, "the wolf is tamed");
+            if (pet) {
+                w.learnSpell(19578);   // Spirit Bond rank 1
+                h.run(2500);
+                pet = w.petOf(*p);
+                CHECK(pet && w.hasAura(*pet, 19579) && w.hasAura(*p, 19579),
+                      "Spirit Bond regenerates pet and hunter");
+                w.forgetSpell(19578);
+                h.run(2500);
+                pet = w.petOf(*p);
+                CHECK(pet && !w.hasAura(*pet, 19579) && !w.hasAura(*p, 19579),
+                      "unlearning it takes both copies off");
+                if (data.spellInfo(23759)) {   // Master Demonologist with an Imp: the owner gets the threat aura
+                    pet->entry = 416;
+                    w.learnSpell(23785);
+                    h.run(2500);
+                    pet = w.petOf(*p);
+                    CHECK(pet && w.hasAura(*pet, 23759) && w.hasAura(*p, 23759),
+                          "Master Demonologist reaches the owner, not just the demon");
+                    w.setPosition(*pet, p->x + 60, p->y, p->z, 0);
+                    h.run(2500);
+                    CHECK(!w.hasAura(*p, 23759), "and leaves the owner when the pet is out of its radius");
+                }
+            }
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

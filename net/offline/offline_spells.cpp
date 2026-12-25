@@ -1596,9 +1596,19 @@ static int levelForTarget(const Entity& e, const Entity& opponent) {
 // (creatures) a level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...)
 // are also resisted by the target's resistance. Shared by the cast roll and persistent-area ticks
 // (Aura::PeriodicTick rolls SpellHitResult per tick and target for SPELL_EFFECT_PERSISTENT_AREA_AURA).
-float World::magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t) {
+// The level difference is level-for-target on both sides: a rank-3 boss is opponent + 3, so a
+// level-60 caster lands 83 % on it (94 - 11) and its own spells land at the 99 % cap.
+// MagicSpellHitResult's outright lands are folded in here (ALWAYS_HIT is in the chance function
+// itself; IGNORE_RESISTANCES and CREATURE_STATIC_FLAG_NO_SPELL_DEFENSE are in the result roll):
+// the heartbeat re-roll reads the bare chance, as vMaNGOS's CalculateHeartBeat does, so it
+// passes heartbeat=true to skip the result-only gates.
+float World::magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat) {
+    if (s.attrEx3 & 0x40000u) return 100.0f;   // SPELL_ATTR_EX3_ALWAYS_HIT
+    if (!heartbeat && (s.attrEx4 & 0x1u)) return 100.0f;   // SPELL_ATTR_EX4_IGNORE_RESISTANCES: cannot be resisted
+    if (!heartbeat && t.objType == 3 && data_ && (data_->staticFlags1(t.entry) & 0x8000u))
+        return 100.0f;   // CREATURE_STATIC_FLAG_NO_SPELL_DEFENSE: cannot resist spells
     UnitSpellState& st = spellState(caster);
-    const int ld = (int)t.level - (int)caster.level;
+    const int ld = levelForTarget(t, caster) - levelForTarget(caster, t);
     const int lchance = engineChar(t) ? 7 : 11;
     float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
     if (hit < 22.0f) hit = 22.0f;

@@ -5498,8 +5498,10 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return;
         case 0x177: {   // CMSG_PET_RENAME
             const std::string name = r.cstr();
-            if (pet->petHunter && !pet->petRenamed && World::petNameInvalid(name)) { send(376); return; }   // SMSG_PET_NAME_INVALID
-            if (pet->petHunter && !pet->petRenamed && !World::petNameInvalid(name)) {
+            const uint8_t nameWhy = World::petNameInvalid(name, data_ ? &data_->profaneNamePatterns : nullptr,
+                                                          data_ ? &data_->reservedNamePatterns : nullptr);
+            if (pet->petHunter && !pet->petRenamed && nameWhy) { send(376); return; }   // SMSG_PET_NAME_INVALID
+            if (pet->petHunter && !pet->petRenamed && !nameWhy) {
                 world_.profileOfMutable(*p).petName = name;
                 world_.profileOfMutable(*p).petRenamed = true;   // P1 save 41: once, even renamed to the template name
                 pet->petRenamed = true;

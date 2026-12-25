@@ -783,6 +783,8 @@ struct WorldData {
     std::unordered_map<uint32_t, PetFamilyScale> petFamilyScale;            // CreatureFamily.dbc scale by level (safelocs.txt "F", optional columns)
     std::unordered_map<uint32_t, std::string> petFamilyName;                // pack8: CreatureFamily.dbc Name (safelocs.txt "F", trailing tab field)
     std::string petDefaultName(uint32_t entry) const;                       // pack8: Pet::InitializeDefaultName (family name, else template name)
+    std::vector<std::string> profaneNamePatterns;                           // pack8: NamesProfanity.dbc regexes (safelocs.txt "X")
+    std::vector<std::string> reservedNamePatterns;                          // pack8: NamesReserved.dbc regexes (safelocs.txt "Y")
     std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
@@ -2390,7 +2392,10 @@ public:
     void feedPetEffect(Entity& caster, uint32_t nowMs);
     uint8_t stablePet(uint32_t nowMs);          // 0 ok, else SMSG_STABLE_RESULT's error
     uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap = false);   // P1: CMSG_UNSTABLE_PET vs CMSG_STABLE_SWAP_PET
-    static uint8_t petNameInvalid(const std::string& name);   // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason)
+    // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason); pack8: the DBC profane /
+    // reserved regex lists (ValidateName) when the conversion carried them
+    static uint8_t petNameInvalid(const std::string& name, const std::vector<std::string>* profane = nullptr,
+                                  const std::vector<std::string>* reservedPatterns = nullptr);
     uint8_t buyStableSlot();
     uint32_t stableSlotPrice(uint8_t slot) const;
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)

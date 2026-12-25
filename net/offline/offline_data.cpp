@@ -2858,7 +2858,7 @@ uint32_t companionHireCost(int nth, uint16_t level) {
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char line[512];
+    char line[2048];   // pack8: a name-filter pattern (X/Y) can run long
     while (fgets(line, sizeof line, f)) {
         unsigned id = 0, map = 0;
         float x = 0, y = 0, z = 0;
@@ -2895,6 +2895,11 @@ bool WorldData::loadSafeLocs(const char* path) {
                     if (b0 != std::string::npos) petFamilyName[fam] = famName.substr(b0, e0 - b0 + 1);
                 }
             }
+        }
+        if ((line[0] == 'X' || line[0] == 'Y') && line[1] == '\t') {   // pack8: name-filter regex, rest of line verbatim
+            std::string pat = line + 2;
+            while (!pat.empty() && (pat.back() == '\n' || pat.back() == '\r')) pat.pop_back();
+            if (!pat.empty()) (line[0] == 'X' ? profaneNamePatterns : reservedNamePatterns).push_back(pat);
         }
         if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
             unsigned slot = 0, cost = 0;

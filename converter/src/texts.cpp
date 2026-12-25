@@ -576,6 +576,21 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             std::snprintf(b, sizeof b, "K\t%u\t%u\n", bb.u32(r, 0), bb.u32(r, 1));
             out += b;
         }
+    // pack8: the name filters, "X pattern" (NamesProfanity.dbc: ID 0, Name 1) and "Y pattern"
+    // (NamesReserved.dbc, same shape) - ValidateName's regex lists, which CheckPetName runs on a
+    // pet rename (PET_NAME_PROFANE / PET_NAME_RESERVED). The pattern is the rest of the line,
+    // verbatim (emacs \` and \' anchors included; the runtime translates them as vMaNGOS does).
+    // An older build ignores the unknown letters; an older safelocs has no lists to check.
+    for (const auto& np : {std::pair<const char*, char>{"NamesProfanity.dbc", 'X'},
+                           std::pair<const char*, char>{"NamesReserved.dbc", 'Y'}}) {
+        DbcTable nt;
+        if (!nt.load(data, np.first) || nt.fields < 2) continue;
+        for (uint32_t r = 0; r < nt.records; ++r) {
+            std::string pat = nt.str(r, 1);
+            for (char& c : pat) if (c == '\r' || c == '\n') c = ' ';
+            if (!pat.empty()) { out += np.second; out += '\t'; out += pat; out += '\n'; }
+        }
+    }
     if (!writeText(path, out)) return false;
     std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments, %zu item properties written to %s\n",
                 n, nd, nq, ns, na, ne, nr, path.c_str());

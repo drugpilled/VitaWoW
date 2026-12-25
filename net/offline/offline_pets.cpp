@@ -12,6 +12,7 @@
 // its spells: autocast (taunts when its target is on someone else, damage spells when ready, Sacrifice-like left off).
 #include <algorithm>
 #include <cmath>
+#include <regex>
 #include <cstring>
 #include <ctime>
 
@@ -1287,9 +1288,11 @@ uint32_t World::stableSlotPrice(uint8_t slot) const {
 }
 
 // P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
-// three of the same letter running. The profane/reserved lists are server DB data the pack does
-// not carry, so those two reasons stay unimplemented (noted in the audit row).
-uint8_t World::petNameInvalid(const std::string& name) {
+// three of the same letter running, then ValidateName: the NamesProfanity / NamesReserved DBC
+// regex lists (pack8, safelocs X/Y; an older conversion has none and those reasons stay off).
+// The mixed-languages strictness check (isValidString) is still not ported.
+uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::string>* profane,
+                              const std::vector<std::string>* reservedPatterns) {
     std::vector<uint32_t> w;
     for (size_t i = 0; i < name.size();) {
         const uint8_t c = (uint8_t)name[i];
@@ -1319,6 +1322,44 @@ uint8_t World::petNameInvalid(const std::string& name) {
         if (!letter(w[i])) return 1;   // PET_NAME_INVALID
         if (i >= 2 && w[i] == w[i - 1] && w[i] == w[i - 2]) return 11;   // PET_NAME_THREE_CONSECUTIVE
     }
+    // ValidateName: profane first, then reserved, each pattern a case-insensitive regex
+    // search; the DBC writes emacs anchors (\` \'), translated once each as vMaNGOS does.
+    // A pattern that will not compile (or is not UTF-8) is skipped rather than refusing
+    // every rename - upstream asserts at load, which offline must not do on player data.
+    auto matchesAny = [&w](const std::vector<std::string>* patterns) {
+        if (!patterns) return false;
+        const std::wstring wname(w.begin(), w.end());
+        for (const std::string& raw : *patterns) {
+            std::wstring pat;
+            bool bad = false;
+            for (size_t i = 0; i < raw.size() && !bad;) {
+                const uint8_t c = (uint8_t)raw[i];
+                uint32_t cp = 0; size_t len = 0;
+                if (c < 0x80) { cp = c; len = 1; }
+                else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
+                else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
+                else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; len = 4; }
+                else { bad = true; break; }
+                if (i + len > raw.size()) { bad = true; break; }
+                for (size_t k = 1; k < len; ++k) {
+                    const uint8_t cc = (uint8_t)raw[i + k];
+                    if ((cc & 0xC0) != 0x80) { bad = true; break; }
+                    cp = (cp << 6) | (cc & 0x3F);
+                }
+                if (!bad) { pat.push_back((wchar_t)cp); i += len; }
+            }
+            if (bad || pat.empty()) continue;
+            if (const size_t at = pat.find(L"\\`"); at != std::wstring::npos) pat.replace(at, 2, L"^");
+            if (const size_t at = pat.find(L"\\'"); at != std::wstring::npos) pat.replace(at, 2, L"$");
+            try {
+                if (std::regex_search(wname, std::wregex(pat, std::regex::icase))) return true;
+            } catch (const std::exception&) {   // a bad pattern, or a locale facet the device lacks
+            }
+        }
+        return false;
+    };
+    if (matchesAny(profane)) return 7;            // PET_NAME_PROFANE
+    if (matchesAny(reservedPatterns)) return 8;   // PET_NAME_RESERVED
     return 0;
 }
 

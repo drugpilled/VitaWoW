@@ -389,6 +389,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(pr.equipCrafted);
     }
     for (const auto& box : d.rosterMail) for (const auto& m : box) payload.u16(m.itemCrafted);
+    // Version 38: on-use spell charges left (I5; INT16_MIN = untouched) of stored, banked and worn items
+    for (const auto& pr : d.roster) {
+        for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) payload.u16((uint16_t)pr.bag[i].spellCharges);
+        for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) payload.u16((uint16_t)pr.bank[(size_t)i].spellCharges);
+        for (int s = 0; s < 19; ++s) payload.u16((uint16_t)pr.equipCharges[(size_t)s]);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -942,6 +948,19 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].crafted = pr.bag[i].crafted;
                 if (d.player.bankCount == pr.bankCount) for (int i = 0; i < pr.bankCount; ++i) d.player.bank[(size_t)i].crafted = pr.bank[(size_t)i].crafted;
                 d.player.equipCrafted = pr.equipCrafted;
+            }
+        }
+        if (ver >= 38) {
+            for (auto& pr : d.roster) {
+                for (int i = 0; i < pr.bagCount && i < kMaxBag && !p.bad; ++i) pr.bag[i].spellCharges = (int16_t)p.u16();
+                for (int i = 0; i < pr.bankCount && i < kMaxBank && !p.bad; ++i) pr.bank[(size_t)i].spellCharges = (int16_t)p.u16();
+                for (int s = 0; s < 19 && !p.bad; ++s) pr.equipCharges[(size_t)s] = (int16_t)p.u16();
+            }
+            if (d.active < 4) {
+                const CharacterProfile& pr = d.roster[d.active];
+                if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].spellCharges = pr.bag[i].spellCharges;
+                if (d.player.bankCount == pr.bankCount) for (int i = 0; i < pr.bankCount; ++i) d.player.bank[(size_t)i].spellCharges = pr.bank[(size_t)i].spellCharges;
+                d.player.equipCharges = pr.equipCharges;
             }
         }
     } else {

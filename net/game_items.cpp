@@ -233,6 +233,8 @@ std::vector<std::string> itemTooltip(const ItemInfo& i, const InvItem* it, const
         std::string what = desc ? desc->text(i.spellId[k]) : std::string();
         out.push_back(how + (what.empty() ? spells.name(i.spellId[k]) : what));
     }
+    if (it && it->spellCharges > 0)   // ITEM_FIELD_SPELL_CHARGES: the charges this one has left
+        out.push_back(std::to_string(it->spellCharges) + (it->spellCharges == 1 ? " Charge" : " Charges"));
     if (!i.description.empty()) out.push_back("\"" + i.description + "\"");
     if (i.sellPrice) out.push_back("Sell price: " + moneyText(i.sellPrice * (it && it->count > 1 ? it->count : 1)));
     else out.push_back("No sell price");
@@ -313,6 +315,7 @@ std::vector<InvItem> GameSession::inventory() const {
             it.durability = o->field(UF::ITEM_FIELD_DURABILITY);
             it.maxDurability = o->field(UF::ITEM_FIELD_MAXDURABILITY);
             it.randomProp = o->field(UF::ITEM_FIELD_RANDOM_PROPERTIES_ID);
+            it.spellCharges = (int32_t)o->field(UF::ITEM_FIELD_SPELL_CHARGES);
             // 7.16: item enchantments (a lure on the pole, an oil on a weapon): id, time left, charges
             for (int k = 0; k < (int)UF::ITEM_FIELD_ENCHANTMENT_COUNT; ++k) {
                 const uint16_t base = (uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + UF::ITEM_FIELD_ENCHANTMENT_STRIDE * k);

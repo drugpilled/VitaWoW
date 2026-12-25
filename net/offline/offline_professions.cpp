@@ -874,6 +874,8 @@ std::string World::itemUseRequirement(uint32_t entry) const {
         const std::string name = skill && !skill->name.empty() ? skill->name : "skill " + std::to_string(is->requiredSkill);
         return "Requires " + name + (is->requiredSkillRank ? " (" + std::to_string(is->requiredSkillRank) + ")" : "") + ".";
     }
+    if (auto rs = data_->itemReqSpell.find(entry); rs != data_->itemReqSpell.end() && !knows(*player_, rs->second))
+        return "You do not know the required spell to use this item.";   // CanUseItem: required_spell (specialist plans)
     if (!repAllowsItem(entry)) {
         const auto& req = data_->itemRep.at(entry);
         const auto* faction = data_->factionEntry(req.faction);
@@ -882,6 +884,44 @@ std::string World::itemUseRequirement(uint32_t entry) const {
             (faction && !faction->name.empty() ? faction->name : "faction " + std::to_string(req.faction)) + ".";
     }
     return {};
+}
+
+int32_t World::itemTemplateCharges(uint32_t entry) const {
+    const ItemStats* is = data_ ? data_->itemStat(entry) : nullptr;
+    if (!is) return 0;
+    for (const ItemSpell& sp : is->spells) if (sp.spell && sp.trigger == 0) return sp.charges;
+    return 0;
+}
+int32_t World::itemChargesLeft(uint32_t entry, int16_t stored) const {
+    const int32_t full = itemTemplateCharges(entry);
+    if (!full) return 0;
+    return stored == INT16_MIN ? (full < 0 ? -full : full) : std::max<int32_t>(0, stored);
+}
+void World::spendItemCharge(int at, uint32_t entry) {
+    CharacterProfile& p = profiles_[0];
+    const int32_t full = itemTemplateCharges(entry);
+    if (!full) { if (at < 100) removePlayerItems(entry, 1); return; }
+    if (at >= 100) {   // worn
+        const int slot = at - 100;
+        if (slot < 0 || slot > 18 || p.equipment[(size_t)slot] != entry) return;
+        const int32_t left = itemChargesLeft(entry, p.equipCharges[(size_t)slot]) - 1;
+        if (left <= 0 && full < 0) { destroyItem(true, slot, 1); return; }   // expendable worn item used up
+        p.equipCharges[(size_t)slot] = (int16_t)std::max<int32_t>(0, left);
+        return;
+    }
+    if (at < 0 || at >= p.bagCount || p.bag[at].entry != entry) {   // the bags moved: the first of that item
+        at = -1;
+        for (int i = 0; i < p.bagCount; ++i) if (p.bag[i].entry == entry) { at = i; break; }
+        if (at < 0) return;
+    }
+    BagItem& b = p.bag[at];
+    const int32_t left = itemChargesLeft(entry, b.spellCharges) - 1;
+    if (left > 0) { b.spellCharges = (int16_t)left; return; }
+    if (full > 0) { b.spellCharges = 0; return; }   // spent but kept (Manual Crowd Pummeler)
+    // expendable: one unit goes; the next unit of the stack starts with full charges
+    if (b.count > 1) { b.count = (uint16_t)(b.count - 1); b.spellCharges = INT16_MIN; b.crafted = std::min(b.crafted, b.count); }
+    else removeBagItemAt(at, 1);
+    refreshQuestItems();
 }
 
 uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* dest, int wornSlot) {
@@ -895,6 +935,13 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
     const ItemStats* is = data_->itemStat(entry);
     if (!it || !is) return 28;
     if (!itemUseRequirement(entry).empty()) return 44;
+    // HandleUseItemOpcode: an equippable item is used worn, not from the bags (trinkets);
+    // and no bag items while shapeshifted (worn ones still work, the 1.12 rule)
+    if (wornSlot < 0 && it->inventoryType != 0) return 24;   // EQUIPPED_ITEM
+    if (wornSlot < 0) {
+        const uint8_t form = formOf(*player_);
+        if (form && form < 17) return 74;   // NO_ITEMS_WHILE_SHAPESHIFTED (stances 17-19 are not forms)
+    }
     // WorldSession::HandleUseItemOpcode: a bind-on-use (and pickup / quest) item is bound once used
     if (is->bonding == 1 || is->bonding == 3 || is->bonding == 4) {
         if (wornSlot >= 0) p.equipBound |= 1u << wornSlot;
@@ -920,11 +967,30 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
             if (c != st.cooldownEnd.end() && nowMs < c->second) return 40;   // ITEM_NOT_READY
         }
         if (sp.category && sp.categoryCooldown > 0) {
-            auto c = st.categoryEnd.find(0x80000000u | sp.category);
+            auto c = st.categoryEnd.find(sp.category);
             if (c != st.categoryEnd.end() && nowMs < c->second) return 40;
         }
         const SpellInfo* s = data_->spellInfo(sp.spell);
         if (!s) return 28;
+        if (sp.charges) {   // CheckItems: NO_CHARGES_REMAIN
+            const int16_t stored = wornSlot >= 0 ? p.equipCharges[(size_t)wornSlot] : p.bag[index].spellCharges;
+            if (itemChargesLeft(entry, stored) <= 0) return 68;
+        }
+        if (it->cls == 0) {   // consumable at full pools is refused, not wasted (1.11 rule; either pool saves a rejuvenation potion)
+            const Entity* tgt = target ? entity(target) : player_;
+            if (tgt && tgt->self) {
+                uint8_t fail = 0;
+                for (int k = 0; k < 3; ++k) {
+                    if (s->effect[k] == 10) {   // HEAL
+                        if (tgt->hp >= (int32_t)tgt->maxHp) fail = 1; else { fail = 0; break; }
+                    } else if (s->effect[k] == 30) {   // ENERGIZE (misc: the power)
+                        if (s->miscValue[k] != (int32_t)tgt->powerType || tgt->power >= (int32_t)tgt->maxPower) fail = 2;
+                        else { fail = 0; break; }
+                    }
+                }
+                if (fail) return fail;
+            }
+        }
         {   // Player::CastItemUseSpell: AURA_INTERRUPT_ITEM_USE_CANCELS (stealth is kept by a spell allowed while stealthed)
             UnitSpellState& ist = spellState(*player_);
             for (int i = ist.auraCount - 1; i >= 0; --i) {
@@ -937,16 +1003,18 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
         }
         uint64_t tg = target;
         if (!tg) tg = player_->guid;
-        itemToConsume_ = 0;
+        itemToConsume_ = 0; itemChargeAt_ = -1;
         const uint8_t r = castSpell(*player_, sp.spell, tg, dest, nowMs, false, entry);
         if (r) return r;
-        if (sp.cooldown > 0) st.cooldownEnd[sp.spell] = nowMs + (uint32_t)sp.cooldown;
-        if (sp.category && sp.categoryCooldown > 0) st.categoryEnd[0x80000000u | sp.category] = nowMs + (uint32_t)sp.categoryCooldown;
-        // a consumable (potions, food, bandages, scrolls): batch M - Spell::TakeCastItem in Spell::cast, so an item with a
-        // cast time goes when the cast finishes (an interrupted one is kept); instant and channelled ones at once
-        if (sp.charges < 0 && wornSlot < 0) {
-            if (spellState(*player_).castSpell == sp.spell) itemToConsume_ = entry;
-            else removePlayerItems(entry, 1);
+        // cooldowns start in startSpellCooldown at cast finish, not here at cast start
+        // (an interrupted cast-time item keeps both the item and its cooldown)
+        // charges / consumables: batch M - Spell::TakeCastItem in Spell::cast, so an item with a
+        // cast time is spent when the cast finishes; instant and channelled ones at once
+        const bool casting = spellState(*player_).castSpell == sp.spell;
+        if (sp.charges) {
+            const int at = wornSlot >= 0 ? 100 + wornSlot : index;
+            if (casting) { itemToConsume_ = entry; itemChargeAt_ = at; }
+            else spendItemCharge(at, entry);
         }
         return 0;
     }

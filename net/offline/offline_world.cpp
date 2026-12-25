@@ -1858,6 +1858,7 @@ int World::swapWorn(int a, int b) {
     std::swap(p.equipment[(size_t)a], p.equipment[(size_t)b]);
     std::swap(p.durLost[(size_t)a], p.durLost[(size_t)b]);
     std::swap(p.equipEnch[(size_t)a], p.equipEnch[(size_t)b]);
+    std::swap(p.equipCharges[(size_t)a], p.equipCharges[(size_t)b]);
     {   // (the soulbound marks go with the items)
         const uint32_t ba = (p.equipBound >> a) & 1u, bb = (p.equipBound >> b) & 1u;
         p.equipBound = (p.equipBound & ~((1u << a) | (1u << b))) | (bb << a) | (ba << b);
@@ -1895,6 +1896,7 @@ int World::unequipToBag(int slot) {
     b.slot = (uint8_t)fv;
     b.durLost = p.durLost[(size_t)slot];
     b.ench = p.equipEnch[(size_t)slot];
+    b.spellCharges = p.equipCharges[(size_t)slot];
     if (p.equipBound & (1u << slot)) b.flags |= kBagSoulbound;
     p.equipBound &= ~(1u << slot);
     if (p.equipCrafted & (1u << slot)) b.crafted = b.count;
@@ -1904,6 +1906,7 @@ int World::unequipToBag(int slot) {
     p.equipCount[(size_t)slot] = 1;
     p.durLost[(size_t)slot] = 0;
     p.equipEnch[(size_t)slot] = ItemEnchants();
+    p.equipCharges[(size_t)slot] = INT16_MIN;
     recomputeGear();
     return 0;
 }
@@ -1929,6 +1932,7 @@ bool World::destroyItem(bool worn, int slot, int count) {
         p.equipCount[(size_t)slot] = 1;
         p.durLost[(size_t)slot] = 0;
         p.equipEnch[(size_t)slot] = ItemEnchants();
+        p.equipCharges[(size_t)slot] = INT16_MIN;
         p.equipBound &= ~(1u << slot);
         p.equipCrafted &= ~(1u << slot);
         recomputeGear();
@@ -1989,6 +1993,7 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     const uint16_t newCount = p.bag[index].count, oldCount = p.equipCount[(size_t)slot];
     const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
     const ItemEnchants newEnch = p.bag[index].ench, oldEnch = p.equipEnch[(size_t)slot];   // (batch C2: they go with the item)
+    const int16_t newCharges = p.bag[index].spellCharges, oldCharges = p.equipCharges[(size_t)slot];   // I5: charges go with the item
     // Player::EquipItem: bind on equip / pickup / quest items are bound once worn (Item::SetBinding)
     const ItemStats* nis = data_->itemStat(newEntry);
     const bool newBound = (p.bag[index].flags & kBagSoulbound) || (nis && (nis->bonding == 1 || nis->bonding == 2 || nis->bonding == 4));
@@ -2000,11 +2005,23 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
     p.equipCount[(size_t)slot] = newCount;
     p.durLost[(size_t)slot] = newLost;
     p.equipEnch[(size_t)slot] = newEnch;
+    p.equipCharges[(size_t)slot] = newCharges;
+    // Player::ApplyEquipCooldown: 30 s on the on-use spell (unless ITEM_FLAG_NO_EQUIP_COOLDOWN);
+    // an already-running cooldown is kept as it is, never shortened or extended
+    if (nis && !(nis->flags & 0x80u) && player_ && useSpellEngine()) {
+        UnitSpellState& st = spellState(*player_);
+        for (const ItemSpell& sp : nis->spells)
+            if (sp.spell && sp.trigger == 0) {
+                auto c = st.cooldownEnd.find(sp.spell);
+                if (c == st.cooldownEnd.end() || c->second <= now_) st.cooldownEnd[sp.spell] = now_ + 30000;
+            }
+    }
     if (old) {
         p.bag[index].entry = old;
         p.bag[index].count = oldCount;
         p.bag[index].durLost = oldLost;
         p.bag[index].ench = oldEnch;
+        p.bag[index].spellCharges = oldCharges;
         p.bag[index].flags = oldBound ? kBagSoulbound : 0;
         p.bag[index].crafted = oldCrafted ? oldCount : 0;
     } else {
@@ -2023,6 +2040,8 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         p.durLost[(size_t)freeSlot] = 0;
         b.ench = p.equipEnch[(size_t)freeSlot];
         p.equipEnch[(size_t)freeSlot] = ItemEnchants();
+        b.spellCharges = p.equipCharges[(size_t)freeSlot];
+        p.equipCharges[(size_t)freeSlot] = INT16_MIN;
         if (p.equipBound & (1u << freeSlot)) b.flags |= kBagSoulbound;
         p.equipBound &= ~(1u << freeSlot);
         if (p.equipCrafted & (1u << freeSlot)) b.crafted = b.count;

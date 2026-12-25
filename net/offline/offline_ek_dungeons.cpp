@@ -141,7 +141,9 @@ void World::ekInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             } else if (value == DONE || value == FAIL) {
                 ekObjectState(GO_FINAL_CHAMBER, 0);
                 for (int i = 0; i < 6; ++i) gnFace(i, false, nowMs);
-                for (uint64_t g : ek_.gnBombs) if (Entity* b = entity(g)) if (b->alive()) b->despawnMs = nowMs + 1;
+                // instance_gnomeregan::SetData: the bombs are despawned only on FAIL; on DONE they are left standing
+                if (value == FAIL)
+                    for (uint64_t g : ek_.gnBombs) if (Entity* b = entity(g)) if (b->alive()) b->despawnMs = nowMs + 1;
                 ek_.gnBombs.clear();
             }
         }
@@ -264,6 +266,11 @@ void World::tickDeadmines(uint32_t nowMs) {
     }
     if (!s->alive()) { ek_.smite = 0; return; }
     Brain& b = brain(*s, nowMs);
+    // boss_mr_smite: Thrash is phase 2 only and Smite Slam phase 3 only (EVENT_THRASH / EVENT_SLAM, scheduled in
+    // PhaseEquipEnd) - the extracted spell list would cast each once in phase 1, so this port owns them instead
+    b.spells.erase(std::remove_if(b.spells.begin(), b.spells.end(),
+                                  [](const Brain::Spell& sp) { return sp.e && (sp.e->spell == SPELL_THRASH || sp.e->spell == SPELL_SMITE_SLAM); }),
+                   b.spells.end());
     if (!s->victim && !ek_.smiteStep) {   // (Reset: out of the fight he is himself again)
         if (ek_.smitePhase != 1 && !b.inCombat) {
             ek_.smitePhase = 1;
@@ -279,6 +286,10 @@ void World::tickDeadmines(uint32_t nowMs) {
         if (ek_.smitePhase == 1) { ek_.smiteStep = 1; ek_.smiteAt = nowMs + 2000; }   // (the line 2 s later, the chest at 5)
         else { aiSay(*s, SMITE_SAY_PHASE_3, -1, nullptr); emit(SimEvent::Emote, s->guid, 0, 15, 0, 0, 0); ek_.smiteStep = 2; ek_.smiteAt = nowMs + 3000; }
         return;
+    }
+    if (!ek_.smiteStep && ek_.smitePhase > 1 && s->victim && nowMs >= ek_.smiteSpellAt) {   // EVENT_THRASH (6-16 s) / EVENT_SLAM (6-15 s)
+        if (ek_.smitePhase == 2) { castSpell(*s, SPELL_THRASH, s->guid, nullptr, nowMs, true, 0); ek_.smiteSpellAt = nowMs + 6000 + rng_.below(10001); }
+        else { castSpell(*s, SPELL_SMITE_SLAM, s->victim, nullptr, nowMs, false, 0); ek_.smiteSpellAt = nowMs + 6000 + rng_.below(9001); }
     }
     if (!ek_.smiteStep || nowMs < ek_.smiteAt) return;
     switch (ek_.smiteStep) {
@@ -698,7 +709,7 @@ void World::tickGrubbis(uint32_t nowMs) {
 // ---------------------------------------------------------------- Gnomeregan: Mekgineer Thermaplugg's bomb faces
 void World::gnFace(int i, bool on, uint32_t nowMs) {
     if (i < 0 || i >= 6 || (ek_.gnFace[i] != 0) == on) return;
-    ek_.gnFace[i] = on ? nowMs + 3000 : 0;   // (the first bomb 3 s after it opens)
+    ek_.gnFace[i] = on ? nowMs + 500 + rng_.below(2001) : 0;   // (DoActivateBombFace: the first bomb 0.5-2.5 s after it opens)
     ekObjectState(kGnomeFaces[i], on ? 0 : 1);
 }
 
@@ -730,16 +741,16 @@ void World::tickGnomeregan(uint32_t nowMs) {
         if (!rng_.below(6)) aiSay(*t, TP_SAY_BOMB, -1, nullptr);
         ek_.tpBombAt = nowMs + (ek_.tpPhase2 ? 6000 + rng_.below(6000) : 12000 + rng_.below(5000));
     }
-    for (int i = 0; i < 6; ++i) {   // each open face: a Walking Bomb every 10-25 s (six at most), dropping in and coming for him
+    for (int i = 0; i < 6; ++i) {   // each open face: a Walking Bomb every 21 s (six at most), dropping in and coming for him
         if (!ek_.gnFace[i] || nowMs < ek_.gnFace[i]) continue;
-        ek_.gnFace[i] = nowMs + 10000 + rng_.below(15000);
+        ek_.gnFace[i] = nowMs + 21000;   // (instance_gnomeregan::Update: m_events.Repeat(Seconds(21)))
         int alive = 0;
         for (uint64_t g : ek_.gnBombs) if (Entity* x = entity(g)) alive += x->alive() ? 1 : 0;
         if (alive >= 6) continue;
-        float fx = ek_.tpX, fy = ek_.tpY;
-        if (Entity* face = ekObject(kGnomeFaces[i], ek_.tpX, ek_.tpY, 250.0f)) { fx = 0.35f * ek_.tpX + 0.65f * face->x; fy = 0.35f * ek_.tpY + 0.65f * face->y; }
-        const float lx = 0.2f * ek_.tpX + 0.8f * fx, ly = 0.2f * ek_.tpY + 0.8f * fy;
-        if (Entity* bomb = summonCreature(NPC_WALKING_BOMB, lx, ly, std::max(kBombZ, ek_.tpZ), 0, 0, nowMs)) {
+        // DoSummonBomb: on the ledge in front of its face, 35 % of the way from the face to the boss's home, at fBombSpawnZ
+        float lx = t->homeX, ly = t->homeY;
+        if (Entity* face = ekObject(kGnomeFaces[i], t->homeX, t->homeY, 250.0f)) { lx = 0.35f * t->homeX + 0.65f * face->x; ly = 0.35f * t->homeY + 0.65f * face->y; }
+        if (Entity* bomb = summonCreature(NPC_WALKING_BOMB, lx, ly, kBombZ, 0, 0, nowMs)) {
             ek_.gnBombs.push_back(bomb->guid);
             if (Entity* v = entity(t->victim)) ekHostileTo(*bomb, *v);
         }

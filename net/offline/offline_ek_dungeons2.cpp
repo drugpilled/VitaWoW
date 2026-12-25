@@ -365,6 +365,8 @@ void World::tickUldaman(uint32_t nowMs) {
         if (Entity* i = nearestOfEntry(NPC_IRONAYA, -235.7f, 309.6f, 80.0f)) {
             ekFreeze(*i, false, nowMs);
             i->faction = 415; emit(SimEvent::UnitField, i->guid, 0, UF_FACTION_, 415, 0, 0);
+            // go_keystone_chamber stores the user as her first victim: she comes for them on waking
+            if (player_ && player_->alive()) { ekHostileTo(*i, *player_); aiSay(*i, 3261, -1, nullptr); }   // SAY_AGGRO
         }
     }
     // Archaedas and his minions

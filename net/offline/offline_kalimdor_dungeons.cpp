@@ -118,6 +118,10 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
         if ((type == TYPE_KELRIS || type == TYPE_SHRINE) && value == DONE && instData(TYPE_KELRIS) == DONE && instData(TYPE_SHRINE) == DONE)
             kdOpenDoor(GO_PORTAL_DOOR);
     } else if (map == kMapWC) {
+        if (type == 9) {   // DATA_DISCIPLE_REGEN: 0 while the players protect him (circle, ritual), 1 after
+            if (Entity* d = kd_.disciple ? entity(kd_.disciple) : nearestOfEntry(NPC_DISCIPLE, player_ ? player_->x : 0, player_ ? player_->y : 0, 1000.0f))
+                d->noRegen = value == 0;
+        }
         if ((type == TYPE_ANACONDRA || type == TYPE_COBRAHN || type == TYPE_PYTHAS) && value == DONE && !instData(100)) {
             instData_[map][100] = 1;   // (Assaulted: Serpentis's yell, once)
             if (Entity* s = nearestOfEntry(NPC_SERPENTIS, player_ ? player_->x : 0, player_ ? player_->y : 0, 1000.0f)) aiSay(*s, SERPENTIS_YELL, -1, nullptr);
@@ -370,6 +374,7 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
     if (e.guid == kd_.disciple) {   // JustDied: his summons go; the event can begin again
         for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (a->alive()) a->despawnMs = nowMs + 1;
         kd_.attackers.clear();
+        e.noRegen = false;
         kd_.disciple = 0; kd_.point = -1; kd_.phase = 0; kd_.eventAt = 0;
     }
 }
@@ -1233,10 +1238,16 @@ void World::tickZulFarrak(uint32_t nowMs) {
             } else { w->despawnMs = nowMs + 1; kd_.zfWeegli = 4; }
         }
     }
-    // the Wards of Zum'rah raise a skeleton every 5 s
-    if (nowMs >= kd_.zfWardMs) {
-        kd_.zfWardMs = nowMs + 5000;
-        for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == ZF_WARD) castSpell(e, 11088, e.guid, nullptr, nowMs, true, 0);
+    // the Wards of Zum'rah raise a skeleton every 5 s (ward_zumrahAI Reset seeds 5 s: no instant
+    // first cast, and a failed cast retries instead of waiting out the timer)
+    bool wardUp = false;
+    for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == ZF_WARD) wardUp = true;
+    if (wardUp && !kd_.zfWardMs) kd_.zfWardMs = nowMs + 5000;   // first sight of a ward: its Reset seed
+    else if (wardUp && nowMs >= kd_.zfWardMs) {
+        bool cast = false;
+        for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == ZF_WARD)
+            cast = castSpell(e, 11088, e.guid, nullptr, nowMs, true, 0) == 0 || cast;
+        if (cast) kd_.zfWardMs = nowMs + 5000;
     }
 }
 
@@ -1336,7 +1347,7 @@ void World::tickNaralex(uint32_t nowMs) {
                 kd_.phase = 3; kd_.eventAt = nowMs + 1000;
             } else if (kd_.phase == 3) { d->reactState = 2; kd_.phase = 4; kd_.eventAt = nowMs + 1000; }
             else if (kd_.phase == 4) {
-                if (!d->victim && !player_->victim && kd_.attackers.empty()) { aiSay(*d, SAY_AFTER_CIRCLE, -1, nullptr); kd_.phase = 5; }
+                if (!d->victim && !player_->victim && kd_.attackers.empty()) { aiSay(*d, SAY_AFTER_CIRCLE, -1, nullptr); d->noRegen = false; kd_.phase = 5; }
                 kd_.eventAt = nowMs + 2000;
             } else resume();
             break;
@@ -1345,7 +1356,7 @@ void World::tickNaralex(uint32_t nowMs) {
             d->reactState = 0;   // (OnCastWaypoint: no attack)
             d->victim = d->target = 0;
             switch (kd_.phase) {
-                case 0: aiSay(*d, SAY_BEFORE_RITUAL, -1, nullptr); kd_.phase = 1; kd_.eventAt = nowMs + 2000; break;
+                case 0: aiSay(*d, SAY_BEFORE_RITUAL, -1, nullptr); d->noRegen = true; kd_.phase = 1; kd_.eventAt = nowMs + 2000; break;
                 case 1:
                     castSpell(*d, SPELL_AWAKENING, d->guid, nullptr, nowMs, true, 0);
                     aiSay(*d, EMOTE_DISCIPLE_1, -1, nullptr);
@@ -1370,6 +1381,7 @@ void World::tickNaralex(uint32_t nowMs) {
                     if (instData(TYPE_MUTANUS) == DONE) {
                         if (nx) aiSay(*nx, SAY_NARALEX_AWAKEN, -1, nullptr);
                         removeAurasOf(*d, SPELL_AWAKENING, nowMs);
+                        d->noRegen = false;
                         instData_[inst_.map][TYPE_DISCIPLE] = DONE;
                         kd_.phase = 9;
                     }

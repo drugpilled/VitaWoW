@@ -466,6 +466,12 @@ void World::tickScarletMonastery(uint32_t nowMs) {
         Entity* t = entity(tr.guid);
         if (!t || !t->alive()) { ek_.trainees.erase(ek_.trainees.begin() + (long)i); continue; }
         ++i;
+        // mob_scarlet_trainee: under 15 % health in a fight, he flees (once)
+        if (!tr.fled && t->victim && t->maxHp && t->hp * 100 < (int32_t)t->maxHp * 15) {
+            tr.fled = true;
+            fleeForAssistance(*t, brain(*t, nowMs), nowMs, false);
+            continue;
+        }
         if (nowMs < tr.startAt || t->victim || tr.step > 7) continue;
         const float* pt = tr.step == 7 ? nullptr : (tr.group == 1 ? kFile1 : kFile2)[tr.step];
         const float tx = pt ? pt[0] : 1965.04f, ty = pt ? pt[1] : -431.73f;

@@ -2389,6 +2389,7 @@ void World::tickRegen(Entity& e, uint32_t nowMs) {
     if (nowMs < e.nextRegenMs) return;
     e.nextRegenMs = nowMs + 5000;
     const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
+    if (e.noRegen) return;   // a script cleared CSTATE_REGEN_HEALTH (WC Disciple while protected)
     if (ai && ai->regeneration == 0) return;   // CREATURE_STATIC_FLAG_NO_AUTOMATIC_REGEN: no health or mana regen, evade included
     if ((!combat || polymorphed) && e.hp < (int32_t)e.maxHp) {
         int32_t add;

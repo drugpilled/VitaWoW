@@ -203,16 +203,23 @@ void World::tickAQ(uint32_t nowMs) {
     // corpses that drop nothing (a bug devoured)
     for (uint64_t g : a.noLoot) if (Entity* c = entity(g)) { c->lootCount = 0; c->lootMoney = 0; c->looted = true; }
 
-    // ---- The Prophet Skeram
+    // ---- The Prophet Skeram (boss_skeram Reset seeds differ from the repeats: True Fulfillment first
+    // 10-15 s then 20.5-25 s, Blink first 15-20 s then 10-18 s; a wipe zeroes both, not just Blink)
+    auto skDue = [&](uint32_t& at, uint32_t iLo, uint32_t iHi, uint32_t lo, uint32_t hi) {
+        if (!at) { at = nowMs + iLo + rng_.below(iHi - iLo + 1); return false; }
+        if (nowMs < at) return false;
+        at = nowMs + lo + rng_.below(hi - lo + 1);
+        return true;
+    };
     if (Entity* sk = aqBossNear(NPC_SKERAM, 150.0f)) {
-        if (!sk->victim) { a.skeramNext = 75; a.skBlink = 0; }
+        if (!sk->victim) { a.skeramNext = 75; a.skBlink = 0; a.skTF = 0; }
         else {
-            if (aqDue(a.skTF, 20500, 25000, nowMs)) {   // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s
+            if (skDue(a.skTF, 10000, 15000, 20500, 25000)) {   // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s
                 Entity* best = nullptr; float bd = 40.0f;
                 for (Entity* bt : bots_) if (bt && bt->alive() && !turned(*bt) && std::hypot(bt->x - sk->x, bt->y - sk->y) < bd) { bd = std::hypot(bt->x - sk->x, bt->y - sk->y); best = bt; }
                 if (best) { aiTryCast(*sk, best, 785, 0x2u | 0x4u, 100, nowMs); turnCompanion(*best, 785, 20000, nowMs); }
             }
-            if (aqDue(a.skBlink, 10000, 18000, nowMs)) {
+            if (skDue(a.skBlink, 15000, 20000, 10000, 18000)) {
                 const auto& p = kSkeramBlink[rng_.below(3)];
                 aqMove(*sk, p[0], p[1], p[2], p[3]);
                 aqResetThreat(*sk);

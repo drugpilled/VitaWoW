@@ -88,6 +88,17 @@ void World::setInstData(uint32_t type, uint32_t value, uint32_t nowMs) {
     kdInstanceData(type, value, nowMs);
 }
 
+uint64_t World::instData64(uint32_t type) const {
+    auto m = instData64_.find(inst_.map ? inst_.map : currentMap());
+    if (m == instData64_.end()) return 0;
+    auto t = m->second.find(type);
+    return t == m->second.end() ? 0 : t->second;
+}
+
+void World::setInstData64(uint32_t type, uint64_t value) {
+    instData64_[inst_.map ? inst_.map : currentMap()][type] = value;
+}
+
 void World::kdOpenDoor(uint32_t goEntry) {
     goEntryState_[currentMap()][goEntry] = 0;   // (open, and left open for this instance)
     for (Entity& o : goPool_) if (o.used && o.entry == goEntry && o.goState != 0) setObjectState(o, 0);

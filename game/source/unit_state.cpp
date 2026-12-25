@@ -218,7 +218,8 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
         }
     }
     c.mountDisplay = o.field(UF::UNIT_MOUNTDISPLAYID);
-    c.flying = o.taxiFlight();
+    c.flying = o.taxiFlight() || (o.mv.flags & MoveFlag::Flying) != 0 || (o.pathActive && o.pathSmooth);
+    c.sheath = o.sheathState();
     fillEquipment(g, o, c, self);
 }
 

@@ -89,7 +89,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear(); forcedSpawns_.clear();
     // Instance state is per character (vMaNGOS binds): an alt must not inherit the last character's
     // dead mobs, encounter flags, script data or reset timers from the same process.
-    instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear();
+    instanceResetAt_.clear(); instanceDone_.clear(); instData_.clear(); instData64_.clear();
     goEntryState_.clear(); goSpawnState_.clear(); lockedSpawns.clear(); scriptedDone_.clear();
     scriptedBossDied_.clear(); inst_ = InstanceRun();
     std::fill(spawnRespawnAt_.begin(), spawnRespawnAt_.end(), 0);
@@ -632,7 +632,7 @@ void World::updateThreatDecay(uint32_t nowMs) {
 
 // ---------------------------------------------------------------- position
 void World::applyGround(Entity& e) {
-    if (!groundFn_ || e.flying || e.tramRide) return;
+    if (!groundFn_ || e.flying || e.scriptFly || e.tramRide) return;
     // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
     // floated or sank as the land rose and fell)
     if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
@@ -1293,6 +1293,8 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.playerDmgTaken = e.otherDmgTaken = 0; e.partyTapped = false;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
+    e.scriptFly = false;      // Creature::Respawn SetFly(CanFly): no CanFly in the pack, a script re-sets it
+    e.sheathState = 1;        // (the addon sheath again when its brain re-inits, LoadCreatureAddon)
     if (e.objType == 3 && !e.bot && !e.petOwner && data_)
         if (const CreatureTemplate* t = data_->creature(e.entry)) {
             initCreatureLevelStats(e, *t);   // parity audit N4: respawn re-rolls the level and its stats

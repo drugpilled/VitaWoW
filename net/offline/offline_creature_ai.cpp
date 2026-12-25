@@ -61,7 +61,7 @@ enum : uint32_t {
 // 1.12 unit fields the scripts write (offline_server.cpp sends them)
 constexpr uint32_t kFieldVirtualDisplay = 37, kFieldVirtualInfo = 40;   // UNIT_VIRTUAL_ITEM_SLOT_DISPLAY (3), UNIT_VIRTUAL_ITEM_INFO (6)
 constexpr uint32_t kFieldUnitFlags = 46, kFieldBytes1 = 138, kFieldNpcFlags = 147, kFieldEmoteState = 148,
-                   kFieldFaction = 35, kFieldDisplay = 131, kFieldMount = 133;
+                   kFieldFaction = 35, kFieldDisplay = 131, kFieldMount = 133, kFieldBytes2 = 164;   // UNIT_FIELD_BYTES_2 (sheath byte 0)
 
 float dist2(float ax, float ay, float bx, float by) { return std::hypot(ax - bx, ay - by); }
 float dist3e(const Entity& a, const Entity& b) {
@@ -168,6 +168,7 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
             e.standState = ad->second.stand;
             e.emoteState = ad->second.emote;
             e.mountDisplay = ad->second.mount;
+            e.sheathState = ad->second.sheath < 3 ? ad->second.sheath : 1;   // LoadCreatureAddon: SetSheath(sheath_state)
             auras.insert(auras.end(), ad->second.auras.begin(), ad->second.auras.end());
         }
     }
@@ -186,6 +187,7 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     if (e.standState) emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, e.standState, 0, 0);
     if (e.emoteState) emit(SimEvent::UnitField, e.guid, 0, kFieldEmoteState, (int32_t)e.emoteState, 0, 0);
     if (e.mountDisplay) emit(SimEvent::UnitField, e.guid, 0, kFieldMount, (int32_t)e.mountDisplay, 0, 0);
+    emit(SimEvent::UnitField, e.guid, 0, kFieldBytes2, e.sheathState, 0, 0);   // (also sheath 0: the create block said melee)
     for (uint32_t a : auras)
         if (data_->spellInfo(a)) castSpell(e, a, e.guid, nullptr, nowMs, true, 0);
     b.nextIdleMove = nowMs + 1000;   // parity audit N7: RandomMovementGenerator initial timer is 1 s
@@ -795,7 +797,10 @@ Entity* World::aiTarget(Entity& src, Entity* provided, uint8_t type, uint32_t p1
         }
         case 14: return objectBySpawnGuid(p1);   // batch B: the object with this database guid
         case 9: { const uint64_t ow = src.petOwner ? src.petOwner : src.summoner ? src.summoner : src.charmedBy ? src.charmedBy : src.owner; return ow ? entity(ow) : nullptr; }   // OWNER (Unit::GetOwner)
-        case 15: {   // GAMEOBJECT_FROM_INSTANCE_DATA: no database script uses it; an object entry asked by an instance gets the nearest
+        case 15: {   // GAMEOBJECT_FROM_INSTANCE_DATA: a guid SET_INST_DATA64 stored, else (no database
+                     // script uses it) an object entry asked by an instance gets the nearest
+            if (const uint64_t guid = instData64(p1))
+                if (Entity* go = gameObject(guid)) return go;
             if (p1 <= 1000) return nullptr;
             Entity* best = nullptr;
             float bd = 500.0f;
@@ -1444,6 +1449,44 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             if (!objectBySpawnGuid(s.datalong[0])) updateGoActivation(nowMs, false);
             return false;
         }
+        case 51: {   // SET_SHEATH (datalong: SheathState 0 unarmed, 1 melee, 2 ranged; Unit::SetSheath)
+            if (!src || (src->objType != 3 && src->objType != 4)) return fail();
+            if (s.datalong[0] < 3) {
+                src->sheathState = (uint8_t)s.datalong[0];
+                setField(*src, kFieldBytes2, src->sheathState);
+            }
+            return false;
+        }
+        case 77:   // SET_FLY (datalong bool; Unit::SetFly: MOVEFLAG_FLYING - the movement spline, the
+                   // create block and the facing packet carry it, and the ground snap lets go)
+            if (!src || (src->objType != 3 && src->objType != 4)) return fail();
+            src->scriptFly = s.datalong[0] != 0;
+            return false;
+        case 54:   // SET_SERVER_VARIABLE (datalong index, datalong2 value; ObjectMgr::SetSavedVariable)
+            savedVariables_[s.datalong[0]] = s.datalong[1];
+            return false;
+        case 38: {   // SET_INST_DATA64 (datalong field, datalong2 data, datalong3: 0 raw, 1 the source's guid)
+            // vMaNGOS aborts on a map with no instance script; the store itself is keyed by map and the
+            // readers (target types 12/15) only ask inside instances, so it is kept wherever it runs.
+            if (s.datalong[2] == 1) {
+                if (!src) return fail();
+                setInstData64(s.datalong[0], src->guid);
+            } else if (s.datalong[2] == 0) setInstData64(s.datalong[0], s.datalong[1]);
+            return false;
+        }
+        case 21: {   // SET_ACTIVE_OBJECT (datalong bool): an active object stays loaded and updating
+                     // outside the player's grids (the grid unload lock); keepFar is that here. No pack
+                     // rows use it. Clearing it also clears a script walker's keepFar - the same switch.
+            Entity* c = src && src->objType == 3 ? src : target && target->objType == 3 ? target : nullptr;
+            if (!c) return fail();
+            c->keepFar = s.datalong[0] != 0;
+            return false;
+        }
+        case 53:   // GAME_EVENT (datalong event id, datalong2 start, datalong3 overwrite - not modelled:
+                   // starting a running event and stopping a stopped one are already no-ops here)
+            if (s.datalong[1]) startScriptedEvent((uint16_t)s.datalong[0], nowMs);
+            else stopScriptedEvent((uint16_t)s.datalong[0], nowMs);
+            return false;
         case 36:
             return false;   // meeting stone (the looking-for-group queue: there is no one else to group with offline)
         default:

@@ -979,6 +979,10 @@ struct Entity {
     uint8_t skinState = 0;        // a corpse: 0 nothing, 1 skinnable (looted, has skinning loot), 2 skinned
     uint64_t owner = 0;           // a summoned object's caster (the fishing bobber's GAMEOBJECT_CREATED_BY)
     bool flying = false;          // WoWVita step 5: on a flight master's mount (nothing attacks it, it attacks nothing)
+    uint8_t sheathState = 1;      // SheathState (UNIT_FIELD_BYTES_2 byte 0): 0 unarmed/sheathed, 1 melee, 2 ranged
+                                  // (Creature constructor + creature_addon; script command 51)
+    bool scriptFly = false;       // MOVEFLAG_FLYING from script command 77 (SetFly): no ground snap, flying spline/anim
+    bool netFlySent = false;      // the fly state the client was last told (a toggle is sent as a facing packet)
     // WoWVita step 6: what the creature AI changes on the wire, and its own switches
     uint32_t unitFlags = 0, emoteState = 0, mountDisplay = 0;
     uint32_t virtDisplay[3] = {0, 0, 0}, virtInfo[3][2] = {{0, 0}, {0, 0}, {0, 0}};   // the weapons it shows (main, off, ranged)
@@ -1617,9 +1621,14 @@ public:
     // and their events - Blackfathom Deeps' Fires of Aku'mai, Wailing Caverns' Naralex, Razorfen Kraul's ward and the
     // Snufflenose Gopher, Razorfen Downs' Belnistrasz and the gong
     std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> instData_;   // map -> type -> value (until the instance resets)
+    std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint64_t>> instData64_;   // SET_INST_DATA64 (38): map -> type -> guid/value
+    std::unordered_map<uint32_t, uint32_t> savedVariables_;   // SET_SERVER_VARIABLE (54) / CONDITION_SAVED_VARIABLE (11):
+                                                              // vMaNGOS persists these in its database; here they live for the session
     static bool kdMap(uint32_t map);
     uint32_t instData(uint32_t type) const;
     void setInstData(uint32_t type, uint32_t value, uint32_t nowMs);
+    uint64_t instData64(uint32_t type) const;
+    void setInstData64(uint32_t type, uint64_t value);
     void kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs);
     void kdEnter(uint32_t nowMs);
     void kdObjectUse(Entity& go, uint32_t nowMs);

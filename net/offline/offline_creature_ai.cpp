@@ -1156,7 +1156,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             }
             return false;
         }
-        case 41: if (src && src->objType == 3) src->despawnMs = nowMs + 1; return false;   // REMOVE_OBJECT
+        case 41: {   // REMOVE_OBJECT (Map::ScriptCommand_RemoveObject): a creature or a game object source
+            if (!src || (src->objType != 3 && src->objType != 5)) return fail();
+            src->despawnMs = nowMs + 1;   // (a GO's spawn bookkeeping rides tickSummonedObjects)
+            return false;
+        }
         case 42: if (src && src->objType == 3) brain(*src, nowMs).meleeAttack = s.datalong[0] != 0; return false;
         case 43: if (src && src->objType == 3) brain(*src, nowMs).combatMovement = s.datalong[0] != 0; return false;
         case 44: {   // SET_PHASE (0 raw, 1 +, 2 -)
@@ -1234,14 +1238,31 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             emit(SimEvent::UnitField, src->guid, 0, 0, 0, 0, 0);   // (position resync rides the next update)
             return false;
         }
-        case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, datalong2: how long it stays)
+        case 9: {   // RESPAWN_GAMEOBJECT (datalong: its database guid, 0 = the target/source object;
+            // datalong2: how long it stays, at least 5 s - Map::ScriptCommand_RespawnGameObject)
             if (!data_) return fail();
-            auto it = data_->goSpawnByGuid.find(s.datalong[0]);
-            if (it == data_->goSpawnByGuid.end()) return fail();
-            const uint32_t idx = it->second;
+            uint32_t idx = 0;
+            if (s.datalong[0]) {
+                auto it = data_->goSpawnByGuid.find(s.datalong[0]);
+                if (it == data_->goSpawnByGuid.end()) return fail();
+                idx = it->second;
+            } else if (target && target->objType == 5 && target->goSpawn >= 0) idx = (uint32_t)target->goSpawn;
+            else if (src && src->objType == 5 && src->goSpawn >= 0) idx = (uint32_t)src->goSpawn;
+            else return fail();
+            if (idx >= data_->goSpawns.size()) return fail();
+            const GoTemplate* gt = data_->gameObject(data_->goSpawns[idx].entry);
+            if (gt && (gt->type == 0 || gt->type == 17)) return fail();   // a door or fishing node cannot be respawned this way
+            // already spawned (enabled and not waiting out a respawn): upstream aborts, it does not refresh it
+            if (idx < goEnabled_.size() && goEnabled_[idx] && !(idx < goRespawnAt_.size() && goRespawnAt_[idx] > nowMs))
+                return fail();
             if (idx < goEnabled_.size()) { goEnabled_[idx] = 1; goRespawnAt_[idx] = 0; }
-            if (Entity* go = objectBySpawnGuid(s.datalong[0])) { if (s.datalong[1]) go->despawnMs = nowMs + s.datalong[1] * 1000u; }
-            else updateGoActivation(nowMs, false);
+            updateGoActivation(nowMs, false);
+            for (Entity& go : goPool_)
+                if (go.used && go.goSpawn == (int32_t)idx) {
+                    go.goLootState = 0;   // GO_READY
+                    go.despawnMs = nowMs + std::max(5u, s.datalong[1]) * 1000u;
+                    break;
+                }
             return false;
         }
         case 11: case 12: case 13: case 80: case 87: {   // OPEN_DOOR / CLOSE_DOOR / ACTIVATE_OBJECT / SET_GO_STATE / RESET_DOOR

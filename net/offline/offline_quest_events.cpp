@@ -77,22 +77,24 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
         summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);
         return true;
     }
-    // go_field_repair_bot_74A: a 300-engineer who does not know the bot yet learns it from one
-    // standing deployed. (The bot's own GO template, 14337 - what spell 22700 summons - is absent
-    // from the shipped pack, so no bot can be deployed until the exporter adds it; this hook is
-    // the script itself, ready for that pack.)
-    if (go.entry == 14337) {
-        const auto eng = skills().find(202);   // SKILL_ENGINEERING, base value (GetSkillValueBase)
-        if (eng != skills().end() && eng->second.value >= 300 && !knowsWholeSpell(22704))
-            castSpell(*player_, 22864, player_->guid, nullptr, nowMs, true, 0);
-        return true;
-    }
     if (go.entry == GO_RESONITE_CASK) {
         if (nearestAlive(NPC_GOGGEROC, go.x, go.y, 60.0f)) return true;
         if (Entity* g = summonCreature(NPC_GOGGEROC, go.x + 2.0f, go.y, go.z, go.o, 300000, nowMs)) sendAt(*g, *player_);
         return true;
     }
     return false;
+}
+
+// Field Repair Bot 74A (go_field_repair_bot_74A): a 300-engineer who does not know the bot yet
+// learns it from one standing deployed. The deployed bot is a creature, not an object - spell
+// 22700 is SUMMON_WILD (41) of creature 14337 (gossip/vendor/repair flags, template and spells
+// already in the shipped pack) - so the teach hook belongs on its gossip hello, where the D4
+// pass had it on object use and it could never fire.
+void World::repairBotHello(Entity& bot, uint32_t nowMs) {
+    if (!player_ || bot.entry != 14337 || !bot.alive() || !player_->alive()) return;
+    const auto eng = skills().find(202);   // SKILL_ENGINEERING, base value (GetSkillValueBase)
+    if (eng != skills().end() && eng->second.value >= 300 && !knowsWholeSpell(22704))
+        castSpell(*player_, 22864, player_->guid, nullptr, nowMs, true, 0);
 }
 
 void World::questEventAreaTrigger(uint32_t id, uint32_t nowMs) {

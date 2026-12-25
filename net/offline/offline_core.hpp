@@ -2245,6 +2245,7 @@ public:
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    bool gridResidentAtForTest(float x, float y) const { return gridResidentAt(x, y); }
     void aiSayForTest(Entity& e, int32_t textId, Entity* target) { aiSay(e, textId, -1, target); }
     bool canDetectStealthForTest(const Entity& det, const Entity& tgt, bool* alert, uint32_t now) const { return canDetectStealth(det, tgt, alert, now); }
     bool stealthHiddenForTest(Entity& det, Entity& tgt, uint32_t now) { return stealthHidden(det, tgt, now); }

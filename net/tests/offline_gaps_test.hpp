@@ -1231,6 +1231,34 @@ static int parityGapTests(const WorldData& data) {
     }
 
 
+    {   // VisitCircle's corner cut (CellImpl.h): 90 yd short of a grid corner both ways, the 100 yd
+        // activation square reaches 10 yd into the diagonal grid, but only in its corner cells, which
+        // the octagon cuts - so that grid does not load, while both edge neighbours do. At 30 yd short
+        // the visit reaches cells of the diagonal grid outside the cut and it loads.
+        printf("\n== Grid loading corner cut (VisitCircle) ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_gridcorner.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Cornercut"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_gridcorner.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        const float bx = (std::floor(p->x / 533.33333f) + 4.0f) * 533.33333f;   // a grid corner far from the start
+        const float by = (std::floor(p->y / 533.33333f) + 4.0f) * 533.33333f;
+        p->x = bx - 90.0f; p->y = by - 90.0f; p->hp = (int32_t)p->maxHp; p->dead = false;
+        h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+        h.run(1500);
+        CHECK(w.gridResidentAtForTest(bx - 10.0f, by - 10.0f), "the player's own grid is resident at the corner");
+        CHECK(w.gridResidentAtForTest(bx + 10.0f, by - 90.0f) && w.gridResidentAtForTest(bx - 90.0f, by + 10.0f),
+              "both edge-neighbour grids load");
+        CHECK(!w.gridResidentAtForTest(bx + 10.0f, by + 10.0f),
+              "the diagonal grid, touched only by the square's corner cells, does not load");
+        p->x = bx - 30.0f; p->y = by - 30.0f;
+        h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+        h.run(1500);
+        CHECK(w.gridResidentAtForTest(bx + 10.0f, by + 10.0f),
+              "30 yd from the corner the diagonal grid loads");
+    }
+
     {   // item spell scripts, the rest (spell_item.cpp): Purify and Place Food's map-event check and the
         // Corrupted Ashbringer's forced Scarlet Crusade reaction
         printf("\n== Purify and Place Food / Corrupted Ashbringer ==\n");

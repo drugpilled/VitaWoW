@@ -93,6 +93,10 @@ Entity* World::naxxNotTank(Entity& boss) {   // someone other than the boss's ta
 
 void World::naxxDied(Entity& e, uint32_t nowMs) {
     auto& n = inst_.naxx;
+    if (e.entry == NPC_SAPPHIRON && e.summoned) {   // summoned boss: scripted lockout like Ouro/Razorgore
+        instanceDone_[inst_.map].push_back(NPC_SAPPHIRON);
+        scriptedBossDied_.push_back(NPC_SAPPHIRON);
+    }
     // a Naxxramas Worshipper dying by Faerlina: Widow's Embrace (her enrage gone, 30 s before the next)
     if (e.entry == NPC_WORSHIPPER)
         if (Entity* f = aqBossNear(NPC_FAERLINA, 200.0f); f && dxy(e, *f) < 15.0f) {
@@ -721,7 +725,7 @@ void World::tickNaxx2(uint32_t nowMs) {
 
     // ---- Sapphiron's birth (sapphiron_birth, EVENT_SPAWN_SAPPHIRON): someone at his bones - TYPE_SAPPHIRON SPECIAL, and
     // 22 s later he is there (the database's spawn of him went in 2023)
-    if (!n.sapOn && !n.sapBorn && !aqBossNear(NPC_SAPPHIRON, 400.0f)) {
+    if (!n.sapOn && !n.sapBorn && !scriptedBossLocked(NPC_SAPPHIRON) && !aqBossNear(NPC_SAPPHIRON, 400.0f)) {
         constexpr float kSapp[4] = {3522.56f, -5236.76f, 137.626f, 4.4855f};
         if (!n.sapBirthAt) {
             for (Entity* g : group)

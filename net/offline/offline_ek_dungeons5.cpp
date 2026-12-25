@@ -32,7 +32,7 @@ constexpr uint32_t kMarliTrash[4] = {14880, 14532, 11338, 11370};
 bool World::ekMap5(uint32_t map) { return map == kMapZG; }
 void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) {
     if (inst_.map != kMapZG || type != TYPE_GAHZRANKA) return;
-    if (value == 1 && !ek_.zgGahzTriggered) {   // TYPE_GAHZRANKA: event_scripts starts the lure encounter
+    if (value == 1 && !ek_.zgGahzTriggered && !scriptedBossLocked(NPC_GAHZRANKA)) {   // TYPE_GAHZRANKA: event_scripts starts the lure encounter
         ek_.zgGahzTriggered = true;
         ek_.zgGahzAt = nowMs + 2500;   // let the database event respawn its configured creature first
         ek_.zgGahzSpellAt[0] = nowMs + 8000;
@@ -55,7 +55,11 @@ void World::ekCreatureCreated5(Entity& e) {
 void World::ekDied5(Entity& e, uint32_t nowMs) {
     if (inst_.map != kMapZG) return;
     if (e.entry == NPC_THEKAL && ek_.zgThekalTiger) ek_.zgThekalDone = true;
-    if (e.entry == NPC_GAHZRANKA) { instData_[kMapZG][TYPE_GAHZRANKA] = DONE; ek_.zgGahzGuid = 0; ek_.zgGahzAt = 0; }
+    if (e.entry == NPC_GAHZRANKA) {
+        instData_[kMapZG][TYPE_GAHZRANKA] = DONE; ek_.zgGahzGuid = 0; ek_.zgGahzAt = 0;
+        instanceDone_[kMapZG].push_back(NPC_GAHZRANKA);   // scripted lockout (he is lured, not a plain spawn kill)
+        scriptedBossDied_.push_back(NPC_GAHZRANKA);
+    }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && !e.summoned) instData_[kMapZG][p.type] = DONE;
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }

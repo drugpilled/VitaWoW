@@ -83,6 +83,16 @@ void World::mcRuneUsed(Entity& go, uint32_t nowMs) {
 void World::instanceEnter(uint32_t map, uint32_t nowMs) {
     inst_ = InstanceRun();
     inst_.map = map;
+    // Ramstein / Ouro / Postmaster flags are set on summon, not death: leaving mid-attempt used to
+    // lose the encounter until a full reset. On entry, a flag whose boss is not locked-dead is
+    // cleared so it can trigger again (the kill sets it again, and lockouts keep it via scriptedDone_).
+    {
+        const uint32_t summonFlags[] = {10439, 15517, 0xF0000002u};   // Ramstein, Ouro, Postmaster done
+        auto& done = instanceDone_[map];
+        for (uint32_t f : summonFlags)
+            if (std::find(scriptedDone_.begin(), scriptedDone_.end(), f) == scriptedDone_.end())
+                done.erase(std::remove(done.begin(), done.end(), f), done.end());
+    }
     if (kdMap(map)) { kdEnter(nowMs); return; }
     if (ekMap(map)) ekEnter(nowMs);   // (Eastern Kingdoms dungeons: BRD and Stratholme keep their own events below too)
     if (map == 469 && scriptedBossLocked(11583)) inst_.nefStage = 3;   // (Nefarian beaten here: no second event)
@@ -139,7 +149,7 @@ void World::domoYielded(Entity& d, uint32_t nowMs, bool alreadyInLair) {
     aiSay(d, SAY_DEFEAT1, -1, nullptr);
     summonObject(GO_FIRELORD_CACHE, 766.605f, -1175.82f, -119.313f, 3.45152f, 3600000, nowMs);
     instanceDone_[inst_.map].push_back(NPC_MAJORDOMO);
-    scriptedBossDied_ = NPC_MAJORDOMO;   // (the session: his lockout)
+    scriptedBossDied_.push_back(NPC_MAJORDOMO);   // (the session: his lockout)
     inst_.stage = 2;
     inst_.atMs = nowMs + 6000;
 }
@@ -585,18 +595,23 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
+    // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
+    if (e.entry == 10439) instData_[329][4] = 3;          // Ramstein (STR_RAMSTEIN DONE, also set by ekDied3)
+    if (e.entry == 15517) instData_[531][15517] = 3;      // Ouro
+    if (e.entry == 11143) instData_[329][7] = 3;          // Postmaster Malown
     if (kdMap(inst_.map)) { kdDied(e, nowMs); return; }
     if (ekMap(inst_.map)) ekDied(e, nowMs);
     if (inst_.map == 533) naxxDied(e, nowMs);
     if (inst_.map == 531) {
         aqDied(e, nowMs);
-        if (e.entry == 15517 && e.summoned) { instanceDone_[inst_.map].push_back(15517); scriptedBossDied_ = 15517; }   // Ouro's lockout
+        if (e.entry == 15517 && e.summoned) { instanceDone_[inst_.map].push_back(15517); scriptedBossDied_.push_back(15517); }   // Ouro's lockout
     }
     if (inst_.map == kMapBWL && e.entry == NPC_RAZORGORE && e.guid == inst_.raz) {
         if (inst_.razStage == 2) {   // the eggs broken: he is beaten
             aiSay(e, SAY_RAZ_DEATH, -1, nullptr);
             inst_.razStage = 3;
-            if (e.summoned) { instanceDone_[inst_.map].push_back(NPC_RAZORGORE); scriptedBossDied_ = NPC_RAZORGORE; }
+            if (e.summoned) { instanceDone_[inst_.map].push_back(NPC_RAZORGORE); scriptedBossDied_.push_back(NPC_RAZORGORE); }
         } else if (inst_.razStage == 1) {   // MortPhaseUn: dead too soon - everyone dies, and he is back
             std::vector<Entity*> all;
             if (player_ && player_->alive()) all.push_back(player_);
@@ -611,7 +626,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
     }
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) {   // his lockout (a summon: by entry)
         instanceDone_[inst_.map].push_back(NPC_NEFARIAN);
-        scriptedBossDied_ = NPC_NEFARIAN;
+        scriptedBossDied_.push_back(NPC_NEFARIAN);
     }
     if (inst_.map == kMapBWL && inst_.nefStage == 2 && e.summoned &&
         (e.entry == NPC_CHROMATIC || std::find(std::begin(kDrakes), std::end(kDrakes), e.entry) != std::end(kDrakes))) {
@@ -626,7 +641,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         }
         if (e.entry == NPC_RAGNAROS && e.guid == inst_.rag) {
             instanceDone_[inst_.map].push_back(NPC_RAGNAROS);
-            scriptedBossDied_ = NPC_RAGNAROS;
+            scriptedBossDied_.push_back(NPC_RAGNAROS);
             for (uint64_t g : inst_.sons) if (Entity* s = entity(g)) if (s->alive()) s->despawnMs = nowMs + 1000;
             inst_.stage = 7;
         }
@@ -811,7 +826,7 @@ void World::dungeonEventObject(Entity& go, uint32_t nowMs) {
     if (inst_.map == kMapMC) { mcRuneUsed(go, nowMs); return; }
     if (inst_.map == 469 && go.entry == 177808) { inst_.orbUse = true; return; }   // the Orb of Domination (at the next tick: after the use itself)
     if (!player_ || inst_.map != kMapStrat) return;
-    if (std::find(std::begin(kPostboxes), std::end(kPostboxes), go.entry) == std::end(kPostboxes) || instanceFlag(kPostmasterDone)) return;
+    if (std::find(std::begin(kPostboxes), std::end(kPostboxes), go.entry) == std::end(kPostboxes) || instanceFlag(kPostmasterDone) || instData_[kMapStrat][7] == 3) return;
     if (std::find(inst_.postboxes.begin(), inst_.postboxes.end(), go.entry) != inst_.postboxes.end()) return;
     inst_.postboxes.push_back(go.entry);
     for (int k = 0; k < 3; ++k) {
@@ -911,7 +926,7 @@ void World::tickDungeonEvents(uint32_t nowMs) {
     }
     if (inst_.map == kMapStrat && nowMs >= inst_.checkMs) {
         inst_.checkMs = nowMs + 2000;
-        if (!instanceFlag(NPC_RAMSTEIN) && allSpawnsDead(NPC_BILE_SPEWER) && allSpawnsDead(NPC_VENOM_BELCHER)) {
+        if (!instanceFlag(NPC_RAMSTEIN) && instData_[kMapStrat][4] != 3 && allSpawnsDead(NPC_BILE_SPEWER) && allSpawnsDead(NPC_VENOM_BELCHER)) {
             setInstanceFlag(NPC_RAMSTEIN);
             if (Entity* r = summonCreature(NPC_RAMSTEIN, 4032.35f, -3380.567f, 119.739571f, 4.7614f, 0, nowMs))
                 if (Entity* t = raidVictim()) sendAt(*r, *t);
@@ -924,7 +939,7 @@ void World::tickDungeonEvents(uint32_t nowMs) {
             auto& d = instanceDone_[inst_.map];
             d.erase(std::remove(d.begin(), d.end(), NPC_OURO), d.end());
         }
-        if (!instanceFlag(NPC_OURO) && !scriptedBossLocked(NPC_OURO) && !entity(inst_.aq.ouro))
+        if (!instanceFlag(NPC_OURO) && instData_[kMapAQ40][NPC_OURO] != 3 && !scriptedBossLocked(NPC_OURO) && !entity(inst_.aq.ouro))
             if (Entity* sp = nearestAlive(NPC_OURO_SPAWNER, player_->x, player_->y, 25.0f)) {
                 setInstanceFlag(NPC_OURO);
                 if (Entity* o = summonCreature(NPC_OURO, sp->x, sp->y, sp->z, sp->o, 0, nowMs)) {

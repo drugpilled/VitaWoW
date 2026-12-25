@@ -472,6 +472,15 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         const int32_t m = (int32_t)(miss * 100);
         if (m > 0 && roll < (sum += m)) return MeleeMiss;
     }
+    // RollMeleeOutcomeAgainst: after miss, before everything else, a melee/ranged spell of a
+    // mechanic rolls the victim's MOD_MECHANIC_RESISTANCE for that mechanic (Surefooted against
+    // Hamstring's snare, Unyielding Faith against a fear) - resisted whole, no damage, no aura.
+    // The band is cumulative on the miss band, exactly as upstream's tmp.
+    if (s && s->mechanic) {
+        const int32_t r = (int32_t)(mechanicResistOf(b, s->mechanic) * 100.0f);
+        sum += r;
+        if (roll < sum) return MeleeResist;
+    }
     // SpellEntry::CanCrit: not with SPELL_ATTR_EX2_CANT_CRIT, and only for spells that deal damage or heal
     bool canCrit = !s || !(s->attrEx2 & 0x20000000u);
     if (s && canCrit) {
@@ -589,6 +598,7 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     }
     switch (o) {
         case MeleeMiss: procEx = 0x4; break;
+        case MeleeResist: procEx = 0x8; break;   // PROC_EX_RESIST
         case MeleeDodge: procEx = 0x10; break;
         case MeleeParry: procEx = 0x20; break;
         case MeleeGlancing: d = (int32_t)(d * glance); procEx = 0x1; break;
@@ -647,8 +657,9 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         }
     }
     if ((o == MeleeDodge || o == MeleeParry) && d > 0 && !s) rageFromDamage(a, d * 3 / 4, true);   // (vMaNGOS: rage on a dodge / parry)
-    if (o == MeleeMiss || o == MeleeDodge || o == MeleeParry || d <= 0) {
-        emit(SimEvent::Damage, a.guid, b.guid, spell, 0, school, (uint8_t)(o == MeleeMiss ? (s ? 0x10 : 1) : o == MeleeBlock ? 0x20 : 0x08));
+    if (o == MeleeMiss || o == MeleeResist || o == MeleeDodge || o == MeleeParry || d <= 0) {
+        emit(SimEvent::Damage, a.guid, b.guid, spell, 0, school,
+             (uint8_t)(o == MeleeResist ? 0x40 : o == MeleeMiss ? (s ? 0x10 : 1) : o == MeleeBlock ? 0x20 : 0x08));
         if (b.objType == 3) addThreat(b, a.guid, 1);
         if (b.objType == 3 && !b.victim) { b.victim = a.guid; b.target = a.guid; b.aiState = 1; }
     } else {
@@ -695,7 +706,7 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     procEvent(a, &b, doneFlag, procEx, s, d, nowMs);
     if (b.alive()) procEvent(b, &a, takenFlag, procEx, s, d, nowMs);
     // batch C: the attacker's chance-on-hit items (CastItemCombatSpell: a hit that did damage)
-    if (d > 0 && o != MeleeMiss && o != MeleeDodge && o != MeleeParry && b.alive() && (a.self || a.bot)) itemCombatProcs(a, b, nowMs);
+    if (d > 0 && o != MeleeMiss && o != MeleeResist && o != MeleeDodge && o != MeleeParry && b.alive() && (a.self || a.bot)) itemCombatProcs(a, b, nowMs);
     return o;
 }
 

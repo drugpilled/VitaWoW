@@ -28,6 +28,7 @@ static int parityAuditTestsAggroSwim(const WorldData& data);
 static int parityAuditTestsRem9(const WorldData& data);
 static int parityAuditTestsRem11(const WorldData& data);
 static int parityAuditTestsRem12(const WorldData& data);
+static int parityAuditTestsRem13(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -52,6 +53,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem9(data)) return 1;
     if (parityAuditTestsRem11(data)) return 1;
     if (parityAuditTestsRem12(data)) return 1;
+    if (parityAuditTestsRem13(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -7191,6 +7193,7 @@ static int parityAuditTestsRem11(const WorldData& data) {
     }
     return fails ? 1 : 0;
 }
+
 static int parityAuditTestsRem12(const WorldData& data) {
     std::string err;
     {   // F8: IsNoStackSpellDueToSpell's hardcoded allow-stack exceptions
@@ -7419,6 +7422,228 @@ static int parityAuditTestsRem12(const WorldData& data) {
                       "random friendly picks the friendly player");
                 p->victim = 0; p->hp = 10000;
             }
+        }
+    }
+    return fails ? 1 : 0;
+}
+
+
+static int parityAuditTestsRem13(const WorldData& data) {
+    std::string err;
+    {   // F9: friendly casters are exempt from the cut but not the count; a creature's fear on a
+        // player counts without cutting; a reflected fear cuts (ApplyDiminishingToDuration's
+        // IsFriendlyTo exemption, isReflected bypassing it; IncrDiminishing's separate gate)
+        printf("\n== F9 friendly exemption, counting vs cutting, reflected ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem13dr.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Reflector"; ci.race = 1; ci.cls = 2;   // paladin
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem13dr.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 100000; p->hp = 100000; p->maxPower = 100000; p->power = 100000;
+        Entity* m1 = data.creature(6) ? w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* m2 = data.creature(6) ? w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(m1 && m2, "two kobolds of one faction");
+        auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+            const SpellInfo* si = data.spellInfo(id);
+            CHECK(si, "spell %u in the pack", id);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                    w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+        };
+        auto durOf = [&](Entity& target, uint32_t id) -> uint32_t {
+            const UnitSpellState& st = w.spellState(target);
+            for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) return st.auras[i].durationMs;
+            return 0;
+        };
+        if (m1 && m2) {
+            m1->faction = m2->faction = 14;
+            m1->level = m2->level = 60;
+            m1->hp = m1->maxHp = m2->hp = m2->maxHp = 100000;
+            // a friendly stun lands full twice (no cut), but each still counts...
+            apply(*m1, *m2, 853); const uint32_t base = durOf(*m2, 853); w.clearAurasForTest(*m2);
+            apply(*m1, *m2, 853);
+            CHECK(base > 0 && durOf(*m2, 853) == base,
+                  "a friendly caster's second stun is still full (%u of %u)", durOf(*m2, 853), base);
+            w.clearAurasForTest(*m2);
+            // ...so the player's stun after them reads level 2 and lands at a quarter
+            apply(*p, *m2, 853);
+            CHECK(durOf(*m2, 853) == base / 4,
+                  "friendly stuns counted: the enemy stun after two lands at a quarter (%u of %u)",
+                  durOf(*m2, 853), base);
+            w.clearAurasForTest(*m2);
+            // a creature's Fear on the player lands full twice (player group, caster not
+            // player-like: no cut) but counts both times...
+            apply(*m1, *p, 5782); const uint32_t fearBase = durOf(*p, 5782); w.clearAurasForTest(*p);
+            apply(*m1, *p, 5782);
+            CHECK(fearBase > 0 && durOf(*p, 5782) == fearBase,
+                  "a creature's second Fear on a player is still full (%u of %u)", durOf(*p, 5782), fearBase);
+            w.clearAurasForTest(*p);
+            // ...and the player's own Fear reflected back off the kobold cuts at that level
+            // (isReflected bypasses the friendly-to-self exemption)
+            UnitSpellState& mst = w.spellState(*m1);
+            EAura ward; ward.spell = 999013; ward.caster = m1->guid; ward.effMask = 1;
+            ward.type[0] = 28; ward.amount[0] = 100;   // REFLECT_SPELLS 100 %
+            mst.auras[mst.auraCount++] = ward;
+            w.spellState(*p).spellHit = 100.0f;   // the reflected share is not resisted
+            w.castSpell(*p, 5782, m1->guid, nullptr, h.now, true, 0);
+            CHECK(durOf(*p, 5782) == fearBase / 4,
+                  "a reflected Fear diminishes at the counted level (%u of %u)", durOf(*p, 5782), fearBase);
+            w.clearAurasForTest(*p);
+            --mst.auraCount;
+        }
+    }
+    {   // N3: Creature::Update's leash_range and CallForHelp timers run while stunned (only the
+        // threat-area extension is held, by UNIT_STATE_NO_FREE_MOVE)
+        printf("\n== N3 stunned leash and call for help ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem13stun.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stunner"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem13stun.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ft && (ft->flags & 1) && !(ft->flags & 0x400) && t.rank == 0 && t.minLevel <= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a hostile creature with friends (%u)", entry);
+        if (entry) {
+            WorldData& md = const_cast<WorldData&>(data);
+            const auto savedAI = md.creatureAI;
+            CreatureAIInfo lent; lent.detection = 1; lent.callForHelp = 30; lent.leash = 10;
+            md.creatureAI[entry] = lent;
+            auto summon = [&](float dx) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            Entity* f = summon(3);
+            CHECK(f != nullptr, "a creature to stun far from home");
+            if (f) {
+                f->victim = f->target = p->guid; w.addThreat(*f, p->guid, 5);
+                h.run(300);   // in combat: start/home here, timers armed
+                Entity* helper = summon(22);
+                f->x = p->x + 20;   // 17 yd from where the fight began and from home, past the 10 yd leash
+                if (const SpellInfo* hoj = data.spellInfo(853))
+                    for (int k = 0; k < 3; ++k)
+                        if (hoj->effect[k] == 6)
+                            w.addEngineAura(*p, *f, *hoj, k, w.effectValue(*p, *hoj, k, 0), h.now);
+                CHECK(f->stunnedUntilMs > h.now, "it is stunned");
+                w.brain(*f, h.now).nextCallHelp = h.now;
+                w.brain(*f, h.now).nextLeashCheck = h.now + 60000;   // call first, leash after
+                h.run(300);
+                CHECK(helper && helper->victim == p->guid && !w.aiEvading(f->guid),
+                      "CallForHelp answers while it is still stunned (helper victim %llu)",
+                      helper ? (unsigned long long)helper->victim : 0ull);
+                w.brain(*f, h.now).nextLeashCheck = h.now;
+                h.run(300);
+                CHECK(f->victim == 0 && w.aiEvading(f->guid),
+                      "past leash_range it evades while stunned instead of waiting out the stun (victim %llu)",
+                      (unsigned long long)f->victim);
+                if (helper) { helper->victim = helper->target = 0; helper->threatCount = 0; }
+            }
+            md.creatureAI = savedAI;
+        }
+    }
+    {   // N3: the same timers run while feared, and through a script move
+        printf("\n== N3 feared call for help, script-move leash ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem13fear.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Fearer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem13fear.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ft && (ft->flags & 1) && !(ft->flags & 0x400) && t.rank == 0 && t.minLevel <= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a hostile creature with friends (%u)", entry);
+        if (entry) {
+            WorldData& md = const_cast<WorldData&>(data);
+            const auto savedAI = md.creatureAI;
+            CreatureAIInfo lent; lent.detection = 1; lent.callForHelp = 30; lent.leash = 10;
+            md.creatureAI[entry] = lent;
+            auto summon = [&](float dx) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            Entity* f = summon(3);
+            CHECK(f != nullptr, "a creature to fear far from home");
+            if (f) {
+                f->victim = f->target = p->guid; w.addThreat(*f, p->guid, 5);
+                h.run(300);
+                Entity* helper = summon(22);
+                f->x = p->x + 20;
+                if (const SpellInfo* fear = data.spellInfo(5782))
+                    for (int k = 0; k < 3; ++k)
+                        if (fear->effect[k] == 6)
+                            w.addEngineAura(*p, *f, *fear, k, w.effectValue(*p, *fear, k, 0), h.now);
+                w.brain(*f, h.now).nextCallHelp = h.now;
+                w.brain(*f, h.now).nextLeashCheck = h.now + 60000;
+                h.run(300);
+                CHECK(helper && helper->victim == p->guid && !w.aiEvading(f->guid),
+                      "CallForHelp answers while it is feared (helper victim %llu)",
+                      helper ? (unsigned long long)helper->victim : 0ull);
+                // the fear ends; a script holds it at its point past the leash - it still evades
+                w.clearAurasForTest(*f);
+                f->x = p->x + 20; f->y = p->y;
+                w.brain(*f, h.now).scriptMove = 2;
+                w.brain(*f, h.now).nextLeashCheck = h.now;
+                h.run(300);
+                CHECK(f->victim == 0 && w.aiEvading(f->guid),
+                      "past leash_range a script-held creature evades (victim %llu)",
+                      (unsigned long long)f->victim);
+                w.brain(*f, h.now).scriptMove = 0;
+                if (helper) { helper->victim = helper->target = 0; helper->threatCount = 0; }
+            }
+            md.creatureAI = savedAI;
+        }
+    }
+    {   // I2: a companion's shots carry its ammo's damage a second (Player::_ApplyAmmoBonuses),
+        // from its selected ammo or the best compatible stack it carries, never consumed
+        printf("\n== I2 companion ammo damage ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem13ammo.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Quiver"; ci.race = 1; ci.cls = 3;   // hunter
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem13ammo.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        uint32_t bow = 0, gun = 0, arrow = 0, bullet = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (!bow && t.cls == 2 && t.subclass == 2 && t.dmgMax > 0) bow = t.entry;
+            if (!gun && t.cls == 2 && t.subclass == 3 && t.dmgMax > 0) gun = t.entry;
+            if (!arrow && t.cls == 6 && t.subclass == 2 && t.inventoryType == 24 && t.dmgMax > t.dmgMin && t.requiredLevel <= 10) arrow = t.entry;
+            if (!bullet && t.cls == 6 && t.subclass == 3 && t.inventoryType == 24 && t.dmgMax > t.dmgMin && t.requiredLevel <= 10) bullet = t.entry;
+        }
+        CHECK(bow && gun && arrow && bullet, "a bow (%u), gun (%u), arrow (%u) and bullet (%u)", bow, gun, arrow, bullet);
+        Entity* bot = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);
+        CHECK(bot != nullptr, "a companion stand-in");
+        if (bot && bow && gun && arrow && bullet) {
+            bot->bot = true; bot->botIndex = 0; bot->profileIndex = 1; bot->playerLike = true; bot->level = 60;
+            CharacterProfile& bp = w.botProfile(0);
+            bp.used = true; bp.race = 1; bp.cls = 3; bp.level = 60;
+            for (int i = 0; i < 19; ++i) { bp.equipment[i] = 0; bp.durLost[i] = 0; }
+            bp.bagCount = 0; bp.selectedAmmo = 0;
+            const ItemTemplate* ar = data.item(arrow);
+            const float arrowDps = (ar->dmgMin + ar->dmgMax) * 0.5f;
+            bp.equipment[17] = bow;
+            CHECK(w.companionAmmoDps(*bot) == 0.0f, "no ammo carried or selected: no ammo damage");
+            bp.bag[0].entry = arrow; bp.bag[0].count = 5; bp.bagCount = 1;
+            CHECK(w.companionAmmoDps(*bot) == arrowDps,
+                  "carried arrows give their damage a second (%.1f)", w.companionAmmoDps(*bot));
+            CHECK(w.takeAmmo(*bot) == arrowDps && bp.bag[0].count == 5,
+                  "a companion's shot counts the ammo and consumes none (%u left)", bp.bag[0].count);
+            bp.selectedAmmo = bullet;   // bullets do not fit a bow: the carried arrows still count
+            CHECK(w.companionAmmoDps(*bot) == arrowDps,
+                  "a selected ammo that does not fit the weapon is passed over (%.1f)", w.companionAmmoDps(*bot));
+            bp.equipment[17] = gun; bp.bagCount = 0;
+            const ItemTemplate* bu = data.item(bullet);
+            const float bulletDps = (bu->dmgMin + bu->dmgMax) * 0.5f;
+            CHECK(w.companionAmmoDps(*bot) == bulletDps,
+                  "selected bullets count for a gun even with an empty bag (%.1f)", w.companionAmmoDps(*bot));
+            bot->x = p->x + 100; bot->victim = bot->target = 0; bot->threatCount = 0;
         }
     }
     return fails ? 1 : 0;

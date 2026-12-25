@@ -1787,10 +1787,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
     UnitSpellState& st = spellState(caster);
     struct MainScope { uint64_t& r; uint64_t saved; MainScope(uint64_t& x, uint64_t v) : r(x), saved(x) { r = v; } ~MainScope() { r = saved; } } mainScope(curMainTarget_, targetGuid);
     // parity audit F9: this cast's triggeredByAuraSpell for DR grouping; cleared for nested casts
-    struct DrScope { World& w; bool saved; int savedDepth;
-        DrScope(World& w_) : w(w_), saved(w_.curDrTriggeredByAura_), savedDepth(w_.drAuraTriggerDepth_) {
-            w.curDrTriggeredByAura_ = savedDepth > 0; w.drAuraTriggerDepth_ = 0; }
-        ~DrScope() { w.curDrTriggeredByAura_ = saved; w.drAuraTriggerDepth_ = savedDepth; } } drScope(*this);
+    struct DrScope { World& w; bool saved; int savedDepth; bool savedReflected;
+        DrScope(World& w_) : w(w_), saved(w_.curDrTriggeredByAura_), savedDepth(w_.drAuraTriggerDepth_),
+                             savedReflected(w_.curReflected_) {
+            w.curDrTriggeredByAura_ = savedDepth > 0; w.drAuraTriggerDepth_ = 0; w.curReflected_ = false; }
+        ~DrScope() { w.curDrTriggeredByAura_ = saved; w.drAuraTriggerDepth_ = savedDepth; w.curReflected_ = savedReflected; } } drScope(*this);
     // costs: power, reagents, combo points (taken now; the effects read the points first)
     uint8_t combo = 0;
     if (usesComboPoints(s) && st.comboTarget == targetGuid) combo = st.comboPoints;
@@ -2147,7 +2148,10 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             }
             Entity* effT = state == 2 ? &caster : t;   // reflected share lands on the caster only
             const int32_t jumpValue = chainEffect ? (int32_t)(effectValue(caster, s, k, combo) * chainFactor) : value;
+            const bool savedReflected = curReflected_;
+            curReflected_ = state == 2;   // parity audit F9: isReflected - no friendly exemption from diminishing returns
             applyEffect(caster, s, k, effT, dest, nowMs, tCrit, jumpValue);
+            curReflected_ = savedReflected;
             if (chainEffect) chainFactor *= applySpellMod(caster, s, 20, s.dmgMultiplier[k]);   // SPELLMOD_EFFECT_PAST_FIRST
             if (std::find(procTargets.begin(), procTargets.end(), effT) == procTargets.end()) procTargets.push_back(effT);
             // parity audit N8: no self exclusion upstream (Spell::DoSpellHitOnUnit calls SpellHit /
@@ -2732,10 +2736,18 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // Blackout, Mace Specialization, Frostbite, Entrapment ...) diminishes in the trigger group, apart
     // from controlled stuns/roots; Impact/Pyroclasm are named trigger, Charge/Intercept named controlled
     // (their trigger-spell cast carries no aura upstream either). The level counts once per application.
+    // Remainders 13: counting and cutting are separate upstream, and neither is gated on the caster
+    // being an enemy (that approximation exempted neutral and evading casters, friendly casters'
+    // counting, and every reflected spell). Spell::DoTarget counts (IncrDiminishing) for the stun
+    // groups on any target and for the player groups whenever the target is a player, whoever cast
+    // it; ApplyDiminishingToDuration then cuts only the stun groups on any target and the player
+    // groups player-vs-player (IsLikePlayer both sides), and never cuts a friendly caster's spell
+    // (IsFriendlyTo) unless it reflected back onto the caster. So a boss stunning its own add, or a
+    // creature fearing a player, lands full but still raises the level the next enemy cast reads,
+    // and a reflected Polymorph/Hammer of Justice diminishes like any other.
     uint8_t drGroup = 0, drLevelUsed = 0;
-    bool drCounted = false;
-    if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s) && caster.guid != target.guid &&
-        isEnemyOf(caster, target)) {
+    bool drCounted = false, drCounts = false, drCuts = false;
+    if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s)) {
         auto drGroupOf = [&](const SpellInfo& x) -> uint8_t {
             // groups in vMaNGOS DiminishingGroup order
             enum { DR_NONE, DR_CONTROL_STUN, DR_TRIGGER_STUN, DR_SLEEP, DR_CONTROL_ROOT, DR_TRIGGER_ROOT,
@@ -2782,15 +2794,18 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             if (e.petOwner) if (const Entity* o = entity(e.petOwner)) return o->self || o->bot;
             return false;
         };
-        if (g && g != 17 && (allTargets || (likePlayer(caster) && likePlayer(target)))) {
+        if (g && g != 17) {
             drGroup = g;
-            if (ts.drStampSpell == s.id && ts.drStampCaster == caster.guid && ts.drStampMs == nowMs && ts.drStampGroup == g) {
+            drCounts = allTargets || target.self || target.bot;   // IncrDiminishing: DRTYPE_ALL, or DRTYPE_PLAYER on a player
+            drCuts = (allTargets || (likePlayer(caster) && likePlayer(target))) &&
+                     (curReflected_ || !isFriendlyTo(caster, target));
+            if (drCounts && ts.drStampSpell == s.id && ts.drStampCaster == caster.guid && ts.drStampMs == nowMs && ts.drStampGroup == g) {
                 drLevelUsed = ts.drStampLevel;
                 drCounted = true;
             } else {
                 if (!ts.drActive[g] && ts.drResetMs[g] && nowMs > ts.drResetMs[g]) ts.drLevel[g] = 0;
                 drLevelUsed = ts.drLevel[g];
-                if (drLevelUsed >= 3) return;   // fully diminished: immune
+                if (drCuts && drLevelUsed >= 3) return;   // fully diminished: immune (a friendly/non-cutting cast still lands)
             }
         }
     }
@@ -3106,7 +3121,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         if (reject) return;
         for (auto it = removeIdx.rbegin(); it != removeIdx.rend(); ++it) removeEngineAura(target, *it, false, nowMs);
     }
-    if (drGroup && !drCounted) {   // F9: this application counts toward the next one's level
+    if (drGroup && drCounts && !drCounted) {   // F9: this application counts toward the next one's level
         ts.drLevel[drGroup] = (uint8_t)std::min(3, drLevelUsed + 1);
         ts.drStampSpell = s.id; ts.drStampCaster = caster.guid; ts.drStampMs = nowMs;
         ts.drStampGroup = drGroup; ts.drStampLevel = drLevelUsed;
@@ -3173,7 +3188,7 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     EAura& a = ts.auras[idx];
     if (freshAura) a.triggered = triggeredByAura;
-    if (drGroup) { a.drGroup = drGroup; a.drLevel = drLevelUsed; }
+    if (drGroup) { a.drGroup = drGroup; a.drLevel = drCuts ? drLevelUsed : 0; }   // F9: the group holds the reset clock either way; only a cutting cast shortens
     a.effMask |= (uint8_t)(1 << k);
     a.type[k] = (uint16_t)s.aura[k];
     a.misc[k] = s.miscValue[k];
@@ -4239,6 +4254,12 @@ void World::stopAutoRepeat(Entity& e) {
 
 // batch K: bows (2), crossbows (18) and guns (3) fire ammo - arrows (projectile subclass 2) or bullets (3); thrown
 // weapons and wands don't. Only the player keeps count (the companions are in-house: their quivers never run dry).
+// Parity audit I2 (remainders 13): never running dry used to also mean never getting the ammo's
+// damage - a companion hunter's shots and ranged abilities missed the ammo DPS a player's carry
+// (Player::_ApplyAmmoBonuses: (min + max) / 2 a second, by the weapon's speed). A companion now
+// gets it from its selected ammo when that fits the weapon (upstream reads PLAYER_AMMO_ID and
+// compatibility only), else the best compatible stack it carries; nothing is consumed and a
+// companion with no ammo at all still shoots, as before.
 uint8_t World::selectAmmo(uint32_t entry) {
     if (!player_ || !player_->alive()) return 38;
     if (player_->charmedBy) return 39;
@@ -4292,7 +4313,28 @@ const ItemTemplate* World::loadedAmmo(const Entity& a) const {
     return nullptr;
 }
 
+float World::companionAmmoDps(const Entity& a) const {
+    if (!a.bot || !data_) return 0.0f;
+    const CharacterProfile& p = profileOf(a);
+    const ItemTemplate* w = data_->item(p.equipment[17]);
+    if (!w || w->cls != 2 || (w->subclass != 2 && w->subclass != 3 && w->subclass != 18)) return 0.0f;
+    uint8_t want = w->subclass == 3 ? 3 : 2;
+    if (const ItemStats* is = data_->itemStat(w->entry)) if (is->ammoType) want = is->ammoType;
+    auto dpsOf = [&](const ItemTemplate* am) -> float {
+        if (!am || am->inventoryType != 24 || am->cls != 6 || am->subclass != want ||
+            am->requiredLevel > a.level)
+            return 0.0f;
+        return (am->dmgMin + am->dmgMax) * 0.5f;
+    };
+    if (const float selected = dpsOf(data_->item(p.selectedAmmo))) return selected;
+    float best = 0.0f;
+    for (uint8_t i = 0; i < p.bagCount; ++i)
+        if (p.bag[i].count) best = std::max(best, dpsOf(data_->item(p.bag[i].entry)));
+    return best;
+}
+
 float World::takeAmmo(Entity& a) {
+    if (a.bot) return companionAmmoDps(a);   // parity audit I2: the damage counts, the quiver never empties
     if (a.self && data_) {
         const ItemTemplate* weapon = data_->item(profileOf(a).equipment[17]);
         if (weapon && weapon->inventoryType == 25) {

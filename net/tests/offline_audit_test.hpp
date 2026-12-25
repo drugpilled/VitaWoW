@@ -348,6 +348,95 @@ static int parityAuditTestsA(const WorldData& data) {
             apply(*p, *m, 1715);
             apply(*other, *m, 3409);
             CHECK(count(*m, 3409) == 1 && count(*m, 1715) == 0, "Crippling Poison replaces a weaker snare");
+            // remainders 10: passive / area-party exclusivity beyond paladin auras
+            auto casterOf = [&](Entity& target, uint32_t id) -> uint64_t {
+                const UnitSpellState& st = w.spellState(target);
+                for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) return st.auras[i].caster;
+                return 0;
+            };
+            // Trueshot Aura ranks from two hunters: strongest only on a party member, either order
+            w.clearAurasForTest(*p);
+            apply(*other, *p, 20906);           // Trueshot Aura rank 3
+            apply(*m, *p, 19506);               // rank 1 from another caster
+            CHECK(count(*p, 20906) == 1 && count(*p, 19506) == 0, "a weaker Trueshot rank does not join a stronger one");
+            w.clearAurasForTest(*p);
+            apply(*m, *p, 19506);
+            apply(*other, *p, 20906);
+            CHECK(count(*p, 20906) == 1 && count(*p, 19506) == 0, "a stronger Trueshot rank replaces a weaker one");
+            // the same rank from a second caster: first copy wins, no re-attribution
+            apply(*m, *p, 20906);
+            CHECK(count(*p, 20906) == 1 && casterOf(*p, 20906) == other->guid,
+                  "an identical area aura from a second caster is not applied over the first");
+            // Aspect of the Pack (area-party) and Aspect of the Hawk: one aspect, either order
+            w.clearAurasForTest(*p);
+            apply(*p, *p, 13165);               // Aspect of the Hawk
+            apply(*p, *p, 13159);               // Aspect of the Pack
+            CHECK(count(*p, 13159) == 1 && count(*p, 13165) == 0, "Aspect of the Pack replaces Aspect of the Hawk");
+            apply(*p, *p, 13165);
+            CHECK(count(*p, 13165) == 1 && count(*p, 13159) == 0, "and Aspect of the Hawk replaces the Pack");
+            // paladin auras across casters: same aura strongest rank only, different auras coexist
+            uint32_t devoLo = 0, devoHi = 0, retri = 0;
+            int32_t devoLoVal = 1 << 30, devoHiVal = -1;
+            for (const SpellInfo& si : data.spellInfos) {
+                bool area = false;
+                for (int k = 0; k < 3; ++k) area = area || si.effect[k] == 35;
+                if (!area || si.family != 10) continue;   // the paladin spells, not creature namesakes
+                if (si.name == "Devotion Aura") {
+                    const int32_t v = si.basePoints[0];
+                    if (v < devoLoVal) { devoLoVal = v; devoLo = si.id; }
+                    if (v > devoHiVal) { devoHiVal = v; devoHi = si.id; }
+                }
+                if (si.name == "Retribution Aura" && !retri) retri = si.id;
+            }
+            CHECK(devoLo && devoHi && devoLo != devoHi && retri, "Devotion ranks and Retribution in the pack (%u/%u/%u)", devoLo, devoHi, retri);
+            if (devoLo && devoHi && devoLo != devoHi && retri) {
+                w.clearAurasForTest(*p);
+                apply(*other, *p, devoHi);
+                apply(*m, *p, devoLo);
+                CHECK(count(*p, devoHi) == 1 && count(*p, devoLo) == 0, "a weaker Devotion rank from another paladin is refused");
+                apply(*m, *p, retri);
+                CHECK(count(*p, devoHi) == 1 && count(*p, retri) == 1, "another paladin's different aura coexists");
+            }
+            // unrelated area auras coexist (Trueshot + Leader of the Pack + Moonkin Aura)
+            w.clearAurasForTest(*p);
+            apply(*other, *p, 20906);
+            apply(*m, *p, 24932);               // Leader of the Pack
+            CHECK(count(*p, 20906) == 1 && count(*p, 24932) == 1, "Trueshot and Leader of the Pack coexist");
+            if (data.spellInfo(24907)) {        // Moonkin Aura
+                apply(*m, *p, 24907);
+                CHECK(count(*p, 24907) == 1 && count(*p, 20906) == 1 && count(*p, 24932) == 1,
+                      "Moonkin Aura joins them without removing either");
+            } else printf("    note: Moonkin Aura 24907 absent from the pack (24905 %s)\n", data.spellInfo(24905) ? "present" : "absent");
+            // passive ranks from the same caster: strongest only, either order (data-driven pair in
+            // upstream's generic rank shape - most passive ranks have no chain row in the pack)
+            uint32_t pasLo = 0, pasHi = 0;
+            for (const SpellInfo& a : data.spellInfos) {
+                if (pasLo) break;
+                if (!(a.attributes & 0x40) || !a.family || a.icon <= 1 || a.effect[0] != 6 || count(*p, a.id)) continue;
+                for (const SpellInfo& b : data.spellInfos) {
+                    if (b.id == a.id || !(b.attributes & 0x40) || count(*p, b.id)) continue;
+                    if (b.family != a.family || b.familyFlags != a.familyFlags || b.icon != a.icon ||
+                        b.visual != a.visual || b.effect[0] != 6 || b.aura[0] != a.aura[0] || b.name != a.name) continue;
+                    if (a.aura[0] == 107 && a.miscValue[0] != b.miscValue[0]) continue;
+                    if (a.aura[0] == 107 && a.itemType[0] && b.itemType[0] && !(a.itemType[0] & b.itemType[0])) continue;
+                    if (a.basePoints[0] <= 0 || b.basePoints[0] <= 0 || a.basePoints[0] == b.basePoints[0]) continue;
+                    pasLo = a.basePoints[0] < b.basePoints[0] ? a.id : b.id;
+                    pasHi = a.basePoints[0] < b.basePoints[0] ? b.id : a.id;
+                    break;
+                }
+            }
+            CHECK(pasLo && pasHi, "a passive rank pair in the pack (%u/%u)", pasLo, pasHi);
+            if (pasLo && pasHi) {
+                w.clearAurasForTest(*p);
+                apply(*p, *p, pasHi);
+                apply(*p, *p, pasLo);
+                CHECK(count(*p, pasHi) == 1 && count(*p, pasLo) == 0, "a weaker passive rank does not join its stronger rank");
+                w.clearAurasForTest(*p);
+                apply(*p, *p, pasLo);
+                apply(*p, *p, pasHi);
+                CHECK(count(*p, pasHi) == 1 && count(*p, pasLo) == 0, "a stronger passive rank replaces its weaker rank");
+            }
+            w.clearAurasForTest(*p);
         }
     }
     {   // F9: diminishing returns (SpellEntry::GetDiminishingReturnsGroup, Unit::ApplyDiminishingToDuration)
@@ -1997,6 +2086,105 @@ static int parityAuditTestsN8(const WorldData& data) {
             md.aiScripts.erase(990001); md.aiScripts.erase(990002);
         }
     }
+    {   // N8 remainders 10: hostile target-select flags / totem / spell range, friendly-search eligibility
+        printf("\n== N8 target selection ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_targetselect.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Selector"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_targetselect.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000; p->powerType = 0;   // mana, for the power flags
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) if (t.rank == 0 && t.minLevel <= 5) { entry = t.entry; break; }
+        Entity* src = entry ? w.summonCreature(entry, p->x, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* totem = entry ? w.summonCreature(entry, p->x + 1, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* pet = entry ? w.summonCreature(entry, p->x + 10, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* bot = entry ? w.summonCreature(entry, p->x + 40, p->y, p->z, 0, 600000, h.now) : nullptr;
+        Entity* ally1 = entry ? w.summonCreature(entry, p->x + 2, p->y + 2, p->z, 0, 600000, h.now) : nullptr;
+        Entity* ally2 = entry ? w.summonCreature(entry, p->x + 3, p->y + 2, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(src && totem && pet && bot && ally1 && ally2, "a selector, its threat list and two allies");
+        if (src && totem && pet && bot && ally1 && ally2) {
+            for (Entity* e : {src, ally1, ally2}) { e->faction = 14; e->npcFlags = 0; e->speed = 0; e->maxHp = 10000; e->hp = 10000; }
+            src->x = p->x; src->y = p->y; src->z = p->z;
+            totem->petKind = 3; totem->creatureType = 11; totem->petOwner = p->guid; totem->powerType = 0; totem->speed = 0;
+            pet->petKind = 1; pet->petOwner = p->guid; pet->powerType = 2; pet->speed = 0;   // focus
+            bot->bot = true; bot->objType = 4; bot->powerType = 1; bot->speed = 0;           // a rage player, far away
+            p->x = src->x + 3;
+            src->threatCount = 0;
+            w.addThreat(*src, totem->guid, 500);
+            w.addThreat(*src, pet->guid, 400);
+            w.addThreat(*src, bot->guid, 300);
+            w.addThreat(*src, p->guid, 200);
+            src->victim = totem->guid;
+            // second aggro skips the top entry, then the default NO_TOTEM leaves the pet
+            CHECK(w.aiTargetForTest(*src, nullptr, 2, 0, 0) == pet, "second aggro is the pet below the totem");
+            CHECK(w.aiTargetForTest(*src, nullptr, 2, 0x002, 0) == bot, "PLAYER flag: second aggro scans to the first player");
+            CHECK(w.aiTargetForTest(*src, nullptr, 3, 0, 0) == p, "last aggro is the lowest-threat eligible target");
+            CHECK(w.aiTargetForTest(*src, nullptr, 3, 0x800, 0) == pet, "NOT_PLAYER: last aggro is the pet");
+            CHECK(w.aiTargetForTest(*src, nullptr, 6, 0, 0) == p, "nearest hostile skips the nearer totem by default");
+            CHECK(w.aiTargetForTest(*src, nullptr, 7, 0, 0) == bot, "farthest hostile is the distant player");
+            CHECK(w.aiTargetForTest(*src, nullptr, 4, 0x004 | 0x100, 0) == p, "POWER_MANA + NO_TOTEM leaves only the mana player");
+            CHECK(w.aiTargetForTest(*src, nullptr, 6, 0x004, 0) == totem, "flags replace the default: POWER_MANA alone may pick the totem");
+            CHECK(w.aiTargetForTest(*src, nullptr, 4, 0x008, 0) == bot, "POWER_RAGE leaves only the rage player");
+            CHECK(w.aiTargetForTest(*src, nullptr, 4, 0x400, 0) == pet, "PET flag leaves only the pet");
+            CHECK(w.aiTargetForTest(*src, nullptr, 4, 0x040 | 0x100, 0) == p, "IN_MELEE_RANGE + NO_TOTEM leaves only the player in reach");
+            // spell range: a short-range spell cannot pick the distant player as farthest
+            uint32_t shortSpell = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                const float r = data.rangeMax(si);
+                if (si.rangeIndex > 2 && r >= 20.0f && r <= 35.0f && data.rangeMin(si) == 0) { shortSpell = si.id; break; }
+            }
+            CHECK(shortSpell != 0, "a ranged spell for the range filter (%u)", shortSpell);
+            if (shortSpell)
+                CHECK(w.aiTargetForTest(*src, nullptr, 7, 0, 0, shortSpell) == pet,
+                      "farthest hostile inside the spell's range is the pet, not the distant player");
+            // not selectable: skipped even though nearest and on the threat list
+            p->unitFlags |= 0x02000000u;
+            CHECK(w.aiTargetForTest(*src, nullptr, 6, 0, 0) == pet, "a not-selectable target is skipped");
+            p->unitFlags &= ~0x02000000u;
+            // friendly injured: with a victim, only allies fighting that victim; strictly over the percent
+            src->victim = p->guid;
+            ally1->hp = 4000; ally1->victim = p->guid;      // 60 % missing, fighting src's victim
+            ally2->hp = 1000; ally2->victim = 0; ally2->threatCount = 0;   // 90 % missing, idle
+            CHECK(w.aiTargetForTest(*src, nullptr, 17, 30, 50) == ally1,
+                  "injured search picks the ally fighting the victim, not the idler missing more");
+            ally2->victim = src->guid;                       // in combat, but with someone else
+            CHECK(w.aiTargetForTest(*src, nullptr, 17, 30, 50) == ally1,
+                  "an ally fighting someone else is not a heal candidate while src has a victim");
+            src->victim = 0; src->threatCount = 0;
+            CHECK(w.aiTargetForTest(*src, nullptr, 17, 30, 50) == ally2,
+                  "without a victim any in-combat ally counts, most missing first");
+            ally1->hp = 5000; ally2->hp = 10000; ally2->victim = 0;
+            src->victim = p->guid;
+            CHECK(w.aiTargetForTest(*src, nullptr, 17, 30, 50) == nullptr,
+                  "exactly 50 %% missing is not over the 50 %% threshold");
+            // random friendly: in combat and selectable, the idle ally and idle src are out
+            src->victim = 0; src->threatCount = 0;
+            ally1->hp = 10000; ally1->victim = p->guid;
+            ally2->victim = 0; ally2->threatCount = 0;
+            CHECK(w.aiTargetForTest(*src, nullptr, 16, 30, 0) == ally1, "random friendly picks the in-combat ally");
+            ally1->unitFlags |= 0x02000000u;
+            CHECK(w.aiTargetForTest(*src, nullptr, 16, 30, 0) == nullptr, "a not-selectable ally is not a random friendly");
+            ally1->unitFlags &= ~0x02000000u;
+            // missing buff: the idle ally without it does not count until it is in combat
+            const SpellInfo* ai1459 = data.spellInfo(1459);
+            CHECK(ai1459 != nullptr, "Arcane Intellect in the pack");
+            if (ai1459) for (int k = 0; k < 3; ++k)
+                if (ai1459->effect[k] == 6) w.addEngineAura(*ally1, *ally1, *ai1459, k, w.effectValue(*ally1, *ai1459, k, 0), h.now);
+            CHECK(w.aiTargetForTest(*src, nullptr, 19, 30, 1459) == nullptr,
+                  "missing-buff search skips the idle ally (and the buffed in-combat one)");
+            ally2->victim = p->guid;
+            CHECK(w.aiTargetForTest(*src, nullptr, 19, 30, 1459) == ally2,
+                  "once in combat the unbuffed ally is found");
+            // friendly CC: a stunned in-combat ally
+            const SpellInfo* hoj = data.spellInfo(853);
+            CHECK(hoj != nullptr, "Hammer of Justice in the pack");
+            if (hoj) for (int k = 0; k < 3; ++k)
+                if (hoj->effect[k] == 6) w.addEngineAura(*p, *ally2, *hoj, k, w.effectValue(*p, *hoj, k, 0), h.now);
+            CHECK(w.aiTargetForTest(*src, nullptr, 21, 30, 0) == ally2, "friendly CC search finds the stunned ally");
+            src->victim = 0; src->threatCount = 0;
+        }
+    }
     {   // N9: DB script commands - TURN_TO orientation mode, REMOVE_AURA from the source,
         // MODIFY_THREAT percent in x, TELEPORT moves the source, condition failure honours abort
         printf("\n== N9 DB scripts ==\n");
@@ -2380,6 +2568,54 @@ static int parityAuditTestsN8(const WorldData& data) {
         CHECK(!pr.equipEnch[15].temp, "a worn temporary enchant expires");
         CHECK(pr.bank[0].ench.temp == 40 && pr.bank[0].ench.tempMs < 10000 && pr.bank[0].ench.tempMs > 0,
               "a banked temporary enchant ticks down (%u ms left)", pr.bank[0].ench.tempMs);
+
+        // remainders 10: a warlock Firestone's passive (17945) triggers effect 92, which enchants
+        // the main hand (1823) for 10 s refreshed every 5 s tick - no flicker gap - but never
+        // replaces a different temporary enchant, and runs out once the stone comes off
+        clearAll();
+        pr.equipment[15] = 25;      // Worn Shortsword
+        pr.equipment[16] = 13699;   // Firestone
+        const ItemStats* stone = data.itemStat(13699);
+        bool stonePassive = false;
+        if (stone) for (const ItemSpell& sp : stone->spells) {
+            stonePassive = stonePassive || (sp.spell == 17945 && sp.trigger == 1);
+        }
+        CHECK(data.item(13699) && stonePassive && data.spellInfo(17945),
+              "Firestone and its passive 17945 in the pack (item %p, equip spell %d)",
+              (const void*)data.item(13699), (int)stonePassive);
+        w.applyPassives(*p);
+        h.run(7000);
+        CHECK(pr.equipEnch[15].temp == 1823 && pr.equipEnch[15].tempMs > 5000 && pr.equipEnch[15].charges == 0,
+              "Firestone passive enchants the main hand for 10 s (temp %u, %u ms, %d charges)",
+              pr.equipEnch[15].temp, pr.equipEnch[15].tempMs, (int)pr.equipEnch[15].charges);
+        h.run(5000);
+        CHECK(pr.equipEnch[15].temp == 1823 && pr.equipEnch[15].tempMs > 5000,
+              "the next tick refreshes it before it can run out - no flicker (temp %u, %u ms)",
+              pr.equipEnch[15].temp, pr.equipEnch[15].tempMs);
+        pr.equipEnch[15].temp = 323; pr.equipEnch[15].tempMs = 1800000; pr.equipEnch[15].charges = 5;   // a poison
+        h.run(7000);
+        CHECK(pr.equipEnch[15].temp == 323,
+              "the Firestone does not overwrite a poison on the main hand (temp %u)", pr.equipEnch[15].temp);
+        pr.equipEnch[15].temp = 0; pr.equipEnch[15].tempMs = 0; pr.equipEnch[15].charges = 1;   // stale charges
+        h.run(7000);
+        CHECK(pr.equipEnch[15].temp == 1823 && pr.equipEnch[15].charges == 0,
+              "once the poison is gone the Firestone applies and stale charges do not carry over (temp %u, %d charges)",
+              pr.equipEnch[15].temp, (int)pr.equipEnch[15].charges);
+        pr.equipment[16] = 0;       // stone off: the enchant is not stripped, it just stops refreshing
+        w.applyPassives(*p);
+        pr.equipEnch[15].tempMs = 1000;
+        h.run(3000);
+        CHECK(!pr.equipEnch[15].temp, "the Firestone enchant runs out after the stone comes off (temp %u)",
+              pr.equipEnch[15].temp);
+        // a broken main-hand weapon still receives the enchant upstream (the proc is what stops)
+        pr.equipment[16] = 13699;
+        pr.durLost[15] = (uint16_t)std::max<uint32_t>(1, w.maxDurability(25));
+        w.applyPassives(*p);
+        h.run(7000);
+        CHECK(pr.equipEnch[15].temp == 1823, "a broken main-hand weapon is still enchanted (temp %u)",
+              pr.equipEnch[15].temp);
+        pr.durLost[15] = 0;
+        w.applyPassives(*p);
     }
     {   // I6: bags, stacking, splitting and bag families
         printf("\n== I6 bags and stacking ==\n");

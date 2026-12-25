@@ -1473,11 +1473,31 @@ static int parityGapTests(const WorldData& data) {
             CHECK(p->victim == mob->guid, "and auto-attack starts on the charge target");
             // Blink: straight ahead of the facing, not east to a target's side
             if (data.spellInfo(1953)) {
-                const float bx = p->x, by = p->y;
+                const float bx = p->x, by = p->y, bz = p->z;
                 p->o = 1.5707963f;   // north
                 w.applyEffectForTest(*p, *data.spellInfo(1953), 0, p, h.now);
                 CHECK(p->y - by > 5.0f && std::fabs(p->x - bx) < 0.1f,
                       "Blink leaps ahead of the facing (dx %.2f, dy %.2f)", p->x - bx, p->y - by);
+                // and lands on the ground at the destination (GetWalkHitPosition's height), up
+                // and down a slope - not at the height it left from, inside the hill or above it
+                w.setGroundQuery([](float, float y, float, float* out) { *out = 50.0f + (y - 1000.0f) * 0.5f; return true; });
+                w.setPosition(*p, 1000.0f, 1000.0f, 50.0f, 1.5707963f);
+                w.applyEffectForTest(*p, *data.spellInfo(1953), 0, p, h.now);
+                CHECK(p->y > 1005.0f && std::fabs(p->z - (50.0f + (p->y - 1000.0f) * 0.5f)) < 0.1f && p->z > 52.0f,
+                      "Blink uphill lands on the slope (y %.1f, z %.1f)", p->y, p->z);
+                p->o = -1.5707963f;   // back south, downhill
+                const float topZ = p->z;
+                w.applyEffectForTest(*p, *data.spellInfo(1953), 0, p, h.now);
+                CHECK(std::fabs(p->z - (50.0f + (p->y - 1000.0f) * 0.5f)) < 0.1f && p->z < topZ - 2.0f,
+                      "Blink downhill lands on the lower ground (y %.1f, z %.1f)", p->y, p->z);
+                // no believable floor (the query refuses a cliff edge / deep water): the old
+                // height stands, as before - the navmesh's edge stop stays out of scope
+                w.setGroundQuery([](float, float, float, float*) { return false; });
+                w.setPosition(*p, 1000.0f, 1000.0f, 50.0f, 1.5707963f);
+                w.applyEffectForTest(*p, *data.spellInfo(1953), 0, p, h.now);
+                CHECK(p->y > 1005.0f && p->z == 50.0f, "Blink with no floor answer keeps its height (z %.1f)", p->z);
+                w.setGroundQuery(nullptr);
+                w.setPosition(*p, bx, by + 10.0f, bz, 0);   // back where the mob section expects us
             }
             // creature dual wield: a weapon in the virtual off hand swings on its own timer
             w.setPosition(*mob, p->x + 3, p->y, p->z, 0);

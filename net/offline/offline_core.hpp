@@ -1015,6 +1015,7 @@ struct Entity {
     uint32_t petHappyAt = 0, petLoyalAt = 0, petFeedLeft = 0, petFeedAmount = 0, petFeedAt = 0;
     uint32_t petXp = 0;   // a hunter's pet's experience toward its next level (GetXPForPetLevel: a quarter of a player's)
     uint8_t petReact = 1, petCommand = 1;   // passive / defensive / aggressive; stay / follow / attack
+    bool petDisabled = false;             // parity audit P4 second pass: CharmInfo disabled while the owner is mounted
     bool petStaySet = false;               // parity audit P4: COMMAND_STAY's spot (CharmInfo stay position): it returns there
     float petStayX = 0, petStayY = 0, petStayZ = 0;
     int8_t totemSlot = -1;
@@ -2247,6 +2248,7 @@ public:
     void addThreatForTest(Entity& m, uint64_t who, int32_t v) { addThreat(m, who, v); }
     void evadeForTest(Entity& e, uint32_t nowMs) { aiEnterEvade(e, brain(e, nowMs), nowMs); }   // parity audit F10
     void applyEffectForTest(Entity& c, const SpellInfo& s, int k, Entity* t, uint32_t now, int32_t value = 100) { applyEffect(c, s, k, t, nullptr, now, false, value); }
+    Entity* guardianOfForTest(const Entity& owner) { for (Entity& e : pool_) if (e.used && e.petOwner == owner.guid && e.petKind == 2) return &e; return nullptr; }   // P3 second pass
     void engineDamageForTest(Entity& a, Entity& b, int32_t v, uint32_t sp, uint8_t sch, uint32_t now, uint8_t fl, bool per) { engineDamage(a, b, v, sp, sch, now, fl, per); }
     void procEventForTest(Entity& actor, Entity* other, uint32_t flags, uint32_t ex, const SpellInfo* sp, int32_t amount, uint32_t now) { procEvent(actor, other, flags, ex, sp, amount, now); }
     Entity* aiTargetForTest(Entity& src, Entity* provided, uint8_t type, uint32_t p1, uint32_t p2) { return aiTarget(src, provided, type, p1, p2, nullptr); }

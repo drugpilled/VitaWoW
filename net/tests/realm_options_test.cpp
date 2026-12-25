@@ -36,7 +36,21 @@ int main() {
     assert(realmLoad(path));
     assert(g_realm.xpKill == 2 && g_realm.rest == 2);
     assert(g_socialAggro && g_realm.raidSize == 40);
+    // Map grid residency keys are conf-only (no Settings > Realm row): stock defaults, vMaNGOS clamps
+    assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 &&
+           g_realm.visibilityContinents == 100 && g_realm.visibilityInstances == 170);
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("GridUnload=0\nGridCleanUpDelay=1000\nVisibility.Distance.Continents=90\nVisibility.Distance.Instances=9999\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(!g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 60000 &&
+           g_realm.visibilityContinents == 90 && g_realm.visibilityInstances > 532 && g_realm.visibilityInstances < 533);
+    assert(realmOptionCount() == 23);
+    assert(realmSave(path));
+    assert(realmLoad(path));
+    assert(!g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 60000 && g_realm.visibilityContinents == 90);
     std::remove(path);
     realmResetDefaults();
+    assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);
     assert(g_realm.xpKill == 1 && g_realm.rest == 1);
 }

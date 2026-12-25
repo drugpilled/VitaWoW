@@ -102,6 +102,7 @@ uint8_t World::scriptCheckCast(Entity& caster, const SpellInfo& s, Entity* targe
     if (s.id == 25720 && (caster.self || caster.bot) && !hasAuraFrom(caster, 25688)) return 103;   // Bag of Gold: Narain's Turban on
     if (s.id == 18153 && hasAuraFrom(caster, 18172)) return 40;   // Kodo Kombobulator: not with the quest credit on (ITEM_NOT_READY)
     if (s.id == 21050 && (!target || target->entry != 13016)) return 10;   // Melodious Rapture: a Deeprun Rat only
+    if (s.id == 16072 && mapEvents_.count(3938)) return 60;   // Purify and Place Food: not while its map event already runs (SPELL_FAILED_NOT_READY)
     if (s.id == 26656 && hasAuraTypeRaw(caster, 78)) { dismount(caster, now_); return 23; }   // Black Qiraji tank: off the mount first (DONT_REPORT)
     return 0;
 }

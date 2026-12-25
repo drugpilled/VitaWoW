@@ -2611,6 +2611,8 @@ public:
     static uint8_t repRankOf(int32_t standing);            // ReputationToRank: 0 hated .. 7 exalted
     uint8_t repRank(uint32_t factionId) const { return repRankOf(reputationOf(factionId)); }
     int repReaction(const Entity& unit) const;             // its faction's rank for the player (-1: no reputation)
+    void ashbringerTick(uint32_t nowMs);                    // Corrupted Ashbringer aura on/off: StopAttackFaction + tell the client
+    bool ashbringerForced_ = false;
     bool repAtWar(const Entity& unit) const;               // the player has At War ticked for its faction (FACTION_FLAG_AT_WAR)
     bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
     void rewardKillReputation(const Entity& victim);
@@ -2735,6 +2737,13 @@ private:
     int32_t rollMeleeDamage(const Entity& a);   // frand(dmgMin, dmgMax) stochastically rounded (rand_dither)
     void buildSpawnCells();
     bool loadCreatureSpawn(uint32_t dbGuid, bool withGroup, uint32_t nowMs);
+    // Map grid residency (vMaNGOS GridStates: ACTIVE -> IDLE -> REMOVAL with GridCleanUpDelay): which
+    // 533.333 yd map grids are loaded, so LOAD_CREATURE_SPAWN (91) can reach a spawn in one and a creature
+    // it loaded stays until its grid's unload timer runs out, not until the player steps away.
+    struct GridResidency { uint8_t state = 0; uint32_t nextCheckMs = 0; };   // state: 1 active (the player's grid), 2 removal (timer running)
+    std::unordered_map<int64_t, GridResidency> gridResidency_;
+    void updateGridResidency(uint32_t nowMs);
+    bool gridResidentAt(float x, float y) const;
     std::unordered_map<int64_t, std::vector<uint32_t>> spawnCells_;   // 64-yard cells -> spawn indexes
     std::vector<uint32_t> spawnRespawnAt_;   // per spawn: the time a creature that vanished dead may come back
     std::vector<uint8_t> spawnActive_;       // per spawn: has an entity in the pool now

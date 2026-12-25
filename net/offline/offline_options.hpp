@@ -40,7 +40,14 @@ struct RealmRules {
     bool raidLockouts = false;
     bool holidays = true;       // WoWVita: the holidays (Winter Veil, Hallow's End ...) come and go by the console's date (vMaNGOS game_event)
     bool partyHardcore = false;   // Party Management: false Casual (heirloom starting gear), true Hardcore (ordinary recruitment gear)
-    float dayLength = 2.0f;     // WoWVita: real hours a game day takes (the sky, the light); a realm keeps the real clock (24)  // batch H: raid bosses stay dead until the raid's weekly / 5 / 3 day reset (off: like a dungeon)
+    float dayLength = 2.0f;     // WoWVita: real hours a game day takes (the sky, the light); a realm keeps the real clock (24)
+    // Map grid residency (vMaNGOS GridUnload / GridCleanUpDelay / Visibility.Distance.*): conf-only keys,
+    // not Settings > Realm rows. A grid a DB script loaded a creature into stays resident this long after
+    // the player leaves its neighbourhood (stock: 5 minutes, minimum 1 minute in the conf).
+    bool gridUnload = true;
+    uint32_t gridCleanUpDelayMs = 300000;
+    float visibilityContinents = 100.0f;   // grid activation distance, continents (vMaNGOS default; was 90)
+    float visibilityInstances = 170.0f;    // ... and instances
 };
 inline RealmRules g_realm;
 // The old realm-wide "Companion.AutoGear" switch, replaced by each companion's own AutoGear. Only read from the conf (and

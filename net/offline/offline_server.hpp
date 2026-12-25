@@ -327,6 +327,7 @@ private:
     void mailArrivals(bool login);
     static constexpr uint64_t kRosterGuid = 0x100;   // a letter's sender: the roster slot's character (CharacterProfile guid)
     void sendReputationChanges();
+    void sendForcedReactions();   // SMSG_SET_FORCED_REACTIONS: the Corrupted Ashbringer's Scarlet Crusade rank
     bool isFlightMaster(const Entity& e) const { return e.objType == 3 && (e.npcFlags & 0x8u); }
     bool learnTaxiAt(const Entity& npc, uint32_t nowMs);          // SMSG_NEW_TAXI_PATH (+ the line) when it is new
     void sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs);

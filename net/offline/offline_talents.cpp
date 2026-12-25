@@ -841,7 +841,22 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
             if (blocked) continue;
         }
         if ((a.spell == 5118 || a.spell == 13159) && amount <= 1) continue;
-        if (a.spell == 28200 && procSpell && (procSpell->effect[0] == 77 || procSpell->targetA[0] == 7 || procSpell->targetA[0] == 8 || procSpell->targetA[0] == 15 || procSpell->targetA[0] == 16 || procSpell->targetA[0] == 20 || procSpell->targetA[0] == 24 || procSpell->targetA[0] == 28 || procSpell->targetA[0] == 30 || procSpell->targetA[0] == 31 || procSpell->targetA[0] == 33 || procSpell->targetA[0] == 34 || procSpell->targetA[0] == 37 || procSpell->targetA[0] == 52 || procSpell->targetA[0] == 56 || procSpell->targetA[0] == 61)) continue;   // Talisman of Ascendance: not on area or script-effect spells
+        if (a.spell == 28200 && procSpell) {   // Talisman of Ascendance: not on area or script-effect spells
+            // vMaNGOS IsAreaOfEffectSpell checks targetA and targetB of all three effects (IsAreaEffectTarget's
+            // set), not just the first effect's targetA - Frost Nova / Arcane Explosion / Consecration carry
+            // the area target in targetB and slipped through
+            bool area = procSpell->effect[0] == 77;
+            for (int k = 0; k < 3 && !area; ++k)
+                for (uint32_t tg : {procSpell->targetA[k], procSpell->targetB[k]})
+                    if (tg == 7 || tg == 8 || tg == 15 || tg == 16 || tg == 20 || tg == 24 || tg == 28 || tg == 30 ||
+                        tg == 31 || tg == 33 || tg == 34 || tg == 37 || tg == 52 || tg == 56 || tg == 61) area = true;
+            if (area) continue;
+        }
+        // Unit::HandleTriggers: a proc aura whose spell wants AURA_STATE_HEALTHLESS_20_PERCENT (2) on its
+        // target only procs while that target is alive and strictly below 20 % health (Deadly Swiftness
+        // 31255, the one such aura - its handler's own health check is commented out in vMaNGOS, the
+        // caller's gate is the real one). Before the chance roll, so a gated hit spends no cooldown.
+        if (s->targetAuraState == 2 && (!other || !other->alive() || (int64_t)other->hp * 5 >= (int64_t)other->maxHp)) continue;
         if (s->family == 5 && s->icon == 11 && other == &actor) continue;               // Consequences (Flames of ...): not on itself
         if (a.spell == 28845 && !(actor.hp + amount >= (int32_t)actor.maxHp / 5 && actor.hp < (int32_t)actor.maxHp / 5)) continue;   // Cheat Death: only the hit that takes it below 20 %
         if ((s->triggerSpell[0] == 15250 || s->triggerSpell[1] == 15250 || s->triggerSpell[2] == 15250) && (!other || other->guid != actor.victim)) continue;   // Setup: the main target only
@@ -969,7 +984,10 @@ void World::procEvent(Entity& actor, Entity* other, uint32_t procFlags, uint32_t
                 const bool positive = !t || spellIsPositiveVm(*t);
                 const uint32_t trig = s->triggerSpell[k];
                 const bool toVictim = (procFlags & 0x4000u) || !positive || trig == 7099 || trig == 20233 || trig == 14157 || trig == 14189;   // (Ruthlessness / Seal Fate: the combo point goes on the target of the finishing move, vMaNGOS case 14157 / 14189)
-                fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});
+                // TriggerProccedSpell fails on a dead non-self target, and a failed proc keeps its charge:
+                // a killing blow must not waste Intimidation (a positive self trigger still fires)
+                if (toVictim && other && !other->alive()) failed = true;
+                else fire.push_back({trig, !toVictim || !other ? actor.guid : other->guid, 0, 0});
                 used = true;
             } else if (a.type[k] == 4 && other && !fireDummy) {   // a dummy aura's proc (Seal of Righteousness): its script
                 dummyProcs.push_back({i, k});

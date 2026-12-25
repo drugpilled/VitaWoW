@@ -65,6 +65,12 @@ int World::repReaction(const Entity& unit) const {
     if (!data_ || unit.objType != 3 || data_->factionEntries.empty()) return -1;
     const FactionTpl* t = data_->factionTpl(unit.faction);
     if (!t || !t->faction) return -1;
+    // Corrupted Ashbringer (spell_item.cpp AshbringerScript): while its aura (28282) is on the player, the
+    // Scarlet Crusade (faction 56, which has no reputation list) is forced to rank 7 - the script's literal
+    // REPUTATION_RANK_FRIENDLY value, which is Exalted in the rank enum; hostility is the same either way.
+    // A forced reaction changes no standing, so reputationOf/repRank are untouched. (One party reputation
+    // state: companions share the reaction, as with every other faction here.)
+    if (t->faction == 56 && player_ && hasAura(*player_, 28282)) return 7;
     const FactionEntryInfo* f = data_->factionEntry(t->faction);
     if (!f || f->repListId < 0 || f->repListId >= kRepListMax) return -1;
     const RepState& s = rep[(size_t)f->repListId];
@@ -197,6 +203,43 @@ bool World::repAllowsQuest(uint32_t questId) const {
     if (r.minFaction && reputationOf(r.minFaction) < r.minValue) return false;
     if (r.maxFaction && reputationOf(r.maxFaction) >= r.maxValue) return false;
     return true;
+}
+
+// Corrupted Ashbringer on/off (vMaNGOS AshbringerScript's aura apply/remove, polled on the activation
+// cadence since equip auras have no apply hook here): on apply, Scarlet Crusade creatures stop attacking
+// the party and drop their threat on it, and the party stops attacking them (StopAttackFaction(56));
+// either way the client is told the forced-reaction list changed (event flag 0xEF -> SMSG_SET_FORCED_REACTIONS).
+// On remove vMaNGOS stops attacks only if the real rank is Friendly or better; the Scarlet Crusade has no
+// reputation list, so there is nothing to stop - they are simply hostile again through repReaction.
+void World::ashbringerTick(uint32_t nowMs) {
+    const bool on = player_ && hasAura(*player_, 28282);
+    if (on == ashbringerForced_) return;
+    ashbringerForced_ = on;
+    if (on && data_) {
+        auto scarlet = [&](const Entity& e) {
+            const FactionTpl* ft = data_->factionTpl(e.faction);
+            return e.objType == 3 && ft && ft->faction == 56;
+        };
+        auto partySide = [&](uint64_t guid) {
+            const Entity* e = entity(guid);
+            if (!e) return false;
+            const Entity& side = sideOf(*e);
+            return side.self || side.bot;
+        };
+        for (Entity& e : pool_) {
+            if (!e.used) continue;
+            if (scarlet(e)) {
+                for (int i = 0; i < e.threatCount;) {
+                    if (partySide(e.threat[i].who)) e.threat[i] = e.threat[--e.threatCount];
+                    else ++i;
+                }
+                if (e.victim && partySide(e.victim)) stopAttack(e, nowMs);
+            } else if ((e.self || e.bot) && e.victim) {
+                if (const Entity* v = entity(e.victim); v && scarlet(*v)) stopAttack(e, nowMs);
+            }
+        }
+    }
+    emit(SimEvent::Message, player_ ? player_->guid : 0, 0, 0, on ? 1 : 0, 0, 0xEF);
 }
 
 }  // namespace offline

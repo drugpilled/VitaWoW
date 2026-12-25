@@ -463,7 +463,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         const float bonus = bPlayer ? fullSkillDiff * 0.04f : fullSkillDiff < -10 ? fullSkillDiff * 0.2f : fullSkillDiff * 0.1f;
         miss -= bonus;
         if (!bPlayer && b.level < 10) miss *= b.level / 10.0f;
-        float hit = as ? as->hit : 0.0f;
+        float hit = as ? (ranged ? as->hitRanged : procHand_ == 16 ? as->hitOff : as->hit) : 0.0f;   // I2: hit is weapon-based per hand
         if (s && aPlayer) hit = applySpellMod(a, *s, 16, hit);   // SPELLMOD_RESIST_MISS_CHANCE
         if (fullSkillDiff < -10 && hit > 0) hit -= 1.0f;
         miss -= hit;

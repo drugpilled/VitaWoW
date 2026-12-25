@@ -1117,6 +1117,8 @@ struct UnitSpellState {
     int32_t dmgDone[7] = {}, dmgTakenFlat[7] = {}, healDone = 0;   // dmgTakenFlat: SPELL_AURA_MOD_DAMAGE_TAKEN (Judgement of the Crusader ...)
     float dmgDoneMult[7] = {1, 1, 1, 1, 1, 1, 1}, dmgTakenMult[7] = {1, 1, 1, 1, 1, 1, 1}, healDoneMult = 1, healTakenMult = 1;
     float crit = 0, offCrit = 0, rangedCrit = 0, spellCrit = 0, dodge = 0, parry = 0, block = 0, hit = 0, spellHit = 0;   // offCrit: crit with the off-hand weapon's skill (parity audit F2)
+    float hitOff = 0, hitRanged = 0;   // I2: MOD_HIT_CHANCE is weapon-based per hand (GetWeaponBasedAuraModifier)
+    float dmgHandMult[3] = {1, 1, 1};   // I2: weapon-dependent MOD_DAMAGE_PERCENT_DONE per hand (main / off / ranged)
     float spellCritSchool[7] = {0, 0, 0, 0, 0, 0, 0};   // parity audit C4: MOD_SPELL_CRIT_CHANCE_SCHOOL by school
     float speedMult = 1, swimMult = 1, backMult = 1, meleeHasteMult = 1, rangedHasteMult = 1, castSpeedMult = 1, threatMult = 1;
     uint32_t baseHp = 0, baseMana = 0;

@@ -725,8 +725,23 @@ void World::tickSummonedObjects(uint32_t nowMs) {
         }
         if (gone) {
             if (e.guid == bobber_) { bobber_ = 0; biteAtMs_ = 0; }
-            emit(SimEvent::Vanish, e.guid, 0, 0, 0);
-            e = Entity();
+            // parity audit N9: a spawned object whose time runs out (RESPAWN_GAMEOBJECT's stay,
+            // REMOVE_OBJECT) keeps its spawn bookkeeping - clearing the entity alone left goActive_
+            // set, so the spawn could never come back. A despawned-by-default spawn (state 0x80,
+            // negative spawntimesecs) goes back to waiting for its script; any other returns on
+            // its respawn time, as GameObject::Delete / the respawn timer do upstream.
+            if (e.goSpawn >= 0 && data_ && (size_t)e.goSpawn < data_->goSpawns.size() &&
+                (data_->goSpawns[(size_t)e.goSpawn].state & 0x80)) {
+                if ((size_t)e.goSpawn < goEnabled_.size()) goEnabled_[(size_t)e.goSpawn] = 0;
+                if ((size_t)e.goSpawn < goActive_.size()) goActive_[(size_t)e.goSpawn] = 0;
+                emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+                e = Entity();
+            } else if (e.goSpawn >= 0) {
+                objectGone(e, nowMs);
+            } else {
+                emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+                e = Entity();
+            }
         }
     }
 }

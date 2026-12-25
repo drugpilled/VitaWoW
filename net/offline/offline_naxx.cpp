@@ -672,7 +672,7 @@ void World::tickNaxx2(uint32_t nowMs) {
                     brain(*g, nowMs).combatMovement = true; brain(*g, nowMs).meleeAttack = true;
                     aqResetThreat(*g);
                     n.gothPhase = 1; n.gothRight = true;
-                    n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 1000; n.goT[3] = nowMs + 1000;   // boss_gothik Reset: Harvest Soul 1 s into the ground phase
+                    n.goT[1] = nowMs + 15000; n.goT[2] = nowMs + 1000; n.goT[3] = nowMs + 1000;   // boss_gothik Reset: first teleport 15 s in, Harvest Soul 1 s into the ground phase
                 } else {
                     for (int k = 0; k < 3; ++k) {
                         const uint32_t who = kGothWaves[n.gothWave][k];
@@ -696,16 +696,32 @@ void World::tickNaxx2(uint32_t nowMs) {
                 n.gothGate = true;
                 for (Entity& o : goPool_) if (o.used && o.entry == 181170) setObjectState(o, 0);
             };
-            if (!n.gothGate && nowMs >= n.goT[1]) {   // the other side, every 15-20 s until the gate opens
-                aiTryCast(*g, g, n.gothRight ? 28025 : 28026, 0x2u | 0x4u, 100, nowMs);
+            if (!n.gothGate && nowMs >= n.goT[1] &&
+                aiTryCast(*g, g, n.gothRight ? 28025 : 28026, 0x2u | 0x4u, 100, nowMs) == 0) {   // the other side, every 15-20 s until the gate opens; only on CAST_OK
                 n.gothRight = !n.gothRight;
                 aqResetThreat(*g);
-                n.goT[1] = nowMs + 15000 + rng_.below(5000); n.goT[2] = nowMs + 1300;   // Shadow Bolt 1 s after a teleport + 300 ms cast delay
+                n.goT[1] = nowMs + 15000 + rng_.below(5001); n.goT[2] = nowMs + 1300;   // Shadow Bolt 1 s after a teleport + 300 ms cast delay
+                if (n.goT[3] < nowMs + 300) n.goT[3] = nowMs + 300;   // the same cast delay holds Harvest Soul
                 if (++n.gothTps >= 4) openGate();
             }
             if (!n.gothGate && pctOf(*g) < 30.0f) openGate();
-            if (nowMs >= n.goT[2]) { if (Entity* t = raidVictim()) aiTryCast(*g, t, 29317, 0, 100, nowMs); n.goT[2] = nowMs + 1600 + rng_.below(400); }
-            if (due(n.goT[3], 20000, 20000)) aiTryCast(*g, g, 28679, 0, 100, nowMs);   // Harvest Soul repeats every 20 s
+            // boss_gothik: no casts in the last 3 s before a teleport (the cast delay), Shadow Bolt at a
+            // random threat-list target in line of sight and spell range, and both timers rearm only on
+            // CAST_OK - no target or a failed cast leaves the timer expired to retry
+            const bool castDelay = !n.gothGate && n.goT[1] <= nowMs + 3000;
+            if (!castDelay && nowMs >= n.goT[2]) {
+                const SpellInfo* sb = data_ ? data_->spellInfo(29317) : nullptr;
+                const float range = sb && data_ && data_->rangeMax(*sb) > 0 ? data_->rangeMax(*sb) : 30.0f;
+                std::vector<Entity*> cand;
+                for (int i = 0; i < g->threatCount; ++i)
+                    if (Entity* m = entity(g->threat[i].who); m && m->alive() && dxy(*g, *m) <= range && lineOfSight(*g, *m)) cand.push_back(m);
+                if (!cand.empty() && aiTryCast(*g, cand[rng_.below((uint32_t)cand.size())], 29317, 0, 100, nowMs) == 0)
+                    n.goT[2] = nowMs + 1600 + rng_.below(401);
+            }
+            if (!castDelay && n.goT[3] && nowMs >= n.goT[3] && aiTryCast(*g, g, 28679, 0, 100, nowMs) == 0) {   // Harvest Soul repeats every 20 s
+                n.goT[3] = nowMs + 20000;
+                if (!n.gothGate && n.goT[1] <= nowMs + 1000) n.goT[1] += 1200;   // a teleport due within 1 s waits out the cast
+            }
         }
     }
 

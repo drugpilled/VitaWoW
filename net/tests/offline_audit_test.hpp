@@ -4878,10 +4878,24 @@ static int parityAuditTestsD1(const WorldData& data) {
             safe(1000);
             CHECK(n.gothPhase == 1 && n.goT[3] > h.now && n.goT[3] <= h.now + 1500,
                   "Gothik down: first Harvest Soul ~1 s out (%u ms)", n.goT[3] - h.now);
+            n.goT[2] = h.now + 60000;   // park Shadow Bolt so its cast cannot block Harvest Soul
             n.goT[3] = h.now + 100;
             safe(1500);
             CHECK(n.goT[3] > h.now + 17000 && n.goT[3] <= h.now + 21000,
                   "Harvest Soul repeats every 20 s (%u ms)", n.goT[3] - h.now);
+            // D3: Shadow Bolt picks a random threat-list target in line of sight and spell range and
+            // rearms 1.6-2 s only on CAST_OK (boss_gothik SelectAttackingTarget RANDOM/IN_LOS);
+            // out of range, the timer stays expired instead of firing at anyone in the group
+            n.goT[1] = h.now + 60000; n.goT[3] = h.now + 60000;
+            goTo(g->x + 80, g->y, g->z);
+            n.goT[2] = h.now + 100; safe(1000);
+            CHECK(n.goT[2] + 500 <= h.now, "Shadow Bolt with nobody in range does not rearm");
+            n.goT[2] = h.now + 60000;
+            goTo(g->x + 4, g->y, g->z);
+            w.addThreatForTest(*g, p->guid, 1000);
+            n.goT[2] = h.now + 100; safe(1000);
+            CHECK(n.goT[2] > h.now + 500 && n.goT[2] <= h.now + 2100,
+                  "Shadow Bolt cast rearms 1.6-2 s (%u ms)", n.goT[2] - h.now);
             n.gothOn = false;
         } else CHECK(false, "Gothik is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)

@@ -1052,6 +1052,8 @@ struct EAura {
     uint32_t sourceItem = 0;
     uint32_t procReadyMs = 0;   // WoWVita step 3: a proc with a cooldown (spell_proc_event) fires again from here
     uint8_t drGroup = 0, drLevel = 0;   // parity audit F9: diminishing-returns group / level this aura was applied at
+    uint32_t heartbeatMs = 0;   // vMaNGOS PvE heartbeat resist: next 5 s re-roll (0 = none)
+    float heartbeatHit = 0;     // the hit chance rolled against at each heartbeat (set at apply)
 };
 struct UnitSpellState {
     // Internal effects include hidden passives and equipment bonuses, not just the 48 wire slots.
@@ -2968,7 +2970,7 @@ private:
     void applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* target, const float* dest, uint32_t nowMs,
                      bool crit, int32_t value);
     // F5: SpellCaster::MagicSpellHitChance, shared by the cast roll and persistent-area ticks
-    float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t);
+    float magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat = false);
     int32_t effectValue(const Entity& caster, const SpellInfo& s, int k, uint8_t combo) const;
     void addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, int k, int32_t value, uint32_t nowMs);
     void removeEngineAura(Entity& e, int index, bool expired, uint32_t nowMs);

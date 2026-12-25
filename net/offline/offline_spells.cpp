@@ -1198,14 +1198,19 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         const float reduce = armor / (armor + 400.0f + 85.0f * src.level);
         dmg *= 1.0f - std::min(0.75f, reduce);
     } else {
-        // partial resists (vMaNGOS RollMagicResistanceMultiplierOutcomeAgainst): 0 / 25 / 50 / 75 % by the resistance table,
-        // DoTs a tenth as likely; binary spells are not partially resisted (their hit roll took the resistance)
+        // partial resists (vMaNGOS Unit::CalculateDamageAbsorbAndResist +
+        // RollMagicResistanceMultiplierOutcomeAgainst): 0 / 25 / 50 / 75 % by the resistance table,
+        // DoTs a tenth as likely; binary / ignore-resistances spells are not partially resisted
+        // (their hit roll took the resistance) - but vulnerability (a negative chance, Curse of
+        // Elements and kin) still amplifies even those: `if (canResist || resistanceChance < 0)`
         const SpellInfo* rs = spell && data_ ? data_->spellInfo(spell) : nullptr;
-        if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1)))) {
-            float chance = spellResistChance(src, dst, school, true) * 100.0f;
+        const float resistChance = spellResistChance(src, dst, school, true) * 100.0f;
+        if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1))) || resistChance < 0.0f) {
+            float chance = resistChance;
             // DoTs are a tenth as likely to be partially resisted, except the four boss breaths vMaNGOS
-            // lists as following the normal rules (RollMagicResistanceMultiplierOutcomeAgainst)
-            if (periodic && spell != 23461 && spell != 24818 && spell != 25812 && spell != 28531) chance *= 0.1f;
+            // lists as following the normal rules (RollMagicResistanceMultiplierOutcomeAgainst);
+            // damage with no spell behind it is not a DoT there either (spellProto is required)
+            if (periodic && spell && spell != 23461 && spell != 24818 && spell != 25812 && spell != 28531) chance *= 0.1f;
             dmg *= 1.0f - rollPartialResist(chance, rng_);
         }
     }
@@ -1508,6 +1513,29 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
     } else if (!target) {
         target = &caster;
     }
+    // Mind Control / Enslave Demon and kin (vMaNGOS Spell::CheckCast, MOD_POSSESS / MOD_CHARM):
+    // not on an already-charmed target, not above the effect's level cap (it grows
+    // with the caster's level, as CalculateDamage does), not while charmed yourself, and not on top of a pet or an
+    // existing charm - a DISMISS_PET_FIRST spell (Enslave Demon) sends those away instead.
+    // Triggered casts are script business (the Razorgore orb, a companion priest on an
+    // understudy) and keep their old path, as do creature casters.
+    if (!triggered && (caster.self || caster.bot) && target && target != &caster && target->objType == 3)
+        for (int k = 0; k < 3; ++k) {
+            if (s.effect[k] != E_APPLY_AURA || (s.aura[k] != 2 && s.aura[k] != 6)) continue;
+            if (target->charmedBy) return 20;                    // SPELL_FAILED_CHARMED
+            const int32_t cap = effectValue(caster, s, k, 0);
+            if (cap > 0 && (int32_t)target->level > cap) return 32;   // SPELL_FAILED_HIGHLEVEL
+            if (Entity* pet = petOf(caster); pet && pet->alive()) {
+                if (s.attrEx & 0x1u) unsummonPet(caster, true, nowMs);   // SPELL_ATTR_EX_DISMISS_PET_FIRST
+                else return 5;                                   // SPELL_FAILED_ALREADY_HAVE_SUMMON
+            }
+            if (Entity* held = charmOf(caster)) {
+                if (s.attrEx & 0x1u) charmBreak(*held, nowMs);
+                else return 4;                                   // SPELL_FAILED_ALREADY_HAVE_CHARM
+            }
+            if (caster.charmedBy) return 20;                     // SPELL_FAILED_CHARMED
+            break;
+        }
     // the cast
     int32_t castMs = triggered || s.id == 4067 || s.id == 13237 ? 0 :   // (InstantCastScript: Big Bronze Bomb, Goblin Mortar)
                       (int32_t)applySpellMod(caster, s, 10, (float)data_->castTimeMs(s, caster.level));   // SPELLMOD_CASTING_TIME
@@ -1577,13 +1605,33 @@ static bool isAreaSpell(const SpellInfo& s) {
     return false;
 }
 
+// vMaNGOS SpellCaster::GetLevelForTarget: a world boss (rank 3) counts as three levels above
+// whoever it is fighting, in both directions (WorldBossLevelDiff, default 3); everyone else
+// counts at their own level. Spell hit, innate resistance and the vulnerability skill all
+// read levels through this, never the boss's template level.
+static int levelForTarget(const Entity& e, const Entity& opponent) {
+    if (e.objType == 3 && e.rank == 3)
+        return std::max(1, std::min(255, (int)opponent.level + 3));
+    return (int)e.level;
+}
+
 // F5: vMaNGOS SpellCaster::MagicSpellHitChance - 96 % - the level difference, past +2 7 (players) / 11
 // (creatures) a level, at least 22 %; spell hit; binary spells (slows, roots, stuns, fears, interrupts ...)
 // are also resisted by the target's resistance. Shared by the cast roll and persistent-area ticks
 // (Aura::PeriodicTick rolls SpellHitResult per tick and target for SPELL_EFFECT_PERSISTENT_AREA_AURA).
-float World::magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t) {
+// The level difference is level-for-target on both sides: a rank-3 boss is opponent + 3, so a
+// level-60 caster lands 83 % on it (94 - 11) and its own spells land at the 99 % cap.
+// MagicSpellHitResult's outright lands are folded in here (ALWAYS_HIT is in the chance function
+// itself; IGNORE_RESISTANCES and CREATURE_STATIC_FLAG_NO_SPELL_DEFENSE are in the result roll):
+// the heartbeat re-roll reads the bare chance, as vMaNGOS's CalculateHeartBeat does, so it
+// passes heartbeat=true to skip the result-only gates.
+float World::magicSpellHitChance(Entity& caster, const SpellInfo& s, const Entity& t, bool heartbeat) {
+    if (s.attrEx3 & 0x40000u) return 100.0f;   // SPELL_ATTR_EX3_ALWAYS_HIT
+    if (!heartbeat && (s.attrEx4 & 0x1u)) return 100.0f;   // SPELL_ATTR_EX4_IGNORE_RESISTANCES: cannot be resisted
+    if (!heartbeat && t.objType == 3 && data_ && (data_->staticFlags1(t.entry) & 0x8000u))
+        return 100.0f;   // CREATURE_STATIC_FLAG_NO_SPELL_DEFENSE: cannot resist spells
     UnitSpellState& st = spellState(caster);
-    const int ld = (int)t.level - (int)caster.level;
+    const int ld = levelForTarget(t, caster) - levelForTarget(caster, t);
     const int lchance = engineChar(t) ? 7 : 11;
     float hit = ld < 3 ? 96.0f - ld : 94.0f - (ld - 2) * lchance;
     if (hit < 22.0f) hit = 22.0f;
@@ -2855,6 +2903,24 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     if ((s.aura[k] == 39 && (target.self || target.bot) && !target.charmedBy && spellIsPositive(s)) || s.aura[k] == 93)   // SCHOOL_IMMUNITY (positive,
         removeAurasByInterrupt(target, 0x200000u, s.id);                                // a player's) / MOD_UNATTACKABLE: INVULNERABILITY_BUFF_CANCELS
     if (s.aura[k] == A_SHAPESHIFT) formBoosts(target, (uint8_t)s.miscValue[k], true, nowMs);
+    // vMaNGOS SpellAuraHolder::CalculateHeartBeat (PvE): a heartbeat-resist spell
+    // (SPELL_ATTR_HEARTBEAT_RESIST) lasting over 10 s on a creature re-rolls its hit
+    // chance every 5 s and breaks early on a miss - Mind Control and Polymorph do not
+    // simply run their full duration on a higher-level mob. Fear / root / pacify-silence /
+    // confuse auras are exempt (IsPvEHeartBeat); permanent and positive auras never roll.
+    a.heartbeatMs = 0;
+    if (target.objType == 3 && !a.positive && a.durationMs > 10000 &&
+        (s.attributes & 0x40000000u) && caster.guid != target.guid) {
+        bool exempt = false;
+        for (int j = 0; j < 3; ++j)
+            if (s.effect[j] == E_APPLY_AURA &&
+                (s.aura[j] == A_FEAR || s.aura[j] == A_ROOT || s.aura[j] == A_PACIFY_SILENCE || s.aura[j] == A_CONFUSE))
+                exempt = true;
+        if (!exempt) {
+            a.heartbeatMs = nowMs + 5000;
+            a.heartbeatHit = magicSpellHitChance(caster, s, target, true);
+        }
+    }
     ts.auraFieldsDirty = true;
     if (target.self || spellState_.count(target.guid)) recalcStats(target);
     if (s.id == 5229 && k == 0) castSpell(caster, 25503, target.guid, nullptr, nowMs, true, 0);   // Enrage (bear): the armor it costs
@@ -3078,6 +3144,10 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
     UnitSpellState& st = it->second;
     for (int i = 0; i < st.auraCount;) {
         EAura& a = st.auras[i];
+        if (a.heartbeatMs && nowMs >= a.heartbeatMs) {   // PvE heartbeat resist (CalculateHeartBeat)
+            if (frand(rng_) * 100.0f >= a.heartbeatHit) { removeEngineAura(e, i, false, nowMs); continue; }
+            a.heartbeatMs = nowMs + 5000;
+        }
         if (!a.passive && a.endMs && nowMs >= a.endMs) {
             // the last tick of a periodic aura lands at its end
             for (int k = 0; k < 3; ++k)
@@ -3584,10 +3654,15 @@ float World::spellResistChance(const Entity& caster, const Entity& victim, uint8
     res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
     if (res < 0.0f) {   // vulnerability (GetSpellResistChance): only from a negative base resistance, against the victim's skill
         if (res - auraTypeSum(caster, 123, 1 << school) >= 0.0f) return 0.0f;   // vulnerability only from a negative base
-        return std::max(res / std::max(100.0f, (float)victim.level * 5.0f), -0.75f);
+        // GetSkillMaxForLevel(victim): the victim's level-for-target x 5 (a boss counts at caster + 3)
+        return std::max(res / std::max(100.0f, (float)levelForTarget(victim, caster) * 5.0f), -0.75f);
     }
     const float lvl = (float)std::max<uint32_t>(1, caster.level);
-    if (innate && victim.objType == 3) res += (int32_t)(8.0f * ((int)victim.level - (int)caster.level) * lvl / 63.0f);
+    // innate resistance of a higher-level creature: the level difference is level-for-target on
+    // both sides (a boss is caster + 3; a boss caster counts at victim + 3, so its spells meet
+    // three levels' worth less), scaled by the caster's actual level (GetLevel, not for-target)
+    if (innate && victim.objType == 3)
+        res += (int32_t)(8.0f * (levelForTarget(victim, caster) - levelForTarget(caster, victim)) * lvl / 63.0f);
     res *= 0.15f / lvl;
     return std::max(0.0f, std::min(0.75f, res));
 }

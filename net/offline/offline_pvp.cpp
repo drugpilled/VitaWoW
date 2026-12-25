@@ -25,12 +25,19 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     target.faction = caster.faction;
     target.victim = target.target = 0;
     target.threatCount = 0;
-    // what fought it now fights something else (it is on the party's side)
+    target.moving = false;
+    // HandleModCharm / ModPossess: CombatStop + DeleteThreatList +
+    // GetHostileRefManager().deleteReferences() + InterruptNonMeleeSpells - its own cast
+    // stops, and nobody keeps it on a threat list (it is on the party's side now), not
+    // only whoever was swinging at it this moment
+    if (auto it = spellState_.find(target.guid); it != spellState_.end() &&
+        (it->second.castSpell || it->second.channelSpell))
+        cancelSpellCast(target, 35, nowMs);
     for (Entity& o : pool_)
-        if (o.used && o.objType == 3 && o.victim == target.guid && &o != &target) {
+        if (o.used && o.objType == 3 && &o != &target) {
             for (int i = 0; i < o.threatCount; ++i)
                 if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; break; }
-            o.victim = o.target = 0;
+            if (o.victim == target.guid) o.victim = o.target = 0;
         }
     if (Entity* me = &caster; me->victim == target.guid) stopAttack(*me, nowMs);
     emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
@@ -47,10 +54,21 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
     target.threatCount = 0;
     emit(SimEvent::UnitField, target.guid, 0, kFieldFaction, (int32_t)target.faction, 0, 0);
     emit(SimEvent::UnitField, target.guid, 0, kFieldCharmedBy, 0, 0, 0);
-    // back to itself: it goes for the one who held it
+    // RemoveAttackersThreat(caster): what was fighting the held creature drops it and
+    // picks up a point of threat on the one who held it instead
+    for (Entity& o : pool_)
+        if (o.used && o.objType == 3 && &o != &target && o.victim == target.guid) {
+            for (int i = 0; i < o.threatCount; ++i)
+                if (o.threat[i].who == target.guid) { o.threat[i] = o.threat[--o.threatCount]; break; }
+            o.victim = o.target = 0;
+            if (Entity* c = entity(was); c && c->alive()) addThreat(o, c->guid, 1);
+        }
+    // back to itself: it goes for the one who held it, with threat equal to its whole
+    // health pool (HandleModCharm / ModPossess: AddThreat(caster, GetMaxHealth())) - a
+    // tank does not peel a freed Mind Control target off the priest with one swing
     if (Entity* c = entity(was); c && c->alive() && target.alive() && canAttack(target, *c)) {
         target.victim = target.target = c->guid;
-        addThreat(target, c->guid, 10);
+        addThreat(target, c->guid, (int32_t)target.maxHp);
     }
     (void)nowMs;
 }

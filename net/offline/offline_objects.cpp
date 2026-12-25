@@ -365,6 +365,17 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             return GoQuestCredit;
         }
         case 22: {   // GAMEOBJECT_TYPE_SPELLCASTER: data 0 the spell, data 1 the charges (0: no limit)
+            // T5: partyOnly (data 2 - Lightwell, mage portals): only the owner's party may use it
+            // (GameObject::Use). Here the party is the player and companions; a creature's object
+            // refuses, and so does a summoned one with no owner to be in a party with. A spawned
+            // world object (the Maraudon portal) has no owner upstream either and its group id is
+            // never set there, which would brick it - spawned ones stay usable.
+            if (t->data[2]) {
+                const Entity* owner = go.owner ? entity(go.owner) : nullptr;
+                if (owner) {
+                    if (!owner->self && !owner->bot) return GoNothing;
+                } else if (go.goSpawn < 0) return GoNothing;
+            }
             if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
             if (t->data[1] && go.goCharges == 0) return GoNothing;
             if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);

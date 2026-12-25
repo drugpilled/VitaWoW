@@ -2458,6 +2458,9 @@ public:
     bool waterBreathing() const;
     uint32_t breathIntervalMs() const;
     void stripOutdoorAuras(uint32_t nowMs);   // T4: indoors removes SPELL_ATTR_ONLY_OUTDOORS auras
+    // T3: the Feign Death mirror bar (MirrorTimer::FEIGNDEATH): the longest feign aura's spell,
+    // remaining and full duration; false when not feigning (or the aura has no end)
+    bool feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, uint32_t* durationMs) const;
     void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
@@ -2585,6 +2588,7 @@ public:
     uint32_t flightPathId_ = 0;
     void trimFlightToPlayer();
     void setIndoorState(bool indoor) { indoorState_ = indoor ? 1 : 0; }
+    int indoorState() const { return indoorState_; }   // -1 unknown, 0 outdoors, 1 indoors
     bool inFlight() const { return flightActive_; }
     const std::vector<Vec3f>& flightPath() const { return flightPts_; }
     uint32_t flightMountDisplay() const { return flightMount_; }

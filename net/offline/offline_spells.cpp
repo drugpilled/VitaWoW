@@ -1198,14 +1198,19 @@ void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spel
         const float reduce = armor / (armor + 400.0f + 85.0f * src.level);
         dmg *= 1.0f - std::min(0.75f, reduce);
     } else {
-        // partial resists (vMaNGOS RollMagicResistanceMultiplierOutcomeAgainst): 0 / 25 / 50 / 75 % by the resistance table,
-        // DoTs a tenth as likely; binary spells are not partially resisted (their hit roll took the resistance)
+        // partial resists (vMaNGOS Unit::CalculateDamageAbsorbAndResist +
+        // RollMagicResistanceMultiplierOutcomeAgainst): 0 / 25 / 50 / 75 % by the resistance table,
+        // DoTs a tenth as likely; binary / ignore-resistances spells are not partially resisted
+        // (their hit roll took the resistance) - but vulnerability (a negative chance, Curse of
+        // Elements and kin) still amplifies even those: `if (canResist || resistanceChance < 0)`
         const SpellInfo* rs = spell && data_ ? data_->spellInfo(spell) : nullptr;
-        if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1)))) {
-            float chance = spellResistChance(src, dst, school, true) * 100.0f;
+        const float resistChance = spellResistChance(src, dst, school, true) * 100.0f;
+        if (!(rs && (isBinarySpell(*rs) || (rs->attrEx4 & 0x1))) || resistChance < 0.0f) {
+            float chance = resistChance;
             // DoTs are a tenth as likely to be partially resisted, except the four boss breaths vMaNGOS
-            // lists as following the normal rules (RollMagicResistanceMultiplierOutcomeAgainst)
-            if (periodic && spell != 23461 && spell != 24818 && spell != 25812 && spell != 28531) chance *= 0.1f;
+            // lists as following the normal rules (RollMagicResistanceMultiplierOutcomeAgainst);
+            // damage with no spell behind it is not a DoT there either (spellProto is required)
+            if (periodic && spell && spell != 23461 && spell != 24818 && spell != 25812 && spell != 28531) chance *= 0.1f;
             dmg *= 1.0f - rollPartialResist(chance, rng_);
         }
     }
@@ -1575,6 +1580,16 @@ static bool isAreaSpell(const SpellInfo& s) {
         for (uint32_t t : {s.targetA[i], s.targetB[i]})
             for (uint8_t a : kArea) if (t == a) return true;
     return false;
+}
+
+// vMaNGOS SpellCaster::GetLevelForTarget: a world boss (rank 3) counts as three levels above
+// whoever it is fighting, in both directions (WorldBossLevelDiff, default 3); everyone else
+// counts at their own level. Spell hit, innate resistance and the vulnerability skill all
+// read levels through this, never the boss's template level.
+static int levelForTarget(const Entity& e, const Entity& opponent) {
+    if (e.objType == 3 && e.rank == 3)
+        return std::max(1, std::min(255, (int)opponent.level + 3));
+    return (int)e.level;
 }
 
 // F5: vMaNGOS SpellCaster::MagicSpellHitChance - 96 % - the level difference, past +2 7 (players) / 11
@@ -3584,10 +3599,15 @@ float World::spellResistChance(const Entity& caster, const Entity& victim, uint8
     res += auraTypeSum(caster, 123, 1 << school);   // MOD_TARGET_RESISTANCE (Arcane Subtlety): the target's resistance is lower
     if (res < 0.0f) {   // vulnerability (GetSpellResistChance): only from a negative base resistance, against the victim's skill
         if (res - auraTypeSum(caster, 123, 1 << school) >= 0.0f) return 0.0f;   // vulnerability only from a negative base
-        return std::max(res / std::max(100.0f, (float)victim.level * 5.0f), -0.75f);
+        // GetSkillMaxForLevel(victim): the victim's level-for-target x 5 (a boss counts at caster + 3)
+        return std::max(res / std::max(100.0f, (float)levelForTarget(victim, caster) * 5.0f), -0.75f);
     }
     const float lvl = (float)std::max<uint32_t>(1, caster.level);
-    if (innate && victim.objType == 3) res += (int32_t)(8.0f * ((int)victim.level - (int)caster.level) * lvl / 63.0f);
+    // innate resistance of a higher-level creature: the level difference is level-for-target on
+    // both sides (a boss is caster + 3; a boss caster counts at victim + 3, so its spells meet
+    // three levels' worth less), scaled by the caster's actual level (GetLevel, not for-target)
+    if (innate && victim.objType == 3)
+        res += (int32_t)(8.0f * (levelForTarget(victim, caster) - levelForTarget(caster, victim)) * lvl / 63.0f);
     res *= 0.15f / lvl;
     return std::max(0.0f, std::min(0.75f, res));
 }

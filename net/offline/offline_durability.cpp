@@ -20,12 +20,13 @@ uint32_t World::maxDurability(uint32_t entry) const {
     return is ? is->maxDurability : 0;
 }
 
-bool World::slotBroken(int slot) const {
+bool World::slotBrokenFor(const CharacterProfile& p, int slot) const {
     if (!g_durability || slot < 0 || slot >= 19) return false;
-    const CharacterProfile& p = profiles_[0];
     const uint32_t m = maxDurability(p.equipment[(size_t)slot]);
     return m && p.durLost[(size_t)slot] >= m;
 }
+
+bool World::slotBroken(int slot) const { return slotBrokenFor(profiles_[0], slot); }
 
 uint32_t World::slotDurability(int slot) const {
     const CharacterProfile& p = profiles_[0];

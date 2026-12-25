@@ -389,7 +389,9 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(pr.equipCrafted);
     }
     for (const auto& box : d.rosterMail) for (const auto& m : box) payload.u16(m.itemCrafted);
-    // Version 38: on-use spell charges left (I5; INT16_MIN = untouched) of stored, banked and worn items
+    // Version 38: each auction's permanent enchant and random property (parity audit I4)
+    for (const auto& a : d.auctions) { payload.u32(a.ench.perm); payload.u32(a.ench.prop); }
+    // Version 39: on-use spell charges left (I5; INT16_MIN = untouched) of stored, banked and worn items
     for (const auto& pr : d.roster) {
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) payload.u16((uint16_t)pr.bag[i].spellCharges);
         for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) payload.u16((uint16_t)pr.bank[(size_t)i].spellCharges);
@@ -943,6 +945,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 pr.equipCrafted = p.u32();
             }
             for (auto& box : d.rosterMail) for (auto& m : box) m.itemCrafted = p.u16();
+            if (ver >= 38) for (auto& a : d.auctions) { a.ench.perm = p.u32(); a.ench.prop = p.u32(); }   // parity audit I4
             if (d.active < 4) {   // (the active character's working copy)
                 const CharacterProfile& pr = d.roster[d.active];
                 if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].crafted = pr.bag[i].crafted;
@@ -950,7 +953,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 d.player.equipCrafted = pr.equipCrafted;
             }
         }
-        if (ver >= 38) {
+        if (ver >= 39) {
             for (auto& pr : d.roster) {
                 for (int i = 0; i < pr.bagCount && i < kMaxBag && !p.bad; ++i) pr.bag[i].spellCharges = (int16_t)p.u16();
                 for (int i = 0; i < pr.bankCount && i < kMaxBank && !p.bad; ++i) pr.bank[(size_t)i].spellCharges = (int16_t)p.u16();

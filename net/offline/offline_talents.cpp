@@ -162,7 +162,26 @@ void World::refreshSkills() {
     for (uint16_t id : professions) rewardProfessionSpells(id, false);
 }
 
+namespace {
+// parity audit I2: a companion's +skill from gear/talents (aura 30 MOD_SKILL / 98 MOD_SKILL_TALENT, misc = skill)
+int32_t skillAuraBonus(const World& w, const Entity& e, uint16_t skill) {
+    const UnitSpellState* st = w.spellStateIf(e);
+    if (!st) return 0;
+    int32_t v = 0;
+    for (int i = 0; i < st->auraCount; ++i)
+        for (int k = 0; k < 3; ++k)
+            if ((st->auras[i].effMask & (1 << k)) && (st->auras[i].type[k] == 30 || st->auras[i].type[k] == 98) && st->auras[i].misc[k] == skill)
+                v += st->auras[i].amount[k] * std::max<uint8_t>(1, st->auras[i].stacks);
+    return v;
+}
+}  // namespace
+
 uint16_t World::weaponSkillOf(const Entity& e, bool ranged) const {
+    if (e.bot) {   // I2: level maximum plus its +weapon-skill gear (the player's skill table is not theirs)
+        const ItemTemplate* w = data_ ? data_->item(profileOf(e).equipment[ranged ? 17 : procHand_ == 16 ? 16 : 15]) : nullptr;
+        const uint16_t skill = w ? proficiencySkill(w->cls, w->subclass) : kSkillUnarmed;
+        return (uint16_t)std::max(0, (int32_t)e.level * 5 + (skill ? skillAuraBonus(*this, e, skill) : 0));
+    }
     if (!e.self) return (uint16_t)(e.level * 5);
     if (const UnitSpellState* st = spellStateIf(e))   // cat / bear / moonkin forms: always the level's maximum
         if (st->form == 1 || st->form == 5 || st->form == 8 || st->form == 31) return (uint16_t)(e.level * 5);
@@ -173,6 +192,7 @@ uint16_t World::weaponSkillOf(const Entity& e, bool ranged) const {
 }
 
 uint16_t World::defenseSkillOf(const Entity& e) const {
+    if (e.bot) return (uint16_t)std::max(0, (int32_t)e.level * 5 + skillAuraBonus(*this, e, kSkillDefense));   // I2: +defense gear
     if (!e.self) return (uint16_t)(e.level * 5);
     return skillValue(kSkillDefense);
 }
@@ -392,9 +412,13 @@ std::string World::equipWhy(uint32_t itemEntry) const {
 // ---------------------------------------------------------------- the attack table (SpellCaster::RollMeleeOutcomeAgainst)
 uint32_t World::blockValueOf(const Entity& e) const {
     if (!engineChar(e)) return e.level / 2;
-    const ItemStats* is = data_ ? data_->itemStat(profileOf(e).equipment[16]) : nullptr;
+    const CharacterProfile& pr = profileOf(e);
+    const ItemStats* is = data_ && !slotBrokenFor(pr, 16) ? data_->itemStat(pr.equipment[16]) : nullptr;   // I2: a broken shield blocks nothing
     const UnitSpellState* st = spellStateIf(e);
-    const float v = (float)(is ? is->block : 0) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
+    float proto = is ? (float)is->block : 0.0f;
+    if (e.bot && (pr.heirloomEquipMask & (1u << 16))) proto *= 0.7f;   // (heirloom weakening, as the rest of its stats)
+    // I2: aura 158 MOD_SHIELD_BLOCKVALUE is the same flat bucket as the shield's own block (HandleShieldBlockValue)
+    const float v = proto + auraTypeSum(e, 158) + (st ? st->stat[0] / 20.0f : 0) - 1.0f;
     return (uint32_t)std::max(0.0f, v * (1.0f + auraTypeSum(e, 150) / 100.0f));   // MOD_SHIELD_BLOCKVALUE_PCT (Shield Specialization)
 }
 
@@ -513,7 +537,7 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
         float base;
         if (bPlayer) {
             const ItemStats* sh = data_ ? data_->itemStat(bpr.equipment[16]) : nullptr;
-            base = bs && sh && sh->block && !(b.self && slotBroken(16)) ? bs->block : 0.0f;   // (GetUnitBlockChance: not with a broken shield)
+            base = bs && sh && sh->block && !slotBrokenFor(bpr, 16) ? bs->block : 0.0f;   // (GetUnitBlockChance: not with a broken shield)
         } else {
             base = 5.0f + (bs ? bs->block : 0.0f);
         }
@@ -612,7 +636,25 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         if (b.objType == 3) addThreat(b, a.guid, 1);
         if (b.objType == 3 && !b.victim) { b.victim = a.guid; b.target = a.guid; b.aiState = 1; }
     } else {
+        // parity audit I2: a white swing / shot takes its weapon's primary school (an elemental weapon is
+        // resisted, not armor-reduced), and its secondary entries land as their own subdamages - outcome
+        // multiplier on all, block only on the main, no AP/flat on the extras (Unit::CalculateDamage)
+        const int handIdx = procHand_ == 16 ? 1 : procHand_ == 17 ? 2 : 0;
+        const UnitSpellState* ast = engineChar(a) ? spellStateIf(a) : nullptr;
+        const bool weaponSwing = ast && (!s || procHand_ == 17);
+        if (weaponSwing && !s && ast->weaponSchool[handIdx]) school = ast->weaponSchool[handIdx];
         engineDamage(a, b, d, spell, school, nowMs, flags, false);
+        if (weaponSwing && b.alive()) {
+            const float factor = o == MeleeCrit ? 2.0f : o == MeleeGlancing ? glance : o == MeleeCrushing ? 1.5f : 1.0f;
+            for (int k = 0; k < 4 && b.alive(); ++k) {
+                const float lo = ast->extraDmgMin[handIdx][k], hi = ast->extraDmgMax[handIdx][k];
+                if (hi <= 0) continue;
+                const uint8_t sch = ast->extraDmgSchool[handIdx][k];
+                const float roll = lo + (hi - lo) * frand01(rng_);
+                const int32_t extra = (int32_t)(roll * factor * ast->dmgDoneMult[sch]);
+                if (extra > 0) engineDamage(a, b, extra, spell, sch, nowMs, flags, false);
+            }
+        }
         if (d > 0 && a.alive() && &a != &b)   // SPELL_AURA_DAMAGE_SHIELD (Thorns, Retribution Aura): the attacker takes it back
             if (const UnitSpellState* bs = spellStateIf(b)) {
                 struct Back { uint32_t spell; int32_t amount; uint8_t school; };

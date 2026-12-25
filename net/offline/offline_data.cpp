@@ -1833,7 +1833,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemRandomProp[e] = b.u32(); }
                 const uint32_t m = b.u32();
-                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); out.randTemplate[en].push_back({pid, b.f32()}); }
+                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); const float ch = b.f32(); if (ch > 0.000001f && ch <= 100.0f) out.randTemplate[en].push_back({pid, ch}); }   // I4: LoadItemEnchantments skips chance <=1e-6 or >100
                 break;
             }
             case fourcc("PAUR"): {   // spell_pet_auras: (talent spell, pet entry (0: any), the aura the pet gets)
@@ -2821,10 +2821,12 @@ uint32_t WorldData::rollRandomProperty(uint32_t item, Rng& rng) const {
     const auto t = randTemplate.find(ip->second);
     if (t == randTemplate.end() || t->second.empty()) return 0;
     float sum = 0;
-    for (const RandEntry& r : t->second) sum += r.chance;
+    for (const RandEntry& r : t->second) if (r.chance > 0.000001f && r.chance <= 100.0f) sum += r.chance;
+    if (sum <= 0) return 0;   // I4: an all-invalid template gives no property, not its first row
     const float roll = (float)(rng.next() >> 8) / 16777216.0f * sum;
     float acc = 0;
     for (const RandEntry& r : t->second) {
+        if (!(r.chance > 0.000001f && r.chance <= 100.0f)) continue;
         acc += r.chance;
         if (acc >= roll) return randProps.count(r.prop) ? r.prop : 0;   // (an id the DBC does not have: no property, as vMaNGOS logs and gives 0)
     }

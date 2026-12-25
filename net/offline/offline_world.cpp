@@ -957,6 +957,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
     if (dst.objType == 3 && !dst.self && !dst.bot) {   // Creature::CountDamageTaken (Unit::DealDamage): from a player, its pet, or itself
         const Entity& side = sideOf(src);
         if (side.self || side.bot || &src == &dst) dst.playerDmgTaken += (uint32_t)dmg; else dst.otherDmgTaken += (uint32_t)dmg;
+        if ((side.self || side.bot) && &src != &dst) dst.partyTapped = true;   // N11: self-damage alone taps for nobody
     }
     dst.hp -= dmg;
     if (dst.self && testUnkillable_ && dst.hp < 1) dst.hp = 1;   // (the tests: a player who cannot die)
@@ -1162,14 +1163,19 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
     const bool tapped = e.playerDmgTaken > 0;
     const bool lootAllowed = corpseRaid || 65ull * e.playerDmgTaken > 35ull * e.otherDmgTaken;
     const float xpShare = !tapped || !lootAllowed ? 0.0f : corpseRaid ? 1.0f : (float)e.playerDmgTaken / (float)std::max<uint32_t>(1, e.playerDmgTaken + e.otherDmgTaken);
+    // parity audit N11: a loot recipient exists only when the party tapped it and the damage origin allows loot
+    // (Creature::SetDeathState sets UNIT_FLAG_SKINNABLE only with a recipient; Kill clears it when not allowed).
+    // A guard-killed or guard-assisted (>65 %) beast is nobody's to loot or skin. A tapped CORPSE_RAID corpse
+    // is for all; untouched by players (N10) it is nobody's either.
+    const bool owned = tapped && (corpseRaid || (e.partyTapped && lootAllowed));
     if (e.objType == 3) {
         if (tapped && lootAllowed) rollLoot(e);
         else { e.lootCount = 0; e.lootMoney = 0; }
         e.skinState = 0;
-        if (useSpellEngine() && tapped && lootAllowed && !e.lootCount && !e.lootMoney) markSkinnable(e);   // UNIT_FLAG_SKINNABLE only with a loot recipient
+        if (owned && useSpellEngine() && !e.lootCount && !e.lootMoney) markSkinnable(e);   // UNIT_FLAG_SKINNABLE only with a loot recipient
         if (const CreatureTemplate* t = data_ ? data_->creature(e.entry) : nullptr) {
             const Entity& side = sideOf(killer);   // (parity pass: a pet's or totem's kill is its owner's)
-            if (side.self || side.bot || tapped) {   // (the loot recipient: a guard's killing blow on the player's kill still counts)
+            if (side.self || side.bot || owned) {   // (the loot recipient: a guard's killing blow on the player's kill still counts; at 30 % it counts for nothing)
                 const uint32_t xp = (uint32_t)std::nearbyint((float)groupKillXp(e, *t) * xpShare);
                 addXp(*player_, xp, nowMs, e.guid, xp && player_->alive() && player_->level < kMaxLevel ? restedBonusFor(xp) : 0);   // (GiveXP: none for the dead or at the cap)   // (parity sweep 4: rested XP doubles a kill's)   // (parity pass: by the level difference, vMaNGOS XP::Gain; realm rules)
                 if (xp) if (Entity* pet = petOf(*player_)) if (pet->petHunter) petGainXp(*pet, xp);   // (vMaNGOS: the owner's XP, GivePetXP)
@@ -1254,7 +1260,7 @@ uint32_t World::groupKillXp(const Entity& victim, const CreatureTemplate& t, uin
 void World::respawn(Entity& e, uint32_t nowMs) {
     e.dead = false;
     e.pickpocketed = false;   // batch K: new pockets
-    e.playerDmgTaken = e.otherDmgTaken = 0;
+    e.playerDmgTaken = e.otherDmgTaken = 0; e.partyTapped = false;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
     if (e.objType == 3 && !e.bot && !e.petOwner && data_)
@@ -1354,6 +1360,7 @@ void World::rollLoot(Entity& e) {
         s.item = li.item;
         s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
         s.taken = false;
+        s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
     }
     // WoWVita: quest drops, while a quest in the log still wants the item
     auto qit = data_->questLoot.find(t->lootId);
@@ -1368,6 +1375,7 @@ void World::rollLoot(Entity& e) {
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
+            s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
     if (e.lootMoney && e.lootCount < kMaxLoot) {
         // Money is shown as the first slot in the vanilla loot window; the server layer encodes it
@@ -1380,6 +1388,11 @@ bool World::openLoot(Entity& corpse, uint32_t nowMs, std::string* why) {
     (void)nowMs;
     if (!corpse.dead) { if (why) *why = "That creature is still alive."; return false; }
     if (corpse.looted) { if (why) *why = "There is nothing left to loot."; return false; }
+    {   // parity audit N11: an untapped/empty corpse opens no window (Player::SendLoot releases without a recipient)
+        bool any = corpse.lootMoney != 0;
+        for (int i = 0; i < corpse.lootCount; ++i) any = any || !corpse.loot[(size_t)i].taken;
+        if (!any) { if (why) *why = "There is nothing left to loot."; return false; }
+    }
     if (!player_) return false;
     if (dist2d(player_->x, player_->y, corpse.x, corpse.y) > 12.0f) {   // (the client's own reach check lets large corpses and a step of drift through; a 6 yd limit refused about every other kill)
         if (why) *why = "You are too far away to loot that corpse.";
@@ -1432,14 +1445,23 @@ void World::corpseEmptied(Entity& c, uint32_t nowMs) {
     if (c.respawnAtMs > std::max(gone, due)) c.respawnAtMs = std::max({gone, due, c.diedAtMs + 5000u});
 }
 
+// parity audit N11: every take revalidates like LootHandler - in reach, and a living target only while its
+// pockets are the loot (a pickpocket window left open on a corpse that died reads the body loot otherwise)
+bool World::lootTakeAllowed(const Entity& corpse) const {
+    if (corpse.objType != 3 || !player_) return true;   // (objects, bobbers and item holders keep their paths)
+    if (corpse.alive() && !corpse.pickpocketed) return false;
+    return dist2d(player_->x, player_->y, corpse.x, corpse.y) <= 12.0f;   // (openLoot's reach)
+}
+
 bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
     lootFull_ = false;
+    if (!lootTakeAllowed(corpse)) return false;
     if (slot < 0 || slot >= corpse.lootCount) return false;
     LootSlotState& s = corpse.loot[(size_t)slot];
     if (s.taken) return false;
     if (roomFor(s.item) < s.count) { lootFull_ = true; return false; }   // batch K: EQUIP_ERR_INVENTORY_FULL, it stays
     s.taken = true;
-    addItemToPlayer(s.item, s.count, nowMs);
+    addItemToPlayer(s.item, s.count, nowMs, s.prop);   // I4: the property the window showed
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
@@ -1450,6 +1472,7 @@ bool World::takeLoot(Entity& corpse, int slot, uint32_t nowMs) {
 
 // Like takeLoot, but the item goes to the caller (a companion) instead of the player's bags.
 bool World::claimLoot(Entity& corpse, int slot, BagItem& out) {
+    if (!lootTakeAllowed(corpse)) return false;
     if (slot < 0 || slot >= corpse.lootCount) return false;
     LootSlotState& s = corpse.loot[(size_t)slot];
     if (s.taken || !s.item) return false;
@@ -1457,7 +1480,7 @@ bool World::claimLoot(Entity& corpse, int slot, BagItem& out) {
     out = BagItem();
     out.entry = s.item;
     out.count = s.count;
-    if (data_) out.ench.prop = data_->rollRandomProperty(s.item, rng_);
+    out.ench.prop = s.prop;   // I4: rolled at generation, not re-rolled for the companion
     bool left = false;
     for (int i = 0; i < corpse.lootCount; ++i) left = left || !corpse.loot[(size_t)i].taken;
     if (!left && !corpse.lootMoney) corpse.looted = true;
@@ -1467,6 +1490,7 @@ bool World::claimLoot(Entity& corpse, int slot, BagItem& out) {
 }
 
 uint32_t World::takeLootMoney(Entity& corpse, uint32_t nowMs) {
+    if (!lootTakeAllowed(corpse)) return 0;
     const uint32_t m = corpse.lootMoney;
     corpse.lootMoney = 0;
     if (m) addMoneyToPlayer(m, nowMs);
@@ -1525,7 +1549,7 @@ bool World::addItemToPlayer(const BagItem& item, uint32_t nowMs) {
     return true;
 }
 
-void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
+void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs, uint32_t presetProp) {
     if (!entry || !count || !player_) return;
     CharacterProfile& p = profiles_[0];
     const ItemTemplate* it = data_ ? data_->item(entry) : nullptr;
@@ -1533,8 +1557,8 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
     uint16_t left = count;
     // stack into existing bag items first, in vMaNGOS order: keyring, backpack, bags made for the
     // item, other bags, ascending slot (a stack with spent charges is not topped up: its charges
-    // belong to the units already there)
-    {
+    // belong to the units already there; a preset property is its own stack: I4)
+    if (!presetProp) {
         std::vector<int> order;
         for (int i = 0; i < p.bagCount; ++i)
             if (p.bag[i].entry == entry && p.bag[i].count < stackMax && p.bag[i].spellCharges == INT16_MIN) order.push_back(i);
@@ -1566,7 +1590,8 @@ void World::addItemToPlayer(uint32_t entry, uint16_t count, uint32_t nowMs) {
         b.slot = (uint8_t)v;
         b.count = (uint16_t)std::min<uint32_t>(left, stackMax);
         if (craftingGrant_) b.crafted = b.count;
-        if (data_) b.ench.prop = data_->rollRandomProperty(entry, rng_);   // Player::StoreNewItem: GenerateItemRandomPropertyId
+        b.ench.prop = presetProp ? presetProp : data_ ? data_->rollRandomProperty(entry, rng_) : 0;   // Player::StoreNewItem: GenerateItemRandomPropertyId
+        presetProp = 0;   // (only the first stack carries the loot's roll)
         left = (uint16_t)(left - b.count);
         ++p.bagCount;
         if (!quietItemGrants_) emit(SimEvent::ItemGained, player_->guid, entry, 0, b.count);

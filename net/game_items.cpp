@@ -261,9 +261,11 @@ const ItemInfo* GameSession::itemInfo(uint32_t entry) {
     return nullptr;
 }
 
-std::string GameSession::itemName(const InvItem& it) {
-    std::string n = itemName(it.entry);
-    if (it.randomProp) { const std::string s = spellNames.randPropName(it.randomProp); if (!s.empty()) n += " " + s; }
+std::string GameSession::itemName(const InvItem& it) { return itemNameProp(it.entry, it.randomProp); }
+
+std::string GameSession::itemNameProp(uint32_t entry, uint32_t prop) {
+    std::string n = itemName(entry);
+    if (prop) { const std::string suf = spellNames.randPropName(prop); if (!suf.empty()) n += " " + suf; }
     return n;
 }
 
@@ -1055,8 +1057,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 s.itemId = r.u32();
                 s.count = r.u32();
                 r.u32();   // display id
-                r.u32();   // unknown
-                r.u32();   // random property
+                r.u32();   // random suffix factor
+                s.randomProp = r.u32();   // random property (parity audit I4)
                 uint8_t slotType = r.u8();
                 if (!r.bad && slotType == 0) lastLoot.push_back(s);   // 0 = allowed to loot
             }

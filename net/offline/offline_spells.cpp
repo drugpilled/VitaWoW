@@ -198,7 +198,7 @@ bool isPositiveSpell(const SpellInfo& s) {
 // WoWVita step 4: the trade spells (gathering, skinning, crafting, fishing, skill steps) - neither help nor harm
 bool isTradeSpell(const SpellInfo& s) {
     for (int k = 0; k < 3; ++k)
-        if (s.effect[k] == 33 || s.effect[k] == 95 || s.effect[k] == 24 || s.effect[k] == 50 || s.effect[k] == 76 ||
+        if (s.effect[k] == 33 || s.effect[k] == 95 || s.effect[k] == 71 || s.effect[k] == 24 || s.effect[k] == 50 || s.effect[k] == 76 ||
             s.effect[k] == 44 || s.effect[k] == 118 || s.effect[k] == 47)
             return true;
     return false;
@@ -436,16 +436,17 @@ void World::recalcStats(Entity& e) {
     st.baseMana = cl != data_->classStats.end() ? cl->second.mana : 0;
     if (!isPlayer && e.objType == 3) st.baseMana = e.baseMana;   // parity audit N4: a creature's base mana is its class table's
     // ---- gear
-    int32_t gearStat[5] = {}, gearResist[7] = {};
+    int32_t gearStat[5] = {}, gearResist[7] = {}, enchStat[5] = {}, enchResist[7] = {};   // I2: enchant stat/resist are TOTAL_VALUE, item stats BASE_VALUE
     int32_t gearHp = 0, gearMana = 0, gearAp = 0, gearRap = 0;
     float wMin = 0, wMax = 0, rMin = 0, rMax = 0, oMin = 0, oMax = 0;
     uint32_t wDelay = 0, rDelay = 0, oDelay = 0;
     uint8_t rangedSub = 0;
+    for (int hnd = 0; hnd < 3; ++hnd) { st.weaponSchool[hnd] = 0; for (int k = 0; k < 4; ++k) st.extraDmgMin[hnd][k] = st.extraDmgMax[hnd][k] = st.extraDmgSchool[hnd][k] = 0; }
     if (pr) if (const ItemTemplate* ri = data_->item(pr->equipment[17])) rangedSub = (uint8_t)ri->subclass;
     if (pr)
         for (int slot = 0; slot < 19; ++slot) {
             const uint32_t entry = pr->equipment[(size_t)slot];
-            if (!entry || (pr == &profiles_[0] && slotBroken(slot))) continue;   // WoWVita: a broken item gives nothing
+            if (!entry || slotBrokenFor(*pr, slot)) continue;   // WoWVita: a broken item gives nothing (companions too, I2)
             const ItemTemplate* it = data_->item(entry);
             const ItemStats* is = data_->itemStat(entry);
             // Only generated companion heirlooms are weakened; ordinary equipment and base stats are unchanged.
@@ -474,6 +475,15 @@ void World::recalcStats(Entity& e) {
             if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin * gearScale; wMax = it->dmgMax * gearScale; wDelay = it->delayMs; }
             if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin * gearScale; rMax = it->dmgMax * gearScale; rDelay = it->delayMs; }
             if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin * gearScale; oMax = it->dmgMax * gearScale; oDelay = it->delayMs; }
+            if (is && slot >= 15 && slot <= 17 && it && it->cls == 2) {   // I2: primary school + secondary entries
+                const int hnd = slot - 15;
+                st.weaponSchool[hnd] = is->dmgType[0] < 7 ? is->dmgType[0] : 0;
+                for (int k = 0; k < 4; ++k) {
+                    st.extraDmgMin[hnd][k] = is->dmgMin[k + 1] * gearScale;
+                    st.extraDmgMax[hnd][k] = is->dmgMax[k + 1] * gearScale;
+                    st.extraDmgSchool[hnd][k] = is->dmgType[k + 1] < 7 ? is->dmgType[k + 1] : 0;
+                }
+            }
             // batch C2: its enchantments (Player::ApplyEnchantment: damage, resistance, stat, totem; the equip spells are
             // passives, the combat spells procs)
             const ItemEnchants& en = pr->equipEnch[(size_t)slot];
@@ -481,21 +491,21 @@ void World::recalcStats(Entity& e) {
                 const EnchantDef* d = id ? data_->enchant(id) : nullptr;
                 if (!d) continue;
                 for (int k = 0; k < 3; ++k) {
-                    const int32_t v = d->amount[k];
+                    const int32_t v = scaled(d->amount[k]);   // I2: heirloom weakening reaches enchants too
                     float add = 0;
                     switch (d->type[k]) {
                         case 2: add = (float)v; break;                                                   // DAMAGE
-                        case 6: add = it ? (float)v * (float)it->delayMs / 1000.0f : 0.0f; break;      // TOTEM (Rockbiter)
-                        case 4: if (d->spell[k] < 7) gearResist[d->spell[k]] += v; break;               // RESISTANCE
-                        case 5:                                                                          // STAT
+                        case 6: add = cls == 7 && slot != 17 && it ? (float)v * (float)it->delayMs / 1000.0f : 0.0f; break;   // TOTEM (Rockbiter: shaman, main/off hand)
+                        case 4: if (d->spell[k] < 7) enchResist[d->spell[k]] += v; break;               // RESISTANCE (TOTAL_VALUE)
+                        case 5:                                                                          // STAT (HP/mana BASE, the rest TOTAL)
                             switch (d->spell[k]) {
                                 case 1: gearHp += v; break;
                                 case 0: gearMana += v; break;
-                                case 3: gearStat[1] += v; break;
-                                case 4: gearStat[0] += v; break;
-                                case 5: gearStat[3] += v; break;
-                                case 6: gearStat[4] += v; break;
-                                case 7: gearStat[2] += v; break;
+                                case 3: enchStat[1] += v; break;
+                                case 4: enchStat[0] += v; break;
+                                case 5: enchStat[3] += v; break;
+                                case 6: enchStat[4] += v; break;
+                                case 7: enchStat[2] += v; break;
                                 default: break;
                             }
                             break;
@@ -512,7 +522,7 @@ void World::recalcStats(Entity& e) {
     (void)gearAp; (void)gearRap;
     // ---- auras
     int32_t auraStat[5] = {}, auraResist[7] = {}, auraResBase[7] = {}, exclUp[7] = {}, exclDown[7] = {}, auraAp = 0, auraRap = 0, auraHp = 0, auraMana = 0;
-    float statPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, resBasePct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;
+    float statBasePct[5] = {1, 1, 1, 1, 1}, statTotalPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, resBasePct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;   // I2: MOD_PERCENT_STAT is BASE_PCT, MOD_TOTAL_STAT_PERCENTAGE TOTAL_PCT
     for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgTakenFlat[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
     float critSchool[7] = {}; float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
@@ -548,8 +558,11 @@ void World::recalcStats(Entity& e) {
                 case A_STAT:
                     for (int s = 0; s < 5; ++s) if (m < 0 || m == s) auraStat[s] += v;
                     break;
-                case A_PERCENT_STAT: case A_TOTAL_STAT_PCT:
-                    for (int s = 0; s < 5; ++s) if (m < 0 || m == s) statPct[s] *= 1.0f + v / 100.0f;
+                case A_PERCENT_STAT:
+                    for (int s = 0; s < 5; ++s) if (m < 0 || m == s) statBasePct[s] *= 1.0f + v / 100.0f;
+                    break;
+                case A_TOTAL_STAT_PCT:
+                    for (int s = 0; s < 5; ++s) if (m < 0 || m == s) statTotalPct[s] *= 1.0f + v / 100.0f;
                     break;
                 // parity audit C2 (Unit::GetTotalResistanceValue): ((items + MOD_BASE_RESISTANCE) x MOD_BASE_RESISTANCE_PCT + MOD_RESISTANCE
                 // + the strongest MOD_RESISTANCE_EXCLUSIVE bonus and malus + agility x 2) x MOD_RESISTANCE_PCT
@@ -712,7 +725,7 @@ void World::recalcStats(Entity& e) {
     }
     // ---- totals
     for (int i = 0; i < 5; ++i) {
-        const int32_t total = (int32_t)((st.baseStat[i] + gearStat[i] + auraStat[i]) * statPct[i] + 0.5f);
+        const int32_t total = (int32_t)(((st.baseStat[i] + gearStat[i]) * statBasePct[i] + auraStat[i] + enchStat[i]) * statTotalPct[i] + 0.5f);   // I2: ((base+gear) x basePct + total) x totalPct
         st.stat[i] = std::max<int32_t>(0, total);
         const int32_t bonus = st.stat[i] - st.baseStat[i];
         st.posStat[i] = std::max(0, bonus);
@@ -728,11 +741,13 @@ void World::recalcStats(Entity& e) {
             else if (sa.type[k] == 175) st.healDone += (int32_t)(st.stat[4] * sv / 100.0f);
         }
     for (int i = 0; i < 7; ++i) {   // (Player::UpdateArmor / UpdateResistances: agility x 2 and MOD_RESISTANCE_OF_STAT_PERCENT are total values)
-        float r = ((float)gearResist[i] + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i];
+        float r = ((float)gearResist[i] + auraResBase[i]) * resBasePct[i] + enchResist[i] + auraResist[i] + exclUp[i] + exclDown[i];
         if (i == 0) r += agi * 2.0f;
         if (resOfInt[i]) r += intel * (resOfInt[i] * 0.01f);
         st.resist[i] = (int32_t)(r * resistPct[i]);
     }
+    st.resist[1] = 0;   // I2: holy resistance is forced 0 (UpdateResistances); +holy gear is inert in 1.12
+    for (int i = 0; i < 7; ++i) st.resist[i] = std::max(0, st.resist[i]);   // (GetTotalResistanceValue clamps a player's total at 0: gear/debuffs alone make no vulnerability)
     st.form = form;
     // health / mana: the first 20 points of stamina / intellect give 1 each, the rest 10 / 15
     const int32_t hpFromSta = std::min(sta, 20) + std::max(0, sta - 20) * 10;
@@ -801,6 +816,8 @@ void World::recalcStats(Entity& e) {
     if (form == 1 || form == 5 || form == 8) {
         const float sec = (float)wDelay / 1000.0f, l60 = (float)std::min<uint32_t>(lvl, 60);
         wMin = l60 * 0.85f * sec; wMax = l60 * 1.25f * sec;
+        for (int k = 0; k < 4; ++k) st.extraDmgMin[0][k] = st.extraDmgMax[0][k] = 0;   // I2: feral claws are entry 0 only
+        st.weaponSchool[0] = 0;
     } else if (!wDelay || wMax <= 0) { wMin = 1.0f; wMax = 2.0f; wDelay = 2000; }
     const float apBonus = apTotal / 14.0f * (wDelay / 1000.0f);
     e.attackMs = (uint32_t)std::max(500.0f, wDelay / hasteMult);
@@ -840,7 +857,7 @@ void World::recalcStats(Entity& e) {
     const float dodgeRate = cls < 12 && data_->dodgePerAgility[cls][L60] > 0 ? data_->dodgePerAgility[cls][L60] : 20.0f;
     // step 3: weapon skill above / below the level's maximum moves crit, defense moves dodge / parry / block (0.04% a point)
     const float wpnDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
-    const float defDiff = skills_.count(95) ? ((float)defenseSkillOf(e) - (float)(lvl * 5)) * 0.04f : 0.0f;
+    const float defDiff = (e.bot || skills_.count(95)) ? ((float)defenseSkillOf(e) - (float)(lvl * 5)) * 0.04f : 0.0f;   // I2: a companion's +defense gear counts
     st.crit = std::max(0.0f, classBase + agi / critRate + critMod + wpnDiff);
     {   // parity audit F2: the off hand crits by its own weapon skill (Unit::UpdateCritPercentage(OFF_ATTACK)),
         // not the main hand's - a freshly picked-up off-hand weapon type crits less until its skill catches up
@@ -854,7 +871,7 @@ void World::recalcStats(Entity& e) {
     st.parry = knows(e, 3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)
     bool shield = false;
     if (const ItemTemplate* oh = pr ? data_->item(pr->equipment[16]) : nullptr) shield = oh->inventoryType == 14;
-    st.block = knows(e, 107) && shield ? std::max(0.0f, 5.0f + blockMod + defDiff) : 0.0f;   // Block + a shield (CanBlock)
+    st.block = knows(e, 107) && shield && !(pr && slotBrokenFor(*pr, 16)) ? std::max(0.0f, 5.0f + blockMod + defDiff) : 0.0f;   // Block + a shield (CanBlock, not broken)
     static const float kSpellCrit[12][3] = {   // base, rate0, rate1: crit = base + int / (rate0 + rate1 * level)
         {0, 0, 10}, {0, 0, 10}, {3.70f, 14.77f, 0.65f}, {0, 0, 10}, {0, 0, 10}, {2.97f, 10.03f, 0.82f}, {0, 0, 10},
         {3.54f, 11.51f, 0.80f}, {3.70f, 14.77f, 0.65f}, {3.18f, 11.30f, 0.82f}, {0, 0, 10}, {3.33f, 12.41f, 0.79f}};
@@ -962,7 +979,7 @@ void World::applyPassives(Entity& e) {
     const CharacterProfile& pr = profileOf(e);
     for (int slot = 0; slot < 19; ++slot) {
         const ItemStats* is = data_->itemStat(pr.equipment[(size_t)slot]);
-        if (!is || (e.self && slotBroken(slot))) continue;
+        if (!is || slotBrokenFor(pr, slot)) continue;   // I2: broken companion gear gives no equip spells either
         for (const ItemSpell& sp : is->spells)
             if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
         for (const uint32_t id : data_->itemEnchantIds(pr.equipEnch[(size_t)slot]))   // batch C2: EQUIP_SPELL enchants (and a property's)

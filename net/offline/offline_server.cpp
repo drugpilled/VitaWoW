@@ -6401,9 +6401,10 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                                        femaleLine ? it->second.female : it->second.male);
                 const std::string name = creatureName(*a);
                 const Entity* tgt = e.b ? world_.entity(e.b) : nullptr;
-                const CharacterProfile& pr = world_.playerProfile();
-                {   // batch M: "$gmale:female;" by the target's gender (a player or companion; else the male word)
-                    const bool fem = tgt && (tgt->self || tgt->bot) && world_.profileOf(*tgt).gender == 1;
+                const CharacterProfile& pr = tgt && (tgt->self || tgt->bot) ? world_.profileOf(*tgt) : world_.playerProfile();
+                {   // batch M: "$gmale:female;" by the target's gender (player, companion or female creature)
+                    const bool fem = tgt && ((tgt->self || tgt->bot) ? world_.profileOf(*tgt).gender == 1
+                                             : tgt->objType == 3 && data_->femaleCreatures.count(tgt->entry));
                     for (size_t p0 = text.find('$'); p0 != std::string::npos && p0 + 1 < text.size(); p0 = text.find('$', p0 + 1)) {
                         if (text[p0 + 1] != 'g' && text[p0 + 1] != 'G') continue;
                         const size_t colon = text.find(':', p0 + 2), semi = colon == std::string::npos ? colon : text.find(';', colon + 1);
@@ -6417,14 +6418,15 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 auto subst = [&](const std::string& key, const std::string& val) {
                     for (size_t p = text.find(key); p != std::string::npos; p = text.find(key, p + val.size())) text.replace(p, key.size(), val);
                 };
-                const std::string tname = tgt ? (tgt->self ? playerName_ : (tgt->objType == 3 ? creatureName(*tgt) : std::string(""))) : std::string("");
+                const std::string tname = tgt ? (tgt->self ? playerName_ : tgt->bot ? world_.profileOf(*tgt).name
+                                                 : (tgt->objType == 3 ? creatureName(*tgt) : std::string(""))) : std::string("");
                 subst("$n", tname); subst("$N", tname);
                 subst("$c", pr.cls < 12 ? kClass[pr.cls] : ""); subst("$C", pr.cls < 12 ? kClass[pr.cls] : "");
                 subst("$r", pr.race < 9 ? kRace[pr.race] : ""); subst("$R", pr.race < 9 ? kRace[pr.race] : "");
                 uint8_t type = 0x0B;   // say
                 switch (e.value) {
                     case 1: case 6: type = 0x0C; break;            // yell, zone yell
-                    case 2: case 3: type = 0x0D; break;            // (boss) emote: "<name> <text>"
+                    case 2: case 3: case 7: type = 0x0D; break;    // (boss / zone) emote: "<name> <text>"
                     case 4: case 5: type = 0x1A; break;            // (boss) whisper
                     default: break;
                 }
@@ -6457,6 +6459,14 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 w.u32((uint32_t)nm.size() + 1);
                 w.raw(Bytes(nm.begin(), nm.end())); w.u8(0);
                 send(0x105, w.b);
+                break;
+            }
+            case SimEvent::PlaySound: {   // SMSG_PLAY_SOUND u32 / SMSG_PLAY_OBJECT_SOUND u32 + u64 source (distance)
+                if (!e.spell) break;
+                Writer w;
+                w.u32(e.spell);
+                if (e.value == 1) { w.u64(a ? a->guid : 0); send(632, w.b); }
+                else send(722, w.b);
                 break;
             }
             case SimEvent::AiReaction: {   // SMSG_AI_REACTION: u64 guid, u32 reaction (0: alert - a stealthed player was noticed)

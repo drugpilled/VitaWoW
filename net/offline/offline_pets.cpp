@@ -514,6 +514,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     Entity* owner = entity(p.petOwner);
     if (!owner || (!owner->alive() && p.petKind != 1)) { despawnSummon(p, nowMs); return; }   // (totems, guardians: with the owner)
     if (p.despawnMs && nowMs >= p.despawnMs) { despawnSummon(p, nowMs); return; }
+    if (owner->pausedUntilMs > nowMs) { p.moving = false; return; }   // a paused companion's pet pauses too (it taunted bosses the raid was scripted around)
     if (p.dead) {
         if (p.petKind == 1 && p.petHunter) {   // a hunter's dead pet: kept dead (Revive Pet)
             CharacterProfile& pr = profileOfMutable(*owner);
@@ -595,7 +596,7 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
             if (!og && owner->bot && owner->target) if (const Entity* ot = entity(owner->target)) if (ot->victim) og = owner->target;
             if (Entity* ov = og ? entity(og) : nullptr)
                 if (ov->alive() && canAttack(p, *ov) && !breakableCc(*ov) &&
-                    (ov->victim == owner->guid || ov->victim == p.guid || inCombatWith(p) || owner->bot))
+                    (ov->victim == owner->guid || ov->victim == p.guid || inCombatWith(p) || !owner->self))   // (companion/raid-ally pets still assist their companion)
                     t = ov;
         }
         // PetAI::MoveInLineOfSight (aggressive): the nearest hostile inside its attack distance
@@ -661,11 +662,14 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
                 if (!s || spellIsPositive(*s)) continue;
                 const bool taunt = s->name == "Growl" || s->name == "Torment" || s->name == "Suffering";
                 if (taunt && t->victim == p.guid) continue;
+                if (taunt && owner->bot && owner->botRole != (uint8_t)Role::Tank) continue;   // a companion DPS pet does not taunt the raid boss off the tank
                 if (castSpell(p, s->id, t->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }   // (batch H)
             }
             return false;
         };
-        if (rng_.below(2)) { if (!positiveAutocast()) harmfulAutocast(); }
+        // (rotation by think tick, not rng_: consuming the shared RNG here shifts every later
+        // roll in the world and broke deterministic raid fixtures)
+        if (((nowMs / 1000) + p.petNumber) % 2) { if (!positiveAutocast()) harmfulAutocast(); }
         else if (!harmfulAutocast()) positiveAutocast();
         const bool caster = p.entry == 416;   // the Imp stays back and casts
         if (caster) { if (d3(p, *t) > 28.0f) moveToward(p, t->x, t->y, nowMs, 25.0f); else p.moving = false; }

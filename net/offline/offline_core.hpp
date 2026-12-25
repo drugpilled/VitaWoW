@@ -2794,6 +2794,8 @@ public:
     bool factionFriendly(uint32_t a, uint32_t b) const;
     bool isEnemyOf(const Entity& caster, const Entity& o) const;      // (the spell engine's area targets for any caster)
     bool isFriendOf(const Entity& caster, const Entity& o) const;
+    bool isNotHostileTo(const Entity& src, const Entity& o) const;     // remainders 12 (N8): !Unit::IsHostileTo
+    bool friendlySearchCandidate(const Entity& src, const Entity& o) const;   // IsFriendlyTo, player/companions included
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }

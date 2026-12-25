@@ -2609,6 +2609,8 @@ public:
     static uint8_t repRankOf(int32_t standing);            // ReputationToRank: 0 hated .. 7 exalted
     uint8_t repRank(uint32_t factionId) const { return repRankOf(reputationOf(factionId)); }
     int repReaction(const Entity& unit) const;             // its faction's rank for the player (-1: no reputation)
+    void ashbringerTick(uint32_t nowMs);                    // Corrupted Ashbringer aura on/off: StopAttackFaction + tell the client
+    bool ashbringerForced_ = false;
     bool repAtWar(const Entity& unit) const;               // the player has At War ticked for its faction (FACTION_FLAG_AT_WAR)
     bool modifyReputation(uint32_t factionId, int32_t delta, bool noSpillover = false);
     void rewardKillReputation(const Entity& victim);

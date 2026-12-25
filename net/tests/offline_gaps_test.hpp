@@ -1102,6 +1102,69 @@ static int parityGapTests(const WorldData& data) {
         g_realm.gridCleanUpDelayMs = oldDelay;
     }
 
+
+    {   // item spell scripts, the rest (spell_item.cpp): Purify and Place Food's map-event check and the
+        // Corrupted Ashbringer's forced Scarlet Crusade reaction
+        printf("\n== Purify and Place Food / Corrupted Ashbringer ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_ashbringer.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Ashbearer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_ashbringer.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        if (data.spellInfo(16072)) {   // Purify and Place Food: not while map event 3938 already runs
+            w.learnSpell(16072, false);
+            ScriptStep start; start.command = 61; start.datalong[0] = 3938; start.datalong[1] = 60;
+            w.aiCommandForTest(start, p, p, h.now);
+            CHECK(w.mapEventActiveForTest(3938), "map event 3938 running for the Purify check");
+            const uint8_t rc = w.castSpell(*p, 16072, p->guid, nullptr, h.now, false, 0);
+            CHECK(rc == 60, "Purify and Place Food while its event runs: not ready (rc=%d)", rc);
+            ScriptStep end; end.command = 62; end.datalong[0] = 3938; end.datalong[1] = 1;
+            w.aiCommandForTest(end, p, p, h.now);
+            w.tickDbScriptsForTest(h.now + 2000);
+            const uint8_t rc2 = w.castSpell(*p, 16072, p->guid, nullptr, h.now, false, 0);
+            CHECK(rc2 != 60, "and no longer refused for that reason once the event ends (rc=%d)", rc2);
+        }
+        // a Scarlet Crusade creature (faction 56, no reputation list): hostile until the Ashbringer aura
+        Entity* sc = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(ct.faction);
+            if (!ft || ft->faction != 56 || (ct.npcFlags & 3u)) continue;
+            if (!data.attackable(ct.faction, p->faction)) continue;
+            sc = w.summonCreature(ct.entry, p->x + 4, p->y, p->z, 0, 900000, h.now);
+            if (sc) break;
+        }
+        CHECK(sc != nullptr, "a Scarlet Crusade creature to force the reaction of");
+        if (sc && data.spellInfo(28282)) {
+            sc->reactState = 0; sc->level = 60; sc->maxHp = sc->hp = 100000;
+            CHECK(w.canAttack(*p, *sc) && w.hostileTowards(*sc, *p),
+                  "Scarlet Crusade is attackable and hostile without the Ashbringer");
+            const int32_t repBefore = w.reputationOf(56);
+            sc->victim = p->guid; p->victim = sc->guid;
+            int forcedPackets = 0; size_t forcedSize = 0;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                if (op == 0x2A5) { ++forcedPackets; forcedSize = b.size(); }
+            });
+            w.castSpell(*p, 28282, p->guid, nullptr, h.now, true, 0);
+            h.run(700);   // the activation-cadence poll notices the aura
+            CHECK(w.hasAura(*p, 28282), "the Ashbringer aura is on");
+            CHECK(!w.canAttack(*p, *sc) && !w.canAttack(*sc, *p) && !w.hostileTowards(*sc, *p) && !w.hostileTowards(*p, *sc),
+                  "wearing it, the Scarlet Crusade neither attacks nor can be attacked");
+            CHECK(sc->victim == 0 && p->victim == 0, "and the fight in progress is stopped both ways");
+            CHECK(w.reputationOf(56) == repBefore, "the forced reaction changes no standing (%d)", w.reputationOf(56));
+            CHECK(forcedPackets >= 1 && forcedSize == 12,
+                  "the client is sent SMSG_SET_FORCED_REACTIONS with the one entry (%d packets, %zu bytes)", forcedPackets, forcedSize);
+            w.removeSpellAura(*p, 28282, 0);
+            h.run(700);
+            CHECK(w.canAttack(*p, *sc) && w.hostileTowards(*sc, *p),
+                  "taking it off makes the Scarlet Crusade hostile again");
+            CHECK(forcedSize == 4, "and the forced list is sent empty (%zu bytes)", forcedSize);
+            h.session.setSink(nullptr);
+            w.despawnSummon(*sc, h.now);
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

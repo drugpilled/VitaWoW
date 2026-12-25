@@ -2741,6 +2741,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
     if (!initial && nowMs < nextActivationMs_) return;
     nextActivationMs_ = nowMs + 500;
     updateGridResidency(nowMs);
+    ashbringerTick(nowMs);
     const float px = player_->x, py = player_->y;
 
     // 1. creatures far from the player (and not chasing anyone) leave the pool; a dead one keeps its respawn time

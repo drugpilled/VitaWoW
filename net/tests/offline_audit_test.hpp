@@ -5717,6 +5717,16 @@ static int parityAuditTestsPack6(const WorldData& data) {
             CHECK(World::petNameInvalid("xThrallx", &profane, &reserved) == 8,
                   "a reserved pattern matches anywhere in the name (regex search)");
             CHECK(World::petNameInvalid("Rex", &profane, &reserved) == 0, "a clean name passes both lists");
+            // the exception-free matcher behind the lists (Vita is -fno-exceptions):
+            // classes, repeats, alternation, bounded repeats, negation
+            const std::vector<std::string> shapes = {"f+u+c+k+", "b[ae]d", "(cat|dog)", "^x{2,3}y$", "[^a-m]z"};
+            CHECK(World::petNameInvalid("Fuuck", &shapes, nullptr) == 7, "matcher: + repeats, case-insensitive");
+            CHECK(World::petNameInvalid("Bedroom", &shapes, nullptr) == 7, "matcher: character class");
+            CHECK(World::petNameInvalid("Hotdog", &shapes, nullptr) == 7, "matcher: alternation in a group");
+            CHECK(World::petNameInvalid("Xxy", &shapes, nullptr) == 7, "matcher: {2,3} anchored");
+            CHECK(World::petNameInvalid("Xy", &shapes, nullptr) == 0, "matcher: {2,3} refuses one x");
+            CHECK(World::petNameInvalid("Ozzy", &shapes, nullptr) == 7, "matcher: negated class range");
+            CHECK(World::petNameInvalid("Mabz", &shapes, nullptr) == 0, "matcher: negated class excludes its range");
             CHECK(World::petNameInvalid("Badword") == 0, "with no lists carried, no list check runs (older conversion)");
         }
 

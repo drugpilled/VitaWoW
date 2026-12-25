@@ -207,6 +207,7 @@ private:
     uint64_t dbGossipNpc_ = 0;
     uint32_t dbGossipMenu_ = 0;
     std::vector<const GossipOptionDef*> dbGossipOpts_;
+    std::vector<GossipOptionDef> dbGossipSynthetic_;   // Q6: flag services a DB menu lacks (no menu 0 in the pack)
     void writeGossipQuests(Writer& w, const Entity& v, bool innkeeper);
     void handleQuestGiver(uint16_t op, const Bytes& data, uint32_t nowMs);
     void sendQuestDetails(uint64_t npc, const QuestDef& q);

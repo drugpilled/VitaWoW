@@ -397,6 +397,11 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) payload.u16((uint16_t)pr.bank[(size_t)i].spellCharges);
         for (int s = 0; s < 19; ++s) payload.u16((uint16_t)pr.equipCharges[(size_t)s]);
     }
+    // Version 40: the ship/zeppelin each character logged out aboard (entry + deck offset; T2)
+    for (const auto& pr : d.roster) {
+        payload.u32(pr.transportEntry);
+        for (float f : pr.transportOffset) payload.f32(f);
+    }
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -972,6 +977,16 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         const uint32_t now = (uint32_t)std::time(nullptr);
         d.auctions.erase(std::remove_if(d.auctions.begin(), d.auctions.end(), [](const OfflineSaveData::Auction& a) { return !a.owner && !a.bidder; }), d.auctions.end());
         for (auto& a : d.auctions) a.leftMs = a.expireAt > now ? std::min<uint32_t>(a.expireAt - now, 24u * 3600u) * 1000u : 1u;
+    }
+    if (ver >= 40) {
+        for (auto& pr : d.roster) {
+            pr.transportEntry = p.u32();
+            for (float& f : pr.transportOffset) f = p.f32();
+        }
+        if (d.active < 4) {
+            d.player.transportEntry = d.roster[d.active].transportEntry;
+            for (int i = 0; i < 4; ++i) d.player.transportOffset[i] = d.roster[d.active].transportOffset[i];
+        }
     }
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs

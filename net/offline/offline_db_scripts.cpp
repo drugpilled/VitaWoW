@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 #include "offline_core.hpp"
 
@@ -33,7 +34,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
     bool r = true;
     switch (c.type) {
         case -3: r = !sub(c.v[0]); break;   // NOT
-        case -2: r = sub(c.v[0]) || sub(c.v[1]) || (c.v[2] && sub(c.v[2])) || (c.v[3] && sub(c.v[3])); break;   // OR
+        case -2: r = (c.v[0] && sub(c.v[0])) || (c.v[1] && sub(c.v[1])) || (c.v[2] && sub(c.v[2])) || (c.v[3] && sub(c.v[3])); break;   // OR
         case -1: r = sub(c.v[0]) && sub(c.v[1]) && (!c.v[2] || sub(c.v[2])) && (!c.v[3] || sub(c.v[3])); break;  // AND
         case 0: r = true; break;
         case 1: r = target && hasAuraFrom(*target, (uint32_t)c.v[0]); break;                                     // AURA
@@ -69,7 +70,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             const float range = (float)std::max(1, c.v[1]);
             if (c.type == 20) {
                 for (const Entity& o : pool_)
-                    if (o.used && o.objType == 3 && o.entry == (uint32_t)c.v[0] && (c.v[2] ? true : o.alive()) && &o != from &&
+                    if (o.used && o.objType == 3 && o.entry == (uint32_t)c.v[0] && (c.v[2] ? true : o.alive()) && (!c.v[3] || &o != from) &&
                         d2(o.x, o.y, from->x, from->y) <= range) { r = true; break; }
             } else {
                 for (const Entity& o : goPool_)
@@ -129,9 +130,44 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             }
             break;
         }
+        case 10: {   // AD_COMMISSION_AURA: an aura with the Argent Dawn commission visual (3580)
+            r = false;
+            if (target) if (const UnitSpellState* st = spellStateIf(*target))
+                for (int i = 0; i < st->auraCount && !r; ++i)
+                    if (const SpellInfo* si = data_->spellInfo(st->auras[i].spell)) r = si->visual == 3580;
+            break;
+        }
+        case 40:   // HAS_PET
+            r = false;
+            if (target) for (const Entity& o : pool_)
+                if (o.used && o.alive() && o.petOwner && o.petOwner == target->guid) { r = true; break; }
+            break;
+        case 44: {   // REACTION: target's reaction to source (reputation rank; faction hostility otherwise)
+            int rank = -1;
+            if (source && source->objType == 3) rank = repReaction(*source);
+            if (rank < 0 && source && target) rank = hostileTowards(*source, *target) ? 1 : factionFriendly(source->faction, target->faction) ? 4 : 3;
+            r = rank >= 0 && compare(rank, c.v[0], c.v[1]);
+            break;
+        }
+        case 53: {   // LOCAL_TIME: between value1:value2 and value3:value4
+            const std::time_t raw = std::time(nullptr);
+            const std::tm* lt = std::localtime(&raw);
+            r = lt && lt->tm_hour >= c.v[0] && (lt->tm_hour > c.v[0] || lt->tm_min >= c.v[1]) &&
+                lt->tm_hour <= c.v[2] && (lt->tm_hour < c.v[2] || lt->tm_min <= c.v[3]);
+            break;
+        }
+        case 55: r = target && target->objType == 5 && (int32_t)target->goState == c.v[0]; break;   // GO_STATE
+        case 56: {   // NEARBY_PLAYER: value1 0 any / 1 alive / 2 dead, within value2
+            r = false;
+            const Entity* from = target ? target : source;
+            if (from && player_ && (c.v[0] == 0 || (c.v[0] == 1) == player_->alive()))
+                r = d2(player_->x, player_->y, from->x, from->y) <= (float)std::max(1, c.v[1]);
+            break;
+        }
         case 54: r = target && std::sqrt((target->x - (float)c.v[0]) * (target->x - (float)c.v[0]) + (target->y - (float)c.v[1]) * (target->y - (float)c.v[1]) +
                                          (target->z - (float)c.v[2]) * (target->z - (float)c.v[2])) <= (float)c.v[3]; break;
         case 34:   // INSTANCE_DATA (value1 the type, value2 the value, value3: 0 equal, 1 at least, 2 at most) - the Kalimdor dungeons' scripts
+            r = false;
             if (scriptedMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
             break;
         default: r = true; break;   // instance / map event data and the like: no gate offline
@@ -226,7 +262,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
 void World::failQuest(uint32_t id) {
     for (int i = 0; i < (int)questLog_.size(); ++i) {
         QuestLogEntry& e = questLog_[(size_t)i];
-        if (e.id != id || e.failed) continue;
+        if (e.id != id || e.failed || e.complete) continue;   // Q5: a completed quest is not failed afterwards
         emit(SimEvent::QuestComplete, player_ ? player_->guid : 0, 0, id, 2);   // value 2: failed (SMSG_QUESTUPDATE_FAILED)
         // parity audit Q4: FailQuest removes a repeatable (non-timed) quest from the log entirely,
         // with abandon cleanup, instead of leaving a failed entry to abandon by hand
@@ -374,10 +410,10 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     escorts_.push_back(r);
     npc.npcFlags = 0;   // (UNIT_NPC_FLAG_NONE while it walks)
     emit(SimEvent::UnitField, npc.guid, 0, 147, 0, 0, 0);
-    // the escortee's faction: the player's own side (friendly to the party, hostile to what is hostile to it -
-    // FACTION_ESCORT_*_PASSIVE; the pack's hostility table is the players' view, so script_escort_data's is not used)
+    // the escortee's faction: script_escort_data's FACTION_ESCORT_* template when the pack carries it
+    // (neutral escorts stay neutral to both sides), else the player's own side
     npc.faction = currentMap() == 230 && (npc.entry == 9023 || npc.entry == 9682) && (d.quest == 4322 || d.quest == 0)
-        ? 11 : player_->faction;
+        ? 11 : (d.faction && data_ && data_->factionTpl(d.faction) ? d.faction : player_->faction);
     emit(SimEvent::UnitField, npc.guid, 0, 35, npc.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
     Brain& b = brain(npc, nowMs);
     b.path = &d.path;
@@ -410,7 +446,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
                 if (m) { m->victim = m->target = npc.guid; addThreat(*m, npc.guid, 10); }
                 break;
             }
-            case 3: if (questInLog(a.a) && !run->completed) { questEventHappens(a.a); run->completed = true; } break;
+            case 3: if (questInLog(a.a) && !run->completed && escortCreditNear(npc)) { questEventHappens(a.a); run->completed = true; } break;
             case 4: brain(npc, nowMs).pathRun = a.a != 0; break;
             case 5: if (data_ && data_->spellInfo(a.a)) castSpell(npc, a.a, npc.guid, nullptr, nowMs, true, 0); break;
             default: break;
@@ -419,14 +455,20 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
     }
 }
 
+// GroupEventHappens: credit only a living, non-ghost player within MaxGroupXPDistance (74 yd) of the escortee
+bool World::escortCreditNear(const Entity& npc) const {
+    return player_ && player_->alive() && !playerGhost &&
+           d2(npc.x, npc.y, player_->x, player_->y) <= 74.0f;
+}
+
 void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
-    if (!r.quest) {}   // (no quest to complete or fail)
-    else if (success) { if (!r.completed) questEventHappens(r.quest); }
-    else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     Entity* npc = entity(r.npc);
+    if (!r.quest) {}   // (no quest to complete or fail)
+    else if (success) { if (!r.completed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
+    else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     if (!npc) return;
     if (kdMap(currentMap())) kdEscortEnded(*npc, success);
     auto bit = brains_.find(npc->guid);
@@ -455,39 +497,51 @@ void World::tickEscorts(uint32_t nowMs) {
         EscortRun& r = escorts_[i];
         Entity* npc = entity(r.npc);
         if (!npc || !npc->alive() || !player_) { endEscort(i, false, nowMs); continue; }   // JustDied: GroupEventFailHappens
-        if (r.quest && !questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }      // (abandoned)
+        // (abandoned / turned in: no escort hook in vMaNGOS - it walks to the end, credit and fail find no quest)
         const bool fighting = npc->victim != 0;
         if (fighting && !r.fighting && r.def && !r.def->aggroTexts.empty() && rng_.below(3) == 0)   // (batch G: "not always")
             aiSay(*npc, (int32_t)r.def->aggroTexts[rng_.below((uint32_t)r.def->aggroTexts.size())], -1, entity(npc->victim));
         r.fighting = fighting;
         if (!fighting) {
-            // the party too far away (m_MaxPlayerDistance): it fails
-            bool near = player_->alive() && d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
-            for (Entity* b : bots_) near = near || (b && b->alive() && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
-            if (!near && r.quest) { endEscort(i, false, nowMs); continue; }   // (without a quest: no out-of-range check)
-            // AssistPlayerInCombat: what attacks the player within reach
-            if (player_->alive())
+            // the party too far away (m_MaxPlayerDistance): it fails. IsPlayerOrGroupInRange has no alive
+            // check (a corpse/ghost beside it counts) and is suppressed in combat / STATE_ESCORT_RETURNING
+            const auto bit = brains_.find(npc->guid);
+            const bool returning = npc->threatCount > 0 || (bit != brains_.end() && bit->second.evading);
+            bool near = d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
+            for (Entity* b : bots_) near = near || (b && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
+            if (!near && !returning && r.quest && questInLog(r.quest)) { endEscort(i, false, nowMs); continue; }
+            // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach
+            if (player_->alive() && npc->stunnedUntilMs <= nowMs)
                 for (Entity& o : pool_) {
-                    if (!o.used || o.objType != 3 || !o.alive() || o.victim != player_->guid || o.petOwner) continue;
-                    if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || !canAttack(*npc, o)) continue;
-                    npc->victim = npc->target = o.guid;
-                    addThreat(*npc, o.guid, 1);
+                    if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner) continue;
+                    const Entity* vic = entity(o.victim);
+                    if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
+                    if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || !canAttack(*npc, o) || !lineOfSight(*npc, o)) continue;
+                    if (!npc->victim) npc->victim = npc->target = o.guid;
+                    addThreat(*npc, o.guid, 1);   // (already fighting: it switches once its target dies)
                     break;
                 }
-            // UpdateEscortAI: nearby enemies take on a passive escortee
-            if (!npc->victim && ((nowMs / 250) & 1))
+            // UpdateEscortAI: the nearest nearby enemy takes on a passive escortee
+            // (SelectNearestHostileUnitInAggroRange: aggressive, non-civilian attackers only)
+            if (!npc->victim && npc->stunnedUntilMs <= nowMs && ((nowMs / 250) & 1)) {
+                Entity* best = nullptr; float bestD = 1e9f;
                 for (Entity& o : pool_) {
                     if (!o.used || o.objType != 3 || !o.alive() || o.victim || o.petOwner || &o == npc) continue;
-                    if (!hostileTowards(o, *npc)) continue;
+                    if (o.reactState != 2 || !hostileTowards(o, *npc)) continue;
                     const CreatureTemplate* c = data_->creature(o.entry);
+                    if (const CreatureAIInfo* ai = data_->creatureAIInfo(o.entry); ai && ai->civilian) continue;
                     const float range = c ? std::max(4.0f, c->aggroRange) : 10.0f;
-                    if (d2(o.x, o.y, npc->x, npc->y) > range || std::fabs(o.z - npc->z) > 8.0f || !lineOfSight(o, *npc)) continue;
-                    o.victim = o.target = npc->guid;
-                    addThreat(o, npc->guid, 1);
-                    npc->victim = npc->target = o.guid;
-                    addThreat(*npc, o.guid, 1);
-                    break;
+                    const float dist = d2(o.x, o.y, npc->x, npc->y);
+                    if (dist > range || dist >= bestD || std::fabs(o.z - npc->z) > 8.0f || !lineOfSight(o, *npc)) continue;
+                    best = &o; bestD = dist;
                 }
+                if (best) {
+                    best->victim = best->target = npc->guid;
+                    addThreat(*best, npc->guid, 1);
+                    npc->victim = npc->target = best->guid;
+                    addThreat(*npc, best->guid, 1);
+                }
+            }
         }
         ++i;
     }

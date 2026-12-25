@@ -290,7 +290,13 @@ bool ElevatorAnim::offsetAt(uint32_t progressMs, float out[3]) const {
     // vMaNGOS: next = first node with TimeSeg >= tm, prev = the node before it (none at the very start)
     auto nx = std::lower_bound(nodes_.begin(), nodes_.end(), tm, [](const ElevatorNode& a, uint32_t t) { return a.t < t; });
     if (nx == nodes_.end()) nx = nodes_.end() - 1;
-    if (nx == nodes_.begin()) { out[0] = nx->x; out[1] = nx->y; out[2] = nx->z; return true; }   // the server keeps the old spot here
+    // vMaNGOS GetPrevAnimNode: before the first key there is no previous node, the object stays at its
+    // stationary position (zero offset), it is not displaced to the first key early
+    if (nx == nodes_.begin()) {
+        if (tm < nx->t) { out[0] = out[1] = out[2] = 0.0f; }
+        else { out[0] = nx->x; out[1] = nx->y; out[2] = nx->z; }   // exactly at the first key
+        return true;
+    }
     const ElevatorNode& pv = *(nx - 1);
     const ElevatorNode& n = *nx;
     if (pv.x == n.x && pv.y == n.y && pv.z == n.z) { out[0] = pv.x; out[1] = pv.y; out[2] = pv.z; return true; }

@@ -654,6 +654,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<std::pair<uint8_t, uint32_t>>> itemReqTarget;
     // PNGN: pet_name_generation - demon entry -> {half-0 words, half-1 words} (ObjectMgr::GeneratePetName)
     std::unordered_map<uint32_t, std::array<std::vector<std::string>, 2>> petNameParts;
+    std::unordered_map<uint32_t, std::string> trainerGreetings;   // TGRT: npc_trainer_greeting by creature entry (pack8, Q6)
     // AHC1 (docs/AUCTION_HOUSE_DESIGN.md): the items a generated auction house market lists, their historical unit price
     // (copper), selection weight, volatility (+-%), item class, common stack sizes; ahWeightSum: running weight totals
     struct AhCatalogEntry { uint32_t item = 0, price = 0, weight = 0; uint8_t volatility = 0, cls = 0, stack1 = 1, stack2 = 0, flags = 0; };
@@ -781,6 +782,10 @@ struct WorldData {
     std::unordered_map<uint32_t, float> enchantPpm;                         // spell_proc_item_enchant
     std::unordered_map<uint32_t, uint32_t> petFoodMask;                     // batch E: CreatureFamily.dbc (safelocs.txt "F")
     std::unordered_map<uint32_t, PetFamilyScale> petFamilyScale;            // CreatureFamily.dbc scale by level (safelocs.txt "F", optional columns)
+    std::unordered_map<uint32_t, std::string> petFamilyName;                // pack8: CreatureFamily.dbc Name (safelocs.txt "F", trailing tab field)
+    std::string petDefaultName(uint32_t entry) const;                       // pack8: Pet::InitializeDefaultName (family name, else template name)
+    std::vector<std::string> profaneNamePatterns;                           // pack8: NamesProfanity.dbc regexes (safelocs.txt "X")
+    std::vector<std::string> reservedNamePatterns;                          // pack8: NamesReserved.dbc regexes (safelocs.txt "Y")
     std::unordered_map<uint32_t, uint32_t> bankPrices;                     // BankBagSlotPrices.dbc ("K"): the price of bank bag slot n
     std::unordered_map<uint32_t, uint32_t> stablePrices;                    // StableSlotPrices.dbc ("T")
     struct QuestMail { uint32_t mailTemplate = 0, delaySecs = 0, money = 0; };
@@ -2397,7 +2402,13 @@ public:
     void feedPetEffect(Entity& caster, uint32_t nowMs);
     uint8_t stablePet(uint32_t nowMs);          // 0 ok, else SMSG_STABLE_RESULT's error
     uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap = false);   // P1: CMSG_UNSTABLE_PET vs CMSG_STABLE_SWAP_PET
-    static uint8_t petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved = nullptr);   // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason; reserved: pack7 RSVN)
+    // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason); pack8: the DBC profane /
+    // reserved regex lists (ValidateName) when the conversion carried them; pack7: the
+    // reserved_name SQL set (RSVN) - a separate upstream check, both must survive
+    static uint8_t petNameInvalid(const std::string& name, const std::vector<std::string>* profane = nullptr,
+                                  const std::vector<std::string>* reservedPatterns = nullptr,
+                                  const std::unordered_set<std::string>* reserved = nullptr);
+    static uint8_t petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved);
     uint8_t buyStableSlot();
     uint32_t stableSlotPrice(uint8_t slot) const;
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)

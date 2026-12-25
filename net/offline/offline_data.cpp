@@ -1902,6 +1902,16 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
+            case fourcc("TGRT"): {   // pack8 (Q6): npc_trainer_greeting (u32 n, n x {u32 entry, string greeting})
+                const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
+                    const uint32_t en = b.u32(); const std::string text = b.str();
+                    if (!b.bad && en) out.trainerGreetings[en] = text;   // an empty greeting is a row too (upstream sends it)
+                }
+                ok = !b.bad;
+                break;
+            }
             case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
                 const uint32_t n = b.u32();
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); out.questSpells[q] = {rs, rc}; }
@@ -2892,7 +2902,7 @@ uint32_t companionHireCost(int nth, uint16_t level) {
 bool WorldData::loadSafeLocs(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    char line[512];
+    char line[2048];   // pack8: a name-filter pattern (X/Y) can run long
     while (fgets(line, sizeof line, f)) {
         unsigned id = 0, map = 0;
         float x = 0, y = 0, z = 0;
@@ -2917,11 +2927,23 @@ bool WorldData::loadSafeLocs(const char* path) {
         if (line[0] == 'F') {   // batch E: F family petFoodMask [minScale minScaleLevel maxScale maxScaleLevel] (CreatureFamily.dbc;
             unsigned fam = 0, mask = 0;   // the scale columns are optional: an older safelocs.txt has only the diet)
             PetFamilyScale fs;
-            const int got = sscanf(line + 1, "%u %u %f %u %f %u", &fam, &mask, &fs.minScale, &fs.minScaleLevel, &fs.maxScale, &fs.maxScaleLevel);
+            int used = 0;
+            const int got = sscanf(line + 1, "%u %u %f %u %f %u%n", &fam, &mask, &fs.minScale, &fs.minScaleLevel, &fs.maxScale, &fs.maxScaleLevel, &used);
             if (got >= 2 && fam) {
                 petFoodMask[fam] = mask;
                 if (got == 6 && fs.minScale > 0.0f) petFamilyScale[fam] = fs;
+                if (got == 6 && used > 0) {   // pack8: the family name trails after a tab (may hold spaces)
+                    std::string famName = line + 1 + used;
+                    const size_t b0 = famName.find_first_not_of(" \t\r\n");
+                    const size_t e0 = famName.find_last_not_of(" \t\r\n");
+                    if (b0 != std::string::npos) petFamilyName[fam] = famName.substr(b0, e0 - b0 + 1);
+                }
             }
+        }
+        if ((line[0] == 'X' || line[0] == 'Y') && line[1] == '\t') {   // pack8: name-filter regex, rest of line verbatim
+            std::string pat = line + 2;
+            while (!pat.empty() && (pat.back() == '\n' || pat.back() == '\r')) pat.pop_back();
+            if (!pat.empty()) (line[0] == 'X' ? profaneNamePatterns : reservedNamePatterns).push_back(pat);
         }
         if (line[0] == 'K') {   // bank bags: K slot cost (BankBagSlotPrices.dbc)
             unsigned slot = 0, cost = 0;

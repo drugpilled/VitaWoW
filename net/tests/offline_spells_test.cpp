@@ -8080,11 +8080,12 @@ ekdungeons:
         // ---- Zul'Gurub: Hakkar's Power
         if (enter(309)) {
             if (Entity* hk = bossAt(14834, 309)) {
-                safe(2500);
+                safe(2500, hk);
                 CHECK(w.ek_.zgStacks == 5 && w.engineHasAuraForTest(*hk, 24692), "Hakkar's Power: five stacks while the priests live (%d)", w.ek_.zgStacks);
+                const float hx = hk->x, hy = hk->y, hz = hk->z;   // (his slot may be reused while we are away killing Venoxis)
                 if (Entity* v = bossAt(14507, 309)) kill(v);
-                goTo(hk->x + 3, hk->y, hk->z);
-                for (int t = 0; t < 20 && w.ek_.zgStacks != 4; ++t) safe(500);   // the stacks recompute on a 2 s timer
+                goTo(hx + 3, hy, hz);
+                for (int t = 0; t < 20 && w.ek_.zgStacks != 4; ++t) { if (Entity* hh = find(14834)) hh->hp = (int32_t)hh->maxHp; safe(500); }   // the stacks recompute on a 2 s timer; keep Hakkar standing under the tester's swings
                 CHECK(w.ek_.zgStacks == 4, "Venoxis dead: four (%d)", w.ek_.zgStacks);
                 Entity* thekal = bossAt(14509, 309);
                 Entity* lorkhan = bossAt(11347, 309);

@@ -82,13 +82,9 @@ constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.9
 void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
     swQuestAccepted(quest, giver, nowMs);
     if (quest == 1090 && giver && giver->entry == 4276 && !ekq_.piznik && player_) {   // QuestAccept_npc_piznik: StartEvent
-        ekq_.piznik = giver->guid; ekq_.piznikAt = nowMs; ekq_.piznikPhase = 1;
-        setFactionOf(*giver, player_->faction);   // (FACTION_ESCORT_N_FRIEND_ACTIVE)
-        for (const auto& w : {std::array<float, 5>{3998, 935.6930f, -262.0789f, -2.1552f, 0.5f}, std::array<float, 5>{4001, 931.6735f, -261.3967f, -2.0203f, 6.5f}})
-            if (Entity* m = summonCreature((uint32_t)w[0], w[1], w[2], w[3], w[4], 120000, nowMs)) {
-                Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = 959.93f; b.idleY = -261.39f;
-                m->homeX = 959.931335f; m->homeY = -261.39f; m->homeZ = -5.74659f;
-            }
+        ekq_.piznik = giver->guid; ekq_.piznikAt = nowMs; ekq_.piznikTimer = 0; ekq_.piznikPhase = 0;
+        setFactionOf(*giver, 495);   // FACTION_ESCORT_N_FRIEND_ACTIVE
+        giver->reactState = 1;   // AttackStart is refused during the event: he fights back, never starts it
     }
     if (!giver || !player_ || giver->objType != 3 || !giver->alive()) return;
     if (inst_.map == 230 && quest == QUEST_JAIL_BREAK && giver->entry == NPC_MARSHAL_WINDSOR &&
@@ -146,21 +142,29 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
     }
 }
 
-// npc_piznik (Gerenzo's Orders): three waves of Venture Co. against him for three minutes; his death fails it
+// npc_piznik (Gerenzo's Orders): three waves of Venture Co. against him; his death fails it.
+// D4: EventTimer only advances while he has no victim - the waves and the finish are timed in
+// out-of-combat seconds, so a long fight pushes everything back (UpdateAI's else branch).
 void World::tickPiznik(uint32_t nowMs) {
     Entity* pz = entity(ekq_.piznik);
     if (!pz || !pz->alive()) {
         if (questInLog(1090) && !questComplete(1090)) failQuest(1090);
         ekq_.piznik = 0; ekq_.piznikPhase = 0; return;
     }
+    if (pz->victim) { ekq_.piznikAt = nowMs; return; }   // fighting: the event clock is paused
+    ekq_.piznikTimer += nowMs - ekq_.piznikAt;
+    ekq_.piznikAt = nowMs;
     auto wave = [&](uint32_t e, float x, float y, float z, float o) {
         if (Entity* m = summonCreature(e, x, y, z, o, 120000, nowMs)) {
             Brain& b = brain(*m, nowMs); b.idleMoving = true; b.idleX = 959.93f; b.idleY = -261.39f;
             m->homeX = 959.931335f; m->homeY = -261.39f; m->homeZ = -5.74659f;
         }
     };
-    const uint32_t t = nowMs - ekq_.piznikAt;
-    if (ekq_.piznikPhase == 1 && t > 60000) {
+    const uint32_t t = ekq_.piznikTimer;
+    if (ekq_.piznikPhase == 0) {   // EVENT_PHASE_INIT: the first wave, on the first out-of-combat update
+        wave(3998, 935.6930f, -262.0789f, -2.1552f, 0.5f); wave(4001, 931.6735f, -261.3967f, -2.0203f, 6.5f);
+        ekq_.piznikPhase = 1;
+    } else if (ekq_.piznikPhase == 1 && t > 60000) {
         wave(3998, 935.6930f, -262.0789f, -2.1552f, 0.5f); wave(4001, 931.6735f, -261.3967f, -2.0203f, 6.5f); wave(3998, 930.4216f, -266.4603f, -1.6689f, 0.5f);
         ekq_.piznikPhase = 2;
     } else if (ekq_.piznikPhase == 2 && t > 120000) {
@@ -168,7 +172,8 @@ void World::tickPiznik(uint32_t nowMs) {
         ekq_.piznikPhase = 3;
     } else if (ekq_.piznikPhase == 3 && t > 180000) {
         if (questInLog(1090)) questEventHappens(1090);
-        if (const CreatureTemplate* ct = data_->creature(4276)) setFactionOf(*pz, ct->faction);
+        if (const CreatureTemplate* ct = data_->creature(4276)) setFactionOf(*pz, ct->faction);   // RestoreFaction
+        pz->reactState = 2;
         ekq_.piznik = 0; ekq_.piznikPhase = 0;
     }
 }
@@ -193,7 +198,14 @@ void World::ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
         ekq_.unbagwa = ender->guid;
         ekq_.unbagwaWave = 1;
         ekq_.unbagwaAt = nowMs + 10000;
-        ekq_.apes.clear();
+        ekq_.apes.clear(); ekq_.apesAlive.clear();
+        // D4: StartEvent - the quest-giver mark goes and he stands passive (FACTION_ESCORT_N_NEUTRAL_PASSIVE)
+        // while the apes come for him; ResetCreature puts both back when the waves are done.
+        ekq_.unbagwaFlags = ender->npcFlags;
+        ender->npcFlags &= ~2u;
+        emit(SimEvent::UnitField, ender->guid, 0, 147, (int32_t)ender->npcFlags, 0, 0);
+        setFactionOf(*ender, 113);
+        ender->reactState = 1;   // he answers the apes (their threat is on him), he starts nothing
     }
 }
 
@@ -829,6 +841,28 @@ void World::tickStitches(uint32_t nowMs) {
 
 void World::tickEkQuests(uint32_t nowMs) {
     if (!player_ || !data_) return;
+    // npc_sickly_critter: 1.5 s after Apply Salve the critter is cured (entry and model by the
+    // player's team, the sickly aura off, the quest credited); at 10 s it is gone (ForcedDespawn)
+    // and its spawn comes back sickly on the respawn timer.
+    for (size_t i = 0; i < ekq_.sickly.size();) {
+        auto& sk = ekq_.sickly[i];
+        Entity* e = entity(sk.guid);
+        if (!e) { ekq_.sickly.erase(ekq_.sickly.begin() + (long)i); continue; }
+        if (!sk.done && nowMs >= sk.cureAt) {
+            sk.done = true;
+            updateCreatureEntry(*e, sk.cured);
+            e->displayId = sk.display;   // SetDisplayId: the cured model, whatever the template says
+            emit(SimEvent::UnitField, e->guid, 0, 131, (int32_t)e->displayId, 0, 0);
+            removeAurasOf(*e, 19502, nowMs);   // SPELL_SICKY_CRITTER_AURA
+            questCredit(sk.cured, e->guid);   // RewardPlayerAndGroupAtCast
+        }
+        if (nowMs >= sk.goneAt) {
+            if (e->alive() && !despawnUntilRespawn(*e, nowMs)) e->despawnMs = nowMs + 1;
+            ekq_.sickly.erase(ekq_.sickly.begin() + (long)i);
+            continue;
+        }
+        ++i;
+    }
     if (ekq_.landmarkFreeAt && nowMs >= ekq_.landmarkFreeAt) {   // (the landmark ready again)
         ekq_.landmarkFreeAt = 0;
         for (Entity& o : goPool_) if (o.used && o.entry == 142189 && o.goState == 0) setObjectState(o, 1);
@@ -896,19 +930,32 @@ void World::tickEkQuests(uint32_t nowMs) {
             for (Entity& g : goPool_)
                 if (g.used && g.entry == 176093 && std::hypot(g.x - tw.x, g.y - tw.y) < 20.0f) { questCredit(tw.entry, 0); break; }
     }
-    // the Scourge Cauldrons
+    // the Scourge Cauldrons (npc_the_scourge_cauldron::MoveInLineOfSight)
     if (currentMap() == 0)
         for (const Cauldron& c : kCauldrons) {
-            if (!((questInLog(c.questA) && !questComplete(c.questA)) || (questInLog(c.questB) && !questComplete(c.questB)))) continue;
+            // the lord is a timed-or-dead summon: his 10 min does not run out mid-fight
+            if (Entity* lord = ekq_.cauldronLord.count(c.dbGuid) ? entity(ekq_.cauldronLord[c.dbGuid]) : nullptr)
+                if (lord->alive() && lord->victim && lord->despawnMs && lord->despawnMs < nowMs + 600000)
+                    lord->despawnMs = nowMs + 600000;
+            if (!((questInLog(c.questA) && !questComplete(c.questA) && !questFailed(c.questA)) ||
+                  (questInLog(c.questB) && !questComplete(c.questB) && !questFailed(c.questB)))) continue;
             auto it = data_->spawnByGuid.find(c.dbGuid);
             if (it == data_->spawnByGuid.end()) continue;
             const Spawn& sp = data_->spawns[it->second];
-            if (!player_->alive() || playerGhost) continue;   // D4: MoveInLineOfSight - a corpse/ghost calls no lord
+            if (!player_->alive() || playerGhost || player_->flying) continue;   // a corpse/ghost, or a taxi flight over it, calls no lord
             if (std::hypot(player_->x - sp.x, player_->y - sp.y) > 20.0f) continue;
+            // D4: MoveInLineOfSight is a sight event (CallAIMoveLOS / IsVisibleForOrDetect): through a
+            // wall or a hillside the cauldron never sees you, and a stealthed player it cannot detect
+            // does not trigger it either.
+            const uint64_t cauldronGuid = 0xF130000000000000ull | ((uint64_t)(sp.entry & 0xFFFFFF) << 24) | (uint64_t)(it->second + 1);
+            if (Entity* cauldron = entity(cauldronGuid)) {
+                if (!cauldron->alive() || stealthHidden(*cauldron, *player_, nowMs) || !lineOfSight(*cauldron, *player_)) continue;
+            } else if (losFn && !losFn(sp.x, sp.y, sp.z + 1.6f, player_->x, player_->y, player_->z + 1.6f)) continue;
             uint32_t& at = ekq_.cauldronAt[c.dbGuid];
             if (at && nowMs < at) continue;
             if (Entity* l = summonCreature(c.lord, sp.x, sp.y, sp.z, 0, 600000, nowMs)) {
-                at = nowMs + 600000;   // D4: the cooldown starts on a successful summon, not a failed one
+                at = nowMs + 600000;   // the cooldown starts on a successful summon, not a failed one (DoDie: respawn at least 600 s)
+                ekq_.cauldronLord[c.dbGuid] = l->guid;
                 ekHostileTo(*l, *player_);
             }
         }
@@ -916,8 +963,30 @@ void World::tickEkQuests(uint32_t nowMs) {
     if (ekq_.unbagwaWave) {
         Entity* u = entity(ekq_.unbagwa);
         int alive = 0;
-        for (uint64_t g : ekq_.apes) if (Entity* a = entity(g)) alive += a->alive() ? 1 : 0;
-        if (!u || !u->alive() || ekq_.unbagwaWave > 3) { if (!alive) { ekq_.unbagwaWave = 0; ekq_.apes.clear(); } return; }
+        bool despawnedAlive = false;   // SummonedCreatureDespawn: an ape that timed out alive resets the event
+        std::vector<EkQuests::ApeSeen> stillAlive;
+        for (uint64_t g : ekq_.apes) {
+            Entity* a = entity(g);
+            if (a && a->alive()) {
+                ++alive;
+                if (a->victim && a->despawnMs && a->despawnMs < nowMs + 180000) a->despawnMs = nowMs + 180000;   // timed-or-dead
+                stillAlive.push_back({g, a->despawnMs});
+            }
+        }
+        // gone before its despawn time is a corpse cleaned up (or out of activation range), not a timeout
+        for (const auto& seen : ekq_.apesAlive) if (!entity(seen.guid) && seen.despawnMs && nowMs >= seen.despawnMs) despawnedAlive = true;
+        ekq_.apesAlive = stillAlive;
+        auto resetUnbagwa = [&]() {   // ResetCreature: quest-giver mark and his own faction back
+            if (u && u->alive()) {
+                u->npcFlags = ekq_.unbagwaFlags;
+                emit(SimEvent::UnitField, u->guid, 0, 147, (int32_t)u->npcFlags, 0, 0);
+                if (const CreatureTemplate* ct = data_->creature(NPC_UNBAGWA)) setFactionOf(*u, ct->faction);
+                u->reactState = 2;
+            }
+            ekq_.unbagwaWave = 0; ekq_.apes.clear(); ekq_.apesAlive.clear();
+        };
+        if (despawnedAlive && u && u->alive()) { resetUnbagwa(); return; }
+        if (!u || !u->alive() || ekq_.unbagwaWave > 3) { if (!alive) resetUnbagwa(); return; }
         if (alive) { ekq_.unbagwaAt = nowMs + 10000; return; }
         if (nowMs < ekq_.unbagwaAt) return;
         const int n = ekq_.unbagwaWave == 1 ? 3 : ekq_.unbagwaWave == 2 ? 5 : 6;
@@ -927,6 +996,8 @@ void World::tickEkQuests(uint32_t nowMs) {
             const float dx = (float)rng_.below(600) / 100.0f - 3.0f, dy = (float)rng_.below(600) / 100.0f - 3.0f;
             if (Entity* a = summonCreature(entry, kApes[0] + dx, kApes[1] + dy, kApes[2], kApes[3], 180000, nowMs)) {
                 ekq_.apes.push_back(a->guid);
+                ekq_.apesAlive.push_back({a->guid, a->despawnMs});
+                addThreat(*u, a->guid, 5);   // JustSummoned: his threat on each ape, so he answers them
                 ekHostileTo(*a, *u);   // (they come for the witch doctor)
             }
         }

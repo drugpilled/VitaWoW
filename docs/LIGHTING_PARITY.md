@@ -32,7 +32,7 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
   are equal, the middle differs a little.
 - **Glowing windows inside rooms** (F_SIDN on an int batch) do not glow: their vertex colour holds the baked light.
 - **Ships and zeppelins.** Units in a cabin of a moving building take the outdoor light (the floor lookup covers placed buildings).
-- **Water** keeps the converter's noon colours, dimmed by the hour. Under water the look comes from the liquid, not from MFOG's
+- **Water** keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). Under water the look comes from the liquid, not from MFOG's
   underwater entry.
 - **Far tree cards** are pictures with the shading in them; ambient and sun are applied to their mean.
 - **Spirit world.** Our own grey look and short sight (option in the settings), not the death parameters of Light.dbc.

@@ -530,7 +530,8 @@ void setModelGlow(const Shader& sh, float glow) {
 }
 // what the terrain shader draws: the ground and the far shells (r = their share of the sun), the far trees' cards (the shading is
 // in the picture already, around a mean of kCardShade; a crown takes about kCardSun of the sun), the liquids (their own colour)
-enum class GroundLight { Ground, Cards, Liquid };
+// and lava and slime, which are never lit (their texture as it is, day and night)
+enum class GroundLight { Ground, Cards, Liquid, Glow };
 void setGroundLight(GroundLight what) {
     constexpr float kCardShade = 0.75f, kCardSun = 0.35f;
     const LightSet& l = outdoorLight();
@@ -538,7 +539,7 @@ void setGroundLight(GroundLight what) {
     for (int k = 0; k < 3; ++k) {
         if (what == GroundLight::Ground) { a[k] = l.amb[k]; d[k] = l.sun[k]; }
         else if (what == GroundLight::Cards) a[k] = (l.amb[k] + kCardSun * l.sun[k]) / kCardShade;
-        else o[k] = worldLit() ? g_waterTint[k] : 1.0f;
+        else o[k] = what == GroundLight::Liquid && worldLit() ? g_waterTint[k] : 1.0f;
     }
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, a[0], a[1], a[2], 0);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, d[0], d[1], d[2], 0);
@@ -2618,6 +2619,7 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     const u32 timeMs = (u32)(t * 1000.0f);
 
     BindCache bc;
+    bool glows = false;
     for (Tile* tile : streamerReadyTiles()) {
         const W3dWaterHeader* h = tile->wh;
         if (!h || !tile->waterReady) continue;
@@ -2652,6 +2654,10 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
                 scrolling = animated ? 0 : 1;
                 if (animated) C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, 0, 0, 0, 0);
                 else C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, fmodf(t * 0.05f, 64.0f), fmodf(t * 0.03f, 64.0f), 0, 0);
+            }
+            if (const bool glow = b.liquid == W3D_LIQUID_MAGMA || b.liquid == W3D_LIQUID_SLIME; glow != glows) {
+                glows = glow;
+                setGroundLight(glow ? GroundLight::Glow : GroundLight::Liquid);
             }
             bc.bind(0, tile->wtex[tex], fc);
             drawFlush();

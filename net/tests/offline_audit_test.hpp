@@ -5141,6 +5141,7 @@ static int parityAuditTestsD1(const WorldData& data) {
                 // evades and heals back over the thresholds (reset re-arms Knockaway, whose
                 // cast then eats the War Stomp attempt's global cooldown)
                 auto pinIronaya = [&] {
+                    p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false;   // her swings must not kill the pin mid-wait (she would evade and re-arm)
                     ir->threatCount = 0;
                     w.addThreat(*ir, p->guid, 100000);
                     ir->victim = ir->target = p->guid;
@@ -5149,14 +5150,19 @@ static int parityAuditTestsD1(const WorldData& data) {
                 };
                 pinIronaya();
                 // wait out the Arcing Smash cycle so its global cooldown cannot eat the War Stomp
-                // attempt (her once-only flag is spent either way, upstream): queue seen, then 2 s
-                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); h.run(100); }
-                for (int t = 0; t < 20; ++t) { pinIronaya(); h.run(100); }
-                pinIronaya();
+                // attempt (her once-only flag is spent either way, upstream): queue seen, the
+                // queued smash landed (next-swing clear), then 2 s. The stomp is a melee spell,
+                // so keep the player's avoidance at zero through the window or it can be
+                // dodged/parried/blocked on the roll and the once-only attempt is spent.
+                auto noAvoid = [&] { UnitSpellState& pst = w.spellState(*p); pst.dodge = pst.parry = pst.block = 0; };
+                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                for (int t = 0; t < 100 && w.spellState(*ir).nextSwingSpell == 8374; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                for (int t = 0; t < 20; ++t) { pinIronaya(); noAvoid(); h.run(100); }
+                pinIronaya(); noAvoid();
                 ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                 bool stomped = false;
                 for (int t = 0; t < 8 && !stomped; ++t) {
-                    pinIronaya();
+                    pinIronaya(); noAvoid();
                     if (ir->hp * 100 >= (int32_t)ir->maxHp * 25) ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                     h.run(250);
                     UnitSpellState& ps = w.spellState(*p);

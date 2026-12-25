@@ -1036,7 +1036,9 @@ struct Entity {
     bool invisHidden = false;     // hidden by its invisibility (SPELL_AURA_MOD_INVISIBILITY) the player does not detect
     // parity pass: a pet / guardian / totem of the party's (offline_pets.cpp)
     uint64_t petOwner = 0;
-    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93)
+    uint64_t scriptFollowTarget = 0; // DB_SCRIPT_FOLLOW_ESCORT (command 93) / MOVEMENT follow (command 20)
+    float scriptFollowDist = 2.0f, scriptFollowAngle = 3.14159265f;   // N7: MoveFollow dist/angle (93: PET_FOLLOW_DIST, behind)
+    bool scriptFollowAny = false;   // N7: command 20 follows any unit; 93's escort follow ends on a hostile target
     uint8_t petKind = 0;          // 1 pet (demon / hunter pet), 2 guardian, 3 totem
     bool petHunter = false, petRenamed = false;
     std::string petDisplayName;   // pack6: a summoned demon's generated name (GeneratePetName); empty: the template's
@@ -2966,6 +2968,7 @@ private:
         uint32_t fleeUntilMs = 0;
         bool seekAssist = false, fleePause = false;   // fleePause: MoveSeekAssistanceDistract, standing at the friend
         float fleeX = 0, fleeY = 0;
+        uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;

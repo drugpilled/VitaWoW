@@ -1903,7 +1903,31 @@ public:
         std::vector<Stave> stave;
         uint64_t piznik = 0; uint32_t piznikAt = 0, piznikTimer = 0; int piznikPhase = 0;   // piznikTimer: out-of-combat time only (UpdateAI)   // (Gerenzo's Orders: the Venture Co. waves at the mine)   // (Cuergo's Gold: the Inconspicuous Landmark in use)
         uint64_t ambushNpc = 0; std::vector<uint64_t> ambush; int32_t ambushEndText = 0; bool feeroYelled = false;
+        // pack4: The Balance of Light and Shadow (7622, eastern_plaguelands.cpp npc_eris_havenfire):
+        // eight archers on the hills shoot the peasants, waves of peasants walk to the light and
+        // warriors come for them (and mostly for the player); 50 peasants through completes it,
+        // 15 dead fails it and Eris is gone.
+        struct ErisEvent {
+            bool active = false;
+            uint64_t eris = 0, light = 0;
+            int wave = 0, died = 0, survived = 0;
+            uint32_t peasantAt = 0, warriorAt = 0, buffAt = 0;
+            uint64_t archers[8] = {}; uint32_t archerAt[8] = {};
+            struct Peasant {
+                uint64_t guid = 0;
+                uint8_t stage = 0;   // 0 to the rally point, 1 to the light, 2 counted
+                float cx = 0, cy = 0, dx = 0, dy = 0;
+                uint32_t sayAt = 0;
+                bool counted = false;
+            };
+            std::vector<Peasant> peasants;
+            std::vector<uint64_t> warriors;
+            uint64_t posts[14] = {};   // the death posts / slain peasants, one per dead peasant (first 14)
+        } eris;
     } ekq_;
+    void erisBegin(Entity& eris, uint32_t nowMs);
+    void erisEnd(bool complete, bool despawnEris, uint32_t nowMs, bool silent = false);
+    void tickEris(uint32_t nowMs);
     // The Great Masquerade (quest_stormwind_rendezvous.cpp): Squire Rowe's signal, Reginald Windsor's walk through Stormwind, the unmasking of Lady Katrana Prestor
     struct SwEvent {
         uint64_t rowe = 0, windsor = 0, mercutio = 0, katrana = 0;
@@ -2565,6 +2589,25 @@ public:
     void kalimdorObjectSummoned(Entity& go, uint32_t nowMs);     // a Ghost Magnet set down
     void kalimdorAreaTrigger(uint32_t id, uint32_t nowMs);       // the Twilight Grove
     void tickKalimdorSummons(uint32_t nowMs);
+    // pack4: Freedom for All Creatures (2969, feralas.cpp npc_kindal_moonweaver + the captured
+    // sprite darters): Kindal follows (a FollowerRun), the cage door is shut again, and each
+    // darter within 40 yd of it waits for the door to open, then runs one of the eleven scripted
+    // paths out. Six saved completes the quest; six dead fails it.
+    struct KindalEvent {
+        bool active = false, clampRespawn = false;   // SetRespawnTime(10) on success / her death
+        uint64_t kindal = 0, gate = 0, lastVictim = 0;
+        int saved = 0, died = 0;
+        struct Sprite {
+            uint64_t guid = 0;
+            uint8_t path = 0, point = 0;   // the movement-info row; 0 to the start point, 1 to the end, 2 saved
+            uint32_t runAt = 0, manaAt = 0;   // runAt: the 0-3 s delay until the door is seen open, then the time
+            bool running = false, counted = false, armed = false;
+        };
+        std::vector<Sprite> sprites;
+    } kindal_;
+    void kindalBegin(Entity& kindal, uint32_t nowMs);
+    void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
+    void tickKindal(uint32_t nowMs);
     struct GrenkaEvent { bool active = false, fled = false; uint64_t grenka = 0, player = 0; uint32_t nextMs = 0; int wave = 0; std::vector<uint64_t> harpies; } grenka_;
     struct GhostMagnet {
         uint64_t go = 0; uint32_t untilMs = 0, nextMs = 0; int left = 0;

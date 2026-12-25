@@ -9,9 +9,9 @@ to be exporter defects rather than just a stale pack:
 * broadcast texts: BTSN only covered the script-table texts, silently dropping the sound of
   every BTXT text; and the item scripts' texts (Eranikus whispers 4438-4445, Umi's Yeti
   6327/9055/6314/6301/6306) were in no text set at all.
-* the epic quests 2969/7622/7632 stay out until their C++ events are ported (admitting them
-  would hand players uncompletable quests), but their creatures/texts/spells/objects ride
-  along so the runtime port is not pack-blocked after a rebuild.
+* the epic quests 2969/7622/7632: pack2 carried their creatures/texts/spells/objects while
+  deliberately not admitting the quests (nothing could complete them); pack4 ports the Kindal /
+  Eris / Irontree events, so the quests are admitted (event_done + Vartrus in the spawned set).
 
     python3 tools/offline_data/test_export_world_sql_pack2.py
 """
@@ -95,9 +95,14 @@ class Pack2Exporter(unittest.TestCase):
         self.assertTrue({4079, 4080, 4081, 9648, 9728} <= ews.EPIC_EVENT_TEXTS)
         self.assertEqual(ews.EPIC_EVENT_QUESTS, {2969, 7622, 7632})
         self.assertTrue({7997, 14484, 14524, 14525, 14526} <= ews.EPIC_EVENT_CREATURES)
-        # the epic quests are deliberately not admitted as event quests: nothing can complete
-        # them until the Kindal / Eris / Irontree events are ported
-        self.assertFalse(ews.EPIC_EVENT_QUESTS & ews.EK_EVENT_QUESTS)
+        # pack4: the Kindal / Eris / Irontree events are ported, so the quests are admitted -
+        # event_done gains them and Vartrus (14524) joins the spawned set for the ender gate.
+        # Pin the source shape, since a full build needs a whole world dump.
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                               "export_world_sql.py")) as f:
+            src = f.read()
+        self.assertIn("event_done.update(EPIC_EVENT_QUESTS)", src)
+        self.assertIn("spawned.add(14524)", src)
 
     def test_btsn_covers_btxt_texts_not_only_script_texts(self):
         # build_scripts2's BTSN must union the BTXT set (`have`) with its own script set:

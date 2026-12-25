@@ -25,6 +25,8 @@
 //     is done; at the gate he is away - the quest failed.
 //   Dashel Stonefist (npc_dashel_stonefist, The Missing Diplomat part 8): two Old Town Thugs and him; at 20 % he yields,
 //     goes home, sends the thugs off, and the quest is done - his fight lost or left, the quest failed.
+//   Eris Havenfire (npc_eris_havenfire, The Balance of Light and Shadow): peasants walk to the light in waves
+//     while archers shoot them from the hills and warriors come for them and for you; 50 through is done, 15 dead fails.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -77,6 +79,26 @@ constexpr float kTapokePath[10][3] = {{-3804.22f, -830.536f, 10.0931f}, {-3803.9
                                       {-3795.98f, -836.212f, 10.0776f}, {-3766.63f, -838.984f, 11.0411f}, {-3730.4f, -840.066f, 12.0595f},
                                       {-3707.9f, -851.156f, 10.7113f}, {-3685.95f, -846.704f, 10.129f}, {-3663.17f, -837.297f, 9.89928f},
                                       {-3659.13f, -839.593f, 9.89778f}};
+// pack4: The Balance of Light and Shadow (7622, eastern_plaguelands.cpp npc_eris_havenfire)
+constexpr uint32_t NPC_ERIS = 14494, NPC_PEASANT_INJURED = 14484, NPC_PEASANT_PLAGUED = 14485, NPC_ERIS_WARRIOR = 14486,
+                   NPC_ERIS_ARCHER = 14489, GO_ERIS_LIGHT = 179693, QUEST_BALANCE = 7622;
+constexpr uint32_t SPELL_SEETHING_PLAGUE = 23072, SPELL_ERIS_SHOOT = 23073, SPELL_BLESSING_OF_NORDRASSIL = 23108;
+constexpr float kErisPos[13][4] = {
+    {3358.1096f, -3049.8063f, 166.226f, 1.87f},   // peasants depart
+    {3327.0f, -2970.0f, 161.0f, 0.0f},            // and arrive (the light)
+    {3366.0f, -3045.0f, 166.0f, 3.3f}, {3345.0f, -3054.0f, 167.0f, 0.4f}, {3364.0f, -3057.0f, 166.0f, 2.0f},   // warriors
+    {3327.076f, -3017.9831f, 171.5497f, 5.777f}, {3313.686f, -3038.0459f, 168.5863f, 0.072f}, {3333.0f, -3052.0f, 175.0f, 0.61f},
+    {3380.0f, -3040.0f, 174.0f, 3.3885f}, {3381.0f, -3060.0f, 184.0f, 2.5991f}, {3371.4809f, -3070.0302f, 175.166f, 1.952f},
+    {3347.1079f, -3071.3110f, 177.910f, 1.356f}, {3358.7299f, -3075.9846f, 174.794f, 1.575f}};   // the eight archers
+struct ErisPost { uint32_t entry; float x, y, z, o; };
+constexpr ErisPost kErisPosts[14] = {   // deathPostSpawnPositions: a post and slain peasants round the light, one per death
+    {179694, 3355.48f, -3010.68f, 175.212f, 5.06146f}, {179698, 3352.82f, -3007.79f, 177.409f, 2.53072f},
+    {179695, 3353.07f, -3009.16f, 176.615f, 3.01941f}, {179699, 3354.08f, -3010.35f, 172.769f, 2.46091f},
+    {179696, 3353.87f, -3007.88f, 171.79f, 5.18363f}, {179696, 3353.28f, -3013.75f, 173.584f, 1.20428f},
+    {179696, 3353.34f, -3009.84f, 173.532f, 1.98967f}, {179698, 3353.8f, -3009.6f, 175.499f, 0.802851f},
+    {179699, 3355.88f, -3014.61f, 173.609f, 5.58505f}, {179699, 3354.33f, -3012.57f, 173.045f, 5.06146f},
+    {179696, 3354.29f, -3011.48f, 171.916f, 2.80997f}, {179695, 3354.74f, -3013.16f, 176.816f, 2.61799f},
+    {179698, 3355.1f, -3013.5f, 176.482f, 0.139625f}, {179699, 3351.66f, -3007.61f, 175.0f, 4.53786f}};
 }  // namespace
 
 void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
@@ -97,6 +119,7 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
         brain(*giver, nowMs).invincibleHp = std::max<uint32_t>(1, giver->maxHp * 15 / 100);   // (DamageTaken: under 15 % - he gives up)
         ekHostileTo(*giver, *player_);
     }
+    if (quest == QUEST_BALANCE && giver->entry == NPC_ERIS) erisBegin(*giver, nowMs);   // QuestAccept_npc_eris_havenfire: BeginEvent
     if ((quest == QUEST_TRIAGE_H || quest == QUEST_TRIAGE_A) && (giver->entry == DOCTOR_ALLIANCE || giver->entry == DOCTOR_HORDE)) {   // BeginEvent
         for (const auto& pt : ekq_.patients) if (Entity* e = entity(pt.guid)) e->despawnMs = nowMs + 1;
         ekq_.patients.clear();
@@ -140,6 +163,210 @@ void World::ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
         ekHostileTo(*giver, *player_);
         ekq_.dashelPhase = 1;
     }
+}
+
+// ---------------------------------------------------------------- The Balance of Light and Shadow (7622)
+//   eastern_plaguelands.cpp npc_eris_havenfire + npc_eris_havenfire_peasant: BeginEvent puts eight archers on
+//   the hills and the light (179693) at the peasants' destination. Peasant waves at 10 s then every 80 s
+//   (12, 12, 12, 13, 16 - the first few of each plagued, Seething Plague on themselves), walking at 1.0 yd/s
+//   injured / 1.7 plagued by way of a rally point; warriors 2-6 at a time from 100 s, then every 10-14 s
+//   (85 %), threatening every peasant and mostly the player; the archers Shoot a random peasant every
+//   3-4.4 s (an archer's hit is urand(80, 105) - applyDamage/engineDamage - and 1 in 11 puts Death's Door on
+//   the peasant - ekSpellHit); Eris casts Blessing of Nordrassil at 95 s and every 75-90 s with her heal line.
+//   A peasant through: counted, sometimes a line, gone. 50 through completes it; a dead peasant leaves a death
+//   post / slain peasant by the light (the first 14), and 15 dead fails it and Eris disappears. In-house: the
+//   Cleaner anti-help summon (another player or a pet in sight, or another player's spell on a peasant) is not
+//   ported - offline there is no outside help to police, and a companion or pet would trip it by existing.
+void World::erisBegin(Entity& eris, uint32_t nowMs) {
+    auto& ev = ekq_.eris;
+    if (ev.active) return;
+    ev = EkQuests::ErisEvent();
+    ev.active = true;
+    ev.eris = eris.guid;
+    ev.peasantAt = nowMs + 10000;
+    ev.warriorAt = nowMs + 100000;
+    ev.buffAt = nowMs + 95000;
+    for (int i = 0; i < 8; ++i) {
+        const float* p = kErisPos[5 + i];
+        if (Entity* a = summonCreature(NPC_ERIS_ARCHER, p[0], p[1], p[2], p[3], 0, nowMs)) {   // TEMPSUMMON_DEAD_DESPAWN
+            ev.archers[i] = a->guid;
+            a->sheathState = 2;   // SHEATH_STATE_RANGED
+            a->reactState = 1;    // defensive: they shoot peasants on Eris's timer, they do not chase
+            a->keepFar = true;
+        }
+        ev.archerAt[i] = nowMs + 5000;
+    }
+    for (Entity& o : goPool_)
+        if (o.used && o.entry == GO_ERIS_LIGHT && std::hypot(o.x - eris.x, o.y - eris.y) <= 100.0f) ev.light = o.guid;
+    if (!ev.light)
+        if (Entity* l = summonObject(GO_ERIS_LIGHT, 3327.0f, -2970.0f, 160.034f, 5.2135f, 3600000, nowMs)) ev.light = l->guid;
+}
+
+void World::erisEnd(bool complete, bool despawnEris, uint32_t nowMs, bool silent) {
+    auto& ev = ekq_.eris;
+    if (!ev.active) return;
+    Entity* eris = entity(ev.eris);
+    if (!silent) {
+        if (complete) {
+            if (questInLog(QUEST_BALANCE) && !questComplete(QUEST_BALANCE) && !questFailed(QUEST_BALANCE))
+                questEventHappens(QUEST_BALANCE);   // AreaExploredOrEventHappens
+            if (eris && eris->alive()) aiSay(*eris, 9728, -1, nullptr);   // SAY_ERIS_END
+        } else {
+            if (questInLog(QUEST_BALANCE) && !questComplete(QUEST_BALANCE) && !questFailed(QUEST_BALANCE))
+                failQuest(QUEST_BALANCE);
+            if (eris && eris->alive()) aiSay(*eris, rng_.below(2) ? 9648 : 9649, -1, nullptr);   // SAY_ERIS_FAIL_1/2
+        }
+    }
+    // DespawnAll: the peasants, warriors and archers still up, and the death posts
+    auto gone = [&](uint64_t guid, bool object) {
+        Entity* e = object ? gameObject(guid) : entity(guid);
+        if (e && e->used && (object || e->alive())) { e->despawnMs = nowMs + 1; emit(SimEvent::Vanish, e->guid, 0, 0, 0); }
+    };
+    for (const auto& p : ev.peasants) gone(p.guid, false);
+    for (uint64_t g : ev.warriors) gone(g, false);
+    for (uint64_t g : ev.archers) if (g) gone(g, false);
+    for (uint64_t g : ev.posts) if (g) gone(g, true);
+    gone(ev.light, true);
+    if (eris) {
+        eris->victim = eris->target = 0; eris->threatCount = 0;   // CombatStop
+        if (despawnEris && eris->alive() && !despawnUntilRespawn(*eris, nowMs)) eris->despawnMs = nowMs + 1;   // DisappearAndDie
+    }
+    ev = EkQuests::ErisEvent();
+}
+
+void World::tickEris(uint32_t nowMs) {
+    auto& ev = ekq_.eris;
+    if (!ev.active) return;
+    Entity* eris = entity(ev.eris);
+    if (!eris || !eris->alive()) { erisEnd(false, false, nowMs, true); return; }   // her AI stops with her; the quest is left as it stands
+    auto randomPoint = [&](float cx, float cy, float r, float& x, float& y) {
+        const float a = (float)rng_.below(6283) / 1000.0f, d = r * std::sqrt((float)rng_.below(1000) / 1000.0f);
+        x = cx + std::cos(a) * d; y = cy + std::sin(a) * d;
+    };
+    if (nowMs >= ev.peasantAt) {   // NewWave(true)
+        ev.peasantAt = nowMs + 80000;
+        const int count = ev.wave > 4 ? 0 : ev.wave == 3 ? 13 : ev.wave == 4 ? 16 : 12;   // GenerateWaveNumber
+        const int plagued = 1 + (int)rng_.below(4);
+        bool yelled = false;
+        for (int i = 0; i < count; ++i) {
+            const uint32_t entry = i >= plagued ? NPC_PEASANT_INJURED : NPC_PEASANT_PLAGUED;
+            float x, y;
+            randomPoint(kErisPos[0][0], kErisPos[0][1], 6.0f, x, y);
+            Entity* p = summonCreature(entry, x, y, kErisPos[0][2], 0, 0, nowMs);
+            if (!p) continue;
+            EkQuests::ErisEvent::Peasant ps;
+            ps.guid = p->guid;
+            ps.cx = 3347.801025f + (float)rng_.below(13);
+            ps.cy = -3048.161865f + (float)rng_.below(13);
+            ps.dx = 3324.0f + (float)rng_.below(7);
+            ps.dy = -2973.0f + (float)rng_.below(7);
+            ps.sayAt = nowMs + 10000 + rng_.below(20001);
+            ev.peasants.push_back(ps);
+            p->speed = entry == NPC_PEASANT_INJURED ? 1.0f : 1.7f;   // MovePoint's velocity, walking
+            p->reactState = 0;   // they never fight (SetCombatMovement(false), no MoveInLineOfSight)
+            p->keepFar = true;
+            p->unitFlags |= 0x1000u;   // UNIT_FLAG_PVP
+            emit(SimEvent::UnitField, p->guid, 0, 46, (int32_t)p->unitFlags, 0, 0);
+            if (entry == NPC_PEASANT_PLAGUED && data_ && data_->spellInfo(SPELL_SEETHING_PLAGUE))
+                castSpell(*p, SPELL_SEETHING_PLAGUE, p->guid, nullptr, nowMs, true, 0);
+            if (!yelled) {   // the wave counts, and its first peasant speaks
+                yelled = true;
+                ++ev.wave;
+                aiSay(*p, 9712 + (int32_t)rng_.below(4), -1, nullptr);   // SAY_PEASANT_SPAWN_1..4
+            }
+        }
+    }
+    if (nowMs >= ev.warriorAt) {   // NewWave(false), 85 % of the time
+        ev.warriorAt = nowMs + 10000 + rng_.below(4001);
+        if (rng_.below(7) > 0) {
+            const int count = 2 + (int)rng_.below(5);
+            for (int i = 0; i < count; ++i) {
+                const float* sp = kErisPos[2 + rng_.below(3)];
+                float x, y;
+                randomPoint(sp[0], sp[1], 5.0f, x, y);
+                Entity* w = summonCreature(NPC_ERIS_WARRIOR, x, y, sp[2], 0, 0, nowMs);
+                if (!w) continue;
+                ev.warriors.push_back(w->guid);
+                w->keepFar = true;
+                // SetAttackOnPeasantOrPlayer: threat on every living peasant, some on the player,
+                // and three times in four he comes for the player outright
+                for (const auto& ps : ev.peasants)
+                    if (Entity* p = entity(ps.guid); p && p->alive() && !ps.counted)
+                        addThreat(*w, p->guid, 100 + (int32_t)rng_.below(101));
+                if (player_ && player_->alive()) {
+                    addThreat(*w, player_->guid, 50);
+                    if (rng_.below(4) > 0) {
+                        addThreat(*w, player_->guid, 200);
+                        w->victim = w->target = player_->guid;
+                    }
+                }
+            }
+        }
+    }
+    if (nowMs >= ev.buffAt) {   // Blessing of Nordrassil on herself, with her heal line
+        if (data_ && data_->spellInfo(SPELL_BLESSING_OF_NORDRASSIL) &&
+            castSpell(*eris, SPELL_BLESSING_OF_NORDRASSIL, eris->guid, nullptr, nowMs, false, 0) == 0) {
+            aiSay(*eris, 9655, -1, player_);   // SAY_ERIS_HEAL
+            ev.buffAt = nowMs + 75000 + rng_.below(15001);
+        } else
+            ev.buffAt = nowMs + 5000;
+    }
+    for (int i = 0; i < 8; ++i) {   // the archers Shoot a random living peasant
+        if (!ev.archers[i] || nowMs < ev.archerAt[i]) continue;
+        Entity* a = entity(ev.archers[i]);
+        if (!a || !a->alive()) continue;
+        std::vector<Entity*> living;
+        for (const auto& ps : ev.peasants)
+            if (!ps.counted) if (Entity* p = entity(ps.guid); p && p->alive()) living.push_back(p);
+        if (living.empty()) continue;   // no target: the timer stays due, as upstream
+        Entity* t = living[rng_.below((uint32_t)living.size())];
+        a->o = std::atan2(t->y - a->y, t->x - a->x);
+        if (data_ && data_->spellInfo(SPELL_ERIS_SHOOT))
+            castSpell(*a, SPELL_ERIS_SHOOT, t->guid, nullptr, nowMs, true, 0);
+        ev.archerAt[i] = nowMs + 3000 + rng_.below(1401);
+    }
+    for (auto& ps : ev.peasants) {
+        if (ps.counted) continue;
+        Entity* p = entity(ps.guid);
+        if (!p || !p->used) { ps.counted = true; continue; }
+        if (!p->alive()) {   // SummonedCreatureJustDied: a death post by the light, and the count towards failing
+            ps.counted = true;
+            if (ev.died < 14) {
+                const ErisPost& post = kErisPosts[ev.died];
+                if (Entity* o = summonObject(post.entry, post.x, post.y, post.z, post.o, 1200000, nowMs))
+                    ev.posts[ev.died] = o->guid;
+            }
+            if (++ev.died >= 15) { erisEnd(false, true, nowMs); return; }
+            continue;
+        }
+        if (nowMs >= ps.sayAt) {   // a random line, 3 in 30
+            const uint32_t r = rng_.below(30);
+            if (r < 3) aiSay(*p, r == 0 ? 9682 : r == 1 ? 9680 : 9683, -1, nullptr);
+            ps.sayAt = nowMs + 20000 + rng_.below(30001);
+        }
+        p->victim = p->target = 0; p->threatCount = 0;
+        Brain& b = brain(*p, nowMs);
+        const float tx = ps.stage == 0 ? ps.cx : ps.dx, ty = ps.stage == 0 ? ps.cy : ps.dy;
+        if (std::hypot(p->x - tx, p->y - ty) <= 1.2f) {   // MovementInform(POINT_MOTION_TYPE, ...)
+            b.scriptMove = 0;
+            if (ps.stage == 0) {
+                ps.stage = 1;
+            } else {   // through to the light: survived, sometimes a line, gone
+                ps.counted = true;
+                const uint32_t r = rng_.below(15);
+                if (r < 4) aiSay(*p, r == 0 ? 9654 : r == 1 ? 9652 : r == 2 ? 9650 : 9653, -1, nullptr);
+                p->despawnMs = nowMs + 1;
+                emit(SimEvent::Vanish, p->guid, 0, 0, 0);
+                if (++ev.survived >= 50) { erisEnd(true, false, nowMs); return; }
+            }
+            continue;
+        }
+        b.scriptMove = 1; b.scriptX = tx; b.scriptY = ty;
+        p->speed = p->entry == NPC_PEASANT_INJURED ? 1.0f : 1.7f;
+    }
+    ev.warriors.erase(std::remove_if(ev.warriors.begin(), ev.warriors.end(),
+                                     [&](uint64_t g) { Entity* e = entity(g); return !e || !e->used; }),
+                      ev.warriors.end());
 }
 
 // npc_piznik (Gerenzo's Orders): three waves of Venture Co. against him; his death fails it.
@@ -889,6 +1116,7 @@ void World::tickEkQuests(uint32_t nowMs) {
     }
     if (ekq_.stitches) tickStitches(nowMs);
     if (ekq_.piznik) tickPiznik(nowMs);
+    if (ekq_.eris.active) tickEris(nowMs);
     if (!inst_.map && (ekq_.dsOn || ((nowMs / 500) & 1))) tickDarrowshire(nowMs);
     if (ekq_.josephStep) tickJoseph(nowMs);
     tickStave(nowMs);
@@ -1228,6 +1456,10 @@ void World::ekSpellHit(Entity& target, Entity& caster, uint32_t spell, uint32_t 
         ek_.smAshStep = 1;
     }
     if (target.objType == 3 && target.alive() && target.entry >= 14530 && target.entry <= 14535) staveSpellHit(target, spell, nowMs);
+    // pack4: npc_eris_havenfire_peasantAI::SpellHit - an archer's Shoot (23073) sometimes puts Death's Door on the peasant
+    if (spell == 23073 && target.objType == 3 && target.alive() && (target.entry == 14484 || target.entry == 14485) &&
+        !rng_.below(11) && data_ && data_->spellInfo(23127))
+        castSpell(target, 23127, target.guid, nullptr, nowMs, true, 0);
     if (spell != SPELL_TRIAGE_BANDAGE || !caster.self || target.objType != 3 || !target.alive()) return;
     for (auto& pt : ekq_.patients) {
         if (pt.guid != target.guid || pt.saved) continue;

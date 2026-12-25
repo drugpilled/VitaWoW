@@ -1190,6 +1190,8 @@ bool World::unitImmuneToSpellEffect(const Entity& dst, const SpellInfo& s, int k
 void World::engineDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell, uint8_t school, uint32_t nowMs,
                          uint8_t flags, bool periodic) {
     if (!dst.alive() || amount <= 0) return;
+    // pack4: npc_eris_havenfire_peasantAI::DamageTaken - an archer's Shoot on a peasant is urand(80, 105)
+    if (ekq_.eris.active && src.entry == 14489 && (dst.entry == 14484 || dst.entry == 14485)) amount = 80 + (int32_t)rng_.below(26);
     if (spell != 27965 && hasAuraFrom(dst, 27827)) return;   // Spirit of Redemption: nothing hurts it (SpellCaster: no damage under 27827)
     if (&src != &dst && unitSchoolImmune(dst, 1u << std::min<uint32_t>(school, 6))) {   // Divine Shield, Ice Block, Blessing of Protection ...
         emit(SimEvent::Damage, src.guid, dst.guid, spell, 0, school, (uint8_t)(flags | 0x10));   // ("Immune")

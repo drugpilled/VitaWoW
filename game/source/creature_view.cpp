@@ -537,16 +537,19 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
 
     // ---- 6.93: drawing / sheathing the weapons. The reach animation is the same both ways (89 for a weapon on the back, 90 for the
     // hip); the weapon changes place at the middle of it. No reach (moving, mounted, no such sequence, nothing to sheathe): at once.
-    if (!drawInit_) { drawInit_ = true; drawn_ = want_ = c.inCombat; }
-    if (c.inCombat != want_) {
-        want_ = c.inCombat;
+    // Players draw/sheathe with combat (their sheath byte is not sent); a creature's weapons follow
+    // its sheath state (creature_addon / SET_SHEATH): out only in melee or ranged sheath.
+    const bool wantDrawn = c.look ? c.inCombat : c.sheath != 0;
+    if (!drawInit_) { drawInit_ = true; drawn_ = want_ = wantDrawn; shownSheath_ = c.sheath; }
+    if (wantDrawn != want_) {
+        want_ = wantDrawn;
         drawSwapAt_ = 0;
         int s = -1;
         const bool main = c.equip[W3D_EQ_MAINHAND] != 0, off = c.equip[W3D_EQ_OFFHAND] != 0, rng = c.equip[W3D_EQ_RANGED] != 0;
         // In the real client the sheathe reach plays on the arm bones only; here it is a full-body one-shot, so
         // it must never cover the ranged Load/Hold cycle (the hip reach read as a bag swap instead of the
         // quiver reach). While a ranged weapon is out the swap is instant.
-        if (c.look && !c.dead && !moving && !riding && !c.swimming && (main || off || rng) &&
+        if (!c.dead && !moving && !riding && !c.swimming && (main || off || rng) &&
             !c.aiming && c.rangedStance == CastLook::Spell) {
             const bool back = (main && c.equipInv[W3D_EQ_MAINHAND] == 17) || (!main && !off);
             s = back ? findSeq(blob, {W3D_ANIM_SHEATHE, W3D_ANIM_HIP_SHEATHE}) : findSeq(blob, {W3D_ANIM_HIP_SHEATHE, W3D_ANIM_SHEATHE});
@@ -560,6 +563,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (!drawSwapAt_) drawn_ = want_;
     }
     if (drawSwapAt_ && ((int32_t)(nowMs - drawSwapAt_) >= 0 || oneSeq_ < 0 || c.dead)) { drawn_ = want_; drawSwapAt_ = 0; }
+    if (drawn_ == want_) shownSheath_ = c.sheath;   // the swap point passed (or no reach): show the new sheath
 
     // ---- the state
     int s = -1;
@@ -695,12 +699,17 @@ bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& a, f
 
 // ------------------------------------------------------------------ worn items (stage 5.19)
 // Where an item hangs on its bearer: attachment candidates in order (W3dAttachId); none = not drawn.
-// Players sheathe their weapons out of combat (hip, back) and draw them in combat; creatures always hold theirs.
+// Players sheathe their weapons out of combat (hip, back) and draw them in combat; a creature's follow
+// its sheath state: melee sheath holds the melee weapons (ranged on the back), ranged sheath holds the
+// ranged weapon (melee sheathed), unarmed sheathes everything. 'drawn' is the reach animation's swap
+// point: before it a creature changing sheath still shows the old placement, as a player does.
 // side: shoulders 0 = left, 1 = right. shooting: a bow / gun / throw is being fired (the ranged weapon is in hand).
 int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool drawn, int out[3]) {
     const int inv = slot < W3D_EQ_SLOTS ? c.equipInv[slot] : 0;   // slot == W3D_EQ_SLOTS: the quiver / pouch (#148)
     const bool player = c.look != 0;
-    const bool handsFree = !player || drawn || c.wardrobePreview;   // weapons in hand (6.93: players' follow the reach animation, not the flag)
+    const bool handsFree = player ? (drawn || c.wardrobePreview)   // 6.93: players' follow the reach animation, not the flag
+                                  : c.sheath == 1;                 // creature melee weapons in hand only in melee sheath
+    const bool rangedOut = shooting || (!player && c.sheath == 2);
     int n = 0;
     auto add = [&](int a) { out[n++] = a; };
     switch (slot) {
@@ -726,7 +735,7 @@ int wornAttach(const CreatureSeen& c, int slot, int side, bool shooting, bool dr
             }
             break;
         case W3D_EQ_RANGED:
-            if (shooting) { add(inv == 15 ? W3D_ATT_LHAND : W3D_ATT_RHAND); }                  // bow / crossbow in the left hand
+            if (rangedOut) { add(inv == 15 ? W3D_ATT_LHAND : W3D_ATT_RHAND); }                 // bow / crossbow in the left hand
             else if (inv == 15 || (inv == 26 && !player)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }   // bows, guns on the back
             else if (inv == 26 || (c.wardrobePreview && inv == 25)) { add(W3D_ATT_BACK); add(W3D_ATT_LARGE_RIGHT); add(W3D_ATT_LARGE_LEFT); }
             break;
@@ -1151,7 +1160,9 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
                 if (!model || model->state != AssetState::Ready || !model->h ||
                     ci.wornCount >= CreatureInstance::kMaxWorn) continue;
                 int cand[4];
-                int n = wornAttach(c, slot, side, shooting, u.anim.weaponsDrawn(), cand);
+                CreatureSeen shown = c;
+                if (!c.look) shown.sheath = u.anim.sheathShown();   // the old sheath until the reach swaps
+                int n = wornAttach(shown, slot, side, shooting, u.anim.weaponsDrawn(), cand);
                 CreatureInstance::Worn wi{};
                 wi.model = model;
                 if (n && findAttach(blob, cand, n, &wi)) {

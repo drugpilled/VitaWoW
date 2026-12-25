@@ -1231,6 +1231,105 @@ static int parityGapTests(const WorldData& data) {
     }
 
 
+    {   // VisitCircle's corner cut (CellImpl.h): 90 yd short of a grid corner both ways, the 100 yd
+        // activation square reaches 10 yd into the diagonal grid, but only in its corner cells, which
+        // the octagon cuts - so that grid does not load, while both edge neighbours do. At 30 yd short
+        // the visit reaches cells of the diagonal grid outside the cut and it loads.
+        printf("\n== Grid loading corner cut (VisitCircle) ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_gridcorner.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Cornercut"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_gridcorner.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        const float bx = (std::floor(p->x / 533.33333f) + 4.0f) * 533.33333f;   // a grid corner far from the start
+        const float by = (std::floor(p->y / 533.33333f) + 4.0f) * 533.33333f;
+        p->x = bx - 90.0f; p->y = by - 90.0f; p->hp = (int32_t)p->maxHp; p->dead = false;
+        h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+        h.run(1500);
+        CHECK(w.gridResidentAtForTest(bx - 10.0f, by - 10.0f), "the player's own grid is resident at the corner");
+        CHECK(w.gridResidentAtForTest(bx + 10.0f, by - 90.0f) && w.gridResidentAtForTest(bx - 90.0f, by + 10.0f),
+              "both edge-neighbour grids load");
+        CHECK(!w.gridResidentAtForTest(bx + 10.0f, by + 10.0f),
+              "the diagonal grid, touched only by the square's corner cells, does not load");
+        p->x = bx - 30.0f; p->y = by - 30.0f;
+        h.gs.mover.reset(p->x, p->y, p->z, p->o, h.now);
+        h.run(1500);
+        CHECK(w.gridResidentAtForTest(bx + 10.0f, by + 10.0f),
+              "30 yd from the corner the diagonal grid loads");
+    }
+
+    {   // script commands 51 sheath / 77 set fly / 54 server variable / 38 inst data64 (+ 21 / 53):
+        // the last unhandled aiCommand rows. Sheath and fly reach the client (UNIT_FIELD_BYTES_2,
+        // MOVEFLAG_FLYING), saved-variable conditions evaluate instead of counting as met, and a
+        // guid stored by SET_INST_DATA64 is found by the instance-data target types.
+        printf("\n== Script commands sheath / fly / variables / inst data64 ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_scriptcmds.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sheather"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_scriptcmds.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        Entity* g = data.creature(68) ? w.summonCreature(68, p->x + 4, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(g != nullptr, "a guard to sheath and fly");
+        if (g) {
+            const uint64_t gg = g->guid;
+            auto cmd = [&](uint32_t command, uint32_t d0, uint32_t d1, uint32_t d2) {
+                ScriptStep st; st.command = (uint16_t)command; st.datalong[0] = d0; st.datalong[1] = d1; st.datalong[2] = d2;
+                return w.aiCommandForTest(st, w.entity(gg), nullptr, h.now);
+            };
+            h.run(500);
+            const WorldObject* o = h.gs.objects.find(gg);
+            CHECK(o && o->sheathState() == 1, "a fresh creature's sheath is melee on the client (field %u)",
+                  o ? o->field(UF::UNIT_BYTES_2) : 99);
+            cmd(51, 0, 0, 0); h.run(300);
+            CHECK(w.entity(gg)->sheathState == 0 && o && o->sheathState() == 0,
+                  "SET_SHEATH 0 sheathes it and the client field follows");
+            cmd(51, 2, 0, 0); h.run(300);
+            CHECK(w.entity(gg)->sheathState == 2 && o && o->sheathState() == 2, "SET_SHEATH 2 is ranged sheath");
+            cmd(51, 7, 0, 0); h.run(300);
+            CHECK(w.entity(gg)->sheathState == 2, "an out-of-range sheath state is ignored");
+            cmd(51, 1, 0, 0);
+            // set fly: the client is told (facing packet movement flags) and told again when it lands
+            cmd(77, 1, 0, 0); h.run(900);
+            CHECK(w.entity(gg)->scriptFly && o && (o->mv.flags & MoveFlag::Flying),
+                  "SET_FLY 1: flying on the server and MOVEFLAG_FLYING on the client (flags %x)", o ? o->mv.flags : 0);
+            cmd(77, 0, 0, 0); h.run(900);
+            CHECK(!w.entity(gg)->scriptFly && o && !(o->mv.flags & MoveFlag::Flying), "SET_FLY 0 lands it on both sides");
+            // server variable + saved-variable condition (type 11: index, value, 0 == / 1 >= / 2 <=)
+            WorldData& mut = const_cast<WorldData&>(data);
+            ConditionDef cd; cd.type = 11; cd.v[0] = 990001; cd.v[1] = 3; cd.v[2] = 0;
+            mut.conditions[990101] = cd;
+            CHECK(!w.conditionMet(990101, p, w.entity(gg)), "saved variable unset (0) does not meet == 3");
+            cmd(54, 990001, 3, 0);
+            CHECK(w.conditionMet(990101, p, w.entity(gg)), "SET_SERVER_VARIABLE 3 meets == 3");
+            cd.v[2] = 1; cd.v[1] = 4; mut.conditions[990101] = cd;
+            CHECK(!w.conditionMet(990101, p, w.entity(gg)), "3 does not meet >= 4");
+            cd.v[2] = 2; mut.conditions[990101] = cd;
+            CHECK(w.conditionMet(990101, p, w.entity(gg)), "3 meets <= 4");
+            mut.conditions.erase(990101);
+            // inst data64: raw value, then the source's guid, read back by target type 12
+            cmd(38, 990002, 4242, 0);
+            CHECK(w.instData64(990002) == 4242, "SET_INST_DATA64 raw stores the value");
+            cmd(38, 990002, 0, 1);
+            CHECK(w.instData64(990002) == gg, "SET_INST_DATA64 source-guid stores the source");
+            Entity* found = w.aiTargetForTest(*p, nullptr, 12, 990002, 0);
+            CHECK(found && found->guid == gg, "target type 12 finds the stored creature");
+            // set active object / game event (no pack rows): keepFar pin, scripted event start/stop
+            cmd(21, 1, 0, 0);
+            CHECK(w.entity(gg)->keepFar, "SET_ACTIVE_OBJECT pins the creature in the world");
+            cmd(21, 0, 0, 0);
+            CHECK(!w.entity(gg)->keepFar, "and unpins it");
+            const uint16_t ev = 9900;   // no such holiday in the pack: start/stop still track it
+            ScriptStep ge; ge.command = 53; ge.datalong[0] = ev; ge.datalong[1] = 1;
+            w.aiCommandForTest(ge, p, nullptr, h.now);
+            CHECK(w.gameEventActive(ev), "GAME_EVENT start runs the event");
+            ge.datalong[1] = 0;
+            w.aiCommandForTest(ge, p, nullptr, h.now);
+            CHECK(!w.gameEventActive(ev), "GAME_EVENT stop ends it");
+        }
+    }
+
     {   // item spell scripts, the rest (spell_item.cpp): Purify and Place Food's map-event check and the
         // Corrupted Ashbringer's forced Scarlet Crusade reaction
         printf("\n== Purify and Place Food / Corrupted Ashbringer ==\n");

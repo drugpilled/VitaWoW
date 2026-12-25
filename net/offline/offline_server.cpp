@@ -145,13 +145,13 @@ struct UpdateBuilder {
 };
 
 void addCreate(UpdateBuilder& u, uint64_t guid, uint8_t objType, uint8_t uflags, float x, float y, float z, float o,
-               const FieldSet& fields) {
+               const FieldSet& fields, uint32_t moveFlags = 0) {
     Writer b;
     b.u8(kUpdateCreate2);
     b.packedGuid(guid);
     b.u8(objType);
     b.u8((uint8_t)(uflags | kUfLiving));
-    b.u32(0);          // movement flags
+    b.u32(moveFlags);  // movement flags (MOVEFLAG_FLYING for a script-flown creature)
     b.u32(0);          // time
     b.f32(x); b.f32(y); b.f32(z); b.f32(o);
     b.u32(0);          // fall time
@@ -297,6 +297,7 @@ void addCreatureCreate(UpdateBuilder& u, Entity& ent) {
     // WoWVita step 6: creature_addon / template / scripts
     if (e->unitFlags || e->skinState == 1) f.set(UF::UNIT_FLAGS, e->unitFlags | (e->skinState == 1 ? 0x04000000u : 0u));
     if (e->standState) f.set(UF::UNIT_BYTES_1, e->standState);
+    f.set(UF::UNIT_BYTES_2, e->sheathState);   // sheath (creature_addon / SET_SHEATH): 0 sheathed, 1 melee, 2 ranged
     if (e->emoteState) f.set(UF::UNIT_NPC_EMOTESTATE, e->emoteState);
     if (e->mountDisplay) f.set(UF::UNIT_MOUNTDISPLAYID, e->mountDisplay);
     for (int k = 0; k < 3; ++k)   // the creature's weapons (creature_equip_template)
@@ -323,7 +324,9 @@ void addCreatureCreate(UpdateBuilder& u, Entity& ent) {
         }
     }
     e->netO = e->o; e->netMoveState = 0;   // #204: the create block tells the client this facing
-    addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f);
+    e->netFlySent = e->scriptFly;
+    addCreate(u, e->guid, 3, kUfHighGuid, e->x, e->y, e->z, e->o, f,
+              e->scriptFly ? (uint32_t)MoveFlag::Flying : 0u);
 }
 
 // A companion's create block (at login, and when one is hired later: WoWVita)
@@ -7028,7 +7031,7 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
             w.f32(sx); w.f32(sy); w.f32(sz);
             w.u32(nowMs);
             w.u8(0);                 // normal move
-            w.u32(moveRun ? 0x100u : 0u); // SPLINE_RUNMODE; zero is the walk mode
+            w.u32((moveRun ? 0x100u : 0u) | (e->scriptFly ? 0x200u : 0u));   // SPLINE_RUNMODE | SPLINE_FLYING (SET_FLY)
             w.u32((uint32_t)durationMs);
             w.u32(1);
             w.f32(ex);
@@ -7063,15 +7066,17 @@ void OfflineSession::sendMovementToClient(uint32_t nowMs) {
                 float diff = e->o - e->netO;
                 while (diff > 3.14159265f) diff -= 6.2831853f;
                 while (diff < -3.14159265f) diff += 6.2831853f;
-                if (std::fabs(diff) > 0.08f) {
+                // (a SET_FLY toggle while standing rides the same packet: its movement flags are the news)
+                if (std::fabs(diff) > 0.08f || e->scriptFly != e->netFlySent) {
                     Writer w;
                     w.packedGuid(e->guid);
-                    w.u32(0);            // movement flags: standing
+                    w.u32(e->scriptFly ? (uint32_t)MoveFlag::Flying : 0u);   // movement flags: standing (+ flying)
                     w.u32(nowMs);
                     w.f32(e->x); w.f32(e->y); w.f32(e->z); w.f32(e->o);
                     w.u32(0);
                     send(MoveOp::SetFacing, w.b);
                     e->netO = e->o;
+                    e->netFlySent = e->scriptFly;
                 }
             }
         }

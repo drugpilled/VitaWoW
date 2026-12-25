@@ -548,13 +548,21 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
     // (CreatureFamily.dbc 1.12: ID 0, MinScale 1, MinScaleLevel 2, MaxScale 3, MaxScaleLevel 4,
     // SkillLine 5-6, PetFoodMask 7; the scale columns trail so an older build reading only the diet
     // still parses the line, and a newer build reading an older safelocs.txt just has no family scale),
+    // pack8: the family's Name[8] at 8 trails after a tab (Pet::InitializeDefaultName: a newly
+    // tamed pet is called by its family - "Cat", "Wolf" - not by its template; an older build's
+    // sscanf stops before it, a newer build reading an older file keeps the template name),
     // and the stable's prices, "T slot cost" (StableSlotPrices.dbc: ID, Cost)
     DbcTable cf;
     if (cf.load(data, "CreatureFamily.dbc") && cf.fields >= 8)
         for (uint32_t r = 0; r < cf.records; ++r) {
-            std::snprintf(b, sizeof b, "F\t%u\t%u\t%g\t%u\t%g\t%u\n", cf.u32(r, 0), cf.u32(r, 7),
+            std::snprintf(b, sizeof b, "F\t%u\t%u\t%g\t%u\t%g\t%u", cf.u32(r, 0), cf.u32(r, 7),
                           (double)cf.f32(r, 1), cf.u32(r, 2), (double)cf.f32(r, 3), cf.u32(r, 4));
             out += b;
+            if (cf.fields >= 9) {
+                const std::string famName = clean(cf.loc(r, 8));
+                if (!famName.empty()) { out += '\t'; out += famName; }
+            }
+            out += '\n';
         }
     DbcTable sp;
     if (sp.load(data, "StableSlotPrices.dbc") && sp.fields >= 2)
@@ -568,6 +576,21 @@ bool exportSafeLocs(const DataDir& data, const std::string& path, bool verbose) 
             std::snprintf(b, sizeof b, "K\t%u\t%u\n", bb.u32(r, 0), bb.u32(r, 1));
             out += b;
         }
+    // pack8: the name filters, "X pattern" (NamesProfanity.dbc: ID 0, Name 1) and "Y pattern"
+    // (NamesReserved.dbc, same shape) - ValidateName's regex lists, which CheckPetName runs on a
+    // pet rename (PET_NAME_PROFANE / PET_NAME_RESERVED). The pattern is the rest of the line,
+    // verbatim (emacs \` and \' anchors included; the runtime translates them as vMaNGOS does).
+    // An older build ignores the unknown letters; an older safelocs has no lists to check.
+    for (const auto& np : {std::pair<const char*, char>{"NamesProfanity.dbc", 'X'},
+                           std::pair<const char*, char>{"NamesReserved.dbc", 'Y'}}) {
+        DbcTable nt;
+        if (!nt.load(data, np.first) || nt.fields < 2) continue;
+        for (uint32_t r = 0; r < nt.records; ++r) {
+            std::string pat = nt.str(r, 1);
+            for (char& c : pat) if (c == '\r' || c == '\n') c = ' ';
+            if (!pat.empty()) { out += np.second; out += '\t'; out += pat; out += '\n'; }
+        }
+    }
     if (!writeText(path, out)) return false;
     std::printf("  safelocs: %zu graveyards, %zu repair cost levels, %zu quality mods, %zu item sets, %zu areas, %zu enchantments, %zu item properties written to %s\n",
                 n, nd, nq, ns, na, ne, nr, path.c_str());

@@ -12,6 +12,7 @@
 // its spells: autocast (taunts when its target is on someone else, damage spells when ready, Sacrifice-like left off).
 #include <algorithm>
 #include <cmath>
+#include <regex>
 #include <cstring>
 #include <ctime>
 
@@ -401,8 +402,7 @@ bool World::tamePet(Entity& owner, Entity& beast, uint32_t nowMs) {
     pr.petHpPct = 100;
     pr.petHappiness = 166500; pr.petLoyalty = 1; pr.petLoyaltyPts = 1000;   // (batch E: a new pet - unhappy, rebellious)
     pr.petRenamed = false; pr.petResetCost = 0; pr.petResetTime = 0;
-    const CreatureTemplate* t = data_->creature(beast.entry);
-    pr.petName = t ? t->name : std::string("Pet");
+    pr.petName = data_ ? data_->petDefaultName(beast.entry) : std::string("Pet");   // pack8: the family name
     if (owner.self) initPetTraining(pr, beast.entry, beast.level, true);   // batch H: its own abilities, the points they take
     const float bx = beast.x, by = beast.y, bz = beast.z, bo = beast.o;
     // P1: the wild spawn comes back on its own respawn timer (spawntimesecs), not a flat five minutes
@@ -433,7 +433,10 @@ Entity* World::callHunterPet(Entity& owner, uint32_t nowMs) {
     p->petLoyalty = pr.petLoyalty ? pr.petLoyalty : 6;
     p->petLoyaltyPts = pr.petLoyalty ? pr.petLoyaltyPts : (int32_t)17500;
     { const CreatureTemplate* t = data_->creature(pr.petEntry);
-      p->petRenamed = pr.petRenamed || (t && !pr.petName.empty() && pr.petName != t->name); }   // save 41 flag, old saves inferred
+      // save 41 flag, old saves inferred: neither the family name (pack8) nor the template
+      // name (what an older build called a fresh tame) counts as a rename
+      p->petRenamed = pr.petRenamed || (t && !pr.petName.empty() && pr.petName != t->name &&
+                                        (!data_ || pr.petName != data_->petDefaultName(pr.petEntry))); }
     p->hp = 0;
     petStatsForLevel(*p, lvl);
     p->hp = std::max<int32_t>(1, (int32_t)p->maxHp * std::max<int>(1, pr.petHpPct) / 100);
@@ -901,7 +904,7 @@ void World::companionPets(Entity& b, uint32_t nowMs) {
             if (ok.empty()) return;
             pr.petEntry = ok[(size_t)rng_.below((uint32_t)ok.size())];
             pr.petLevel = b.level; pr.petHpPct = 100; pr.petDead = false;
-            if (const CreatureTemplate* t = data_->creature(pr.petEntry)) pr.petName = t->name;
+            if (data_ && data_->creature(pr.petEntry)) pr.petName = data_->petDefaultName(pr.petEntry);   // pack8: family name
         }
         if (pr.petDead) { pr.petDead = false; pr.petHpPct = 100; }   // (out of combat: Revive Pet)
         if (!b.inCombat()) callHunterPet(b, nowMs);
@@ -1267,15 +1270,31 @@ bool World::petUnlearn(uint32_t nowMs) {
 }
 
 // ---- the stable: two slots to buy, a pet put away / taken out (the current one: the profile's pet)
+// pack8 (P1): Pet::InitializeDefaultName - a hunter's (or summon) pet of a player owner is
+// named for its CreatureFamily ("Cat"), falling back to the template name with no family row
+// (an older conversion's safelocs.txt has no name column, so those pets keep the template name
+// until a texts update - no reconvert is forced for this).
+std::string WorldData::petDefaultName(uint32_t entry) const {
+    if (const CreatureExtra* x = extraOf(entry); x && x->family)
+        if (auto it = petFamilyName.find(x->family); it != petFamilyName.end() && !it->second.empty())
+            return it->second;
+    if (const CreatureTemplate* t = creature(entry)) return t->name;
+    return "Pet";
+}
+
 uint32_t World::stableSlotPrice(uint8_t slot) const {
     if (data_) if (auto it = data_->stablePrices.find(slot); it != data_->stablePrices.end()) return it->second;
     return slot == 1 ? 500u : 5000u;   // (without the converter's StableSlotPrices.dbc)
 }
 
 // P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
-// three of the same letter running, and (pack7, RSVN) not a reserved_name. The profane list is
-// NameProfanity.dbc, which the pack still does not carry, so that reason stays unimplemented.
-uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved) {
+// three of the same letter running, then ValidateName: the NamesProfanity / NamesReserved DBC
+// regex lists (pack8, safelocs X/Y; an older conversion has none and those reasons stay off),
+// and (pack7, RSVN) not a reserved_name. The mixed-languages strictness check (isValidString)
+// is still not ported.
+uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::string>* profane,
+                              const std::vector<std::string>* reservedPatterns,
+                              const std::unordered_set<std::string>* reserved) {
     std::vector<uint32_t> w;
     for (size_t i = 0; i < name.size();) {
         const uint8_t c = (uint8_t)name[i];
@@ -1305,6 +1324,44 @@ uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<
         if (!letter(w[i])) return 1;   // PET_NAME_INVALID
         if (i >= 2 && w[i] == w[i - 1] && w[i] == w[i - 2]) return 11;   // PET_NAME_THREE_CONSECUTIVE
     }
+    // ValidateName: profane first, then reserved, each pattern a case-insensitive regex
+    // search; the DBC writes emacs anchors (\` \'), translated once each as vMaNGOS does.
+    // A pattern that will not compile (or is not UTF-8) is skipped rather than refusing
+    // every rename - upstream asserts at load, which offline must not do on player data.
+    auto matchesAny = [&w](const std::vector<std::string>* patterns) {
+        if (!patterns) return false;
+        const std::wstring wname(w.begin(), w.end());
+        for (const std::string& raw : *patterns) {
+            std::wstring pat;
+            bool bad = false;
+            for (size_t i = 0; i < raw.size() && !bad;) {
+                const uint8_t c = (uint8_t)raw[i];
+                uint32_t cp = 0; size_t len = 0;
+                if (c < 0x80) { cp = c; len = 1; }
+                else if ((c & 0xE0) == 0xC0) { cp = c & 0x1F; len = 2; }
+                else if ((c & 0xF0) == 0xE0) { cp = c & 0x0F; len = 3; }
+                else if ((c & 0xF8) == 0xF0) { cp = c & 0x07; len = 4; }
+                else { bad = true; break; }
+                if (i + len > raw.size()) { bad = true; break; }
+                for (size_t k = 1; k < len; ++k) {
+                    const uint8_t cc = (uint8_t)raw[i + k];
+                    if ((cc & 0xC0) != 0x80) { bad = true; break; }
+                    cp = (cp << 6) | (cc & 0x3F);
+                }
+                if (!bad) { pat.push_back((wchar_t)cp); i += len; }
+            }
+            if (bad || pat.empty()) continue;
+            if (const size_t at = pat.find(L"\\`"); at != std::wstring::npos) pat.replace(at, 2, L"^");
+            if (const size_t at = pat.find(L"\\'"); at != std::wstring::npos) pat.replace(at, 2, L"$");
+            try {
+                if (std::regex_search(wname, std::wregex(pat, std::regex::icase))) return true;
+            } catch (const std::exception&) {   // a bad pattern, or a locale facet the device lacks
+            }
+        }
+        return false;
+    };
+    if (matchesAny(profane)) return 7;            // PET_NAME_PROFANE
+    if (matchesAny(reservedPatterns)) return 8;   // PET_NAME_RESERVED
     if (reserved && !reserved->empty()) {   // IsReservedName: lowercased compare (ASCII + Latin-1 capitals)
         std::string low = name;
         for (size_t i = 0; i < low.size(); ++i) {
@@ -1318,6 +1375,10 @@ uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<
         if (reserved->count(low)) return 8;   // PET_NAME_RESERVED
     }
     return 0;
+}
+
+uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved) {
+    return petNameInvalid(name, nullptr, nullptr, reserved);
 }
 
 uint8_t World::buyStableSlot() {

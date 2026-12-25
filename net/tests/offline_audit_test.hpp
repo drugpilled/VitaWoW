@@ -5674,6 +5674,142 @@ static int parityAuditTestsPack6(const WorldData& data) {
         if (savedParts416) pack.petNameParts[416] = *savedParts416; else pack.petNameParts.erase(416);
         if (savedParts1860) pack.petNameParts[1860] = *savedParts1860; else pack.petNameParts.erase(1860);
     }
+    {   // pack8: pet family default name + profane/reserved DBC regex lists (P1, converter
+        // safelocs F/X/Y lines) and trainer greetings (Q6, TGRT) - three things the data
+        // builders dropped. The shipped pack / an older conversion predates all of them, so
+        // the rows are lent (what the converter bundle will carry) and restored after.
+        printf("\n== pack8 pet family name, name filters, trainer greetings ==\n");
+        WorldData& pack = const_cast<WorldData&>(data);
+
+        // ---- safelocs parsing: F trailing family name, X/Y patterns, old F line unchanged
+        {
+            FILE* f = fopen("/tmp/w3d_offline_spells/audit_pack8_safelocs.txt", "wb");
+            CHECK(f != nullptr, "a scratch safelocs.txt to parse");
+            if (f) {
+                fputs("G\t1\t0\t0\t0\t0\n", f);
+                fputs("F\t30\t7\t0.8\t1\t1\t60\tCarrion Bird\n", f);   // family name with a space
+                fputs("F\t2\t3\n", f);                                // an older conversion: diet only
+                fputs("X\t\\`badword\\'\n", f);
+                fputs("Y\tthrall\n", f);
+                fclose(f);
+                WorldData scratch;
+                CHECK(scratch.loadSafeLocs("/tmp/w3d_offline_spells/audit_pack8_safelocs.txt"), "safelocs parses");
+                CHECK(scratch.petFamilyName.count(30) && scratch.petFamilyName[30] == "Carrion Bird",
+                      "the F line's trailing family name is read (%s)",
+                      scratch.petFamilyName.count(30) ? scratch.petFamilyName[30].c_str() : "-");
+                CHECK(scratch.petFoodMask[30] == 7 && scratch.petFamilyScale.count(30),
+                      "and its diet/scale columns still parse");
+                CHECK(scratch.petFoodMask[2] == 3 && !scratch.petFamilyName.count(2),
+                      "an older diet-only F line has no family name");
+                CHECK(scratch.profaneNamePatterns.size() == 1 && scratch.reservedNamePatterns.size() == 1,
+                      "the X/Y name-filter patterns are read");
+            }
+        }
+
+        // ---- ValidateName regex lists: profane (7) before reserved (8), emacs anchors
+        {
+            const std::vector<std::string> profane = {"\\`badword\\'", "("};   // second will not compile: skipped
+            const std::vector<std::string> reserved = {"thrall", "badword"};
+            CHECK(World::petNameInvalid("Badword", &profane, &reserved) == 7,
+                  "a profane name is refused as profane, case-insensitively, before reserved");
+            CHECK(World::petNameInvalid("Badwordx", &profane, &reserved) == 8,
+                  "the anchored profane pattern does not match a longer name; the reserved search does");
+            CHECK(World::petNameInvalid("xThrallx", &profane, &reserved) == 8,
+                  "a reserved pattern matches anywhere in the name (regex search)");
+            CHECK(World::petNameInvalid("Rex", &profane, &reserved) == 0, "a clean name passes both lists");
+            CHECK(World::petNameInvalid("Badword") == 0, "with no lists carried, no list check runs (older conversion)");
+        }
+
+        // ---- family default name on a fresh tame; template name is not a rename either
+        uint32_t beastEntry = 0; uint8_t beastFamily = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const CreatureExtra* x = data.extraOf(t.entry);
+            if (x && x->family && t.creatureType == 1 && (data.staticFlags1(t.entry) & 0x10u) && t.minLevel <= 10) {
+                beastEntry = t.entry; beastFamily = x->family; break;
+            }
+        }
+        CHECK(beastEntry != 0, "a tameable beast with a family (%u, family %u)", beastEntry, beastFamily);
+        auto savedFamName = pack.petFamilyName.count(beastFamily)
+            ? std::optional<std::string>{pack.petFamilyName[beastFamily]} : std::nullopt;
+        if (beastEntry) {
+            CHECK(pack.petDefaultName(beastEntry) == data.creature(beastEntry)->name || savedFamName,
+                  "without a family name row the default is the template name (%s)",
+                  pack.petDefaultName(beastEntry).c_str());
+            pack.petFamilyName[beastFamily] = "Testfamily";
+            CHECK(pack.petDefaultName(beastEntry) == "Testfamily", "with one, the default is the family name");
+        }
+        removeSave("/tmp/w3d_offline_spells/audit_pack8.w3d");
+        {
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packeight"; ci.race = 3; ci.cls = 3;   // dwarf hunter
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack8.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 20; w.recalcStats(*p);
+        Entity* beast = beastEntry ? w.summonCreature(beastEntry, p->x + 3, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(beast && w.tamePet(*p, *beast, h.now), "tamed");
+        h.run(300);
+        Entity* pet = w.petOf(*p);
+        CHECK(w.playerProfile().petName == "Testfamily",
+              "a fresh tame is called by its family (%s)", w.playerProfile().petName.c_str());
+        CHECK(pet && !pet->petRenamed, "and that does not spend its one rename");
+        if (pet && beastEntry) {   // a pet an older build named by template keeps its rename too
+            w.playerProfileMutable().petName = data.creature(beastEntry)->name;
+            w.playerProfileMutable().petRenamed = false;
+            w.unsummonPet(*p, true, h.now);
+            Entity* recalled = w.callHunterPet(*p, h.now);
+            CHECK(recalled && !recalled->petRenamed, "the template name does not count as renamed either");
+            w.playerProfileMutable().petName = "Customname";
+            w.unsummonPet(*p, true, h.now);
+            recalled = w.callHunterPet(*p, h.now);
+            CHECK(recalled && recalled->petRenamed, "a genuinely custom name still counts as renamed");
+        }
+        }
+        if (savedFamName) pack.petFamilyName[beastFamily] = *savedFamName; else pack.petFamilyName.erase(beastFamily);
+
+        // ---- trainer greeting: the lent row, an empty row, and the stand-in without one
+        removeSave("/tmp/w3d_offline_spells/audit_pack8t.w3d");
+        {
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Greeted"; ci.race = 1; ci.cls = 5;   // human priest
+        if (!h.start(pack, "/tmp/w3d_offline_spells/audit_pack8t.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        uint32_t trainer = 0;
+        for (const auto& kv : data.trainers)
+            if (kv.second.type == 0 && kv.second.cls == 5 && data.creature(kv.first) && !kv.second.lines.empty()) { trainer = kv.first; break; }
+        Entity* v = trainer ? w.summonCreature(trainer, p->x + 2, p->y, p->z, 0, 600000, h.now) : nullptr;
+        CHECK(v, "a priest trainer (%u)", trainer);
+        if (v) {
+            v->npcFlags |= 0x10; v->faction = 35;
+            std::string greeting; bool got = false;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                if (op == 0x1B1 && b.size() >= 16) {
+                    got = true;
+                    const uint32_t n = b[12] | b[13] << 8 | b[14] << 16 | (uint32_t)b[15] << 24;
+                    const size_t tail = 16 + (size_t)n * 38;
+                    greeting = tail < b.size() ? std::string((const char*)b.data() + tail) : "<no tail>";
+                }
+                h.gs.handle(op, b, h.now);
+            });
+            auto ask = [&] {
+                got = false; greeting.clear();
+                Writer x; x.u64(v->guid);
+                h.session.injectForTest(0x1B0, x.b); h.run(200);
+                return got;
+            };
+            auto savedGreeting = pack.trainerGreetings.count(trainer)
+                ? std::optional<std::string>{pack.trainerGreetings[trainer]} : std::nullopt;
+            pack.trainerGreetings[trainer] = "The Light provides, $N. Shall we begin?";
+            CHECK(ask() && greeting == "The Light provides, $N. Shall we begin?",
+                  "the trainer window carries its own greeting (%s)", greeting.c_str());
+            pack.trainerGreetings[trainer] = "";
+            CHECK(ask() && greeting.empty(), "an empty greeting row sends empty, as upstream");
+            pack.trainerGreetings.erase(trainer);
+            CHECK(ask() && greeting == "Hello! Ready for some training?",
+                  "without a row the generic hello stands in (%s)", greeting.c_str());
+            if (savedGreeting) pack.trainerGreetings[trainer] = *savedGreeting;
+        }
+        }
+    }
     return fails ? 1 : 0;
 }
 

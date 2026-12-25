@@ -849,7 +849,7 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     if (petEntryIn && data_ && data_->creature(petEntryIn) && p.cls == 3) {   // the hunter's pet
         CharacterProfile& rp = save_.roster[slot];
         rp.petEntry = petEntryIn; rp.petLevel = std::max<uint32_t>(1, std::min<uint32_t>(petLvlIn, p.level));
-        rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->creature(petEntryIn)->name : petNameIn;
+        rp.petXp = petXpIn; rp.petName = petNameIn == "?" ? data_->petDefaultName(petEntryIn) : petNameIn;   // pack8: family name
         rp.petHappiness = petHappIn; rp.petLoyalty = (uint8_t)std::max<uint32_t>(1, std::min<uint32_t>(petLoyIn, 6));
         rp.petLoyaltyPts = (int32_t)petLoyaltyStartPoints(rp.petLoyalty);
         rp.petHpPct = (uint8_t)std::max<uint32_t>(1, petHpIn); rp.petDead = false;
@@ -3960,7 +3960,14 @@ void OfflineSession::sendTrainerList(uint64_t npc, const Entity& v) {
         w.u32(req ? prev : 0);
         w.u32(0);
     }
-    w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
+    // pack8 (Q6): SendTrainerList's greeting is the npc_trainer_greeting row for this entry
+    // when the pack carries one (TGRT; an empty row sends empty, as upstream), else the
+    // generic hello stand-in (LANG_NPC_TAINER_HELLO's place)
+    const auto git = data_->trainerGreetings.find(v.entry);
+    if (git != data_->trainerGreetings.end())
+        w.cstr(git->second);
+    else
+        w.cstr(t->type == 0 ? "Hello! Ready for some training?" : "What would you like to learn?");
     send(SMSG_TRAINER_LIST, w.b);
 }
 
@@ -5500,7 +5507,9 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return;
         case 0x177: {   // CMSG_PET_RENAME
             const std::string name = r.cstr();
-            const uint8_t nameWhy = World::petNameInvalid(name, data_ ? &data_->reservedNames : nullptr);
+            const uint8_t nameWhy = World::petNameInvalid(name, data_ ? &data_->profaneNamePatterns : nullptr,
+                                                          data_ ? &data_->reservedNamePatterns : nullptr,
+                                                          data_ ? &data_->reservedNames : nullptr);
             if (pet->petHunter && !pet->petRenamed && nameWhy) { send(376); return; }   // SMSG_PET_NAME_INVALID (empty: the vanilla client reads no reason)
             if (pet->petHunter && !pet->petRenamed && !nameWhy) {
                 world_.profileOfMutable(*p).petName = name;

@@ -1661,6 +1661,16 @@ void World::recordTrail(const Entity& e) {
     t.n = std::min(32, t.n + 1);
 }
 
+// A straight step from e to (x, y) the walls allow (findPath's pass test): a path point within
+// reach is only skipped when the way on from where e actually stands is open - skipping the
+// doorway point from just short of it, below the opening, left pets and charmed creatures
+// grinding on the wall beside the door forever (the re-search handed back the same path).
+static bool pathStepOpen(const World& w, const Entity& e, float x, float y) {
+    if (!w.wallFn) return true;
+    float tx = x, ty = y;
+    return !w.wallFn(e.x, e.y, e.z, &tx, &ty) || std::hypot(tx - x, ty - y) < 0.3f;
+}
+
 void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     const bool creature = e.objType == 3 && !e.bot && !e.self && !e.petOwner;
     // where to: decided four times a second (line of sight costs: the terrain and the buildings in between)
@@ -1689,7 +1699,9 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
                     cs.pathMs = nowMs + (cs.path.empty() ? 5000 : 1000);   // (no way found: not again for 5 s, it goes straight on)
                     cs.pathAt = 0;
                 }
-                while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f) ++cs.pathAt;
+                while (cs.pathAt < cs.path.size() && std::hypot(cs.path[cs.pathAt].first - e.x, cs.path[cs.pathAt].second - e.y) < 1.2f &&
+                       pathStepOpen(*this, e, cs.pathAt + 1 < cs.path.size() ? cs.path[cs.pathAt + 1].first : t.x,
+                                    cs.pathAt + 1 < cs.path.size() ? cs.path[cs.pathAt + 1].second : t.y)) ++cs.pathAt;
                 if (cs.pathAt < cs.path.size()) { cs.x = cs.path[cs.pathAt].first; cs.y = cs.path[cs.pathAt].second; found = true; }
             }
             if (!found) cs.direct = true;   // (nothing better: straight on, the walls slide it)
@@ -1717,7 +1729,9 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
         w.pathMs = nowMs + (w.path.empty() ? 5000 : 1000);
         w.at = 0;
     }
-    while (w.at < w.path.size() && std::hypot(w.path[w.at].first - e.x, w.path[w.at].second - e.y) < 1.2f) ++w.at;
+    while (w.at < w.path.size() && std::hypot(w.path[w.at].first - e.x, w.path[w.at].second - e.y) < 1.2f &&
+           pathStepOpen(*this, e, w.at + 1 < w.path.size() ? w.path[w.at + 1].first : tx,
+                        w.at + 1 < w.path.size() ? w.path[w.at + 1].second : ty)) ++w.at;
     if (w.at < w.path.size()) moveToward(e, w.path[w.at].first, w.path[w.at].second, nowMs, 0.5f);
     else moveToward(e, tx, ty, nowMs, stopAt);   // (no way found: straight on, the walls slide it)
 }

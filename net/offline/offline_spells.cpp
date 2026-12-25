@@ -721,7 +721,16 @@ void World::recalcStats(Entity& e) {
         const CreatureExtra* cx = !e.bot && e.objType == 3 && data_ && !e.petHunter ? data_->extraOf(e.entry) : nullptr;
         for (int i = 0; i < 7; ++i) st.resist[i] = (int32_t)((((float)(i > 1 && cx ? cx->resist[i - 1] : 0) + auraResBase[i]) * resBasePct[i] + auraResist[i] + exclUp[i] + exclDown[i]) * resistPct[i]);   // parity audit N4: percent auras count with or without a template row; holy template resist is forced 0 (UpdateResistances)
         st.resist[0] = (int32_t)e.armor;
-        st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.hit = hitMod; st.spellHit = spellHitMod;
+        // P2 second pass (Unit::GetUnitCriticalChance / GetUnitDodgeChance / GetUnitParryChance /
+        // GetUnitBlockChance / UpdateSpellCritChance): a creature's melee crit, dodge, parry and
+        // block are a flat 5 % plus aura mods (agility adds nothing - the 5 % is added where the
+        // attack table rolls), and its spell crit is 5 % plus mods. The parry/block/spell-crit
+        // mods were never stored here, so +parry/+block auras on a pet did nothing and a pet's or
+        // totem's spells (Firebolt, Searing Totem) could never crit at all.
+        st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.parry = parryMod; st.block = blockMod;
+        st.spellCrit = 5.0f + spellCritMod;
+        for (int i = 0; i < 7; ++i) st.spellCritSchool[i] = critSchool[i];
+        st.hit = hitMod; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
         for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
         if (st.rooted || st.stunned) e.moving = false;

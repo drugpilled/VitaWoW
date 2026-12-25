@@ -4934,6 +4934,33 @@ static int parityAuditTestsD1(const WorldData& data) {
                   "Fankriss aggros a player 80 yd away (there %d, player on threat %d, dist %.0f)",
                   fk != nullptr, playerOnThreat, fk ? std::hypot(fk->x - p->x, fk->y - p->y) : -1.0);
         } else CHECK(false, "Fankriss is there");
+        // D3: his worms are TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 50 s (boss_fankriss SummonWorm;
+        // hatchlings 65 s the same way) - the clock pauses while the worm fights, and a worm left
+        // standing after a wipe goes away instead of living forever
+        if (Entity* fk = find(15510)) {
+            auto& a = w.inst_.aq;
+            if (!fk->victim) { w.applyDamage(*p, *fk, 1, 0, 0, h.now); safe(500); }
+            a.wormAt = h.now + 100; a.wormsLeft = 1; a.wormIndex = 0;
+            safe(1000);
+            Entity* worm = find(15630, true);
+            CHECK(worm && worm->despawnMs > h.now + 40000,
+                  "a Spawn of Fankriss carries its 50 s out-of-combat despawn (%u ms)",
+                  worm ? worm->despawnMs - h.now : 0);
+            if (worm) {
+                worm->victim = worm->target = p->guid;
+                w.addThreatForTest(*worm, p->guid, 100000);
+                const uint32_t d0 = worm->despawnMs;
+                safe(2000);
+                CHECK(worm->despawnMs >= d0 + 1500,
+                      "in combat the despawn clock pauses (deadline pushed %u ms)", worm->despawnMs - d0);
+                worm->victim = worm->target = 0; worm->threatCount = 0;
+                w.brain(*worm, h.now).inCombat = false;
+                w.brain(*worm, h.now).fleeUntilMs = h.now + 10000;   // keep it from re-aggroing while the clock runs out
+                worm->despawnMs = h.now + 300;
+                safe(1000);
+                CHECK(count(15630) == 0, "out of combat the clock runs out and the worm despawns (%d left)", count(15630));
+            }
+        } else CHECK(false, "Fankriss is there for his worms");
     } else CHECK(false, "into Ahn'Qiraj");
     // D3: Anub'Rekhan's Corpse Explosion bursts ONE dead Crypt Guard into 10 scarabs on its 20-80 s timer,
     // not 5 scarabs the moment a guard dies (boss_anubrekhan ExplodeOneDeadCryptGuard)
@@ -5021,12 +5048,22 @@ static int parityAuditTestsD1(const WorldData& data) {
             if (tank) {
                 tank->maxHp = tank->hp = 10000000;
                 tank->faction = p->faction;   // hostile to Heigan, or he drops it as a victim and ports nobody
-                heig->victim = heig->target = tank->guid;
-                w.addThreatForTest(*heig, tank->guid, 1000000);
-                n.hT[4] = h.now + 100; safe(1000);
-                CHECK(std::find(n.heigPorted.begin(), n.heigPorted.end(), p->guid) != n.heigPorted.end() &&
+                // the port picks three at random from the group, so fire it until the player is
+                // taken (each rotation excludes everyone already ported, and never the tank)
+                bool dup0 = false, tankPorted = false;
+                for (int t = 0; t < 20 && std::find(n.heigPorted.begin(), n.heigPorted.end(), p->guid) == n.heigPorted.end(); ++t) {
+                    heig->victim = heig->target = tank->guid;
+                    w.addThreatForTest(*heig, tank->guid, 1000000);
+                    n.hT[4] = h.now + 100; n.hT[5] = 0; safe(500);
+                    for (size_t i = 0; i < n.heigPorted.size(); ++i) {
+                        tankPorted = tankPorted || n.heigPorted[i] == tank->guid;
+                        for (size_t j = i + 1; j < n.heigPorted.size(); ++j) dup0 = dup0 || n.heigPorted[i] == n.heigPorted[j];
+                    }
+                }
+                CHECK(!dup0 && !tankPorted &&
+                      std::find(n.heigPorted.begin(), n.heigPorted.end(), p->guid) != n.heigPorted.end() &&
                       std::hypot(p->x - 2917.43f, p->y - (-3769.18f)) < 5.0f,
-                      "the port takes the player (not the tank) to the far corridor (ported %zu, at %.0f %.0f)",
+                      "the port takes the player (not the tank, nobody twice) to the far corridor (ported %zu, at %.0f %.0f)",
                       n.heigPorted.size(), p->x, p->y);
                 goTo(heig->x + 4, heig->y, heig->z);
                 heig->victim = heig->target = tank->guid;
@@ -5102,7 +5139,55 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(n.sapAir == 0 && n.sT[4] > h.now + 45000 && n.sT[4] <= h.now + 70000,
                   "landed: ground phase again, next liftoff 50-70 s out (air %d, liftoff in %d ms)", n.sapAir, (int32_t)(n.sT[4] - h.now));
         } else CHECK(false, "Sapphiron rises at his bones");
+        // D3: a Horseman's second Shield Wall (boss_four_horsemen_shared): at 50 %, and again at
+        // 20 % only if that took 30 s or more - dropped faster, the second wall never triggers.
+        // Either wall is spent only on CAST_OK.
+        if (Entity* mog = goBoss(16062, 533)) {
+            auto& n = w.inst_.naxx;
+            w.applyDamage(*p, *mog, 1, 0, 0, h.now); safe(1000);
+            CHECK(n.horseOn, "the Four Horsemen engaged");
+            for (int i = 0; i < 4; ++i) { n.hoT[i][0] = h.now + 600000; n.hoT[i][1] = h.now + 600000; }
+            mog->hp = (int32_t)(mog->maxHp * 49 / 100);
+            w.brain(*mog, h.now).fleeUntilMs = h.now + 60000;   // a cast that cannot start spends nothing
+            safe(500);
+            CHECK(n.hoSW[0] == 0, "a Shield Wall cast that cannot start is not spent");
+            w.brain(*mog, h.now).fleeUntilMs = 0;
+            safe(1000);
+            CHECK(n.hoSW[0] == 1 && w.engineHasAuraForTest(*mog, 29061),
+                  "under 50%% Mograine Shield Walls (state %d)", n.hoSW[0]);
+            w.removeAurasOf(*mog, 29061, h.now);
+            mog->hp = (int32_t)(mog->maxHp * 19 / 100);
+            safe(300);   // (assert before the room can wipe-reset the encounter: the group is the player alone by now)
+            CHECK(n.hoSW[0] == 2 && !w.engineHasAuraForTest(*mog, 29061),
+                  "50%% to 20%% inside 30 s: the second Shield Wall never triggers (state %d, aura %d, hp %d/%u)",
+                  n.hoSW[0], (int)w.engineHasAuraForTest(*mog, 29061), mog->hp, mog->maxHp);
+            if (Entity* zel = find(16063)) {   // the slow drop: first wall 31 s ago, now under 20 %
+                n.hoSW[1] = 1; n.hoSWAt[1] = h.now - 31000;
+                zel->hp = (int32_t)(zel->maxHp * 19 / 100);
+                safe(300);
+                CHECK(n.hoSW[1] == 2 && w.engineHasAuraForTest(*zel, 29061),
+                      "50%% to 20%% over 30 s: Zeliek's second Shield Wall does trigger");
+            } else CHECK(false, "Zeliek is there");
+        } else CHECK(false, "Mograine is there");
     } else CHECK(false, "into Naxxramas");
+    // D1: Mr. Smite picks up the weapons (boss_mr_smite PhaseEquipProcess SetVirtualItem):
+    // axe 2183 in each hand at 66 %, hammer 10756 with the off hand emptied at 33 %
+    if (enter(36)) {
+        if (Entity* sm = goBoss(646, 36)) {
+            w.applyDamage(*p, *sm, 1, 0, 0, h.now); safe(500);
+            sm->hp = (int32_t)(sm->maxHp * 60 / 100);
+            for (int t = 0; t < 60 && w.ek_.smitePhase != 2 && sm->alive(); ++t) safe(500);
+            CHECK(w.ek_.smitePhase == 2 && sm->virtDisplay[0] != 0 && sm->virtDisplay[0] == sm->virtDisplay[1] && sm->virtDisplay[2] == 0,
+                  "phase 2: an axe in each hand (displays %u %u %u)", sm->virtDisplay[0], sm->virtDisplay[1], sm->virtDisplay[2]);
+            const uint32_t axe = sm->virtDisplay[0];
+            sm->victim = sm->target = p->guid;
+            w.addThreatForTest(*sm, p->guid, 100000);
+            sm->hp = (int32_t)(sm->maxHp * 30 / 100);
+            for (int t = 0; t < 60 && w.ek_.smitePhase != 3 && sm->alive(); ++t) safe(500);
+            CHECK(w.ek_.smitePhase == 3 && sm->virtDisplay[0] != 0 && sm->virtDisplay[0] != axe && sm->virtDisplay[1] == 0 && sm->virtDisplay[2] == 0,
+                  "phase 3: the hammer, off hand empty (displays %u %u %u)", sm->virtDisplay[0], sm->virtDisplay[1], sm->virtDisplay[2]);
+        } else CHECK(false, "Mr. Smite is there");
+    } else CHECK(false, "into the Deadmines");
     // D1: Herod's Trainees flee under 15 % health in a fight, once (mob_scarlet_trainee DoFlee)
     if (enter(189)) {
         kill(goBoss(3975, 189));

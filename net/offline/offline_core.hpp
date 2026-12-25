@@ -1594,7 +1594,7 @@ public:
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
-            uint32_t wormAt = 0, webAt[3] = {};
+            uint32_t wormAt = 0, webAt[3] = {}, oocLast = 0;   // oocLast: last tick, for TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT
             int wormsLeft = 0, wormIndex = 0;
             struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; std::vector<Timed> toxinDue; } visc;
             uint64_t veknilash = 0, veklor = 0, ouro = 0, ouroFollow = 0;
@@ -1623,6 +1623,7 @@ public:
             uint32_t rT[3] = {}, goT[4] = {}, hoT[4][2] = {}, sT[7] = {}, kT[8] = {}, ktStart = 0;
             int gothPhase = 0, gothWave = 0, gothTps = 0, sapAir = 0, sapBolts = 0, ktPhase = 0, ktSkel = 0, ktAb = 0, ktWv = 0, ktGuard = 0;
             int hoSW[4] = {}, gothSpeech = 0;
+            uint32_t hoSWAt[4] = {};   // when the first Shield Wall landed (boss_four_horsemen m_uiShieldWallTimer)
             uint32_t sapBirthAt = 0; bool sapBorn = false;   // (2023 on: he is no spawn - his bones, stepped on, raise him 22 s later)
             uint64_t horse[4] = {}, wingBuffet = 0;
             std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;

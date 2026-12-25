@@ -2128,6 +2128,155 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+
+    {   // gaps11: escort distance is 3D (IsWithinDistInMap) and a questless escort resets too
+        // (npc_escortAI checks the escorted player, not m_pQuestForEscort)
+        printf("\n== Escort distance: 3D, and questless escorts reset ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps11_escort.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Escortee"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps11_escort.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (data.quest(d.quest) && len > 400 && !ed) { ed = &d; edEntry = kv.first; }
+            }
+        CHECK(ed != nullptr, "a long escort in the pack");
+        if (ed) {
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, g, h.now);
+                h.run(1500);
+                CHECK(w.escortActive(g), "the escort sets out");
+                w.setPosition(*p, p->x, p->y, p->z + 150.0f, 0);   // same spot on the map, 150 yd above it
+                for (int i = 0; i < 8 && w.escortActive(g); ++i) h.run(250);
+                CHECK(!w.escortActive(g), "150 yd straight above it is out of range: it resets (a 2D check kept it walking)");
+            }
+            // a questless escort (the Disciple of Naralex kind): no quest to fail, still resets
+            WorldData& md = const_cast<WorldData&>(data);
+            EscortDef qd = *ed; qd.quest = 0;
+            md.escorts[68].push_back(qd);
+            w.setPosition(*p, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0);
+            Entity* npc2 = w.summonCreature(68, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            CHECK(npc2 != nullptr, "a questless escortee");
+            if (npc2) {
+                const uint64_t g2 = npc2->guid;
+                w.questAccepted(0, g2, h.now);
+                h.run(1500);
+                CHECK(w.escortActive(g2), "the questless escort sets out");
+                w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                for (int i = 0; i < 8 && w.escortActive(g2); ++i) h.run(250);
+                CHECK(!w.escortActive(g2), "left 400 yd behind, a questless escort resets too");
+            }
+            md.escorts[68].pop_back();
+            if (md.escorts[68].empty()) md.escorts.erase(68);
+        }
+    }
+    {   // gaps11: Plagued Lands - the captured Thistle Bear follows you for 500 s (npc_rabid_thistle_bear)
+        printf("\n== Captured Thistle Bear follows ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps11_bear.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Bearfriend"; ci.race = 4; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps11_bear.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        Entity* bear = data.creature(2164) ? w.summonCreature(2164, p->x + 3, p->y, p->z, 0, 0, h.now) : nullptr;
+        CHECK(bear != nullptr, "a Rabid Thistle Bear");
+        if (bear) {
+            const uint64_t bg = bear->guid;
+            w.questEventSpellHit(*bear, *p, 9439, h.now);   // the trap's spell
+            bear = w.entity(bg);
+            CHECK(bear && bear->entry == 11836 && bear->scriptFollowTarget == p->guid,
+                  "captured, and set to follow the player");
+            CHECK(bear && bear->despawnMs > h.now + 490000 && bear->despawnMs <= h.now + 500000,
+                  "for 500 s, not two minutes (%u ms)", bear ? bear->despawnMs - h.now : 0);
+            w.setPosition(*p, p->x + 20, p->y, p->z, 0);
+            const float before = std::hypot(bear->x - p->x, bear->y - p->y);
+            h.run(6000);
+            bear = w.entity(bg);
+            const float after = bear ? std::hypot(bear->x - p->x, bear->y - p->y) : 999.0f;
+            CHECK(bear && after < before - 5.0f, "it trails after you (%.0f -> %.0f yd)", before, after);
+        }
+    }
+    {   // gaps11: pets and charmed creatures path round walls (the creature chase / moveAround),
+        // instead of grinding straight at the wall on moveToward
+        printf("\n== Pet and charmed creature path round a wall ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps11_petpath.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Pathfinder"; ci.race = 3; ci.cls = 3;
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps11_petpath.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        Entity* beast = nullptr;
+        for (const CreatureTemplate& ct : data.creatures) {
+            const CreatureExtra* x = data.extraOf(ct.entry);
+            if (beast || !x || x->family != 1 || ct.minLevel > 8 || ct.rank) continue;
+            beast = w.summonCreature(ct.entry, p->x + 3, p->y, p->z, 0, 0, h.now);
+            if (beast) beast->summoned = false;
+        }
+        CHECK(beast != nullptr, "a wolf to tame");
+        if (beast) {
+            w.tamePet(*p, *beast, h.now); h.run(500);
+            Entity* pet = w.petOf(*p);
+            CHECK(pet != nullptr, "the wolf is tamed");
+            if (pet) {
+                const uint64_t pg = pet->guid;
+                const float X0 = p->x + 10.0f, Y0 = p->y;   // a wall along x = X0, doorway Y0+8..Y0+12
+                auto blocks = [&](float x1, float y1, float x2, float y2) {
+                    if ((x1 - X0) * (x2 - X0) > 0) return false;
+                    const float f = (X0 - x1) / (x2 - x1), y = y1 + (y2 - y1) * f;
+                    return !(y > Y0 + 8.0f && y < Y0 + 12.0f);
+                };
+                w.losFn = [&](float x1, float y1, float, float x2, float y2, float) { return !blocks(x1, y1, x2, y2); };
+                w.wallFn = [&](float fx, float fy, float, float* tx, float* ty) {
+                    if (!blocks(fx, fy, *tx, *ty)) return false;
+                    *tx = fx; *ty = fy;
+                    return true;
+                };
+                for (int i = 0; i < kMaxEntities; ++i) {   // nobody else picks a fight mid-test
+                    Entity* e = w.byIndex(i);
+                    if (e && e->used && e->objType == 3 && e->guid != pg && e->alive()) { e->x += 500; e->homeX += 500; e->victim = 0; }
+                }
+                w.setPosition(*p, X0 - 3.0f, Y0, p->z, 0);
+                pet = w.entity(pg);
+                w.setPosition(*pet, X0 + 4.0f, Y0, p->z, 3.14f);
+                pet->victim = 0; pet->petCommand = 1;   // follow
+                for (int i = 0; i < 80; ++i) {
+                    h.run(250);
+                    pet = w.entity(pg);
+                    if (pet && pet->x < X0 && std::hypot(pet->x - p->x, pet->y - p->y) < 6.0f) break;
+                }
+                pet = w.entity(pg);
+                CHECK(pet && pet->x < X0 && std::hypot(pet->x - p->x, pet->y - p->y) < 6.0f,
+                      "the pet comes round through the doorway to its owner (x %.0f past the wall, %.0f yd away)",
+                      pet ? pet->x - X0 : 0.0f, pet ? std::hypot(pet->x - p->x, pet->y - p->y) : 0.0f);
+                // a charmed creature follows the same way
+                Entity* c = w.summonCreature(68, X0 + 4.0f, Y0, p->z, 3.14f, 600000, h.now);
+                CHECK(c != nullptr, "a creature to charm");
+                if (c) {
+                    const uint64_t cg = c->guid;
+                    w.charmApplied(*p, *c, h.now);
+                    for (int i = 0; i < 80; ++i) {
+                        h.run(250);
+                        c = w.entity(cg);
+                        if (c && c->x < X0 && std::hypot(c->x - p->x, c->y - p->y) < 7.0f) break;
+                    }
+                    c = w.entity(cg);
+                    CHECK(c && c->x < X0 && std::hypot(c->x - p->x, c->y - p->y) < 7.0f,
+                          "the charmed creature comes round through the doorway too (x %.0f, %.0f yd)",
+                          c ? c->x - X0 : 0.0f, c ? std::hypot(c->x - p->x, c->y - p->y) : 0.0f);
+                }
+                w.losFn = nullptr; w.wallFn = nullptr;
+            }
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

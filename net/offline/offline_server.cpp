@@ -2247,7 +2247,7 @@ void OfflineSession::sendQuestLog() {
             const QuestLogEntry& e = log[(size_t)s];
             uint32_t v = 0;
             for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
-            if (e.complete) v |= 1u << 24;
+            if (world_.questComplete(e.id)) v |= 1u << 24;   // live: a money/rep objective may have flipped since the cache
             else if (e.failed) v |= 2u << 24;   // (batch B: QUEST_STATE_FAIL)
             f.set(base, e.id);
             f.set((uint16_t)(base + 1), v);

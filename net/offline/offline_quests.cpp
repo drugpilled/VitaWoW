@@ -31,7 +31,14 @@ int World::questKillProgress(uint32_t id) const {
 
 bool World::questComplete(uint32_t id) const {
     for (const QuestLogEntry& e : questLog_)
-        if (e.id == id) return e.complete;
+        if (e.id == id) {
+            // parity audit Q2: money and reputation objectives are live values (CanCompleteQuest), and
+            // plenty of money changes bypass refreshQuestItems (spending, direct grants) - the cached
+            // flag alone left a paid-up quest incomplete at its giver (The Hero of the Day, 8763) and a
+            // spent-down one still complete. e.complete stays as the transition/save cache.
+            if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) return canCompleteQuest(e, *q);
+            return e.complete;
+        }
     return false;
 }
 
@@ -136,7 +143,7 @@ uint32_t World::questMarkFor(uint32_t entry, bool innkeeper) const {
     for (const QuestLogEntry& e : questLog_)
         if (!e.failed)
             if (const QuestDef* q = data_->quest(e.id))
-                if (endedBy(*q, entry, innkeeper)) best = std::max(best, e.complete ? 7u : 3u);
+                if (endedBy(*q, entry, innkeeper)) best = std::max(best, questComplete(q->id) ? 7u : 3u);
     auto consider = [&](const QuestDef& q) {
         if (givenBy(q, entry, innkeeper)) best = std::max(best, questDialogMark(q));
     };
@@ -157,7 +164,7 @@ uint32_t World::questMarkForObject(uint32_t goEntry) const {
         if (!e.failed)
             if (const QuestDef* q = data_->quest(e.id))
                 if (std::find(q->goEnders.begin(), q->goEnders.end(), goEntry) != q->goEnders.end())
-                    best = std::max(best, e.complete ? 7u : 3u);
+                    best = std::max(best, questComplete(q->id) ? 7u : 3u);
     if (auto it = data_->questsByGoGiver.find(goEntry); it != data_->questsByGoGiver.end())
         for (uint32_t id : it->second)
             if (const QuestDef* q = data_->quest(id)) best = std::max(best, questDialogMark(*q));

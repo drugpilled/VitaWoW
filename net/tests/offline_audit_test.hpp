@@ -2061,6 +2061,12 @@ static int parityAuditTestsQ1(const WorldData& data) {
             CHECK(!w.questComplete(moneyQ->id), "money quest %u not complete while broke", moneyQ->id);
             w.addMoneyToPlayer((uint32_t)(-moneyQ->money), h.now);
             CHECK(w.questComplete(moneyQ->id), "money quest %u completes when the money arrives", moneyQ->id);
+            // money changes that bypass refreshQuestItems (spending, direct grants) still count:
+            // completion is read live, not from the cached flag (8763 at the Holly Preserver)
+            p->money = 0; w.playerProfileMutable().money = 0;
+            CHECK(!w.questComplete(moneyQ->id), "money quest %u un-completes when the money is spent", moneyQ->id);
+            p->money = (uint32_t)(-moneyQ->money); w.playerProfileMutable().money = p->money;
+            CHECK(w.questComplete(moneyQ->id), "money quest %u completes again when paid up directly", moneyQ->id);
         }
     }
     {   // Q2: worn required items count; destroying one un-completes at once

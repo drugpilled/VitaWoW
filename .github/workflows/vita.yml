@@ -37,8 +37,8 @@ jobs:
     steps:
       - name: Tools
         run: |
-          if command -v apk >/dev/null; then apk add --no-cache git cmake make python3 bash curl
-          else apt-get update && apt-get install -y git cmake make python3 curl; fi
+          if command -v apk >/dev/null; then apk add --no-cache git cmake make python3 bash curl xz
+          else apt-get update && apt-get install -y git cmake make python3 curl xz-utils; fi
       - uses: actions/checkout@v4
       - name: Vita libraries
         run: |
@@ -92,9 +92,17 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           # the latest VPKs on an orphan "builds" branch (one commit, force-pushed): easy to fetch with git
-          # the program with its symbols, gzipped: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
+          # the program with its symbols, xz-compressed: reads a crash dump (.psp2dmp) back to functions and lines (-g changes no code)
+          # (xz, not gzip: the gzipped ELF passed GitHub's 100 MB per-file limit and the builds-branch push was rejected)
           mkdir -p /tmp/out && cp build-vita/VitaWoW-b*.vpk /tmp/out/ && { cp build-net/netcheck.vpk /tmp/out/ 2>/dev/null || true; } \
-            && gzip -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.gz"
+            && xz -9 -T0 -c build-vita/wowvita > "/tmp/out/wowvita-b${{ github.run_number }}.elf.xz"
+          elf_xz="/tmp/out/wowvita-b${{ github.run_number }}.elf.xz"
+          elf_bytes=$(stat -c%s "$elf_xz")
+          echo "symbol ELF archive: $elf_bytes bytes"
+          if [ "$elf_bytes" -gt 103809024 ]; then
+            echo "::error::symbol ELF archive is over 99 MiB; GitHub rejects files over 100 MB, so the builds-branch push would fail"
+            exit 1
+          fi
           # Lite: this run's, or else the last one the builds branch had (Lite is only rebuilt when asked)
           if ls build-lite/VitaWoWLite-b*.vpk >/dev/null 2>&1; then cp build-lite/VitaWoWLite-b*.vpk /tmp/out/
           else

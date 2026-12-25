@@ -9,6 +9,7 @@
 #include <ctime>
 
 #include "offline_core.hpp"
+#include "offline_options.hpp"   // g_realm.respawn (the escort despawn timer)
 
 namespace w3n {
 namespace offline {
@@ -453,7 +454,11 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
                 if (m) { m->victim = m->target = npc.guid; addThreat(*m, npc.guid, 10); }
                 break;
             }
-            case 3: if (questInLog(a.a) && !run->completed && escortCreditNear(npc)) { questEventHappens(a.a); run->completed = true; } break;
+            case 3:   // the script completes the quest here (WaypointReached GroupEventHappens) - only here:
+                      // passed too far away for credit, path end must not complete it after all
+                if (a.a == run->quest) run->completionPointPassed = true;
+                if (questInLog(a.a) && !run->completed && escortCreditNear(npc)) { questEventHappens(a.a); run->completed = true; }
+                break;
             case 4: brain(npc, nowMs).pathRun = a.a != 0; break;
             case 5: if (data_ && data_->spellInfo(a.a)) castSpell(npc, a.a, npc.guid, nullptr, nowMs, true, 0); break;
             default: break;
@@ -468,13 +473,35 @@ bool World::escortCreditNear(const Entity& npc) const {
            d2(npc.x, npc.y, player_->x, player_->y) <= 74.0f;
 }
 
+// Creature::DisappearAndDie + the database respawn timer (spawntimesecs): an escortee/follower whose
+// walk is over is gone until its spawn comes back, not instantly reusable at full health. A summoned
+// escortee (a script's own spawn, no database respawn) keeps the instant return - return false for it.
+bool World::despawnUntilRespawn(Entity& e, uint32_t nowMs) {
+    if (!data_ || e.summoned || e.bot || e.petOwner) return false;
+    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+    if ((e.guid >> 48) != 0xF130 || idx < 1 || idx > data_->spawns.size()) return false;
+    emit(SimEvent::Vanish, e.guid, 0, 0, 0);
+    e.victim = e.target = 0;
+    e.threatCount = 0;
+    e.moving = false;
+    e.dead = true;
+    e.hp = 0;
+    e.diedAtMs = nowMs;
+    e.respawnDelayMs = (uint32_t)((float)data_->spawns[idx - 1].respawnMs * g_realm.respawn);
+    e.respawnAtMs = nowMs + std::max(e.respawnDelayMs, 1000u);
+    brains_.erase(e.guid);
+    chase_.erase(e.guid);
+    for (Entity& o : pool_) if (o.used) { if (o.victim == e.guid) o.victim = 0; if (o.target == e.guid) o.target = 0; }
+    return true;
+}
+
 void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
     Entity* npc = entity(r.npc);
     if (!r.quest) {}   // (no quest to complete or fail)
-    else if (success) { if (!r.completed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
+    else if (success) { if (!r.completed && !r.completionPointPassed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
     else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     if (!npc) return;
     if (kdMap(currentMap())) kdEscortEnded(*npc, success);
@@ -483,12 +510,15 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     npc->faction = r.faction;
     npc->npcFlags = r.npcFlags;
     npc->homeX = r.homeX; npc->homeY = r.homeY; npc->homeZ = r.homeZ; npc->homeO = r.homeO;
-    if (npc->alive()) {   // DisappearAndDie + Respawn: back where it stood, a quest giver again
+    if (npc->alive()) {   // DisappearAndDie: gone until its database respawn time, then back where it
+                          // stood, a quest giver again (a summoned escortee returns at once, as before)
         npc->victim = npc->target = 0;
         npc->threatCount = 0;
-        respawn(*npc, nowMs);
-        brains_.erase(npc->guid);
-        chase_.erase(npc->guid);
+        if (!despawnUntilRespawn(*npc, nowMs)) {
+            respawn(*npc, nowMs);
+            brains_.erase(npc->guid);
+            chase_.erase(npc->guid);
+        }
     }
     emit(SimEvent::UnitField, npc->guid, 0, 35, npc->faction, 0, 0);
     emit(SimEvent::UnitField, npc->guid, 0, 147, npc->npcFlags, 0, 0);
@@ -519,17 +549,22 @@ void World::tickEscorts(uint32_t nowMs) {
             bool near = d2(npc->x, npc->y, player_->x, player_->y) <= kEscortMaxPlayerDist;
             for (Entity* b : bots_) near = near || (b && d2(npc->x, npc->y, b->x, b->y) <= kEscortMaxPlayerDist);
             if (!near && !returning && r.quest) { endEscort(i, false, nowMs); continue; }   // (failQuest finds nothing after an abandon: no fail, just the reset)
-            // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach
-            if (player_->alive() && npc->stunnedUntilMs <= nowMs)
-                for (Entity& o : pool_) {
-                    if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner) continue;
-                    const Entity* vic = entity(o.victim);
-                    if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
-                    if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || !canAttack(*npc, o) || !lineOfSight(*npc, o)) continue;
-                    if (!npc->victim) npc->victim = npc->target = o.guid;
-                    addThreat(*npc, o.guid, 1);   // (already fighting: it switches once its target dies)
-                    break;
-                }
+        }
+        // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach.
+        // It runs busy or not (MoveInLineOfSight): with a victim of its own it still takes threat on the
+        // player's attacker and switches once its target dies.
+        if (player_->alive() && npc->stunnedUntilMs <= nowMs)
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || !o.victim || o.petOwner || &o == npc) continue;
+                const Entity* vic = entity(o.victim);
+                if (!vic || !(vic->self || vic->bot || vic->petOwner == player_->guid)) continue;
+                if (d2(o.x, o.y, npc->x, npc->y) > kEscortAssistDist || factionFriendly(npc->faction, o.faction) ||
+                    unitImmune(*npc, o) || o.hidden || !lineOfSight(*npc, o)) continue;   // never attack friendly
+                if (!npc->victim) npc->victim = npc->target = o.guid;
+                addThreat(*npc, o.guid, 1);
+                break;
+            }
+        if (!fighting) {
             // UpdateEscortAI: the nearest nearby enemy takes on a passive escortee
             // (SelectNearestHostileUnitInAggroRange: aggressive, non-civilian attackers only)
             if (!npc->victim && npc->stunnedUntilMs <= nowMs && ((nowMs / 250) & 1)) {

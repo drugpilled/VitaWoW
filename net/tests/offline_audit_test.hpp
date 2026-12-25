@@ -3013,6 +3013,221 @@ static int parityAuditTestsQ5(const WorldData& data) {
             }
         }
     }
+    {   // Q5 second pass: busy assist, completion point passed, combat-start return, despawn timer,
+        // follower assist/distance, escort waypoint orientation
+        printf("\n== Q5 escorts second pass ==\n");
+        bool orientOk = true;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second)
+                for (const WaypointNode& n : d.path) orientOk = orientOk && n.o == 100.0f;
+        CHECK(orientOk, "escort waypoints carry no orientation (no snap east at a wait stop)");
+        // a short escort with a scripted completion point and no ambush summons
+        const EscortDef* cd = nullptr; uint32_t cdEntry = 0; float cdLen = 1e9f;
+        const EscortDef* sd = nullptr; uint32_t sdEntry = 0; float sdLen = 1e9f;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (!data.quest(d.quest) || len < 40 || len > 400) continue;
+                if (len < sdLen) { sd = &d; sdEntry = kv.first; sdLen = len; }
+                bool completes = false, ambush = false;
+                for (const EscortAction& a : d.actions) {
+                    completes = completes || (a.kind == 3 && a.a == d.quest);
+                    ambush = ambush || a.kind == 2;
+                }
+                if (completes && !ambush && len < cdLen) { cd = &d; cdEntry = kv.first; cdLen = len; }
+            }
+        CHECK(sd != nullptr, "a short escort in the pack (%.0f yd)", sdLen);
+        CHECK(cd != nullptr, "a short escort whose script completes it at a waypoint (%.0f yd)", cdLen);
+        auto threatHas = [](const Entity& e, uint64_t who) {
+            for (int i = 0; i < e.threatCount && i < kMaxThreat; ++i) if (e.threat[i].who == who) return true;
+            return false;
+        };
+        if (sd) {
+            removeSave("/tmp/w3d_offline_spells/audit_escort2.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.setPosition(*p, sd->path[0].x, sd->path[0].y, sd->path[0].z, 0);
+            Entity* npc = w.summonCreature(sdEntry, sd->path[0].x, sd->path[0].y, sd->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee (busy assist)");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2;
+                w.forceQuestForTest(sd->quest);
+                w.questAccepted(sd->quest, g, h.now);
+                CHECK(w.escortActive(g), "the escort sets out (busy assist)");
+                Entity* mobA = w.summonCreature(6, npc->x + 3, npc->y, npc->z, 0, 600000, h.now);
+                Entity* mobB = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+                CHECK(mobA && mobB, "two attackers");
+                if (mobA && mobB) {
+                    for (Entity* m : {mobA, mobB}) { m->maxHp = 100000; m->hp = 100000; m->dmgMin = m->dmgMax = 1; }
+                    npc->maxHp = 100000; npc->hp = 100000;
+                    npc->victim = npc->target = mobA->guid;   // busy with its own fight
+                    mobB->victim = mobB->target = p->guid;    // ...while mobB beats on the player
+                    h.run(300);
+                    Entity* n2 = w.entity(g);
+                    CHECK(n2 && threatHas(*n2, mobB->guid),
+                          "a busy escortee still takes threat on the player's attacker");
+                    // combat-start return: fight begins mid-leg, evade comes back there, not to path[0]
+                    if (n2 && sd->path.size() > 1) {
+                        const float mx = (sd->path[0].x + sd->path[1].x) / 2, my = (sd->path[0].y + sd->path[1].y) / 2;
+                        mobB->hp = 0; mobB->dead = true; mobB->victim = mobB->target = 0;
+                        n2->x = mx; n2->y = my; n2->z = sd->path[0].z;
+                        n2->homeX = sd->path[0].x; n2->homeY = sd->path[0].y; n2->homeZ = sd->path[0].z;
+                        mobA->x = mx + 2; mobA->y = my; mobA->z = n2->z;
+                        n2->victim = n2->target = mobA->guid;
+                        w.setPosition(*p, mx + 2, my, n2->z, 0);
+                        h.run(300);   // enters combat at the mid-leg point
+                        mobA->hp = 0; mobA->dead = true; mobA->victim = mobA->target = 0;
+                        float bestD = 1e9f;
+                        for (int i = 0; i < 80 && w.escortActive(g); ++i) {
+                            h.run(250);
+                            Entity* n3 = w.entity(g);
+                            if (!n3) break;
+                            w.setPosition(*p, n3->x + 2, n3->y, n3->z, 0);
+                            if (!n3->victim) bestD = std::min(bestD, std::hypot(n3->x - mx, n3->y - my));
+                            if (bestD < 2.5f) break;
+                        }
+                        CHECK(bestD < 2.5f, "after the fight the escortee returns to where it began (%.1f yd off)", bestD);
+                    }
+                }
+            }
+        }
+        if (cd) {
+            removeSave("/tmp/w3d_offline_spells/audit_escort3.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort3.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            w.setPosition(*p, cd->path[0].x, cd->path[0].y, cd->path[0].z, 0);
+            Entity* npc = w.summonCreature(cdEntry, cd->path[0].x, cd->path[0].y, cd->path[0].z, 0, 0, h.now);
+            CHECK(npc != nullptr, "the escortee (completion point)");
+            if (npc) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2;
+                npc->maxHp = 100000; npc->hp = 100000;
+                w.forceQuestForTest(cd->quest);
+                w.questAccepted(cd->quest, g, h.now);
+                // trail it at 90 yd: inside the 100 yd fail range, outside the 74 yd credit range -
+                // the completion waypoint fires without credit, and path end must not complete it
+                for (int i = 0; i < 2400 && w.escortActive(g); ++i) {
+                    Entity* n2 = w.entity(g);
+                    if (!n2) break;
+                    n2->hp = (int32_t)n2->maxHp;
+                    w.setPosition(*p, n2->x + 90, n2->y, n2->z, 0);
+                    h.run(250);
+                }
+                CHECK(!w.escortActive(g), "the escort walked its path at 90 yd");
+                CHECK(w.questInLog(cd->quest) && !w.questComplete(cd->quest),
+                      "a completion point passed too far away is not completed at path end");
+            }
+        }
+        {   // despawn + database respawn timer: a real spawn escortee, failed by leaving it behind
+            const EscortDef* dd = nullptr; uint32_t ddEntry = 0; const Spawn* dsp = nullptr;
+            for (const auto& kv : data.escorts)
+                for (const EscortDef& d : kv.second) {
+                    if (!data.quest(d.quest)) continue;
+                    for (const Spawn& sp : data.spawns)
+                        if (sp.entry == kv.first && (sp.map == 0 || sp.map == 0xFFFF) &&
+                            sp.respawnMs >= 60000 && sp.respawnMs <= 240000 &&
+                            (!dsp || sp.respawnMs < dsp->respawnMs)) {
+                            dd = &d; ddEntry = kv.first; dsp = &sp;
+                        }
+                }
+            CHECK(dd != nullptr, "an escortee with a real spawn and a respawn time (%u)", ddEntry);
+            if (dd && dsp) {
+                removeSave("/tmp/w3d_offline_spells/audit_escort4.w3d");
+                AUDIT_HARNESS(h); h.party = false;
+                CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+                if (!h.start(data, "/tmp/w3d_offline_spells/audit_escort4.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+                World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+                w.setPosition(*p, dsp->x, dsp->y, dsp->z, 0);
+                h.run(1000);
+                Entity* npc = nullptr;
+                for (int i = 0; i < kMaxEntities; ++i) {
+                    Entity* e = w.byIndex(i);
+                    if (e && e->used && e->alive() && e->entry == ddEntry && !e->summoned &&
+                        std::hypot(e->x - dsp->x, e->y - dsp->y) < 30) { npc = e; break; }
+                }
+                CHECK(npc != nullptr, "the spawned escortee is in the world");
+                if (npc) {
+                    const uint64_t g = npc->guid;
+                    const uint32_t flags0 = npc->npcFlags;
+                    w.forceQuestForTest(dd->quest);
+                    w.questAccepted(dd->quest, g, h.now);
+                    CHECK(w.escortActive(g), "the spawned escort sets out");
+                    w.setPosition(*p, p->x + 400, p->y, p->z, 0);
+                    for (int i = 0; i < 40 && w.escortActive(g); ++i) h.run(250);
+                    CHECK(!w.escortActive(g) && w.questFailed(dd->quest), "leaving it behind fails the quest");
+                    Entity* gone = w.entity(g);
+                    CHECK(!gone || !gone->alive(), "the escortee despawned instead of being instantly reusable");
+                    if (gone && gone->respawnAtMs > h.now)
+                        CHECK(gone->respawnAtMs >= h.now + 30000,
+                              "its return waits for the database respawn time (%u ms out)",
+                              gone->respawnAtMs - h.now);
+                    // back at the spawn at once: still gone; after the timer: back, itself again
+                    w.setPosition(*p, dsp->x, dsp->y, dsp->z, 0);
+                    h.run(1000);
+                    auto aliveAtSpawn = [&] {
+                        for (int i = 0; i < kMaxEntities; ++i) {
+                            Entity* e = w.byIndex(i);
+                            if (e && e->used && e->alive() && e->entry == ddEntry && !e->summoned &&
+                                std::hypot(e->x - dsp->x, e->y - dsp->y) < 30) return e;
+                        }
+                        return (Entity*)nullptr;
+                    };
+                    CHECK(!aliveAtSpawn(), "right after the fail it is not back at its spawn yet");
+                    if (Entity* g2 = w.entity(g); g2 && g2->respawnAtMs > h.now + 1) g2->respawnAtMs = h.now + 1;
+                    else for (uint32_t waited = 0; waited < dsp->respawnMs + 10000 && !aliveAtSpawn(); waited += 1000) h.run(1000);
+                    h.run(1000);
+                    Entity* back = aliveAtSpawn();
+                    CHECK(back && back->npcFlags == flags0,
+                          "after the respawn timer it is back at its spawn, itself again (flags %u, was %u)",
+                          back ? back->npcFlags : 0, flags0);
+                }
+            }
+        }
+        if (data.creature(5955) && data.quest(1560)) {   // Tooga the follower, when the pack carries him
+            removeSave("/tmp/w3d_offline_spells/audit_follower.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Escorted"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/audit_follower.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            Entity* tooga = w.summonCreature(5955, p->x + 2, p->y, p->z, 0, 0, h.now);
+            CHECK(tooga != nullptr, "Tooga");
+            if (tooga) {
+                const uint64_t g = tooga->guid;
+                tooga->maxHp = 100000; tooga->hp = 100000;
+                w.forceQuestForTest(1560);
+                w.questAccepted(1560, g, h.now);
+                Entity* mob = w.summonCreature(6, p->x + 50, p->y, p->z, 0, 600000, h.now);
+                CHECK(mob != nullptr, "an attacker 50 yd off (inside follower assist, outside escort assist)");
+                if (mob) {
+                    mob->maxHp = 100000; mob->hp = 100000; mob->dmgMin = mob->dmgMax = 1;
+                    mob->victim = mob->target = p->guid;
+                    h.run(300);
+                    Entity* t2 = w.entity(g);
+                    CHECK(t2 && (t2->victim == mob->guid || threatHas(*t2, mob->guid)),
+                          "the follower assists at 50 yd");
+                    // distance abort is suppressed in combat, applies out of it
+                    if (t2) {
+                        t2->victim = t2->target = mob->guid;
+                        w.setPosition(*p, p->x + 150, p->y, p->z, 0);
+                        h.run(500);
+                        CHECK(w.questInLog(1560) && !w.questFailed(1560),
+                              "150 yd away mid-fight does not fail the follower quest");
+                        mob->hp = 0; mob->dead = true; mob->victim = mob->target = 0;
+                        Entity* t3 = w.entity(g);
+                        if (t3) { t3->victim = t3->target = 0; t3->threatCount = 0; }
+                        for (int i = 0; i < 40 && !w.questFailed(1560); ++i) h.run(250);
+                        CHECK(w.questFailed(1560), "out of combat at 150 yd the follower gives up and fails it");
+                    }
+                }
+            }
+        } else printf("  (Tooga/quest 1560 not in this pack: follower checks skipped)\n");
+    }
     {   // Q6: gossip menus - all service option types survive, quest entries gated, text by highest
         // condition id, select stay/close semantics, box money not charged, conditions 40/44/53
         printf("\n== Q6 gossip and conditions ==\n");

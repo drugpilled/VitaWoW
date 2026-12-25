@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND")   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -77,7 +77,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # offline languages (LTXT): the locales_* tables, wherever the dump has them
           "locales_quest", "locales_creature", "locales_item", "locales_npc_text", "locales_gameobject",
           "locales_page_text", "locales_gossip_menu_option", "locales_quest_greeting", "locales_broadcast_text",
-          "quest_greeting"}
+          "quest_greeting", "reserved_name"}   # pack7: quest greetings, reserved names, areatrigger scripts
 
 # batch B: the database script tables after creature_ai_scripts (0) and generic_scripts (1), by their kind in SCR2
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
@@ -1119,6 +1119,71 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                                waypoint_paths=len(wp), groups=len(grp), links=len(lnk), addons=len(ad), factions=len(ft))
 
 
+# pack7: three tables the exporter read (or never asked for) and then dropped, so the runtime
+# had nothing to serve: quest_greeting's English text/emote (only its locales_* rows rode LTXT,
+# and the quest list always said "Greetings, $N."), reserved_name (pet renames could take a
+# reserved name), and areatrigger_template's script_id/condition_id/cooldown (the
+# areatrigger_scripts rows rode SCR2 keyed by script id, but nothing said which trigger runs
+# which script, so only one hand-ported trigger ever ran its DB script). All three are new
+# optional sections older readers skip; the shipped pack is unchanged and the effect lands
+# with the converter-bundle pack rebuild, reconvert-no.
+def quest_greeting_section(tables):
+    """QGRT: u32 n, n x {u32 entry, u8 type (0 creature, 1 gameobject), u32 emote, u32 emote
+    delay, u16-len text}. vMaNGOS LoadQuestGreetings: content_default + emote_id/emote_delay,
+    served in SMSG_QUESTGIVER_QUEST_LIST in place of the giver's title."""
+    rows = {}
+    for r in tables.get("quest_greeting", []):
+        entry, typ = int(num(g(r, "entry"))), int(num(g(r, "type")))
+        if not entry or typ not in (0, 1):
+            continue
+        text = str(g(r, "content_default", "greeting", "content", default="") or "")
+        emote, delay = int(num(g(r, "emote_id"))), int(num(g(r, "emote_delay")))
+        if text or emote:
+            rows[(typ, entry)] = (emote, delay, text)
+    b = Bin()
+    b.u32(len(rows))
+    for (typ, entry), (emote, delay, text) in sorted(rows.items()):
+        raw = text.encode("utf-8")[:4000]
+        b.u32(entry); b.u8(typ); b.u32(emote); b.u32(delay); b.u16(len(raw)); b.b += raw
+    return b.b
+
+
+def reserved_name_section(tables):
+    """RSVN: u32 n, n x u16-len name, lowercased (vMaNGOS IsReservedName compares lowercased).
+    CheckPetName refuses these with PET_NAME_RESERVED; character/petition names use the same
+    table upstream."""
+    names = sorted({str(g(r, "name", default="") or "").strip().lower()
+                    for r in tables.get("reserved_name", [])} - {""})
+    b = Bin()
+    b.u32(len(names))
+    for name in names:
+        b.s(name)
+    return b.b
+
+
+def areatrigger_script_section(tables):
+    """ATRG: u32 n, n x {u32 trigger id, u32 script_id, u32 condition_id, u32 cooldown secs}.
+    Only rows with a DB script: vMaNGOS LoadAreaTriggers zeroes condition/cooldown when a
+    trigger has neither script_id nor script_name, and a script_name-only trigger is a C++
+    script the runtime hand-ports, so its gate stays with that port. Newest build <= 5875
+    per id, as upstream loads it."""
+    best = {}
+    for r in tables.get("areatrigger_template", []):
+        build = int(num(g(r, "build", default=0)))
+        if build > 5875:
+            continue
+        tid, script = int(num(g(r, "id"))), int(num(g(r, "script_id")))
+        if not tid or not script:
+            continue
+        if tid not in best or build >= best[tid][0]:
+            best[tid] = (build, script, int(num(g(r, "condition_id"))), int(num(g(r, "cooldown"))))
+    b = Bin()
+    b.u32(len(best))
+    for tid, (_, script, cond, cooldown) in sorted(best.items()):
+        b.u32(tid); b.u32(script); b.u32(cond); b.u32(cooldown)
+    return b.b
+
+
 def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, in_pack, templates):
     """batch B: the database scripts the creature AI step left out (vMaNGOS ScriptMgr: event, gossip, quest start /
     end, spell, object and waypoint scripts), conditions, gossip menus, escorts (script_waypoint), quests' hooks."""
@@ -1400,6 +1465,9 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for entry, sound in sorted(sounds.items()):
         bt.u32(entry); bt.u32(sound)
     sec["BTSN"] = bt.b
+    sec["QGRT"] = quest_greeting_section(tables)   # pack7 (Q6): quest_greeting text/emote
+    sec["RSVN"] = reserved_name_section(tables)    # pack7 (P1): reserved_name
+    sec["ATRG"] = areatrigger_script_section(tables)   # pack7 (T4): areatrigger script/condition/cooldown
     report["counts_scripts2"] = dict(script_rows=len(rows), conditions=len(crows), waypoint_paths=len(wp),
                                      gossip_creatures=len(menu_of), gossip_menus=len(mrows), gossip_options=len(orows),
                                      npc_texts=len(trows), quest_hooks=len(qh), escorts=len(esc))

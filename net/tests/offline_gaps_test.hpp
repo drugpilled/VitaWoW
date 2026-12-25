@@ -365,12 +365,21 @@ static int parityGapTests(const WorldData& data) {
                 dummy = w.summonCreature(ct.entry, p->x + 4, p->y, p->z, 0, 900000, h.now); break; }
         if (dummy) { dummy->reactState = 0; dummy->victim = 0; dummy->level = 60; }
         if (dummy && data.spellInfo(15712) && data.spellInfo(15752) && data.spellInfo(15753)) {   // Linken's Boomerang
+            // Knockdown (15753) is a stun (mechanic 12), and vMaNGOS stun diminishing returns apply to
+            // every target (DRTYPE_ALL; disarm is DRTYPE_PLAYER, so it does not diminish on a creature):
+            // 310 throws inside a few seconds land the knockdown full, half, quarter, then immune -
+            // exactly the 3 this check used to see. Clear the dummy's DR state between throws so each
+            // throw measures the script's 1-in-31 / 1-in-11 rolls on its own (DR itself is pinned by
+            // the F9 audit test).
             int disarm = 0, down = 0;
             for (int i = 0; i < 310; ++i) {
                 dummy->hp = (int32_t)dummy->maxHp; dummy->dead = false;
                 w.castSpell(*p, 15712, dummy->guid, nullptr, h.now, true, 0); h.run(20);
                 disarm += has(*dummy, 15752); down += has(*dummy, 15753);
                 clear(*dummy, {15752, 15753});
+                UnitSpellState& dst = w.spellState(*dummy);
+                for (int g = 0; g < 18; ++g) { dst.drLevel[g] = 0; dst.drActive[g] = 0; dst.drResetMs[g] = 0; }
+                dst.drStampMs = 0;
             }
             CHECK(disarm >= 2 && disarm <= 25 && down >= 12 && down <= 50, "Linken's Boomerang: disarm %d, knockdown %d of 310 throws", disarm, down);
         }

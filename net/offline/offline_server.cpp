@@ -1167,6 +1167,9 @@ void OfflineSession::syncProfiles() {
     save_.commands.healer = world_.bot(1) ? world_.bot(1)->tacticalMode : 1;
     save_.commands.dps1 = world_.bot(2) ? world_.bot(2)->tacticalMode : 1;
     save_.commands.dps2 = world_.bot(3) ? world_.bot(3)->tacticalMode : 1;
+    // save 42: the scripts' saved variables, server-wide like vMaNGOS's database table
+    save_.savedVariables.clear();
+    for (const auto& [index, value] : world_.savedVariables_) save_.savedVariables[index] = value;
     if (save_.active < 4) save_.roster[save_.active] = save_.player;
 }
 
@@ -3414,6 +3417,9 @@ void OfflineSession::setupEngineCharacter(int active) {
             }
         }
     }
+    // save 42: the scripts' saved variables back into the world (an older save: none, all zero)
+    world_.savedVariables_.clear();
+    for (const auto& [index, value] : save_.savedVariables) world_.savedVariables_[index] = value;
     // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
     world_.initReputation();
     if (save_.rosterRepSet[(size_t)active])

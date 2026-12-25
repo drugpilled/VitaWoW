@@ -1623,7 +1623,7 @@ public:
     std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint32_t>> instData_;   // map -> type -> value (until the instance resets)
     std::unordered_map<uint32_t, std::unordered_map<uint32_t, uint64_t>> instData64_;   // SET_INST_DATA64 (38): map -> type -> guid/value
     std::unordered_map<uint32_t, uint32_t> savedVariables_;   // SET_SERVER_VARIABLE (54) / CONDITION_SAVED_VARIABLE (11):
-                                                              // vMaNGOS persists these in its database; here they live for the session
+                                                              // vMaNGOS persists these in its database; here in the save (v42), server-wide
     static bool kdMap(uint32_t map);
     uint32_t instData(uint32_t type) const;
     void setInstData(uint32_t type, uint32_t value, uint32_t nowMs);

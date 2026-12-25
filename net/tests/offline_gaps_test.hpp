@@ -1535,6 +1535,58 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // SET_SERVER_VARIABLE persistence (save v42): vMaNGOS keeps saved variables in its database,
+        // server-wide, so a variable a script sets is still there after logging out and back in, and
+        // CONDITION_SAVED_VARIABLE evaluates the restored value. An older/fresh save reads empty.
+        printf("\n== Saved variables survive save/load ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_savedvars.w3d");
+        WorldData& mut = const_cast<WorldData&>(data);
+        ConditionDef cd; cd.type = 11; cd.v[0] = 990001; cd.v[1] = 3; cd.v[2] = 0;   // == 3
+        mut.conditions[990101] = cd;
+        {
+            GAP_HARNESS(h); h.party = false;
+            CharCreateInfo ci; ci.name = "Varsetter"; ci.race = 1; ci.cls = 1;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_savedvars.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); mut.conditions.erase(990101); return 1; }
+            World& w = h.session.world(); h.run(1000);
+            Entity* p = w.player();
+            CHECK(!w.conditionMet(990101, p, p), "the variable starts unset (0), == 3 unmet");
+            ScriptStep st; st.command = 54; st.datalong[0] = 990001; st.datalong[1] = 3;
+            w.aiCommandForTest(st, p, nullptr, h.now);
+            st.datalong[0] = 990002; st.datalong[1] = 7;
+            w.aiCommandForTest(st, p, nullptr, h.now);
+            CHECK(w.conditionMet(990101, p, p), "SET_SERVER_VARIABLE 3 meets == 3 in the session");
+            std::string serr;
+            CHECK(h.session.save(&serr), "the session saves (%s)", serr.c_str());
+        }
+        {   // the file itself carries both variables, and a plain save/load round-trip keeps them
+            auto sd = std::make_unique<OfflineSaveData>();
+            std::string serr;
+            const bool loaded = loadOffline("/tmp/w3d_offline_spells/gaps_savedvars.w3d", *sd, serr);
+            CHECK(loaded && sd->savedVariables.size() == 2 && sd->savedVariables[990001] == 3 && sd->savedVariables[990002] == 7,
+                  "the save file holds both saved variables (%zu, %s)", sd->savedVariables.size(), serr.c_str());
+            auto back = std::make_unique<OfflineSaveData>();
+            const bool rt = loaded && saveOffline("/tmp/w3d_offline_spells/gaps_savedvars_rt.w3d", *sd, serr) &&
+                            loadOffline("/tmp/w3d_offline_spells/gaps_savedvars_rt.w3d", *back, serr);
+            CHECK(rt && back->savedVariables == sd->savedVariables, "and they survive a save/load round-trip");
+            auto fresh = std::make_unique<OfflineSaveData>();
+            CHECK(fresh->savedVariables.empty(), "a fresh (pre-v42) save data reads empty, every variable zero");
+        }
+        {
+            GAP_HARNESS(h); h.party = false;
+            if (!h.start(data, "/tmp/w3d_offline_spells/gaps_savedvars.w3d", err)) { printf("restart: %s\n", err.c_str()); mut.conditions.erase(990101); return 1; }
+            World& w = h.session.world(); h.run(1000);
+            Entity* p = w.player();
+            CHECK(w.conditionMet(990101, p, p), "after logging back in, CONDITION_SAVED_VARIABLE still sees 3");
+            ConditionDef cd2; cd2.type = 11; cd2.v[0] = 990002; cd2.v[1] = 7; cd2.v[2] = 1;   // >= 7
+            mut.conditions[990101] = cd2;
+            CHECK(w.conditionMet(990101, p, p), "and the second variable restored as 7 (>= 7)");
+            cd2.v[0] = 990003; cd2.v[1] = 0; cd2.v[2] = 0;   // never set: == 0
+            mut.conditions[990101] = cd2;
+            CHECK(w.conditionMet(990101, p, p), "a variable never set still reads zero");
+        }
+        mut.conditions.erase(990101);
+    }
+
     {   // procEvent pre-gates (Unit::HandleTriggers / IsAreaOfEffectSpell / TriggerProccedSpell): Deadly
         // Swiftness only below 20 % victim health, Talisman of Ascendance not on area spells whose area
         // target sits in targetB, and a killing blow does not waste a charged proc

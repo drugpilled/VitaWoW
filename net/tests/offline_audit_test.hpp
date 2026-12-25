@@ -4555,14 +4555,21 @@ static int parityAuditTestsD4(const WorldData& data) {
             CHECK(w.entity(deerGuid) == nullptr || !w.entity(deerGuid)->used, "at 10 s the cured deer is gone (ForcedDespawn)");
         }
         // Field Repair Bot 74A: a 300-engineer learns it from a deployed bot; 299 does not.
-        // (The bot GO template 14337 is absent from the pack; the hook is exercised directly.)
-        Entity bot; bot.entry = 14337; bot.objType = 5; bot.used = true;
+        // The bot is a creature (spell 22700 SUMMON_WILD 41 of 14337, gossip/vendor/repair),
+        // template and spells already in the shipped pack - the teach hook is its gossip hello,
+        // not object use (where the D4 pass had it, and it could never fire).
+        const CreatureTemplate* botT = data.creature(14337);
+        CHECK(botT && (botT->npcFlags & 0x4005u) == 0x4005u, "the repair bot template is in the pack (gossip/vendor/repair, flags %x)", botT ? botT->npcFlags : 0);
+        const SpellInfo* botSpell = data.spellInfo(22700);
+        CHECK(botSpell && botSpell->effect[0] == 41 && botSpell->miscValue[0] == 14337, "22700 summons the bot creature");
+        Entity* bot = w.summonCreature(14337, p->x + 2, p->y, p->z, 0, 600000, h.now);
+        CHECK(bot != nullptr, "a deployed Field Repair Bot 74A");
         w.dbgSetSkill(202, 299, 300);
-        w.questEventObject(bot, h.now);
+        if (bot) w.repairBotHello(*bot, h.now);
         CHECK(!w.knowsWholeSpell(22704), "299 engineering learns nothing from the bot");
         w.dbgSetSkill(202, 300, 300);
         p->dead = false; p->maxHp = 1000000; p->hp = 1000000;   // the Plaguelands may have killed him; the learn cast needs a living caster
-        w.questEventObject(bot, h.now);
+        if (bot) w.repairBotHello(*bot, h.now);
         h.run(3000);   // the learn spell's cast completes
         CHECK(w.knowsWholeSpell(22704), "300 engineering learns Field Repair Bot 74A from it");
         // respawn restores the spawn's entry/faction/flags (Creature::Respawn UpdateEntry)

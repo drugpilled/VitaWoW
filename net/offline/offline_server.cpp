@@ -1860,6 +1860,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
             }
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 10936)   // (EK audit: Joseph Redpath - GossipHello's credit)
                 if (Entity* jv = world_.entity(npc)) world_.josephHello(*jv, nowMs);
+            if (op != CMSG_LIST_INVENTORY && v->alive() && near && v->entry == 14337)   // Field Repair Bot 74A: teaches a 300-engineer on hello
+                if (Entity* bv = world_.entity(npc)) world_.repairBotHello(*bv, nowMs);
             if (op != CMSG_LIST_INVENTORY && v->alive() && near && world_.instanceGossipText(*v)) {   // batch H: a raid encounter's start
                 Writer w;
                 w.u64(npc);

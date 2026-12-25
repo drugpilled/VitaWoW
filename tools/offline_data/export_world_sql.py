@@ -128,6 +128,47 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               7361, 6215,   # Grubbis and Chomper (Emi Shortfuse's event)
               10584, 10601, 10602, 4971, 9682}   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
+# Curing the Sick (6124 Alliance / 6129 Horde): Apply Salve turns a Sickly Deer/Gazelle into the cured
+# entry (npc_sickly_critter, offline_ek_quests.cpp) and that entry is the quest's objective, but the
+# cured critters are never spawned, so without this their templates are left out and the quests are
+# dropped as "kill target not on this map"
+CURED_CRITTERS = (12297, 12299)   # NPC_CURED_GAZELLE, NPC_CURED_DEER
+
+
+def engine_summoned_objects(engine_dir=None):
+    """Gameobject entries the engine itself summons by number or GO_ constant (summonObject(177749, ...)
+    for the Ghost Magnet's aura swirl, summonObject(GO_UROK_CIRCLE, ...) ...): their templates must ride
+    along even when nothing spawns them and no spell summons them, or the summon is a silent no-op.
+    The creature and spell wanted sets already scan net/offline the same way."""
+    if engine_dir is None:
+        engine_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "net", "offline")
+    constants, entries = {}, set()
+    try:
+        names = sorted(os.listdir(engine_dir))
+    except OSError:
+        return entries
+    for name in names:
+        if not name.endswith(".cpp"):
+            continue
+        try:
+            with open(os.path.join(engine_dir, name), errors="ignore") as f:
+                lines = f.readlines()
+        except OSError:
+            continue
+        for ln in lines:
+            if ln.lstrip().startswith("//"):
+                continue
+            for m in re.finditer(r"\b(GO_[A-Z0-9_]+)\s*=\s*(\d{3,6})\b", ln):
+                constants[m.group(1)] = int(m.group(2))
+            for m in re.finditer(r"\bsummonObject\(\s*(\d{3,6}|GO_[A-Z0-9_]+)\b", ln):
+                tok = m.group(1)
+                if tok.isdigit():
+                    entries.add(int(tok))
+                elif tok in constants:
+                    entries.add(constants[tok])
+                else:   # a constant defined further down the same file: resolved after the pass below
+                    entries.add(tok)
+    return {e if isinstance(e, int) else constants[e] for e in entries if isinstance(e, int) or e in constants}
 EK_EVENT_QUESTS = {6403, 8945, 2904, 1640, 1447, 6622, 6624, 1249, 1090, 4322}   # Dead Man's Plea (the Baron run), A Fine Mess (Kernobee), Beat Bartleby, The Missing Diplomat (Dashel), Triage, Gerenzo's Orders, Jailbreak
 EK_DESPAWNED = {148883, 148937, 148838, 169243, 181074}   # objects a script respawns (the Atal'ai lights, the Idol of Hakkar)
 
@@ -1575,6 +1616,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summon_entries.update(e for e in (8138, 14500, 14482, 14483, 14502, 14506, 14504, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
+    summon_entries.update(e for e in CURED_CRITTERS if e in templates)   # Curing the Sick: the cured entry is the objective (see CURED_CRITTERS)
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
     # batch I: what the database scripts and spells summon (a quest's villain called by an object or an item, an escort's
     # ambush, EventAI's adds): their templates come along, so their quests (kill objectives, drops) are kept
@@ -1840,6 +1882,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # (WoWVita step 4: and the objects spells summon - the fishing bobber, rituals, traps - spawned or not)
     summoned = {35591, 152097, 144065, 178964, 178965, 180619, 180647}   # (and Belnistrasz's Brazier, Weegli's charge, Celebras's aura and book: offline_kalimdor_dungeons.cpp)
     summoned |= EK_OBJECTS
+    summoned |= engine_summoned_objects()   # what a hand-ported script summons by number (the Ghost Magnet's aura 177749 was missing: no spawn, no spell)
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):

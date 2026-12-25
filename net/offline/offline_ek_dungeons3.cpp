@@ -172,15 +172,33 @@ void World::ekDied3(Entity& e, uint32_t nowMs) {
                 if (Entity* t = summonCreature(NPC_TIMMY, 3614.7f, -3187.64f, 131.406f, 0, 0, nowMs)) aiSay(*t, TIMMY_SAY_SPAWN, kYell, nullptr);
             }
             break;
-        case NPC_BALNAZZAR: case NPC_DATHROHAN:   // his death: his line, the skeletons rise around him
+        case NPC_BALNAZZAR: case NPC_DATHROHAN: {   // his death: his line, and the skeletons rise in eight groups of four
             aiSay(e, SAY_DATHROHAN_DEATH, -1, nullptr);
-            for (int i = 0; i < 8; ++i) {
-                const float a = (float)i * 0.785f;
-                if (Entity* s = summonCreature(i & 1 ? NPC_SKEL_GUARDIAN : NPC_SKEL_BERSERKER, e.x + std::cos(a) * 8.0f, e.y + std::sin(a) * 8.0f, e.z, a, 1800000, nowMs))
-                    if (player_) ekHostileTo(*s, *player_);
-            }
+            // boss_dathrohan_balnazzarAI::JustDied: m_aSummonPoint, each point a Berserker or a Guardian at random,
+            // left where they stand (they take whoever comes by), an hour at most
+            static const float kSkelPoints[32][4] = {
+                {3444.156f, -3090.626f, 135.002f, 2.240f}, {3449.123f, -3087.009f, 135.002f, 2.240f},
+                {3446.246f, -3093.466f, 135.002f, 2.240f}, {3451.160f, -3089.904f, 135.002f, 2.240f},
+                {3457.995f, -3080.916f, 135.002f, 3.784f}, {3454.302f, -3076.330f, 135.002f, 3.784f},
+                {3460.975f, -3078.901f, 135.002f, 3.784f}, {3457.338f, -3073.979f, 135.002f, 3.784f},
+                {3479.995f, -3062.916f, 135.002f, 3.784f}, {3476.302f, -3058.330f, 135.002f, 3.784f},
+                {3482.975f, -3060.901f, 135.002f, 3.784f}, {3479.338f, -3055.979f, 135.002f, 3.784f},
+                {3501.995f, -3074.916f, 134.997f, 3.784f}, {3498.302f, -3070.330f, 134.997f, 3.784f},
+                {3504.975f, -3072.901f, 134.997f, 3.784f}, {3501.338f, -3067.979f, 134.997f, 3.784f},
+                {3530.995f, -3053.916f, 134.997f, 3.784f}, {3527.302f, -3049.330f, 134.997f, 3.784f},
+                {3533.975f, -3051.901f, 134.997f, 3.784f}, {3530.338f, -3046.979f, 134.997f, 3.784f},
+                {3559.995f, -3065.916f, 134.997f, 3.784f}, {3556.302f, -3061.330f, 134.997f, 3.784f},
+                {3562.975f, -3063.901f, 134.997f, 3.784f}, {3559.338f, -3058.979f, 134.997f, 3.784f},
+                {3591.995f, -3085.916f, 135.664f, 3.784f}, {3588.302f, -3081.330f, 135.664f, 3.784f},
+                {3594.975f, -3083.901f, 135.664f, 3.784f}, {3591.338f, -3078.979f, 135.664f, 3.784f},
+                {3624.995f, -3091.916f, 134.122f, 3.784f}, {3621.302f, -3087.330f, 134.122f, 3.784f},
+                {3627.975f, -3089.901f, 134.122f, 3.784f}, {3624.338f, -3084.979f, 134.122f, 3.784f}};
+            for (const auto& pt : kSkelPoints)
+                if (Entity* s = summonCreature(rng_.below(2) ? NPC_SKEL_GUARDIAN : NPC_SKEL_BERSERKER, pt[0], pt[1], pt[2], pt[3], 3600000, nowMs))
+                    s->keepFar = true;   // (the far groups wait where they rose, past the world's keep-around-you range)
             ek_.dathrohan = 0;
             break;
+        }
         default: break;
     }
 }
@@ -281,6 +299,11 @@ void World::tickStratholme(uint32_t nowMs) {
     // Grand Crusader Dathrohan: his line at the pull, Balnazzar at 40 %
     Entity* d = ek_.dathrohan ? entity(ek_.dathrohan) : nullptr;
     if (!d) { d = nearestOfEntry(NPC_DATHROHAN, player_->x, player_->y, 80.0f); if (d) { ek_.dathrohan = d->guid; ek_.dathPhase = 0; } }
+    // boss_dathrohan_balnazzarAI::Reset: a wipe puts him back as Dathrohan (entry, model, faction), to transform again
+    if (d && d->alive() && d->entry == NPC_BALNAZZAR && !d->victim && !brain(*d, nowMs).inCombat) {
+        ekUpdateEntry(*d, NPC_DATHROHAN);
+        ek_.dathPhase = 0;
+    }
     if (d && d->alive() && d->victim) {
         if (ek_.dathPhase == 0) { ek_.dathPhase = 1; aiSay(*d, SAY_DATHROHAN_AGGRO, -1, nullptr); }
         if (ek_.dathPhase == 1 && d->entry == NPC_DATHROHAN && d->hp < (int32_t)d->maxHp * 2 / 5) {

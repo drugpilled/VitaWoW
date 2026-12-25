@@ -2292,9 +2292,10 @@ bool OfflineSession::questObjectHello(uint64_t guid, const Entity& go) {
     }
     Writer w;
     w.u64(guid);
-    w.cstr("");
-    w.u32(0);
-    w.u32(0);
+    const WorldData::QuestGreeting* gr = data_ ? data_->questGreeting(go.entry, 1) : nullptr;   // pack7 QGRT (type 1: object)
+    w.cstr(gr ? loc(LocSurface::QuestGreeting, (uint64_t)go.entry | (1ull << 32), LocField::Greeting, gr->text) : std::string());
+    w.u32(gr ? gr->emoteDelay : 0);
+    w.u32(gr ? gr->emote : 0);
     std::vector<std::pair<uint32_t, uint32_t>> list;
     for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 4u : 3u});
     for (uint32_t id : offered) list.push_back({id, 5u});
@@ -2630,9 +2631,10 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     }
     Writer w;
     w.u64(npc);
-    w.cstr("Greetings, $N.");
-    w.u32(0);   // emote delay
-    w.u32(0);   // emote
+    const WorldData::QuestGreeting* gr = data_ ? data_->questGreeting(v.entry, 0) : nullptr;   // pack7 QGRT: quest_greeting
+    w.cstr(gr ? loc(LocSurface::QuestGreeting, v.entry, LocField::Greeting, gr->text) : std::string("Greetings, $N."));
+    w.u32(gr ? gr->emoteDelay : 0);   // emote delay
+    w.u32(gr ? gr->emote : 0);        // emote
     std::vector<std::pair<uint32_t, uint32_t>> list;
     for (uint32_t id : ended) list.push_back({id, world_.questComplete(id) ? 4u : 3u});
     for (uint32_t id : offered) list.push_back({id, 5u});
@@ -5506,8 +5508,9 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case 0x177: {   // CMSG_PET_RENAME
             const std::string name = r.cstr();
             const uint8_t nameWhy = World::petNameInvalid(name, data_ ? &data_->profaneNamePatterns : nullptr,
-                                                          data_ ? &data_->reservedNamePatterns : nullptr);
-            if (pet->petHunter && !pet->petRenamed && nameWhy) { send(376); return; }   // SMSG_PET_NAME_INVALID
+                                                          data_ ? &data_->reservedNamePatterns : nullptr,
+                                                          data_ ? &data_->reservedNames : nullptr);
+            if (pet->petHunter && !pet->petRenamed && nameWhy) { send(376); return; }   // SMSG_PET_NAME_INVALID (empty: the vanilla client reads no reason)
             if (pet->petHunter && !pet->petRenamed && !nameWhy) {
                 world_.profileOfMutable(*p).petName = name;
                 world_.profileOfMutable(*p).petRenamed = true;   // P1 save 41: once, even renamed to the template name
@@ -6245,6 +6248,15 @@ void OfflineSession::handleAreaTrigger(const Bytes& data, uint32_t nowMs) {
     Entity* p = world_.player();
     if (r.bad || !p || !data_ || p->flying) return;   // T4: no triggers on a taxi (HandleAreaTriggerOpcode)
     if (!ghost_ && p->alive()) { world_.exploreTrigger(id); world_.cppQuestHook(1, id); world_.questEventAreaTrigger(id, nowMs); }   // (batch G / I: a C++ script's trigger)
+    if (id != 2187)   // pack7 ATRG: 2187's DB script is hand-run on Aurius above (ekAreaTrigger), not on the player
+        if (auto at = data_->areaTriggerScripts.find(id); at != data_->areaTriggerScripts.end() && p->alive() && !ghost_) {
+            const WorldData::AreaTriggerScript& t = at->second;
+            const bool cooled = !t.cooldown || nowMs >= world_.areaTriggerCooldownUntil[id];
+            if (cooled && (!t.condition || world_.conditionMet(t.condition, p, p))) {
+                if (t.cooldown) world_.areaTriggerCooldownUntil[id] = nowMs + t.cooldown * 1000u;
+                world_.runDbScript(1, t.script, p, p, nowMs);   // ScriptsStart(sAreaTriggerScripts, script_id, player, player)
+            }
+        }
     if (data_->taverns.count(id) && !ghost_ && world_.inTavern(id)) {   // T4: the inn must actually contain us
         if (p->alive() && world_.restTrigger != id)
             speakParty(CompanionDialogue::WorldInn, nowMs);

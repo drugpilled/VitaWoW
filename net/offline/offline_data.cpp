@@ -1704,6 +1704,40 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 }
                 break;
             }
+            case fourcc("QGRT"): {   // pack7 (Q6): quest_greeting - entry, type, emote, delay, text
+                const uint32_t n = b.u32();
+                ok = !b.bad && n <= 500000;
+                for (uint32_t i = 0; ok && i < n; ++i) {
+                    const uint32_t entry = b.u32(); const uint8_t type = b.u8();
+                    WorldData::QuestGreeting gr;
+                    gr.emote = b.u32(); gr.emoteDelay = b.u32(); gr.text = b.lstr();
+                    if (b.bad) { ok = false; break; }
+                    if (entry && type <= 1) out.questGreetings[(uint64_t)entry | ((uint64_t)type << 32)] = std::move(gr);
+                }
+                break;
+            }
+            case fourcc("RSVN"): {   // pack7 (P1): reserved_name, lowercased by the exporter
+                const uint32_t n = b.u32();
+                ok = !b.bad && n <= 500000;
+                for (uint32_t i = 0; ok && i < n; ++i) {
+                    std::string name = b.str();
+                    if (b.bad) { ok = false; break; }
+                    if (!name.empty()) out.reservedNames.insert(std::move(name));
+                }
+                break;
+            }
+            case fourcc("ATRG"): {   // pack7 (T4): areatrigger_template script_id/condition_id/cooldown
+                const uint32_t n = b.u32();
+                ok = !b.bad && n <= 500000;
+                for (uint32_t i = 0; ok && i < n; ++i) {
+                    const uint32_t id = b.u32();
+                    WorldData::AreaTriggerScript at;
+                    at.script = b.u32(); at.condition = b.u32(); at.cooldown = b.u32();
+                    if (b.bad) { ok = false; break; }
+                    if (id && at.script) out.areaTriggerScripts[id] = at;
+                }
+                break;
+            }
             case fourcc("SPGR"): {   // pack2 (audit F8): spell-group stack rules + elixir masks
                 const uint32_t nm = b.u32();
                 ok = !b.bad && nm <= 500000;

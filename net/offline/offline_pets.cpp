@@ -1289,10 +1289,12 @@ uint32_t World::stableSlotPrice(uint8_t slot) const {
 
 // P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
 // three of the same letter running, then ValidateName: the NamesProfanity / NamesReserved DBC
-// regex lists (pack8, safelocs X/Y; an older conversion has none and those reasons stay off).
-// The mixed-languages strictness check (isValidString) is still not ported.
+// regex lists (pack8, safelocs X/Y; an older conversion has none and those reasons stay off),
+// and (pack7, RSVN) not a reserved_name. The mixed-languages strictness check (isValidString)
+// is still not ported.
 uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::string>* profane,
-                              const std::vector<std::string>* reservedPatterns) {
+                              const std::vector<std::string>* reservedPatterns,
+                              const std::unordered_set<std::string>* reserved) {
     std::vector<uint32_t> w;
     for (size_t i = 0; i < name.size();) {
         const uint8_t c = (uint8_t)name[i];
@@ -1360,7 +1362,23 @@ uint8_t World::petNameInvalid(const std::string& name, const std::vector<std::st
     };
     if (matchesAny(profane)) return 7;            // PET_NAME_PROFANE
     if (matchesAny(reservedPatterns)) return 8;   // PET_NAME_RESERVED
+    if (reserved && !reserved->empty()) {   // IsReservedName: lowercased compare (ASCII + Latin-1 capitals)
+        std::string low = name;
+        for (size_t i = 0; i < low.size(); ++i) {
+            const uint8_t c = (uint8_t)low[i];
+            if (c >= 'A' && c <= 'Z') low[i] = (char)(c + 32);
+            else if (c == 0xC3 && i + 1 < low.size()) {   // U+00C0..U+00DE (except x) -> +0x20
+                const uint8_t d = (uint8_t)low[i + 1];
+                if (d >= 0x80 && d <= 0x9E && d != 0x97) low[i + 1] = (char)(d + 0x20);
+            }
+        }
+        if (reserved->count(low)) return 8;   // PET_NAME_RESERVED
+    }
     return 0;
+}
+
+uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved) {
+    return petNameInvalid(name, nullptr, nullptr, reserved);
 }
 
 uint8_t World::buyStableSlot() {

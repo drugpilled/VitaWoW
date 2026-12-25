@@ -445,16 +445,20 @@ World::MeleeOutcome World::rollMelee(const Entity& a, const Entity& b, const Spe
     // miss (GetMeleeMissChance): none against a victim that is not standing, nor for ALWAYS_HIT spells
     if (b.standState == 0 && !(s && (s->attrEx3 & 0x40000u))) {
         float miss = 5.0f;
-        // dual wield: white swings miss 19 % more (creatures with an off-hand too), but not while a next-swing spell
-        // (Heroic Strike, Cleave) is queued or a physical spell is being cast
+        // dual wield: white swings miss 19 % more, both hands (GetMeleeMissChance: HaveOffhandWeapon - a broken
+        // off hand does not count, CanUseEquippedWeapon; a creature's virtual off-hand weapon does), but not
+        // while a next-swing spell (Heroic Strike, Cleave) is queued or a physical spell is being cast/channelled
         if (!s && !ranged) {
             bool offhand = false;
             if (aPlayer) {
-                if (apr.equipment[16])
+                if (apr.equipment[16] && !slotBrokenFor(apr, 16))
                     if (const ItemTemplate* oh = data_->item(apr.equipment[16])) offhand = oh->cls == 2;
-            }   // (creatures do not swing an off hand here)
+            } else if (a.objType == 3) {
+                offhand = (a.virtInfo[1][0] & 0xFF) == 2;   // ITEM_CLASS_WEAPON in the off-hand virtual slot
+            }
             const SpellInfo* cur = as && as->castSpell ? data_->spellInfo(as->castSpell) : nullptr;
-            if (offhand && !(as && as->nextSwingSpell) && !(cur && cur->school == 0)) miss += 19.0f;
+            const SpellInfo* chan = as && as->channelSpell ? data_->spellInfo(as->channelSpell) : nullptr;
+            if (offhand && !(as && as->nextSwingSpell) && !(cur && cur->school == 0) && !(chan && chan->school == 0)) miss += 19.0f;
         }
         const float bonus = bPlayer ? fullSkillDiff * 0.04f : fullSkillDiff < -10 ? fullSkillDiff * 0.2f : fullSkillDiff * 0.1f;
         miss -= bonus;
@@ -629,7 +633,19 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
         as.comboPoints = (uint8_t)std::min(5, as.comboPoints + 1);
         as.reactiveEnd[5] = nowMs + 4000; as.reactiveTarget[5] = b.guid;
     }
-    if (o == MeleeParry && b.self) b.nextSwingMs = std::min(b.nextSwingMs, nowMs + b.attackMs * 6 / 10);   // a parry hastes
+    if (o == MeleeParry) {   // Unit::DealMeleeDamage parry haste: the sooner of the two timers (off hand only if it
+        // is sooner) - remaining in (20 %, 60 %] of its swing time drops to 20 %, over 60 % loses 40 % of the swing
+        const UnitSpellState* bs2 = spellStateIf(b);
+        const bool offSooner = bs2 && bs2->nextOffSwingMs && bs2->nextOffSwingMs < b.nextSwingMs &&
+                               (engineChar(b) ? bs2->offAttackMs != 0 : (b.virtInfo[1][0] & 0xFF) == 2);
+        uint32_t& timer = offSooner ? spellState(b).nextOffSwingMs : b.nextSwingMs;
+        const uint32_t swingMs = offSooner && engineChar(b) ? bs2->offAttackMs : b.attackMs;
+        if (swingMs && timer > nowMs) {
+            const uint32_t rem = timer - nowMs, p20 = swingMs / 5, p60 = swingMs * 3 / 5;
+            if (rem > p20 && rem <= p60) timer = nowMs + p20;
+            else if (rem > p60) timer = nowMs + rem - 2 * p20;
+        }
+    }
     if ((o == MeleeDodge || o == MeleeParry) && d > 0 && !s) rageFromDamage(a, d * 3 / 4, true);   // (vMaNGOS: rage on a dodge / parry)
     if (o == MeleeMiss || o == MeleeDodge || o == MeleeParry || d <= 0) {
         emit(SimEvent::Damage, a.guid, b.guid, spell, 0, school, (uint8_t)(o == MeleeMiss ? (s ? 0x10 : 1) : o == MeleeBlock ? 0x20 : 0x08));

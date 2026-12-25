@@ -1118,6 +1118,20 @@ bool outOfCombat(World& w, Entity& bot, uint32_t nowMs) {
             if (dist2d(bot.x, bot.y, cx, cy) > 28.0f) { w.moveEntity(bot, cx, cy, nowMs, 20.0f); return true; }
             if (w.companionStartResurrect(bot, pl->guid, res, nowMs)) return true;
         }
+        // a resurrection is waiting but not yet affordable (75 % of base mana): drink for it instead of
+        // spending the regen on buffs, or the dead stay dead while the priest rebuffs the living
+        bool deadWaiting = pl && !pl->alive() && !w.playerResOffer.from;
+        for (int i = 0; i < kMaxGroup && !deadWaiting; ++i) {
+            Entity* b = w.bot(i);
+            deadWaiting = b && b != &bot && !b->alive();
+        }
+        if (deadWaiting && bot.powerType == 0) {
+            const SpellInfo* s = w.data() ? w.data()->spellInfo(res) : nullptr;
+            const UnitSpellState* bst = w.spellStateIf(bot);
+            const int32_t cost = s ? (int32_t)(s->manaCost + s->manaCostPerLevel * bot.level +
+                                               (bst ? bst->baseMana * s->manaCostPct / 100 : 0)) : 0;
+            if (bot.power < cost) { w.companionEat(bot, true, nowMs); return true; }
+        }
     }
     w.companionPets(bot, nowMs);   // parity pass: a hunter's beast, a warlock's demon
     if (dispelParty(w, bot, nowMs)) return true;     // batch D

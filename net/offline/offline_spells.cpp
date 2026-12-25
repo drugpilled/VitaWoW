@@ -2375,23 +2375,56 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             teleportEffect(caster, s, k, nowMs);
             break;
         case E_CHARGE: case E_LEAP: {
-            // to the target's side (no pathing yet: straight), then the swing
-            const float a = std::atan2(caster.y - t->y, caster.x - t->x);
-            const float r = t->boundingRadius + caster.boundingRadius + 0.5f;
             chargeFrom_[0] = caster.x; chargeFrom_[1] = caster.y; chargeFrom_[2] = caster.z;
-            if (s.effect[k] == E_CHARGE && caster.self) {   // Spell::OnSpellLaunch: the swing timers wait 200 + 40 ms a yard
-                const float dd = std::hypot(caster.x - t->x, caster.y - t->y);
-                caster.nextSwingMs += (uint32_t)(200.0f + 40.0f * dd);
+            if (s.effect[k] == E_LEAP) {
+                // EffectLeapForward (Blink): teleport to the spell's destination - TARGET_LOCATION_CASTER_FRONT_LEAP
+                // is the effect radius straight ahead of the caster, cut short where sight is blocked
+                // (GetLosHitPosition), never to a target's side
+                float dx, dy, dz = caster.z;
+                if (dest) { dx = dest[0]; dy = dest[1]; dz = dest[2]; }
+                else {
+                    float dist = data_->radius(s, k);
+                    if (dist <= 0) dist = 20.0f;
+                    dx = caster.x + std::cos(caster.o) * dist;
+                    dy = caster.y + std::sin(caster.o) * dist;
+                    while (dist > 1.0f && losFn && !losFn(caster.x, caster.y, caster.z + 1.6f, dx, dy, dz + 1.6f)) {
+                        dist *= 0.5f;
+                        dx = caster.x + std::cos(caster.o) * dist;
+                        dy = caster.y + std::sin(caster.o) * dist;
+                    }
+                }
+                caster.x = dx; caster.y = dy; caster.z = dz;
+                emit(SimEvent::Message, caster.guid, t->guid, s.id, 0, 0, 0xFD);   // put there
+                break;
             }
-            caster.x = t->x + std::cos(a) * r;
-            caster.y = t->y + std::sin(a) * r;
-            caster.z = t->z;
+            // Charge (Spell::OnSpellLaunch + ChargeMovementGenerator; no navmesh here: straight, line of sight
+            // was checked at cast). A player's swing timers - both hands - wait their remaining time plus
+            // 200 + 40 ms a yard, so a ready swing does not land the instant the charge does.
+            if (caster.self || caster.bot) {
+                const float dd = distance(caster, *t);
+                const uint32_t delay = (uint32_t)(200.0f + 40.0f * dd);
+                caster.nextSwingMs = std::max(nowMs, caster.nextSwingMs) + delay;
+                UnitSpellState& cst = spellState(caster);
+                if (cst.offAttackMs) cst.nextOffSwingMs = std::max(nowMs, cst.nextOffSwingMs) + delay;
+            }
+            // the path ends meleeReach - 0.5 from the target (MoveCharge / PathInfo::UpdateForMelee), and
+            // does not move at all when already inside that
+            const float r = std::max(0.5f, meleeReachOf(caster, *t) - 0.5f);
+            if (std::hypot(caster.x - t->x, caster.y - t->y) > r) {
+                const float a = std::atan2(caster.y - t->y, caster.x - t->x);
+                caster.x = t->x + std::cos(a) * r;
+                caster.y = t->y + std::sin(a) * r;
+                caster.z = t->z;
+            }
+            caster.o = std::atan2(t->y - caster.y, t->x - caster.x);   // the spline faces the target
             {   // flags 0xFE: a charge the client runs as a spline (ChargeMovementGenerator: 4 x run speed, at most 24 yd/s); 0xFD: put there
                 const float dist3 = std::sqrt((caster.x - chargeFrom_[0]) * (caster.x - chargeFrom_[0]) + (caster.y - chargeFrom_[1]) * (caster.y - chargeFrom_[1]) + (caster.z - chargeFrom_[2]) * (caster.z - chargeFrom_[2]));
                 const float sp = std::min(24.0f, std::max(1.0f, caster.speed) * 4.0f);
-                emit(SimEvent::Message, caster.guid, t->guid, s.id, (int32_t)(dist3 / sp * 1000.0f), 0, (s.effect[k] == E_CHARGE && caster.self) ? 0xFE : 0xFD);
+                emit(SimEvent::Message, caster.guid, t->guid, s.id, (int32_t)(dist3 / sp * 1000.0f), 0, caster.self ? 0xFE : 0xFD);
             }
-            if (s.effect[k] == E_CHARGE && !caster.victim) startAttack(caster, t->guid, nowMs);
+            // Finalize: auto-attack starts on the charge target (switching from any previous victim), unless
+            // the spell is positive or cancels auto-attack combat
+            if (t != &caster && !isPositiveSpell(s) && !(s.attributes & 0x100000u)) startAttack(caster, t->guid, nowMs);
             break;
         }
         case E_INSTAKILL:
@@ -3268,6 +3301,8 @@ bool World::engineMeleeSwing(Entity& a, Entity& b, uint32_t nowMs) {
         return true;
     }
     a.nextSwingMs = nowMs + a.attackMs;
+    // UpdateMeleeAttackingState: the off hand due within 200 ms of this swing waits the 200 ms out
+    if (st.offAttackMs && st.nextOffSwingMs && st.nextOffSwingMs < nowMs + 200) st.nextOffSwingMs = nowMs + 200;
     // a next-swing ability (Heroic Strike ...): costs its rage now, or a plain swing when there is not enough
     if (st.nextSwingSpell) {
         const uint32_t sid = st.nextSwingSpell;
@@ -3504,10 +3539,23 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
                 addEngineAura(o, t, *si, k, effectValue(o, *si, k, 0), nowMs);
     };
     Entity* pet = engineChar(o) ? petOf(o) : nullptr;
-    if (pet && pet->alive()) {
-        // the auras this pet should carry now; the ones of an earlier talent rank (or of a talent since unlearned) are taken off below
-        std::set<uint32_t> want, universe;
-        auto givePet = [&](uint32_t sp) { want.insert(sp); give(*pet, sp); };
+    if (engineChar(o)) {
+        // the auras this pet should carry now; the ones of an earlier talent rank (or of a talent since unlearned) are taken off below.
+        // An APPLY_AREA_AURA_PET aura (Master Demonologist, Spirit Bond) is held by the pet and reaches the
+        // owner too while the owner is within its radius (AreaAura AREA_AURA_PET) - the owner's copy was
+        // missing for Master Demonologist, and Spirit Bond's was never taken off again
+        std::set<uint32_t> want, wantOwner, universe;
+        auto givePet = [&](uint32_t sp) {
+            if (!pet || !pet->alive()) return;
+            want.insert(sp); give(*pet, sp);
+            const SpellInfo* si = data_->spellInfo(sp);
+            if (!si) return;
+            for (int k = 0; k < 3; ++k)
+                if (si->effect[k] == 119) {
+                    const float r = data_->radius(*si, k) > 0 ? data_->radius(*si, k) : 100.0f;
+                    if (o.alive() && distance(o, *pet) <= r) { wantOwner.insert(sp); give(o, sp); }
+                }
+        };
         // Master Demonologist: the rank (talent spell) and the demon decide which aura the pet gets
         static const uint32_t kRank[5] = {23785, 23822, 23823, 23824, 23825};
         struct Dem { uint32_t entry; uint32_t aura[5]; };
@@ -3518,11 +3566,11 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             {417, {23762, 23837, 23838, 23839, 23840}}};    // Felhunter
         for (int r = 4; r >= 0; --r)
             if (knows(o, kRank[r])) {
-                for (const Dem& d : kDem) if (d.entry == pet->entry) givePet(d.aura[r]);
+                if (pet) for (const Dem& d : kDem) if (d.entry == pet->entry) givePet(d.aura[r]);
                 break;
             }
         // spell_pet_auras (vMaNGOS PetAura): a talent the owner knows gives the pet an aura - the one for its entry, else the entry-0 row
-        {
+        if (pet) {
             std::unordered_map<uint32_t, uint32_t> pick;   // talent -> the aura for this pet
             for (const auto& r : data_->petAuras) {
                 if (!knows(o, r[0])) continue;
@@ -3531,17 +3579,23 @@ void World::refreshPetAuras(Entity& o, uint32_t nowMs) {
             }
             for (const auto& kv : pick) givePet(kv.second);
         }
-        // Spirit Bond: the hunter and the pet regenerate
-        if (knows(o, 20895)) { givePet(24529); give(o, 24529); }
-        else if (knows(o, 19578)) { givePet(19579); give(o, 19579); }
+        // Spirit Bond: the hunter and the pet regenerate (also a spell_pet_auras row; givePet's owner copy covers both)
+        if (knows(o, 20895)) givePet(24529);
+        else if (knows(o, 19578)) givePet(19579);
         for (const Dem& d : kDem) for (uint32_t x : d.aura) universe.insert(x);
         for (const auto& r : data_->petAuras) universe.insert(r[2]);
         universe.insert(24529); universe.insert(19579);
-        if (UnitSpellState* ps = &spellState(*pet))
-            for (int i = ps->auraCount - 1; i >= 0; --i) {
-                const uint32_t sp = ps->auras[i].spell;
-                if (universe.count(sp) && !want.count(sp) && ps->auras[i].caster == o.guid) removeEngineAura(*pet, i, false, nowMs);
-            }
+        if (pet)
+            if (UnitSpellState* ps = spellStateIfMutable(*pet))
+                for (int i = ps->auraCount - 1; i >= 0; --i) {
+                    const uint32_t sp = ps->auras[i].spell;
+                    if (universe.count(sp) && !want.count(sp) && ps->auras[i].caster == o.guid) removeEngineAura(*pet, i, false, nowMs);
+                }
+        // the owner's copies go when the pet dies or is dismissed, the talent is unlearned, or it walks out of range
+        for (int i = st.auraCount - 1; i >= 0; --i) {
+            const uint32_t sp = st.auras[i].spell;
+            if (universe.count(sp) && !wantOwner.count(sp) && st.auras[i].caster == o.guid) removeEngineAura(o, i, false, nowMs);
+        }
     }
     // SPELL_EFFECT_APPLY_AREA_AURA_PARTY (vMaNGOS AreaAura::Update): the caster's own area aura (paladin auras, Trueshot Aura,
     // Aspect of the Pack ...) reaches the party members of its subgroup within the effect's radius, and leaves them when they

@@ -1067,6 +1067,10 @@ void World::resolveSwing(Entity& a, Entity& b, uint32_t nowMs) {
     if (a.stunnedUntilMs > nowMs) return;
     if (!a.self) a.o = angleTo(a.x, a.y, b.x, b.y);
     a.nextSwingMs = nowMs + a.attackMs;
+    if (a.objType == 3 && (a.virtInfo[1][0] & 0xFF) == 2) {   // the off hand due within 200 ms waits it out
+        UnitSpellState& ast = spellState(a);
+        if (ast.nextOffSwingMs && ast.nextOffSwingMs < nowMs + 200) ast.nextOffSwingMs = nowMs + 200;
+    }
     if (useSpellEngine() && b.self) {   // WoWVita steps 2-3: the 1.12 attack table against the player's skills and stats
         meleeHit(a, b, rollMeleeDamage(a), nullptr, 0, nowMs);
         return;
@@ -2597,7 +2601,9 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 resolveSwing(e, *t, nowMs);
             }
         }
-        // the off hand (dual wield, parity pass): its own timer, half damage, the white-swing table (+19 % miss)
+        // the off hand (dual wield, parity pass): its own timer, half damage, the white-swing table (+19 % miss).
+        // UpdateMeleeAttackingState keeps the hands apart: a swing pushes the other hand out to 200 ms
+        // (ATTACK_DISPLAY_DELAY) when it was due sooner, so the two never land together
         if (character && e.victim && t && t->alive()) {
             UnitSpellState& st = spellState(e);
             if (e.self && st.offAttackMs && inMeleeRange(e, *t) && !st.castSpell && !st.channelSpell && !facingOk(e, *t)) noteBadFacing(e, *t, nowMs);
@@ -2605,10 +2611,28 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
                 if (!st.nextOffSwingMs || st.nextOffSwingMs + 5000 < nowMs) st.nextOffSwingMs = nowMs + st.offAttackMs / 2;
                 if (nowMs >= st.nextOffSwingMs && !st.stunned && !st.feared && !st.confused && !st.pacified) {
                     st.nextOffSwingMs = nowMs + st.offAttackMs;
+                    if (!e.extraAtk && e.nextSwingMs < nowMs + 200) e.nextSwingMs = nowMs + 200;
                     const int32_t lo = (int32_t)st.offDmgMin, hi = (int32_t)std::max(st.offDmgMin, st.offDmgMax);
                     procHand_ = 16;
                     meleeHit(e, *t, std::max(1, (int32_t)(rng_.range(lo, hi) * (1.0f + auraTypeSum(e, 122) / 100.0f))), nullptr, 0, nowMs);
                     procHand_ = 15;   // MOD_OFFHAND_DAMAGE_PCT (Dual Wield Specialization)
+                }
+            }
+        } else if (e.objType == 3 && e.victim && t && t->alive() && !e.aiNoMelee && (e.virtInfo[1][0] & 0xFF) == 2 &&
+                   inMeleeRange(e, *t) && e.stunnedUntilMs <= nowMs && !e.castSpell) {
+            // a creature with a weapon in its virtual off hand swings it too (HaveOffhandWeapon): the same swing
+            // time as the main hand, a quarter of its damage (base weapon damage halved at creation, then the
+            // off hand's 0.5 total percent - Creature::InitStatsForLevel / UpdateDamagePhysical)
+            UnitSpellState& st = spellState(e);
+            if (st.stunned || st.feared || st.confused || st.pacified || st.castSpell || st.channelSpell) { /* held: no off swing */ }
+            else {
+                if (!st.nextOffSwingMs || st.nextOffSwingMs + 5000 < nowMs) st.nextOffSwingMs = nowMs + e.attackMs / 2;
+                if (nowMs >= st.nextOffSwingMs) {
+                    st.nextOffSwingMs = nowMs + e.attackMs;
+                    if (!e.extraAtk && e.nextSwingMs < nowMs + 200) e.nextSwingMs = nowMs + 200;
+                    procHand_ = 16;
+                    meleeHit(e, *t, std::max(1, rollMeleeDamage(e) / 4), nullptr, 0, nowMs);
+                    procHand_ = 15;
                 }
             }
         }

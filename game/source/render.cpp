@@ -2342,7 +2342,7 @@ void posesShutdownImpl() {
 // ---- the light on units (char_light.hpp): the floor's under them in a building, the zone's elsewhere. The floor is looked up when a
 // unit has moved and now and then besides, a few units a frame; what is shown moves there over some frames.
 static bool g_charLightOn = true;
-static u32 g_clFrame = 0;
+static u32 g_clFrame = 0, g_clGap = 3;   // (g_clGap: frames between two looks at a moving unit - more in a crowd, so that everyone gets a turn)
 struct UnitLight {
     float shown[4] = {1, 1, 1, 1}, target[4] = {1, 1, 1, 1};   // the room's light and the share of the outdoor light
     float at[3] = {0, 0, 0};
@@ -2356,6 +2356,7 @@ static float g_clUsShown = 0;
 static void charLightFrameBegin() {
     ++g_clFrame;
     g_clUsShown += (ticksToMs(g_clTicks) * 1000.0f - g_clUsShown) * 0.1f;   // (smoothed)
+    g_clGap = std::max(3u, g_clUnits / 2);
     g_clUnits = g_clIndoors = g_clLooks = 0;
     g_clTicks = 0;
     if (!(g_clFrame & 255)) {   // forget units not drawn for a while
@@ -2373,7 +2374,7 @@ static LightSet unitLight(uint64_t key, const float pos[3]) {
     u.seen = g_clFrame;
     const float dx = pos[0] - u.at[0], dy = pos[1] - u.at[1], dz = pos[2] - u.at[2];
     const u32 age = g_clFrame - u.looked;
-    const bool due = age >= 30 + (u32)(key & 15) || (age >= 3 && dx * dx + dy * dy + dz * dz > 0.25f);
+    const bool due = age >= 30 + (u32)(key & 15) || (age >= g_clGap && dx * dx + dy * dy + dz * dz > 0.25f);
     if (!u.inited || (due && g_clLooks < (age >= 60 ? 4u : 2u))) {
         ++g_clLooks;
         u.looked = g_clFrame;

@@ -125,7 +125,7 @@ static void testDrawRanges() {
         check(yaw.angle == angle && m.r[0].x == c && m.r[0].y == s && m.r[1].x == -s &&
               m.r[1].y == c && m.r[2].x == c-s && m.r[2].y == c+s &&
               fabsf(yaw.light[0] - (c*0.30f - s*0.40f)) < 1e-6f &&
-              fabsf(yaw.light[1] - (s*0.30f + c*0.40f)) < 1e-6f && yaw.light[2] == 0.866f,
+              fabsf(yaw.light[1] - (s*W3D_SUN_X + c*W3D_SUN_Y)) < 1e-6f && yaw.light[2] == W3D_SUN_Z,
               "grass matrix and lighting");
     }
     draws::Range full{5,65532};

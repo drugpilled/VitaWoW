@@ -1466,8 +1466,7 @@ bool requestTile(int tx, int ty) {
 
 // Sun direction in model space (inverse of Rz * Ry * Rx).
 void lightToModel(const float rot[3], float out[3]) {
-    static const float kSun[3] = {0.30f, 0.40f, 0.866f};
-    float v[3] = {kSun[0], kSun[1], kSun[2]};
+    float v[3] = {W3D_SUN_X, W3D_SUN_Y, W3D_SUN_Z};
     float c, s, tmp;
     c = cosf(-rot[2]); s = sinf(-rot[2]);
     tmp = c * v[0] - s * v[1]; v[1] = s * v[0] + c * v[1]; v[0] = tmp;

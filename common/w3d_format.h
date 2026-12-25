@@ -106,6 +106,8 @@ static inline const char* w3d_game_version_name(uint32_t v) {
     return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
 }
 // Increment only when a content change requires reconversion.
+// Revision 25 (Wrath 2): the lighting parity work (docs/LIGHTING_PARITY.md) - the ground and the far
+//              shells bake their share of the sun alone (w3d_sun.h), no ambient mixed in.
 // Revision 24: creature models bake the highest-frequency playable variation of each
 //              animation (ties / all-zero frequencies: the lowest variation index), not always
 //              the lowest variation.
@@ -119,10 +121,10 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 // version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
 // either pair means that version's players reconvert). The converter stamps the pair belonging
 // to --game-version; the client compares against the running profile's minimum only.
-#define W3D_CLASSIC_DATA_REVISION 24u
-#define W3D_CLASSIC_MIN_DATA_REVISION 24u
-#define W3D_WRATH_DATA_REVISION 1u
-#define W3D_WRATH_MIN_DATA_REVISION 1u
+#define W3D_CLASSIC_DATA_REVISION 25u
+#define W3D_CLASSIC_MIN_DATA_REVISION 25u
+#define W3D_WRATH_DATA_REVISION 2u
+#define W3D_WRATH_MIN_DATA_REVISION 2u
 // Classic aliases, kept for the many classic-only call sites. New version-aware code uses the
 // per-version names or w3d_data_revision_for() below.
 #define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii
@@ -201,7 +203,7 @@ typedef struct {
 // and drawn with few texture switches.
 typedef struct {
     int16_t x, y, z, w;   // w unused (keeps 8-byte alignment)
-    uint8_t r, g, b, a;   // r = baked lighting, g = tex2 weight (5.47), a = tex1 blend weight
+    uint8_t r, g, b, a;   // r = share of the sun, max(0, N.L) (w3d_sun.h), g = tex2 weight (5.47), a = tex1 blend weight
     int16_t u, v;         // tiling UV * W3D_TERRAIN_UV_SCALE
 } W3dTerrainVertex;       // 16 bytes
 #define W3D_TERRAIN_UV_SCALE (1.0f / 256.0f)

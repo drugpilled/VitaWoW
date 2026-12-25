@@ -3,11 +3,12 @@
 ; Positions are tile-local after posScale/posOffset; modelView already contains the
 ; camera-relative tile translation (computed on the CPU in float32).
 ;
-; Terrain vertices: r = baked light, g = weight of ground texture 2, a = weight of ground texture 1 (5.47).
+; Terrain vertices: r = how much of the sun the ground takes (max(0, N.L), w3d_sun.h), g = weight of ground texture 2, a = weight of ground texture 1 (5.47).
 ;
 ; Fog is computed here, per vertex, from the true view distance (the PICA fog LUT
 ; is indexed by depth and misbehaved on hardware). Output colour for world geometry:
-;   x = baked light, y = fog visibility (1 = clear), z = vertex green (texture-2 weight), w = vertex alpha
+;   y = fog visibility (1 = clear), z = vertex green (texture-2 weight), w = vertex alpha
+; second colour: the light, rgb = ambient + sun * r + own * vertex rgb (the liquids' own colour; 0 for the ground)
 ; and the fragment stages do light * texture, then lerp(fogColour, colour, y).
 ; For the sky (fogParams.z = 0) the vertex colour is passed through unchanged.
 
@@ -16,6 +17,9 @@
 .fvec posOffset         ; xyz = position offset
 .fvec uvOffset          ; xy = UV scroll (water), 0 otherwise
 .fvec fogParams         ; x = 1/(end-start), y = end/(end-start), z = 1 world / 0 raw colour
+.fvec litAmb            ; rgb = ambient light of the place and hour
+.fvec litDif            ; rgb = the sun's light
+.fvec litOwn            ; rgb = how much of the vertex's own colour is light (liquids)
 .fvec shadowW           ; WoWVita: xyz = weights of the baked morning / noon / afternoon suns, w = how dark a full shadow is (0 = none)
 
 .constf myconst(0.0, 1.0, 0.00392156862745, 0.0)
@@ -29,6 +33,7 @@
 .out outtc1 texcoord1
 .out outtc2 texcoord2
 .out outclr color
+.out outlit color2
 
 .alias inpos v0
 .alias inclr v1
@@ -66,10 +71,9 @@
 	max r3.x, zeros, r3.x
 	min r3.x, ones, r3.x
 
-	; world colour r4 = (light, fog, 0, alpha); raw colour r5 = inclr / 255
+	; world colour r4 = (0, fog, weight 2, alpha); raw colour r5 = inclr / 255
 	mul r5, inv255, inclr
 	mov r4, zeros
-	mov r4.x, r5.x
 	mov r4.y, r3.x
 	mov r4.z, r5.y          ; second overlay weight (vertex green); the sky/water pass raw colour
 	mov r4.w, r5.w
@@ -84,7 +88,13 @@
 	dp3 r9.x, r8, shadowW
 	mul r9.x, r9.x, shadowW.w
 	add r9.x, ones.xxxx, -r9.xxxx
-	mul r4.x, r4.x, r9.x         ; light * (1 - dark * shadow)
+	mul r10.xyz, litDif.xyz, r5.xxxx
+	add r10.xyz, litAmb.xyz, r10.xyz
+	mul r11.xyz, litOwn.xyz, r5.xyz
+	add r10.xyz, r10.xyz, r11.xyz
+	min r10.xyz, ones, r10.xyz
+	mul outlit.xyz, r10.xyz, r9.xxxx   ; light * (1 - dark * shadow)
+	mov outlit.w, ones
 	; outclr = r5 + (r4 - r5) * fogParams.z
 	add r4, r4, -r5
 	mul r4, fogParams.zzzz, r4

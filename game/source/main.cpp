@@ -5288,30 +5288,23 @@ int main() {
                             }
                         }
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
-                        {   // WoWVita: the hour's light on the world - (ambient + direct) now, against the map's global light at noon (what the
-                            // converter's baked light and the model shading were made for); a floor keeps the night playable
+                        {   // the zone's light for the hour, its two colours as they are (day light off: the map's global light at noon)
                             static uint32_t refMap = 0xFFFFFFFFu;
                             static bool refOk = false;
-                            static sky::Rgb refSum;
+                            static sky::Rgb a0, d0;
                             if (refMap != skyMap) {
                                 refMap = skyMap;
-                                sky::Rgb a0, d0;
-                                refOk = skyTab.noonReference(&a0, &d0) && a0.r + d0.r > 8 && a0.g + d0.g > 8 && a0.b + d0.b > 8;
-                                if (refOk) refSum = {a0.r + d0.r, a0.g + d0.g, a0.b + d0.b};
+                                refOk = skyTab.noonReference(&a0, &d0);
                                 perf::event("light: map %lu %s", (unsigned long)skyMap,
-                                            refOk ? "lit by the hour (noon reference read)" : "no light curves (sky.txt from an older w3dconv: noon light)");
+                                            refOk ? "lit by the hour" : "no light curves (sky.txt from an older w3dconv: neutral light)");
                             }
-                            float t[3] = {1, 1, 1};
-                            const bool lit = padCfg.dayLight && refOk && sc.haveLight;
-                            if (lit) {
-                                t[0] = (sc.ambient.r + sc.diffuse.r) / refSum.r;
-                                t[1] = (sc.ambient.g + sc.diffuse.g) / refSum.g;
-                                t[2] = (sc.ambient.b + sc.diffuse.b) / refSum.b;
-                                const float lum = 0.30f * t[0] + 0.59f * t[1] + 0.11f * t[2], kFloor = 0.32f;
-                                if (lum < kFloor) { const float k = kFloor / std::max(lum, 0.01f); for (float& v : t) v *= k; }
-                                for (float& v : t) v = std::clamp(v, 0.0f, 1.0f);
-                            }
-                            rendererSetWorldLight(t, lit);
+                            const bool hourLit = padCfg.dayLight && sc.haveLight, lit = hourLit || refOk;
+                            const sky::Rgb &am = hourLit ? sc.ambient : a0, &su = hourLit ? sc.diffuse : d0;
+                            const float amb[3] = {am.r / 255.0f, am.g / 255.0f, am.b / 255.0f}, sun[3] = {su.r / 255.0f, su.g / 255.0f, su.b / 255.0f};
+                            // (the liquids' colours were baked for noon: darker by as much as the light is)
+                            const auto share = [&](float now, float noon) { return hourLit && refOk && noon > 8.0f ? std::min(now / noon, 1.0f) : 1.0f; };
+                            const float liquid[3] = {share(am.r + su.r, a0.r + d0.r), share(am.g + su.g, a0.g + d0.g), share(am.b + su.b, a0.b + d0.b)};
+                            rendererSetWorldLight(amb, sun, liquid, lit);
                             {   // WoWVita: the sun's colour for the glare and the rays: the hour's direct light, brightest channel 1
                                 float c[3] = {1.0f, 0.92f, 0.75f};
                                 if (sc.haveLight) {
@@ -5328,7 +5321,7 @@ int main() {
                             const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
                             if (lit && bucket != lastLogged) {
                                 lastLogged = bucket;
-                                perf::event("light: hour %.1f tint %.2f %.2f %.2f, zone fog %s %.0f-%.0f yd", hour, t[0], t[1], t[2],
+                                perf::event("light: hour %.1f ambient %.0f %.0f %.0f sun %.0f %.0f %.0f, zone fog %s %.0f-%.0f yd", hour, am.r, am.g, am.b, su.r, su.g, su.b,
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
                             // the weather closes the fog in a little more (sand most) - on top of the storm's own distances

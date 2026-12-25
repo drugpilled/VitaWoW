@@ -550,7 +550,7 @@ struct WorldData {
     std::string name;
     uint32_t mapId = 0, zoneId = 0;
     float spawnX = 0, spawnY = 0, spawnZ = 0, spawnO = 0;
-    std::vector<uint32_t> maps;   // WoWVita: the continents the pack holds (mapId first)
+    std::vector<uint32_t> maps;   // T7: the shipped maps besides mapId, sorted (built at load from the spawns carried)
     std::unordered_map<uint32_t, std::vector<uint32_t>> bossDoors;   // batch H: creature entry -> doors its death opens (DOOR)
     std::unordered_map<uint32_t, uint32_t> creatureSpawnSpells;     // vMaNGOS creature_template.spawn_spell_id (CSPR)
     struct PetTp { uint16_t tp = 0; std::vector<uint16_t> skills; };

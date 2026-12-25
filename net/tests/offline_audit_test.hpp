@@ -3879,6 +3879,24 @@ static int parityAuditTestsT6(const WorldData& data) {
         for (const CreatureTemplate& t : data.creatures)
             if ((data.staticFlags2(t.entry) & 0x4u) && t.rank != 3) ++lockFlag;
         printf("info: %d non-rank-3 templates carry the raid-lockout static flag\n", lockFlag);
+        // T7 second pass: the shipped list is explicit, sorted, and exactly the spawn maps carried;
+        // stray taxi nodes (battleground / garbage map ids) never survive the load.
+        CHECK(std::is_sorted(data.maps.begin(), data.maps.end()), "shipped-map list is sorted");
+        {
+            std::vector<uint32_t> carried;
+            for (const Spawn& sp : data.spawns) if (sp.map != data.mapId) carried.push_back(sp.map);
+            for (const GoSpawn& sp : data.goSpawns) if (sp.map != data.mapId) carried.push_back(sp.map);
+            std::sort(carried.begin(), carried.end());
+            carried.erase(std::unique(carried.begin(), carried.end()), carried.end());
+            CHECK(carried == data.maps, "shipped list == maps with spawns carried (%zu vs %zu)", carried.size(), data.maps.size());
+        }
+        int strayTaxi = 0;
+        for (const auto& [id, n] : data.taxiNodes) {
+            auto mi = data.mapInfo.find(n.map);
+            if (mi == data.mapInfo.end() || mi->second.type != 0) ++strayTaxi;
+        }
+        CHECK(!data.taxiNodes.empty() && strayTaxi == 0,
+              "every taxi node is on a continent (%zu nodes, %d stray)", data.taxiNodes.size(), strayTaxi);
     }
     {   // P1 + T6 in one hunter harness
         printf("\n== P1 hunter pets / T6 instances ==\n");

@@ -7838,7 +7838,10 @@ void OfflineSession::sendTaxiMenu(uint64_t npc, const Entity& v, uint32_t nowMs)
     w.u32(1);
     w.u64(npc);
     w.u32(node);
-    for (uint32_t m : world_.taxiMask) w.u32(m);
+    std::array<uint32_t, 8> mask{};   // T7: only nodes the pack still carries (a stray bit from an old save shows nothing)
+    if (data_) for (const auto& [id, n] : data_->taxiNodes)
+        if (world_.knowsTaxiNode(id) && id >= 1 && id <= 256) mask[(id - 1) / 32] |= 1u << ((id - 1) % 32);
+    for (uint32_t m : mask) w.u32(m);
     send(SMSG_SHOWTAXINODES, w.b);
     if (trace) trace("taxi: menu at node " + std::to_string(node));
 }

@@ -28,15 +28,14 @@ void groupCells(std::vector<Item>& v, Cell cell) {
 // Only fully streamed tiles have immutable model classifications. Retain
 // placement order for weighted sums and the shadow caster limit.
 struct TileLists {
-    std::vector<uint32_t> room, floor, trees, emitters;
+    std::vector<uint32_t> floor, trees, emitters;
     template<class Instances> void build(const Instances& v) {
-        room.clear(); floor.clear(); trees.clear(); emitters.clear();
+        floor.clear(); trees.clear(); emitters.clear();
         for (uint32_t i=0; i<v.size(); ++i) {
             const auto& in=v[i];
             const auto* m=in.model;
             if (!m) continue;
             if (m->fx) emitters.push_back(i);
-            if (in.hasAuthoredLight && !m->vertexColors) room.push_back(i);
             if (m->building && m->vertexColors) floor.push_back(i);
             if (!m->building && m->cutout && m->h &&
                 (m->h->bmax[2]-m->h->bmin[2])*in.scale>=2.5f) trees.push_back(i);

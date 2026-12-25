@@ -26,7 +26,6 @@ int main() {
     Placement placements[]={{nullptr,false,1},{&tree,true,1},{&floor,true,1},{&tree,false,.49f},{&tree,true,.5f}};
     work::TileLists lists;
     lists.build(std::vector<Placement>(placements,placements+5));
-    assert((lists.room==std::vector<uint32_t>{1,4}));
     assert((lists.trees==std::vector<uint32_t>{1,4}));
     assert((lists.floor==std::vector<uint32_t>{2}));
 

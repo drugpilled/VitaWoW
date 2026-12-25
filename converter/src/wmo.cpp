@@ -34,7 +34,6 @@
 #include <map>
 
 namespace w3d {
-static constexpr float kDoodadDiffuseShare = 0.6f;   // wmo.cpp: the part of a doodad's diffuse (MODD) light an indoor doodad gets on average (an all-zero MOHD ambient is floored at 0.15 as WoWee's wmo.frag does, so rooms never go black)
 
 namespace {
 
@@ -1116,6 +1115,16 @@ void emitCollision(const Options& o, PackWriter& pack, ConvStats& st) {
     }
 }
 
+// Furniture of a room: MODD "used in place of global diffuse" (wowdev), the building's MOHD ambient around it.
+static W3dPlacementLight furnitureLight(const WmoAsset::Doodad& d, size_t index) {
+    const auto byte = [](float v) { return (uint8_t)(glm::clamp(v, 0.f, 1.f) * 255.f + 0.5f); };
+    W3dPlacementLight l{};
+    l.placementIndex = (uint32_t)index;
+    for (int k = 0; k < 4; ++k) l.rgba[k] = byte(d.authoredLight[k]);
+    for (int k = 0; k < 3; ++k) l.ambient[k] = byte(d.ambient[k]);
+    return l;
+}
+
 void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, const float pos[3],
               const float eulerRad[3], uint16_t doodadSet, const Options& o, ConvStats& st,
               const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& out, std::vector<W3dPlacementLight>* lights) {
@@ -1211,16 +1220,7 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
                 std::fprintf(st.dump, "doodad %s %s pos %.4f %.4f %.4f rot %.6f %.6f %.6f scale %.5f\n", d.path.c_str(),
                              mid ? "ok" : "missing", p.pos[0], p.pos[1], p.pos[2], p.rot[0], p.rot[1], p.rot[2], p.scale);
             if (!mid) continue;
-            if (lights && d.indoorLight) {
-                W3dPlacementLight l{};
-                l.placementIndex = (uint32_t)out.size();
-                // The doodad's MODD colour is its DIFFUSE light (wowdev: "used in place of global diffuse"); inside a building its
-                // ambient is the building's MOHD colour (WoWee interior-light work, atorian/WoWee#48, #53). The client lights an
-                // indoor doodad flat, so the placement colour is that sum with the diffuse taken at its average (about 0.6 of full).
-                for (int k=0;k<3;++k) l.rgba[k]=(uint8_t)(glm::clamp(std::max(d.ambient[k],0.15f)+kDoodadDiffuseShare*d.authoredLight[k],0.f,1.f)*255.f+0.5f);
-                l.rgba[3]=(uint8_t)(glm::clamp(d.authoredLight[3],0.f,1.f)*255.f+0.5f);
-                lights->push_back(l);
-            }
+            if (lights && d.indoorLight) lights->push_back(furnitureLight(d, out.size()));
             out.push_back(p);
             addPlacementCollision(o, st, p);
             ++st.wmoDoodads;
@@ -1233,8 +1233,9 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
 // collision cells, liquids or far shells): the client places the parts where the server puts the object.
 bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& path, const Options& o, ConvStats& st,
                     const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& parts,
-                    std::vector<float>& coll, bool* tooBig) {
+                    std::vector<float>& coll, std::vector<W3dPlacementLight>& lights, bool* tooBig) {
     parts.clear();
+    lights.clear();
     coll.clear();
     if (tooBig) *tooBig = false;
     {   // 6.59c: the root's box (MOHD +36: min, +48: max) first - a city or a dungeon is refused before its groups are converted
@@ -1275,6 +1276,7 @@ bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& pa
             p.pos[0] = d.local[3][0]; p.pos[1] = d.local[3][1]; p.pos[2] = d.local[3][2];
             glm::mat4 M = d.local;
             p.scale = matrixToPlacement(&M[0][0], p.rot);
+            if (d.indoorLight) lights.push_back(furnitureLight(d, parts.size()));
             parts.push_back(p);
         }
     coll.reserve(a.coll.size() * 3);
@@ -1297,6 +1299,7 @@ bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& pa
         if (tooBig) *tooBig = true;
         parts.clear();
         coll.clear();
+        lights.clear();
         return false;
     }
     return true;

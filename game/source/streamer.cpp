@@ -1879,7 +1879,7 @@ void onJobDone(Job* j) {
                         in.radius = 0;   // filled once the model header is known
                         lightToModel(in.rot, in.lightModel);
                         in.pl = i;
-                        if (light) { memcpy(in.authoredLight, light->rgba, 4); in.hasAuthoredLight = true; }
+                        if (light) { memcpy(in.authoredLight, light->rgba, 4); memcpy(in.ambientLight, light->ambient, 4); in.hasAuthoredLight = true; }
                         t->instances.push_back(in);
                     }
                     free(t->plcm);
@@ -2608,32 +2608,6 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
-// Lighting phase 5: the colour of the room around p: the authored (MODD) colours of the indoor-rule furniture within `radius`,
-// nearer ones counting more. Returns how many placements counted (0 = no room colour here).
-size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
-    double sum[3] = {0, 0, 0}, wsum = 0;
-    size_t n = 0;
-    const float r2 = radius * radius;
-    for (TileExt* t : g_tiles) {
-        if (t->doomed || t->state != TileState::Ready) continue;
-        const auto& ids = t->lists.room;
-        const size_t count = t->complete ? ids.size() : t->instances.size();
-        for (size_t j=0; j<count; ++j) {
-            const Instance& in = t->instances[t->complete ? ids[j] : j];
-            if (!in.model || !in.hasAuthoredLight || in.model->vertexColors) continue;
-            const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
-            const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            if (dd > r2) continue;
-            const double w = 1.0 / (1.0 + sqrtf(dd));
-            for (int k = 0; k < 3; ++k) sum[k] += w * in.authoredLight[k] / 255.0;
-            wsum += w;
-            ++n;
-        }
-    }
-    if (!n) return 0;
-    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
-    return n;
-}
 // Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
 // Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
 // feet's height, nearer ones counting more. `covered`: a roof is over p, so a group not flagged interior counts too (tree and cave
@@ -2705,6 +2679,7 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
             v.bakedInterior = v.bakedColors && in.model->interior;
             v.hasAuthoredLight = in.hasAuthoredLight;
             memcpy(v.authoredLight, in.authoredLight, 4);
+            memcpy(v.ambientLight, in.ambientLight, 4);
             v.indoorRule = !v.bakedColors && in.hasAuthoredLight;
             v.batched = in.sgroup >= 0;
             v.owner = in.owner;
@@ -3375,12 +3350,15 @@ const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t now
     memcpy(o->bmax,h->bmax,sizeof o->bmax);
     if(h->collTriCount&&!objcoll::build(c,h->collTriCount,o->collBlob))return fail(true);
     const W3dPlacement* p = parts;
+    if (h->lightCount) o->lights.assign(w3d_objwmo_lights(b.get()), w3d_objwmo_lights(b.get()) + h->lightCount);
     {
+        size_t li = 0;
         AnchorScope as(at, kClsBuilding);
         for (uint32_t i = 0; i < h->partCount; ++i) {
+            const W3dPlacementLight* light = li < o->lights.size() && o->lights[li].placementIndex == i ? &o->lights[li++] : nullptr;
             Model* m = acquireModel(p[i].modelId);
             if (!m) continue;
-            ObjWmoPart part{m, {p[i].pos[0], p[i].pos[1], p[i].pos[2]}, {p[i].rot[0], p[i].rot[1], p[i].rot[2]}, p[i].scale};
+            ObjWmoPart part{m, {p[i].pos[0], p[i].pos[1], p[i].pos[2]}, {p[i].rot[0], p[i].rot[1], p[i].rot[2]}, p[i].scale, light};
             o->parts.push_back(part);
         }
     }

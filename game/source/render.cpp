@@ -50,13 +50,8 @@ uint8_t g_skyCol[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, 
 inline u32 fogConstColor(const uint8_t c[3]) { return (u32)c[0] | ((u32)c[1] << 8) | ((u32)c[2] << 16) | 0xFF000000u; }
 float g_skyBase[kSkyN][3] = {{70, 120, 200}, {110, 155, 215}, {150, 185, 225}, {175, 200, 228}, {190, 210, 230}};   // the zone's colours, before the spirit world's grading
 bool g_clInside = false;
-unsigned g_clRoomN = 0;
 bool g_clUnitFlat = false;   // phase 5: the character being drawn stands on a baked interior floor (flat light)
 unsigned g_clFloorUnits = 0, g_clFloorShown = 0;
-bool g_clRoom = false;   // phase 5: inside a building with furniture colours: characters and unlit-by-authoring doodads take the room (flat) light
-float g_clRoomRgb[3] = {1, 1, 1};
-uint8_t g_clRoomRgba[4] = {255, 255, 255, 255};
-float g_furnGain = 1.0f;   // `.dbg lights gain <0.3-1>`: brightness of authored-colour furniture (tuning)
 float g_ghostFogShare = 0.55f;   // 6.80
 float g_ghost = 0.0f;   // 6.62: 0 alive .. 1 ghost: the sky and the fog go grey
 u32 g_fogColor = fogConstColor(g_skyCol[kSkyFog]);   // this frame's fog: the horizon, or the water's colour under the surface
@@ -526,6 +521,11 @@ const LightSet& outdoorLight() { return worldLit() ? g_worldLight : kStudioLight
 void setModelLight(const Shader& sh, const LightSet& l, float minimum) {
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightAmb, l.amb[0], l.amb[1], l.amb[2], minimum);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightDif, l.sun[0], l.sun[1], l.sun[2], 0);
+}
+LightSet furnitureLight(const Instance& in) {   // furniture of a room (in.hasAuthoredLight)
+    LightSet l;
+    for (int k = 0; k < 3; ++k) { l.amb[k] = in.ambientLight[k] / 255.0f; l.sun[k] = in.authoredLight[k] / 255.0f; }
+    return l;
 }
 void setModelGlow(const Shader& sh, float glow) {
     if (sh.uLightGlow >= 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, sh.uLightGlow, glow, glow, glow, 0);
@@ -1285,6 +1285,7 @@ static bool staticBuild(Tile* t, Tile::StaticGroup& g) {
         mi.scale = in.scale;
         mi.texKeys = keys[k].data();
         mi.authoredLight = in.hasAuthoredLight ? in.authoredLight : nullptr;
+        mi.ambientLight = in.ambientLight;
         mem.push_back(mi);
     }
     std::vector<sbatch::BatchOut> out = sbatch::build(mem, g.center);
@@ -1625,7 +1626,6 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
 
     if (!g_mvReady) buildMatrices(cam, view);
     BindCache bc;
-    const LightSet furnLight = {{g_furnGain, g_furnGain, g_furnGain}, {0, 0, 0}};
     bool coloredPath = false;
     bool uvMoved = false;   // 6.41: the shader holds a part's texture transform now
     for (Model* m : g_activeModels) {
@@ -1723,24 +1723,19 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 setUvIdentity();
                 uvMoved = false;
             }
-            bool flatLight = false;
+            const Instance* litAs = nullptr;   // the furniture whose light the shader holds (null: the outdoors)
             const float* lastLight = nullptr;
             const C3D_Mtx* mvs = g_instMv.data() + m->mvBase;
             for (u32 vi = 0; vi < m->visible.size(); ++vi) {
                 const Instance* in = m->visible[vi];
                 const bool lodFade = in->lodBlend < 1.0f && in->lodFrom != in->lod;
                 if ((in->fade < 1.0f || lodFade) ? !blendedPass : fadeOnly) continue;   // LOD and availability fades use the transparent pass
-                const bool authored = in->hasAuthoredLight && !colored;
-                // phase 5: a free-standing doodad with no colour of its own, in a furnished room, takes the room's flat light and colour
-                const bool roomLit = g_clRoom && !m->building && !colored && !in->hasAuthoredLight;
-                const bool indoor = authored || roomLit;
-                if (indoor != flatLight) {
-                    setModelLight(*g_boundModelSh, indoor ? furnLight : outdoorLight(), unlit);
-                    flatLight = indoor;
+                // furniture of a room: its own colour from the sun's side and the building's ambient (w3d_doodad_light, in the shader)
+                const Instance* room = in->hasAuthoredLight && !colored ? in : nullptr;
+                if (room != litAs && !(room && litAs && !memcmp(room->authoredLight, litAs->authoredLight, 3) && !memcmp(room->ambientLight, litAs->ambientLight, 3))) {
+                    setModelLight(*g_boundModelSh, room ? furnitureLight(*room) : outdoorLight(), unlit);
+                    litAs = room;
                 }
-                auto applyAuthored = [&](u32 rgba) {
-                    return w3d_doodad_tint(rgba, authored ? in->authoredLight : roomLit ? g_clRoomRgba : nullptr, w3d_doodad_fullbright(unlit != 0.f, isBlended));
-                };
                 C3D_Mtx mv = mvs[vi];
                 if (m->fxAnim.a && s < m->fxAnim.a->subCount) {   // stage 5.35: the part rides its bone (model space)
                     float a[12];
@@ -1760,11 +1755,11 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                         if (sm.blend == W3D_BLEND_ADD) for (int k = 0; k < 3; ++k) cc[k] *= cc[3];
                         if (sm.blend == W3D_BLEND_ADD && cc[0] + cc[1] + cc[2] < 0.01f) return;
                         if (sm.blend == W3D_BLEND_ALPHA && cc[3] < 0.01f) return;
-                        const u32 rgba = applyAuthored((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
+                        const u32 rgba = ((u32)(cc[0] * 255.0f + 0.5f) | (u32)(cc[1] * 255.0f + 0.5f) << 8 |
                                                        (u32)(cc[2] * 255.0f + 0.5f) << 16 | (u32)(cc[3] * 255.0f + 0.5f) << 24);
                         if (rgba != tintNow) { C3D_TexEnvColor(tintEnv, rgba); C3D_DirtyTexEnv(tintEnv); tintNow = rgba; }
                     } else {
-                        const u32 want = applyAuthored(opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu);
+                        const u32 want = opacity < 1.0f ? (0x00FFFFFFu | (u32)(opacity * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
                         if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
                     }
                     if (folded) mvsFolded(foldMvp[vi], foldMv[vi], mvs[vi]); else mvsMV(mv);
@@ -1832,7 +1827,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
         mvsLight(kSun[0], kSun[1], kSun[2], 0);   // (world space: the batches are not turned)
         const Tile::StaticGroup* lastG = nullptr;
         float lastUnlit = -1;
-        int batchMode = 0;   // 0 outdoor sun, 1 the room's flat light with its colour (phase 5), 2 authored colours per vertex
+        bool batchRoom = false;   // the shader is the one with a light per vertex (furniture of rooms)
         for (const ActiveBatch& ab : g_activeBatches) {
             if (ab.batch >= ab.t->sbatches.size() || ab.group >= ab.t->sgroups.size()) continue;   // (never: a guard)
             const Tile::StaticBatch& b = ab.t->sbatches[ab.batch];
@@ -1841,14 +1836,8 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             if (!b.count[lod] || !b.v || !b.idx) continue;
             if ((g_gtOff & kGtAlphaKey) && b.blend == W3D_BLEND_ALPHAKEY) continue;   // 6.51: the GPU test
             const bool indoor = b.rgba != nullptr;
-            const int mode = indoor ? 2 : g_clRoom ? 1 : 0;
-            const bool flat = mode != 0;
-            if (mode != batchMode) {
-                batchMode = mode;
-                const u32 roomTint = mode == 1 ? ((u32)g_clRoomRgba[0] | (u32)g_clRoomRgba[1] << 8 | (u32)g_clRoomRgba[2] << 16 | 0xFF000000u) : 0xFFFFFFFFu;
-                C3D_TexEnvColor(tintEnv, roomTint);
-                C3D_DirtyTexEnv(tintEnv);
-                tintNow = roomTint;
+            if (indoor != batchRoom) {
+                batchRoom = indoor;
                 bindProgram(indoor ? g_modelColorSh : g_modelSh);
                 C3D_SetAttrInfo(indoor ? &g_modelColorAttr : &g_modelAttr);
                 C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
@@ -1881,7 +1870,7 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
             setModelBlend(b.blend, b.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
             const float unlit = (b.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
             if (unlit != lastUnlit) {
-                setModelLight(*g_boundModelSh, flat ? furnLight : outdoorLight(), unlit);
+                setModelLight(*g_boundModelSh, outdoorLight(), unlit);
                 setModelGlow(*g_boundModelSh, 0);
                 lastUnlit = unlit;
             }
@@ -1899,7 +1888,6 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 ++fc.sbDrawsBl[bi];
             }
         }
-        if (batchMode == 1) { C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu); C3D_DirtyTexEnv(tintEnv); tintNow = 0xFFFFFFFFu; }   // (the room's colour was the constant)
     }
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -2347,12 +2335,11 @@ static void charLightFrameBegin(const float camPos[3]) {
     g_clFloorShown = g_clFloorUnits;
     g_clFloorUnits = 0;
     g_clTicks = 0;
-    if (!g_charLightOn) { g_clCands.clear(); g_clRoom = false; g_clInside = false; g_clRoomN = 0; return; }
+    if (!g_charLightOn) { g_clCands.clear(); g_clInside = false; return; }
     const float dx = camPos[0] - g_clCandPos[0], dy = camPos[1] - g_clCandPos[1], dz = camPos[2] - g_clCandPos[2];
     if (g_clFrame - g_clScanFrame >= 12 || dx * dx + dy * dy + dz * dz > 100.0f) {   // (5.10: the catalog scan is the costly part)
         g_clScanFrame = g_clFrame;
         memcpy(g_clCandPos, camPos, sizeof g_clCandPos);
-        float rr[3];
         // inside: well under the terrain (Undercity: some of its halls are outdoor-flagged groups), or the portal walk says so AND
         // there is a roof over the camera. Issue #71: the portal walk alone also answered "inside" in Stormwind's streets (its canal
         // walls and halls are interior groups) and flipped as the camera moved; every tree, sign and the fountain then switched
@@ -2361,16 +2348,6 @@ static void charLightFrameBegin(const float camPos[3]) {
         const bool underground = streamerGroundHeight(camPos[0], camPos[1], &gnd) && camPos[2] < gnd - 6.0f;
         const bool inside = underground || (rendererCameraInside() && streamerCeilingAbove(camPos[0], camPos[1], camPos[2], &ceil));
         g_clInside = inside;
-        g_clRoomN = inside ? (unsigned)streamerRoomColor(camPos, 16.0f, rr) : 0;
-        g_clRoom = g_clRoomN >= 1;   // (the room: the furniture's own colour)
-        if (g_clRoom) {   // the room's hue at full brightness, half-way to white: the authored colours are dark (38,35,72 ...), a character multiplied by them went black
-            float mx = rr[0] > rr[1] ? rr[0] : rr[1]; if (rr[2] > mx) mx = rr[2];
-            for (int k = 0; k < 3; ++k) {
-                const float c = mx > 0.01f ? rr[k] / mx : 1.0f;
-                g_clRoomRgb[k] = 0.5f + 0.5f * c;
-                g_clRoomRgba[k] = (uint8_t)(g_clRoomRgb[k] * 255.0f + 0.5f);
-            }
-        }
         LocalLightView v[48];
         const size_t n = streamerLocalLightsNear(camPos, 70.0f, v, 48);
         g_clCands.clear();
@@ -2408,7 +2385,7 @@ static u32 charLightTint(uint64_t key, const float pos[3]) {
         st.evalFrame = g_clFrame;
         float chest[3] = {pos[0], pos[1], pos[2] + 1.0f};
         const CharLightResult r = charLightEvaluate(chest, g_clCands.data(), g_clCands.size(), CharLightConfig());
-        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (st.floorOn ? st.floorRgb[k] : g_clRoom ? g_clRoomRgb[k] : 1.0f);
+        for (int k = 0; k < 3; ++k) st.target[k] = r.tint[k] * (st.floorOn ? st.floorRgb[k] : 1.0f);
         if (!st.inited) { for (int k = 0; k < 3; ++k) st.shown[k] = st.target[k]; st.inited = true; }
     }
     charLightSmooth(st.shown, st.target, 0.04f);
@@ -2538,7 +2515,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             const bool lamp = lampTint != 0x00FFFFFFu;
             const bool fading = ci.fade < 1.0f;
             wd.tint = (fading || lamp) ? (base | (u32)(std::max(0.0f, fading ? ci.fade : 1.0f) * 255.0f + 0.5f) << 24) : 0xFFFFFFFFu;
-            const bool flat = g_clRoom || g_clUnitFlat;
+            const bool flat = g_clUnitFlat;
             wd.flat = flat;
             g_worn.push_back(wd);
         }
@@ -2609,7 +2586,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             if (want != tintNow) { C3D_TexEnvColor(tintEnv, want); C3D_DirtyTexEnv(tintEnv); tintNow = want; }
             bc.bind(0, m.texSlot == W3D_NO_TEXTURE ? streamerWhiteTexture() : creatureTex(d, h, ct, m.texSlot), fc);
             // phase 5: in a furnished room the light is flat (as the furniture's) and the room's colour is in the tint
-            setModelLight(g_skinSh, (g_clRoom || g_clUnitFlat) ? kFlatLight : outdoorLight(), (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+            setModelLight(g_skinSh, g_clUnitFlat ? kFlatLight : outdoorLight(), (m.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
             uint32_t first = m.firstIndex, count = m.indexCount;
             const W3dSubLod* lods = subLods;
             const int lod = unitLod;
@@ -3077,10 +3054,7 @@ void drawWeather(const Camera& cam, const C3D_Mtx& view, const RenderSettings& r
 }  // namespace
 
 // (outside the anonymous namespace: main.cpp calls these)
-void renderSetFurnGain(float g) { g_furnGain = g < 0.3f ? 0.3f : g > 1.0f ? 1.0f : g; }
-float renderFurnGain() { return g_furnGain; }
 unsigned renderCharLightFloorUnits() { return g_clFloorShown; }
-void renderCharLightRoom(bool* inside, unsigned* furniture, bool* on) { *inside = g_clInside; *furniture = g_clRoomN; *on = g_clRoom; }
 void renderSetCharLight(bool on) { g_charLightOn = on; }
 bool renderCharLightOn() { return g_charLightOn; }
 void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* us) {
@@ -3478,6 +3452,11 @@ static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounter
                 in.radius = m->h->radius * sm.scale;
                 in.animMs = g_nowMs;
                 sunInModel(in.rot, in.lightModel);
+                if (sm.light) {
+                    memcpy(in.authoredLight, sm.light->rgba, 4);
+                    memcpy(in.ambientLight, sm.light->ambient, 4);
+                    in.hasAuthoredLight = true;
+                }
                 g_effInst.push_back(in);
                 ++fc.objWmoParts;
                 continue;

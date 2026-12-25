@@ -147,7 +147,8 @@ struct Instance {
     float fade = 1.0f;               // stage 6.11: opacity this frame (the renderer sets it while the instance appears / at the edge)
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
-    uint8_t authoredLight[4] = {255,255,255,255}; // MODD RGBA; alpha is not opacity
+    uint8_t authoredLight[4] = {255,255,255,255}; // furniture of a room: MODD RGBA, its light from the sun's side; alpha is not opacity
+    uint8_t ambientLight[4] = {0, 0, 0, 0};       // ... and the building's MOHD ambient around it
     bool hasAuthoredLight = false;
     uint32_t pl = 0;                 // 6.54: its index in the tile's PLCM (buildChunks reorders 'instances')
 };
@@ -599,9 +600,10 @@ const char* streamerIoStatus();   // WoWVita: workers, glued reads, counters (pe
 // 6.59: a game object whose model is a building (OWMO entry, id 0x80000000 | display): its parts (groups + furniture, models
 // acquired on the first ask) in the object's own space and its collision triangles (9 floats each). nullptr: none in the pack.
 // 'at' = where the object stands (the parts' read priority). Unused ones are released by streamerObjWmoTick after 30 s.
-struct ObjWmoPart { Model* model; float pos[3], rot[3], scale; };
+struct ObjWmoPart { Model* model; float pos[3], rot[3], scale; const W3dPlacementLight* light = nullptr; };   // light: furniture of a room (into ObjWmo::lights)
 struct ObjWmo {
     std::vector<ObjWmoPart> parts;
+    std::vector<W3dPlacementLight> lights;
     std::vector<float> coll;       // object space
     std::vector<uint8_t> collBlob; // the same as a COLL blob (objcoll::build), empty when there is nothing to collide with
     float radius = 0, bmin[3] = {0, 0, 0}, bmax[3] = {0, 0, 0};
@@ -647,7 +649,7 @@ struct DoodadLightView {
     bool bakedColors = false;        // the model has a vertex colour stream (WMO architecture)
     bool bakedInterior = false;      // ... and is an interior-only group: drawn with the baked colours alone
     bool hasAuthoredLight = false;   // a MODD placement colour was attached
-    uint8_t authoredLight[4] = {255, 255, 255, 255};
+    uint8_t authoredLight[4] = {255, 255, 255, 255}, ambientLight[4] = {0, 0, 0, 0};
     bool indoorRule = false;         // lit by its building (its placement colour), not by the sun
     bool batched = false;            // merged into a static batch (sgroup)
     uint16_t owner = 0;              // 1 + the building whose doodad it is, 0 = a free-standing doodad
@@ -658,11 +660,7 @@ LocalLightStats streamerLocalLightStats();
 const char* streamerLocalLightStatusName(LocalLightLoad s);
 // Lighting phase 5: local lights on moving characters (render.cpp). `.dbg charlight [on|off]`.
 bool streamerFloorColor(const float p[3], float rgb[3], bool covered);   // phase 5: baked colour of the interior floor under p
-size_t streamerRoomColor(const float p[3], float radius, float rgb[3]);   // authored colour of the furniture around p (0 = none)
-void renderSetFurnGain(float g);
-float renderFurnGain();
 unsigned renderCharLightFloorUnits();   // .dbg charlight: characters lit by the baked floor colour last frame
-void renderCharLightRoom(bool* inside, unsigned* furniture, bool* roomOn);   // .dbg charlight: why the room light is on or off
 void renderSetCharLight(bool on);
 bool renderCharLightOn();
 void renderCharLightStats(unsigned* units, unsigned* lit, unsigned* candidates, float* usPerFrame);
@@ -848,6 +846,7 @@ struct SceneModel {
     bool emit = true;
     uint32_t fxAgeMs = 0;       // stage 5.35: since the effect started (the bone animation of the model)
     bool building = false;      // 6.59: a part of a game object that is a building: lit as the world's buildings, drawn with effects off too
+    const W3dPlacementLight* light = nullptr;   // ... that is furniture of one of its rooms: its light
 };
 // Stage 5.33: where a point of a unit drawn in the last frames is (W3dSpellSlot: hands, chest, head, feet), from its
 // animated skeleton; false when the unit was not drawn lately or its model has no such attachment.

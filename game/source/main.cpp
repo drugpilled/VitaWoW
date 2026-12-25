@@ -1497,6 +1497,7 @@ static void addObjectBuildings(w3n::GameSession& g, uint32_t nowMs, const float 
             sm.scale = part.scale * scale;
             sm.fxKey = 0x40000000u | ((uint32_t)(guid & 0xFFFFFu) << 10) | (uint32_t)(k & 0x3FFu);   // (lamps' flames; never an address)
             sm.building = true;
+            sm.light = part.light;
             out.push_back(sm);
         }
     }
@@ -3708,12 +3709,7 @@ int main() {
                     for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
                     static const char* kLightType[4] = {"omni", "spot", "direct", "ambient"};
                     char ln[320];
-                    if (arg.rfind("gain", 0) == 0) {   // `.dbg lights gain 0.7`: how bright the authored-colour furniture is (1 = as authored)
-                        const float g = (float)atof(arg.c_str() + 4);
-                        if (g > 0.0f) renderSetFurnGain(g);
-                        snprintf(ln, sizeof ln, ".dbg: furniture gain %.2f (1.00 = the authored colour as is; .dbg lights gain 0.7 darkens it)", renderFurnGain());
-                        game->addSystem(ln, netMs);
-                    } else if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
+                    if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
                         const std::string a = arg.size() > 4 ? arg.substr(4) : std::string();
                         if (a.find("off") != std::string::npos) renderSetCharLight(false);
                         else if (a.find("on") != std::string::npos) renderSetCharLight(true);
@@ -3724,12 +3720,6 @@ int main() {
                                  renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
                         game->addSystem(ln, netMs);
                         snprintf(ln, sizeof ln, ".dbg: floor colour: %u characters stand on a baked building floor and take its colour", renderCharLightFloorUnits());
-                        game->addSystem(ln, netMs);
-                        bool ins = false, ron = false;
-                        unsigned fn = 0;
-                        renderCharLightRoom(&ins, &fn, &ron);
-                        snprintf(ln, sizeof ln, ".dbg: room light %s: camera %s a building, %u coloured furniture pieces within 16 yd (needs inside and at least 1)",
-                                 ron ? "ON" : "OFF", ins ? "inside" : "not inside", fn);
                         game->addSystem(ln, netMs);
                     } else if (arg.empty() || arg == "stats") {
                         const LocalLightStats st = streamerLocalLightStats();
@@ -3765,13 +3755,13 @@ int main() {
                         const size_t n = streamerDoodadsNear(pl, 12.0f, dv, 5);
                         if (!n) game->addSystem(".dbg: lights furniture: no placement within 12 yd", netMs);
                         for (size_t i = 0; i < n; ++i) {
-                            snprintf(ln, sizeof ln, ".dbg: model %08x %.1f yd %s%s: %s; authored colour %s %u,%u,%u (a%u); rule: %s%s; %u parts [%s] (O opaque K cut-out A alpha D additive; lower case = unlit: tinted unless alpha/additive)",
+                            snprintf(ln, sizeof ln, ".dbg: model %08x %.1f yd %s%s: %s; authored colour %s %u,%u,%u, ambient %u,%u,%u; rule: %s%s; %u parts [%s] (O opaque K cut-out A alpha D additive; lower case = unlit: full brightness)",
                                      (unsigned)dv[i].modelId, dv[i].dist, dv[i].buildingGroup ? "WMO group" : "doodad",
                                      dv[i].batched ? ", batched" : "",
                                      dv[i].bakedColors ? (dv[i].bakedInterior ? "baked interior colours only" : "baked colours, outdoor group") : "no baked colours",
                                      dv[i].hasAuthoredLight ? "yes" : "none", (unsigned)dv[i].authoredLight[0], (unsigned)dv[i].authoredLight[1],
-                                     (unsigned)dv[i].authoredLight[2], (unsigned)dv[i].authoredLight[3],
-                                     dv[i].indoorRule ? "flat indoor" : "outdoor sun (0.55 ambient + 0.6 directional, world tint)",
+                                     (unsigned)dv[i].authoredLight[2], (unsigned)dv[i].ambientLight[0], (unsigned)dv[i].ambientLight[1], (unsigned)dv[i].ambientLight[2],
+                                     dv[i].indoorRule ? "the building's ambient + its own colour" : "the zone's ambient + sun",
                                      dv[i].owner ? ", owned by a building" : "",
                                      (unsigned)dv[i].parts, dv[i].partMap);
                             game->addSystem(ln, netMs);

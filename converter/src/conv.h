@@ -438,7 +438,7 @@ void placeWmo(PackWriter& pack, const DataDir& data, const std::string& path, co
 // for an object (W3D_OBJWMO_MAX_*: a whole city or dungeon) - such a one is refused before its groups go into the pack.
 bool wmoObjectParts(PackWriter& pack, const DataDir& data, const std::string& path, const Options& o, ConvStats& st,
                     const std::function<uint32_t(const std::string&)>& modelFor, std::vector<W3dPlacement>& parts,
-                    std::vector<float>& coll, bool* tooBig = nullptr);
+                    std::vector<float>& coll, std::vector<W3dPlacementLight>& lights, bool* tooBig = nullptr);
 // A WDBC table (DBFilesClient\\<name>), fields read as u32 / f32 / string offsets.
 struct DbcTable {
     uint32_t records = 0, fields = 0, recSize = 0, strSize = 0;

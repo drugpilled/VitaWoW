@@ -466,11 +466,14 @@ typedef struct {
 // Optional sparse lighting trailer. Legacy readers still see the same
 // 16-byte header and 32-byte placement records. pad[0] is the tag,
 // pad[1] the number of entries, pad[2] the byte offset of the trailer.
-#define W3D_PL_LIGHT_TAG 0x31544c50u
+// A building's furniture in a room does not take the zone's light: its own colour (MODD) stands in for the sun and the building's
+// (MOHD) for the ambient. Revision 25 keeps both ("PLT2"; "PLT1" was one flat colour and is no longer read).
+#define W3D_PL_LIGHT_TAG 0x32544c50u
 typedef struct {
     uint32_t placementIndex;
-    uint8_t rgba[4];
-} W3dPlacementLight;
+    uint8_t rgba[4];              // the light from the sun's side (alpha: as authored, unused)
+    uint8_t ambient[4];           // the light all around (alpha 0)
+} W3dPlacementLight;              // 12 bytes
 
 static inline const W3dPlacementLight* w3d_placement_lights(const uint8_t* blob, uint32_t size, uint32_t* count) {
     if (count) *count = 0;
@@ -498,8 +501,8 @@ typedef struct {
     uint32_t collTriCount;
     float    radius;              // around the object's origin, every part and triangle inside
     float    bmin[3], bmax[3];    // of the collision triangles (object space)
-    uint32_t pad[1];
-    // W3dPlacement[partCount]; float[collTriCount * 9]
+    uint32_t lightCount;          // parts lit as furniture in a room (revision 25; 0 before)
+    // W3dPlacement[partCount]; float[collTriCount * 9]; W3dPlacementLight[lightCount] (ascending part index)
 } W3dObjWmoHeader;                // 40 bytes
 // 6.59c: what the client can use - the converter writes nothing bigger (a whole city or dungeon as an object: its collision grid
 // is a tile's, 533 yd, and thousands of parts would stall the frame)
@@ -509,8 +512,17 @@ typedef struct {
 static inline int w3d_objwmo_valid(const uint8_t* b, uint32_t size) {
     if (!b || size < sizeof(W3dObjWmoHeader)) return 0;
     const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b;
-    return h->partCount <= W3D_OBJWMO_MAX_PARTS && h->collTriCount <= W3D_OBJWMO_MAX_COLL &&
-           sizeof(W3dObjWmoHeader) + (uint64_t)h->partCount * sizeof(W3dPlacement) + (uint64_t)h->collTriCount * 36u <= size;
+    if (h->partCount > W3D_OBJWMO_MAX_PARTS || h->collTriCount > W3D_OBJWMO_MAX_COLL || h->lightCount > h->partCount) return 0;
+    const uint64_t offLights = sizeof(W3dObjWmoHeader) + (uint64_t)h->partCount * sizeof(W3dPlacement) + (uint64_t)h->collTriCount * 36u;
+    if (offLights + (uint64_t)h->lightCount * sizeof(W3dPlacementLight) > size) return 0;
+    const W3dPlacementLight* l = (const W3dPlacementLight*)(b + offLights);
+    for (uint32_t i = 0; i < h->lightCount; ++i)
+        if (l[i].placementIndex >= h->partCount || (i && l[i-1].placementIndex >= l[i].placementIndex)) return 0;
+    return 1;
+}
+static inline const W3dPlacementLight* w3d_objwmo_lights(const uint8_t* b) {   // (a valid entry)
+    const W3dObjWmoHeader* h = (const W3dObjWmoHeader*)b;
+    return (const W3dPlacementLight*)(b + sizeof(*h) + (size_t)h->partCount * sizeof(W3dPlacement) + (size_t)h->collTriCount * 36u);
 }
 
 // ---------------------------------------------------------------- water

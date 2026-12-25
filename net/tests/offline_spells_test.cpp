@@ -7095,11 +7095,11 @@ kdungeons:
                     for (const GoSpawn& sp : data.goSpawns)
                         if (sp.entry == f && sp.map == 48) { goTo(sp.x + 2, sp.y, sp.z); if (Entity* g = goObj(f)) { h.gs.useGameObject(g->guid, h.now); safe(300); } break; }
                 safe(4000);
-                CHECK(count(4825) == 4 && count(4978) == 2 && count(4815) == 4 && count(4977) == 8, "four fires lit: the four waves (%d %d %d %d)",
-                      count(4825), count(4978), count(4815), count(4977));
+                CHECK(count(4825) == 4 && count(4978) == 2 && count(4823) == 4 && count(4977) == 8, "four fires lit: the four waves (%d %d %d %d)",
+                      count(4825), count(4978), count(4823), count(4977));
                 Entity* door = goObj(21117);
                 CHECK(door && door->goState != 0, "the Portal of Aku'mai still shut");
-                for (uint32_t e : {4825u, 4978u, 4815u, 4977u}) killAll(e);
+                for (uint32_t e : {4825u, 4978u, 4823u, 4977u}) killAll(e);
                 safe(2500);
                 door = goObj(21117);
                 CHECK(w.instData(11) == 3 && door && door->goState == 0, "the waves dead: the shrine done, the portal open");
@@ -7396,20 +7396,15 @@ kdungeons:
                 CHECK(count(15555) >= 1, "Paralyze: a larva comes for the held one");
                 a->hp = (int32_t)a->maxHp * 6 / 10; safe(600);
                 // Landing enables ordinary combat movement. Give her the same bounded time a distant raid target
-                // would need instead of assuming every randomized victim starts within 3.5 seconds of melee travel.
+                // would need instead of assuming every randomized victim starts within a few seconds of melee travel.
+                // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her) and swings from
+                // there; it does not close to the narrower authored combatReach+boundingRadius (~3.5 yd), so
+                // that is the distance this fixture can require - requiring 3.5 only passed when the victim
+                // happened to walk toward her.
                 for (int q = 0; q < 240; ++q) {
                     Entity* vv = w.entity(a->victim);
-                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    const float reach = vv ? w.meleeReachOf(*a, *vv) : 0.0f;
                     if (w.kd_.ayaGround && vv && std::hypot(vv->x - a->x, vv->y - a->y) <= reach) break;
-                    // Vanilla chase stops at GetCombatReachToTarget (meleeReachOf, ~5.8 yd for her), wider
-                    // than the authored reach checked below: landing inside chase range but outside authored
-                    // reach, she correctly stands and swings and never closes. Step her out whenever she settles there so this
-                    // fixture exercises the chase closing to authored reach instead of the landing spot.
-                    if (w.kd_.ayaGround && vv && !a->moving) {
-                        const float d = std::hypot(vv->x - a->x, vv->y - a->y);
-                        if (d > reach && d <= w.meleeReachOf(*a, *vv))
-                            w.setPosition(*a, vv->x + 8, vv->y, a->z, a->o);
-                    }
                     // This fixture validates the landing/chase transition, not raid attrition. Keep the selected
                     // post-wipe victim alive long enough for a distant approach to complete.
                     if (vv) { vv->dead = false; vv->hp = (int32_t)vv->maxHp; }
@@ -7423,9 +7418,9 @@ kdungeons:
                 {
                     Entity* vv = w.entity(a->victim);
                     const float d = vv ? std::hypot(vv->x - a->x, vv->y - a->y) : -1.0f;
-                    const float reach = vv ? std::max(1.0f, a->combatReach + vv->boundingRadius) : 0.0f;
+                    const float reach = vv ? w.meleeReachOf(*a, *vv) : 0.0f;
                     CHECK(w.kd_.ayaGround && vv && d <= reach,
-                          "at 70 %% she lands within authored combat reach (ground %d, victim %llu, distance %.1f, reach %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
+                          "at 70 %% she lands and closes to melee reach (ground %d, victim %llu, distance %.1f, reach %.1f, boss %.1f/%.1f, victim %.1f/%.1f, moving %d)",
                           (int)w.kd_.ayaGround, (unsigned long long)a->victim, (double)d, (double)reach,
                           (double)a->x, (double)a->y, vv ? (double)vv->x : 0.0, vv ? (double)vv->y : 0.0, (int)a->moving);
                 } (void)z0;
@@ -7787,7 +7782,7 @@ ekdungeons:
                 }
                 CHECK(w.ek_.gnFace[2] == 0, "its button: the face stops");
                 kill(t); safe(500);
-                CHECK(w.instData(1) == 3 && count(7915) == 0, "dead: done, the bombs gone");
+                CHECK(w.instData(1) == 3 && count(7915) >= 1, "dead: done, the bombs left standing (upstream despawns them only on FAIL) (%d)", count(7915));
             } else CHECK(false, "Mekgineer Thermaplugg");
         } else CHECK(false, "into Gnomeregan");
         // ---- Uldaman
@@ -7947,7 +7942,7 @@ ekdungeons:
                 d->hp = (int32_t)d->maxHp * 3 / 10; safe(600);
                 CHECK(d->entry == 10813 && d->hp == (int32_t)d->maxHp, "Dathrohan at 40 %%: Balnazzar, whole again");
                 kill(d); safe(300);
-                CHECK(count(10391) + count(10390) == 8, "his death raises the skeletons (%d)", count(10391) + count(10390));
+                CHECK(count(10391) + count(10390) == 32, "his death raises the 32 skeletons at their fixed points (%d)", count(10391) + count(10390));
             } else CHECK(false, "Grand Crusader Dathrohan");
         } else CHECK(false, "into Stratholme");
         // ---- Blackrock Depths

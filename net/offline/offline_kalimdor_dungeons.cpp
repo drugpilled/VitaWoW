@@ -3,8 +3,8 @@
 //   SET_INST_DATA (creature_ai_scripts / the other script tables, command 37) and CONDITION_INSTANCE_DATA (34) keep a
 //     value per type for the instance, until it resets.
 //   Blackfathom Deeps (instance_blackfathom_deeps, go_fire_of_akumai): Twilight Lord Kelris dead, each Fire of Aku'mai
-//     lit brings a wave 3 s later (snapjaws, servants, snapclaws, softshells, from both sides); all four lit and the
-//     waves dead - the Portal of Aku'mai opens.
+//     lit brings a wave 3 s later (snapjaws, servants, barbed crustaceans, softshells, from both sides - a random one
+//     of the waves not yet summoned, TakeRandomWave); all four lit and the waves dead - the Portal of Aku'mai opens.
 //   Wailing Caverns (instance_wailing_caverns, npc_disciple_of_naralex): the four Fanglords dead, the Disciple calls
 //     out and offers to begin; he walks to Naralex - the Mark of the Wild, raptors at the first turn, the vipers while
 //     he cleanses the circle, and at Naralex the moccasins, the ectoplasms 40 s later and Mutanus the Devourer; Mutanus
@@ -33,7 +33,7 @@ constexpr uint32_t kMapWC = 43, kMapRFK = 47, kMapBFD = 48, kMapRFD = 129;
 constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 3, SPECIAL = 4;
 // Blackfathom Deeps
 constexpr uint32_t TYPE_KELRIS = 10, TYPE_SHRINE = 11, NPC_KELRIS = 4832, GO_PORTAL_DOOR = 21117;
-constexpr uint32_t NPC_AKUMAI_SNAPJAW = 4825, NPC_AKUMAI_SERVANT = 4978, NPC_MURKSHALLOW_SNAPCLAW = 4815, NPC_MURKSHALLOW_SOFTSHELL = 4977;
+constexpr uint32_t NPC_AKUMAI_SNAPJAW = 4825, NPC_AKUMAI_SERVANT = 4978, NPC_BARBED_CRUSTACEAN = 4823, NPC_MURKSHALLOW_SOFTSHELL = 4977;
 constexpr uint32_t SPELL_SUMMONED_DEMON = 7741;
 constexpr float kBfdSpawn[6][4] = {{-768.949f, -174.413f, -25.87f, 3.09f}, {-768.888f, -164.238f, -25.87f, 3.09f}, {-768.951f, -153.911f, -25.88f, 3.09f},
                                    {-867.782f, -174.352f, -25.87f, 6.27f}, {-867.875f, -164.089f, -25.87f, 6.27f}, {-867.859f, -153.927f, -25.88f, 6.27f}};
@@ -41,7 +41,7 @@ struct BfdWave { int wave; uint32_t entry; int count[3], pos[3]; };
 constexpr BfdWave kBfdWaves[] = {
     {0, NPC_AKUMAI_SNAPJAW, {1, 1, 1}, {0, 1, 5}}, {0, NPC_AKUMAI_SNAPJAW, {1, 0, 0}, {4, 0, 0}},
     {1, NPC_AKUMAI_SERVANT, {1, 1, 0}, {1, 4, 0}},
-    {2, NPC_MURKSHALLOW_SNAPCLAW, {1, 1, 0}, {0, 2, 0}}, {2, NPC_MURKSHALLOW_SNAPCLAW, {1, 1, 0}, {3, 4, 0}},
+    {2, NPC_BARBED_CRUSTACEAN, {1, 1, 0}, {0, 2, 0}}, {2, NPC_BARBED_CRUSTACEAN, {1, 1, 0}, {3, 4, 0}},   // (SCRIPT_WAVE_CRUSTACEANS; the instance tracks temporary 4823s)
     {3, NPC_MURKSHALLOW_SOFTSHELL, {2, 1, 1}, {0, 1, 2}}, {3, NPC_MURKSHALLOW_SOFTSHELL, {1, 1, 2}, {3, 4, 5}}};
 // Wailing Caverns
 constexpr uint32_t TYPE_ANACONDRA = 0, TYPE_COBRAHN = 1, TYPE_PYTHAS = 2, TYPE_SERPENTIS = 3, TYPE_DISCIPLE = 4, TYPE_MUTANUS = 5;
@@ -59,7 +59,7 @@ constexpr float kWcPos[10][3] = {{-52.9f, 269.8f, -92.8f}, {-58.5f, 279.8f, -92.
                                  {151.9f, 234.3f, -102.5f}, {127.6f, 200.8f, -101.8f}};
 constexpr uint32_t kEctoTransform[4] = {7943, 7944, 7945, 7946}, kEctoImmune[4] = {7942, 7940, 7941, 7743};   // fire, frost, nature, shadow
 // Razorfen Kraul
-constexpr uint32_t TYPE_AGATHELOS = 1, NPC_WARD_KEEPER = 4625, GO_AGATHELOS_WARD = 21099, NPC_GOPHER = 4781, GO_BLUELEAF_TUBER = 20920,
+constexpr uint32_t TYPE_AGATHELOS = 1, NPC_WARD_KEEPER = 4625, NPC_AGATHELOS = 4422, GO_AGATHELOS_WARD = 21099, NPC_GOPHER = 4781, GO_BLUELEAF_TUBER = 20920,
                    SPELL_SNUFFLENOSE_COMMAND = 8283;
 constexpr int32_t SAY_GOPHER_COMMAND = 1591, SAY_GOPHER_FOUND = 1592;
 // Razorfen Downs
@@ -155,7 +155,25 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
         }
         // (TYPE_IMMOL_THAR DONE: Prince Tortheldrin turns on you - the tick, wherever he is)
     } else if (map == kMapRFK) {
-        if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) kdOpenDoor(GO_AGATHELOS_WARD);   // (the last Ward Keeper)
+        if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) {   // (the last Ward Keeper)
+            kdOpenDoor(GO_AGATHELOS_WARD);
+            // instance_razorfen_kraul::SetData: Agathelos runs his waypoint path out of the ward (SetWalk(false),
+            // WAYPOINT_MOTION_TYPE, MoveWaypoint) - he does not stand in the ward waiting to be pulled
+            if (data_) if (Entity* a = nearestOfEntry(NPC_AGATHELOS, player_ ? player_->x : 0, player_ ? player_->y : 0, 2000.0f)) {
+                Brain& b = brain(*a, nowMs);
+                if (!b.path) {
+                    const uint32_t idx = (uint32_t)(a->guid & 0xFFFFFF);
+                    const SpawnExtra* sx = (!a->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
+                    auto pick = [&](const std::unordered_map<uint32_t, std::vector<WaypointNode>>& m, uint32_t key) {
+                        auto it = m.find(key);
+                        return it == m.end() || it->second.empty() ? nullptr : &it->second;
+                    };
+                    b.path = sx ? pick(data_->waypointsByGuid, sx->guid) : nullptr;
+                    if (!b.path) b.path = pick(data_->waypointsByEntry, NPC_AGATHELOS);
+                    if (b.path) { b.wp = 0; b.pathRun = true; b.wpWaitUntil = nowMs; }
+                }
+            }
+        }
     } else if (map == kMapRFD && type == DATA_GONG_WAVES) {
         if (value != 1 && value != 10 && value != 15) return;
         const uint32_t entry = value == 1 ? NPC_TOMB_FIEND : value == 10 ? NPC_TOMB_REAVER : NPC_TUTEN_KASH;
@@ -192,7 +210,11 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
         if (std::find(kd_.litFires.begin(), kd_.litFires.end(), go.entry) != kd_.litFires.end() || kd_.firesLit >= 4) return;
         kd_.litFires.push_back(go.entry);
         setObjectState(go, 0);
-        kd_.waveAt[kd_.firesLit++] = nowMs + 3000;
+        // TakeRandomWave: any fire runs any wave - a random one of those not yet summoned (waveAt 0; 1 once it has come)
+        int left[4], nLeft = 0;
+        for (int w = 0; w < 4; ++w) if (!kd_.waveAt[w]) left[nLeft++] = w;
+        if (nLeft) kd_.waveAt[left[rng_.below((uint32_t)nLeft)]] = nowMs + 3000;
+        ++kd_.firesLit;
         kd_.checkMs = nowMs + 5000;
         instData_[inst_.map][TYPE_SHRINE] = IN_PROGRESS;
         return;
@@ -286,6 +308,10 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
     }
     if (inst_.map == 429) {   // Dire Maul (instance_dire_maul::OnCreatureDeath, the bosses' JustDied)
         switch (e.entry) {
+            case 11489:   // Tendris Warpwood JustDied: the Ancient Equine Spirit at his killer (the paladin mount quest), 60 s
+                if (player_) summonCreature(14566, player_->x, player_->y, player_->z, player_->o, 60000, nowMs);
+                else summonCreature(14566, e.x, e.y, e.z, e.o, 60000, nowMs);
+                break;
             case 11492: setInstData(11, DONE, nowMs); break;   // Alzzin
             case 11496:   // Immol'thar
                 if (Entity* t = nearestOfEntry(11486, e.x, e.y, 2000.0f)) aiSay(*t, 9407, 14, nullptr);
@@ -454,8 +480,8 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
     // Blackfathom Deeps: the waves, and their end
     if (inst_.map == kMapBFD && kd_.firesLit) {
         for (int w = 0; w < 4; ++w) {
-            if (!kd_.waveAt[w] || nowMs < kd_.waveAt[w]) continue;
-            kd_.waveAt[w] = 0;
+            if (kd_.waveAt[w] <= 1 || nowMs < kd_.waveAt[w]) continue;   // (0 not lit yet, 1 already come)
+            kd_.waveAt[w] = 1;
             for (const BfdWave& bw : kBfdWaves) {
                 if (bw.wave != w) continue;
                 for (int j = 0; j < 3; ++j)
@@ -474,7 +500,7 @@ void World::tickKalimdorDungeons(uint32_t nowMs) {
         if (kd_.firesLit >= 4 && instData(TYPE_SHRINE) == IN_PROGRESS && nowMs >= kd_.checkMs) {
             kd_.checkMs = nowMs + 1000;
             bool alive = false;
-            for (int w = 0; w < 4; ++w) alive = alive || kd_.waveAt[w] != 0;
+            for (int w = 0; w < 4; ++w) alive = alive || kd_.waveAt[w] > 1;   // (a wave still to come)
             for (uint64_t g : kd_.waveMobs) if (Entity* m = entity(g)) alive = alive || m->alive();
             if (!alive) setInstData(TYPE_SHRINE, DONE, nowMs);
         }
@@ -982,6 +1008,11 @@ void World::tickDireMaul(uint32_t nowMs) {
                 e.unitFlags &= ~0x100u; emit(SimEvent::UnitField, e.guid, 0, 46, e.unitFlags, 0, 0);
                 e.faction = 14; emit(SimEvent::UnitField, e.guid, 0, 35, 14, 0, 0);
             }
+    // Alzzin evaded and whole again: Reset clears m_bSummoned, so the next pull under 45 % summons the minions again
+    // (the crumbled wall stays open - TYPE_ALZZIN SPECIAL is not reset upstream either)
+    if (kd_.dmAlzzinAdds)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.entry == 11492 && !e.victim && e.maxHp && e.hp >= (int32_t)e.maxHp) kd_.dmAlzzinAdds = false;
     // Alzzin under 45 %: the wall crumbles, fifteen minions
     if (!kd_.dmAlzzinAdds)
         for (Entity& e : pool_)

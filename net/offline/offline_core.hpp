@@ -966,6 +966,8 @@ struct Entity {
     uint32_t recoveringUntilMs = 0;
     // WoWVita: world objects (objType 5, their own pool): type, state (0 open / active, 1 closed / ready), spawn index
     uint8_t goType = 0, goState = 1;
+    uint8_t goHomeState = 1, goLootState = 0;   // T5: spawn state; 0 ready, 1 activated, 2 just deactivated/restocking
+    uint32_t goFlags = 0, goCooldownMs = 0;     // T5: GAMEOBJECT_FLAGS (incl. IN_USE) and reset/restock/partial-loot time
     int32_t goSpawn = -1;
     bool goRolled = false;
     int16_t goCharges = -1;   // a spellcaster object with limited charges (Lightwell): -1 not counted yet
@@ -2418,6 +2420,8 @@ public:
     uint32_t restTrigger = 0;                                   // the inn's area trigger we entered
     bool restDirty_ = false;                                    // the rest fields to send
     bool waterBreathing() const;
+    uint32_t breathIntervalMs() const;
+    void stripOutdoorAuras(uint32_t nowMs);   // T4: indoors removes SPELL_ATTR_ONLY_OUTDOORS auras
     void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
@@ -2968,9 +2972,19 @@ private:
     std::vector<uint8_t> goActive_, goEnabled_;
     std::unordered_map<uint32_t, std::vector<uint32_t>> goPoolMembers_;
     const WorldData* goCellsFor_ = nullptr;
+    struct GoTouched {   // T5: mutable spawn state kept across vanish/map rebuilds in this session
+        uint8_t goState = 1, goHomeState = 1, goLootState = 0, goUses = 0, goMaxUses = 0, lootCount = 0;
+        uint32_t goFlags = 0, goCooldownMs = 0, lootMoney = 0;
+        int16_t goCharges = -1;
+        bool goRolled = false, looted = false, gatherSkillup = false;
+        LootSlotState loot[kMaxLoot];
+    };
+    std::unordered_map<uint32_t, GoTouched> goTouched_;
     void buildGoCells();
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);
+    void topUpGoQuestLoot(Entity& go);
+    void tickGameObjects(uint32_t nowMs);
     Entity& allocate(uint64_t guid);
     void emit(uint8_t type, uint64_t a, uint64_t b, uint32_t spell, int32_t value, uint8_t school = 0, uint8_t flags = 0);
     float chargeFrom_[3] = {};   // where the last Charge started (the client's spline begins there)

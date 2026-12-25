@@ -39,6 +39,7 @@ void World::exploreArea(uint32_t area, uint32_t nowMs) {
     const uint32_t word = a->exploreBit / 32, bit = 1u << (a->exploreBit % 32);
     if (ex[word] & bit) return;
     ex[word] |= bit;
+    if (!a->exploreBit) return;   // T4: flag 0 sets the bit but discovers nothing (GetByAreaFlagAndMap skips it)
     uint32_t xp = 0;
     if (a->level > 0 && player_->level < kMaxLevel) {
         auto base = [&](int l) { return data_->exploreBaseXp[(size_t)std::max(0, std::min(l, 63))]; };
@@ -100,19 +101,76 @@ bool World::inTavern(uint32_t trigger) const {
 void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
     Entity* p = player_;
     if (!p || !p->alive() || !damage || playerInvulnerable_) return;
-    if (type == 3 || type == 5) {   // lava, fire: fire resistance takes some (CalculateDamageAbsorbAndResist)
-        const float res = spellResistChance(*p, *p, 2, false);
-        damage = (uint32_t)((float)damage * (1.0f - rollPartialResist(res * 100.0f, rng_)));
+    if (hasAuraFrom(*p, 27827)) return;   // T3: Spirit of Redemption takes no damage (DealDamageMods)
+    // T3: Player::EnvironmentalDamage - immune to the school means no damage and no log packet at all
+    const uint8_t school = (type == 3 || type == 5) ? 2 : type == 4 ? 3 : 0;   // lava/fire, slime, else normal
+    if (unitSchoolImmune(*p, 1u << school)) return;
+    uint32_t absorb = 0, resist = 0;
+    if (type == 3 || type == 4 || type == 5) {   // lava, slime, fire: resistance and absorbs count (CalculateDamageAbsorbAndResist)
+        const float res = spellResistChance(*p, *p, school, false);
+        const uint32_t resisted = (uint32_t)((float)damage * rollPartialResist(res * 100.0f, rng_));
+        resist = resisted;
+        damage -= resisted;
+        if (UnitSpellState* ds = spellStateIfMutable(*p)) {
+            for (int i = 0; i < ds->auraCount && damage > 0; ++i) {
+                EAura& a = ds->auras[i];
+                for (int k = 0; k < 3 && damage > 0; ++k) {
+                    if (!(a.effMask & (1 << k)) || a.amount[k] <= 0) continue;
+                    if (a.type[k] == 69 && (a.misc[k] & (1 << school))) {          // SPELL_AURA_SCHOOL_ABSORB
+                        const uint32_t take = std::min<uint32_t>(damage, (uint32_t)a.amount[k]);
+                        a.amount[k] -= (int32_t)take; damage -= take; absorb += take;
+                        if (a.amount[k] <= 0) a.endMs = nowMs;
+                    } else if (a.type[k] == 97 && (a.misc[k] & (1 << school)) && p->powerType == 0) {   // mana shield
+                        const uint32_t take = std::min({damage, (uint32_t)a.amount[k], (uint32_t)std::max(0, p->power / 2)});
+                        a.amount[k] -= (int32_t)take; p->power -= (int32_t)take * 2; damage -= take; absorb += take;
+                        if (a.amount[k] <= 0) a.endMs = nowMs;
+                    }
+                }
+            }
+        }
     }
-    damage = std::min<uint32_t>(damage, (uint32_t)std::max(0, p->hp));
-    emit(SimEvent::Message, p->guid, 0, type, (int32_t)damage, 0, 0xEC);   // SMSG_ENVIRONMENTALDAMAGELOG
-    p->hp -= (int32_t)damage;
-    p->lastDamageMs = nowMs;
+    // T3: the log shows post-resist/absorb damage unclamped; only the HP subtraction clamps
+    emit(SimEvent::Message, p->guid, (uint64_t)absorb | ((uint64_t)resist << 32), type, (int32_t)damage, 0, 0xEC);
+    const uint32_t dealt = std::min<uint32_t>(damage, (uint32_t)std::max(0, p->hp));
+    p->hp -= (int32_t)dealt;
+    // T3: DealDamage side effects - stealth breaks, sitting ends, DAMAGE_CANCELS auras go; self damage
+    // does not enter combat, so lastDamageMs (the regen proxy) is deliberately not refreshed
+    if (dealt > 0) {
+        if (UnitSpellState* ds = spellStateIfMutable(*p))
+            for (int i = ds->auraCount - 1; i >= 0; --i)
+                for (int k = 0; k < 3; ++k)
+                    if ((ds->auras[i].effMask & (1 << k)) && ds->auras[i].type[k] == 16) { removeEngineAura(*p, i, false, nowMs); break; }
+        if (p->standState) { setStandState(*p, 0); removeAurasByInterrupt(*p, 0x40000u); }
+        removeAurasByInterrupt(*p, 0x2u);
+        if (UnitSpellState* cs = spellStateIfMutable(*p)) {
+            if (cs->castSpell) {
+                const SpellInfo* cs_s = data_ ? data_->spellInfo(cs->castSpell) : nullptr;
+                if (cs_s && (cs_s->interruptFlags & 0x10)) cancelSpellCast(*p, 35, nowMs);
+                else if (cs_s && (cs_s->interruptFlags & 0x02) && !((float)rng_.below(10000) / 100.0f < applySpellMod(*p, *cs_s, 9, 0.0f))) {
+                    uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                    delay = (uint32_t)(delay * (100.0f - std::min(100.0f, std::max(0.0f, auraTypeSum(*p, 149)))) / 100.0f);
+                    const uint32_t total = cs->castEndMs > cs->castStartMs ? cs->castEndMs - cs->castStartMs : 0;
+                    const uint32_t left = cs->castEndMs > nowMs ? cs->castEndMs - nowMs : 0;
+                    cs->castEndMs = nowMs + std::min(total, left + delay);
+                    emit(SimEvent::Message, p->guid, 0, cs->castSpell, (int32_t)delay, 0, 0xF4);
+                }
+            } else if (cs->channelSpell) {
+                const SpellInfo* ch = data_ ? data_->spellInfo(cs->channelSpell) : nullptr;
+                if (ch && (ch->channelInterruptFlags & 0x4000)) {
+                    const uint32_t delay = cs->delayCount < 5 ? 1000u - cs->delayCount++ * 200u : 200u;
+                    cs->channelEndMs = cs->channelEndMs > nowMs + delay ? cs->channelEndMs - delay : nowMs;
+                    emit(SimEvent::Message, p->guid, 0, cs->channelSpell, (int32_t)(cs->channelEndMs - nowMs), 0, 0xED);
+                } else if (ch && (ch->channelInterruptFlags & 0x2)) cancelSpellCast(*p, 35, nowMs);
+            }
+        }
+    }
     if (p->hp <= 0) {
         p->hp = 0;
-        durabilityLossAll(0.10, false);   // (a death to the world costs durability too)
-        durabilityDeathMsg_ = g_durability;
         onDeath(*p, *p, nowMs);
+        if (p->dead) {   // T3: a soulstone/reincarnation save costs no durability (checked after DealDamage upstream)
+            durabilityLossAll(0.10, false);
+            durabilityDeathMsg_ = g_durability;
+        }
     }
 }
 
@@ -133,6 +191,27 @@ bool World::fallDamage(float zDiff, uint32_t nowMs) {
 
 bool World::waterBreathing() const {
     return player_ && hasAuraType(spellStateIf(*player_), 82);   // SPELL_AURA_WATER_BREATHING
+}
+
+void World::stripOutdoorAuras(uint32_t nowMs) {
+    if (!player_ || !data_) return;
+    UnitSpellState* ds = spellStateIfMutable(*player_);
+    if (!ds) return;
+    for (int i = ds->auraCount - 1; i >= 0; --i) {
+        const SpellInfo* si = data_->spellInfo(ds->auras[i].spell);
+        if (si && (si->attributes & 0x8000u)) removeEngineAura(*player_, i, false, nowMs);
+    }
+}
+
+uint32_t World::breathIntervalMs() const {
+    if (!player_ || waterBreathing()) return 0;
+    float mult = 1.0f;
+    if (const UnitSpellState* st = spellStateIf(*player_))
+        for (int i = 0; i < st->auraCount; ++i)
+            for (int k = 0; k < 3; ++k)
+                if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 155)   // MOD_WATER_BREATHING
+                    mult *= (100.0f + (float)st->auras[i].amount[k]) / 100.0f;
+    return (uint32_t)(60000.0f * mult);
 }
 
 }  // namespace offline

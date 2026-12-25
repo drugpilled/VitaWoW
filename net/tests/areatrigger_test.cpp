@@ -33,6 +33,10 @@ int main(int argc, char** argv) {
     { float p[3] = {103, 200, 30};    CHECK(!AreaTriggerTable::inside(box, p)); }       // outside the width
     { float p[3] = {100, 206, 30};    CHECK(!AreaTriggerTable::inside(box, p)); }       // outside the length
     { float p[3] = {100, 200, 34};    CHECK(!AreaTriggerTable::inside(box, p)); }       // outside the height (+-3)
+    // T4: a diagonal box (yaw 45 degrees, 10 long, 2 wide): the long axis runs along world +x+y, not +x-y
+    { AreaTrigger d; d.length = 10; d.width = 2; d.height = 6; d.yaw = 0.7853982f;
+      float in[3] = {2.83f, 2.83f, 0};  CHECK(AreaTriggerTable::inside(d, in));
+      float out[3] = {2.83f, -2.83f, 0}; CHECK(!AreaTriggerTable::inside(d, out)); }
 
     // the watch: once per walk-in, again after leaving; a teleport into a zone does not fire it
     AreaTriggerWatch w;

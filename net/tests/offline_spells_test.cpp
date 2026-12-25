@@ -4615,7 +4615,7 @@ sweep4:
             const float x = p->x, y = p->y, z = p->z;
             h.gs.mover.reset(x, y, z + 40.0f, 0, h.now); h.run(100);
             h.gs.mover.fall(h.now); h.run(300);
-            h.gs.mover.descend(h.now); h.run(300);
+            h.gs.mover.descend(h.now); h.run(1300);   // T3: HandleFall needs fallTime >= 1229 ms
             h.gs.mover.land(z, h.now); h.run(300);
             CHECK(p->hp < (int32_t)p->maxHp && p->alive(), "a 40 yard fall hurts (%d / %u)", p->hp, p->maxHp);
             p->hp = (int32_t)p->maxHp;
@@ -5840,6 +5840,7 @@ naxx:
         auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 50000000) p->maxHp = 50000000; p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
             for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) if (b->alive()) b->hp = (int32_t)b->maxHp;   // (the raid standing: the bosses' timers are the test)
             h.run(250); } };
+        w.setQuestState({}, {9378});   // T4: the Naxxramas attunement condition is checked now
         Writer tw; tw.u32(4055); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
         CHECK(h.session.currentMapForTest() == 533, "into Naxxramas");
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
@@ -6751,6 +6752,7 @@ onyxia:
                 if (!p->alive()) printf("  (the player died in the lair)\n");
                 trigger(mcOut);
                 p->hp = (int32_t)p->maxHp;
+                w.addItemToPlayerForTest(16309, 1, h.now);   // T4: Drakefire Amulet - the Onyxia attunement condition
                 trigger(onyIn);
                 CHECK(h.session.currentMapForTest() == 249 && w.groupCount() == 39, "into Onyxia's Lair, a raid of 40 (%d, map %u, alive %d)", w.groupCount(), h.session.currentMapForTest(), (int)p->alive());
                 const Spawn* os = nullptr;

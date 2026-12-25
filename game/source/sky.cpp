@@ -77,22 +77,33 @@ bool SkyTable::setMap(uint32_t map) {
     FILE* f = std::fopen(path_.c_str(), "rb");
     if (!f) return false;
     char line[512];
-    // pass 1: the volumes of this map
+    // pass 1: the volumes of this map. One without a global light of its own takes the original's default, Eastern Kingdoms' (Light.dbc
+    // row 1): around its local lights, or everywhere when it has none
+    Vol fallback{};
+    bool global = false;
+    auto want = [&](const Vol& v) {
+        vols_.push_back(v);
+        for (uint32_t w : {v.params, v.storm}) {
+            if (!w) continue;
+            bool have = false;
+            for (const Set& s : sets_) have = have || s.params == w;
+            if (!have) { Set s; s.params = w; sets_.push_back(s); }
+        }
+    };
     while (std::fgets(line, sizeof line, f)) {
         if (line[0] != 'L' || line[1] != '\t') continue;
         unsigned m = 0, p = 0, st = 0;
         float x = 0, y = 0, in = 0, out = 0, z = 0;
         const int got = std::sscanf(line + 2, "%u %f %f %f %f %u %u %f", &m, &x, &y, &in, &out, &p, &st, &z);
-        if (got < 6 || m != map || !p) continue;
+        if (got < 6 || !p) continue;
         if (got < 7) st = 0;
-        vols_.push_back({x, y, in, out, p, st, z, got >= 8});
-        for (unsigned want : {p, st}) {
-            if (!want) continue;
-            bool have = false;
-            for (const Set& s : sets_) have = have || s.params == want;
-            if (!have) { Set s; s.params = want; sets_.push_back(s); }
-        }
+        const Vol v{x, y, in, out, p, st, z, got >= 8};
+        if (m == 0 && out <= 0 && !fallback.params) fallback = v;
+        if (m != map) continue;
+        global = global || out <= 0;
+        want(v);
     }
+    if (!global && fallback.params) want(fallback);
     // pass 2: their curves (and sky models)
     std::rewind(f);
     while (std::fgets(line, sizeof line, f)) {

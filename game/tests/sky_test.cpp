@@ -46,7 +46,10 @@ int main(int argc, char** argv) {
     CHECK(t.setMap(1) && t.volumes() == 1, "map 1");
     CHECK(t.skyboxAt(0, 0, 0) == 6, "map 1: its global light's sky model");
     CHECK(t.colors(-8800, -100, 40, 9.0f, &c) && near3(c.top, 20, 200, 20) && near3(c.fog, 60, 120, 60), "map 1: its own global light");
-    CHECK(!t.setMap(5) && !t.colors(0, 0, 0, 12.0f, &c), "a map without lights: no colours (the caller keeps its sky)");
+    sky::Colors dflt;
+    CHECK(t.setMap(0) && t.colors(30000, 0, 0, 12.0f, &dflt), "map 0, far from its zones: its global light");
+    CHECK(t.setMap(5) && t.volumes() == 1 && t.colors(0, 0, 0, 12.0f, &c) && near3(c.top, dflt.top.r, dflt.top.g, dflt.top.b) && near3(c.fog, dflt.fog.r, dflt.fog.g, dflt.fog.b),
+          "a map without lights: the global light of map 0, as the original");
     CHECK(t.setMap(0) && t.colors(0, 0, 0, 12.0f, &c), "back to map 0");
     // the server's clock: 23:30 and the speed of 1 game minute per minute (1/60 per second)
     const float base = 23 * 60 + 30;

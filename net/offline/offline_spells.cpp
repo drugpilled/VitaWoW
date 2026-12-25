@@ -2590,18 +2590,29 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
                 for (uint8_t i = 0; i < t->threatCount; ++i)
                     if (t->threat[i].who == caster.guid) t->threat[i].value = t->threat[i].value * (100 + value) / 100;
             break;
-        case 92:   // SPELL_EFFECT_ENCHANT_HELD_ITEM (Flametongue / Windfury Totem effects): a short enchant on the main hand
-            if (t->self && engineChar(*t)) {
+        case 92:   // SPELL_EFFECT_ENCHANT_HELD_ITEM (Spell::EffectEnchantHeldItem): the Firestone
+                   // passives' trigger spells and the Flametongue/Windfury totem effects land here
+            if ((t->self || t->bot) && engineChar(*t)) {
                 CharacterProfile& pr = profileOfMutable(*t);
                 const uint32_t id = (uint32_t)s.miscValue[k];
                 if (pr.equipment[15] && id) {
                     ItemEnchants& en = pr.equipEnch[15];
-                    if (!en.temp || en.temp == id) {   // (a weapon imbue is not replaced)
+                    if (!en.temp || en.temp == id) {   // a different temporary enchant is never replaced:
+                                                       // a Firestone waits out a poison/imbue/sharpening stone
                         const bool changed = en.temp != id;
+                        // duration: the effect's points in seconds, else the spell duration, else 10 s
+                        // (the Firestone spells carry neither, so 10 s refreshed by the 5 s tick; the
+                        // old 2.5 s fallback made the enchant flicker on and off between ticks)
+                        const int32_t secs = value ? value : effectValue(caster, s, k, 0);
                         const int32_t dur = data_->durationMs(s, caster.level);
                         en.temp = id;
-                        en.tempMs = (uint32_t)std::max(2500, std::min(10000, dur > 0 ? dur : 2500));
-                        if (changed) { recalcStats(*t); applyPassives(*t); }
+                        en.tempMs = secs > 0 ? (uint32_t)secs * 1000u : dur > 0 ? (uint32_t)dur : 10000u;
+                        auto ch = data_->enchantCharges.find(s.id);
+                        en.charges = ch != data_->enchantCharges.end() ? ch->second : 0;   // no stale poison charges
+                        if (changed) {
+                            recalcStats(*t); applyPassives(*t);
+                            if (t->self) emit(SimEvent::Message, t->guid, 0, 115, 0, 0, 0xEA);   // the main hand's fields changed
+                        }
                     }
                 }
             }
@@ -3447,7 +3458,7 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                         }
                     }
                     break;
-                case A_PERIODIC_TRIGGER:
+                case A_PERIODIC_TRIGGER: {
                     if (s && s->id == 1010 && s->triggerSpell[k] == 1010) {   // WarlockCurseOfIdiocyAuraScript::OnPeriodicTrigger
                         if (caster == &e) break;   // (not cast by the triggered auras themselves)
                         int32_t intLoss = 0, spiLoss = 0;   // stop once each of Intellect and Spirit is 90 down from the curse
@@ -3473,6 +3484,7 @@ void World::engineAuraTick(Entity& e, uint32_t nowMs) {
                     // for the trapper (Entrapment's chance to root)
                     if (s && s->id == 13810 && caster && &e != caster) procEvent(*caster, &e, 0x200000u, 1u, s, 0, nowMs);
                     break;
+                }
                 default:
                     break;
             }

@@ -1157,8 +1157,17 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 l.image(x, y, 12, 12, ic, 0x55FFFFFFu);   // see-through, as the aura tiles
                 if (frac > 0.0f) l.imagePart(x, y + 12 - (int)(12 * frac + 0.5f), 12, (int)(12 * frac + 0.5f), ic, 0, 1.0f - frac, 1, 1);   // solid, draining
             } else {
+                // no known spell icon (stones, oils, lures): the hourglass itself, draining, and no text
                 l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 120));
-                l.textCentered(x + 6, y + 2, auraInitials(te[i].name), kWhite, false);
+                const uint32_t sand = hudRgba(200, 170, 60);
+                l.rect(x + 2, y + 1, 8, 1, sand); l.rect(x + 2, y + 10, 8, 1, sand);   // caps
+                for (int r = 0; r < 4; ++r) {   // glass walls narrowing to the waist
+                    l.rect(x + 2 + r, y + 2 + r, 1, 1, sand); l.rect(x + 9 - r, y + 2 + r, 1, 1, sand);
+                    l.rect(x + 5 - r, y + 6 + r, 1, 1, sand); l.rect(x + 6 + r, y + 6 + r, 1, 1, sand);
+                }
+                const int sandRows = (int)(4.0f * frac + 0.5f);   // sand left in the top bulb
+                for (int r = 0; r < sandRows; ++r) l.rect(x + 3 + r, y + 2 + r, 6 - 2 * r, 1, hudRgba(230, 200, 90, 200));
+                for (int r = 0; r < 4 - sandRows; ++r) l.rect(x + 5 - r, y + 9 - r, 2 + 2 * r, 1, hudRgba(230, 200, 90, 200));
             }
             l.outline(x - 1, y - 1, 14, 14, hudRgba(160, 90, 255));
         }

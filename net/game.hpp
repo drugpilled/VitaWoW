@@ -247,6 +247,7 @@ struct InvItem {
     uint32_t entry = 0, count = 1, durability = 0, maxDurability = 0;
     ItemEnchantView enchant[7];
     bool companionHeirloom = false;   // offline inspection only
+    int32_t spellCharges = -1;   // ITEM_FIELD_SPELL_CHARGES: on-use charges left (-1 = not a charged item / unknown)
     uint32_t randomProp = 0;   // ITEM_FIELD_RANDOM_PROPERTIES_ID: the "of the Bear" of its name, its enchants are slots 2..4
     bool equipped() const { return bag == kBagSelf && slot < kSlotBagFirst; }
     bool isBagSlot() const { return bag == kBagSelf && slot >= kSlotBagFirst && slot < kSlotBackpackFirst; }

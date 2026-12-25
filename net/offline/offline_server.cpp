@@ -1303,6 +1303,7 @@ void OfflineSession::sendInventory() {
         it.set(UF::OBJECT_ENTRY, entry);
         it.set(UF::OBJECT_SCALE_X, 0x3F800000u);
         it.set(UF::ITEM_FIELD_STACK_COUNT, pr.equipCount[(size_t)slot]);
+        it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(entry, pr.equipCharges[(size_t)slot]));
         if (pr.equipBound & (1u << slot) || world_.itemBound(entry, 0)) it.set(UF::ITEM_FIELD_FLAGS, 0x1);   // ITEM_FLAG_BINDED
         setEnchantFields(it, pr.equipEnch[(size_t)slot], data_);   // batch C2
         if (const uint32_t md = world_.maxDurability(entry)) {   // WoWVita: durability
@@ -1368,6 +1369,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, pr.bag[i].count ? pr.bag[i].count : 1);
+            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(pr.bag[i].entry, pr.bag[i].spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((pr.bag[i].flags & kBagUnlocked) ? 0x4u : 0u) |   // (batch C: ITEM_FLAG_UNLOCKED)
                    (world_.itemBound(pr.bag[i].entry, pr.bag[i].flags) ? 0x1u : 0u));   // ITEM_FLAG_BINDED ("Soulbound")
             setEnchantFields(it, pr.bag[i].ench, data_);
@@ -1450,6 +1452,7 @@ void OfflineSession::sendInventory() {
                 it.set((uint16_t)(UF::ITEM_FIELD_CONTAINED + 1), (uint32_t)(bankBagGuidFor(bj) >> 32));
             }
             it.set(UF::ITEM_FIELD_STACK_COUNT, bi.count ? bi.count : 1);
+            it.set(UF::ITEM_FIELD_SPELL_CHARGES, (uint32_t)world_.itemChargesLeft(bi.entry, bi.spellCharges));
             it.set(UF::ITEM_FIELD_FLAGS, ((bi.flags & kBagUnlocked) ? 0x4u : 0u) | (world_.itemBound(bi.entry, bi.flags) ? 0x1u : 0u));
             setEnchantFields(it, bi.ench, data_);
             if (const uint32_t md = world_.maxDurability(bi.entry)) {
@@ -1499,6 +1502,15 @@ void OfflineSession::sendInventory() {
     }
     addValues(u, p->guid, self);
     sendUpdateObject(u.finish());
+    // SMSG_ITEM_ENCHANT_TIME_UPDATE for every temporary enchant (apply / login / equip resends):
+    // the client's countdown and tooltip then carry the server's remaining time, not a stale snapshot
+    auto enchantTime = [&](uint64_t g, const ItemEnchants& en) {
+        if (!en.temp || !en.tempMs) return;
+        Writer w; w.u64(g); w.u32(1); w.u32(en.tempMs / 1000); w.u64(p->guid);
+        send(0x1EB, w.b);
+    };
+    for (int slot = 0; slot < 19; ++slot) if (pr.equipment[(size_t)slot]) enchantTime(itemGuidFor(true, slot), pr.equipEnch[(size_t)slot]);
+    for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) if (pr.bag[i].entry) enchantTime(itemGuidFor(false, i), pr.bag[i].ench);
 }
 
 // Player::AddItemToBuyBackSlot: the next slot, or once it is taken the first free one, else the oldest; 30 hours on the clock
@@ -7009,7 +7021,8 @@ void OfflineSession::update(uint32_t nowMs) {
                 uint64_t tg = 0;
                 if (mask & 0x0002) tg = r.packedGuid();
                 if (mask & 0x0800) { const uint64_t og = r.packedGuid(); if (!tg) tg = og; }
-                if (mask & 0x0010) r.packedGuid();
+                uint64_t itemGuid = 0;
+                if (mask & 0x0010) itemGuid = r.packedGuid();   // (the weapon a poison/stone/oil is put on)
                 float usrc[3] = {}, udst[3] = {};
                 if (mask & 0x0020) { usrc[0] = r.f32(); usrc[1] = r.f32(); usrc[2] = r.f32(); }
                 if (mask & 0x0040) { udst[0] = r.f32(); udst[1] = r.f32(); udst[2] = r.f32(); }
@@ -7017,6 +7030,12 @@ void OfflineSession::update(uint32_t nowMs) {
                 const bool worn = bag == 255 && slot <= 18;
                 const int uix = r.bad ? -1 : (worn ? 0 : storedIndex(bag, slot));
                 if (r.bad || uix < 0 || !world_.useSpellEngine()) break;
+                if ((mask & 0x0010) && itemGuid) {   // on a bag/worn item, as handleCast decodes it
+                    const uint32_t low = (uint32_t)itemGuid;
+                    const int index = (low & 0xFFFFF000u) == (0x40000000u | 0x2000u) ? (int)(low & 0xFFFu)
+                                    : (low & 0xFFFFF000u) == (0x40000000u | 0x1000u) ? 100 + (int)(low & 0xFFFu) : -1;
+                    if (index >= 0) world_.setSpellItemTarget(index, itemGuid);
+                }
                 const uint8_t before = world_.playerProfile().bagCount;
                 const uint32_t entry = worn ? world_.playerProfile().equipment[slot] : world_.playerProfile().bag[uix].entry;
                 const std::string requirement = world_.itemUseRequirement(entry);
@@ -8114,7 +8133,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
             }
             // TAKE_ITEM (cash on delivery: paid now, the money goes to the sender in a letter)
             if (!m->item) { result(id, 2, 6); return; }
-            if (!world_.freeBagSlots()) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (bags full)
+            if (world_.roomFor(m->item) < std::max<uint32_t>(1, m->itemCount)) { result(id, 2, 1); return; }    // MAIL_ERR_EQUIP_ERROR (no room, stacking counted)
             if (m->cod && p->money < m->cod) { result(id, 2, 3); return; }
             BagItem attachment; attachment.entry = m->item;
             attachment.count = (uint16_t)std::max<uint32_t>(1, m->itemCount);

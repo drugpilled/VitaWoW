@@ -1934,6 +1934,459 @@ static int parityAuditTestsN8(const WorldData& data) {
         }
     }
 
+    {   // I5: item use spells, on-equip spells and chance-on-hit procs
+        printf("\n== I5 item use / equip / procs ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_itemuse.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Itemuser"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_itemuse.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        CharacterProfile& pr = w.playerProfileMutable();
+        p->level = 60; pr.level = 60; p->maxHp = 10000; p->hp = 10000; p->maxPower = 1000; p->power = 1000;
+        auto clearAll = [&] {
+            pr.bagCount = 0; pr.bankCount = 0;
+            for (int i = 0; i < 4; ++i) pr.wornBag[i] = 0;
+            for (int i = 0; i < 6; ++i) pr.bankBag[i] = 0;
+            for (int i = 0; i < 19; ++i) {
+                pr.equipment[(size_t)i] = 0; pr.equipCount[(size_t)i] = 1; pr.durLost[(size_t)i] = 0;
+                pr.equipEnch[(size_t)i] = ItemEnchants(); pr.equipCharges[(size_t)i] = INT16_MIN;
+            }
+            w.spellState(*p).form = 0;
+            w.resetCooldownsForTest(*p);
+        };
+        auto bagIndex = [&](uint32_t e) { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) return i; return -1; };
+
+        // A PPM-sentinel proc (procChance 101, no exported PPM) is 1 PPM, not every hit.
+        clearAll();
+        const ItemStats* procStats = data.itemStat(19323);   // The Unstoppable Force
+        uint32_t procSpell = 0;
+        if (procStats) for (const ItemSpell& sp : procStats->spells) if (sp.spell && sp.trigger == 2) procSpell = sp.spell;
+        const SpellInfo* procInfo = procSpell ? data.spellInfo(procSpell) : nullptr;
+        Entity* dummy = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(data.item(19323) && procInfo && procInfo->procChance > 100 && dummy,
+              "a PPM-sentinel weapon proc (%u, spell %u, chance %u)", 19323u, procSpell, procInfo ? procInfo->procChance : 0);
+        if (dummy && procInfo) {
+            pr.equipment[15] = 19323;
+            dummy->level = 1; dummy->maxHp = 1000000; dummy->hp = 1000000;
+            int procs = 0;
+            for (int i = 0; i < 400; ++i) {
+                dummy->hp = (int32_t)dummy->maxHp;
+                w.clearAurasForTest(*dummy);
+                w.itemCombatProcs(*p, *dummy, h.now);
+                bool aura = false;
+                const UnitSpellState& dst = w.spellState(*dummy);
+                for (int a = 0; a < dst.auraCount; ++a) aura = aura || dst.auras[a].spell == procSpell;
+                if (aura || dummy->hp < (int32_t)dummy->maxHp) ++procs;
+            }
+            CHECK(procs > 0 && procs < 60, "1 PPM on a slow weapon procs sometimes, not every hit (%d/400)", procs);
+            dummy->hp = 0; dummy->dead = true;
+        }
+
+        // Two items sharing one on-equip spell count it twice.
+        clearAll();
+        uint32_t healItem[2] = {0, 0};
+        for (const ItemTemplate& t : data.items) {
+            if (healItem[1] || !t.inventoryType) continue;
+            const ItemStats* is = data.itemStat(t.entry);
+            if (!is || is->setId) continue;
+            int equipSpells = 0; bool shared = false;
+            for (const ItemSpell& sp : is->spells) if (sp.spell && sp.trigger == 1) { ++equipSpells; shared = shared || sp.spell == 9315; }
+            if (shared && equipSpells == 1) healItem[healItem[0] ? 1 : 0] = t.entry;
+        }
+        CHECK(healItem[0] && healItem[1], "two items sharing equip spell 9315 (%u, %u)", healItem[0], healItem[1]);
+        if (healItem[0] && healItem[1]) {
+            w.applyPassives(*p);
+            const int32_t baseHeal = w.spellState(*p).healDone;
+            pr.equipment[0] = healItem[0]; pr.equipment[2] = healItem[1];
+            w.applyPassives(*p);
+            CHECK(w.spellState(*p).healDone == baseHeal + 52,
+                  "both +26 healing equip spells count (%d -> %d)", baseHeal, w.spellState(*p).healDone);
+            pr.equipment[2] = 0;
+            w.applyPassives(*p);
+            CHECK(w.spellState(*p).healDone == baseHeal + 26,
+                  "removing one leaves one +26 (%d)", w.spellState(*p).healDone);
+        }
+
+        // Per-instance charges: a -5 charge oil survives four uses and is spent on the fifth.
+        clearAll();
+        pr.equipment[15] = 25;   // Worn Shortsword
+        w.addItemToPlayer(20750, 1, h.now);   // Lesser Wizard Oil
+        CHECK(bagIndex(20750) >= 0, "wizard oil in the bags");
+        for (int i = 0; i < 4; ++i) {
+            w.resetCooldownsForTest(*p);
+            w.setSpellItemTarget(115, 0x40001000u + 15);
+            const uint8_t r = w.useItem(bagIndex(20750), p->guid, h.now);
+            h.run(3500);
+            CHECK(r == 0, "wizard oil use %d succeeds (%u)", i + 1, r);
+        }
+        CHECK(w.countPlayerItem(20750) == 1 && bagIndex(20750) >= 0 &&
+              w.itemChargesLeft(20750, pr.bag[bagIndex(20750)].spellCharges) == 1,
+              "after four uses one charge remains on the same oil");
+        w.resetCooldownsForTest(*p);
+        w.setSpellItemTarget(115, 0x40001000u + 15);
+        CHECK(w.useItem(bagIndex(20750), p->guid, h.now) == 0, "the fifth wizard oil use succeeds");
+        h.run(3500);
+        CHECK(w.countPlayerItem(20750) == 0, "and spends the oil");
+
+        // A positive-charge worn item is kept at zero charges and then refuses.
+        clearAll();
+        pr.equipment[15] = 9449;   // Manual Crowd Pummeler
+        for (int i = 0; i < 3; ++i) {
+            w.resetCooldownsForTest(*p);
+            const uint8_t r = w.useItem(-1, p->guid, h.now, nullptr, 15);
+            h.run(100);
+            CHECK(r == 0 && w.itemChargesLeft(9449, pr.equipCharges[15]) == 2 - i,
+                  "pummeler use %d leaves %d charges (result %u)", i + 1, 2 - i, r);
+        }
+        w.resetCooldownsForTest(*p);
+        CHECK(w.useItem(-1, p->guid, h.now, nullptr, 15) == 68 && pr.equipment[15] == 9449,
+              "the spent pummeler stays equipped and refuses with NO_CHARGES_REMAIN");
+
+        // Equippable items are used worn, and equipping starts the 30 s equip cooldown.
+        clearAll();
+        uint32_t trinket = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (trinket || t.inventoryType != 12 || t.requiredLevel > 60 || w.canEquip(t.entry)) continue;
+            const ItemStats* is = data.itemStat(t.entry);
+            if (!is || (is->flags & 0x80u)) continue;
+            for (const ItemSpell& sp : is->spells)
+                if (sp.spell && sp.trigger == 0 && data.spellInfo(sp.spell)) trinket = t.entry;
+        }
+        CHECK(trinket != 0, "an on-use trinket (%u)", trinket);
+        if (trinket) {
+            w.addItemToPlayer(trinket, 1, h.now);
+            CHECK(w.useItem(bagIndex(trinket), p->guid, h.now) == 24, "a trinket cannot be used from the bags");
+            int changed[2] = {-1, -1};
+            CHECK(w.equipFromBag(bagIndex(trinket), changed) == 0, "the trinket equips");
+            const int slot = pr.equipment[12] == trinket ? 12 : 13;
+            CHECK(pr.equipment[(size_t)slot] == trinket && w.useItem(-1, p->guid, h.now, nullptr, slot) == 40,
+                  "the equip cooldown blocks immediate use");
+            h.run(30001);
+            CHECK(w.useItem(-1, p->guid, h.now, nullptr, slot) != 40, "and expires after 30 seconds");
+        }
+
+        // Full pools, shapeshift form, required_spell, and free item casts.
+        clearAll();
+        w.addItemToPlayer(13446, 2, h.now);   // Major Healing Potion
+        p->hp = (int32_t)p->maxHp;
+        CHECK(w.useItem(bagIndex(13446), p->guid, h.now) == 1 && w.countPlayerItem(13446) == 2,
+              "a healing potion is refused at full health and kept");
+        p->hp = (int32_t)p->maxHp - 1;
+        w.spellState(*p).form = 1;
+        CHECK(w.useItem(bagIndex(13446), p->guid, h.now) == 74 && w.countPlayerItem(13446) == 2,
+              "a bag item is refused while shapeshifted");
+        w.spellState(*p).form = 0;
+        w.resetCooldownsForTest(*p);
+        CHECK(w.useItem(bagIndex(13446), p->guid, h.now) == 0 && w.countPlayerItem(13446) == 1,
+              "the same potion works hurt and unshifted");
+        WorldData& md = const_cast<WorldData&>(data);
+        md.itemReqSpell[13446] = 20219;
+        p->hp = (int32_t)p->maxHp - 1;
+        w.resetCooldownsForTest(*p);
+        CHECK(w.useItem(bagIndex(13446), p->guid, h.now) == 44 && w.countPlayerItem(13446) == 1,
+              "required_spell is checked on use");
+        md.itemReqSpell.erase(13446);
+        clearAll();
+        pr.equipment[15] = 5613;   // Staff of the Purifier
+        p->hp = (int32_t)p->maxHp - 1; p->power = 0;
+        w.resetCooldownsForTest(*p);
+        CHECK(w.useItem(-1, p->guid, h.now, nullptr, 15) == 0 && p->power == 0,
+              "an item cast costs no power");
+    }
+    {   // I9: temporary enchants through the real CMSG_USE_ITEM packet
+        printf("\n== I9 temporary enchants ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_tempenchant.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Venom"; ci.race = 1; ci.cls = 4;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_tempenchant.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        CharacterProfile& pr = w.playerProfileMutable();
+        p->level = 60; pr.level = 60; p->maxHp = 10000; p->hp = 10000;
+        auto clearAll = [&] {
+            pr.bagCount = 0; pr.bankCount = 0;
+            for (int i = 0; i < 4; ++i) pr.wornBag[i] = 0;
+            for (int i = 0; i < 6; ++i) pr.bankBag[i] = 0;
+            for (int i = 0; i < 19; ++i) {
+                pr.equipment[(size_t)i] = 0; pr.equipCount[(size_t)i] = 1; pr.durLost[(size_t)i] = 0;
+                pr.equipEnch[(size_t)i] = ItemEnchants(); pr.equipCharges[(size_t)i] = INT16_MIN;
+            }
+            w.resetCooldownsForTest(*p);
+        };
+        auto bagIndex = [&](uint32_t e) { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) return i; return -1; };
+        auto packetUse = [&](uint32_t entry, uint16_t mask, uint64_t itemGuid) {
+            const int idx = bagIndex(entry);
+            if (idx < 0) return;
+            uint8_t bag = 255, slot = 23;
+            World::vslotToAddr(pr.bag[idx].slot, &bag, &slot);
+            Writer packet;
+            packet.u8(bag); packet.u8(slot); packet.u8(0); packet.u16(mask);
+            if (mask & 0x0010) packet.packedGuid(itemGuid);
+            h.session.onClientPacket(0x0AB, packet.b, h.now);
+            h.run(3500);   // poisons/stones have a 3 s cast time in vanilla
+        };
+
+        clearAll();
+        pr.equipment[15] = 2092;   // Worn Dagger
+        w.addItemToPlayer(6947, 2, h.now);   // Instant Poison vial
+        packetUse(6947, 0x0010, 0x40001000u + 15);
+        CHECK(pr.equipEnch[15].temp == 323 && pr.equipEnch[15].tempMs > 1700000 && pr.equipEnch[15].tempMs <= 1800000 &&
+              pr.equipEnch[15].charges > 0 && w.countPlayerItem(6947) == 1,
+              "packet poison reaches the worn main hand for 30 minutes, one vial spent (temp %u, %u ms, %u charges)",
+              pr.equipEnch[15].temp, pr.equipEnch[15].tempMs, pr.equipEnch[15].charges);
+
+        w.addItemToPlayer(25, 1, h.now);     // Worn Shortsword in the bags
+        w.addItemToPlayer(6947, 1, h.now);
+        const int swordIdx = bagIndex(25);
+        packetUse(6947, 0x0010, 0x40002000u + (uint32_t)swordIdx);
+        CHECK(swordIdx >= 0 && pr.bag[swordIdx].ench.temp == 323 && w.countPlayerItem(6947) == 1,
+              "packet poison reaches a bag weapon, one vial spent");
+
+        pr.equipEnch[15] = ItemEnchants();
+        w.resetCooldownsForTest(*p);
+        packetUse(6947, 0, 0);
+        CHECK(!pr.equipEnch[15].temp && w.countPlayerItem(6947) == 1,
+              "an enchant item with no item target fails and keeps the vial");
+
+        uint32_t mace = 0;
+        for (const ItemTemplate& t : data.items)
+            if (!mace && t.cls == 2 && t.subclass == 4 && t.inventoryType == 13 && t.requiredLevel <= 60) mace = t.entry;
+        CHECK(mace != 0, "a one-hand mace (%u)", mace);
+        clearAll();
+        pr.equipment[15] = mace;
+        w.addItemToPlayer(2862, 2, h.now);   // Rough Sharpening Stone
+        packetUse(2862, 0x0010, 0x40001000u + 15);
+        CHECK(!pr.equipEnch[15].temp && w.countPlayerItem(2862) == 2, "a sharpening stone refuses a mace and is kept");
+        pr.equipment[15] = 25;
+        pr.equipEnch[15] = ItemEnchants();
+        w.resetCooldownsForTest(*p);
+        packetUse(2862, 0x0010, 0x40001000u + 15);
+        CHECK(pr.equipEnch[15].temp == 40 && w.countPlayerItem(2862) == 1, "and applies to a sword, one stone spent");
+
+        // Temporary overwrite keeps the permanent enchant; recasting refreshes duration.
+        pr.equipEnch[15].perm = 12345;
+        w.addItemToPlayer(6947, 1, h.now);
+        w.resetCooldownsForTest(*p);
+        packetUse(6947, 0x0010, 0x40001000u + 15);
+        CHECK(pr.equipEnch[15].perm == 12345 && pr.equipEnch[15].temp == 323,
+              "poison replaces only the temporary enchant");
+        pr.equipEnch[15].tempMs = 1000;
+        w.addItemToPlayer(6947, 1, h.now);
+        w.resetCooldownsForTest(*p);
+        packetUse(6947, 0x0010, 0x40001000u + 15);
+        CHECK(pr.equipEnch[15].temp == 323 && pr.equipEnch[15].tempMs > 1700000,
+              "recasting the same poison refreshes its duration");
+
+        // The last poison charge clears the temporary enchant when it procs.
+        WorldData& md = const_cast<WorldData&>(data);
+        const bool hadEnchant = md.enchants.find(323) != md.enchants.end();
+        const EnchantDef savedEnchant = hadEnchant ? md.enchants[323] : EnchantDef();
+        md.enchants[323] = EnchantDef{{1, 0, 0}, {100, 0, 0}, {8680, 0, 0}};
+        pr.equipEnch[15].temp = 323; pr.equipEnch[15].tempMs = 1800000; pr.equipEnch[15].charges = 1;
+        Entity* dummy = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(dummy != nullptr, "a dummy for the poison charge");
+        if (dummy) {
+            dummy->level = 1; dummy->maxHp = 1000000; dummy->hp = 1000000;
+            w.itemCombatProcs(*p, *dummy, h.now);
+            CHECK(!pr.equipEnch[15].temp && !pr.equipEnch[15].charges,
+                  "the last poison charge procs and clears the temporary enchant");
+            dummy->hp = 0; dummy->dead = true;
+        }
+        if (hadEnchant) md.enchants[323] = savedEnchant; else md.enchants.erase(323);
+
+        // Worn expiry clears; a banked temporary enchant keeps ticking.
+        pr.equipEnch[15] = ItemEnchants();
+        pr.equipEnch[15].temp = 40; pr.equipEnch[15].tempMs = 1000;
+        pr.bankCount = 1;
+        pr.bank[0] = BagItem();
+        pr.bank[0].entry = 25; pr.bank[0].count = 1; pr.bank[0].slot = 0;
+        pr.bank[0].ench.temp = 40; pr.bank[0].ench.tempMs = 10000;
+        for (int i = 0; i < 6; ++i) h.run(500);
+        CHECK(!pr.equipEnch[15].temp, "a worn temporary enchant expires");
+        CHECK(pr.bank[0].ench.temp == 40 && pr.bank[0].ench.tempMs < 10000 && pr.bank[0].ench.tempMs > 0,
+              "a banked temporary enchant ticks down (%u ms left)", pr.bank[0].ench.tempMs);
+    }
+    {   // I6: bags, stacking, splitting and bag families
+        printf("\n== I6 bags and stacking ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_bags.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_bags.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(500);
+        CharacterProfile& pr = w.playerProfileMutable();
+        p->level = 60; pr.level = 60;
+        auto clearAll = [&] {
+            pr.bagCount = 0; pr.bankCount = 0;
+            for (int i = 0; i < 4; ++i) pr.wornBag[i] = 0;
+            for (int i = 0; i < 6; ++i) pr.bankBag[i] = 0;
+            for (int i = 0; i < 19; ++i) {
+                pr.equipment[(size_t)i] = 0; pr.equipCount[(size_t)i] = 1; pr.durLost[(size_t)i] = 0;
+                pr.equipEnch[(size_t)i] = ItemEnchants(); pr.equipCharges[(size_t)i] = INT16_MIN;
+            }
+        };
+        auto directAdd = [&](uint32_t entry, uint16_t count, int vslot) {
+            BagItem& b = pr.bag[pr.bagCount++];
+            b = BagItem(); b.entry = entry; b.count = count; b.slot = (uint8_t)vslot;
+            return (int)pr.bagCount - 1;
+        };
+        auto bagIndex = [&](uint32_t e) { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) return i; return -1; };
+        auto stacksOf = [&](uint32_t e) { int n = 0; for (int i = 0; i < pr.bagCount; ++i) n += pr.bag[i].entry == e; return n; };
+
+        uint32_t junk = 0, herbBag = 0, smallBag = 0, largeBag = 0, quiver = 0, arrows = 0, bullets = 0, thrown = 0;
+        std::vector<uint32_t> keys;
+        for (const ItemTemplate& t : data.items) {
+            const ItemStats* is = data.itemStat(t.entry);
+            if (!junk && (t.cls == 2 || t.cls == 4) && t.inventoryType && t.inventoryType != 18 && t.maxStack == 1 &&
+                t.requiredLevel <= 60 && (!is || !is->bagFamily)) junk = t.entry;
+            if (is && t.inventoryType == 18 && is->containerSlots && !w.canEquip(t.entry)) {
+                if (!herbBag && t.cls == 1 && t.subclass == 2) herbBag = t.entry;
+                if (!smallBag && t.cls == 1 && t.subclass == 0 && is->containerSlots <= 8) smallBag = t.entry;
+                if (!largeBag && t.cls == 1 && t.subclass == 0 && is->containerSlots >= 10) largeBag = t.entry;
+                if (!quiver && t.cls == 11 && t.subclass == 2) quiver = t.entry;
+            }
+            if (!arrows && t.cls == 6 && t.subclass == 2) arrows = t.entry;
+            if (!bullets && t.cls == 6 && t.subclass == 3) bullets = t.entry;
+            if (!thrown && t.cls == 2 && t.subclass == 16 && t.maxStack > 20) thrown = t.entry;
+            if (t.cls == 13 && keys.size() < 5) keys.push_back(t.entry);
+        }
+        const ItemTemplate* linen = data.item(2589);
+        CHECK(junk && herbBag && smallBag && largeBag && quiver && arrows && bullets && thrown && keys.size() == 5 &&
+              linen && linen->maxStack == 20 && data.item(2447),
+              "bag fixtures (junk %u, herb bag %u, bags %u/%u, quiver %u, thrown %u, %zu keys)",
+              junk, herbBag, smallBag, largeBag, quiver, thrown, keys.size());
+
+        // Quest/mail space simulation: stacking and bag family count, bags are restored.
+        clearAll();
+        for (int i = 0; i < 15; ++i) directAdd(junk, 1, i);
+        directAdd(2589, 5, 15);
+        CHECK(w.canStoreAfter({}, {{2589, 15}}), "15 linen merge into the partial stack with no free slot");
+        CHECK(!w.canStoreAfter({}, {{2589, 16}}), "16 linen do not fit that stack");
+        CHECK(w.canStoreAfter({{junk, 1}}, {{2589, 20}}), "a freed required-item slot makes room for the reward");
+        CHECK(pr.bagCount == 16 && w.countPlayerItem(2589) == 5 && w.countPlayerItem(junk) == 15,
+              "the space simulation leaves the bags unchanged");
+        clearAll();
+        pr.wornBag[0] = herbBag;
+        for (int i = 0; i < 16; ++i) directAdd(junk, 1, i);
+        CHECK(!w.canStoreAfter({}, {{junk, 1}}), "herb-bag-only space does not fit a plain reward");
+        CHECK(w.canStoreAfter({}, {{2447, 20}}), "but it fits herbs");
+
+        // Granting an existing instance merges identical stacks and splits at max stack.
+        clearAll();
+        for (int i = 0; i < 15; ++i) directAdd(junk, 1, i);
+        directAdd(2589, 5, 15);
+        BagItem incoming; incoming.entry = 2589; incoming.count = 15;
+        CHECK(w.addItemToPlayer(incoming, h.now) && w.countPlayerItem(2589) == 20 && pr.bagCount == 16,
+              "a mailed stack tops up the partial stack beside full bags");
+        incoming.count = 1;
+        CHECK(!w.addItemToPlayer(incoming, h.now) && w.countPlayerItem(2589) == 20,
+              "with no room at all the grant fails untouched");
+        clearAll();
+        incoming.count = 45;
+        CHECK(w.addItemToPlayer(incoming, h.now) && w.countPlayerItem(2589) == 45 && stacksOf(2589) == 3,
+              "an over-max-stack grant lands split 20/20/5");
+        clearAll();
+        const int enchanted = directAdd(2589, 5, 0);
+        pr.bag[enchanted].ench.perm = 123;
+        incoming.count = 15;
+        CHECK(w.addItemToPlayer(incoming, h.now) && pr.bag[enchanted].count == 5 && stacksOf(2589) == 2,
+              "a plain grant does not merge into an enchanted stack");
+        clearAll();
+        const int oilIdx = directAdd(20750, 1, 0);
+        pr.bag[oilIdx].spellCharges = 2;
+        for (int i = 1; i < 16; ++i) directAdd(junk, 1, i);
+        BagItem oil; oil.entry = 20750; oil.count = 1;
+        CHECK(!w.addItemToPlayer(oil, h.now) && w.countPlayerItem(20750) == 1,
+              "a fresh charged item does not merge into a partly spent stack");
+
+        // Keys overflow from a full keyring into the backpack.
+        clearAll();
+        p->level = 1;
+        for (uint32_t key : keys) w.addItemToPlayer(key, 1, h.now);
+        int inKeyring = 0, inBackpack = 0;
+        for (uint32_t key : keys) {
+            const int idx = bagIndex(key);
+            if (idx >= 0 && pr.bag[idx].slot >= kKeyringV) ++inKeyring;
+            if (idx >= 0 && pr.bag[idx].slot < kBackpackSlots) ++inBackpack;
+        }
+        CHECK(w.keyringSize() == 4 && inKeyring == 4 && inBackpack == 1,
+              "the fifth key overflows to the backpack (%d keyring, %d backpack)", inKeyring, inBackpack);
+        p->level = 60;
+
+        // Bag upgrade swaps transfer contents; too-small and wrong-family swaps refuse intact.
+        clearAll();
+        pr.wornBag[0] = smallBag;
+        for (int i = 0; i < 4; ++i) directAdd(junk, 1, kBackpackSlots + i);
+        directAdd(largeBag, 1, 0);
+        CHECK(w.bagEquip(bagIndex(largeBag), 0) == 0 && pr.wornBag[0] == largeBag &&
+              w.countPlayerItem(junk) == 4 && bagIndex(smallBag) >= 0 && pr.bag[bagIndex(smallBag)].slot == 0,
+              "an empty bigger bag swaps over a non-empty worn bag, contents kept");
+        clearAll();
+        pr.wornBag[0] = largeBag;
+        for (int i = 0; i < 8; ++i) directAdd(junk, 1, kBackpackSlots + i);
+        directAdd(smallBag, 1, 0);
+        CHECK(w.bagEquip(bagIndex(smallBag), 0) == 5 && pr.wornBag[0] == largeBag && w.countPlayerItem(junk) == 8,
+              "a too-small bag swap refuses with contents intact");
+        clearAll();
+        pr.wornBag[0] = largeBag;
+        directAdd(junk, 1, kBackpackSlots);
+        directAdd(herbBag, 1, 0);
+        CHECK(w.bagEquip(bagIndex(herbBag), 0) == 5 && pr.wornBag[0] == largeBag && w.countPlayerItem(junk) == 1,
+              "a wrong-family bag swap refuses with contents intact");
+
+        // Unequipping a thrown stack merges into a partial stack beside full bags.
+        clearAll();
+        for (int i = 0; i < 15; ++i) directAdd(junk, 1, i);
+        directAdd(thrown, 10, 15);
+        pr.equipment[17] = thrown; pr.equipCount[17] = 10;
+        CHECK(w.unequipToBag(17) == 0 && !pr.equipment[17] && w.countPlayerItem(thrown) == 20 && pr.bagCount == 16,
+              "a thrown stack unequips onto its partial stack");
+
+        // Unequipping a plain bag never puts it inside a special bag.
+        clearAll();
+        pr.wornBag[0] = smallBag;
+        pr.wornBag[1] = herbBag;
+        for (int i = 0; i < 16; ++i) directAdd(junk, 1, i);
+        CHECK(w.bagUnequip(0) == 50 && pr.wornBag[0] == smallBag,
+              "with only herb-bag space free, the plain bag stays worn");
+
+        // Splitting onto a partial stack fills it and autostores the remainder.
+        clearAll();
+        directAdd(2589, 20, 0);
+        directAdd(2589, 15, 1);
+        CHECK(w.splitAny(false, 0, false, 1, 10) == 0 && w.countPlayerItem(2589) == 35 && stacksOf(2589) == 3,
+              "a split fills the target stack and autostores the rest");
+        int fullStacks = 0, fiveStacks = 0, tenStacks = 0;
+        for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 2589) {
+            fullStacks += pr.bag[i].count == 20;
+            fiveStacks += pr.bag[i].count == 5;
+            tenStacks += pr.bag[i].count == 10;
+        }
+        CHECK(fullStacks == 1 && fiveStacks == 1 && tenStacks == 1,
+              "the split lands 20/10/5 (%d/%d/%d)", fullStacks, tenStacks, fiveStacks);
+
+        // Grant merging tops up the backpack stack before the specialized-bag stack.
+        clearAll();
+        pr.wornBag[0] = herbBag;
+        const int packHerb = directAdd(2447, 10, 0);
+        const int bagHerb = directAdd(2447, 10, kBackpackSlots);
+        w.addItemToPlayer(2447, 15, h.now);
+        CHECK(pr.bag[packHerb].count == 20 && pr.bag[bagHerb].count == 15,
+              "herbs merge backpack first, then the herb bag (%u/%u)", pr.bag[packHerb].count, pr.bag[bagHerb].count);
+
+        // A quiver takes arrows, refuses bullets, and only one quiver can be worn.
+        clearAll();
+        directAdd(quiver, 1, 0);
+        CHECK(w.bagEquip(bagIndex(quiver), 0) == 0, "the quiver is worn");
+        w.addItemToPlayer(arrows, 10, h.now);
+        const int arrowIdx = bagIndex(arrows);
+        CHECK(arrowIdx >= 0 && pr.bag[arrowIdx].slot >= kBackpackSlots && pr.bag[arrowIdx].slot < kBackpackSlots + kBagStride,
+              "arrows go to the quiver");
+        w.addItemToPlayer(bullets, 10, h.now);
+        const int bulletIdx = bagIndex(bullets);
+        CHECK(bulletIdx >= 0 && pr.bag[bulletIdx].slot < kBackpackSlots, "bullets stay out of the quiver");
+        directAdd(quiver, 1, 1);
+        CHECK(w.bagEquip(bagIndex(quiver), 1) == 33, "a second quiver is refused");
+    }
+
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

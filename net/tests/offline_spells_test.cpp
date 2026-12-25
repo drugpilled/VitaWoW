@@ -1194,6 +1194,9 @@ riding:
             CHECK(epicIndex >= 0, "Epic mount fixture in inventory");
             if (epicIndex >= 0) {
                 w.setIndoorState(false);
+                // both mounts share category 330 (3 s), and the cooldown runs from cast finish
+                // (vMaNGOS Spell::cast -> SendSpellCooldown), so wait out the normal horse's
+                h.run(1500);
                 const auto result = w.useItem(epicIndex, p->guid, h.now);
                 h.run(5000);
                 CHECK(result == 0 && w.mountDisplay(), "Epic mount activates");
@@ -3532,7 +3535,7 @@ parity:
                 {   // quivers: a worn one speeds the shots up (its on-equip spell), only one quiver may be worn
                     uint32_t quivers[2] = {0, 0}; int nq = 0;
                     for (const ItemTemplate& it : data.items) {
-                        if (it.cls != 11 || it.subclass != 2 || nq >= 2) continue;
+                        if (it.cls != 11 || it.subclass != 2 || it.requiredLevel > 20 || nq >= 2) continue;   // (wearable at 20: bag requirements are checked now)
                         const ItemStats* is = data.itemStat(it.entry);
                         bool haste = false;
                         if (is) for (const ItemSpell& sp : is->spells) {
@@ -3553,7 +3556,12 @@ parity:
                             w.addItemToPlayer(quivers[1], 1, h.now);
                             int q2 = -1;
                             for (int i = 0; i < w.playerProfile().bagCount; ++i) if (w.playerProfile().bag[i].entry == quivers[1]) q2 = i;
-                            CHECK(q2 >= 0 && w.bagEquip(q2, 1) == 33, "a second quiver is refused (only one quiver)");
+                            // a different, empty bag slot: onto the worn quiver's own slot it would
+                            // be a swap, which vanilla allows (CanEquipItem's swap exemption)
+                            int qslot = -1;
+                            for (int j = 0; j < 4; ++j) if (!w.playerProfile().wornBag[j]) { qslot = j; break; }
+                            const int qrc = q2 >= 0 && qslot >= 0 ? w.bagEquip(q2, qslot) : -1;
+                            CHECK(qrc == 33, "a second quiver is refused (only one quiver; rc %d, slot %d)", qrc, qslot);
                         }
                         int wj = -1;
                         for (int j = 0; j < 4; ++j) if (w.playerProfile().wornBag[j] == quivers[0]) wj = j;

@@ -2778,6 +2778,7 @@ public:
     bool unitImmune(const Entity& a, const Entity& b) const {
         if (b.objType != 3) return false;
         if (b.aiState == 3 && brains_.count(b.guid) && brains_.at(b.guid).evading) return true;
+        if (brains_.count(b.guid) && brains_.at(b.guid).unreachableMs > 3000) return true;   // N6: IsEvadeBecauseTargetNotReachable - IsInEvadeMode, untargetable
         if (b.unitFlags & (0x2u | 0x80u | 0x10000u | 0x100000u | 0x02000000u)) return true;
         if ((a.self || a.bot) && (b.unitFlags & 0x100u)) return true;
         if (a.objType == 3 && (b.unitFlags & 0x200u)) return true;
@@ -2801,6 +2802,7 @@ public:
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
     bool aiEvading(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.evading; }
+    bool aiUnreachableEvade(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.unreachableMs > 3000; }   // N6
     bool aiFleeing(uint64_t guid, uint32_t nowMs) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.fleeUntilMs > nowMs; }
     // ---- WoWVita step 7: dungeons, graveyards, exploration
     uint32_t instanceResets_ = 0;                          // (tests: how many dungeons started over)
@@ -2946,7 +2948,7 @@ private:
     // step 6: each creature's AI state (vMaNGOS CreatureAI + CreatureEventAI holders)
     struct Brain {
         bool init = false;
-        uint32_t stuckSinceMs = 0;   // batch A: chasing without getting anywhere (unreachable: evade)
+        uint32_t unreachableMs = 0, lastChaseMs = 0;   // parity audit N6: Creature::m_targetNotReachableTimer - accumulated chase time with no progress toward the victim
         struct Spell { const AISpellEntry* e = nullptr; uint32_t cooldown = 0; };
         std::vector<Spell> spells;
         uint32_t castingDelay = 0;

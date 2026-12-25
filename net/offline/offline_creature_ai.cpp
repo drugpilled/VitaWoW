@@ -43,7 +43,7 @@ enum : uint32_t {
     CF_TARGET_CASTING = 0x100,
 };
 // flags_extra
-enum : uint32_t { EX_NO_LEASH_EVADE = 0x1, EX_NO_AGGRO = 0x2, EX_ALWAYS_RUN = 0x40, EX_NO_ASSIST = 0x10000, EX_NO_TARGET = 0x20000 };
+enum : uint32_t { EX_NO_LEASH_EVADE = 0x1, EX_NO_AGGRO = 0x2, EX_NO_UNREACHABLE_EVADE = 0x8, EX_ALWAYS_RUN = 0x40, EX_NO_ASSIST = 0x10000, EX_NO_TARGET = 0x20000 };
 // event types
 enum : uint8_t {
     EV_TIMER_IN_COMBAT = 0, EV_TIMER_OOC = 1, EV_HP = 2, EV_MANA = 3, EV_AGGRO = 4, EV_KILL = 5, EV_DEATH = 6, EV_EVADE = 7,
@@ -1833,12 +1833,25 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     const float bx = e.x, by = e.y;
     moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
     if (!creature) return;
-    // unreachable (vMaNGOS evades a target it cannot get to): no progress for 8 s while away from it
+    // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
+    // whether its path reaches the victim; offline the proxy is a chase making no progress while
+    // still away from it. The timer accumulates only while that holds: past 3 s the creature is
+    // in evade mode (IsEvadeBecauseTargetNotReachable - AI paused, health regen runs, untargetable),
+    // past 24 s it EnterEvadeMode. It used to evade outright at 8 s with none of that. Exempt:
+    // NO_UNREACHABLE_EVADE, a player-charmed creature, and (by never chasing) a distance caster.
     Brain& b = brain(e, nowMs);
+    const CreatureAIInfo* cai = data_ ? data_->creatureAIInfo(e.entry) : nullptr;
     const float moved = std::hypot(e.x - bx, e.y - by);
-    if (moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) b.stuckSinceMs = 0;
-    else if (!b.stuckSinceMs) b.stuckSinceMs = nowMs;
-    else if (nowMs - b.stuckSinceMs > 8000) { b.stuckSinceMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
+    if (e.charmedBy || (cai && (cai->flagsExtra & EX_NO_UNREACHABLE_EVADE)) ||
+        moved > 0.05f || std::hypot(t.x - e.x, t.y - e.y) <= reach + 1.0f) {
+        b.unreachableMs = 0;
+    } else if (b.lastChaseMs && nowMs > b.lastChaseMs && nowMs - b.lastChaseMs <= 1000) {
+        b.unreachableMs += nowMs - b.lastChaseMs;
+    } else if (!b.unreachableMs) {
+        b.unreachableMs = 1;   // the first stuck step: the clock is running
+    }
+    b.lastChaseMs = nowMs;
+    if (b.unreachableMs > 24000) { b.unreachableMs = 0; chase_.erase(e.guid); aiEnterEvade(e, b, nowMs); }
 }
 
 void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
@@ -2013,6 +2026,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.inCombat = false;
     b.evading = true;
+    b.unreachableMs = 0;   // N6: the unreachable clock starts over next pull
     if (b.escortQuest) {   // Q5: back to where the fight began, not the last waypoint reached
         e.homeX = b.startX; e.homeY = b.startY; e.homeZ = b.startZ; e.homeO = b.startO;
     }
@@ -2617,10 +2631,14 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.aiState = 2;
     // leashing (Creature::IsOutOfThreatArea, leash_range) every 3 s; calling for help every 1 s away from home
     if (leashAndCallChecks()) return;
-    // EventAI, then the spell list
-    aiUpdateEvents(e, b, diff, true, nowMs);
-    if (!e.used || !e.alive() || !e.victim) return;
-    aiSpellsList(e, b, diff, nowMs);
+    // EventAI, then the spell list - but not past 3 s unreachable: Creature::Update skips
+    // UpdateAI while IsEvadeBecauseTargetNotReachable (the chase movement itself goes on, and
+    // its clock with it, until the 24 s evade in chaseTo)
+    if (b.unreachableMs <= 3000) {
+        aiUpdateEvents(e, b, diff, true, nowMs);
+        if (!e.used || !e.alive() || !e.victim) return;
+        aiSpellsList(e, b, diff, nowMs);
+    }
     if (!e.used || !e.alive() || !e.victim) return;
     t = entity(e.victim);
     if (!t) return;

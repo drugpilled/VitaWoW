@@ -275,6 +275,8 @@ void World::tickDeadmines(uint32_t nowMs) {
         if (ek_.smitePhase != 1 && !b.inCombat) {
             ek_.smitePhase = 1;
             removeAurasOf(*s, SPELL_DUAL_WIELD, nowMs); removeAurasOf(*s, SPELL_SMITE_HAMMER, nowMs);
+            loadDefaultEquipment(*s, s->summoned ? -1 : (int)(s->guid & 0xFFFFFF) - 1);   // Reset: LoadEquipment(equipment_id, true)
+            sendVirtualItems(*s);
         }
         return;
     }
@@ -312,8 +314,14 @@ void World::tickDeadmines(uint32_t nowMs) {
             if (ek_.smitePhase == 1) { removeAurasOf(*s, SPELL_NIMBLE_REFLEXES, nowMs); castSpell(*s, SPELL_DUAL_WIELD, s->guid, nullptr, nowMs, true, 0); }
             ek_.smiteStep = 4; ek_.smiteAt = nowMs + 3000;
             break;
-        case 4:   // PhaseEquipProcess: below 33 % his hammer, else the two axes
-            if (hpPct < 33) { removeAurasOf(*s, SPELL_DUAL_WIELD, nowMs); castSpell(*s, SPELL_SMITE_HAMMER, s->guid, nullptr, nowMs, true, 0); }
+        case 4:   // PhaseEquipProcess: below 33 % his hammer (10756, off hand emptied), else the two axes (2183 in each hand)
+            if (hpPct < 33) {
+                setVirtualItem(*s, 0, 10756); setVirtualItem(*s, 1, 0); setVirtualItem(*s, 2, 0);
+                removeAurasOf(*s, SPELL_DUAL_WIELD, nowMs); castSpell(*s, SPELL_SMITE_HAMMER, s->guid, nullptr, nowMs, true, 0);
+            } else {
+                setVirtualItem(*s, 0, 2183); setVirtualItem(*s, 1, 2183); setVirtualItem(*s, 2, 0);
+            }
+            sendVirtualItems(*s);
             setStandState(*s, 0);
             ek_.smiteStep = 5; ek_.smiteAt = nowMs + 1000;
             break;

@@ -5053,15 +5053,28 @@ static int parityAuditTestsD1(const WorldData& data) {
                 h.run(1000);
                 CHECK(w.threatOf(*ir, p->guid) == 0, "under 50%% her Knockaway wipes the victim's threat (%d left)",
                       w.threatOf(*ir, p->guid));
+                // Knockaway turned her on the next threat (a companion from earlier blocks);
+                // pin her back on the player beside her, or she chases the companion off,
+                // evades and heals back over the thresholds (reset re-arms Knockaway, whose
+                // cast then eats the War Stomp attempt's global cooldown)
+                auto pinIronaya = [&] {
+                    ir->threatCount = 0;
+                    w.addThreat(*ir, p->guid, 100000);
+                    ir->victim = ir->target = p->guid;
+                    w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                };
+                pinIronaya();
                 // wait out the Arcing Smash cycle so its global cooldown cannot eat the War Stomp
                 // attempt (her once-only flag is spent either way, upstream): queue seen, then 2 s
-                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) h.run(100);
-                h.run(2000);
-                w.setPosition(*p, ir->x + 2, ir->y, ir->z, 0);
-                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                for (int t = 0; t < 160 && w.spellState(*ir).nextSwingSpell != 8374; ++t) { pinIronaya(); h.run(100); }
+                for (int t = 0; t < 20; ++t) { pinIronaya(); h.run(100); }
+                pinIronaya();
                 ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                 bool stomped = false;
                 for (int t = 0; t < 8 && !stomped; ++t) {
+                    pinIronaya();
+                    if (ir->hp * 100 >= (int32_t)ir->maxHp * 25) ir->hp = (int32_t)(ir->maxHp * 24 / 100);
                     h.run(250);
                     UnitSpellState& ps = w.spellState(*p);
                     for (int i = 0; i < ps.auraCount && !stomped; ++i)

@@ -24,6 +24,7 @@ static int parityAuditTestsPack5(const WorldData& data);
 static int parityAuditTestsPack4(const WorldData& data);
 static int parityAuditTestsPack7(const WorldData& data);
 static int parityAuditTestsPack6(const WorldData& data);
+static int parityAuditTestsAggroSwim(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -44,6 +45,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsPack4(data)) return 1;
     if (parityAuditTestsPack7(data)) return 1;
     if (parityAuditTestsPack6(data)) return 1;
+    if (parityAuditTestsAggroSwim(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -4829,6 +4831,19 @@ static int parityAuditTestsD1(const WorldData& data) {
             CHECK(a.skTF > t0 + 9000 && a.skTF <= t0 + 16000, "Skeram's first True Fulfillment is seeded 10-15 s out (%u ms)", a.skTF - t0);
             CHECK(a.skBlink > t0 + 14000 && a.skBlink <= t0 + 21500, "Skeram's first Blink is seeded 15-20 s out (%u ms)", a.skBlink - t0);
         } else CHECK(false, "Skeram is there");
+        // D3: Fankriss's scripted 100 yd aggro radius (boss_fankriss MoveInLineOfSight: a player in
+        // line of sight within 100 yd is attacked, feigning death excepted) - his template detection
+        // range alone would never reach 80 yd
+        if (const Spawn* sp = spawnOf(15510, 531)) {
+            goTo(sp->x + 80, sp->y, sp->z);
+            safe(2000);
+            Entity* fk = find(15510);
+            bool playerOnThreat = false;   // (the raid allies engage him as he arrives and can take the victim slot;
+            if (fk) for (int i = 0; i < fk->threatCount; ++i) playerOnThreat |= fk->threat[i].who == p->guid;   // the player, who did nothing, is only on the list from the scripted pull)
+            CHECK(fk && playerOnThreat,
+                  "Fankriss aggros a player 80 yd away (there %d, player on threat %d, dist %.0f)",
+                  fk != nullptr, playerOnThreat, fk ? std::hypot(fk->x - p->x, fk->y - p->y) : -1.0);
+        } else CHECK(false, "Fankriss is there");
     } else CHECK(false, "into Ahn'Qiraj");
     // D3: Anub'Rekhan's Corpse Explosion bursts ONE dead Crypt Guard into 10 scarabs on its 20-80 s timer,
     // not 5 scarabs the moment a guard dies (boss_anubrekhan ExplodeOneDeadCryptGuard)
@@ -5659,5 +5674,87 @@ static int parityAuditTestsPack6(const WorldData& data) {
         if (savedParts416) pack.petNameParts[416] = *savedParts416; else pack.petNameParts.erase(416);
         if (savedParts1860) pack.petNameParts[1860] = *savedParts1860; else pack.petNameParts.erase(1860);
     }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsAggroSwim(const WorldData& data) {
+    std::string err;
+    printf("\n== aggro override / swim capability ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_aggroswim.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Watcher"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_aggroswim.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    // A scripted aggro radius (the BRD stadium spectators' 1 yd) is honoured by the AI tick's
+    // attackDistance, not only by the no-AI-data fallback: at the kobold's own level its detection
+    // range would reach 10 yd, the override must not.
+    Entity* kob = nullptr;
+    for (const CreatureTemplate& t : data.creatures)
+        if (!kob && t.rank == 0 && t.creatureType == 1) {
+            const CreatureAIInfo* ai = data.creatureAIInfo(t.entry);
+            if (ai && ai->detection >= 15 && !ai->civilian && !(ai->flagsExtra & 0x20002u))
+                kob = w.summonCreature(t.entry, p->x + 10, p->y, p->z, 0, 600000, h.now);
+        }
+    CHECK(kob != nullptr, "a beast for the aggro override");
+    if (kob) {
+        kob->level = 60; kob->faction = 14;   // hostile to the player, as in the N1 block
+        CHECK(w.attackDistance(*kob, *p) >= 15.0f, "no override: its detection range (%.1f)", w.attackDistance(*kob, *p));
+        kob->aggroOverride = 1.0f;
+        CHECK(std::fabs(w.attackDistance(*kob, *p) - 1.0f) < 0.01f,
+              "override replaces the detection range outright (%.2f)", w.attackDistance(*kob, *p));
+        h.run(1500);
+        CHECK(kob->victim == 0, "aggro override 1 yd: no aggro at 10 yd (victim %llu)", (unsigned long long)kob->victim);
+        kob->x = p->x + 0.5f; kob->y = p->y; kob->z = p->z;
+        h.run(1500);
+        CHECK(kob->victim == p->guid,
+              "aggro override 1 yd: aggro inside it (victim %llu, alive %d, react %d, dist %.2f)",
+              (unsigned long long)kob->victim, kob->alive(), kob->reactState,
+              std::hypot(kob->x - p->x, kob->y - p->y));
+        kob->victim = kob->target = 0; kob->threatCount = 0; kob->x = p->x + 40; kob->y = p->y; kob->z = p->z;
+    }
+    // Swim capability rides the pack's CSTF static flags: CAN_SWIM sets UNIT_FLAG_USE_SWIM_ANIMATION
+    // (Creature::ToggleUnitFlagsFromStaticFlags), and a swimmer floats at the surface band instead of
+    // snapping to the bottom; a deep one keeps its depth; a non-swimmer walks the bottom.
+    uint32_t swimEntry = 0;
+    for (const auto& [entry, sf] : data.staticFlags)
+        if ((sf.first & 0x10000000u) && data.creature(entry)) { swimEntry = entry; break; }
+    CHECK(swimEntry != 0, "the pack's CSTF carries a CAN_SWIM creature (%u)", swimEntry);
+    Entity* fish = swimEntry ? w.summonCreature(swimEntry, p->x + 15, p->y, p->z, 0, 600000, h.now) : nullptr;
+    if (fish) {
+        fish->level = 1;
+        h.run(800);
+        CHECK((fish->unitFlags & 0x8000u) != 0, "CAN_SWIM sets USE_SWIM_ANIMATION (flags %x)", fish->unitFlags);
+    }
+    const float surface = p->z + 10.0f;
+    static float bottomZ;
+    bottomZ = surface - 12.0f;
+    w.liquidInfo = [&](float, float, float, float* lv, uint8_t* fl) { *lv = surface; *fl = 0; return true; };
+    w.setGroundQuery([](float, float, float, float* out) { *out = bottomZ; return true; });
+    if (fish) {
+        fish->x = p->x + 15; fish->y = p->y; fish->z = surface - 0.2f; fish->groundQx = fish->groundQy = -9999.0f;
+        w.moveTowardForTest(*fish, fish->x + 10, fish->y);
+        CHECK(std::fabs(fish->z - (surface - 1.45f)) < 0.01f,
+              "a swimmer in the surface band floats at surface-1.45 (z %.2f, surface %.2f)", fish->z, surface);
+        fish->z = surface - 8.0f; fish->groundQx = fish->groundQy = -9999.0f;
+        w.moveTowardForTest(*fish, fish->x + 10, fish->y);
+        CHECK(std::fabs(fish->z - (surface - 8.0f)) < 0.01f,
+              "a deep swimmer keeps its depth, neither sunk nor surfaced (z %.2f)", fish->z);
+    }
+    uint32_t groundEntry = 0;   // (pick by the flags, not by a named creature)
+    for (const auto& [entry, sf] : data.staticFlags)
+        if (!(sf.first & 0x100C0000u) && data.creature(entry)) { groundEntry = entry; break; }
+    Entity* walker = groundEntry ? w.summonCreature(groundEntry, p->x + 20, p->y, surface - 0.2f, 0, 600000, h.now) : nullptr;
+    CHECK(walker != nullptr, "a ground-only creature (%u) for the bottom walk", groundEntry);
+    if (walker) {
+        h.run(300);
+        CHECK((walker->unitFlags & 0x8000u) == 0, "a ground creature has no swim-animation flag (flags %x)", walker->unitFlags);
+        walker->x = p->x + 20; walker->y = p->y; walker->z = surface - 0.2f;
+        walker->groundQx = walker->groundQy = -9999.0f;
+        w.moveTowardForTest(*walker, walker->x + 10, walker->y);
+        CHECK(std::fabs(walker->z - bottomZ) < 0.01f, "a non-swimmer walks the bottom (z %.2f, bottom %.2f)", walker->z, bottomZ);
+    }
+    w.liquidInfo = nullptr;
+    w.setGroundQuery(nullptr);
     return fails ? 1 : 0;
 }

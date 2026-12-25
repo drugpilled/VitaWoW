@@ -1253,9 +1253,9 @@ uint32_t World::stableSlotPrice(uint8_t slot) const {
 }
 
 // P1: ObjectMgr::CheckPetName - 2..12 letters (UTF-8 aware), no digits/spaces/punctuation, no
-// three of the same letter running. The profane/reserved lists are server DB data the pack does
-// not carry, so those two reasons stay unimplemented (noted in the audit row).
-uint8_t World::petNameInvalid(const std::string& name) {
+// three of the same letter running, and (pack7, RSVN) not a reserved_name. The profane list is
+// NameProfanity.dbc, which the pack still does not carry, so that reason stays unimplemented.
+uint8_t World::petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved) {
     std::vector<uint32_t> w;
     for (size_t i = 0; i < name.size();) {
         const uint8_t c = (uint8_t)name[i];
@@ -1284,6 +1284,18 @@ uint8_t World::petNameInvalid(const std::string& name) {
     for (size_t i = 0; i < w.size(); ++i) {
         if (!letter(w[i])) return 1;   // PET_NAME_INVALID
         if (i >= 2 && w[i] == w[i - 1] && w[i] == w[i - 2]) return 11;   // PET_NAME_THREE_CONSECUTIVE
+    }
+    if (reserved && !reserved->empty()) {   // IsReservedName: lowercased compare (ASCII + Latin-1 capitals)
+        std::string low = name;
+        for (size_t i = 0; i < low.size(); ++i) {
+            const uint8_t c = (uint8_t)low[i];
+            if (c >= 'A' && c <= 'Z') low[i] = (char)(c + 32);
+            else if (c == 0xC3 && i + 1 < low.size()) {   // U+00C0..U+00DE (except x) -> +0x20
+                const uint8_t d = (uint8_t)low[i + 1];
+                if (d >= 0x80 && d <= 0x9E && d != 0x97) low[i + 1] = (char)(d + 0x20);
+            }
+        }
+        if (reserved->count(low)) return 8;   // PET_NAME_RESERVED
     }
     return 0;
 }

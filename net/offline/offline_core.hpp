@@ -795,6 +795,15 @@ struct WorldData {
     const QuestHooks* hooksOf(uint32_t quest) const { auto it = questHooks.find(quest); return it == questHooks.end() ? nullptr : &it->second; }
     std::unordered_map<uint32_t, BroadcastText> texts;
     std::unordered_map<uint32_t, uint32_t> textSounds;   // pack2: BTSN rows, kept so a BTSN section read before its BTXT/BTX2 still lands
+    struct QuestGreeting { uint32_t emote = 0, emoteDelay = 0; std::string text; };
+    std::unordered_map<uint64_t, QuestGreeting> questGreetings;   // pack7 QGRT: entry | type<<32 (0 creature, 1 object)
+    const QuestGreeting* questGreeting(uint32_t entry, uint8_t type) const {
+        auto it = questGreetings.find((uint64_t)entry | ((uint64_t)type << 32));
+        return it == questGreetings.end() ? nullptr : &it->second;
+    }
+    std::unordered_set<std::string> reservedNames;   // pack7 RSVN: reserved_name, lowercased (IsReservedName)
+    struct AreaTriggerScript { uint32_t script = 0, condition = 0, cooldown = 0; };
+    std::unordered_map<uint32_t, AreaTriggerScript> areaTriggerScripts;   // pack7 ATRG: trigger id -> its DB script gate
     std::unordered_map<uint32_t, std::vector<SpellGroupMember>> spellGroups;   // pack2 (SPGR): spell -> its ruled groups
     std::unordered_map<uint32_t, uint8_t> spellElixir;   // pack2 (SPGR): spell -> spell_elixir mask (flask = both low bits, well-fed 0x10)
     std::unordered_map<uint32_t, std::vector<WaypointNode>> waypointsByGuid, waypointsByEntry;
@@ -2382,7 +2391,7 @@ public:
     void feedPetEffect(Entity& caster, uint32_t nowMs);
     uint8_t stablePet(uint32_t nowMs);          // 0 ok, else SMSG_STABLE_RESULT's error
     uint8_t unstablePet(uint32_t petNumber, uint32_t nowMs, bool swap = false);   // P1: CMSG_UNSTABLE_PET vs CMSG_STABLE_SWAP_PET
-    static uint8_t petNameInvalid(const std::string& name);   // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason)
+    static uint8_t petNameInvalid(const std::string& name, const std::unordered_set<std::string>* reserved = nullptr);   // P1: ObjectMgr::CheckPetName (0 ok, else PetNameInvalidReason; reserved: pack7 RSVN)
     uint8_t buyStableSlot();
     uint32_t stableSlotPrice(uint8_t slot) const;
     // batch F (offline_bank.cpp): the bank; quests' reward letters (the session mails them)
@@ -2498,6 +2507,7 @@ public:
     void restTick(uint32_t dtMs);                               // RestTickUpdate (while resting)
     void restOffline(int64_t seconds);                          // ComputeRest(offline) at login
     bool inTavern(uint32_t trigger) const;                      // IsPointInAreaTriggerZone
+    std::unordered_map<uint32_t, uint32_t> areaTriggerCooldownUntil;   // pack7 ATRG: Map::m_areaTriggerCooldowns (nowMs)
     uint32_t restTrigger = 0;                                   // the inn's area trigger we entered
     bool restDirty_ = false;                                    // the rest fields to send
     bool waterBreathing() const;

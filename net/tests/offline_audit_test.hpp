@@ -22,6 +22,7 @@ static int parityAuditTestsD4(const WorldData& data);
 static int parityAuditTestsPack2(const WorldData& data);
 static int parityAuditTestsPack5(const WorldData& data);
 static int parityAuditTestsPack4(const WorldData& data);
+static int parityAuditTestsPack7(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -40,6 +41,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsPack2(data)) return 1;
     if (parityAuditTestsPack5(data)) return 1;
     if (parityAuditTestsPack4(data)) return 1;
+    if (parityAuditTestsPack7(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -5164,6 +5166,114 @@ static int parityAuditTestsPack5(const WorldData& data) {
         pack.goTemplates.pop_back();
         pack.goIndex.erase(990503);
         if (lentTotem) pack.creatures.pop_back();
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsPack7(const WorldData& data) {
+    std::string err;
+    {   // pack7: quest_greeting (Q6), reserved_name (P1), areatrigger scripts (T4) - three tables
+        // the exporter dropped, so the quest list always said "Greetings, $N.", a pet could be
+        // renamed to a reserved name, and areatrigger_scripts rows rode the pack with nothing
+        // saying which trigger runs them. Rows are lent (the shipped pack predates QGRT/RSVN/ATRG;
+        // they land with the converter-bundle rebuild).
+        printf("\n== pack7 quest greetings / reserved names / areatrigger scripts ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_pack7.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Packseven"; ci.race = 1; ci.cls = 5;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_pack7.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        WorldData& pack = const_cast<WorldData&>(data);
+        auto chatHas = [&](const char* needle) {
+            for (const auto& line : h.gs.chat) if (line.text.find(needle) != std::string::npos) return true;
+            return false;
+        };
+        // Q6: a giver with two quests on offer serves its quest_greeting text/emote in the list.
+        uint32_t giver = 0;
+        for (const auto& [entry, ids] : data.questsByGiver) {
+            if (ids.size() < 2 || !data.creature(entry)) continue;
+            if (w.questsOfferedBy(entry, false).size() >= 2) { giver = entry; break; }
+        }
+        CHECK(giver != 0, "a quest giver with two quests on offer (%u)", giver);
+        if (giver) {
+            WorldData::QuestGreeting gr; gr.emote = 66; gr.emoteDelay = 1500;
+            gr.text = "Packseven greeting, $N.";
+            const auto savedGr = pack.questGreetings;
+            pack.questGreetings[giver] = gr;
+            Entity* npc = w.summonCreature(giver, p->x + 2, p->y, p->z, 0, 600000, h.now);
+            CHECK(npc != nullptr, "the giver stands beside us");
+            if (npc) {
+                npc->npcFlags = 0x2;   // quest giver only: no vendor/trainer/banker menu in the way
+                std::vector<Bytes> lists;
+                h.session.setSink([&](uint16_t op, const Bytes& b) {
+                    if (op == 0x185) lists.push_back(b);   // SMSG_QUESTGIVER_QUEST_LIST
+                    h.gs.handle(op, b, h.now);
+                });
+                Writer wr; wr.u64(npc->guid);
+                h.session.injectForTest(0x184, wr.b);   // CMSG_QUESTGIVER_HELLO
+                h.run(300);
+                bool served = false;
+                for (const Bytes& b : lists) {
+                    std::string body(b.begin(), b.end());
+                    if (body.find("Packseven greeting, $N.") != std::string::npos) served = true;
+                }
+                CHECK(served, "the quest list carries the giver's own greeting, not the stand-in (%zu lists)", lists.size());
+                // and without the row the stand-in comes back (the shipped pack today)
+                pack.questGreetings.erase(giver);
+                lists.clear();
+                Writer wr2; wr2.u64(npc->guid);
+                h.session.injectForTest(0x184, wr2.b);
+                h.run(300);
+                bool standin = false;
+                for (const Bytes& b : lists) {
+                    std::string body(b.begin(), b.end());
+                    if (body.find("Greetings, $N.") != std::string::npos) standin = true;
+                }
+                CHECK(standin, "no greeting row: the old stand-in line, as before");
+                npc->despawnMs = h.now + 1;
+            }
+            pack.questGreetings = savedGr;
+        }
+        // P1: reserved_name refuses a pet rename (PET_NAME_RESERVED = 8), case-insensitively.
+        const std::unordered_set<std::string> reserved = {"thrall", "jaina"};
+        CHECK(World::petNameInvalid("Thrall", &reserved) == 8, "a reserved name is refused for a pet");
+        CHECK(World::petNameInvalid("THRALL", &reserved) == 8, "in any case (IsReservedName lowercases)");
+        CHECK(World::petNameInvalid("Thrall") == 0, "without the pack's list it still passes (shipped pack today)");
+        CHECK(World::petNameInvalid("Rexxar", &reserved) == 0, "an unreserved name is fine");
+        // T4: an areatrigger's DB script runs on the player, gated by condition and cooldown
+        // (Map::StartAreaTriggerScript). Lent: ATRG row, its generic script (a TALK step), text.
+        const auto savedAt = pack.areaTriggerScripts;
+        const auto savedGeneric = pack.genericScripts;
+        const auto savedTexts = pack.texts;
+        BroadcastText bt; bt.male = "Packseven trigger speaks."; bt.chatType = 0;
+        pack.texts[990701] = bt;
+        ScriptStep talk; talk.command = 0; talk.dataint[0] = 990701;
+        pack.genericScripts[990702] = {talk};
+        WorldData::AreaTriggerScript at; at.script = 990702; at.cooldown = 60;
+        pack.areaTriggerScripts[990703] = at;
+        auto stepOn = [&](uint32_t id) { Writer wr; wr.u32(id); h.session.injectForTest(0x0B4, wr.b); h.run(300); };
+        h.gs.chat.clear();
+        stepOn(990703);
+        CHECK(chatHas("Packseven trigger speaks."), "stepping on the trigger runs its DB script");
+        h.gs.chat.clear();
+        stepOn(990703);
+        CHECK(!chatHas("Packseven trigger speaks."), "the trigger's cooldown holds the second step");
+        // condition gate: a quest-rewarded condition nobody has met keeps it silent
+        ConditionDef cond; cond.type = 8; cond.v[0] = 990704;
+        const auto savedConds = pack.conditions;
+        pack.conditions[990705] = cond;
+        at.cooldown = 0; at.condition = 990705;
+        pack.areaTriggerScripts[990703] = at;
+        w.areaTriggerCooldownUntil.erase(990703);
+        h.gs.chat.clear();
+        stepOn(990703);
+        CHECK(!chatHas("Packseven trigger speaks."), "an unmet condition keeps the trigger silent");
+        pack.conditions = savedConds;
+        pack.areaTriggerScripts = savedAt;
+        pack.genericScripts = savedGeneric;
+        pack.texts = savedTexts;
+        w.areaTriggerCooldownUntil.erase(990703);
     }
     return fails ? 1 : 0;
 }

@@ -2450,7 +2450,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         ++fc.creatures;
         if (ci.fade < 1.0f) ++fc.fading;   // (6.12: counted with the objects for the HUD / log)
 
-        const LightSet unitLit = unitLight(ci.guid ? ci.guid : (1ull << 63 | ci_i), ci.pos);
+        const LightSet unitLit = unitLight(ci.guid ? ci.guid : ci.riderGuid ? ~ci.riderGuid : (1ull << 63 | ci_i), ci.pos);
         C3D_BufInfo* buf = C3D_GetBufInfo();
         BufInfo_Init(buf);
         BufInfo_Add(buf, blob + h->offVertices, sizeof(W3dSkinVertex), 4, 0x3210);

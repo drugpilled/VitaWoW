@@ -194,6 +194,7 @@ struct CreatureDisplay {
 struct CreatureInstance {
     const CreatureDisplay* disp;
     uint64_t guid = 0;               // stage 5.33: the unit (0 for a mount): the renderer records its hands / chest / head
+    uint64_t riderGuid = 0;          // a mount's: who sits on it (its light is remembered by that)
     float pos[3];                    // feet, render space
     float yaw;
     float scale;                     // object scale (display scale is applied by the renderer)

@@ -23,6 +23,30 @@ bool inside(const Node& n, const float p[3], float margin) {
     return true;
 }
 
+bool touches(const Node& n, const Placed& d, float margin) {
+    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (int c = 0; c < 8; ++c) {   // the doodad's box in the group's space: the bounds of its corners
+        float v[3], w[3], l[3];
+        for (int k = 0; k < 3; ++k) v[k] = ((c >> k) & 1 ? d.bmax[k] : d.bmin[k]) * d.scale;
+        rotate(d.rot, v, w);
+        for (int k = 0; k < 3; ++k) w[k] += d.pos[k] - n.pos[k];
+        unrotate(n.rot, w, l);
+        for (int k = 0; k < 3; ++k) { lo[k] = std::min(lo[k], l[k]); hi[k] = std::max(hi[k], l[k]); }
+    }
+    for (int k = 0; k < 3; ++k)
+        if (hi[k] < n.bmin[k] - margin || lo[k] > n.bmax[k] + margin) return false;
+    return true;
+}
+
+bool hidden(const std::vector<Node>& nodes, const uint32_t* touched, uint32_t count, uint32_t comp, uint32_t frame) {
+    if (!count || comp == kNone) return false;
+    for (uint32_t k = 0; k < count; ++k) {
+        const Node& n = nodes[touched[k]];
+        if (n.comp != comp || !n.interior || n.stamp == frame) return false;
+    }
+    return true;
+}
+
 static float volume(const Node& n) {
     return (n.bmax[0] - n.bmin[0]) * (n.bmax[1] - n.bmin[1]) * (n.bmax[2] - n.bmin[2]);
 }

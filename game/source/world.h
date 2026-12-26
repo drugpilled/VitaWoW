@@ -142,6 +142,8 @@ struct Instance {
     uint32_t lodChangeMs = 0;          // start of the current LOD cross-fade
     int16_t grassYaw = -1;           // 0..255 for generated grass, otherwise use rot directly
     int32_t sgroup = -1;             // 6.44: index in Tile::sgroups (a small static doodad merged with its neighbours), -1: drawn alone
+    uint32_t roomAt = 0;             // the building groups a doodad stands in: Tile::prooms[roomAt .. + rooms] (none: never hidden by the walk)
+    uint16_t rooms = 0;
     int32_t pnode = -1;              // 6.42: index in Tile::pnodes (a building group of a tile with portals), -1: none
     uint16_t bldg = 0;               // stage 6.11: 1 + index in Tile::bldgs of the building (WMO groups sharing one transform), 0 = none
     uint16_t owner = 0;              // 6.33: 1 + the building whose doodad (tree, lamp, bench of the WMO) it is: shown only with it
@@ -342,6 +344,8 @@ struct Tile {
     uint8_t sstate = 0;                  // 0 not planned, 1 planned
     // 6.42: the portal graph of the tile's building groups (render.cpp portalsReady): built once every group is in, walked once a frame
     std::vector<wmoportal::Node> pnodes;
+    std::vector<uint32_t> prooms;    // nodes the doodads stand in (Instance::roomAt / rooms)
+    bool proomsReady = false;        // made (once every doodad of the tile's buildings is in)
     uint32_t pinstances = 0;         // instances.size() when built
     uint32_t pframe = 0;             // the frame the walk was made in
     uint32_t pcomp = 0xFFFFFFFFu;    // the building culled this frame (wmoportal::reach), none: nothing culled
@@ -699,6 +703,7 @@ struct Camera {
 
 struct FrameCounters {
     u32 cityCommands = 0;
+    u32 roomHidden = 0;              // doodads of rooms the portal walk did not reach (not drawn, as their rooms)
     u32 joinedDraws = 0, emptyPasses = 0;
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
     u32 boneSlotsSaved = 0, attachmentTransforms = 0;

@@ -184,6 +184,29 @@ int main() {
         check(n2[0].comp == n2[1].comp && !n2[0].outdoorLinked && !n2[1].outdoorLinked, "the stand-in's groups: not linked");
         check(n2[2].outdoorLinked && n2[3].outdoorLinked, "the room with its street: linked");
     }
+    // a doodad stands in the rooms its box touches, and is hidden when the walk reached none of them
+    {
+        const float lo[3] = {-1, -1, -1}, hi[3] = {1, 1, 1}, tall[3] = {1, 1, 40};
+        const float loc[3] = {4.5f, 0, 0};
+        float w[3];
+        rotate(nodes[0].rot, loc, w);
+        Placed d{{100 + w[0], 200 + w[1], 5 + w[2]}, {0, 0, 0.3f}, 1.0f, lo, hi};
+        check(touches(nodes[0], d, 0) && touches(nodes[1], d, 0) && !touches(nodes[2], d, 0) && !touches(nodes[3], d, 0), "on the doorstep of A and B: in both");
+        d.pos[2] = 5 - 20;
+        check(!touches(nodes[0], d, 0), "20 yards under the floor: not in it");
+        d.bmax = tall;
+        check(touches(nodes[0], d, 0), "unless it is that tall");
+        d.scale = 0.1f;
+        check(!touches(nodes[0], d, 0), "its scale counts");
+        for (Node& n : nodes) n.stamp = 1;
+        nodes[1].stamp = 5000;
+        const uint32_t ab[2] = {0, 1}, ad[2] = {0, 3}, as[2] = {0, 4};
+        const uint32_t comp = nodes[0].comp;
+        check(!hidden(nodes, ab, 2, comp, 5000), "one of its rooms reached: drawn");
+        check(hidden(nodes, ad, 2, comp, 5000), "none reached: hidden");
+        check(!hidden(nodes, as, 2, comp, 5000), "partly in the street: drawn");
+        check(!hidden(nodes, ad, 0, comp, 5000) && !hidden(nodes, ad, 2, kNone, 5000) && !hidden(nodes, ad, 2, nodes[5].comp, 5000), "no rooms, no culling, another building: drawn");
+    }
     std::printf("WMO PORTALS: %s (%d failed)\n", bad ? "FAIL" : "PASS", bad);
     return bad ? 1 : 0;
 }

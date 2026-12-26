@@ -39,6 +39,13 @@ struct Node {
     std::vector<uint32_t> next;           // the node behind each portal (kNone: not found), buildGraph
 };
 
+// A doodad standing in a building: the groups whose boxes its own box touches (indices into the nodes, the building's groups only).
+// It is hidden when the camera is inside that building and the walk reached none of them - as the game, which draws a room's
+// doodads with the room. Conservative: a doodad touching no group, or an outdoor one, is never hidden.
+struct Placed { float pos[3], rot[3], scale; const float* bmin; const float* bmax; };   // (its model's bounds, unscaled)
+bool touches(const Node& n, const Placed& d, float margin);
+bool hidden(const std::vector<Node>& nodes, const uint32_t* touched, uint32_t count, uint32_t comp, uint32_t frame);
+
 // v turned by the placement's rotation (Rz * Ry * Rx) / by the inverse.
 void rotate(const float rot[3], const float v[3], float out[3]);
 inline void unrotate(const float r[3], const float v[3], float o[3]) {

@@ -1,5 +1,7 @@
 #include "static_batch.hpp"
 
+#include "w3d_doodad_light.h"
+
 #include <math.h>
 
 #include <algorithm>
@@ -103,7 +105,7 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 for (uint32_t i = f[k]; i < f[k] + c[k]; ++i) { lo = std::min<uint32_t>(lo, mi[i]); hi = std::max<uint32_t>(hi, mi[i]); }
             if (lo > hi || hi >= h->vertexCount) continue;
             const uint32_t nv = hi - lo + 1;
-            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT)), m.authoredLight != nullptr);
+            const Key key(sm.tex == W3D_NO_TEXTURE ? 0 : m.texKeys[s], sm.blend, (uint8_t)(sm.flags & (W3D_SUBF_TWO_SIDED | W3D_SUBF_UNLIT | W3D_SUBF_NOFOG)), m.authoredLight != nullptr);
             auto& list = open[key];
             if (list.empty() || acc[list.back()].v.size() + nv > 65535) {
                 acc.push_back(Acc{std::get<0>(key), std::get<1>(key), std::get<2>(key), std::get<3>(key), {}, {}});
@@ -122,9 +124,13 @@ std::vector<BatchOut> build(const std::vector<MemberIn>& members, const float or
                 for (int k = 0; k < 3; ++k) o.p[k] += m.pos[k] - origin[k];
                 o.uv[0] = q.u * uvs;
                 o.uv[1] = q.v * uvs;
-                for (int k = 0; k < 3; ++k)
-                    o.rgba[k] = m.authoredLight ? m.authoredLight[k] : 255;   // (batches hold opaque / cut-out parts only: an unlit one takes the tint too, w3d_doodad_fullbright)
-                o.rgba[3] = 255; // placement alpha is not opacity
+                o.rgba[0] = o.rgba[1] = o.rgba[2] = 255;   // (an unlit part)
+                if (m.authoredLight && !(sm.flags & W3D_SUBF_UNLIT)) {
+                    const float len = sqrtf(o.n[0] * o.n[0] + o.n[1] * o.n[1] + o.n[2] * o.n[2]), inv = len > 1e-6f ? 1.0f / len : 0.0f;
+                    const float un[3] = {o.n[0] * inv, o.n[1] * inv, o.n[2] * inv};
+                    w3d_doodad_light(m.ambientLight, m.authoredLight, un, o.rgba);
+                }
+                o.rgba[3] = 0;   // all of it: none of the outdoor light (model_color.v.pica)
                 a.v.push_back(o);
             }
             for (int k = 0; k < kLevels; ++k)

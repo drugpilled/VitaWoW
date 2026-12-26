@@ -236,6 +236,8 @@ class Translator:
                 varyings.append(("vtc%d" % n, 2, "TEXCOORD%d" % n, "o_%s.xy" % o))
             elif sem == "color":
                 varyings.append(("vcol", 4, "COLOR", "o_%s" % o))
+            elif sem == "color2":   # not on the PICA: a second colour (the light), read as GPU_FRAGMENT_PRIMARY_COLOR
+                varyings.append(("vlit", 4, "TEXCOORD3", "o_%s" % o))
             elif sem != "position":
                 raise Err("unsupported output semantic " + sem)
         ninputs = max(self.inputs) + 1 if self.inputs else 0
@@ -263,6 +265,8 @@ class Translator:
                 out_mask |= 1 << int(nm[3:])
             if nm == "vcol":
                 out_mask |= 1 << 8
+            if nm == "vlit":
+                out_mask |= 1 << 9
         return "\n".join(lines) + "\n", ninputs, out_mask
 
 

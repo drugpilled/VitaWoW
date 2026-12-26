@@ -1,6 +1,6 @@
 // sky_test — 6.60: sky.txt (w3dconv --texts-only over converter/tests/gen_sky_data.py's Light.dbc) through the client's sky::SkyTable:
 //   the map's global light at midnight / dawn / noon / dusk (a curve wrapping through the day), the zone light inside and between its
-//   radii (the smoothstep share), outside it, another map, a map without lights; the server's clock (sky::clockHour) across midnight.
+//   radii (the even share), outside it, another map, a map without lights; the server's clock (sky::clockHour) across midnight.
 //   sky_test <sky.txt>
 #include "../source/sky.hpp"
 
@@ -22,29 +22,35 @@ int main(int argc, char** argv) {
     CHECK(t.setMap(0) && t.volumes() == 2, "map 0: %zu volumes", t.volumes());
     sky::Colors c;
     // the global light (far from the zone): the top goes midnight (0, 0, 16) -> noon (70, 120, 200) -> midnight again
-    CHECK(t.colors(0, 0, 12.0f, &c) && near3(c.top, 70, 120, 200) && near3(c.fog, 190, 210, 230), "noon: top %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(0, 0, 0.0f, &c) && near3(c.top, 0, 0, 16) && near3(c.mid, 110, 155, 215), "midnight: top %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(0, 0, 6.0f, &c) && near3(c.top, 35, 60, 108), "dawn (halfway up): %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(0, 0, 18.0f, &c) && near3(c.top, 35, 60, 108), "dusk (halfway down, through the wrap): %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(0, 0, 21.0f, &c) && near3(c.top, 17.5f, 30, 62), "21:00: %.1f %.1f %.1f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(0, 0, 36.0f, &c) && near3(c.top, 70, 120, 200), "an hour past 24 wraps (36 = noon)");
+    CHECK(t.colors(0, 0, 0, 12.0f, &c) && near3(c.top, 70, 120, 200) && near3(c.fog, 190, 210, 230), "noon: top %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(0, 0, 0, 0.0f, &c) && near3(c.top, 0, 0, 16) && near3(c.mid, 110, 155, 215), "midnight: top %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(0, 0, 0, 6.0f, &c) && near3(c.top, 35, 60, 108), "dawn (halfway up): %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(0, 0, 0, 18.0f, &c) && near3(c.top, 35, 60, 108), "dusk (halfway down, through the wrap): %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(0, 0, 0, 21.0f, &c) && near3(c.top, 17.5f, 30, 62), "21:00: %.1f %.1f %.1f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(0, 0, 0, 36.0f, &c) && near3(c.top, 70, 120, 200), "an hour past 24 wraps (36 = noon)");
     // the zone light at (-8800, -100): inner 100, outer 300 (constant red)
-    CHECK(t.colors(-8800, -100, 0.0f, &c) && near3(c.top, 200, 40, 40) && near3(c.fog, 120, 80, 80), "inside the zone: %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(-8800 + 80, -100, 3.0f, &c) && near3(c.top, 200, 40, 40), "inside the inner radius");
-    // 200 yd from the centre: halfway between the radii, smoothstep 0.5 -> half the zone, half the global light (at noon 70 120 200)
-    CHECK(t.colors(-8800 + 200, -100, 12.0f, &c) && near3(c.top, 135, 80, 120, 1.5f), "between the radii: %.1f %.1f %.1f", c.top.r, c.top.g, c.top.b);
-    CHECK(t.colors(-8800 + 400, -100, 12.0f, &c) && near3(c.top, 70, 120, 200), "outside the zone: the global light");
+    CHECK(t.colors(-8800, -100, 40, 0.0f, &c) && near3(c.top, 200, 40, 40) && near3(c.fog, 120, 80, 80), "inside the zone: %.0f %.0f %.0f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(-8800 + 80, -100, 40, 3.0f, &c) && near3(c.top, 200, 40, 40), "inside the inner radius");
+    // 200 yd from the centre: halfway between the radii, evenly -> half the zone, half the global light (at noon 70 120 200)
+    CHECK(t.colors(-8800 + 200, -100, 40, 12.0f, &c) && near3(c.top, 135, 80, 120, 1.5f), "between the radii: %.1f %.1f %.1f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(-8800 + 250, -100, 40, 12.0f, &c) && near3(c.top, 102.5f, 100, 160, 1.5f), "three quarters of the way out: %.1f %.1f %.1f", c.top.r, c.top.g, c.top.b);
+    CHECK(t.colors(-8800, -100, 240, 12.0f, &c) && near3(c.top, 135, 80, 120, 1.5f), "200 yd above it: the same as beside it (%.1f)", c.top.r);
+    CHECK(t.colors(-8800, -100, -400, 12.0f, &c) && near3(c.top, 70, 120, 200), "far under it: the global light");
+    CHECK(t.colors(-8800 + 400, -100, 40, 12.0f, &c) && near3(c.top, 70, 120, 200), "outside the zone: the global light");
     // 6.61: the sky models: the zone's light has one (LightSkybox 5), the global light of the map none
-    CHECK(t.skyboxAt(-8800, -100) == 5, "the zone's sky model: %u", t.skyboxAt(-8800, -100));
-    CHECK(t.skyboxAt(-8800 + 100, -100) == 5, "at the inner radius");
-    CHECK(t.skyboxAt(-8800 + 400, -100) == 0, "outside the zone: the global light has none");
-    CHECK(t.skyboxAt(-8800 + 250, -100) == 0, "less than half inside the zone: the global light");
+    CHECK(t.skyboxAt(-8800, -100, 40) == 5, "the zone's sky model: %u", t.skyboxAt(-8800, -100, 40));
+    CHECK(t.skyboxAt(-8800 + 100, -100, 40) == 5, "at the inner radius");
+    CHECK(t.skyboxAt(-8800 + 400, -100, 40) == 0, "outside the zone: the global light has none");
+    CHECK(t.skyboxAt(-8800 + 250, -100, 40) == 0, "less than half inside the zone: the global light");
     // another map
     CHECK(t.setMap(1) && t.volumes() == 1, "map 1");
-    CHECK(t.skyboxAt(0, 0) == 6, "map 1: its global light's sky model");
-    CHECK(t.colors(-8800, -100, 9.0f, &c) && near3(c.top, 20, 200, 20) && near3(c.fog, 60, 120, 60), "map 1: its own global light");
-    CHECK(!t.setMap(5) && !t.colors(0, 0, 12.0f, &c), "a map without lights: no colours (the caller keeps its sky)");
-    CHECK(t.setMap(0) && t.colors(0, 0, 12.0f, &c), "back to map 0");
+    CHECK(t.skyboxAt(0, 0, 0) == 6, "map 1: its global light's sky model");
+    CHECK(t.colors(-8800, -100, 40, 9.0f, &c) && near3(c.top, 20, 200, 20) && near3(c.fog, 60, 120, 60), "map 1: its own global light");
+    sky::Colors dflt;
+    CHECK(t.setMap(0) && t.colors(30000, 0, 0, 12.0f, &dflt), "map 0, far from its zones: its global light");
+    CHECK(t.setMap(5) && t.volumes() == 1 && t.colors(0, 0, 0, 12.0f, &c) && near3(c.top, dflt.top.r, dflt.top.g, dflt.top.b) && near3(c.fog, dflt.fog.r, dflt.fog.g, dflt.fog.b),
+          "a map without lights: the global light of map 0, as the original");
+    CHECK(t.setMap(0) && t.colors(0, 0, 0, 12.0f, &c), "back to map 0");
     // the server's clock: 23:30 and the speed of 1 game minute per minute (1/60 per second)
     const float base = 23 * 60 + 30;
     CHECK(std::fabs(sky::clockHour(base, 0, 1.0f / 60) - 23.5f) < 1e-3f, "at the packet");

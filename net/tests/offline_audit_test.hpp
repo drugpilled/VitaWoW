@@ -30,7 +30,9 @@ static int parityAuditTestsRem11(const WorldData& data);
 static int parityAuditTestsRem12(const WorldData& data);
 static int parityAuditTestsRem13(const WorldData& data);
 static int parityAuditTestsRem14(const WorldData& data);
+static int parityAuditTestsRem15(const WorldData& data);
 static int parityAuditTestsRem16(const WorldData& data);
+static int parityAuditTestsRem17(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -57,7 +59,9 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem12(data)) return 1;
     if (parityAuditTestsRem13(data)) return 1;
     if (parityAuditTestsRem14(data)) return 1;
+    if (parityAuditTestsRem15(data)) return 1;
     if (parityAuditTestsRem16(data)) return 1;
+    if (parityAuditTestsRem17(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -8201,6 +8205,394 @@ static int parityAuditTestsRem13(const WorldData& data) {
                   "selected bullets count for a gun even with an empty bag (%.1f)", w.companionAmmoDps(*bot));
             bot->x = p->x + 100; bot->victim = bot->target = 0; bot->threatCount = 0;
         }
+    }
+    return fails ? 1 : 0;
+}
+
+
+static int parityAuditTestsRem15(const WorldData& data) {
+    std::string err;
+    {   // I2: the ammo's damage a second is in the ranged damage fields themselves
+        // (Player::CalculateMinMaxDamage / _ApplyAmmoBonuses), so the sheet and the shot agree
+        printf("\n== I2 ammo in the ranged sheet fields ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem15ammo.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Sheet"; ci.race = 1; ci.cls = 3;   // hunter
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem15ammo.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        uint32_t bow = 0, arrow = 0, bullet = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (!bow && t.cls == 2 && t.subclass == 2 && t.dmgMax > 0) bow = t.entry;
+            if (!arrow && t.cls == 6 && t.subclass == 2 && t.inventoryType == 24 && t.dmgMax > t.dmgMin && t.requiredLevel <= 10) arrow = t.entry;
+            if (!bullet && t.cls == 6 && t.subclass == 3 && t.inventoryType == 24 && t.dmgMax > t.dmgMin && t.requiredLevel <= 10) bullet = t.entry;
+        }
+        CHECK(bow && arrow && bullet, "a bow (%u), arrow (%u) and bullet (%u)", bow, arrow, bullet);
+        if (bow && arrow && bullet) {
+            CharacterProfile& pr = w.playerProfileMutable();
+            p->level = 60; pr.level = 60;
+            pr.equipment[17] = bow; pr.durLost[17] = 0;
+            pr.bag[0].entry = arrow; pr.bag[0].count = 5;
+            pr.bag[1].entry = bullet; pr.bag[1].count = 5;
+            pr.bagCount = 2; pr.selectedAmmo = 0;
+            w.recalcStats(*p);
+            const float baseMin = w.spellState(*p).rangedDmgMin, baseMax = w.spellState(*p).rangedDmgMax;
+            const ItemTemplate* bw = data.item(bow);
+            const ItemTemplate* ar = data.item(arrow);
+            const float want = (ar->dmgMin + ar->dmgMax) * 0.5f * (float)bw->delayMs / 1000.0f;
+            CHECK(baseMax > baseMin && want > 0, "bare ranged damage %.1f-%.1f, ammo worth %.1f a shot", baseMin, baseMax, want);
+            CHECK(w.selectAmmo(arrow) == 0, "select the arrows");
+            const float dMin = w.spellState(*p).rangedDmgMin - baseMin;
+            const float dMax = w.spellState(*p).rangedDmgMax - baseMax;
+            CHECK(std::fabs(dMin - want) < 0.6f && std::fabs(dMax - want) < 0.6f,
+                  "selecting ammo raises both sheet fields by its damage a shot (+%.1f/+%.1f, want %.1f)", dMin, dMax, want);
+            pr.bagCount = 0;   // the quiver empties: _ApplyAmmoBonuses reads the selected id, not the stack
+            w.recalcStats(*p);
+            CHECK(std::fabs(w.spellState(*p).rangedDmgMax - baseMax - want) < 0.6f,
+                  "an empty quiver still shows the selected ammo (%.1f)", w.spellState(*p).rangedDmgMax);
+            pr.bag[0].entry = bullet; pr.bag[0].count = 5; pr.bagCount = 1;
+            CHECK(w.selectAmmo(bullet) == 0, "select the bullets");
+            CHECK(std::fabs(w.spellState(*p).rangedDmgMax - baseMax) < 0.6f,
+                  "bullets do not fit a bow: the sheet drops back to the bare weapon (%.1f)", w.spellState(*p).rangedDmgMax);
+            CHECK(w.selectAmmo(0) == 0 && std::fabs(w.spellState(*p).rangedDmgMax - baseMax) < 0.6f,
+                  "clearing the selection clears the sheet bonus (%.1f)", w.spellState(*p).rangedDmgMax);
+            // a companion's sheet fields carry its carried ammo the same way (remainders 13 rule)
+            Entity* bot = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);
+            CHECK(bot != nullptr, "a companion stand-in");
+            if (bot) {
+                bot->bot = true; bot->botIndex = 0; bot->profileIndex = 1; bot->playerLike = true; bot->level = 60;
+                CharacterProfile& bp = w.botProfile(0);
+                bp.used = true; bp.race = 1; bp.cls = 3; bp.level = 60;
+                for (int i = 0; i < 19; ++i) { bp.equipment[i] = 0; bp.durLost[i] = 0; }
+                bp.equipment[17] = bow; bp.selectedAmmo = 0; bp.bagCount = 0;
+                w.recalcStats(*bot);
+                const float botBase = w.spellState(*bot).rangedDmgMax;
+                bp.bag[0].entry = arrow; bp.bag[0].count = 5; bp.bagCount = 1;
+                w.recalcStats(*bot);
+                CHECK(std::fabs(w.spellState(*bot).rangedDmgMax - botBase - want) < 0.6f,
+                      "a companion's ranged fields carry its arrows (+%.1f)", w.spellState(*bot).rangedDmgMax - botBase);
+                bp.bagCount = 0;
+                w.recalcStats(*bot);
+                CHECK(std::fabs(w.spellState(*bot).rangedDmgMax - botBase) < 0.6f,
+                      "and drop them when it carries none (%.1f)", w.spellState(*bot).rangedDmgMax);
+                bot->x = p->x + 100; bot->victim = bot->target = 0; bot->threatCount = 0;
+            }
+        }
+    }
+    {   // N7: script movement types 5 (confused) and 18 (charge); flight/point abort as upstream
+        printf("\n== N7 script confused and charge movement ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem15move.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Mover"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem15move.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        auto moveCmd = [&](Entity* c, uint32_t type, uint32_t boolParam) {
+            ScriptStep s; s.command = 20; s.datalong[0] = type; s.datalong[1] = boolParam; s.dataFlags = 0x08;
+            return w.aiCommandForTest(s, c, p, h.now);
+        };
+        Entity* m = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        CHECK(m != nullptr, "a kobold to confuse");
+        if (m) {
+            m->reactState = 0; m->level = 10; m->maxHp = m->hp = 1000000; m->dmgMin = m->dmgMax = 1;
+            const float ox = m->x, oy = m->y;
+            CHECK(!moveCmd(m, 5, 0) && w.brain(*m, h.now).scriptConfused, "type 5 starts confused movement, no abort");
+            float maxD = 0;
+            for (int i = 0; i < 16; ++i) {
+                h.run(500);
+                maxD = std::max(maxD, std::hypot(m->x - ox, m->y - oy));
+            }
+            CHECK(maxD > 0.5f && maxD <= 4.6f, "it wanders within 4 yd of where it stood (farthest %.1f)", maxD);
+            CHECK(!moveCmd(m, 0, 0) && !w.brain(*m, h.now).scriptConfused, "type 0 idle replaces the confused generator");
+            const float ix = m->x, iy = m->y;
+            h.run(2000);
+            CHECK(std::hypot(m->x - ix, m->y - iy) < 0.1f, "and then it stays put");
+            CHECK(moveCmd(m, 8, 0), "type 8 flight has no upstream script case: abort");
+            CHECK(moveCmd(m, 9, 0), "type 9 point has no upstream script case: abort");
+            m->x = p->x + 60; m->victim = m->target = 0; m->threatCount = 0;
+        }
+        Entity* ch = w.summonCreature(6, p->x + 30, p->y, p->z, 0, 600000, h.now);
+        CHECK(ch != nullptr, "a kobold to charge");
+        if (ch) {
+            ch->level = 10; ch->maxHp = ch->hp = 1000000; ch->dmgMin = ch->dmgMax = 1;
+            CHECK(!moveCmd(ch, 18, 1) && w.brain(*ch, h.now).chargeTarget == p->guid,
+                  "type 18 starts a charge at the target, no abort");
+            int waited = 0;
+            while (w.brain(*ch, h.now).chargeTarget && waited < 5000) { h.run(250); waited += 250; }
+            const float d = std::hypot(ch->x - p->x, ch->y - p->y);
+            CHECK(waited <= 2500 && d < 5.0f, "it charges 30 yd at charge speed and arrives (%.1f yd after %d ms)", d, waited);
+            CHECK(ch->victim == p->guid, "bool_param set: it attacks on arrival");
+            ch->victim = ch->target = 0; ch->threatCount = 0; ch->reactState = 0;
+            w.brain(*ch, h.now).inCombat = false;
+            ch->x = p->x + 30; ch->y = p->y;
+            CHECK(!moveCmd(ch, 18, 0), "type 18 without the attack flag");
+            waited = 0;
+            while (w.brain(*ch, h.now).chargeTarget && waited < 5000) { h.run(250); waited += 250; }
+            CHECK(std::hypot(ch->x - p->x, ch->y - p->y) < 5.0f && ch->victim == 0,
+                  "it arrives and does not attack (victim %llu)", (unsigned long long)ch->victim);
+            ch->x = p->x + 60; ch->victim = ch->target = 0; ch->threatCount = 0;
+        }
+    }
+    {   // N6: OPTION_EVADE_TOGETHER - one member leaving combat evades the whole group
+        printf("\n== N6 group evade together ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem15evade.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Evader"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem15evade.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        auto summon = [&](float dx, float dy) {
+            Entity* e = w.summonCreature(6, p->x + dx, p->y + dy, p->z, 0, 600000, h.now);
+            if (e) { e->level = 10; e->maxHp = e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+            return e;
+        };
+        Entity* leader = summon(8, 0);
+        Entity* member = summon(10, 3);
+        Entity* other = summon(12, -3);
+        CHECK(leader && member && other, "a group of three");
+        if (leader && member && other) {
+            w.joinCreatureGroup(*member, *leader, 3.0f, 0.0f, 0x004);   // evade together
+            w.joinCreatureGroup(*other, *leader, 3.0f, 0.0f, 0x004);
+            member->victim = member->target = p->guid; w.addThreat(*member, p->guid, 5);
+            leader->victim = leader->target = p->guid; w.addThreat(*leader, p->guid, 5);
+            h.run(300);   // member and leader in combat; other still out of it
+            CHECK(w.brain(*member, h.now).inCombat && w.brain(*leader, h.now).inCombat, "member and leader in combat");
+            w.evadeForTest(*member, h.now);
+            CHECK(w.aiEvading(member->guid) && w.aiEvading(leader->guid) && w.aiEvading(other->guid),
+                  "one member leaving combat evades leader and the out-of-combat member too");
+            CHECK(leader->victim == 0 && other->victim == 0, "their victims are cleared");
+        }
+        Entity* leader2 = summon(-8, 20);
+        Entity* member2 = summon(-10, 23);
+        CHECK(leader2 && member2, "an aggro-only group");
+        if (leader2 && member2) {
+            w.joinCreatureGroup(*member2, *leader2, 3.0f, 0.0f, 0x002);   // aggro together, no evade together
+            member2->victim = member2->target = p->guid; w.addThreat(*member2, p->guid, 5);
+            leader2->victim = leader2->target = p->guid; w.addThreat(*leader2, p->guid, 5);
+            h.run(300);
+            w.evadeForTest(*member2, h.now);
+            CHECK(w.aiEvading(member2->guid) && !w.aiEvading(leader2->guid) && leader2->victim == p->guid,
+                  "without the option the leader keeps fighting");
+            leader2->victim = leader2->target = 0; leader2->threatCount = 0; leader2->reactState = 0;
+            w.brain(*leader2, h.now).inCombat = false;
+        }
+        Entity* leader3 = summon(-8, -20);
+        Entity* member3 = summon(-10, -23);
+        CHECK(leader3 && member3, "an evade-together group out of combat");
+        if (leader3 && member3) {
+            leader3->reactState = member3->reactState = 0;
+            w.joinCreatureGroup(*member3, *leader3, 3.0f, 0.0f, 0x004);
+            w.evadeForTest(*member3, h.now);   // scripted evade, never in combat (command 33 upstream)
+            CHECK(w.aiEvading(member3->guid) && !w.aiEvading(leader3->guid),
+                  "a scripted out-of-combat evade does not take the group");
+        }
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 17 (2026-12-25): N9's remaining script commands - MOVE_TO speed/z/orientation and
+// the cannot-move gate, SET_RUN scope, ACTIVATE_OBJECT via Use, TEMP_SUMMON despawn types and
+// unique flags, generic scripts outliving their creature.
+static int parityAuditTestsRem17(const WorldData& data) {
+    std::string err;
+    printf("\n== N9 move-to, set-run, activate-object, temp-summon ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem17.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Scripted"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem17.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+    auto kobold = [&](float dx, float dy) {
+        Entity* e = w.summonCreature(6, p->x + dx, p->y + dy, p->z, 0, 600000, h.now);
+        if (e) { e->reactState = 0; e->level = 10; e->maxHp = e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+        return e;
+    };
+    // MOVE_TO: travel time is the speed, o the facing on arrival, z the destination height
+    Entity* m = kobold(6, 0);
+    CHECK(m != nullptr, "a kobold to move");
+    if (m) {
+        ScriptStep mv; mv.command = 3; mv.x = m->x + 20; mv.y = m->y; mv.z = m->z + 10; mv.o = 2.0f;
+        mv.datalong[1] = 10000;   // 20 yd in 10 s
+        mv.dataint[0] = 7;        // a point id without the point-generator flag: no MOVEMENT_INFORM
+        CHECK(!w.aiCommandForTest(mv, m, p, h.now), "MOVE_TO with a travel time, no abort");
+        CHECK(w.brain(*m, h.now).movePoint == 0, "no point flag: no movement-inform point is armed");
+        const float sx = m->x;
+        h.run(2000);
+        const float went = m->x - sx;
+        CHECK(went > 1.5f && went < 6.0f, "it covers the ground at the travel-time pace (%.1f yd in 2 s, not a run)", went);
+        for (int i = 0; i < 40 && w.brain(*m, h.now).idleMoving; ++i) h.run(500);
+        CHECK(!w.brain(*m, h.now).idleMoving && std::fabs(m->o - 2.0f) < 0.01f,
+              "on arrival it faces the scripted orientation (%.2f)", m->o);
+        CHECK(std::fabs(m->z - (p->z + 10)) < 0.6f, "and stands at the destination height (z %.1f, player %.1f)", m->z, p->z);
+        // the cannot-move gate, and the forced flag past it
+        m->stunnedUntilMs = h.now + 60000;
+        ScriptStep mv2; mv2.command = 3; mv2.x = m->x + 5; mv2.y = m->y; mv2.z = m->z; mv2.dataFlags = 0x08;
+        CHECK(w.aiCommandForTest(mv2, m, p, h.now) && !w.brain(*m, h.now).idleMoving,
+              "a stunned creature refuses MOVE_TO and the script aborts");
+        mv2.datalong[3] = 1;   // SF_MOVETO_FORCED
+        CHECK(!w.aiCommandForTest(mv2, m, p, h.now) && w.brain(*m, h.now).idleMoving,
+              "the forced flag moves it anyway");
+        m->stunnedUntilMs = 0;
+        w.brain(*m, h.now).idleMoving = false;
+        mv2.datalong[3] = 2;   // SF_MOVETO_POINT_MOVEGEN
+        mv2.dataint[0] = 9;
+        CHECK(!w.aiCommandForTest(mv2, m, p, h.now) && w.brain(*m, h.now).movePoint == 9,
+              "the point flag arms MOVEMENT_INFORM with the point id");
+        w.brain(*m, h.now).idleMoving = false; w.brain(*m, h.now).movePoint = 0;
+        m->x = p->x + 80; m->y = p->y + 80;
+    }
+    // SET_RUN: the target creature counts, and the mode governs scripted movement pace
+    Entity* r = kobold(6, 6);
+    CHECK(r != nullptr, "a kobold to set running");
+    if (r) {
+        ScriptStep sr; sr.command = 25; sr.datalong[0] = 1;
+        CHECK(!w.aiCommandForTest(sr, p, r, h.now) && w.brain(*r, h.now).runMode == 1,
+              "SET_RUN aimed at the target creature sets its run mode");
+        sr.datalong[0] = 0;
+        CHECK(!w.aiCommandForTest(sr, r, p, h.now) && w.brain(*r, h.now).runMode == 0,
+              "SET_RUN 0 on the source sets walk mode");
+        ScriptStep mv; mv.command = 3; mv.x = r->x + 30; mv.y = r->y; mv.z = r->z;
+        const float sx = r->x;
+        CHECK(!w.aiCommandForTest(mv, r, p, h.now), "MOVE_TO in walk mode");
+        h.run(2000);
+        const float went = r->x - sx;
+        CHECK(went > 2.0f && went < 7.0f, "it walks the scripted move (%.1f yd in 2 s)", went);
+        w.brain(*r, h.now).idleMoving = false;
+        r->x = p->x + 80; r->y = p->y - 80;
+    }
+    // ACTIVATE_OBJECT: a creature user gets GameObject::Use, not a state toggle
+    uint32_t goober = 0, door = 0, generic = 0, trap = 0;
+    for (const GoTemplate& t : data.goTemplates) {
+        if (!goober && t.type == 10 && t.entry != 177808) goober = t.entry;
+        if (!trap && t.type == 6 && t.data[3] && data.spellInfo(t.data[3]) &&
+            ((data.spellInfo(t.data[3])->effect[0] == 2 && data.spellInfo(t.data[3])->targetA[0] == 6) ||
+             (data.spellInfo(t.data[3])->effect[1] == 2 && data.spellInfo(t.data[3])->targetA[1] == 6) ||
+             (data.spellInfo(t.data[3])->effect[2] == 2 && data.spellInfo(t.data[3])->targetA[2] == 6)))
+            trap = t.entry;   // a damaging trap spell, to see Use cast on the creature user
+        if (!door && t.type == 0) door = t.entry;
+        if (!generic && t.type == 5) generic = t.entry;
+    }
+    CHECK(goober && door && generic && trap, "a goober (%u), door (%u), generic object (%u) and trap (%u)", goober, door, generic, trap);
+    Entity* user = kobold(4, -4);
+    if (user && goober && door && generic) {
+        Entity* g = w.summonObject(goober, p->x + 4, p->y - 2, p->z, 0, 600000, h.now);
+        CHECK(g != nullptr, "the goober is in the world");
+        if (g) {
+            ScriptStep act; act.command = 13;
+            CHECK(!w.aiCommandForTest(act, user, g, h.now) && g->goLootState == 1,
+                  "ACTIVATE_OBJECT activates the goober for a creature user");
+        }
+        Entity* tr = trap ? w.summonObject(trap, p->x + 4, p->y - 4, p->z, 0, 600000, h.now) : nullptr;
+        if (tr) {
+            user->faction = 14;   // hostile to the trap, so its spell is not friendly-filtered
+            tr->level = 60;   // a summoned object has no level of its own; the cast would always miss
+            const int32_t hpBefore = user->hp;
+            ScriptStep act; act.command = 13;
+            CHECK(!w.aiCommandForTest(act, user, tr, h.now), "ACTIVATE_OBJECT springs the trap on the creature user");
+            h.run(3000);
+            const GoTemplate* gt = data.gameObject(trap);
+            CHECK(user->hp < hpBefore, "and its spell lands on the creature user (spell %u, %d -> %d)",
+                  gt ? gt->data[3] : 0, hpBefore, user->hp);
+        }
+        Entity* d = w.summonObject(door, p->x + 5, p->y - 2, p->z, 0, 600000, h.now);
+        if (d) {
+            const uint8_t before = d->goState;
+            ScriptStep act; act.command = 13;
+            CHECK(!w.aiCommandForTest(act, user, d, h.now) && d->goState != before && d->goLootState == 1,
+                  "ACTIVATE_OBJECT uses the door (state %d -> %d, activated)", before, d->goState);
+            CHECK(!w.aiCommandForTest(act, user, d, h.now) && d->goState != before,
+                  "using an already-activated door does nothing (UseDoorOrButton needs ready)");
+        }
+        Entity* gen = w.summonObject(generic, p->x + 6, p->y - 2, p->z, 0, 600000, h.now);
+        if (gen) {
+            ScriptStep act; act.command = 13;
+            w.aiCommandForTest(act, user, gen, h.now);
+            h.run(500);
+            CHECK(!gen->used, "ACTIVATE_OBJECT deactivates a generic object outright");
+        }
+        user->x = p->x - 80; user->y = p->y + 80;
+    }
+    // TEMP_SUMMON: unique flag, despawn types
+    Entity* summoner = kobold(-6, 0);
+    CHECK(summoner != nullptr, "a summoner");
+    if (summoner) {
+        auto tempSummon = [&](float dx, float dy, uint32_t delayMs, int32_t flags, int32_t type) {
+            ScriptStep s; s.command = 10; s.datalong[0] = 68; s.datalong[1] = delayMs; s.datalong[3] = 6;   // unique distance
+            s.dataint[0] = flags; s.dataint[2] = -1; s.dataint[3] = type;
+            s.x = p->x + dx; s.y = p->y + dy; s.z = p->z; s.o = 0; s.dataFlags = 0x08;
+            return w.aiCommandForTest(s, summoner, p, h.now);
+        };
+        auto countKoboldsNear = [&](float dx, float dy) {
+            int n = 0;
+            for (Entity& u : w.poolForTest())
+                if (u.used && u.objType == 3 && u.entry == 68 && u.alive() &&
+                    std::hypot(u.x - (p->x + dx), u.y - (p->y + dy)) < 1.5f) ++n;
+            return n;
+        };
+        summoner->x = p->x + 8; summoner->y = p->y + 8;   // the unique search is round the summoner
+        CHECK(!tempSummon(10, 10, 60000, 0x04, 3) && countKoboldsNear(10, 10) == 1,
+              "a unique temp summon arrives");
+        CHECK(tempSummon(10, 10, 60000, 0x04, 3) && countKoboldsNear(10, 10) == 1,
+              "a second unique summon of the entry aborts the script and summons nothing");
+        // manual despawn ignores its delay
+        CHECK(!tempSummon(12, 12, 1000, 0, 8), "a manual-despawn summon");
+        h.run(3000);
+        CHECK(countKoboldsNear(12, 12) == 1, "manual despawn is still there after its delay");
+        // corpse despawn goes at once on death; corpse-timed waits its delay
+        CHECK(!tempSummon(14, 14, 60000, 0, 5), "a corpse-despawn summon");
+        CHECK(!tempSummon(16, 16, 2000, 0, 6), "a corpse-timed summon");
+        for (Entity& u : w.poolForTest())
+            if (u.used && u.objType == 3 && u.entry == 68 && u.summonType >= 5 && u.summonType <= 6 &&
+                std::hypot(u.x - p->x, u.y - p->y) > 15.0f) { u.hp = 0; u.dead = true; }
+        h.run(1000);
+        CHECK(countKoboldsNear(14, 14) == 0, "corpse despawn is gone a second after death");
+        bool corpseTimedThere = false;
+        for (Entity& u : w.poolForTest())
+            if (u.used && u.summonType == 6) corpseTimedThere = true;
+        CHECK(corpseTimedThere, "corpse-timed body still lies there inside its delay");
+        h.run(2500);
+        corpseTimedThere = false;
+        for (Entity& u : w.poolForTest())
+            if (u.used && u.summonType == 6) corpseTimedThere = true;
+        CHECK(!corpseTimedThere, "and goes when the delay runs out");
+        // out-of-combat timer: combat resets it
+        CHECK(!tempSummon(18, 18, 2000, 0, 4), "an out-of-combat-timer summon");
+        Entity* ooc = nullptr;
+        for (Entity& u : w.poolForTest())
+            if (u.used && u.summonType == 4) ooc = &u;
+        CHECK(ooc != nullptr, "the out-of-combat summon is found");
+        if (ooc) {
+            ooc->reactState = 0; ooc->maxHp = ooc->hp = 1000000; ooc->dmgMin = ooc->dmgMax = 1;
+            ooc->homeX = p->x; ooc->homeY = p->y;
+            for (int i = 0; i < 6; ++i) { ooc->victim = p->guid; w.addThreat(*ooc, p->guid, 100); h.run(500); }
+            CHECK(ooc->used && ooc->alive(), "in combat past its delay it stays (the timer resets)");
+            ooc->victim = ooc->target = 0; ooc->threatCount = 0;
+            w.brain(*ooc, h.now).inCombat = false;
+            h.run(3000);
+            CHECK(!ooc->used, "out of combat the timer runs and it despawns");
+        }
+        // timed death: it dies when the timer ends
+        CHECK(!tempSummon(20, 20, 2000, 0, 11), "a timed-death summon");
+        h.run(3000);
+        CHECK(countKoboldsNear(20, 20) == 0, "timed death kills it at the delay");
+        summoner->x = p->x - 80; summoner->y = p->y - 80;
+    }
+    // generic scripts outlive their creature; TERMINATE ends the run
+    Entity* gs = kobold(-4, -6);
+    CHECK(gs != nullptr, "a creature with a generic script");
+    if (gs) {
+        WorldData& md = const_cast<WorldData&>(data);
+        ScriptStep set; set.command = 2; set.delay = 2; set.datalong[0] = 148; set.datalong[1] = 7;   // FIELD_SET emote state
+        ScriptStep term; term.command = 31; term.delay = 2;
+        ScriptStep late; late.command = 2; late.delay = 3; late.datalong[0] = 148; late.datalong[1] = 9;
+        md.genericScripts[990002] = {set, term, late};
+        ScriptStep start; start.command = 39; start.datalong[0] = 990002; start.dataint[0] = 100;
+        CHECK(!w.aiCommandForTest(start, gs, p, h.now), "START_SCRIPT schedules the generic script");
+        gs->hp = 0; gs->dead = true;   // it dies before the delayed steps
+        h.run(2500);
+        CHECK(gs->emoteState == 7, "the delayed step still ran after its creature died (emote %u)", gs->emoteState);
+        h.run(1500);
+        CHECK(gs->emoteState == 7, "TERMINATE_SCRIPT ended the run: the later step never ran (emote %u)", gs->emoteState);
+        md.genericScripts.erase(990002);
     }
     return fails ? 1 : 0;
 }

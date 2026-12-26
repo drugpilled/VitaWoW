@@ -3,13 +3,14 @@
 ; v3 = u8 (bone0 * 3, bone1 * 3, weight0, weight1)  -- palette-local bone rows
 ; bones[] holds the current palette: 3 rows (x, y, z of a 3x4 matrix) per bone,
 ; mapping bind-pose model space to animated model space (see w3d_anim.h).
-; Output colour as in model.v.pica: x = light, y = fog visibility, w = 1.
+; Output colour as in model.v.pica: rgb = light, a = fog visibility.
 
 .fvec projection[4], modelView[4]
 .fvec posScale          ; xyz = position scale, w = uv scale
 .fvec posOffset         ; xyz = position offset
 .fvec lightDir          ; xyz = direction to the sun in MODEL space (normalised)
-.fvec lightParams       ; x = ambient, y = diffuse, w = minimum brightness (1 = unlit)
+.fvec lightAmb          ; xyz = ambient light of the place and hour, w = minimum brightness (1 = unlit)
+.fvec lightDif          ; xyz = the sun's light
 .fvec fogParams         ; x = 1/(end-start), y = end/(end-start)
 .fvec bones[72]         ; W3D_PALETTE_BONES * 3
 
@@ -77,16 +78,16 @@
 	mul r2, posScale.wwww, intc
 	mov outtc0, r2
 
-	; light = clamp(ambient + diffuse * max(0, n.L / |n|), unlitFloor, 1)
+	; light = clamp(ambient + sun * max(0, n.L / |n|), minimum, 1)
 	dp3 r4.y, r7, r7
 	rsq r4.y, r4.y
 	mul r7.xyz, r4.yyyy, r7.xyz
 	dp3 r4.x, lightDir, r7
 	max r4.x, zeros, r4.x
-	mul r4.x, lightParams.yyyy, r4.x
-	add r4.x, lightParams.xxxx, r4.x
-	max r4.x, lightParams.wwww, r4.x
-	min r4.x, ones, r4.x
+	mul r4.xyz, lightDif.xyz, r4.xxxx
+	add r4.xyz, lightAmb.xyz, r4.xyz
+	max r4.xyz, lightAmb.wwww, r4.xyz
+	min outclr.xyz, ones, r4.xyz
 
 	; fog visibility from the view-space distance
 	dp3 r5.x, r1, r1
@@ -95,12 +96,6 @@
 	mul r5.x, fogParams.xxxx, r5.x
 	add r5.x, fogParams.yyyy, -r5.x
 	max r5.x, zeros, r5.x
-	min r5.x, ones, r5.x
-
-	mov r6, zeros
-	mov r6.x, r4.x
-	mov r6.y, r5.x
-	mov r6.w, ones
-	mov outclr, r6
+	min outclr.w, ones, r5.x
 	end
 .end

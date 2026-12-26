@@ -1028,6 +1028,9 @@ struct Entity {
     bool noRegen = false;         // CSTATE_REGEN_HEALTH cleared by a script (the WC Disciple while protected): no automatic regen
     bool summoned = false;        // by a script (no respawn: despawnMs)
     uint64_t summoner = 0;        // who summoned it (SummonedCreatureJustDied / Despawn go to it)
+    uint8_t summonType = 0;       // N9 remainders 17: TempSummonType of a TEMP_SUMMON (0: plain despawnMs)
+    uint32_t summonLifeMs = 0;    // its despawn delay, for the types whose timer resets / starts at death
+    uint32_t summonTimerEndMs = 0;   // when the current despawn timer runs out (0: not running)
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
     bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
@@ -2192,6 +2195,7 @@ public:
     bool needsAmmo(const Entity& a) const;
     const ItemTemplate* loadedAmmo(const Entity& a) const;
     float companionAmmoDps(const Entity& a) const;   // parity audit I2: a companion's ammo damage a second (selected, else best carried; never consumed)
+    float ammoDpsFor(const Entity& a) const;   // parity audit I2 (remainders 15): the ammo DPS in the ranged damage fields (Player::_ApplyAmmoBonuses)
     float takeAmmo(Entity& a);   // one round used: its damage a second (0 = none)
     float shotAmmoDps_ = 0;   // one Auto Shot / Shoot / Throw (offline_spells.cpp)
     bool isAutoRepeat(const SpellInfo& s) const;
@@ -2342,6 +2346,7 @@ public:
     uint32_t mapEventDataForTest(uint32_t id, uint32_t k) const { auto e = mapEvents_.find(id); if (e == mapEvents_.end()) return ~0u; auto d = e->second.data.find(k); return d == e->second.data.end() ? 0 : d->second; }
     void tickDbScriptsForTest(uint32_t nowMs) { tickDbScripts(nowMs); }
     bool aiCommandForTest(const ScriptStep& s, Entity* src, Entity* tgt, uint32_t now) { return aiCommand(s, src, tgt, now); }
+    auto& poolForTest() { return pool_; }   // remainders 17
     bool gridResidentAtForTest(float x, float y) const { return gridResidentAt(x, y); }
     void aiSayForTest(Entity& e, int32_t textId, Entity* target) { aiSay(e, textId, -1, target); }
     bool canDetectStealthForTest(const Entity& det, const Entity& tgt, bool* alert, uint32_t now) const { return canDetectStealth(det, tgt, alert, now); }
@@ -2806,6 +2811,7 @@ public:
     bool isNotHostileTo(const Entity& src, const Entity& o) const;     // remainders 12 (N8): !Unit::IsHostileTo
     bool friendlySearchCandidate(const Entity& src, const Entity& o) const;   // IsFriendlyTo, player/companions included
     Entity* summonCreature(uint32_t entry, float x, float y, float z, float o, uint32_t despawnAfterMs, uint32_t nowMs);
+    void tickTempSummon(Entity& e, uint32_t nowMs);   // TemporarySummon::Update (despawn types)
     uint8_t aiPhase(uint64_t guid) const { auto it = brains_.find(guid); return it == brains_.end() ? 0 : it->second.phase; }
     bool aiInCombat(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.inCombat; }
     bool aiEvading(uint64_t guid) const { auto it = brains_.find(guid); return it != brains_.end() && it->second.evading; }
@@ -2839,6 +2845,7 @@ public:
     enum GoUse : uint8_t { GoNothing = 0, GoLoot, GoQuestGiver, GoQuestCredit, GoToggled, GoNeedsHerbalism, GoNeedsMining,
                            GoNeedsQuest, GoTooFar, GoGone };
     GoUse useGameObject(Entity& go, uint32_t nowMs);
+    void scriptUseObject(Entity& go, Entity& user, uint32_t nowMs);   // N9 remainders 17: ACTIVATE_OBJECT (GameObject::Use)
     void gameObjectLooted(Entity& go, uint32_t nowMs);          // the loot window closed: an empty chest goes
     uint32_t goDynFlags(const Entity& go) const;                 // 1 = the player may use it for a quest now
     Entity* gameObject(uint64_t guid);
@@ -2985,6 +2992,12 @@ private:
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile
         float scriptX = 0, scriptY = 0;
         float idleX = 0, idleY = 0;
+        float idleZ = 0; bool idleHasZ = false;   // N9 remainders 17: MOVE_TO's destination height
+        float moveSpeed = 0;      // MOVE_TO travel time / movement options (0: the usual run or walk)
+        bool moveOrientSet = false; float moveOrient = 0;   // MOVE_TO's facing on arrival (o > 0)
+        int8_t runMode = -1;      // SET_RUN / a summon's set-run flag: -1 unset, 0 walk, 1 run (Unit::SetWalk)
+        float chaseDist = 0, chaseAngle = 0;   // MOVEMENT chase: MoveChase's distance / angle (0: melee)
+        bool nullAi = false;      // TEMP_SUMMON's null-AI flag: no events, spells or movement of its own
         uint32_t movePoint = 0;   // batch M: MOVE_TO's point id (MOVEMENT_INFORM when reached)
         const std::vector<WaypointNode>* path = nullptr;
         int wp = 0;
@@ -3013,8 +3026,13 @@ private:
         bool savedPathOnce = false;
         struct Pending { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t target = 0; };
         std::vector<Pending> pending;
+        bool scriptConfused = false;   // parity audit N7 (remainders 15): SCRIPT_COMMAND_MOVEMENT type 5 (MoveConfused, current generator over the default)
+        float confuseX = 0, confuseY = 0;   // where it stood when confused: ConfusedMovementGenerator wanders within 4 yd of it
+        uint64_t chargeTarget = 0;   // remainders 15: type 18 (MoveCharge) - run at this unit, then RestoreMovement
+        bool chargeAttack = false;   // MoveCharge's bool_param: Attack the victim on arrival (ChargeMovementGenerator::Finalize)
     };
     std::unordered_map<uint64_t, Brain> brains_;
+    bool groupEvading_ = false;   // parity audit N6 (remainders 15): OPTION_EVADE_TOGETHER re-entry guard
     // batch B: the database scripts' queue, escorts, gossip menus scripts switched to
     struct ScriptRun { const ScriptStep* step = nullptr; uint32_t atMs = 0; uint64_t source = 0, target = 0; uint32_t run = 0; };
     std::vector<ScriptRun> scriptQueue_;

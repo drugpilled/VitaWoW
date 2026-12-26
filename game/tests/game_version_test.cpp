@@ -94,13 +94,13 @@ int main(int argc, char** argv) {
           !gamever::profile(W3D_GAME_WRATH)->supportedInBuild &&
           gamever::profile(W3D_GAME_WRATH)->dataRevision == W3D_WRATH_DATA_REVISION &&
           gamever::profile(W3D_GAME_WRATH)->minDataRevision == W3D_WRATH_MIN_DATA_REVISION);
-    // Per-version revision constants: classic 24, wrath 1, converter stamps by version.
-    check("revision constants", W3D_CLASSIC_DATA_REVISION == 24 && W3D_CLASSIC_MIN_DATA_REVISION == 24 &&
-          W3D_WRATH_DATA_REVISION == 1 && W3D_WRATH_MIN_DATA_REVISION == 1);
-    check("stamp by version", w3d_data_revision_for(W3D_GAME_CLASSIC) == 24 &&
-          w3d_data_revision_for(W3D_GAME_WRATH) == 1 &&
-          w3d_min_data_revision_for(W3D_GAME_CLASSIC) == 24 &&
-          w3d_min_data_revision_for(W3D_GAME_WRATH) == 1);
+    // Per-version revision constants: classic 25, wrath 2, converter stamps by version.
+    check("revision constants", W3D_CLASSIC_DATA_REVISION == 25 && W3D_CLASSIC_MIN_DATA_REVISION == 25 &&
+          W3D_WRATH_DATA_REVISION == 2 && W3D_WRATH_MIN_DATA_REVISION == 2);
+    check("stamp by version", w3d_data_revision_for(W3D_GAME_CLASSIC) == 25 &&
+          w3d_data_revision_for(W3D_GAME_WRATH) == 2 &&
+          w3d_min_data_revision_for(W3D_GAME_CLASSIC) == 25 &&
+          w3d_min_data_revision_for(W3D_GAME_WRATH) == 2);
     // Side-pack (ui.w3dp) tag matching: legacy/no PINF is classic only.
     check("ui tag legacy classic", w3d_tag_matches_version(W3D_GAME_LEGACY, W3D_GAME_CLASSIC) &&
           !w3d_tag_matches_version(W3D_GAME_LEGACY, W3D_GAME_WRATH));
@@ -367,7 +367,7 @@ int main(int argc, char** argv) {
           w3dUpdateApplies(23, W3D_GAME_CLASSIC, info(W3D_PACK_UPDATE, 24, W3D_GAME_LEGACY, 23)));
 
     {   // legacy untagged set (every existing install): opens as classic, unchanged behaviour
-        writeSet(dir, W3D_GAME_LEGACY, W3D_GAME_LEGACY, 24);
+        writeSet(dir, W3D_GAME_LEGACY, W3D_GAME_LEGACY, W3D_CLASSIC_DATA_REVISION);
         PackIndex index;
         check("legacy set opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("legacy set is classic", index.gameVersion == W3D_GAME_CLASSIC);
@@ -383,12 +383,12 @@ int main(int argc, char** argv) {
     }
     {   // wrath set: opens and identifies as wrath (main then dispatches on the profile);
         // its revision 1 is current in wrath numbering, not "outdated classic"
-        writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, 1);
+        writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, W3D_WRATH_DATA_REVISION);
         PackIndex index;
         check("wrath set opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("wrath set is wrath", index.gameVersion == W3D_GAME_WRATH);
-        check("wrath revision 1 needs no reconvert", !index.needsReconversion());
-        check("wrath minimum is its own", index.minDataRevision() == 1);
+        check("current wrath revision needs no reconvert", !index.needsReconversion());
+        check("wrath minimum is its own", index.minDataRevision() == W3D_WRATH_MIN_DATA_REVISION);
     }
     {   // mixed: classic map + wrath pool (same filenames, same buildId/revision numbers)
         writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_WRATH, 24);
@@ -425,7 +425,7 @@ int main(int argc, char** argv) {
     {   // wrong-version extras (classic grass over wrath, or the reverse): ignored + logged,
         // like a stale update overlay — extras only add entries, so a leftover file must not
         // brick startup. Its entries must not appear either.
-        writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, 1);
+        writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, W3D_WRATH_DATA_REVISION);
         writePack(dir + "/commonx.w3dp", info(W3D_PACK_POOL, 0, W3D_GAME_LEGACY),
                   {{W3D_ENTRY_CREATURE, 43, "grass"}});
         PackIndex index;
@@ -666,17 +666,17 @@ int main(int argc, char** argv) {
                   {{W3D_ENTRY_PACKINFO, 0, std::string(sizeof(W3dPackInfo), '\0')},
                    {W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
         check("duplicate PINF unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
-        // Old data (revision <= 24): opens, reconvert notice exactly below the minimum;
+        // Old data (revision < 25): opens, reconvert notice exactly below the minimum;
         // a newer-than-known revision opens without the notice (forward compatible).
-        for (uint32_t rev : {0u, 22u, 23u, 24u, 25u}) {
+        for (uint32_t rev : {0u, 23u, 24u, 25u, 26u}) {
             writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, rev);
             check("old classic data opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-            check("classic reconvert notice below 24 only", index.needsReconversion() == (rev < 24));
+            check("classic reconvert notice below 25 only", index.needsReconversion() == (rev < 25));
         }
-        for (uint32_t rev : {0u, 1u, 2u}) {
+        for (uint32_t rev : {0u, 1u, 2u, 3u}) {
             writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, rev);
             check("wrath data opens by its own numbering", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-            check("wrath reconvert notice below 1 only", index.needsReconversion() == (rev < 1));
+            check("wrath reconvert notice below 2 only", index.needsReconversion() == (rev < 2));
         }
         // A second continent from the other version in the running folder: refused by
         // the running-version guard when its map is opened, classic pool beside it or not.

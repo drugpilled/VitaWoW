@@ -1,5 +1,6 @@
 #pragma once
 #include "w3d_format.h"
+#include "w3d_sun.h"
 #include <cmath>
 #include <vector>
 #include <cstddef>
@@ -111,9 +112,9 @@ inline const GrassYaw& grassYaw(uint8_t index) {
                 e.angle = float(i)*(6.2831853f/256.0f);
                 e.c = std::cos(e.angle);
                 e.s = std::sin(e.angle);
-                e.light[0] = e.c*0.30f + e.s*0.40f;
-                e.light[1] = e.c*0.40f - e.s*0.30f;
-                e.light[2] = 0.866f;
+                e.light[0] = e.c*W3D_SUN_X + e.s*W3D_SUN_Y;
+                e.light[1] = e.c*W3D_SUN_Y - e.s*W3D_SUN_X;
+                e.light[2] = W3D_SUN_Z;
             }
         }
     };

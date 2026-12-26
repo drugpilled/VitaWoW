@@ -1497,6 +1497,7 @@ static void addObjectBuildings(w3n::GameSession& g, uint32_t nowMs, const float 
             sm.scale = part.scale * scale;
             sm.fxKey = 0x40000000u | ((uint32_t)(guid & 0xFFFFFu) << 10) | (uint32_t)(k & 0x3FFu);   // (lamps' flames; never an address)
             sm.building = true;
+            sm.light = part.light;
             out.push_back(sm);
         }
     }
@@ -3708,28 +3709,15 @@ int main() {
                     for (char& ch : arg) ch = (char)tolower((unsigned char)ch);
                     static const char* kLightType[4] = {"omni", "spot", "direct", "ambient"};
                     char ln[320];
-                    if (arg.rfind("gain", 0) == 0) {   // `.dbg lights gain 0.7`: how bright the authored-colour furniture is (1 = as authored)
-                        const float g = (float)atof(arg.c_str() + 4);
-                        if (g > 0.0f) renderSetFurnGain(g);
-                        snprintf(ln, sizeof ln, ".dbg: furniture gain %.2f (1.00 = the authored colour as is; .dbg lights gain 0.7 darkens it)", renderFurnGain());
-                        game->addSystem(ln, netMs);
-                    } else if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
+                    if (arg.rfind("char", 0) == 0) {   // phase 5: `.dbg charlight [on|off]`
                         const std::string a = arg.size() > 4 ? arg.substr(4) : std::string();
                         if (a.find("off") != std::string::npos) renderSetCharLight(false);
                         else if (a.find("on") != std::string::npos) renderSetCharLight(true);
-                        unsigned units = 0, lit = 0, cands = 0;
+                        unsigned units = 0, indoors = 0;
                         float us = 0;
-                        renderCharLightStats(&units, &lit, &cands, &us);
-                        snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u characters last frame, %u tinted by a local light, %u lights near the camera, %.0f us a frame",
-                                 renderCharLightOn() ? "ON" : "OFF", units, lit, cands, us);
-                        game->addSystem(ln, netMs);
-                        snprintf(ln, sizeof ln, ".dbg: floor colour: %u characters stand on a baked building floor and take its colour", renderCharLightFloorUnits());
-                        game->addSystem(ln, netMs);
-                        bool ins = false, ron = false;
-                        unsigned fn = 0;
-                        renderCharLightRoom(&ins, &fn, &ron);
-                        snprintf(ln, sizeof ln, ".dbg: room light %s: camera %s a building, %u coloured furniture pieces within 16 yd (needs inside and at least 1)",
-                                 ron ? "ON" : "OFF", ins ? "inside" : "not inside", fn);
+                        renderCharLightStats(&units, &indoors, &us);
+                        snprintf(ln, sizeof ln, ".dbg: charlight %s (.dbg charlight on | off): %u units last frame, %u of them lit by a building's floor, %.0f us a frame",
+                                 renderCharLightOn() ? "ON" : "OFF", units, indoors, us);
                         game->addSystem(ln, netMs);
                     } else if (arg.empty() || arg == "stats") {
                         const LocalLightStats st = streamerLocalLightStats();
@@ -3765,13 +3753,13 @@ int main() {
                         const size_t n = streamerDoodadsNear(pl, 12.0f, dv, 5);
                         if (!n) game->addSystem(".dbg: lights furniture: no placement within 12 yd", netMs);
                         for (size_t i = 0; i < n; ++i) {
-                            snprintf(ln, sizeof ln, ".dbg: model %08x %.1f yd %s%s: %s; authored colour %s %u,%u,%u (a%u); rule: %s%s; %u parts [%s] (O opaque K cut-out A alpha D additive; lower case = unlit: tinted unless alpha/additive)",
+                            snprintf(ln, sizeof ln, ".dbg: model %08x %.1f yd %s%s: %s; authored colour %s %u,%u,%u, ambient %u,%u,%u; rule: %s%s; %u parts [%s] (O opaque K cut-out A alpha D additive; lower case = unlit: full brightness)",
                                      (unsigned)dv[i].modelId, dv[i].dist, dv[i].buildingGroup ? "WMO group" : "doodad",
                                      dv[i].batched ? ", batched" : "",
                                      dv[i].bakedColors ? (dv[i].bakedInterior ? "baked interior colours only" : "baked colours, outdoor group") : "no baked colours",
                                      dv[i].hasAuthoredLight ? "yes" : "none", (unsigned)dv[i].authoredLight[0], (unsigned)dv[i].authoredLight[1],
-                                     (unsigned)dv[i].authoredLight[2], (unsigned)dv[i].authoredLight[3],
-                                     dv[i].indoorRule ? "flat indoor" : "outdoor sun (0.55 ambient + 0.6 directional, world tint)",
+                                     (unsigned)dv[i].authoredLight[2], (unsigned)dv[i].ambientLight[0], (unsigned)dv[i].ambientLight[1], (unsigned)dv[i].ambientLight[2],
+                                     dv[i].indoorRule ? "the building's ambient + its own colour" : "the zone's ambient + sun",
                                      dv[i].owner ? ", owned by a building" : "",
                                      (unsigned)dv[i].parts, dv[i].partMap);
                             game->addSystem(ln, netMs);
@@ -5151,6 +5139,14 @@ int main() {
                 rs.waterFogEnd = lc.look.fogEnd;
             }
         }
+        // --- in a room with a fog of its own (WMO MFOG), that fog instead of the zone's
+        {
+            static RoomFog room;
+            static bool have = false;
+            static uint32_t frame = 0;
+            if (++frame % 4 == 0 || !online) have = online && !loginUi && !rs.underwater && padCfg.zoneFog && streamerRoomFog(cam.pos, &room);
+            rendererSetRoomFog(have ? &room : nullptr);
+        }
         // --- 6.62: the spirit world: the sky and the fog go grey while we are a ghost (a little for the body before the spirit is released)
         float ghostAmt = 0.0f;
         if (online && !loginUi) {
@@ -5206,7 +5202,7 @@ int main() {
                                     ok ? "" : " (none: the fixed sky)");
                     }
                     {   // 6.61: the sky model of the place (SKYB in the pool), kept acquired while it is the one in use
-                        const uint32_t want = skyTab.skyboxAt(cam.pos[0], cam.pos[1]);
+                        const uint32_t want = skyTab.skyboxAt(cam.pos[0], cam.pos[1], cam.pos[2]);
                         if (want != skyBoxId) {
                             rendererSetSkyModel(nullptr);
                             if (skyBoxModel) streamerReleaseItemModel(skyBoxModel);
@@ -5278,40 +5274,26 @@ int main() {
                         cover += std::clamp(want - cover, -cstep, cstep);
                         rendererSetCloudCover(cover);
                     }
-                    if (skyTab.colors(cam.pos[0], cam.pos[1], hour, &sc, wxStorm)) {
-                        {   // overcast: the sky greys and darkens, as cheap as three mixes
-                            sky::Rgb* cols[5] = {&sc.top, &sc.mid, &sc.band1, &sc.band2, &sc.fog};
-                            const float gk = 0.55f * std::clamp((cover - 0.35f) / 0.65f, 0.0f, 1.0f), dk = 1.0f - 0.22f * cover;
-                            for (sky::Rgb* c : cols) {
-                                const float l = 0.30f * c->r + 0.59f * c->g + 0.11f * c->b;
-                                c->r = (c->r + (l - c->r) * gk) * dk; c->g = (c->g + (l - c->g) * gk) * dk; c->b = (c->b + (l - c->b) * gk) * dk;
-                            }
-                        }
+                    if (skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm)) {
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
-                        {   // WoWVita: the hour's light on the world - (ambient + direct) now, against the map's global light at noon (what the
-                            // converter's baked light and the model shading were made for); a floor keeps the night playable
+                        {   // the zone's light for the hour, its two colours as they are (day light off: the map's global light at noon)
                             static uint32_t refMap = 0xFFFFFFFFu;
                             static bool refOk = false;
-                            static sky::Rgb refSum;
+                            static sky::Rgb a0, d0;
                             if (refMap != skyMap) {
                                 refMap = skyMap;
-                                sky::Rgb a0, d0;
-                                refOk = skyTab.noonReference(&a0, &d0) && a0.r + d0.r > 8 && a0.g + d0.g > 8 && a0.b + d0.b > 8;
-                                if (refOk) refSum = {a0.r + d0.r, a0.g + d0.g, a0.b + d0.b};
+                                refOk = skyTab.noonReference(&a0, &d0);
                                 perf::event("light: map %lu %s", (unsigned long)skyMap,
-                                            refOk ? "lit by the hour (noon reference read)" : "no light curves (sky.txt from an older w3dconv: noon light)");
+                                            refOk ? "lit by the hour" : "no light curves (sky.txt from an older w3dconv: neutral light)");
                             }
-                            float t[3] = {1, 1, 1};
-                            const bool lit = padCfg.dayLight && refOk && sc.haveLight;
-                            if (lit) {
-                                t[0] = (sc.ambient.r + sc.diffuse.r) / refSum.r;
-                                t[1] = (sc.ambient.g + sc.diffuse.g) / refSum.g;
-                                t[2] = (sc.ambient.b + sc.diffuse.b) / refSum.b;
-                                const float lum = 0.30f * t[0] + 0.59f * t[1] + 0.11f * t[2], kFloor = 0.32f;
-                                if (lum < kFloor) { const float k = kFloor / std::max(lum, 0.01f); for (float& v : t) v *= k; }
-                                for (float& v : t) v = std::clamp(v, 0.0f, 1.0f);
-                            }
-                            rendererSetWorldLight(t, lit);
+                            const bool hourLit = padCfg.dayLight && sc.haveLight, lit = hourLit || refOk;
+                            const sky::Rgb &am = hourLit ? sc.ambient : a0, &su = hourLit ? sc.diffuse : d0;
+                            const float amb[3] = {am.r / 255.0f, am.g / 255.0f, am.b / 255.0f}, sun[3] = {su.r / 255.0f, su.g / 255.0f, su.b / 255.0f};
+                            // (the liquids' colours were baked for noon: darker by as much as the light is)
+                            const auto share = [&](float now, float noon) { return hourLit && refOk && noon > 8.0f ? std::min(now / noon, 1.0f) : 1.0f; };
+                            const float liquid[3] = {share(am.r + su.r, a0.r + d0.r), share(am.g + su.g, a0.g + d0.g), share(am.b + su.b, a0.b + d0.b)};
+                            rendererSetWorldLight(amb, sun, liquid, lit);
+                            rendererSetNightGlow(hourLit ? sky::nightGlow(hour) : 0.0f);
                             {   // WoWVita: the sun's colour for the glare and the rays: the hour's direct light, brightest channel 1
                                 float c[3] = {1.0f, 0.92f, 0.75f};
                                 if (sc.haveLight) {
@@ -5328,12 +5310,10 @@ int main() {
                             const int bucket = (int)(hour * 2.0f);   // (a line every half hour of game time)
                             if (lit && bucket != lastLogged) {
                                 lastLogged = bucket;
-                                perf::event("light: hour %.1f tint %.2f %.2f %.2f, zone fog %s %.0f-%.0f yd", hour, t[0], t[1], t[2],
+                                perf::event("light: hour %.1f ambient %.0f %.0f %.0f sun %.0f %.0f %.0f, zone fog %s %.0f-%.0f yd", hour, am.r, am.g, am.b, su.r, su.g, su.b,
                                             sc.haveFog && padCfg.zoneFog ? "on" : "off", sc.fogStart, sc.fogEnd);
                             }
-                            // the weather closes the fog in a little more (sand most) - on top of the storm's own distances
-                            const float wxFog = (1.0f - wxStorm * (game->weather.type == 3 ? 0.6f : 0.25f)) * (1.0f - 0.3f * std::clamp((cover - 0.5f) / 0.5f, 0.0f, 1.0f));   // (misty zones and storms close the fog in)
-                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart * wxFog, sc.fogEnd * wxFog, 1.0f);
+                            if (padCfg.zoneFog && sc.haveFog) rendererSetAtmosphere(sc.fogStart, sc.fogEnd, 1.0f);
                             else rendererSetAtmosphere(0, 0, 0);
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {

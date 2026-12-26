@@ -137,7 +137,7 @@ std::vector<uint8_t> buildCreatureBlob(const wowee::pipeline::M2Model& m, int ma
             mflags = m.materials[b.materialIndex].flags;
         }
         s.blend = mapBlendM2(blend);
-        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0));
+        s.flags = (uint8_t)(((mflags & 0x4) ? W3D_SUBF_TWO_SIDED : 0) | ((mflags & 0x1) ? W3D_SUBF_UNLIT : 0) | ((mflags & 0x2) ? W3D_SUBF_NOFOG : 0));
         s.geoset = b.submeshId;
         s.texSlot = W3D_NO_TEXTURE;
         if (b.textureIndex < m.textureLookup.size()) {

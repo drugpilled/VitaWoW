@@ -29,6 +29,7 @@ grep -q "0x24=6" "$OUT/audit.log"
 grep -q "collision audit: .* floor-only 2 walkable-slope (2 detail-flagged)" "$OUT/conv.log"
 python3 "$T/check_wmo_dump.py" "$OUT/dump.txt" "$OUT/expect.json"
 python3 "$T/check_pack_models.py" "$OUT/wmo.w3dp"
+python3 "$T/check_wmo_light.py" "$OUT/wmo.w3dp"   # rooms, doorways and daylight by render batch
 "$B/w3dconv" --info "$OUT/wmo.w3dp" | grep -E "floors|^OK"
 "$B/w3dconv" --info "$OUT/wmo.w3dp" | grep -q "2 groups hold 2 portals"   # 6.42: the house's door, in both of its groups
 # 6.48: the same buildings cut into pieces (4-yd pieces, 2 triangles at least): the world holds the same triangles, in place

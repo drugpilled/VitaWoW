@@ -769,7 +769,7 @@ bool exportEmotes(const DataDir& data, const std::string& path, bool verbose) {
 // y 4 in 36ths of a yard on the tile grid's axes, falloff start 5, end 6, LightParams of clear weather 7) and, per LightParams, the
 // LightIntBand curves of the sky and fog channels (ID = (params - 1) * 18 + channel + 1; count 1; half-minute times 2..17; BGRA 18..33).
 // Channels: 2 sky top, 3 sky middle, 4 sky band 1, 5 sky band 2, 7 fog (WoWee's LightParamsProfile). Lines:
-//   L map x y inner outer params [storm]   x, y in world yards (the tile grid's, as the liquids use them); outer 0 = the map's global light
+//   L map x y inner outer params storm z   x, y, z in world yards (the tile grid's, as the liquids use them); outer 0 = the map's global light
 //   C params channel n t:rrggbb ...  n keys, t in half minutes of the day (0..2879)
 //   F params channel n t:value ...   WoWVita: fog end (yd) / start share over the day
 //   B params skybox                  6.61: the LightSkybox id of a parameter set (SKYB entry in the pool; absent: no sky model)
@@ -782,7 +782,7 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     const float zp = 32.0f * 533.33333f;
     std::unordered_map<uint32_t, uint32_t> row;
     for (uint32_t r = 0; r < ib.records; ++r) row[ib.u32(r, 0)] = r;
-    std::string out = "# wow3ds sky: L map x y inner outer params | C params channel n t:rrggbb ... (t in half minutes)\n";
+    std::string out = "# wow3ds sky: L map x y inner outer params storm z | C params channel n t:rrggbb ... (t in half minutes)\n";
     std::set<uint32_t> used;
     size_t nl = 0;
     char buf[160];
@@ -794,7 +794,7 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
         if (light.f32(r, 2) == 0 && light.f32(r, 4) == 0 && outer <= 0) { x = y = 0; inner = outer = 0; }   // the map's global light
         // WoWVita: + the storm's parameters (field 9: rain, snow, sand), 0 when there are none
         const uint32_t storm = light.fields >= 10 ? light.u32(r, 9) : 0;
-        std::snprintf(buf, sizeof buf, "L\t%u\t%.1f\t%.1f\t%.1f\t%.1f\t%u\t%u\n", light.u32(r, 1), x, y, inner, outer, params, storm);
+        std::snprintf(buf, sizeof buf, "L\t%u\t%.1f\t%.1f\t%.1f\t%.1f\t%u\t%u\t%.1f\n", light.u32(r, 1), x, y, inner, outer, params, storm, light.f32(r, 3) / 36.0f);
         out += buf;
         used.insert(params);
         if (storm) used.insert(storm);

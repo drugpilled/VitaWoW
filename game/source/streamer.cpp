@@ -1466,8 +1466,7 @@ bool requestTile(int tx, int ty) {
 
 // Sun direction in model space (inverse of Rz * Ry * Rx).
 void lightToModel(const float rot[3], float out[3]) {
-    static const float kSun[3] = {0.30f, 0.40f, 0.866f};
-    float v[3] = {kSun[0], kSun[1], kSun[2]};
+    float v[3] = {W3D_SUN_X, W3D_SUN_Y, W3D_SUN_Z};
     float c, s, tmp;
     c = cosf(-rot[2]); s = sinf(-rot[2]);
     tmp = c * v[0] - s * v[1]; v[1] = s * v[0] + c * v[1]; v[0] = tmp;
@@ -1674,6 +1673,7 @@ void onJobDone(Job* j) {
             }
             m->building = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_BUILDING);
             m->interior = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_INTERIOR);
+            m->roomLit = m->h->submeshCount && (m->subs[0].flags & W3D_SUBF_ROOM_LIT);
             m->vertexColors = w3d_model_colors(m->blob, m->size);
             m->lods = w3d_model_lods(m->blob, m->size);   // stage 6.12
             m->foliage = false;   // 6.84
@@ -1879,7 +1879,7 @@ void onJobDone(Job* j) {
                         in.radius = 0;   // filled once the model header is known
                         lightToModel(in.rot, in.lightModel);
                         in.pl = i;
-                        if (light) { memcpy(in.authoredLight, light->rgba, 4); in.hasAuthoredLight = true; }
+                        if (light) { memcpy(in.authoredLight, light->rgba, 4); memcpy(in.ambientLight, light->ambient, 4); in.hasAuthoredLight = true; }
                         t->instances.push_back(in);
                     }
                     free(t->plcm);
@@ -2608,83 +2608,64 @@ LocalLightStats streamerLocalLightStats() {
     return st;
 }
 
-// Lighting phase 5: the colour of the room around p: the authored (MODD) colours of the indoor-rule furniture within `radius`,
-// nearer ones counting more. Returns how many placements counted (0 = no room colour here).
-size_t streamerRoomColor(const float p[3], float radius, float rgb[3]) {
-    double sum[3] = {0, 0, 0}, wsum = 0;
-    size_t n = 0;
-    const float r2 = radius * radius;
-    for (TileExt* t : g_tiles) {
-        if (t->doomed || t->state != TileState::Ready) continue;
-        const auto& ids = t->lists.room;
-        const size_t count = t->complete ? ids.size() : t->instances.size();
-        for (size_t j=0; j<count; ++j) {
-            const Instance& in = t->instances[t->complete ? ids[j] : j];
-            if (!in.model || !in.hasAuthoredLight || in.model->vertexColors) continue;
-            const float d[3] = {in.pos[0] - p[0], in.pos[1] - p[1], in.pos[2] - p[2]};
-            const float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            if (dd > r2) continue;
-            const double w = 1.0 / (1.0 + sqrtf(dd));
-            for (int k = 0; k < 3; ++k) sum[k] += w * in.authoredLight[k] / 255.0;
-            wsum += w;
-            ++n;
-        }
-    }
-    if (!n) return 0;
-    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
-    return n;
-}
-// Lighting phase 5: the baked colour of the floor under a character (WoW reads the interior group's vertex colours below the unit).
-// Finds the interior WMO group whose box holds p, then averages the vertex colours within `reach` yards across and about the
-// feet's height, nearer ones counting more. `covered`: a roof is over p, so a group not flagged interior counts too (tree and cave
-// rooms that the client does not flag). Returns false when p is in no interior group or no floor vertex is near.
-bool streamerFloorColor(const float p[3], float rgb[3], bool covered) {
-    const float reach = 3.0f;
-    double sum[3] = {0, 0, 0}, wsum = 0;
+// The building group whose floor is the first thing under p, with p in its model space and the floor's light there; null: none.
+static const Instance* floorGroupUnder(const float p[3], float rgba[4], float modelP[3]) {
+    constexpr float kBelow = 60.0f;   // (a flyer in a tall hall)
+    float bestZ = p[2] - kBelow;
+    const Instance* hit = nullptr;
     for (TileExt* t : g_tiles) {
         if (t->doomed || t->state != TileState::Ready) continue;
         const auto& ids = t->lists.floor;
         const size_t count = t->complete ? ids.size() : t->instances.size();
-        for (size_t j=0; j<count; ++j) {
+        for (size_t j = 0; j < count; ++j) {
             const Instance& in = t->instances[t->complete ? ids[j] : j];
-            const Model* m = in.model;
-            if (!m || !m->building || (!m->interior && !covered) || !m->h || !m->vertexColors || in.scale <= 0.0f) continue;
+            Model* m = in.model;
+            if (!m || !m->building || !m->h || in.scale <= 0.0f) continue;
             const float d[3] = {p[0] - in.pos[0], p[1] - in.pos[1], p[2] - in.pos[2]};
-            if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > (in.radius + 2) * (in.radius + 2)) continue;
+            const float reach = in.radius + 1.0f;
+            if (d[0] * d[0] + d[1] * d[1] > reach * reach || d[2] > reach + kBelow || d[2] < -reach) continue;
             float local[3];
             wmoportal::unrotate(in.rot, d, local);
-            bool inside = true;
-            for (int k = 0; k < 3; ++k) {
-                local[k] /= in.scale;
-                if (local[k] < m->h->bmin[k] || local[k] > m->h->bmax[k]) inside = false;
-            }
-            if (!inside) continue;
-            const W3dModelHeader* h = m->h;
-            if (!h->offVertices || (uint64_t)h->offVertices + (uint64_t)h->vertexCount * sizeof(W3dModelVertex) > m->size) continue;
-            const W3dModelVertex* v = (const W3dModelVertex*)(m->blob + h->offVertices);
-            const float r = reach / in.scale, above = 0.5f/in.scale, below = -2.5f/in.scale;
-            auto& blocks = in.model->floorBlocks;
-            if (blocks.empty() && h->vertexCount >= 256) work::FloorBlock::build(blocks,v,*h);
-            for (uint32_t i = 0; i < h->vertexCount; ++i) {
-                if (!blocks.empty() && i%work::FloorBlock::length==0 &&
-                    blocks[i/work::FloorBlock::length].outside(local,r,below,above)) {
-                    i += work::FloorBlock::length-1;
-                    continue;
-                }
-                const float vx = v[i].x * h->posScale[0] + h->posOffset[0] - local[0];
-                const float vy = v[i].y * h->posScale[1] + h->posOffset[1] - local[1];
-                const float vz = v[i].z * h->posScale[2] + h->posOffset[2] - local[2];
-                if (fabsf(vx) > r || fabsf(vy) > r || vz > above || vz < below) continue;   // the floor: at or just under the feet
-                const float w = 1.0f / (1.0f + sqrtf(vx * vx + vy * vy) + 0.5f * fabsf(vz));
-                const uint8_t* c = m->vertexColors + (size_t)i * 4;
-                for (int k = 0; k < 3; ++k) sum[k] += w * c[k] / 255.0;
-                wsum += w;
-            }
+            for (int k = 0; k < 3; ++k) local[k] /= in.scale;
+            const W3dModelHeader& h = *m->h;
+            if (local[0] < h.bmin[0] || local[0] > h.bmax[0] || local[1] < h.bmin[1] || local[1] > h.bmax[1] || local[2] < h.bmin[2]) continue;
+            if (!m->floorMesh.built) m->floorMesh = charlight::buildFloor(m->blob, m->size);
+            float c[4], z;
+            if (!charlight::floorUnder(m->blob, m->floorMesh, m->roomLit ? m->vertexColors : nullptr, local, (p[2] - bestZ) / in.scale, c, &z)) continue;
+            bestZ = p[2] - (local[2] - z) * in.scale;
+            memcpy(rgba, c, sizeof c);
+            memcpy(modelP, local, sizeof local);
+            hit = &in;
         }
     }
-    if (wsum <= 0) return false;
-    for (int k = 0; k < 3; ++k) rgb[k] = (float)(sum[k] / wsum);
-    return true;
+    float ground;
+    bool hole = false;
+    if (hit && streamerGroundHeightEx(p[0], p[1], &ground, &hole) && !hole && ground <= p[2] && ground > bestZ + 0.05f) return nullptr;   // on the ground over a cellar
+    return hit;
+}
+bool streamerFloorLight(const float p[3], float rgba[4]) {
+    float local[3];
+    return floorGroupUnder(p, rgba, local) != nullptr;
+}
+bool streamerRoomFog(const float p[3], RoomFog* out) {
+    float c[4], local[3];
+    const Instance* in = floorGroupUnder(p, c, local);
+    const W3dRoomFogTable* t = in && in->model->interior ? w3d_model_room_fog(in->model->blob, in->model->size) : nullptr;
+    if (!t) return false;
+    RoomFog r;
+    for (uint32_t i = 0; i < t->count; ++i) {
+        const W3dRoomFog& f = w3d_room_fogs_of(t)[i];
+        const float w = w3d_room_fog_share(&f, local);
+        if (w <= 0.0f) continue;
+        // over what is there already (the zone's fog counts as the rest of the share)
+        const float keep = r.share * (1.0f - w), all = keep + w;
+        for (int k = 0; k < 3; ++k) r.rgb[k] = (r.rgb[k] * keep + f.rgb[k] / 255.0f * w) / all;
+        r.start = (r.start * keep + f.start * w) / all;
+        r.end = (r.end * keep + f.end * w) / all;
+        r.share = all;
+    }
+    *out = r;
+    return r.share > 0.0f;
 }
 size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out, size_t max) {
     size_t n = 0;
@@ -2705,7 +2686,8 @@ size_t streamerDoodadsNear(const float p[3], float radius, DoodadLightView* out,
             v.bakedInterior = v.bakedColors && in.model->interior;
             v.hasAuthoredLight = in.hasAuthoredLight;
             memcpy(v.authoredLight, in.authoredLight, 4);
-            v.indoorRule = w3d_doodad_indoor(v.bakedInterior, v.bakedColors, in.hasAuthoredLight);
+            memcpy(v.ambientLight, in.ambientLight, 4);
+            v.indoorRule = !v.bakedColors && in.hasAuthoredLight;
             v.batched = in.sgroup >= 0;
             v.owner = in.owner;
             if (in.model->h && in.model->subs) {
@@ -3375,12 +3357,15 @@ const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t now
     memcpy(o->bmax,h->bmax,sizeof o->bmax);
     if(h->collTriCount&&!objcoll::build(c,h->collTriCount,o->collBlob))return fail(true);
     const W3dPlacement* p = parts;
+    if (h->lightCount) o->lights.assign(w3d_objwmo_lights(b.get()), w3d_objwmo_lights(b.get()) + h->lightCount);
     {
+        size_t li = 0;
         AnchorScope as(at, kClsBuilding);
         for (uint32_t i = 0; i < h->partCount; ++i) {
+            const W3dPlacementLight* light = li < o->lights.size() && o->lights[li].placementIndex == i ? &o->lights[li++] : nullptr;
             Model* m = acquireModel(p[i].modelId);
             if (!m) continue;
-            ObjWmoPart part{m, {p[i].pos[0], p[i].pos[1], p[i].pos[2]}, {p[i].rot[0], p[i].rot[1], p[i].rot[2]}, p[i].scale};
+            ObjWmoPart part{m, {p[i].pos[0], p[i].pos[1], p[i].pos[2]}, {p[i].rot[0], p[i].rot[1], p[i].rot[2]}, p[i].scale, light};
             o->parts.push_back(part);
         }
     }

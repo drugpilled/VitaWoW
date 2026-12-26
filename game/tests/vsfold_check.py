@@ -99,9 +99,11 @@ for c in cases(sys.argv[3]):
     uo = {'projection': m('projection'), 'modelView': m('modelView'), 'posScale': [c['posScale']], 'posOffset': [c['posOffset']],
           'lightDir': [c['lightDir']], 'lightParams': [c['lightParams']], 'fogParams': [c['fogParams']],
           'uvRowA': [c['uvRowA']], 'uvRowB': [c['uvRowB']]}
-    un = {'mvp': m('mvp'), 'modelView': m('modelViewF'), 'lightDir': [c['lightDirF']], 'lightParams': [c['lightParams']],
+    un = {'mvp': m('mvp'), 'modelView': m('modelViewF'), 'lightDir': [c['lightDirF']],
+          'lightAmb': [[c['lightParams'][0]] * 3 + [c['lightParams'][3]]], 'lightDif': [[c['lightParams'][1]] * 3 + [0]],
           'fogParams': [c['fogParams']], 'uvRowA': [c['uvRowAF']], 'uvRowB': [c['uvRowBF']]}
     a, b = old.run(uo, ins), new.run(un, ins)
+    a[2] = [a[2][0]] * 3 + [a[2][1]]   # the old one kept the light in r and the fog visibility in g; now rgb and alpha
     for kind in (0, 2, 3):
         for i in range(4):
             x, y = a[kind][i], b[kind][i]

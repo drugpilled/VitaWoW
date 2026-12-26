@@ -38,6 +38,7 @@ static int parityAuditTestsRem19(const WorldData& data);
 static int parityAuditTestsRem20(const WorldData& data);
 static int parityAuditTestsRem22(const WorldData& data);
 static int parityAuditTestsRem21(const WorldData& data);
+static int parityAuditTestsRem24(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -72,6 +73,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem20(data)) return 1;
     if (parityAuditTestsRem22(data)) return 1;
     if (parityAuditTestsRem21(data)) return 1;
+    if (parityAuditTestsRem24(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -9071,6 +9073,12 @@ static int parityAuditTestsRem20(const WorldData& data) {
         if (sp && h3.session.currentMapForTest() == 531) {
             w3.setPosition(*p3, sp->x + 4, sp->y, sp->z, 0);
             h3.gs.mover.reset(p3->x, p3->y, p3->z, 0, h3.now);
+            // remainders 24 (P4): companions and their pets come with the teleport - left at
+            // the entrance, the pets now far-despawn (120 yd) and the resummon shifts rolls
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w3.bot(i); b && b->alive()) {
+                w3.setPosition(*b, sp->x + 5.0f + (float)i, sp->y, sp->z, 0);
+                if (Entity* bp = w3.petOf(*b)) w3.setPosition(*bp, b->x + 1, b->y, b->z, 0);
+            }
             h3.run(1200);
             Entity* sk = nullptr;
             for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w3.byIndex(i); if (x && x->used && x->alive() && x->entry == 15263) { sk = x; break; } }
@@ -9084,6 +9092,9 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w3.bot(i); b && b->alive()) {
                     b->maxHp = b->hp = 50000000;
                     w3.setPosition(*b, sk->x + 5.0f + (float)i, sk->y, sk->z, 0);
+                    // remainders 24 (P4): their pets come too - left at the entrance they now
+                    // far-despawn (120 yd) and the resummon shifts every later roll
+                    if (Entity* bp = w3.petOf(*b)) w3.setPosition(*bp, b->x + 1, b->y, b->z, 0);
                 }
                 const uint32_t due = h3.now;
                 a.skTF = due; a.skBlink = h3.now + 60000;
@@ -9437,6 +9448,227 @@ static int parityAuditTestsRem21(const WorldData& data) {
             p->hp = (int32_t)p->maxHp;
         }
         if (hadCharm) md.charmSpells[6] = oldCharm; else md.charmSpells.erase(6);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 24: F11 stealth distance is centre-to-centre (already matched; the substitute
+// leftover is I6 companion unique-equipped), T3 companion environmental damage, P4 pet
+// far-despawn at 120 yd with the reagent refund.
+static int parityAuditTestsRem24(const WorldData& data) {
+    std::string err;
+    printf("\n== stealth centre distance / companion unique-equipped / companion environment / pet far despawn ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem24.w3d");
+    AUDIT_HARNESS(h);   // party: companions are the T3/I6 subjects
+    CharCreateInfo ci; ci.name = "Faraway"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem24.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 1000000; p->dmgMin = p->dmgMax = 1;
+    WorldData& md = const_cast<WorldData&>(data);
+    CharacterProfile& pr = w.playerProfileMutable();
+    Entity* bot = w.bot(0);
+    CHECK(bot != nullptr, "a companion for the environment and gear checks");
+
+    // F11: GetDistance3dToCenter - bounding radius/combat reach do not shorten detection
+    {
+        Entity* m = w.summonCreature(6, p->x + 5, p->y, p->z, 0, 600000, h.now);
+        CHECK(m != nullptr, "a creature to detect with");
+        if (m) {
+            m->level = 60; m->rank = 0; m->stunnedUntilMs = 0; m->distractMs = 0;
+            m->o = std::atan2(p->y - m->y, p->x - m->x);
+            // the player's stealth skill at level 60 is MOD_STEALTH 300
+            UnitSpellState& pst = w.spellState(*p);
+            EAura& sa = pst.auras[pst.auraCount++]; sa = EAura{};
+            sa.spell = 990324; sa.caster = p->guid; sa.effMask = 1; sa.type[0] = 16; sa.amount[0] = 300;
+            bool alert = false;
+            m->boundingRadius = 10.0f; m->combatReach = 10.0f; p->boundingRadius = 10.0f;
+            CHECK(!w.canDetectStealthForTest(*m, *p, &alert, h.now) && alert,
+                  "F11 at 5 yd centre-to-centre with 10 yd radii: alerted, not detected (range 0.83)");
+            m->boundingRadius = 0.5f; m->combatReach = 1.5f; p->boundingRadius = 0.5f;
+            bool alert2 = false;
+            CHECK(!w.canDetectStealthForTest(*m, *p, &alert2, h.now) && alert2 == alert,
+                  "F11 the same answer with ordinary radii: size does not enter it");
+            // player detecting a stealthed creature: base 21 yd at equal level
+            m->x = p->x + 22; m->boundingRadius = 10.0f; p->o = 0;
+            CHECK(!w.canDetectStealthForTest(*p, *m, &alert, h.now) && alert,
+                  "F11 player vs creature at 22 yd with a 10 yd radius: alerted, not detected (range 21)");
+            m->x = p->x + 20;
+            CHECK(w.canDetectStealthForTest(*p, *m, nullptr, h.now),
+                  "F11 and detected at 20 yd");
+            --pst.auraCount;
+            m->x = p->x + 90; m->y = p->y + 90; m->victim = 0;
+        }
+    }
+
+    // I6 substitute: a companion cannot be given a second unique-equipped copy
+    if (bot) {
+        uint32_t ring = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (t.inventoryType != 11 || t.requiredLevel > 60) continue;
+            const ItemStats* is = data.itemStat(t.entry);
+            if (is && (is->requiredSkill || ((is->allowableClass & 0x7FF) && (is->allowableClass & 0x7FF) != 0x7FF) ||
+                       ((is->allowableRace & 0xFF) && (is->allowableRace & 0xFF) != 0xFF))) continue;
+            if (data.itemReqSpell.count(t.entry) || data.itemRep.count(t.entry)) continue;
+            ring = t.entry; break;
+        }
+        CHECK(ring != 0, "a plain ring to lend the unique-equipped flag (%u)", ring);
+        if (ring) {
+            const bool hadStats = md.itemStats.count(ring) != 0;
+            const uint32_t savedFlags = hadStats ? md.itemStats[ring].flags : 0;
+            md.itemStats[ring].flags |= 0x80000u;
+            CharacterProfile& bp = w.profileOfMutable(*bot);
+            bp.level = 60;
+            const uint32_t worn10 = bp.equipment[10], worn11 = bp.equipment[11];
+            bp.equipment[10] = ring; bp.equipment[11] = 0;
+            BagItem given; given.entry = ring; given.count = 1;
+            BagItem returned;
+            CHECK(w.companionGive(0, given, &returned, true, 11) != 0 && bp.equipment[11] != ring,
+                  "I6 the companion refuses a second unique-equipped ring");
+            CHECK(w.companionGive(0, given, &returned, true, 10) == 0 && bp.equipment[10] == ring,
+                  "I6 swapping the worn copy for the given one still works");
+            md.itemStats[ring].flags = savedFlags;
+            CHECK(w.companionGive(0, given, &returned, true, 11) == 0 && bp.equipment[11] == ring,
+                  "I6 without the flag both rings may be worn");
+            bp.equipment[10] = worn10; bp.equipment[11] = worn11;
+            if (!hadStats) md.itemStats.erase(ring);
+        }
+    }
+
+    // T3: the companion's own breath / fatigue / lava / fall
+    if (bot) {
+        bot->tacticalMode = 2;   // stay: no following, no ground-snap wandering
+        bot->x = p->x + 70; bot->y = p->y; bot->z = p->z; bot->moving = false; bot->victim = 0;
+        w.profileOfMutable(*bot).level = 60; bot->level = 60; w.buildCompanion(0, true);
+        bot->dead = false; bot->hp = (int32_t)bot->maxHp;
+        const int32_t botFull = bot->hp;
+        bot->envPrevSet = false; bot->envLavaMs = 0;
+        int liquidKind = -1; float liquidLevel = 0; uint8_t liquidFlags = 0;
+        w.liquidInfo = [&](float x, float y, float, float* lv, uint8_t* fl) {
+            if (liquidKind < 0 || std::hypot(x - bot->x, y - bot->y) > 3.0f) return false;
+            *lv = liquidLevel; *fl = liquidFlags; return true;
+        };
+        // lava: first pulse at 1 s, 605-610 (fire resistance may shave it)
+        liquidKind = 2; liquidFlags = 2; liquidLevel = bot->z + 0.05f;
+        h.run(900);
+        CHECK(bot->hp == botFull, "T3 companion lava has not ticked before 1 s (%d)", bot->hp);
+        h.run(400);
+        CHECK(bot->hp < botFull && bot->hp > botFull - 700, "T3 companion lava ticks at about 1 s (%d)", bot->hp);
+        liquidKind = -1; h.run(300);
+        // fatigue: deep water, timer nearly out, pulse maxHp/5 + level roll
+        bot->hp = (int32_t)bot->maxHp; bot->envFatigueMs = 100; bot->envFatiguePulseMs = 0;
+        liquidKind = 0; liquidFlags = 0x04; liquidLevel = bot->z + 0.5f;
+        h.run(400);
+        CHECK(bot->hp <= (int32_t)bot->maxHp - (int32_t)bot->maxHp / 5, "T3 companion fatigue pulses for a fifth of its health (%d)", bot->hp);
+        liquidKind = -1; h.run(300);
+        // breath: head under, timer nearly out
+        bot->hp = (int32_t)bot->maxHp; bot->envBreathMs = 100; bot->envBreathPulseMs = 0;
+        liquidKind = 0; liquidFlags = 0; liquidLevel = bot->z + 5.0f;
+        h.run(400);
+        CHECK(bot->hp <= (int32_t)bot->maxHp - (int32_t)bot->maxHp / 5, "T3 companion drowning pulses the same (%d)", bot->hp);
+        // Water Breathing removes the breath timer
+        UnitSpellState& bst = w.spellState(*bot);
+        EAura& wa = bst.auras[bst.auraCount++]; wa = EAura{};
+        wa.spell = 990325; wa.caster = bot->guid; wa.effMask = 1; wa.type[0] = 82; wa.amount[0] = 1;
+        bot->hp = (int32_t)bot->maxHp; bot->envBreathMs = 100;
+        h.run(600);
+        CHECK(bot->hp == (int32_t)bot->maxHp, "T3 Water Breathing: the companion does not drown");
+        --bst.auraCount;
+        liquidKind = -1; w.liquidInfo = nullptr; h.run(300);
+        // fall: a 40 yd ground-snap drop in place hurts; the same drop 50 yd sideways is a teleport
+        bot->hp = (int32_t)bot->maxHp; bot->envPrevSet = false;
+        h.run(200);   // prev position recorded
+        bot->z -= 40.0f;
+        h.run(200);
+        CHECK(bot->hp > (int32_t)bot->maxHp * 2 / 5 && bot->hp < (int32_t)bot->maxHp * 3 / 5, "T3 companion fall of 40 yd takes about 47.7%% (%d of %u)", bot->hp, bot->maxHp);
+        bot->z += 40.0f; bot->hp = (int32_t)bot->maxHp;
+        h.run(200);
+        bot->x += 50.0f; bot->z -= 40.0f;
+        h.run(200);
+        CHECK(bot->hp == (int32_t)bot->maxHp, "T3 a sideways teleport down is not a fall");
+        bot->x -= 50.0f; bot->z += 40.0f; bot->envPrevSet = false;
+        h.run(200);
+        // lava can kill, and the death is a real one (resurrectable corpse, not a vanish)
+        bot->hp = 100; bot->envLavaMs = 0;
+        w.liquidInfo = [&](float x, float y, float, float* lv, uint8_t* fl) {
+            if (std::hypot(x - bot->x, y - bot->y) > 3.0f) return false;
+            *lv = bot->z + 0.05f; *fl = 2; return true;
+        };
+        h.run(1500);
+        CHECK(!bot->alive() && bot->used, "T3 lava kills the companion and leaves its corpse");
+        w.liquidInfo = nullptr;
+        bot->dead = false; bot->hp = (int32_t)bot->maxHp; bot->envPrevSet = false;
+        bot->x = p->x + 2; bot->y = p->y; bot->z = p->z;
+        h.run(300);
+    }
+
+    // P4: far despawn at 120 yd, reagent refund, hunter pet kept, totem exempt, possessed exempt
+    {
+        auto shards = [&] {
+            int n = 0;
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == 6265) n += pr.bag[i].count;
+            return n;
+        };
+        // a demon with a lent summon spell whose reagent is a soul shard
+        SpellInfo summon; summon.id = 990326; summon.reagent[0] = 6265; summon.reagentCount[0] = 1;
+        md.spellInfoIndex[summon.id] = (uint32_t)md.spellInfos.size();
+        md.spellInfos.push_back(summon);
+        Entity* demon = data.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
+        CHECK(demon != nullptr, "a demon for the far-despawn check");
+        if (demon) {
+            demon->petSummonSpell = summon.id;
+            pr.petDemon = 1860;
+            const int shards0 = shards();
+            demon->x = p->x + 121; demon->y = p->y; demon->z = p->z;   // 121 centre - 1.0 radii = 120: still within
+            h.run(300);
+            CHECK(w.petOf(*p) == demon, "P4 at exactly 120 yd past the radii the demon stays");
+            demon->x = p->x + 130;
+            h.run(300);
+            CHECK(w.petOf(*p) == nullptr, "P4 left 130 yd behind, the demon despawns");
+            CHECK(shards() == shards0 + 1, "P4 and its soul shard is refunded (%d -> %d)", shards0, shards());
+            CHECK(pr.petDemon == 0, "P4 the demon is not kept for a free resummon");
+        }
+        md.spellInfoIndex.erase(summon.id);
+        md.spellInfos.pop_back();
+        // a hunter's pet is kept for Call Pet
+        uint32_t beast = 0;
+        for (const CreatureTemplate& ct : data.creatures)
+            if (ct.creatureType == 1 && ct.minLevel >= 1 && ct.maxLevel <= 60) { beast = ct.entry; break; }
+        if (beast) {
+            pr.petEntry = beast; pr.petLevel = 60; pr.petDead = false; pr.petHpPct = 80;
+            Entity* pet = w.callHunterPet(*p, h.now);
+            CHECK(pet != nullptr, "a hunter pet to leave behind");
+            if (pet) {
+                pet->petHunter = true;
+                pet->x = p->x + 200; pet->y = p->y; pet->z = p->z;
+                h.run(300);
+                CHECK(w.petOf(*p) == nullptr && pr.petEntry == beast && !pr.petDead,
+                      "P4 the hunter pet despawns far away but is kept, alive, for Call Pet");
+                Entity* again = w.callHunterPet(*p, h.now);
+                CHECK(again != nullptr, "P4 and Call Pet brings it back");
+                if (again) { again->petHunter = true; w.unsummonPet(*p, true, h.now); }
+            }
+            pr.petEntry = 0;
+        }
+        // a totem is not a pet for this rule; a possessed pet is exempt
+        Entity* totem = data.creature(1860) ? w.summonFor(*p, 1860, 3, 600000, -1, h.now) : nullptr;
+        if (totem) {
+            totem->x = p->x + 200; totem->y = p->y; totem->z = p->z;
+            h.run(300);
+            CHECK(totem->used && totem->petKind == 3, "P4 a totem 200 yd away does not far-despawn");
+            w.despawnSummon(*totem, h.now);
+        }
+        Entity* demon2 = data.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
+        if (demon2) {
+            UnitSpellState& pst = w.spellState(*p);
+            EAura& pa = pst.auras[pst.auraCount++]; pa = EAura{};
+            pa.spell = 990327; pa.caster = p->guid; pa.effMask = 1; pa.type[0] = 128; pa.amount[0] = 1;
+            demon2->x = p->x + 200; demon2->y = p->y; demon2->z = p->z;
+            h.run(300);
+            CHECK(w.petOf(*p) == demon2, "P4 a possessed pet (Eyes of the Beast) is exempt");
+            --pst.auraCount;
+            h.run(300);
+            CHECK(w.petOf(*p) == nullptr, "P4 once possession ends, the far pet despawns");
+        }
     }
     return fails ? 1 : 0;
 }

@@ -1438,6 +1438,11 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
            or (e == 9023 and q == 4322)]   # BRD's C++ QuestAccept starts Marshal Windsor's escort
     # (Kalimdor dungeons: escorts no quest starts - the C++ script starts them; quest 0)
     esc += [(e, 0) for e in sorted(pts_by) if e in used_set and str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS]
+    # remainders 45: Willix the Importer's escort (quest 1144, npc_willix_the_importer
+    # QuestAccept starts it) never reached the pack - the shipped pack has no escort
+    # def for 4500, so accepting the quest started nothing
+    if 4500 in pts_by and 4500 in used_set and (4500, 1144) not in esc:
+        esc.append((4500, 1144))
     eb.u32(len(esc))
     for e, qid in esc:
         pts = sorted(pts_by[e], key=lambda r: I(g(r, "pointid")))

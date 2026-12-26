@@ -58,6 +58,7 @@ static int parityAuditTestsRem39(const WorldData& data);
 static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem44(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
+static int parityAuditTestsRem42(const WorldData& data);
 static int parityAuditTestsRem43(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -113,6 +114,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem40(data)) return 1;
     if (parityAuditTestsRem44(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
+    if (parityAuditTestsRem42(data)) return 1;
     if (parityAuditTestsRem43(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -11704,6 +11706,8 @@ static int parityAuditTestsRem38(const WorldData& data) {
         h.run(500);
         CHECK(w.engineHasAuraForTest(*p, 24573), "and its healing cut lands");
         w.clearAurasForTest(*p);
+        for (Entity* bot : w.bots_) if (bot) bot->dead = true;   // Knock Away's victim is the player, not a companion tank
+        b->victim = b->target = p->guid;
         w.addThreat(*b, p->guid, 1000000);
         const int32_t before = w.threatOf(*b, p->guid);
         w.inst_.broodKnockAt = h.now; w.inst_.broodMsAt = h.now + 600000;
@@ -12136,6 +12140,205 @@ static int parityAuditTestsRem41(const WorldData& data) {
         CHECK(w.inst_.drakeThrashCasts[i] > thrashBefore, "%s rolls Thrash on his swings", kNames[i]);
         w.clearAurasForTest(*p);
         w.clearAurasForTest(*d);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 42 (D3): Majordomo Executus (shields on his adds, victim/random
+// teleports with threat reset, Aegis, Separation Anxiety, Encouragement /
+// Immunity / Champion as adds die), Ragnaros (Magma Blast only with nobody in
+// melee, Might on a random mana user, Wrath threat reset, Lava Burst waves,
+// Sons at their scripted spots, second-submerge line), Ancient Core Hound
+// substituted for Gehennas (already matched in remainders 40): one of six
+// random debuffs per hound.
+static int parityAuditTestsRem42(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Majordomo / Ragnaros / Ancient Core Hound ==\n");
+    for (uint32_t sp : {20534u, 20620u, 21086u, 21087u, 21090u, 21094u, 20565u, 20566u, 21154u,
+                        21387u, 20563u, 20567u, 21859u, 20568u, 19364u, 19319u})
+        printf("    spell %u %s\n", sp, data.spellInfo(sp) ? "in pack" : "ABSENT from pack");
+    removeSave("/tmp/w3d_offline_spells/audit_rem42.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Doom"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem42.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 50) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(50);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(409), "into Molten Core");
+    for (Entity* b : w.bots_) if (b) b->dead = true;   // the bosses fight the player, not a companion
+    // Majordomo: shields on the adds, teleports, add-death buffs
+    {
+        w.setPosition(*p, 758, -1172, -118.6f, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        Entity* d = w.summonCreature(12018, 758.089f, -1176.71f, -118.640f, 3.12414f, 0, h.now);
+        CHECK(d != nullptr, "Majordomo summoned");
+        if (d) {
+            d->maxHp = 50000000; d->hp = (int32_t)d->maxHp;
+            w.inst_.domo = d->guid; w.inst_.stage = 1; w.inst_.domoAggro = false;
+            w.inst_.domoAdds.clear();
+            for (int k = 0; k < 8; ++k) {
+                Entity* a = w.summonCreature(k < 4 ? 11664 : 11663, 748.0f + k * 2, -1180.0f, -118.6f, 0, 0, h.now);
+                if (a) { a->maxHp = 50000000; a->hp = (int32_t)a->maxHp; w.inst_.domoAdds.push_back(a->guid); }
+            }
+            CHECK(w.inst_.domoAdds.size() == 8, "eight Flamewakers (%zu)", w.inst_.domoAdds.size());
+            w.applyDamage(*p, *d, 1000, 0, 0, h.now);
+            safe(1000);
+            CHECK(w.inst_.domoAggro, "Majordomo is fighting");
+            CHECK(w.inst_.domoReflectAt > h.now + 20000, "first shield at 30 s, not on the pull");
+            CHECK(w.inst_.domoTeleportAt > h.now + 5000, "first teleport 10-30 s in");
+            if (data.spellInfo(21094)) {
+                bool anxious = false;
+                for (uint64_t g : w.inst_.domoAdds) if (Entity* a = w.entity(g)) anxious = anxious || w.engineHasAuraForTest(*a, 21094);
+                CHECK(anxious, "Separation Anxiety on the adds at the pull");
+            }
+            // the shield lands on the adds, not on Majordomo
+            w.clearAurasForTest(*d);
+            bool shielded = false;
+            for (int tries = 0; tries < 8 && !shielded; ++tries) {
+                for (uint64_t g : w.inst_.domoAdds) if (Entity* a = w.entity(g)) { w.clearAurasForTest(*a); }
+                w.applyDamage(*p, *d, 1000, 0, 0, h.now);
+                w.inst_.domoReflectAt = h.now;
+                for (int t = 0; t < 10 && !shielded; ++t) {
+                    h.run(100);
+                    for (uint64_t g : w.inst_.domoAdds)
+                        if (Entity* a = w.entity(g))
+                            shielded = shielded || w.engineHasAuraForTest(*a, 20619) || w.engineHasAuraForTest(*a, 21075);
+                }
+            }
+            CHECK(shielded, "Magic Reflection / Damage Shield lands on an add");
+            CHECK(!w.engineHasAuraForTest(*d, 20619) && !w.engineHasAuraForTest(*d, 21075),
+                  "and not on Majordomo himself");
+            CHECK(w.inst_.domoReflectAt > h.now + 20000, "shield rearms 30 s");
+            // killing adds down to one: Champion on the last
+            for (size_t k = 0; k + 1 < w.inst_.domoAdds.size(); ++k)
+                if (Entity* a = w.entity(w.inst_.domoAdds[k])) w.applyDamage(*p, *a, 100000000, 0, 0, h.now);
+            safe(1000);
+            Entity* last = w.entity(w.inst_.domoAdds.back());
+            CHECK(last && last->alive(), "one add left standing");
+            if (last && data.spellInfo(21090))
+                CHECK(w.engineHasAuraForTest(*last, 21090), "the last add is his Champion");
+            if (last && data.spellInfo(21087))
+                CHECK(w.engineHasAuraForTest(*last, 21087), "and carries Immunity from half strength");
+            if (last) w.applyDamage(*p, *last, 100000000, 0, 0, h.now);
+            safe(1000);
+            CHECK(w.inst_.stage == 2, "Majordomo yields when his adds are dead (stage %d)", w.inst_.stage);
+        }
+    }
+    // Ragnaros: hand-run rotation, Magma Blast melee gate, Sons
+    {
+        w.setPosition(*p, 838, -820, -232, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        Entity* r = w.summonCreature(11502, 838.308f, -831.466f, -232.185f, 2.19911f, 0, h.now);
+        CHECK(r != nullptr, "Ragnaros summoned");
+        if (r) {
+            r->maxHp = 50000000; r->hp = (int32_t)r->maxHp;
+            w.inst_.rag = r->guid; w.inst_.stage = 6; w.inst_.submerged = false;
+            r->unitFlags |= 0x02000000u | 0x2u;   // not selectable + passive, rising
+            w.inst_.atMs = h.now;
+            safe(1000);
+            CHECK(!(r->unitFlags & 0x02000000u), "Ragnaros engages");
+            CHECK(!listed(*r, 20565) && !listed(*r, 20566) && !listed(*r, 21154) && !listed(*r, 20568),
+                  "his four casts left the extracted list");
+            CHECK(w.inst_.ragT[0] > h.now + 20000, "first Wrath 25-30 s in");
+            w.applyDamage(*p, *r, 1000, 0, 0, h.now);
+            safe(500);
+            // Magma Blast: nobody in melee -> he blasts; in melee -> grace, no blast
+            w.setPosition(*p, r->x + 30, r->y, r->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.clearAurasForTest(*p);
+            const int32_t hpBefore = p->hp;
+            w.inst_.ragT[2] = h.now;
+            safe(1500);
+            CHECK(w.inst_.ragMagmaYelled || p->hp < hpBefore || w.inst_.ragT[2] > h.now,
+                  "Magma Blast fires with nobody in melee");
+            w.setPosition(*p, r->x + 4, r->y, r->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(500);
+            CHECK(!w.inst_.ragMagmaYelled, "melee presence clears the Magma Blast state");
+            // Wrath resets his threat onto the raid
+            w.addThreat(*r, p->guid, 5000000);
+            r->victim = r->target = p->guid;
+            bool wrath = false;
+            for (int tries = 0; tries < 8 && !wrath; ++tries) {
+                w.inst_.ragT[0] = h.now;
+                const uint32_t before = w.inst_.ragT[0];
+                for (int t = 0; t < 10 && !wrath; ++t) { h.run(100); wrath = w.inst_.ragT[0] > before + 20000; }
+            }
+            CHECK(wrath, "Wrath of Ragnaros casts and rearms 25-30 s");
+            CHECK(w.threatOf(*r, p->guid) < 5000000, "with his threat reset (%d)", w.threatOf(*r, p->guid));
+            // submerge: eight Sons at their scripted spots, emerge when they die
+            w.inst_.nextA = h.now;
+            safe(1000);
+            CHECK(w.inst_.submerged, "Ragnaros submerges at three minutes");
+            int sons = 0;
+            for (uint64_t g : w.inst_.sons) if (Entity* s = w.entity(g); s && s->alive()) ++sons;
+            CHECK(sons == 8, "eight Sons of Flame (%d)", sons);
+            for (uint64_t g : w.inst_.sons) if (Entity* s = w.entity(g)) w.applyDamage(*p, *s, 100000000, 0, 0, h.now);
+            safe(1000);
+            CHECK(!w.inst_.submerged, "he emerges early once the Sons are dead");
+        }
+    }
+    // Ancient Core Hound: one random debuff of six
+    {
+        Entity* hd = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            if (sp.map == 409 && ct && ct->name.find("Ancient Core Hound") != std::string::npos) {
+                printf("    note: Ancient Core Hound entry is %u\n", sp.entry);
+                w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1200);
+                hd = find(sp.entry);
+                break;
+            }
+        }
+        CHECK(hd != nullptr, "Ancient Core Hound is there");
+        if (hd) {
+            hd->maxHp = 50000000; hd->hp = (int32_t)hd->maxHp;
+            w.setPosition(*p, hd->x + 4, hd->y, hd->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            CHECK(listed(*hd, 19630) && listed(*hd, 19771), "Cone of Fire / Bite timers already matched");
+            w.applyDamage(*p, *hd, 1000, 0, 0, h.now);
+            safe(1000);
+            auto it = w.inst_.houndDebuff.find(hd->guid);
+            CHECK(it != w.inst_.houndDebuff.end() && it->second.first != 0,
+                  "the hound rolled a random debuff (%u)", it == w.inst_.houndDebuff.end() ? 0 : it->second.first);
+            if (it != w.inst_.houndDebuff.end()) {
+                const uint32_t debuff = it->second.first;
+                bool landed = false;
+                for (int tries = 0; tries < 8 && !landed; ++tries) {
+                    w.clearAurasForTest(*p); w.clearAurasForTest(*hd);
+                    it->second.second = h.now;
+                    for (int t = 0; t < 15 && !landed; ++t) {
+                        h.run(100);
+                        landed = w.engineHasAuraForTest(*p, debuff) || w.engineHasAuraForTest(*hd, debuff);
+                    }
+                }
+                if (data.spellInfo(debuff)) CHECK(landed, "the random debuff lands");
+                else printf("    note: debuff %u absent from the pack, bundle material\n", debuff);
+            }
+        }
     }
     return fails ? 1 : 0;
 }

@@ -99,8 +99,17 @@ bool World::inTavern(uint32_t trigger) const {
 
 // ---- falls and the world's own damage
 void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
-    Entity* p = player_;
-    if (!p || !p->alive() || !damage || playerInvulnerable_) return;
+    if (player_) environmentalDamage(*player_, type, damage, nowMs);
+}
+
+// remainders 24 (T3): Player::EnvironmentalDamage for any player-like victim - the player
+// or a companion. Before, companions took no environmental damage at all: a companion
+// could stand in lava, swim the fatigue ocean or drop off a cliff forever. The log packet
+// is the player's own (the server filters it to self); durability is the player's own too
+// (a companion's gear wear is its own system, and upstream bots do not save).
+void World::environmentalDamage(Entity& victim, uint8_t type, uint32_t damage, uint32_t nowMs) {
+    Entity* p = &victim;
+    if (!p->alive() || !damage || (p->self && playerInvulnerable_)) return;
     if (hasAuraFrom(*p, 27827)) return;   // T3: Spirit of Redemption takes no damage (DealDamageMods)
     // T3: Player::EnvironmentalDamage - immune to the school means no damage and no log packet at all
     const uint8_t school = (type == 3 || type == 5) ? 2 : type == 4 ? 3 : 0;   // lava/fire, slime, else normal
@@ -167,7 +176,7 @@ void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
     if (p->hp <= 0) {
         p->hp = 0;
         onDeath(*p, *p, nowMs);
-        if (p->dead) {   // T3: a soulstone/reincarnation save costs no durability (checked after DealDamage upstream)
+        if (p->self && p->dead) {   // T3: a soulstone/reincarnation save costs no durability (checked after DealDamage upstream)
             durabilityLossAll(0.10, false);
             durabilityDeathMsg_ = g_durability;
         }
@@ -175,8 +184,12 @@ void World::environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs) {
 }
 
 bool World::fallDamage(float zDiff, uint32_t nowMs) {
-    Entity* p = player_;
-    if (!g_realm.fallDamage || !p || !p->alive() || playerInvulnerable_ || p->flying || zDiff < 14.57f) return false;
+    return player_ && fallDamage(*player_, zDiff, nowMs);
+}
+
+bool World::fallDamage(Entity& victim, float zDiff, uint32_t nowMs) {
+    Entity* p = &victim;
+    if (!g_realm.fallDamage || !p->alive() || (p->self && playerInvulnerable_) || p->flying || zDiff < 14.57f) return false;
     const UnitSpellState* st = spellStateIf(*p);
     if (hasAuraType(st, 105) || hasAuraType(st, 106)) return false;   // SPELL_AURA_FEATHER_FALL (Slow Fall, Levitate), HOVER (Player::HandleFall)
     const float safe = auraSum(st, 144);                              // SPELL_AURA_SAFE_FALL (yards: Safe Fall, Feline Grace)
@@ -185,7 +198,7 @@ bool World::fallDamage(float zDiff, uint32_t nowMs) {
     const float taken = st ? st->dmgTakenMult[0] : 1.0f;                // SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN on physical
     const uint32_t dmg = std::min<uint32_t>(p->maxHp, (uint32_t)(perc * (float)p->maxHp * taken));
     if (!dmg) return false;
-    environmentalDamage(2, dmg, nowMs);
+    environmentalDamage(*p, 2, dmg, nowMs);
     return true;
 }
 
@@ -235,14 +248,85 @@ bool World::feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, 
 }
 
 uint32_t World::breathIntervalMs() const {
-    if (!player_ || waterBreathing()) return 0;
+    return player_ ? breathIntervalMs(*player_) : 0;
+}
+
+uint32_t World::breathIntervalMs(const Entity& e) const {
+    if (hasAuraType(spellStateIf(e), 82)) return 0;   // SPELL_AURA_WATER_BREATHING
     float mult = 1.0f;
-    if (const UnitSpellState* st = spellStateIf(*player_))
+    if (const UnitSpellState* st = spellStateIf(e))
         for (int i = 0; i < st->auraCount; ++i)
             for (int k = 0; k < 3; ++k)
                 if ((st->auras[i].effMask & (1 << k)) && st->auras[i].type[k] == 155)   // MOD_WATER_BREATHING
                     mult *= (100.0f + (float)st->auras[i].amount[k]) / 100.0f;
     return (uint32_t)(60000.0f * mult);
+}
+
+// remainders 24 (T3): a companion's mirror timers, the player's rules (offline_server.cpp
+// environmentTick / Player::UpdateMirrorTimers) without the bar: breath 60 s with the head
+// under any liquid (aura 155 scales it, Water Breathing removes it), refilling 10x at the
+// surface and stopping out of the liquid; fatigue 60 s in deep water, surface included;
+// lava first pulse at 1 s, then every 2 s, regenerating 10x out of it. Expiry pulses are
+// immediate, then every 2 s, for maxHp/5 plus the level roll. A swimming companion floats
+// with its head clear, so breath only runs when it is held under (deep water below the
+// swim band, a scripted depth); fatigue and lava are the ones that bite in ordinary play.
+// Falls: a bot has no falling physics - it ground-snaps - so a drop past the 14.57 yd gate
+// in one tick while barely moving sideways is its fall (a rejoin/teleport moves it far
+// sideways and is not; landing in water is not; flight and transports are not).
+void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs) {
+    if (!bot.bot) return;
+    if (!bot.alive()) {
+        bot.envBreathMs = bot.envFatigueMs = 60000;
+        bot.envBreathPulseMs = bot.envFatiguePulseMs = 0;
+        bot.envLavaMs = 0;
+        bot.envPrevSet = false;
+        return;
+    }
+    float lvl = 0.0f;
+    uint8_t lf = 0xFF;
+    const bool liquid = !bot.flying && !bot.tramRide && liquidInfo &&
+                        liquidInfo(bot.x, bot.y, bot.z + 2.0f, &lvl, &lf) && lf != 0xFF;
+    const uint8_t kind = liquid ? (lf & 0x03) : 0xFF;
+    const bool water = liquid && (kind == 0 || kind == 1);
+    if (bot.envPrevSet && !bot.flying && !bot.scriptFly && !bot.tramRide && !bot.pausedUntilMs) {
+        const float dx = bot.x - bot.envPrevX, dy = bot.y - bot.envPrevY;
+        const float drop = bot.envPrevZ - bot.z;
+        if (drop >= 14.57f && dx * dx + dy * dy < 36.0f && !(water && lvl > bot.z))
+            fallDamage(bot, drop, nowMs);
+        if (!bot.alive()) { bot.envPrevSet = false; return; }   // the fall killed it
+    }
+    bot.envPrevX = bot.x; bot.envPrevY = bot.y; bot.envPrevZ = bot.z; bot.envPrevSet = true;
+    if (!g_realm.drowning || bot.flying || bot.tramRide) return;
+    const uint32_t breathMax = breathIntervalMs(bot);
+    const bool under = liquid && lvl - bot.z > 2.0f && breathMax > 0;
+    const bool deep = liquid && water && (lf & 0x04);
+    const bool lava = liquid && kind == 2 && lvl > bot.z - 0.1f;
+    const uint32_t lvlRand = (uint32_t)std::max(1, (int)bot.level - 1);
+    auto timer = [&](uint32_t& ms, uint32_t& pulseMs, bool on, uint32_t maxMs, uint8_t type) {
+        if (on) {
+            if (ms == 0 || ms > maxMs) ms = maxMs;
+            if (ms > dtMs) ms -= dtMs;
+            else {
+                const bool first = ms > 0;   // the expiration pulse is immediate, then every 2 s
+                ms = 0;
+                if (first) { pulseMs = 0; environmentalDamage(bot, type, bot.maxHp / 5 + rng_.below(lvlRand + 1), nowMs); }
+                else if ((pulseMs += dtMs) >= 2000) { pulseMs = 0; environmentalDamage(bot, type, bot.maxHp / 5 + rng_.below(lvlRand + 1), nowMs); }
+            }
+        } else if (!liquid) {   // out of the liquid: the bar stops, it does not refill on land
+            ms = maxMs; pulseMs = 0;
+        } else {   // in the liquid with the head clear: refill 10x
+            pulseMs = 0;
+            ms = std::min(maxMs, ms + dtMs * 10);
+        }
+    };
+    timer(bot.envBreathMs, bot.envBreathPulseMs, under, breathMax ? breathMax : 60000, 1);
+    if (!bot.alive()) { bot.envPrevSet = false; return; }
+    timer(bot.envFatigueMs, bot.envFatiguePulseMs, deep, 60000, 0);
+    if (!bot.alive()) { bot.envPrevSet = false; return; }
+    if (lava) {   // first tick at 1 s, then every 2 s
+        bot.envLavaMs += (int32_t)dtMs;
+        if (bot.envLavaMs >= 1000) { bot.envLavaMs -= 2000; environmentalDamage(bot, 3, 605 + rng_.below(6), nowMs); }
+    } else bot.envLavaMs = std::max<int32_t>(0, bot.envLavaMs - (int32_t)dtMs * 10);
 }
 
 }  // namespace offline

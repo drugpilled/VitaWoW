@@ -981,6 +981,14 @@ struct Entity {
     bool followAnchorValid = false, followSettled = false;
     uint32_t followRetryMs = 0;
     uint32_t companionMountRetryMs = 0;   // #145: next time a companion may retry summoning its mount
+    // remainders 24 (T3): a companion's own mirror timers (Player::UpdateMirrorTimers):
+    // breath/fatigue left (ms), ms toward the next lava pulse, and where it stood last
+    // environment tick (a ground-snap drop past the fall gate is its fall - bots have no
+    // falling physics of their own)
+    uint32_t envBreathMs = 60000, envFatigueMs = 60000, envBreathPulseMs = 0, envFatiguePulseMs = 0;
+    int32_t envLavaMs = 0;
+    float envPrevX = 0, envPrevY = 0, envPrevZ = 0;
+    bool envPrevSet = false;
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
@@ -2567,7 +2575,13 @@ public:
     // remaining and full duration; false when not feigning (or the aura has no end)
     bool feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, uint32_t* durationMs) const;
     void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
+    // remainders 24 (T3): the same for a companion (a player upstream): lava, drowning,
+    // fatigue and falls reach it too, through its own mirror timers below
+    void environmentalDamage(Entity& victim, uint8_t type, uint32_t damage, uint32_t nowMs);
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
+    bool fallDamage(Entity& victim, float zDiff, uint32_t nowMs);
+    uint32_t breathIntervalMs(const Entity& e) const;           // 0: Water Breathing (no breath timer)
+    void companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs);   // breath / fatigue / lava / fall, per bot
     bool voidFall(float z, uint32_t nowMs);                     // T3: fell through the world (z < -500): half current health, then the graveyard
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;

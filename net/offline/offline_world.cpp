@@ -2732,6 +2732,7 @@ void World::step(uint32_t nowMs) {
         pathSearches_ = 0;
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
+        for (Entity* b : bots_) if (b) companionEnvironmentTick(*b, now_, kSimStepMs);   // remainders 24 (T3): breath / fatigue / lava / falls
         tickCompanionEmotes(now_);   // companions mirror emotes / cheer / cry / roar
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts

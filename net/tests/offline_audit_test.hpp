@@ -42,6 +42,7 @@ static int parityAuditTestsRem24(const WorldData& data);
 static int parityAuditTestsRem25(const WorldData& data);
 static int parityAuditTestsRem26(const WorldData& data);
 static int parityAuditTestsRem26AQ(const WorldData& data);
+static int parityAuditTestsRem27(const WorldData& data);
 static int parityAuditTestsRem28(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -81,6 +82,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem25(data)) return 1;
     if (parityAuditTestsRem26(data)) return 1;
     if (parityAuditTestsRem26AQ(data)) return 1;
+    if (parityAuditTestsRem27(data)) return 1;
     if (parityAuditTestsRem28(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -10186,6 +10188,105 @@ static int parityAuditTestsRem26AQ(const WorldData& data) {
                   "D3 and it re-arms for the berserk's 5 minutes");
         }
     } else CHECK(false, "the Twin Emperors are there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 27 (2026-12-26): D3 Noth champions / Kel'Thuzad berserk, D2 Noxxion.
+static int parityAuditTestsRem27(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Noth/Kel'Thuzad / D2 Noxxion ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem27.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Splitboss"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem27.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto count = [&](uint32_t e) {
+        int n = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; }
+        return n;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    if (enter(533)) {
+        // D3: Noth's balcony champions come from four different alcoves (boss_noth
+        // Summon4Champions: one per group, the fourth from the seven locations left)
+        if (Entity* no = goBoss(15954, 533)) {
+            auto& n = w.inst_.naxx;
+            w.applyDamage(*p, *no, 1, 0, 0, h.now); safe(1000);
+            n.nothOn = true; n.nothBalc = true; n.nothPhase = 0;
+            n.nT[5] = 0; n.nT[6] = h.now + 600000;
+            for (int wave = 0; wave < 3; ++wave) {
+                std::vector<uint64_t> before;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 16983) before.push_back(x->guid); }
+                n.nT[4] = h.now + 100; safe(1500);
+                std::vector<Entity*> fresh;
+                for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+                    if (x && x->used && x->alive() && x->entry == 16983 &&
+                        std::find(before.begin(), before.end(), x->guid) == before.end()) fresh.push_back(x); }
+                bool distinct = fresh.size() == 4;
+                for (size_t i = 0; i < fresh.size(); ++i)
+                    for (size_t j = i + 1; j < fresh.size(); ++j)
+                        distinct = distinct && std::hypot(fresh[i]->x - fresh[j]->x, fresh[i]->y - fresh[j]->y) > 1.0f;
+                CHECK(distinct, "Noth wave %d: four champions from four alcoves (%zu fresh)", wave + 1, fresh.size());
+            }
+            n.nothBalc = false; n.nothOn = false;
+        } else CHECK(false, "Noth is there");
+        // D3: Kel'Thuzad berserks 19 min after the pull and every 5 min after
+        // (boss_kelthuzad enrageTimer / SPELL_BERSERK 28498)
+        if (Entity* kt = goBoss(15990, 533)) {
+            auto& n = w.inst_.naxx;
+            safe(1000);
+            CHECK(n.ktPhase >= 1 && n.ktEnrageAt > h.now + 17u * 60u * 1000u,
+                  "the circle entered: berserk seeded 19 min out (phase %d, %u ms)", n.ktPhase,
+                  n.ktEnrageAt > h.now ? n.ktEnrageAt - h.now : 0);
+            n.ktEnrageAt = h.now + 100; safe(1000);
+            CHECK(w.engineHasAuraForTest(*kt, 28498) && n.ktEnrageAt > h.now + 290000,
+                  "berserk lands and rearms 5 min (%u ms)", n.ktEnrageAt > h.now ? n.ktEnrageAt - h.now : 0);
+        } else CHECK(false, "Kel'Thuzad is there");
+    } else CHECK(false, "into Naxxramas");
+    // D2: Noxxion splits - five spawns while he vanishes for 15 s (boss_noxxion)
+    if (enter(349)) {
+        if (Entity* nx = goBoss(13282, 349)) {
+            w.applyDamage(*p, *nx, 1, 0, 0, h.now); safe(1000);
+            CHECK(w.kd_.noxOn && w.kd_.noxAddsAt > h.now && w.kd_.noxAddsAt <= h.now + 20000,
+                  "Noxxion engaged: the split seeded 19 s out (%u ms)", w.kd_.noxAddsAt > h.now ? w.kd_.noxAddsAt - h.now : 0);
+            w.kd_.noxVolleyAt = h.now + 600000; w.kd_.noxUpperAt = h.now + 600000;
+            w.kd_.noxAddsAt = h.now + 100; safe(1000);
+            CHECK(w.kd_.noxInvis && count(13456) == 5 && nx->faction == 35 && nx->displayId == 11686,
+                  "the split: five spawns, Noxxion gone friendly and invisible (%d spawns)", count(13456));
+            w.kd_.noxInvisUntil = h.now + 100; safe(1000);
+            CHECK(!w.kd_.noxInvis && nx->faction == 14 && nx->displayId == 11172,
+                  "15 s later he is back, hostile and himself again");
+            CHECK(w.kd_.noxAddsAt > h.now + 30000, "the next split counts 40 s of visible combat (%u ms)",
+                  w.kd_.noxAddsAt > h.now ? w.kd_.noxAddsAt - h.now : 0);
+        } else CHECK(false, "Noxxion is there");
+    } else CHECK(false, "into Maraudon");
     return fails ? 1 : 0;
 }
 

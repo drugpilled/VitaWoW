@@ -5679,6 +5679,9 @@ bankah:
                 Bytes bid = guidBytes(ah->guid);
                 for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(id >> (8 * i)));
                 for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(buyout >> (8 * i)));
+                // the generated listings are seed-priced: fund the buyout whatever it drew
+                // (a 31M-copper first listing failed this check in CI), as ONLY_AH does
+                if (p->money < buyout) { p->money = buyout + 1000000; w.playerProfileMutable().money = p->money; }
                 const uint32_t money0 = p->money;
                 const size_t mails = sv.rosterMail[(size_t)sv.active].size();
                 h.session.onClientPacket(0x25A, bid, h.now); h.run(200);
@@ -8057,7 +8060,9 @@ ekdungeons:
                 int spectators = 0;
                 for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
                 CHECK(spectators == 12, "the stadium summons its twelve balcony spectators (%d)", spectators);
-                for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
+                // (remainders 47: clearing a wave sends the next at once, so kill each
+                // wave and wait briefly - a 61 s wait now stacks two waves on the tester)
+                for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(3000); }
                 Entity* gy = nullptr;
                 for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
                 CHECK(gy != nullptr, "Gyth");
@@ -8124,7 +8129,11 @@ ekdungeons:
                     CHECK(count(15041) >= 4 && open >= 4, "Mar'li's pull: four eggs hatch (%d spawn, %d eggs)", count(15041), open);
                     bool spider = false;   // (her blows: the test's player cannot die)
                     w.testUnkillable_ = true;
-                    for (int t = 0; t < 800 && !spider; ++t) { p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(50); spider = w.engineHasAuraForTest(*m, 24084); }
+                    // The raid stands too (as safe() keeps it): left to die to her spiders and temple
+                    // trash, the bots drop one by one, she evades, and Reset restarts her 35 s
+                    // transform timer (boss_marli) - whether she ever transforms inside the window
+                    // then depends on the fight's random rolls, not on the timer under test.
+                    for (int t = 0; t < 1000 && !spider; ++t) { p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; for (int bi = 0; bi < kMaxGroup; ++bi) if (Entity* bb = w.bot(bi)) if (bb->alive()) bb->hp = (int32_t)bb->maxHp; h.run(50); spider = w.engineHasAuraForTest(*m, 24084); }
                     w.testUnkillable_ = false;
                     CHECK(spider, "35 s: her spider form");
                     int hatched = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++hatched; }

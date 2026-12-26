@@ -121,6 +121,8 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "mob_giant_eye_tentacle": (26134,),   # remainders 44: double-cast beside hand timer
                     "boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684, 15550, 18941, 25754),   # (remainders 37: Drain Mana script effect never drained; stone froze nothing) "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
                     "boss_magister_kalendris": (17146, 22919, 17287, 7645),   # (remainders 31: Mind Blast's repeat is stance-dependent, Dominate Mind skips his victim)
+                    "boss_kromcrush": (22859, 19134, 22857),   # (remainders 47: cleave/shout timers, Retaliation and the Reaver call are the engine port's)
+                    "boss_guards": (10101, 15749, 14516, 11972, 8269),   # (remainders 47: charge/bash/strike/knock-away/enrage, engine port)
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
                     "boss_landslide": (21808,),   # (Summon Shardlings only under 50 %: the engine port gates it; the extracted copy fired on the pull)
@@ -161,6 +163,9 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "boss_firemaw": (23339,),   # (remainders 41: Wing Buffet's threat cut; engine port)
                     "boss_ebonroc": (23339, 23340),   # (remainders 41: Wing Buffet threat cut, Shadow aura-not-present; engine port)
                     "boss_flamegor": (23339, 23342),   # (remainders 41: Wing Buffet threat cut, Frenzy emote; engine port)
+                    "mob_flesh_hunter": (25371, 25373, 25383, 25378, 3391),   # (remainders 45: Consume only drains the consumed; engine port)
+                    "boss_tuubid": (25471,),   # (remainders 45: Attack Order marks a random attacker, old mark cleared; engine port)
+                    "mob_qiraji_gladiator": (25164,),   # (remainders 45: Vengeance when a partner dies; engine port)
                     "boss_ragnaros": (20565, 20566, 21154, 20568),   # (remainders 42: Magma Blast melee gate, Might mana target, Wrath threat reset, no timed Emerge; engine port)
                     "npc_reste_mana": (14514, 15659), "npc_residual_montruosity": (13748, 22940),
                     "npc_gordok_brute": (6253, 18072, 22572, 15615)}   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
@@ -177,7 +182,8 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
             10026, 10460,   # Venoxis transform / death lines (boss_venoxis, remainders 34)
             10027, 10369, 10370, 10452, 10494, 10446, 10505, 10601, 10604, 10628, 10545,   # Jeklik / Mandokir lines (remainders 35)
-            10461, 10472, 10450, 10447, 10449}   # Arlokk / Hakkar / Jin'do aggro, mark and death lines (remainders 36)
+            10461, 10472, 10450, 10447, 10449,   # Arlokk / Hakkar / Jin'do aggro, mark and death lines (remainders 36)
+            5665, 5671, 5666, 5667, 5668, 5669, 5664, 5719, 5672, 5678, 5673, 5674}   # Rend stadium taunts (remainders 47)
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130, 8374, 11876,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
              27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106,
@@ -1090,13 +1096,14 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020, 13017, 13018})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
     texts.update({7797, 4428, 2384, 11442, 11443, 11444})   # remainders 34: Huhuran frenzy/berserk emotes, Sartura aggro/slay/death
+    texts.update({10677})   # remainders 45: Anubisath Guardian frenzy emote
     texts.update(set(range(2221, 2229)) | {2137, 2138, 2139, 2140, 2141, 2145, 3921, 3912, 3907, 3909, 3911, 3914, 3913, 3916, 3918, 3917, 3922,
                   5391, 5392, 5396, 5397, 5394, 5395, 5400, 5399, 5398, 5401, 5402, 5405, 5403, 5393, 5404, 5406,
                   6540, 6811, 6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643})   # Kalimdor audit: the followers
     texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     texts.update({1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1268, 1273, 1269, 1276, 1271, 1267, 1272, 2103, 2101, 2102, 1591, 1592,
                   4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 4166, 9705, 9702, 9703, 9704, 9706, 9727, 9768, 8953, 8954, 8949, 8955, 8952, 8950,
-                  8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11441, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
+                  8948, 8951, 9348, 9411, 9472, 9413, 9418, 9477, 9478, 9364, 9407, 11720, 11441, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
@@ -1443,6 +1450,11 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
            or (e == 9023 and q == 4322)]   # BRD's C++ QuestAccept starts Marshal Windsor's escort
     # (Kalimdor dungeons: escorts no quest starts - the C++ script starts them; quest 0)
     esc += [(e, 0) for e in sorted(pts_by) if e in used_set and str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS]
+    # remainders 45: Willix the Importer's escort (quest 1144, npc_willix_the_importer
+    # QuestAccept starts it) never reached the pack - the shipped pack has no escort
+    # def for 4500, so accepting the quest started nothing
+    if 4500 in pts_by and 4500 in used_set and (4500, 1144) not in esc:
+        esc.append((4500, 1144))
     eb.u32(len(esc))
     for e, qid in esc:
         pts = sorted(pts_by[e], key=lambda r: I(g(r, "pointid")))
@@ -2803,6 +2815,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({19411, 20474, 20494, 20495, 19428})   # remainders 40: Magmadar's Lava Bomb dummy, its summon spells and the bomb's Conflagration
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398, 17131, 24180, 23419, 23420, 23422, 23423, 23424, 23426})   # Nefarian (Hover/Blink visual absent shipped, bundle)
     want.update({23339, 23340, 23341, 23342, 3391})   # remainders 41: the BWL drakes' Wing Buffet / Shadow of Ebonroc / Flame Buffet / Frenzy / Thrash
+    want.update({24340, 22997, 26546, 26554, 13022, 19595, 8269, 25698, 25699, 17742, 25371, 25373, 25383, 25378, 25164, 25471, 8599})   # remainders 45: AQ20 trash (Anubisath Guardian rolls, Silicate Feeder cloud, Flesh Hunter Consume, Gladiator Vengeance, Tuubid mark, Warrior Enrage)
     want.update({20534, 20620, 21086, 21087, 21090, 21094, 21095})   # remainders 42: Majordomo's teleport/Aegis/add buffs
     want.update({20565, 20566, 21154, 21155, 21387, 21388, 20563, 20564, 20567, 21859, 20568})   # remainders 42: Ragnaros's rotation + submerge visuals
     want.update({19364, 19365, 19366, 19367, 19369, 19372, 19319})   # remainders 42: Ancient Core Hound's random debuffs + Vicious Bite

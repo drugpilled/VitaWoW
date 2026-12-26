@@ -1824,6 +1824,11 @@ public:
         // Magister Kalendris (remainders 31): his rotation and melee/range stance
         bool kalOn = false, kalMelee = true;
         uint32_t kalT[4] = {};   // shadow word: pain, mind flay, mind blast, dominate mind
+        // Captain Kromcrush + the Gordok guards (remainders 47): their rotations
+        bool kromOn = false, kromRetal = false, kromReavers = false;
+        uint32_t kromT[2] = {};   // mortal cleave, intimidating shout
+        bool guardOn[3] = {}, guardEnrage[3] = {};   // Fengus, Slip'kik, Mol'dar
+        uint32_t guardT[3][4] = {};   // shield charge, shield bash, strike, knock away
         // Ruins of Ahn'Qiraj
         struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; float x = 0, y = 0, z = 0; };   // (x/y/z: remainders 37 - the trap GO template is not in the shipped pack, the trap is tracked by position until the bundle rebuild)
         std::vector<Trap> sandTraps;
@@ -1869,6 +1874,26 @@ public:
         uint32_t celWrathAt = 0, celRootsAt = 0, celCorruptAt = 0;
         std::vector<uint64_t> tornadoes, crystals;
         std::vector<int> crystalIdx, crystalHist;
+        // AQ20 trash (remainders 45): Anubisath Guardian's rolled spells, Flesh Hunter's
+        // Consume, the Gladiators' Vengeance, Tuubid's mark and who follows it
+        struct AnuState {
+            bool on = false, enraged = false, exploding = false;
+            uint32_t spell1 = 0, spell2 = 0, spell3 = 0, spell4 = 0, summonEntry = 0;
+            uint32_t t1 = 0, t2 = 0, tSummon = 0, tExplode = 0;
+            std::vector<uint64_t> summons;
+        };
+        std::unordered_map<uint64_t, AnuState> anu;
+        struct FleshState {
+            bool on = false, charged = false;
+            uint32_t consumeAt = 0, dmgAt = 0, thrashAt = 0;
+            uint64_t victim = 0;
+        };
+        std::unordered_map<uint64_t, FleshState> flesh;
+        bool gladDown = false;   // a Qiraji Gladiator died: the living ones Vengeance
+        uint64_t tuubidMark = 0;
+        uint32_t tuubidMarkAt = 0;
+        std::unordered_map<uint64_t, uint32_t> markFollowAt;   // warrior/needler -> next mark check
+        std::unordered_map<uint64_t, bool> warriorEnraged;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
         // Dire Maul: the Dreadsteed ritual (go_pedestal_of_immol_thar) - 0 nothing, 1 J'eevee sets the nodes, 2 the demon waves,
@@ -2223,7 +2248,7 @@ public:
         uint32_t plugBanishAt = 0, plugImmolateAt = 0, plugBoltAt = 0, plugCurseAt = 0;
         bool plugAggro = false, plugPickSeen = false;
         // Blackrock Spire
-        int brsStage = 0, brsWave = 0, brsDoorStep = 0, brsFlameWave = 0;
+        int brsStage = 0, brsWave = 0, brsPrevAlive = -1, brsDoorStep = 0, brsFlameWave = 0;
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;

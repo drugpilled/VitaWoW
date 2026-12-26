@@ -1606,6 +1606,15 @@ public:
         uint32_t sulfInspireAt = 0;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
+        // remainders 43 (D3): Vaelastrasz Burning Adrenaline timers + talker + half-life latch;
+        // Onyxia pull latch, knock timer, whelp wave state
+        uint32_t vaelT[2] = {};   // Burning Adrenaline: random mana user, current victim
+        uint64_t vaelTalker = 0;
+        bool vaelHalf = false, vaelOn = false;
+        bool onyOn = false;
+        uint32_t onyKnockAt = 0, onyWhelpAt = 0;
+        int onyWhelpLeft = 0;   // whelps still to summon this wave (pairs, 1 s apart)
+        std::vector<uint64_t> onyWhelps;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
         int ringStage = 0;
         uint32_t ringMs = 0, ringMob = 0, checkMs = 0;

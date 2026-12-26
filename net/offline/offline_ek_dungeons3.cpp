@@ -27,8 +27,11 @@ constexpr uint32_t kMapScholo = 289, kMapStrat = 329;
 constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, FAIL = 2, DONE = 3, SPECIAL = 4;
 constexpr int kYell = 14;
 // ---- Scholomance
-constexpr uint32_t SC_GANDLING = 0, SC_THEOLEN = 1, SC_MALICIA = 2, SC_ILLUCIA = 3, SC_ALEXEI = 4, SC_POLKELT = 5, SC_RAVENIAN = 6;
-constexpr uint32_t NPC_GANDLING = 1853;
+constexpr uint32_t SC_GANDLING = 0, SC_THEOLEN = 1, SC_MALICIA = 2, SC_ILLUCIA = 3, SC_ALEXEI = 4, SC_POLKELT = 5, SC_RAVENIAN = 6,
+                   SC_KIRTONOS = 7, SC_VIEWING_DOOR = 14, SC_DARKREAVER = 15;
+constexpr uint32_t NPC_GANDLING = 1853, NPC_KIRTONOS = 10506;
+constexpr uint32_t GO_GATE_KIRTONOS = 175570, GO_BRAZIER_KIRTONOS = 175564, GO_VIEWING_ROOM_DOOR = 175167;
+constexpr uint32_t kScholoRoomGates[6] = {177371, 177372, 177373, 177375, 177376, 177377};   // Illucia/Ravenian/Barov/Malicia/Polkelt/Theolen
 struct ScholoBoss { uint32_t entry, type; };
 constexpr ScholoBoss kScholoBosses[6] = {{11261, SC_THEOLEN}, {10505, SC_MALICIA}, {10502, SC_ILLUCIA}, {10504, SC_ALEXEI},
                                          {10901, SC_POLKELT}, {10507, SC_RAVENIAN}};
@@ -75,6 +78,21 @@ bool World::ekIsSpawn(const Entity& e, uint32_t dbGuid) const {
 void World::ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs) {
     const uint32_t map = inst_.map;
     if (map == kMapScholo) {
+        // remainders 46 (instance_scholomance::SetData): Kirtonos summoned - his gate shuts behind
+        // you; a wipe (FAIL) opens it and resets the brazier so he can be called again; his death
+        // opens it (OnCreatureDeath). The viewing-room door, once used, stays open for the
+        // instance (go_viewing_room_door saves DONE; OnGameObjectCreate reopens it). Gandling
+        // done or failed opens the six room gates again. TYPE_DARKREAVER (15) is storage only
+        // upstream too - his summon is a database script, and the generic store already keeps it.
+        if (type == SC_KIRTONOS) {
+            if (value == IN_PROGRESS) ekObjectState(GO_GATE_KIRTONOS, 1);
+            else if (value == FAIL) { ekObjectState(GO_GATE_KIRTONOS, 0); ekObjectState(GO_BRAZIER_KIRTONOS, 1); }
+            else if (value == DONE) ekObjectState(GO_GATE_KIRTONOS, 0);
+        }
+        if (type == SC_DARKREAVER) return;   // storage only, as upstream
+        if (type == SC_VIEWING_DOOR && value == DONE) ekObjectState(GO_VIEWING_ROOM_DOOR, 0);
+        if (type == SC_GANDLING && (value == FAIL || value == DONE))
+            for (uint32_t g : kScholoRoomGates) ekObjectState(g, 0);
         if (type >= SC_THEOLEN && type <= SC_RAVENIAN && value == DONE && instData(SC_GANDLING) == NOT_STARTED) {
             bool all = true;
             for (const ScholoBoss& b : kScholoBosses) all = all && instData(b.type) == DONE;
@@ -99,6 +117,11 @@ void World::ekInstanceData3(uint32_t type, uint32_t value, uint32_t nowMs) {
 }
 
 void World::ekObjectUse3(Entity& go, uint32_t nowMs) {
+    if (inst_.map == kMapScholo) {
+        // go_viewing_room_door::OnUse: save the door open (the use itself proceeds as normal)
+        if (go.entry == GO_VIEWING_ROOM_DOOR && instData(SC_VIEWING_DOOR) != DONE) setInstData(SC_VIEWING_DOOR, DONE, nowMs);
+        return;
+    }
     if (inst_.map == kMapStrat) {
         if (go.entry == GO_GAUNTLET_GATE && instData(STR_BARON_RUN) == NOT_STARTED) {   // go_gauntlet_gate: the Baron run
             instData_[inst_.map][STR_BARON_RUN] = IN_PROGRESS;
@@ -115,6 +138,8 @@ void World::ekDied3(Entity& e, uint32_t nowMs) {
     const uint32_t map = inst_.map;
     if (map == kMapScholo) {
         for (const ScholoBoss& b : kScholoBosses) if (e.entry == b.entry) setInstData(b.type, DONE, nowMs);
+        if (e.entry == NPC_KIRTONOS) setInstData(SC_KIRTONOS, DONE, nowMs);   // remainders 46: gate opens, brazier spent
+        if (e.entry == NPC_GANDLING) setInstData(SC_GANDLING, DONE, nowMs);   // remainders 46: the room gates open
         return;
     }
     if (map != kMapStrat) { ekDied4(e, nowMs); return; }

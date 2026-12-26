@@ -1777,6 +1777,9 @@ public:
         int celPhase = 0;
         uint32_t celAt = 0;
         bool celRead = false, celShown = false;
+        uint32_t larvaAt = 0;   // remainders 46: the spewed larva comes back 4 s after the spewer's animation
+        uint64_t vineHealed = 0;   // remainders 46: the healed Celebrian vine already cleared its corrupted twin
+        bool felvineOff = false;   // remainders 46: the Felvine Shards held despawned until Alzzin dies
         uint64_t celAura = 0;
         // Dire Maul: the crystals' rooms, the tribute run, Alzzin, Mizzle
         std::vector<uint64_t> dmRoom[5];

@@ -183,7 +183,9 @@ constexpr uint32_t kMapBWL = 469;
 constexpr uint32_t NPC_VAEL = 13020, NPC_NEFARIUS = 10162, NPC_NEFARIAN = 11583, NPC_CHROMATIC = 14302;
 constexpr uint32_t kDrakes[5] = {14263, 14261, 14264, 14262, 14265};   // bronze, blue, red, green, black drakonids
 constexpr int32_t SAY_VAEL_1 = 9886, SAY_VAEL_2 = 9887, SAY_VAEL_3 = 9888, SAY_GAMES_1 = 9907, SAY_GAMES_2 = 9845;
-constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513;
+constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513,
+                   SPELL_BURNING_ADRENALINE = 23620, SPELL_BA_EXPLOSION = 23478;
+constexpr int32_t SAY_VAEL_HALF = 9965;
 constexpr float kDrakeSpawn[2][3] = {{-7599.32f, -1191.72f, 475.545f}, {-7526.27f, -1135.04f, 473.445f}};
 constexpr int32_t SAY_NEF_AGGRO = 9973, SAY_NEF_SHADOWFLAME = 9974, SAY_NEF_RAISE = 9883, SAY_NEF_SLAY = 9972, SAY_NEF_DEATH = 9971;
 constexpr uint32_t SPELL_SHADOWFLAME = 22539, SPELL_NEF_ROAR = 22686, SPELL_VEIL_OF_SHADOW = 22687, SPELL_NEF_CLEAVE = 20691,
@@ -219,7 +221,8 @@ bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
         emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
         aiSay(e, SAY_VAEL_1, -1, nullptr);
         inst_.vaelStage = 1;
-        inst_.vaelMs = nowMs + 16000;
+        inst_.vaelTalker = player_ ? player_->guid : 0;   // (he attacks the one who talked, boss_vaelastrasz)
+        inst_.vaelMs = nowMs + 10000;   // line1 ->10 s-> line2 ->16 s-> line3 ->10 s-> attack
         return true;
     }
     if (e.entry == NPC_NEFARIUS && inst_.nefStage == 0) {
@@ -254,16 +257,61 @@ void World::tickBlackwingLair(uint32_t nowMs) {
             inst_.vaelHurt = true;
         }
     }
-    if (inst_.vaelStage >= 1 && inst_.vaelStage < 3 && nowMs >= inst_.vaelMs) {
+    if (inst_.vaelStage >= 1 && inst_.vaelStage < 4 && nowMs >= inst_.vaelMs) {
         Entity* v = entity(inst_.vael);
         if (!v || !v->alive()) { inst_.vaelStage = 3; }
-        else if (inst_.vaelStage == 1) { aiSay(*v, SAY_VAEL_2, -1, nullptr); inst_.vaelStage = 2; inst_.vaelMs = nowMs + 10000; }
+        else if (inst_.vaelStage == 1) { aiSay(*v, SAY_VAEL_2, -1, nullptr); inst_.vaelStage = 2; inst_.vaelMs = nowMs + 16000; }
+        else if (inst_.vaelStage == 2) { aiSay(*v, SAY_VAEL_3, -1, nullptr); inst_.vaelStage = 3; inst_.vaelMs = nowMs + 10000; }
         else {
-            aiSay(*v, SAY_VAEL_3, -1, nullptr);
             setFactionOf(*v, 14);   // FACTION_MONSTER
             aiTryCast(*v, v, SPELL_ESSENCE_OF_THE_RED, 0x2u, 100, nowMs);
-            if (Entity* t = raidVictim()) sendAt(*v, *t);
-            inst_.vaelStage = 3;
+            Entity* t = entity(inst_.vaelTalker);
+            if (!t || !t->alive()) t = raidVictim();
+            if (t) sendAt(*v, *t);
+            inst_.vaelStage = 4;
+            inst_.vaelOn = true; inst_.vaelHalf = false;
+            inst_.vaelT[0] = nowMs + 15000; inst_.vaelT[1] = nowMs + 45000;   // Burning Adrenaline timers
+        }
+    }
+    // Vaelastrasz in combat (boss_vaelastrasz): Burning Adrenaline - a random mana user every 15 s,
+    // the current victim every 45 s (timer held while the victim already burns); half-life yell under 15 %.
+    // 23620 is absent from the shipped pack (bundle); the cast is guarded so this is inert until it lands.
+    if (inst_.vaelStage == 4) {
+        Entity* v = entity(inst_.vael);
+        if (v && v->alive() && brain(*v, nowMs).inCombat) {
+            if (!inst_.vaelOn) {   // a re-pull after a wipe: Essence and timers again (Aggro)
+                inst_.vaelOn = true; inst_.vaelHalf = false;
+                aiTryCast(*v, v, SPELL_ESSENCE_OF_THE_RED, 0x2u, 100, nowMs);
+                inst_.vaelT[0] = nowMs + 15000; inst_.vaelT[1] = nowMs + 45000;
+            }
+            kdStripExtracted(*v, SPELL_ESSENCE_OF_THE_RED, nowMs);   // (hand-cast once; the extracted copy re-fired it)
+            if (!inst_.vaelHalf && v->maxHp && (int64_t)v->hp * 100 < (int64_t)v->maxHp * 15) {
+                inst_.vaelHalf = true; aiSay(*v, SAY_VAEL_HALF, -1, nullptr);
+            }
+            if (data_ && data_->spellInfo(SPELL_BURNING_ADRENALINE)) {
+                if (nowMs >= inst_.vaelT[0]) {
+                    std::vector<Entity*> pool;
+                    for (int i = 0; i < v->threatCount; ++i) {
+                        Entity* t = entity(v->threat[i].who);
+                        if (t && t->alive() && t->powerType == 0 && !hasAuraFrom(*t, SPELL_BURNING_ADRENALINE)) pool.push_back(t);
+                    }
+                    if (!pool.empty()) {
+                        Entity* t = pool[rng_.below((uint32_t)pool.size())];
+                        castSpell(*t, SPELL_BURNING_ADRENALINE, t->guid, nullptr, nowMs, true, 0);
+                    }
+                    inst_.vaelT[0] = nowMs + 15000;
+                }
+                if (nowMs >= inst_.vaelT[1]) {
+                    Entity* t = entity(v->victim);
+                    if (t && t->alive() && !hasAuraFrom(*t, SPELL_BURNING_ADRENALINE)) {
+                        castSpell(*t, SPELL_BURNING_ADRENALINE, t->guid, nullptr, nowMs, true, 0);
+                        inst_.vaelT[1] = nowMs + 45000;
+                    }
+                }
+            }
+        } else if (v && v->alive() && inst_.vaelOn && !v->victim) {   // a wipe: Reset restores 30 %
+            inst_.vaelOn = false;
+            v->hp = std::max<int32_t>(1, (int32_t)v->maxHp * 3 / 10);
         }
     }
     // Lord Victor Nefarius: the drakonids from both sides (two kinds, a chromatic now and then); 40 down - Nefarian
@@ -370,7 +418,7 @@ void World::razorgoreOrb(uint32_t nowMs) {   // go_orb_of_domination
     forceHit_ = true;
     castSpell(*player_, SPELL_POSSESS, r->guid, nullptr, nowMs, true, 0);
     forceHit_ = false;
-    if (r->charmedBy == player_->guid) { inst_.razPossessor = player_->guid; petDirty_ = true; }
+    if (r->charmedBy == player_->guid) { inst_.razPossessor = player_->guid; r->maxHp = 225000; r->hp = std::min<int32_t>(r->hp, (int32_t)r->maxHp); petDirty_ = true; }
 }
 
 uint8_t World::razorgoreDestroyEgg(Entity& raz, uint32_t nowMs) {   // his Destroy Egg: the nearest egg, walked to if need be
@@ -420,6 +468,7 @@ bool World::razorgoreEggTick(Entity& raz, uint32_t nowMs) {
             if (Entity* a = entity(g); a && a->alive()) { aiSay(*a, EMOTE_TROOPS_FLEE, -1, nullptr); a->despawnMs = nowMs + 3000; a->victim = a->target = 0; }
         inst_.razAdds.clear();
         inst_.razStage = 2;
+        raz.maxHp = 450000;   // (full health pool again once free; hp itself is not healed)
         Brain& b = brain(raz, nowMs);
         b.combatMovement = b.meleeAttack = true;
         if (Entity* who = entity(inst_.razPossessor); who && who->alive()) { sendAt(raz, *who); addThreat(raz, who->guid, 1000000); }
@@ -466,12 +515,24 @@ void World::tickRazorgore(uint32_t nowMs) {
         if (r->alive() && !r->victim) if (Entity* t = raidVictim()) { addThreat(*r, t->guid, 1); r->victim = r->target = t->guid; }   // SetInCombatWithZone
     }
     if (inst_.razStage == 1) {
+        kdStripExtracted(*r, SPELL_RAZ_CLEAVE, nowMs); kdStripExtracted(*r, SPELL_WARSTOMP, nowMs);
+        kdStripExtracted(*r, SPELL_FIREBALL_VOLLEY, nowMs); kdStripExtracted(*r, SPELL_CONFLAGRATION, nowMs);
+        if (r->charmedBy) razorgoreEggTick(*r, nowMs);   // (steered units skip tickCreature; Destroy Egg must still walk/break)
         Brain& b = brain(*r, nowMs);
         if (!r->charmedBy) {   // between possessions he stands over his eggs (held by the orb's channel) unless he was let go
             const bool loose = inst_.razPossessor && entity(inst_.razPossessor) && entity(inst_.razPossessor)->alive();
             b.combatMovement = b.meleeAttack = loose;
             if (loose && !r->victim) if (Entity* who = entity(inst_.razPossessor)) sendAt(*r, *who);
         }
+        if (r->charmedBy)   // transfer adds' Razorgore threat to the channeler (boss_razorgore trigger tick)
+            for (uint64_t g : inst_.razAdds)
+                if (Entity* a = entity(g); a && a->alive())
+                    for (int i = 0; i < a->threatCount; ++i)
+                        if (a->threat[i].who == r->guid && a->threat[i].value > 0) {
+                            addThreat(*a, r->charmedBy, a->threat[i].value);
+                            a->threat[i].value = 0;
+                            if (a->victim == r->guid) a->victim = a->target = r->charmedBy;
+                        }
         if (nowMs >= inst_.razPopMs) {   // PopAdd for the four sides
             int alive = 0;
             for (uint64_t g : inst_.razAdds) if (const Entity* a = entity(g); a && a->alive()) ++alive;
@@ -485,9 +546,10 @@ void World::tickRazorgore(uint32_t nowMs) {
                     if (Entity* a = summonCreature(id, at[0], at[1], at[2], 0, 0, nowMs)) {
                         inst_.razAdds.push_back(a->guid);
                         ++alive;
-                        Entity* who = r->charmedBy ? entity(r->charmedBy) : nullptr;   // (the channeler takes Razorgore's threat)
-                        if (!who || !who->alive()) who = raidVictim();
-                        if (who) sendAt(*a, *who);
+                        // upstream: adds spawn attacking Razorgore; their threat transfers to the channeler
+                        Entity* who = r->charmedBy ? entity(r->charmedBy) : nullptr;
+                        if (who && who->alive()) sendAt(*a, *who);
+                        else { a->victim = a->target = r->guid; addThreat(*a, r->guid, 10); }
                     }
                 }
             }
@@ -495,12 +557,20 @@ void World::tickRazorgore(uint32_t nowMs) {
         }
     }
     if (inst_.razStage == 2 && r->alive() && r->victim) {
-        auto due = [&](uint32_t& at, uint32_t lo, uint32_t hi) { if (nowMs < at) return false; at = nowMs + lo + rng_.below(hi - lo + 1); return true; };
+        kdStripExtracted(*r, SPELL_RAZ_CLEAVE, nowMs); kdStripExtracted(*r, SPELL_WARSTOMP, nowMs);
+        kdStripExtracted(*r, SPELL_FIREBALL_VOLLEY, nowMs); kdStripExtracted(*r, SPELL_CONFLAGRATION, nowMs);
+        auto due = [&](uint32_t& at, uint32_t lo, uint32_t hi) { return nowMs >= at; };
+        auto rearm = [&](uint32_t& at, uint32_t lo, uint32_t hi) { at = nowMs + lo + rng_.below(hi - lo + 1); };
         Entity* v = entity(r->victim);
-        if (v && due(inst_.razT[0], 5000, 10000)) aiTryCast(*r, v, SPELL_RAZ_CLEAVE, 0, 100, nowMs);
-        if (due(inst_.razT[1], 25000, 45000)) aiTryCast(*r, r, SPELL_WARSTOMP, 0, 100, nowMs);
-        if (due(inst_.razT[2], 15000, 20000)) aiTryCast(*r, r, SPELL_FIREBALL_VOLLEY, 0, 100, nowMs);
-        if (v && due(inst_.razT[3], 15000, 25000)) aiTryCast(*r, v, SPELL_CONFLAGRATION, 0, 100, nowMs);
+        if (v && due(inst_.razT[0], 5000, 10000) && aiTryCast(*r, v, SPELL_RAZ_CLEAVE, 0, 100, nowMs) == 0) rearm(inst_.razT[0], 5000, 10000);
+        if (due(inst_.razT[1], 25000, 45000) && aiTryCast(*r, r, SPELL_WARSTOMP, 0, 100, nowMs) == 0) {
+            rearm(inst_.razT[1], 25000, 45000);
+            for (int i = 0; i < r->threatCount; ++i) {   // SpellHitTarget: -30 % threat (approximated: all entries)
+                r->threat[i].value = r->threat[i].value * 7 / 10; r->threat[i].temp = r->threat[i].temp * 7 / 10;
+            }
+        }
+        if (due(inst_.razT[2], 15000, 20000) && aiTryCast(*r, r, SPELL_FIREBALL_VOLLEY, 0, 100, nowMs) == 0) rearm(inst_.razT[2], 15000, 20000);
+        if (due(inst_.razT[3], 15000, 25000) && aiTryCast(*r, r, SPELL_CONFLAGRATION, 0, 100, nowMs) == 0) rearm(inst_.razT[3], 15000, 25000);
     }
     if (inst_.razStage >= 1 && !raidVictim()) { razorgoreReset(nowMs); if (r->alive()) aiSay(*r, SAY_RAZ_FREE, -1, nullptr); }
 }
@@ -1105,6 +1175,9 @@ void World::tickShazzrah(uint32_t nowMs) {
 }
 
 void World::instanceDied(Entity& e, uint32_t nowMs) {
+    // Burning Adrenaline: dying under it explodes (SpellAuras: 23478 on the dying unit)
+    if (inst_.map == kMapBWL && hasAuraFrom(e, SPELL_BURNING_ADRENALINE))
+        castSpell(e, SPELL_BA_EXPLOSION, e.guid, nullptr, nowMs, true, 0);
     // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
     // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
     if (e.entry == 10439) instData_[329][4] = 3;          // Ramstein (STR_RAMSTEIN DONE, also set by ekDied3)
@@ -1122,7 +1195,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
             aiSay(e, SAY_RAZ_DEATH, -1, nullptr);
             inst_.razStage = 3;
             if (e.summoned) { instanceDone_[inst_.map].push_back(NPC_RAZORGORE); scriptedBossDied_.push_back(NPC_RAZORGORE); }
-        } else if (inst_.razStage == 1) {   // MortPhaseUn: dead too soon - everyone dies, and he is back
+        } else if (inst_.razStage <= 1) {   // MortPhaseUn (whenever the eggs are not done): dead too soon - everyone dies, and he is back
             std::vector<Entity*> all;
             if (player_ && player_->alive()) all.push_back(player_);
             for (Entity* b : bots_) if (b && b->alive()) all.push_back(b);
@@ -1265,55 +1338,102 @@ void World::instanceTick(uint32_t nowMs) {
         for (Entity& e : pool_) if (e.used && e.objType == 3 && e.entry == NPC_ONYXIA) { o = &e; break; }
         if (!o || !o->alive()) return;
         Brain& b = brain(*o, nowMs);
-        if (!b.inCombat && !o->victim) {   // (a reset: on the ground, phase 1)
-            if (inst_.onyPhase != 1) {
+        auto seedGround = [&](bool landing) {   // boss_onyxia Reset / landing timers
+            inst_.t[0] = nowMs + (landing ? 10000 : 10000) + rng_.below(landing ? 5000 : 10000);   // Flame Breath
+            inst_.t[1] = nowMs + 2000 + rng_.below(3000);                                          // Cleave 2-5 s
+            inst_.t[2] = nowMs + 10000 + rng_.below(10000);                                        // Wing Buffet
+            inst_.onyKnockAt = nowMs + (landing ? 10000 : 15000) + rng_.below(landing ? 10000 : 10000);  // Knock Away
+            inst_.t[3] = nowMs + 5000;                                                             // Tail Sweep (then fixed 3.5 s)
+        };
+        if (!b.inCombat && !o->victim) {   // (a reset: on the ground, phase 1, whelps gone, timers reseeded)
+            if (inst_.onyPhase != 1 || inst_.onyOn) {
                 if (inst_.onyPhase == 2) { setPosition(*o, inst_.groundX, inst_.groundY, inst_.groundZ, o->o); o->netMoveState = 1; }
                 inst_.onyPhase = 1; b.combatMovement = true; b.meleeAttack = true;
+                for (uint64_t g : inst_.onyWhelps) if (Entity* w = entity(g)) w->despawnMs = nowMs + 1;
+                inst_.onyWhelps.clear(); inst_.onyWhelpLeft = 0;
+                seedGround(false);
+                inst_.onyOn = false;
             }
             return;
         }
-        const uint32_t hpPct = o->maxHp ? (uint32_t)((uint64_t)std::max<int32_t>(0, o->hp) * 100 / o->maxHp) : 100;
-        auto every = [&](uint32_t& at, uint32_t lo, uint32_t hi) {
-            if (nowMs < at) return false;
-            at = nowMs + lo + (hi > lo ? rng_.below(hi - lo) : 0);
-            return true;
-        };
+        if (!inst_.onyOn) { inst_.onyOn = true; seedGround(false); }   // the pull (Reset timers, not all at once)
+        const float hpPct = o->maxHp ? (float)std::max<int32_t>(0, o->hp) * 100.0f / (float)o->maxHp : 100.0f;
+        auto due = [&](uint32_t at) { return nowMs >= at; };
+        auto rearm = [&](uint32_t& at, uint32_t lo, uint32_t hi) { at = nowMs + lo + (hi > lo ? rng_.below(hi - lo) : 0); };
         Entity* victim = entity(o->victim);
-        if (inst_.onyPhase == 1 && hpPct <= 65) {   // takes off
+        if (inst_.onyPhase == 1 && hpPct < 65.0f) {   // takes off
             inst_.onyPhase = 2;
             aiSay(*o, SAY_ONY_PHASE2, -1, nullptr);
             b.combatMovement = false; b.meleeAttack = false;
             o->moving = false;
             inst_.groundX = o->x; inst_.groundY = o->y; inst_.groundZ = o->z;
             setPosition(*o, o->x, o->y, o->z + 12.0f, o->o);
-            o->netMoveState = 1;   // (the client: one stop packet there)
-            o->homeX = inst_.groundX; o->homeY = inst_.groundY; o->homeZ = inst_.groundZ;   // (home stays on the ground)
-            inst_.t[5] = nowMs + 3000; inst_.t[6] = nowMs + 20000; inst_.t[7] = nowMs + 10000;
-        } else if (inst_.onyPhase == 2 && hpPct <= 40) {   // lands
+            o->netMoveState = 1;
+            o->homeX = inst_.groundX; o->homeY = inst_.groundY; o->homeZ = inst_.groundZ;
+            inst_.t[5] = nowMs + 5000; inst_.t[6] = nowMs + 20000;   // Fireball, Deep Breath
+            inst_.onyWhelpAt = nowMs + 5000; inst_.onyWhelpLeft = 16;   // first wave: 16, a pair a second
+            inst_.t[7] = 0;
+        } else if (inst_.onyPhase == 2 && hpPct < 40.0f) {   // lands: threat reset, immediate roar, reseeded timers
             inst_.onyPhase = 3;
             aiSay(*o, SAY_ONY_PHASE3, -1, nullptr);
             setPosition(*o, inst_.groundX, inst_.groundY, inst_.groundZ, o->o);
             o->netMoveState = 1;
             b.combatMovement = true; b.meleeAttack = true;
-            inst_.t[4] = nowMs + 5000;
+            for (int i = 0; i < o->threatCount; ++i) { o->threat[i].value = 0; o->threat[i].temp = 0; }
+            if (victim) addThreat(*o, victim->guid, 1);
+            aiTryCast(*o, o, SPELL_BELLOWING_ROAR, 0x2u, 100, nowMs);
+            inst_.t[4] = nowMs + 15000 + rng_.below(15000);
+            seedGround(true);
+            inst_.onyWhelpAt = nowMs + 1000 + rng_.below(9000); inst_.onyWhelpLeft = 0;   // P3 trickle
         }
+        auto summonWhelp = [&](int cave, uint32_t despawnMs) {
+            const float* c = kWhelpCaves[cave & 1];
+            if (Entity* w = summonCreature(NPC_ONYXIAN_WHELP, c[0], c[1], c[2], 0, despawnMs, nowMs)) {
+                inst_.onyWhelps.push_back(w->guid);
+                if (Entity* t = aiTarget(*o, o, 4, 0, 0, nullptr)) sendAt(*w, *t);
+            }
+        };
         if (inst_.onyPhase == 2) {
-            if (every(inst_.t[5], 3000, 5000)) if (Entity* t = aiTarget(*o, o, 4, 0, 0, nullptr)) aiTryCast(*o, t, SPELL_FIREBALL, 0, 100, nowMs);
-            if (every(inst_.t[6], 35000, 45000)) aiTryCast(*o, o, SPELL_DEEP_BREATH, 0x2u, 100, nowMs);
-            if (every(inst_.t[7], 30000, 30000))
-                for (int k = 0; k < 10; ++k) {
-                    const float* c = kWhelpCaves[k & 1];
-                    if (Entity* w = summonCreature(NPC_ONYXIAN_WHELP, c[0] + (float)(k / 2) * 1.5f, c[1], c[2], 0, 120000, nowMs))
-                        if (Entity* t = aiTarget(*o, o, 4, 0, 0, nullptr)) { w->victim = t->guid; addThreat(*w, t->guid, 10); }
+            // Fireball: fixed 3 s at her victim, wiping that target's threat (rotates around the raid)
+            if (victim && due(inst_.t[5]) && aiTryCast(*o, victim, SPELL_FIREBALL, 0, 100, nowMs) == 0) {
+                inst_.t[5] = nowMs + 3000;
+                for (int i = 0; i < o->threatCount; ++i)
+                    if (o->threat[i].who == victim->guid) { o->threat[i].value = 0; o->threat[i].temp = 0; }
+            }
+            if (due(inst_.t[6]) && aiTryCast(*o, o, SPELL_DEEP_BREATH, 0x2u, 100, nowMs) == 0) rearm(inst_.t[6], 35000, 45000);
+            if (nowMs >= inst_.onyWhelpAt) {
+                if (inst_.onyWhelpLeft > 0) {   // a pair a second until the wave count is met
+                    summonWhelp(0, 300000); summonWhelp(1, 300000);
+                    inst_.onyWhelpLeft -= 2;
+                    inst_.onyWhelpAt = nowMs + 1000;
+                    if (inst_.onyWhelpLeft <= 0) inst_.t[7] = nowMs + 30000;   // then a 30 s pause
+                } else if (inst_.t[7] && nowMs >= inst_.t[7]) {
+                    inst_.onyWhelpLeft = 5 + (int)rng_.below(3);   // later waves 5-7 (pairs overshoot)
+                    if (inst_.onyWhelpLeft & 1) ++inst_.onyWhelpLeft;
+                    inst_.onyWhelpAt = nowMs;
+                    inst_.t[7] = 0;
                 }
+            }
             return;
         }
-        // on the ground (1 and 3)
-        if (victim && every(inst_.t[0], 10000, 20000)) aiTryCast(*o, victim, SPELL_FLAMEBREATH, 0, 100, nowMs);
-        if (victim && every(inst_.t[1], 5000, 10000)) aiTryCast(*o, victim, SPELL_CLEAVE, 0, 100, nowMs);
-        if (victim && every(inst_.t[2], 10000, 20000)) aiTryCast(*o, victim, inst_.onyPhase == 1 ? SPELL_WINGBUFFET : SPELL_KNOCK_AWAY, 0, 100, nowMs);
-        if (every(inst_.t[3], 10000, 15000)) aiTryCast(*o, o, SPELL_TAILSWEEP, 0, 100, nowMs);
-        if (inst_.onyPhase == 3 && every(inst_.t[4], 15000, 30000)) aiTryCast(*o, o, SPELL_BELLOWING_ROAR, 0, 100, nowMs);
+        // on the ground (1 and 3): both Wing Buffet and Knock Away run in both phases
+        const bool meleeReach = victim && std::hypot(victim->x - o->x, victim->y - o->y) <= 12.0f;
+        if (victim && due(inst_.t[0]) && aiTryCast(*o, victim, SPELL_FLAMEBREATH, 0, 100, nowMs) == 0) rearm(inst_.t[0], 10000, 20000);
+        if (victim && due(inst_.t[1]) && aiTryCast(*o, victim, SPELL_CLEAVE, 0, 100, nowMs) == 0) rearm(inst_.t[1], 2000, 5000);
+        if (victim && meleeReach && due(inst_.t[2]) && aiTryCast(*o, victim, SPELL_WINGBUFFET, 0, 100, nowMs) == 0) rearm(inst_.t[2], 15000, 30000);
+        if (victim && meleeReach && due(inst_.onyKnockAt) && aiTryCast(*o, victim, SPELL_KNOCK_AWAY, 0, 100, nowMs) == 0) {
+            rearm(inst_.onyKnockAt, 15000, 30000);
+            for (int i = 0; i < o->threatCount; ++i)   // modifyThreatPercent(victim, -25)
+                if (o->threat[i].who == victim->guid) { o->threat[i].value = o->threat[i].value * 3 / 4; o->threat[i].temp = o->threat[i].temp * 3 / 4; }
+        }
+        if (due(inst_.t[3]) && aiTryCast(*o, o, SPELL_TAILSWEEP, 0, 100, nowMs) == 0) inst_.t[3] = nowMs + 3500;
+        if (inst_.onyPhase == 3) {
+            if (due(inst_.t[4]) && aiTryCast(*o, o, SPELL_BELLOWING_ROAR, 0x2u, 100, nowMs) == 0) rearm(inst_.t[4], 15000, 30000);
+            if (nowMs >= inst_.onyWhelpAt) {   // one whelp at a random cave every 1-10 s
+                summonWhelp((int)rng_.below(2), 120000);
+                inst_.onyWhelpAt = nowMs + 1000 + rng_.below(9000);
+            }
+        }
     }
 }
 

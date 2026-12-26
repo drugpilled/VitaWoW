@@ -720,6 +720,228 @@ void World::tickBroodlord(uint32_t nowMs) {
     }
 }
 
+// boss_garr + mob_firesworn (remainders 39 D3): the extracted list had Antimagic Pulse and
+// Magma Shackles on the script's timers, but its third cast was the eruption trigger (20482)
+// aimed at Garr's victim every 20 s after six minutes - upstream it picks a random Firesworn,
+// which then massively erupts (20483) and dies. Separation Anxiety (23487), the Enrage stack
+// per dead Firesworn (19515 -> 19516) and the Firesworn's death Eruption (19497) never
+// happened at all; those four spells are absent from the shipped pack, so they are run
+// directly here and the exporter wanted set carries them for the converter-bundle rebuild.
+void World::fireswornEruption(Entity& add, bool massive, uint32_t nowMs) {
+    const uint32_t spell = massive ? 20483 : 19497;
+    if (data_ && data_->spellInfo(spell)) { castSpell(add, spell, add.guid, nullptr, nowMs, true, 0); return; }
+    // (absent from the shipped pack: Eruption's 2000 fire within 15 yd done directly; the
+    // knockback and Massive Eruption's own numbers land with the spells in the bundle)
+    std::vector<Entity*> group;
+    if (player_ && player_->alive()) group.push_back(player_);
+    for (Entity* b : bots_) if (b && b->alive()) group.push_back(b);
+    for (Entity& o : pool_)
+        if (o.used && o.petOwner && o.alive())
+            if (Entity* ow = entity(o.petOwner); ow && (ow->self || ow->bot)) group.push_back(&o);
+    for (Entity* m : group)
+        if (std::hypot(m->x - add.x, m->y - add.y) <= 15.0f) applyDamage(add, *m, 2000, spell, 2, nowMs);
+}
+
+void World::tickGarr(uint32_t nowMs) {
+    Entity* g = nullptr;
+    std::vector<Entity*> adds;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.summoned) continue;
+        if (e.entry == 12057) g = &e;
+        if (e.entry == 12099) adds.push_back(&e);
+    }
+    if (!g) { inst_.garrOn = false; return; }
+    kdStripExtracted(*g, 20482, nowMs);   // the eruption trigger: hand-run below, on an add
+    // mob_firesworn Aggro: Thrash and zone combat, once per pull of each add
+    for (Entity* a : adds) {
+        if (!a->victim) {
+            auto& th = inst_.garrThrash;
+            th.erase(std::remove(th.begin(), th.end(), a->guid), th.end());
+            continue;
+        }
+        if (std::find(inst_.garrThrash.begin(), inst_.garrThrash.end(), a->guid) == inst_.garrThrash.end()) {
+            inst_.garrThrash.push_back(a->guid);
+            aiTryCast(*a, a, 3391, 0x2u | 0x20u, 100, nowMs);   // CF_TRIGGERED | CF_AURA_NOT_PRESENT
+            zoneCombatPulse(*a, false);
+        }
+    }
+    if (!g->victim) {
+        if (inst_.garrOn && !g->threatCount) {   // Reset
+            inst_.garrOn = false; inst_.garrEnrage = 0;
+            inst_.garrAdds.clear(); inst_.garrForced.clear();
+            for (Entity* a : adds) removeAurasOf(*a, 23492, nowMs);
+        }
+        return;
+    }
+    if (!inst_.garrOn) {   // Aggro: zone combat, the adds within 150 yd are his, Separation Anxiety on each
+        inst_.garrOn = true; inst_.garrEnrage = 0;
+        inst_.garrEruptAt = nowMs + 360000;
+        inst_.garrSepAt = nowMs + 5000;
+        inst_.garrAdds.clear(); inst_.garrForced.clear();
+        zoneCombatPulse(*g, false);
+        for (Entity* a : adds)
+            if (std::hypot(a->x - g->x, a->y - g->y) <= 150.0f) {
+                inst_.garrAdds.push_back(a->guid);
+                if (data_ && data_->spellInfo(23487)) aiTryCast(*g, a, 23487, 0x2u | 0x20u, 100, nowMs);
+            }
+    }
+    // Enrage while 19516 is absent: each dead Firesworn is +9 % attack speed (up to ten)
+    if (!(data_ && data_->spellInfo(19516)) && inst_.garrEnrage > 0)
+        if (const CreatureTemplate* t = data_ ? data_->creature(12057) : nullptr; t && t->attackMs)
+            g->attackMs = (uint32_t)std::max(500.0f, (float)t->attackMs / (1.0f + 0.09f * (float)std::min(10, inst_.garrEnrage)));
+    // Separation Anxiety's 5 s tick (SpellAuras 23487): an add too far from Garr gains the
+    // +300 % damage / CC-immune buff (23492, in the pack); it refreshes while separated and
+    // expires on its own once the add is back in range. The radius is the spell's own once
+    // the bundle carries 23487; 45 yd until then.
+    if (nowMs >= inst_.garrSepAt) {
+        inst_.garrSepAt = nowMs + 5000;
+        float radius = 45.0f;
+        if (const SpellInfo* s = data_ ? data_->spellInfo(23487) : nullptr; s && data_->radius(*s, 0) > 0)
+            radius = data_->radius(*s, 0);
+        for (uint64_t guid : inst_.garrAdds)
+            if (Entity* a = entity(guid); a && a->alive() && std::hypot(a->x - g->x, a->y - g->y) > radius)
+                castSpell(*a, 23492, a->guid, nullptr, nowMs, true, 0);
+    }
+    // Massive Eruption: from six minutes, every 20 s a random tracked Firesworn that is not
+    // stunned explodes (the timer repeats whether one went off or not)
+    if (nowMs >= inst_.garrEruptAt) {
+        inst_.garrEruptAt = nowMs + 20000;
+        std::vector<Entity*> alive;
+        for (uint64_t guid : inst_.garrAdds)
+            if (Entity* a = entity(guid); a && a->alive()) alive.push_back(a);
+        if (!alive.empty()) {
+            Entity* a = alive[rng_.below((uint32_t)alive.size())];
+            const UnitSpellState* ss = spellStateIf(*a);
+            if (a->stunnedUntilMs <= nowMs && !(ss && ss->stunned)) {
+                aiSay(*g, 8254, -1, nullptr);   // EMOTE_MASSIVE_ERUPTION (text absent shipped; wanted for the bundle)
+                inst_.garrForced.push_back(a->guid);
+                fireswornEruption(*a, true, nowMs);
+                applyDamage(*g, *a, a->hp + 1, 20482, 2, nowMs);   // the add explodes: it dies (enrage, no second eruption)
+            }
+        }
+    }
+}
+
+// boss_baron_geddon (remainders 39 D3): Ignite Mana and Living Bomb timers/targets already
+// matched the script. Inferno was an extracted self-cast whose periodic trigger is a dummy
+// (18947) with no script, so it dealt no damage and its root/pacify aura ran the pack's 30 s
+// fallback instead of 8 s; upstream pulses 19698 (absent from the shipped pack) eight times
+// for 500/500/1000/1000/2000/2000/3000/5000, rooted, no melee. Armageddon was an extracted
+// health event that left him meleeing and casting through it; upstream interrupts, stops,
+// says his line and does nothing else.
+void World::tickGeddon(uint32_t nowMs) {
+    Entity* g = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12056 && !e.summoned) { g = &e; break; }
+    if (!g) { inst_.gedOn = false; inst_.gedInfernoCount = -1; return; }
+    kdStripExtracted(*g, 19695, nowMs);   // Inferno: hand-run below
+    for (auto& h : brain(*g, nowMs).events)   // the extracted Armageddon health event: hand-run below
+        if (h.ev && h.ev->type == 2) h.enabled = false;
+    Brain& b = brain(*g, nowMs);
+    if (!g->victim) {
+        if (inst_.gedOn && !g->threatCount) {   // Reset
+            inst_.gedOn = false; inst_.gedArmageddon = false; inst_.gedInfernoCount = -1;
+            b.combatMovement = true; b.meleeAttack = true;
+            removeAurasOf(*g, 19695, nowMs); removeAurasOf(*g, 20478, nowMs);
+        }
+        return;
+    }
+    if (!inst_.gedOn) {
+        inst_.gedOn = true; inst_.gedArmageddon = false; inst_.gedInfernoCount = -1;
+        inst_.gedInfernoAt = nowMs + 18000 + rng_.below(6001);
+        zoneCombatPulse(*g, false);   // SetInCombatWithZone
+    }
+    if (inst_.gedArmageddon) {
+        b.combatMovement = false; b.meleeAttack = false; b.castingDelay = 1000;
+        if (nowMs >= inst_.gedArmaAt) removeAurasOf(*g, 20478, nowMs);   // one explosion (8 s aura), not the 30 s fallback's repeats
+        return;
+    }
+    if (g->maxHp && g->hp * 20 < (int32_t)g->maxHp) {   // under 5 %: Armageddon
+        inst_.gedArmageddon = true; inst_.gedInfernoCount = -1;
+        inst_.gedArmaAt = nowMs + 8000;
+        if (busyCasting(*g)) cancelSpellCast(*g, 35, nowMs);   // InterruptNonMeleeSpells(true)
+        b.combatMovement = false; b.meleeAttack = false;
+        castSpell(*g, 20478, g->guid, nullptr, nowMs, true, 0);
+        aiSay(*g, 8253, -1, nullptr);   // EMOTE_SERVICE
+        return;
+    }
+    if (inst_.gedInfernoCount >= 0) {
+        b.combatMovement = false; b.meleeAttack = false; b.castingDelay = 1000;   // pacified: no other casts
+        if (nowMs >= inst_.gedTickAt) {
+            static const int32_t kPulse[8] = {500, 500, 1000, 1000, 2000, 2000, 3000, 5000};
+            const int32_t dmg = kPulse[std::min(7, inst_.gedInfernoCount)];
+            if (data_ && data_->spellInfo(19698)) castCustom(*g, 19698, g->guid, dmg, nowMs);
+            else {   // (19698 absent shipped: the pulse done directly, 10 yd - the engine's area fallback)
+                std::vector<Entity*> group;
+                if (player_ && player_->alive()) group.push_back(player_);
+                for (Entity* x : bots_) if (x && x->alive()) group.push_back(x);
+                for (Entity& o : pool_)
+                    if (o.used && o.petOwner && o.alive())
+                        if (Entity* ow = entity(o.petOwner); ow && (ow->self || ow->bot)) group.push_back(&o);
+                for (Entity* m : group)
+                    if (std::hypot(m->x - g->x, m->y - g->y) <= 10.0f) applyDamage(*g, *m, dmg, 19698, 2, nowMs);
+            }
+            ++inst_.gedInfernoCount;
+            inst_.gedTickAt = nowMs + 1000;
+            if (inst_.gedInfernoCount >= 8) {   // the eighth pulse ends it: root/pacify off
+                inst_.gedInfernoCount = -1;
+                b.combatMovement = true; b.meleeAttack = true; b.castingDelay = 0;
+                removeAurasOf(*g, 19695, nowMs);
+            }
+        }
+        return;
+    }
+    if (nowMs >= inst_.gedInfernoAt && !busyCasting(*g)) {
+        if (aiTryCast(*g, g, 19695, 0, 100, nowMs) == 0) {
+            inst_.gedInfernoAt = nowMs + 18000 + rng_.below(6001);
+            inst_.gedInfernoCount = 0;
+            inst_.gedTickAt = nowMs;   // upstream's first pulse is immediate (Tick seeded 1000)
+            b.combatMovement = false; b.meleeAttack = false;
+        }
+    }
+}
+
+// boss_shazzrah (remainders 39 D3): Arcane Explosion, Deaden Magic and Counterspell timers
+// already matched the script. His Gate (23138) was an extracted self-cast of a dummy effect
+// with no script beside it, so he never blinked; upstream teleports him to a random player,
+// resets his threat and attacks that player. Shazzrah's Curse also recast over itself -
+// upstream casts it only while the victim does not already carry it (CF_AURA_NOT_PRESENT).
+void World::tickShazzrah(uint32_t nowMs) {
+    Entity* s = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12264 && !e.summoned) { s = &e; break; }
+    if (!s) { inst_.shazOn = false; return; }
+    kdStripExtracted(*s, 23138, nowMs);   // Gate of Shazzrah: hand-run below
+    kdStripExtracted(*s, 19713, nowMs);   // Shazzrah's Curse: aura-not-present below
+    if (!s->victim) {
+        if (inst_.shazOn && !s->threatCount) inst_.shazOn = false;   // Reset
+        return;
+    }
+    if (!inst_.shazOn) {
+        inst_.shazOn = true;
+        inst_.shazCurseAt = nowMs + 10000;
+        inst_.shazBlinkAt = nowMs + 25000 + rng_.below(5001);
+    }
+    if (busyCasting(*s)) return;
+    Entity* v = entity(s->victim);
+    if (v && nowMs >= inst_.shazCurseAt &&
+        aiTryCast(*s, v, 19713, 0x20u, 100, nowMs) == 0)   // CF_AURA_NOT_PRESENT
+        inst_.shazCurseAt = nowMs + 20000;
+    if (nowMs >= inst_.shazBlinkAt) {
+        std::vector<Entity*> cand;
+        for (int i = 0; i < s->threatCount; ++i)
+            if (Entity* t = entity(s->threat[i].who); t && t->alive() && (t->self || t->bot)) cand.push_back(t);
+        if (!cand.empty() && aiTryCast(*s, s, 23138, 0x2u, 100, nowMs) == 0) {   // CF_TRIGGERED
+            Entity* t = cand[rng_.below((uint32_t)cand.size())];
+            inst_.shazBlinkAt = nowMs + 25000 + rng_.below(10001);
+            setPosition(*s, t->x, t->y, t->z, s->o);   // NearTeleportTo the random player
+            s->threatCount = 0; s->victim = s->target = 0;   // DoResetThreat
+            addThreat(*s, t->guid, 1000);
+            sendAt(*s, *t);
+        }
+    }
+}
+
 void World::instanceDied(Entity& e, uint32_t nowMs) {
     // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
     // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
@@ -764,6 +986,18 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         if (e.entry == 11988 && !e.summoned)   // Golemagg JustDied: KillAdds(false) - the ragers go with him
             for (Entity& x : pool_)
                 if (x.used && x.objType == 3 && x.entry == 11672 && x.alive()) x.despawnMs = nowMs + 1;
+        if (e.entry == 12099 && !e.summoned) {   // mob_firesworn JustDied (remainders 39)
+            auto& adds = inst_.garrAdds;
+            adds.erase(std::remove(adds.begin(), adds.end(), e.guid), adds.end());
+            const bool forced = std::find(inst_.garrForced.begin(), inst_.garrForced.end(), e.guid) != inst_.garrForced.end();
+            auto& fo = inst_.garrForced;
+            fo.erase(std::remove(fo.begin(), fo.end(), e.guid), fo.end());
+            if (Entity* g = nearestAlive(12057, e.x, e.y, 400.0f)) {   // Garr enrages per dead Firesworn
+                ++inst_.garrEnrage;
+                if (data_ && data_->spellInfo(19516)) castSpell(*g, 19516, g->guid, nullptr, nowMs, true, 0);
+            }
+            if (!forced) fireswornEruption(e, false, nowMs);   // a forced explosion already erupted
+        }
         if (std::find(std::begin(kRuneBosses), std::end(kRuneBosses), e.entry) != std::end(kRuneBosses) && !e.summoned) {
             if (++inst_.runeBossesDead >= 7 && runesDoused() && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
                 summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
@@ -786,6 +1020,9 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
         tickGolemagg(nowMs);
+        tickGarr(nowMs);
+        tickGeddon(nowMs);
+        tickShazzrah(nowMs);
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
             Brain& b = brain(*d, nowMs);

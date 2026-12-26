@@ -1589,6 +1589,16 @@ public:
         uint32_t golQuakeAt = 0, golTrustAt = 0;
         bool broodOn = false, broodSuppressed = false;
         uint32_t broodMsAt = 0, broodKnockAt = 0;
+        // remainders 39 (D3): Garr + his Firesworn, Baron Geddon, Shazzrah
+        bool garrOn = false;
+        uint32_t garrEruptAt = 0, garrSepAt = 0;
+        int garrEnrage = 0;   // Firesworn deaths this pull (19516 stacks; direct while the spell is absent)
+        std::vector<uint64_t> garrAdds, garrForced, garrThrash;
+        bool gedOn = false, gedArmageddon = false;
+        uint32_t gedInfernoAt = 0, gedTickAt = 0, gedArmaAt = 0;
+        int gedInfernoCount = -1;   // -1: not infernoing; else the next pulse (0..7)
+        bool shazOn = false;
+        uint32_t shazCurseAt = 0, shazBlinkAt = 0;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
@@ -2218,6 +2228,10 @@ public:
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)
     void tickBroodlord(uint32_t nowMs);  // remainders 38 (boss_broodlord)
+    void tickGarr(uint32_t nowMs);      // remainders 39 (boss_garr + mob_firesworn)
+    void fireswornEruption(Entity& add, bool massive, uint32_t nowMs);
+    void tickGeddon(uint32_t nowMs);    // remainders 39 (boss_baron_geddon)
+    void tickShazzrah(uint32_t nowMs);  // remainders 39 (boss_shazzrah)
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
     // offline_aq.cpp

@@ -147,7 +147,10 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_gahzranka": (16099, 22421, 24326),   # (remainders 37: extracted list doubled the hand-run rotation)
                     "boss_kurinnaxx": (26524, 26527),   # (remainders 37: Sand Trap script no-op + Enrage emote, engine port)
                     "boss_golemagg": (19798, 20553),   # (remainders 38: Earthquake only under 10 %, Trust on the ragers; engine port)
-                    "boss_broodlord": (23847, 18670)}   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
+                    "boss_broodlord": (23847, 18670),   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
+                    "boss_garr": (20482,),   # (remainders 39: the eruption trigger picks a Firesworn, not the victim; engine port)
+                    "boss_baron_geddon": (19695, 20478),   # (remainders 39: Inferno's pulses and the Armageddon latch; engine port)
+                    "boss_shazzrah": (19713, 23138)}   # (remainders 39: Curse aura-not-present, Gate blink/threat reset; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -1059,6 +1062,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     build_creature_ai.rows = rows
     texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
     texts.update({7566, 7612, 7561, 7567, 7568, 7657, 7636, 7662, 8572, 8288, 8290})   # batch H: offline_instances.cpp's lines
+    texts.update({8253, 8254})   # remainders 39: Geddon's Armageddon line, Garr's massive-eruption emote (8254 absent shipped)
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
     texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
@@ -2778,6 +2782,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         pass
     want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
     want.update({24573, 20544, 17683})   # remainders 38: Broodlord's 1.12 Mortal Strike, Attract Rager, Core Rager Full Heal (the last two absent from the shipped pack)
+    want.update({19515, 19516, 23487, 23492, 20483, 19497, 3391})   # remainders 39: Garr's Enrage trigger/stack, Separation Anxiety + buff, Massive Eruption, Firesworn Eruption, Thrash (all but 23492/3391 absent shipped)
+    want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon
+    want.update({19713, 23138, 23139})   # remainders 39: Shazzrah's Curse and Gate of Shazzrah (+ its effect spell)
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
     want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles

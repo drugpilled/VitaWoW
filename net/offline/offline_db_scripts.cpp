@@ -365,7 +365,7 @@ void World::failQuest(uint32_t id) {
         // parity audit Q4: FailQuest removes a repeatable (non-timed) quest from the log entirely,
         // with abandon cleanup, instead of leaving a failed entry to abandon by hand
         const QuestDef* q = data_ ? data_->quest(id) : nullptr;
-        if (q && (q->flags & kQuestRepeatable)) { abandonQuest(i); return; }
+        if (q && (q->flags & kQuestRepeatable)) { abandonQuest(e.slot); return; }
         e.failed = true;
         e.complete = false;
         return;

@@ -276,9 +276,10 @@ void World::tickBlackwingLair(uint32_t nowMs) {
         if (Entity* t = raidVictim()) sendAt(*n, *t);
         inst_.nefStage = 2;
         inst_.nefMs = nowMs + 2000;
-        inst_.chromaMs = nowMs + 35000;
+        inst_.chromaMs = nowMs + 7000 + rng_.below(2001);   // first chromatic pair 7-9 s, then 35 s
     }
     if (inst_.nefStage == 2) {
+        if (Entity* n = entity(inst_.nefarius)) { kdStripExtracted(*n, 17507, nowMs); kdStripExtracted(*n, SPELL_NEFARIUS_BARRIER, nowMs); }
         if (inst_.drakesKilled >= 40) {   // Nefarian comes down; Nefarius goes
             if (Entity* n = entity(inst_.nefarius)) { n->despawnMs = nowMs + 1; }
             if (Entity* nf = summonCreature(NPC_NEFARIAN, kNefarianSpawn[0], kNefarianSpawn[1], kNefarianSpawn[2], 1.798f, 0, nowMs)) {
@@ -289,7 +290,7 @@ void World::tickBlackwingLair(uint32_t nowMs) {
             }
             inst_.nefStage = 3;
             inst_.nefLand = 1;
-            inst_.nefMs = nowMs + 100;
+            inst_.nefLandMs = nowMs + 100; inst_.nefMs = nowMs + 6000;
             return;
         }
         if (nowMs >= inst_.nefMs) {
@@ -306,6 +307,20 @@ void World::tickBlackwingLair(uint32_t nowMs) {
         }
         // a wipe: it all resets
         if (!raidVictim()) { inst_.nefStage = 0; if (Entity* n = entity(inst_.nefarius)) { setFactionOf(*n, 35); n->npcFlags = 1; emit(SimEvent::UnitField, n->guid, 0, 147, 1, 0, 0); } inst_.drakesKilled = 0; }
+    }
+    if (inst_.nefStage == 3 && inst_.drakesKilled < 42 && raidVictim()) {   // adds keep coming until 42 down
+        if (nowMs >= inst_.nefMs) {
+            for (int k = 0; k < 2; ++k)
+                if (Entity* d = summonCreature(k ? inst_.drakeB : inst_.drakeA, kDrakeSpawn[k][0], kDrakeSpawn[k][1], kDrakeSpawn[k][2], 5.0f, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*d, *t);
+            inst_.nefMs = nowMs + 6000 + rng_.below(1000);
+        }
+        if (nowMs >= inst_.chromaMs) {
+            for (int k = 0; k < 2; ++k)
+                if (Entity* d = summonCreature(NPC_CHROMATIC, kDrakeSpawn[k][0], kDrakeSpawn[k][1], kDrakeSpawn[k][2], 5.0f, 0, nowMs))
+                    if (Entity* t = raidVictim()) sendAt(*d, *t);
+            inst_.chromaMs = nowMs + 35000;
+        }
     }
     if (inst_.nefStage == 3 && inst_.nefarian) {
         Entity* nf = entity(inst_.nefarian);
@@ -499,17 +514,19 @@ uint8_t World::memberClass(const Entity& e) const {
 //   at 20 % the drakonids' bones rise (Raise Drakonids); a wipe - he goes and Nefarius waits again
 void World::tickNefarian(Entity& nf, uint32_t nowMs) {
     Brain& b = brain(nf, nowMs);
-    if (inst_.nefLand && nowMs >= inst_.nefMs) {
+    for (uint32_t sp : {SPELL_SHADOWFLAME, SPELL_NEF_ROAR, SPELL_VEIL_OF_SHADOW, SPELL_NEF_CLEAVE, SPELL_TAIL_LASH, SPELL_SHADOWFLAME_PASSIVE})
+        kdStripExtracted(nf, sp, nowMs);   // extracted list double-ran the hand rotation (22992 every 1 s)
+    if (inst_.nefLand && nowMs >= inst_.nefLandMs) {
         if (inst_.nefLand == 1) {
             aiSay(nf, SAY_NEF_AGGRO, -1, nullptr);
             b.combatMovement = false;
-            inst_.nefLand = 2; inst_.nefMs = nowMs + 2500;
+            inst_.nefLand = 2; inst_.nefLandMs = nowMs + 2500;
         } else if (inst_.nefLand == 2) {
             aiSay(nf, SAY_NEF_SHADOWFLAME, -1, nullptr);
-            inst_.nefLand = 3; inst_.nefMs = nowMs + 1000;
+            inst_.nefLand = 3; inst_.nefLandMs = nowMs + 1000;
         } else {
             b.combatMovement = true;
-            if (Entity* t = raidVictim()) { sendAt(nf, *t); aiTryCast(nf, t, SPELL_SHADOWFLAME_PASSIVE, 0x2u, 100, nowMs); }
+            if (Entity* t = raidVictim()) { sendAt(nf, *t); aiTryCast(nf, entity(nf.victim) ? entity(nf.victim) : t, SPELL_SHADOWFLAME_PASSIVE, 0x2u, 100, nowMs); }
             inst_.nefLand = 0;
             inst_.nefT[0] = nowMs + 18000 + rng_.below(7000); inst_.nefT[1] = nowMs + 25000 + rng_.below(5000);
             inst_.nefT[2] = nowMs + 15000; inst_.nefT[3] = nowMs + 7000 + rng_.below(3000); inst_.nefT[4] = nowMs + 10000;
@@ -547,19 +564,34 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
                     if (m == player_) teleport_ = Teleport{inst_.map, tx, ty, nf.z, a - 3.14159f, true};
                     else setPosition(*m, tx, ty, nf.z, a - 3.14159f);
                 }
-                castSpell(*m, cc->spell, m->guid, nullptr, nowMs, true, 0);
+                // class-call spells target caster/enemy-AoE implicitly: apply aura effects directly on the
+                // member (upstream AddAura), cast the rest from Nefarian at the member
+                if (const SpellInfo* cs = data_ ? data_->spellInfo(cc->spell) : nullptr) {
+                    bool aura = false;
+                    for (int k = 0; k < 3; ++k) if (cs->effect[k] == 6) { aura = true;
+                        addEngineAura(nf, *m, *cs, k, effectValue(nf, *cs, k, 0), nowMs, true); }
+                    if (!aura) castSpell(nf, cc->spell, m->guid, nullptr, nowMs, true, 0);
+                }
                 if (cls == 9)   // warlocks: two Corrupted Infernals each (NefarianClassCallWarlockScript)
                     for (int i = 0; i < 2; ++i)
                         if (Entity* inf = summonCreature(NPC_CORRUPTED_INFERNAL, m->x + (i ? 2.0f : -2.0f), m->y, m->z, 0, 0, nowMs)) sendAt(*inf, *m);
-                if (cls == 7)   // shamans: a corrupted totem (NefarianCorruptedTotemsScript: one of four at random)
-                    if (Entity* tt = summonCreature(kCorruptedTotems[rng_.below(4)], m->x + 1.5f, m->y, m->z, 0, 0, nowMs)) {
-                        Brain& tb = brain(*tt, nowMs); tb.combatMovement = false; tb.meleeAttack = false;
-                        aqSetMaxHp(*tt, 200 + rng_.below(1801), 100.0f);   // (npc_corrupted_totemAI: 200 - 2000 health)
-                        inst_.nefTotems.push_back(tt->guid);
-                    }
+                if (cls == 7) inst_.nefShamanMs = nowMs;   // totems tick every 4 s while the call aura is up
             }
             inst_.nefT[5] = nowMs + 25000 + rng_.below(10000);
         }
+    }
+    if (nowMs >= inst_.nefShamanMs) {   // shaman call: a corrupted totem every 4 s per called shaman
+        inst_.nefShamanMs = nowMs + 4000;
+        std::vector<Entity*> group;
+        if (player_ && player_->alive()) group.push_back(player_);
+        for (Entity* m : bots_) if (m && m->alive()) group.push_back(m);
+        for (Entity* m : group) if (hasAuraFrom(*m, 23425))
+            if (Entity* tt = summonCreature(kCorruptedTotems[rng_.below(4)], m->x + 1.5f, m->y, m->z, 0, 0, nowMs)) {
+                Brain& tb = brain(*tt, nowMs); tb.combatMovement = false; tb.meleeAttack = false;
+                aqSetMaxHp(*tt, 200 + rng_.below(1801), 100.0f);
+                tt->despawnMs = nowMs + 30000;
+                inst_.nefTotems.push_back(tt->guid);
+            }
     }
     // the corrupted totems: Fire Nova once (then gone); Stoneskin, Healing Stream, Windfury on Nefarian every second
     for (size_t i = 0; i < inst_.nefTotems.size();) {
@@ -1050,7 +1082,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         instanceDone_[inst_.map].push_back(NPC_NEFARIAN);
         scriptedBossDied_.push_back(NPC_NEFARIAN);
     }
-    if (inst_.map == kMapBWL && inst_.nefStage == 2 && e.summoned &&
+    if (inst_.map == kMapBWL && (inst_.nefStage == 2 || inst_.nefStage == 3) && e.summoned &&
         (e.entry == NPC_CHROMATIC || std::find(std::begin(kDrakes), std::end(kDrakes), e.entry) != std::end(kDrakes))) {
         ++inst_.drakesKilled;
         inst_.drakeBones.push_back({e.x, e.y, e.z});   // (their bones rise at Nefarian's 20 %)
@@ -1442,6 +1474,7 @@ void World::cthunTentacle(uint32_t entry, float x, float y, float z, Entity* at,
     Entity* t = summonCreature(entry, x, y, z, 0, 0, nowMs);
     if (!t) return;
     Brain& b = brain(*t, nowMs);
+    b.spells.clear();   // giant eye's extracted Eye Beam list double-cast beside the hand timer
     b.combatMovement = false;
     const bool eye = entry == NPC_EYE_TENTACLE || entry == NPC_GIANT_EYE;
     b.meleeAttack = !eye && entry != NPC_FLESH_TENTACLE;
@@ -1450,17 +1483,22 @@ void World::cthunTentacle(uint32_t entry, float x, float y, float z, Entity* at,
     tn.reachMs = nowMs + 5000;
     inst_.tents.push_back(tn);
     if (at) sendAt(*t, *at);
-    if (entry == NPC_CLAW_TENTACLE) aiTryCast(*t, t, SPELL_RUPTURE_PHYS, 0x2u, 100, nowMs);
-    if (entry == NPC_GIANT_CLAW) aiTryCast(*t, t, SPELL_RUPTURE_NATURE, 0x2u, 100, nowMs);
+    if (entry == NPC_CLAW_TENTACLE || entry == NPC_EYE_TENTACLE) aiTryCast(*t, t, SPELL_RUPTURE_PHYS, 0x2u, 100, nowMs);
+    if (entry == NPC_GIANT_CLAW || entry == NPC_GIANT_EYE) aiTryCast(*t, t, SPELL_RUPTURE_NATURE, 0x2u, 100, nowMs);
+    if (entry != NPC_FLESH_TENTACLE) aiTryCast(*t, t, 26262, 0x2u, 100, nowMs);   // Birth
 }
 
 void World::cthunReset(uint32_t nowMs) {   // a wipe: the tentacles go, the Eye again, the body back under the ground
     for (const auto& t : inst_.tents) if (Entity* e = entity(t.guid)) e->despawnMs = nowMs + 1;
     for (uint64_t g : inst_.flesh) if (Entity* e = entity(g)) e->despawnMs = nowMs + 1;
     if (Entity* e = entity(inst_.eye)) e->despawnMs = nowMs + 1;
-    if (Entity* body = entity(inst_.cthun)) { brain(*body, nowMs).invincibleHp = 0; body->hp = (int32_t)body->maxHp; body->victim = 0; }
+    for (auto& bl : inst_.stomach) if (Entity* m = entity(bl.guid)) removeAurasOf(*m, SPELL_DIGESTIVE_ACID, nowMs);
+    if (Entity* body = entity(inst_.cthun)) { brain(*body, nowMs).invincibleHp = 0; body->victim = 0;
+        removeAurasOf(*body, SPELL_CTHUN_VULNERABLE, nowMs); removeAurasOf(*body, 26156, nowMs);
+        if (body->alive()) body->hp = (int32_t)body->maxHp; }
     inst_.tents.clear(); inst_.flesh.clear(); inst_.stomach.clear();
     inst_.eye = 0; inst_.cthunAwake = false; inst_.cthunPhase = 0; inst_.cthunPulled = false; inst_.grab = 0;
+    inst_.glareEnd = inst_.glareStart = inst_.glareTick = 0;
 }
 
 void World::cthunGrabTick(Entity& body, uint32_t nowMs) {
@@ -1515,7 +1553,7 @@ void World::tickCthun(uint32_t nowMs) {
     Entity* body = entity(inst_.cthun);
     if (!body) body = nearestAlive(NPC_CTHUN, player_->x, player_->y, 300.0f);
     if (!body || !body->alive()) {
-        if (inst_.cthun && (!body || !body->alive()) && !inst_.tents.empty()) cthunReset(nowMs);   // (dead: his tentacles go with him)
+        if (inst_.cthun && (!body || !body->alive())) cthunReset(nowMs);   // (dead: his tentacles go with him)
         return;
     }
     inst_.cthun = body->guid;
@@ -1549,9 +1587,9 @@ void World::tickCthun(uint32_t nowMs) {
     if (inst_.cthunPhase == 0) {
         if (!eye || !eye->alive()) {   // the Eye is dead: the transition
             inst_.cthunPhase = 1;
-            inst_.cT[0] = nowMs + 12000;                       // he emerges
-            inst_.cT[1] = nowMs + 8000; inst_.cT[2] = nowMs + 38000; inst_.cT[3] = nowMs + 38000;   // giant claw, giant eye, ring
-            inst_.cT[5] = nowMs + 18000 - 3250;                // the first swallow
+            inst_.cT[0] = nowMs + 4000;                        // flesh + Carapace at +4 s
+            inst_.cT[1] = nowMs + 12000; inst_.cT[2] = nowMs + 42000; inst_.cT[3] = nowMs + 42000;
+            inst_.cT[5] = nowMs + 18750;                       // first grab starts (port at +22 s)
             for (auto& t : inst_.tents) if (Entity* e = entity(t.guid); e && e->alive() && (t.entry == NPC_CLAW_TENTACLE || t.entry == NPC_EYE_TENTACLE)) e->despawnMs = nowMs + 1;
             return;
         }
@@ -1574,13 +1612,15 @@ void World::tickCthun(uint32_t nowMs) {
                 inst_.glareStart = nowMs + 3000;
                 inst_.glareEnd = nowMs + 3000 + 38000;
                 inst_.glareTick = inst_.glareStart;
-                eye->o = inst_.glareDir;
+                eye->o = inst_.glareDir; eye->target = 0;
+                cancelSpellCast(*eye, 35, nowMs);
+                aiTryCast(*eye, eye, 16245, 0x2u, 100, nowMs);   // Freeze Anim
             }
         }
         if (inst_.glareEnd) {
             if (nowMs >= inst_.glareEnd) { inst_.glareEnd = 0; inst_.cT[0] = nowMs + 1000 + 45000; inst_.cT[3] = nowMs + 1000; }
             else if (nowMs >= inst_.glareTick) {
-                const float turned = 6.2831853f * (float)(nowMs - inst_.glareStart) / 38000.0f;
+                const float turned = 3.14159265f / 40.0f * (float)(nowMs - inst_.glareStart) / 1000.0f;   // rotate auras: pi/40 per second
                 eye->o = inst_.glareDir + (float)inst_.glareSign * turned;
                 aiTryCast(*eye, eye, SPELL_DARK_GLARE, 0x2u, 100, nowMs);
                 inst_.glareTick = nowMs + 1000;
@@ -1590,14 +1630,17 @@ void World::tickCthun(uint32_t nowMs) {
             inst_.cT[3] = nowMs + 3000;
         }
     } else {
-        // phase 2: tentacles, the swallowing, the Flesh Tentacles
-        if (nowMs >= inst_.cT[1]) { nearTarget(NPC_GIANT_CLAW); inst_.cT[1] = nowMs + 60000; }
-        if (nowMs >= inst_.cT[2]) { nearTarget(NPC_GIANT_EYE); inst_.cT[2] = nowMs + 60000; }
-        if (nowMs >= inst_.cT[3]) { ring(); inst_.cT[3] = nowMs + 30000; }
-        cthunGrabTick(*body, nowMs);
+        // phase 2: tentacles, the swallowing, the Flesh Tentacles (all frozen while weakened, phase 3)
+        if (inst_.cthunPhase != 3) {
+            if (nowMs >= inst_.cT[1]) { nearTarget(NPC_GIANT_CLAW); inst_.cT[1] = nowMs + 60000; }
+            if (nowMs >= inst_.cT[2]) { nearTarget(NPC_GIANT_EYE); inst_.cT[2] = nowMs + 60000; }
+            if (nowMs >= inst_.cT[3]) { ring(); inst_.cT[3] = nowMs + 30000; }
+            cthunGrabTick(*body, nowMs);
+        }
         if (inst_.cthunPhase == 1 && nowMs >= inst_.cT[0]) {   // he is up, under the Carapace
             inst_.cthunPhase = 2;
             inst_.cthunAwake = true;
+            aiTryCast(*body, body, 26156, 0x2u, 100, nowMs);   // Carapace of C'Thun
             body->unitFlags &= ~(0x02000000u | 0x2u);
             emit(SimEvent::UnitField, body->guid, 0, 46, body->unitFlags, 0, 0);
             bb.invincibleHp = (uint32_t)std::max<int32_t>(1, body->hp);
@@ -1615,6 +1658,7 @@ void World::tickCthun(uint32_t nowMs) {
             if (!fleshUp) {   // weakened
                 aiSay(*body, EMOTE_WEAKENED, -1, nullptr);
                 if (inst_.grab) inst_.grab = 0;
+                removeAurasOf(*body, 26156, nowMs);
                 aiTryCast(*body, body, SPELL_CTHUN_VULNERABLE, 0x2u, 100, nowMs);
                 bb.invincibleHp = 0;
                 inst_.cthunPhase = 3;
@@ -1623,6 +1667,8 @@ void World::tickCthun(uint32_t nowMs) {
             }
         } else if (inst_.cthunPhase == 3 && nowMs >= inst_.cT[4]) {   // the Carapace again, two new Flesh Tentacles
             removeAurasOf(*body, SPELL_CTHUN_VULNERABLE, nowMs);
+            aiTryCast(*body, body, 26156, 0x2u, 100, nowMs);
+            inst_.cT[1] = nowMs + 8000; inst_.cT[2] = nowMs + 38000; inst_.cT[3] = nowMs + 38000; inst_.cT[5] = nowMs + 14750;
             inst_.cthunPhase = 2;
             bb.invincibleHp = (uint32_t)std::max<int32_t>(1, body->hp);
             for (const auto& f : kFleshPos)

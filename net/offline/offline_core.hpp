@@ -1574,7 +1574,7 @@ public:
         uint32_t nefT[7] = {};
         std::vector<uint8_t> nefCalls;
         std::vector<uint64_t> nefTotems;
-        uint32_t nefTotemMs = 0;
+        uint32_t nefTotemMs = 0, nefShamanMs = 0, nefLandMs = 0;
         std::vector<std::array<float, 3>> drakeBones;
         // Razorgore (boss_razorgore, trigger_orb_of_command, go_orb_of_domination, go_egg_raz)
         int razStage = 0;                  // 0 waiting, 1 the eggs (adds every 15 s), 2 free and fighting, 3 done
@@ -1962,7 +1962,8 @@ public:
     void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
     void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Buru
-    struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false; };
+    struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false;
+                    std::vector<uint64_t> red, mut; };   // Chromaggus: red-afflicted / mutated players (death heals him)
     std::set<uint64_t> ihEggs_;
     std::unordered_map<uint64_t, IhBoss> ihBoss_;
     void tickTapoke(uint32_t nowMs);

@@ -1756,6 +1756,16 @@ public:
         int dmGuards = 6;
         uint64_t dmMizzle = 0;
         uint32_t dmMizzleStep = 0, dmChorushAt = 0;
+        // Dire Maul bosses (remainders 29): Alzzin's forms, Tendris, King Gordok + Cho'Rush
+        bool alzOn = false;
+        int alzPhase = 0;   // 0 satyr, 1 wolf, 2 tree (boss_alzzin_the_wildshaper m_uiChPhase)
+        uint32_t alzPhaseAt = 0, alzEvadeAt = 0, alzT[8] = {};   // thorns, disarm, enervate, knock, mangle, bite, regen, wither
+        bool tenOn = false, tenProtectors = false;
+        uint32_t tenTrampleAt = 0, tenUpperAt = 0, tenVinesAt = 0, tenInvokeAt = 0;
+        bool gorOn = false;
+        uint32_t gorT[4] = {}, gorLinkAt = 0;   // sunder, mortal strike, war stomp, berserker charge
+        bool choOn = false, choMelee = true, choEquipped = false;
+        uint32_t choT[4] = {}, choLinkAt = 0;
         // Ruins of Ahn'Qiraj
         struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; };
         std::vector<Trap> sandTraps;

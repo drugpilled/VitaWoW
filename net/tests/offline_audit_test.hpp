@@ -44,6 +44,7 @@ static int parityAuditTestsRem26(const WorldData& data);
 static int parityAuditTestsRem26AQ(const WorldData& data);
 static int parityAuditTestsRem27(const WorldData& data);
 static int parityAuditTestsRem28(const WorldData& data);
+static int parityAuditTestsRem29(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -84,6 +85,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem26AQ(data)) return 1;
     if (parityAuditTestsRem27(data)) return 1;
     if (parityAuditTestsRem28(data)) return 1;
+    if (parityAuditTestsRem29(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10391,5 +10393,114 @@ static int parityAuditTestsRem28(const WorldData& data) {
         CHECK(threatWiped, "and wipes their threat");
         CHECK(w.engineHasAuraForTest(*im, 8269), "Enrage lands at its timer");
     } else CHECK(false, "Immol'thar is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 29 (2026-12-26): D2 Dire Maul - Alzzin's forms, Tendris, King Gordok + Cho'Rush.
+static int parityAuditTestsRem29(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 Dire Maul bosses (Alzzin / Tendris / Gordok+Cho'Rush) ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem29.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Diremaul"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem29.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    if (!enter(429)) { CHECK(false, "into Dire Maul"); return 1; }
+    // Tendris Warpwood: the protectors join, a distant victim is pulled in, Enrage under 30 %
+    if (Entity* t = goBoss(11489, 429)) {
+        t->maxHp = 50000000; t->hp = (int32_t)t->maxHp;
+        Entity* prot = w.summonCreature(11459, t->x + 30, t->y, t->z, 0, 600000, h.now);   // (a protector still alive nearby)
+        CHECK(prot != nullptr, "an Ironbark Protector stands by");
+        w.applyDamage(*p, *t, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.tenOn && w.kd_.tenProtectors, "Tendris engaged, protectors called");
+        bool protectorIn = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+            if (x && x->used && x->alive() && x->entry == 11459 && x->victim == p->guid) protectorIn = true; }
+        CHECK(protectorIn, "an Ironbark Protector is on the puller");
+        w.kd_.tenTrampleAt = w.kd_.tenUpperAt = w.kd_.tenVinesAt = h.now + 600000;
+        w.setPosition(*p, t->x + 20, t->y, t->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.kd_.tenInvokeAt = h.now + 100; safe(1500);
+        p = w.player();
+        CHECK(std::hypot(p->x - t->x, p->y - t->y) < 8.0f,
+              "the invocation pulls a distant victim in front of Tendris (%.0f yd)", std::hypot(p->x - t->x, p->y - t->y));
+        CHECK(w.kd_.tenInvokeAt > h.now + 5000, "and rearms 10-15 s");
+        t->hp = (int32_t)(t->maxHp / 4); safe(1000);
+        CHECK(w.engineHasAuraForTest(*t, 8269), "Enrage under 30 %%");
+        t->hp = (int32_t)t->maxHp;
+    } else CHECK(false, "Tendris is there");
+    // Alzzin: satyr first, a new form on the phase timer, form spells gated
+    if (Entity* a = goBoss(11492, 429)) {
+        a->maxHp = 50000000; a->hp = (int32_t)a->maxHp;
+        w.applyDamage(*p, *a, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.alzOn && w.kd_.alzPhase == 0, "Alzzin engaged as the satyr (phase %d)", w.kd_.alzPhase);
+        for (uint32_t& at : w.kd_.alzT) at = h.now + 600000;
+        w.kd_.alzPhaseAt = h.now + 100; safe(1000);
+        CHECK(w.kd_.alzPhase == 1 || w.kd_.alzPhase == 2, "12-15 s on he changes form (phase %d)", w.kd_.alzPhase);
+        CHECK(w.kd_.alzPhaseAt > h.now + 10000, "the next change is seeded 12-15 s out");
+        // in wolf form the satyr's Wither timer is not consumed
+        w.kd_.alzPhase = 1; w.kd_.alzPhaseAt = h.now + 600000;
+        w.kd_.alzT[7] = h.now + 100; safe(1000);
+        CHECK(w.kd_.alzT[7] <= h.now, "Wither does not fire in wolf form (timer left expired)");
+        // Wild Regeneration only under 50 %, in tree form
+        w.kd_.alzPhase = 2; w.kd_.alzT[6] = h.now + 100; a->hp = (int32_t)a->maxHp; safe(1000);
+        CHECK(w.kd_.alzT[6] <= h.now, "no Wild Regeneration at full health");
+    } else CHECK(false, "Alzzin is there");
+    // King Gordok + Cho'Rush: the link, Sunder's rest, Cho'Rush's rolled set and ranged stance
+    if (Entity* k = goBoss(11501, 429)) {
+        k->maxHp = 50000000; k->hp = (int32_t)k->maxHp;
+        Entity* cho = find(14324);
+        CHECK(cho != nullptr, "Cho'Rush is there");
+        if (cho) { cho->maxHp = 50000000; cho->hp = (int32_t)cho->maxHp; cho->victim = cho->target = 0; cho->threatCount = 0; }
+        w.applyDamage(*p, *k, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.gorOn, "the King engaged");
+        const uint32_t set = w.instData(9);
+        CHECK(set >= 1 && set <= 3, "Cho'Rush's equipment set rolled once (%u)", set);
+        if (cho) {
+            cho->victim = cho->target = 0; cho->threatCount = 0;
+            w.kd_.gorLinkAt = h.now + 100; safe(1000);
+            CHECK(cho->victim == p->guid, "the link check brings Cho'Rush in (cannot split the pair)");
+            // ranged stance at 15 yd with line of sight
+            w.setPosition(*p, cho->x + 15, cho->y, cho->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            cho->victim = cho->target = p->guid;
+            safe(1000);
+            CHECK(w.kd_.choOn && !w.kd_.choMelee, "Cho'Rush stands off and casts at range");
+        }
+        w.setPosition(*p, k->x + 4, k->y, k->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        k->victim = k->target = p->guid;
+        w.kd_.gorT[0] = h.now + 100; safe(1000);
+        CHECK(w.kd_.gorT[0] > h.now + 4000, "Sunder Armor rearms after the cast (%u ms)",
+              w.kd_.gorT[0] > h.now ? w.kd_.gorT[0] - h.now : 0);
+    } else CHECK(false, "King Gordok is there");
     return fails ? 1 : 0;
 }

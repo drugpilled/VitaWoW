@@ -1599,6 +1599,11 @@ public:
         int gedInfernoCount = -1;   // -1: not infernoing; else the next pulse (0..7)
         bool shazOn = false;
         uint32_t shazCurseAt = 0, shazBlinkAt = 0;
+        // remainders 40 (D3): Lucifron's EventMap, Sulfuron's Inspire timer
+        bool lucOn = false, lucShockDone = false;
+        uint32_t lucT[3] = {};   // Impending Doom, Lucifron's Curse, Shadow Shock
+        bool sulfOn = false;
+        uint32_t sulfInspireAt = 0;
         // remainders 41 (D3): Firemaw, Ebonroc, Flamegor (the BWL drakes)
         bool drakeOn[3] = {};
         uint32_t drakeWingAt[3] = {}, drakeThrashAt[3] = {};
@@ -2237,6 +2242,8 @@ public:
     void fireswornEruption(Entity& add, bool massive, uint32_t nowMs);
     void tickGeddon(uint32_t nowMs);    // remainders 39 (boss_baron_geddon)
     void tickShazzrah(uint32_t nowMs);  // remainders 39 (boss_shazzrah)
+    void tickLucifron(uint32_t nowMs);   // remainders 40 (boss_lucifron)
+    void tickSulfuron(uint32_t nowMs);   // remainders 40 (boss_sulfuron Inspire)
     void tickBwlDrakes(uint32_t nowMs); // remainders 41 (boss_firemaw / boss_ebonroc / boss_flamegor)
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);

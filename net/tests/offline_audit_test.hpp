@@ -55,6 +55,7 @@ static int parityAuditTestsRem36(const WorldData& data);
 static int parityAuditTestsRem37(const WorldData& data);
 static int parityAuditTestsRem38(const WorldData& data);
 static int parityAuditTestsRem39(const WorldData& data);
+static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -107,6 +108,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem37(data)) return 1;
     if (parityAuditTestsRem38(data)) return 1;
     if (parityAuditTestsRem39(data)) return 1;
+    if (parityAuditTestsRem40(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -11848,6 +11850,147 @@ static int parityAuditTestsRem39(const WorldData& data) {
               "with his threat reset onto them (%d)", w.threatOf(*s, p->guid));
         CHECK(w.inst_.shazBlinkAt > h.now + 20000, "and rearms 25-35 s");
     } else CHECK(false, "Shazzrah is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 40 (D3): Lucifron (the EventMap retry rules - Shadow Shock
+// spent by one failed cast), Magmadar (Lava Bomb's dummy script drops the
+// bomb object, a wild environmental trap), Gehennas (extracted rotation
+// already matched boss_gehennas, documented and tested here), Sulfuron
+// substituted as the third fix (Inspire buffs a random friendly and
+// himself, not his victim).
+static int parityAuditTestsRem40(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Lucifron / Magmadar / Gehennas / Sulfuron ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem40.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Doom"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem40.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 50) {   // 50 ms refills: a stat recalc clamps the inflated hp to the real max, and Sulfuron + priests kill in under a second
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(50);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(409), "into Molten Core");
+    // Lucifron: hand-run timers, Shadow Shock spent by a failed cast
+    if (Entity* l = goBoss(12118, 409)) {
+        l->maxHp = 50000000; l->hp = (int32_t)l->maxHp;
+        w.applyDamage(*p, *l, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(l->victim != 0 && w.inst_.lucOn, "Lucifron is fighting");
+        CHECK(!listed(*l, 19702) && !listed(*l, 19703) && !listed(*l, 19460), "his three casts left the extracted list");
+        CHECK(w.inst_.lucT[2] > h.now && w.inst_.lucT[2] <= h.now + 6000, "first Shadow Shock inside 6 s");
+        // a pick beyond the spell's reach spends the event for the attempt
+        l->threatCount = 0;
+        w.addThreat(*l, p->guid, 1000000);
+        l->victim = l->target = p->guid;
+        w.setPosition(*p, l->x + 80, l->y, l->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.inst_.lucT[2] = h.now;
+        safe(500);
+        CHECK(w.inst_.lucShockDone, "one out-of-reach Shadow Shock pick ends it for the attempt");
+        // Impending Doom lands on the raid around him and rearms 20 s
+        w.setPosition(*p, l->x + 4, l->y, l->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        bool doomLanded = false;
+        for (int tries = 0; tries < 8 && !doomLanded; ++tries) {   // (a raid ally may dispel it at once)
+            w.clearAurasForTest(*p);
+            w.inst_.lucT[0] = h.now;
+            for (int t = 0; t < 10 && !doomLanded; ++t) { h.run(100); doomLanded = w.engineHasAuraForTest(*p, 19702); }
+        }
+        CHECK(doomLanded, "Impending Doom lands");
+        CHECK(w.inst_.lucT[0] > h.now + 15000, "and rearms 20 s");
+    } else CHECK(false, "Lucifron is there");
+    // Magmadar: Lava Bomb drops the bomb object, a wild trap that burns
+    if (Entity* m = goBoss(11982, 409)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        w.applyDamage(*p, *m, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(listed(*m, 19451) && listed(*m, 19408), "Frenzy/Panic timers already matched");
+        auto bombs = [&] {
+            int n = 0;
+            for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = w.gameObjectAt(i); if (g && g->entry == 177704) ++n; }
+            return n;
+        };
+        w.clearAurasForTest(*p);
+        w.castSpell(*m, 19411, p->guid, nullptr, h.now, true, 0);   // Lava Bomb (the non-mana copy)
+        safe(1000);
+        CHECK(bombs() == 1, "Lava Bomb summons the bomb object (%d)", bombs());
+        bool ownerless = false;
+        for (int i = 0; i < kMaxGameObjects; ++i) { Entity* g = w.gameObjectAt(i); if (g && g->entry == 177704) ownerless = g->owner == 0; }
+        CHECK(ownerless, "the bomb is a wild summon with no owner");
+        bool burning = false;
+        for (int t = 0; t < 30 && !burning; ++t) { h.run(100); burning = w.engineHasAuraForTest(*p, 19428); }   // (dispels race it)
+        CHECK(burning, "standing in the bomb burns (Conflagration)");
+        w.castSpell(*m, 20474, p->guid, nullptr, h.now, true, 0);   // the mana copy
+        safe(1000);
+        CHECK(bombs() == 2, "a second bomb does not replace the first (%d)", bombs());
+    } else CHECK(false, "Magmadar is there");
+    // Gehennas: the extracted rotation already matches upstream
+    if (Entity* g = goBoss(12259, 409)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        CHECK(listed(*g, 19716) && listed(*g, 19717) && listed(*g, 19728) && listed(*g, 19729),
+              "Gehennas' Curse / Rain of Fire / both Shadow Bolts are his list");
+        w.applyDamage(*p, *g, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(g->victim != 0, "Gehennas is fighting");
+        for (auto& sp : w.brain(*g, h.now).spells) if (sp.e && sp.e->spell == 19716) sp.cooldown = 0;
+        w.clearAurasForTest(*p);
+        safe(2500);
+        CHECK(w.engineHasAuraForTest(*p, 19716), "Gehennas' Curse lands on the raid around him");
+    } else CHECK(false, "Gehennas is there");
+    // Sulfuron: Inspire buffs his friends and himself, not his victim
+    if (Entity* s = goBoss(12098, 409)) {
+        s->maxHp = 50000000; s->hp = (int32_t)s->maxHp;
+        w.applyDamage(*p, *s, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(s->victim != 0 && w.inst_.sulfOn, "Sulfuron is fighting");
+        CHECK(!listed(*s, 19779) && listed(*s, 19777) && listed(*s, 19781), "Inspire left the extracted list, the rest matched");
+        if (Entity* priest = find(11662)) {   // a Flamewaker Priest in the fight with him
+            priest->maxHp = 50000000; priest->hp = (int32_t)priest->maxHp;
+            w.setPosition(*priest, s->x + 10, s->y, s->z, 0);
+            w.applyDamage(*p, *priest, 1000, 0, 0, h.now);
+            safe(500);
+        }
+        w.clearAurasForTest(*p);
+        bool inspired = false;
+        for (int tries = 0; tries < 8 && !inspired; ++tries) {   // (a raid ally may dispel it at once)
+            w.clearAurasForTest(*s);
+            w.inst_.sulfInspireAt = h.now;
+            for (int t = 0; t < 15 && !inspired; ++t) { h.run(100); inspired = w.engineHasAuraForTest(*s, 19779); }
+        }
+        CHECK(inspired, "Inspire lands on Sulfuron himself");
+        CHECK(!w.engineHasAuraForTest(*p, 19779), "and not on his victim");
+        CHECK(w.inst_.sulfInspireAt > h.now + 15000, "Inspire rearms 20-26 s");
+    } else CHECK(false, "Sulfuron is there");
     return fails ? 1 : 0;
 }
 

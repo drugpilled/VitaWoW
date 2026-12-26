@@ -505,6 +505,7 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     if (t->type == 6) {   // a trap a script or a spell put down (Elune's Blessing ...): armed after its start delay, then World::tickWorldTraps
         e.hidden = !t->displayId || t->data[8] || t->data[9];   // T5: server-only or stealthed trap
         e.trapArmMs = nowMs + t->data[7] * 1000u;
+        e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);   // the trap template's level, for its spell's hit roll
     }
     emit(SimEvent::Appear, e.guid, 0, 0, 0);
     return &e;

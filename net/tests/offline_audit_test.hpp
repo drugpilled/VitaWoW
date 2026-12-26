@@ -11862,10 +11862,10 @@ static int parityAuditTestsRem40(const WorldData& data) {
     World& w = h.session.world(); Entity* p = w.player(); h.run(800);
     p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
     auto safe = [&](uint32_t ms) {
-        for (uint32_t t = 0; t < ms; t += 250) {
+        for (uint32_t t = 0; t < ms; t += 50) {   // 50 ms refills: a stat recalc clamps the inflated hp to the real max, and Sulfuron + priests kill in under a second
             if (p->maxHp < 50000000) p->maxHp = 50000000;
             p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
-            h.run(250);
+            h.run(50);
         }
     };
     h.now += 61u * 60u * 1000u;

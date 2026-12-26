@@ -304,8 +304,14 @@ void World::tickNaxx(uint32_t nowMs) {
         } else {
             auto balcAdds = [&]() {
                 aiSay(*no, 13067, -1, nullptr);
+                // boss_noth Summon4Champions: one from each alcove group, the fourth from the
+                // seven locations left - the old pick drew the fourth from all ten, so two
+                // champions could pour out of the same alcove (upstream's inclusive urand can
+                // also re-pick the first champion; its own comment says the remaining seven)
                 const uint32_t c1 = kNothChampions[rng_.below(4)], c2 = kNothChampions[4 + rng_.below(4)], c3 = kNothChampions[8 + rng_.below(2)];
-                uint32_t c4 = kNothChampions[rng_.below(10)];
+                uint32_t left[7]; int ln = 0;
+                for (uint32_t sp : kNothChampions) if (sp != c1 && sp != c2 && sp != c3) left[ln++] = sp;
+                const uint32_t c4 = left[rng_.below(7)];
                 for (uint32_t sp : {c1, c2, c3, c4}) aiTryCast(*no, no, sp, 0x2u, 100, nowMs);
                 if (n.nothPhase >= 1) { aiTryCast(*no, no, rng_.below(2) ? 29256u : 29268u, 0x2u, 100, nowMs); aiTryCast(*no, no, rng_.below(2) ? 29226u : 29239u, 0x2u, 100, nowMs); }
                 if (n.nothPhase >= 2) {
@@ -869,6 +875,10 @@ void World::tickNaxx2(uint32_t nowMs) {
 
     // ---- Kel'Thuzad: 5 min 20 s of his minions from the alcoves, then he fights; at 40 % the Guardians of Icecrown
     if (Entity* kt = aqBossNear(NPC_KELTHUZAD, 200.0f); kt && kt->alive()) {
+        if (n.ktPhase >= 1 && n.ktEnrageAt && nowMs >= n.ktEnrageAt) {   // berserk (28498), recast every 5 min
+            aiTryCast(*kt, kt, 28498, 0x2u, 100, nowMs);
+            n.ktEnrageAt = nowMs + 300000;
+        }
         if (n.ktPhase == 0) {
             setFlags(*kt, false);
             brain(*kt, nowMs).combatMovement = false; brain(*kt, nowMs).meleeAttack = false;
@@ -876,6 +886,7 @@ void World::tickNaxx2(uint32_t nowMs) {
             for (Entity* m : group)
                 if (dxy(*m, *kt) < 35.0f) {   // the circle entered: it begins
                     n.ktPhase = 1; n.ktStart = nowMs; n.ktSkel = 0; n.ktAb = 0; n.ktWv = 0; n.ktGuard = 0;
+                    n.ktEnrageAt = nowMs + 19u * 60u * 1000u;   // boss_kelthuzad: 19 min enrage from the pull, berserk recast every 5 min
                     n.kT[0] = nowMs + 20000;
                     aiSay(*kt, 12999, -1, nullptr);
                     aiTryCast(*kt, kt, 29423, 0x2u, 100, nowMs);
@@ -901,7 +912,7 @@ void World::tickNaxx2(uint32_t nowMs) {
             }
             if (group.empty()) {   // a wipe
                 for (uint64_t a : n.ktAdds) if (Entity* e = entity(a)) e->despawnMs = nowMs + 1;
-                n.ktAdds.clear(); n.ktPhase = 0;
+                n.ktAdds.clear(); n.ktPhase = 0; n.ktEnrageAt = 0;
                 removeAurasOf(*kt, 29423, nowMs);
             }
         } else {
@@ -930,7 +941,7 @@ void World::tickNaxx2(uint32_t nowMs) {
             }
             if (group.empty()) {
                 for (uint64_t a : n.ktAdds) if (Entity* e = entity(a)) e->despawnMs = nowMs + 1;
-                n.ktAdds.clear(); n.ktPhase = 0;
+                n.ktAdds.clear(); n.ktPhase = 0; n.ktEnrageAt = 0;
                 kt->hp = (int32_t)kt->maxHp;
             }
         }

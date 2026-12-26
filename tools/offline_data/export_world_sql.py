@@ -2779,6 +2779,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         pass
     want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
     want.update({24573, 20544, 17683})   # remainders 38: Broodlord's 1.12 Mortal Strike, Attract Rager, Core Rager Full Heal (the last two absent from the shipped pack)
+    want.update({19411, 20474, 20494, 20495, 19428})   # remainders 40: Magmadar's Lava Bomb dummy, its summon spells and the bomb's Conflagration
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
     want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles

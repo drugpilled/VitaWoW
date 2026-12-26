@@ -661,7 +661,7 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     } else if (dest) {
         x = dest[0]; y = dest[1]; z = dest[2];
     }
-    if (t->type == 6)   // (batch D: one trap of the owner's at a time - SUMMON_OBJECT_SLOT1)
+    if (t->type == 6 && s.effect[k] == 104)   // (batch D: one trap of the owner's at a time - SUMMON_OBJECT_SLOT1, not the wild summon)
         for (Entity& o : goPool_)
             if (o.used && &o != slot && o.goType == 6 && o.owner == caster.guid) { emit(SimEvent::Vanish, o.guid, 0, 0, 0); o = Entity(); }
     Entity& e = *slot;
@@ -679,9 +679,12 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     if (t->type == 11) e.goFlags |= 0x08u | 0x20u;   // GO_FLAG_TRANSPORT | GO_FLAG_NODESPAWN (GameObject::Create)
     e.goSpawn = -1;
     e.dead = true;
-    e.owner = caster.guid;
+    // EffectSummonObjectWild: a wild object has no owner (Magmadar's Lava Bomb is an
+    // environmental trap, tickWorldTraps - not the victim's hunter trap)
+    e.owner = (t->type == 6 && s.effect[k] == 76) ? 0 : caster.guid;
     e.despawnMs = nowMs + (uint32_t)life;
-    if (t->type == 6) e.trapArmMs = nowMs + (t->data[7] ? t->data[7] * 1000u : 1000u);   // batch D: a trap arms after its delay
+    if (t->type == 6)   // batch D: a trap arms after its delay (a wild trap: only its startDelay, upstream)
+        e.trapArmMs = nowMs + (t->data[7] ? t->data[7] * 1000u : e.owner ? 1000u : 0u);
     if (t->type == kGoFishingNode) {
         bobber_ = e.guid;
         biteAtMs_ = e.despawnMs - 5000;

@@ -775,6 +775,47 @@ void World::tickGeddon(uint32_t nowMs) {
     }
 }
 
+// boss_shazzrah (remainders 39 D3): Arcane Explosion, Deaden Magic and Counterspell timers
+// already matched the script. His Gate (23138) was an extracted self-cast of a dummy effect
+// with no script beside it, so he never blinked; upstream teleports him to a random player,
+// resets his threat and attacks that player. Shazzrah's Curse also recast over itself -
+// upstream casts it only while the victim does not already carry it (CF_AURA_NOT_PRESENT).
+void World::tickShazzrah(uint32_t nowMs) {
+    Entity* s = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12264 && !e.summoned) { s = &e; break; }
+    if (!s) { inst_.shazOn = false; return; }
+    kdStripExtracted(*s, 23138, nowMs);   // Gate of Shazzrah: hand-run below
+    kdStripExtracted(*s, 19713, nowMs);   // Shazzrah's Curse: aura-not-present below
+    if (!s->victim) {
+        if (inst_.shazOn && !s->threatCount) inst_.shazOn = false;   // Reset
+        return;
+    }
+    if (!inst_.shazOn) {
+        inst_.shazOn = true;
+        inst_.shazCurseAt = nowMs + 10000;
+        inst_.shazBlinkAt = nowMs + 25000 + rng_.below(5001);
+    }
+    if (busyCasting(*s)) return;
+    Entity* v = entity(s->victim);
+    if (v && nowMs >= inst_.shazCurseAt &&
+        aiTryCast(*s, v, 19713, 0x20u, 100, nowMs) == 0)   // CF_AURA_NOT_PRESENT
+        inst_.shazCurseAt = nowMs + 20000;
+    if (nowMs >= inst_.shazBlinkAt) {
+        std::vector<Entity*> cand;
+        for (int i = 0; i < s->threatCount; ++i)
+            if (Entity* t = entity(s->threat[i].who); t && t->alive() && (t->self || t->bot)) cand.push_back(t);
+        if (!cand.empty() && aiTryCast(*s, s, 23138, 0x2u, 100, nowMs) == 0) {   // CF_TRIGGERED
+            Entity* t = cand[rng_.below((uint32_t)cand.size())];
+            inst_.shazBlinkAt = nowMs + 25000 + rng_.below(10001);
+            setPosition(*s, t->x, t->y, t->z, s->o);   // NearTeleportTo the random player
+            s->threatCount = 0; s->victim = s->target = 0;   // DoResetThreat
+            addThreat(*s, t->guid, 1000);
+            sendAt(*s, *t);
+        }
+    }
+}
+
 void World::instanceDied(Entity& e, uint32_t nowMs) {
     // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
     // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
@@ -851,6 +892,7 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == kMapMC) {
         tickGarr(nowMs);
         tickGeddon(nowMs);
+        tickShazzrah(nowMs);
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
             Brain& b = brain(*d, nowMs);

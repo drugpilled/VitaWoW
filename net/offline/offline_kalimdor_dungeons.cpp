@@ -1272,8 +1272,65 @@ void World::tickZulFarrak(uint32_t nowMs) {
     }
 }
 
-// ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)
+// ---- Maraudon: Noxxion (boss_noxxion: Toxic Volley, Uppercut, and the split - he vanishes
+// for 15 s while five of his spawns fight, every 40 s of visible combat after the first 19 s)
 void World::tickMaraudon(uint32_t nowMs) {
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || e.entry != 13282) continue;   // Noxxion
+        Brain& b = brain(e, nowMs);
+        auto restore = [&](uint32_t faction, uint32_t display) {
+            e.faction = faction; emit(SimEvent::UnitField, e.guid, 0, 35, (int32_t)faction, 0, 0);
+            e.unitFlags &= ~0x02000000u;   // UNIT_FLAG_NOT_SELECTABLE
+            emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+            e.displayId = display; emit(SimEvent::UnitField, e.guid, 0, 131, (int32_t)display, 0, 0);
+            b.combatMovement = true; b.meleeAttack = true;
+            kd_.noxInvis = false;
+        };
+        if (!e.alive()) {   // JustDied: demorph, his own faction back, selectable
+            if (kd_.noxInvis) restore(kd_.noxFaction, 11172);
+            kd_.noxOn = false;
+            break;
+        }
+        if (kd_.noxInvis) {
+            if (nowMs >= kd_.noxInvisUntil) {
+                restore(14, 11172);   // upstream hardcodes faction 14 on the return
+                // the volley/uppercut timers stood still while he was gone
+                if (kd_.noxVolleyAt) kd_.noxVolleyAt += 15000;
+                if (kd_.noxUpperAt) kd_.noxUpperAt += 15000;
+                if (Entity* v = raidVictim()) sendAt(e, *v);
+            }
+            break;
+        }
+        if (!e.victim && !e.threatCount) {
+            if (kd_.noxOn) kd_.noxOn = false;   // evaded: Reset re-seeds on the next pull
+            break;
+        }
+        if (!kd_.noxOn) {
+            kd_.noxOn = true; kd_.noxFaction = e.faction;
+            kd_.noxVolleyAt = nowMs + 7000; kd_.noxUpperAt = nowMs + 16000; kd_.noxAddsAt = nowMs + 19000;
+        }
+        Entity* v = entity(e.victim);
+        if (v && nowMs >= kd_.noxVolleyAt && aiTryCast(e, v, 21687, 0, 100, nowMs) == 0) kd_.noxVolleyAt = nowMs + 9000;
+        if (v && nowMs >= kd_.noxUpperAt && aiTryCast(e, v, 22916, 0, 100, nowMs) == 0) kd_.noxUpperAt = nowMs + 12000;
+        if (nowMs >= kd_.noxAddsAt) {
+            cancelSpellCast(e, 35, nowMs);
+            e.faction = 35; emit(SimEvent::UnitField, e.guid, 0, 35, 35, 0, 0);
+            e.unitFlags |= 0x02000000u;
+            emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+            e.displayId = 11686; emit(SimEvent::UnitField, e.guid, 0, 131, 11686, 0, 0);
+            b.combatMovement = false; b.meleeAttack = false;
+            for (int i = 0; i < 5; ++i) {   // DoSpawnCreature(13456, 8 yd, 90 s)
+                const float ang = (float)rng_.below(628) / 100.0f;
+                if (Entity* s = summonCreature(13456, e.x + 8.0f * std::cos(ang), e.y + 8.0f * std::sin(ang), e.z, 0, 90000, nowMs))
+                    if (v) sendAt(*s, *v);
+            }
+            e.victim = e.target = 0;
+            kd_.noxInvis = true; kd_.noxInvisUntil = nowMs + 15000;
+            kd_.noxAddsAt = kd_.noxInvisUntil + 40000;   // the 40 s counts visible combat only
+        }
+        break;
+    }
+    // ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)
     const bool cursedDead = instData(1) == DONE || allSpawnsDead(12225);
     if (cursedDead && instData(1) != DONE) instData_[inst_.map][1] = DONE;   // (TYPE_CELEBRAS)
     for (Entity& e : pool_) {

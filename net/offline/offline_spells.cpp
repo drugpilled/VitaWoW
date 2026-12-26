@@ -2223,6 +2223,12 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             --drAuraTriggerDepth_; --procDepth_;
         }
     }
+    // Remainders 18 (I5): a weapon ability with no weapon-damage effect (Sap, Kidney Shot, Disarm ...)
+    // still procs the weapon, landed or not (CanTriggerWeaponProcs in DoSpellHitOnUnit); a weapon-damage
+    // ability already procced in meleeHit, whatever its outcome.
+    if (target && target != &caster && target->alive() && (caster.self || caster.bot) && !isWeaponStrike(s) &&
+        ((s.equippedItemClass == 2 && s.rangeIndex == 2) || (s.customFlags & 0x2000u)))
+        itemCombatProcs(caster, *target, nowMs);
     if (!missed) scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
     if (!missed && inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)

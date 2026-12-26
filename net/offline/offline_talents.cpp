@@ -710,8 +710,16 @@ World::MeleeOutcome World::meleeHit(Entity& a, Entity& b, int32_t damage, const 
     const uint32_t doneFlag = s ? 0x10 : 0x4, takenFlag = s ? 0x20 : 0x8;
     procEvent(a, &b, doneFlag, procEx, s, d, nowMs);
     if (b.alive()) procEvent(b, &a, takenFlag, procEx, s, d, nowMs);
-    // batch C: the attacker's chance-on-hit items (CastItemCombatSpell: a hit that did damage)
-    if (d > 0 && o != MeleeMiss && o != MeleeResist && o != MeleeDodge && o != MeleeParry && b.alive() && (a.self || a.bot)) itemCombatProcs(a, b, nowMs);
+    // batch C / remainders 18 (I5): the attacker's chance-on-hit items. A white swing or shot procs
+    // when it affects the victim and is not dodged or parried (DealMeleeDamage: HITINFO_AFFECTS_VICTIM),
+    // so a fully blocked or absorbed swing still procs but a miss does not. A weapon ability procs
+    // whatever the outcome - missed, dodged, parried, resisted or no damage at all (Spell::DoSpellHitOnUnit
+    // calls CastItemCombatSpell before the miss return; CanTriggerWeaponProcs is a weapon spell at combat
+    // range, or SPELL_CUSTOM_TRIGGER_WEAPON_PROCS). Before, every proc needed damage dealt, so a dodged
+    // Sinister Strike or a blocked swing never procced the weapon.
+    const bool weaponAbility = s && ((s->equippedItemClass == 2 && s->rangeIndex == 2) || (s->customFlags & 0x2000u));
+    const bool swingProcs = (!s || (procHand_ == 17 && isAutoRepeat(*s))) && o != MeleeMiss && o != MeleeResist && o != MeleeDodge && o != MeleeParry;   // (the auto-repeat shot is the ranged white swing; a ranged ability procs nothing upstream)
+    if ((weaponAbility || swingProcs) && b.alive() && &a != &b && (a.self || a.bot)) itemCombatProcs(a, b, nowMs);
     return o;
 }
 

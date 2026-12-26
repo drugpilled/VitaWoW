@@ -36,19 +36,29 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
     const CharacterProfile& pr = profileOf(a);
     const int hand = procHand_ == 16 ? 16 : procHand_ == 17 ? 17 : 15;   // (vMaNGOS CastItemCombatSpell: a weapon's procs and enchants go with its own swing)
     const ItemTemplate* mh = data_->item(pr.equipment[(size_t)hand]);
-    const float speedMs = mh && mh->cls == 2 ? (float)mh->delayMs : 2000.0f;
-    for (int slot = 0; slot < 19; ++slot) {
-        const uint32_t entry = pr.equipment[(size_t)slot];
-        if (!entry || (slot >= 15 && slot <= 17 && slot != hand)) continue;   // (the other hand's weapon and the ranged weapon have their own swings)
-        if (slotBrokenFor(pr, slot)) continue;   // parity audit I2: a broken item procs nothing (GetWeaponForAttack non-broken)
-        const ItemStats* is = data_->itemStat(entry);
-        if (!is) continue;
+    // Remainders 18 (I5): CastItemCombatSpell procs only the swung weapon itself - a chance-on-hit
+    // spell on anything else never triggers (ObjectMgr logs it as a data error), and with no weapon
+    // in the swung hand there is nothing to proc (GetWeaponForAttack). Before, every worn item's
+    // chance-on-hit spells rolled on every swing.
+    if (!mh || mh->cls != 2 || slotBrokenFor(pr, hand)) return;   // I2: a broken weapon procs nothing
+    const float speedMs = (float)mh->delayMs;
+    const uint32_t entry = pr.equipment[(size_t)hand];
+    if (const ItemStats* is = data_->itemStat(entry)) {
         const ItemExtra* x = data_->itemExtraOf(entry);
         for (int k = 0; k < 5; ++k) {
             const ItemSpell& sp = is->spells[k];
             if (!sp.spell || sp.trigger != 2) continue;
             const SpellInfo* si = data_->spellInfo(sp.spell);
             if (!si) continue;
+            // an extra-attack proc does not proc off an extra attack (the whole call stops, as upstream)
+            if (a.extraAtk) {
+                bool extra = false;
+                for (int j = 0; j < 3; ++j) extra = extra || si->effect[j] == 19;   // SPELL_EFFECT_ADD_EXTRA_ATTACKS
+                if (extra) return;
+            }
+            // the triggered cast skips the global cooldown, so a proc spell on it is held (HasGCD)
+            if (si->startRecoveryTime)
+                if (const UnitSpellState* as = spellStateIf(a); as && nowMs < as->gcdEnd) continue;
             // GetPPMProcChance (weapon speed x PPM / 600) when the item has a rate, else the spell's own chance;
             // a chance over 100 is the PPM sentinel with no rate exported: vMaNGOS falls back to 1 PPM
             // (CastItemCombatSpell), it does not mean "every hit" (205 pack procs carried 101 with no rate)
@@ -56,14 +66,13 @@ void World::itemCombatProcs(Entity& a, Entity& victim, uint32_t nowMs) {
                                : si->procChance > 100 ? speedMs / 600.0f : (float)si->procChance;
             if (chance <= 0 || (float)rng_.below(1000000) / 10000.0f >= chance) continue;
             ++procDepth_;
-            castSpell(a, sp.spell, spellIsPositive(*si) ? a.guid : victim.guid, nullptr, nowMs, true, entry);
+            castSpell(a, sp.spell, victim.guid, nullptr, nowMs, true, entry);   // (CastItemCombatSpell casts the item spell on the victim, positive or not; only an enchant's positive proc goes to the wielder)
             --procDepth_;
             if (!victim.alive() || !a.alive()) return;
         }
     }
-    // the main hand's enchantments of the "combat spell" kind (Crusader, poisons, Fiery Weapon ...)
-    if (!mh || hand == 17) return;   // (no enchant on a bow)
-    if (slotBrokenFor(pr, hand)) return;   // I2: nor its enchants
+    // the swung weapon's enchantments of the "combat spell" kind (Crusader, poisons, Fiery Weapon ...);
+    // a ranged weapon's enchants proc on its shots too (CastItemCombatSpell with RANGED_ATTACK)
     CharacterProfile& mpr = const_cast<CharacterProfile&>(pr);
     ItemEnchants& en = mpr.equipEnch[(size_t)hand];
     // I2: every enchantment slot can carry a combat spell, the random property's included (CastItemCombatSpell

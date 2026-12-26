@@ -47,6 +47,7 @@ static int parityAuditTestsRem28(const WorldData& data);
 static int parityAuditTestsRem29(const WorldData& data);
 static int parityAuditTestsRem30(const WorldData& data);
 static int parityAuditTestsRem31(const WorldData& data);
+static int parityAuditTestsRem33(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -90,6 +91,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem29(data)) return 1;
     if (parityAuditTestsRem30(data)) return 1;
     if (parityAuditTestsRem31(data)) return 1;
+    if (parityAuditTestsRem33(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10769,5 +10771,110 @@ static int parityAuditTestsRem31(const WorldData& data) {
         CHECK(w.kd_.kalT[3] <= h.now, "Dominate Mind never picks his only victim (timer left expired)");
         CHECK(!w.engineHasAuraForTest(*p, 7645), "and the player is not dominated");
     } else CHECK(false, "Kalendris is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 33 (D1 Scholomance): Theolen's Frenzy was extracted ungated (a
+// second into the pull) and his Backhand never wiped threat; Malicia's heals
+// were flattened from bursts of three to a plain 30 s repeat; Polkelt never
+// put his Dark Plague aura on. Illucia / Alexei Barov and the Ravenian checked
+// unchanged (extracted timers and targets match their scripts).
+static int parityAuditTestsRem33(const WorldData& data) {
+    std::string err;
+    printf("\n== D1 Theolen / Malicia / Polkelt ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem33.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Scholo"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem33.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(289), "into Scholomance");
+    // Theolen: no Frenzy at full health, Backhand wipes his victim's threat,
+    // Frenzy once under 26 %
+    if (Entity* t = goBoss(11261, 289)) {
+        t->maxHp = 50000000; t->hp = (int32_t)t->maxHp;
+        w.applyDamage(*p, *t, 1, 0, 0, h.now);
+        safe(2000);
+        CHECK(t->victim != 0, "Theolen is fighting");
+        CHECK(!listed(*t, 8269) && !listed(*t, 18103), "Frenzy/Backhand left the extracted list");
+        CHECK(!w.engineHasAuraForTest(*t, 8269), "no Frenzy at full health");
+        for (int i = 0; i < t->threatCount; ++i) if (t->threat[i].who == p->guid) t->threat[i].value = 100000;
+        w.ek_.theoRendAt = h.now + 60000;
+        w.ek_.theoBackAt = h.now;
+        safe(1000);
+        int32_t threat = -1;
+        for (int i = 0; i < t->threatCount; ++i) if (t->threat[i].who == p->guid) threat = t->threat[i].value;
+        CHECK(threat >= 0 && threat < 100000, "Backhand wiped his victim's threat (%d)", threat);
+        CHECK(w.ek_.theoBackAt > h.now + 5000, "Backhand rearms 10 s");
+        t->hp = (int32_t)(t->maxHp / 5);   // 20 %
+        safe(2500);
+        CHECK(w.engineHasAuraForTest(*t, 8269), "Frenzy under 26 %%");
+    } else CHECK(false, "Theolen is there");
+    w.clearAurasForTest(*p);
+    // Malicia: Flash Heal and Healing Touch in bursts of three, then a rest
+    if (Entity* m = goBoss(10505, 289)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(m->victim != 0, "Malicia is fighting");
+        CHECK(!listed(*m, 10917) && !listed(*m, 9889), "her heals left the extracted list");
+        w.ek_.malGravesAt = w.ek_.malCorrAt = w.ek_.malRenewAt = w.ek_.malTouchAt = h.now + 600000;
+        for (int burst = 0; burst < 3; ++burst) {
+            w.ek_.malFlashAt = h.now;
+            safe(2000);
+            if (burst < 2) CHECK(w.ek_.malFlashAt <= h.now + 4000, "Flash Heal burst %d rearms 5 s", burst);
+            else CHECK(w.ek_.malFlashAt > h.now + 20000, "Flash Heal rests 30 s after three");
+        }
+        CHECK(w.ek_.malFlashCount == 0, "Flash Heal counter reset");
+        w.ek_.malFlashAt = h.now + 600000;
+        for (int burst = 0; burst < 3; ++burst) {
+            w.ek_.malTouchAt = h.now;
+            safe(3500);
+            if (burst < 2) CHECK(w.ek_.malTouchAt <= h.now + 4000, "Healing Touch burst %d rearms 5.5 s", burst);
+            else CHECK(w.ek_.malTouchAt > h.now + 20000, "Healing Touch rests 30 s after three");
+        }
+        CHECK(w.ek_.malTouchCount == 0, "Healing Touch counter reset");
+    } else CHECK(false, "Malicia is there");
+    w.clearAurasForTest(*p);
+    // Polkelt: Dark Plague aura on the pull
+    if (Entity* k = goBoss(10901, 289)) {
+        k->maxHp = 50000000; k->hp = (int32_t)k->maxHp;
+        w.applyDamage(*p, *k, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(k->victim != 0 && w.ek_.polkAggro, "Polkelt is fighting");
+        // (12038 is absent from the shipped pack; EK_SPELLS carries it for the
+        // converter-bundle rebuild, and the aura lands then)
+        CHECK(!data.spellInfo(12038) || w.engineHasAuraForTest(*k, 12038), "Dark Plague aura up on the pull");
+    } else CHECK(false, "Polkelt is there");
     return fails ? 1 : 0;
 }

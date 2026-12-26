@@ -984,7 +984,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
         if (dmg <= 0) return;
     }
     if (dst.distractMs) { if (dst.stunnedUntilMs == dst.distractMs) dst.stunnedUntilMs = 0; dst.distractMs = 0; }   // (a distracted creature that is hit)
-    const bool preventedByThekal = inst_.map == 309 && ekDamage5(dst, dmg, nowMs);
+    const bool preventedByThekal = inst_.map == 309 && ekDamage5(src, dst, dmg, nowMs);
     if (dst.objType == 3 && !dst.self && !dst.bot) {   // Creature::CountDamageTaken (Unit::DealDamage): from a player, its pet, or itself
         const Entity& side = sideOf(src);
         if (side.self || side.bot || &src == &dst) dst.playerDmgTaken += (uint32_t)dmg; else dst.otherDmgTaken += (uint32_t)dmg;

@@ -1895,7 +1895,7 @@ public:
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);
     void ekDied5(Entity& e, uint32_t nowMs);
-    bool ekDamage5(Entity& e, int32_t& damage, uint32_t nowMs);
+    bool ekDamage5(Entity& src, Entity& e, int32_t& damage, uint32_t nowMs);
     void ekCreatureCreated5(Entity& e);
     void ekTick5(uint32_t nowMs);
     void tickThekal(uint32_t nowMs);
@@ -1938,7 +1938,10 @@ public:
     void tickJeklik(uint32_t nowMs);      // remainders 35 (boss_jeklik)
     void tickMandokir(uint32_t nowMs);    // remainders 35 (boss_mandokir)
     void tickRenataki(uint32_t nowMs);    // remainders 35 (boss_renataki)
-    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru
+    void tickArlokk(uint32_t nowMs);     // remainders 36 (boss_arlokk + mob_prowler)
+    void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
+    void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
+    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Buru
     struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false; };
     std::set<uint64_t> ihEggs_;
     std::unordered_map<uint64_t, IhBoss> ihBoss_;
@@ -2082,6 +2085,23 @@ public:
         // remainders 34: Venoxis (boss_venoxis) - phase-gated timers (Holy Nova, Dispel,
         // Holy Fire, Renew, Holy Wrath / Poison Cloud, Thrash, Venom Spit, Parasitic Serpent)
         uint32_t venT[9] = {}; bool venPhase2 = false; std::vector<uint64_t> venAdds;
+        // remainders 36: Arlokk / Hakkar / Jin'do rotations (boss_arlokk,
+        // boss_hakkar, boss_jindo)
+        bool arlAggro = false, arlPhase2 = false, arlVanished = false;
+        uint64_t arlGuid = 0, arlMarked = 0;
+        uint32_t arlPainAt = 0, arlBackAt = 0, arlMarkAt = 0, arlThrashAt = 0, arlGougeAt = 0;
+        uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
+        float arlDmgMin = 0, arlDmgMax = 0;
+        std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
+        bool hakAggro = false;
+        uint32_t hakSiphonAt = 0, hakCorruptAt = 0, hakInsaneAt = 0, hakBerserkAt = 0;
+        uint32_t hakAspectAt[5] = {};   // Jeklik, Venoxis, Mar'li, Thekal, Arlokk
+        uint64_t hakInsaneGuid = 0; int32_t hakInsaneThreat = 0; uint32_t hakInsaneCheckAt = 0;
+        bool jinAggro = false;
+        uint32_t jinBrainAt = 0, jinWardAt = 0, jinHexAt = 0, jinDelusionAt = 0, jinShadeAt = 0, jinBanishAt = 0;
+        uint64_t jinHexGuid = 0, jinDelusionGuid = 0; int32_t jinHexThreat = 0;
+        uint64_t jinWashedGuid = 0; int32_t jinWashedThreat = 0; uint32_t jinWashCheckAt = 0;
+        std::vector<uint64_t> jinSummons;
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;

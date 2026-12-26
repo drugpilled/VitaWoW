@@ -141,6 +141,9 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_jeklik": (24408, 6605, 23918, 23919, 12097, 23952, 23954, 23953, 16098),   # (remainders 35: both forms merged in extraction, engine port)
                     "boss_mandokir": (24408, 19134, 13736, 16856, 24318, 24314, 24315),   # (remainders 35: Watch/Charge/Fear chain, engine port)
                     "boss_renataki": (3391, 8269, 24337, 24649, 24698),   # (remainders 35: vanish/Ambush rotation, engine port)
+                    "boss_arlokk": (24212, 15582, 24210, 3391, 24213, 12540, 15589, 24190),   # (remainders 36: troll/panther phases + vanish; engine port)
+                    "boss_hakkar": (24324, 24328, 24327, 27680, 24687, 24688, 24686, 24689, 24690),   # (remainders 36: Aspects gated on living priests, Arlokk's was missing; engine port)
+                    "boss_jindo": (24262, 24309, 17172, 24306, 24308, 24466),   # (remainders 36: totems/shades/banish placed by the engine port)
                     "boss_gahzranka": (16099, 22421, 24326),   # (remainders 37: extracted list doubled the hand-run rotation)
                     "boss_kurinnaxx": (26524, 26527)}   # (remainders 37: Sand Trap script no-op + Enrage emote, engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
@@ -153,9 +156,10 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929,
             6195, 6534,   # Herod's enrage / Whirlwind lines (boss_herod; the extracted events only carried the emote)
             5053, 5054, 5055, 5060, 5266, 5267, 5307, 5308, 5309, 5310,   # Plugger's warns, aggro and pickpocket yells, his idle lines
-             6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
+            6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
             10026, 10460,   # Venoxis transform / death lines (boss_venoxis, remainders 34)
-            10027, 10369, 10370, 10452, 10494, 10446, 10505, 10601, 10604, 10628, 10545}   # Jeklik / Mandokir lines (remainders 35)
+            10027, 10369, 10370, 10452, 10494, 10446, 10505, 10601, 10604, 10628, 10545,   # Jeklik / Mandokir lines (remainders 35)
+            10461, 10472, 10450, 10447, 10449}   # Arlokk / Hakkar / Jin'do aggro, mark and death lines (remainders 36)
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130, 8374, 11876,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
              27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106,
@@ -166,7 +170,10 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
              23858, 23859, 23860, 23895, 23979, 23861, 23862, 23865, 23849,   # remainders 34: Venoxis both phases + Snake Form
              23966, 24408, 6605, 23918, 23919, 12097, 23952, 23954, 23953, 16098, 23970, 19629,   # remainders 35: Jeklik + batrider bombs
              19134, 13736, 16856, 24318, 24314, 24315, 24312, 24341, 24317, 7160,   # remainders 35: Mandokir / Ohgan / spirit Revive
-             24240, 24337, 24649, 24698}   # remainders 35: Renataki
+             24240, 24337, 24649, 24698,   # remainders 35: Renataki
+             24212, 15582, 24210, 24213, 12540, 15589, 24190, 22766,   # remainders 36: Arlokk both phases + prowler Sneak
+             24324, 24328, 24327, 27680, 24687, 24688, 24686, 24689, 24690,   # remainders 36: Hakkar + the five Aspects
+             24262, 24309, 17172, 24306, 24308, 24466, 24261, 24307, 24458, 23198}   # remainders 36: Jin'do (totem/shade/delusion/banish absent from the shipped pack)
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
@@ -186,7 +193,8 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               16059, 16053, 16055, 16058, 16051, 16052, 16049, 16050, 16054, 16166,   # Theldren's team, his credit,
               7361, 6215,   # Grubbis and Chomper (Emi Shortfuse's event)
               10584, 10601, 10602, 4971, 9682,   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
-              11368, 14965, 14988, 15117}   # remainders 35: Jeklik's bats/batriders, Ohgan, Mandokir's chained spirits
+              11368, 14965, 14988, 15117,   # remainders 35: Jeklik's bats/batriders, Ohgan, Mandokir's chained spirits
+              14515, 15101, 14986, 15112, 14987}   # remainders 36: Arlokk (gong), her prowlers, Jin'do's shade/totems (15112 absent from the shipped pack)
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 # Curing the Sick (6124 Alliance / 6129 Horde): Apply Salve turns a Sickly Deer/Gazelle into the cured
 # entry (npc_sickly_critter, offline_ek_quests.cpp) and that entry is the quest's objective, but the

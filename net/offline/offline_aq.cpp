@@ -406,6 +406,11 @@ void World::tickAQ(uint32_t nowMs) {
             }
         }
     } else if (fk || !raidVictim()) {
+        // remainders 26 (D3): boss_fankriss Reset re-seeds everything - the Mortal Wound
+        // timer, the worm wave (next pull starts with one worm again, not the wave size the
+        // last pull reached) and the hatchling count all carried over before, so a re-pull
+        // could take an instant Mortal Wound and spawn a full wave at once
+        a.fT[0] = 0; a.wormsLeft = 0; a.wormIndex = 0; a.hatchlings.clear();
         a.wormAt = 0; a.webAt[0] = a.webAt[1] = a.webAt[2] = 0;
         a.hatchDue.erase(std::remove_if(a.hatchDue.begin(), a.hatchDue.end(), [](const auto& d) { return d.guid == 0; }), a.hatchDue.end());
     }
@@ -448,7 +453,14 @@ void World::tickAQ(uint32_t nowMs) {
     if (Entity* vs = aqBossNear(NPC_VISCIDUS, 200.0f)) {
         auto& v = a.visc;
         v.boss = vs->guid;
-        if (!vs->victim && v.phase != 2) { v.phase = 0; v.hits = 0; }
+        if (!vs->victim && v.phase != 2) {
+            // remainders 26 (D3): boss_viscidus Reset re-seeds Poison Shock / Volley / Toxin
+            // (7-12 / 10-15 / 30-40 s); the expired timers carried over, so a re-pull after an
+            // evade took all three at once. A pending toxin trigger is the trigger's own AI
+            // upstream and still fires, so toxinDue stands.
+            v.phase = 0; v.hits = 0; v.shatter = false; v.frozenEnd = 0;
+            v.t[0] = v.t[1] = v.t[2] = 0;
+        }
         if (vs->victim && v.phase == 0) {
             // boss_viscidus: Poison Shock / Poison Bolt Volley rearm only on CAST_OK
             if (!v.t[0]) v.t[0] = nowMs + 7000 + rng_.below(5001);
@@ -641,6 +653,14 @@ void World::tickAQ(uint32_t nowMs) {
             a.ouroNoMelee = nowMs + 10000;
             a.oT[0] = a.oT[1] = 0;
             aqResetThreat(*ou);
+        }
+        if (!a.ouroUnder && !ou->victim && !ou->threatCount && ob.evading) {   // (not the tick he rises: threat is clear then too)
+            // remainders 26 (D3): boss_ouro Reset - Sweep/Sand Blast timers, the berserk
+            // latch and the submerge clock re-seed; before, an evaded Ouro re-pulled with
+            // expired timers (instant Sweep, instant submerge) and never berserked again
+            // because the latch stayed set after the aura was cleared at reset
+            a.oT[0] = a.oT[1] = a.oT[2] = a.oT[3] = 0;
+            a.ouroBerserk = false; a.ouroSubmergeAt = 0; a.ouroNoMelee = 0; a.ouroGrace = 0;
         }
         if (!raidVictim()) {   // a wipe: back under for good (JustReachedHome: it despawns, the spawner waits again)
             for (uint64_t m : a.mounds) if (Entity* me = entity(m)) me->despawnMs = nowMs + 1;

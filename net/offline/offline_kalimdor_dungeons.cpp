@@ -328,11 +328,11 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 break;
             }
             case 15370: for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; } break;
-            case 15311:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
+            case 15355:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
                 summonObject(181068, e.x, e.y, e.z, 0, 345600000, nowMs);
                 kd_.anu.erase(e.guid);
                 break;
-            case 15313:   // mob_silicate_feeder JustDied: Cloud of Disease
+            case 15333:   // mob_silicate_feeder JustDied: Cloud of Disease
                 castSpell(e, 17742, e.guid, nullptr, nowMs, true, 0);
                 break;
             case 15324: kd_.gladDown = true; break;   // a Gladiator down: the others Vengeance
@@ -1067,7 +1067,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         };
         for (Entity& e : pool_) {
             if (!e.used || e.objType != 3 || !e.alive()) continue;
-            if (e.entry == 15311) {   // mob_anubisath_guardian: five rolls per Reset
+            if (e.entry == 15355) {   // mob_anubisath_guardian: five rolls per Reset
                 for (uint32_t sp : {24340u, 22997u, 26546u, 26554u, 13022u, 19595u, 8269u, 25698u, 25699u})
                     kdStripExtracted(e, sp, nowMs);
                 auto& st = kd_.anu[e.guid];
@@ -1117,7 +1117,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                         st.tExplode = nowMs + 6000;
                     }
                 }
-            } else if (e.entry == 15313) {   // mob_silicate_feeder: neutral until attacked
+            } else if (e.entry == 15333) {   // mob_silicate_feeder: neutral until attacked
                 if (e.victim || e.threatCount) {
                     if (e.faction != 14) { e.faction = 14; emit(SimEvent::UnitField, e.guid, 0, 35, 14, 0, 0); naxxZone(e); }
                 } else if (e.faction != 7) { e.faction = 7; emit(SimEvent::UnitField, e.guid, 0, 35, 7, 0, 0); }
@@ -1187,20 +1187,20 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 if (!e.victim && !e.threatCount) { kd_.warriorEnraged[e.guid] = false; continue; }
                 if (!e.victim) continue;
                 naxxZone(e);
-                // every 1.4 s they go for Tuubid's marked target while he lives
-                uint32_t& followAt = kd_.markFollowAt[e.guid];
-                if (!followAt) followAt = nowMs + 2000;
-                else if (nowMs >= followAt) {
-                    followAt = nowMs + 1400;
-                    Entity* tuubid = nullptr;
-                    for (Entity& x : pool_)
-                        if (x.used && x.objType == 3 && x.alive() && x.entry == 15392) { tuubid = &x; break; }
-                    if (tuubid && kd_.tuubidMark)
-                        if (Entity* m = entity(kd_.tuubidMark); m && m->alive() && e.victim != m->guid) {
-                            addThreat(e, m->guid, 100000);
-                            sendAt(e, *m);
-                        }
-                }
+                // they go for Tuubid's marked target while he lives (upstream
+                // checks every 1.4 s and skips threat calculation entirely, so
+                // the mark stays the victim whatever the threat list says;
+                // pinning it here reaches the same state)
+                Entity* tuubid = nullptr;
+                for (Entity& x : pool_)
+                    if (x.used && x.objType == 3 && x.alive() && x.entry == 15392) { tuubid = &x; break; }
+                if (tuubid && kd_.tuubidMark)
+                    if (Entity* m = entity(kd_.tuubidMark); m && m->alive() && e.victim != m->guid) {
+                        e.threatCount = 0;
+                        addThreat(e, m->guid, 1000);
+                        e.victim = e.target = m->guid;
+                        kd_.markFollowAt[e.guid] = nowMs + 1400;
+                    }
                 if (e.entry == 15387 && !kd_.warriorEnraged[e.guid] && e.maxHp &&
                     (int64_t)e.hp * 5 <= (int64_t)e.maxHp) {   // Enrage at 20 %
                     aiTryCast(e, &e, 8599, 0x2u, 100, nowMs);

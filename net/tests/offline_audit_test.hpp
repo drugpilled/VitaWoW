@@ -12198,8 +12198,14 @@ static int parityAuditTestsRem45(const WorldData& data) {
         return e->victim == p->guid;
     };
     CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    for (uint32_t e : {15355u, 15333u, 15335u, 4500u, 9537u}) {
+        int spawns = 0; for (const Spawn& sp : data.spawns) if (sp.entry == e) ++spawns;
+        printf("  (entry %u: %d spawns in pack, template %s)\n", e, spawns, data.creatureAIInfo(e) ? "yes" : "no");
+    }
+    { int kegs = 0; for (const auto& sp : data.goSpawns) if (sp.entry == 164911) ++kegs;
+      printf("  (Thunderbrew keg spawns in pack: %d)\n", kegs); }
     // Anubisath Guardian: rolled spells, reflect on the pull, summons, explode latch
-    if (Entity* g = goTo(15311, 509)) {
+    if (Entity* g = goTo(15355, 509)) {
         clearRoom(g);
         CHECK(fight(g), "Anubisath Guardian is fighting the player");
         auto& st = w.kd_.anu[g->guid];
@@ -12218,7 +12224,7 @@ static int parityAuditTestsRem45(const WorldData& data) {
     } else CHECK(false, "Anubisath Guardian is there");
     w.clearAurasForTest(*p);
     // Silicate Feeder: neutral until attacked
-    if (Entity* f = goTo(15313, 509)) {
+    if (Entity* f = goTo(15333, 509)) {
         clearRoom(f);
         safe(1000);
         CHECK(f->faction == 7, "Silicate Feeder is neutral before the pull (faction %u)", f->faction);
@@ -12275,6 +12281,7 @@ static int parityAuditTestsRem45(const WorldData& data) {
         CHECK(w.kd_.tuubidMark == p->guid && w.engineHasAuraForTest(*p, 25471), "Attack Order marks the player");
         if (wa) {
             wa->maxHp = 50000000; wa->hp = (int32_t)wa->maxHp;
+            w.setPosition(*wa, p->x + 6, p->y, p->z, 0);   // his pack stands with Tuubid
             wa->homeX = wa->x; wa->homeY = wa->y; wa->homeZ = wa->z;
             w.brain(*wa, h.now).combatMovement = false;
             // fighting someone else first: a revived companion
@@ -12287,7 +12294,7 @@ static int parityAuditTestsRem45(const WorldData& data) {
                 w.addThreat(*wa, bot->guid, 100);
                 w.kd_.markFollowAt[wa->guid] = h.now;
                 safe(2500);
-                CHECK(wa->victim == p->guid, "the Warrior switches to Tuubid's mark");
+                CHECK(wa->victim == p->guid, "the Warrior switches to Tuubid's mark (victim %llu bot %llu mark %llu followAt %u now %u waAlive %d threatP %d tuAlive %d)", (unsigned long long)wa->victim, (unsigned long long)bot->guid, (unsigned long long)w.kd_.tuubidMark, w.kd_.markFollowAt[wa->guid], h.now, (int)wa->alive(), w.threatOf(*wa, p->guid), (int)(tu && tu->alive()));
                 bot->dead = true;
             }
         }
@@ -12299,11 +12306,15 @@ static int parityAuditTestsRem45(const WorldData& data) {
         w.setPosition(*p, 856.0f, -140.0f, -49.672f, 0);
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         safe(1000);
-        for (int i = 0; i < 3; ++i)
-            if (Entity* keg = w.summonObject(164911, 850.0f + (float)i, -145.0f, -49.672f, 0, 600000, h.now))
-                w.ekObjectUse4(*keg, h.now);
+        for (int i = 0; i < 3; ++i) {   // the kegs as the object-use hook sees them
+            Entity keg; keg.entry = 164911; keg.guid = 0xF110000000000000ull + (uint64_t)i;
+            keg.x = 850.0f + (float)i; keg.y = -145.0f; keg.z = -49.672f;
+            w.ekObjectUse4(keg, h.now);
+        }
         safe(500);
-        Entity* hurley = find(9537);
+        Entity* hurley = nullptr;
+        for (int ei = 0; ei < kMaxEntities; ++ei)
+            if (Entity* x = w.byIndex(ei); x && x->used && x->alive() && x->entry == 9537) hurley = x;
         CHECK(hurley != nullptr, "Hurley comes for the beer");
         if (hurley) {
             CHECK(hurley->victim == 0, "Hurley is not already attacking whoever broke the kegs");

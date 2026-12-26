@@ -1178,6 +1178,52 @@ void World::tickDireMaul(uint32_t nowMs) {
         }
         break;
     }
+    // Prince Tortheldrin (boss_prince_tortheldrin, remainders 30 D2): his rotation was
+    // unported - Summon, Whirlwind only with a melee attacker in 7 yd, Arcane Blast
+    // wiping his threat, Counterspell only at a mana user mid-cast, Thrash kept up.
+    // Timers rearm only on CAST_OK (the script's rule)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11486) continue;
+        kdStripExtracted(e, 22920, nowMs);
+        kdStripExtracted(e, 20537, nowMs);
+        kdStripExtracted(e, 22995, nowMs);
+        kdStripExtracted(e, 8876, nowMs);
+        kdStripExtracted(e, 15589, nowMs);
+        if (e.victim) {
+            if (!kd_.tortBlastAt) {   // Reset's seeds, on the pull
+                kd_.tortBlastAt = nowMs + 15000 + rng_.below(5001);
+                kd_.tortCounterAt = nowMs + 10000 + rng_.below(10001);
+                kd_.tortSummonAt = nowMs + rng_.below(3001);
+                kd_.tortWhirlAt = nowMs + 14000 + rng_.below(8001);
+            }
+            if (!hasAuraFrom(e, 8876)) castSpell(e, 8876, e.guid, nullptr, nowMs, true, 0);   // Thrash (CF_TRIGGERED | CF_AURA_NOT_PRESENT)
+            Entity* v = entity(e.victim);
+            if (v && nowMs >= kd_.tortSummonAt && aiTryCast(e, v, 22995, 0, 100, nowMs) == 0)
+                kd_.tortSummonAt = nowMs + 13000 + rng_.below(7001);
+            if (nowMs >= kd_.tortWhirlAt) {
+                bool melee = false;
+                for (int i = 0; i < e.threatCount && !melee; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && std::hypot(t->x - e.x, t->y - e.y) <= 7.0f) melee = true;
+                if (melee && aiTryCast(e, &e, 15589, 0, 100, nowMs) == 0)
+                    kd_.tortWhirlAt = nowMs + 10000 + rng_.below(10001);
+            }
+            if (v && nowMs >= kd_.tortBlastAt && aiTryCast(e, v, 22920, 0, 100, nowMs) == 0) {
+                e.threatCount = 0;   // DoResetThreat
+                kd_.tortBlastAt = nowMs + 10000 + rng_.below(5001);
+            }
+            if (nowMs >= kd_.tortCounterAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && (t->self || t->bot) && t->powerType == 0) cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    if (busyCasting(*t) && aiTryCast(e, t, 20537, 0, 100, nowMs) == 0)
+                        kd_.tortCounterAt = nowMs + 25000 + rng_.below(5001);
+                }
+            }
+        } else if (!e.threatCount) kd_.tortBlastAt = kd_.tortCounterAt = kd_.tortSummonAt = kd_.tortWhirlAt = 0;   // Reset
+        break;
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);

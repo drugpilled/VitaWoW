@@ -8836,5 +8836,61 @@ static int parityAuditTestsRem20(const WorldData& data) {
         md.graveyards = savedLinks;
         (void)z0;
     }
+
+    // Q6: petitioner / tabard / spirit-guide gossip options open their windows (not an error
+    // line), and a menu with a taxi option teaches the flight node when it is prepared
+    {
+        WorldData& md = const_cast<WorldData&>(data);
+        Entity* npc = w.summonCreature(6, p->x + 2, p->y, p->z, 0, 600000, h.now);
+        CHECK(npc != nullptr, "an NPC for the gossip-window checks");
+        if (npc) {
+            npc->npcFlags |= 0x200u | 0x400u | 0x40u | 0x8u;   // petitioner, tabard, spirit guide, flight master
+            const uint32_t menu = 990020;
+            auto opt = [&](uint32_t id, uint32_t optionId, uint32_t flag) {
+                GossipOptionDef o; o.menu = menu; o.id = id; o.optionId = optionId; o.npcFlag = flag;
+                o.text = "service"; o.actionMenu = -1; return o;
+            };
+            const auto savedOpts = md.gossipOptions[menu];
+            const bool hadMenu = md.gossipMenuOf.count(npc->entry) != 0;
+            const uint32_t savedOwn = hadMenu ? md.gossipMenuOf[npc->entry] : 0;
+            md.gossipOptions[menu] = {opt(1, 10, 0x200), opt(2, 11, 0x400), opt(3, 7, 0x40), opt(4, 4, 0x8)};
+            md.gossipMenuOf[npc->entry] = menu;
+            std::vector<uint16_t> ops;
+            Bytes petition;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                ops.push_back(op);
+                if (op == 0x1BC) petition = b;
+                h.gs.handle(op, b, h.now);
+            });
+            const auto savedMask = w.taxiMask;
+            w.taxiMask.fill(0);
+            const uint32_t node = w.nearestTaxiNode(*npc);
+            CHECK(node != 0 && !w.knowsTaxiNode(node), "a flight node to learn (%u)", node);
+            CHECK(h.session.dbGossipSendForTest(npc->guid, *npc, menu, h.now), "the service menu is sent");
+            CHECK(node && w.knowsTaxiNode(node), "preparing the menu already taught node %u", node);
+            auto pick = [&](uint32_t idx) {
+                ops.clear(); petition.clear();
+                // re-prepare so the option snapshot is the lent menu again
+                h.session.dbGossipSendForTest(npc->guid, *npc, menu, h.now);
+                ops.clear(); petition.clear();
+                const bool ok = h.session.dbGossipSelectForTest(npc->guid, *npc, idx, h.now);
+                h.run(100);   // flush the reply packets
+                return ok;
+            };
+            auto saw = [&](uint16_t op) { return std::find(ops.begin(), ops.end(), op) != ops.end(); };
+            CHECK(pick(0) && saw(0x1BC), "petitioner opens SMSG_PETITION_SHOWLIST");
+            CHECK(petition.size() == 8 + 1 + 20 && petition[8] == 1, "one charter row (%zu bytes)", petition.size());
+            if (petition.size() >= 29) {
+                auto u32at = [&](size_t o) { return (uint32_t)(petition[o] | petition[o + 1] << 8 | petition[o + 2] << 16 | (uint32_t)petition[o + 3] << 24); };
+                CHECK(u32at(13) == 5863 && u32at(21) == 1000, "the guild charter at 10 silver (%u, %u copper)", u32at(13), u32at(21));
+            }
+            CHECK(pick(1) && saw(0x1F2), "tabard designer opens MSG_TABARDVENDOR_ACTIVATE");
+            CHECK(pick(2) && saw(0x17D), "spirit guide prepares the menu again");
+            w.taxiMask = savedMask;
+            md.gossipOptions[menu] = savedOpts;
+            if (hadMenu) md.gossipMenuOf[npc->entry] = savedOwn; else md.gossipMenuOf.erase(npc->entry);
+            npc->x = p->x + 80; npc->y = p->y + 80;
+        }
+    }
     return fails ? 1 : 0;
 }

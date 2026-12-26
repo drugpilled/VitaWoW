@@ -53,6 +53,7 @@ static int parityAuditTestsRem34(const WorldData& data);
 static int parityAuditTestsRem35(const WorldData& data);
 static int parityAuditTestsRem36(const WorldData& data);
 static int parityAuditTestsRem37(const WorldData& data);
+static int parityAuditTestsRem39(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -102,6 +103,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem35(data)) return 1;
     if (parityAuditTestsRem36(data)) return 1;
     if (parityAuditTestsRem37(data)) return 1;
+    if (parityAuditTestsRem39(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -11559,5 +11561,148 @@ static int parityAuditTestsRem37(const WorldData& data) {
         safe(1000);
         CHECK(w.kd_.moamStone == 0 && !w.kd_.moamAggro && w.kd_.fiends.empty(), "evade resets Moam and despawns his fiends (stone %d aggro %d fiends %zu victim %llu threat %d inCombat %d)", w.kd_.moamStone, (int)w.kd_.moamAggro, w.kd_.fiends.size(), (unsigned long long)m->victim, (int)m->threatCount, (int)w.brain(*m, h.now).inCombat);
     } else CHECK(false, "Moam is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 39 (D3): Garr (Separation Anxiety buffs separated Firesworn, a
+// dead Firesworn enrages him and erupts, the six-minute massive eruption
+// picks an add), Baron Geddon (Inferno pulses rooted for 8 s, Armageddon
+// latches under 5 %), Shazzrah (Gate blinks him to a random player with a
+// threat reset, Curse only while absent). Pulse/Shackles, Ignite/Living
+// Bomb and Explosion/Deaden/Counterspell extracted timers already matched.
+static int parityAuditTestsRem39(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Garr / Baron Geddon / Shazzrah ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem39.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Core"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem39.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(409), "into Molten Core");
+    // Garr: adds tracked, Separation Anxiety by distance, death eruption + enrage, massive eruption
+    if (Entity* g = goBoss(12057, 409)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        w.applyDamage(*p, *g, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(g->victim != 0 && w.inst_.garrOn, "Garr is fighting");
+        CHECK(listed(*g, 19492) && !listed(*g, 20482), "Antimagic Pulse stays extracted, the eruption trigger left the list");
+        CHECK(w.inst_.garrAdds.size() >= 4, "his Firesworn are tracked (%zu)", w.inst_.garrAdds.size());
+        Entity* add = w.inst_.garrAdds.empty() ? nullptr : w.entity(w.inst_.garrAdds[0]);
+        CHECK(add != nullptr, "a Firesworn is there");
+        if (add) {
+            add->maxHp = 50000000; add->hp = (int32_t)add->maxHp;
+            w.setPosition(*add, g->x + 60, g->y, g->z, 0);
+            w.inst_.garrSepAt = h.now;
+            safe(1000);
+            CHECK(w.engineHasAuraForTest(*add, 23492), "Separation Anxiety buffs an add 60 yd from Garr");
+            // kill it next to the player: eruption damage, Garr enrages
+            w.setPosition(*p, add->x + 4, add->y, add->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            p->maxHp = 100000; p->hp = 100000;
+            const int enrageBefore = w.inst_.garrEnrage;
+            w.applyDamage(*p, *add, 60000000, 0, 0, h.now);
+            h.run(500);
+            CHECK(p->hp < 100000, "the dead Firesworn erupts on the player (%d left)", p->hp);
+            CHECK(w.inst_.garrEnrage == enrageBefore + 1, "and Garr enrages (%d stacks)", w.inst_.garrEnrage);
+            safe(1000);
+            if (!data.spellInfo(19516))
+                CHECK(g->attackMs < data.creature(12057)->attackMs, "his swings quicken (%u vs %u ms)",
+                      g->attackMs, data.creature(12057)->attackMs);
+        }
+        const size_t addsBefore = w.inst_.garrAdds.size();
+        const int enrageBefore = w.inst_.garrEnrage;
+        w.inst_.garrEruptAt = h.now;
+        safe(1000);
+        CHECK(w.inst_.garrEruptAt > h.now + 15000, "massive eruption rearms 20 s");
+        CHECK(w.inst_.garrAdds.size() == addsBefore - 1 && w.inst_.garrEnrage == enrageBefore + 1,
+              "a Firesworn massively erupted and died (%zu -> %zu adds)", addsBefore, w.inst_.garrAdds.size());
+    } else CHECK(false, "Garr is there");
+    w.clearAurasForTest(*p);
+    // Baron Geddon: Inferno pulses rooted, Armageddon latches
+    if (Entity* g = goBoss(12056, 409)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        w.applyDamage(*p, *g, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(g->victim != 0 && w.inst_.gedOn, "Baron Geddon is fighting");
+        CHECK(listed(*g, 19659) && !listed(*g, 19695), "Ignite Mana stays extracted, Inferno left the list");
+        w.setPosition(*g, 710, -498, g->z, 0);   // Garr's room: Geddon's own spot is in the lava
+        w.setPosition(*p, 714, -498, g->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.inst_.gedInfernoAt = h.now;
+        safe(1000);
+        CHECK(w.inst_.gedInfernoCount >= 0 && !w.brain(*g, h.now).meleeAttack, "Inferno roots him, no melee");
+        p->maxHp = 100000; p->hp = 100000;
+        w.inst_.gedInfernoCount = 2; w.inst_.gedTickAt = h.now;   // the 1000 pulse, next tick
+        h.run(400);
+        CHECK(p->hp < 100000 && p->hp > 80000, "Inferno pulses hurt (%d left)", p->hp);
+        w.inst_.gedInfernoCount = 7; w.inst_.gedTickAt = h.now;
+        safe(1000);
+        CHECK(w.inst_.gedInfernoCount == -1 && w.brain(*g, h.now).meleeAttack && !w.engineHasAuraForTest(*g, 19695),
+              "the eighth pulse ends Inferno");
+        g->hp = (int32_t)(g->maxHp / 25);   // 4 %
+        safe(1000);
+        CHECK(w.inst_.gedArmageddon && !w.brain(*g, h.now).meleeAttack, "Armageddon under 5 %%, and he stops");
+        CHECK(w.engineHasAuraForTest(*g, 20478), "the Armageddon aura is on him");
+    } else CHECK(false, "Baron Geddon is there");
+    w.clearAurasForTest(*p);
+    // Shazzrah: Curse only while absent, Gate blink + threat reset
+    if (Entity* s = goBoss(12264, 409)) {
+        s->maxHp = 50000000; s->hp = (int32_t)s->maxHp;
+        w.applyDamage(*p, *s, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(s->victim != 0 && w.inst_.shazOn, "Shazzrah is fighting");
+        CHECK(listed(*s, 19712) && !listed(*s, 23138) && !listed(*s, 19713),
+              "Arcane Explosion stays extracted, Gate/Curse left the list");
+        w.inst_.shazBlinkAt = h.now + 600000;
+        for (int tries = 0; tries < 6 && w.inst_.shazCurseAt <= h.now + 15000; ++tries) {
+            w.inst_.shazCurseAt = h.now;
+            safe(1000);
+        }
+        CHECK(w.inst_.shazCurseAt > h.now + 15000, "Shazzrah's Curse fires and rearms 20 s");
+        w.clearAurasForTest(*p);
+        w.setPosition(*p, s->x + 30, s->y, s->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.addThreat(*s, p->guid, 1000000);
+        w.inst_.shazCurseAt = h.now + 600000;
+        w.inst_.shazBlinkAt = h.now;
+        safe(500);
+        const float blinkDist = std::hypot(s->x - p->x, s->y - p->y);
+        CHECK(blinkDist < 8.0f, "Gate blinks him to the player (%.1f yd away)", blinkDist);
+        CHECK(s->victim == p->guid && w.threatOf(*s, p->guid) < 100000,
+              "with his threat reset onto them (%d)", w.threatOf(*s, p->guid));
+        CHECK(w.inst_.shazBlinkAt > h.now + 20000, "and rearms 25-35 s");
+    } else CHECK(false, "Shazzrah is there");
     return fails ? 1 : 0;
 }

@@ -33,6 +33,7 @@ static int parityAuditTestsRem14(const WorldData& data);
 static int parityAuditTestsRem15(const WorldData& data);
 static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
+static int parityAuditTestsRem19(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -62,6 +63,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem15(data)) return 1;
     if (parityAuditTestsRem17(data)) return 1;
     if (parityAuditTestsRem18(data)) return 1;
+    if (parityAuditTestsRem19(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -8437,6 +8439,143 @@ static int parityAuditTestsRem18(const WorldData& data) {
             CHECK(listed(data.item(priestOnly)->name, 0xFFFFFFFFu, 0, priestOnly), "the priest-only item lists unfiltered");
             CHECK(!listed(data.item(priestOnly)->name, 0xFFFFFFFFu, 1, priestOnly),
                   "usable-only hides it from a warrior");
+        }
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsRem19(const WorldData& data) {
+    std::string err;
+    printf("\n== duel bounds / object-cast spells / charmed orders ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem19.w3d");
+    AUDIT_HARNESS(h);   // party on: a companion to duel
+    CharCreateInfo ci; ci.name = "Bounds"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem19.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 1000000; p->dmgMin = p->dmgMax = 1;
+    WorldData& md = const_cast<WorldData&>(data);
+    int outPackets = 0, inPackets = 0;
+    h.session.setSink([&](uint16_t op, const Bytes& b) {
+        if (op == 0x168) ++outPackets;
+        if (op == 0x169) ++inPackets;
+        h.gs.handle(op, b, h.now);
+    });
+
+    // Duel bounds (Player::CheckDuelDistance): 75 yd out warns, 70 yd back in clears, 10 s out flees
+    Entity* bot = nullptr;
+    for (int i = 0; i < kMaxParty && !bot; ++i) if (Entity* b = w.bot(i); b && b->alive()) bot = b;
+    CHECK(bot != nullptr, "a companion to duel");
+    if (bot) {
+        bot->x = p->x + 4; bot->y = p->y; bot->z = p->z;
+        bot->maxHp = bot->hp = 1000000; bot->dmgMin = bot->dmgMax = 1; bot->victim = 0; p->victim = 0;
+        const float fx = (p->x + bot->x) / 2, fy = p->y;
+        CHECK(w.requestDuel(bot->guid, h.now) == 0, "the duel is accepted");
+        h.run(3200);
+        CHECK(w.duelRunning(), "the duel began after the countdown");
+        auto putPlayer = [&](float dx) {
+            p->x = fx + dx; p->y = fy;
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            h.run(200);
+        };
+        putPlayer(65.0f);   // past the old instant 60 yd line, inside the real bounds
+        CHECK(w.duelRunning() && outPackets == 0, "65 yd from the flag: still dueling, no warning");
+        putPlayer(80.0f);
+        CHECK(w.duelRunning() && outPackets == 1, "80 yd out: warned, duel still running (%d warnings)", outPackets);
+        putPlayer(72.0f);   // inside 75 but outside the 70 yd return line: still out
+        CHECK(w.duelRunning() && inPackets == 0, "72 yd: the hysteresis band keeps the warning up");
+        putPlayer(60.0f);
+        CHECK(w.duelRunning() && inPackets == 1, "back inside 70 yd: in bounds again");
+        putPlayer(80.0f);
+        CHECK(outPackets == 2 && w.duelRunning(), "out again: warned again, clock restarted");
+        h.run(10500);
+        CHECK(w.duelOpponent() == 0, "still out after 10 s: the duel is fled");
+        p->x = fx; p->y = fy; h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        p->victim = 0; bot->victim = 0; p->hp = (int32_t)p->maxHp; bot->hp = (int32_t)bot->maxHp;
+        h.run(300);
+    }
+
+    // Object-cast spells (GameObject::Use): the object is the caster, not the clicker
+    {
+        GoTemplate t; t.entry = 990519; t.type = 22; t.displayId = 1; t.name = "audit spellcaster";
+        t.data[0] = 139; t.data[1] = 2;   // Renew, two charges
+        md.goIndex[990519] = (uint32_t)md.goTemplates.size();
+        md.goTemplates.push_back(t);
+        Entity* well = w.summonObject(990519, p->x + 1.0f, p->y, p->z, 0, 600000, h.now);
+        CHECK(well != nullptr, "a spellcaster object");
+        if (well) {
+            w.clearAurasForTest(*p);
+            w.spellState(*p).healDone = 10000;   // the clicker's +healing must not scale it
+            CHECK(w.useGameObject(*well, h.now) == World::GoNothing && w.engineHasAuraForTest(*p, 139),
+                  "the spellcaster's Renew lands on the user");
+            const UnitSpellState& st = w.spellState(*p);
+            uint64_t caster = 0; int32_t amount = 0;
+            for (int i = 0; i < st.auraCount; ++i)
+                if (st.auras[i].spell == 139) { caster = st.auras[i].caster; amount = st.auras[i].amount[0]; }
+            CHECK(caster == well->guid, "and its caster is the object, not the user");
+            CHECK(amount > 0 && amount < 500, "unscaled by the user's +healing (%d a tick)", amount);
+            w.spellState(*p).healDone = 0;
+            w.clearAurasForTest(*p);
+        }
+        md.goTemplates.pop_back(); md.goIndex.erase(990519);
+        // a goober's spell likewise (its data[10])
+        GoTemplate g; g.entry = 990520; g.type = 10; g.displayId = 1; g.name = "audit goober";
+        g.data[1] = 0xFFFFFFFFu; g.data[10] = 139;   // no quest required; Renew
+        md.goIndex[990520] = (uint32_t)md.goTemplates.size();
+        md.goTemplates.push_back(g);
+        Entity* goober = w.summonObject(990520, p->x + 1.0f, p->y, p->z, 0, 600000, h.now);
+        CHECK(goober != nullptr, "a goober object");
+        if (goober) {
+            w.clearAurasForTest(*p);
+            w.useGameObject(*goober, h.now);
+            const UnitSpellState& st = w.spellState(*p);
+            uint64_t caster = 0;
+            for (int i = 0; i < st.auraCount; ++i)
+                if (st.auras[i].spell == 139) caster = st.auras[i].caster;
+            CHECK(caster == goober->guid, "the goober's spell is cast by the goober");
+            w.clearAurasForTest(*p);
+        }
+        md.goTemplates.pop_back(); md.goIndex.erase(990520);
+    }
+
+    // Charmed orders (PetAI): passive / defensive / aggressive / stay are honoured
+    {
+        Entity* held = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        Entity* foe = w.summonCreature(6, p->x + 11, p->y, p->z, 0, 600000, h.now);
+        CHECK(held && foe, "a creature to hold and a foe");
+        if (held && foe) {
+            held->level = foe->level = 60;
+            held->maxHp = held->hp = foe->maxHp = foe->hp = 1000000;
+            held->dmgMin = held->dmgMax = foe->dmgMin = foe->dmgMax = 1;
+            w.charmApplied(*p, *held, h.now);
+            CHECK(held->charmedBy == p->guid && held->petReact == 1 && held->petCommand == 1,
+                  "a fresh charm is defensive and following");
+            foe->victim = p->guid;   // the foe is hitting the holder
+            held->petReact = 0; held->victim = 0;
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == 0, "passive: it picks no fight of its own");
+            held->victim = foe->guid;   // a commanded attack stands even passive
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == foe->guid, "passive: a commanded attack still stands");
+            held->petReact = 1; held->victim = 0;
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == foe->guid, "defensive: it answers what hits its holder");
+            foe->victim = 0; held->victim = 0; p->victim = 0;
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == 0, "defensive: no fight picked with a bystander");
+            held->petReact = 2;
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == foe->guid, "aggressive: it takes the nearby hostile");
+            // stay: holds its spot, fights only what comes to it
+            held->petReact = 1; held->victim = 0; foe->victim = 0;
+            held->petStaySet = true; held->petStayX = held->x; held->petStayY = held->y; held->petStayZ = held->z;
+            const float stayX = held->x;
+            held->x = stayX + 12;
+            w.charmedTick(*held, h.now);
+            CHECK(held->victim == 0 && (held->moving || held->x < stayX + 12),
+                  "stay: it heads back to its spot instead of following");
+            held->x = stayX; held->petStaySet = false;
+            w.charmRemoved(*held, h.now);
+            held->x = p->x + 90; foe->x = p->x + 95; held->victim = foe->victim = 0;
         }
     }
     return fails ? 1 : 0;

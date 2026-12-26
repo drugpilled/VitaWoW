@@ -1566,7 +1566,7 @@ uint8_t World::castSpellInner(Entity& caster, uint32_t spellId, uint64_t targetG
         }
         if (!target->alive()) return 101;                        // TARGETS_DEAD
         if (!positive && caster.objType != 5 && (target == &caster || !canAttack(caster, *target))) return target == &caster ? 10 : 107;   // TARGET_FRIENDLY
-        if (positive && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id) && s.targetA[0] != T_DUELVSPLAYER && !(s.aura[0] == 1 || s.aura[1] == 1 || s.aura[2] == 1)) target = &caster;   // (Mind Vision looks through an enemy)   // a heal with an enemy selected
+        if (positive && caster.objType != 5 && target != &caster && canAttack(caster, *target) && !questCastSpell(s.id) && s.targetA[0] != T_DUELVSPLAYER && !(s.aura[0] == 1 || s.aura[1] == 1 || s.aura[2] == 1)) target = &caster;   // (Mind Vision looks through an enemy)   // a heal with an enemy selected (an object's spell keeps its given user target: remainders 19)
         // (batch B: not a spell a quest wants cast on that creature - Apply Salve on a Sickly Gazelle)
         // target aura state: 2 health under 20% (Execute)
         if (s.targetAuraState == 2 && target->hp * 5 > (int32_t)target->maxHp) return 103;
@@ -2077,7 +2077,10 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             const Entity& centre = ta == T_AREA_PARTY && target ? *target : caster;
             partyAround(centre.x, centre.y, rad > 0 ? rad : 30.0f, raidWide ? -1 : subgroupOf(centre));
         } else if (ta == T_SELF || ta == 0) {
-            if (s.effect[k] == E_PERSISTENT_AREA) targets.push_back(&caster);
+            // remainders 19: an object's spell (goober/spellcaster/trap) is cast by the object
+            // on its user - a self-target effect lands on that user, not on the object, or a
+            // portal/Lightwell would heal and teleport itself
+            if (caster.objType == 5 && target && target != &caster) targets.push_back(target);
             else targets.push_back(&caster);
         } else if (ta == T_CHAIN_HEAL || ta == T_CHAIN_DAMAGE || ta == T_DUELVSPLAYER || ta == T_SINGLE_FRIEND ||
                    ta == T_SINGLE_FRIEND_2 || ta == T_SINGLE_PARTY) {
@@ -2527,7 +2530,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             break;
         }
         case E_TELEPORT:   // WoWVita step 5: the hearthstone, mage portals (spell_target_position) ...
-            teleportEffect(caster, s, k, nowMs);
+            teleportEffect(caster, *t, s, k, nowMs);   // remainders 19: the unit target moves (a portal's user), not the caster
             break;
         case E_CHARGE: case E_LEAP: {
             chargeFrom_[0] = caster.x; chargeFrom_[1] = caster.y; chargeFrom_[2] = caster.z;

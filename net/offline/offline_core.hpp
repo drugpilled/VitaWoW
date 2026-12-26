@@ -3111,7 +3111,7 @@ private:
     uint32_t flightElapsed(uint32_t nowMs) const { return (int32_t)(nowMs - flightStartMs_) > 0 ? nowMs - flightStartMs_ : 0u; }
     Teleport teleport_;
     void tickFlight(Entity& p, uint32_t nowMs);
-    void teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
+    void teleportEffect(Entity& caster, Entity& unit, const SpellInfo& s, int k, uint32_t nowMs);
     // step 4
     uint64_t bobber_ = 0;
     uint32_t biteAtMs_ = 0;

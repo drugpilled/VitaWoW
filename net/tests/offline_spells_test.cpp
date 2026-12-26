@@ -2759,7 +2759,7 @@ reputation:
         CHECK(entry, "a creature worth reputation (%u %s: %+d with %s)", entry, entry ? data.creature(entry)->name.c_str() : "", val, fac && data.factionEntry(fac) ? data.factionEntry(fac)->name.c_str() : "?");
         if (entry) {
             p->level = 1; w.recalcStats(*p);
-            w.setPosition(*p, sx + 3, sy, sz, 0); h.gs.mover.reset(sx + 3, sy, sz, 0, h.now);
+            w.setPosition(*p, sx + 30, sy, sz, 0); h.gs.mover.reset(sx + 30, sy, sz, 0, h.now);   // (30 yd off: Sprok stands by the Gnomeregan teleporter pad, whose trap now really teleports whoever stands on it)
             h.run(1500);
             Entity* c = findNear(w, entry, sx, sy);
             const int32_t before = w.reputationOf(fac);

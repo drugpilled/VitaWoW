@@ -520,22 +520,24 @@ void World::tickFlight(Entity& p, uint32_t nowMs) {
     if (useSpellEngine()) restorePets(nowMs);
 }
 
-void World::teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs) {
-    (void)nowMs;
-    if (caster.objType == 3 && data_) {   // batch I: a creature's own teleport (Noth to his balcony ...): on this map, the client told
+void World::teleportEffect(Entity& caster, Entity& unit, const SpellInfo& s, int k, uint32_t nowMs) {
+    (void)nowMs; (void)caster;
+    // remainders 19: EffectTeleportUnits moves its unit target - for a portal that is the
+    // user, while the caster is the portal object itself
+    if (unit.objType == 3 && !unit.bot && data_) {   // batch I: a creature's own teleport (Noth to his balcony ...): on this map, the client told
         auto it = data_->spellTargets.find(s.id);
         if (it == data_->spellTargets.end() || it->second.map != currentMap()) return;
-        setPosition(caster, it->second.x, it->second.y, it->second.z, it->second.o);
-        caster.netMoveState = 1;
-        caster.moving = false;
+        setPosition(unit, it->second.x, it->second.y, it->second.z, it->second.o);
+        unit.netMoveState = 1;
+        unit.moving = false;
         return;
     }
-    if (!caster.self) return;   // (companions follow the player)
+    if (!unit.self) return;   // (companions follow the player)
     Teleport t;
     const uint32_t tb = s.targetB[k], ta = s.targetA[k];
     if (tb == 9 || ta == 9) {   // TARGET_INNKEEPER_COORDINATES: the bind point
         if (!bind.set) return;
-        t.map = bind.map; t.x = bind.x; t.y = bind.y; t.z = bind.z; t.o = caster.o;
+        t.map = bind.map; t.x = bind.x; t.y = bind.y; t.z = bind.z; t.o = unit.o;
     } else {                     // TARGET_TABLE_X_Y_Z_COORDINATES (17): spell_target_position
         auto it = data_ ? data_->spellTargets.find(s.id) : decltype(data_->spellTargets.end()){};
         if (!data_ || it == data_->spellTargets.end()) return;

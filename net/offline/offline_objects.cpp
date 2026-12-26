@@ -362,7 +362,9 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             const uint32_t resetMs = std::max(t->data[3] / 0x10000u,
                                               (int32_t)t->data[6] > 0 ? t->data[6] : 0u) * 1000u;
             activate(resetMs);
-            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(*player_, t->data[10], player_->guid, nullptr, nowMs, true, 0);
+            // remainders 19 (GameObject::Use): the spell's caster is the object itself, not the
+            // user - no +healing/+damage scaling or threat from whoever clicked it
+            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(go, t->data[10], player_->guid, nullptr, nowMs, true, 0);
             return GoQuestCredit;
         }
         case 22: {   // GAMEOBJECT_TYPE_SPELLCASTER: data 0 the spell, data 1 the charges (0: no limit)
@@ -379,7 +381,7 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             }
             if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
             if (t->data[1] && go.goCharges == 0) return GoNothing;
-            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(*player_, t->data[0], player_->guid, nullptr, nowMs, true, 0);
+            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(go, t->data[0], player_->guid, nullptr, nowMs, true, 0);   // remainders 19: caster is the object (Lightwell/portal)
             questUseObject(go);
             if (t->data[1] && --go.goCharges <= 0) {   // T5: spent - summoned goes, spawned respawns
                 if (go.owner) go.despawnMs = nowMs + 100;
@@ -453,14 +455,14 @@ void World::scriptUseObject(Entity& go, Entity& user, uint32_t nowMs) {
             const uint32_t resetMs = std::max(t->data[3] / 0x10000u,
                                               (int32_t)t->data[6] > 0 ? t->data[6] : 0u) * 1000u;
             go.goCooldownMs = resetMs ? nowMs + resetMs : 0;
-            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(user, t->data[10], user.guid, nullptr, nowMs, true, 0);
+            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(go, t->data[10], user.guid, nullptr, nowMs, true, 0);   // remainders 19: caster is the object
             return;
         }
         case 22: {   // SPELLCASTER: its spell on the user, charges spent as in useGameObject
             if (t->data[2] && !user.self && !user.bot) return;   // partyOnly
             if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
             if (t->data[1] && go.goCharges == 0) return;
-            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(user, t->data[0], user.guid, nullptr, nowMs, true, 0);
+            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(go, t->data[0], user.guid, nullptr, nowMs, true, 0);   // remainders 19: caster is the object
             if (user.self) questUseObject(go);
             if (t->data[1] && --go.goCharges <= 0) {
                 if (go.owner) go.despawnMs = nowMs + 100;

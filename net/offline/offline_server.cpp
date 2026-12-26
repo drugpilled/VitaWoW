@@ -4425,6 +4425,16 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     }
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
     if ((sameRide ? localMoved : moved) && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
+    // T3: fallen through the world (z < -500): half current health, then RepopAtGraveyard - alive
+    // players arrive alive at the nearest graveyard, a ghost as a ghost (HandleMovementOpcodes)
+    if (!riding && world_.voidFall(m.z, nowMs)) {
+        falling_ = false;
+        if (const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId)) {
+            if (g->map == mapId_) ghostTeleport(g->x, g->y, g->z, nowMs);
+            else if (data_->hasMap(g->map)) transferTo(g->map, g->x, g->y, g->z, p->o, nowMs);
+        }
+        sendSelfFields();
+    }
 }
 
 void OfflineSession::handleAttack(const Bytes& data, uint32_t nowMs) {

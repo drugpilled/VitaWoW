@@ -34,6 +34,7 @@ static int parityAuditTestsRem15(const WorldData& data);
 static int parityAuditTestsRem16(const WorldData& data);
 static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
+static int parityAuditTestsRem20(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -64,6 +65,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem16(data)) return 1;
     if (parityAuditTestsRem17(data)) return 1;
     if (parityAuditTestsRem18(data)) return 1;
+    if (parityAuditTestsRem20(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -8791,6 +8793,48 @@ static int parityAuditTestsRem18(const WorldData& data) {
             CHECK(!listed(data.item(priestOnly)->name, 0xFFFFFFFFu, 1, priestOnly),
                   "usable-only hides it from a warrior");
         }
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsRem20(const WorldData& data) {
+    std::string err;
+    printf("\n== T3 void fall / Q6 gossip windows / D3 Skeram fulfillment ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem20.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Voidfall"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem20.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 1000;
+
+    // T3: falling through the world (z < -500) costs half the current health and repops alive
+    // at the nearest graveyard; above the line nothing happens (HandleMovementOpcodes)
+    {
+        WorldData& md = const_cast<WorldData&>(data);   // lend a graveyard (the host pack has no safelocs)
+        const auto savedLocs = md.safeLocs;
+        const auto savedLinks = md.graveyards;
+        md.safeLocs[990020] = SafeLoc{w.currentMap(), p->x + 300.0f, p->y + 300.0f, p->z};
+        md.graveyards.push_back(GraveyardLink{990020, w.zoneId, 0});
+        const float x0 = p->x, y0 = p->y, z0 = p->z;
+        auto moveTo = [&](float z) {
+            MovementInfo m; m.time = h.now; m.x = x0; m.y = y0; m.z = z; m.o = p->o;
+            Writer wm; writeMovementInfo(wm, m);
+            h.session.onClientPacket(MoveOp::Heartbeat, wm.b, h.now);
+            h.run(100);
+        };
+        moveTo(-499.0f);
+        CHECK(p->hp == 1000 && p->z < -490.0f, "z -499: no void fall yet (hp %d z %.0f)", p->hp, p->z);
+        moveTo(-600.0f);
+        CHECK(p->hp == 500, "z -600: half the current health gone (hp %d)", p->hp);
+        CHECK(p->alive() && p->z > -500.0f, "and repopped alive at a graveyard (z %.0f)", p->z);
+        const float gx = p->x, gy = p->y;
+        CHECK(std::hypot(gx - x0, gy - y0) > 10.0f, "the graveyard is not where the fall began (%.0f yd)", std::hypot(gx - x0, gy - y0));
+        p->hp = 1;
+        CHECK(w.voidFall(-600.0f, h.now) && p->hp == 1 && p->alive(), "at 1 health the void cannot kill (hp %d)", p->hp);
+        p->hp = 1000;
+        md.safeLocs = savedLocs;
+        md.graveyards = savedLinks;
+        (void)z0;
     }
     return fails ? 1 : 0;
 }

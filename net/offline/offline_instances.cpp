@@ -249,6 +249,7 @@ Entity* World::raidVictim() {   // a random member of the group that still stand
 void World::tickBlackwingLair(uint32_t nowMs) {
     tickRazorgore(nowMs);
     tickBroodlord(nowMs);
+    tickBwlDrakes(nowMs);
     // Vaelastrasz: friendly and dying (30 %) until spoken to; then his lines, Essence of the Red and the fight
     if (inst_.vaelStage == 0 && !inst_.vaelHurt) {
         if (Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) {
@@ -861,6 +862,61 @@ void World::tickBroodlord(uint32_t nowMs) {
         inst_.broodKnockAt = nowMs + 12000 + rng_.below(13001);
         for (int i = 0; i < b->threatCount; ++i)   // SpellHitTarget: modifyThreatPercent -50
             if (b->threat[i].who == v->guid) { b->threat[i].value /= 2; b->threat[i].temp /= 2; }
+    }
+}
+
+// boss_firemaw / boss_ebonroc / boss_flamegor (remainders 41 D3): the extracted
+// Shadow Flame and Firemaw's Flame Buffet timers/targets already matched the
+// scripts. What never happened: Wing Buffet's victim losing half their threat
+// (SpellHitTarget, all three drakes), Shadow of Ebonroc recasting over itself
+// (upstream CF_AURA_NOT_PRESENT), Flamegor's frenzy emote, the Thrash roll on
+// their swings, and zone combat on the pull. Firemaw's script also gates its
+// Thrash roll on IsNonMeleeSpellCasted - the other two drakes do not, and his
+// casts are instant, so that slip is not reproduced.
+void World::tickBwlDrakes(uint32_t nowMs) {
+    static const uint32_t kDrakes[3] = {11983, 14601, 11981};   // Firemaw, Ebonroc, Flamegor
+    for (int i = 0; i < 3; ++i) {
+        Entity* d = nullptr;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.entry == kDrakes[i] && !e.summoned) { d = &e; break; }
+        if (!d) { inst_.drakeOn[i] = false; continue; }
+        kdStripExtracted(*d, 23339, nowMs);   // Wing Buffet: hand-run for the threat cut
+        if (i == 1) kdStripExtracted(*d, 23340, nowMs);   // Shadow of Ebonroc: aura-not-present below
+        if (i == 2) kdStripExtracted(*d, 23342, nowMs);   // Frenzy: hand-run for its emote
+        if (!d->victim) {
+            if (inst_.drakeOn[i] && !d->threatCount) inst_.drakeOn[i] = false;   // Reset
+            continue;
+        }
+        if (!inst_.drakeOn[i]) {   // Aggro: zone combat, the script timers from the pull
+            inst_.drakeOn[i] = true;
+            inst_.drakeWingAt[i] = nowMs + 30000;
+            inst_.drakeThrashAt[i] = nowMs + (d->attackMs ? d->attackMs : 2000);
+            if (i == 1) inst_.ebonShadowAt = nowMs + 8000;
+            if (i == 2) inst_.flameFrenzyAt = nowMs + 10000;
+            zoneCombatPulse(*d, false);   // SetInCombatWithZone
+        }
+        Entity* v = entity(d->victim);
+        if (!v) continue;
+        if (nowMs >= inst_.drakeWingAt[i] && aiTryCast(*d, v, 23339, 0, 100, nowMs) == 0) {
+            inst_.drakeWingAt[i] = nowMs + 30000;
+            if (v->self || v->bot)   // SpellHitTarget: a hit player loses half their threat
+                for (int k = 0; k < d->threatCount; ++k)
+                    if (d->threat[k].who == v->guid) { d->threat[k].value /= 2; d->threat[k].temp /= 2; }
+        }
+        if (i == 1 && nowMs >= inst_.ebonShadowAt &&
+            aiTryCast(*d, v, 23340, 0x20u, 100, nowMs) == 0)   // CF_AURA_NOT_PRESENT
+            inst_.ebonShadowAt = nowMs + 8000;
+        if (i == 2 && nowMs >= inst_.flameFrenzyAt && aiTryCast(*d, d, 23342, 0, 100, nowMs) == 0) {
+            inst_.flameFrenzyAt = nowMs + 10000;
+            aiSay(*d, 1191, -1, nullptr);   // EMOTE_GENERIC_FRENZY
+        }
+        if (nowMs >= inst_.drakeThrashAt[i]) {   // Thrash on a third of his swings
+            inst_.drakeThrashAt[i] = nowMs + (d->attackMs ? d->attackMs : 2000);
+            if (std::hypot(v->x - d->x, v->y - d->y) < 8.0f && !rng_.below(3)) {
+                ++inst_.drakeThrashCasts[i];
+                castSpell(*d, 3391, d->guid, nullptr, nowMs, true, 0);
+            }
+        }
     }
 }
 

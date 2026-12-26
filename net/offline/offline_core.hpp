@@ -1604,6 +1604,11 @@ public:
         uint32_t lucT[3] = {};   // Impending Doom, Lucifron's Curse, Shadow Shock
         bool sulfOn = false;
         uint32_t sulfInspireAt = 0;
+        // remainders 41 (D3): Firemaw, Ebonroc, Flamegor (the BWL drakes)
+        bool drakeOn[3] = {};
+        uint32_t drakeWingAt[3] = {}, drakeThrashAt[3] = {};
+        int drakeThrashCasts[3] = {};   // Thrash (3391) is an instant extra attack, no aura to observe
+        uint32_t ebonShadowAt = 0, flameFrenzyAt = 0;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         // remainders 43 (D3): Vaelastrasz Burning Adrenaline timers + talker + half-life latch;
@@ -2248,6 +2253,7 @@ public:
     void tickShazzrah(uint32_t nowMs);  // remainders 39 (boss_shazzrah)
     void tickLucifron(uint32_t nowMs);   // remainders 40 (boss_lucifron)
     void tickSulfuron(uint32_t nowMs);   // remainders 40 (boss_sulfuron Inspire)
+    void tickBwlDrakes(uint32_t nowMs); // remainders 41 (boss_firemaw / boss_ebonroc / boss_flamegor)
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
     // offline_aq.cpp

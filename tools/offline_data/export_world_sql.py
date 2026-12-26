@@ -154,7 +154,10 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_lucifron": (19702, 19703, 19460),   # (remainders 40: EventMap retry rules, Shadow Shock spent on a failed cast; engine port)
                     "boss_sulfuron": (19779,),   # (remainders 40: Inspire buffs a random friendly + himself, not his victim; engine port)
                     "boss_razorgore": (19632, 24375, 23023, 22425),   # (remainders 43: phase-2 rotation hand-run; extracted copy double-cast, incl. in phase 1)
-                    "boss_vaelastrasz": (23513,)}   # (remainders 43: Essence hand-cast once; extracted copy re-fired it)
+                    "boss_vaelastrasz": (23513,),   # (remainders 43: Essence hand-cast once; extracted copy re-fired it)
+                    "boss_firemaw": (23339,),   # (remainders 41: Wing Buffet's threat cut; engine port)
+                    "boss_ebonroc": (23339, 23340),   # (remainders 41: Wing Buffet threat cut, Shadow aura-not-present; engine port)
+                    "boss_flamegor": (23339, 23342)}   # (remainders 41: Wing Buffet threat cut, Frenzy emote; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -1067,6 +1070,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.add(1150)   # CREATURE_FLEE_TEXT ("%s attempts to run away in fear!")
     texts.update({7566, 7612, 7561, 7567, 7568, 7657, 7636, 7662, 8572, 8288, 8290, 9965, 7213})   # + remainders 43: Vael half-life, Onyxia deep-breath emote (absent shipped)   # batch H: offline_instances.cpp's lines
     texts.update({8253, 8254})   # remainders 39: Geddon's Armageddon line, Garr's massive-eruption emote (8254 absent shipped)
+    texts.add(1191)   # remainders 41: Flamegor's frenzy emote (boss_flamegor)
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
     texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
@@ -2790,6 +2794,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon
     want.update({19713, 23138, 23139})   # remainders 39: Shazzrah's Curse and Gate of Shazzrah (+ its effect spell)
     want.update({19411, 20474, 20494, 20495, 19428})   # remainders 40: Magmadar's Lava Bomb dummy, its summon spells and the bomb's Conflagration
+    want.update({23339, 23340, 23341, 23342, 3391})   # remainders 41: the BWL drakes' Wing Buffet / Shadow of Ebonroc / Flame Buffet / Frenzy / Thrash
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872, 25104})   # Razorgore (+ remainders 43 Summon Player, absent shipped)
     want.update({23620, 23644, 23478})   # remainders 43: Vaelastrasz Burning Adrenaline + explosion (23620/23644 absent shipped)

@@ -106,8 +106,31 @@ void World::kdOpenDoor(uint32_t goEntry) {
 }
 
 void World::kdEnter(uint32_t nowMs) {
-    (void)nowMs;
     kd_ = KDungeon();
+    // remainders 49 (instance_blackfathom_deeps): the shrine's state is the instance's, not
+    // the visit's - the fires stay lit (locked once the shrine is done), the portal stays
+    // open, and a wave still standing still counts. Before, leaving and coming back reset
+    // the fires, so the waves could be summoned again for another kill.
+    if (inst_.map == kMapBFD) {
+        const uint32_t shrine = instData(TYPE_SHRINE);
+        kd_.firesLit = (int)std::min<uint32_t>(4, instData(15));   // DATA_FIRES_LIT
+        for (uint32_t i = 0; i < 4; ++i)
+            if (instData(100 + i) || shrine == DONE) kd_.litFires.push_back(21118 + i);
+        if (shrine == DONE) {
+            kd_.firesLit = 4;
+            for (int w = 0; w < 4; ++w) kd_.waveAt[w] = 1;
+            kdOpenDoor(GO_PORTAL_DOOR);   // OnObjectCreate: the portal stands active
+            for (uint32_t i = 0; i < 4; ++i) ekObjectState(21118 + i, 0);   // the fires stay lit
+        } else if (kd_.firesLit) {
+            for (int w = 0; w < kd_.firesLit && w < 4; ++w) kd_.waveAt[w] = 1;   // those waves already came
+            for (Entity& e : pool_)   // OnCreatureCreate: only the fires' temporary summons count
+                if (e.used && e.objType == 3 && e.alive() && e.summoned &&
+                    (e.entry == NPC_BARBED_CRUSTACEAN || e.entry == NPC_AKUMAI_SNAPJAW ||
+                     e.entry == NPC_MURKSHALLOW_SOFTSHELL || e.entry == NPC_AKUMAI_SERVANT))
+                    kd_.waveMobs.push_back(e.guid);
+            kd_.checkMs = nowMs + 1000;
+        }
+    }
 }
 
 // ---- what the instance scripts do when a type's value changes (SetData)
@@ -116,8 +139,10 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
     const uint32_t map = inst_.map;
     if (map == 469 && type == 0 && value == 1 && inst_.razStage == 0) inst_.razPullMs = nowMs;   // (Grethok's pull: TYPE_RAZORGORE IN_PROGRESS)
     if (map == kMapBFD) {
-        if ((type == TYPE_KELRIS || type == TYPE_SHRINE) && value == DONE && instData(TYPE_KELRIS) == DONE && instData(TYPE_SHRINE) == DONE)
-            kdOpenDoor(GO_PORTAL_DOOR);
+        // SetData(TYPE_SHRINE, DONE) opens the portal on its own (remainders 49: it also
+        // waited for TYPE_KELRIS, which the script does not)
+        if (type == TYPE_SHRINE && value == DONE) kdOpenDoor(GO_PORTAL_DOOR);
+        if (type == 15 && (int)value > kd_.firesLit) kd_.firesLit = (int)std::min<uint32_t>(4, value);   // DATA_FIRES_LIT, from a wave script
     } else if (map == kMapWC) {
         if (type == 9) {   // DATA_DISCIPLE_REGEN: 0 while the players protect him (circle, ritual), 1 after
             if (Entity* d = kd_.disciple ? entity(kd_.disciple) : nearestOfEntry(NPC_DISCIPLE, player_ ? player_->x : 0, player_ ? player_->y : 0, 1000.0f))
@@ -256,7 +281,7 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
         return;
     }
     if (inst_.map == kMapBFD && go.entry >= 21118 && go.entry <= 21121) {   // go_fire_of_akumai
-        if (instData(TYPE_KELRIS) != DONE) return;
+        if (instData(TYPE_KELRIS) != DONE || instData(TYPE_SHRINE) == DONE) return;
         if (std::find(kd_.litFires.begin(), kd_.litFires.end(), go.entry) != kd_.litFires.end() || kd_.firesLit >= 4) return;
         kd_.litFires.push_back(go.entry);
         setObjectState(go, 0);
@@ -267,6 +292,10 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
         ++kd_.firesLit;
         kd_.checkMs = nowMs + 5000;
         instData_[inst_.map][TYPE_SHRINE] = IN_PROGRESS;
+        // remainders 49: the wave scripts increment DATA_FIRES_LIT (15) after summoning;
+        // mirror it (and which fire) in the instance data so a re-entry restores the shrine
+        instData_[inst_.map][15] = (uint32_t)kd_.firesLit;
+        instData_[inst_.map][100 + (go.entry - 21118)] = 1;
         return;
     }
     if (inst_.map == 209 && go.entry >= 141070 && go.entry <= 141074 && instData(1) == 0) {   // go_troll_cage: Bly's crew freed
@@ -1747,6 +1776,87 @@ void World::tickDireMaul(uint32_t nowMs) {
             }
         } else if (!e.threatCount) kd_.tortBlastAt = kd_.tortCounterAt = kd_.tortSummonAt = kd_.tortWhirlAt = 0;   // Reset
         break;
+    }
+    // remainders 49 (D2): Dire Maul's scripted trash. The west wing's arcane trio and the
+    // north's Gordok Brute run C++ scripts upstream (instance_dire_maul.cpp), but the pack
+    // gave the Mana Remnant no spells at all (the extractor filed his under the instance
+    // script's name), the Residual Monstrosity a database list on the wrong timers, and the
+    // Brute only his Pummel - so the rotations are hand-run here and the database copies
+    // stripped. What already matched: the trio's arcane immunity (the template mask), the
+    // Arcane Aberration's Arcane Bolt timers, and the Residual's death summon (its EventAI
+    // death event casts Summon Mana Bursts, as JustDied does).
+    {
+        auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + (hi > lo ? rng_.below(hi - lo + 1) : 0); };
+        auto state = [&](Entity& e) -> KDungeon::DmTrash& {
+            for (auto& s : kd_.dmTrash) if (s.guid == e.guid) return s;
+            kd_.dmTrash.push_back(KDungeon::DmTrash());
+            kd_.dmTrash.back().guid = e.guid;
+            return kd_.dmTrash.back();
+        };
+        for (Entity& e : pool_) {
+            if (!e.used || e.objType != 3 || !e.alive()) continue;
+            if (e.entry != 11483 && e.entry != 11480 && e.entry != 11484 && e.entry != 11441) continue;
+            if (e.entry == 11484) { kdStripExtracted(e, 15230, nowMs); kdStripExtracted(e, 22940, nowMs); }
+            if (e.entry == 11441) kdStripExtracted(e, 15615, nowMs);
+            KDungeon::DmTrash& s = state(e);
+            Entity* v = e.victim ? entity(e.victim) : nullptr;
+            if (!e.victim && !e.threatCount) {   // Reset
+                if (s.on && e.entry == 11441 && data_) {   // his club back in hand
+                    auto it = data_->creatureEquipment.find(e.entry);
+                    loadEquipment(e, it == data_->creatureEquipment.end() ? 0 : it->second);
+                    sendVirtualItems(e);
+                }
+                s.on = false; s.done = false; s.prevHp = -1;
+                if (e.entry == 11484) {   // UpdateFormationSpeed: keep station in the patrol
+                    float before = 45.0f, behind = 45.0f;
+                    for (Entity& o : pool_) {
+                        if (!o.used || o.objType != 3 || !o.alive() || o.entry != 11484 || o.guid == e.guid) continue;
+                        const float d = std::hypot(o.x - e.x, o.y - e.y);
+                        if (d > 45.0f) continue;
+                        const float arc = std::fabs(std::atan2(o.y - e.y, o.x - e.x) - e.o);
+                        const bool inFront = arc < 1.5708f || arc > 4.7124f;   // HasInArc
+                        if (inFront) behind = std::min(behind, d); else before = std::min(before, d);
+                    }
+                    brain(e, nowMs).walkRate = (before > 36.0f && behind < 32.0f) ? 2.20f
+                                               : (before < 32.0f && behind > 36.0f) ? 1.00f : 1.79f;
+                }
+                continue;
+            }
+            if (!v || busyCasting(e)) continue;   // IsNonMeleeSpellCasted: the timers wait
+            if (!s.on) {   // Reset's seeds, on the pull (the timers only run in combat)
+                s.on = true; s.done = false; s.prevHp = e.hp;
+                if (e.entry == 11483) { s.t[0] = ur(12000, 23000); s.t[1] = ur(2000, 6000); }        // Blink, Chain Lightning
+                else if (e.entry == 11484) { s.t[0] = ur(0, 400); s.t[1] = ur(1000, 2500); }          // Arcane Bolt, Arcane Blast
+                else if (e.entry == 11441) { s.t[0] = nowMs + 2000; s.t[1] = nowMs; s.t[2] = nowMs + 6000; s.t[3] = nowMs + 5000; }   // Backhand, Uppercut, Bruising Blow, Pummel
+            }
+            if (e.entry == 11483) {   // npc_reste_mana: Blink first, one cast a tick, timers rearm landed or not
+                if (nowMs >= s.t[0]) { aiTryCast(e, v, 14514, 0, 100, nowMs); s.t[0] = nowMs + 6000; }
+                else if (nowMs >= s.t[1]) { aiTryCast(e, v, 15659, 0, 100, nowMs); s.t[1] = nowMs + 6000; }
+            } else if (e.entry == 11480) {   // npc_arcane_aberration: Mana Burn once, on a hit taken at 5 % or under
+                if (!s.done && e.maxHp && s.prevHp >= 0 && e.hp < s.prevHp &&
+                    (int64_t)s.prevHp * 20 <= (int64_t)e.maxHp) {
+                    aiTryCast(e, &e, 22936, 0, 100, nowMs);
+                    s.done = true;
+                }
+                s.prevHp = e.hp;
+            } else if (e.entry == 11484) {   // npc_residual_montruosity
+                if (nowMs >= s.t[0]) { aiTryCast(e, v, 13748, 0, 100, nowMs); s.t[0] = ur(2400, 3800); }
+                else if (nowMs >= s.t[1]) { aiTryCast(e, &e, 22940, 0, 100, nowMs); s.t[1] = ur(3800, 5200); }
+            } else {   // npc_gordok_brute: Bruising Blow / Pummel above 30 %, Enrage and Backhand under it
+                const bool above30 = e.maxHp && (int64_t)e.hp * 10 > (int64_t)e.maxHp * 3;
+                const bool below30 = e.maxHp && (int64_t)e.hp * 10 < (int64_t)e.maxHp * 3;   // enrage/Backhand are strict < 30 % upstream
+                if (above30 && nowMs >= s.t[2] && aiTryCast(e, v, 22572, 0, 100, nowMs) == 0) s.t[2] = ur(3000, 8000);
+                if (above30 && nowMs >= s.t[3] && busyCasting(*v) && aiTryCast(e, v, 15615, 0, 100, nowMs) == 0) s.t[3] = ur(8000, 10000);
+                if (below30 && !s.done) {   // puts his club away and swings wildly (the literal emote has no broadcast text)
+                    s.done = true;
+                    loadEquipment(e, 0);
+                    sendVirtualItems(e);
+                    aiTryCast(e, &e, 15716, 0, 100, nowMs);
+                }
+                if (below30 && s.done && nowMs >= s.t[0] && aiTryCast(e, v, 6253, 0, 100, nowMs) == 0) s.t[0] = ur(5000, 9000);
+                if (nowMs >= s.t[1] && aiTryCast(e, v, 18072, 0, 100, nowMs) == 0) s.t[1] = ur(6000, 10000);
+            }
+        }
     }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {

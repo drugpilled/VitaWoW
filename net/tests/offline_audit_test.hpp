@@ -52,6 +52,7 @@ static int parityAuditTestsRem33(const WorldData& data);
 static int parityAuditTestsRem34(const WorldData& data);
 static int parityAuditTestsRem35(const WorldData& data);
 static int parityAuditTestsRem36(const WorldData& data);
+static int parityAuditTestsRem38(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -100,6 +101,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem34(data)) return 1;
     if (parityAuditTestsRem35(data)) return 1;
     if (parityAuditTestsRem36(data)) return 1;
+    if (parityAuditTestsRem38(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -11419,5 +11421,140 @@ static int parityAuditTestsRem36(const WorldData& data) {
             if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
         CHECK(banished, "Banish sends a player to the skeleton room");
     } else CHECK(false, "Jin'do is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 38 (D3): Rajaxx (Thundercrash half-health, Andorov joins on the
+// wave pull, Cenarion rep per surviving helper), Golemagg (Earthquake only
+// under 10 %, Trust only on nearby ragers, ragers heal to full under 50 %),
+// Broodlord (the 1.12 Mortal Strike, Knock Away threat cut, suppression room
+// deactivated). Golemagg's Pyroblast and Broodlord's Cleave/Blast Wave
+// extracted timers already matched.
+static int parityAuditTestsRem38(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Rajaxx / Golemagg / Broodlord ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem38.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Thunder"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem38.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Rajaxx: the wave pull brings Andorov in, Thundercrash halves health, rep on the kill
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    if (Entity* q = goBoss(15391, 509)) {   // Captain Qeez, first wave
+        q->maxHp = 50000000; q->hp = (int32_t)q->maxHp;
+        w.applyDamage(*p, *q, 1000, 0, 0, h.now);
+        safe(1500);
+        CHECK(w.instData_[509][1] == 1, "pulling the wave starts Andorov (TYPE_GENERAL_ANDOROV in progress)");
+    } else CHECK(false, "Captain Qeez is there");
+    if (Entity* rj = goBoss(15341, 509)) {
+        rj->maxHp = 50000000; rj->hp = (int32_t)rj->maxHp;
+        p->maxHp = 10000; p->hp = 10000;
+        w.castSpell(*rj, 25599, p->guid, nullptr, h.now, true, 0);
+        h.run(500);
+        CHECK(p->hp <= 5500 && p->hp >= 4000, "Thundercrash takes half the victim's health (%d left)", p->hp);
+        const int32_t repBefore = w.reputationOf(609);
+        w.applyDamage(*p, *rj, 60000000, 0, 0, h.now);
+        safe(1000);
+        CHECK(w.instData_[509][2] == 3, "Rajaxx done (TYPE_RAJAXX)");
+        CHECK(w.reputationOf(609) >= repBefore + 150, "Cenarion Circle rep for the kill (%d -> %d)", repBefore, w.reputationOf(609));
+    } else CHECK(false, "Rajaxx is there");
+    // Golemagg: no Earthquake from the pull, Trust by distance, ragers heal full
+    CHECK(enter(409), "into Molten Core");
+    if (Entity* g = goBoss(11988, 409)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        w.applyDamage(*p, *g, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(g->victim != 0 && w.inst_.golOn, "Golemagg is fighting");
+        CHECK(!listed(*g, 19798) && !listed(*g, 20553), "Earthquake/Trust left the extracted list");
+        CHECK(!w.inst_.golEnraged, "no Earthquake phase above 10 %%");
+        Entity* rager = find(11672);
+        CHECK(rager != nullptr, "a Core Rager is there");
+        if (rager) {
+            rager->maxHp = 50000000; rager->hp = (int32_t)rager->maxHp;
+            w.setPosition(*rager, g->x + 60, g->y, g->z, 0);
+            w.inst_.golTrustAt = h.now;
+            safe(1000);
+            CHECK(!w.engineHasAuraForTest(*rager, 20553), "no Trust buff 60 yd from Golemagg");
+            for (int tries = 0; tries < 6 && !w.engineHasAuraForTest(*rager, 20553); ++tries) {
+                w.setPosition(*rager, g->x + 10, g->y, g->z, 0);
+                w.inst_.golTrustAt = h.now;
+                safe(1000);
+            }
+            CHECK(w.engineHasAuraForTest(*rager, 20553), "Trust buff within 30 yd");
+            rager = find(11672);
+            if (rager) {
+                rager->maxHp = 50000000; rager->hp = (int32_t)(rager->maxHp * 2 / 5);
+                safe(500);
+                CHECK(rager->hp > (int32_t)(rager->maxHp * 9 / 10), "a rager beaten under 50 %% heals to full (%d)", rager->hp);
+            } else CHECK(false, "the rager is still there");
+        }
+        g->hp = (int32_t)(g->maxHp / 20);   // 5 %
+        safe(1000);
+        CHECK(w.inst_.golEnraged && w.inst_.golQuakeAt > h.now, "under 10 %%: Attract Rager, first Earthquake in 5 s");
+        w.inst_.golQuakeAt = h.now;
+        safe(1500);
+        CHECK(w.inst_.golQuakeAt > h.now + 3000, "Earthquake fires and rearms 5 s");
+    } else CHECK(false, "Golemagg is there");
+    // Broodlord: suppression room down, real Mortal Strike, Knock Away threat cut
+    CHECK(enter(469), "into Blackwing Lair");
+    if (Entity* b = goBoss(12017, 469)) {
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        w.applyDamage(*p, *b, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(b->victim != 0 && w.inst_.broodOn, "Broodlord is fighting");
+        CHECK(!listed(*b, 23847) && !listed(*b, 18670), "the removed Mortal Strike/Knock Away left the extracted list");
+        bool suppressed = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+            if (x && x->used && x->alive() && x->entry == 13996 && (x->unitFlags & 0x02000000u)) suppressed = true; }
+        CHECK(suppressed, "the suppression-room technicians stand deactivated");
+        w.inst_.broodKnockAt = h.now + 600000;
+        for (int tries = 0; tries < 6 && !w.engineHasAuraForTest(*p, 24573); ++tries) {   // (a weapon strike can miss)
+            w.inst_.broodMsAt = h.now;
+            safe(1500);
+        }
+        CHECK(w.inst_.broodMsAt > h.now + 15000, "Mortal Strike (24573) fires and rearms 20-30 s");
+        w.castSpell(*b, 24573, p->guid, nullptr, h.now, true, 0);   // (the swing itself can miss: the aura is the spell's)
+        h.run(500);
+        CHECK(w.engineHasAuraForTest(*p, 24573), "and its healing cut lands");
+        w.clearAurasForTest(*p);
+        w.addThreat(*b, p->guid, 1000000);
+        const int32_t before = w.threatOf(*b, p->guid);
+        w.inst_.broodKnockAt = h.now; w.inst_.broodMsAt = h.now + 600000;
+        safe(1500);
+        CHECK(w.inst_.broodKnockAt > h.now + 8000, "Knock Away fires and rearms 12-25 s");
+        CHECK(w.threatOf(*b, p->guid) < before * 3 / 4, "Knock Away halves the victim's threat (%d -> %d)", before, w.threatOf(*b, p->guid));
+    } else CHECK(false, "Broodlord is there");
     return fails ? 1 : 0;
 }

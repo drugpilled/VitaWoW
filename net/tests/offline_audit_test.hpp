@@ -51,6 +51,7 @@ static int parityAuditTestsRem32(const WorldData& data);
 static int parityAuditTestsRem33(const WorldData& data);
 static int parityAuditTestsRem34(const WorldData& data);
 static int parityAuditTestsRem35(const WorldData& data);
+static int parityAuditTestsRem36(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -98,6 +99,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem33(data)) return 1;
     if (parityAuditTestsRem34(data)) return 1;
     if (parityAuditTestsRem35(data)) return 1;
+    if (parityAuditTestsRem36(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -11105,6 +11107,7 @@ static int parityAuditTestsRem34(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+
 // Remainders 35 (D3 Zul'Gurub): Jeklik, Mandokir and Renataki had no ported
 // rotation at all - the extracted lists merged Jeklik's forms, Mandokir never
 // watched/charged/feared or summoned Ohgan, Renataki never vanished.
@@ -11246,5 +11249,175 @@ static int parityAuditTestsRem35(const WorldData& data) {
         safe(1500);
         CHECK(!data.spellInfo(8269) || w.engineHasAuraForTest(*r, 8269), "Frenzy under 30 %%");
     } else CHECK(false, "Renataki is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 36 (D3): Arlokk (gong summon, mark/prowlers, vanish into the
+// panther), Hakkar (Aspects gated on living priests, Cause Insanity threat
+// hand-back), Jin'do (delusions/shade, hex threat hold, ward, banish). The
+// prowler Thrash/Sneak and shade Shadow Shock extracted timers already
+// matched their scripts; Hakkar's extracted timers matched too but were
+// ungated and missing Aspect of Arlokk.
+static int parityAuditTestsRem36(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Arlokk / Hakkar / Jin'do ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem36.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Panther"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem36.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto count = [&](uint32_t e) {
+        int n = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; }
+        return n;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(309), "into Zul'Gurub");
+    // Arlokk: the gong calls her, she marks, prowlers come, she vanishes into the panther
+    w.setPosition(*p, -11565.0f, -1628.0f, 41.3f, 0);
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    safe(1000);
+    CHECK(find(14515) == nullptr, "Arlokk is not standing there before the gong");
+    { Entity go; go.entry = 180526; w.ekObjectUse5(go, h.now); }
+    safe(1000);
+    if (Entity* ar = find(14515)) {
+        ar->maxHp = 50000000; ar->hp = (int32_t)ar->maxHp;
+        w.setPosition(*p, ar->x + 4, ar->y, ar->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.applyDamage(*p, *ar, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(ar->victim != 0 && w.ek_.arlAggro, "the gong summons Arlokk and she fights");
+        CHECK(w.ek_.arlVanishAt > h.now + 20000, "vanish seeded at 35 s");
+        w.ek_.arlPainAt = w.ek_.arlBackAt = h.now + 600000;
+        w.ek_.arlMarkAt = h.now; w.ek_.arlSummonAt = h.now;
+        safe(1500);
+        CHECK(w.ek_.arlMarked != 0 && w.entity(w.ek_.arlMarked) && (w.entity(w.ek_.arlMarked)->self || w.entity(w.ek_.arlMarked)->bot), "Mark of Arlokk picks a player");
+        CHECK(count(15101) >= 2, "two prowlers answer (%d)", count(15101));
+        w.ek_.arlSummonAt = h.now + 600000;
+        w.ek_.arlVanishAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.arlVanished && ar->hidden, "she vanishes, threat wiped");
+        w.ek_.arlVisibleAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.arlPhase2 && !ar->hidden && ar->scale > 1.6f, "back as the panther, scale 1.7");
+        CHECK(ar->victim != 0, "and ambushes an attacker");
+        w.ek_.arlTrollAt = h.now;
+        safe(1000);
+        CHECK(!w.ek_.arlPhase2 && ar->scale < 1.1f, "back to the troll after the panther phase");
+    } else CHECK(false, "Arlokk answers the gong");
+    // Hakkar: Aspects only from living priests, Cause Insanity hands threat back
+    if (Entity* hk = goBoss(14834, 309)) {
+        hk->maxHp = 50000000; hk->hp = (int32_t)hk->maxHp;
+        w.applyDamage(*p, *hk, 1000, 0, 0, h.now); safe(1000);
+        CHECK(hk->victim != 0 && w.ek_.hakAggro, "Hakkar is fighting");
+        CHECK(!listed(*hk, 24324) && !listed(*hk, 24687) && !listed(*hk, 24327),
+              "his extracted casts left the list");
+        CHECK(w.ek_.hakSiphonAt > h.now + 60000 && w.ek_.hakBerserkAt > h.now + 500000,
+              "Blood Siphon and Berserk timers seeded");
+        w.ek_.hakSiphonAt = w.ek_.hakCorruptAt = w.ek_.hakInsaneAt = h.now + 600000;
+        for (int i = 0; i < 5; ++i) w.ek_.hakAspectAt[i] = h.now + 600000;
+        w.ek_.hakAspectAt[4] = h.now;   // Aspect of Arlokk, she still lives
+        safe(1500);
+        CHECK(w.ek_.hakAspectAt[4] > h.now + 5000, "Aspect of Arlokk fires while she lives");
+        w.instData_[309][1] = 3;   // TYPE_ARLOKK DONE
+        w.ek_.hakAspectAt[4] = h.now;
+        safe(1000);
+        CHECK(w.ek_.hakAspectAt[4] <= h.now, "no Aspect of Arlokk once she is dead");
+        w.addThreatForTest(*hk, p->guid, 5000);
+        const int32_t heldBefore = w.threatOf(*hk, p->guid);
+        w.ek_.hakInsaneAt = h.now;
+        safe(1500);
+        CHECK(w.ek_.hakInsaneAt > h.now + 10000, "Cause Insanity fires and rearms 20-25 s");
+        CHECK(w.ek_.hakInsaneGuid == p->guid && w.ek_.hakInsaneThreat == heldBefore,
+              "the victim's threat is held while insane");
+        w.removeAurasOf(*p, 24327, h.now);
+        w.ek_.hakInsaneCheckAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.hakInsaneGuid == 0 && w.threatOf(*hk, p->guid) >= heldBefore - 100,
+              "and handed back when the insanity ends");
+    } else CHECK(false, "Hakkar is there");
+    // Jin'do: delusion + shade, hex threat hold, healing ward, banish
+    if (Entity* jd = goBoss(11380, 309)) {
+        jd->maxHp = 50000000; jd->hp = (int32_t)jd->maxHp;
+        w.applyDamage(*p, *jd, 1000, 0, 0, h.now); safe(1000);
+        CHECK(jd->victim != 0 && w.ek_.jinAggro, "Jin'do is fighting");
+        w.ek_.jinBrainAt = w.ek_.jinWardAt = w.ek_.jinHexAt = w.ek_.jinBanishAt = h.now + 600000;
+        w.ek_.jinDelusionAt = h.now; w.ek_.jinShadeAt = h.now;
+        safe(1500);
+        CHECK(w.ek_.jinDelusionGuid != 0 && w.entity(w.ek_.jinDelusionGuid) && (w.entity(w.ek_.jinDelusionGuid)->self || w.entity(w.ek_.jinDelusionGuid)->bot), "Delusions of Jin'do picks a player");
+        Entity* shade = find(14986);
+        CHECK(shade != nullptr, "and a Shade of Jin'do joins");
+        if (shade) {
+            shade->maxHp = 50000000; shade->hp = (int32_t)shade->maxHp;
+            const int32_t shadeHp = shade->hp;
+            w.ek_.jinDelusionGuid = 0;
+            w.applyDamage(*p, *shade, 100000, 0, 0, h.now);
+            CHECK(shade->hp == shadeHp, "the Shade cannot be hurt without the delusion");
+            w.ek_.jinDelusionGuid = p->guid;
+            w.applyDamage(*p, *shade, 100000, 0, 0, h.now);
+            CHECK(shade->hp < shadeHp, "the deluded player can hurt it");
+            w.addThreatForTest(*jd, shade->guid, 10);   // a second name on the list for the totem gate
+        }
+        w.ek_.jinDelusionAt = w.ek_.jinShadeAt = h.now + 600000;
+        w.ek_.jinWardAt = h.now;
+        safe(1000);
+        CHECK(find(14987) != nullptr, "the Powerful Healing Ward rises");
+        w.ek_.jinWardAt = h.now + 600000;
+        w.ek_.jinBrainAt = h.now;
+        safe(1000);
+        // (template 15112 is absent from the shipped pack; EK_SUMMONS carries
+        // it for the converter-bundle rebuild, and the totem lands then)
+        CHECK(!data.creature(15112) || find(15112) != nullptr, "the Brain Wash Totem rises");
+        w.ek_.jinBrainAt = h.now + 600000;
+        w.addThreatForTest(*jd, p->guid, 5000);
+        const int32_t hexBefore = w.threatOf(*jd, p->guid);
+        w.ek_.jinHexAt = h.now;
+        safe(1500);
+        CHECK(w.ek_.jinHexAt > h.now + 10000, "Hex fires and rearms 20-60 s");
+        CHECK(w.ek_.jinHexGuid == p->guid && w.threatOf(*jd, p->guid) < hexBefore,
+              "the hexed player's threat is held");
+        w.removeAurasOf(*p, 17172, h.now);
+        safe(1000);
+        CHECK(w.ek_.jinHexGuid == 0 && w.threatOf(*jd, p->guid) >= hexBefore - 100,
+              "and handed back when the hex ends");
+        w.ek_.jinHexAt = h.now + 600000;
+        w.ek_.jinBanishAt = h.now;
+        safe(1000);
+        bool banished = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+            if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
+        CHECK(banished, "Banish sends a player to the skeleton room");
+    } else CHECK(false, "Jin'do is there");
     return fails ? 1 : 0;
 }

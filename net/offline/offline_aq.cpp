@@ -667,7 +667,9 @@ void World::tickAQ(uint32_t nowMs) {
             a.oT[0] = a.oT[1] = 0;
             aqResetThreat(*ou);
         }
-        if (!a.ouroUnder && !ou->victim && !ou->threatCount && ob.evading) {   // (not the tick he rises: threat is clear then too)
+        if (!a.ouroUnder && !ou->victim && !ou->threatCount && (ob.evading || !ob.inCombat)) {
+            // (not the tick he rises: threat is clear then too, but inCombat still stands;
+            // evading alone is not enough - creature AI clears it at home before this tick)
             // remainders 26 (D3): boss_ouro Reset - Sweep/Sand Blast timers, the berserk
             // latch and the submerge clock re-seed; before, an evaded Ouro re-pulled with
             // expired timers (instant Sweep, instant submerge) and never berserked again

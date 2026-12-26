@@ -9995,13 +9995,13 @@ static int parityAuditTestsRem26(const WorldData& data) {
             }
         }
     }
-    // Sacrifice: positive upstream, owner-routed, combat-only - toggled on out of combat the
-    // Voidwalker must not kill itself; in combat it sacrifices for the owner's shield
+    // Sacrifice: the real ranks carry NO_AUTOCAST_AI (IsAutocastable), so upstream PetAI
+    // never autocasts it however the toggle sits - it is a manual cast. (The wrong
+    // same-name spell the book used to pick had no such flag and was thrown at the enemy.)
     {
         Entity* vw = data.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
         const uint32_t sacrifice = spellNamed(vw, "Sacrifice");
         CHECK(vw && sacrifice, "the Voidwalker and its Sacrifice (%u)", sacrifice);
-        if (const SpellInfo* si = data.spellInfo(sacrifice)) printf("  sacrifice fam %u attr %08x ex %08x eff %u/%u/%u aura %u/%u/%u tgt %u/%u %u/%u %u/%u\n", si->family, si->attributes, si->attrEx, si->effect[0], si->effect[1], si->effect[2], si->aura[0], si->aura[1], si->aura[2], si->targetA[0], si->targetB[0], si->targetA[1], si->targetB[1], si->targetA[2], si->targetB[2]);
         if (vw && sacrifice) {
             onlyAutocast(vw, sacrifice);
             h.run(3000);
@@ -10011,11 +10011,11 @@ static int parityAuditTestsRem26(const WorldData& data) {
             if (mob) {
                 mob->level = 60; mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
                 vw->petReact = 2; vw->petCommand = 1;
-                for (int i = 0; i < 40 && vw->alive(); ++i) {
+                for (int i = 0; i < 40; ++i) {
                     vw->victim = vw->target = mob->guid; vw->power = (int32_t)vw->maxPower; h.run(250);
                 }
-                CHECK(!vw->alive(), "P3 in combat the toggled-on Sacrifice fires");
-                CHECK(w.engineHasAuraForTest(*p, sacrifice), "P3 and the shield lands on the owner, not the enemy");
+                CHECK(vw->alive(), "P3 in combat the toggled-on Sacrifice still does not autocast (NO_AUTOCAST_AI)");
+                CHECK(!w.engineHasAuraForTest(*p, sacrifice), "P3 and no shield appears on the owner from autocast");
                 CHECK(!w.engineHasAuraForTest(*mob, sacrifice), "P3 the enemy gets no shield");
                 mob->victim = mob->target = 0; mob->x = p->x + 90; mob->y = p->y + 90;
             }
@@ -10048,7 +10048,6 @@ static int parityAuditTestsRem26(const WorldData& data) {
         Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
         const uint32_t phase = spellNamed(imp, "Phase Shift");
         CHECK(imp && phase, "the Imp and its Phase Shift (%u)", phase);
-        if (const SpellInfo* si = data.spellInfo(phase)) printf("  phase fam %u attr %08x ex %08x eff %u/%u/%u\n", si->family, si->attributes, si->attrEx, si->effect[0], si->effect[1], si->effect[2]);
         if (imp && phase) {
             onlyAutocast(imp, phase);
             Entity* mob = w.summonCreature(6, p->x + 4, p->y, p->z, 0, 600000, h.now);
@@ -10128,11 +10127,15 @@ static int parityAuditTestsRem26AQ(const WorldData& data) {
         auto& v = a.visc;
         v.phase = 1; v.hits = 5; v.t[0] = v.t[1] = v.t[2] = h.now + 100;
         vs->victim = vs->target = 0; vs->threatCount = 0;
-        goTo(vs->x + 150, vs->y, vs->z);
-        vs->victim = vs->target = 0; vs->threatCount = 0;
-        safe(1000);
+        goTo(vs->x - 60, vs->y, vs->z);
+        // companions left beside him keep his victim set and the reset never runs
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+            bot->victim = bot->target = 0; bot->threatCount = 0;
+            w.setPosition(*bot, p->x, p->y, p->z, 0);
+        }
+        for (int i = 0; i < 4; ++i) { vs->victim = vs->target = 0; vs->threatCount = 0; safe(250); }
         CHECK(v.phase == 0 && v.hits == 0 && v.t[0] == 0 && v.t[1] == 0 && v.t[2] == 0,
-              "D3 Viscidus evade clears phase, hits and all three timers");
+              "D3 Viscidus evade clears phase, hits and all three timers (phase %d hits %d t %u/%u/%u victim %llu threat %d dist %.0f)", v.phase, v.hits, v.t[0], v.t[1], v.t[2], (unsigned long long)vs->victim, vs->threatCount, std::hypot(vs->x-p->x, vs->y-p->y));
         const uint32_t t0 = h.now;
         if (Entity* vs2 = goBoss(15299, 531)) {
             w.applyDamage(*p, *vs2, 1, 0, 0, h.now); safe(500);
@@ -10145,11 +10148,19 @@ static int parityAuditTestsRem26AQ(const WorldData& data) {
     if (Entity* ou = w.summonCreature(15517, p->x + 5, p->y, p->z, 0, 0, h.now)) {
         a.ouro = ou->guid; a.ouroUnder = false; a.ouroBerserk = true;
         a.oT[0] = a.oT[1] = h.now + 100; a.ouroSubmergeAt = h.now + 100;
-        ou->victim = ou->target = 0; ou->threatCount = 0;
-        w.brain(*ou, h.now).evading = true;
-        safe(750);
+        // summoned beside the player he re-aggroes at once; hold the evade in place
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+            bot->victim = bot->target = 0; bot->threatCount = 0;
+            w.setPosition(*bot, p->x, p->y, p->z, 0);
+        }
+        ou->faction = p->faction;   // no re-aggro while the evade reset is checked
+        for (int i = 0; i < 3; ++i) {
+            ou->victim = ou->target = 0; ou->threatCount = 0;
+            w.brain(*ou, h.now).evading = true; w.brain(*ou, h.now).inCombat = false;   // as EnterEvadeMode leaves him
+            safe(250);
+        }
         CHECK(a.oT[0] == 0 && a.oT[1] == 0 && !a.ouroBerserk && a.ouroSubmergeAt == 0,
-              "D3 Ouro evade clears Sweep/Sand Blast, the berserk latch and the submerge clock");
+              "D3 Ouro evade clears Sweep/Sand Blast, the berserk latch and the submerge clock (oT %u/%u berserk %d submerge %u victim %llu threat %d under %d)", a.oT[0], a.oT[1], (int)a.ouroBerserk, a.ouroSubmergeAt, (unsigned long long)ou->victim, ou->threatCount, (int)a.ouroUnder);
         ou->despawnMs = h.now + 1; a.ouro = 0;
     } else CHECK(false, "Ouro to evade");
     // Twin Emperors: enrage at 60 minutes, waiting out the teleport freeze

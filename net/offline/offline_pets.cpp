@@ -796,9 +796,10 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     // evaluated in and out of combat (Blood Pact kept up, Consume Shadows when hurt, Fire Shield
     // on whoever is being hit). Not recast over its own aura; a heal not at full health.
     // Remainders 26 (P3): the classification is upstream's, not the engine's simplified
-    // positivity - Sacrifice is a positive spell there (IsPositiveEffect's INSTAKILL case), so
-    // a toggled-on Sacrifice used to be cast at the pet's enemy like a damage spell; it now
-    // routes to the owner, and only in combat (PetAI's castOnlyInCombat: INSTAKILL, a cooldown
+    // positivity - Sacrifice is a positive spell there (IsPositiveEffect's INSTAKILL case) and
+    // its real ranks carry NO_AUTOCAST_AI, so it never autocasts however toggled; the
+    // same-name stranger the demon book used to pick lacked that flag and was cast at the
+    // pet's enemy like a damage spell. Combat-only is PetAI's castOnlyInCombat: INSTAKILL, a cooldown
     // outlasting the duration, Tainted Blood's icon, a MOD_DAMAGE_DONE aura - Furious Howl;
     // Fire Shield is the named exception). A non-combat spell (Phase Shift, Prowl, Lesser
     // Invisibility) never autocasts in combat, a CANCELS_AUTO_ATTACK_COMBAT spell never while

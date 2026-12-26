@@ -150,7 +150,9 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_broodlord": (23847, 18670),   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
                     "boss_garr": (20482,),   # (remainders 39: the eruption trigger picks a Firesworn, not the victim; engine port)
                     "boss_baron_geddon": (19695, 20478),   # (remainders 39: Inferno's pulses and the Armageddon latch; engine port)
-                    "boss_shazzrah": (19713, 23138)}   # (remainders 39: Curse aura-not-present, Gate blink/threat reset; engine port)
+                    "boss_shazzrah": (19713, 23138),   # (remainders 39: Curse aura-not-present, Gate blink/threat reset; engine port)
+                    "boss_lucifron": (19702, 19703, 19460),   # (remainders 40: EventMap retry rules, Shadow Shock spent on a failed cast; engine port)
+                    "boss_sulfuron": (19779,)}   # (remainders 40: Inspire buffs a random friendly + himself, not his victim; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -2785,6 +2787,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({19515, 19516, 23487, 23492, 20483, 19497, 3391})   # remainders 39: Garr's Enrage trigger/stack, Separation Anxiety + buff, Massive Eruption, Firesworn Eruption, Thrash (all but 23492/3391 absent shipped)
     want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon
     want.update({19713, 23138, 23139})   # remainders 39: Shazzrah's Curse and Gate of Shazzrah (+ its effect spell)
+    want.update({19411, 20474, 20494, 20495, 19428})   # remainders 40: Magmadar's Lava Bomb dummy, its summon spells and the bomb's Conflagration
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
     want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles

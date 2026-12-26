@@ -620,9 +620,9 @@ void World::recalcStats(Entity& e) {
                     } else if (!isPlayer) {
                         if (m & 1) st.dmgDone[0] += v;
                     } else {
-                        if ((m & 1) && weaponDep)
+                        if ((m & 1) && weaponDep) {
                             for (int hand = 0; hand < 3; ++hand) if (weaponFits(hand, ps)) handDmg[hand] += v;
-                        else if (m & 1) st.dmgDone[0] += v;
+                        } else if (m & 1) st.dmgDone[0] += v;
                         if ((m & ~1) && rangedSub == 19 && weaponFits(2, ps)) handDmg[2] += v;   // the wand case
                     }
                     break;
@@ -636,9 +636,9 @@ void World::recalcStats(Entity& e) {
                     } else if (!isPlayer) {
                         if (m & 1) st.dmgDoneMult[0] *= 1.0f + v / 100.0f;
                     } else {
-                        if ((m & 1) && weaponDep)
+                        if ((m & 1) && weaponDep) {
                             for (int hand = 0; hand < 3; ++hand) if (weaponFits(hand, ps)) handMult[hand] *= 1.0f + v / 100.0f;
-                        else if (m & 1) st.dmgDoneMult[0] *= 1.0f + v / 100.0f;
+                        } else if (m & 1) st.dmgDoneMult[0] *= 1.0f + v / 100.0f;
                         if ((m & ~1) && rangedSub == 19 && weaponFits(2, ps)) handMult[2] *= 1.0f + v / 100.0f;
                     }
                     break;
@@ -1055,6 +1055,27 @@ void World::applyPassives(Entity& e) {
                 if (st.auras[i].stacks < 255) ++st.auras[i].stacks;
                 return;
             }
+        // a second copy of the same spell (another item, an heirloom beside a full-strength
+        // piece): addEngineAura would only refresh the first holder, so append this holder
+        // directly - upstream casts per item and the holders sum
+        bool duplicate = false;
+        for (int i = 0; i < st.auraCount; ++i)
+            duplicate = duplicate || (st.auras[i].passive && st.auras[i].spell == id && st.auras[i].caster == e.guid);
+        if (duplicate && st.auraCount < UnitSpellState::kMaxAuras) {
+            EAura a;
+            a.spell = id; a.caster = e.guid; a.positive = isPositiveSpell(*s);
+            a.startMs = now_; a.casterLevel = e.level; a.passive = true; a.sourceItem = item;
+            a.charges = s->procCharges ? (int16_t)s->procCharges : (int16_t)0;
+            for (int k = 0; k < 3; ++k) {
+                if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
+                a.effMask |= (uint8_t)(1 << k);
+                a.type[k] = (uint16_t)s->aura[k]; a.misc[k] = s->miscValue[k];
+                a.amount[k] = amount[k]; a.period[k] = s->amplitude[k];
+                a.nextTick[k] = a.period[k] ? now_ + a.period[k] : 0;
+            }
+            if (a.effMask) st.auras[st.auraCount++] = a;
+            return;
+        }
         for (int k = 0; k < 3; ++k) {
             if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
             addEngineAura(e, e, *s, k, amount[k], now_);

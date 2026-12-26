@@ -205,8 +205,120 @@ void World::ekDied3(Entity& e, uint32_t nowMs) {
 
 void World::ekTick3(uint32_t nowMs) {
     const uint32_t map = inst_.map;
+    if (map == kMapScholo) { tickScholomance(nowMs); return; }
     if (map == kMapStrat) { tickStratholme(nowMs); return; }
     ekTick4(nowMs);
+}
+
+// Scholomance room bosses (remainders 33 D1). Illucia / Alexei Barov and the
+// Ravenian were checked in passing: their extracted timers and targets already
+// match their scripts, so no port is needed for them.
+void World::tickScholomance(uint32_t nowMs) {
+    // Doctor Theolen Krastinov (boss_doctor_theolen_krastinov): Rend and Backhand
+    // timers matched extraction, but Frenzy was extracted ungated (it fired a
+    // second into the pull instead of under 26 % health) and Backhand's threat
+    // wipe was missing. Timers rearm landed or not, as upstream; the Frenzy
+    // timer only runs while he is under 26 %, and rearms only on a landed cast
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11261) continue;
+        kdStripExtracted(e, 16509, nowMs);
+        kdStripExtracted(e, 18103, nowMs);
+        kdStripExtracted(e, 8269, nowMs);
+        if (e.victim) {
+            if (!ek_.theoRendAt) {
+                ek_.theoRendAt = nowMs + 8000;
+                ek_.theoBackAt = nowMs + 9000;
+                ek_.theoFrenzyIn = 1000;
+                ek_.theoLast = nowMs;
+            }
+            if (nowMs >= ek_.theoRendAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 16509, 0, 100, nowMs);
+                ek_.theoRendAt = nowMs + 10000;
+            }
+            if (nowMs >= ek_.theoBackAt) {
+                if (Entity* v = entity(e.victim)) {
+                    aiTryCast(e, v, 18103, 0, 100, nowMs);
+                    for (int i = 0; i < e.threatCount; ++i)
+                        if (e.threat[i].who == v->guid) e.threat[i].value = e.threat[i].temp = 0;   // DoModifyThreatPercent(-100)
+                }
+                ek_.theoBackAt = nowMs + 10000;
+            }
+            if (e.maxHp && (int64_t)e.hp * 100 < (int64_t)e.maxHp * 26) {
+                const uint32_t elapsed = nowMs - ek_.theoLast;
+                if (elapsed >= ek_.theoFrenzyIn) {
+                    if (aiTryCast(e, &e, 8269, 0, 100, nowMs) == 0) {
+                        aiSay(e, 7797, -1, nullptr);   // EMOTE_GENERIC_FRENZY_KILL
+                        ek_.theoFrenzyIn = 120000;
+                    } else ek_.theoFrenzyIn = 0;
+                } else ek_.theoFrenzyIn -= elapsed;
+            }
+            ek_.theoLast = nowMs;
+        } else if (!e.threatCount) ek_.theoRendAt = ek_.theoBackAt = 0;
+        break;
+    }
+    // Instructor Malicia (boss_instructor_malicia): Call of Graves, Corruption
+    // and Renew matched extraction, but her heals come in bursts - three Flash
+    // Heals 5 s apart, three Healing Touches 5.5 s apart, then a 30 s rest -
+    // where extraction flattened both to a plain 30 s repeat. (Upstream's
+    // Healing Touch burst checks the timer variable instead of the counter;
+    // that slip is not reproduced.) Timers rearm landed or not, as upstream
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 10505) continue;
+        kdStripExtracted(e, 17831, nowMs);
+        kdStripExtracted(e, 11672, nowMs);
+        kdStripExtracted(e, 10917, nowMs);
+        kdStripExtracted(e, 10929, nowMs);
+        kdStripExtracted(e, 9889, nowMs);
+        if (e.victim) {
+            if (!ek_.malGravesAt) {
+                ek_.malGravesAt = nowMs + 4000;
+                ek_.malCorrAt = nowMs + 8000;
+                ek_.malRenewAt = nowMs + 15000;
+                ek_.malFlashAt = nowMs + 22000;
+                ek_.malTouchAt = nowMs + 25000;
+                ek_.malFlashCount = ek_.malTouchCount = 0;
+            }
+            if (nowMs >= ek_.malGravesAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 17831, 0, 100, nowMs);
+                ek_.malGravesAt = nowMs + 65000;
+            }
+            if (nowMs >= ek_.malCorrAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 11672, 0, 100, nowMs);
+                ek_.malCorrAt = nowMs + 24000;
+            }
+            if (nowMs >= ek_.malRenewAt) {
+                aiTryCast(e, &e, 10929, 0, 100, nowMs);
+                ek_.malRenewAt = nowMs + 10000;
+            }
+            if (nowMs >= ek_.malFlashAt) {
+                aiTryCast(e, &e, 10917, 0, 100, nowMs);
+                if (ek_.malFlashCount < 2) { ek_.malFlashAt = nowMs + 5000; ++ek_.malFlashCount; }
+                else { ek_.malFlashCount = 0; ek_.malFlashAt = nowMs + 30000; }
+            }
+            if (nowMs >= ek_.malTouchAt) {
+                aiTryCast(e, &e, 9889, 0, 100, nowMs);
+                if (ek_.malTouchCount < 2) { ek_.malTouchAt = nowMs + 5500; ++ek_.malTouchCount; }
+                else { ek_.malTouchCount = 0; ek_.malTouchAt = nowMs + 30000; }
+            }
+        } else if (!e.threatCount) ek_.malGravesAt = ek_.malCorrAt = ek_.malRenewAt = ek_.malFlashAt = ek_.malTouchAt = 0;
+        break;
+    }
+    // Lorekeeper Polkelt (boss_lorekeeper_polkelt): his three timed casts
+    // matched extraction, but the Dark Plague aura he puts on himself on the
+    // pull was never extracted, so it never ran
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 10901) continue;
+        if (e.victim) {
+            if (!ek_.polkAggro) {
+                ek_.polkAggro = true;
+                aiTryCast(e, &e, 12038, 0x2u | 0x20u, 100, nowMs);   // CF_TRIGGERED | CF_AURA_NOT_PRESENT
+            }
+        } else if (!e.threatCount) ek_.polkAggro = false;
+        break;
+    }
 }
 
 void World::tickStratholme(uint32_t nowMs) {

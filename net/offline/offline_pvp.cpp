@@ -173,6 +173,7 @@ uint8_t World::requestDuel(uint64_t bot, uint32_t nowMs) {
     duelActive_ = false;
     duelStartAt_ = nowMs + 3000;   // (DUEL_COUNTDOWN)
     duelX_ = (player_->x + b->x) / 2; duelY_ = (player_->y + b->y) / 2;
+    duelOutSince_ = 0; duelOutWarned_ = false;
     b->pausedUntilMs = 0;
     return 0;
 }
@@ -181,6 +182,7 @@ void World::endDuel(Entity* winner, Entity* loser, uint8_t how, uint32_t nowMs) 
     if (!duelWith_) return;
     Entity* b = entity(duelWith_);
     duelWith_ = 0;
+    duelOutSince_ = 0; duelOutWarned_ = false;
     const bool wasActive = duelActive_;
     duelActive_ = false;
     for (Entity* x : {player_, b}) {
@@ -212,8 +214,33 @@ void World::tickDuel(uint32_t nowMs) {
         }
         return;
     }
-    // too far from the flag (the original: 10 s out of bounds; here at once past 60 yd): the one who left loses
-    if (std::hypot(player_->x - duelX_, player_->y - duelY_) > 60.0f) { endDuel(b, player_, 1, nowMs); return; }
+    // remainders 19 (Player::CheckDuelDistance): leaving the flag's 75 yd sends
+    // SMSG_DUEL_OUTOFBOUNDS and starts a 10 s clock; coming back inside 70 yd (the
+    // hysteresis band) sends SMSG_DUEL_INBOUNDS and clears it; still out when the
+    // clock runs out, the one who left has fled. It used to end at once past 60 yd.
+    // (The companion is held to the same bounds; it does not flee on its own, so in
+    // practice this is the player's clock.)
+    {
+        const float pd = std::hypot(player_->x - duelX_, player_->y - duelY_);
+        const float bd = std::hypot(b->x - duelX_, b->y - duelY_);
+        const bool playerOut = duelOutWarned_ ? pd > 70.0f : pd > 75.0f;
+        const bool botOut = duelOutWarned_ ? bd > 70.0f : bd > 75.0f;
+        if (playerOut || botOut) {
+            if (!duelOutWarned_) {
+                duelOutWarned_ = true;
+                duelOutSince_ = nowMs;
+                emit(SimEvent::Message, player_->guid, b->guid, 0, 0, 0, 0xE1);   // 0xE1: out of bounds
+            } else if (nowMs >= duelOutSince_ + 10000) {
+                if (playerOut) endDuel(b, player_, 1, nowMs);
+                else endDuel(player_, b, 1, nowMs);
+                return;
+            }
+        } else if (duelOutWarned_) {
+            duelOutWarned_ = false;
+            duelOutSince_ = 0;
+            emit(SimEvent::Message, player_->guid, b->guid, 0, 0, 0, 0xE2);   // 0xE2: back in bounds
+        }
+    }
     if (b->victim != player_->guid) b->victim = b->target = player_->guid;   // (the companion keeps at it)
 }
 

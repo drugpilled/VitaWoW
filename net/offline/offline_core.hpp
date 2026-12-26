@@ -3051,6 +3051,8 @@ private:
     bool duelActive_ = false;
     uint32_t duelStartAt_ = 0;
     float duelX_ = 0, duelY_ = 0;
+    uint32_t duelOutSince_ = 0;   // remainders 19: when the player first left the duel bounds (0: in bounds)
+    bool duelOutWarned_ = false;
     uint32_t lastEnchantTick_ = 0;
     int itemLootIndex_ = -1;
     uint32_t itemLootEntry_ = 0;

@@ -6926,6 +6926,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xE1) { send(0x168); break; }   // remainders 19: SMSG_DUEL_OUTOFBOUNDS
+                if (e.flags == 0xE2) { send(0x169); break; }   // remainders 19: SMSG_DUEL_INBOUNDS
                 if (e.flags == 0xE9) {   // batch C2: a duel's end - SMSG_DUEL_WINNER (u8 0 won / 1 fled, winner, loser), SMSG_DUEL_COMPLETE
                     auto nameOf = [&](uint64_t g) -> std::string {
                         const Entity* x = world_.entity(g);

@@ -27,6 +27,15 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     target.threatCount = 0;
     target.moving = false;
     target.petReact = 1; target.petCommand = 1; target.petStaySet = false;   // remainders 19: a fresh charm is defensive + follow (CharmInfo defaults)
+    // remainders 21 (CharmInfo::InitCharmCreateSpells): its bar spells are stored on the creature
+    // with autocast OFF (ACT_DISABLED; a positive targeted spell is ACT_PASSIVE, not autocastable
+    // until toggled) - before, they were read only to draw the bar, so the autocast toggle wrote
+    // fields nothing read and a held creature never cast on its own
+    for (int i = 0; i < 4; ++i) target.petSpells[i] = 0;
+    target.petAutocast = 0;
+    if (data_) if (auto it = data_->charmSpells.find(target.entry); it != data_->charmSpells.end())
+        for (int i = 0; i < 4; ++i) if (it->second[(size_t)i] && data_->spellInfo(it->second[(size_t)i]))
+            target.petSpells[i] = it->second[(size_t)i];
     // HandleModCharm / ModPossess: CombatStop + DeleteThreatList +
     // GetHostileRefManager().deleteReferences() + InterruptNonMeleeSpells - its own cast
     // stops, and nobody keeps it on a threat list (it is on the party's side now), not
@@ -50,6 +59,8 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
     if (!target.charmedBy) return;
     const uint64_t was = target.charmedBy;
     target.charmedBy = 0;
+    for (int i = 0; i < 4; ++i) target.petSpells[i] = 0;
+    target.petAutocast = 0;   // remainders 21: the bar goes with the charm
     target.faction = target.charmFaction;
     target.victim = target.target = 0;
     target.threatCount = 0;
@@ -119,6 +130,30 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     }
     // stay: only what comes within reach of the stay spot is fought (PetAI::SelectNextTarget)
     if (t && e.petStaySet && e.victim != t->guid && std::hypot(e.x - t->x, e.y - t->y) > 5.0f) t = nullptr;
+    // remainders 21 (PetAI autocast on a charmed creature): a bar spell the holder switched to
+    // autocast is cast when ready - harmful at its victim, helpful on itself or its holder,
+    // never over its own aura, a heal only when hurt (Spell::CanAutoCast). Default is off, so
+    // this changes nothing until the holder right-clicks a spell on.
+    if (!disabled && useSpellEngine() && nowMs >= e.petNextThinkMs) {
+        e.petNextThinkMs = nowMs + 250;
+        const int rot = (int)((nowMs / 250) % 4);   // PetAI picks a ready spell at random; rotate, as pets do
+        for (int n = 0; n < 4; ++n) { const int i = (rot + n) % 4;
+            if (!(e.petAutocast & (1u << i)) || !e.petSpells[i]) continue;
+            const SpellInfo* sp = data_ ? data_->spellInfo(e.petSpells[i]) : nullptr;
+            if (!sp) continue;
+            if (!spellIsPositive(*sp)) {
+                if (t && castSpell(e, sp->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
+                continue;
+            }
+            const bool selfSpell = sp->targetA[0] == 1 && sp->targetB[0] == 0;
+            Entity* dst = selfSpell ? &e : owner;
+            bool heal = false;
+            for (int k = 0; k < 3; ++k) heal = heal || sp->effect[k] == 10;   // SPELL_EFFECT_HEAL
+            if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
+            if (hasAuraFrom(*dst, sp->id)) continue;
+            if (castSpell(e, sp->id, dst->guid, nullptr, nowMs, false, 0) == 0) break;
+        }
+    }
     if (t) {
         e.victim = e.target = t->guid;
         if (!inMeleeRange(e, *t)) chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach));   // (round walls, as a creature's chase does)

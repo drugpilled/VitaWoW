@@ -36,6 +36,7 @@ static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
 static int parityAuditTestsRem19(const WorldData& data);
 static int parityAuditTestsRem20(const WorldData& data);
+static int parityAuditTestsRem21(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -68,6 +69,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem18(data)) return 1;
     if (parityAuditTestsRem19(data)) return 1;
     if (parityAuditTestsRem20(data)) return 1;
+    if (parityAuditTestsRem21(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -8894,6 +8896,10 @@ static int parityAuditTestsRem19(const WorldData& data) {
 
     // Charmed orders (PetAI): passive / defensive / aggressive / stay are honoured
     {
+        p->dead = false; p->maxHp = p->hp = 1000000; p->victim = 0;
+        w.setPosition(*p, -9000, 0, 100, 0);   // empty ocean: nothing else joins this fight
+        h.run(300);
+        p->dead = false; p->maxHp = p->hp = 1000000;
         Entity* held = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
         Entity* foe = w.summonCreature(6, p->x + 11, p->y, p->z, 0, 600000, h.now);
         CHECK(held && foe, "a creature to hold and a foe");
@@ -9105,6 +9111,171 @@ static int parityAuditTestsRem20(const WorldData& data) {
         for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
         md.spellInfos.resize(md.spellInfos.size() - 3);
         md.durations.erase(990320);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 21: Q5 escort start rules, T6 raid reset warnings/boundary, P4 charmed autocast.
+static int parityAuditTestsRem21(const WorldData& data) {
+    std::string err;
+    printf("\n== escort start / raid reset warnings / charmed autocast ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem21.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Remainder"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem21.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 1000000; p->dmgMin = p->dmgMax = 1;
+    WorldData& md = const_cast<WorldData&>(data);
+
+    // Q5 (npc_escortAI::Start / m_uiDelayBeforeTheFirstWaypoint / m_uiPlayerCheckTimer)
+    {
+        const EscortDef* ed = nullptr; uint32_t edEntry = 0;
+        for (const auto& kv : data.escorts)
+            for (const EscortDef& d : kv.second) {
+                float len = 0;
+                for (size_t i = 1; i < d.path.size(); ++i) len += std::hypot(d.path[i].x - d.path[i - 1].x, d.path[i].y - d.path[i - 1].y);
+                if (data.quest(d.quest) && len > 40 && len < 250 && !ed) { ed = &d; edEntry = kv.first; }
+            }
+        CHECK(ed != nullptr, "a short escort in the pack (rem21)");
+        if (ed) {
+            w.setPosition(*p, ed->path[0].x + 2, ed->path[0].y, ed->path[0].z, 0);
+            Entity* npc = w.summonCreature(edEntry, ed->path[0].x, ed->path[0].y, ed->path[0].z, 0, 0, h.now);
+            Entity* mob = w.summonCreature(6, ed->path[0].x + 3, ed->path[0].y, ed->path[0].z, 0, 600000, h.now);
+            CHECK(npc && mob, "the escortee and a mob");
+            if (npc && mob) {
+                const uint64_t g = npc->guid;
+                npc->npcFlags |= 2; npc->maxHp = npc->hp = 1000000; npc->dmgMin = npc->dmgMax = 1;
+                mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
+                npc->victim = npc->target = mob->guid;   // in combat: Start refuses
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, g, h.now);
+                CHECK(!w.escortActive(g), "an escort does not start while its NPC is in combat");
+                npc->victim = npc->target = 0; npc->threatCount = 0;
+                mob->hp = 0; mob->dead = true; mob->victim = mob->target = 0; mob->threatCount = 0;
+                mob->x = npc->x + 90;
+                w.abandonQuest(0);
+                w.forceQuestForTest(ed->quest);
+                w.questAccepted(ed->quest, g, h.now);
+                CHECK(w.escortActive(g), "out of combat it sets out");
+                const float sx = npc->x, sy = npc->y;
+                h.run(1500);
+                Entity* n2 = w.entity(g);
+                CHECK(n2 && std::hypot(n2->x - sx, n2->y - sy) < 0.5f,
+                      "still waiting out the 2.5 s first-waypoint delay at 1.5 s");
+                // the range check is on a 1 s timer: out and back inside it does not fail
+                w.tickEscortsForTest(h.now + 100000);   // a range check fires now, player near: next in 1 s
+                w.setPosition(*p, sx + 400, sy, ed->path[0].z, 0);
+                w.tickEscortsForTest(h.now + 100500);
+                CHECK(w.escortActive(g), "out of range for under a second: not failed yet");
+                w.tickEscortsForTest(h.now + 101000);
+                CHECK(!w.escortActive(g) && w.questFailed(ed->quest), "still out at the next 1 s check: failed");
+                w.abandonQuest(0);
+                w.setPosition(*p, sx + 2, sy, ed->path[0].z, 0);
+                h.run(300);
+            }
+        }
+    }
+
+    // T6 (SendInstanceResetWarning / DungeonResetScheduler): welcome + threshold warnings, 04:00 boundary
+    {
+        std::vector<std::array<uint32_t, 3>> msgs;
+        h.session.setSink([&](uint16_t op, const Bytes& b) {
+            if (op == 0x2FA && b.size() >= 12) {
+                std::array<uint32_t, 3> m{};
+                for (int i = 0; i < 3; ++i) m[(size_t)i] = (uint32_t)b[i * 4] | ((uint32_t)b[i * 4 + 1] << 8) |
+                                                         ((uint32_t)b[i * 4 + 2] << 16) | ((uint32_t)b[i * 4 + 3] << 24);
+                msgs.push_back(m);
+            }
+            h.gs.handle(op, b, h.now);
+        });
+        const int64_t now = (int64_t)std::time(nullptr);
+        const int64_t sched = h.session.raidResetTime(409, now);
+        CHECK(sched > now && sched - now <= 7 * 86400 && (sched - 1104811200) % (7 * 86400) == 0,
+              "Molten Core resets on the 04:00 UTC boundary within the week (%lld s left)", (long long)(sched - now));
+        g_realm.raidLockouts = true;
+        h.session.locks().push_back(OfflineSaveData::RaidLock{409, now + 1800, {424243}});
+        h.session.sendRaidResetWarning(409, true);
+        h.run(100);   // flush the packet queue to the sink
+        CHECK(msgs.size() == 1 && msgs[0][0] == 1 && msgs[0][1] == 409 && msgs[0][2] > 1700 && msgs[0][2] <= 1800,
+              "zoning in 30 min before reset: the hours warning with seconds left");
+        h.session.locks().back().resetAt = now + 800;   // cross the 900 s threshold while inside
+        const uint32_t realMap = h.session.currentMapForTest();
+        h.session.setMapForTest(409);
+        h.session.raidResetTick();
+        h.session.setMapForTest(realMap);
+        h.run(100);
+        CHECK(msgs.size() == 2 && msgs[1][0] == 2, "the 900 s warning fires while inside");
+        h.session.setMapForTest(409);
+        h.session.raidResetTick();
+        h.session.setMapForTest(realMap);
+        h.run(100);
+        CHECK(msgs.size() == 2, "and only once");
+        h.session.locks().clear();
+        g_realm.raidLockouts = false;
+        h.session.sendRaidResetWarning(409, true);
+        h.run(100);
+        CHECK(msgs.size() == 2, "lockouts off: no saved-instance warning");
+        h.session.setSink([&](uint16_t op, const Bytes& b) { h.gs.handle(op, b, h.now); });   // msgs dies with the block
+    }
+
+    // P4 (CharmInfo::InitCharmCreateSpells / PetAI autocast): bar spells stored, toggle works, casts
+    {
+        const bool hadCharm = md.charmSpells.count(6) != 0;
+        const auto oldCharm = hadCharm ? md.charmSpells[6] : std::array<uint32_t, 4>{};
+        md.charmSpells[6] = {589, 139, 0, 0};   // Shadow Word: Pain, Renew
+        p->dead = false; p->maxHp = p->hp = 1000000; p->victim = 0;
+        w.setPosition(*p, -9000, 0, 100, 0);   // empty ocean: nothing else joins this fight
+        h.run(300);
+        p->dead = false; p->maxHp = p->hp = 1000000;
+        Entity* held = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        Entity* foe = w.summonCreature(6, p->x + 9, p->y, p->z, 0, 600000, h.now);
+        CHECK(held && foe, "a creature to hold and a foe (rem21)");
+        if (held && foe) {
+            held->level = foe->level = 60;
+            held->maxHp = held->hp = foe->maxHp = foe->hp = 1000000;
+            held->dmgMin = held->dmgMax = foe->dmgMin = foe->dmgMax = 1;
+            held->powerType = 0; held->maxPower = held->power = 100000;
+            w.charmApplied(*p, *held, h.now);
+            CHECK(held->petSpells[0] == 589 && held->petSpells[1] == 139 && held->petAutocast == 0,
+                  "its bar spells are stored with autocast off");
+            held->victim = foe->guid;
+            held->petNextThinkMs = 0;
+            w.charmedTick(*held, h.now);
+            CHECK(!w.engineHasAuraForTest(*foe, 589), "autocast off: it does not cast on its own");
+            // the holder right-clicks Shadow Word: Pain on (CMSG_PET_SPELL_AUTOCAST)
+            Bytes pkt;
+            for (int i = 0; i < 8; ++i) pkt.push_back((uint8_t)(held->guid >> (8 * i)));
+            for (int i = 0; i < 4; ++i) pkt.push_back((uint8_t)(589u >> (8 * i)));
+            pkt.push_back(1);
+            h.session.onClientPacket(0x2F3, pkt, h.now);
+            h.run(100);
+            CHECK((held->petAutocast & 1u) != 0, "the autocast toggle reaches the held creature");
+            held->victim = foe->guid; held->petNextThinkMs = 0;
+            w.charmedTick(*held, h.now);
+            h.run(300);
+            CHECK(w.engineHasAuraForTest(*foe, 589), "autocast on: it casts at its victim");
+            // a helpful spell autocasts on the holder
+            Bytes pkt2;
+            for (int i = 0; i < 8; ++i) pkt2.push_back((uint8_t)(held->guid >> (8 * i)));
+            for (int i = 0; i < 4; ++i) pkt2.push_back((uint8_t)(139u >> (8 * i)));
+            pkt2.push_back(1);
+            h.session.onClientPacket(0x2F3, pkt2, h.now);
+            h.run(100);
+            w.clearAurasForTest(*p);
+            p->hp = (int32_t)p->maxHp / 2;
+            h.run(2000);   // past the global cooldown from the Shadow Word: Pain autocast
+            held->petAutocast &= (uint8_t)~1u;   // Shadow Word: Pain off, so Renew is the candidate
+            held->victim = 0; foe->victim = 0; held->petNextThinkMs = 0;
+            h.run(2000);   // past the GCD its Shadow Word: Pain autocasts kept refreshing; Renew autocasts in this window
+            w.charmedTick(*held, h.now);
+            h.run(300);
+            CHECK(w.engineHasAuraForTest(*p, 139), "a helpful autocast spell lands on the holder");
+            w.charmRemoved(*held, h.now);
+            CHECK(held->petSpells[0] == 0 && held->petAutocast == 0, "the bar goes with the charm");
+            held->x = p->x + 90; foe->x = p->x + 95; held->victim = foe->victim = 0;
+            p->hp = (int32_t)p->maxHp;
+        }
+        if (hadCharm) md.charmSpells[6] = oldCharm; else md.charmSpells.erase(6);
     }
     return fails ? 1 : 0;
 }

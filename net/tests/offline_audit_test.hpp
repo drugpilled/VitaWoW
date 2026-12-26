@@ -39,6 +39,7 @@ static int parityAuditTestsRem20(const WorldData& data);
 static int parityAuditTestsRem22(const WorldData& data);
 static int parityAuditTestsRem21(const WorldData& data);
 static int parityAuditTestsRem24(const WorldData& data);
+static int parityAuditTestsRem25(const WorldData& data);
 static int parityAuditTestsRem26(const WorldData& data);
 static int parityAuditTestsRem26AQ(const WorldData& data);
 
@@ -76,6 +77,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem22(data)) return 1;
     if (parityAuditTestsRem21(data)) return 1;
     if (parityAuditTestsRem24(data)) return 1;
+    if (parityAuditTestsRem25(data)) return 1;
     if (parityAuditTestsRem26(data)) return 1;
     if (parityAuditTestsRem26AQ(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -9807,6 +9809,141 @@ static int parityAuditTestsRem24(const WorldData& data) {
             h.run(300);
             CHECK(w.petOf(*p) == nullptr, "P4 once possession ends, the far pet despawns");
         }
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 25 (2026-12-26): F9 LIMITONLY, P3 autocast toggles, D2 AQ20 evade reset.
+static int parityAuditTestsRem25(const WorldData& data) {
+    std::string err;
+    printf("\n== F9 LIMITONLY / P3 autocast toggles / D2 AQ20 reset ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem25.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Limitonly"; ci.race = 1; ci.cls = 9;   // warlock
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem25.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto apply = [&](Entity& caster, Entity& target, uint32_t id) {
+        const SpellInfo* si = data.spellInfo(id);
+        CHECK(si, "spell %u in the pack", id);
+        if (!si) return;
+        for (int k = 0; k < 3; ++k)
+            if (si->effect[k] == 6 || si->effect[k] == 35 || si->effect[k] == 119)
+                w.addEngineAura(caster, target, *si, k, w.effectValue(caster, *si, k, 0), h.now);
+    };
+    auto durOf = [&](Entity& target, uint32_t id) -> uint32_t {
+        const UnitSpellState& st = w.spellState(target);
+        for (int i = 0; i < st.auraCount; ++i) if (st.auras[i].spell == id) return st.auras[i].durationMs;
+        return 0;
+    };
+    // F9: LIMITONLY (Hamstring, warlock curses) is DRTYPE_NONE upstream - no diminishing and
+    // no 10 s cap is applied anywhere in the core, so repeats land full on a player too
+    Entity* mob = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+    CHECK(mob != nullptr, "a kobold to curse and hamstring the player");
+    if (mob) {
+        mob->faction = 14; mob->hp = mob->maxHp = 100000;
+        for (uint32_t id : {1715u, 980u}) {   // Hamstring, Curse of Agony
+            uint32_t base = 0;
+            for (int i = 0; i < 4; ++i) {
+                apply(*mob, *p, id);
+                if (!i) base = durOf(*p, id);
+                CHECK(base > 0 && durOf(*p, id) == base,
+                      "LIMITONLY spell %u #%d lands full on a player (%u of %u ms)", id, i + 1, durOf(*p, id), base);
+                w.clearAurasForTest(*p);
+            }
+        }
+        mob->x = p->x + 90; mob->victim = mob->target = 0;
+    }
+    // P3: autocast toggles survive the demon's level sync (pet_spell.active upstream)
+    Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+    CHECK(imp != nullptr, "the Imp summoned");
+    if (imp) {
+        auto slotOf = [&](const char* name) {
+            for (int i = 0; i < 4; ++i)
+                if (const SpellInfo* si = data.spellInfo(imp->petSpells[i]); si && si->name == name) return i;
+            return -1;
+        };
+        const int fb = slotOf("Firebolt"), ps = slotOf("Phase Shift");
+        CHECK(fb >= 0 && ps >= 0, "the Imp knows Firebolt and Phase Shift");
+        if (fb >= 0 && ps >= 0) {
+            imp->petAutocast &= ~(1u << fb);   // player switches Firebolt off
+            imp->petAutocast |= (1u << ps);    // and Phase Shift on (manual by default)
+            imp->level = 59;
+            w.petOwnerLeveled(*p, h.now);      // owner 60: stats + relearn at the new ranks
+            CHECK(imp->level == 60, "the Imp synced to the owner's level (%u)", imp->level);
+            const int fb2 = slotOf("Firebolt"), ps2 = slotOf("Phase Shift");
+            CHECK(fb2 >= 0 && !(imp->petAutocast & (1u << fb2)), "Firebolt stays switched off after the level sync");
+            CHECK(ps2 >= 0 && (imp->petAutocast & (1u << ps2)), "Phase Shift stays switched on after the level sync");
+        }
+    }
+    w.unsummonPet(*p, true, h.now);   // no pet for the bosses to keep threat on
+    // D2: Ayamiss and Buru reset on evade (boss_ayamiss / boss_buru Reset)
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    bool inAQ = false;
+    for (const auto& [at, t] : data.areaTeleports)
+        if (t.map == 509) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+    p = w.player();
+    inAQ = h.session.currentMapForTest() == 509;
+    CHECK(inAQ, "into the Ruins of Ahn'Qiraj");
+    if (inAQ) {
+        auto spawnOf = [&](uint32_t e) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == 509) return &sp; return nullptr; };
+        auto find = [&](uint32_t e) -> Entity* {
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+            return nullptr;
+        };
+        auto goBoss = [&](uint32_t e) -> Entity* {
+            const Spawn* sp = spawnOf(e);
+            if (!sp) return nullptr;
+            w.setPosition(*p, sp->x + 4, sp->y, sp->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        };
+        auto evade = [&](Entity* boss) {
+            boss->victim = boss->target = 0; boss->threatCount = 0;
+            boss->hp = (int32_t)boss->maxHp;
+            w.setPosition(*p, boss->x + 50, boss->y, boss->z, 0);   // out of aggro range, boss still loaded
+            // companions come too: one left beside the boss keeps the fight (and its
+            // threat) alive, so the boss rightly never resets - party is off, but the
+            // bots still exist and follow teleports unevenly
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+                bot->victim = bot->target = 0; bot->threatCount = 0;
+                w.setPosition(*bot, p->x, p->y, p->z, 0);
+            }
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1000);
+        };
+        if (Entity* a = goBoss(15369)) {   // Ayamiss
+            a->hp = (int32_t)(a->maxHp * 15 / 100);
+            w.applyDamage(*p, *a, 1, 0, 0, h.now);
+            safe(500);
+            CHECK(w.kd_.ayaGround && w.kd_.ayaFrenzy, "Ayamiss landed and frenzied under 20%%");
+            evade(a);
+            CHECK(!w.kd_.ayaGround && !w.kd_.ayaFrenzy,
+                  "an evaded Ayamiss resets: air phase and Frenzy re-armed (ground %d frenzy %d up %d victim %llu threat %d)", (int)w.kd_.ayaGround, (int)w.kd_.ayaFrenzy, (int)w.kd_.ayaUp, (unsigned long long)a->victim, (int)a->threatCount);
+            goBoss(15369);
+            w.applyDamage(*p, *a, 1, 0, 0, h.now);
+            safe(500);
+            CHECK(w.kd_.ayaUp && !w.kd_.ayaGround, "the re-pull starts in the air again");
+            evade(a);
+        } else CHECK(false, "Ayamiss is there");
+        if (Entity* b = goBoss(15370)) {   // Buru
+            b->hp = (int32_t)(b->maxHp * 15 / 100);
+            w.applyDamage(*p, *b, 1, 0, 0, h.now);
+            safe(500);
+            CHECK(w.kd_.buruPhase >= 1, "Buru transformed under 20%% (phase %d)", w.kd_.buruPhase);
+            evade(b);
+            CHECK(w.kd_.buruPhase == 0, "an evaded Buru resets to the egg phase (phase %d victim %llu threat %d)", w.kd_.buruPhase, (unsigned long long)b->victim, (int)b->threatCount);
+            safe(500);
+            CHECK(find(15514) != nullptr, "and his eggs are back");
+        } else CHECK(false, "Buru is there");
     }
     return fails ? 1 : 0;
 }

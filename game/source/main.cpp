@@ -515,6 +515,24 @@ static bool transportDeckContact(w3n::GameSession& g,const w3n::WorldObject* go,
            (air ? feet>=z-0.1f && feet-z<12.0f : std::fabs(feet-z)<=0.1f);
 }
 
+// Is the camera in open space on the character's side of every wall? No wall between the head and the camera, and none so close before
+// the camera that the near edge of the view cuts it open: through such a cut, as from inside a wall, one sees past the doors.
+static bool cameraInOpen(const Camera& cam, const float head[3]) {
+    if (!streamerWallsClear(head[0], head[1], head[2], cam.pos[0], cam.pos[1], cam.pos[2])) return false;
+    constexpr float kAhead = 0.6f, kSide = 0.65f, kUp = 0.4f;   // yards: past the near edge, and as wide and high as the view is there
+    float f[3], c[4][3];
+    cam.forward(f);
+    const float n = std::max(1e-4f, hypotf(f[0], f[1]));
+    const float r[3] = {f[1] / n, -f[0] / n, 0}, u[3] = {r[1] * f[2], -r[0] * f[2], n};
+    for (int k = 0; k < 4; ++k)
+        for (int a = 0; a < 3; ++a)
+            c[k][a] = cam.pos[a] + f[a] * kAhead + r[a] * (k & 1 ? kSide : -kSide) + u[a] * (k & 2 ? kUp : -kUp);
+    for (int k = 0; k < 4; ++k)
+        if (!streamerWallsClear(cam.pos[0], cam.pos[1], cam.pos[2], c[k][0], c[k][1], c[k][2])) return false;
+    return streamerWallsClear(c[0][0], c[0][1], c[0][2], c[3][0], c[3][1], c[3][2]) &&
+           streamerWallsClear(c[1][0], c[1][1], c[1][2], c[2][0], c[2][1], c[2][2]);
+}
+
 // WoWVita: the camera is in a building - the portal walk found it inside one last frame, or it is well under the terrain (Undercity's
 // canals and sewers: some of their groups are outdoor ones to the walk). No horizon meshes and no city list then.
 static bool cameraIndoors(const float* camPos) {
@@ -3674,7 +3692,7 @@ int main() {
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
                         prof::request(st, game->profilerFast);
-                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 5 minutes, including loading); the report goes into perf_events.txt", netMs);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
                 if (game->cpuDbgRequest) {   // WoWVita: `.dbg cpu` - fourth-core diagnostics
@@ -3781,6 +3799,12 @@ int main() {
                     const bool gok = streamerGroundHeightEx(pl[0], pl[1], &gz, &hole) && !hole;
                     const prof::Steer ps = prof::update(dt, loadingWorld, pl, gok, gz, profMask);
                     if (ps.chat) game->sendChat(0, std::string(".dbg tele ") + ps.chat, "", netMs);
+                    if (ps.look && !loadingWorld) {   // on foot, the usual camera and its walls
+                        game->dbgFly = game->dbgNoclip = false;
+                        charYaw = cam.yaw = ps.heading;
+                        cam.pitch = -0.12f;
+                        po.dir = 0;
+                    }
                     if (ps.fly && !loadingWorld) {
                         game->dbgFly = game->dbgNoclip = true;
                         charYaw = ps.heading;
@@ -5656,7 +5680,11 @@ int main() {
         }
         {   // 6.42: the character's room (a yard above the feet) seeds the portal walk too
             const float viewer[3] = {pl[0], pl[1], pl[2] + 1.0f};
-            rendererSetViewer(loginUi ? nullptr : viewer);
+            // (the camera is on the character's side of every wall: not for the free camera, an intro, a far sight or the profiler's flight)
+            const float head[3] = {pl[0], pl[1], pl[2] + 1.7f};
+            const bool sees = rendererCameraInside() && !loginUi && walk && !cinPlay.s && !prof::flying() && hypotf(cam.pos[0] - pl[0], cam.pos[1] - pl[1]) < 20.0f &&
+                              cameraInOpen(cam, head);
+            rendererSetViewer(loginUi ? nullptr : viewer, sees);
         }
         // Indoor mount restrictions use the player's position, not the camera.
         // Existing packs already carry the interior-only WMO group flag.

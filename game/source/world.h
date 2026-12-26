@@ -142,6 +142,8 @@ struct Instance {
     uint32_t lodChangeMs = 0;          // start of the current LOD cross-fade
     int16_t grassYaw = -1;           // 0..255 for generated grass, otherwise use rot directly
     int32_t sgroup = -1;             // 6.44: index in Tile::sgroups (a small static doodad merged with its neighbours), -1: drawn alone
+    uint32_t roomAt = 0;             // the building groups a doodad stands in: Tile::prooms[roomAt .. + rooms] (none: never hidden by the walk)
+    uint16_t rooms = 0;
     int32_t pnode = -1;              // 6.42: index in Tile::pnodes (a building group of a tile with portals), -1: none
     uint16_t bldg = 0;               // stage 6.11: 1 + index in Tile::bldgs of the building (WMO groups sharing one transform), 0 = none
     uint16_t owner = 0;              // 6.33: 1 + the building whose doodad (tree, lamp, bench of the WMO) it is: shown only with it
@@ -342,6 +344,8 @@ struct Tile {
     uint8_t sstate = 0;                  // 0 not planned, 1 planned
     // 6.42: the portal graph of the tile's building groups (render.cpp portalsReady): built once every group is in, walked once a frame
     std::vector<wmoportal::Node> pnodes;
+    std::vector<uint32_t> prooms;    // nodes the doodads stand in (Instance::roomAt / rooms)
+    bool proomsReady = false;        // made (once every doodad of the tile's buildings is in)
     uint32_t pinstances = 0;         // instances.size() when built
     uint32_t pframe = 0;             // the frame the walk was made in
     uint32_t pcomp = 0xFFFFFFFFu;    // the building culled this frame (wmoportal::reach), none: nothing culled
@@ -574,6 +578,8 @@ static constexpr float kCeilingFrom = 0.5f;
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil);
 // WoWVita: the offline server's line of sight (terrain and building collision; nothing loaded: true)
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2);
+// Its building half: no wall of a building between the two (terrain is not asked, so it also answers under a mountain or a city).
+bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float z2);
 // 6.18c: the slope limit of the terrain (50 degrees, w3d_slope_move): a move uphill onto steeper ground keeps only its part along
 // the contour. Needs the GRND of the tile (older packs: no limit). Returns true if the target changed.
 bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float step = -1.0f);   // step < 0: kStepHeight; 6.95: in the air a jump's height (2.4)
@@ -699,6 +705,7 @@ struct Camera {
 
 struct FrameCounters {
     u32 cityCommands = 0;
+    u32 roomHidden = 0;              // doodads of rooms the portal walk did not reach (not drawn, as their rooms)
     u32 joinedDraws = 0, emptyPasses = 0;
     u32 drawCalls = 0, tris = 0, visibleInstances = 0, visibleBatches = 0, texBinds = 0, waterBatches = 0, markers = 0, buildings = 0;
     u32 boneSlotsSaved = 0, attachmentTransforms = 0;
@@ -822,7 +829,9 @@ struct NearBldgDiag {
 const NearBldgDiag& rendererNearBldgDiag();
 void rendererSetRoomFog(const RoomFog* f);   // the fog of the room the camera is in (null: the zone's); eased in and out
 bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the camera inside a building (no horizon meshes then)
-void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
+void rendererSetViewer(const float* pos, bool seesCamera = false);    // 6.42: the character's position (seeds the portal walk too), null: none
+// seesCamera: no wall between the character's head and the camera, so the camera is in real space and the portal walk may narrow the
+// view at every door. A camera inside a wall or outside the building looks through one-sided walls: then every door in view counts.
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen
 // The light of the place and hour on the world outdoors (Light.dbc, 0..1 each): ambient + sun * max(0, N.L), clamped. liquid: the

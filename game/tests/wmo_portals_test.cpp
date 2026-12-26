@@ -184,6 +184,97 @@ int main() {
         check(n2[0].comp == n2[1].comp && !n2[0].outdoorLinked && !n2[1].outdoorLinked, "the stand-in's groups: not linked");
         check(n2[2].outdoorLinked && n2[3].outdoorLinked, "the room with its street: linked");
     }
+    // The view narrowed at every door: random floors of 5 x 5 rooms with random doors, random cameras. Every room a ray from the camera
+    // gets into through the doors must be reached, whatever the ray; and it must leave out rooms that the plain walk draws.
+    {
+        uint32_t seed = 7;
+        auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; };
+        const int N = 5;
+        long lost = 0, narrow = 0, plain = 0, through = 0;
+        for (int floor = 0; floor < 60; ++floor) {
+            bool door[N * N][2] = {};   // to +x, to +y
+            std::vector<std::vector<W3dPortal>> tab(N * N);
+            auto at = [&](int i) { return V3{(float)(i % N) * 10, (float)(i / N) * 10, 0}; };
+            for (int i = 0; i < N * N; ++i)
+                for (int a = 0; a < 2; ++a) {
+                    if ((a ? i / N : i % N) == N - 1 || rnd() < 0.35f) continue;
+                    door[i][a] = true;
+                    const int j = i + (a ? N : 1);
+                    const V3 c = at(i), o = at(j), mid = {(c.x + o.x) / 2, (c.y + o.y) / 2, 0}, n = {a ? 0.f : 1.f, a ? 1.f : 0.f, 0};
+                    tab[i].push_back(mk(100 + j, c, o, mid, n, 2.1f));   // (a square of half 1.45)
+                    tab[j].push_back(mk(100 + i, o, c, mid, {-n.x, -n.y, 0}, 2.1f));
+                }
+            std::vector<Node> g(N * N);
+            for (int i = 0; i < N * N; ++i) {
+                g[i].modelId = 100 + i;
+                g[i].portals = tab[i].data(); g[i].nPortals = (uint32_t)tab[i].size(); g[i].hasTable = g[i].interior = true;
+                g[i].pos[0] = at(i).x; g[i].pos[1] = at(i).y;
+                const float h[3] = {5, 5, 3};
+                for (int k = 0; k < 3; ++k) { g[i].bmin[k] = -h[k]; g[i].bmax[k] = h[k]; }
+                g[i].radius = 9;
+            }
+            buildGraph(g);
+            for (int shot = 0; shot < 40; ++shot) {
+                View v{{rnd() * 48 - 4, rnd() * 48 - 4, rnd() * 4 - 2}, {0, 0, 0}};
+                const float yaw = rnd() * 6.2831853f, pitch = rnd() - 0.5f;
+                Sight s;
+                const float f[3] = {cosf(pitch) * cosf(yaw), cosf(pitch) * sinf(yaw), sinf(pitch)}, r[3] = {sinf(yaw), -cosf(yaw), 0};
+                const float u[3] = {-sinf(pitch) * cosf(yaw), -sinf(pitch) * sinf(yaw), cosf(pitch)};
+                for (int k = 0; k < 3; ++k) { v.fwd[k] = s.fwd[k] = f[k]; s.right[k] = r[k]; s.up[k] = u[k]; }
+                s.tanX = 1.0f; s.tanY = 0.6f;
+                const uint32_t fr = (uint32_t)(1000 + floor * 100 + shot * 2);
+                if (reach(g, v.cam, nullptr, inView, &v, fr) == kNone) continue;   // (a room without a door)
+                std::vector<char> old(N * N);
+                for (int i = 0; i < N * N; ++i) { old[i] = g[i].stamp == fr; plain += old[i]; }
+                reach(g, v.cam, nullptr, inView, &v, fr + 1, &s);
+                for (int i = 0; i < N * N; ++i) { const bool on = g[i].stamp == fr + 1; narrow += on; check(!on || old[i], "narrowing never adds a room"); }
+                for (int ray = 0; ray < 400; ++ray) {
+                    const float tx = (rnd() * 2 - 1) * s.tanX, ty = (rnd() * 2 - 1) * s.tanY;
+                    float p[3] = {v.cam[0], v.cam[1], v.cam[2]}, d[3];
+                    for (int k = 0; k < 3; ++k) d[k] = f[k] + tx * r[k] + ty * u[k];
+                    int x = (int)floorf((p[0] + 5) / 10), y = (int)floorf((p[1] + 5) / 10);
+                    for (int step = 0; step < 12; ++step) {   // from wall to wall
+                        const int a = (d[0] ? ((x * 10 + (d[0] > 0 ? 5 : -5)) - p[0]) / d[0] : 1e30f) < (d[1] ? ((y * 10 + (d[1] > 0 ? 5 : -5)) - p[1]) / d[1] : 1e30f) ? 0 : 1;
+                        const float tt = (((a ? y : x) * 10 + (d[a] > 0 ? 5 : -5)) - p[a]) / d[a];
+                        for (int k = 0; k < 3; ++k) p[k] += tt * d[k];
+                        const float off = a ? p[0] - x * 10 : p[1] - y * 10;
+                        const int nx = x + (a ? 0 : d[0] > 0 ? 1 : -1), ny = y + (a ? (d[1] > 0 ? 1 : -1) : 0);
+                        if (nx < 0 || ny < 0 || nx >= N || ny >= N || fabsf(off) > 1.45f || fabsf(p[2]) > 1.45f) break;
+                        if (!door[(d[a] > 0 ? y * N + x : ny * N + nx)][a]) break;
+                        x = nx; y = ny;
+                        ++through;
+                        if (g[y * N + x].stamp != fr + 1) ++lost;
+                    }
+                }
+            }
+        }
+        check(lost == 0, "no room seen through the doors is left out");
+        check(through > 10000 && narrow * 10 < plain * 8, "and rooms are left out");
+        std::printf("doors: %ld rays into a room, %ld lost; %ld rooms drawn, %ld without narrowing\n", through, lost, narrow, plain);
+    }
+    // a doodad stands in the rooms its box touches, and is hidden when the walk reached none of them
+    {
+        const float lo[3] = {-1, -1, -1}, hi[3] = {1, 1, 1}, tall[3] = {1, 1, 40};
+        const float loc[3] = {4.5f, 0, 0};
+        float w[3];
+        rotate(nodes[0].rot, loc, w);
+        Placed d{{100 + w[0], 200 + w[1], 5 + w[2]}, {0, 0, 0.3f}, 1.0f, lo, hi};
+        check(touches(nodes[0], d, 0) && touches(nodes[1], d, 0) && !touches(nodes[2], d, 0) && !touches(nodes[3], d, 0), "on the doorstep of A and B: in both");
+        d.pos[2] = 5 - 20;
+        check(!touches(nodes[0], d, 0), "20 yards under the floor: not in it");
+        d.bmax = tall;
+        check(touches(nodes[0], d, 0), "unless it is that tall");
+        d.scale = 0.1f;
+        check(!touches(nodes[0], d, 0), "its scale counts");
+        for (Node& n : nodes) n.stamp = 1;
+        nodes[1].stamp = 5000;
+        const uint32_t ab[2] = {0, 1}, ad[2] = {0, 3}, as[2] = {0, 4};
+        const uint32_t comp = nodes[0].comp;
+        check(!hidden(nodes, ab, 2, comp, 5000), "one of its rooms reached: drawn");
+        check(hidden(nodes, ad, 2, comp, 5000), "none reached: hidden");
+        check(!hidden(nodes, as, 2, comp, 5000), "partly in the street: drawn");
+        check(!hidden(nodes, ad, 0, comp, 5000) && !hidden(nodes, ad, 2, kNone, 5000) && !hidden(nodes, ad, 2, nodes[5].comp, 5000), "no rooms, no culling, another building: drawn");
+    }
     std::printf("WMO PORTALS: %s (%d failed)\n", bad ? "FAIL" : "PASS", bad);
     return bad ? 1 : 0;
 }

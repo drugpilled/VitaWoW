@@ -587,7 +587,20 @@ void World::tickBlackrockSpire(uint32_t nowMs) {
     switch (ek_.brsStage) {
         case 1: if (nef) aiSay(*nef, SAY_NEFARIUS_INTRO_1, kYell, nullptr); ek_.brsStage = 2; ek_.brsAt = nowMs + 7000; break;
         case 2: if (nef) aiSay(*nef, SAY_NEFARIUS_INTRO_2, kYell, nullptr); ek_.brsStage = 3; ek_.brsAt = nowMs + 5000; break;
-        case 3:   // a wave a minute; after the seventh, all of them dead
+        case 3: {   // a wave a minute, or the next as soon as one is cleared
+            // (OnCreatureDeath: the last of a wave sends the next, and every wave
+            // death rolls 5 % for a Nefarius taunt and 5 % for a Rend taunt -
+            // remainders 47; only the minute timer ran before, and no taunts)
+            const int nowAlive = alive();
+            if (ek_.brsPrevAlive >= 0 && nowAlive < ek_.brsPrevAlive) {
+                static const int32_t kNefTaunts[8] = {5665, 5671, 5666, 5667, 5668, 5669, 5664, 5719};
+                static const int32_t kRendTaunts[4] = {5672, 5678, 5673, 5674};
+                for (int d = 0; d < ek_.brsPrevAlive - nowAlive; ++d) {
+                    if (nef && rng_.below(101) < 5) aiSay(*nef, kNefTaunts[rng_.below(8)], kYell, nullptr);
+                    if (rend && rng_.below(101) < 5) aiSay(*rend, kRendTaunts[rng_.below(4)], kYell, nullptr);
+                }
+            }
+            ek_.brsPrevAlive = nowAlive;
             if (!ek_.brsSpectatorsSpawned) {
                 ek_.brsSpectatorsSpawned = true;
                 for (const StadiumSpectator& spec : kStadiumSpectators) {
@@ -600,7 +613,7 @@ void World::tickBlackrockSpire(uint32_t nowMs) {
                 }
             }
             if (ek_.brsWave < 7) {
-                if (ek_.brsWave == 0 || nowMs >= ek_.brsWaveSent + 60000) {
+                if (ek_.brsWave == 0 || nowMs >= ek_.brsWaveSent + 60000 || !alive()) {
                     for (uint32_t entry : kStadiumWaves[ek_.brsWave]) {
                         if (!entry) continue;
                         const float a = 1.5708f + (float)rng_.below(314) / 100.0f, r = (float)rng_.below(700) / 100.0f;
@@ -614,8 +627,10 @@ void World::tickBlackrockSpire(uint32_t nowMs) {
                     ek_.brsWaveSent = nowMs;
                 }
             } else if (!alive()) ek_.brsStage = 4;
+            ek_.brsPrevAlive = alive();
             ek_.brsAt = nowMs + 1000;
             break;
+        }
         case 4: if (nef) aiSay(*nef, SAY_NEFARIUS_LOSE1, kYell, nullptr); ek_.brsStage = 5; ek_.brsAt = nowMs + 3000; break;
         case 5: if (rend) aiSay(*rend, SAY_REND_ATTACK, kYell, nullptr); ek_.brsStage = 6; ek_.brsAt = nowMs + 2000; break;
         case 6:

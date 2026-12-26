@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "char_light.hpp"
+#include "furniture_light.hpp"
 
 static int bad = 0;
 static void check(bool ok, const char* what) {
@@ -114,6 +115,13 @@ int main() {
     check(near(shown[3], 0), "all the way in");
     charlight::approach(shown, outdoors, 0.25f);
     check(near(shown[0], 0.4f) && near(shown[3], 0.25f), "out: the room's colour stays while it fades");
+    {   // furniture shared by a room and the outside (#306)
+        const uint32_t sails = w3d_fnv1a("World\\Azeroth\\BootyBay\\PassiveDoodad\\BootyEntrance\\BootyBayEntrance_02.m2");
+        const W3dPlacementLight black{7, {0, 0, 0, 255}, {0, 0, 0, 0}}, lit{7, {40, 30, 20, 255}, {0, 0, 0, 0}}, soft{7, {0, 0, 0, 255}, {9, 9, 9, 0}};
+        check(furnitureInDaylight(sails, black), "the sails at Booty Bay's entrance take the daylight");
+        check(!furnitureInDaylight(sails, lit) && !furnitureInDaylight(sails, soft), "not where they have a light of their own");
+        check(!furnitureInDaylight(w3d_fnv1a("world/generic/passivedoodads/furniture/containers/sack01.m2"), black), "black furniture of a dark room stays dark");
+    }
     std::printf("CHAR LIGHT: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

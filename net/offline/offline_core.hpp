@@ -1599,6 +1599,7 @@ public:
             std::vector<uint64_t> images, noLoot, hatchlings, mounds;
             int skeramNext = 75;
             uint32_t skBlink = 0, skTF = 0;
+            uint64_t skControlled = 0;   // True Fulfillment's current victim (boss_skeram ControlledPlayerGUID)
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};

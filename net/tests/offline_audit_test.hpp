@@ -8892,5 +8892,80 @@ static int parityAuditTestsRem20(const WorldData& data) {
             npc->x = p->x + 80; npc->y = p->y + 80;
         }
     }
+
+    // D3: Skeram's True Fulfillment carries its haste / heal-mod / immunity auras, the timer
+    // rearms only on a landed cast, and the next victim cancels the previous one's auras
+    {
+        // the three aura spells are absent from the shipped pack's spell table (verified):
+        // lent rows here, the exporter wanted-set fix is converter-bundle material
+        WorldData& md = const_cast<WorldData&>(data);
+        CHECK(!data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526),
+              "the fulfillment auras are absent from the pack spell table (bundle material)");
+        md.durations[990320] = SpellDurationRow{20000, 0, 20000};
+        for (uint32_t id : {2313u, 26525u, 26526u}) {
+            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
+            si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
+            si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
+            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
+        }
+        removeSave("/tmp/w3d_offline_spells/audit_rem20aq.w3d");
+        AUDIT_HARNESS(h3);   // party on: companions for him to turn
+        CharCreateInfo ci3; ci3.name = "Fulfilled"; ci3.race = 1; ci3.cls = 1;
+        if (!h3.start(data, "/tmp/w3d_offline_spells/audit_rem20aq.w3d", err, -1, &ci3)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w3 = h3.session.world(); Entity* p3 = w3.player(); h3.run(800);
+        p3->level = 60; p3->maxHp = p3->hp = 50000000;
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == 531) { satisfyTrigger(data, w3, at, h3.now); Writer tw; tw.u32(at); h3.session.onClientPacket(0x0B4, tw.b, h3.now); h3.run(1500); break; }
+        p3 = w3.player();
+        CHECK(h3.session.currentMapForTest() == 531, "into Ahn'Qiraj");
+        const Spawn* sp = nullptr;
+        for (const Spawn& s : data.spawns) if (s.entry == 15263 && s.map == 531) { sp = &s; break; }
+        CHECK(sp != nullptr, "Skeram's spawn is packed");
+        if (sp && h3.session.currentMapForTest() == 531) {
+            w3.setPosition(*p3, sp->x + 4, sp->y, sp->z, 0);
+            h3.gs.mover.reset(p3->x, p3->y, p3->z, 0, h3.now);
+            h3.run(1200);
+            Entity* sk = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w3.byIndex(i); if (x && x->used && x->alive() && x->entry == 15263) { sk = x; break; } }
+            CHECK(sk != nullptr, "Skeram is there");
+            if (sk) {
+                sk->maxHp = sk->hp = 50000000;
+                w3.applyDamage(*p3, *sk, 1, 0, 0, h3.now);
+                h3.run(500);
+                auto& a = w3.inst_.aq;
+                // companions beside him, then the cast comes due
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w3.bot(i); b && b->alive()) {
+                    b->maxHp = b->hp = 50000000;
+                    w3.setPosition(*b, sk->x + 5.0f + (float)i, sk->y, sk->z, 0);
+                }
+                const uint32_t due = h3.now;
+                a.skTF = due; a.skBlink = h3.now + 60000;
+                h3.run(1000);
+                Entity* victim = a.skControlled ? w3.entity(a.skControlled) : nullptr;
+                CHECK(victim != nullptr, "True Fulfillment turned a companion");
+                if (victim) {
+                    CHECK(w3.engineHasAuraForTest(*victim, 2313) && w3.engineHasAuraForTest(*victim, 26525) &&
+                          w3.engineHasAuraForTest(*victim, 26526),
+                          "with haste, heal-mod and immunity auras");
+                    CHECK(a.skTF >= due + 20500 && a.skTF <= due + 26000,
+                          "the timer rearmed 20.5-25 s out (%u ms)", a.skTF - due);
+                    // the next fulfillment cancels this victim's auras
+                    const uint64_t first = victim->guid;
+                    victim->turnedUntilMs = 0;
+                    a.skTF = h3.now;
+                    h3.run(1000);
+                    Entity* second = a.skControlled ? w3.entity(a.skControlled) : nullptr;
+                    CHECK(second && second->guid != first, "a second companion is turned next");
+                    if (Entity* prev = w3.entity(first))
+                        CHECK(!w3.engineHasAuraForTest(*prev, 2313) && !w3.engineHasAuraForTest(*prev, 26525) &&
+                              !w3.engineHasAuraForTest(*prev, 26526),
+                              "and the first victim's fulfillment auras are cancelled");
+                }
+            }
+        }
+        for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
+        md.spellInfos.resize(md.spellInfos.size() - 3);
+        md.durations.erase(990320);
+    }
     return fails ? 1 : 0;
 }

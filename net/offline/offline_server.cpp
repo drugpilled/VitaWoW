@@ -8833,7 +8833,7 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             std::string name = r.cstr();
             const uint8_t lmin = r.u8(), lmax = r.u8();
             const uint32_t invType = r.u32(), cls = r.u32(), sub = r.u32(), quality = r.u32();
-            r.u8();   // usable
+            const uint8_t usable = r.u8();   // remainders 18 (S7): the usable-only filter was read and dropped
             if (r.bad) return;
             // WoWVita: an optional order byte (the client's Sort button): 0 as listed, 1 cheapest, 2 dearest (per unit), 3 rarest,
             // 4 lowest required level, 5 ending soonest
@@ -8845,12 +8845,25 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
             auto consider = [&](const OfflineSaveData::Auction& a) {
                 const ItemTemplate* t = data_->item(a.item);
                 if (!t) return;
-                if (invType != 0xFFFFFFFFu && t->inventoryType != invType) return;
+                // BuildListAuctionItems: a chest search also finds robes (INVTYPE_CHEST 5, INVTYPE_ROBE 20)
+                if (invType != 0xFFFFFFFFu && t->inventoryType != invType &&
+                    !(invType == 5 && t->inventoryType == 20)) return;
                 if (cls != 0xFFFFFFFFu && t->cls != cls) return;
                 if (sub != 0xFFFFFFFFu && t->subclass != sub) return;
                 if (quality != 0xFFFFFFFFu && t->quality < quality) return;
                 if (lmin && t->requiredLevel < lmin) return;
                 if (lmax && t->requiredLevel > lmax) return;
+                if (usable) {
+                    if (world_.canEquip(a.item)) return;   // CanUseItem: level, class, race, skill, proficiency, reputation
+                    // a recipe teaching a spell already known is not usable either
+                    if (t->cls == 9)
+                        if (const ItemStats* is = data_->itemStat(a.item))
+                            for (const ItemSpell& sp : is->spells)
+                                if (sp.spell)
+                                    if (const SpellInfo* si = data_->spellInfo(sp.spell))
+                                        for (int j = 0; j < 3; ++j)
+                                            if (si->triggerSpell[j] && p && world_.knows(*p, si->triggerSpell[j])) return;
+                }
                 if (!name.empty()) {
                     std::string n = t->name;
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);

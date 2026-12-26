@@ -708,6 +708,42 @@ void World::tickLucifron(uint32_t nowMs) {
     }
 }
 
+// boss_sulfuron Inspire (remainders 40 D3, substituted for Gehennas, whose extracted
+// rotation already matched upstream): the extracted list cast Inspire on Sulfuron's
+// victim - buffing the tank - where upstream buffs a random friendly in combat within
+// 45 yd who is missing it (himself included in the pool) and then himself, the timer
+// (13 s, then 20-26 s) rearming only when the self cast lands; a failed friendly cast
+// leaves the timer expired. Dark Strike / Demoralizing Shout / Hand of Ragnaros /
+// Flame Spear extracted timers and targets already matched.
+void World::tickSulfuron(uint32_t nowMs) {
+    Entity* s = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12098 && !e.summoned) { s = &e; break; }
+    if (!s) { inst_.sulfOn = false; return; }
+    kdStripExtracted(*s, 19779, nowMs);   // Inspire: on his friends, not his victim
+    if (!s->victim) {
+        if (inst_.sulfOn && !s->threatCount) inst_.sulfOn = false;   // Reset
+        return;
+    }
+    if (!inst_.sulfOn) { inst_.sulfOn = true; inst_.sulfInspireAt = nowMs + 13000; }
+    if (nowMs < inst_.sulfInspireAt) return;
+    const UnitSpellState* ss = spellStateIf(*s);
+    if (ss && (ss->castSpell || ss->channelSpell)) return;   // DoCastSpellIfCan fails; the timer stays expired
+    std::vector<Entity*> pool;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || (e.unitFlags & FLAG_NOT_SELECTABLE)) continue;
+        if (!inCombatWith(e) || !isNotHostileTo(*s, e)) continue;
+        if (std::hypot(e.x - s->x, e.y - s->y) > 45.0f || hasAuraFrom(e, 19779)) continue;
+        pool.push_back(&e);
+    }
+    if (!pool.empty()) {
+        Entity* t = pool[rng_.below((uint32_t)pool.size())];
+        if (aiTryCast(*s, t, 19779, 0, 100, nowMs) != 0) return;   // upstream returns; no self cast, no rearm
+    }
+    if (aiTryCast(*s, s, 19779, 0, 100, nowMs) == 0)
+        inst_.sulfInspireAt = nowMs + 20000 + rng_.below(6001);
+}
+
 // boss_broodlord (remainders 38 D3): the extracted list cast the pre-1.8 Mortal Strike copy
 // (23847, removed from the data in 1.8) instead of the 1.12 spell (24573, in the pack), Knock
 // Away never cut its victim's threat, and the suppression-room mobs kept fighting through his
@@ -824,6 +860,7 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
         tickLucifron(nowMs);
+        tickSulfuron(nowMs);
         tickGolemagg(nowMs);
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {

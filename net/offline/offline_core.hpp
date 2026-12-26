@@ -3061,6 +3061,7 @@ private:
         uint32_t quest = 0, faction = 0, npcFlags = 0;
         bool completed = false, fighting = false;
         bool completionPointPassed = false;   // Q5: its script's completion waypoint fired (no second chance at path end)
+        uint32_t nextRangeCheckMs = 0;   // remainders 21: m_uiPlayerCheckTimer - the 1 s player-range check
         const EscortDef* def = nullptr;
         float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     };

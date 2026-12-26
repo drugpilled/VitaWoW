@@ -212,12 +212,37 @@ void World::tickAQ(uint32_t nowMs) {
         return true;
     };
     if (Entity* sk = aqBossNear(NPC_SKERAM, 150.0f)) {
-        if (!sk->victim) { a.skeramNext = 75; a.skBlink = 0; a.skTF = 0; }
-        else {
-            if (skDue(a.skTF, 10000, 15000, 20500, 25000)) {   // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s
+        // boss_skeram CancelFulfillment: the previous victim loses the control and its three
+        // companion auras (haste 2313, heal-mod 26525, immunity 26526)
+        auto cancelFulfillment = [&] {
+            if (Entity* prev = a.skControlled ? entity(a.skControlled) : nullptr) {
+                if (UnitSpellState* st = spellStateIfMutable(*prev))
+                    for (int i = st->auraCount - 1; i >= 0; --i)
+                        if (st->auras[i].spell == 785 || st->auras[i].spell == 2313 ||
+                            st->auras[i].spell == 26525 || st->auras[i].spell == 26526)
+                            removeEngineAura(*prev, i, false, nowMs);
+                prev->turnedUntilMs = 0;
+                prev->victim = prev->target = 0;
+            }
+            a.skControlled = 0;
+        };
+        if (!sk->victim) {   // Reset / JustReachedHome
+            a.skeramNext = 75; a.skBlink = 0; a.skTF = 0;
+            if (a.skControlled) cancelFulfillment();
+        } else {
+            // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s,
+            // hasted, heal-proof and immune; the timer rearms only on a landed cast
+            if (!a.skTF) a.skTF = nowMs + 10000 + rng_.below(5001);
+            else if (nowMs >= a.skTF) {
                 Entity* best = nullptr; float bd = 40.0f;
                 for (Entity* bt : bots_) if (bt && bt->alive() && !turned(*bt) && std::hypot(bt->x - sk->x, bt->y - sk->y) < bd) { bd = std::hypot(bt->x - sk->x, bt->y - sk->y); best = bt; }
-                if (best) { aiTryCast(*sk, best, 785, 0x2u | 0x4u, 100, nowMs); turnCompanion(*best, 785, 20000, nowMs); }
+                if (best && aiTryCast(*sk, best, 785, 0x2u | 0x4u | 0x20u, 100, nowMs) == 0) {   // triggered, forced, aura-not-present
+                    cancelFulfillment();
+                    for (uint32_t s : {2313u, 26525u, 26526u}) aiTryCast(*sk, best, s, 0x2u | 0x4u, 100, nowMs);
+                    turnCompanion(*best, 785, 20000, nowMs);
+                    a.skControlled = best->guid;
+                    a.skTF = nowMs + 20500 + rng_.below(4501);
+                }
             }
             if (skDue(a.skBlink, 15000, 20000, 10000, 18000)) {
                 const auto& p = kSkeramBlink[rng_.below(3)];

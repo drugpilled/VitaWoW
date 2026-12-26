@@ -35,6 +35,7 @@ static int parityAuditTestsRem16(const WorldData& data);
 static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
 static int parityAuditTestsRem19(const WorldData& data);
+static int parityAuditTestsRem20(const WorldData& data);
 static int parityAuditTestsRem21(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -67,6 +68,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem17(data)) return 1;
     if (parityAuditTestsRem18(data)) return 1;
     if (parityAuditTestsRem19(data)) return 1;
+    if (parityAuditTestsRem20(data)) return 1;
     if (parityAuditTestsRem21(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -8936,6 +8938,179 @@ static int parityAuditTestsRem19(const WorldData& data) {
             w.charmRemoved(*held, h.now);
             held->x = p->x + 90; foe->x = p->x + 95; held->victim = foe->victim = 0;
         }
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsRem20(const WorldData& data) {
+    std::string err;
+    printf("\n== T3 void fall / Q6 gossip windows / D3 Skeram fulfillment ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem20.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Voidfall"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem20.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 1000;
+
+    // T3: falling through the world (z < -500) costs half the current health and repops alive
+    // at the nearest graveyard; above the line nothing happens (HandleMovementOpcodes)
+    {
+        WorldData& md = const_cast<WorldData&>(data);   // lend a graveyard (the host pack has no safelocs)
+        const auto savedLocs = md.safeLocs;
+        const auto savedLinks = md.graveyards;
+        md.safeLocs[990020] = SafeLoc{w.currentMap(), p->x + 300.0f, p->y + 300.0f, p->z};
+        md.graveyards.push_back(GraveyardLink{990020, w.zoneId, 0});
+        const float x0 = p->x, y0 = p->y, z0 = p->z;
+        auto moveTo = [&](float z) {
+            MovementInfo m; m.time = h.now; m.x = x0; m.y = y0; m.z = z; m.o = p->o;
+            Writer wm; writeMovementInfo(wm, m);
+            h.session.onClientPacket(MoveOp::Heartbeat, wm.b, h.now);
+            h.run(100);
+        };
+        moveTo(-499.0f);
+        CHECK(p->hp == 1000 && p->z < -490.0f, "z -499: no void fall yet (hp %d z %.0f)", p->hp, p->z);
+        moveTo(-600.0f);
+        CHECK(p->hp == 500, "z -600: half the current health gone (hp %d)", p->hp);
+        CHECK(p->alive() && p->z > -500.0f, "and repopped alive at a graveyard (z %.0f)", p->z);
+        const float gx = p->x, gy = p->y;
+        CHECK(std::hypot(gx - x0, gy - y0) > 10.0f, "the graveyard is not where the fall began (%.0f yd)", std::hypot(gx - x0, gy - y0));
+        p->hp = 1;
+        CHECK(w.voidFall(-600.0f, h.now) && p->hp == 1 && p->alive(), "at 1 health the void cannot kill (hp %d)", p->hp);
+        p->hp = 1000;
+        md.safeLocs = savedLocs;
+        md.graveyards = savedLinks;
+        (void)z0;
+    }
+
+    // Q6: petitioner / tabard / spirit-guide gossip options open their windows (not an error
+    // line), and a menu with a taxi option teaches the flight node when it is prepared
+    {
+        WorldData& md = const_cast<WorldData&>(data);
+        Entity* npc = w.summonCreature(6, p->x + 2, p->y, p->z, 0, 600000, h.now);
+        CHECK(npc != nullptr, "an NPC for the gossip-window checks");
+        if (npc) {
+            npc->npcFlags |= 0x200u | 0x400u | 0x40u | 0x8u;   // petitioner, tabard, spirit guide, flight master
+            const uint32_t menu = 990020;
+            auto opt = [&](uint32_t id, uint32_t optionId, uint32_t flag) {
+                GossipOptionDef o; o.menu = menu; o.id = id; o.optionId = optionId; o.npcFlag = flag;
+                o.text = "service"; o.actionMenu = -1; return o;
+            };
+            const auto savedOpts = md.gossipOptions[menu];
+            const bool hadMenu = md.gossipMenuOf.count(npc->entry) != 0;
+            const uint32_t savedOwn = hadMenu ? md.gossipMenuOf[npc->entry] : 0;
+            md.gossipOptions[menu] = {opt(1, 10, 0x200), opt(2, 11, 0x400), opt(3, 7, 0x40), opt(4, 4, 0x8)};
+            md.gossipMenuOf[npc->entry] = menu;
+            std::vector<uint16_t> ops;
+            Bytes petition;
+            h.session.setSink([&](uint16_t op, const Bytes& b) {
+                ops.push_back(op);
+                if (op == 0x1BC) petition = b;
+                h.gs.handle(op, b, h.now);
+            });
+            const auto savedMask = w.taxiMask;
+            w.taxiMask.fill(0);
+            const uint32_t node = w.nearestTaxiNode(*npc);
+            CHECK(node != 0 && !w.knowsTaxiNode(node), "a flight node to learn (%u)", node);
+            CHECK(h.session.dbGossipSendForTest(npc->guid, *npc, menu, h.now), "the service menu is sent");
+            CHECK(node && w.knowsTaxiNode(node), "preparing the menu already taught node %u", node);
+            auto pick = [&](uint32_t idx) {
+                ops.clear(); petition.clear();
+                // re-prepare so the option snapshot is the lent menu again
+                h.session.dbGossipSendForTest(npc->guid, *npc, menu, h.now);
+                ops.clear(); petition.clear();
+                const bool ok = h.session.dbGossipSelectForTest(npc->guid, *npc, idx, h.now);
+                h.run(100);   // flush the reply packets
+                return ok;
+            };
+            auto saw = [&](uint16_t op) { return std::find(ops.begin(), ops.end(), op) != ops.end(); };
+            CHECK(pick(0) && saw(0x1BC), "petitioner opens SMSG_PETITION_SHOWLIST");
+            CHECK(petition.size() == 8 + 1 + 20 && petition[8] == 1, "one charter row (%zu bytes)", petition.size());
+            if (petition.size() >= 29) {
+                auto u32at = [&](size_t o) { return (uint32_t)(petition[o] | petition[o + 1] << 8 | petition[o + 2] << 16 | (uint32_t)petition[o + 3] << 24); };
+                CHECK(u32at(13) == 5863 && u32at(21) == 1000, "the guild charter at 10 silver (%u, %u copper)", u32at(13), u32at(21));
+            }
+            CHECK(pick(1) && saw(0x1F2), "tabard designer opens MSG_TABARDVENDOR_ACTIVATE");
+            CHECK(pick(2) && saw(0x17D), "spirit guide prepares the menu again");
+            w.taxiMask = savedMask;
+            md.gossipOptions[menu] = savedOpts;
+            if (hadMenu) md.gossipMenuOf[npc->entry] = savedOwn; else md.gossipMenuOf.erase(npc->entry);
+            npc->x = p->x + 80; npc->y = p->y + 80;
+        }
+    }
+
+    // D3: Skeram's True Fulfillment carries its haste / heal-mod / immunity auras, the timer
+    // rearms only on a landed cast, and the next victim cancels the previous one's auras
+    {
+        // the three aura spells are absent from the shipped pack's spell table (verified):
+        // lent rows here, the exporter wanted-set fix is converter-bundle material
+        WorldData& md = const_cast<WorldData&>(data);
+        CHECK(!data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526),
+              "the fulfillment auras are absent from the pack spell table (bundle material)");
+        md.durations[990320] = SpellDurationRow{20000, 0, 20000};
+        for (uint32_t id : {2313u, 26525u, 26526u}) {
+            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
+            si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
+            si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
+            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
+        }
+        removeSave("/tmp/w3d_offline_spells/audit_rem20aq.w3d");
+        AUDIT_HARNESS(h3);   // party on: companions for him to turn
+        CharCreateInfo ci3; ci3.name = "Fulfilled"; ci3.race = 1; ci3.cls = 1;
+        if (!h3.start(data, "/tmp/w3d_offline_spells/audit_rem20aq.w3d", err, -1, &ci3)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w3 = h3.session.world(); Entity* p3 = w3.player(); h3.run(800);
+        p3->level = 60; p3->maxHp = p3->hp = 50000000;
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == 531) { satisfyTrigger(data, w3, at, h3.now); Writer tw; tw.u32(at); h3.session.onClientPacket(0x0B4, tw.b, h3.now); h3.run(1500); break; }
+        p3 = w3.player();
+        CHECK(h3.session.currentMapForTest() == 531, "into Ahn'Qiraj");
+        const Spawn* sp = nullptr;
+        for (const Spawn& s : data.spawns) if (s.entry == 15263 && s.map == 531) { sp = &s; break; }
+        CHECK(sp != nullptr, "Skeram's spawn is packed");
+        if (sp && h3.session.currentMapForTest() == 531) {
+            w3.setPosition(*p3, sp->x + 4, sp->y, sp->z, 0);
+            h3.gs.mover.reset(p3->x, p3->y, p3->z, 0, h3.now);
+            h3.run(1200);
+            Entity* sk = nullptr;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w3.byIndex(i); if (x && x->used && x->alive() && x->entry == 15263) { sk = x; break; } }
+            CHECK(sk != nullptr, "Skeram is there");
+            if (sk) {
+                sk->maxHp = sk->hp = 50000000;
+                w3.applyDamage(*p3, *sk, 1, 0, 0, h3.now);
+                h3.run(500);
+                auto& a = w3.inst_.aq;
+                // companions beside him, then the cast comes due
+                for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w3.bot(i); b && b->alive()) {
+                    b->maxHp = b->hp = 50000000;
+                    w3.setPosition(*b, sk->x + 5.0f + (float)i, sk->y, sk->z, 0);
+                }
+                const uint32_t due = h3.now;
+                a.skTF = due; a.skBlink = h3.now + 60000;
+                h3.run(1000);
+                Entity* victim = a.skControlled ? w3.entity(a.skControlled) : nullptr;
+                CHECK(victim != nullptr, "True Fulfillment turned a companion");
+                if (victim) {
+                    CHECK(w3.engineHasAuraForTest(*victim, 2313) && w3.engineHasAuraForTest(*victim, 26525) &&
+                          w3.engineHasAuraForTest(*victim, 26526),
+                          "with haste, heal-mod and immunity auras");
+                    CHECK(a.skTF >= due + 20500 && a.skTF <= due + 26000,
+                          "the timer rearmed 20.5-25 s out (%u ms)", a.skTF - due);
+                    // the next fulfillment cancels this victim's auras
+                    const uint64_t first = victim->guid;
+                    victim->turnedUntilMs = 0;
+                    a.skTF = h3.now;
+                    h3.run(1000);
+                    Entity* second = a.skControlled ? w3.entity(a.skControlled) : nullptr;
+                    CHECK(second && second->guid != first, "a second companion is turned next");
+                    if (Entity* prev = w3.entity(first))
+                        CHECK(!w3.engineHasAuraForTest(*prev, 2313) && !w3.engineHasAuraForTest(*prev, 26525) &&
+                              !w3.engineHasAuraForTest(*prev, 26526),
+                              "and the first victim's fulfillment auras are cancelled");
+                }
+            }
+        }
+        for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
+        md.spellInfos.resize(md.spellInfos.size() - 3);
+        md.durations.erase(990320);
     }
     return fails ? 1 : 0;
 }

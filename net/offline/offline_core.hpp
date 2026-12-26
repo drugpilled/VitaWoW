@@ -1599,6 +1599,7 @@ public:
             std::vector<uint64_t> images, noLoot, hatchlings, mounds;
             int skeramNext = 75;
             uint32_t skBlink = 0, skTF = 0;
+            uint64_t skControlled = 0;   // True Fulfillment's current victim (boss_skeram ControlledPlayerGUID)
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
@@ -2563,6 +2564,7 @@ public:
     bool feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, uint32_t* durationMs) const;
     void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
+    bool voidFall(float z, uint32_t nowMs);                     // T3: fell through the world (z < -500): half current health, then the graveyard
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)

@@ -25,7 +25,7 @@ bool g_fast = false;           // the GL layer's split timers off
 double g_timerCostUs = 0;      // what one clock read costs
 uint32_t g_timerCalls = 0;
 uint32_t stageHits = 0, stageViews = 0;
-bool g_on = false;
+bool g_on = false, g_flying = false;
 float g_pos[3] = {0, 0, 0};
 std::chrono::steady_clock::time_point g_stageT0;
 struct Gl { uint32_t draws = 0, tris = 0, prog = 0, uni = 0, views = 0, ups = 0, binds = 0; uint64_t bytes = 0; double ms = 0, viewMs = 0, texMs = 0, driverMs = 0; } g_gl;
@@ -44,12 +44,13 @@ void flushStage() {
 }  // namespace
 
 bool active() { return g_on; }
+bool flying() { return g_on && g_flying; }
 
 void request(const char* settings, bool fast) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
-    perf::event("PROFILER RUN START (`.dbg profiler test`): a flight over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar at %.0f yd/s, auto-detail off", (double)kTourSpeed);
+    perf::event("PROFILER RUN START (`.dbg profiler test`): Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar, each a look around on foot, then a flight at %.0f yd/s; auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
     g_fast = fast;
     if (fast) perf::event("PROFILER fast mode: the GL layer's split timers are off (their clock reads cost frame time); the frame numbers are the true ones");
@@ -91,6 +92,8 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
         perf::event("PROFILER stage: %s", o.stageLabel.c_str());
     }
     s.chat = o.chat;
+    g_flying = o.fly;
+    if (o.look) { s.look = true; s.heading = o.heading; }
     if (o.fly) { s.fly = true; s.heading = o.heading; s.speed = o.speed; s.z = o.z; }
     if (o.finished) {
         flushStage();

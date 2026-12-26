@@ -7829,6 +7829,7 @@ void OfflineSession::update(uint32_t nowMs) {
     if (nowMs - lastWardrobeScan_ >= 2000) { lastWardrobeScan_ = nowMs; unlockAppearances(); }   // transmog: what the character holds is unlocked
     companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
+    raidResetTick();       // remainders 21: raid reset warnings at 3600/900/300/60 s left
     environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     if (const Entity* p = world_.player(); p &&

@@ -291,6 +291,8 @@ private:
     void sendPetSpells();
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
+    uint32_t raidWarnMap_ = 0;   // remainders 21: the raid whose reset warnings are armed
+    uint8_t raidWarned_ = 0;     // which of 3600/900/300/60 s have been sent
     void handleCompanionGear(const Bytes& data, uint32_t nowMs);
     // Transmog (appearance only): the wardrobe, ten outfits, display-only looks for the player and hired companions
     void handleTransmog(const Bytes& data, uint32_t nowMs);
@@ -352,6 +354,9 @@ public:
     std::vector<OfflineSaveData::RaidLock>& locks();
     const std::vector<OfflineSaveData::RaidLock>& locks() const;
     void applyRaidLocks(uint32_t map);
+    int64_t raidResetAt(uint32_t map, int64_t now) const;   // remainders 21: a lock's expiry, else the schedule
+    void sendRaidResetWarning(uint32_t map, bool entry);    // SMSG_RAID_INSTANCE_MESSAGE
+    void raidResetTick();                                   // the 3600/900/300/60 s warnings while inside
     void sendBeastTraining();
     void openLockedDoors();
 private:

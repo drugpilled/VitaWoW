@@ -46,9 +46,9 @@ void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) {
     if (value == 1 && !ek_.zgGahzTriggered && !scriptedBossLocked(NPC_GAHZRANKA)) {   // TYPE_GAHZRANKA: event_scripts starts the lure encounter
         ek_.zgGahzTriggered = true;
         ek_.zgGahzAt = nowMs + 2500;   // let the database event respawn its configured creature first
-        ek_.zgGahzSpellAt[0] = nowMs + 8000;
-        ek_.zgGahzSpellAt[1] = nowMs + 25000;
-        ek_.zgGahzSpellAt[2] = nowMs + 17000;
+        // remainders 37 (boss_gahzranka Reset): the spell timers seed on the
+        // pull, not here - a raid that lured him and waited got all three
+        // casts the moment it engaged
     } else if (value == DONE) {
         ek_.zgGahzTriggered = true;
         ek_.zgGahzAt = 0;
@@ -177,21 +177,48 @@ void World::ekTick5(uint32_t nowMs) {
             }
             ek_.zgGahzGuid = g->guid;
             if (g->hidden) { g->hidden = false; emit(SimEvent::Appear, g->guid, 0, 0, 0); }
-            if (g->victim) {
-                if (nowMs >= ek_.zgGahzSpellAt[0]) {
-                    castSpell(*g, SPELL_GAHZ_FROST_BREATH, g->victim, nullptr, nowMs, false, 0);
-                    ek_.zgGahzSpellAt[0] = nowMs + 8000 + rng_.below(12001);
+            // a lure fired before his pack spawn loaded summons him; the
+            // spawn loading later must not leave a second Gahz'ranka up
+            for (Entity& other : pool_)
+                if (other.used && other.objType == 3 && other.entry == NPC_GAHZRANKA && other.alive() &&
+                    other.guid != g->guid && !other.hidden) {
+                    other.hidden = true; other.victim = other.target = 0; other.threatCount = 0;
+                    emit(SimEvent::Vanish, other.guid, 0, 0, 0);
                 }
-                if (nowMs >= ek_.zgGahzSpellAt[1]) {
-                    if (Entity* t = raidVictim()) {
-                        castSpell(*g, SPELL_GAHZ_MASSIVE_GEYSER, t->guid, nullptr, nowMs, false, 0);
-                        g->threatCount = 0; ekHostileTo(*g, *t);
+            // remainders 37 (boss_gahzranka): the extracted list carried the
+            // same three casts on the same timers as this hand-run rotation,
+            // so every spell landed twice; the hand port runs it alone, with
+            // timers seeded on the pull and rearmed only on a landed cast
+            // (CAST_OK), and Massive Geyser's threat wipe only when it lands
+            for (uint32_t sp : {SPELL_GAHZ_FROST_BREATH, SPELL_GAHZ_MASSIVE_GEYSER, SPELL_GAHZ_SLAM})
+                kdStripExtracted(*g, sp, nowMs);
+            if (!g->victim) {
+                if (ek_.zgGahzAggro && !brain(*g, nowMs).inCombat) ek_.zgGahzAggro = false;   // Reset: re-seed next pull
+            } else {
+                if (!ek_.zgGahzAggro) {
+                    ek_.zgGahzAggro = true;
+                    ek_.zgGahzSpellAt[0] = nowMs + 8000;
+                    ek_.zgGahzSpellAt[1] = nowMs + 25000;
+                    ek_.zgGahzSpellAt[2] = nowMs + 17000;
+                }
+                Entity* v = entity(g->victim);
+                if (v && v->alive() && nowMs >= ek_.zgGahzSpellAt[0]) {
+                    if (aiTryCast(*g, v, SPELL_GAHZ_FROST_BREATH, 0, 100, nowMs) == 0)
+                        ek_.zgGahzSpellAt[0] = nowMs + 8000 + rng_.below(12001);
+                } else if (nowMs >= ek_.zgGahzSpellAt[1]) {
+                    std::vector<Entity*> cand;
+                    for (int i = 0; i < g->threatCount; ++i)
+                        if (Entity* t = entity(g->threat[i].who); t && t->alive()) cand.push_back(t);
+                    if (!cand.empty()) {
+                        Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                        if (aiTryCast(*g, t, SPELL_GAHZ_MASSIVE_GEYSER, 0, 100, nowMs) == 0) {
+                            ek_.zgGahzSpellAt[1] = nowMs + 16000 + rng_.below(8001);
+                            g->threatCount = 0; ekHostileTo(*g, *t);   // DoResetThreat
+                        }
                     }
-                    ek_.zgGahzSpellAt[1] = nowMs + 16000 + rng_.below(8001);
-                }
-                if (nowMs >= ek_.zgGahzSpellAt[2]) {
-                    castSpell(*g, SPELL_GAHZ_SLAM, g->victim, nullptr, nowMs, false, 0);
-                    ek_.zgGahzSpellAt[2] = nowMs + 12000 + rng_.below(8001);
+                } else if (v && v->alive() && nowMs >= ek_.zgGahzSpellAt[2]) {
+                    if (aiTryCast(*g, v, SPELL_GAHZ_SLAM, 0, 100, nowMs) == 0)
+                        ek_.zgGahzSpellAt[2] = nowMs + 12000 + rng_.below(8001);
                 }
             }
         }

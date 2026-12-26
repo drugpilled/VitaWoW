@@ -116,7 +116,7 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
+HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684, 15550, 18941, 25754),   # (remainders 37: Drain Mana script effect never drained; stone froze nothing) "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
                     "boss_magister_kalendris": (17146, 22919, 17287, 7645),   # (remainders 31: Mind Blast's repeat is stance-dependent, Dominate Mind skips his victim)
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
@@ -144,6 +144,8 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_arlokk": (24212, 15582, 24210, 3391, 24213, 12540, 15589, 24190),   # (remainders 36: troll/panther phases + vanish; engine port)
                     "boss_hakkar": (24324, 24328, 24327, 27680, 24687, 24688, 24686, 24689, 24690),   # (remainders 36: Aspects gated on living priests, Arlokk's was missing; engine port)
                     "boss_jindo": (24262, 24309, 17172, 24306, 24308, 24466),   # (remainders 36: totems/shades/banish placed by the engine port)
+                    "boss_gahzranka": (16099, 22421, 24326),   # (remainders 37: extracted list doubled the hand-run rotation)
+                    "boss_kurinnaxx": (26524, 26527),   # (remainders 37: Sand Trap script no-op + Enrage emote, engine port)
                     "boss_golemagg": (19798, 20553),   # (remainders 38: Earthquake only under 10 %, Trust on the ragers; engine port)
                     "boss_broodlord": (23847, 18670)}   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
@@ -1075,7 +1077,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     texts.update({1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1268, 1273, 1269, 1276, 1271, 1267, 1272, 2103, 2101, 2102, 1591, 1592,
                   4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 4166, 9705, 9702, 9703, 9704, 9706, 9727, 9768, 8953, 8954, 8949, 8955, 8952, 8950,
-                  8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
+                  8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11441, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
@@ -2789,7 +2791,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells
     want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
-                 27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 16128, 25681, 25176, 25177, 25178,
+                 27631, 25672, 25684, 25685, 25754, 25671, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 16128, 25681, 25176, 25177, 25178,
                  25180, 25183, 25181, 25160, 25656,
                  22660, 22688, 22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662,   # remainders 29: Alzzin's forms and their spells
                  5568, 22916, 22924, 22994,   # Tendris Warpwood

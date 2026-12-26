@@ -147,7 +147,8 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_gahzranka": (16099, 22421, 24326),   # (remainders 37: extracted list doubled the hand-run rotation)
                     "boss_kurinnaxx": (26524, 26527),   # (remainders 37: Sand Trap script no-op + Enrage emote, engine port)
                     "boss_golemagg": (19798, 20553),   # (remainders 38: Earthquake only under 10 %, Trust on the ragers; engine port)
-                    "boss_broodlord": (23847, 18670)}   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
+                    "boss_broodlord": (23847, 18670),   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
+                    "boss_lucifron": (19702, 19703, 19460)}   # (remainders 40: EventMap retry rules, Shadow Shock spent on a failed cast; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon

@@ -1589,6 +1589,11 @@ public:
         uint32_t golQuakeAt = 0, golTrustAt = 0;
         bool broodOn = false, broodSuppressed = false;
         uint32_t broodMsAt = 0, broodKnockAt = 0;
+        // remainders 40 (D3): Lucifron's EventMap, Sulfuron's Inspire timer
+        bool lucOn = false, lucShockDone = false;
+        uint32_t lucT[3] = {};   // Impending Doom, Lucifron's Curse, Shadow Shock
+        bool sulfOn = false;
+        uint32_t sulfInspireAt = 0;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
@@ -2218,6 +2223,8 @@ public:
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)
     void tickBroodlord(uint32_t nowMs);  // remainders 38 (boss_broodlord)
+    void tickLucifron(uint32_t nowMs);   // remainders 40 (boss_lucifron)
+    void tickSulfuron(uint32_t nowMs);   // remainders 40 (boss_sulfuron Inspire)
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
     // offline_aq.cpp

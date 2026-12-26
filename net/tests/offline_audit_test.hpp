@@ -47,6 +47,7 @@ static int parityAuditTestsRem28(const WorldData& data);
 static int parityAuditTestsRem29(const WorldData& data);
 static int parityAuditTestsRem30(const WorldData& data);
 static int parityAuditTestsRem31(const WorldData& data);
+static int parityAuditTestsRem32(const WorldData& data);
 static int parityAuditTestsRem33(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -91,6 +92,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem29(data)) return 1;
     if (parityAuditTestsRem30(data)) return 1;
     if (parityAuditTestsRem31(data)) return 1;
+    if (parityAuditTestsRem32(data)) return 1;
     if (parityAuditTestsRem33(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -10771,6 +10773,109 @@ static int parityAuditTestsRem31(const WorldData& data) {
         CHECK(w.kd_.kalT[3] <= h.now, "Dominate Mind never picks his only victim (timer left expired)");
         CHECK(!w.engineHasAuraForTest(*p, 7645), "and the player is not dominated");
     } else CHECK(false, "Kalendris is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 32 (D1): Scarlet Monastery rotations - Doan's Arcane Bubble and
+// detonation, Loksey's hound on the pull, Fairbanks's script rotation over his
+// unrelated database spell list. Their extracted timers already matched where
+// they existed (Doan's three, Loksey's Bloodlust, Vishas checked unchanged).
+static int parityAuditTestsRem32(const WorldData& data) {
+    std::string err;
+    printf("\n== D1 Doan / Loksey / Fairbanks ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem32.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Scarlet"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem32.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(189), "into Scarlet Monastery");
+    // Loksey: the hound comes on the pull, Bloodlust on its 20 s timer
+    if (Entity* l = goBoss(3974, 189)) {
+        l->maxHp = 50000000; l->hp = (int32_t)l->maxHp;
+        w.applyDamage(*p, *l, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(l->victim != 0 && w.ek_.lokAggro, "Loksey is fighting");
+        CHECK(find(10979) != nullptr, "Loksey released a Scarlet Hound on the pull");
+        CHECK(!listed(*l, 6742), "Bloodlust left the extracted list");
+        w.ek_.lokBloodAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.lokBloodAt > h.now + 15000, "Bloodlust rearms 20 s");
+        CHECK(w.engineHasAuraForTest(*l, 6742), "Bloodlust lands on Loksey");
+    } else CHECK(false, "Loksey is there");
+    // Doan: bubble at half health, detonation after it, timers wait inside
+    if (Entity* d = goBoss(6487, 189)) {
+        d->maxHp = 50000000; d->hp = (int32_t)d->maxHp;
+        w.applyDamage(*p, *d, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(d->victim != 0, "Doan is fighting");
+        CHECK(!listed(*d, 13323) && !listed(*d, 9433), "Polymorph/Arcane Explosion left the extracted list");
+        CHECK(w.ek_.doanPolyAt != 0 && w.ek_.doanExplAt != 0 && !w.ek_.doanShielded, "his timers seeded, no bubble yet");
+        d->hp = (int32_t)(d->maxHp / 5 * 2);   // 40 %
+        safe(1000);
+        CHECK(w.ek_.doanShielded, "Arcane Bubble at half health");
+        CHECK(w.engineHasAuraForTest(*d, 9438), "the bubble aura is up");
+        CHECK(!w.ek_.doanDetonate, "the detonation followed the bubble");
+        const uint32_t explAt = w.ek_.doanExplAt = h.now;
+        safe(1000);
+        if (w.engineHasAuraForTest(*d, 9438))
+            CHECK(w.ek_.doanExplAt == explAt, "his timers wait while the bubble is up");
+    } else CHECK(false, "Doan is there");
+    w.clearAurasForTest(*p);
+    // Fairbanks: the script rotation, not his database list; heal + shield under 25 %
+    p->level = 34; w.recalcStats(*p);   // (at 60 his curse is resisted outright)
+    if (Entity* f = goBoss(4543, 189)) {
+        f->maxHp = 50000000; f->hp = (int32_t)f->maxHp;
+        w.applyDamage(*p, *f, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(f->victim != 0, "Fairbanks is fighting");
+        CHECK(!listed(*f, 8053) && !listed(*f, 12470), "his database spell list is stripped");
+        CHECK(w.ek_.fairCurseAt != 0 && w.ek_.fairFearAt != 0, "his script timers seeded");
+        w.ek_.fairDispelAt = w.ek_.fairSleepAt = w.ek_.fairFearAt = h.now + 60000;
+        for (int i = 0; i < 5 && !w.engineHasAuraForTest(*p, 8282); ++i) {
+            w.ek_.fairCurseAt = h.now;
+            safe(1000);
+        }
+        CHECK(w.ek_.fairCurseAt > h.now + 20000, "Curse of Blood rearms 25 s");
+        CHECK(w.engineHasAuraForTest(*p, 8282), "Curse of Blood lands on his victim");
+        w.clearAurasForTest(*p);
+        f->hp = (int32_t)(f->maxHp / 5);   // 20 %
+        w.ek_.fairHealAt = h.now;
+        w.ek_.fairCurseAt = h.now + 60000;
+        safe(1500);
+        CHECK(w.ek_.fairShielded, "Power Word: Shield under 25 %%");
+        CHECK(w.ek_.fairHealAt > h.now + 20000, "Heal fires under 25 %% and rearms 30 s");
+    } else CHECK(false, "Fairbanks is there");
     return fails ? 1 : 0;
 }
 

@@ -683,8 +683,10 @@ void World::summonObjectEffect(Entity& caster, const SpellInfo& s, int k, const 
     // environmental trap, tickWorldTraps - not the victim's hunter trap)
     e.owner = (t->type == 6 && s.effect[k] == 76) ? 0 : caster.guid;
     e.despawnMs = nowMs + (uint32_t)life;
-    if (t->type == 6)   // batch D: a trap arms after its delay (a wild trap: only its startDelay, upstream)
+    if (t->type == 6) {   // batch D: a trap arms after its delay (a wild trap: only its startDelay, upstream)
         e.trapArmMs = nowMs + (t->data[7] ? t->data[7] * 1000u : e.owner ? 1000u : 0u);
+        e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);   // the trap template's level, for its spell's hit roll
+    }
     if (t->type == kGoFishingNode) {
         bobber_ = e.guid;
         biteAtMs_ = e.despawnMs - 5000;

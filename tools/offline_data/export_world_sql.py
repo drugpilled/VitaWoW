@@ -121,6 +121,8 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "mob_giant_eye_tentacle": (26134,),   # remainders 44: double-cast beside hand timer
                     "boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684, 15550, 18941, 25754),   # (remainders 37: Drain Mana script effect never drained; stone froze nothing) "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
                     "boss_magister_kalendris": (17146, 22919, 17287, 7645),   # (remainders 31: Mind Blast's repeat is stance-dependent, Dominate Mind skips his victim)
+                    "boss_kromcrush": (22859, 19134, 22857),   # (remainders 47: cleave/shout timers, Retaliation and the Reaver call are the engine port's)
+                    "boss_guards": (10101, 15749, 14516, 11972, 8269),   # (remainders 47: charge/bash/strike/knock-away/enrage, engine port)
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
                     "boss_landslide": (21808,),   # (Summon Shardlings only under 50 %: the engine port gates it; the extracted copy fired on the pull)
@@ -178,7 +180,8 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
             10026, 10460,   # Venoxis transform / death lines (boss_venoxis, remainders 34)
             10027, 10369, 10370, 10452, 10494, 10446, 10505, 10601, 10604, 10628, 10545,   # Jeklik / Mandokir lines (remainders 35)
-            10461, 10472, 10450, 10447, 10449}   # Arlokk / Hakkar / Jin'do aggro, mark and death lines (remainders 36)
+            10461, 10472, 10450, 10447, 10449,   # Arlokk / Hakkar / Jin'do aggro, mark and death lines (remainders 36)
+            5665, 5671, 5666, 5667, 5668, 5669, 5664, 5719, 5672, 5678, 5673, 5674}   # Rend stadium taunts (remainders 47)
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130, 8374, 11876,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
              27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106,
@@ -1098,7 +1101,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({10686, 10694, 10695, 10696, 10801, 10802, 10803, 10804, 10805, 10806, 10807, 10810})   # Kalimdor audit: wind stones
     texts.update({1255, 1256, 1257, 1258, 1259, 1263, 1264, 1265, 1268, 1273, 1269, 1276, 1271, 1267, 1272, 2103, 2101, 2102, 1591, 1592,
                   4501, 9008, 9007, 4504, 4505, 4506, 4507, 3882, 3884, 3811, 3744, 3785, 6067, 3622, 4166, 9705, 9702, 9703, 9704, 9706, 9727, 9768, 8953, 8954, 8949, 8955, 8952, 8950,
-                  8948, 8951, 9348, 9411, 9472, 9364, 9407, 11720, 11441, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
+                  8948, 8951, 9348, 9411, 9472, 9413, 9418, 9477, 9478, 9364, 9407, 11720, 11441, 11473, 11474, 11074, 10645, 11449, 11450, 11451})   # Kalimdor dungeons: Naralex, the gopher, Belnistrasz, Zul'Farrak, Celebras
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events

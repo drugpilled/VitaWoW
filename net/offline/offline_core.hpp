@@ -1827,6 +1827,11 @@ public:
         // Magister Kalendris (remainders 31): his rotation and melee/range stance
         bool kalOn = false, kalMelee = true;
         uint32_t kalT[4] = {};   // shadow word: pain, mind flay, mind blast, dominate mind
+        // Captain Kromcrush + the Gordok guards (remainders 47): their rotations
+        bool kromOn = false, kromRetal = false, kromReavers = false;
+        uint32_t kromT[2] = {};   // mortal cleave, intimidating shout
+        bool guardOn[3] = {}, guardEnrage[3] = {};   // Fengus, Slip'kik, Mol'dar
+        uint32_t guardT[3][4] = {};   // shield charge, shield bash, strike, knock away
         // Ruins of Ahn'Qiraj
         struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; float x = 0, y = 0, z = 0; };   // (x/y/z: remainders 37 - the trap GO template is not in the shipped pack, the trap is tracked by position until the bundle rebuild)
         std::vector<Trap> sandTraps;
@@ -2250,7 +2255,7 @@ public:
         uint32_t plugBanishAt = 0, plugImmolateAt = 0, plugBoltAt = 0, plugCurseAt = 0;
         bool plugAggro = false, plugPickSeen = false;
         // Blackrock Spire
-        int brsStage = 0, brsWave = 0, brsDoorStep = 0, brsFlameWave = 0;
+        int brsStage = 0, brsWave = 0, brsPrevAlive = -1, brsDoorStep = 0, brsFlameWave = 0;
         uint32_t brsAt = 0, brsWaveSent = 0, brsDoorAt = 0, brsFlameAt = 0, brsRendWait = 0;
         uint64_t brsGyth = 0, brsRend = 0;
         std::vector<uint64_t> brsMobs;

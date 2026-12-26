@@ -62,6 +62,7 @@ static int parityAuditTestsRem42(const WorldData& data);
 static int parityAuditTestsRem43(const WorldData& data);
 static int parityAuditTestsRem45(const WorldData& data);
 static int parityAuditTestsRem46(const WorldData& data);
+static int parityAuditTestsRem47(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -121,6 +122,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem43(data)) return 1;
     if (parityAuditTestsRem45(data)) return 1;
     if (parityAuditTestsRem46(data)) return 1;
+    if (parityAuditTestsRem47(data)) return 1;
     if (parityAuditTestsRem48(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -12776,6 +12778,103 @@ static int parityAuditTestsRem45(const WorldData& data) {
             CHECK(!w.kdEscortPoint(*willix, 25, h.now), "his other points stay with the extracted script");
         }
     }
+    return fails ? 1 : 0;
+}
+
+// Remainders 47 (2026-12-26): Rend's stadium waves advance on a clear (with
+// Nefarius/Rend taunts), Captain Kromcrush's rotation and Reaver call, and
+// the Gordok guards' shared rotation. Illyanna Ravenoak checked: no upstream
+// script, her EventAI extraction stands.
+static int parityAuditTestsRem47(const WorldData& data) {
+    std::string err;
+    printf("\n== BRS Rend waves + DM Kromcrush/guards ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem47.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Stadium"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem47.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Rend: clearing wave 1 sends wave 2 at once, not after a minute
+    CHECK(enter(229), "into Blackrock Spire");
+    w.setPosition(*p, 163.62f, -420.33f, 110.47f, 0);
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    w.ek_.brsStage = 3; w.ek_.brsWave = 0; w.ek_.brsAt = h.now; w.ek_.brsPrevAlive = -1;
+    safe(2000);
+    CHECK(w.ek_.brsWave == 1 && !w.ek_.brsMobs.empty(), "stadium wave 1 sent (%d)", w.ek_.brsWave);
+    for (uint64_t g : w.ek_.brsMobs) if (Entity* m = w.entity(g)) { m->hp = 0; m->dead = true; }
+    safe(3000);
+    CHECK(w.ek_.brsWave == 2, "clearing the wave sends the next at once (%d)", w.ek_.brsWave);
+    w.ek_.brsStage = 0;
+    for (uint64_t g : w.ek_.brsMobs) if (Entity* m = w.entity(g)) { m->hp = 0; m->dead = true; m->despawnMs = h.now + 1; }
+    // Kromcrush: rotation stripped, Reavers under 50 %, Retaliation under 25 %
+    CHECK(enter(429), "into Dire Maul");
+    if (Entity* k = goBoss(14325, 429)) {
+        k->maxHp = 50000000; k->hp = (int32_t)k->maxHp;
+        w.applyDamage(*p, *k, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.kromOn, "Kromcrush engaged");
+        CHECK(!listed(*k, 22859) && !listed(*k, 19134) && !listed(*k, 22857),
+              "his rotation left the extracted list");
+        k->victim = k->target = p->guid;
+        w.setPosition(*p, k->x + 3, k->y, k->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.kd_.kromT[0] = h.now + 100; w.kd_.kromT[1] = h.now + 600000; safe(1500);
+        CHECK(!data.spellInfo(22859) || w.kd_.kromT[0] > h.now + 10000,
+              "Mortal Cleave fires and rearms 15-20 s (or spell still bundle-pending)");
+        k->hp = (int32_t)(k->maxHp * 40 / 100); safe(1500);
+        CHECK(w.kd_.kromReavers && find(11450) != nullptr, "under 50 %% he calls the Gordok Reavers");
+        k->hp = (int32_t)(k->maxHp * 20 / 100); safe(1500);
+        CHECK(w.kd_.kromRetal, "under 25 %% Retaliation is spent");
+        k->hp = (int32_t)k->maxHp;
+    } else CHECK(false, "Kromcrush is there");
+    // Guard Fengus: shared rotation stripped, Enrage under 50 %
+    if (Entity* g = goBoss(14321, 429)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        w.applyDamage(*p, *g, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.guardOn[0], "Fengus engaged");
+        CHECK(!listed(*g, 10101) && !listed(*g, 14516) && !listed(*g, 11972),
+              "the guard rotation left the extracted list");
+        g->victim = g->target = p->guid;
+        w.setPosition(*p, g->x + 3, g->y, g->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        for (int i = 0; i < 4; ++i) w.kd_.guardT[0][i] = h.now + 600000;
+        w.kd_.guardT[0][2] = h.now + 100; safe(1500);
+        CHECK(!data.spellInfo(14516) || w.kd_.guardT[0][2] > h.now + 5000,
+              "Strike fires and rearms 10-15 s (or spell still bundle-pending)");
+        g->hp = (int32_t)(g->maxHp * 40 / 100); safe(1500);
+        CHECK(w.kd_.guardEnrage[0], "under 50 %% the guard enrages");
+        g->hp = (int32_t)g->maxHp;
+    } else CHECK(false, "Fengus is there");
     return fails ? 1 : 0;
 }
 

@@ -133,7 +133,11 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_houndmaster_loksey": (6742,),   # (remainders 32: the hound summon on the pull was missing, engine port)
                     "boss_high_inquisitor_fairbanks": (8282, 15090, 12096, 12039, 11647, 8399),   # (remainders 32: his database list is a different set, stripped at runtime; engine port)
                     "boss_doctor_theolen_krastinov": (16509, 18103, 8269),   # (remainders 33: Frenzy only under 26 %, Backhand wipes threat, engine port)
-                    "boss_instructor_malicia": (17831, 11672, 10917, 10929, 9889)}   # (remainders 33: her heals come in bursts of three, engine port)
+                    "boss_instructor_malicia": (17831, 11672, 10917, 10929, 9889),   # (remainders 33: her heals come in bursts of three, engine port)
+                    "boss_huhuran": (26180, 26050, 26053),   # (remainders 34: Frenzy/Berserk were missing, Wyvern stops in the berserk; engine port)
+                    "boss_sartura": (25174, 26083, 27680, 26527),   # (remainders 34: whirlwind phase + aggro resets; engine port)
+                    "mob_sartura_royal_guard": (19813, 26038),   # (remainders 34: same, per guard; engine port)
+                    "boss_venoxis": (23858, 23859, 23860, 23895, 23979, 23861, 3391, 23862, 23865, 23849, 8269)}   # (remainders 34: the extracted list merged both phases; engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -144,14 +148,16 @@ EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 81
             5430, 5635, 5640, 5709, 5722, 5720, 5721, 5824, 5538, 3881, 3929,
             6195, 6534,   # Herod's enrage / Whirlwind lines (boss_herod; the extracted events only carried the emote)
             5053, 5054, 5055, 5060, 5266, 5267, 5307, 5308, 5309, 5310,   # Plugger's warns, aggro and pickpocket yells, his idle lines
-            6200}   # Doan's detonation line (boss_arcanist_doan, remainders 32)
+            6200,   # Doan's detonation line (boss_arcanist_doan, remainders 32)
+            10026, 10460}   # Venoxis transform / death lines (boss_venoxis, remainders 34)
 EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 9232, 9481, 12039, 22187, 14515, 10101, 11130, 8374, 11876,
              6524, 10254, 10255, 10259, 10347, 10252, 10258, 5568, 10260,
              27861, 27863, 27864, 27865, 17288, 24692, 20804, 12734, 16031, 27517, 24083, 24085, 24110, 22911, 3106,
              8260, 8269, 8989, 15496,   # Herod (boss_herod: Rushing Charge, Frenzy, Whirlwind, Cleave)
              8994, 13338, 13787, 12742, 12739,   # Plugger (boss_plugger_spazzring: Banish, Curse of Tongues, Demon Armor, Immolate, Shadow Bolt)
              13323, 8988, 9433, 9435, 9438, 17164, 6742, 8282, 15090, 12096, 11647, 8399,   # remainders 32: Doan / Loksey / Fairbanks (9435 absent from the shipped pack)
-             16509, 18103, 17831, 11672, 10917, 10929, 9889, 12038}   # remainders 33: Theolen / Malicia / Polkelt's Dark Plague aura
+             16509, 18103, 17831, 11672, 10917, 10929, 9889, 12038,   # remainders 33: Theolen / Malicia / Polkelt's Dark Plague aura
+             23858, 23859, 23860, 23895, 23979, 23861, 23862, 23865, 23849}   # remainders 34: Venoxis both phases + Snake Form
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
@@ -1043,6 +1049,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                   13072, 13073, 13074, 13075, 13076, 13077, 13078, 13029, 13031, 13032, 13033, 13028, 13051, 13052, 13053, 13097, 13034, 13010,
                   13054, 13098, 13035, 13011, 12999, 12995, 12996, 12997, 12998, 13020, 13017, 13018})   # Naxxramas (offline_naxx.cpp)
     texts.update({11115, 11343, 11345, 11695, 11346, 11347})   # the Bug Trio, Viscidus (offline_aq.cpp)
+    texts.update({7797, 4428, 2384, 11442, 11443, 11444})   # remainders 34: Huhuran frenzy/berserk emotes, Sartura aggro/slay/death
     texts.update(set(range(2221, 2229)) | {2137, 2138, 2139, 2140, 2141, 2145, 3921, 3912, 3907, 3909, 3911, 3914, 3913, 3916, 3918, 3917, 3922,
                   5391, 5392, 5396, 5397, 5394, 5395, 5400, 5399, 5398, 5401, 5402, 5405, 5403, 5393, 5404, 5406,
                   6540, 6811, 6542, 6541, 6813, 6543, 6544, 6545, 6612, 6643})   # Kalimdor audit: the followers
@@ -2754,7 +2761,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles
     want.update({3391, 19983, 25812, 24213, 25807, 19408, 26561, 18813, 19128, 25790, 25646, 26662, 720, 731, 1121, 25993, 25991, 26601,
                  26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
-                 26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612})
+                 26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612,
+                 26051, 26068, 26180, 26050, 26053,   # remainders 34: Huhuran Frenzy/Berserk/Wyvern/Acid Spit/Noxious Poison
+                 25174, 26083, 27680, 26527, 19813, 26038})   # Sartura Cleave/Whirlwind/hard+soft Enrage, Royal Guard Knockback/Whirlwind
     want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
     want.update(EK_SPELLS)   # the Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp)
     want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells

@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -18,6 +19,7 @@ namespace {
 constexpr uint32_t kMapZG = 309;
 constexpr uint32_t DONE = 3;
 constexpr uint32_t NPC_HAKKAR = 14834, NPC_MARLI = 14510, SPELL_HAKKAR_POWER = 24692;
+constexpr uint32_t NPC_VENOXIS = 14507, NPC_VENOXIS_SERPENT = 14884;   // remainders 34 (boss_venoxis)
 constexpr uint32_t TYPE_GAHZRANKA = 12, NPC_GAHZRANKA = 15114;
 constexpr uint32_t SPELL_GAHZ_FROST_BREATH = 16099, SPELL_GAHZ_MASSIVE_GEYSER = 22421, SPELL_GAHZ_SLAM = 24326;
 constexpr uint32_t NPC_THEKAL = 14509, NPC_LORKHAN = 11347, NPC_ZATH = 11348;
@@ -60,6 +62,8 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
         instanceDone_[kMapZG].push_back(NPC_GAHZRANKA);   // scripted lockout (he is lured, not a plain spawn kill)
         scriptedBossDied_.push_back(NPC_GAHZRANKA);
     }
+    if (e.entry == NPC_VENOXIS && !e.summoned)   // boss_venoxis JustDied: a last Poison Cloud
+        castSpell(e, 23861, e.guid, nullptr, nowMs, true, 0);
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && !e.summoned) instData_[kMapZG][p.type] = DONE;
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }
@@ -163,6 +167,84 @@ void World::ekTick5(uint32_t nowMs) {
                         ekHostileTo(e, *v);
         } else if (m->alive() && !m->victim && !brain(*m, nowMs).inCombat) ek_.zgMarliPulled = false;
         tickMarli(*m, nowMs);
+    }
+    // High Priest Venoxis (boss_venoxis, remainders 34 D3): the extracted list merged
+    // both phases, so the troll cast Venom Spit / Poison Cloud and the snake kept
+    // Holy Fire / Renew / Holy Wrath; Parasitic Serpent also rearmed every 1 s and
+    // summoned nothing. Hand-run the rotation phase-gated (the 50 % Snake Form and
+    // 20 % Frenzy stay the extracted health events); phase-one timers rearm landed or
+    // not, phase-two only on CAST_OK, as upstream. The transform interrupts his cast,
+    // resets threat and doubles his scale; an evade despawns his serpents (the
+    // Razzashi Cobras' respawn at home is not ported).
+    if (Entity* vx = nearestOfEntry(NPC_VENOXIS, player_->x, player_->y, 150.0f); vx && vx->alive() && !vx->summoned) {
+        static const uint32_t kVenSpells[9] = {23858, 23859, 23860, 23895, 23979, 23861, 3391, 23862, 23865};
+        for (uint32_t s : kVenSpells) kdStripExtracted(*vx, s, nowMs);
+        if (vx->victim && (vx->z > 43.0f || vx->z < 27.0f)) {   // the anti-exploit evade
+            aiEnterEvade(*vx, brain(*vx, nowMs), nowMs);
+        } else if (vx->victim) {
+            // the transform itself is hand-run too: the extracted health event only
+            // lands where the database gave him no AI of its own, so on the shipped
+            // pack he never changed form at all
+            if (!ek_.venPhase2 && vx->maxHp && vx->hp * 2 < (int32_t)vx->maxHp) {
+                aiSay(*vx, 10026, -1, nullptr);   // SAY_TRANSFORM
+                aiTryCast(*vx, vx, 23849, 0x2u, 100, nowMs);   // SPELL_SNAKE_FORM, triggered
+            }
+            if (vx->maxHp && vx->hp * 5 < (int32_t)vx->maxHp)   // Frenzy under 20 %
+                aiTryCast(*vx, vx, 8269, 0x20u, 100, nowMs);   // CF_AURA_NOT_PRESENT
+            const bool snake = ek_.venPhase2 || hasAura(*vx, 23849);
+            if (snake && !ek_.venPhase2) {
+                ek_.venPhase2 = true;
+                cancelSpellCast(*vx, 35, nowMs);
+                vx->threatCount = 0; vx->victim = vx->target = 0;
+                vx->scale *= 2.0f;
+                emit(SimEvent::UnitField, vx->guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(vx->scale), 0, 0);
+                if (Entity* t = raidVictim()) ekHostileTo(*vx, *t);
+            }
+            Entity* v = entity(vx->victim);
+            auto randomAttacker = [&]() -> Entity* {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < vx->threatCount; ++i)
+                    if (Entity* t = entity(vx->threat[i].who); t && t->alive()) cand.push_back(t);
+                return cand.empty() ? nullptr : cand[rng_.below((uint32_t)cand.size())];
+            };
+            // seed on first sight of each timer (Reset values), then phase-gated casts
+            static const uint32_t kVenInit[9] = {7500, 35000, 10000, 30500, 30000, 2000, 5000, 5500, 10000};
+            for (int i = 0; i < 9; ++i) if (!ek_.venT[i]) ek_.venT[i] = nowMs + kVenInit[i];
+            if (!snake) {
+                struct P1 { int i; uint32_t spell, lo, hi; bool self; };
+                for (const P1& c : {P1{0, 23858, 14000, 16000, true}, P1{1, 23859, 16000, 18000, true},
+                                    P1{2, 23860, 8000, 12000, false}, P1{3, 23895, 20000, 22000, true},
+                                    P1{4, 23979, 15000, 25000, false}}) {
+                    if (nowMs < ek_.venT[c.i]) continue;
+                    aiTryCast(*vx, c.self ? vx : v, c.spell, 0, 100, nowMs);
+                    ek_.venT[c.i] = nowMs + c.lo + rng_.below(c.hi - c.lo + 1);
+                }
+            } else {
+                struct P2 { int i; uint32_t spell, lo, hi; int who; };   // who: 0 victim, 1 random attacker
+                for (const P2& c : {P2{5, 23861, 7000, 10000, 0}, P2{6, 3391, 10000, 20000, 0},
+                                    P2{7, 23862, 15000, 20000, 1}, P2{8, 23865, 10000, 10000, 1}}) {
+                    if (nowMs < ek_.venT[c.i]) continue;
+                    Entity* t = c.who ? randomAttacker() : v;
+                    if (!t) { if (c.i == 8) ek_.venT[c.i] = nowMs + 1000; continue; }
+                    if (aiTryCast(*vx, t, c.spell, 0, 100, nowMs) != 0) continue;
+                    ek_.venT[c.i] = nowMs + c.lo + rng_.below(c.hi - c.lo + 1);
+                    if (c.i == 8)   // Parasitic Serpent: the serpent itself joins on its host
+                        if (Entity* s = summonCreature(NPC_VENOXIS_SERPENT, t->x, t->y, t->z, 0, 0, nowMs)) {
+                            ek_.venAdds.push_back(s->guid);
+                            ekHostileTo(*s, *t);
+                        }
+                }
+            }
+        } else if (!vx->threatCount) {   // Reset / evade home
+            if (ek_.venPhase2) {
+                vx->scale /= 2.0f;
+                emit(SimEvent::UnitField, vx->guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(vx->scale), 0, 0);
+            }
+            ek_.venPhase2 = false;
+            for (uint32_t& t : ek_.venT) t = 0;
+            for (uint64_t g : ek_.venAdds) if (Entity* s = entity(g); s && s->alive()) s->despawnMs = nowMs + 1;
+            ek_.venAdds.clear();
+        }
     }
 }
 

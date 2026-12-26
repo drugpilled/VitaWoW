@@ -49,6 +49,7 @@ static int parityAuditTestsRem30(const WorldData& data);
 static int parityAuditTestsRem31(const WorldData& data);
 static int parityAuditTestsRem32(const WorldData& data);
 static int parityAuditTestsRem33(const WorldData& data);
+static int parityAuditTestsRem34(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -94,6 +95,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem31(data)) return 1;
     if (parityAuditTestsRem32(data)) return 1;
     if (parityAuditTestsRem33(data)) return 1;
+    if (parityAuditTestsRem34(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10981,5 +10983,122 @@ static int parityAuditTestsRem33(const WorldData& data) {
         // converter-bundle rebuild, and the aura lands then)
         CHECK(!data.spellInfo(12038) || w.engineHasAuraForTest(*k, 12038), "Dark Plague aura up on the pull");
     } else CHECK(false, "Polkelt is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 34 (D3): Huhuran's Frenzy/Berserk, Sartura + Royal Guards whirlwind
+// phases and aggro resets, Venoxis phase-gated rotation. Their extracted timers
+// already matched where they existed (Huhuran's three casts, Sartura's Cleave,
+// Venoxis's per-spell timers merged across phases).
+static int parityAuditTestsRem34(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Huhuran / Sartura / Venoxis ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem34.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Silithid"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem34.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    auto& a = w.inst_.aq;
+    CHECK(enter(531), "into the Temple of Ahn'Qiraj");
+    // Huhuran: Frenzy on its timer, Berserk under 31 % and Wyvern Sting stops
+    if (Entity* hu = goBoss(15509, 531)) {
+        hu->maxHp = 50000000; hu->hp = (int32_t)hu->maxHp;
+        w.applyDamage(*p, *hu, 1, 0, 0, h.now); safe(1000);
+        CHECK(hu->victim != 0, "Huhuran is fighting");
+        CHECK(!listed(*hu, 26180) && !listed(*hu, 26050) && !listed(*hu, 26053),
+              "her extracted casts left the list");
+        CHECK(a.huhT[0] != 0 && a.huhT[4] != 0 && !a.huhBerserk, "Frenzy and berserk timers seeded");
+        a.huhT[1] = a.huhT[2] = a.huhT[3] = h.now + 600000;
+        a.huhT[0] = h.now; safe(1500);
+        CHECK(a.huhT[0] > h.now + 20000 || !w.engineHasAuraForTest(*hu, 26051),
+              "Frenzy fires and rearms 25-35 s (or 26051 is bundle-only, timer expired)");
+        if (w.engineHasAuraForTest(*hu, 26051)) CHECK(a.huhT[0] > h.now + 20000, "Frenzy rearmed");
+        hu->hp = (int32_t)(hu->maxHp / 4);   // 25 %: under the 31 % berserk line
+        safe(1000);
+        CHECK(a.huhBerserk, "Berserk under 31 %% health");
+        a.huhT[1] = h.now;   // Wyvern Sting due, but the berserk stops it
+        safe(1000);
+        CHECK(a.huhT[1] <= h.now, "no Wyvern Sting during the berserk (timer waits)");
+    } else CHECK(false, "Huhuran is there");
+    // Sartura: whirlwind phase, aggro reset, hard enrage timer; a Royal Guard likewise
+    if (Entity* sar = goBoss(15516, 531)) {
+        sar->maxHp = 50000000; sar->hp = (int32_t)sar->maxHp;
+        w.applyDamage(*p, *sar, 1, 0, 0, h.now); safe(1000);
+        CHECK(sar->victim != 0, "Sartura is fighting");
+        CHECK(!listed(*sar, 25174) && !listed(*sar, 26083) && !listed(*sar, 27680),
+              "her extracted casts left the list");
+        CHECK(a.sarHardAt > h.now + 500000, "hard enrage seeded at ten minutes");
+        a.sarT[0] = a.sarT[3] = h.now + 600000;
+        a.sarT[1] = h.now; safe(1500);
+        CHECK(a.sarT[2] > h.now + 10000, "Whirlwind phase runs 15 s");
+        const uint32_t wwEnd = a.sarT[2];
+        a.sarT[3] = h.now; safe(1000);
+        CHECK(a.sarT[3] > h.now && a.sarT[3] < h.now + 3000, "aggro resets every 1-2 s in the whirlwind");
+        a.sarT[2] = h.now; safe(1000);
+        CHECK(a.sarT[2] == 0 && a.sarT[1] > h.now + 3000 && a.sarT[1] < h.now + 11000,
+              "next Whirlwind 5-10 s after the phase ends");
+        (void)wwEnd;
+        if (Entity* g = find(15984)) {
+            CHECK(!listed(*g, 19813) && !listed(*g, 26038), "a Royal Guard's extracted casts left the list");
+        }
+    } else CHECK(false, "Sartura is there");
+    // Venoxis: troll casts only in phase one, snake casts only after the transform
+    CHECK(enter(309), "into Zul'Gurub");
+    if (Entity* vx = goBoss(14507, 309)) {
+        vx->maxHp = 50000000; vx->hp = (int32_t)vx->maxHp;
+        const float scale0 = vx->scale;
+        w.applyDamage(*p, *vx, 1, 0, 0, h.now); safe(1000);
+        CHECK(vx->victim != 0 && !w.ek_.venPhase2, "Venoxis is fighting in troll form");
+        CHECK(!listed(*vx, 23860) && !listed(*vx, 23862) && !listed(*vx, 23865),
+              "his merged extracted list is stripped");
+        for (int i = 5; i < 9; ++i) w.ek_.venT[i] = h.now;   // snake casts due in troll form
+        w.ek_.venT[2] = h.now;   // Holy Fire due
+        safe(1500);
+        CHECK(w.ek_.venT[2] > h.now + 5000, "Holy Fire fires in phase one and rearms 8-12 s");
+        CHECK(w.ek_.venT[7] <= h.now && w.ek_.venT[8] <= h.now, "no Venom Spit / Parasitic Serpent in troll form");
+        vx->hp = (int32_t)(vx->maxHp / 5 * 2);   // 40 %: the Snake Form health event
+        w.applyDamage(*p, *vx, 1, 0, 0, h.now);
+        for (int i = 0; i < 6 && !w.ek_.venPhase2; ++i) safe(1000);
+        CHECK(w.ek_.venPhase2, "Snake Form under 50 %%");
+        CHECK(vx->scale > scale0 * 1.9f, "and he doubles in size");
+        w.ek_.venT[2] = h.now;   // Holy Fire due in snake form
+        w.ek_.venT[5] = w.ek_.venT[6] = w.ek_.venT[7] = h.now + 600000;
+        for (int i = 0; i < 6 && !find(14884); ++i) { w.ek_.venT[8] = h.now; safe(1000); }
+        CHECK(w.ek_.venT[2] <= h.now, "no Holy Fire in snake form (timer waits)");
+        CHECK(w.ek_.venT[8] > h.now + 5000, "Parasitic Serpent fires and rearms 10 s");
+        CHECK(find(14884) != nullptr, "and its serpent joins the fight");
+    } else CHECK(false, "Venoxis is there");
     return fails ? 1 : 0;
 }

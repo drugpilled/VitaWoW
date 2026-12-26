@@ -1846,6 +1846,26 @@ public:
         uint32_t celWrathAt = 0, celRootsAt = 0, celCorruptAt = 0;
         std::vector<uint64_t> tornadoes, crystals;
         std::vector<int> crystalIdx, crystalHist;
+        // AQ20 trash (remainders 45): Anubisath Guardian's rolled spells, Flesh Hunter's
+        // Consume, the Gladiators' Vengeance, Tuubid's mark and who follows it
+        struct AnuState {
+            bool on = false, enraged = false, exploding = false;
+            uint32_t spell1 = 0, spell2 = 0, spell3 = 0, spell4 = 0, summonEntry = 0;
+            uint32_t t1 = 0, t2 = 0, tSummon = 0, tExplode = 0;
+            std::vector<uint64_t> summons;
+        };
+        std::unordered_map<uint64_t, AnuState> anu;
+        struct FleshState {
+            bool on = false, charged = false;
+            uint32_t consumeAt = 0, dmgAt = 0, thrashAt = 0;
+            uint64_t victim = 0;
+        };
+        std::unordered_map<uint64_t, FleshState> flesh;
+        bool gladDown = false;   // a Qiraji Gladiator died: the living ones Vengeance
+        uint64_t tuubidMark = 0;
+        uint32_t tuubidMarkAt = 0;
+        std::unordered_map<uint64_t, uint32_t> markFollowAt;   // warrior/needler -> next mark check
+        std::unordered_map<uint64_t, bool> warriorEnraged;
         // Razorfen Kraul: tubers the gopher found
         std::vector<uint32_t> tubers;
         // Dire Maul: the Dreadsteed ritual (go_pedestal_of_immol_thar) - 0 nothing, 1 J'eevee sets the nodes, 2 the demon waves,

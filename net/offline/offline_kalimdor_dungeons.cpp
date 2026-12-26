@@ -284,6 +284,18 @@ void World::kdObjectUse(Entity& go, uint32_t nowMs) {
 }
 
 void World::kdDied(Entity& e, uint32_t nowMs) {
+    // remainders 48 (instance_wailing_caverns OnCreatureDeath): Kresh, Skum and Verdan report DONE
+    // (the four lords report by EventAI); a beaten boss then stays dead for the instance
+    // (bossLockoutDone) instead of respawning over his encounter type
+    if (inst_.map == kMapWC) {
+        if (e.entry == NPC_KRESH) setInstData(6, DONE, nowMs);        // TYPE_KRESH
+        if (e.entry == 3674) setInstData(7, DONE, nowMs);             // TYPE_SKUM
+        if (e.entry == 5775) setInstData(8, DONE, nowMs);             // TYPE_VERDAN
+    }
+    // remainders 48 (instance_blackfathom_deeps OnCreatureDeath): Baron Aquanis reports TYPE_AQUANIS
+    // DONE, so the Fathom Stone (condition 502 needs NOT_STARTED) cannot summon him again this instance;
+    // nothing set it, so he could be farmed by re-using the stone
+    if (inst_.map == kMapBFD && e.entry == 12876) setInstData(12, DONE, nowMs);   // TYPE_AQUANIS
     if (inst_.map == 429 && e.entry == 14502)   // boss_xorothian_dreadsteed JustDied: Summon Dreadsteed Spirit
         summonCreature(14504, e.x, e.y, e.z, e.o, 0, nowMs);
     if (inst_.map == 509) {   // Ruins of Ahn'Qiraj
@@ -1311,11 +1323,41 @@ void World::tickDireMaul(uint32_t nowMs) {
                 if (kd_.alzOn) {   // Reset: satyr again, timers re-seed on the next pull
                     kd_.alzOn = false; kd_.alzPhase = 0;
                     removeAurasOf(*a, 22660, nowMs); removeAurasOf(*a, 22688, nowMs);
+                    kd_.alzOocPhase = 0; kd_.alzOocAt = ur(30000, 45000); kd_.alzOocWalking = false;
                 }
                 if (kd_.alzPhase == 0 && !hasAura(*a, 22128) && nowMs >= kd_.alzT[0] &&
                     aiTryCast(*a, a, 22128, 0, 100, nowMs) == 0)
                     kd_.alzT[0] = ur(10000, 15000);   // Thorns up out of combat (Reset / AuraRemoved)
+                // remainders 48: his out-of-combat walk (boss_alzzin_the_wildshaper m_uiOOCPhase /
+                // m_uiOOCTimer + MovementInform) - every 30-45 s he walks to his channeling point,
+                // faces 6.13 and channels Dark Channeling (21157) for 10-30 s, then walks back to
+                // the other point and waits 30-45 s. He stood at his spawn doing nothing.
+                {
+                    static const float kOoc[2][3] = {{274.844f, -427.251f, -119.962f}, {262.298f, -445.57f, -119.962f}};
+                    Brain& ab = brain(*a, nowMs);
+                    if (!kd_.alzOocAt && !kd_.alzOocWalking) kd_.alzOocAt = ur(30000, 45000);   // Reset's seed
+                    else if (kd_.alzOocWalking && !ab.idleMoving) {   // MovementInform(POINT_MOTION_TYPE, point)
+                        kd_.alzOocWalking = false;
+                        if (kd_.alzOocPhase == 1) {   // arrived at point 0: channel
+                            a->o = 6.13f;
+                            aiTryCast(*a, a, 21157, 0, 100, nowMs);   // SPELL_DARK_CHANNELING
+                            kd_.alzOocAt = ur(10000, 30000);
+                        } else kd_.alzOocAt = ur(30000, 45000);   // arrived back at point 1
+                    } else if (!kd_.alzOocWalking && kd_.alzOocAt && nowMs >= kd_.alzOocAt) {
+                        if (busyCasting(*a)) cancelSpellCast(*a, 35, nowMs);   // InterruptNonMeleeSpells(false)
+                        ab.idleMoving = true;
+                        ab.idleX = kOoc[kd_.alzOocPhase][0]; ab.idleY = kOoc[kd_.alzOocPhase][1];
+                        ab.idleZ = kOoc[kd_.alzOocPhase][2]; ab.idleHasZ = true;
+                        kd_.alzOocPhase ^= 1;
+                        kd_.alzOocAt = 0;
+                        kd_.alzOocWalking = true;
+                    }
+                }
             } else if (a->victim) {
+                if (kd_.alzOocWalking) {   // the fight takes him off his walk
+                    kd_.alzOocWalking = false; kd_.alzOocAt = 0;
+                    brain(*a, nowMs).idleMoving = false;
+                }
                 if (!kd_.alzOn) {
                     kd_.alzOn = true; kd_.alzPhase = 0;
                     kd_.alzPhaseAt = ur(12000, 15000); kd_.alzEvadeAt = nowMs + 3000;

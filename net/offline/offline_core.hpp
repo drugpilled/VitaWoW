@@ -1621,6 +1621,7 @@ public:
             struct Visc { uint64_t boss = 0; int phase = 0, hits = 0; bool shatter = false; uint32_t frozenEnd = 0, globSpeedAt = 0, t[3] = {}; std::vector<uint64_t> globs; std::vector<Timed> toxinDue; } visc;
             uint64_t veknilash = 0, veklor = 0, ouro = 0, ouroFollow = 0;
             uint32_t twinFrozen = 0;
+            uint32_t twinEnrageAt[2] = {};   // remainders 26 (D3): boss_twinemperors ENRAGE_TIMER, per emperor
             bool ouroUnder = false, ouroBerserk = false;
             uint32_t ouroUpAt = 0, ouroSubmergeAt = 0, ouroNoMelee = 0, ouroGrace = 0;
         } aq;

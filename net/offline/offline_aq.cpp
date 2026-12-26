@@ -45,7 +45,7 @@ constexpr float kViscidusCenter[3] = {-7993.956f, 926.309f, -52.699f};
 // the Twin Emperors
 constexpr uint32_t NPC_VEKNILASH = 15275, NPC_VEKLOR = 15276, NPC_TWINS_SCARAB = 15316, NPC_TWINS_SCORPION = 15317;
 constexpr uint32_t SPELL_HEAL_BROTHER = 7393, SPELL_UPPERCUT = 26007, SPELL_UNBALANCING_STRIKE = 26613, SPELL_DOUBLE_ATTACK = 18943,
-                   SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804,
+                   SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804, SPELL_TWINS_BERSERK = 26662,
                    SPELL_MUTATE_BUG = 802, SPELL_TWIN_TELEPORT_VISUAL = 26638;
 // Ouro
 constexpr uint32_t NPC_OURO = 15517, NPC_DIRT_MOUND = 15712, NPC_OURO_SCARAB = 15718;
@@ -549,6 +549,19 @@ void World::tickAQ(uint32_t nowMs) {
         if (!vn->victim) if (Entity* t = raidVictim()) sendAt(*vn, *t);   // (they come together)
         if (!vl->victim) if (Entity* t = raidVictim()) sendAt(*vl, *t);
         const bool frozen = nowMs < a.twinFrozen;
+        // remainders 26 (D3): the emperors enrage at 60 minutes (ENRAGE_TIMER, per emperor;
+        // CheckEnrage waits out the teleport freeze, then force-applies Berserk 26662 and
+        // re-arms for its 5 minute duration) - there was no enrage at all before
+        {
+            Entity* twins[2] = {vn, vl};
+            for (int k = 0; k < 2; ++k) {
+                if (!a.twinEnrageAt[k]) a.twinEnrageAt[k] = nowMs + 3600000;
+                else if (nowMs >= a.twinEnrageAt[k] && !frozen && !hasAuraFrom(*twins[k], SPELL_TWINS_BERSERK)) {
+                    aiTryCast(*twins[k], twins[k], SPELL_TWINS_BERSERK, 0x2u, 100, nowMs);
+                    a.twinEnrageAt[k] = nowMs + 300000;
+                }
+            }
+        }
         if (aqDue(a.tT[0], 30000, 40000, nowMs)) {   // the swap: each to the other's place, 2 s still, threat to the nearest
             const float x = vn->x, y = vn->y, z = vn->z;
             aqMove(*vn, vl->x, vl->y, vl->z, vn->o);
@@ -597,7 +610,7 @@ void World::tickAQ(uint32_t nowMs) {
             if (aqDue(a.tT[7], 10000, 15000, nowMs)) turnBug(*vn, SPELL_MUTATE_BUG);
             if (aqDue(a.tT[8], 7000, 10000, nowMs)) turnBug(*vl, SPELL_EXPLODE_BUG);
         } else { vn->moving = vl->moving = false; }
-    } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; }
+    } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; a.twinEnrageAt[0] = a.twinEnrageAt[1] = 0; a.twinFrozen = 0; }
 
     // ---- Ouro (rooted; Sweep, Sand Blast; under the sand every 90 s or when no one is in reach)
     if (Entity* ou = entity(a.ouro); ou && ou->alive() && ou->entry == NPC_OURO) {

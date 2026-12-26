@@ -5679,6 +5679,9 @@ bankah:
                 Bytes bid = guidBytes(ah->guid);
                 for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(id >> (8 * i)));
                 for (int i = 0; i < 4; ++i) bid.push_back((uint8_t)(buyout >> (8 * i)));
+                // the generated listings are seed-priced: fund the buyout whatever it drew
+                // (a 31M-copper first listing failed this check in CI), as ONLY_AH does
+                if (p->money < buyout) { p->money = buyout + 1000000; w.playerProfileMutable().money = p->money; }
                 const uint32_t money0 = p->money;
                 const size_t mails = sv.rosterMail[(size_t)sv.active].size();
                 h.session.onClientPacket(0x25A, bid, h.now); h.run(200);

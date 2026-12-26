@@ -245,6 +245,7 @@ Entity* World::raidVictim() {   // a random member of the group that still stand
 
 void World::tickBlackwingLair(uint32_t nowMs) {
     tickRazorgore(nowMs);
+    tickBroodlord(nowMs);
     // Vaelastrasz: friendly and dying (30 %) until spoken to; then his lines, Essence of the Red and the fight
     if (inst_.vaelStage == 0 && !inst_.vaelHurt) {
         if (Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) {
@@ -594,6 +595,131 @@ void World::tickNefarian(Entity& nf, uint32_t nowMs) {
     }
 }
 
+// boss_golemagg + mob_core_rager (remainders 38 D3): the extracted list cast Earthquake every
+// 5 s from the pull and Golemagg's Trust on Golemagg himself every 2 s. Upstream Earthquake
+// only starts under 10 % health (Attract Rager first, the first quake 5 s later), and Trust is
+// the aura script on Golemagg (20556, absent from the shipped pack): his Core Ragers within
+// 30 yd carry the Trust buff (20553), the rest do not - the pack had it as a permanent template
+// aura on the ragers. A rager beaten under 50 % heals to full (17683, also absent: done
+// directly, with its emote) while Golemagg lives, and dragging a rager 100 yd from him evades
+// the encounter. Pyroblast's extracted timer/target already matched.
+void World::tickGolemagg(uint32_t nowMs) {
+    Entity* g = nullptr;
+    std::vector<Entity*> ragers;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive()) continue;
+        if (e.entry == 11988 && !e.summoned) g = &e;
+        if (e.entry == 11672) ragers.push_back(&e);
+    }
+    if (!g) {   // dead (instanceDied took the ragers with him) or not spawned here
+        inst_.golOn = false; inst_.golEnraged = false;
+        return;
+    }
+    kdStripExtracted(*g, 19798, nowMs);   // Earthquake: gated below
+    kdStripExtracted(*g, 20553, nowMs);   // Golemagg's Trust: on the ragers, not on him
+    if (!g->victim) {
+        if (inst_.golOn && !g->threatCount) {   // Reset / evade: the ragers reset with him
+            inst_.golOn = false; inst_.golEnraged = false; inst_.golQuakeAt = 0;
+            for (Entity* r : ragers) {
+                removeAurasOf(*r, 20553, nowMs);
+                if (r->victim) aiEnterEvade(*r, brain(*r, nowMs), nowMs);
+            }
+        }
+        return;
+    }
+    if (!inst_.golOn) { inst_.golOn = true; inst_.golEnraged = false; inst_.golQuakeAt = 0; inst_.golTrustAt = nowMs; }
+    // Golemagg's Trust (spell_golemaggs_trust): ragers tanked within 30 yd are buffed (the aura
+    // is applied directly: 20553's implicit target is area-enemy, so a cast at the rager misses him)
+    if (nowMs >= inst_.golTrustAt) {
+        inst_.golTrustAt = nowMs + 2000;
+        for (Entity* r : ragers) {
+            if (std::hypot(r->x - g->x, r->y - g->y) <= 30.0f) {
+                if (!hasAuraFrom(*r, 20553)) {
+                    if (const SpellInfo* ts = data_ ? data_->spellInfo(20553) : nullptr)
+                        for (int k = 0; k < 3; ++k)
+                            if (ts->effect[k] == 6) addEngineAura(*g, *r, *ts, k, effectValue(*g, *ts, k, 0), nowMs, true);
+                    if (!hasAuraFrom(*r, 20553)) inst_.golTrustAt = nowMs + 500;   // (mid-cast: try again shortly)
+                }
+            } else removeAurasOf(*r, 20553, nowMs);
+        }
+    }
+    for (Entity* r : ragers) {
+        // mob_core_rager DamageTaken: under 50 % he heals to full while Golemagg lives
+        if (r->maxHp && r->hp * 2 < (int32_t)r->maxHp) {
+            aiSay(*r, 7865, -1, nullptr);   // EMOTE_LOWHP
+            r->hp = (int32_t)r->maxHp;
+        }
+        // EVENT_CHECK_LEASH: a rager dragged 100 yd from Golemagg evades him
+        if (r->victim && std::hypot(r->x - g->x, r->y - g->y) > 100.0f) {
+            aiEnterEvade(*g, brain(*g, nowMs), nowMs);
+            return;
+        }
+    }
+    // DamageTaken under 10 %: Attract Rager (20544 is absent from the shipped pack, so the
+    // ragers are sent in directly; the exporter wanted set carries it for the bundle rebuild),
+    // then Earthquake every 5 s
+    if (!inst_.golEnraged && g->maxHp && g->hp * 10 < (int32_t)g->maxHp) {
+        inst_.golEnraged = true;
+        inst_.golQuakeAt = nowMs + 5000;
+        if (data_ && data_->spellInfo(20544)) castSpell(*g, 20544, g->guid, nullptr, nowMs, true, 0);
+        if (Entity* v = entity(g->victim))
+            for (Entity* r : ragers) sendAt(*r, *v);
+    }
+    if (inst_.golEnraged && nowMs >= inst_.golQuakeAt)
+        if (Entity* v = entity(g->victim); v && aiTryCast(*g, v, 19798, 0, 100, nowMs) == 0)
+            inst_.golQuakeAt = nowMs + 5000;
+}
+
+// boss_broodlord (remainders 38 D3): the extracted list cast the pre-1.8 Mortal Strike copy
+// (23847, removed from the data in 1.8) instead of the 1.12 spell (24573, in the pack), Knock
+// Away never cut its victim's threat, and the suppression-room mobs kept fighting through his
+// encounter instead of standing deactivated. Cleave/Blast Wave timers already matched.
+void World::tickBroodlord(uint32_t nowMs) {
+    Entity* b = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12017 && !e.summoned) { b = &e; break; }
+    auto setSuppressed = [&](bool on) {
+        if (inst_.broodSuppressed == on) return;
+        inst_.broodSuppressed = on;
+        static const uint32_t kMobs[4] = {12459, 13996, 12457, 12461};   // warlock, technician, spellbinder, overseer
+        for (Entity& e : pool_) {
+            if (!e.used || e.objType != 3 || !e.alive()) continue;
+            if (std::find(std::begin(kMobs), std::end(kMobs), e.entry) == std::end(kMobs)) continue;
+            if (b && std::hypot(e.x - b->x, e.y - b->y) > 300.0f) continue;
+            if (on) e.unitFlags |= FLAG_NOT_SELECTABLE | FLAG_PASSIVE | 0x200u;   // NOT_SELECTABLE | SPAWNING | IMMUNE_TO_NPC
+            else e.unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_PASSIVE | 0x200u);
+            emit(SimEvent::UnitField, e.guid, 0, UF_FLAGS, e.unitFlags, 0, 0);
+        }
+    };
+    if (!b) { setSuppressed(false); inst_.broodOn = false; return; }
+    kdStripExtracted(*b, 23847, nowMs);   // the removed Mortal Strike copy
+    kdStripExtracted(*b, 18670, nowMs);   // Knock Away: hand-run for the threat cut
+    if (!b->victim) {
+        if (inst_.broodOn && !b->threatCount) {   // Reset (JustReachedHome: his leash line)
+            inst_.broodOn = false;
+            aiSay(*b, 9968, -1, nullptr);   // SAY_LEASH
+            setSuppressed(false);
+        }
+        return;
+    }
+    if (!inst_.broodOn) {   // Aggro: the suppression room stands down
+        inst_.broodOn = true;
+        inst_.broodMsAt = nowMs + 25000;
+        inst_.broodKnockAt = nowMs + 20000 + rng_.below(5001);
+        setSuppressed(true);
+    }
+    const UnitSpellState* ss = spellStateIf(*b);
+    if (ss && (ss->castSpell || ss->channelSpell)) return;   // IsNonMeleeSpellCasted
+    Entity* v = entity(b->victim);
+    if (v && nowMs >= inst_.broodMsAt && aiTryCast(*b, v, 24573, 0, 100, nowMs) == 0)
+        inst_.broodMsAt = nowMs + 20000 + rng_.below(10001);
+    if (v && nowMs >= inst_.broodKnockAt && aiTryCast(*b, v, 18670, 0, 100, nowMs) == 0) {
+        inst_.broodKnockAt = nowMs + 12000 + rng_.below(13001);
+        for (int i = 0; i < b->threatCount; ++i)   // SpellHitTarget: modifyThreatPercent -50
+            if (b->threat[i].who == v->guid) { b->threat[i].value /= 2; b->threat[i].temp /= 2; }
+    }
+}
+
 // boss_garr + mob_firesworn (remainders 39 D3): the extracted list had Antimagic Pulse and
 // Magma Shackles on the script's timers, but its third cast was the eruption trigger (20482)
 // aimed at Garr's victim every 20 s after six minutes - upstream it picks a random Firesworn,
@@ -857,6 +983,9 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
     }
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) aiSay(e, SAY_NEF_DEATH, -1, nullptr);
     if (inst_.map == kMapMC) {
+        if (e.entry == 11988 && !e.summoned)   // Golemagg JustDied: KillAdds(false) - the ragers go with him
+            for (Entity& x : pool_)
+                if (x.used && x.objType == 3 && x.entry == 11672 && x.alive()) x.despawnMs = nowMs + 1;
         if (e.entry == 12099 && !e.summoned) {   // mob_firesworn JustDied (remainders 39)
             auto& adds = inst_.garrAdds;
             adds.erase(std::remove(adds.begin(), adds.end(), e.guid), adds.end());
@@ -890,6 +1019,7 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
+        tickGolemagg(nowMs);
         tickGarr(nowMs);
         tickGeddon(nowMs);
         tickShazzrah(nowMs);

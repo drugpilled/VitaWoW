@@ -292,6 +292,24 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 if (Entity* o = nearestOfEntry(15339, e.x, e.y, 3000.0f)) aiSay(*o, 11720, 14, nullptr);
                 instData_[inst_.map][0] = DONE;
                 break;
+            case 15341: {   // General Rajaxx (GiveRepAfterRajaxxDeath): Cenarion Circle rep, 3x50 for the kill
+                            // plus 45 per helper still alive (Andorov counts); dead Andorov, his elites go
+                instData_[inst_.map][2] = DONE;   // TYPE_RAJAXX
+                Entity* andorov = nearestOfEntry(15471, e.x, e.y, 400.0f);
+                const bool andorovAlive = andorov && andorov->alive();
+                int helpers = andorovAlive ? 1 : 0;
+                for (Entity& x : pool_)
+                    if (x.used && x.objType == 3 && x.entry == 15473 && x.alive() &&
+                        std::hypot(x.x - e.x, x.y - e.y) < 400.0f) {
+                        ++helpers;
+                        if (!andorovAlive) x.despawnMs = nowMs + 1;
+                    }
+                if (repRank(609) <= 7) {   // (not exalted: rank 8)
+                    for (int i = 0; i < 3; ++i) modifyReputation(609, 50);
+                    for (int i = 0; i < helpers; ++i) modifyReputation(609, 45);
+                }
+                break;
+            }
             case 15340: castSpell(e, 27631, e.guid, nullptr, nowMs, true, 0); for (uint64_t g : kd_.fiends) if (Entity* f = entity(g)) f->despawnMs = nowMs + 1; kd_.fiends.clear(); break;   // Moam: Drop Obsidian
             case 15514: {   // a Buru Egg: Egg Explosion (players 100-500 by distance, Buru 15 % and his fixation dropped), a hatchling
                 Entity* buru = nearestOfEntry(15370, e.x, e.y, 25.0f);
@@ -588,6 +606,26 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == entry && !e.hidden) return &e;
         return nullptr;
     };
+    // General Rajaxx's waves (instance_ruins_of_ahnqiraj::OnCreatureEnterCombat, 1.10): pulling a
+    // wave captain/major/colonel (or a needler/warrior) brings Lieutenant General Andorov and his
+    // Kaldorei Elites in at once - his start script (154710, in the pack) sets TYPE_GENERAL_ANDOROV
+    // in progress and walks the squad in. Saving them for Rajaxx himself no longer works.
+    if (instData(2) != DONE && (instData(1) == NOT_STARTED || instData(1) == 2)) {   // TYPE_RAJAXX / TYPE_GENERAL_ANDOROV (2 = FAIL)
+        static const uint32_t kWave[9] = {15391, 15392, 15389, 15390, 15386, 15388, 15385, 15344, 15387};
+        bool wavePulled = false;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.victim &&
+                std::find(std::begin(kWave), std::end(kWave), e.entry) != std::end(kWave)) { wavePulled = true; break; }
+        if (wavePulled) {
+            Entity* andorov = boss(15471);
+            if (!andorov && data_) {   // (the squad stands at the entrance, far from the wave: bring them in)
+                for (const Spawn& sp : data_->spawns)
+                    if (sp.map == 509 && (sp.entry == 15471 || sp.entry == 15473))
+                        if (Entity* s = summonCreature(sp.entry, sp.x, sp.y, sp.z, sp.o, 0, nowMs); s && sp.entry == 15471) andorov = s;
+            }
+            if (andorov) aiStartGeneric(*andorov, 154710, andorov, nowMs);
+        }
+    }
     // Kurinnaxx (boss_kurinnaxx, remainders 37): Mortal Wound / Wide Slash /
     // Thrash timers in the extracted list already match upstream; the Sand
     // Trap cast in it (26524) is a script effect with no engine script, so

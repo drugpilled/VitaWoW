@@ -1584,6 +1584,11 @@ public:
         bool orbUse = false;
         std::vector<uint64_t> razAdds;
         bool vaelHurt = false;
+        // remainders 38 (D3): Golemagg + his Core Ragers, Broodlord Lashlayer
+        bool golOn = false, golEnraged = false;
+        uint32_t golQuakeAt = 0, golTrustAt = 0;
+        bool broodOn = false, broodSuppressed = false;
+        uint32_t broodMsAt = 0, broodKnockAt = 0;
         // remainders 39 (D3): Garr + his Firesworn, Baron Geddon, Shazzrah
         bool garrOn = false;
         uint32_t garrEruptAt = 0, garrSepAt = 0;
@@ -2221,6 +2226,8 @@ public:
         uint32_t renBladesAt = 0, renGougeAt = 0, renShuffleAt = 0, renVanishAt = 0, renVisibleAt = 0, renThrashAt = 0;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
+    void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)
+    void tickBroodlord(uint32_t nowMs);  // remainders 38 (boss_broodlord)
     void tickGarr(uint32_t nowMs);      // remainders 39 (boss_garr + mob_firesworn)
     void fireswornEruption(Entity& add, bool massive, uint32_t nowMs);
     void tickGeddon(uint32_t nowMs);    // remainders 39 (boss_baron_geddon)

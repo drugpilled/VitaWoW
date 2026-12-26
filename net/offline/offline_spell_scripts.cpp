@@ -126,6 +126,8 @@ int32_t World::scriptEffectValue(Entity& caster, const SpellInfo& s, int k, Enti
         if (!stunned) return value / 2;
     }
     if (s.id == 20647 && k == 0 && caster.powerType == 1) caster.power = 0;   // Execute's damage spell takes all the rage
+    if (s.id == 25599 && k == 0 && t)   // Rajaxx's Thundercrash (spell_rajaxx_thundercrash): half the victim's health, at least 200
+        return std::max(200, t->hp / 2);
     return value;
 }
 

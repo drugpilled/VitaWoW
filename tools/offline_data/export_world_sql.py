@@ -146,6 +146,8 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_jindo": (24262, 24309, 17172, 24306, 24308, 24466),   # (remainders 36: totems/shades/banish placed by the engine port)
                     "boss_gahzranka": (16099, 22421, 24326),   # (remainders 37: extracted list doubled the hand-run rotation)
                     "boss_kurinnaxx": (26524, 26527),   # (remainders 37: Sand Trap script no-op + Enrage emote, engine port)
+                    "boss_golemagg": (19798, 20553),   # (remainders 38: Earthquake only under 10 %, Trust on the ragers; engine port)
+                    "boss_broodlord": (23847, 18670),   # (remainders 38: the removed Mortal Strike copy, Knock Away's threat cut; engine port)
                     "boss_garr": (20482,),   # (remainders 39: the eruption trigger picks a Firesworn, not the victim; engine port)
                     "boss_baron_geddon": (19695, 20478),   # (remainders 39: Inferno's pulses and the Armageddon latch; engine port)
                     "boss_shazzrah": (19713, 23138)}   # (remainders 39: Curse aura-not-present, Gate blink/threat reset; engine port)
@@ -1063,6 +1065,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({8253, 8254})   # remainders 39: Geddon's Armageddon line, Garr's massive-eruption emote (8254 absent shipped)
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
+    texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
     texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
     texts.add(11476)   # C'Thun weakened
@@ -2778,6 +2781,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     except Exception:
         pass
     want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
+    want.update({24573, 20544, 17683})   # remainders 38: Broodlord's 1.12 Mortal Strike, Attract Rager, Core Rager Full Heal (the last two absent from the shipped pack)
     want.update({19515, 19516, 23487, 23492, 20483, 19497, 3391})   # remainders 39: Garr's Enrage trigger/stack, Separation Anxiety + buff, Massive Eruption, Firesworn Eruption, Thrash (all but 23492/3391 absent shipped)
     want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon
     want.update({19713, 23138, 23139})   # remainders 39: Shazzrah's Curse and Gate of Shazzrah (+ its effect spell)

@@ -1065,6 +1065,31 @@ void World::tickDireMaul(uint32_t nowMs) {
                 for (const auto& m : kMin) if (Entity* a = summonCreature(11460, m[0], m[1], m[2], m[3], 20000, nowMs)) if (v) sendAt(*a, *v);
                 break;
             }
+    // Zevrim Thornhoof (boss_zevrim): Intense Pain already rides the extracted list on the
+    // script's timers; Sacrifice picks a random attacker (no totems) and is never cast on a
+    // pet - a pet pick does not rearm the timer, he re-rolls next tick. The extracted copy
+    // could sacrifice the pet, so the pick is hand-done here
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11490) continue;
+        kdStripExtracted(e, 22651, nowMs);
+        if (e.victim && !busyCasting(e)) {
+            if (!kd_.zevSacAt) kd_.zevSacAt = nowMs + 9000 + rng_.below(3001);   // urand(9000, 12000)
+            else if (nowMs >= kd_.zevSacAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && t->petKind != 3 && t->creatureType != 11)
+                        cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    if (t->petKind != 1) {   // !pTarget->IsPet(): only a landed pick rearms
+                        castSpell(e, 22651, t->guid, nullptr, nowMs, false, 0);
+                        kd_.zevSacAt = nowMs + 15000 + rng_.below(3001);   // urand(15000, 18000)
+                    }
+                }
+            }
+        } else if (!e.victim && !e.threatCount) kd_.zevSacAt = 0;   // Reset
+        break;
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);

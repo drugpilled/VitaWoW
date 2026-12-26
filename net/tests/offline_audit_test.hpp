@@ -51,6 +51,7 @@ static int parityAuditTestsRem32(const WorldData& data);
 static int parityAuditTestsRem33(const WorldData& data);
 static int parityAuditTestsRem34(const WorldData& data);
 static int parityAuditTestsRem35(const WorldData& data);
+static int parityAuditTestsRem37(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -98,6 +99,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem33(data)) return 1;
     if (parityAuditTestsRem34(data)) return 1;
     if (parityAuditTestsRem35(data)) return 1;
+    if (parityAuditTestsRem37(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -11246,5 +11248,143 @@ static int parityAuditTestsRem35(const WorldData& data) {
         safe(1500);
         CHECK(!data.spellInfo(8269) || w.engineHasAuraForTest(*r, 8269), "Frenzy under 30 %%");
     } else CHECK(false, "Renataki is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 37 (D3): Gahz'ranka's extracted list doubled his hand-run
+// rotation and his timers ran from the lure; Kurinnaxx's Sand Trap cast was
+// a script no-op beside a trap whose game-object template is not in the
+// shipped pack, and his Enrage had no emote; Moam's Drain Mana script effect
+// never drained anyone (he gained no mana outside stone form) and his
+// extracted casts kept firing while he was stone.
+static int parityAuditTestsRem37(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Gahz'ranka / Kurinnaxx / Moam ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem37.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Ruins"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem37.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Gahz'ranka: lure first, wait, then pull - timers seed on the pull
+    CHECK(enter(309), "into Zul'Gurub");
+    if (Entity* g0 = goBoss(15114, 309)) { (void)g0; }   // load his spawn first, as the lure spot does
+    w.ek_.zgGahzTriggered = true; w.ek_.zgGahzAt = h.now;
+    if (Entity* g = goBoss(15114, 309)) {
+        g->maxHp = 50000000; g->hp = (int32_t)g->maxHp;
+        w.setPosition(*p, g->x + 4, g->y, g->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(10000);   // the raid waits after the lure (he walks to the beach meanwhile)
+        w.setPosition(*p, g->x + 4, g->y, g->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(500);
+        w.applyDamage(*p, *g, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(g->victim != 0 && w.ek_.zgGahzAggro, "Gahz'ranka is fighting (victim %llu aggro %d hidden %d guid %llu zgGuid %llu pos %.0f,%.0f p %.0f,%.0f trig %d)", (unsigned long long)g->victim, (int)w.ek_.zgGahzAggro, (int)g->hidden, (unsigned long long)g->guid, (unsigned long long)w.ek_.zgGahzGuid, g->x, g->y, p->x, p->y, (int)w.ek_.zgGahzTriggered);
+        CHECK(!listed(*g, 16099) && !listed(*g, 22421) && !listed(*g, 24326), "his casts left the extracted list (no double casting)");
+        CHECK(w.ek_.zgGahzSpellAt[0] > h.now + 4000, "Frost Breath seeds 8 s from the pull, not the lure");
+        w.ek_.zgGahzSpellAt[0] = h.now;
+        w.ek_.zgGahzSpellAt[1] = w.ek_.zgGahzSpellAt[2] = h.now + 600000;
+        safe(1000);
+        CHECK(w.ek_.zgGahzSpellAt[0] > h.now + 6000, "Frost Breath rearms 8-20 s on a landed cast");
+        w.ek_.zgGahzSpellAt[1] = h.now;
+        safe(1500);
+        CHECK(w.ek_.zgGahzSpellAt[1] > h.now + 14000, "Massive Geyser rearms 16-24 s on a landed cast");
+    } else CHECK(false, "Gahz'ranka is there");
+    w.clearAurasForTest(*p);
+    // Kurinnaxx: trap under a random attacker even without the GO template,
+    // Enrage with its emote at 30 %
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    if (Entity* k = goBoss(15348, 509)) {
+        k->maxHp = 50000000; k->hp = (int32_t)k->maxHp;
+        w.applyDamage(*p, *k, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(k->victim != 0, "Kurinnaxx is fighting");
+        CHECK(!listed(*k, 26524) && listed(*k, 25646), "Sand Trap cast stripped, Mortal Wound stays extracted");
+        w.kd_.sandTraps.clear();
+        w.kd_.kurTrapAt = h.now;
+        safe(500);
+        CHECK(!w.kd_.sandTraps.empty(), "a sand trap is placed (%zu)", w.kd_.sandTraps.size());
+        k->hp = (int32_t)(k->maxHp / 4);   // 25 %
+        safe(1500);
+        CHECK(w.kd_.kurEnraged, "Enrage at 30 %%");
+        CHECK(!data.spellInfo(26527) || w.engineHasAuraForTest(*k, 26527), "Enrage aura on");
+    } else CHECK(false, "Kurinnaxx is there");
+    w.clearAurasForTest(*p);
+    // Moam: Drain Mana drains and feeds him, stone freezes his timers,
+    // eruption spends its cost and keeps the remainder, evade resets him
+    if (Entity* m = goBoss(15340, 509)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        p->powerType = 0; p->maxPower = 10000; p->power = 10000;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(m->victim != 0 && w.kd_.moamAggro, "Moam is fighting");
+        CHECK(!listed(*m, 15550) && !listed(*m, 18941) && !listed(*m, 25754), "his casts left the extracted list");
+        m->power = 0;
+        w.kd_.moamDrainAt = h.now;
+        w.kd_.moamTrampleAt = w.kd_.moamDoubleAt = w.kd_.moamStoneAt = h.now + 600000;
+        safe(500);
+        CHECK(p->power < 10000, "Drain Mana takes mana (%d left)", p->power);
+        CHECK(m->power > 0, "Moam gains the drained mana (%d)", m->power);
+        m->power = 26000;
+        w.kd_.moamDrainAt = h.now + 600000;
+        safe(1000);
+        CHECK(m->power < 25000 && m->power > 0, "Arcane Eruption spends 25000 and keeps the remainder (%d)", m->power);
+        m->power = 0;
+        w.kd_.moamStoneAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.moamStone == 1, "stone form at 90 s");
+        if (data.creature(15527)) CHECK(w.kd_.fiends.size() == 3, "three Mana Fiends (%zu)", w.kd_.fiends.size());
+        w.kd_.moamTrampleAt = h.now;
+        safe(2000);
+        CHECK(w.kd_.moamTrampleAt > h.now, "Trample timer frozen while stone");
+        for (uint64_t fg : w.kd_.fiends) if (Entity* f = w.entity(fg)) f->hp = 0;
+        safe(1000);
+        CHECK(w.kd_.moamStone == 0, "fiends dead ends stone form");
+        // evade in stone form resets him instead of sending him back
+        w.kd_.moamStoneAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.moamStone == 1, "stone form again");
+        w.evadeForTest(*m, h.now);   // the raid wipes and he evades, stone and all
+        for (uint64_t fg : w.kd_.fiends) if (Entity* f = w.entity(fg)) { f->victim = f->target = 0; f->threatCount = 0; }
+        w.setPosition(*p, m->x + 50, m->y, m->z, 0);   // the raid is gone (bots too, or they keep the fight alive)
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+            bot->victim = bot->target = 0; bot->threatCount = 0;
+            w.setPosition(*bot, p->x, p->y, p->z, 0);
+        }
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        CHECK(w.kd_.moamStone == 0 && !w.kd_.moamAggro && w.kd_.fiends.empty(), "evade resets Moam and despawns his fiends (stone %d aggro %d fiends %zu victim %llu threat %d inCombat %d)", w.kd_.moamStone, (int)w.kd_.moamAggro, w.kd_.fiends.size(), (unsigned long long)m->victim, (int)m->threatCount, (int)w.brain(*m, h.now).inCombat);
+    } else CHECK(false, "Moam is there");
     return fails ? 1 : 0;
 }

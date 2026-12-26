@@ -368,6 +368,13 @@ std::string ObjectTable::nameOf(uint64_t g) const {
     return it != objs_.end() ? it->second.name : std::string();
 }
 
+void ObjectTable::setPetName(uint32_t number, const std::string& name) {
+    if (!number || name.empty()) return;
+    petNames_[number] = name;
+    for (auto& [g, o] : objs_)
+        if (o.type == ObjType::Unit && o.field(UF::UNIT_FIELD_PETNUMBER) == number) o.name = name;
+}
+
 void ObjectTable::applyNames(WorldObject& o) {
     if (o.type == ObjType::Player) {
         auto it = playerNames_.find(o.guid);
@@ -377,6 +384,13 @@ void ObjectTable::applyNames(WorldObject& o) {
         if (it != creatureNames_.end()) { o.name = it->second.first; o.subname = it->second.second; }
         auto rk = creatureRank_.find(o.entry());
         if (rk != creatureRank_.end()) { o.rank = rk->second.first; o.creatureType = rk->second.second; }
+        if (const uint32_t num = o.field(UF::UNIT_FIELD_PETNUMBER)) {   // a pet goes by its own name
+            auto pn = petNames_.find(num);
+            if (pn != petNames_.end()) o.name = pn->second;
+            const uint32_t stamp = o.field(UF::UNIT_FIELD_PET_NAME_TIMESTAMP);
+            auto [asked, fresh] = petNameAsked_.emplace(num, stamp);
+            if (fresh || asked->second != stamp) { asked->second = stamp; petNameAsks_.push_back(o.guid); }
+        }
     } else if (o.type == ObjType::GameObject) {
         auto it = goNames_.find(o.entry());
         if (it != goNames_.end()) o.name = it->second;
@@ -568,6 +582,8 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                     if (stats.lastError.empty()) stats.lastError = "CREATE block truncated";
                     return false;
                 }
+                if (const uint32_t num = existed ? 0 : o.field(UF::UNIT_FIELD_PETNUMBER); num && !petNames_.count(num))
+                    petNameAsked_.erase(num);   // back in view and the last question went unanswered: ask again
                 applyNames(o);
                 BlockNote bn;   // 7.28
                 bn.type = (uint8_t)(type == UPD_CREATE ? 2 : type);
@@ -802,7 +818,7 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint8_t rk = r.bad || rank > 4 ? 0 : (uint8_t)rank, ct = r.bad || ctype > 255 ? 0 : (uint8_t)ctype;
             creatureRank_[entry] = {rk, ct};
             for (auto& [g, o] : objs_)
-                if (o.type == ObjType::Unit && o.entry() == entry) { o.name = name; o.subname = sub; o.rank = rk; o.creatureType = ct; }
+                if (o.type == ObjType::Unit && o.entry() == entry) applyNames(o);
             stats.creatureAnswers++;
             return true;
         }

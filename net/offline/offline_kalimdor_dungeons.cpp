@@ -393,8 +393,12 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 if (Entity* t = nearestOfEntry(11486, e.x, e.y, 2000.0f)) aiSay(*t, 9407, 14, nullptr);
                 setInstData(2, DONE, nowMs);
                 break;
-            case 14326: setInstData(10, DONE, nowMs); if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;   // Mol'dar
-            case 14321: case 14323: case 14325: case 14324: if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;
+            case 14326: setInstData(10, DONE, nowMs); if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs);
+                        else { e.lootCount = 0; e.lootMoney = 0; e.noLoot = true; } break;   // Mol'dar
+            case 14321: case 14323: case 14325:
+                        if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs);
+                        else { e.lootCount = 0; e.lootMoney = 0; e.noLoot = true; } break;   // (remainders 47: no loot after the tribute)
+            case 14324: if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;
             case 11501:   // King Gordok: Mizzle comes; Cho'Rush yields
                 if (Entity* m = summonCreature(14353, 693.44f, 480.806f, 28.175f, 0.02757f, 3000000, nowMs)) {
                     kd_.dmMizzle = m->guid; kd_.dmMizzleStep = 1;
@@ -1936,6 +1940,91 @@ void World::tickDireMaul(uint32_t nowMs) {
             }
         } else if (!e.threatCount) kd_.tortBlastAt = kd_.tortCounterAt = kd_.tortSummonAt = kd_.tortWhirlAt = 0;   // Reset
         break;
+    }
+    // Captain Kromcrush (boss_kromcrush, remainders 47): Mortal Cleave and
+    // Intimidating Shout on the script's timers, Retaliation once under 25 %,
+    // and under 50 % he calls two Gordok Reavers from the nearer muster point.
+    // The extracted copies are stripped; his aggro line is the script's.
+    if (Entity* k = nearestOfEntry(14325, player_->x, player_->y, 2000.0f)) {
+        for (uint32_t sp : {22859u, 19134u, 22857u}) kdStripExtracted(*k, sp, nowMs);
+        if (!k->victim && !k->threatCount) kd_.kromOn = false;
+        else if (k->victim) {
+            auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
+            if (!kd_.kromOn) {
+                kd_.kromOn = true; kd_.kromRetal = false; kd_.kromReavers = false;
+                kd_.kromT[0] = ur(7000, 13000); kd_.kromT[1] = nowMs + 10000;
+                if (Entity* v = entity(k->victim)) aiSay(*k, 9418, -1, v);   // SAY_AGGRO
+            }
+            Entity* v = entity(k->victim);
+            if (v && nowMs >= kd_.kromT[0] && aiTryCast(*k, v, 22859, 0, 100, nowMs) == 0)
+                kd_.kromT[0] = ur(15000, 20000);   // Mortal Cleave
+            if (v && nowMs >= kd_.kromT[1] && aiTryCast(*k, v, 19134, 0, 100, nowMs) == 0)
+                kd_.kromT[1] = ur(30000, 35000);   // Intimidating Shout
+            if (!kd_.kromRetal && k->maxHp && k->hp * 4 < (int32_t)k->maxHp) {
+                aiTryCast(*k, k, 22857, 0, 100, nowMs);   // Retaliation
+                aiSay(*k, 9477, -1, nullptr);   // EMOTE_RETALIATION
+                kd_.kromRetal = true;
+            }
+            if (!kd_.kromReavers && k->maxHp && k->hp * 2 < (int32_t)k->maxHp) {
+                aiSay(*k, 9478, -1, nullptr);   // SAY_CALL_HELP
+                const bool near = std::hypot(k->x - 495.395f, k->y - 482.309f) < 75.0f;
+                for (int i = 0; i < 2; ++i)
+                    if (Entity* r = summonCreature(11450, near ? 495.395f : 633.437f, 482.309f, near ? 29.4627f : 29.4653f,
+                                                   near ? 6.267f : 3.198f, 300000, nowMs))
+                        if (v) sendAt(*r, *v);   // JustSummoned: a random attacker (his victim here)
+                kd_.kromReavers = true;
+            }
+        }
+    }
+    // The Gordok guards (boss_guards, remainders 47): Fengus, Slip'kik and
+    // Mol'dar share one rotation - Shield Charge at the farthest player in
+    // sight, Shield Bash only at a caster mid-cast, Strike, Knock Away
+    // (halving its victim's threat), and Enrage under 50 % with a call for
+    // help. The extracted copies are stripped.
+    {
+        static const uint32_t kGuards[3] = {14321, 14323, 14326};
+        for (int gi = 0; gi < 3; ++gi) {
+            Entity* g = nearestOfEntry(kGuards[gi], player_->x, player_->y, 2000.0f);
+            if (!g) continue;
+            for (uint32_t sp : {10101u, 15749u, 14516u, 11972u, 8269u}) kdStripExtracted(*g, sp, nowMs);
+            if (!g->victim && !g->threatCount) { kd_.guardOn[gi] = false; continue; }
+            if (!g->victim) continue;
+            auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
+            if (!kd_.guardOn[gi]) {
+                kd_.guardOn[gi] = true; kd_.guardEnrage[gi] = false;
+                kd_.guardT[gi][0] = nowMs + 500; kd_.guardT[gi][1] = ur(8000, 15000);
+                kd_.guardT[gi][2] = ur(10000, 20000); kd_.guardT[gi][3] = ur(20000, 30000);
+            }
+            Entity* v = entity(g->victim);
+            if (nowMs >= kd_.guardT[gi][0]) {   // Shield Charge: farthest player in line of sight
+                Entity* far = nullptr; float fd = -1;
+                auto consider = [&](Entity* t) {
+                    if (!t || !t->alive() || !lineOfSight(*g, *t)) return;
+                    const float d = std::hypot(t->x - g->x, t->y - g->y);
+                    if (d > fd) { fd = d; far = t; }
+                };
+                consider(player_);
+                for (Entity* b : bots_) consider(b);
+                if (far && aiTryCast(*g, far, 15749, 0, 100, nowMs) == 0)
+                    kd_.guardT[gi][0] = ur(12000, 16000);
+            }
+            if (v && nowMs >= kd_.guardT[gi][1] && busyCasting(*v) &&
+                aiTryCast(*g, v, 11972, 0, 100, nowMs) == 0)
+                kd_.guardT[gi][1] = ur(10000, 15000);   // Shield Bash
+            if (v && nowMs >= kd_.guardT[gi][2] && aiTryCast(*g, v, 14516, 0, 100, nowMs) == 0)
+                kd_.guardT[gi][2] = ur(10000, 15000);   // Strike
+            if (v && nowMs >= kd_.guardT[gi][3] && aiTryCast(*g, v, 10101, 0, 100, nowMs) == 0) {
+                for (int i = 0; i < g->threatCount; ++i)   // SpellHitTarget: -50 % threat
+                    if (g->threat[i].who == v->guid) g->threat[i].value = g->threat[i].temp = g->threat[i].value / 2;
+                kd_.guardT[gi][3] = ur(20000, 30000);   // Knock Away
+            }
+            if (!kd_.guardEnrage[gi] && g->maxHp && g->hp * 2 < (int32_t)g->maxHp) {
+                aiTryCast(*g, g, 8269, 0, 100, nowMs);   // Enrage
+                aiSay(*g, 9413, -1, nullptr);   // EMOTE_ENRAGE
+                callForHelp(*g, 50.0f, nowMs);
+                kd_.guardEnrage[gi] = true;
+            }
+        }
     }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {

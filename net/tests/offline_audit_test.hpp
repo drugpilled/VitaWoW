@@ -43,6 +43,7 @@ static int parityAuditTestsRem25(const WorldData& data);
 static int parityAuditTestsRem26(const WorldData& data);
 static int parityAuditTestsRem26AQ(const WorldData& data);
 static int parityAuditTestsRem27(const WorldData& data);
+static int parityAuditTestsRem28(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -82,6 +83,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem26(data)) return 1;
     if (parityAuditTestsRem26AQ(data)) return 1;
     if (parityAuditTestsRem27(data)) return 1;
+    if (parityAuditTestsRem28(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10285,5 +10287,109 @@ static int parityAuditTestsRem27(const WorldData& data) {
                   w.kd_.noxAddsAt > h.now ? w.kd_.noxAddsAt - h.now : 0);
         } else CHECK(false, "Noxxion is there");
     } else CHECK(false, "into Maraudon");
+    return fails ? 1 : 0;
+}
+
+// Remainders 28 (D2): Landslide's shardlings wait for half health, Zevrim never
+// sacrifices a pet, Immol'thar runs his whole rotation (boss_landslide / boss_zevrim /
+// boss_immol_thar). Knock Away, Trample and Intense Pain already matched the extracted
+// timers; the conditional casts are hand-done and stripped from the extracted lists.
+static int parityAuditTestsRem28(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 Landslide / Zevrim / Immol'thar ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem28.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Shardling"; ci.race = 1; ci.cls = 9;   // warlock: an Imp to not sacrifice
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem28.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Landslide: no shardlings at full health, shardlings under half
+    CHECK(enter(349), "into Maraudon");
+    if (Entity* l = goBoss(12203, 349)) {
+        w.applyDamage(*p, *l, 1, 0, 0, h.now);
+        safe(3000);
+        CHECK(l->victim != 0, "Landslide is fighting");
+        CHECK(!listed(*l, 21808), "Summon Shardlings left the extracted list");
+        CHECK(w.kd_.landShardAt == 0, "no shardlings at full health (timer %u)", w.kd_.landShardAt);
+        l->hp = (int32_t)(l->maxHp * 40 / 100);
+        safe(1000);
+        CHECK(w.kd_.landShardAt > h.now + 50000, "shardlings summoned under half, 60 s timer (at %u now %u)", w.kd_.landShardAt, h.now);
+    } else CHECK(false, "Landslide is there");
+    // Zevrim: Sacrifice lands on the player, never the Imp, however often he re-rolls
+    CHECK(enter(429), "into Dire Maul");
+    Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+    CHECK(imp != nullptr, "the Imp summoned");
+    if (Entity* z = goBoss(11490, 429); z && imp) {
+        imp->hp = imp->maxHp = 50000000;
+        w.setPosition(*imp, z->x + 3, z->y, z->z, 0);
+        w.applyDamage(*p, *z, 1, 0, 0, h.now);
+        w.addThreat(*z, imp->guid, 1000);
+        safe(500);
+        CHECK(!listed(*z, 22651), "Sacrifice left the extracted list");
+        bool playerSacrificed = false, impSacrificed = false;
+        for (int i = 0; i < 40 && !playerSacrificed; ++i) {
+            if (w.kd_.zevSacAt > h.now + 10000) { playerSacrificed = true; break; }   // rearmed: a non-pet pick landed
+            w.kd_.zevSacAt = h.now;   // due now: he re-rolls until the pick is not the pet
+            safe(250);
+            impSacrificed = impSacrificed || w.engineHasAuraForTest(*imp, 22651);
+            playerSacrificed = playerSacrificed || w.engineHasAuraForTest(*p, 22651);
+            w.clearAurasForTest(*p);
+            if (imp->alive()) { imp->hp = (int32_t)imp->maxHp; w.addThreat(*z, imp->guid, 1000); }
+        }
+        CHECK(!impSacrificed, "Zevrim never sacrifices the pet");
+        CHECK(playerSacrificed, "Zevrim sacrifices the player instead");
+    } else CHECK(false, "Zevrim is there");
+    w.unsummonPet(*p, true, h.now);
+    // Immol'thar: Eye summoned, Portal drags the player to him and wipes their threat,
+    // Infected Bite on his victim, Enrage at the timer
+    if (Entity* im = goBoss(11496, 429)) {
+        w.instData_[429][1] = 3;   // TYPE_CRISTAL_EVENT DONE: the force field is down
+        im->unitFlags &= ~0x02008000u;
+        w.applyDamage(*p, *im, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(im->victim != 0, "Immol'thar is fighting");
+        CHECK(!listed(*im, 8269), "Enrage left the extracted list");
+        CHECK(w.kd_.immTrampleAt != 0, "his rotation timers seeded on the pull");
+        w.setPosition(*p, im->x + 30, im->y, im->z, 0);   // Portal has somewhere to drag from
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.kd_.immEyeAt = w.kd_.immPortalAt = w.kd_.immBiteAt = w.kd_.immEnrageAt = h.now;
+        safe(1000);
+        CHECK(find(14396) != nullptr, "an Eye of Immol'thar is summoned");
+        CHECK(std::hypot(p->x - im->x, p->y - im->y) < 5.0f, "Portal drags the player to him (%.1f yd)", std::hypot(p->x - im->x, p->y - im->y));
+        bool threatWiped = true;
+        for (int i = 0; i < im->threatCount; ++i) if (im->threat[i].who == p->guid && im->threat[i].value > 0) threatWiped = false;
+        CHECK(threatWiped, "and wipes their threat");
+        CHECK(w.engineHasAuraForTest(*im, 8269), "Enrage lands at its timer");
+    } else CHECK(false, "Immol'thar is there");
     return fails ? 1 : 0;
 }

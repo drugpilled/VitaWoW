@@ -1090,6 +1090,61 @@ void World::tickDireMaul(uint32_t nowMs) {
         } else if (!e.victim && !e.threatCount) kd_.zevSacAt = 0;   // Reset
         break;
     }
+    // Immol'thar (boss_immol_thar): only his Enrage was extracted; Trample, Infected Bite,
+    // the Eye summon and the Portal teleport were missing entirely. Timers are the script's;
+    // a wipe removes his Eyes (RemoveGuardians) and re-seeds. The 25681 spell-go visual is
+    // not in the shipped pack (exporter wanted set now carries it for the bundle rebuild)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11496) continue;
+        kdStripExtracted(e, 8269, nowMs);
+        if (e.victim && !busyCasting(e)) {
+            if (!kd_.immTrampleAt) {   // Reset's seeds, on the pull
+                kd_.immTrampleAt = nowMs + 5000 + rng_.below(4001);
+                kd_.immBiteAt = nowMs + 2000 + rng_.below(2001);
+                kd_.immEyeAt = nowMs + 7000 + rng_.below(5001);
+                kd_.immPortalAt = nowMs + 10000 + rng_.below(4001);
+                kd_.immEnrageAt = nowMs + 50000;
+            }
+            if (nowMs >= kd_.immTrampleAt) {
+                castSpell(e, 5568, e.guid, nullptr, nowMs, false, 0);
+                kd_.immTrampleAt = nowMs + 9000 + rng_.below(5001);
+            }
+            if (nowMs >= kd_.immBiteAt) {
+                if (Entity* v = entity(e.victim)) castSpell(e, 16128, v->guid, nullptr, nowMs, false, 0);
+                kd_.immBiteAt = nowMs + 8000 + rng_.below(4001);
+            }
+            if (nowMs >= kd_.immEyeAt) {
+                if (Entity* eye = summonCreature(14396, e.x, e.y, e.z, e.o, 0, nowMs)) {
+                    kd_.immEyes.push_back(eye->guid);
+                    if (Entity* v = entity(e.victim)) sendAt(*eye, *v);
+                }
+                kd_.immEyeAt = nowMs + 15000 + rng_.below(7001);
+            }
+            if (nowMs >= kd_.immPortalAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    const float o = t->o;
+                    setPosition(*t, e.x, e.y, e.z + 1.0f, o);   // NearTeleportTo in front of him
+                    if (t->self) { profiles_[0].x = t->x; profiles_[0].y = t->y; profiles_[0].z = t->z; profiles_[0].o = o; }
+                    emit(SimEvent::Message, t->guid, e.guid, 22950, 0, 0, 0xFD);   // (put there)
+                    for (int i = 0; i < e.threatCount; ++i)
+                        if (e.threat[i].who == t->guid) e.threat[i].value = e.threat[i].temp = 0;   // modifyThreatPercent(-100)
+                }
+                kd_.immPortalAt = nowMs + 17000 + rng_.below(7001);
+            }
+            if (nowMs >= kd_.immEnrageAt && !hasAura(e, 8269))
+                castSpell(e, 8269, e.guid, nullptr, nowMs, true, 0);   // (triggered; the timer stays spent)
+        } else if (!e.victim && !e.threatCount && kd_.immTrampleAt) {
+            kd_.immTrampleAt = kd_.immBiteAt = kd_.immEyeAt = kd_.immPortalAt = kd_.immEnrageAt = 0;
+            for (uint64_t g : kd_.immEyes) if (Entity* eye = entity(g)) eye->despawnMs = nowMs + 1;
+            kd_.immEyes.clear();
+            removeAurasOf(e, 8269, nowMs);
+        }
+        break;
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);

@@ -1887,6 +1887,7 @@ public:
     void ekUpdateEntry(Entity& e, uint32_t entry);
     bool ekIsSpawn(const Entity& e, uint32_t dbGuid) const;
     void tickStratholme(uint32_t nowMs);
+    void tickScholomance(uint32_t nowMs);   // remainders 33: Theolen / Malicia / Polkelt rotations
     static bool ekMap5(uint32_t map);
     void ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs);
     void ekObjectUse5(Entity& go, uint32_t nowMs);
@@ -2062,6 +2063,12 @@ public:
         uint8_t smAshStep = 0;
         // Stratholme: the Unforgiven (once), the two rat-trap gates (reset 30 min, open again 20 s, the critters 2 s)
         bool strUnforgiven = false;
+        // remainders 33: Scholomance room bosses (boss_doctor_theolen_krastinov,
+        // boss_instructor_malicia, boss_lorekeeper_polkelt)
+        uint32_t theoRendAt = 0, theoBackAt = 0, theoFrenzyIn = 1000, theoLast = 0;
+        uint32_t malGravesAt = 0, malCorrAt = 0, malRenewAt = 0, malFlashAt = 0, malTouchAt = 0;
+        uint32_t malFlashCount = 0, malTouchCount = 0;
+        bool polkAggro = false;
         // Mar'li (boss_marli): the eggs, the Spawn of Mar'li, the spider's phase (Enveloping Webs, Charge, back again)
         uint32_t darkKeeper = 0; uint64_t darkKeeperGuid = 0;   // (BRD: 1-6 the portrait's keeper, 7 dead)
         bool marliHatched = false; uint32_t marliSpawnAt = 0, marliSpiderAt = 0, marliTrollAt = 0, marliWebAt = 0, marliChargeAt = 0;

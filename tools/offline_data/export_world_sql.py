@@ -132,6 +132,8 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_arcanist_doan": (13323, 8988, 9433),   # (remainders 32: bubble/detonate + timers waiting in the bubble, engine port)
                     "boss_houndmaster_loksey": (6742,),   # (remainders 32: the hound summon on the pull was missing, engine port)
                     "boss_high_inquisitor_fairbanks": (8282, 15090, 12096, 12039, 11647, 8399),   # (remainders 32: his database list is a different set, stripped at runtime; engine port)
+                    "boss_doctor_theolen_krastinov": (16509, 18103, 8269),   # (remainders 33: Frenzy only under 26 %, Backhand wipes threat, engine port)
+                    "boss_instructor_malicia": (17831, 11672, 10917, 10929, 9889),   # (remainders 33: her heals come in bursts of three, engine port)
                     "boss_huhuran": (26180, 26050, 26053),   # (remainders 34: Frenzy/Berserk were missing, Wyvern stops in the berserk; engine port)
                     "boss_sartura": (25174, 26083, 27680, 26527),   # (remainders 34: whirlwind phase + aggro resets; engine port)
                     "mob_sartura_royal_guard": (19813, 26038),   # (remainders 34: same, per guard; engine port)
@@ -154,6 +156,7 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
              8260, 8269, 8989, 15496,   # Herod (boss_herod: Rushing Charge, Frenzy, Whirlwind, Cleave)
              8994, 13338, 13787, 12742, 12739,   # Plugger (boss_plugger_spazzring: Banish, Curse of Tongues, Demon Armor, Immolate, Shadow Bolt)
              13323, 8988, 9433, 9435, 9438, 17164, 6742, 8282, 15090, 12096, 11647, 8399,   # remainders 32: Doan / Loksey / Fairbanks (9435 absent from the shipped pack)
+             16509, 18103, 17831, 11672, 10917, 10929, 9889, 12038,   # remainders 33: Theolen / Malicia / Polkelt's Dark Plague aura
              23858, 23859, 23860, 23895, 23979, 23861, 23862, 23865, 23849}   # remainders 34: Venoxis both phases + Snake Form
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,

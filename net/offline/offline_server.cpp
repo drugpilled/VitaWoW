@@ -5354,7 +5354,7 @@ void OfflineSession::sendPetSpells() {
             for (uint32_t a : it->second) if (a && data_->spellInfo(a) && n < 4) sp[n++] = a;
         w.u64(ch->guid);
         w.u32(0);
-        w.u8(1); w.u8(1); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // disabled while the holder is mounted
+        w.u8(ch->petReact); w.u8(ch->petCommand); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // remainders 19: its real orders; disabled while the holder is mounted
         w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
         for (int i = 0; i < 4; ++i) w.u32(sp[i] ? sp[i] | (0x81u << 24) : 0);
         w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
@@ -5467,12 +5467,14 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     if (v == 0) { pet->petStaySet = true; pet->petStayX = pet->x; pet->petStayY = pet->y; pet->petStayZ = pet->z; }
                     else pet->petStaySet = false;
                     world_.stopAttack(*pet, nowMs);
-                } else {   // 3: dismiss (COMMAND_ABANDON on the bar: a demon goes, a hunter's pet is put away)
+                } else if (!pet->charmedBy) {   // 3: dismiss (COMMAND_ABANDON: a demon goes, a hunter's pet is put away; a charmed creature has no such command upstream)
                     if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
                     world_.unsummonPet(*p, true, nowMs);
                 }
             } else if (type == 6) {
                 pet->petReact = (uint8_t)std::min<uint32_t>(v, 2);
+                // remainders 19 (HandlePetAction): going passive interrupts its cast and stops its attack at once
+                if (pet->petReact == 0) { world_.cancelSpellCast(*pet, 35, nowMs); world_.stopAttack(*pet, nowMs); }
                 Writer w; w.u64(pet->guid); w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(0);
                 send(0x17A, w.b);
             } else {   // a spell of its: cast at the target (or the owner for helpful ones)
@@ -6926,6 +6928,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xE1) { send(0x168); break; }   // remainders 19: SMSG_DUEL_OUTOFBOUNDS
+                if (e.flags == 0xE2) { send(0x169); break; }   // remainders 19: SMSG_DUEL_INBOUNDS
                 if (e.flags == 0xE9) {   // batch C2: a duel's end - SMSG_DUEL_WINNER (u8 0 won / 1 fled, winner, loser), SMSG_DUEL_COMPLETE
                     auto nameOf = [&](uint64_t g) -> std::string {
                         const Entity* x = world_.entity(g);

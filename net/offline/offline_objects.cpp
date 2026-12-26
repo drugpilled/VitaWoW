@@ -417,6 +417,79 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     }
 }
 
+// N9 remainders 17: ACTIVATE_OBJECT is GameObject::Use(user) - the object does what using it
+// does, for a creature user too, with no range or NO_INTERACT gate (those are the player opcode's).
+// It used to just toggle the object's state whatever its type: a goober cast nothing, a button
+// sprang no trap and ran no script, a spellcaster cast nothing, a generic object stayed.
+void World::scriptUseObject(Entity& go, Entity& user, uint32_t nowMs) {
+    const GoTemplate* t = data_ ? data_->gameObject(go.entry) : nullptr;
+    if (!t || !go.used) return;
+    auto objectScript = [&]() {
+        if (go.goSpawn >= 0 && (size_t)go.goSpawn < data_->goSpawnGuid.size())
+            runDbScript(kScriptObject, data_->goSpawnGuid[(size_t)go.goSpawn], &user, &go, nowMs);
+    };
+    switch (go.goType) {
+        case kGoDoor: case kGoButton: {   // UseDoorOrButton: only from ready, toggles, resets after autoClose
+            if (go.goLootState == 1) return;
+            setObjectState(go, go.goState ? 0 : 1);
+            go.goLootState = 1;
+            go.goFlags |= 0x01u;   // GO_FLAG_IN_USE
+            go.goCooldownMs = nowMs + (t->data[2] / 0x10000u) * 1000u;
+            objectScript();
+            if (go.goType == kGoButton) triggerLinkedTrap(go, user, nowMs);
+            return;
+        }
+        case kGoGoober: {
+            if (user.self) {   // the quest gate and event script are the player's alone upstream
+                if (t->data[1] && t->data[1] != 0xFFFFFFFFu && !(questInLog(t->data[1]) && !questComplete(t->data[1]))) return;
+                questUseObject(go);
+                if (t->data[2]) runDbScript(kScriptEvent, t->data[2], &user, &go, nowMs);
+                else objectScript();
+            }
+            triggerLinkedTrap(go, user, nowMs);
+            go.goFlags |= 0x01u;
+            go.goLootState = 1;
+            setObjectState(go, go.goHomeState ? 0 : 1);
+            const uint32_t resetMs = std::max(t->data[3] / 0x10000u,
+                                              (int32_t)t->data[6] > 0 ? t->data[6] : 0u) * 1000u;
+            go.goCooldownMs = resetMs ? nowMs + resetMs : 0;
+            if (t->data[10] && data_->spellInfo(t->data[10])) castSpell(user, t->data[10], user.guid, nullptr, nowMs, true, 0);
+            return;
+        }
+        case 22: {   // SPELLCASTER: its spell on the user, charges spent as in useGameObject
+            if (t->data[2] && !user.self && !user.bot) return;   // partyOnly
+            if (t->data[1] && go.goCharges < 0) go.goCharges = (int16_t)t->data[1];
+            if (t->data[1] && go.goCharges == 0) return;
+            if (t->data[0] && data_->spellInfo(t->data[0])) castSpell(user, t->data[0], user.guid, nullptr, nowMs, true, 0);
+            if (user.self) questUseObject(go);
+            if (t->data[1] && --go.goCharges <= 0) {
+                if (go.owner) go.despawnMs = nowMs + 100;
+                else if (go.goSpawn >= 0) objectGone(go, nowMs);
+            }
+            return;
+        }
+        case 6: {   // TRAP: its spell on the user, gone after its charges
+            if (t->data[3] && data_->spellInfo(t->data[3])) castSpell(go, t->data[3], user.guid, nullptr, nowMs, true, 0);
+            if (t->data[4] && ++go.goUses >= t->data[4]) {
+                go.goUses = 0;
+                if (go.goSpawn >= 0) objectGone(go, nowMs);
+                else go.despawnMs = nowMs + 100;
+            }
+            return;
+        }
+        case 8:   // SPELL_FOCUS: only its linked trap
+            triggerLinkedTrap(go, user, nowMs);
+            return;
+        case 5:   // GENERIC: just deactivated (it goes, and respawns on its timer)
+            if (go.goSpawn >= 0) objectGone(go, nowMs);
+            else go.despawnMs = nowMs + 100;
+            return;
+        default:   // questgiver / chest / chair / camera / fishing: the player's use, nothing for a creature
+            if (user.self) useGameObject(go, nowMs);
+            return;
+    }
+}
+
 void World::gameObjectLooted(Entity& go, uint32_t nowMs) {
     if (go.objType != 5 || go.goType != kGoChest) return;
     bool left = go.lootMoney != 0;

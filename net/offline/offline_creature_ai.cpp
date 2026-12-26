@@ -740,12 +740,17 @@ bool World::aiRunAction(Entity& e, uint32_t scriptId, Entity* target, uint32_t n
     return false;
 }
 
-// generic_scripts (SCRIPT_COMMAND_START_SCRIPT, a summon's script): their steps after their delays
+// generic_scripts (SCRIPT_COMMAND_START_SCRIPT, a summon's script): scheduled like every other
+// DB script (Map::ScriptsStart). N9 remainders 17: they used to live in the creature's brain and
+// were cleared when it died - upstream the schedule outlives the creature, each step resolving
+// its source by guid (gone: nullptr, and the command decides), and TERMINATE_SCRIPT ends the run
+// (the brain queue only honoured it with the abort flag set).
 void World::aiStartGeneric(Entity& e, uint32_t scriptId, Entity* target, uint32_t nowMs) {
     auto it = data_->genericScripts.find(scriptId);
     if (it == data_->genericScripts.end()) return;
-    Brain& b = brain(e, nowMs);
-    for (const ScriptStep& s : it->second) b.pending.push_back({&s, nowMs + s.delay * 1000u, target ? target->guid : 0});
+    const uint32_t run = ++scriptRunCounter_;
+    for (const ScriptStep& s : it->second)
+        scriptQueue_.push_back({&s, nowMs + s.delay * 1000u, e.guid, target ? target->guid : 0, run});
 }
 
 // GetTargetByType
@@ -1069,23 +1074,41 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             setField(*src, s.datalong[0], *field);
             return false;
         }
-        case 3: {   // MOVE_TO (Map::ScriptCommand_MoveTo): datalong the coordinates' kind - 0 as given, 1 added to the target's,
-            // 2 x yd from the target (at an angle: o < 0 the target's angle to the mover, else a random one), 3 a random
-            // point within o yd of them; dataint the point id (EVENT_T_MOVEMENT_INFORM)
+        case 3: {   // MOVE_TO (Map::ScriptCommand_MoveTo): datalong the coordinates' kind - 0 as given, 1 added to the
+            // target's, 2 x yd from the target (o < 0: the target's angle to the mover, else random), 3 a random point
+            // within o yd of the given coordinates; datalong2 the travel time in ms, datalong3 the movement options
+            // (2 walk, 4 run), datalong4 the flags (1 forced, 2 point movement generator), dataint the point id.
+            // N9 remainders 17: z, travel time, options, orientation and the cannot-move gate were all ignored,
+            // and MOVEMENT_INFORM fired for any point id, not only a point generator's.
             if (!src || src->objType != 3 || !src->alive()) return fail();
-            float x = s.x, y = s.y;
+            float x = s.x, y = s.y, z = s.z;
             if (s.datalong[0] == 1 || s.datalong[0] == 2) {
                 if (!target) return fail();
-                if (s.datalong[0] == 1) { x += target->x; y += target->y; }
+                if (s.datalong[0] == 1) { x += target->x; y += target->y; z += target->z; }
                 else {
                     const float a = s.o < 0.0f ? std::atan2(src->y - target->y, src->x - target->x) : (float)rng_.below(6283) / 1000.0f;
-                    x = target->x + std::cos(a) * s.x; y = target->y + std::sin(a) * s.x;
+                    x = target->x + std::cos(a) * s.x; y = target->y + std::sin(a) * s.x; z = target->z;
                 }
             } else if (s.datalong[0] == 3) {
                 const float a = (float)rng_.below(6283) / 1000.0f, d = (float)rng_.below((uint32_t)std::max(1.0f, s.o * 100.0f)) / 100.0f;
                 x += std::cos(a) * d; y += std::sin(a) * d;
             }
-            if (x != 0 || y != 0) { src->moveX = x; src->moveY = y; Brain& b = brain(*src, nowMs); b.idleMoving = true; b.idleX = x; b.idleY = y; b.movePoint = (uint32_t)std::max(0, s.dataint[0]); }
+            if (!(s.datalong[3] & 0x1u)) {   // UNIT_STATE_NOT_MOVE (rooted / stunned / distracted) refuses, unless forced
+                const UnitSpellState* st = spellStateIf(*src);
+                if ((st && st->rooted) || src->stunnedUntilMs > nowMs || src->distractMs > nowMs) return fail();
+            }
+            Brain& b = brain(*src, nowMs);
+            src->moveX = x; src->moveY = y;
+            b.idleMoving = true; b.idleX = x; b.idleY = y; b.idleZ = z; b.idleHasZ = true;
+            b.movePoint = (s.datalong[3] & 0x2u) ? (uint32_t)std::max(0, s.dataint[0]) : 0;
+            b.moveOrientSet = s.o > 0.0f && s.datalong[0] != 3;   // o is the radius for a random point
+            b.moveOrient = s.o;
+            if (s.datalong[1])   // travel time: the speed that covers the 3D distance in datalong2 ms
+                b.moveSpeed = std::sqrt(dist2(src->x, src->y, x, y) + (src->z - z) * (src->z - z)) / ((float)s.datalong[1] * 0.001f);
+            else if (s.datalong[2] & 0x2u) {   // MOVE_WALK_MODE
+                const CreatureAIInfo* ai = data_ ? data_->creatureAIInfo(src->entry) : nullptr;
+                b.moveSpeed = (ai && ai->walkSpeed > 0.0f) ? ai->walkSpeed * 2.5f : 2.5f;
+            } else b.moveSpeed = (s.datalong[2] & 0x4u) ? src->speed : 0.0f;   // MOVE_RUN_MODE, else the usual
             return false;
         }
         case 5: if (src) cancelSpellCast(*src, 35, nowMs); return false;   // INTERRUPT_CASTS
@@ -1102,24 +1125,41 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             else if (obj) questCredit(obj->entry, obj->guid);
             return false;
         }
-        case 10: {   // TEMP_SUMMON_CREATURE
-            if (!src) return fail();
-            float x = s.x, y = s.y, z = s.z, o = s.o;
-            if (x == 0 && y == 0 && z == 0) { const float a = (float)rng_.below(628) / 100.0f; x = src->x + std::cos(a) * 3; y = src->y + std::sin(a) * 3; z = src->z; o = src->o; }
-            if (s.datalong[2]) {   // unique_limit within unique_distance
+        case 10: {   // TEMP_SUMMON_CREATURE (Map::ScriptCommand_SummonCreature): dataint the flags
+            // (1 set run, 4 unique, 8 unique-temp-only, 16 null AI), dataint2 its generic script,
+            // dataint3 attack target type, dataint4 the despawn type; datalong2 the despawn delay
+            if (!src || !s.datalong[0]) return fail();
+            const float x = s.x, y = s.y, z = s.z, o = s.o;
+            const uint32_t flags = (uint32_t)std::max(0, s.dataint[0]);
+            if (flags & 0x0Cu) {   // UNIQUE / UNIQUE_TEMP: at most unique_limit (default 1) of the entry nearby
+                const float dist = s.datalong[3] ? (float)s.datalong[3]
+                                                 : (std::sqrt(dist2(src->x, src->y, x, y) + (src->z - z) * (src->z - z)) + 50.0f) * 2.0f;
+                // a respawnable despawn type counts its dead too (IsRespawnableTempSummonType)
+                const bool countDead = s.dataint[3] == 3 || s.dataint[3] == 4 || s.dataint[3] == 8;
                 uint32_t have = 0;
-                for (Entity& u : pool_)
-                    if (u.used && u.objType == 3 && u.entry == s.datalong[0] && u.alive() && dist2(u.x, u.y, x, y) <= (float)(s.datalong[3] ? s.datalong[3] : 100)) ++have;
-                if (have >= s.datalong[2]) return false;
+                for (Entity& u : pool_) {
+                    if (!u.used || u.objType != 3 || u.entry != s.datalong[0]) continue;
+                    if ((flags & 0x08u) && !(flags & 0x04u) && !u.summoned) continue;   // UNIQUE_TEMP: summons only
+                    if (!countDead && !u.alive()) continue;
+                    if (std::sqrt(dist2(u.x, u.y, src->x, src->y) + (u.z - src->z) * (u.z - src->z)) <= dist) ++have;
+                }
+                if (have >= (s.datalong[2] ? s.datalong[2] : 1u)) return fail();   // the limit aborts the script
             }
-            Entity* m = summonCreature(s.datalong[0], x, y, z, o, s.datalong[1], nowMs);
+            Entity* m = summonCreature(s.datalong[0], x, y, z, o, 0, nowMs);
             if (!m) return fail();
             m->summoner = src->guid;
-            if (s.dataint[1]) aiStartGeneric(*m, (uint32_t)s.dataint[1], target, nowMs);
-            if (s.dataint[2] >= 0) {   // attack_target (-1: none)
+            m->summonType = s.dataint[3] >= 1 && s.dataint[3] <= 11 ? (uint8_t)s.dataint[3] : 2;   // default TIMED_OR_CORPSE
+            m->summonLifeMs = s.datalong[1];
+            if (flags & 0x01u) { Brain& mb = brain(*m, nowMs); mb.runMode = 1; mb.pathRun = true; }   // SET_RUN flag
+            if (flags & 0x10u) {   // NULL_AI: no EventAI, spell list or movement of its own
+                Brain& mb = brain(*m, nowMs);
+                mb.nullAi = true; mb.events.clear(); mb.spells.clear(); mb.path = nullptr; mb.defaultMove = 0;
+            }
+            if (s.dataint[2] >= 0 && !(flags & 0x10u)) {   // attack_target (-1: none; NullAI ignores it), before its script
                 Entity* at = aiTarget(*src, target, (uint8_t)s.dataint[2], 0, 0, nullptr);
                 if (at && canAttack(*m, *at)) { m->victim = m->target = at->guid; addThreat(*m, at->guid, 1); }
             }
+            if (s.dataint[1]) aiStartGeneric(*m, (uint32_t)s.dataint[1], target, nowMs);
             if (src->objType == 3) aiEventsOf(*src, brain(*src, nowMs), EV_SUMMONED_UNIT, m, nowMs);
             return false;
         }
@@ -1198,11 +1238,12 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 // SetDefaultMovementType takes any type; an unregistered one falls back to idle
                 // in InitializeNewDefault. It never aborts the script.
                 b.defaultMove = 0; b.idleMoving = false; c->moving = false;
-            } else if (type == 6) {   // CHASE: the victim (bool) or the other party
+            } else if (type == 6) {   // CHASE: the victim (bool) or the other party, at x yd, angle o
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
                 if (!v || v == c) return false;   // N7: no victim/target is a no-op upstream, not an abort
                 if (!canAttack(*c, *v)) return fail();
                 clearCurrent();
+                b.chaseDist = s.x; b.chaseAngle = s.o;   // N9 remainders 17: MoveChase's distance/angle were dropped
                 c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
             } else if (type == 7) {   // HOME: walk back to its post and stay there
                 clearCurrent();
@@ -1445,12 +1486,19 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 }
             return false;
         }
-        case 11: case 12: case 13: case 80: case 87: {   // OPEN_DOOR / CLOSE_DOOR / ACTIVATE_OBJECT / SET_GO_STATE / RESET_DOOR
+        case 13: {   // ACTIVATE_OBJECT (Map::ScriptCommand_ActivateGameObject): the unit user (source,
+            // else target) uses the game object (target, else source) - GameObject::Use, not a state toggle
+            Entity* user = src && src->objType != 5 ? src : target && target->objType != 5 ? target : nullptr;
+            Entity* go = target && target->objType == 5 ? target : src && src->objType == 5 ? src : nullptr;
+            if (!user || !go) return fail();
+            scriptUseObject(*go, *user, nowMs);
+            return false;
+        }
+        case 11: case 12: case 80: case 87: {   // OPEN_DOOR / CLOSE_DOOR / SET_GO_STATE / RESET_DOOR
             Entity* go = (s.command == 11 || s.command == 12) && s.datalong[0] ? objectBySpawnGuid(s.datalong[0])
                        : src && src->objType == 5 ? src : target && target->objType == 5 ? target : nullptr;
             if (!go) return fail();
-            const uint8_t st = s.command == 11 ? 0 : s.command == 12 ? 1 : s.command == 80 ? (uint8_t)s.datalong[0]
-                             : s.command == 87 ? 1 : (uint8_t)(go->goState ? 0 : 1);
+            const uint8_t st = s.command == 11 ? 0 : s.command == 12 ? 1 : s.command == 80 ? (uint8_t)s.datalong[0] : 1;
             setObjectState(*go, st);
             if ((s.command == 11 || s.command == 12) && s.datalong[1])   // closes / opens again after datalong2 seconds
                 doorTimers_.push_back({go->guid, (uint8_t)(st ? 0 : 1), nowMs + s.datalong[1] * 1000u});
@@ -1474,7 +1522,16 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             removePlayerItems(s.datalong[0], std::min<uint32_t>(countPlayerItem(s.datalong[0]), std::max<uint32_t>(1, s.datalong[1])));
             return false;
         }
-        case 25: if (src && src->objType == 3) brain(*src, nowMs).pathRun = s.datalong[0] != 0; return false;   // SET_RUN
+        case 25: {   // SET_RUN (Map::ScriptCommand_SetRun): the creature source or target, SetWalk(!run) -
+            // N9 remainders 17: a target creature was ignored, and only the waypoint pace changed;
+            // the walk/run mode now governs wander, path and scripted point movement alike
+            Entity* c = src && src->objType == 3 ? src : target && target->objType == 3 ? target : nullptr;
+            if (!c) return fail();
+            Brain& b = brain(*c, nowMs);
+            b.runMode = s.datalong[0] ? 1 : 0;
+            b.pathRun = s.datalong[0] != 0;
+            return false;
+        }
         case 32: {   // TERMINATE_CONDITION (datalong: the condition; datalong2: its failed quest; datalong3 1: when not met)
             const bool met = conditionMet(s.datalong[0], target, source);
             if (met == (s.datalong[2] == 0)) {
@@ -2120,7 +2177,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.noCallAssist = false;   // CombatStop: SetNoCallAssistance(false) - the next pull may call again
     b.fleeUntilMs = 0;
-    b.scriptConfused = false; b.chargeTarget = 0;   // remainders 15: evade clears every generator but the default
+    b.scriptConfused = false; b.chargeTarget = 0; b.chaseDist = 0;   // remainders 15/17: evade clears every generator but the default
     b.combatMovement = true;
     b.meleeAttack = true;
     b.assistList.clear();
@@ -2183,7 +2240,6 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
         aiEventsOf(e, b, EV_DEATH, killer, nowMs);
         b.phase = 0;
         b.inCombat = false;
-        b.pending.clear();
     }
     // a group member died: the others' EventAI hears it (GROUP_MEMBER_DIED)
     if (const uint64_t leader = groupLeaderOf(e)) {
@@ -2260,12 +2316,61 @@ Entity* World::summonCreature(uint32_t entry, float x, float y, float z, float o
     return e;
 }
 
+// TemporarySummon::Update: what a TEMP_SUMMON's despawn type (dataint4) does with its delay.
+// The timer types differ in whether combat pauses-and-resets it or merely holds the despawn,
+// and the corpse/dead types in whether the body goes at once, after the delay, or after the
+// usual corpse decay (the offline 60 s a dead summon already got).
+void World::tickTempSummon(Entity& e, uint32_t nowMs) {
+    if (e.despawnMs) return;   // already going (a script's DESPAWN, or set below on an earlier tick)
+    const bool inCombat = e.victim != 0 || e.threatCount > 0;
+    const uint32_t life = e.summonLifeMs;
+    auto corpseDecay = [&]() { e.despawnMs = nowMs + 60000; };
+    switch (e.summonType) {
+        case 5:   // CORPSE_DESPAWN: gone the moment it dies
+        case 2:   // TIMED_OR_CORPSE: as 5, plus the out-of-combat timer below
+        case 10:  // TIMED_COMBAT_OR_CORPSE: as 5, plus the always-running timer below
+            if (e.dead) { e.despawnMs = nowMs + 1; return; }
+            break;
+        case 6:   // CORPSE_TIMED: the delay starts at death
+            if (e.dead) { e.despawnMs = nowMs + std::max<uint32_t>(1, life); return; }
+            return;
+        case 7:   // DEAD_DESPAWN / 8 MANUAL: no timer; the corpse decays as usual
+        case 8:
+            if (e.dead) corpseDecay();
+            return;
+        case 1:   // TIMED_OR_DEAD: out-of-combat timer; the corpse decays, then it goes
+            if (e.dead) { corpseDecay(); return; }
+            break;
+        case 9:   // TIMED_COMBAT_OR_DEAD: always-running timer, reset by death, corpse decays
+            if (e.dead) { corpseDecay(); return; }
+            break;
+        case 11:  // TIMED_DEATH_AND_DEAD: dies when the timer ends, then the corpse decays
+            if (e.dead) { corpseDecay(); return; }
+            if (!e.summonTimerEndMs) e.summonTimerEndMs = nowMs + life;
+            if (nowMs >= e.summonTimerEndMs) {
+                e.hp = 0; e.dead = true; e.moving = false;
+                emit(SimEvent::Death, e.guid, 0, 0, 0);
+                aiJustDied(e, nullptr, nowMs);
+                if (e.used) corpseDecay();
+            }
+            return;
+        default: break;   // 3 TIMED, 4 TIMED_OUT_OF_COMBAT: the timer below
+    }
+    if (!life) { if (e.dead) corpseDecay(); return; }
+    const bool oocTimer = e.summonType == 1 || e.summonType == 2 || e.summonType == 4;
+    if (oocTimer && inCombat) { e.summonTimerEndMs = 0; return; }   // combat resets it to the full delay
+    if (!e.summonTimerEndMs) e.summonTimerEndMs = nowMs + life;
+    if (nowMs >= e.summonTimerEndMs && !inCombat) e.despawnMs = nowMs + 1;   // 9/10 hold while fighting
+}
+
 // ---------------------------------------------------------------- out of combat movement
 void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     const float walk = (ai && ai->walkSpeed > 0.0f) ? ai->walkSpeed * 2.5f : 2.5f;   // parity audit N7: MOVE_WALK 2.5 x rate, no 1 yd/s floor
     const float run = e.speed;
     const bool alwaysRun = ai && (ai->flagsExtra & EX_ALWAYS_RUN);
+    const bool runIdle = b.runMode >= 0 ? b.runMode == 1 : alwaysRun;   // N9 remainders 17: SET_RUN overrides the idle pace
+    const bool runPath = b.runMode >= 0 ? b.runMode == 1 : (alwaysRun || b.pathRun);
     const float saved = e.speed;
     auto stepTo = [&](float tx, float ty, float speed, float stopAt) {
         e.speed = speed;
@@ -2307,8 +2412,16 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     }
     if (!followers_.empty() && followerMove(e, nowMs)) return;   // (Kalimdor audit: a follower follows its leader)
     if (b.idleMoving) {   // a script's / call for help's point
-        if (stepTo(b.idleX, b.idleY, run, 0.5f)) {
-            b.idleMoving = false;
+        const float speed = b.moveSpeed > 0.0f ? b.moveSpeed : b.runMode == 0 ? walk : run;
+        const float d0 = std::sqrt(dist2(e.x, e.y, b.idleX, b.idleY));
+        const bool arrived = stepTo(b.idleX, b.idleY, speed, 0.5f);
+        if (b.idleHasZ) {   // N9 remainders 17: climb / sink toward the destination height as it goes
+            const float d1 = std::sqrt(dist2(e.x, e.y, b.idleX, b.idleY));
+            e.z = arrived || d0 <= 0.01f ? b.idleZ : e.z + (b.idleZ - e.z) * std::min(1.0f, 1.0f - d1 / d0);
+        }
+        if (arrived) {
+            b.idleMoving = false; b.idleHasZ = false; b.moveSpeed = 0;
+            if (b.moveOrientSet) { e.o = b.moveOrient; b.moveOrientSet = false; }
             if (b.movePoint) {   // batch M: EVENT_T_MOVEMENT_INFORM (MovementInform(POINT_MOTION_TYPE, the point))
                 movedPoint_ = b.movePoint;
                 b.movePoint = 0;
@@ -2323,14 +2436,14 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         const float radius = b.defaultWander;
         if (radius <= 0.1f) { e.moving = false; return; }
         if (e.moving) {
-            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) wanderArrived(radius);
+            if (stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f)) wanderArrived(radius);
             return;
         }
         if (nowMs >= b.nextIdleMove) {
             const float a = (float)rng_.below(628) / 100.0f, r = radius * std::sqrt((float)rng_.below(1000) / 1000.0f);
             e.moveX = b.defaultCentreX + std::cos(a) * r;
             e.moveY = b.defaultCentreY + std::sin(a) * r;
-            stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f);
+            stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f);
         }
         return;
     }
@@ -2412,8 +2525,8 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
             return;
         }
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
-        if (alwaysRun || b.pathRun) e.pathRunUntilMs = nowMs + 300;   // (see World::tick: a runner on its path is not thinned out when far)
-        if (stepTo(n.x, n.y, (alwaysRun || b.pathRun) ? run : walk, 0.3f)) {
+        if (runPath) e.pathRunUntilMs = nowMs + 300;   // (see World::tick: a runner on its path is not thinned out when far)
+        if (stepTo(n.x, n.y, runPath ? run : walk, 0.3f)) {
             // parity audit N7: orientation 100 means face travel direction; a real orientation (0
             // included) applies only at a node with a delay (WaypointMovementGenerator::StartMove).
             if (n.waitMs && n.o != 100.0f) e.o = n.o;
@@ -2442,14 +2555,14 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     if (sx) { const Spawn& sp = data_->spawns[idx - 1]; hx = sp.x; hy = sp.y; }
     if (mt == 1 && wander > 0.1f) {
         if (e.moving) {
-            if (stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f)) wanderArrived(wander);
+            if (stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f)) wanderArrived(wander);
             return;
         }
         if (nowMs >= b.nextIdleMove) {
             const float a = (float)rng_.below(628) / 100.0f, r = wander * std::sqrt((float)rng_.below(1000) / 1000.0f);
             e.moveX = hx + std::cos(a) * r;
             e.moveY = hy + std::sin(a) * r;
-            stepTo(e.moveX, e.moveY, alwaysRun ? run : walk, 0.3f);
+            stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f);
         }
         return;
     }
@@ -2465,21 +2578,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (e.entry == 620 && !chickenResetAt_.empty()) tickChicken(e, nowMs);
     const uint32_t diff = nowMs - b.lastTick;
     b.lastTick = nowMs;
-    // generic scripts' delayed steps
-    if (!b.pending.empty()) {
-        std::vector<Brain::Pending> due;
-        for (size_t i = 0; i < b.pending.size();)
-            if (nowMs >= b.pending[i].atMs) { due.push_back(b.pending[i]); b.pending.erase(b.pending.begin() + (long)i); } else ++i;
-        const uint64_t self = e.guid;
-        for (const Brain::Pending& p : due) {
-            if (aiCommand(*p.step, &e, p.target ? entity(p.target) : nullptr, nowMs) && (p.step->dataFlags & SF_ABORT_ON_FAILURE)) {
-                auto it = brains_.find(self);
-                if (it != brains_.end()) it->second.pending.clear();
-                break;
-            }
-            if (!entity(self)) return;
-        }
-    }
+    if (e.summonType) tickTempSummon(e, nowMs);   // N9 remainders 17: its despawn type's timer
     if (e.despawnMs && nowMs >= e.despawnMs) {   // a summon's (or a script's) despawn
         if (e.summoned && e.summoner)   // (TemporarySummon::UnSummon: the summoner's SummonedCreatureDespawn - EventAI SUMMONED_JUST_DESPAWN)
             if (Entity* sm = entity(e.summoner); sm && sm->objType == 3 && sm->alive())
@@ -2497,7 +2596,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         return;
     }
     if (e.dead) {
-        if (e.summoned) { if (!e.despawnMs) e.despawnMs = nowMs + 60000; return; }
+        if (e.summoned) { if (!e.despawnMs && !e.summonType) e.despawnMs = nowMs + 60000; return; }   // typed summons: tickTempSummon
         // WoWVita: a body with nothing left to take (no loot and not skinnable, or skinned and emptied) goes 30 s later; the spawn keeps
         // its respawn time and comes back the usual way (the activation pass: Vanish now, a new creature at the respawn time)
         bool hasLoot = e.lootMoney != 0;
@@ -2526,6 +2625,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         return;
     }
+    if (b.nullAi) { e.moving = false; return; }   // N9 remainders 17: NullCreatureAI does nothing of its own
     if (b.invincibleHp && e.hp < (int32_t)b.invincibleHp) e.hp = (int32_t)b.invincibleHp;
     if (e.charmedBy) {   // batch C2: mind-controlled - it fights for its master
         if (e.stunnedUntilMs > nowMs) { e.moving = false; return; }
@@ -2806,9 +2906,13 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     e.o = std::atan2(t->y - e.y, t->x - e.x);
     if (castingNow) { e.moving = false; return; }
     if (b.idleMoving && !b.combatMovement) {   // a script's MovePoint in a fight (its chase off): the point, then MovementInform
+        const float savedSpeed = e.speed;
+        if (b.moveSpeed > 0.0f) e.speed = b.moveSpeed;
         moveToward(e, b.idleX, b.idleY, nowMs, 0.5f);
+        e.speed = savedSpeed;
         if (!e.moving) {
-            b.idleMoving = false;
+            b.idleMoving = false; b.idleHasZ = false; b.moveSpeed = 0;
+            if (b.moveOrientSet) { e.o = b.moveOrient; b.moveOrientSet = false; }
             if (b.movePoint) { movedPoint_ = b.movePoint; b.movePoint = 0; aiEventsOf(e, b, EV_MOVEMENT_INFORM, nullptr, nowMs); movedPoint_ = 0; }
         }
         return;
@@ -2817,7 +2921,13 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (nowMs >= csee.seenNextMs) { csee.seenNextMs = nowMs + 250; csee.seen = lineOfSight(e, *t); }
     const bool unseen = !csee.seen;
     if (unseen) e.aiNoMelee = true;
-    if ((!st2 || !st2->rooted) && b.combatMovement && (dist2(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t) || unseen))
+    if ((!st2 || !st2->rooted) && b.combatMovement && b.chaseDist > 0.0f) {
+        // N9 remainders 17: a scripted MoveChase holds its distance (and angle round the target)
+        const float tx = t->x + std::cos(t->o + b.chaseAngle) * b.chaseDist;
+        const float ty = t->y + std::sin(t->o + b.chaseAngle) * b.chaseDist;
+        if (dist2(e.x, e.y, tx, ty) > 0.5f * 0.5f) moveToward(e, tx, ty, nowMs, 0.5f);
+        else e.moving = false;
+    } else if ((!st2 || !st2->rooted) && b.combatMovement && (dist2(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t) || unseen))
         chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);   // (batch A: round walls)
     else
         e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)

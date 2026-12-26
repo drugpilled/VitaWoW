@@ -1,7 +1,8 @@
 // offline_ek_dungeons5.cpp - the Eastern Kingdoms dungeons' events, part 5 (see offline_ek_dungeons.cpp):
 //   Zul'Gurub (instance_zulgurub, boss_thekal, boss_marli, boss_arlokk, boss_hakkar, boss_jindo): Thekal and his Zealots feign and resurrect; Hakkar carries a stack of Hakkar's Power for every High Priest(ess) still
 //     alive - Jeklik, Venoxis, Mar'li, Thekal, Arlokk - and loses one with each death; Mar'li's pull brings the spiders
-//     and shadowcasters of her temple; Arlokk answers the Gong of Bethekk, marks a player for her prowlers and
+//     and shadowcasters of her temple. Remainders 35 adds the Jeklik, Mandokir and Renataki rotations
+//     (boss_jeklik, boss_mandokir, boss_renataki), which were not ported at all. Remainders 36: Arlokk answers the Gong of Bethekk, marks a player for her prowlers and
 //     vanishes into her panther form; Hakkar siphons blood and borrows each living priest's Aspect; Jin'do hexes,
 //     deludes, banishes and raises his totems and shades.
 //
@@ -33,6 +34,10 @@ constexpr uint32_t NPC_JINDO = 11380, NPC_SHADE_OF_JINDO = 14986, NPC_BRAINWASH_
 struct ZgPriest { uint32_t entry, type; };
 constexpr ZgPriest kPriests[5] = {{14515, 1}, {14517, 2}, {14507, 3}, {14510, 4}, {14509, 6}};   // Arlokk, Jeklik, Venoxis, Mar'li, Thekal
 constexpr uint32_t kMarliTrash[4] = {14880, 14532, 11338, 11370};
+// remainders 35
+constexpr uint32_t NPC_JEKLIK = 14517, NPC_MANDOKIR = 11382, NPC_OHGAN = 14988, NPC_RENATAKI = 15084;
+constexpr uint32_t NPC_BAT = 11368, NPC_BATRIDER = 14965, NPC_CHAINED_SPIRIT = 15117, NPC_VILEBRANCH = 11391;
+constexpr uint32_t FLAG_PACIFIED = 0x00020000u, FLAG_IMMUNE_PLAYER = 0x100u;
 }  // namespace
 
 bool World::ekMap5(uint32_t map) { return map == kMapZG; }
@@ -101,6 +106,7 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
         ek_.jinAggro = false;
     }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && (!e.summoned || p.entry == NPC_ARLOKK)) instData_[kMapZG][p.type] = DONE;   // (Arlokk is gong-summoned)
+    if (e.entry == NPC_OHGAN) ek_.manOhganDead = true;   // boss_mandokir: TYPE_OHGAN DONE, his enrage follows
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }
 
@@ -136,6 +142,9 @@ bool World::ekDamage5(Entity& src, Entity& e, int32_t& damage, uint32_t nowMs) {
 void World::ekTick5(uint32_t nowMs) {
     if (inst_.map != kMapZG || !player_) return;
     tickThekal(nowMs);
+    tickJeklik(nowMs);
+    tickMandokir(nowMs);
+    tickRenataki(nowMs);
     tickArlokk(nowMs);
     tickHakkar(nowMs);
     tickJindo(nowMs);
@@ -457,6 +466,474 @@ void World::tickMarli(Entity& m, uint32_t nowMs) {
         removeAurasOf(m, 24084, nowMs);
         castSpell(m, 24085, m.guid, nullptr, nowMs, true, 0);
         ek_.marliSpiderAt = 0; ek_.marliTrollAt = nowMs;
+    }
+}
+
+// boss_jeklik (remainders 35): none of her rotation was ported - the extracted
+// list merged both forms and the bat summons never happened. Bat form over
+// 50 % (Charge at the nearest attacker 10-40 yd away, Screech, Sonic Burst,
+// Swoop, Pierce Armor; six ground bats every 65 s), humanoid under it (the
+// change wipes threat; Shadow Word: Pain, Great Heal with no health gate,
+// Mind Flay, Curse of Blood; a flying batrider every 10 s). Timers rearm only
+// on a landed cast, one ability a second, as upstream; the Screech-failure
+// slip that overwrote the Charge timer is not reproduced. Her idle Green
+// Channeling / scale changes are presentation and stay out.
+void World::tickJeklik(uint32_t nowMs) {
+    Entity* j = nearestOfEntry(NPC_JEKLIK, player_->x, player_->y, 300.0f);
+    if (!j || !j->alive() || j->summoned) return;
+    for (uint32_t s : {24408u, 6605u, 23918u, 23919u, 12097u, 23952u, 23954u, 23953u, 16098u})
+        kdStripExtracted(*j, s, nowMs);
+    if (!j->victim) {   // Reset / evade: re-seed, bats gone
+        if (ek_.jekAggro) {
+            ek_.jekAggro = ek_.jekPhase2 = false;
+            removeAurasOf(*j, 23966, nowMs);
+            for (Entity& e : pool_)
+                if (e.used && e.summoned && e.alive() && (e.entry == NPC_BAT || e.entry == NPC_BATRIDER)) e.despawnMs = nowMs + 1;
+        }
+        return;
+    }
+    if (!ek_.jekAggro) {   // Aggro
+        ek_.jekAggro = true; ek_.jekPhase2 = false;
+        aiSay(*j, 10027, -1, nullptr);
+        castSpell(*j, 23966, j->guid, nullptr, nowMs, true, 0);   // Bat Form
+        ek_.jekChargeAt = nowMs + 10000; ek_.jekScreechAt = nowMs + 12000;
+        ek_.jekSonicAt = nowMs + 12000; ek_.jekSwoopAt = nowMs + 8000;
+        ek_.jekPierceAt = nowMs + 9000; ek_.jekGroundBatAt = nowMs + 40000;
+        ek_.jekPainAt = ek_.jekHealAt = ek_.jekFlayAt = ek_.jekCurseAt = ek_.jekFlyBatAt = 0;
+        ek_.jekGcdUntil = 0;
+    }
+    auto randomAttacker = [&]() -> Entity* {
+        std::vector<Entity*> cand;
+        for (int i = 0; i < j->threatCount; ++i)
+            if (Entity* t = entity(j->threat[i].who); t && t->alive()) cand.push_back(t);
+        return cand.empty() ? nullptr : cand[rng_.below((uint32_t)cand.size())];
+    };
+    const bool overHalf = j->maxHp && (int64_t)j->hp * 2 > (int64_t)j->maxHp;
+    if (!ek_.jekPhase2 && j->maxHp && (int64_t)j->hp * 2 < (int64_t)j->maxHp) {   // under 50 %: humanoid, threat wiped
+        ek_.jekPhase2 = true;
+        removeAurasOf(*j, 23966, nowMs);
+        for (int i = 0; i < j->threatCount; ++i) j->threat[i].value = j->threat[i].temp = 0;
+        ek_.jekFlayAt = nowMs + 2000; ek_.jekPainAt = nowMs + 9000;
+        ek_.jekHealAt = nowMs + 20000; ek_.jekCurseAt = nowMs + 26000;
+        ek_.jekFlyBatAt = nowMs + 10000;
+    }
+    // summons tick before the casting gate, as upstream
+    if (overHalf && nowMs >= ek_.jekGroundBatAt) {
+        ek_.jekGroundBatAt = nowMs + 65000;
+        aiSay(*j, 10370, -1, nullptr);
+        for (int i = 0; i < 6; ++i)
+            if (Entity* b = summonCreature(NPC_BAT, -12294.0f + (float)rng_.below(500) / 100.0f,
+                                           -1382.0f + (float)rng_.below(500) / 100.0f, 144.8304f, 5.483f, 0, nowMs))
+                if (Entity* t = randomAttacker()) ekHostileTo(*b, *t);
+    }
+    if (ek_.jekPhase2 && ek_.jekFlyBatAt && nowMs >= ek_.jekFlyBatAt) {
+        ek_.jekFlyBatAt = nowMs + 10000;
+        if (Entity* t = randomAttacker())
+            if (Entity* b = summonCreature(NPC_BATRIDER, t->x, t->y, t->z + 15.0f, 0, 0, nowMs)) {
+                b->unitFlags |= FLAG_NOT_SELECTABLE;
+                emit(SimEvent::UnitField, b->guid, 0, UF_FLAGS, (int32_t)b->unitFlags, 0, 0);
+                brain(*b, nowMs).nextIdleMove = nowMs + 2000;   // mob_batrider bomb clock
+                aiSay(*j, 10369, -1, nullptr);
+            }
+    }
+    // batriders bomb a random attacker (mob_batrider: 2 s, then every 5-10 s;
+    // the throw is tracked per rider by its despawn-free bomb clock in brain)
+    for (Entity& b : pool_) {
+        if (!b.used || !b.summoned || !b.alive() || b.entry != NPC_BATRIDER) continue;
+        Brain& bb = brain(b, nowMs);
+        if (!bb.nextIdleMove) bb.nextIdleMove = nowMs + 2000;
+        if (nowMs >= bb.nextIdleMove) {
+            bb.nextIdleMove = nowMs + 5000 + rng_.below(5001);
+            if (Entity* t = randomAttacker()) aiTryCast(b, t, 23970, 0x2u, 100, nowMs);   // Throw Liquid Fire, triggered
+        }
+        b.victim = b.target = 0; b.moving = false;   // it never moves or melees
+    }
+    if (nowMs < ek_.jekGcdUntil) return;
+    Entity* v = entity(j->victim);
+    if (!v || !v->alive()) return;
+    if (!ek_.jekPhase2) {   // Charge > Screech > Sonic Burst > Swoop > Pierce Armor
+        if (nowMs >= ek_.jekChargeAt) {
+            Entity* best = nullptr; float bd = 1e9f;
+            for (int i = 0; i < j->threatCount; ++i)
+                if (Entity* t = entity(j->threat[i].who); t && t->alive()) {
+                    const float d = std::hypot(t->x - j->x, t->y - j->y);
+                    if (d >= 10.0f && d <= 40.0f && d < bd) { bd = d; best = t; }
+                }
+            if (!best) { ek_.jekChargeAt = nowMs + 2000; return; }
+            if (aiTryCast(*j, best, 24408, 0, 100, nowMs) == 0) {
+                ek_.jekChargeAt = nowMs + 15000 + rng_.below(15001);
+                ek_.jekGcdUntil = nowMs + 1000;
+            }
+            return;
+        }
+        if (nowMs >= ek_.jekScreechAt) {
+            if (aiTryCast(*j, v, 6605, 0, 100, nowMs) == 0) { ek_.jekScreechAt = nowMs + 30000; ek_.jekGcdUntil = nowMs + 1000; }
+            return;
+        }
+        if (nowMs >= ek_.jekSonicAt) {
+            if (aiTryCast(*j, v, 23918, 0, 100, nowMs) == 0) { ek_.jekSonicAt = nowMs + 20000 + rng_.below(4001); ek_.jekGcdUntil = nowMs + 1000; }
+            return;
+        }
+        if (nowMs >= ek_.jekSwoopAt) {
+            if (aiTryCast(*j, v, 23919, 0, 100, nowMs) == 0) { ek_.jekSwoopAt = nowMs + 12000 + rng_.below(3001); ek_.jekGcdUntil = nowMs + 1000; }
+            return;
+        }
+        if (nowMs >= ek_.jekPierceAt) {
+            if (aiTryCast(*j, v, 12097, 0, 100, nowMs) == 0) { ek_.jekPierceAt = nowMs + 16000 + rng_.below(2001); ek_.jekGcdUntil = nowMs + 1000; }
+            return;
+        }
+        return;
+    }
+    // Shadow Word: Pain > Great Heal > Mind Flay > Curse of Blood
+    if (nowMs >= ek_.jekPainAt) {
+        if (Entity* t = randomAttacker(); t && aiTryCast(*j, t, 23952, 0, 100, nowMs) == 0) {
+            ek_.jekPainAt = nowMs + 8000 + rng_.below(4001);
+            ek_.jekGcdUntil = nowMs + 1000;
+        }
+        return;
+    }
+    if (nowMs >= ek_.jekHealAt) {
+        if (aiTryCast(*j, j, 23954, 0, 100, nowMs) == 0) {
+            aiSay(*j, 10494, -1, nullptr);
+            ek_.jekHealAt = nowMs + 20000 + rng_.below(5001);
+        }
+        return;
+    }
+    if (nowMs >= ek_.jekFlayAt) {
+        if (Entity* t = randomAttacker(); t && aiTryCast(*j, t, 23953, 0, 100, nowMs) == 0)
+            ek_.jekFlayAt = nowMs + 25000 + rng_.below(5001);
+        return;
+    }
+    if (nowMs >= ek_.jekCurseAt) {
+        if (Entity* t = randomAttacker(); t && aiTryCast(*j, t, 16098, 0, 100, nowMs) == 0)
+            ek_.jekCurseAt = nowMs + 25000 + rng_.below(5001);
+        return;
+    }
+}
+
+// boss_mandokir (remainders 35): none of his rotation was ported. He waits
+// pacified while the Vilebranch speaker lives, aggros at 40 yd, summons Ohgan
+// (Sunder / Thrash / Execute) and the nineteen chained spirits, and fights
+// with Watch > Decapitate > Charge > Fear (only after a Charge, on arrival)
+// > Whirlwind > Mortal Strike (victim under 50 %). Watch keeps upstream's
+// target rule - a random player who is not his current victim - so alone
+// with him it never picks you, exactly as upstream; moving or gaining threat
+// under the gaze is a guaranteed Decapitate. Killing Ohgan enrages him once;
+// killing a player levels him up and a spirit offers the resurrection.
+// Timers rearm only on a landed cast. Ohgan's Execute timer underflow and
+// the stale watch-target soft-lock are not reproduced.
+void World::tickMandokir(uint32_t nowMs) {
+    Entity* m = nearestOfEntry(NPC_MANDOKIR, player_->x, player_->y, 300.0f);
+    if (!m || !m->alive() || m->summoned) return;
+    for (uint32_t s : {24408u, 19134u, 13736u, 16856u, 24318u, 24314u, 24315u})
+        kdStripExtracted(*m, s, nowMs);
+    if (!ek_.manVileDead) {   // the speaker gate
+        Entity* vb = nearestOfEntry(NPC_VILEBRANCH, m->x, m->y, 100.0f);
+        if (vb && vb->alive()) {
+            if (!(m->unitFlags & FLAG_PACIFIED)) {
+                m->unitFlags |= FLAG_PACIFIED | FLAG_SPAWNING | FLAG_NOT_SELECTABLE | FLAG_IMMUNE_PLAYER;
+                emit(SimEvent::UnitField, m->guid, 0, UF_FLAGS, (int32_t)m->unitFlags, 0, 0);
+                m->victim = m->target = 0; m->threatCount = 0;
+            }
+            return;
+        }
+        ek_.manVileDead = true;
+        m->unitFlags &= ~(FLAG_PACIFIED | FLAG_SPAWNING | FLAG_NOT_SELECTABLE | FLAG_IMMUNE_PLAYER);
+        emit(SimEvent::UnitField, m->guid, 0, UF_FLAGS, (int32_t)m->unitFlags, 0, 0);
+        m->homeX = -12195.0f; m->homeY = -1948.0f; m->homeZ = 130.0f;
+    }
+    if (ek_.manVileDead && (m->unitFlags & (FLAG_PACIFIED | FLAG_IMMUNE_PLAYER))) {   // (the template itself carries the immunity)
+        m->unitFlags &= ~(FLAG_PACIFIED | FLAG_SPAWNING | FLAG_NOT_SELECTABLE | FLAG_IMMUNE_PLAYER);
+        emit(SimEvent::UnitField, m->guid, 0, UF_FLAGS, (int32_t)m->unitFlags, 0, 0);
+    }
+    if (!m->victim && player_->alive() && std::hypot(player_->x - m->x, player_->y - m->y) < 40.0f &&
+        std::fabs(player_->z - m->z) < 20.0f)
+        ekHostileTo(*m, *player_);   // MoveInLineOfSight: 40 yd
+    if (!m->victim) {   // Reset / evade
+        if (ek_.manAggro) {
+            ek_.manAggro = ek_.manEnraged = ek_.manOhganDead = ek_.manKillSeen = false;
+            ek_.manWatchGuid = ek_.manKillGuid = ek_.manFearGuid = ek_.manSpiritGuid = 0;
+            m->level = 63;
+            for (Entity& e : pool_)
+                if (e.used && e.summoned && e.alive() && (e.entry == NPC_OHGAN || e.entry == NPC_CHAINED_SPIRIT))
+                    e.despawnMs = nowMs + 1;
+            ek_.manOhganGuid = 0;
+        }
+        return;
+    }
+    if (!ek_.manAggro) {   // Aggro
+        ek_.manAggro = true; ek_.manEnraged = ek_.manOhganDead = ek_.manKillSeen = false;
+        aiSay(*m, 10446, -1, nullptr);
+        ek_.manWatchAt = nowMs + 33000; ek_.manChargeAt = nowMs + 15000;
+        ek_.manWwAt = nowMs + 20000; ek_.manMsAt = nowMs + 1000;
+        ek_.manGcdUntil = 0; ek_.manWatchGuid = ek_.manKillGuid = ek_.manFearGuid = 0;
+        static const float kSpirits[19][4] = {
+            {-12150.9f, -1956.24f, 133.407f, 2.578f}, {-12157.1f, -1972.78f, 133.947f, 2.649f},
+            {-12172.3f, -1982.63f, 134.061f, 1.487f}, {-12194.0f, -1979.54f, 132.194f, 1.459f},
+            {-12211.3f, -1978.49f, 133.580f, 1.357f}, {-12228.4f, -1977.10f, 132.728f, 1.255f},
+            {-12250.0f, -1964.78f, 135.066f, 0.929f}, {-12264.0f, -1953.08f, 134.072f, 0.627f},
+            {-12289.0f, -1924.00f, 132.620f, 5.378f}, {-12267.3f, -1902.26f, 131.328f, 5.327f},
+            {-12255.3f, -1893.53f, 134.026f, 5.064f}, {-12229.9f, -1891.39f, 134.704f, 4.400f},
+            {-12215.9f, -1889.09f, 137.273f, 4.703f}, {-12200.5f, -1890.69f, 135.777f, 4.844f},
+            {-12186.0f, -1890.12f, 134.261f, 4.365f}, {-12246.3f, -1890.09f, 135.475f, 4.734f},
+            {-12170.7f, -1894.85f, 133.852f, 3.517f}, {-12279.0f, -1931.92f, 136.130f, 0.042f},
+            {-12266.1f, -1940.72f, 132.606f, 0.709f}};
+        for (const auto& sp : kSpirits)
+            if (Entity* s = summonCreature(NPC_CHAINED_SPIRIT, sp[0], sp[1], sp[2], sp[3], 0, nowMs)) {
+                s->faction = 35; s->victim = s->target = 0; s->keepFar = true;
+            }
+    }
+    // Ohgan joins on the first combat tick and fights his own rotation
+    Entity* ohg = ek_.manOhganGuid ? entity(ek_.manOhganGuid) : nullptr;
+    if (!ohg && !ek_.manOhganDead) {
+        ohg = summonCreature(NPC_OHGAN, m->x, m->y, m->z, m->o, 0, nowMs);
+        if (ohg) {
+            ek_.manOhganGuid = ohg->guid;
+            ek_.ohgSunderAt = nowMs + 5000;
+            ek_.ohgThrashAt = nowMs + 5000 + rng_.below(4001);
+            ek_.ohgExecAt = nowMs + 1000;
+            if (Entity* v = entity(m->victim)) ekHostileTo(*ohg, *v);
+        }
+    }
+    if (ohg && ohg->alive() && ohg->victim) {
+        for (uint32_t s : {24317u, 3391u, 7160u}) kdStripExtracted(*ohg, s, nowMs);
+        Entity* v = entity(ohg->victim);
+        if (v && v->alive()) {
+            if (nowMs >= ek_.ohgSunderAt) { aiTryCast(*ohg, v, 24317, 0, 100, nowMs); ek_.ohgSunderAt = nowMs + 10000 + rng_.below(5000); }
+            if (nowMs >= ek_.ohgThrashAt) { aiTryCast(*ohg, ohg, 3391, 0, 100, nowMs); ek_.ohgThrashAt = nowMs + 5000 + rng_.below(4001); }
+            if (nowMs >= ek_.ohgExecAt && v->maxHp && (int64_t)v->hp * 5 <= (int64_t)v->maxHp) {
+                aiTryCast(*ohg, v, 7160, 0, 100, nowMs);
+                ek_.ohgExecAt = nowMs + 10000;
+            }
+        }
+    }
+    if (ek_.manOhganDead && !ek_.manEnraged) {   // CheckRaptor: the enrage, once
+        if (aiTryCast(*m, m, 24318, 0x20u, 100, nowMs) == 0) { aiSay(*m, 10545, -1, nullptr); ek_.manEnraged = true; }
+    }
+    // a player death: Level Up, the ding, and a spirit walks to the corpse
+    if (!player_->alive() && !ek_.manKillSeen) {
+        ek_.manKillSeen = true;
+        castSpell(*m, 24312, m->guid, nullptr, nowMs, true, 0);
+        m->level += 1;
+        aiSay(*m, 10505, -1, nullptr);
+        if (!rng_.below(3)) aiSay(*m, 10601, -1, nullptr);   // Jin'do's congratulations (from him when he is up)
+        Entity* best = nullptr; float bd = 1e9f;
+        for (Entity& e : pool_)
+            if (e.used && e.summoned && e.alive() && e.entry == NPC_CHAINED_SPIRIT) {
+                const float d = std::hypot(e.x - player_->x, e.y - player_->y);
+                if (d < bd) { bd = d; best = &e; }
+            }
+        if (best) {
+            ek_.manSpiritGuid = best->guid;
+            ek_.manSpiritAt = 0;
+            best->homeX = player_->x; best->homeY = player_->y; best->homeZ = player_->z;
+            moveEntity(*best, player_->x, player_->y, nowMs);
+        }
+    }
+    if (player_->alive()) ek_.manKillSeen = false;
+    if (ek_.manSpiritGuid) {
+        Entity* s = entity(ek_.manSpiritGuid);
+        if (!s || !s->alive() || player_->alive()) ek_.manSpiritGuid = 0;
+        else if (std::hypot(s->x - player_->x, s->y - player_->y) < 5.0f) {
+            if (!ek_.manSpiritAt) ek_.manSpiritAt = nowMs + 2500;
+            else if (nowMs >= ek_.manSpiritAt) {
+                castSpell(*s, 24341, player_->guid, nullptr, nowMs, true, 0);   // Revive
+                playerResOffer = ResOffer{s->guid, 24341, 100, s->x, s->y, s->z};
+                s->despawnMs = nowMs + 1;
+                ek_.manSpiritGuid = 0;
+            }
+        }
+    }
+    // Watch tracking: moved over 2 yd or gained threat under the gaze
+    if (ek_.manWatchGuid && nowMs >= ek_.manWatchCheckAt) {
+        Entity* w = entity(ek_.manWatchGuid);
+        if (!w || !w->alive()) ek_.manWatchGuid = 0;
+        else if (hasAura(*w, 24314)) {
+            if (hasAura(*w, 19134)) { ek_.manWatchX = w->x; ek_.manWatchY = w->y; }   // feared movement is forgiven
+            else if (std::hypot(w->x - ek_.manWatchX, w->y - ek_.manWatchY) > 2.0f) ek_.manWatchMoved = true;
+            for (int i = 0; i < m->threatCount; ++i)
+                if (m->threat[i].who == w->guid && m->threat[i].value > ek_.manWatchThreat) ek_.manWatchActed = true;
+        } else {
+            if (ek_.manWatchMoved || ek_.manWatchActed) ek_.manKillGuid = w->guid;
+            ek_.manWatchGuid = 0;
+        }
+    }
+    if (ek_.manWwUntil && nowMs >= ek_.manWwUntil) {
+        ek_.manWwUntil = 0;
+        if (spellState(*m).channelSpell == 13736) cancelSpellCast(*m, 35, nowMs);
+    }
+    Entity* v = entity(m->victim);
+    if (!v || !v->alive()) return;
+    const bool watchBusy = ek_.manWatchGuid || ek_.manKillGuid;
+    if (nowMs >= ek_.manGcdUntil && !ek_.manWatchGuid && nowMs >= ek_.manWatchAt) {   // Watch
+        std::vector<Entity*> cand;
+        for (int i = 0; i < m->threatCount; ++i)
+            if (Entity* t = entity(m->threat[i].who); t && t->alive() && (t->self || t->bot) && t->guid != m->victim)
+                cand.push_back(t);
+        if (!cand.empty()) {
+            Entity* t = cand[rng_.below((uint32_t)cand.size())];
+            if (aiTryCast(*m, t, 24314, 0, 100, nowMs) == 0) {
+                aiSay(*m, 10604, -1, t);
+                aiSay(*m, 10628, -1, t);
+                ek_.manWatchGuid = t->guid;
+                ek_.manWatchX = t->x; ek_.manWatchY = t->y;
+                ek_.manWatchMoved = ek_.manWatchActed = false;
+                ek_.manWatchThreat = 0;
+                for (int i = 0; i < m->threatCount; ++i)
+                    if (m->threat[i].who == t->guid) ek_.manWatchThreat = m->threat[i].value;
+                ek_.manWatchCheckAt = nowMs + 1000;
+                ek_.manWatchAt = nowMs + 20000;
+                if (ek_.manChargeAt < nowMs + 9000) ek_.manChargeAt = nowMs + 9000;
+                return;
+            }
+        }
+    }
+    if (nowMs >= ek_.manGcdUntil && ek_.manKillGuid) {   // Decapitate: guaranteed
+        Entity* t = entity(ek_.manKillGuid);
+        ek_.manKillGuid = 0;
+        if (t && t->alive()) {
+            for (int i = 0; i < m->threatCount; ++i)
+                if (m->threat[i].who == t->guid) m->threat[i].value = m->threat[i].temp = 0;
+            ekHostileTo(*m, *t);
+            castSpell(*m, 24315, t->guid, nullptr, nowMs, true, 0);
+            if (t->alive()) applyDamage(*m, *t, t->hp + 100000, 24315, 0, nowMs);
+            ek_.manGcdUntil = nowMs + 1000;
+            return;
+        }
+    }
+    if (nowMs >= ek_.manGcdUntil && !watchBusy && nowMs >= ek_.manChargeAt) {   // Charge the farthest 8-40 yd
+        Entity* best = nullptr; float bd = 0;
+        for (int i = 0; i < m->threatCount; ++i)
+            if (Entity* t = entity(m->threat[i].who); t && t->alive()) {
+                const float d = std::hypot(t->x - m->x, t->y - m->y);
+                if (d > 8.0f && d < 40.0f && d > bd) { bd = d; best = t; }
+            }
+        if (!best) ek_.manChargeAt = nowMs + 5000 + rng_.below(5001);
+        else if (aiTryCast(*m, best, 24408, 0, 100, nowMs) == 0) {
+            ek_.manChargeAt = nowMs + 30000 + rng_.below(5001);
+            ek_.manFearGuid = best->guid;   // Fear arms on arrival
+            ek_.manGcdUntil = nowMs + 1000;
+            return;
+        }
+    }
+    if (ek_.manFearGuid) {   // Fear, no GCD check, once he reaches the charged player
+        Entity* t = entity(ek_.manFearGuid);
+        if (!t || !t->alive()) { ek_.manFearGuid = 0; ek_.manGcdUntil = nowMs + 500; }
+        else if (std::hypot(t->x - m->x, t->y - m->y) < 4.0f) {
+            aiTryCast(*m, t, 19134, 0, 100, nowMs);
+            ek_.manFearGuid = 0;
+            ek_.manGcdUntil = nowMs + 500;
+            return;
+        }
+    }
+    if (nowMs >= ek_.manGcdUntil && !watchBusy && nowMs >= ek_.manWwAt) {   // Whirlwind
+        if (aiTryCast(*m, m, 13736, 0, 100, nowMs) == 0) {
+            ek_.manWwAt = nowMs + 18000;
+            ek_.manGcdUntil = nowMs + 3000;
+            ek_.manWwUntil = nowMs + 3000;   // (the channel has no end in the pack's spell data)
+            return;
+        }
+    }
+    if (nowMs >= ek_.manGcdUntil && nowMs >= ek_.manMsAt && v->maxHp && (int64_t)v->hp * 2 < (int64_t)v->maxHp) {
+        if (aiTryCast(*m, v, 16856, 0, 100, nowMs) == 0) {   // Mortal Strike
+            ek_.manMsAt = nowMs + 15000;
+            ek_.manGcdUntil = nowMs + 500;
+        }
+    }
+}
+
+// boss_renataki (remainders 35, Edge of Madness): none of his rotation was
+// ported. Thousand Blades (always rearmed, landed or not), Gouge (only on a
+// landed cast), an aggro shuffle that halves his victim's threat and turns
+// to a random other attacker, Frenzy under 30 %, Thrash on a third of his
+// swings, and every 30-42 s a 20 s vanish - threat wiped, unselectable -
+// ending in an Ambush from behind a random attacker. The other timers freeze
+// while he is vanished; the encounter is silent upstream, so no lines. The
+// reset-while-invisible and SPAWNING-flag slips are not reproduced.
+void World::tickRenataki(uint32_t nowMs) {
+    Entity* r = nearestOfEntry(NPC_RENATAKI, player_->x, player_->y, 300.0f);
+    if (!r || !r->alive() || r->summoned) return;
+    for (uint32_t s : {3391u, 8269u, 24337u, 24649u, 24698u}) kdStripExtracted(*r, s, nowMs);
+    if (!ek_.renLight) {   // Red Lightning, once, before the pull
+        ek_.renLight = true;
+        castSpell(*r, 24240, r->guid, nullptr, nowMs, true, 0);
+    }
+    if (ek_.renInvisible) {
+        if (r->maxHp && (int64_t)r->hp * 10 < (int64_t)r->maxHp * 3)
+            aiTryCast(*r, r, 8269, 0x20u, 100, nowMs);   // Frenzy, even vanished
+        if (nowMs < ek_.renVisibleAt) return;
+        // Ambush: behind a random attacker (the player, alone)
+        std::vector<Entity*> cand;
+        for (int i = 0; i < r->threatCount; ++i)
+            if (Entity* t = entity(r->threat[i].who); t && t->alive()) cand.push_back(t);
+        Entity* t = cand.empty() ? (player_->alive() ? player_ : nullptr)
+                                 : cand[rng_.below((uint32_t)cand.size())];
+        ek_.renInvisible = false;
+        r->hidden = false;
+        r->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_SPAWNING);
+        emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, (int32_t)r->unitFlags, 0, 0);
+        emit(SimEvent::Appear, r->guid, 0, 0, 0);
+        if (t) {
+            const float bx = t->x - std::cos(t->o) * 4.0f, by = t->y - std::sin(t->o) * 4.0f;
+            setPosition(*r, bx, by, t->z, std::atan2(t->y - by, t->x - bx));
+            castSpell(*r, 24337, t->guid, nullptr, nowMs, true, 0);
+            ekHostileTo(*r, *t);
+        }
+        return;
+    }
+    if (!r->victim) {   // Reset / evade
+        ek_.renAggro = false;
+        return;
+    }
+    if (!ek_.renAggro) {
+        ek_.renAggro = true;
+        ek_.renBladesAt = nowMs + 4000 + rng_.below(4001);
+        ek_.renGougeAt = nowMs + 9000 + rng_.below(2001);
+        ek_.renShuffleAt = nowMs + 15000 + rng_.below(10001);
+        ek_.renVanishAt = nowMs + 28000 + rng_.below(4001);
+        ek_.renThrashAt = nowMs;
+    }
+    Entity* v = entity(r->victim);
+    if (!v || !v->alive()) return;
+    if (r->maxHp && (int64_t)r->hp * 10 < (int64_t)r->maxHp * 3)
+        aiTryCast(*r, r, 8269, 0x20u, 100, nowMs);   // Frenzy under 30 %
+    if (nowMs >= ek_.renGougeAt) {   // Gouge, landed casts only
+        if (aiTryCast(*r, r, 24698, 0, 100, nowMs) == 0) ek_.renGougeAt = nowMs + 9000 + rng_.below(2001);
+    }
+    if (nowMs >= ek_.renVanishAt) {   // Vanish for 20 s, threat wiped
+        ek_.renVanishAt = nowMs + 30000 + rng_.below(12001);
+        ek_.renVisibleAt = nowMs + 20000;
+        ek_.renInvisible = true;
+        for (int i = 0; i < r->threatCount; ++i) r->threat[i].value = r->threat[i].temp = 0;
+        r->victim = r->target = 0;
+        r->moving = false;
+        r->hidden = true;
+        r->unitFlags |= FLAG_NOT_SELECTABLE | FLAG_SPAWNING;
+        emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, (int32_t)r->unitFlags, 0, 0);
+        emit(SimEvent::Vanish, r->guid, 0, 0, 0);
+        // the other timers freeze while he is gone
+        const uint32_t freeze = 20000;
+        ek_.renBladesAt += freeze; ek_.renGougeAt += freeze;
+        ek_.renShuffleAt += freeze; ek_.renThrashAt += freeze;
+        return;
+    }
+    if (nowMs >= ek_.renShuffleAt) {   // aggro shuffle
+        ek_.renShuffleAt = nowMs + 7000 + rng_.below(13001);
+        std::vector<Entity*> cand;
+        for (int i = 0; i < r->threatCount; ++i)
+            if (Entity* t = entity(r->threat[i].who); t && t->alive() && t->guid != r->victim) cand.push_back(t);
+        for (int i = 0; i < r->threatCount; ++i)
+            if (r->threat[i].who == v->guid) r->threat[i].value /= 2;
+        if (!cand.empty()) ekHostileTo(*r, *cand[rng_.below((uint32_t)cand.size())]);
+    }
+    if (nowMs >= ek_.renBladesAt) {   // Thousand Blades, always rearmed
+        ek_.renBladesAt = nowMs + 7000 + rng_.below(5001);
+        aiTryCast(*r, v, 24649, 0, 100, nowMs);
+    }
+    if (nowMs >= ek_.renThrashAt) {   // Thrash on a third of his swings
+        ek_.renThrashAt = nowMs + 2000;
+        if (std::hypot(v->x - r->x, v->y - r->y) < 8.0f && !rng_.below(3))
+            castSpell(*r, 3391, r->guid, nullptr, nowMs, true, 0);
     }
 }
 
@@ -843,6 +1320,7 @@ void World::tickJindo(uint32_t nowMs) {
         }
     }
 }
+
 
 const char* World::ekGossipText5(const Entity& e) const { (void)e; return nullptr; }
 bool World::ekGossipSelect5(Entity& e, uint32_t nowMs) { (void)e; (void)nowMs; return false; }

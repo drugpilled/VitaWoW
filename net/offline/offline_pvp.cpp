@@ -26,6 +26,7 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     target.victim = target.target = 0;
     target.threatCount = 0;
     target.moving = false;
+    target.petReact = 1; target.petCommand = 1; target.petStaySet = false;   // remainders 19: a fresh charm is defensive + follow (CharmInfo defaults)
     // HandleModCharm / ModPossess: CombatStop + DeleteThreatList +
     // GetHostileRefManager().deleteReferences() + InterruptNonMeleeSpells - its own cast
     // stops, and nobody keeps it on a threat list (it is on the party's side now), not
@@ -92,10 +93,32 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     if (disabled != e.petDisabled) { e.petDisabled = disabled; petDirty_ = true; }
     Entity* t = e.victim ? entity(e.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(e, *t) || disabled)) t = nullptr;
-    if (!t && !disabled && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
-    if (!t && !disabled)
+    // remainders 19 (PetAI on a charmed creature - its bar orders were set but never read):
+    // passive picks no target of its own (a commanded attack still stands, as upstream);
+    // defensive answers what hits it or its holder, and joins the holder's fight once that
+    // fight is hitting back; aggressive also takes the nearest hostile in detection range.
+    if (!t && !disabled && e.petReact != 0) {
         for (Entity& o : pool_)
-            if (o.used && o.objType == 3 && o.alive() && &o != &e && (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+            if (o.used && o.objType == 3 && o.alive() && &o != &e && !o.petOwner && !o.charmedBy &&
+                (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+        if (!t && owner->victim)
+            if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov) &&
+                (ov->victim == owner->guid || ov->victim == e.guid || !owner->self)) t = ov;
+        if (!t && e.petReact == 2) {
+            float bd = 1e9f;
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || o.charmedBy || &o == &e ||
+                    !canAttack(e, o) || !hostileTowards(o, *owner)) continue;
+                if (data_) if (const CreatureAIInfo* ai = data_->creatureAIInfo(o.entry); ai && ai->civilian) continue;
+                const float d = std::hypot(e.x - o.x, e.y - o.y);
+                if (d >= bd || d > attackDistance(e, o)) continue;
+                if (losFn && !losFn(e.x, e.y, e.z + 1.6f, o.x, o.y, o.z + 1.6f)) continue;
+                bd = d; t = &o;
+            }
+        }
+    }
+    // stay: only what comes within reach of the stay spot is fought (PetAI::SelectNextTarget)
+    if (t && e.petStaySet && e.victim != t->guid && std::hypot(e.x - t->x, e.y - t->y) > 5.0f) t = nullptr;
     if (t) {
         e.victim = e.target = t->guid;
         if (!inMeleeRange(e, *t)) chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach));   // (round walls, as a creature's chase does)
@@ -106,6 +129,11 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
         return;
     }
     e.victim = e.target = 0;
+    if (e.petStaySet) {   // remainders 19: Stay holds its spot instead of following
+        if (std::hypot(e.x - e.petStayX, e.y - e.petStayY) > 1.0f) moveAround(e, e.petStayX, e.petStayY, e.petStayZ, nowMs, 0.5f);
+        else e.moving = false;
+        return;
+    }
     // Creature::GetFollowAngle: a charmed creature follows beside its holder (PET_FOLLOW_ANGLE
     // pi/2, PET_FOLLOW_DIST 2 yd), not directly behind (P4 second pass)
     const float fa = owner->o + 1.57079633f;

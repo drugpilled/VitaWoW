@@ -5341,25 +5341,36 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
 }
 
 // ---- parity pass: the player's pet (vMaNGOS Player::PetSpellInitialize, WorldSession::HandlePetAction ...)
-void OfflineSession::sendPetSpells() {
+void OfflineSession::sendPetSpells(uint32_t nowMs) {
     Entity* p = world_.player();
     Entity* pet = p ? world_.petOf(*p) : nullptr;
     Writer w;
     if (Entity* ch = (!pet && p) ? world_.charmOf(*p) : nullptr) {   // a creature held (vMaNGOS Player::CharmSpellInitialize / PossessSpellInitialize)
-        const CreatureTemplate* t = data_ ? data_->creature(ch->entry) : nullptr;
-        uint32_t sp[4] = {};
+        // remainders 21: the bar is the creature's stored spells with their autocast state
+        // (0xC1 on, 0x81 off, as a pet's), and the time limit is the charm aura's remaining
+        // duration (CharmSpellInitialize sends it; it was always 0)
+        uint32_t timeLimit = 0;
+        if (const UnitSpellState* st = world_.spellStateIf(*ch))
+            for (int i = 0; i < st->auraCount; ++i) {
+                const EAura& a = st->auras[i];
+                if (a.caster != p->guid || !a.endMs) continue;
+                for (int k = 0; k < 3; ++k)
+                    if ((a.effMask & (1 << k)) && (a.type[k] == 6 || a.type[k] == 2))
+                        timeLimit = a.endMs > nowMs ? a.endMs - nowMs : 0;
+            }
         int n = 0;
-        (void)t;
-        if (auto it = data_->charmSpells.find(ch->entry); it != data_->charmSpells.end())
-            for (uint32_t a : it->second) if (a && data_->spellInfo(a) && n < 4) sp[n++] = a;
+        for (int i = 0; i < 4; ++i) n += ch->petSpells[i] != 0;
         w.u64(ch->guid);
-        w.u32(0);
+        w.u32(timeLimit);
         w.u8(ch->petReact); w.u8(ch->petCommand); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // remainders 19: its real orders; disabled while the holder is mounted
         w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
-        for (int i = 0; i < 4; ++i) w.u32(sp[i] ? sp[i] | (0x81u << 24) : 0);
+        for (int i = 0; i < 4; ++i)
+            w.u32(ch->petSpells[i] ? ch->petSpells[i] | ((uint32_t)((ch->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24) : 0);
         w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
         w.u8((uint8_t)n);
-        for (int i = 0; i < n; ++i) w.u32(sp[i] | (0x81u << 24));
+        for (int i = 0; i < 4; ++i)
+            if (ch->petSpells[i])
+                w.u32(ch->petSpells[i] | ((uint32_t)((ch->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
         w.u16(0);
         send(0x179, w.b);
         return;
@@ -5419,7 +5430,7 @@ void OfflineSession::petTick(uint32_t nowMs) {
             addValues(u, pet->guid, pf);
         }
         sendUpdateObject(u.finish());
-        sendPetSpells();
+        sendPetSpells(nowMs);
     }
 }
 

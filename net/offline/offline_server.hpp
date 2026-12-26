@@ -288,7 +288,7 @@ private:
     uint32_t fallPrevFlags_ = 0;   // T3: HandleFall needs the previous packet's FALLINGFAR
     uint64_t fallTransportGuid_ = 0;
     static constexpr uint16_t kExploredZones1 = 1111;   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)
-    void sendPetSpells();
+    void sendPetSpells(uint32_t nowMs);
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
     uint32_t raidWarnMap_ = 0;   // remainders 21: the raid whose reset warnings are armed

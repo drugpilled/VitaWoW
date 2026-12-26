@@ -197,9 +197,28 @@ void World::petLearnSpells(Entity& p) {
             };
             for (const auto& book : kDemonBooks) if (book.entry == p.entry) {
                 for (const char* name : book.names) {
+                    // remainders 26 (P3): name + spell level alone picks same-name strangers
+                    // at high level - a level-60 Voidwalker's Sacrifice was 22651 (a teleport/
+                    // stun NPC spell, not the shield) and the Imp's Phase Shift 8611 (an NPC
+                    // phase), because both out-level the real ranks. The demon's own spells
+                    // are warlock-family (5) where the family exists, ranked where ranks
+                    // exist (Tainted Blood), and never the grimoire learn spells (57/36).
+                    bool anyWarlock = false, anyRanked = false;
+                    for (const SpellInfo& si : data_->spellInfos) {
+                        if (si.name != name || si.effect[0] == 57 || si.effect[0] == 36) continue;
+                        anyWarlock = anyWarlock || si.family == 5;
+                        anyRanked = anyRanked || !si.rank.empty();
+                    }
                     uint32_t best = 0, bestLvl = 0;
-                    for (const SpellInfo& si : data_->spellInfos)
-                        if (si.name == name && si.spellLevel <= p.level && si.spellLevel > bestLvl) { best = si.id; bestLvl = si.spellLevel; }
+                    for (const SpellInfo& si : data_->spellInfos) {
+                        if (si.name != name || si.spellLevel > p.level) continue;
+                        if (si.effect[0] == 57 || si.effect[0] == 36) continue;
+                        if (anyWarlock && si.family != 5) continue;
+                        if (!anyWarlock && anyRanked && si.rank.empty()) continue;
+                        // unranked and family-less (Phase Shift): the lowest id is the pet's
+                        if (!anyWarlock && !anyRanked) { if (!best || si.id < best) best = si.id; continue; }
+                        if (si.spellLevel > bestLvl) { best = si.id; bestLvl = si.spellLevel; }
+                    }
                     add(best);
                 }
                 break;

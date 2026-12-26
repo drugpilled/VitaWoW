@@ -8920,7 +8920,12 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                                             if (si->triggerSpell[j] && p && world_.knows(*p, si->triggerSpell[j])) return;
                 }
                 if (!name.empty()) {
+                    // remainders 22 (I4): BuildListAuctionItems searches the name with its random
+                    // property's suffix (GetLocalizedNameWithSuffix) - "of the Bear" finds the cloak
                     std::string n = t->name;
+                    if (a.ench.prop)
+                        if (auto rp = data_->randPropNames.find(a.ench.prop); rp != data_->randPropNames.end())
+                            n += " " + rp->second;
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);
                     if (n.find(name) == std::string::npos) return;
                 }

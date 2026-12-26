@@ -645,6 +645,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
     std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
+    std::unordered_map<uint32_t, std::string> randPropNames;                                 // remainders 22 (I4): id -> "of the Bear" (spells.txt @randprop, ItemRandomProperties.dbc)
     uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast

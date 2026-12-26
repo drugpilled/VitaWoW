@@ -387,6 +387,7 @@ public:
     uint64_t shipGuid(size_t i) const { return i < ships_.size() ? ships_[i].guid : 0; }
     bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
     uint32_t currentMapForTest() const { return mapId_; }
+    void setMapForTest(uint32_t m) { mapId_ = m; }   // remainders 21: raid reset warning tick
     bool ghostForTest() const { return ghost_; }
     void injectForTest(uint16_t op, const Bytes& b) { incoming_.emplace_back(op, b); }
     bool corpseForTest() const { return corpse_.set; }

@@ -136,7 +136,8 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     // this changes nothing until the holder right-clicks a spell on.
     if (!disabled && useSpellEngine() && nowMs >= e.petNextThinkMs) {
         e.petNextThinkMs = nowMs + 250;
-        for (int i = 0; i < 4; ++i) {
+        const int rot = (int)((nowMs / 250) % 4);   // PetAI picks a ready spell at random; rotate, as pets do
+        for (int n = 0; n < 4; ++n) { const int i = (rot + n) % 4;
             if (!(e.petAutocast & (1u << i)) || !e.petSpells[i]) continue;
             const SpellInfo* sp = data_ ? data_->spellInfo(e.petSpells[i]) : nullptr;
             if (!sp) continue;

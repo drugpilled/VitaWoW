@@ -1305,6 +1305,86 @@ void World::tickDireMaul(uint32_t nowMs) {
             }
         }
     }
+    // Zevrim Thornhoof (boss_zevrim): Intense Pain already rides the extracted list on the
+    // script's timers; Sacrifice picks a random attacker (no totems) and is never cast on a
+    // pet - a pet pick does not rearm the timer, he re-rolls next tick. The extracted copy
+    // could sacrifice the pet, so the pick is hand-done here
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11490) continue;
+        kdStripExtracted(e, 22651, nowMs);
+        if (e.victim && !busyCasting(e)) {
+            if (!kd_.zevSacAt) kd_.zevSacAt = nowMs + 9000 + rng_.below(3001);   // urand(9000, 12000)
+            else if (nowMs >= kd_.zevSacAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && t->petKind != 3 && t->creatureType != 11)
+                        cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    if (t->petKind != 1) {   // !pTarget->IsPet(): only a landed pick rearms
+                        castSpell(e, 22651, t->guid, nullptr, nowMs, false, 0);
+                        kd_.zevSacAt = nowMs + 15000 + rng_.below(3001);   // urand(15000, 18000)
+                    }
+                }
+            }
+        } else if (!e.victim && !e.threatCount) kd_.zevSacAt = 0;   // Reset
+        break;
+    }
+    // Immol'thar (boss_immol_thar): only his Enrage was extracted; Trample, Infected Bite,
+    // the Eye summon and the Portal teleport were missing entirely. Timers are the script's;
+    // a wipe removes his Eyes (RemoveGuardians) and re-seeds. The 25681 spell-go visual is
+    // not in the shipped pack (exporter wanted set now carries it for the bundle rebuild)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11496) continue;
+        kdStripExtracted(e, 8269, nowMs);
+        if (e.victim && !busyCasting(e)) {
+            if (!kd_.immTrampleAt) {   // Reset's seeds, on the pull
+                kd_.immTrampleAt = nowMs + 5000 + rng_.below(4001);
+                kd_.immBiteAt = nowMs + 2000 + rng_.below(2001);
+                kd_.immEyeAt = nowMs + 7000 + rng_.below(5001);
+                kd_.immPortalAt = nowMs + 10000 + rng_.below(4001);
+                kd_.immEnrageAt = nowMs + 50000;
+            }
+            if (nowMs >= kd_.immTrampleAt) {
+                castSpell(e, 5568, e.guid, nullptr, nowMs, false, 0);
+                kd_.immTrampleAt = nowMs + 9000 + rng_.below(5001);
+            }
+            if (nowMs >= kd_.immBiteAt) {
+                if (Entity* v = entity(e.victim)) castSpell(e, 16128, v->guid, nullptr, nowMs, false, 0);
+                kd_.immBiteAt = nowMs + 8000 + rng_.below(4001);
+            }
+            if (nowMs >= kd_.immEyeAt) {
+                if (Entity* eye = summonCreature(14396, e.x, e.y, e.z, e.o, 0, nowMs)) {
+                    kd_.immEyes.push_back(eye->guid);
+                    if (Entity* v = entity(e.victim)) sendAt(*eye, *v);
+                }
+                kd_.immEyeAt = nowMs + 15000 + rng_.below(7001);
+            }
+            if (nowMs >= kd_.immPortalAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    const float o = t->o;
+                    setPosition(*t, e.x, e.y, e.z + 1.0f, o);   // NearTeleportTo in front of him
+                    if (t->self) { profiles_[0].x = t->x; profiles_[0].y = t->y; profiles_[0].z = t->z; profiles_[0].o = o; }
+                    emit(SimEvent::Message, t->guid, e.guid, 22950, 0, 0, 0xFD);   // (put there)
+                    for (int i = 0; i < e.threatCount; ++i)
+                        if (e.threat[i].who == t->guid) e.threat[i].value = e.threat[i].temp = 0;   // modifyThreatPercent(-100)
+                }
+                kd_.immPortalAt = nowMs + 17000 + rng_.below(7001);
+            }
+            if (nowMs >= kd_.immEnrageAt && !hasAura(e, 8269))
+                castSpell(e, 8269, e.guid, nullptr, nowMs, true, 0);   // (triggered; the timer stays spent)
+        } else if (!e.victim && !e.threatCount && kd_.immTrampleAt) {
+            kd_.immTrampleAt = kd_.immBiteAt = kd_.immEyeAt = kd_.immPortalAt = kd_.immEnrageAt = 0;
+            for (uint64_t g : kd_.immEyes) if (Entity* eye = entity(g)) eye->despawnMs = nowMs + 1;
+            kd_.immEyes.clear();
+            removeAurasOf(e, 8269, nowMs);
+        }
+        break;
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);
@@ -1512,9 +1592,33 @@ void World::tickZulFarrak(uint32_t nowMs) {
     }
 }
 
+// remainders 28 (D2): the extracted spell list carries a boss cast whose condition the
+// extraction cannot express; the hand port below casts it, so the extracted copy goes
+// (the exporter keeps it out via HANDPORTED_CASTS, landing with the bundle rebuild)
+void World::kdStripExtracted(Entity& e, uint32_t spell, uint32_t nowMs) {
+    Brain& b = brain(e, nowMs);
+    b.spells.erase(std::remove_if(b.spells.begin(), b.spells.end(),
+                                  [spell](const Brain::Spell& sp) { return sp.e && sp.e->spell == spell; }),
+                   b.spells.end());
+}
+
 // ---- Maraudon: Noxxion (boss_noxxion: Toxic Volley, Uppercut, and the split - he vanishes
 // for 15 s while five of his spawns fight, every 40 s of visible combat after the first 19 s)
 void World::tickMaraudon(uint32_t nowMs) {
+    // Landslide (boss_landslide): Knock Away / Trample already ride the extracted list on the
+    // script's timers; Summon Shardlings is gated under 50 % health there, which the extraction
+    // lost - it fired on the pull at full health. Hand-cast it: interrupt, cast, 60 s; the
+    // timer only runs while he is under half (Reset re-arms it for the next pull)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 12203) continue;
+        kdStripExtracted(e, 21808, nowMs);
+        if (e.victim && e.maxHp && e.hp * 2 < (int32_t)e.maxHp && nowMs >= kd_.landShardAt) {
+            if (busyCasting(e)) cancelSpellCast(e, 35, nowMs);   // InterruptNonMeleeSpells
+            castSpell(e, 21808, e.guid, nullptr, nowMs, false, 0);
+            kd_.landShardAt = nowMs + 60000;
+        } else if (!e.victim && !e.threatCount) kd_.landShardAt = 0;
+        break;
+    }
     for (Entity& e : pool_) {
         if (!e.used || e.objType != 3 || e.entry != 13282) continue;   // Noxxion
         Brain& b = brain(e, nowMs);

@@ -119,6 +119,9 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
+                    "boss_landslide": (21808,),   # (Summon Shardlings only under 50 %: the engine port gates it; the extracted copy fired on the pull)
+                    "boss_zevrim": (22651,),   # (Sacrifice never on a pet: the engine port picks; the extracted copy could)
+                    "boss_immol_thar": (8269,),   # (Enrage plus Trample/Bite/Eye/Portal: the engine port runs the rotation; only Enrage was extracted)
                     "boss_alzzin_the_wildshaper": (22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662),   # (remainders 29: the extracted list merged all three forms; the port gates by form)
                     "boss_tendris_warpwood": (22994,),   # (remainders 29: Enchevetrement only after the invocation pull-in)
                     "boss_king_gordok": (16727, 15708, 15572, 22886)}   # (remainders 29: Sunder rests at five stacks, the charge skips his victim)
@@ -2745,7 +2748,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells
     want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
-                 27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 25176, 25177, 25178,
+                 27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 16128, 25681, 25176, 25177, 25178,
                  25180, 25183, 25181, 25160, 25656,
                  22660, 22688, 22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662,   # remainders 29: Alzzin's forms and their spells
                  5568, 22916, 22924, 22994,   # Tendris Warpwood

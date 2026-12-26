@@ -1337,6 +1337,7 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::PLAYER_AMMO_ID, world_.playerProfile().selectedAmmo);
     f.set(UF::PLAYER_FLAGS, playerFlags());
     f.set(UF::PLAYER_BYTES_2, playerBytes2());
+    f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11)
     f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)world_.playerProfile().restBonus);
     UpdateBuilder u;
     addValues(u, p->guid, f);
@@ -4285,6 +4286,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                     ((uint32_t)pr.hairColor << 24));
         f.set(UF::PLAYER_BYTES_2, playerBytes2());
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11): logged in drunk
         f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)pr.restBonus);
         for (int k = 0; k < 64; ++k) if (pr.explored[(size_t)k]) f.set((uint16_t)(kExploredZones1 + k), pr.explored[(size_t)k]);   // (parity sweep 4)
         f.set(UF::PLAYER_XP, p->levelXp);
@@ -5280,6 +5282,10 @@ uint32_t OfflineSession::playerBytes2() const {
     const uint32_t restState = pr.restBonus > 10.0f ? 1u : 2u;   // REST_STATE_RESTED / NORMAL (the XP bar's colour)
     return (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16) | (restState << 24);   // byte 2: the bank bag slots bought
 }
+uint32_t OfflineSession::playerBytes3() const {   // remainders 22 (F11): SetDrunkValue's field (the client sways from it)
+    const CharacterProfile& pr = world_.playerProfile();
+    return (uint32_t)pr.gender | ((uint32_t)pr.drunk & 0xFFFEu);
+}
 
 void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale, uint32_t spell) {   // SMSG_START_MIRROR_TIMER
     Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(spell);
@@ -5316,6 +5322,14 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         }
         if (type != pr.restType) { pr.restType = type; world_.restDirty_ = true; sendSelfFields(); }
         world_.restTick(1000);
+    }
+    if (world_.drunkDirty_) {   // remainders 22 (F11): drank, or sobered a step
+        world_.drunkDirty_ = false;
+        FieldSet f;
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        sendUpdateObject(u.finish());
     }
     if (world_.restDirty_) {
         world_.restDirty_ = false;
@@ -7682,7 +7696,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
                     equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : why == 7 ? 37 : why == 8 ? 60 : why == 9 ? 64 : 20,
                                bt ? bt->requiredLevel : 0, itemGuidFor(false, index),
-                               why >= 2 && why != 3 && (why < 7 || why == 9) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
+                               why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -8786,7 +8800,7 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         const int why = rc;
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : rc == 7 ? 37 : rc == 8 ? 60 : rc == 9 ? 64 : 20;
         changed = rc == 0;
-        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9) && ix >= 0) {   // the refusal with its reason in words
+        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && ix >= 0) {   // the refusal with its reason in words
             const ItemTemplate* bt = data_ ? data_->item(pr.bag[ix].entry) : nullptr;
             equipError((uint8_t)rc, bt ? bt->requiredLevel : 0, 0, world_.equipWhy(pr.bag[ix].entry));
             rc = 0;
@@ -8932,7 +8946,12 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                                             if (si->triggerSpell[j] && p && world_.knows(*p, si->triggerSpell[j])) return;
                 }
                 if (!name.empty()) {
+                    // remainders 22 (I4): BuildListAuctionItems searches the name with its random
+                    // property's suffix (GetLocalizedNameWithSuffix) - "of the Bear" finds the cloak
                     std::string n = t->name;
+                    if (a.ench.prop)
+                        if (auto rp = data_->randPropNames.find(a.ench.prop); rp != data_->randPropNames.end())
+                            n += " " + rp->second;
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);
                     if (n.find(name) == std::string::npos) return;
                 }

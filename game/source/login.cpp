@@ -500,6 +500,7 @@ bool LoginFlow::startOffline() {
                     (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
                     (unsigned)offlineData_.exploreQuests.size());
         const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
+        w3n::offline::loadRandPropNames(datapaths::dataFile("spells.txt").c_str(), offlineData_);   // remainders 22 (I4): auction search by suffix
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
                     (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
         if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen

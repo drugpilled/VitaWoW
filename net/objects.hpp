@@ -39,7 +39,7 @@ enum : uint16_t {
     // PLAYER_BYTES/_2 are 193/194 (vMaNGOS UpdateFields_1_12_1.h: GUILDID 191 and GUILDRANK 192 come first;
     // WoWee's classic update_fields.json has 191/192, which reads the guild fields as the look - confirmed on
     // the real Stone Tavern log: 193 = 0x03080601 skin 1 face 6 hair 8 colour 3, 194 = facial hair 2).
-    PLAYER_FLAGS = 190, PLAYER_BYTES = 193, PLAYER_BYTES_2 = 194,
+    PLAYER_FLAGS = 190, PLAYER_BYTES = 193, PLAYER_BYTES_2 = 194, PLAYER_BYTES_3 = 195,   // remainders 22 (F11): gender | inebriation
     PLAYER_VISIBLE_ITEM_1_0 = 260, PLAYER_VISIBLE_ITEM_STRIDE = 12,   // entry of equipment slot k: 260 + 12 k
     PLAYER_FARSIGHT = 712,   // 1.12.1: UNIT_END + 0x20C (a guid: the unit whose eyes the client looks through)
     PLAYER_FIELD_KEYRING_SLOT_1 = 648,   // 1.12.1: UNIT_END + 0x1CC, 32 slots (the keyring: wire slot 81 + i)

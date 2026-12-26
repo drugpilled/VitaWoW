@@ -1156,8 +1156,12 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             Entity* other = c == src ? target : src;
             Brain& b = brain(*c, nowMs);
             const uint32_t type = s.datalong[0];
+            // remainders 15: confused/charge are current generators over the default (path /
+            // defaultMove stay underneath for RestoreMovement); another movement type replaces them
+            auto clearCurrent = [&]() { if (s.command == 20) { b.scriptConfused = false; b.chargeTarget = 0; } };
             if (type == 0) {   // IDLE: stop, and stay stopped (MoveIdle replaces the generator)
                 if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
+                clearCurrent();
                 b.idleMoving = false; b.defaultMove = 0; c->moving = false;
             } else if (type == 1) {   // RANDOM: wander round here (20 bool) or home, x / datalong3 yards
                 if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
@@ -1174,6 +1178,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 b.defaultWander = wander;
                 const bool here = s.command == 20 && s.datalong[1];
                 b.defaultCentreX = here ? c->x : c->homeX; b.defaultCentreY = here ? c->y : c->homeY;
+                clearCurrent();
                 b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0;   // Initialize: first leg after 1 s
             } else if (type == 2 || type == 3) {   // WAYPOINT / CYCLIC: its path again (20 datalong3: path id, unused offline)
                 const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
@@ -1182,6 +1187,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 if (sx) { auto wg = data_->waypointsByGuid.find(sx->guid); if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) path = &wg->second; }
                 if (!path) { auto we = data_->waypointsByEntry.find(c->entry); if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second; }
                 if (!path) return fail();
+                clearCurrent();
                 // N7: command 20's int_param is the start point and its bool_param is repeat
                 // (MoveWaypoint(startPoint, ..., repeat)); both were ignored, always restarting
                 // at node 0 and looping. 67's default waypoint repeats from the start.
@@ -1196,13 +1202,16 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
                 if (!v || v == c) return false;   // N7: no victim/target is a no-op upstream, not an abort
                 if (!canAttack(*c, *v)) return fail();
+                clearCurrent();
                 c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
             } else if (type == 7) {   // HOME: walk back to its post and stay there
+                clearCurrent();
                 b.defaultMove = 0; b.path = nullptr; b.pathOnce = false;
                 b.idleMoving = true; b.idleX = c->homeX; b.idleY = c->homeY; b.movePoint = 0;
             } else if (type == 10) {   // FLEEING: from the victim (bool) or the other party, datalong3 ms
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
                 if (!v || v == c) return false;   // N7: MoveFleeing with nobody to flee is a no-op
+                clearCurrent();
                 // N7: MoveFleeing is a plain timed flee from that unit - it used to run
                 // fleeForAssistance, which flees the victim (failing with no victim at all),
                 // seeks nobody but still says the flee text, and ignores the scripted duration.
@@ -1214,11 +1223,13 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 c->target = 0;
                 cancelSpellCast(*c, 35, nowMs);
             } else if (type == 11) {   // DISTRACT for datalong3 ms
+                clearCurrent();
                 c->distractMs = c->stunnedUntilMs = nowMs + s.datalong[2]; c->moving = false;
             } else if (type == 15) {   // FOLLOW the other party at x yards, angle o (MoveFollow)
                 if (!other || other == c) return false;   // N7: no target is a no-op upstream
                 // N7: command 20 follows any unit (93's escort follow is the hostile-checked one)
                 // at the scripted distance/angle, not a fixed 1.5 yd behind a friendly target.
+                clearCurrent();
                 c->scriptFollowTarget = other->guid;
                 c->scriptFollowAny = true;
                 c->scriptFollowDist = s.x;
@@ -1228,6 +1239,7 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                 // N7: the mana gate was inverted - upstream moves only while mana percent is at
                 // or above int_param (int_param <= GetPowerPercent(MANA)), not at or below it.
                 if (s.datalong[2] && c->maxPower && (uint64_t)std::max<int32_t>(0, c->power) * 100 < (uint64_t)s.datalong[2] * c->maxPower) return false;
+                clearCurrent();
                 const float dx = c->x - other->x, dy = c->y - other->y, d = std::hypot(dx, dy);
                 const float want = s.x > 0 ? s.x : 10.0f;
                 if (d < want) {
@@ -1235,7 +1247,18 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
                     b.idleMoving = true; b.movePoint = 0;
                     b.idleX = other->x + std::cos(a) * want; b.idleY = other->y + std::sin(a) * want;
                 }
-            } else return fail();   // (confused / flight / point / assistance / patrol / charge: no pack rows)
+            } else if (type == 5) {   // CONFUSED (MoveConfused): wander within 4 yd of where it stands, walking
+                b.chargeTarget = 0;
+                b.scriptConfused = true; b.confuseX = c->x; b.confuseY = c->y;
+                b.idleMoving = false; c->scriptFollowTarget = 0; c->moving = false;
+            } else if (type == 18) {   // CHARGE (MoveCharge): datalong3 the extrapolation delay (a moving
+                // player victim only upstream), datalong2 trigger the auto-attack on arrival
+                Entity* v = target && target != c ? target : src && src != c ? src : nullptr;
+                if (!v) return false;   // upstream: no target, no move, no abort
+                b.scriptConfused = false;
+                b.chargeTarget = v->guid; b.chargeAttack = s.datalong[1] != 0;
+                b.idleMoving = false; c->scriptFollowTarget = 0;
+            } else return fail();   // flight / point / assistance / patrol: no case in the upstream switch either (default: abort)
             return false;
         }
         case 56: {   // REMOVE_GUARDIANS (datalong: only that entry; 0: all its guardians, not pet/totems)
@@ -2047,6 +2070,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     b.nextCallHelp = nowMs + 1000;
     b.calledAssist = b.noCallAssist;   // an assistance joiner stays silent; anyone else may call once
     b.idleMoving = false;
+    b.scriptConfused = false;   // remainders 15: AttackStart's MoveChase replaces the confused generator
     b.eventUpdate = kEventUpdate;
     b.eventDiff = 0;
     if (e.standState) { e.standState = 0; emit(SimEvent::UnitField, e.guid, 0, kFieldBytes1, 0, 0, 0); }   // (a sitting creature gets up)
@@ -2065,6 +2089,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
 // starts over)
 void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     if (!e.alive()) return;
+    const bool wasInCombat = b.inCombat;   // remainders 15: group evade hangs off leaving combat (Creature::OnLeaveCombat)
     if (currentMap() == 109 && instData(7) == 1 &&
         (e.entry == 8440 || e.entry == 8443 || e.entry == 8437 || e.entry == 8438 || e.entry == 8497))
         setInstData(7, 2, nowMs);   // any Avatar of Hakkar event creature evading resets the encounter
@@ -2095,6 +2120,7 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.noCallAssist = false;   // CombatStop: SetNoCallAssistance(false) - the next pull may call again
     b.fleeUntilMs = 0;
+    b.scriptConfused = false; b.chargeTarget = 0;   // remainders 15: evade clears every generator but the default
     b.combatMovement = true;
     b.meleeAttack = true;
     b.assistList.clear();
@@ -2112,6 +2138,30 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     emit(SimEvent::ThreatChanged, e.guid, 0, 0, 0);
     aiEventsOf(e, b, EV_LEAVE_COMBAT, nullptr, nowMs);
     aiEventsOf(e, b, EV_EVADE, nullptr, nowMs);
+    // Parity audit N6 (remainders 15): CreatureGroup::OnLeaveCombat - with OPTION_EVADE_TOGETHER
+    // (0x004, the OR of the members' flags) one member leaving combat sends every other living
+    // member into evade too, leader included, in combat or not. A scripted evade out of combat
+    // (command 33 calls EnterEvadeMode directly upstream) does not take the group with it.
+    if (wasInCombat && !groupEvading_ && e.used && e.alive()) {
+        std::vector<uint64_t> members;
+        uint32_t options = 0;
+        for (Entity* m : groupMembersOf(e)) {
+            members.push_back(m->guid);
+            GroupLink gl;
+            if (groupLeaderOf(*m, &gl)) options |= gl.flags;
+            if (data_) if (const uint32_t sg = spawnGuidOf(*data_, *m))
+                if (auto gm = data_->groups.find(sg); gm != data_->groups.end()) options |= gm->second.flags;
+        }
+        if ((options & 0x004u) && members.size() > 1) {
+            groupEvading_ = true;
+            for (const uint64_t g : members) {
+                if (g == e.guid) continue;
+                if (Entity* m = entity(g); m && m->alive() && m->objType == 3)
+                    aiEnterEvade(*m, brain(*m, nowMs), nowMs);
+            }
+            groupEvading_ = false;
+        }
+    }
 }
 
 void World::openBossDoors(uint32_t creatureEntry) {
@@ -2233,6 +2283,16 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
     };
     if (const UnitSpellState* rst = spellStateIf(e); rst && rst->rooted) { e.moving = false; return; }   // parity audit N7: CAN_NOT_MOVE stops idle generators
+    if (b.scriptConfused) {   // remainders 15: ConfusedMovementGenerator - a random point within 4 yd
+        // of where it stood when confused, walking, the next as soon as it gets there; the default
+        // generator (path / defaultMove) stays underneath until another movement replaces this
+        if (e.moving) { stepTo(e.moveX, e.moveY, walk, 0.3f); return; }
+        const float a = (float)rng_.below(628) / 100.0f, r = 4.0f * std::sqrt((float)rng_.below(1000) / 1000.0f);
+        e.moveX = b.confuseX + std::cos(a) * r;
+        e.moveY = b.confuseY + std::sin(a) * r;
+        stepTo(e.moveX, e.moveY, walk, 0.3f);
+        return;
+    }
     if (e.scriptFollowTarget) {
         Entity* target = entity(e.scriptFollowTarget);
         if (target && target->alive() && (e.scriptFollowAny || !hostileTowards(e, *target))) {
@@ -2613,6 +2673,28 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const CreatureAIInfo* cai = data_->creatureAIInfo(e.entry);
         const CreatureTemplate* ct = data_->creature(e.entry);
         if ((cai && cai->aiName == 3) || (ct && ct->creatureType == 8)) { aiEnterEvade(e, b, nowMs); return; }   // (CritterAI: the escape is over)
+    }
+    // remainders 15: a script charge (MoveCharge) - at four times run speed, capped at 24, to
+    // melee reach less half a yard; on arrival RestoreMovement, and Attack if the script asked
+    if (b.chargeTarget) {
+        aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
+        if (!e.used || !e.alive()) return;
+        if (leashAndCallChecks()) return;
+        Entity* v = entity(b.chargeTarget);
+        if (!v || !v->alive()) { b.chargeTarget = 0; e.moving = false; return; }
+        if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
+        e.aiNoMelee = true;
+        e.o = std::atan2(v->y - e.y, v->x - e.x);
+        const float saved = e.speed;
+        e.speed = std::min(24.0f, saved * 4.0f);   // ChargeMovementGenerator::ComputePath
+        moveAround(e, v->x, v->y, v->z, nowMs, std::max(0.5f, meleeReachOf(e, *v) - 0.5f));
+        e.speed = saved;
+        if (!e.moving) {
+            const bool attack = b.chargeAttack;
+            b.chargeTarget = 0; b.chargeAttack = false;
+            if (attack && canAttack(e, *v)) { e.victim = e.target = v->guid; addThreat(e, v->guid, 1); }
+        }
+        return;
     }
     // delayed assistance (AssistDelayEvent): each assistant is rechecked with CanAssistTo when the delay
     // lands (it may have been pulled, stunned, pacified or turned passive meanwhile), and a joiner does not

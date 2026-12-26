@@ -837,12 +837,18 @@ void World::recalcStats(Entity& e) {
     e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
     e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
     e.armor = (uint32_t)std::max(0, st.resist[0]);
-    // the ranged weapon: its damage + ranged attack power / 14 a second of its speed (wands: no attack power)
+    // the ranged weapon: its damage + ranged attack power / 14 a second of its speed (wands: no attack power).
+    // Parity audit I2 (remainders 15): the ammo's damage a second is part of these fields, not added
+    // shot by shot - Player::CalculateMinMaxDamage adds GetAmmoDPS() x speed to the ranged weapon
+    // damage before the percent mods, and UpdateDamagePhysical writes the result to
+    // UNIT_FIELD_MIN/MAXRANGEDDAMAGE, so the character sheet and every shot read the same numbers.
+    // (The sheet used to show the bare weapon while shots quietly carried the ammo on top.)
     if (rDelay && rMax > 0 && !formActsShifted(form)) {
         const float rap = rangedSub == 19 ? 0.0f : (float)std::max(0, st.rangedAttackPower + st.rapMods) / 14.0f * (rDelay / 1000.0f);
         const float mult = rangedSub == 19 ? 1.0f : st.dmgDoneMult[0];
-        st.rangedDmgMin = std::max(1.0f, (rMin + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
-        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
+        const float ammo = ammoDpsFor(e) * (rDelay / 1000.0f);
+        st.rangedDmgMin = std::max(1.0f, (rMin + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
+        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
         st.rangedAttackMs = rDelay;
     } else { st.rangedDmgMin = st.rangedDmgMax = 0; st.rangedAttackMs = 0; }
     // the off hand: half its damage (+ attack power), its own speed (dual wield)
@@ -2367,7 +2373,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
             const bool ranged = (s.attributes & ATTR_RANGED) && engineChar(caster) && st.rangedDmgMax > 0;
             float base = ranged ? st.rangedDmgMin + frand01(rng_) * std::max(0.0f, st.rangedDmgMax - st.rangedDmgMin)
                                 : (float)rollMeleeDamage(caster);
-            if (ranged && shotAmmoDps_ > 0) base += shotAmmoDps_ * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f * st.dmgDoneMult[0];
+            // (remainders 15: the ammo is already in rangedDmgMin/Max, as in CalculateMinMaxDamage)
             if (ranged) base += auraTypeSum(*t, 127) / 14.0f * (st.rangedAttackMs ? st.rangedAttackMs : 2000) / 1000.0f;   // Hunter's Mark: the target's RANGED_ATTACK_POWER_ATTACKER_BONUS
             if (normalized && caster.attackMs && !ranged) {   // normalized: 2.4 s (daggers 1.7) of attack power instead of the weapon's speed
                 const ItemTemplate* w = engineChar(caster) ? data_->item(profileOf(caster).equipment[ranged ? 17 : 15]) : nullptr;
@@ -4309,6 +4315,7 @@ uint8_t World::selectAmmo(uint32_t entry) {
         if (ammo->requiredLevel > pr.level) return 1;
     }
     pr.selectedAmmo = entry;
+    recalcStats(*player_);   // remainders 15: SetAmmo -> _ApplyAmmoBonuses -> UpdateDamagePhysical(RANGED_ATTACK)
     return 0;
 }
 
@@ -4353,6 +4360,26 @@ float World::companionAmmoDps(const Entity& a) const {
     return best;
 }
 
+// Parity audit I2 (remainders 15): the ammo DPS folded into the ranged damage fields.
+// Player::_ApplyAmmoBonuses reads only the selected ammo id (PLAYER_AMMO_ID), its class and
+// CheckAmmoCompatibility against the ranged weapon - not whether a stack is still carried, and
+// not its required level - so the sheet keeps showing the selected ammo's damage with an empty
+// quiver, and changing the selection (SetAmmo) or the weapon refreshes it. A companion keeps
+// the remainders-13 rule (selected, else best carried).
+float World::ammoDpsFor(const Entity& a) const {
+    if (!data_ || !engineChar(a)) return 0.0f;
+    if (a.bot) return companionAmmoDps(a);
+    const CharacterProfile& p = profileOf(a);
+    if (!p.selectedAmmo) return 0.0f;
+    const ItemTemplate* w = data_->item(p.equipment[17]);
+    if (!w || w->cls != 2 || (w->subclass != 2 && w->subclass != 3 && w->subclass != 18)) return 0.0f;
+    uint8_t want = w->subclass == 3 ? 3 : 2;
+    if (const ItemStats* is = data_->itemStat(w->entry)) if (is->ammoType) want = is->ammoType;
+    const ItemTemplate* am = data_->item(p.selectedAmmo);
+    if (!am || am->cls != 6 || am->subclass != want) return 0.0f;   // CheckAmmoCompatibility
+    return (am->dmgMin + am->dmgMax) * 0.5f;
+}
+
 float World::takeAmmo(Entity& a) {
     if (a.bot) return companionAmmoDps(a);   // parity audit I2: the damage counts, the quiver never empties
     if (a.self && data_) {
@@ -4393,17 +4420,15 @@ void World::rangedShot(Entity& a, Entity& t, uint32_t spell, uint32_t nowMs) {
     st.nextRangedMs = nowMs + (uint32_t)std::max(500.0f, speed / std::max(0.1f, st.rangedHasteMult));   // (Rapid Fire, Quick Shots, a worn quiver)
     if (!a.self) a.o = std::atan2(t.y - a.y, t.x - a.x);   // #204: a companion faces its target; the player's facing is the client's
     const SpellInfo* s = data_->spellInfo(spell);
-    float ammoDps = 0;
     if (!ammoExempt(spell) && needsAmmo(a)) {   // batch K: no arrows / bullets left - "Out of ammo", the shooting stops
         if (!loadedAmmo(a)) { stopAutoRepeat(a); emit(SimEvent::CastFailed, a.guid, t.guid, spell, 0, 0, 67); return; }
     }
     const bool finalThrown = a.self && !ammoExempt(spell) && w->inventoryType == 25 &&
         w->maxStack > 1 && playerProfile().equipCount[17] == 1;
     const float shotMin = st.rangedDmgMin, shotMax = st.rangedDmgMax;
-    if (!ammoExempt(spell)) ammoDps = takeAmmo(a);
+    if (!ammoExempt(spell)) takeAmmo(a);   // the round is spent; its damage is already in shotMin/shotMax (remainders 15)
     emit(SimEvent::CastFinished, a.guid, t.guid, spell, 0, 0);   // (the shot's animation)
     float dmg = shotMin + frand01(rng_) * std::max(0.0f, shotMax - shotMin);
-    dmg += ammoDps * speed / 1000.0f * st.dmgDoneMult[0];   // (the ammo's damage a second, by the weapon's speed)
     if (w->subclass == 19) {   // a wand: its own school, the spell hit and crit
         uint8_t school = 0;
         if (const ItemStats* is = data_->itemStat(w->entry)) school = (uint8_t)std::min<uint32_t>(is->dmgType[0], 6);

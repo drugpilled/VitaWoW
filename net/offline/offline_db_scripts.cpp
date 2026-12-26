@@ -365,7 +365,7 @@ void World::failQuest(uint32_t id) {
         // parity audit Q4: FailQuest removes a repeatable (non-timed) quest from the log entirely,
         // with abandon cleanup, instead of leaving a failed entry to abandon by hand
         const QuestDef* q = data_ ? data_->quest(id) : nullptr;
-        if (q && (q->flags & kQuestRepeatable)) { abandonQuest(i); return; }
+        if (q && (q->flags & kQuestRepeatable)) { abandonQuest(e.slot); return; }
         e.failed = true;
         e.complete = false;
         return;
@@ -517,6 +517,9 @@ void World::setObjectState(Entity& go, uint8_t state) {
 
 // ---------------------------------------------------------------- escorts (npc_escortAI)
 void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
+    // remainders 21 (npc_escortAI::Start): an escort does not start while its NPC is in combat,
+    // nor twice - the script's Start simply fails and the quest waits for a fresh accept
+    if (inCombatWith(npc)) return;
     for (const EscortRun& r : escorts_) if (r.npc == npc.guid) return;   // already on its way
     EscortRun r;
     r.npc = npc.guid;
@@ -537,7 +540,7 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
     b.path = &d.path;
     b.wp = 0;
     b.pathOnce = true;
-    b.wpWaitUntil = nowMs + 1000;   // (m_uiDelayBeforeTheFirstWaypoint)
+    b.wpWaitUntil = nowMs + 2500;   // remainders 21: m_uiDelayBeforeTheFirstWaypoint's default is 2500 ms, not 1000
     b.escortQuest = d.quest ? d.quest : 0xFFFFFFFFu;   // (Kalimdor dungeons: an escort no quest starts - the Disciple of Naralex)
     b.pathRun = d.run == 1;
     if (!d.startTexts.empty()) aiSay(npc, (int32_t)d.startTexts[0], -1, player_);   // (batch G: its first line)
@@ -656,11 +659,16 @@ void World::tickEscorts(uint32_t nowMs) {
             // check (a corpse/ghost beside it counts) and is suppressed in combat / STATE_ESCORT_RETURNING
             const auto bit = brains_.find(npc->guid);
             const bool returning = npc->threatCount > 0 || (bit != brains_.end() && bit->second.evading);
-            bool near = escortWithin(*npc, *player_, kEscortMaxPlayerDist);
-            for (Entity* b : bots_) near = near || (b && escortWithin(*npc, *b, kEscortMaxPlayerDist));
-            // (the check is on the escorted player, not the quest: a questless escort - the Disciple
-            // of Naralex - resets too; failQuest finds nothing after an abandon: no fail, just the reset)
-            if (!near && !returning) { endEscort(i, false, nowMs); continue; }
+            // remainders 21: the range check runs on its own 1 s timer (m_uiPlayerCheckTimer), not
+            // every tick - stepping out and back inside the second does not fail the escort
+            if (!returning && nowMs >= r.nextRangeCheckMs) {
+                r.nextRangeCheckMs = nowMs + 1000;
+                bool near = escortWithin(*npc, *player_, kEscortMaxPlayerDist);
+                for (Entity* b : bots_) near = near || (b && escortWithin(*npc, *b, kEscortMaxPlayerDist));
+                // (the check is on the escorted player, not the quest: a questless escort - the Disciple
+                // of Naralex - resets too; failQuest finds nothing after an abandon: no fail, just the reset)
+                if (!near) { endEscort(i, false, nowMs); continue; }
+            }
         }
         // AssistPlayerInCombat: what attacks the player (or a companion / the player's pet) within reach.
         // It runs busy or not (MoveInLineOfSight): with a victim of its own it still takes threat on the

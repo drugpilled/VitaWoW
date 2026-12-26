@@ -2088,11 +2088,20 @@ static int parityGapTests(const WorldData& data) {
             h.run(4000);
             c = w.entity(cg);
             CHECK(c && std::hypot(c->x - ix, c->y - iy) < 0.6f, "MOVEMENT idle stops it and it stays");
-            // SET_DEFAULT_MOVEMENT random with its wander distance, then idle again
+            // SET_DEFAULT_MOVEMENT random changes only the default underneath: the
+            // current scripted idle keeps running until HOME clears back to it
             cmd(67, 1, 1, 6, 0, nullptr);
+            h.run(4000);
+            c = w.entity(cg);
+            CHECK(c && std::hypot(c->x - ix, c->y - iy) < 0.6f &&
+                  w.brain(*c, h.now).curMove == 0 && w.brain(*c, h.now).defaultMove == 1,
+                  "SET_DEFAULT_MOVEMENT random leaves the current idle running");
+            cmd(20, 7, 0, 0, 0, nullptr);   // HOME: back to the random default
             far = 0;
-            for (int i = 0; i < 40; ++i) { h.run(250); c = w.entity(cg); if (c) far = std::max(far, std::hypot(c->x - ix, c->y - iy)); }
-            CHECK(far > 1.0f, "SET_DEFAULT_MOVEMENT random sets it wandering again (%.1f yd)", far);
+            for (int i = 0; i < 80; ++i) { h.run(250); c = w.entity(cg); if (c) far = std::max(far, std::hypot(c->x - c->homeX, c->y - c->homeY)); }
+            c = w.entity(cg);
+            CHECK(c && w.brain(*c, h.now).curMove == -1 && far > 1.0f,
+                  "after HOME the random default wanders again (%.1f yd)", far);
             cmd(67, 0, 1, 0, 0, nullptr); h.run(500);
             // REMOVE_GUARDIANS: its guardians go, a totem of its stays
             Entity* gd = w.summonCreature(68, p->x + 8, p->y, p->z, 0, 600000, h.now);

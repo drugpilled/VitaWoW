@@ -114,8 +114,55 @@ int OfflineSession::fillRaidAllies(uint32_t map, uint32_t nowMs) {
 
 // Called after a map change (and at login): allies for a raid, gone elsewhere
 void OfflineSession::raidAlliesForMap(uint32_t map, uint32_t nowMs) {
-    if (!raidSizeFor(map)) { releaseRaidAllies(); return; }
+    if (!raidSizeFor(map)) { releaseRaidAllies(); raidWarnMap_ = 0; raidWarned_ = 0; return; }
     fillRaidAllies(map, nowMs);
+    sendRaidResetWarning(map, true);   // remainders 21: the welcome / warning on zoning in
+}
+
+// remainders 21 (T6): SMSG_RAID_INSTANCE_MESSAGE - on entering a raid the original says when it
+// resets (Player::SendInstanceResetWarning: welcome past an hour, then hour/minute warnings),
+// and the reset scheduler warns again at 3600 / 900 / 300 / 60 s left while you are inside
+// (DungeonResetScheduler::resetEventTypeDelay). The client already renders the packet; the
+// offline server never sent it. Only with Raid.Lockouts on: with the rule off there is no
+// saved instance to warn about.
+int64_t OfflineSession::raidResetAt(uint32_t map, int64_t now) const {
+    for (const OfflineSaveData::RaidLock& l : locks())
+        if (l.map == map && l.resetAt > now) return l.resetAt;   // a saved lock's own expiry
+    return raidResetTime(map, now);
+}
+
+void OfflineSession::sendRaidResetWarning(uint32_t map, bool entry) {
+    if (!g_realm.raidLockouts || !raidResetDays(map)) return;
+    const int64_t now = (int64_t)std::time(nullptr);
+    const int64_t left = raidResetAt(map, now) - now;
+    if (left <= 0) return;
+    uint32_t type;
+    if (left > 3600) type = 4;         // RAID_INSTANCE_WELCOME
+    else if (left > 900) type = 1;     // RAID_INSTANCE_WARNING_HOURS
+    else if (left > 300) type = 2;     // RAID_INSTANCE_WARNING_MIN
+    else type = 3;                     // RAID_INSTANCE_WARNING_MIN_SOON
+    if (entry) {   // thresholds already inside are covered by this message, not repeated
+        raidWarnMap_ = map;
+        raidWarned_ = 0;
+        const int64_t thr[4] = {3600, 900, 300, 60};
+        for (int i = 0; i < 4; ++i) if (left <= thr[i]) raidWarned_ |= (uint8_t)(1u << i);
+    }
+    Writer w;
+    w.u32(type); w.u32(map); w.u32((uint32_t)left);
+    send(0x2FA, w.b);
+}
+
+void OfflineSession::raidResetTick() {
+    if (!g_realm.raidLockouts || raidWarnMap_ != mapId_ || !raidResetDays(mapId_)) return;
+    const int64_t now = (int64_t)std::time(nullptr);
+    const int64_t left = raidResetAt(mapId_, now) - now;
+    if (left <= 0) { raidWarned_ = 0xF; return; }
+    const int64_t thr[4] = {3600, 900, 300, 60};
+    for (int i = 0; i < 4; ++i)
+        if (left <= thr[i] && !(raidWarned_ & (1u << i))) {
+            raidWarned_ |= (uint8_t)(1u << i);
+            sendRaidResetWarning(mapId_, false);
+        }
 }
 
 void OfflineSession::applyRaidLocks(uint32_t map) {
@@ -146,12 +193,14 @@ uint32_t OfflineSession::raidResetDays(uint32_t map) const {
     return mi->second.resetDelay ? mi->second.resetDelay : 7;
 }
 
-// vMaNGOS resets raids at a fixed hour on fixed days, counted from a common start; here: the next multiple of the
-// period's days from 2005-01-04 (a Tuesday) 09:00 local
+// vMaNGOS resets raids at Instance.ResetTimeHour (stock 4) on fixed days, counted from a common
+// start (DungeonResetScheduler: the day boundary plus that hour); here: the next multiple of the
+// period's days from 2005-01-04 (a Tuesday) 04:00 UTC - remainders 21 moved it from 09:00, which
+// matched no stock setting. Locks already saved keep their own expiry.
 int64_t OfflineSession::raidResetTime(uint32_t map, int64_t now) const {
     const uint32_t days = raidResetDays(map);
     if (!days) return 0;
-    const int64_t base = 1104829200;   // 2005-01-04 09:00 UTC
+    const int64_t base = 1104811200;   // 2005-01-04 04:00 UTC
     const int64_t period = (int64_t)days * 86400;
     return base + ((now - base) / period + 1) * period;
 }

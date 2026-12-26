@@ -365,5 +365,360 @@ int World::buyBankSlot(uint32_t* cost) {
     return 3;
 }
 
+
+// ---------------------------------------------------------------- remainders 23 (I6)
+// The drag and autostore routes that used to snap back: Player::SwapItem between any two
+// places (worn <-> bank, bank -> equipment, bag slot <-> bag slot, ...),
+// HandleAutoStoreBagItemOpcode honouring its destination-bag byte, and AUTOBANK /
+// AUTOSTORE_BANK from worn and bag-slot places. A place is 0 equipment slot, 1 worn bag,
+// 2 stored virtual slot, 3 bank virtual slot, 4 bank bag. Every route is all-or-nothing:
+// the profile is snapshotted and restored when a check refuses midway.
+namespace {
+// InventoryType -> the first equipment slot (-1: not worn), as equipFromBag's table
+int equipSlotForPlace(uint32_t invType) {
+    switch (invType) {
+        case 1: return 0;  case 2: return 1;  case 3: return 2;  case 4: return 3;  case 5: case 20: return 4;
+        case 6: return 5;  case 7: return 6;  case 8: return 7;  case 9: return 8;  case 10: return 9;
+        case 11: return 10; case 12: return 12; case 16: return 14; case 19: return 18;
+        case 13: case 17: case 21: return 15;
+        case 14: case 22: case 23: return 16;
+        case 15: case 25: case 26: return 17;
+        default: return -1;
+    }
+}
+bool bagSlotKind(int k) { return k == 1 || k == 4; }
+}  // namespace
+
+// op 0: swap fk/fn with tk/tn; op 1: autostore fk/fn into dstBag tn; op 2: automove fk/fn (tn: to bank)
+int World::placeRoute(int op, int fk, int fn, int tk, int tn) {
+    CharacterProfile& p = profiles_[0];
+    if (!player_ || !data_) return 23;
+    auto entryAt = [&](int k, int n) -> uint32_t {
+        switch (k) {
+            case 0: return n >= 0 && n < 19 ? p.equipment[(size_t)n] : 0;
+            case 1: return n >= 0 && n < 4 ? p.wornBag[n] : 0;
+            case 2: { const int i = indexAtVSlot(n); return i >= 0 ? p.bag[i].entry : 0; }
+            case 3: { const int i = indexAtBankVSlot(n); return i >= 0 ? p.bank[(size_t)i].entry : 0; }
+            case 4: return n >= 0 && n < kBankBags ? p.bankBag[n] : 0;
+            default: return 0;
+        }
+    };
+    auto contentsIdx = [&](int k, int n) {   // indices into bag[] (worn) or bank[] (bank bag)
+        std::vector<int> out;
+        if (k == 1) {
+            const int lo = kBackpackSlots + n * kBagStride;
+            for (int i = 0; i < p.bagCount; ++i)
+                if (p.bag[i].slot >= lo && p.bag[i].slot < lo + kBagStride) out.push_back(i);
+        } else if (k == 4) {
+            const int lo = kBankMain + n * kBagStride;
+            for (int i = 0; i < p.bankCount; ++i)
+                if (p.bank[(size_t)i].slot >= lo && p.bank[(size_t)i].slot < lo + kBagStride) out.push_back(i);
+        }
+        return out;
+    };
+    auto take = [&](int k, int n) {   // the item out of its place (contents of a bag stay in their slot range)
+        BagItem b;
+        switch (k) {
+            case 0:
+                b.entry = p.equipment[(size_t)n]; b.count = p.equipCount[(size_t)n];
+                b.durLost = p.durLost[(size_t)n]; b.ench = p.equipEnch[(size_t)n];
+                b.spellCharges = p.equipCharges[(size_t)n];
+                if (p.equipBound & (1u << n)) b.flags |= kBagSoulbound;
+                if (p.equipCrafted & (1u << n)) b.crafted = b.count;
+                p.equipment[(size_t)n] = 0; p.equipCount[(size_t)n] = 1; p.durLost[(size_t)n] = 0;
+                p.equipEnch[(size_t)n] = ItemEnchants(); p.equipCharges[(size_t)n] = INT16_MIN;
+                p.equipBound &= ~(1u << n); p.equipCrafted &= ~(1u << n);
+                break;
+            case 1: b.entry = p.wornBag[n]; b.count = 1; b.flags = slottedBagFlags(b.entry); p.wornBag[n] = 0; break;
+            case 2: { const int i = indexAtVSlot(n); if (i >= 0) { if (itemLoot_.used && itemLootIndex_ >= i) itemLoot_ = Entity(); b = takeBagItem(i); } break; }
+            case 3: {
+                const int i = indexAtBankVSlot(n);
+                if (i >= 0) { b = p.bank[(size_t)i]; dropAt(p, true, i); }
+                break;
+            }
+            case 4: b.entry = p.bankBag[n]; b.count = 1; b.flags = slottedBagFlags(b.entry); p.bankBag[n] = 0; break;
+            default: break;
+        }
+        return b;
+    };
+    // put into an empty place; an InventoryResult when it does not go there
+    auto put = [&](int k, int n, const BagItem& b) -> int {
+        const ItemTemplate* t = data_->item(b.entry);
+        if (!t) return 23;
+        switch (k) {
+            case 0: {
+                const bool fits = equipSlotForPlace(t->inventoryType) == n ||
+                    (n == 11 && t->inventoryType == 11) || (n == 13 && t->inventoryType == 12) ||
+                    (n == 16 && t->inventoryType == 13 && knows(*player_, 674));
+                if (!fits) return 20;   // ITEM_CANT_BE_EQUIPPED
+                if (const uint8_t why = canEquip(b.entry))
+                    return why == 1 ? 1 : why == 2 ? 10 : why == 3 ? 8 : why == 5 ? 64 : 2;
+                if (const uint8_t why = equipStateBlock(b.entry)) return why;   // 37 stunned / 60 in combat
+                const ItemStats* is = data_->itemStat(b.entry);
+                p.equipment[(size_t)n] = b.entry; p.equipCount[(size_t)n] = b.count;
+                p.durLost[(size_t)n] = b.durLost; p.equipEnch[(size_t)n] = b.ench;
+                p.equipCharges[(size_t)n] = b.spellCharges;
+                p.equipBound &= ~(1u << n); p.equipCrafted &= ~(1u << n);
+                if ((b.flags & kBagSoulbound) || (is && (is->bonding == 1 || is->bonding == 2 || is->bonding == 4)))
+                    p.equipBound |= (1u << n);
+                if (craftedOf(b) > 0) p.equipCrafted |= (1u << n);
+                return 0;
+            }
+            case 1: case 4: {
+                const ItemStats* st = data_->itemStat(b.entry);
+                if (t->inventoryType != 18 || !st || !st->containerSlots) return 30;   // NOT_A_BAG
+                if (k == 4 && n >= p.bankBagsBought) return 34;   // MUST_PURCHASE_THAT_BAG_SLOT
+                if (canEquip(b.entry)) return 3;   // the bag itself must be usable (as bagEquip)
+                if (k == 1 && t->cls == 11)
+                    for (int j = 0; j < 4; ++j) {
+                        if (j == n || !p.wornBag[j]) continue;
+                        const ItemTemplate* o = data_->item(p.wornBag[j]);
+                        if (o && o->cls == 11) return o->subclass == 3 ? 42 : 33;   // one quiver/ammo pouch
+                    }
+                // contents already in this slot range (a swap) must fit the incoming bag
+                const std::vector<int> contents = contentsIdx(k, n);
+                if ((int)contents.size() > (int)std::min<uint32_t>(st->containerSlots, (uint32_t)kBagStride)) return 5;
+                for (int i : contents) {
+                    const uint32_t e = k == 1 ? p.bag[i].entry : p.bank[(size_t)i].entry;
+                    if (!itemFitsBag(data_, b.entry, e)) return 5;   // NONEMPTY_BAG_OVER_OTHER_BAG
+                }
+                if (k == 1) p.wornBag[n] = b.entry; else p.bankBag[n] = b.entry;
+                const int lo = k == 1 ? kBackpackSlots + n * kBagStride : kBankMain + n * kBagStride;
+                for (size_t i = 0; i < contents.size(); ++i)   // compact, as bagEquip does
+                    (k == 1 ? p.bag[contents[i]] : p.bank[(size_t)contents[i]]).slot = (uint8_t)(lo + (int)i);
+                return 0;
+            }
+            case 2: {
+                if (!bagSlotValid(n)) return 3;
+                if (!fitsVSlot(n, b.entry)) return 7;   // ONLY_AMMO_CAN_GO_HERE
+                if (p.bagCount >= kMaxBag) return 50;
+                BagItem nb = b; nb.slot = (uint8_t)n;
+                p.bag[p.bagCount++] = nb;
+                return 0;
+            }
+            case 3: {
+                if (!bankSlotValid(n)) return 3;
+                const uint32_t holder = n < kBankMain ? 0u : p.bankBag[(n - kBankMain) / kBagStride];
+                if (!itemFitsBag(data_, holder, b.entry)) return 7;
+                if (p.bankCount >= kMaxBank) return 51;
+                BagItem nb = b; nb.slot = (uint8_t)n;
+                p.bank[(size_t)p.bankCount++] = nb;
+                return 0;
+            }
+            default: return 3;
+        }
+    };
+    // autostore into a scope: dstBag 0 anywhere in the bags, 255 backpack+keyring,
+    // 19..22 that worn bag, 63..68 that bank bag; stacks in scope merge first
+    auto storeScoped = [&](BagItem b, int dstBag) -> int {
+        const bool toBankBag = dstBag >= 63 && dstBag <= 68;
+        auto inScope = [&](int v) {
+            if (toBankBag) { const int lo = kBankMain + (dstBag - 63) * kBagStride; return v >= lo && v < lo + kBagStride; }
+            if (dstBag == 0) return true;
+            if (dstBag == 255) return v < kBackpackSlots || v >= kKeyringV;
+            const int lo = kBackpackSlots + (dstBag - 19) * kBagStride;
+            return v >= lo && v < lo + kBagStride;
+        };
+        const ItemTemplate* t = data_->item(b.entry);
+        const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
+        auto sameStack = [&](const BagItem& o) {
+            return o.entry == b.entry && o.count < maxStack && o.durLost == b.durLost &&
+                   o.spellCharges == b.spellCharges && o.ench.perm == b.ench.perm &&
+                   o.ench.temp == b.ench.temp && o.ench.prop == b.ench.prop;
+        };
+        uint32_t room = 0;
+        const int n = toBankBag ? p.bankCount : p.bagCount;
+        if (maxStack > 1)
+            for (int i = 0; i < n; ++i) {
+                const BagItem& o = toBankBag ? p.bank[(size_t)i] : p.bag[i];
+                if (inScope(o.slot) && sameStack(o) &&
+                    (toBankBag || fitsVSlot(o.slot, b.entry))) room += maxStack - o.count;
+            }
+        int freeSlot = -1;
+        if (room < b.count) {
+            if (dstBag == 0) freeSlot = freeVSlotFor(b.entry);
+            else if (toBankBag) {
+                const int lo = kBankMain + (dstBag - 63) * kBagStride;
+                if (itemFitsBag(data_, p.bankBag[dstBag - 63], b.entry))
+                    for (int s = 0; s < bankBagSlotsOf(dstBag - 63) && freeSlot < 0; ++s)
+                        if (indexAtBankVSlot(lo + s) < 0) freeSlot = lo + s;
+            } else if (dstBag == 255) {
+                const ItemTemplate* bt = data_->item(b.entry);
+                if (bt && itemBagFamily(data_, b.entry) == kBagFamilyKeys)
+                    for (int v = kKeyringV; v < kKeyringV + keyringSize() && freeSlot < 0; ++v)
+                        if (indexAtVSlot(v) < 0) freeSlot = v;
+                for (int v = 0; v < kBackpackSlots && freeSlot < 0; ++v)
+                    if (indexAtVSlot(v) < 0 && fitsVSlot(v, b.entry)) freeSlot = v;
+            } else {
+                const int lo = kBackpackSlots + (dstBag - 19) * kBagStride;
+                for (int s = 0; s < bagSlotsOf(dstBag - 19) && freeSlot < 0; ++s)
+                    if (indexAtVSlot(lo + s) < 0 && fitsVSlot(lo + s, b.entry)) freeSlot = lo + s;
+            }
+            if (freeSlot < 0 || (toBankBag ? p.bankCount >= kMaxBank : p.bagCount >= kMaxBag))
+                return toBankBag ? 51 : 50;   // BANK_FULL / INVENTORY_FULL
+        }
+        if (maxStack > 1)
+            for (int i = 0; i < n && b.count; ++i) {
+                BagItem& o = toBankBag ? p.bank[(size_t)i] : p.bag[i];
+                if (!inScope(o.slot) || !sameStack(o) || (!toBankBag && !fitsVSlot(o.slot, b.entry))) continue;
+                const uint32_t mv = std::min<uint32_t>(maxStack - o.count, b.count);
+                o.crafted = (uint16_t)(craftedOf(o) + takeCrafted(b, (uint16_t)mv));
+                o.count = (uint16_t)(o.count + mv);
+                b.count = (uint16_t)(b.count - mv);
+            }
+        if (b.count) {
+            b.slot = (uint8_t)freeSlot;
+            if (toBankBag) p.bank[(size_t)p.bankCount++] = b;
+            else p.bag[p.bagCount++] = b;
+        }
+        return 0;
+    };
+    auto bankScoped = [&](BagItem b) -> int {   // CanBankItem anywhere: stacks first, then a free slot
+        const ItemTemplate* t = data_->item(b.entry);
+        const uint32_t maxStack = t ? std::max<uint32_t>(1, t->maxStack) : 1;
+        uint32_t room = 0;
+        if (maxStack > 1)
+            for (int i = 0; i < p.bankCount; ++i) {
+                const BagItem& o = p.bank[(size_t)i];
+                if (o.entry == b.entry && o.count < maxStack && o.durLost == b.durLost &&
+                    o.spellCharges == b.spellCharges && o.ench.perm == b.ench.perm &&
+                    o.ench.temp == b.ench.temp && o.ench.prop == b.ench.prop) room += maxStack - o.count;
+            }
+        const int fs = room < b.count ? freeBankVSlot(b.entry) : -1;
+        if (room < b.count && (fs < 0 || p.bankCount >= kMaxBank)) return 51;
+        if (maxStack > 1)
+            for (int i = 0; i < p.bankCount && b.count; ++i) {
+                BagItem& o = p.bank[(size_t)i];
+                if (o.entry != b.entry || o.count >= maxStack || o.durLost != b.durLost ||
+                    o.spellCharges != b.spellCharges || o.ench.perm != b.ench.perm ||
+                    o.ench.temp != b.ench.temp || o.ench.prop != b.ench.prop) continue;
+                const uint32_t mv = std::min<uint32_t>(maxStack - o.count, b.count);
+                o.crafted = (uint16_t)(craftedOf(o) + takeCrafted(b, (uint16_t)mv));
+                o.count = (uint16_t)(o.count + mv);
+                b.count = (uint16_t)(b.count - mv);
+            }
+        if (b.count) { b.slot = (uint8_t)fs; p.bank[(size_t)p.bankCount++] = b; }
+        return 0;
+    };
+
+    const uint32_t srcEntry = entryAt(fk, fn);
+    if (!srcEntry) return 23;   // ITEM_NOT_FOUND
+    if (fk == 2 && itemLoot_.used && itemLootIndex_ == indexAtVSlot(fn)) return 49;   // ALREADY_LOOTED
+    if (op == 1 && !(tn == 0 || tn == 255 || (tn >= 19 && tn <= 22) || (tn >= 63 && tn <= 68))) return 3;
+    if (op == 1 && tn >= 19 && tn <= 22 && !p.wornBag[tn - 19]) return 3;
+    if (op == 1 && tn >= 63 && tn <= 68 && !p.bankBag[tn - 63]) return 3;
+    // a bag with contents only moves to another bag slot (CanUnequipItem swap=false otherwise)
+    const bool srcContents = bagSlotKind(fk) && !contentsIdx(fk, fn).empty();
+    if (srcContents && !(op == 0 && bagSlotKind(tk))) return 31;   // CAN_ONLY_DO_WITH_EMPTY_BAGS
+    if (fk == 0) if (const uint8_t why = equipStateBlock(srcEntry)) return why;
+
+    const CharacterProfile saved = p;
+    const Entity savedLoot = itemLoot_;
+    auto fail = [&](int rc) { p = saved; itemLoot_ = savedLoot; return rc; };
+
+    int rc = 0;
+    if (op == 0) {   // swap
+        if (fk == tk && fn == tn) return 0;
+        const bool dstContents = bagSlotKind(tk) && !contentsIdx(tk, tn).empty();
+        if (dstContents && !bagSlotKind(fk)) return 31;
+        // bag slot <-> bag slot: the contents travel with their bag, so each side's
+        // contents must fit the other bag (size and family) before anything moves
+        std::vector<BagItem> srcHeld, dstHeld;
+        if (bagSlotKind(fk) && bagSlotKind(tk)) {
+            auto heldOf = [&](int k, int n) {
+                std::vector<BagItem> out;
+                for (int i : contentsIdx(k, n)) out.push_back(k == 1 ? p.bag[i] : p.bank[(size_t)i]);
+                std::sort(out.begin(), out.end(), [](const BagItem& a, const BagItem& b) { return a.slot < b.slot; });
+                return out;
+            };
+            srcHeld = heldOf(fk, fn);
+            dstHeld = heldOf(tk, tn);
+            auto fitsHeld = [&](const std::vector<BagItem>& held, uint32_t bagEntry) {
+                const ItemStats* st = data_->itemStat(bagEntry);
+                if (!st || held.size() > std::min<uint32_t>(st->containerSlots, (uint32_t)kBagStride)) return false;
+                for (const BagItem& h : held) if (!itemFitsBag(data_, bagEntry, h.entry)) return false;
+                return true;
+            };
+            if (!fitsHeld(srcHeld, entryAt(tk, tn)) || !fitsHeld(dstHeld, srcEntry)) return 5;
+        }
+        const uint32_t dstEntry = entryAt(tk, tn);
+        BagItem dstItem;
+        if (dstEntry) dstItem = take(tk, tn);
+        BagItem srcItem = take(fk, fn);
+        if (bagSlotKind(fk) && bagSlotKind(tk)) {
+            // clear both contents ranges; they are re-placed under their own bag below
+            auto clearRange = [&](int k, int n) {
+                if (k == 1 && itemLoot_.used) itemLoot_ = Entity();   // bag indices shift under it
+                std::vector<int> idx = contentsIdx(k, n);
+                std::sort(idx.begin(), idx.end(), std::greater<int>());
+                for (int i : idx) dropAt(p, k == 4, i);
+            };
+            clearRange(fk, fn);
+            clearRange(tk, tn);
+        }
+        rc = put(tk, tn, srcItem);
+        if (!rc && dstEntry) rc = put(fk, fn, dstItem);
+        if (!rc && bagSlotKind(fk) && bagSlotKind(tk)) {
+            auto placeHeld = [&](int k, int n, std::vector<BagItem>& held) {
+                const int lo = k == 1 ? kBackpackSlots + n * kBagStride : kBankMain + n * kBagStride;
+                for (size_t i = 0; i < held.size(); ++i) {
+                    held[i].slot = (uint8_t)(lo + (int)i);
+                    if (k == 1) p.bag[p.bagCount++] = held[i];
+                    else p.bank[(size_t)p.bankCount++] = held[i];
+                }
+            };
+            placeHeld(tk, tn, srcHeld);   // the source bag's contents under it at the destination
+            placeHeld(fk, fn, dstHeld);
+        }
+    } else if (op == 1) {   // autostore into dstBag tn
+        BagItem srcItem = take(fk, fn);
+        rc = storeScoped(srcItem, tn);
+    } else {   // automove: tn != 0 into the bank, else into the bags
+        BagItem srcItem = take(fk, fn);
+        rc = tn ? bankScoped(srcItem) : storeScoped(srcItem, 0);
+    }
+    if (rc) return fail(rc);
+    // AutoUnequipOffhandIfNeed: a two-hander in the main hand sends the off hand to the bags
+    if (const ItemTemplate* main = data_->item(p.equipment[15]);
+        main && main->inventoryType == 17 && p.equipment[16]) {
+        if (unequipToBag(16) != 0) return fail(50);
+    }
+    recomputeGear();
+    refreshQuestItems();
+    return 0;
+}
+
+int World::swapPlaces(int fk, int fn, int tk, int tn) { return placeRoute(0, fk, fn, tk, tn); }
+int World::autoStoreBagItem(int fk, int fn, int dstBag) { return placeRoute(1, fk, fn, 0, dstBag); }
+int World::autoMovePlace(int fk, int fn, bool toBank) { return placeRoute(2, fk, fn, 0, toBank ? 1 : 0); }
+
+// CMSG_AUTOEQUIP_ITEM from a place equipFromBag does not read (the bank, a bank bag):
+// the destination slot is chosen as equipFromBag chooses it, then it is a swap, so the
+// worn item it replaces lands where the new one came from
+int World::autoEquipPlace(int fk, int fn) {
+    CharacterProfile& p = profiles_[0];
+    uint32_t entry = 0;
+    if (fk == 3) { const int i = indexAtBankVSlot(fn); if (i >= 0) entry = p.bank[(size_t)i].entry; }
+    else if (fk == 4 && fn >= 0 && fn < kBankBags) entry = p.bankBag[fn];
+    else if (fk == 1 && fn >= 0 && fn < 4) entry = p.wornBag[fn];
+    const ItemTemplate* t = entry && data_ ? data_->item(entry) : nullptr;
+    if (!t) return 23;
+    if (t->inventoryType == 18) {   // a bag: the first free worn slot, else the first (as bagEquip)
+        int slot = 0;
+        for (int j = 0; j < 4; ++j) if (!p.wornBag[j]) { slot = j; break; }
+        return swapPlaces(fk, fn, 1, slot);
+    }
+    int slot = equipSlotForPlace(t->inventoryType);
+    if (slot < 0) return 20;
+    if (t->inventoryType == 13 && slot == 15 && p.equipment[15] && !p.equipment[16] && player_ && knows(*player_, 674)) {
+        const ItemTemplate* cur = data_->item(p.equipment[15]);
+        if (cur && cur->inventoryType != 17) slot = 16;
+    }
+    if (t->inventoryType == 22) slot = 16;
+    if (slot == 10 && p.equipment[10] && !p.equipment[11]) slot = 11;
+    if (slot == 12 && p.equipment[12] && !p.equipment[13]) slot = 13;
+    return swapPlaces(fk, fn, 0, slot);
+}
+
 }  // namespace offline
 }  // namespace w3n

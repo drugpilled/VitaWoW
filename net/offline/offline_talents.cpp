@@ -364,6 +364,10 @@ std::string World::equipWhy(uint32_t itemEntry) const {
     if (!it) return "";
     if (it->requiredLevel > player_->level) return "You must reach level " + std::to_string(it->requiredLevel) + " to use that item.";
     const CharacterProfile& pr = profiles_[0];
+    // remainders 22 (I6): unique-equipped - one worn already (CanEquipUniqueItem)
+    if (const ItemStats* uis = data_->itemStat(itemEntry); uis && (uis->flags & 0x80000u))
+        for (int s = 0; s < 19; ++s)
+            if (pr.equipment[(size_t)s] == itemEntry) return "You already have one of those equipped (unique-equipped).";
     auto list = [](const std::vector<std::string>& v) {
         std::string o;
         for (size_t i = 0; i < v.size(); ++i) o += (i ? (i + 1 == v.size() ? " and " : ", ") : "") + v[i];

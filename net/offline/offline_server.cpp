@@ -1337,6 +1337,7 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::PLAYER_AMMO_ID, world_.playerProfile().selectedAmmo);
     f.set(UF::PLAYER_FLAGS, playerFlags());
     f.set(UF::PLAYER_BYTES_2, playerBytes2());
+    f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11)
     f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)world_.playerProfile().restBonus);
     UpdateBuilder u;
     addValues(u, p->guid, f);
@@ -1955,6 +1956,19 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendTrainerList(npc, *v);
                 return;
             }
+            if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x200u)) {   // Q6: a petitioner with no menu of its own
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                Writer w;
+                w.u64(npc); w.u8(1);
+                w.u32(1); w.u32(5863); w.u32(16161); w.u32(1000); w.u32(1);
+                send(0x1BC, w.b);   // SMSG_PETITION_SHOWLIST
+                return;
+            }
+            if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x400u)) {   // Q6: a tabard designer
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                Writer w; w.u64(npc); send(0x1F2, w.b);   // MSG_TABARDVENDOR_ACTIVATE
+                return;
+            }
             if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (near || true)) {   // a plain gossip NPC (zeppelin masters, ...): its menu's text, or the greeting
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (Entity* mv = world_.entity(npc)) {
@@ -2336,8 +2350,10 @@ void OfflineSession::sendQuestLog() {
     const std::vector<QuestLogEntry>& log = world_.questLog();
     for (int s = 0; s < 20; ++s) {
         const uint16_t base = (uint16_t)(kQuestLogField + 3 * s);
-        if (s < (int)log.size()) {
-            const QuestLogEntry& e = log[(size_t)s];
+        const QuestLogEntry* at = nullptr;   // remainders 23 (Q4): sparse slots, holes sent empty
+        for (const QuestLogEntry& le : log) if (le.slot == s) at = &le;
+        if (at) {
+            const QuestLogEntry& e = *at;
             uint32_t v = 0;
             for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
             if (world_.questComplete(e.id)) v |= 1u << 24;   // live: a money/rep objective may have flipped since the cache
@@ -2462,7 +2478,7 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
     // The pack has no menu-0 default options, so a combo NPC whose DB menu lacks a service option would
     // lose that service: append the missing flag services (generic text, as the hardcoded menus used)
     dbGossipSynthetic_.clear();
-    if (!force) {
+    if (!force || menu == world_.gossipMenuOf(v)) {   // the NPC's own menu, not a submenu
         auto have = [&](uint32_t id) { for (const GossipOptionDef* o : opts) if (o->optionId == id) return true; return false; };
         auto addSynthetic = [&](uint32_t id, uint8_t icon, const char* text) {
             GossipOptionDef o; o.optionId = id; o.icon = icon; o.text = text; o.actionMenu = -1;
@@ -2475,8 +2491,16 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         addSynthetic(13, 1, "Let me check the auction house.");
         addSynthetic(14, 3, "I would like to stable my pet here.");
         addSynthetic(8, 5, "Make this inn my home.");
+        addSynthetic(10, 1, "I would like to buy a guild charter.");   // Q6: petitioner
+        addSynthetic(11, 1, "I would like to design a guild tabard.");   // Q6: tabard designer
+        addSynthetic(7, 1, "I seek guidance.");   // Q6: spirit guide
+        addSynthetic(12, 1, "I would like to join the battle.");   // Q6: battlemaster
         for (const GossipOptionDef& o : dbGossipSynthetic_) opts.push_back(&o);
     }
+    // Q6: PrepareGossipMenu learns the flight node when the menu is prepared, not when the
+    // taxi option is picked (SendLearnNewTaxiNode in the TAXIVENDOR case)
+    for (const GossipOptionDef* o : opts)
+        if (o->optionId == 4) { learnTaxiAt(v, nowMs); break; }
     // the 1.12 GossipFrame auto-selects a sole service option when no quests are listed; this client
     // does not, so let the direct service path (flight map, bank, vendor...) handle that case instead
     // of showing a one-option menu
@@ -2560,7 +2584,26 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
             } else errorLine("You do not have a pet.", nowMs);
             return true;
         }
-        case 10: case 12: case 7: case 11:   // petitioner / battlemaster / spirit guide / tabard
+        case 10: {   // Q6: petitioner - SMSG_PETITION_SHOWLIST, the guild charter (5863, 10 silver)
+            close(); runScript();
+            Writer w;
+            w.u64(npc); w.u8(1);
+            w.u32(1); w.u32(5863); w.u32(16161); w.u32(1000); w.u32(1);
+            send(0x1BC, w.b);
+            return true;
+        }
+        case 11: {   // Q6: tabard designer - MSG_TABARDVENDOR_ACTIVATE
+            close(); runScript();
+            Writer w; w.u64(npc); send(0x1F2, w.b);
+            return true;
+        }
+        case 7: {   // Q6: spirit guide - OnGossipSelect just prepares the menu again
+            runScript();
+            const uint32_t own = world_.gossipMenuOf(v);
+            if (!own || !dbGossipSend(npc, v, own, false, nowMs)) close();
+            return true;
+        }
+        case 12:   // battlemaster: no battlegrounds offline (and battlemaster_entry is not packed)
             close(); runScript();
             errorLine("This service is not available offline yet.", nowMs);
             return true;
@@ -2605,6 +2648,7 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     const bool trainer = trainerEligible(v);   // WoWVita step 2 (IsTrainerOf: no Train-me for another class)
     const bool banker = (v.npcFlags & 0x100u) != 0;   // (Karus, Idriana: bankers that end a quest - GOSSIP_OPTION_BANKER beside it)
     const bool taxi = isFlightMaster(v) && world_.useSpellEngine();   // GOSSIP_OPTION_TAXIVENDOR beside its quests (PrepareGossipMenu)
+    if (taxi) learnTaxiAt(v, nowMs);   // Q6: the node is learned when the menu is prepared
     if (vendor || trainer || banker || taxi) {   // its wares / training / the bank / flights and its quests in one menu (the original's gossip)
         Writer w;
         w.u64(npc);
@@ -2795,7 +2839,8 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const uint8_t slot = r.u8();
             if (r.bad) return;
             const uint8_t before = world_.playerProfile().bagCount;
-            const uint32_t id = slot < world_.questLog().size() ? world_.questLog()[slot].id : 0;
+            uint32_t id = 0;
+            for (const QuestLogEntry& le : world_.questLog()) if (le.slot == slot) id = le.id;
             if (world_.abandonQuest(slot)) {
                 resendBag(std::max(before, world_.playerProfile().bagCount));   // parity audit Q4: a partial-stack cleanup changes no count
                 sendQuestLog();
@@ -4244,6 +4289,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                     ((uint32_t)pr.hairColor << 24));
         f.set(UF::PLAYER_BYTES_2, playerBytes2());
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11): logged in drunk
         f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)pr.restBonus);
         for (int k = 0; k < 64; ++k) if (pr.explored[(size_t)k]) f.set((uint16_t)(kExploredZones1 + k), pr.explored[(size_t)k]);   // (parity sweep 4)
         f.set(UF::PLAYER_XP, p->levelXp);
@@ -4425,6 +4471,16 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     }
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
     if ((sameRide ? localMoved : moved) && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
+    // T3: fallen through the world (z < -500): half current health, then RepopAtGraveyard - alive
+    // players arrive alive at the nearest graveyard, a ghost as a ghost (HandleMovementOpcodes)
+    if (!riding && world_.voidFall(m.z, nowMs)) {
+        falling_ = false;
+        if (const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId)) {
+            if (g->map == mapId_) ghostTeleport(g->x, g->y, g->z, nowMs);
+            else if (data_->hasMap(g->map)) transferTo(g->map, g->x, g->y, g->z, p->o, nowMs);
+        }
+        sendSelfFields();
+    }
 }
 
 void OfflineSession::handleAttack(const Bytes& data, uint32_t nowMs) {
@@ -5229,6 +5285,10 @@ uint32_t OfflineSession::playerBytes2() const {
     const uint32_t restState = pr.restBonus > 10.0f ? 1u : 2u;   // REST_STATE_RESTED / NORMAL (the XP bar's colour)
     return (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16) | (restState << 24);   // byte 2: the bank bag slots bought
 }
+uint32_t OfflineSession::playerBytes3() const {   // remainders 22 (F11): SetDrunkValue's field (the client sways from it)
+    const CharacterProfile& pr = world_.playerProfile();
+    return (uint32_t)pr.gender | ((uint32_t)pr.drunk & 0xFFFEu);
+}
 
 void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale, uint32_t spell) {   // SMSG_START_MIRROR_TIMER
     Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(spell);
@@ -5265,6 +5325,14 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         }
         if (type != pr.restType) { pr.restType = type; world_.restDirty_ = true; sendSelfFields(); }
         world_.restTick(1000);
+    }
+    if (world_.drunkDirty_) {   // remainders 22 (F11): drank, or sobered a step
+        world_.drunkDirty_ = false;
+        FieldSet f;
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        sendUpdateObject(u.finish());
     }
     if (world_.restDirty_) {
         world_.restDirty_ = false;
@@ -5341,25 +5409,36 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
 }
 
 // ---- parity pass: the player's pet (vMaNGOS Player::PetSpellInitialize, WorldSession::HandlePetAction ...)
-void OfflineSession::sendPetSpells() {
+void OfflineSession::sendPetSpells(uint32_t nowMs) {
     Entity* p = world_.player();
     Entity* pet = p ? world_.petOf(*p) : nullptr;
     Writer w;
     if (Entity* ch = (!pet && p) ? world_.charmOf(*p) : nullptr) {   // a creature held (vMaNGOS Player::CharmSpellInitialize / PossessSpellInitialize)
-        const CreatureTemplate* t = data_ ? data_->creature(ch->entry) : nullptr;
-        uint32_t sp[4] = {};
+        // remainders 21: the bar is the creature's stored spells with their autocast state
+        // (0xC1 on, 0x81 off, as a pet's), and the time limit is the charm aura's remaining
+        // duration (CharmSpellInitialize sends it; it was always 0)
+        uint32_t timeLimit = 0;
+        if (const UnitSpellState* st = world_.spellStateIf(*ch))
+            for (int i = 0; i < st->auraCount; ++i) {
+                const EAura& a = st->auras[i];
+                if (a.caster != p->guid || !a.endMs) continue;
+                for (int k = 0; k < 3; ++k)
+                    if ((a.effMask & (1 << k)) && (a.type[k] == 6 || a.type[k] == 2))
+                        timeLimit = a.endMs > nowMs ? a.endMs - nowMs : 0;
+            }
         int n = 0;
-        (void)t;
-        if (auto it = data_->charmSpells.find(ch->entry); it != data_->charmSpells.end())
-            for (uint32_t a : it->second) if (a && data_->spellInfo(a) && n < 4) sp[n++] = a;
+        for (int i = 0; i < 4; ++i) n += ch->petSpells[i] != 0;
         w.u64(ch->guid);
-        w.u32(0);
-        w.u8(1); w.u8(1); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // disabled while the holder is mounted
+        w.u32(timeLimit);
+        w.u8(ch->petReact); w.u8(ch->petCommand); w.u8(0); w.u8(ch->petDisabled ? 0x8 : 0);   // remainders 19: its real orders; disabled while the holder is mounted
         w.u32(2u | (7u << 24)); w.u32(1u | (7u << 24)); w.u32(0u | (7u << 24));
-        for (int i = 0; i < 4; ++i) w.u32(sp[i] ? sp[i] | (0x81u << 24) : 0);
+        for (int i = 0; i < 4; ++i)
+            w.u32(ch->petSpells[i] ? ch->petSpells[i] | ((uint32_t)((ch->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24) : 0);
         w.u32(2u | (6u << 24)); w.u32(1u | (6u << 24)); w.u32(0u | (6u << 24));
         w.u8((uint8_t)n);
-        for (int i = 0; i < n; ++i) w.u32(sp[i] | (0x81u << 24));
+        for (int i = 0; i < 4; ++i)
+            if (ch->petSpells[i])
+                w.u32(ch->petSpells[i] | ((uint32_t)((ch->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
         w.u16(0);
         send(0x179, w.b);
         return;
@@ -5419,7 +5498,7 @@ void OfflineSession::petTick(uint32_t nowMs) {
             addValues(u, pet->guid, pf);
         }
         sendUpdateObject(u.finish());
-        sendPetSpells();
+        sendPetSpells(nowMs);
     }
 }
 
@@ -5467,12 +5546,14 @@ void OfflineSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     if (v == 0) { pet->petStaySet = true; pet->petStayX = pet->x; pet->petStayY = pet->y; pet->petStayZ = pet->z; }
                     else pet->petStaySet = false;
                     world_.stopAttack(*pet, nowMs);
-                } else {   // 3: dismiss (COMMAND_ABANDON on the bar: a demon goes, a hunter's pet is put away)
+                } else if (!pet->charmedBy) {   // 3: dismiss (COMMAND_ABANDON: a demon goes, a hunter's pet is put away; a charmed creature has no such command upstream)
                     if (!pet->petHunter) world_.profileOfMutable(*p).petDemon = 0;
                     world_.unsummonPet(*p, true, nowMs);
                 }
             } else if (type == 6) {
                 pet->petReact = (uint8_t)std::min<uint32_t>(v, 2);
+                // remainders 19 (HandlePetAction): going passive interrupts its cast and stops its attack at once
+                if (pet->petReact == 0) { world_.cancelSpellCast(*pet, 35, nowMs); world_.stopAttack(*pet, nowMs); }
                 Writer w; w.u64(pet->guid); w.u8(pet->petReact); w.u8(pet->petCommand); w.u8(0); w.u8(0);
                 send(0x17A, w.b);
             } else {   // a spell of its: cast at the target (or the owner for helpful ones)
@@ -6926,6 +7007,8 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                     saveSoon_ = true;
                     break;
                 }
+                if (e.flags == 0xE1) { send(0x168); break; }   // remainders 19: SMSG_DUEL_OUTOFBOUNDS
+                if (e.flags == 0xE2) { send(0x169); break; }   // remainders 19: SMSG_DUEL_INBOUNDS
                 if (e.flags == 0xE9) {   // batch C2: a duel's end - SMSG_DUEL_WINNER (u8 0 won / 1 fled, winner, loser), SMSG_DUEL_COMPLETE
                     auto nameOf = [&](uint64_t g) -> std::string {
                         const Entity* x = world_.entity(g);
@@ -7600,7 +7683,24 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint8_t bag = r.u8(), slot = r.u8();
                 if (r.bad) break;
                 const int index = storedIndex(bag, slot);
-                if (index < 0) break;
+                if (index < 0) {   // remainders 23 (I6): auto-equip out of the bank / a bag slot
+                    int fk = -1, fn = -1, v = 0;
+                    if (bag == 255 && slot >= 19 && slot <= 22) { fk = 1; fn = slot - 19; }
+                    else if (bag == 255 && slot >= 63 && slot <= 68) { fk = 4; fn = slot - 63; }
+                    else if (world_.bankAddrToV(bag, slot, &v)) { fk = 3; fn = v; }
+                    if (fk < 0) break;
+                    if (fk >= 3 && !bankUsable()) { equipError(35); break; }
+                    const uint8_t before = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
+                    const int why = world_.autoEquipPlace(fk, fn);
+                    if (why) { if (why != 23) equipError((uint8_t)why); break; }
+                    for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
+                    for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+                    for (int j = 0; j < kBankBags; ++j) { Writer w; w.u64(bankBagGuidFor(j)); send(0x0AA, w.b); }
+                    sendSelfFields();
+                    resendBankAndBag(before, bankBefore);
+                    saveSoon_ = true;
+                    break;
+                }
                 const uint8_t before = world_.playerProfile().bagCount;
                 auto destroy = [&](uint64_t g) { Writer w; w.u64(g); send(0x0AA, w.b); };
                 const ItemTemplate* bt = data_ ? data_->item(world_.playerProfile().bag[index].entry) : nullptr;
@@ -7616,7 +7716,7 @@ void OfflineSession::update(uint32_t nowMs) {
                 if (why) {   // (batch K: vMaNGOS' InventoryResult codes)
                     equipError(why == 2 ? 1 : why == 3 ? 50 : why == 4 ? 10 : why == 5 ? 8 : why == 6 ? 2 : why == 7 ? 37 : why == 8 ? 60 : why == 9 ? 64 : 20,
                                bt ? bt->requiredLevel : 0, itemGuidFor(false, index),
-                               why >= 2 && why != 3 && (why < 7 || why == 9) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
+                               why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && bt ? world_.equipWhy(world_.playerProfile().bag[index].entry) : std::string());
                     break;
                 }
                 // the objects of the touched slots go and come back with their new contents
@@ -7642,25 +7742,31 @@ void OfflineSession::update(uint32_t nowMs) {
                 saveSoon_ = true;
                 break;
             }
-            case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item 0..18, a worn bag 19..22), u8 destination bag
+            case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 srcbag, u8 srcslot, u8 dstbag (remainders 23, I6:
+                            // the destination byte was not read and only worn sources worked; upstream
+                            // dstbag 0 = anywhere, 255 = backpack, 19..22 a worn bag, 63..68 a bank bag)
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
-                if (r.bad || bag != 255 || slot > 22) break;
-                const uint8_t before = world_.playerProfile().bagCount;
-                if (slot >= 19) {   // taking a bag off: it must be empty
-                    const int why = world_.bagUnequip(slot - 19);
-                    if (why) { equipError(why); break; }
-                    Writer w; w.u64(bagGuidFor(slot - 19)); send(0x0AA, w.b);
-                    resendBag(before);
-                    saveSoon_ = true;
-                    break;
-                }
-                const int why = world_.unequipToBag(slot);
-                if (trace) trace("unequip slot " + std::to_string((int)slot) + " -> " + std::to_string(why));
-                if (why) { if (why == 3) equipError(50); else if (why >= 37) equipError((uint8_t)why); else errorLine("You can't take that off.", nowMs); break; }
-                Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
-                sendInventory();
+                const uint8_t dstBag = p.second.size() > 2 ? r.u8() : 0;
+                if (r.bad) break;
+                int fk = -1, fn = -1, v = 0;
+                if (bag == 255 && slot <= 18) { fk = 0; fn = slot; }
+                else if (bag == 255 && slot >= 19 && slot <= 22) { fk = 1; fn = slot - 19; }
+                else if (world_.addrToVSlot(bag, slot, &v)) { fk = 2; fn = v; }
+                else if (bag == 255 && slot >= 63 && slot <= 68) { fk = 4; fn = slot - 63; }
+                else if (world_.bankAddrToV(bag, slot, &v)) { fk = 3; fn = v; }
+                if (fk < 0) break;
+                if ((fk >= 3 || (dstBag >= 63 && dstBag <= 68)) && !bankUsable()) { equipError(35); break; }
+                const uint8_t before = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
+                const int why = world_.autoStoreBagItem(fk, fn, dstBag);
+                if (trace) trace("autostore bag " + std::to_string((int)bag) + "/" + std::to_string((int)slot) +
+                                 " -> " + std::to_string((int)dstBag) + " = " + std::to_string(why));
+                if (why) { if (why != 23) equipError((uint8_t)why); break; }   // no item there: upstream is silent
+                for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
+                for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+                for (int j = 0; j < kBankBags; ++j) { Writer w; w.u64(bankBagGuidFor(j)); send(0x0AA, w.b); }
                 sendSelfFields();
+                resendBankAndBag(before, bankBefore);
                 saveSoon_ = true;
                 break;
             }
@@ -7825,6 +7931,7 @@ void OfflineSession::update(uint32_t nowMs) {
     if (nowMs - lastWardrobeScan_ >= 2000) { lastWardrobeScan_ = nowMs; unlockAppearances(); }   // transmog: what the character holds is unlocked
     companionTick(nowMs);  // WoWVita step 8: companions' gear, forms, resurrections, returned items
     petTick(nowMs);        // parity pass: the player's pet bar and UNIT_FIELD_SUMMON
+    raidResetTick();       // remainders 21: raid reset warnings at 3600/900/300/60 s left
     environmentTick(nowMs);   // parity sweep 4: exploration, rest, breath / fatigue / lava
     engineFields(nowMs);   // WoWVita step 2: auras, stats, roots of what the engine changed
     if (const Entity* p = world_.player(); p &&
@@ -8682,7 +8789,8 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
     const CharacterProfile& pr = world_.playerProfile();
     bool changed = false;
     auto stored = [&](Kind k) { return k == kStored; };
-    if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the first free bank slot; CMSG_AUTOSTORE_BANK_ITEM: into the bags
+    if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the bank; CMSG_AUTOSTORE_BANK_ITEM: bank -> bags,
+                    // anything else -> bank (HandleAutoStoreBankItemOpcode's else branch)
         if (op == 0x283 && stored(fk)) {
             rc = world_.autoBankItem(fn);   // (51 BANK_FULL)
             changed = rc == 0;
@@ -8692,6 +8800,10 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         } else if (op == 0x282 && fk == kBankBag) {   // an empty bank bag out of its slot into the bags
             rc = world_.bankBagUnequip(fn);
             if (rc == 5) rc = 31;   // CAN_ONLY_DO_WITH_EMPTY_BAGS
+            changed = rc == 0;
+        } else if (fk != kBad) {   // remainders 23 (I6): worn items/bags, bank items re-banked, stored -> bank
+            const int pk = fk == kEquip ? 0 : fk == kWornBag ? 1 : fk == kStored ? 2 : fk == kBank ? 3 : 4;
+            rc = world_.autoMovePlace(pk, fn, op == 0x283 || fk != kBank);
             changed = rc == 0;
         }
     } else if (fk == kBad || tk == kBad) rc = 0;
@@ -8719,7 +8831,7 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         const int why = rc;
         if (rc) rc = rc == 2 ? 1 : rc == 3 ? 50 : rc == 4 ? 10 : rc == 5 ? 8 : rc == 6 ? 2 : rc == 7 ? 37 : rc == 8 ? 60 : rc == 9 ? 64 : 20;
         changed = rc == 0;
-        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9) && ix >= 0) {   // the refusal with its reason in words
+        if (rc && why >= 2 && why != 3 && (why < 7 || why == 9 || why == 10) && ix >= 0) {   // the refusal with its reason in words
             const ItemTemplate* bt = data_ ? data_->item(pr.bag[ix].entry) : nullptr;
             equipError((uint8_t)rc, bt ? bt->requiredLevel : 0, 0, world_.equipWhy(pr.bag[ix].entry));
             rc = 0;
@@ -8731,6 +8843,13 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         rc = world_.unequipToBag(fn);
         if (rc == 3) rc = 50;
         if (rc == 0) { changed = true; const int v = pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; if (v >= 0 && v != tn) world_.moveAny(false, v, false, tn); }
+    } else {   // remainders 23 (I6): every other drag route - worn <-> bank, bank -> equipment,
+               // bag slot <-> bag slot (contents travel), bank -> worn/bank bag slot, ...
+        const int pf = fk == kEquip ? 0 : fk == kWornBag ? 1 : fk == kStored ? 2 : fk == kBank ? 3 : 4;
+        const int pt = tk == kEquip ? 0 : tk == kWornBag ? 1 : tk == kStored ? 2 : tk == kBank ? 3 : 4;
+        rc = world_.swapPlaces(pf, fn, pt, tn);
+        if (rc == 23) rc = 0;   // nothing there: upstream SwapItem returns silently
+        changed = rc == 0;
     }
     if (rc) equipError((uint8_t)rc);
     if (changed) {   // every object of the touched places goes and comes back
@@ -8865,7 +8984,12 @@ void OfflineSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowM
                                             if (si->triggerSpell[j] && p && world_.knows(*p, si->triggerSpell[j])) return;
                 }
                 if (!name.empty()) {
+                    // remainders 22 (I4): BuildListAuctionItems searches the name with its random
+                    // property's suffix (GetLocalizedNameWithSuffix) - "of the Bear" finds the cloak
                     std::string n = t->name;
+                    if (a.ench.prop)
+                        if (auto rp = data_->randPropNames.find(a.ench.prop); rp != data_->randPropNames.end())
+                            n += " " + rp->second;
                     for (char& c : n) c = (char)std::tolower((unsigned char)c);
                     if (n.find(name) == std::string::npos) return;
                 }

@@ -1018,18 +1018,25 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             sound("whisper");
             return true;
         }
-        case SMSG_RAID_INSTANCE_MESSAGE: {   // u32 kind (1 hours, 2 minutes, 3 welcome), u32 map, u32 time
+        case SMSG_RAID_INSTANCE_MESSAGE: {   // u32 kind, u32 map, u32 seconds left (remainders 21)
+            // vMaNGOS InstanceResetWarningType: 1 hours, 2 minutes, 3 minutes-soon, 4 welcome;
+            // the time is seconds until the reset in every case (it was read as hours/minutes,
+            // and the welcome as a saved-instance note)
             uint32_t kind = r.u32();
             r.u32();
             uint32_t t = r.u32();
             if (r.bad) return true;
-            if (kind == 1 || kind == 2) {
-                uint32_t mins = kind == 1 ? t * 60 : t;
-                addSystem("The instance you are in will reset in " +
-                          (mins >= 60 ? std::to_string(mins / 60) + " hour(s)" : std::to_string(mins) + " minute(s)") + ".", nowMs);
-            } else {
-                addSystem("You are saved to this instance.", nowMs);
-            }
+            std::string when;
+            if (t >= 86400) when = std::to_string(t / 86400) + " day(s) " + std::to_string(t % 86400 / 3600) + " hour(s)";
+            else if (t >= 3600) when = std::to_string(t / 3600) + " hour(s)";
+            else when = std::to_string(std::max(1u, t / 60)) + " minute(s)";
+            if (kind == 4)
+                addSystem("Welcome. This raid instance is scheduled to reset in " + when + ".", nowMs);
+            else if (kind == 3)
+                addSystem("WARNING! This raid instance is scheduled to reset in " + when +
+                          ". Please exit the zone or you will be returned to your bind location!", nowMs);
+            else
+                addSystem("WARNING! This raid instance is scheduled to reset in " + when + ".", nowMs);
             return true;
         }
         case SMSG_WHO: {   // u32 listed, u32 online, then name, guild, u32 level, class, race, zone

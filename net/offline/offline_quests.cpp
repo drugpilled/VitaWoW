@@ -368,8 +368,22 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
     const uint32_t srcHeld = q->srcItem ? countPlayerItem(q->srcItem, true) + (countQuestItem(q->srcItem) - countPlayerItem(q->srcItem)) : 0;
     // I6: CanStoreNewItem simulation for the missing copies - stack room and bag family count, not raw slots
     if (srcNeed > srcHeld && !canStoreAfter({}, {{q->srcItem, srcNeed - srcHeld}})) { if (reason) *reason = 4; return false; }
-    if (failedSlot >= 0) questLog_[(size_t)failedSlot] = QuestLogEntry{id};
-    else { QuestLogEntry e; e.id = id; questLog_.push_back(e); }
+    if (failedSlot >= 0) {
+        const uint8_t keepSlot = questLog_[(size_t)failedSlot].slot;   // re-taken in its existing slot
+        questLog_[(size_t)failedSlot] = QuestLogEntry{id};
+        questLog_[(size_t)failedSlot].slot = keepSlot;
+    } else {
+        // remainders 23 (Q4): AddQuest takes FindQuestSlot(0), the first empty log slot -
+        // the log is sparse, abandoning/turning in leaves a hole the next quest fills,
+        // the others keep their slots (they used to compact up)
+        bool used[kQuestLogMax] = {};
+        for (const QuestLogEntry& le : questLog_) if (le.slot < kQuestLogMax) used[le.slot] = true;
+        QuestLogEntry e; e.id = id;
+        e.slot = 0; while (e.slot < kQuestLogMax && used[e.slot]) ++e.slot;
+        questLog_.push_back(e);
+        std::sort(questLog_.begin(), questLog_.end(),
+                  [](const QuestLogEntry& a, const QuestLogEntry& b) { return a.slot < b.slot; });
+    }
     // parity audit Q4: AddQuest destroys the quest-starting item unless it is also a required or
     // source item (abandon hands it back); a dead "This Item Begins a Quest" item no longer lingers
     if (data_) if (auto it = data_->questStartItem.find(id); it != data_->questStartItem.end() && it->second != q->srcItem) {
@@ -386,10 +400,14 @@ bool World::acceptQuest(uint32_t id, uint32_t nowMs, uint8_t* reason, bool force
 }
 
 bool World::abandonQuest(int slot) {
-    if (slot < 0 || slot >= (int)questLog_.size()) return false;
-    const uint32_t id = questLog_[(size_t)slot].id;
+    // remainders 23 (Q4): the slot is a log slot (CMSG_QUESTLOG_REMOVE_QUEST), not a list
+    // index - RemoveQuestAtSlot clears that slot and leaves the rest where they are
+    int at = -1;
+    for (int i = 0; i < (int)questLog_.size(); ++i) if (questLog_[(size_t)i].slot == slot) at = i;
+    if (at < 0) return false;
+    const uint32_t id = questLog_[(size_t)at].id;
     const QuestDef* q = data_ ? data_->quest(id) : nullptr;
-    questLog_.erase(questLog_.begin() + slot);
+    questLog_.erase(questLog_.begin() + at);
     if (q) {
         // parity audit Q4: RemoveQuestAtSlot destroys every copy (bags, bank, equipped) of a required
         // item bonded to the quest (BIND_QUEST_ITEM 4/5); abandon/re-accept no longer instantly
@@ -548,6 +566,18 @@ void World::setQuestState(const std::vector<QuestLogEntry>& log, const std::vect
     questLog_.clear();
     for (const QuestLogEntry& e : log)
         if (data_ && data_->quest(e.id) && questLog_.size() < kQuestLogMax) questLog_.push_back(e);
+    {   // remainders 23 (Q4): slots are sparse and unique; an older save has none recorded
+        // (all zero), so duplicates/out-of-range take the first free slot in log order
+        bool used[kQuestLogMax] = {};
+        for (QuestLogEntry& e : questLog_) {
+            if (e.slot >= kQuestLogMax || used[e.slot]) {
+                e.slot = 0; while (e.slot < kQuestLogMax && used[e.slot]) ++e.slot;
+            }
+            if (e.slot < kQuestLogMax) used[e.slot] = true;
+        }
+        std::sort(questLog_.begin(), questLog_.end(),
+                  [](const QuestLogEntry& a, const QuestLogEntry& b) { return a.slot < b.slot; });
+    }
     questsDone_ = done;
     std::sort(questsDone_.begin(), questsDone_.end());
     questsDone_.erase(std::unique(questsDone_.begin(), questsDone_.end()), questsDone_.end());

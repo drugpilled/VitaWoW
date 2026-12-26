@@ -645,6 +645,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
     std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
+    std::unordered_map<uint32_t, std::string> randPropNames;                                 // remainders 22 (I4): id -> "of the Bear" (spells.txt @randprop, ItemRandomProperties.dbc)
     uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
@@ -980,6 +981,14 @@ struct Entity {
     bool followAnchorValid = false, followSettled = false;
     uint32_t followRetryMs = 0;
     uint32_t companionMountRetryMs = 0;   // #145: next time a companion may retry summoning its mount
+    // remainders 24 (T3): a companion's own mirror timers (Player::UpdateMirrorTimers):
+    // breath/fatigue left (ms), ms toward the next lava pulse, and where it stood last
+    // environment tick (a ground-snap drop past the fall gate is its fall - bots have no
+    // falling physics of their own)
+    uint32_t envBreathMs = 60000, envFatigueMs = 60000, envBreathPulseMs = 0, envFatiguePulseMs = 0;
+    int32_t envLavaMs = 0;
+    float envPrevX = 0, envPrevY = 0, envPrevZ = 0;
+    bool envPrevSet = false;
     float moveX = 0, moveY = 0;
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
@@ -1058,6 +1067,7 @@ struct Entity {
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;
+    uint32_t petSummonSpell = 0;   // remainders 24 (P4): UNIT_CREATED_BY_SPELL - its reagents are refunded on a far despawn
     uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")
@@ -1155,6 +1165,7 @@ struct UnitSpellState {
     uint32_t stunned = 0, rooted = 0, feared = 0, silenced = 0, pacified = 0, confused = 0, stealthed = 0;
     uint32_t auraStateBits = 0, defenseStateUntil = 0;   // CasterAuraState / TargetAuraState (1 dodged / parried / blocked)
     uint32_t lastManaSpendMs = 0, nextRegenMs = 0;
+    uint32_t drunkSoberMs = 0;   // remainders 22 (F11): HandleSobering's 10 s clock (0: not running)
     uint32_t nextSwingSpell = 0;            // Heroic Strike / Maul / Cleave / Raptor Strike: the next swing is this
     // the cast in progress (whole spells)
     uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
@@ -1306,6 +1317,7 @@ struct CharacterProfile {
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
     uint8_t restType = 0;      // 0 none, 1 an inn, 2 a capital
+    uint16_t drunk = 0;        // remainders 22 (F11): Player::m_drunk (save 44, roster only; companions reset)
     int64_t logoutTime = 0;    // unix seconds at the last save
     uint32_t transportEntry = 0;   // T2 (save 40): logged out aboard a ship/zeppelin - its entry and deck offset
     float transportOffset[4] = {0, 0, 0, 0};
@@ -1332,6 +1344,7 @@ struct SavedCooldown { uint32_t id = 0; uint8_t category = 0; uint32_t endUnix =
 
 struct QuestLogEntry {
     uint32_t id = 0;
+    uint8_t slot = 0;   // remainders 23 (Q4): its PLAYER_QUEST_LOG slot - sparse upstream, holes stay holes
     uint16_t kills[4] = {0, 0, 0, 0};
     uint16_t items[4] = {0, 0, 0, 0};
     bool complete = false;
@@ -1599,6 +1612,7 @@ public:
             std::vector<uint64_t> images, noLoot, hatchlings, mounds;
             int skeramNext = 75;
             uint32_t skBlink = 0, skTF = 0;
+            uint64_t skControlled = 0;   // True Fulfillment's current victim (boss_skeram ControlledPlayerGUID)
             int bugsDead = 0;
             std::vector<Timed> devour, worms, hatchDue;
             uint32_t kT[3] = {}, yT[3] = {}, vT[3] = {}, fT[1] = {}, tT[9] = {}, oT[4] = {};
@@ -2372,6 +2386,7 @@ public:
     bool escortCreditNear(const Entity& npc) const;   // Q5: GroupEventHappens credit gate
     bool escortActive(uint64_t npc) const { for (const EscortRun& r : escorts_) if (r.npc == npc) return true; return false; }
     size_t escortCount() const { return escorts_.size(); }
+    void tickEscortsForTest(uint32_t nowMs) { tickEscorts(nowMs); }   // remainders 21: the 1 s range-check cadence
     uint32_t gossipMenuOf(const Entity& npc) const {
         auto o = gossipOverride_.find(npc.guid);
         if (o != gossipOverride_.end()) return o->second;
@@ -2454,6 +2469,14 @@ public:
     // free slot (a bag made for it first). An InventoryResult: 0 moved, 51 BANK_FULL / 50 INVENTORY_FULL (nothing moved)
     int autoBankItem(int bagV);                                  // CMSG_AUTOBANK_ITEM: from the bags into the bank
     int autoStoreBankItem(int bankV);                            // CMSG_AUTOSTORE_BANK_ITEM: from the bank into the bags
+    // remainders 23 (I6): the drag/autostore routes that used to snap back. A "place" is
+    // 0 equipment slot, 1 worn bag, 2 stored virtual slot, 3 bank virtual slot, 4 bank bag.
+    // All return an InventoryResult (0 done), all-or-nothing.
+    int swapPlaces(int fk, int fn, int tk, int tn);              // Player::SwapItem between any two places
+    int autoStoreBagItem(int fk, int fn, int dstBag);            // CMSG_AUTOSTORE_BAG_ITEM: dstBag 0 anywhere, 255 backpack, 19..22 a worn bag, 63..68 a bank bag
+    int autoMovePlace(int fk, int fn, bool toBank);              // AUTOBANK / AUTOSTORE_BANK from a worn/bank-bag place
+    int placeRoute(int op, int fk, int fn, int tk, int tn);     // the shared implementation (offline_bank.cpp)
+    int autoEquipPlace(int fk, int fn);                          // CMSG_AUTOEQUIP_ITEM from the bank / a bag slot
     int splitAny(bool fromBank, int fv, bool toBank, int tv, int count);   // Player::SplitItem between the bags and the bank
     bool destroyBankItem(int bankV, int count);                  // CMSG_DESTROYITEM in the bank (count 0 / past the stack = all)
     int destroyBankBag(int j);                                   // an empty bank bag (0, or 31 CAN_ONLY_DO_WITH_EMPTY_BAGS)
@@ -2471,7 +2494,11 @@ public:
         }
     }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
-        QuestLogEntry e; e.id = id; questLog_.push_back(e);
+        QuestLogEntry e; e.id = id;
+        bool used[20] = {};
+        for (const QuestLogEntry& le : questLog_) if (le.slot < 20) used[le.slot] = true;
+        e.slot = 0; while (e.slot < 20 && used[e.slot]) ++e.slot;
+        questLog_.push_back(e);
         if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) updateQuestComplete(questLog_.back(), *q);
     }
     // ---- WoWVita step 2: the spell engine (offline_spells.cpp) - whole spells for the player
@@ -2554,6 +2581,7 @@ public:
     std::unordered_map<uint32_t, uint32_t> areaTriggerCooldownUntil;   // pack7 ATRG: Map::m_areaTriggerCooldowns (nowMs)
     uint32_t restTrigger = 0;                                   // the inn's area trigger we entered
     bool restDirty_ = false;                                    // the rest fields to send
+    bool drunkDirty_ = false;                                   // remainders 22 (F11): PLAYER_BYTES_3 to send
     bool waterBreathing() const;
     uint32_t breathIntervalMs() const;
     void stripOutdoorAuras(uint32_t nowMs);   // T4: indoors removes SPELL_ATTR_ONLY_OUTDOORS auras
@@ -2561,7 +2589,14 @@ public:
     // remaining and full duration; false when not feigning (or the aura has no end)
     bool feignMirror(uint32_t nowMs, uint32_t* spell, uint32_t* remainingMs, uint32_t* durationMs) const;
     void environmentalDamage(uint8_t type, uint32_t damage, uint32_t nowMs);   // Player::EnvironmentalDamage
+    // remainders 24 (T3): the same for a companion (a player upstream): lava, drowning,
+    // fatigue and falls reach it too, through its own mirror timers below
+    void environmentalDamage(Entity& victim, uint8_t type, uint32_t damage, uint32_t nowMs);
     bool fallDamage(float zDiff, uint32_t nowMs);               // Player::HandleFall
+    bool fallDamage(Entity& victim, float zDiff, uint32_t nowMs);
+    uint32_t breathIntervalMs(const Entity& e) const;           // 0: Water Breathing (no breath timer)
+    void companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs);   // breath / fatigue / lava / fall, per bot
+    bool voidFall(float z, uint32_t nowMs);                     // T3: fell through the world (z < -500): half current health, then the graveyard
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;
     // CMSG_USE_ITEM: the backpack item 'index' (0..15); 0 = used, else a SpellCastResult (1.12)
@@ -3061,6 +3096,7 @@ private:
         uint32_t quest = 0, faction = 0, npcFlags = 0;
         bool completed = false, fighting = false;
         bool completionPointPassed = false;   // Q5: its script's completion waypoint fired (no second chance at path end)
+        uint32_t nextRangeCheckMs = 0;   // remainders 21: m_uiPlayerCheckTimer - the 1 s player-range check
         const EscortDef* def = nullptr;
         float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     };
@@ -3073,6 +3109,8 @@ private:
     bool duelActive_ = false;
     uint32_t duelStartAt_ = 0;
     float duelX_ = 0, duelY_ = 0;
+    uint32_t duelOutSince_ = 0;   // remainders 19: when the player first left the duel bounds (0: in bounds)
+    bool duelOutWarned_ = false;
     uint32_t lastEnchantTick_ = 0;
     int itemLootIndex_ = -1;
     uint32_t itemLootEntry_ = 0;
@@ -3116,7 +3154,7 @@ private:
     uint8_t aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t flags, uint8_t chance, uint32_t nowMs);
     void aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs);
     bool canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction, bool checkLos = true) const;
-    bool respondsToCallForHelp(const Entity& helper) const;
+    bool respondsToCallForHelp(const Entity& helper, const Entity& enemy) const;
     void callAssistance(Entity& e, Brain& b, uint32_t nowMs);
     void callForHelp(Entity& e, float radius, uint32_t nowMs);
     bool fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek = true);   // seek: DoFleeToGetAssistance, else DoFlee
@@ -3135,7 +3173,7 @@ private:
     uint32_t flightElapsed(uint32_t nowMs) const { return (int32_t)(nowMs - flightStartMs_) > 0 ? nowMs - flightStartMs_ : 0u; }
     Teleport teleport_;
     void tickFlight(Entity& p, uint32_t nowMs);
-    void teleportEffect(Entity& caster, const SpellInfo& s, int k, uint32_t nowMs);
+    void teleportEffect(Entity& caster, Entity& unit, const SpellInfo& s, int k, uint32_t nowMs);
     // step 4
     uint64_t bobber_ = 0;
     uint32_t biteAtMs_ = 0;

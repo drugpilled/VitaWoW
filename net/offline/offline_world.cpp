@@ -2247,6 +2247,12 @@ int World::equipFromBag(int index, int slotsOut[2], int want) {
         if (old0 != 0 && freeVSlotFor(p.equipment[(size_t)freeSlot]) < 0) return 3;
     }
     const uint32_t newEntry = p.bag[index].entry;
+    // remainders 22 (I6): Player::CanEquipUniqueItem - a unique-equipped item (ITEM_FLAG_UNIQUE_EQUIPPED,
+    // in the pack's item flags) cannot be worn twice; the slot it swaps into is excepted, so replacing
+    // the worn copy with the bag copy still works. Code 10: EQUIP_ERR_ITEM_CANT_BE_EQUIPPED.
+    if (const ItemStats* uis = data_->itemStat(newEntry); uis && (uis->flags & 0x80000u))
+        for (int s = 0; s < 19; ++s)
+            if (s != slot && p.equipment[(size_t)s] == newEntry) return 10;
     const uint32_t old = p.equipment[(size_t)slot];
     const uint16_t newCount = p.bag[index].count, oldCount = p.equipCount[(size_t)slot];
     const uint16_t newLost = p.bag[index].durLost, oldLost = p.durLost[(size_t)slot];
@@ -2726,6 +2732,7 @@ void World::step(uint32_t nowMs) {
         pathSearches_ = 0;
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
+        for (Entity* b : bots_) if (b) companionEnvironmentTick(*b, now_, kSimStepMs);   // remainders 24 (T3): breath / fatigue / lava / falls
         tickCompanionEmotes(now_);   // companions mirror emotes / cheer / cry / roar
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts

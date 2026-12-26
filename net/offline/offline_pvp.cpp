@@ -26,6 +26,16 @@ void World::charmApplied(Entity& caster, Entity& target, uint32_t nowMs) {
     target.victim = target.target = 0;
     target.threatCount = 0;
     target.moving = false;
+    target.petReact = 1; target.petCommand = 1; target.petStaySet = false;   // remainders 19: a fresh charm is defensive + follow (CharmInfo defaults)
+    // remainders 21 (CharmInfo::InitCharmCreateSpells): its bar spells are stored on the creature
+    // with autocast OFF (ACT_DISABLED; a positive targeted spell is ACT_PASSIVE, not autocastable
+    // until toggled) - before, they were read only to draw the bar, so the autocast toggle wrote
+    // fields nothing read and a held creature never cast on its own
+    for (int i = 0; i < 4; ++i) target.petSpells[i] = 0;
+    target.petAutocast = 0;
+    if (data_) if (auto it = data_->charmSpells.find(target.entry); it != data_->charmSpells.end())
+        for (int i = 0; i < 4; ++i) if (it->second[(size_t)i] && data_->spellInfo(it->second[(size_t)i]))
+            target.petSpells[i] = it->second[(size_t)i];
     // HandleModCharm / ModPossess: CombatStop + DeleteThreatList +
     // GetHostileRefManager().deleteReferences() + InterruptNonMeleeSpells - its own cast
     // stops, and nobody keeps it on a threat list (it is on the party's side now), not
@@ -49,6 +59,8 @@ void World::charmRemoved(Entity& target, uint32_t nowMs) {
     if (!target.charmedBy) return;
     const uint64_t was = target.charmedBy;
     target.charmedBy = 0;
+    for (int i = 0; i < 4; ++i) target.petSpells[i] = 0;
+    target.petAutocast = 0;   // remainders 21: the bar goes with the charm
     target.faction = target.charmFaction;
     target.victim = target.target = 0;
     target.threatCount = 0;
@@ -92,10 +104,56 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
     if (disabled != e.petDisabled) { e.petDisabled = disabled; petDirty_ = true; }
     Entity* t = e.victim ? entity(e.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(e, *t) || disabled)) t = nullptr;
-    if (!t && !disabled && owner->victim) if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov)) t = ov;
-    if (!t && !disabled)
+    // remainders 19 (PetAI on a charmed creature - its bar orders were set but never read):
+    // passive picks no target of its own (a commanded attack still stands, as upstream);
+    // defensive answers what hits it or its holder, and joins the holder's fight once that
+    // fight is hitting back; aggressive also takes the nearest hostile in detection range.
+    if (!t && !disabled && e.petReact != 0) {
         for (Entity& o : pool_)
-            if (o.used && o.objType == 3 && o.alive() && &o != &e && (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+            if (o.used && o.objType == 3 && o.alive() && &o != &e && !o.petOwner && !o.charmedBy &&
+                (o.victim == owner->guid || o.victim == e.guid) && canAttack(e, o)) { t = &o; break; }
+        if (!t && owner->victim)
+            if (Entity* ov = entity(owner->victim); ov && ov->alive() && canAttack(e, *ov) &&
+                (ov->victim == owner->guid || ov->victim == e.guid || !owner->self)) t = ov;
+        if (!t && e.petReact == 2) {
+            float bd = 1e9f;
+            for (Entity& o : pool_) {
+                if (!o.used || o.objType != 3 || !o.alive() || o.petOwner || o.charmedBy || &o == &e ||
+                    !canAttack(e, o) || !hostileTowards(o, *owner)) continue;
+                if (data_) if (const CreatureAIInfo* ai = data_->creatureAIInfo(o.entry); ai && ai->civilian) continue;
+                const float d = std::hypot(e.x - o.x, e.y - o.y);
+                if (d >= bd || d > attackDistance(e, o)) continue;
+                if (losFn && !losFn(e.x, e.y, e.z + 1.6f, o.x, o.y, o.z + 1.6f)) continue;
+                bd = d; t = &o;
+            }
+        }
+    }
+    // stay: only what comes within reach of the stay spot is fought (PetAI::SelectNextTarget)
+    if (t && e.petStaySet && e.victim != t->guid && std::hypot(e.x - t->x, e.y - t->y) > 5.0f) t = nullptr;
+    // remainders 21 (PetAI autocast on a charmed creature): a bar spell the holder switched to
+    // autocast is cast when ready - harmful at its victim, helpful on itself or its holder,
+    // never over its own aura, a heal only when hurt (Spell::CanAutoCast). Default is off, so
+    // this changes nothing until the holder right-clicks a spell on.
+    if (!disabled && useSpellEngine() && nowMs >= e.petNextThinkMs) {
+        e.petNextThinkMs = nowMs + 250;
+        const int rot = (int)((nowMs / 250) % 4);   // PetAI picks a ready spell at random; rotate, as pets do
+        for (int n = 0; n < 4; ++n) { const int i = (rot + n) % 4;
+            if (!(e.petAutocast & (1u << i)) || !e.petSpells[i]) continue;
+            const SpellInfo* sp = data_ ? data_->spellInfo(e.petSpells[i]) : nullptr;
+            if (!sp) continue;
+            if (!spellIsPositive(*sp)) {
+                if (t && castSpell(e, sp->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
+                continue;
+            }
+            const bool selfSpell = sp->targetA[0] == 1 && sp->targetB[0] == 0;
+            Entity* dst = selfSpell ? &e : owner;
+            bool heal = false;
+            for (int k = 0; k < 3; ++k) heal = heal || sp->effect[k] == 10;   // SPELL_EFFECT_HEAL
+            if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
+            if (hasAuraFrom(*dst, sp->id)) continue;
+            if (castSpell(e, sp->id, dst->guid, nullptr, nowMs, false, 0) == 0) break;
+        }
+    }
     if (t) {
         e.victim = e.target = t->guid;
         if (!inMeleeRange(e, *t)) chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach));   // (round walls, as a creature's chase does)
@@ -106,6 +164,11 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
         return;
     }
     e.victim = e.target = 0;
+    if (e.petStaySet) {   // remainders 19: Stay holds its spot instead of following
+        if (std::hypot(e.x - e.petStayX, e.y - e.petStayY) > 1.0f) moveAround(e, e.petStayX, e.petStayY, e.petStayZ, nowMs, 0.5f);
+        else e.moving = false;
+        return;
+    }
     // Creature::GetFollowAngle: a charmed creature follows beside its holder (PET_FOLLOW_ANGLE
     // pi/2, PET_FOLLOW_DIST 2 yd), not directly behind (P4 second pass)
     const float fa = owner->o + 1.57079633f;
@@ -173,6 +236,7 @@ uint8_t World::requestDuel(uint64_t bot, uint32_t nowMs) {
     duelActive_ = false;
     duelStartAt_ = nowMs + 3000;   // (DUEL_COUNTDOWN)
     duelX_ = (player_->x + b->x) / 2; duelY_ = (player_->y + b->y) / 2;
+    duelOutSince_ = 0; duelOutWarned_ = false;
     b->pausedUntilMs = 0;
     return 0;
 }
@@ -181,6 +245,7 @@ void World::endDuel(Entity* winner, Entity* loser, uint8_t how, uint32_t nowMs) 
     if (!duelWith_) return;
     Entity* b = entity(duelWith_);
     duelWith_ = 0;
+    duelOutSince_ = 0; duelOutWarned_ = false;
     const bool wasActive = duelActive_;
     duelActive_ = false;
     for (Entity* x : {player_, b}) {
@@ -212,8 +277,33 @@ void World::tickDuel(uint32_t nowMs) {
         }
         return;
     }
-    // too far from the flag (the original: 10 s out of bounds; here at once past 60 yd): the one who left loses
-    if (std::hypot(player_->x - duelX_, player_->y - duelY_) > 60.0f) { endDuel(b, player_, 1, nowMs); return; }
+    // remainders 19 (Player::CheckDuelDistance): leaving the flag's 75 yd sends
+    // SMSG_DUEL_OUTOFBOUNDS and starts a 10 s clock; coming back inside 70 yd (the
+    // hysteresis band) sends SMSG_DUEL_INBOUNDS and clears it; still out when the
+    // clock runs out, the one who left has fled. It used to end at once past 60 yd.
+    // (The companion is held to the same bounds; it does not flee on its own, so in
+    // practice this is the player's clock.)
+    {
+        const float pd = std::hypot(player_->x - duelX_, player_->y - duelY_);
+        const float bd = std::hypot(b->x - duelX_, b->y - duelY_);
+        const bool playerOut = duelOutWarned_ ? pd > 70.0f : pd > 75.0f;
+        const bool botOut = duelOutWarned_ ? bd > 70.0f : bd > 75.0f;
+        if (playerOut || botOut) {
+            if (!duelOutWarned_) {
+                duelOutWarned_ = true;
+                duelOutSince_ = nowMs;
+                emit(SimEvent::Message, player_->guid, b->guid, 0, 0, 0, 0xE1);   // 0xE1: out of bounds
+            } else if (nowMs >= duelOutSince_ + 10000) {
+                if (playerOut) endDuel(b, player_, 1, nowMs);
+                else endDuel(player_, b, 1, nowMs);
+                return;
+            }
+        } else if (duelOutWarned_) {
+            duelOutWarned_ = false;
+            duelOutSince_ = 0;
+            emit(SimEvent::Message, player_->guid, b->guid, 0, 0, 0, 0xE2);   // 0xE2: back in bounds
+        }
+    }
     if (b->victim != player_->guid) b->victim = b->target = player_->guid;   // (the companion keeps at it)
 }
 

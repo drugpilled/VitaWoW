@@ -30,6 +30,7 @@ namespace offline {
 
 namespace {
 constexpr uint32_t kMapWC = 43, kMapRFK = 47, kMapBFD = 48, kMapRFD = 129;
+constexpr uint32_t NPC_SPEWED_LARVA = 13533;   // remainders 46 (instance_maraudon)
 constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 3, SPECIAL = 4;
 // Blackfathom Deeps
 constexpr uint32_t TYPE_KELRIS = 10, TYPE_SHRINE = 11, NPC_KELRIS = 4832, GO_PORTAL_DOOR = 21117;
@@ -154,7 +155,12 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             updateGoActivation(nowMs, false);
         }
         if (type == 11 && value == SPECIAL) kdOpenDoor(177220);   // TYPE_ALZZIN: the Crumble Wall at 45 %
-        if (type == 11 && value == DONE) { kdOpenDoor(179502); }  // (and the corrupt vine at his death)
+        if (type == 11 && value == DONE) {   // (and the corrupt vine at his death)
+            kdOpenDoor(179502);
+            // remainders 46 (instance_dire_maul TYPE_ALZZIN DONE): the Felvine Shards appear -
+            // they start despawned and only his death respawns them; they never appeared before
+            ekRespawnObject(179559, 0, 0, -1.0f, nowMs);
+        }
         if (type == 1 && value == DONE) {   // TYPE_CRISTAL_EVENT: the force field down, Immol'thar free, his guardians on him
             kdOpenDoor(179503); kdOpenDoor(179506);
             Entity* im = nearestOfEntry(11496, player_ ? player_->x : 0, player_ ? player_->y : 0, 2000.0f);
@@ -169,6 +175,35 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             }
         }
         // (TYPE_IMMOL_THAR DONE: Prince Tortheldrin turns on you - the tick, wherever he is)
+    } else if (map == 349) {   // Maraudon (instance_maraudon::SetData, remainders 46)
+        if (type == 0) {   // TYPE_LARVA_SPEWER
+            if (value == IN_PROGRESS) {
+                // the old larva goes (DisappearAndDie) and the spewer spews a new one: its
+                // animation now, the larva back 4 s later (SpewLarva / Update). Before, a dead
+                // larva simply waited out its database respawn and the spewer did nothing.
+                for (Entity& e : pool_)
+                    if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive()) {
+                        e.keepFar = true;
+                        if (!despawnUntilRespawn(e, nowMs)) e.despawnMs = nowMs + 1;
+                    }
+                bool spewerReady = true;   // (the instance script runs wherever you stand)
+                for (Entity& o : goPool_)
+                    if (o.used && o.entry == 178559) {
+                        spewerReady = o.goState == 1;   // GO_STATE_READY: a working spewer
+                        if (spewerReady) emit(SimEvent::GameObjectCustomAnim, o.guid, 0, 0, 0, 0, 0);
+                    }
+                if (spewerReady) kd_.larvaAt = nowMs + 4000;
+            } else if (value == DONE) {
+                // the spewer destroyed: it stands in its alternative (destroyed) state and no
+                // larva is spewed again (OnCreatureCreate/Respawn kill it while DONE)
+                ekObjectState(178559, 2);
+                kd_.larvaAt = 0;
+                for (Entity& e : pool_)
+                    if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive() && !despawnUntilRespawn(e, nowMs))
+                        e.despawnMs = nowMs + 1;
+            }
+        }
+        // TYPE_CELEBRAS (1) DONE shows the Redeemed - the tick already does that
     } else if (map == kMapRFK) {
         if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) {   // (the last Ward Keeper)
             kdOpenDoor(GO_AGATHELOS_WARD);
@@ -511,6 +546,21 @@ void World::kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, ui
 // ---- the events' timers
 void World::tickKalimdorDungeons(uint32_t nowMs) {
     if (!player_) return;
+    // remainders 46: the Felvine Shards start despawned (instance_dire_maul respawns them at
+    // Alzzin's death); the shipped pack still spawns them, so hold them down until then - the
+    // exporter marks them despawned for the bundle rebuild, after which this is a no-op.
+    if (inst_.map == 429 && !kd_.felvineOff && instData(11) != DONE && data_) {
+        kd_.felvineOff = true;
+        for (uint32_t i = 0; i < data_->goSpawns.size() && i < goEnabled_.size(); ++i)
+            if (data_->goSpawns[i].entry == 179559 && (data_->goSpawns[i].map == 0xFFFF || data_->goSpawns[i].map == 429)) {
+                goEnabled_[i] = 0;
+                goRespawnAt_[i] = 0xFFFFFFFFu;
+            }
+        for (Entity& o : goPool_) if (o.used && o.entry == 179559) objectGone(o, nowMs);
+        // objectGone re-arms a respawn time; the hold above is what stands
+        for (uint32_t i = 0; i < data_->goSpawns.size() && i < goEnabled_.size(); ++i)
+            if (data_->goSpawns[i].entry == 179559) { goEnabled_[i] = 0; goRespawnAt_[i] = 0xFFFFFFFFu; }
+    }
     // Blackfathom Deeps: the waves, and their end
     if (inst_.map == kMapBFD && kd_.firesLit) {
         for (int w = 0; w < 4; ++w) {
@@ -2015,6 +2065,34 @@ void World::tickMaraudon(uint32_t nowMs) {
             kd_.noxInvis = true; kd_.noxInvisUntil = nowMs + 15000;
             kd_.noxAddsAt = kd_.noxInvisUntil + 40000;   // the 40 s counts visible combat only
         }
+        break;
+    }
+    // remainders 46 (instance_maraudon::Update): the spewed larva returns 4 s after the
+    // spewer's animation; while the spewer is destroyed (DONE) no larva stands; a healed
+    // Celebrian vine summoned over its corrupted twin removes the corrupted one.
+    if (kd_.larvaAt && nowMs >= kd_.larvaAt) {
+        kd_.larvaAt = 0;
+        if (instData(0) != DONE)
+            for (Entity& e : pool_)
+                if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && !e.alive()) { respawn(e, nowMs); break; }
+    }
+    if (instData(0) == DONE)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive() && !despawnUntilRespawn(e, nowMs))
+                e.despawnMs = nowMs + 1;
+    for (Entity& o : goPool_) {
+        if (!o.used || o.entry != 178904 || o.guid == kd_.vineHealed) continue;   // GO_HEALED_CELEBRIAN_VINE
+        kd_.vineHealed = o.guid;
+        for (Entity& v : goPool_)
+            if (v.used && v.entry == 178905 && std::hypot(v.x - o.x, v.y - o.y) <= 5.0f) {   // GO_VYLESTEM_VINE, INTERACTION_DISTANCE
+                const int32_t idx = v.goSpawn;
+                objectGone(v, nowMs);
+                if (idx >= 0 && (size_t)idx < goEnabled_.size()) {   // AddObjectToRemoveList: gone for the instance
+                    goEnabled_[(size_t)idx] = 0;
+                    goRespawnAt_[(size_t)idx] = 0xFFFFFFFFu;
+                }
+                break;
+            }
         break;
     }
     // ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)

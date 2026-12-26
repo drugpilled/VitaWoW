@@ -8057,7 +8057,9 @@ ekdungeons:
                 int spectators = 0;
                 for (const Entity& e : w.pool_) if (e.used && e.summoned && (e.entry == 9819 || e.entry == 10317)) ++spectators;
                 CHECK(spectators == 12, "the stadium summons its twelve balcony spectators (%d)", spectators);
-                for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(61000); }
+                // (remainders 47: clearing a wave sends the next at once, so kill each
+                // wave and wait briefly - a 61 s wait now stacks two waves on the tester)
+                for (int k = 0; k < 7; ++k) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(3000); }
                 Entity* gy = nullptr;
                 for (int t = 0; t < 240 && !gy; ++t) { for (uint32_t e : {10442u, 10447u, 10742u}) killAll(e); safe(500); gy = find(10339, true); }
                 CHECK(gy != nullptr, "Gyth");

@@ -1766,6 +1766,9 @@ public:
         uint32_t gorT[4] = {}, gorLinkAt = 0;   // sunder, mortal strike, war stomp, berserker charge
         bool choOn = false, choMelee = true, choEquipped = false;
         uint32_t choT[4] = {}, choLinkAt = 0;
+        // Magister Kalendris (remainders 31): his rotation and melee/range stance
+        bool kalOn = false, kalMelee = true;
+        uint32_t kalT[4] = {};   // shadow word: pain, mind flay, mind blast, dominate mind
         // Ruins of Ahn'Qiraj
         struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; };
         std::vector<Trap> sandTraps;
@@ -1780,9 +1783,20 @@ public:
         uint32_t buruEggAt[6] = {}, buruSpeedAt = 0, buruPlagueAt = 0, buruTransformAt = 0;
         int buruPhase = 0;   // 0 eggs, 1 transforming, 2 transformed
         uint64_t buruFix = 0;
+        bool buruOn = false;   // remainders 31: Thorns on the pull, Dismember before the change
+        uint32_t buruDismemberAt = 0;
         bool ayaGround = false, ayaFrenzy = false, ayaUp = false;
         float ayaZ = 0;
         uint32_t ayaParalyzeAt = 0, ayaSwarmAt = 0;
+        // remainders 31: Ayamiss's phase-gated stingers/lash/thrash, the Paralyze threat
+        // hold-and-restore, and the swarmers' out-of-combat despawn clock
+        uint32_t ayaStingAt = 0, ayaSprayAt = 0, ayaLashAt = 0, ayaThrashAt = 0;
+        uint64_t ayaSacGuid = 0;
+        int32_t ayaSacThreat = 0;
+        uint32_t ayaSacAt = 0;
+        bool ayaSacGround = false;
+        std::vector<uint64_t> ayaSwarmers;
+        uint32_t ayaOocLast = 0;
         uint64_t ayaVictim = 0;
         struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; };
         std::vector<Larva> larvae;

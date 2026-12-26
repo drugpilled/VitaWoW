@@ -2566,6 +2566,28 @@ bool loadSpellIndex(const char* path, WorldData& w) {
     return n > 0;
 }
 
+// remainders 22 (I4): the "@randprop<TAB>id<TAB>name" lines of spells.txt (the client reads the same
+// lines for tooltips; the auction search needs the suffix server-side, as upstream does)
+bool loadRandPropNames(const char* path, WorldData& w) {
+    FILE* f = std::fopen(path, "rb");
+    if (!f) return false;
+    char line[512];
+    size_t n = 0;
+    while (std::fgets(line, sizeof line, f)) {
+        if (std::strncmp(line, "@randprop\t", 10)) continue;
+        char* p = line + 10;
+        char* tab = std::strchr(p, '\t');
+        if (!tab) continue;
+        *tab = 0;
+        std::string nm = tab + 1;
+        while (!nm.empty() && (nm.back() == '\n' || nm.back() == '\r')) nm.pop_back();
+        const uint32_t id = (uint32_t)std::strtoul(p, nullptr, 10);
+        if (id && !nm.empty()) { w.randPropNames[id] = nm; ++n; }
+    }
+    std::fclose(f);
+    return n > 0;
+}
+
 const QuestDef* WorldData::quest(uint32_t id) const {
     auto it = questIndex.find(id);
     return it == questIndex.end() ? nullptr : &quests[it->second];

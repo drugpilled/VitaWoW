@@ -36,6 +36,7 @@ static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
 static int parityAuditTestsRem19(const WorldData& data);
 static int parityAuditTestsRem20(const WorldData& data);
+static int parityAuditTestsRem22(const WorldData& data);
 static int parityAuditTestsRem21(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -69,6 +70,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem18(data)) return 1;
     if (parityAuditTestsRem19(data)) return 1;
     if (parityAuditTestsRem20(data)) return 1;
+    if (parityAuditTestsRem22(data)) return 1;
     if (parityAuditTestsRem21(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -3215,7 +3217,7 @@ static int parityAuditTestsQ1(const WorldData& data) {
         CHECK(!w.questInLog(16), "failed repeatable 16 is removed from the log");
         // remainders 23 (Q4): log slots are sparse - abandoning leaves a hole, the next
         // quest fills it (FindQuestSlot(0)), the rest keep their slots, and slots survive
-        // the save (version 44)
+        // the save (version 45)
         w.setQuestState({}, {});
         w.forceQuestForTest(11); w.forceQuestForTest(16); w.forceQuestForTest(3861);
         auto slotOf = [&](uint32_t id) {
@@ -9241,6 +9243,165 @@ static int parityAuditTestsRem20(const WorldData& data) {
         for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
         md.spellInfos.resize(md.spellInfos.size() - 3);
         md.durations.erase(990320);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 22 (2026-12-26): I6 unique-equipped, I4 auction search by suffix, F11 drunk.
+static int parityAuditTestsRem22(const WorldData& data) {
+    std::string err;
+    printf("\n== I6 unique-equipped / I4 auction suffix search / F11 drunk ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem22.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Tipsy"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem22.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; p->maxHp = p->hp = 100000;
+    WorldData& md = const_cast<WorldData&>(data);
+    CharacterProfile& pr = w.playerProfileMutable();
+
+    // I6: a unique-equipped ring cannot be worn in both ring slots (CanEquipUniqueItem);
+    // swapping the worn copy for the bag copy (the excepted slot) still works
+    {
+        uint32_t ring = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (t.inventoryType != 11 || t.requiredLevel > 60) continue;
+            const ItemStats* is = data.itemStat(t.entry);
+            if (is && (is->requiredSkill || ((is->allowableClass & 0x7FF) && (is->allowableClass & 0x7FF) != 0x7FF) ||
+                       ((is->allowableRace & 0xFF) && (is->allowableRace & 0xFF) != 0xFF))) continue;
+            if (data.itemReqSpell.count(t.entry) || data.itemRep.count(t.entry)) continue;
+            ring = t.entry; break;
+        }
+        CHECK(ring != 0, "a plain ring to lend the unique-equipped flag (%u)", ring);
+        if (ring) {
+            const bool hadStats = md.itemStats.count(ring) != 0;
+            const uint32_t savedFlags = hadStats ? md.itemStats[ring].flags : 0;
+            md.itemStats[ring].flags |= 0x80000u;   // ITEM_FLAG_UNIQUE_EQUIPPED (the pack carries the flags)
+            w.addItemToPlayer(ring, 1, h.now);
+            w.addItemToPlayer(ring, 1, h.now);
+            auto bagIdx = [&] {
+                for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == ring) return i;
+                return -1;
+            };
+            int changed[2];
+            const int i0 = bagIdx();
+            CHECK(i0 >= 0 && w.equipFromBag(i0, changed) == 0 && pr.equipment[10] == ring,
+                  "the first ring equips (slot %d)", changed[0]);
+            const int i1 = bagIdx();
+            CHECK(i1 >= 0 && w.equipFromBag(i1, changed) == 10 && pr.equipment[11] != ring,
+                  "the second copy is refused, not worn in the other ring slot");
+            CHECK(w.equipWhy(ring).find("unique-equipped") != std::string::npos,
+                  "and the refusal says why (%s)", w.equipWhy(ring).c_str());
+            CHECK(w.equipFromBag(i1, changed, 10) == 0 && pr.equipment[10] == ring,
+                  "swapping it into the slot the worn copy leaves still works");
+            md.itemStats[ring].flags = savedFlags;   // no longer unique-equipped: both may be worn
+            const int i2 = bagIdx();
+            CHECK(i2 >= 0 && w.equipFromBag(i2, changed) == 0 && pr.equipment[11] == ring,
+                  "without the flag the second ring equips as before");
+            if (!hadStats) md.itemStats.erase(ring);
+        }
+    }
+
+    // I4: the auction search matches the name with its suffix (GetLocalizedNameWithSuffix)
+    {
+        // the @randprop lines parse (spells.txt; the host pack has no spells.txt, lend the file)
+        const std::string rpPath = "/tmp/w3d_offline_spells/audit_rem22_spells.txt";
+        if (FILE* f = std::fopen(rpPath.c_str(), "wb")) {
+            std::fputs("@randprop\t990022\tof the Bear\n@randprop\t990023\tof the Eagle\n", f);
+            std::fclose(f);
+        }
+        CHECK(loadRandPropNames(rpPath.c_str(), md) && md.randPropNames[990022] == "of the Bear",
+              "the suffix names load from spells.txt");
+        OfflineSaveData& sv = h.session.saveForTest();
+        Bytes last;
+        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x25C) last = b; h.gs.handle(op, b, h.now); });
+        Entity* ah = nullptr;
+        for (const CreatureTemplate& ct : data.creatures)
+            if ((ct.npcFlags & 0x1000) && (ct.faction == 12 || ct.faction == 11)) { ah = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now); if (ah) break; }
+        uint32_t cloak = 0;
+        for (const ItemTemplate& t : data.items)
+            if (t.inventoryType == 16 && t.name.size() > 8) { cloak = t.entry; break; }
+        CHECK(ah != nullptr && cloak != 0, "an auctioneer and a cloak (%u)", cloak);
+        if (ah && cloak) {
+            OfflineSaveData::Auction a;
+            a.id = sv.nextAuctionId++; a.house = 1; a.item = cloak; a.count = 1;
+            a.startBid = 100; a.buyout = 200; a.leftMs = 3600000; a.owner = 200;
+            a.ench.prop = 990022;   // "of the Bear"
+            sv.auctions.push_back(a);
+            auto u32at = [&](size_t o) { return (uint32_t)(last[o] | last[o + 1] << 8 | last[o + 2] << 16 | (uint32_t)last[o + 3] << 24); };
+            constexpr size_t kRow = 4 * 7 + 8 + 4 * 4 + 8 + 4;
+            auto listed = [&](const std::string& name) {
+                Bytes q;
+                for (int i = 0; i < 8; ++i) q.push_back((uint8_t)(ah->guid >> (8 * i)));
+                auto put32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) q.push_back((uint8_t)(v >> (8 * i))); };
+                put32(0);
+                for (char ch : name) q.push_back((uint8_t)ch);
+                q.push_back(0); q.push_back(0); q.push_back(0);
+                put32(0xFFFFFFFFu); put32(0xFFFFFFFFu); put32(0xFFFFFFFFu); put32(0xFFFFFFFFu);
+                q.push_back(0);
+                last.clear();
+                h.session.onClientPacket(0x258, q, h.now); h.run(100);
+                if (last.size() < 4) return false;
+                const uint32_t n = u32at(0);
+                for (uint32_t i = 0; i < n && 4 + i * kRow + 8 <= last.size(); ++i)
+                    if (u32at(4 + i * kRow + 4) == cloak) return true;
+                return false;
+            };
+            CHECK(listed("of the bear"), "searching the suffix finds the cloak");
+            CHECK(listed(data.item(cloak)->name), "searching the base name still finds it");
+            CHECK(!listed("of the eagle"), "another suffix does not");
+        }
+        md.randPropNames.erase(990022);
+        md.randPropNames.erase(990023);
+    }
+
+    // F11: drinking makes the player drunk (EffectInebriate), sobering takes 256 off every
+    // 10 s (HandleSobering), and the drunk value is the type-6 detection level
+    {
+        md.durations[990322] = SpellDurationRow{60000, 0, 60000};
+        SpellInfo drink; drink.id = 990322; drink.effect[0] = 100;   // INEBRIATE, value 50
+        drink.basePoints[0] = 49; drink.baseDice[0] = 1; drink.targetA[0] = 1;   // the caster
+        drink.icon = 1000; drink.visual = 2000;
+        SpellInfo invis; invis.id = 990323; invis.effect[0] = 6; invis.aura[0] = 18;   // MOD_INVISIBILITY
+        invis.miscValue[0] = 6; invis.basePoints[0] = 9999; invis.baseDice[0] = 1;   // amount 10000
+        invis.targetA[0] = 1; invis.durationIndex = 990322; invis.icon = 1001; invis.visual = 2001;
+        for (const SpellInfo& si : {drink, invis}) {
+            md.spellInfoIndex[si.id] = (uint32_t)md.spellInfos.size();
+            md.spellInfos.push_back(si);
+        }
+        Entity* elekk = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+        CHECK(elekk != nullptr, "a creature to turn invisible (type 6)");
+        if (elekk) {
+            pr.drunk = 0;
+            w.castSpell(*elekk, 990323, elekk->guid, nullptr, h.now, true, 0);
+            h.run(200);
+            CHECK(w.engineHasAuraForTest(*elekk, 990323), "the type-6 invisibility is up");
+            CHECK(!w.playerDetects(*elekk, h.now), "sober: the player does not see it");
+            w.castSpell(*p, 990322, p->guid, nullptr, h.now, true, 0);
+            h.run(200);
+            CHECK(pr.drunk == 12800, "one strong drink: drunk value 50 x 256 (%u)", pr.drunk);
+            CHECK(w.playerDetects(*elekk, h.now), "drunk: the pink elekk is seen (detect level = drunk value)");
+            h.run(10500);
+            CHECK(pr.drunk == 12544, "10 s later: sobered by 256 (%u)", pr.drunk);
+            w.castSpell(*p, 990322, p->guid, nullptr, h.now, true, 0);
+            h.run(200);
+            CHECK(pr.drunk == 25344, "drinking again adds on top (%u)", pr.drunk);
+            pr.drunk = 0;
+            elekk->x = p->x + 80; elekk->y = p->y + 80;
+        }
+        // the drunk value survives the save (version 44)
+        auto sBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& s = *sBox;
+        s.rosterCount = 1; s.active = 0; s.roster[0].used = true; s.roster[0].drunk = 12800; s.player = s.roster[0];
+        const std::string path = "/tmp/w3d_offline_spells/audit_rem22_drunk.w3d";
+        removeSave(path.c_str());
+        auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox; std::string serr;
+        const bool ok = saveOffline(path.c_str(), s, serr) && loadOffline(path.c_str(), back, serr);
+        removeSave(path.c_str());
+        CHECK(ok && back.roster[0].drunk == 12800 && back.player.drunk == 12800,
+              "the drunk value survives the save (%s)", serr.c_str());
+        for (uint32_t id : {990322u, 990323u}) md.spellInfoIndex.erase(id);
+        md.spellInfos.resize(md.spellInfos.size() - 2);
+        md.durations.erase(990322);
     }
     return fails ? 1 : 0;
 }

@@ -2370,6 +2370,17 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     if ((s.effect[k] == 53 || s.effect[k] == 54) && caster.bot && curItemTarget_ < 0) { companionWeaponEnchant(caster, s, k); return; }   // batch D
     if (s.effect[k] == 101) { feedPetEffect(caster, nowMs); return; }   // batch E: FEED_PET
     if (!t) return;
+    if (s.effect[k] == 100) {   // remainders 22 (F11): SPELL_EFFECT_INEBRIATE (EffectInebriate) - it did nothing
+        if (t->self || t->bot) {   // a player (companions stand in); a creature never gets drunk
+            CharacterProfile& pr = profileOfMutable(*t);
+            const uint32_t add = (uint32_t)std::max<int32_t>(0, value) * 256u;
+            pr.drunk = (uint16_t)std::min<uint32_t>(0xFFFFu, (uint32_t)pr.drunk + add);
+            UnitSpellState& ts = spellState(*t);
+            if (!ts.drunkSoberMs) ts.drunkSoberMs = nowMs + 10000;   // HandleSobering: -256 every 10 s
+            if (t->self) drunkDirty_ = true;
+        }
+        return;
+    }
     // pack2: npc_umi_yetiAI::SpellHit - Unsummon Yeti (17163) idles the yeti and despawns it 1 s
     // later. The yeti is the creature Release Umi's Yeti (17166) summons, whatever entry that is.
     if (s.id == 17163 && t->petOwner && data_) {
@@ -4067,6 +4078,17 @@ void World::engineTick(Entity& e, uint32_t nowMs) {
     farsightTick(nowMs);          // the camera spells
     if (player_ && flightActive_) tickFlight(*player_, nowMs);   // WoWVita step 5
     UnitSpellState& st = spellState(e);
+    // remainders 22 (F11): sobering (Player::HandleSobering - 256 every 10 s while drunk; the
+    // clock starts when the drunk value first rises, drinking more does not restart it)
+    if (e.self || e.bot) {
+        CharacterProfile& pr = profileOfMutable(e);
+        if (pr.drunk && !st.drunkSoberMs) st.drunkSoberMs = nowMs + 10000;   // logged in drunk (save 44)
+        if (pr.drunk && nowMs >= st.drunkSoberMs) {
+            pr.drunk = pr.drunk <= 256 ? 0 : (uint16_t)(pr.drunk - 256);
+            st.drunkSoberMs = pr.drunk ? nowMs + 10000 : 0;
+            if (e.self) drunkDirty_ = true;
+        }
+    }
     engineAuraTick(e, nowMs);
     if (!e.alive()) {
         st.castSpell = 0;

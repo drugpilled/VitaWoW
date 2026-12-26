@@ -26,6 +26,9 @@ constexpr uint16_t kWorldDataVersion = 1;
 bool loadWorldData(const char* path, WorldData& out, std::string& err);
 // WoWVita: spellidx.txt (the converter's, from the game's own DBCs): cast times, durations, ranges, radii
 bool loadSpellIndex(const char* path, WorldData& w);
+// remainders 22 (I4): spells.txt "@randprop id name" lines - the suffix of a random-property item's
+// name, for the auction search (Item::GetLocalizedNameWithSuffix). Older conversions: none, base name only.
+bool loadRandPropNames(const char* path, WorldData& w);
 bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::string& err);
 // Bundled open-source offline translations (converter package payload, zlib LTXT):
 // merges over the pack's texts, last row wins; absent/corrupt = English, returns count merged.

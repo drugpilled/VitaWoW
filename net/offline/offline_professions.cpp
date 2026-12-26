@@ -826,8 +826,11 @@ bool World::playerDetects(const Entity& c, uint32_t nowMs) const {
                         det[s->miscValue[k]] = std::max(det[s->miscValue[k]], s->basePoints[k] + 1);
                     if (s->effect[k] == 6 && s->aura[k] == 18) ownMask |= 1u << s->miscValue[k];   // same invisibility type: seen
                 }
+    // remainders 22 (F11): type 6 is the drunk case (CanDetectInvisibilityOf: a player's detect
+    // level for it is the drunk value itself, so a drunk player sees the pink elekks)
+    det[6] = std::max(det[6], (int32_t)profiles_[0].drunk);
     bool invSeen = false;
-    for (int t = 0; t < 32; ++t)   // (any one type seen is enough; type 6, drunk, is the drunk value's - not tracked offline)
+    for (int t = 0; t < 32; ++t)   // (any one type seen is enough)
         if ((mask & (1u << t)) && ((ownMask & (1u << t)) || inv[t] <= det[t])) invSeen = true;
     if (!invSeen) return false;
     // invisibility seen through is not stealth seen through: a stealthed creature still needs the stealth check

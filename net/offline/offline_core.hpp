@@ -645,6 +645,7 @@ struct WorldData {
     std::unordered_map<uint32_t, std::pair<float, float>> spellThreat;                       // spell_threat: spell -> flat threat, multiplier
     std::vector<std::array<uint32_t, 3>> petAuras;                                          // spell_pet_auras: talent spell, pet entry (0: any), aura
     std::unordered_map<uint32_t, std::array<uint32_t, 3>> randProps;                         // id -> its three SpellItemEnchantment ids
+    std::unordered_map<uint32_t, std::string> randPropNames;                                 // remainders 22 (I4): id -> "of the Bear" (spells.txt @randprop, ItemRandomProperties.dbc)
     uint32_t rollRandomProperty(uint32_t item, Rng& rng) const;                              // vMaNGOS Item::GenerateItemRandomPropertyId (0: none)
     // parity sweep 4
     struct QuestSpells { uint32_t learn = 0, cast = 0; };              // quest_template RewSpell / RewSpellCast
@@ -1155,6 +1156,7 @@ struct UnitSpellState {
     uint32_t stunned = 0, rooted = 0, feared = 0, silenced = 0, pacified = 0, confused = 0, stealthed = 0;
     uint32_t auraStateBits = 0, defenseStateUntil = 0;   // CasterAuraState / TargetAuraState (1 dodged / parried / blocked)
     uint32_t lastManaSpendMs = 0, nextRegenMs = 0;
+    uint32_t drunkSoberMs = 0;   // remainders 22 (F11): HandleSobering's 10 s clock (0: not running)
     uint32_t nextSwingSpell = 0;            // Heroic Strike / Maul / Cleave / Raptor Strike: the next swing is this
     // the cast in progress (whole spells)
     uint32_t castSpell = 0, castStartMs = 0, castEndMs = 0;
@@ -1306,6 +1308,7 @@ struct CharacterProfile {
     std::array<uint32_t, 64> explored{};
     float restBonus = 0.0f;
     uint8_t restType = 0;      // 0 none, 1 an inn, 2 a capital
+    uint16_t drunk = 0;        // remainders 22 (F11): Player::m_drunk (save 44, roster only; companions reset)
     int64_t logoutTime = 0;    // unix seconds at the last save
     uint32_t transportEntry = 0;   // T2 (save 40): logged out aboard a ship/zeppelin - its entry and deck offset
     float transportOffset[4] = {0, 0, 0, 0};
@@ -2569,6 +2572,7 @@ public:
     std::unordered_map<uint32_t, uint32_t> areaTriggerCooldownUntil;   // pack7 ATRG: Map::m_areaTriggerCooldowns (nowMs)
     uint32_t restTrigger = 0;                                   // the inn's area trigger we entered
     bool restDirty_ = false;                                    // the rest fields to send
+    bool drunkDirty_ = false;                                   // remainders 22 (F11): PLAYER_BYTES_3 to send
     bool waterBreathing() const;
     uint32_t breathIntervalMs() const;
     void stripOutdoorAuras(uint32_t nowMs);   // T4: indoors removes SPELL_ATTR_ONLY_OUTDOORS auras

@@ -32,6 +32,7 @@ static int parityAuditTestsRem13(const WorldData& data);
 static int parityAuditTestsRem14(const WorldData& data);
 static int parityAuditTestsRem15(const WorldData& data);
 static int parityAuditTestsRem17(const WorldData& data);
+static int parityAuditTestsRem18(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -60,6 +61,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem14(data)) return 1;
     if (parityAuditTestsRem15(data)) return 1;
     if (parityAuditTestsRem17(data)) return 1;
+    if (parityAuditTestsRem18(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -8249,6 +8251,193 @@ static int parityAuditTestsRem17(const WorldData& data) {
         h.run(1500);
         CHECK(gs->emoteState == 7, "TERMINATE_SCRIPT ended the run: the later step never ran (emote %u)", gs->emoteState);
         md.genericScripts.erase(990002);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 18 (2026-12-25): I5 weapon-proc gating, N4 creature percent auras, S7 auction filters.
+static int parityAuditTestsRem18(const WorldData& data) {
+    std::string err;
+    printf("\n== I5 weapon procs / N4 creature percent auras / S7 auction filters ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem18.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Procure"; ci.race = 1; ci.cls = 1;   // warrior
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem18.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    CharacterProfile& pr = w.playerProfileMutable();
+    p->level = 60; pr.level = 60; p->maxHp = p->hp = 1000000; p->maxPower = p->power = 1000;
+    WorldData& md = const_cast<WorldData&>(data);
+    Entity* dummy = w.summonCreature(6, p->x + 3, p->y, p->z, 0, 600000, h.now);
+    CHECK(dummy != nullptr, "a dummy for the proc checks");
+    if (!dummy) return fails;
+    dummy->reactState = 0; dummy->level = 60; dummy->maxHp = dummy->hp = 1000000; dummy->dmgMin = dummy->dmgMax = 1;
+
+    // I5: a lent always-proc enchant (Fireball, amount = 100 % chance) on the main-hand weapon
+    for (int i = 0; i < 19; ++i) { pr.equipment[(size_t)i] = 0; pr.equipEnch[(size_t)i] = ItemEnchants(); pr.durLost[(size_t)i] = 0; }
+    pr.equipment[15] = 25;   // Worn Shortsword
+    EnchantDef procEnch; procEnch.type[0] = 1; procEnch.amount[0] = 100; procEnch.spell[0] = 133;   // Fireball
+    md.enchants[990018] = procEnch;
+    pr.equipEnch[15].perm = 990018;
+    const SpellInfo* ability = nullptr;   // a weapon ability at combat range (Sinister Strike shape)
+    for (const SpellInfo& si : data.spellInfos)
+        if (si.equippedItemClass == 2 && si.rangeIndex == 2 && si.dmgClass == 2) { ability = &si; break; }
+    CHECK(ability != nullptr, "a weapon ability in the pack (%u)", ability ? ability->id : 0);
+    if (ability) {
+        // dodged ability: the weapon still procs
+        w.spellState(*dummy).dodge = 200.0f;
+        bool dodged = false, proccedOnDodge = false;
+        for (int i = 0, dodges = 0; i < 200 && dodges < 20; ++i) {   // (the proc spell itself can be resisted)
+            dummy->hp = (int32_t)dummy->maxHp;
+            const auto o = w.meleeHit(*p, *dummy, 10, ability, 0, h.now);
+            if (o == World::MeleeDodge) { dodged = true; ++dodges; proccedOnDodge = proccedOnDodge || dummy->hp < (int32_t)dummy->maxHp; }
+        }
+        CHECK(dodged && proccedOnDodge, "a dodged weapon ability still procs the weapon enchant");
+        // dodged white swing: no proc
+        bool whiteDodged = false, whiteProcced = false;
+        for (int i = 0; i < 60 && !whiteDodged; ++i) {
+            dummy->hp = (int32_t)dummy->maxHp;
+            const auto o = w.meleeHit(*p, *dummy, 10, nullptr, 0, h.now);
+            if (o == World::MeleeDodge) { whiteDodged = true; whiteProcced = dummy->hp < (int32_t)dummy->maxHp; }
+        }
+        CHECK(whiteDodged && !whiteProcced, "a dodged white swing procs nothing");
+        w.spellState(*dummy).dodge = 0.0f;
+        // no-damage ability hit: procs
+        dummy->hp = (int32_t)dummy->maxHp;
+        w.meleeHit(*p, *dummy, 0, ability, 0, h.now);
+        CHECK(dummy->hp < (int32_t)dummy->maxHp, "a weapon ability dealing no damage still procs");
+    }
+    // a chance-on-hit spell on a non-weapon never triggers; the weapon's own, held by the GCD, waits
+    {
+        uint32_t trinket = 0;
+        for (const ItemTemplate& t : data.items) if (t.cls != 2 && t.inventoryType == 12) { trinket = t.entry; break; }
+        CHECK(trinket != 0, "a trinket to lend a chance-on-hit spell (%u)", trinket);
+        if (trinket) {
+            ItemStats lent = data.itemStat(trinket) ? *data.itemStat(trinket) : ItemStats();
+            const ItemStats* saved = data.itemStat(trinket);
+            const ItemStats savedCopy = saved ? *saved : ItemStats();
+            lent.spells[0].spell = 133; lent.spells[0].trigger = 2;
+            md.itemStats[trinket] = lent;
+            pr.equipment[12] = trinket; pr.equipEnch[15].perm = 0;
+            SpellInfo& fireball = md.spellInfos[md.spellInfoIndex[133]];
+            const uint32_t savedChance = fireball.procChance, savedGcd = fireball.startRecoveryTime;
+            fireball.procChance = 100;
+            dummy->hp = (int32_t)dummy->maxHp;
+            w.itemCombatProcs(*p, *dummy, h.now);
+            CHECK(dummy->hp == (int32_t)dummy->maxHp, "a trinket's chance-on-hit spell does not trigger");
+            // the weapon's own chance-on-hit spell: held while its GCD runs, procs after
+            ItemStats wLent = data.itemStat(25) ? *data.itemStat(25) : ItemStats();
+            const ItemStats wSaved = wLent;
+            wLent.spells[0].spell = 133; wLent.spells[0].trigger = 2;
+            md.itemStats[25] = wLent;
+            fireball.startRecoveryTime = 1500;
+            w.spellState(*p).gcdEnd = h.now + 10000;
+            dummy->hp = (int32_t)dummy->maxHp;
+            w.itemCombatProcs(*p, *dummy, h.now);
+            CHECK(dummy->hp == (int32_t)dummy->maxHp, "a proc spell on the global cooldown is held");
+            w.spellState(*p).gcdEnd = 0;
+            w.itemCombatProcs(*p, *dummy, h.now);
+            CHECK(dummy->hp < (int32_t)dummy->maxHp, "and procs once the cooldown is over");
+            fireball.procChance = savedChance; fireball.startRecoveryTime = savedGcd;
+            md.itemStats[25] = wSaved;
+            if (saved) md.itemStats[trinket] = savedCopy; else md.itemStats.erase(trinket);
+            pr.equipment[12] = 0;
+        }
+    }
+    md.enchants.erase(990018);
+
+    // N4: total-stat-percent and attack-power-percent auras on a creature
+    {
+        Entity* c = w.summonCreature(6, p->x + 6, p->y, p->z, 0, 600000, h.now);
+        CHECK(c != nullptr, "a creature for the percent-aura checks");
+        if (c) {
+            c->reactState = 0; c->level = 60;
+            c->createStr = 100; c->createAgi = 50; c->createSta = 100; c->createInt = 40; c->createSpi = 40;
+            c->dbAp = 200; c->dmgMin = c->dmgMax = 100; c->armor = 100;
+            c->maxHp = c->hp = 1000; c->maxPower = c->power = 1000; c->powerType = 0;
+            w.clearAurasForTest(*c);
+            w.spellState(*c).baseKnown = false;
+            w.recalcStats(*c);
+            const uint32_t hp0 = c->maxHp, armor0 = c->armor;
+            const float dmg0 = c->dmgMax;
+            const SpellInfo* kings = data.spellInfo(20217);   // Blessing of Kings: +10 % all stats (137)
+            CHECK(kings != nullptr, "Blessing of Kings in the pack");
+            if (kings) {
+                for (int k = 0; k < 3; ++k)
+                    if (kings->effect[k] == 6 || kings->effect[k] == 35 || kings->effect[k] == 119)
+                        w.addEngineAura(*p, *c, *kings, k, w.effectValue(*p, *kings, k, 0), h.now);
+                w.recalcStats(*c);
+                CHECK(c->maxHp == hp0 + 100, "Kings raises creature health by its stamina share (%u -> %u)", hp0, c->maxHp);
+                CHECK(c->armor == armor0 + 5, "and armor by its agility share (%u -> %u)", armor0, c->armor);
+                CHECK(c->dmgMax > dmg0, "and damage through strength/agility AP (%.1f -> %.1f)", dmg0, c->dmgMax);
+                w.clearAurasForTest(*c);
+                w.recalcStats(*c);
+                CHECK(c->maxHp == hp0 && c->armor == armor0, "removing it restores the creature (%u hp, %u armor)", c->maxHp, c->armor);
+            }
+            // a lent +20 % attack power aura (166): damage scales 0.7 + 0.3 x 1.2
+            SpellInfo& lent = md.spellInfos[md.spellInfoIndex[20217]];
+            const SpellInfo savedKings = lent;
+            lent.aura[0] = 166; lent.miscValue[0] = 0; lent.basePoints[0] = 19; lent.baseDice[0] = 1;
+            for (int k = 1; k < 3; ++k) { lent.effect[k] = 0; lent.aura[k] = 0; }
+            w.addEngineAura(*p, *c, lent, 0, w.effectValue(*p, lent, 0, 0), h.now);
+            w.recalcStats(*c);
+            CHECK(c->dmgMax > dmg0 * 1.04f && c->dmgMax < dmg0 * 1.08f,
+                  "+20 %% attack power scales creature damage (%.1f -> %.1f)", dmg0, c->dmgMax);
+            w.clearAurasForTest(*c);
+            lent = savedKings;
+            w.recalcStats(*c);
+            c->x = p->x + 80; c->y = p->y + 80;
+        }
+    }
+
+    // S7: auction list filters - chest finds robes, usable-only hides what the character cannot use
+    {
+        OfflineSaveData& sv = h.session.saveForTest();
+        Bytes last;
+        h.session.setSink([&](uint16_t op, const Bytes& b) { if (op == 0x25C) last = b; h.gs.handle(op, b, h.now); });
+        Entity* ah = nullptr;
+        for (const CreatureTemplate& ct : data.creatures)
+            if ((ct.npcFlags & 0x1000) && (ct.faction == 12 || ct.faction == 11)) { ah = w.summonCreature(ct.entry, p->x + 2, p->y, p->z, 0, 0, h.now); if (ah) break; }
+        CHECK(ah != nullptr, "an Alliance auctioneer");
+        uint32_t robe = 0, priestOnly = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (!robe && t.inventoryType == 20 && t.name.size() > 8) robe = t.entry;
+            if (!priestOnly && t.name.size() > 8)
+                if (const ItemStats* is = data.itemStat(t.entry))
+                    if ((is->allowableClass & 0x7FF) == (1u << 4)) priestOnly = t.entry;   // priests only
+            if (robe && priestOnly) break;
+        }
+        CHECK(robe && priestOnly, "a robe (%u) and a priest-only item (%u)", robe, priestOnly);
+        if (ah && robe && priestOnly) {
+            for (uint32_t item : {robe, priestOnly}) {
+                OfflineSaveData::Auction a;
+                a.id = sv.nextAuctionId++; a.house = 1; a.item = item; a.count = 1;
+                a.startBid = 100; a.buyout = 200; a.leftMs = 3600000; a.owner = 200;
+                sv.auctions.push_back(a);
+            }
+            auto u32at = [&](size_t o) { return (uint32_t)(last[o] | last[o + 1] << 8 | last[o + 2] << 16 | (uint32_t)last[o + 3] << 24); };
+            constexpr size_t kRow = 4 * 7 + 8 + 4 * 4 + 8 + 4;
+            auto listed = [&](const std::string& name, uint32_t invType, uint8_t usable, uint32_t item) {
+                Bytes q;
+                for (int i = 0; i < 8; ++i) q.push_back((uint8_t)(ah->guid >> (8 * i)));
+                auto put32 = [&](uint32_t v) { for (int i = 0; i < 4; ++i) q.push_back((uint8_t)(v >> (8 * i))); };
+                put32(0);
+                for (char ch : name) q.push_back((uint8_t)ch);
+                q.push_back(0); q.push_back(0); q.push_back(0);
+                put32(invType); put32(0xFFFFFFFFu); put32(0xFFFFFFFFu); put32(0xFFFFFFFFu);
+                q.push_back(usable);
+                last.clear();
+                h.session.onClientPacket(0x258, q, h.now); h.run(100);
+                if (last.size() < 4) return false;
+                const uint32_t n = u32at(0);
+                for (uint32_t i = 0; i < n && 4 + i * kRow + 8 <= last.size(); ++i)
+                    if (u32at(4 + i * kRow + 4) == item) return true;
+                return false;
+            };
+            CHECK(listed(data.item(robe)->name, 5, 0, robe), "a chest search finds the robe");
+            CHECK(listed(data.item(priestOnly)->name, 0xFFFFFFFFu, 0, priestOnly), "the priest-only item lists unfiltered");
+            CHECK(!listed(data.item(priestOnly)->name, 0xFFFFFFFFu, 1, priestOnly),
+                  "usable-only hides it from a warrior");
+        }
     }
     return fails ? 1 : 0;
 }

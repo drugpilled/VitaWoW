@@ -29,6 +29,7 @@
 #include "collision_retry.hpp"
 #include "collision_reserve.hpp"
 #include "terrain_guard.hpp"
+#include "los_terrain.hpp"
 #include "terrain_sweep.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
@@ -4223,13 +4224,19 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2) {
     const float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
     const float len = std::sqrt(dx * dx + dy * dy);
-    int steps = (int)(len / 2.0f);
-    if (steps > 200) steps = 200;
+    const int steps = los_terrain::sampleSteps(len);
     for (int s = 1; s < steps; ++s) {   // the ground: sampled every 2 yards (not the ends: where the two stand)
         const float f = (float)s / (float)steps;
+        const float sx = x1 + dx * f, sy = y1 + dy * f, eye = z1 + dz * f;
         float g;
         bool hole = false;
-        if (streamerGroundHeightEx(x1 + dx * f, y1 + dy * f, &g, &hole) && !hole && g > z1 + dz * f + 0.25f) return false;
+        if (!streamerGroundHeightEx(sx, sy, &g, &hole)) continue;
+        // In a cave or building the terrain overhead is the roof over a building floor, not a hill
+        // between the two: counting it blocked every shot and aggro check beyond point blank in
+        // caves (#270/#271). The building's own collision below still blocks real walls.
+        Tile* t = tileAt(sx, sy);
+        const bool interior = t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
+        if (los_terrain::sampleBlocks(g, eye, hole, interior)) return false;
     }
     const float a[3] = {x1, y1, z1}, b[3] = {x2, y2, z2};
     const uint8_t* seen[16];

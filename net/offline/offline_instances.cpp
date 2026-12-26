@@ -40,9 +40,15 @@ constexpr float kWhelpCaves[2][3] = {{-30.127f, -254.463f, -89.440f}, {-30.817f,
 // texts (broadcast_text)
 constexpr int32_t SAY_RUNES_DESTROYED = 7566, SAY_DOMO_AGGRO = 7612, SAY_DEFEAT1 = 7561, SAY_DEFEAT2 = 7567, SAY_DEFEAT3 = 7568,
                   SAY_SUMMON_MAJ = 7657, SAY_ARRIVAL1_RAG = 7636, SAY_ARRIVAL3_RAG = 7662, SAY_REINFORCEMENTS1 = 8572,
+                  SAY_REINFORCEMENTS2 = 8573, SAY_LAST_ADD = 8545, SAY_WRATH = 9427, SAY_HAND = 9426,
                   SAY_ONY_PHASE2 = 8288, SAY_ONY_PHASE3 = 8290;
 // spells
 constexpr uint32_t SPELL_MAGIC_REFLECTION = 20619, SPELL_DAMAGE_SHIELD = 21075, SPELL_TELEPORT_RANDOM = 20618,
+                   SPELL_TELEPORT_TARGET = 20534, SPELL_AEGIS = 20620, SPELL_ENCOURAGEMENT = 21086,
+                   SPELL_IMMUNITY = 21087, SPELL_CHAMPION = 21090, SPELL_SEPARATION_ANXIETY = 21094,
+                   SPELL_WRATH_RAG = 20566, SPELL_MIGHT_RAG = 21154, SPELL_MAGMA_BLAST = 20565,
+                   SPELL_MELT_WEAPON = 21387, SPELL_ELEMENTAL_FIRE_AURA = 20563,
+                   SPELL_SUBMERGE_VISUAL = 20567, SPELL_SUBMERGE_EFFECT = 21859, SPELL_EMERGE_VISUAL = 20568,
                    SPELL_ELEMENTAL_FIRE = 19773, SPELL_FLAMEBREATH = 18435, SPELL_CLEAVE = 19983, SPELL_WINGBUFFET = 18500,
                    SPELL_KNOCK_AWAY = 19633, SPELL_TAILSWEEP = 15847, SPELL_FIREBALL = 18392, SPELL_DEEP_BREATH = 18351,
                    SPELL_BELLOWING_ROAR = 18431;
@@ -1233,6 +1239,30 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
             }
             if (!forced) fireswornEruption(e, false, nowMs);   // a forced explosion already erupted
         }
+        if (inst_.stage == 1 && std::find(inst_.domoAdds.begin(), inst_.domoAdds.end(), e.guid) != inst_.domoAdds.end()) {
+            // boss_majordomo SummonedCreatureJustDied (remainders 42): every dead add
+            // encourages the rest; at half strength they gain Immunity, and the last
+            // one is his Champion (with the yell)
+            if (Entity* d = entity(inst_.domo)) {
+                auto buffAdd = [&](Entity* a, uint32_t spell, uint32_t flags) {
+                    // these buffs' implicit targets do not reach a friendly add through
+                    // a plain cast (area-enemy/self rows): apply the aura directly
+                    if (aiTryCast(*d, a, spell, flags, 100, nowMs) != 0 || !hasAuraFrom(*a, spell))
+                        if (const SpellInfo* bs = data_ ? data_->spellInfo(spell) : nullptr)
+                            for (int k = 0; k < 3; ++k)
+                                if (bs->effect[k] == 6) addEngineAura(*d, *a, *bs, k, effectValue(*d, *bs, k, 0), nowMs, true);
+                };
+                std::vector<Entity*> left;
+                for (uint64_t g : inst_.domoAdds) if (Entity* a = entity(g); a && a->alive()) left.push_back(a);
+                for (Entity* a : left) buffAdd(a, SPELL_ENCOURAGEMENT, 0);
+                if (left.size() <= 4)
+                    for (Entity* a : left) buffAdd(a, SPELL_IMMUNITY, 0x2u | 0x20u);
+                if (left.size() == 1) {
+                    aiSay(*d, SAY_LAST_ADD, -1, nullptr);
+                    buffAdd(left[0], SPELL_CHAMPION, 0x2u);
+                }
+            }
+        }
         if (std::find(std::begin(kRuneBosses), std::end(kRuneBosses), e.entry) != std::end(kRuneBosses) && !e.summoned) {
             if (++inst_.runeBossesDead >= 7 && runesDoused() && !entity(inst_.domo) && !scriptedBossLocked(NPC_RAGNAROS))
                 summonMajordomo(scriptedBossLocked(NPC_MAJORDOMO), nowMs);
@@ -1254,6 +1284,21 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == 230 || inst_.map == 329 || inst_.map == 531) { tickDungeonEvents(nowMs); return; }
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
+        // mob_ancient_core_hound (remainders 42, substituted for Gehennas, already
+        // matched in remainders 40): each hound carries one of six random debuffs
+        // (12-15 s first, 14-24 s repeat) - the extracted list had only Cone of
+        // Fire and Bite, whose timers already matched. Vicious Bite is his melee.
+        for (Entity& e : pool_) {
+            if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11673 || e.summoned || !e.victim) continue;
+            auto& hd = inst_.houndDebuff[e.guid];
+            if (!hd.first) {
+                static const uint32_t kDebuffs[6] = {19364, 19365, 19366, 19367, 19369, 19372};
+                hd = {kDebuffs[rng_.below(6)], 0};
+            }
+            if (!hd.second) hd.second = nowMs + 12000 + rng_.below(3001);
+            if (nowMs >= hd.second && aiTryCast(e, &e, hd.first, 0, 100, nowMs) == 0)
+                hd.second = nowMs + 14000 + rng_.below(10001);
+        }
         tickLucifron(nowMs);
         tickSulfuron(nowMs);
         tickGolemagg(nowMs);
@@ -1262,16 +1307,54 @@ void World::instanceTick(uint32_t nowMs) {
         tickShazzrah(nowMs);
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
+            // boss_majordomo (remainders 42): the shields go on his adds, not himself;
+            // the teleport picks his victim or a random player and resets his threat;
+            // Aegis heals him on the pull and under half health; Separation Anxiety
+            // keeps the adds near him. (The extracted list carried no spells at all.)
             Brain& b = brain(*d, nowMs);
+            auto buffAdd = [&](Entity* a, uint32_t spell, uint32_t flags) {
+                // these buffs' implicit targets do not reach a friendly add through
+                // a plain cast (area-enemy/self rows): apply the aura directly
+                if (aiTryCast(*d, a, spell, flags, 100, nowMs) != 0 || !hasAuraFrom(*a, spell))
+                    if (const SpellInfo* bs = data_ ? data_->spellInfo(spell) : nullptr)
+                        for (int k = 0; k < 3; ++k)
+                        if (bs->effect[k] == 6) addEngineAura(*d, *a, *bs, k, effectValue(*d, *bs, k, 0), nowMs, true);
+            };
             if (d->victim) b.inCombat = true;
-            if (b.inCombat && !inst_.domoAggro) { inst_.domoAggro = true; aiSay(*d, SAY_DOMO_AGGRO, -1, nullptr); }
-            if (b.inCombat && nowMs >= inst_.nextA) {   // a shield every 30 s (Magic Reflection / Damage Shield), a teleport
-                aiTryCast(*d, d, (inst_.flip ^= 1) ? SPELL_MAGIC_REFLECTION : SPELL_DAMAGE_SHIELD, 0, 100, nowMs);
-                inst_.nextA = nowMs + 30000;
+            if (b.inCombat && !inst_.domoAggro) {
+                inst_.domoAggro = true;
+                aiSay(*d, SAY_DOMO_AGGRO, -1, nullptr);
+                for (uint64_t g : inst_.domoAdds)
+                    if (Entity* a = entity(g); a && a->alive())
+                        buffAdd(a, SPELL_SEPARATION_ANXIETY, 0x2u | 0x20u);
+                aiTryCast(*d, d, SPELL_AEGIS, 0x2u, 100, nowMs);
+                inst_.domoReflectAt = nowMs + 30000;
+                inst_.domoTeleportAt = nowMs + 10000 + rng_.below(20001);
             }
-            if (b.inCombat && nowMs >= inst_.nextB) {
-                if (Entity* t = aiTarget(*d, d, 4, 0, 0, nullptr)) aiTryCast(*d, t, SPELL_TELEPORT_RANDOM, 0, 100, nowMs);
-                inst_.nextB = nowMs + 25000 + rng_.below(5000);
+            if (!b.inCombat && !d->victim && inst_.domoAggro && !d->threatCount) inst_.domoAggro = false;   // Reset: a fresh pull
+            if (b.inCombat && d->maxHp && d->hp * 2 < (int32_t)d->maxHp)
+                aiTryCast(*d, d, SPELL_AEGIS, 0, 100, nowMs);
+            if (b.inCombat && nowMs >= inst_.domoReflectAt) {
+                const uint32_t shield = rng_.below(2) ? SPELL_MAGIC_REFLECTION : SPELL_DAMAGE_SHIELD;
+                for (uint64_t g : inst_.domoAdds)
+                    if (Entity* a = entity(g); a && a->alive()) buffAdd(a, shield, 0);
+                inst_.domoReflectAt = nowMs + 30000;
+            }
+            if (b.inCombat && nowMs >= inst_.domoTeleportAt) {
+                Entity* t = nullptr;
+                uint32_t spell = SPELL_TELEPORT_TARGET;
+                if (rng_.below(2)) {
+                    spell = SPELL_TELEPORT_RANDOM;
+                    std::vector<Entity*> cand;
+                    for (int i = 0; i < d->threatCount; ++i)
+                        if (Entity* x = entity(d->threat[i].who); x && x->alive() && (x->self || x->bot)) cand.push_back(x);
+                    if (!cand.empty()) t = cand[rng_.below((uint32_t)cand.size())];
+                } else if (Entity* v = entity(d->victim); v && (v->self || v->bot)) t = v;
+                if (t && aiTryCast(*d, t, spell, 0, 100, nowMs) == 0) {
+                    d->threatCount = 0; d->victim = d->target = 0;   // DoResetThreat
+                    if (Entity* v = raidVictim()) sendAt(*d, *v);
+                    inst_.domoTeleportAt = nowMs + 20000 + rng_.below(10001);
+                }
             }
             bool addsAlive = false;
             for (uint64_t g : inst_.domoAdds) if (const Entity* a = entity(g)) addsAlive = addsAlive || a->alive();
@@ -1293,41 +1376,131 @@ void World::instanceTick(uint32_t nowMs) {
         } else if (inst_.stage == 6) {
             Entity* r = entity(inst_.rag);
             if (!r || !r->alive()) return;
+            // boss_ragnaros (remainders 42): the extracted list cast Magma Blast at a
+            // random target every 2.5 s whether anyone was in melee or not, Might of
+            // Ragnaros on his victim instead of a random mana user, Wrath with no
+            // threat reset or yell, and Emerge Visual every 90 s. Hand-run now.
+            kdStripExtracted(*r, SPELL_MAGMA_BLAST, nowMs);
+            kdStripExtracted(*r, SPELL_WRATH_RAG, nowMs);
+            kdStripExtracted(*r, SPELL_MIGHT_RAG, nowMs);
+            kdStripExtracted(*r, SPELL_EMERGE_VISUAL, nowMs);
             Brain& b = brain(*r, nowMs);
             if (r->unitFlags & FLAG_NOT_SELECTABLE && !inst_.submerged && nowMs >= inst_.atMs) {
                 aiSay(*r, SAY_ARRIVAL3_RAG, -1, nullptr);
                 r->unitFlags &= ~(FLAG_NOT_SELECTABLE | FLAG_PASSIVE | 0x100u);   // (and IMMUNE_TO_PLAYER, his static flag: Aggro)
                 emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, r->unitFlags, 0, 0);
                 if (!r->victim) if (Entity* t = raidVictim()) sendAt(*r, *t);   // (SetInCombatWithZone)
+                aiTryCast(*r, r, SPELL_MELT_WEAPON, 0x2u | 0x20u, 100, nowMs);          // Aggro auras
+                aiTryCast(*r, r, SPELL_ELEMENTAL_FIRE_AURA, 0x2u | 0x20u, 100, nowMs);
                 inst_.nextA = nowMs + 180000;   // (submerges three minutes in)
+                inst_.ragT[0] = nowMs + 25000 + rng_.below(5001);   // Wrath
+                inst_.ragT[1] = nowMs + 10000 + rng_.below(5001);   // Might
+                inst_.ragT[2] = nowMs + 2000;                       // Magma Blast
+                inst_.ragT[3] = nowMs + 10000 + rng_.below(5001);   // Lava Burst
+                inst_.ragT[4] = 0; inst_.ragLavaWave = 0;
+                inst_.ragSubmergedOnce = false; inst_.ragMagmaYelled = false;
             }
             if (!inst_.submerged && ((!b.inCombat && !r->victim) || (r->unitFlags & FLAG_NOT_SELECTABLE))) return;
+            // Lava Burst waves of three (also while submerged, upstream UpdateLavaBurstAI)
+            if (b.inCombat || inst_.submerged) {
+                static const float kLava[9][3] = {{812, -821, -232}, {832, -798, -232}, {820, -745, -232},
+                                                  {865, -807, -232}, {894, -792, -232}, {874, -839, -232},
+                                                  {862, -869, -232}, {827, -873, -231.3f}, {760, -827, -232}};
+                auto lavaBurst = [&] {
+                    const float* at = kLava[rng_.below(9)];
+                    summonObject(178088, at[0], at[1], at[2], 0, 0, nowMs);   // GO_LAVA_BURST
+                };
+                if (inst_.ragT[3] && nowMs >= inst_.ragT[3]) {
+                    lavaBurst();
+                    inst_.ragT[3] = nowMs + 15000 + rng_.below(5001);
+                    inst_.ragT[4] = nowMs + 2000 + rng_.below(2001);
+                    inst_.ragLavaWave = 2;
+                } else if (inst_.ragLavaWave && inst_.ragT[4] && nowMs >= inst_.ragT[4]) {
+                    lavaBurst();
+                    if (--inst_.ragLavaWave) inst_.ragT[4] = nowMs + 2000 + rng_.below(2001);
+                    else inst_.ragT[4] = 0;
+                }
+            }
             if (!inst_.submerged && nowMs >= inst_.nextA) {   // under the lava: the Sons of Flame
                 inst_.submerged = true;
-                aiSay(*r, SAY_REINFORCEMENTS1, -1, nullptr);
+                aiSay(*r, inst_.ragSubmergedOnce ? SAY_REINFORCEMENTS2 : SAY_REINFORCEMENTS1, -1, nullptr);
+                inst_.ragSubmergedOnce = true;
+                aiTryCast(*r, r, SPELL_SUBMERGE_EFFECT, 0x2u, 100, nowMs);
+                aiTryCast(*r, r, SPELL_SUBMERGE_VISUAL, 0x2u, 100, nowMs);
                 r->unitFlags |= FLAG_NOT_SELECTABLE;
                 emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, r->unitFlags, 0, 0);
                 b.castingDelay = 0x7FFFFFFF;
                 b.meleeAttack = false;
                 inst_.sons.clear();
-                for (int k = 0; k < 8; ++k) {
-                    const float a = (float)k * 0.785f;
-                    if (Entity* s = summonCreature(NPC_SON_OF_FLAME, r->x + std::cos(a) * 12.0f, r->y + std::sin(a) * 12.0f, r->z + 2.0f, a, 0, nowMs)) {
+                static const float kSons[8][4] = {{811.448f, -814.058f, -233.177f, 0}, {819.699f, -894.288f, -231.258f, 1.28281f},
+                                                  {825.412f, -869.328f, -231.759f, 1.24253f}, {842.542f, -797.822f, -233.340f, 0},
+                                                  {866.345f, -891.080f, -231.449f, 2.01042f}, {870.668f, -821.862f, -232.938f, 0},
+                                                  {871.282f, -858.217f, -231.855f, 2.46003f}, {887.501f, -791.383f, -231.108f, 3.54988f}};
+                for (const auto& at : kSons) {
+                    if (Entity* s = summonCreature(NPC_SON_OF_FLAME, at[0], at[1], at[2], at[3], 0, nowMs)) {
                         inst_.sons.push_back(s->guid);
-                        if (Entity* v = aiTarget(*r, r, 4, 0, 0, nullptr)) { s->victim = v->guid; addThreat(*s, v->guid, 10); }
+                        // threat copied from Ragnaros, then a random attacker at +90 %
+                        for (int i = 0; i < r->threatCount; ++i) addThreat(*s, r->threat[i].who, r->threat[i].value);
+                        if (Entity* v = aiTarget(*r, r, 4, 0, 0, nullptr)) {
+                            addThreat(*s, v->guid, threatOf(*s, v->guid) * 9 / 10 + 10);
+                            s->victim = v->guid;
+                        }
                     }
                 }
                 inst_.nextB = nowMs + 90000;
             } else if (inst_.submerged) {
                 bool sons = false;
                 for (uint64_t g : inst_.sons) if (const Entity* s = entity(g)) sons = sons || s->alive();
-                if (!sons || nowMs >= inst_.nextB) {   // back up
+                if (!sons || nowMs >= inst_.nextB) {   // back up (early when the Sons are dead)
                     inst_.submerged = false;
+                    removeAurasOf(*r, SPELL_SUBMERGE_VISUAL, nowMs);
+                    removeAurasOf(*r, SPELL_SUBMERGE_EFFECT, nowMs);
+                    aiTryCast(*r, r, SPELL_EMERGE_VISUAL, 0, 100, nowMs);
                     r->unitFlags &= ~FLAG_NOT_SELECTABLE;
                     emit(SimEvent::UnitField, r->guid, 0, UF_FLAGS, r->unitFlags, 0, 0);
                     b.castingDelay = 0;
                     b.meleeAttack = true;
                     inst_.nextA = nowMs + 180000;
+                    inst_.ragT[2] = nowMs + 3000;   // Magma Blast grace on emerge
+                    inst_.ragMagmaYelled = false;
+                }
+            }
+            if (!inst_.submerged && b.inCombat && r->victim) {
+                // Wrath of Ragnaros: knockback, threat reset, yell
+                if (nowMs >= inst_.ragT[0] && aiTryCast(*r, r, SPELL_WRATH_RAG, 0, 100, nowMs) == 0) {
+                    r->threatCount = 0; r->victim = r->target = 0;
+                    if (Entity* v = raidVictim()) sendAt(*r, *v);
+                    aiSay(*r, SAY_WRATH, -1, nullptr);
+                    inst_.ragT[0] = nowMs + 25000 + rng_.below(5001);
+                }
+                // Might of Ragnaros: a random mana user, not his victim
+                if (nowMs >= inst_.ragT[1]) {
+                    std::vector<Entity*> mana;
+                    if (player_ && player_->alive() && player_->powerType == 0) mana.push_back(player_);
+                    for (Entity* m : bots_) if (m && m->alive() && m->powerType == 0) mana.push_back(m);
+                    if (!mana.empty()) {
+                        Entity* t = mana[rng_.below((uint32_t)mana.size())];
+                        if (aiTryCast(*r, t, SPELL_MIGHT_RAG, 0, 100, nowMs) == 0) {
+                            inst_.ragT[1] = nowMs + 9000 + rng_.below(5001);
+                            if (rng_.below(2)) aiSay(*r, SAY_HAND, -1, nullptr);
+                        }
+                    }
+                }
+                // Magma Blast only when nobody is in melee reach (3 s grace after)
+                bool melee = false;
+                auto inReach = [&](Entity* x) {
+                    return x && x->alive() && std::hypot(x->x - r->x, x->y - r->y) <= 10.0f;
+                };
+                melee = inReach(player_);
+                for (Entity* m : bots_) melee = melee || inReach(m);
+                if (melee) {
+                    if (inst_.ragMagmaYelled) { inst_.ragMagmaYelled = false; inst_.ragT[2] = nowMs + 3000; }
+                } else if (nowMs >= inst_.ragT[2]) {
+                    Entity* t = aiTarget(*r, r, 4, 0, 0, nullptr);
+                    if (t && aiTryCast(*r, t, SPELL_MAGMA_BLAST, 0, 100, nowMs) == 0) {
+                        inst_.ragMagmaYelled = true;
+                        inst_.ragT[2] = nowMs + 2500;
+                    }
                 }
             }
         }

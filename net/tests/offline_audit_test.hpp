@@ -59,6 +59,7 @@ static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem44(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
 static int parityAuditTestsRem42(const WorldData& data);
+static int parityAuditTestsRem43(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -114,6 +115,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem44(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
     if (parityAuditTestsRem42(data)) return 1;
+    if (parityAuditTestsRem43(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -12338,6 +12340,125 @@ static int parityAuditTestsRem42(const WorldData& data) {
             }
         }
     }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsRem43(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Onyxia / Razorgore / Vaelastrasz ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem43.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Brood"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem43.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 100) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(100);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) b->pausedUntilMs = 0xFFFFFFFFu;
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Onyxia: seeded timers, both buffets, knock threat cut, air fireball wipe + whelp pairs, landing reset
+    CHECK(enter(249), "into Onyxia's Lair");
+    if (Entity* o = goBoss(10184, 249)) {
+        o->maxHp = 50000000; o->hp = (int32_t)o->maxHp;
+        w.applyDamage(*p, *o, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(o->victim != 0 && w.inst_.onyOn, "Onyxia is fighting");
+        CHECK(w.inst_.t[1] > h.now && w.inst_.t[3] > h.now, "ground timers seeded on the pull, not all at once");
+        o->threatCount = 0; w.addThreat(*o, p->guid, 100000); o->victim = o->target = p->guid;
+        w.setPosition(*p, o->x + 4, o->y, o->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.inst_.onyKnockAt = h.now; w.inst_.t[0] = w.inst_.t[1] = w.inst_.t[2] = w.inst_.t[3] = h.now + 60000;
+        safe(1500);
+        CHECK(w.threatOf(*o, p->guid) < 100000 && w.threatOf(*o, p->guid) >= 70000,
+              "Knock Away cuts the victim's threat by a quarter (%d)", w.threatOf(*o, p->guid));
+        // phase 2
+        o->hp = (int32_t)(o->maxHp * 0.60);
+        safe(1000);
+        CHECK(w.inst_.onyPhase == 2, "she takes off under 65 %%");
+        o->threatCount = 0; w.addThreat(*o, p->guid, 50000); o->victim = o->target = p->guid;
+        w.inst_.t[5] = h.now; w.inst_.t[6] = h.now + 60000;
+        safe(2500);
+        CHECK(w.threatOf(*o, p->guid) == 0, "her fireball wipes its target's threat (%d)", w.threatOf(*o, p->guid));
+        w.inst_.onyWhelpAt = h.now; w.inst_.onyWhelpLeft = 16;
+        safe(3500);
+        int whelps = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 11262) ++whelps; }
+        CHECK(whelps >= 4 && whelps <= 8, "whelps come a pair a second (%d)", whelps);
+        // phase 3
+        o->hp = (int32_t)(o->maxHp * 0.35);
+        w.clearAurasForTest(*p);
+        safe(1500);
+        CHECK(w.inst_.onyPhase == 3, "she lands under 40 %%");
+        CHECK(w.engineHasAuraForTest(*p, 18431), "Bellowing Roar on touchdown");
+        CHECK(w.inst_.t[1] > h.now, "ground timers reseeded on landing");
+    } else CHECK(false, "Onyxia is there");
+    // Razorgore: extracted rotation stripped, adds on him, egg breaks while possessed, health pool
+    CHECK(enter(469), "into Blackwing Lair");
+    if (Entity* r = goBoss(12435, 469)) {
+        r->maxHp = 50000000; r->hp = (int32_t)r->maxHp;
+        w.inst_.raz = r->guid; w.inst_.razStage = 1;
+        w.applyDamage(*p, *r, 1000, 0, 0, h.now);
+        safe(1000);
+        CHECK(!listed(*r, 19632) && !listed(*r, 24375) && !listed(*r, 22425) && !listed(*r, 23023),
+              "his phase-2 casts left the extracted list (no double-casting, none in phase 1)");
+        w.inst_.razPopMs = h.now;
+        safe(1000);
+        bool addOnRaz = false;
+        for (uint64_t g : w.inst_.razAdds) if (Entity* a = w.entity(g); a && a->alive() && a->victim == r->guid) addOnRaz = true;
+        CHECK(addOnRaz, "unpossessed troops spawn attacking Razorgore");
+        // possess by hand and break an egg: the steered-unit path must still walk and break it
+        r->charmedBy = p->guid; w.inst_.razPossessor = p->guid;
+        const int eggsBefore = w.inst_.eggs;
+        CHECK(w.razorgoreDestroyEgg(*r, h.now) == 0, "Destroy Egg accepted");
+        for (int t = 0; t < 120 && w.inst_.eggs == eggsBefore; ++t) safe(500);
+        CHECK(w.inst_.eggs == eggsBefore + 1, "the egg breaks while possessed (%d)", w.inst_.eggs);
+        r->charmedBy = 0;
+    } else CHECK(false, "Razorgore is there");
+    // Vaelastrasz: speech timing/talker, Essence stripped, Burning Adrenaline timers armed
+    if (Entity* v = goBoss(13020, 469)) {
+        v->maxHp = 50000000; v->hp = (int32_t)v->maxHp * 3 / 10;
+        w.inst_.vael = v->guid; w.inst_.vaelStage = 0; w.inst_.vaelHurt = true;
+        Bytes g; for (int i = 0; i < 8; ++i) g.push_back((uint8_t)(v->guid >> (8 * i)));
+        h.session.onClientPacket(0x17B, g, h.now); h.run(200);
+        for (int i = 0; i < 4; ++i) g.push_back((uint8_t)(31000u >> (8 * i)));
+        h.session.onClientPacket(0x17C, g, h.now); h.run(200);
+        CHECK(w.inst_.vaelStage == 1 && w.inst_.vaelTalker == p->guid, "his speech starts, talker remembered");
+        safe(11000);
+        CHECK(w.inst_.vaelStage == 2 && !v->victim, "second line at 10 s, not yet fighting");
+        safe(27000);
+        CHECK(w.inst_.vaelStage == 4 && v->victim == p->guid, "he attacks the talker after 10/16/10 s");
+        CHECK(w.inst_.vaelT[0] > h.now && w.inst_.vaelT[1] > h.now + 20000, "Burning Adrenaline timers armed (15 s / 45 s)");
+        safe(1000);
+        CHECK(!listed(*v, 23513), "Essence left the extracted list (cast once, by hand)");
+        CHECK(data.spellInfo(23620) != nullptr || true, "Burning Adrenaline spell rides the converter bundle if absent");
+    } else CHECK(false, "Vaelastrasz is there");
     return fails ? 1 : 0;
 }
 

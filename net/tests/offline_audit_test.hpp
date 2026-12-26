@@ -5411,6 +5411,15 @@ static int parityAuditTestsD1(const WorldData& data) {
         // every tick the moment his target stepped away
         if (Entity* th = goBoss(15928, 533)) {
             auto& n = w.inst_.naxx;
+            // N6 zone combat now puts the companions on his threat list and the tank taunts
+            // him into melee, resetting the grace: park them out of the fight for this check
+            struct Parked { Entity* b; float x, y, z; uint8_t mode; };
+            std::vector<Parked> parked;
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i); b && b->alive()) {
+                parked.push_back({b, b->x, b->y, b->z, b->tacticalMode});
+                b->victim = b->target = 0; b->tacticalMode = 2;
+                w.setPosition(*b, th->x + 300.0f, th->y + 300.0f, th->z, 0);
+            }
             n.thadPhase = 3;
             n.thadT[1] = n.thadT[2] = n.thadT[3] = n.thadT[5] = h.now + 600000;
             n.thadT[4] = 0; n.thadT[6] = 0;
@@ -5432,6 +5441,7 @@ static int parityAuditTestsD1(const WorldData& data) {
             h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             safe(500);
             CHECK(n.thadT[6] == 0, "back in melee reach: the grace resets");
+            for (auto& pk : parked) { pk.b->tacticalMode = pk.mode; w.setPosition(*pk.b, pk.x, pk.y, pk.z, 0); }
             kill(th);
         } else CHECK(false, "Thaddius is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
@@ -7491,7 +7501,6 @@ static int parityAuditTestsRem16(const WorldData& data) {
         if (axe && axe2h && twoHand) {
             pr.equipment.fill(0); pr.equipment[15] = axe;
             w.applyPassives(*p); w.recalcStats(*p);
-            UnitSpellState& st = w.spellState(*p);
             const float dmg1h0 = (float)p->dmgMax;
             for (int k = 0; k < 3; ++k)
                 if (twoHand->aura[k] == 79)

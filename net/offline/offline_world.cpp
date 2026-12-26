@@ -1034,7 +1034,7 @@ void World::applyDamage(Entity& src, Entity& dst, int32_t amount, uint32_t spell
         if (spell && engineChar(src))
             if (const SpellInfo* si = data_ ? data_->spellInfo(spell) : nullptr) threat = applySpellMod(src, *si, 2, threat);
         addThreat(dst, src.guid, std::max(1, (int32_t)threat));
-        if (!dst.victim && canAttack(dst, src)) {
+        if (!dst.victim && dst.reactState != 0 && canAttack(dst, src)) {   // REACT_PASSIVE never fights back
             dst.victim = src.guid;
             dst.target = src.guid;
             dst.aiState = 1;

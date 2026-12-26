@@ -2297,7 +2297,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     aiEventsOf(e, b, EV_AGGRO, &victim, nowMs);
     if (e.used) callAssistance(e, b, nowMs);
     // N6: CREATURE_STATIC_FLAG_2_FORCE_RAID_COMBAT - entering combat in a dungeon pulses the zone
-    if (false && e.used && inst_.map && data_ && (data_->staticFlags2(e.entry) & 0x2u) && (victim.self || victim.bot))
+    if (e.used && inst_.map && data_ && (data_->staticFlags2(e.entry) & 0x2u) && (victim.self || victim.bot))
         zoneCombatPulse(e, true);
 }
 
@@ -2661,7 +2661,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         if (const uint64_t lg = groupLeaderOf(e, &gl); lg && lg != e.guid)
             if (Entity* lp = entity(lg); lp && lp->alive()) {
                 Entity& l = *lp;
-                if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
+                if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && e.reactState != 0 && canAttack(e, *lv)) {   // the group fights together (a passive member never joins)
                     e.victim = e.target = lv->guid;
                     addThreat(e, lv->guid, 1);
                     b.leashShareGuid = l.guid;   // N6: MemberAssist shares the leash timer
@@ -2884,7 +2884,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
             if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) touchLeash(b, nowMs);
             if (leash || (!noLeash && !selfIn && !targetIn && nowMs - leashExtOf(b) > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
-            else if (false && b.combatWithZone) zoneCombatPulse(e, false);   // N6: the raid combat pulse, every 3 s
+            else if (b.combatWithZone) zoneCombatPulse(e, false);   // N6: the raid combat pulse, every 3 s
         }
         if (nowMs >= b.nextCallHelp) {
             b.nextCallHelp = nowMs + 1000;

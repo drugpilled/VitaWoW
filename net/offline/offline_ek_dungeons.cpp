@@ -538,6 +538,134 @@ void World::tickScarletMonastery(uint32_t nowMs) {
         if (std::hypot(t->x - tx, t->y - ty) < 1.5f) { ++tr.step; continue; }
         if (!b.idleMoving) { b.idleMoving = true; b.idleX = tx; b.idleY = ty; }
     }
+    // Arcanist Doan (boss_arcanist_doan, remainders 32 D1): the extracted list had his
+    // Polymorph / Silence / Arcane Explosion timers but not the Arcane Bubble at half
+    // health, the fire detonation that follows it, or his timers waiting while the
+    // bubble is up. Hand-run the rotation; timers rearm landed or not, as upstream.
+    // The 9435 fire spell is absent from the shipped pack (EK_SPELLS carries it for
+    // the converter-bundle rebuild), so the detonation lands with that rebuild
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 6487) continue;
+        kdStripExtracted(e, 13323, nowMs);
+        kdStripExtracted(e, 8988, nowMs);
+        kdStripExtracted(e, 9433, nowMs);
+        if (e.victim) {
+            if (!ek_.doanPolyAt) {
+                ek_.doanPolyAt = nowMs + 20000;
+                ek_.doanSilenceAt = nowMs + 15000;
+                ek_.doanExplAt = nowMs + 3000;
+                ek_.doanShielded = ek_.doanDetonate = false;
+            }
+            if (ek_.doanShielded && ek_.doanDetonate) {
+                aiSay(e, 6200, -1, nullptr);   // SAY_BURN_IN_FIRE
+                aiTryCast(e, &e, 9435, 0, 100, nowMs);
+                ek_.doanDetonate = false;
+            }
+            if (!hasAura(e, 9438)) {   // inside the bubble his other timers wait
+                if (!ek_.doanShielded && e.maxHp && e.hp * 2 <= (int32_t)e.maxHp && !busyCasting(e)) {
+                    aiTryCast(e, &e, 9438, 0, 100, nowMs);
+                    ek_.doanDetonate = true;
+                    ek_.doanShielded = true;
+                }
+                if (nowMs >= ek_.doanPolyAt) {
+                    std::vector<Entity*> cand;
+                    for (int i = 0; i < e.threatCount; ++i)
+                        if (Entity* t = entity(e.threat[i].who); t && t->alive() && t->guid != e.victim) cand.push_back(t);
+                    if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 13323, 0, 100, nowMs);
+                    ek_.doanPolyAt = nowMs + 20000;
+                }
+                if (nowMs >= ek_.doanSilenceAt) {
+                    if (Entity* v = entity(e.victim)) aiTryCast(e, v, 8988, 0, 100, nowMs);
+                    ek_.doanSilenceAt = nowMs + 15000 + rng_.below(5001);
+                }
+                if (nowMs >= ek_.doanExplAt) {
+                    if (Entity* v = entity(e.victim)) aiTryCast(e, v, 9433, 0, 100, nowMs);
+                    ek_.doanExplAt = nowMs + 8000;
+                }
+            }
+        } else if (!e.threatCount) {
+            ek_.doanPolyAt = ek_.doanSilenceAt = ek_.doanExplAt = 0;
+            ek_.doanShielded = ek_.doanDetonate = false;
+        }
+        break;
+    }
+    // Houndmaster Loksey (boss_houndmaster_loksey, remainders 32 D1): only Bloodlust
+    // was extracted - he never released a hound. The summon is on the pull (Aggro),
+    // Bloodlust every 20 s, rearming landed or not
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 3974) continue;
+        kdStripExtracted(e, 6742, nowMs);
+        if (e.victim) {
+            if (!ek_.lokAggro) {
+                ek_.lokAggro = true;
+                ek_.lokBloodAt = nowMs + 20000;
+                aiTryCast(e, &e, 17164, 0, 100, nowMs);   // Summon Scarlet Hound
+            }
+            if (nowMs >= ek_.lokBloodAt) {
+                aiTryCast(e, &e, 6742, 0, 100, nowMs);
+                ek_.lokBloodAt = nowMs + 20000;
+            }
+        } else if (!e.threatCount) { ek_.lokAggro = false; ek_.lokBloodAt = 0; }
+        break;
+    }
+    // High Inquisitor Fairbanks (boss_high_inquisitor_fairbanks, remainders 32 D1):
+    // his database spell list is a different set entirely, so none of his script
+    // rotation ran. Strip that list and hand-run the script: Curse of Blood, Fear at
+    // a random non-victim, Sleep on his victim, Dispel Magic at a random attacker,
+    // and under 25 % a Heal on its timer plus one Power Word: Shield. Timers rearm
+    // landed or not (the script's Dispel/Heal timer-variable slips are not reproduced)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 4543) continue;
+        kdStripExtracted(e, 8053, nowMs);
+        kdStripExtracted(e, 8814, nowMs);
+        kdStripExtracted(e, 9613, nowMs);
+        kdStripExtracted(e, 12470, nowMs);
+        if (e.victim) {
+            if (!ek_.fairCurseAt) {
+                ek_.fairCurseAt = nowMs + 10000;
+                ek_.fairDispelAt = nowMs + 20000;
+                ek_.fairFearAt = nowMs + 40000;
+                ek_.fairHealAt = nowMs + 30000;
+                ek_.fairSleepAt = nowMs + 30000;
+                ek_.fairShielded = false;
+            }
+            const bool low = e.maxHp && e.hp * 4 <= (int32_t)e.maxHp;
+            if (low && !busyCasting(e) && nowMs >= ek_.fairHealAt) {
+                aiTryCast(e, &e, 12039, 0, 100, nowMs);
+                ek_.fairHealAt = nowMs + 30000;
+            }
+            if (nowMs >= ek_.fairFearAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && t->guid != e.victim) cand.push_back(t);
+                if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 12096, 0, 100, nowMs);
+                ek_.fairFearAt = nowMs + 40000;
+            }
+            if (nowMs >= ek_.fairSleepAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 8399, 0, 100, nowMs);
+                ek_.fairSleepAt = nowMs + 30000;
+            }
+            if (!ek_.fairShielded && low) {
+                aiTryCast(e, &e, 11647, 0, 100, nowMs);
+                ek_.fairShielded = true;
+            }
+            if (nowMs >= ek_.fairDispelAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 15090, 0, 100, nowMs);
+                ek_.fairDispelAt = nowMs + 30000;
+            }
+            if (nowMs >= ek_.fairCurseAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 8282, 0, 100, nowMs);
+                ek_.fairCurseAt = nowMs + 25000;
+            }
+        } else if (!e.threatCount) {
+            ek_.fairCurseAt = ek_.fairDispelAt = ek_.fairFearAt = ek_.fairHealAt = ek_.fairSleepAt = 0;
+            ek_.fairShielded = false;
+        }
+        break;
+    }
     if (!ek_.mograine || !entity(ek_.mograine)) if (Entity* m = nearestOfEntry(NPC_MOGRAINE, 1153.9f, 1398.4f, 400.0f)) ek_.mograine = m->guid;
     if (!ek_.whitemane || !entity(ek_.whitemane)) if (Entity* w = nearestOfEntry(NPC_WHITEMANE, 1202.1f, 1399.1f, 400.0f)) ek_.whitemane = w->guid;
 }

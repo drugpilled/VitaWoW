@@ -490,7 +490,7 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                     emit(SimEvent::Message, caster.guid, 0, 0, profileOf(caster).petEntry ? 10 : 7, 0, 0xEE);
                 return true;
             }
-            summonFor(caster, entry, 1, 0, -1, nowMs);
+            if (Entity* demon = summonFor(caster, entry, 1, 0, -1, nowMs)) demon->petSummonSpell = s.id;
             return true;
         }
         case 74:   // SUMMON_TOTEM: the slotless totem/ward (Ward of Zum'rah, Healing Ward, Battle
@@ -632,6 +632,30 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     Entity* owner = entity(p.petOwner);
     if (!owner || (!owner->alive() && p.petKind != 1)) { despawnSummon(p, nowMs); return; }   // (totems, guardians: with the owner)
     if (p.despawnMs && nowMs >= p.despawnMs) { despawnSummon(p, nowMs); return; }
+    // remainders 24 (P4): Pet::Update - a pet (controlled, guardian or mini; not a totem)
+    // more than 120 yd from its owner is unsummoned, PET_SAVE_REAGENTS: the summon spell's
+    // reagents come back (a demon's soul shard), a hunter's pet is kept for Call Pet, a
+    // demon must be resummoned. It teleported at 60 yd in follow before, so this only
+    // bites on Stay, a far fight, or the owner leaving it behind. Exempt upstream: the
+    // same transport, and a possessed pet (Eyes of the Beast - the owner is steering it);
+    // here also a scripted follower trailing an NPC (Umi's Yeti), whose "owner" is not
+    // who it follows. Distance is IsWithinDistInMap's: 3D centre less both bounding radii.
+    if (p.petKind != 3 && !p.petFollowGuid && !(p.tramRide && p.tramRide == owner->tramRide) &&
+        !hasAuraTypeRaw(*owner, 128)) {   // SPELL_AURA_MOD_POSSESS_PET
+        const float dx = p.x - owner->x, dy = p.y - owner->y, dz = p.z - owner->z;
+        if (std::sqrt(dx * dx + dy * dy + dz * dz) - p.boundingRadius - owner->boundingRadius > 120.0f) {
+            if (p.petKind == 1) {
+                if (owner->self && data_)
+                    if (const SpellInfo* ss = data_->spellInfo(p.petSummonSpell))
+                        for (int i = 0; i < 8; ++i)
+                            if (ss->reagent[i] && ss->reagentCount[i])
+                                addItemToPlayer(ss->reagent[i], (uint16_t)ss->reagentCount[i], nowMs);
+                if (!p.petHunter) profileOfMutable(*owner).petDemon = 0;   // resummon it (the shard came back)
+                unsummonPet(*owner, true, nowMs);
+            } else despawnSummon(p, nowMs);
+            return;
+        }
+    }
     if (owner->pausedUntilMs > nowMs) { p.moving = false; return; }   // a paused companion's pet pauses too (it taunted bosses the raid was scripted around)
     if (p.dead) {
         if (p.petKind == 1 && p.petHunter) {   // a hunter's dead pet: kept dead (Revive Pet)
@@ -670,6 +694,9 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     const bool disabled = p.petKind == 1 && hasAuraTypeRaw(*owner, 78);   // SPELL_AURA_MOUNTED
     if (disabled != p.petDisabled) { p.petDisabled = disabled; petDirty_ = true; }
     if (disabled && p.victim) { stopAttack(p, nowMs); p.victim = 0; }
+    // remainders 24 (P4): a possessed pet (Eyes of the Beast) is the owner's to move -
+    // PetAI does not run it, and the follow catch-up must not teleport it back mid-possession
+    if (p.petKind == 1 && hasAuraTypeRaw(*owner, 128)) { p.moving = false; return; }
     // the target: the owner's command, or (defensive) whoever attacks the owner or the pet, or (aggressive) anything near
     Entity* t = p.victim ? entity(p.victim) : nullptr;
     if (t && (!t->alive() || !canAttack(p, *t))) { t = nullptr; p.victim = 0; }

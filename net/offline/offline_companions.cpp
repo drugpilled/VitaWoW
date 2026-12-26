@@ -27,6 +27,19 @@ namespace {
 constexpr uint32_t kAttrPassive = 0x40;
 inline float frand01(Rng& r) { return (float)r.below(1000000) / 1000000.0f; }
 
+// remainders 24 (I6): Player::CanEquipUniqueItem for a companion - a unique-equipped item
+// (ITEM_FLAG_UNIQUE_EQUIPPED) already worn in another slot cannot go on a second time; the
+// destination slot itself is excepted, so swapping the worn copy still works. The generated
+// kit (companionPickGear) never picks the same entry twice, but applying it over gear the
+// player gave, and companionGive itself, could still double a unique ring/trinket/weapon.
+bool uniqueEquippedWornElsewhere(const WorldData& data, const CharacterProfile& p, uint32_t entry, int exceptSlot) {
+    const ItemStats* is = data.itemStat(entry);
+    if (!is || !(is->flags & 0x80000u)) return false;
+    for (int s = 0; s < 19; ++s)
+        if (s != exceptSlot && p.equipment[(size_t)s] == entry) return true;
+    return false;
+}
+
 // ---- talent builds by spec (Microbot's specs, see offline_data.cpp kitOf): talents by name, most wanted first
 struct Plan { uint8_t cls; const char* spec; int role; const char* talents; };   // role -1: any
 const Plan kPlans[] = {
@@ -425,7 +438,7 @@ void World::companionGenerateStart(int slot) {
     p.recruitType = casual ? 1 : 2;
     const std::array<uint32_t, 19> best = companionPickGear(slot, !casual);
     for (int s = 0; s < 19; ++s) {
-        if (!best[(size_t)s] || p.equipment[(size_t)s]) continue;
+        if (!best[(size_t)s] || p.equipment[(size_t)s] || uniqueEquippedWornElsewhere(*data_, p, best[(size_t)s], s)) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
         p.durLost[(size_t)s] = 0;
         p.equipEnch[(size_t)s].prop = data_->rollRandomProperty(best[(size_t)s], rng_);   // parity audit I4: generated greens roll their property
@@ -443,7 +456,7 @@ void World::companionRescaleHeirlooms(int slot) {
     const std::array<uint32_t, 19> best = companionPickGear(slot, false);
     for (int s = 0; s < 19; ++s) {
         if (!(p.heirloomEquipMask & (1u << s)) || (p.equipmentLockMask & (1u << s))) continue;
-        if (!best[(size_t)s] || best[(size_t)s] == p.equipment[(size_t)s]) continue;
+        if (!best[(size_t)s] || best[(size_t)s] == p.equipment[(size_t)s] || uniqueEquippedWornElsewhere(*data_, p, best[(size_t)s], s)) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
         p.durLost[(size_t)s] = 0;
         p.equipEnch[(size_t)s] = ItemEnchants();
@@ -460,7 +473,7 @@ void World::companionAutoGear(int slot, bool) {
     if (p.recruitType != 1) return;
     const std::array<uint32_t, 19> best = companionPickGear(slot, false);
     for (int s = 0; s < 19; ++s) {
-        if (((p.equipmentLockMask | companionTempLocks[(size_t)slot]) & (1u << s)) || p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s))) continue;
+        if (((p.equipmentLockMask | companionTempLocks[(size_t)slot]) & (1u << s)) || p.equipment[(size_t)s] || !best[(size_t)s] || !(p.heirloomEquipMask & (1u << s)) || uniqueEquippedWornElsewhere(*data_, p, best[(size_t)s], s)) continue;
         p.equipment[(size_t)s] = best[(size_t)s];
         p.equipEnch[(size_t)s].prop = data_->rollRandomProperty(best[(size_t)s], rng_);   // I4
     }
@@ -505,6 +518,7 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
         if (!(p.cls == 4 || p.cls == 3 || (p.cls == 1 && dualKnown))) return 1;
     }
     if ((p.equipmentLockMask | (force ? 0u : companionTempLocks[(size_t)slot])) & (1u << s)) return 3;
+    if (uniqueEquippedWornElsewhere(*data_, p, entry, s)) return 1;   // remainders 24 (I6): one worn already
     const uint32_t old = p.equipment[(size_t)s];
     if (!force && p.autoGear && old && companionItemScore(slot, entry) < companionItemScore(slot, old) * 1.05f) return 4;   // (AutoGear: only a real upgrade)
     // whatever the new item replaces: the player's own gift goes back (with its wear and enchants), a heirloom is set aside

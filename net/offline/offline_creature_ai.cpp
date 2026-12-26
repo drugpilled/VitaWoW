@@ -506,6 +506,11 @@ bool World::canDetectStealth(const Entity& det, const Entity& tgt, bool* alert, 
     // (distractMs is cleared by damage, not by expiry, so it must be compared against nowMs)
     if (det.stunnedUntilMs > nowMs && det.distractMs <= nowMs) return false;
     const float dx = tgt.x - det.x, dy = tgt.y - det.y, dz = tgt.z - det.z;
+    // remainders 24 (F11): centre to centre, 3D - IsVisibleForOrDetect passes
+    // GetDistance3dToCenter (SizeFactor::None), so neither side's bounding radius or
+    // combat reach shortens it; a huge creature detects a stealthed player no sooner
+    // than a small one at the same centre distance (sniffed: collision under 1.5 yd
+    // "combat reach or bounding radius do not matter")
     const float distance = std::sqrt(dx * dx + dy * dy + dz * dz);
     if (distance < 1.5f) return true;   // collision
     if (distance > 30.0f) return false;   // MaxCreaturesStealthDetectRange / MaxPlayersStealthDetectRange

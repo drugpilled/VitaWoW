@@ -1955,6 +1955,19 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 sendTrainerList(npc, *v);
                 return;
             }
+            if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x200u)) {   // Q6: a petitioner with no menu of its own
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                Writer w;
+                w.u64(npc); w.u8(1);
+                w.u32(1); w.u32(5863); w.u32(16161); w.u32(1000); w.u32(1);
+                send(0x1BC, w.b);   // SMSG_PETITION_SHOWLIST
+                return;
+            }
+            if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (v->npcFlags & 0x400u)) {   // Q6: a tabard designer
+                if (!near) { errorLine("You are too far away.", nowMs); return; }
+                Writer w; w.u64(npc); send(0x1F2, w.b);   // MSG_TABARDVENDOR_ACTIVATE
+                return;
+            }
             if (!vendorFlag && op != CMSG_LIST_INVENTORY && v->alive() && (near || true)) {   // a plain gossip NPC (zeppelin masters, ...): its menu's text, or the greeting
                 if (!near) { errorLine("You are too far away.", nowMs); return; }
                 if (Entity* mv = world_.entity(npc)) {
@@ -2462,7 +2475,7 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
     // The pack has no menu-0 default options, so a combo NPC whose DB menu lacks a service option would
     // lose that service: append the missing flag services (generic text, as the hardcoded menus used)
     dbGossipSynthetic_.clear();
-    if (!force) {
+    if (!force || menu == world_.gossipMenuOf(v)) {   // the NPC's own menu, not a submenu
         auto have = [&](uint32_t id) { for (const GossipOptionDef* o : opts) if (o->optionId == id) return true; return false; };
         auto addSynthetic = [&](uint32_t id, uint8_t icon, const char* text) {
             GossipOptionDef o; o.optionId = id; o.icon = icon; o.text = text; o.actionMenu = -1;
@@ -2475,8 +2488,16 @@ bool OfflineSession::dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool f
         addSynthetic(13, 1, "Let me check the auction house.");
         addSynthetic(14, 3, "I would like to stable my pet here.");
         addSynthetic(8, 5, "Make this inn my home.");
+        addSynthetic(10, 1, "I would like to buy a guild charter.");   // Q6: petitioner
+        addSynthetic(11, 1, "I would like to design a guild tabard.");   // Q6: tabard designer
+        addSynthetic(7, 1, "I seek guidance.");   // Q6: spirit guide
+        addSynthetic(12, 1, "I would like to join the battle.");   // Q6: battlemaster
         for (const GossipOptionDef& o : dbGossipSynthetic_) opts.push_back(&o);
     }
+    // Q6: PrepareGossipMenu learns the flight node when the menu is prepared, not when the
+    // taxi option is picked (SendLearnNewTaxiNode in the TAXIVENDOR case)
+    for (const GossipOptionDef* o : opts)
+        if (o->optionId == 4) { learnTaxiAt(v, nowMs); break; }
     // the 1.12 GossipFrame auto-selects a sole service option when no quests are listed; this client
     // does not, so let the direct service path (flight map, bank, vendor...) handle that case instead
     // of showing a one-option menu
@@ -2560,7 +2581,26 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
             } else errorLine("You do not have a pet.", nowMs);
             return true;
         }
-        case 10: case 12: case 7: case 11:   // petitioner / battlemaster / spirit guide / tabard
+        case 10: {   // Q6: petitioner - SMSG_PETITION_SHOWLIST, the guild charter (5863, 10 silver)
+            close(); runScript();
+            Writer w;
+            w.u64(npc); w.u8(1);
+            w.u32(1); w.u32(5863); w.u32(16161); w.u32(1000); w.u32(1);
+            send(0x1BC, w.b);
+            return true;
+        }
+        case 11: {   // Q6: tabard designer - MSG_TABARDVENDOR_ACTIVATE
+            close(); runScript();
+            Writer w; w.u64(npc); send(0x1F2, w.b);
+            return true;
+        }
+        case 7: {   // Q6: spirit guide - OnGossipSelect just prepares the menu again
+            runScript();
+            const uint32_t own = world_.gossipMenuOf(v);
+            if (!own || !dbGossipSend(npc, v, own, false, nowMs)) close();
+            return true;
+        }
+        case 12:   // battlemaster: no battlegrounds offline (and battlemaster_entry is not packed)
             close(); runScript();
             errorLine("This service is not available offline yet.", nowMs);
             return true;
@@ -2605,6 +2645,7 @@ bool OfflineSession::questHello(uint64_t npc, const Entity& v, bool vendor, uint
     const bool trainer = trainerEligible(v);   // WoWVita step 2 (IsTrainerOf: no Train-me for another class)
     const bool banker = (v.npcFlags & 0x100u) != 0;   // (Karus, Idriana: bankers that end a quest - GOSSIP_OPTION_BANKER beside it)
     const bool taxi = isFlightMaster(v) && world_.useSpellEngine();   // GOSSIP_OPTION_TAXIVENDOR beside its quests (PrepareGossipMenu)
+    if (taxi) learnTaxiAt(v, nowMs);   // Q6: the node is learned when the menu is prepared
     if (vendor || trainer || banker || taxi) {   // its wares / training / the bank / flights and its quests in one menu (the original's gossip)
         Writer w;
         w.u64(npc);
@@ -4425,6 +4466,16 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     }
     // WoWVita step 4: moving interrupts casts and channels that cannot be done on the move, and breaks movement auras
     if ((sameRide ? localMoved : moved) && world_.useSpellEngine()) world_.playerMoved(*p, nowMs);
+    // T3: fallen through the world (z < -500): half current health, then RepopAtGraveyard - alive
+    // players arrive alive at the nearest graveyard, a ghost as a ghost (HandleMovementOpcodes)
+    if (!riding && world_.voidFall(m.z, nowMs)) {
+        falling_ = false;
+        if (const SafeLoc* g = world_.closestGraveyard(mapId_, p->x, p->y, world_.zoneId)) {
+            if (g->map == mapId_) ghostTeleport(g->x, g->y, g->z, nowMs);
+            else if (data_->hasMap(g->map)) transferTo(g->map, g->x, g->y, g->z, p->o, nowMs);
+        }
+        sendSelfFields();
+    }
 }
 
 void OfflineSession::handleAttack(const Bytes& data, uint32_t nowMs) {

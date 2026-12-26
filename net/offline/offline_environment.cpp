@@ -189,6 +189,16 @@ bool World::fallDamage(float zDiff, uint32_t nowMs) {
     return true;
 }
 
+// T3: HandleMovementOpcodes' anti-undermap rule - a position below z -500 has fallen through the
+// world: DAMAGE_FALL_TO_VOID for half the current health (never lethal, no durability loss), and
+// the session then repops at the nearest graveyard, alive or ghost. Returns true when it applies.
+bool World::voidFall(float z, uint32_t nowMs) {
+    Entity* p = player_;
+    if (!p || z >= -500.0f || playerInvulnerable_) return false;   // (the game-master exemption)
+    if (p->alive() && !playerGhost) environmentalDamage(6, (uint32_t)std::max(0, p->hp) / 2, nowMs);
+    return true;
+}
+
 bool World::waterBreathing() const {
     return player_ && hasAuraType(spellStateIf(*player_), 82);   // SPELL_AURA_WATER_BREATHING
 }

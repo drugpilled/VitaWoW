@@ -1067,6 +1067,7 @@ struct Entity {
     int8_t totemSlot = -1;
     uint32_t petSpells[4] = {0, 0, 0, 0};
     uint8_t petAutocast = 0;
+    uint32_t petSummonSpell = 0;   // remainders 24 (P4): UNIT_CREATED_BY_SPELL - its reagents are refunded on a far despawn
     uint32_t petNumber = 0, petNextThinkMs = 0, deadSinceMs = 0, totemPulseMs = 0;
     uint32_t despawnMs = 0;       // a summoned object goes at this time
     uint32_t pausedUntilMs = 0;        // WoWVita: ".z pause" (0xFFFFFFFF = until ".z unpause")

@@ -16,7 +16,7 @@ class FramePacer {
 public:
     static constexpr float kPeriodMs = 1000.0f / 59.8261f;   // the 3DS top screen
     static constexpr int kWindow = 30, kMissDown = 4, kUpFrames = 90, kUpMax = 90 * 16, kSoon = 300, kForgive = 3600;
-    static constexpr float kUpBusy = 0.80f;                   // of one period
+    static constexpr float kUpBusy = 0.90f;                   // of one period (0.80 left scenes of 13.4-15 ms at 30 for good though they fit)
 
     int mode = 2;
     // Blanks to wait for since the last paced frame began (1 or 2).

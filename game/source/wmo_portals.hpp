@@ -35,6 +35,7 @@ struct Node {
     bool outdoorLinked = false;           // 6.57c: its building (comp) holds an outdoor group: reachable from outside through openings;
                                           // false for inside-only scenery (Stormwind's stand-in cathedral: portals among its own groups only)
     uint32_t stamp = 0;                   // == the frame it was reached in
+    float rect[4] = {0, 0, 0, 0};         // the part of the view it was reached through (x0, y0, x1, y1), valid with 'stamp'
     uint32_t ostamp = 0;                  // 6.56: == the frame the walk from outside reached it in (reachOutside)
     std::vector<uint32_t> next;           // the node behind each portal (kNone: not found), buildGraph
 };
@@ -64,12 +65,20 @@ bool inside(const Node& n, const float p[3], float margin);
 // copies of a WMO) and numbers the buildings (connected groups). Once, when the tile's groups are in.
 void buildGraph(std::vector<Node>& nodes);
 
+// The camera's axes and the half view's tangents: the walk narrows the view at every door (through the door of a room one sees only
+// what lies behind that door), as the game does. right / up need not be the renderer's exact ones, only square to fwd and each other.
+struct Sight { float fwd[3], right[3], up[3], tanX, tanY; };
+// The part of the view a sphere may cover (never too small): false when it is outside. A sphere around or beside the eye covers all.
+bool sphereRect(const Sight& v, const float cam[3], const float centre[3], float radius, float rect[4]);
+
 typedef bool (*SphereFn)(void* ctx, const float centre[3], float radius);   // is the sphere in view?
 
 // The walk of one frame. Returns the building being culled (Node::comp), or kNone: nothing is culled this frame. When a building is
 // culled, its nodes reached have stamp == frame; an interior node of that building with another stamp is hidden.
 // viewer: the character's position (null: none).
-uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer, SphereFn inView, void* ctx, uint32_t frame);
+// view: narrow the view at every door (null: every door in view leads on, whatever door it is seen through).
+uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer, SphereFn inView, void* ctx, uint32_t frame,
+               const Sight* view = nullptr);
 
 // 6.56: from outside (as the game): an interior group seen through an opening of its building is drawn at any distance. From every
 // outdoor group of a building in view and within maxDist + its radius, through each portal that is in view, within maxDist, and

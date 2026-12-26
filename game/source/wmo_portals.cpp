@@ -99,7 +99,30 @@ static uint32_t containing(const std::vector<Node>& nodes, const float p[3]) {
     return best;
 }
 
-uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer, SphereFn inView, void* ctx, uint32_t frame) {
+// One axis of sphereRect: the tangents of the cone around a circle at (side, ahead), radius r, ahead > r.
+static void tangents(float side, float ahead, float r, float& lo, float& hi) {
+    const float den = ahead * ahead - r * r, root = r * sqrtf(side * side + den);
+    lo = (side * ahead - root) / den;
+    hi = (side * ahead + root) / den;
+}
+
+bool sphereRect(const Sight& v, const float cam[3], const float c[3], float r, float rect[4]) {
+    const float d[3] = {c[0] - cam[0], c[1] - cam[1], c[2] - cam[2]};
+    const float z = d[0] * v.fwd[0] + d[1] * v.fwd[1] + d[2] * v.fwd[2];
+    if (z < -r) return false;   // behind
+    rect[0] = -v.tanX; rect[1] = -v.tanY; rect[2] = v.tanX; rect[3] = v.tanY;
+    if (z <= r * 1.01f) return true;   // around or beside the eye: anything may be seen through it
+    const float x = d[0] * v.right[0] + d[1] * v.right[1] + d[2] * v.right[2], y = d[0] * v.up[0] + d[1] * v.up[1] + d[2] * v.up[2];
+    float lo, hi;
+    tangents(x, z, r, lo, hi);
+    rect[0] = std::max(rect[0], lo); rect[2] = std::min(rect[2], hi);
+    tangents(y, z, r, lo, hi);
+    rect[1] = std::max(rect[1], lo); rect[3] = std::min(rect[3], hi);
+    return rect[0] < rect[2] && rect[1] < rect[3];
+}
+
+uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer, SphereFn inView, void* ctx, uint32_t frame,
+               const Sight* view) {
     // 1. surely indoors? (WoWee: else no portal culling at all)
     const uint32_t c = containing(nodes, cam);
     if (c == kNone) return kNone;                                  // outside every group
@@ -109,32 +132,47 @@ uint32_t reach(std::vector<Node>& nodes, const float cam[3], const float* viewer
     for (const Node& n : nodes)                                    // a doorway: an outdoor group's box holds the camera too
         if (n.comp == comp && n.hasTable && !n.interior && inside(n, cam, 0.0f)) return kNone;
     // 2. the walk: seeds are the camera's group, the character's and every outdoor group of the building
-    std::vector<uint32_t> queue;
-    auto mark = [&](uint32_t i) {
-        if (i == kNone || nodes[i].stamp == frame || nodes[i].comp != comp) return;
-        nodes[i].stamp = frame;
+    static std::vector<uint32_t> queue;
+    queue.clear();
+    const float all[4] = {-1e30f, -1e30f, 1e30f, 1e30f};
+    // A group reached again through another door is walked again when that shows more of it (its rect grows to hold both).
+    auto mark = [&](uint32_t i, const float rect[4]) {
+        if (i == kNone || nodes[i].comp != comp) return;
+        Node& n = nodes[i];
+        if (n.stamp == frame) {
+            if (rect[0] >= n.rect[0] && rect[1] >= n.rect[1] && rect[2] <= n.rect[2] && rect[3] <= n.rect[3]) return;
+            for (int k = 0; k < 2; ++k) { n.rect[k] = std::min(n.rect[k], rect[k]); n.rect[k + 2] = std::max(n.rect[k + 2], rect[k + 2]); }
+        } else {
+            n.stamp = frame;
+            for (int k = 0; k < 4; ++k) n.rect[k] = rect[k];
+        }
         queue.push_back(i);
     };
-    mark(c);
-    if (viewer) mark(containing(nodes, viewer));
+    mark(c, all);
+    if (viewer) mark(containing(nodes, viewer), all);
     // WoWVita: every group of the building whose box holds the camera or the character - Undercity's bridges sit in small
     // groups inside the halls' boxes: seeded from the bridge alone, the walk never reached the hall around it (its walls went
     // missing, the slime and the sky showed through)
     for (uint32_t i = 0; i < nodes.size(); ++i)
-        if (nodes[i].comp == comp && (inside(nodes[i], cam, 0.5f) || (viewer && inside(nodes[i], viewer, 0.5f)))) mark(i);
+        if (nodes[i].comp == comp && (inside(nodes[i], cam, 0.5f) || (viewer && inside(nodes[i], viewer, 0.5f)))) mark(i, all);
     for (uint32_t i = 0; i < nodes.size(); ++i)
-        if (nodes[i].comp == comp && !nodes[i].interior) mark(i);
+        if (nodes[i].comp == comp && !nodes[i].interior) mark(i, all);
+    const size_t most = nodes.size() * 16;   // (never met: the rects settle in a few rounds. Past it the view is not narrowed any more)
     for (size_t q = 0; q < queue.size(); ++q) {
         const Node& n = nodes[queue[q]];
         for (uint32_t k = 0; k < n.nPortals && k < n.next.size(); ++k) {
             const uint32_t to = n.next[k];
-            if (to == kNone || nodes[to].stamp == frame) continue;
+            if (to == kNone || (nodes[to].stamp == frame && nodes[to].rect[0] == all[0])) continue;
             const W3dPortal& p = n.portals[k];
             float cc[3];
             rotate(n.rot, p.center, cc);
             cc[0] += n.pos[0]; cc[1] += n.pos[1]; cc[2] += n.pos[2];
             if (!inView(ctx, cc, p.radius + 0.5f)) continue;
-            mark(to);
+            float rect[4];
+            if (!view || q >= most) { mark(to, all); continue; }
+            if (!sphereRect(*view, cam, cc, p.radius + 0.5f, rect)) continue;
+            for (int e = 0; e < 2; ++e) { rect[e] = std::max(rect[e], n.rect[e]); rect[e + 2] = std::min(rect[e + 2], n.rect[e + 2]); }
+            if (rect[0] < rect[2] && rect[1] < rect[3]) mark(to, rect);
         }
     }
     return comp;

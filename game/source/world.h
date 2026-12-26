@@ -578,6 +578,8 @@ static constexpr float kCeilingFrom = 0.5f;
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil);
 // WoWVita: the offline server's line of sight (terrain and building collision; nothing loaded: true)
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2);
+// Its building half: no wall of a building between the two (terrain is not asked, so it also answers under a mountain or a city).
+bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float z2);
 // 6.18c: the slope limit of the terrain (50 degrees, w3d_slope_move): a move uphill onto steeper ground keeps only its part along
 // the contour. Needs the GRND of the tile (older packs: no limit). Returns true if the target changed.
 bool streamerSlopeMove(float fromX, float fromY, float zFeet, float* toX, float* toY, float step = -1.0f);   // step < 0: kStepHeight; 6.95: in the air a jump's height (2.4)
@@ -827,7 +829,9 @@ struct NearBldgDiag {
 const NearBldgDiag& rendererNearBldgDiag();
 void rendererSetRoomFog(const RoomFog* f);   // the fog of the room the camera is in (null: the zone's); eased in and out
 bool rendererCameraInside();   // WoWVita: the last frame's portal walk had the camera inside a building (no horizon meshes then)
-void rendererSetViewer(const float* pos);    // 6.42: the character's position (seeds the portal walk too), null: none
+void rendererSetViewer(const float* pos, bool seesCamera = false);    // 6.42: the character's position (seeds the portal walk too), null: none
+// seesCamera: no wall between the character's head and the camera, so the camera is in real space and the portal walk may narrow the
+// view at every door. A camera inside a wall or outside the building looks through one-sided walls: then every door in view counts.
 void rendererSetEye(float iod);               // stereoscopic 3D: the projection of one eye (-iod left, +iod right, 0 = mono)
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen
 // The light of the place and hour on the world outdoors (Light.dbc, 0..1 each): ambient + sun * max(0, N.L), clamped. liquid: the

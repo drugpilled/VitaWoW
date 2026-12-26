@@ -98,7 +98,7 @@ int main() {
     CHECK(last(s) == "Ambiguous player name 'Bo'.", "ambiguous: %s", last(s).c_str());
     sys(0x254, [](Writer& w) { w.u32(12); });
     CHECK(last(s) == "Elwynn Forest is under attack!", "under attack: %s", last(s).c_str());
-    sys(0x2FA, [](Writer& w) { w.u32(2); w.u32(409); w.u32(30); });
+    sys(0x2FA, [](Writer& w) { w.u32(2); w.u32(409); w.u32(1800); });   // remainders 21: seconds left, not minutes
     CHECK(has(last(s), "reset in 30 minute"), "raid instance: %s", last(s).c_str());
     sys(0x1CB, [](Writer& w) { w.cstr("Your bags are full"); });
     CHECK(last(s) == "Your bags are full", "notification");

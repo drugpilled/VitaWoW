@@ -289,9 +289,11 @@ private:
     uint32_t fallPrevFlags_ = 0;   // T3: HandleFall needs the previous packet's FALLINGFAR
     uint64_t fallTransportGuid_ = 0;
     static constexpr uint16_t kExploredZones1 = 1111;   // PLAYER_EXPLORED_ZONES_1 (UNIT_END + 0x39B)
-    void sendPetSpells();
+    void sendPetSpells(uint32_t nowMs);
     void handlePet(uint16_t op, const Bytes& data, uint32_t nowMs);
     uint64_t petSent_ = 0;
+    uint32_t raidWarnMap_ = 0;   // remainders 21: the raid whose reset warnings are armed
+    uint8_t raidWarned_ = 0;     // which of 3600/900/300/60 s have been sent
     void handleCompanionGear(const Bytes& data, uint32_t nowMs);
     // Transmog (appearance only): the wardrobe, ten outfits, display-only looks for the player and hired companions
     void handleTransmog(const Bytes& data, uint32_t nowMs);
@@ -353,6 +355,9 @@ public:
     std::vector<OfflineSaveData::RaidLock>& locks();
     const std::vector<OfflineSaveData::RaidLock>& locks() const;
     void applyRaidLocks(uint32_t map);
+    int64_t raidResetAt(uint32_t map, int64_t now) const;   // remainders 21: a lock's expiry, else the schedule
+    void sendRaidResetWarning(uint32_t map, bool entry);    // SMSG_RAID_INSTANCE_MESSAGE
+    void raidResetTick();                                   // the 3600/900/300/60 s warnings while inside
     void sendBeastTraining();
     void openLockedDoors();
 private:
@@ -383,6 +388,7 @@ public:
     uint64_t shipGuid(size_t i) const { return i < ships_.size() ? ships_[i].guid : 0; }
     bool shipPose(size_t i, uint32_t nowMs, TransportPose* out) const;
     uint32_t currentMapForTest() const { return mapId_; }
+    void setMapForTest(uint32_t m) { mapId_ = m; }   // remainders 21: raid reset warning tick
     bool ghostForTest() const { return ghost_; }
     void injectForTest(uint16_t op, const Bytes& b) { incoming_.emplace_back(op, b); }
     bool corpseForTest() const { return corpse_.set; }

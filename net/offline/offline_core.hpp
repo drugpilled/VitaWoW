@@ -2376,6 +2376,7 @@ public:
     bool escortCreditNear(const Entity& npc) const;   // Q5: GroupEventHappens credit gate
     bool escortActive(uint64_t npc) const { for (const EscortRun& r : escorts_) if (r.npc == npc) return true; return false; }
     size_t escortCount() const { return escorts_.size(); }
+    void tickEscortsForTest(uint32_t nowMs) { tickEscorts(nowMs); }   // remainders 21: the 1 s range-check cadence
     uint32_t gossipMenuOf(const Entity& npc) const {
         auto o = gossipOverride_.find(npc.guid);
         if (o != gossipOverride_.end()) return o->second;
@@ -3067,6 +3068,7 @@ private:
         uint32_t quest = 0, faction = 0, npcFlags = 0;
         bool completed = false, fighting = false;
         bool completionPointPassed = false;   // Q5: its script's completion waypoint fired (no second chance at path end)
+        uint32_t nextRangeCheckMs = 0;   // remainders 21: m_uiPlayerCheckTimer - the 1 s player-range check
         const EscortDef* def = nullptr;
         float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     };

@@ -2349,8 +2349,10 @@ void OfflineSession::sendQuestLog() {
     const std::vector<QuestLogEntry>& log = world_.questLog();
     for (int s = 0; s < 20; ++s) {
         const uint16_t base = (uint16_t)(kQuestLogField + 3 * s);
-        if (s < (int)log.size()) {
-            const QuestLogEntry& e = log[(size_t)s];
+        const QuestLogEntry* at = nullptr;   // remainders 23 (Q4): sparse slots, holes sent empty
+        for (const QuestLogEntry& le : log) if (le.slot == s) at = &le;
+        if (at) {
+            const QuestLogEntry& e = *at;
             uint32_t v = 0;
             for (int k = 0; k < 4; ++k) v |= (uint32_t)std::min<uint16_t>(e.kills[k], 63) << (6 * k);
             if (world_.questComplete(e.id)) v |= 1u << 24;   // live: a money/rep objective may have flipped since the cache
@@ -2836,7 +2838,8 @@ void OfflineSession::handleQuestGiver(uint16_t op, const Bytes& data, uint32_t n
             const uint8_t slot = r.u8();
             if (r.bad) return;
             const uint8_t before = world_.playerProfile().bagCount;
-            const uint32_t id = slot < world_.questLog().size() ? world_.questLog()[slot].id : 0;
+            uint32_t id = 0;
+            for (const QuestLogEntry& le : world_.questLog()) if (le.slot == slot) id = le.id;
             if (world_.abandonQuest(slot)) {
                 resendBag(std::max(before, world_.playerProfile().bagCount));   // parity audit Q4: a partial-stack cleanup changes no count
                 sendQuestLog();
@@ -7666,7 +7669,24 @@ void OfflineSession::update(uint32_t nowMs) {
                 const uint8_t bag = r.u8(), slot = r.u8();
                 if (r.bad) break;
                 const int index = storedIndex(bag, slot);
-                if (index < 0) break;
+                if (index < 0) {   // remainders 23 (I6): auto-equip out of the bank / a bag slot
+                    int fk = -1, fn = -1, v = 0;
+                    if (bag == 255 && slot >= 19 && slot <= 22) { fk = 1; fn = slot - 19; }
+                    else if (bag == 255 && slot >= 63 && slot <= 68) { fk = 4; fn = slot - 63; }
+                    else if (world_.bankAddrToV(bag, slot, &v)) { fk = 3; fn = v; }
+                    if (fk < 0) break;
+                    if (fk >= 3 && !bankUsable()) { equipError(35); break; }
+                    const uint8_t before = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
+                    const int why = world_.autoEquipPlace(fk, fn);
+                    if (why) { if (why != 23) equipError((uint8_t)why); break; }
+                    for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
+                    for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+                    for (int j = 0; j < kBankBags; ++j) { Writer w; w.u64(bankBagGuidFor(j)); send(0x0AA, w.b); }
+                    sendSelfFields();
+                    resendBankAndBag(before, bankBefore);
+                    saveSoon_ = true;
+                    break;
+                }
                 const uint8_t before = world_.playerProfile().bagCount;
                 auto destroy = [&](uint64_t g) { Writer w; w.u64(g); send(0x0AA, w.b); };
                 const ItemTemplate* bt = data_ ? data_->item(world_.playerProfile().bag[index].entry) : nullptr;
@@ -7708,25 +7728,31 @@ void OfflineSession::update(uint32_t nowMs) {
                 saveSoon_ = true;
                 break;
             }
-            case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 bag (255), u8 slot (a worn item 0..18, a worn bag 19..22), u8 destination bag
+            case 0x10B: {   // CMSG_AUTOSTORE_BAG_ITEM: u8 srcbag, u8 srcslot, u8 dstbag (remainders 23, I6:
+                            // the destination byte was not read and only worn sources worked; upstream
+                            // dstbag 0 = anywhere, 255 = backpack, 19..22 a worn bag, 63..68 a bank bag)
                 Reader r(p.second);
                 const uint8_t bag = r.u8(), slot = r.u8();
-                if (r.bad || bag != 255 || slot > 22) break;
-                const uint8_t before = world_.playerProfile().bagCount;
-                if (slot >= 19) {   // taking a bag off: it must be empty
-                    const int why = world_.bagUnequip(slot - 19);
-                    if (why) { equipError(why); break; }
-                    Writer w; w.u64(bagGuidFor(slot - 19)); send(0x0AA, w.b);
-                    resendBag(before);
-                    saveSoon_ = true;
-                    break;
-                }
-                const int why = world_.unequipToBag(slot);
-                if (trace) trace("unequip slot " + std::to_string((int)slot) + " -> " + std::to_string(why));
-                if (why) { if (why == 3) equipError(50); else if (why >= 37) equipError((uint8_t)why); else errorLine("You can't take that off.", nowMs); break; }
-                Writer w; w.u64(itemGuidFor(true, slot)); send(0x0AA, w.b);
-                sendInventory();
+                const uint8_t dstBag = p.second.size() > 2 ? r.u8() : 0;
+                if (r.bad) break;
+                int fk = -1, fn = -1, v = 0;
+                if (bag == 255 && slot <= 18) { fk = 0; fn = slot; }
+                else if (bag == 255 && slot >= 19 && slot <= 22) { fk = 1; fn = slot - 19; }
+                else if (world_.addrToVSlot(bag, slot, &v)) { fk = 2; fn = v; }
+                else if (bag == 255 && slot >= 63 && slot <= 68) { fk = 4; fn = slot - 63; }
+                else if (world_.bankAddrToV(bag, slot, &v)) { fk = 3; fn = v; }
+                if (fk < 0) break;
+                if ((fk >= 3 || (dstBag >= 63 && dstBag <= 68)) && !bankUsable()) { equipError(35); break; }
+                const uint8_t before = world_.playerProfile().bagCount, bankBefore = world_.playerProfile().bankCount;
+                const int why = world_.autoStoreBagItem(fk, fn, dstBag);
+                if (trace) trace("autostore bag " + std::to_string((int)bag) + "/" + std::to_string((int)slot) +
+                                 " -> " + std::to_string((int)dstBag) + " = " + std::to_string(why));
+                if (why) { if (why != 23) equipError((uint8_t)why); break; }   // no item there: upstream is silent
+                for (int sl = 0; sl < 19; ++sl) { Writer w; w.u64(itemGuidFor(true, sl)); send(0x0AA, w.b); }
+                for (int j = 0; j < 4; ++j) { Writer w; w.u64(bagGuidFor(j)); send(0x0AA, w.b); }
+                for (int j = 0; j < kBankBags; ++j) { Writer w; w.u64(bankBagGuidFor(j)); send(0x0AA, w.b); }
                 sendSelfFields();
+                resendBankAndBag(before, bankBefore);
                 saveSoon_ = true;
                 break;
             }
@@ -8749,7 +8775,8 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
     const CharacterProfile& pr = world_.playerProfile();
     bool changed = false;
     auto stored = [&](Kind k) { return k == kStored; };
-    if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the first free bank slot; CMSG_AUTOSTORE_BANK_ITEM: into the bags
+    if (autoTo) {   // CMSG_AUTOBANK_ITEM (0x283): into the bank; CMSG_AUTOSTORE_BANK_ITEM: bank -> bags,
+                    // anything else -> bank (HandleAutoStoreBankItemOpcode's else branch)
         if (op == 0x283 && stored(fk)) {
             rc = world_.autoBankItem(fn);   // (51 BANK_FULL)
             changed = rc == 0;
@@ -8759,6 +8786,10 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         } else if (op == 0x282 && fk == kBankBag) {   // an empty bank bag out of its slot into the bags
             rc = world_.bankBagUnequip(fn);
             if (rc == 5) rc = 31;   // CAN_ONLY_DO_WITH_EMPTY_BAGS
+            changed = rc == 0;
+        } else if (fk != kBad) {   // remainders 23 (I6): worn items/bags, bank items re-banked, stored -> bank
+            const int pk = fk == kEquip ? 0 : fk == kWornBag ? 1 : fk == kStored ? 2 : fk == kBank ? 3 : 4;
+            rc = world_.autoMovePlace(pk, fn, op == 0x283 || fk != kBank);
             changed = rc == 0;
         }
     } else if (fk == kBad || tk == kBad) rc = 0;
@@ -8798,6 +8829,13 @@ void OfflineSession::handleBank(uint16_t op, const Bytes& data, uint32_t nowMs) 
         rc = world_.unequipToBag(fn);
         if (rc == 3) rc = 50;
         if (rc == 0) { changed = true; const int v = pr.bagCount ? (int)pr.bag[pr.bagCount - 1].slot : -1; if (v >= 0 && v != tn) world_.moveAny(false, v, false, tn); }
+    } else {   // remainders 23 (I6): every other drag route - worn <-> bank, bank -> equipment,
+               // bag slot <-> bag slot (contents travel), bank -> worn/bank bag slot, ...
+        const int pf = fk == kEquip ? 0 : fk == kWornBag ? 1 : fk == kStored ? 2 : fk == kBank ? 3 : 4;
+        const int pt = tk == kEquip ? 0 : tk == kWornBag ? 1 : tk == kStored ? 2 : tk == kBank ? 3 : 4;
+        rc = world_.swapPlaces(pf, fn, pt, tn);
+        if (rc == 23) rc = 0;   // nothing there: upstream SwapItem returns silently
+        changed = rc == 0;
     }
     if (rc) equipError((uint8_t)rc);
     if (changed) {   // every object of the touched places goes and comes back

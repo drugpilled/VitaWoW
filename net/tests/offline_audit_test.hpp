@@ -1517,6 +1517,18 @@ static int parityAuditTestsA(const WorldData& data) {
                 h.run(3000);
                 CHECK(!c4->victim, "and the joiner does not chain-call its own neighbour 7 yd away");
                 c1->victim = c2->victim = 0; c1->threatCount = c2->threatCount = 0;
+                // remainders 23 (N2): CanRespondToCallForHelpAgainst's visibility guard - a
+                // helper beyond the 100 yd continent visibility distance from the player does
+                // not answer (the caller was kited out to it), one just inside still does
+                Entity* c5 = summon(102); Entity* c6 = summon(106); Entity* c7 = summon(98);
+                CHECK(c5 && c6 && c7, "a kited caller, a helper beyond sight and one just inside it");
+                if (c5 && c6 && c7) {
+                    c5->victim = c5->target = p->guid; w.addThreat(*c5, p->guid, 5);
+                    h.run(2200);
+                    CHECK(c7->victim == p->guid, "the helper 98 yd from the player answers the call");
+                    CHECK(!c6->victim, "the helper 106 yd away, out of visibility radius, does not");
+                    c5->victim = c7->victim = 0; c5->threatCount = c7->threatCount = 0;
+                }
             }
         }
     }
@@ -2817,6 +2829,97 @@ static int parityAuditTestsN8(const WorldData& data) {
         CHECK(bulletIdx >= 0 && pr.bag[bulletIdx].slot < kBackpackSlots, "bullets stay out of the quiver");
         directAdd(quiver, 1, 1);
         CHECK(w.bagEquip(bagIndex(quiver), 1) == 33, "a second quiver is refused");
+
+        // remainders 23 (I6): the autostore destination-bag byte and the drag routes that
+        // used to snap back (Player::SwapItem / HandleAutoStoreBagItemOpcode)
+        auto directBank = [&](uint32_t entry, uint16_t count, int vslot) {
+            BagItem& b = pr.bank[(size_t)pr.bankCount++];
+            b = BagItem(); b.entry = entry; b.count = count; b.slot = (uint8_t)vslot;
+            return (int)pr.bankCount - 1;
+        };
+        // dstbag picks the bag: 20 = the second worn bag, 255 = backpack only, 0 = anywhere
+        clearAll();
+        pr.wornBag[0] = smallBag; pr.wornBag[1] = largeBag;
+        directAdd(junk, 1, 0);
+        CHECK(w.autoStoreBagItem(2, 0, 20) == 0 && pr.bag[0].slot >= kBackpackSlots + kBagStride &&
+              pr.bag[0].slot < kBackpackSlots + 2 * kBagStride,
+              "autostore with dstbag 20 lands in the second worn bag");
+        CHECK(w.autoStoreBagItem(2, pr.bag[0].slot, 30) == 3, "a nonsense dstbag is refused");
+        CHECK(w.autoStoreBagItem(2, pr.bag[0].slot, 22) == 3, "dstbag naming an unworn bag is refused");
+        clearAll();
+        pr.wornBag[0] = smallBag;
+        for (int i = 0; i < 16; ++i) directAdd(junk, 1, i);
+        pr.equipment[17] = thrown; pr.equipCount[17] = 5;
+        CHECK(w.autoStoreBagItem(0, 17, 255) == 50 && pr.equipment[17] == thrown,
+              "dstbag 255 is the backpack only: full backpack refuses despite bag space");
+        CHECK(w.autoStoreBagItem(0, 17, 0) == 0 && !pr.equipment[17] && w.countPlayerItem(thrown) == 5,
+              "dstbag 0 is anywhere: it unequips into the worn bag");
+        // autostore into a bank bag, and merging inside the chosen bag
+        clearAll();
+        pr.bankBagsBought = 1; pr.bankBag[0] = smallBag;
+        directAdd(junk, 1, 0);
+        CHECK(w.autoStoreBagItem(2, 0, 63) == 0 && pr.bankCount == 1 &&
+              pr.bank[0].slot >= kBankMain && pr.bank[0].slot < kBankMain + kBagStride,
+              "autostore with dstbag 63 lands in the first bank bag");
+        clearAll();
+        pr.wornBag[0] = smallBag;
+        directAdd(2589, 15, kBackpackSlots);
+        directAdd(2589, 10, 0);
+        CHECK(w.autoStoreBagItem(2, 0, 19) == 0 && w.countPlayerItem(2589) == 25 && stacksOf(2589) == 2,
+              "autostore into a bag merges with the stack already there");
+        // drag routes: worn <-> bank, bank -> equipment, bag slots, contents travel
+        uint32_t wearable = 0, wearable2 = 0;   // chest pieces this character may wear
+        for (const ItemTemplate& t : data.items) {
+            if (t.cls != 4 || t.inventoryType != 5 || t.maxStack != 1 || t.requiredLevel > 60 || w.canEquip(t.entry)) continue;
+            if (!wearable) wearable = t.entry;
+            else if (t.entry != wearable) { wearable2 = t.entry; break; }
+        }
+        CHECK(wearable && wearable2, "wearable chest fixtures (%u/%u)", wearable, wearable2);
+        clearAll();
+        pr.equipment[4] = wearable;
+        CHECK(w.swapPlaces(0, 4, 3, 0) == 0 && !pr.equipment[4] && pr.bankCount == 1 && pr.bank[0].entry == wearable,
+              "a worn item dragged to a bank slot banks");
+        pr.equipment[4] = wearable2;
+        CHECK(w.swapPlaces(3, 0, 0, 4) == 0 && pr.equipment[4] == wearable && pr.bank[0].entry == wearable2,
+              "a bank item dragged onto a worn slot swaps with what was worn");
+        clearAll();
+        pr.wornBag[0] = smallBag;
+        directAdd(junk, 1, kBackpackSlots);
+        CHECK(w.swapPlaces(1, 0, 3, 5) == 31 && pr.wornBag[0] == smallBag,
+              "a worn bag with contents dragged to the bank refuses (empty bags only)");
+        pr.bagCount = 0;
+        CHECK(w.swapPlaces(1, 0, 3, 5) == 0 && !pr.wornBag[0] && pr.bankCount == 1 && pr.bank[0].entry == smallBag,
+              "the empty worn bag banks");
+        CHECK(w.swapPlaces(3, 5, 1, 2) == 0 && pr.wornBag[2] == smallBag && pr.bankCount == 0,
+              "and a bag in the bank drags back onto a worn bag slot");
+        clearAll();
+        pr.bankBagsBought = 2;
+        directBank(largeBag, 1, 4);
+        CHECK(w.swapPlaces(3, 4, 4, 1) == 0 && pr.bankBag[1] == largeBag && pr.bankCount == 0,
+              "a bag in the bank drags onto a bank bag slot");
+        clearAll();
+        pr.bankBagsBought = 1;
+        pr.wornBag[0] = smallBag; pr.bankBag[0] = largeBag;
+        directAdd(junk, 1, kBackpackSlots);
+        directBank(2589, 3, kBankMain);
+        CHECK(w.swapPlaces(1, 0, 4, 0) == 0 && pr.wornBag[0] == largeBag && pr.bankBag[0] == smallBag &&
+              pr.bagCount == 1 && pr.bag[0].entry == 2589 && pr.bankCount == 1 && pr.bank[0].entry == junk,
+              "worn bag <-> bank bag swap: contents travel with their bag");
+        clearAll();
+        pr.equipment[17] = thrown; pr.equipCount[17] = 5;
+        CHECK(w.swapPlaces(0, 17, 1, 0) == 30 && pr.equipment[17] == thrown,
+              "a non-bag dragged onto a bag slot is refused intact");
+        // autobank / autostore-bank from worn places, auto-equip out of the bank
+        clearAll();
+        pr.equipment[4] = wearable;
+        CHECK(w.autoMovePlace(0, 4, true) == 0 && !pr.equipment[4] && pr.bankCount == 1,
+              "autobank takes a worn item");
+        CHECK(w.autoEquipPlace(3, pr.bank[0].slot) == 0 && pr.equipment[4] == wearable && pr.bankCount == 0,
+              "auto-equip takes it back out of the bank");
+        clearAll();
+        pr.wornBag[1] = smallBag;
+        CHECK(w.autoMovePlace(1, 1, true) == 0 && !pr.wornBag[1] && pr.bankCount == 1 && pr.bank[0].entry == smallBag,
+              "autobank takes an empty worn bag");
     }
 
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -3110,6 +3213,33 @@ static int parityAuditTestsQ1(const WorldData& data) {
         w.forceQuestForTest(16);
         w.failQuest(16);
         CHECK(!w.questInLog(16), "failed repeatable 16 is removed from the log");
+        // remainders 23 (Q4): log slots are sparse - abandoning leaves a hole, the next
+        // quest fills it (FindQuestSlot(0)), the rest keep their slots, and slots survive
+        // the save (version 44)
+        w.setQuestState({}, {});
+        w.forceQuestForTest(11); w.forceQuestForTest(16); w.forceQuestForTest(3861);
+        auto slotOf = [&](uint32_t id) {
+            for (const auto& e : w.questLog()) if (e.id == id) return (int)e.slot;
+            return -1;
+        };
+        CHECK(slotOf(11) == 0 && slotOf(16) == 1 && slotOf(3861) == 2, "three quests in slots 0/1/2");
+        CHECK(w.abandonQuest(1) && !w.questInLog(16) && slotOf(3861) == 2,
+              "abandoning slot 1 leaves a hole; 3861 stays in slot 2");
+        CHECK(w.acceptQuest(123, h.now, nullptr, true) && slotOf(123) == 1 && slotOf(3861) == 2,
+              "the next quest fills the hole at slot 1, not the end of the log");
+        {
+            auto sBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& sv = *sBox;
+            sv.rosterCount = 1; sv.active = 0; sv.roster[0].used = true; sv.player = sv.roster[0];
+            sv.rosterQuests[0] = w.questLog();
+            const std::string path = "/tmp/w3d_offline_spells/audit_q4_slots.w3d";
+            removeSave(path.c_str());
+            auto backBox = std::make_unique<OfflineSaveData>(); OfflineSaveData& back = *backBox; std::string serr;
+            const bool ok = saveOffline(path.c_str(), sv, serr) && loadOffline(path.c_str(), back, serr);
+            removeSave(path.c_str());
+            int backSlot = -1;
+            if (ok) for (const auto& e : back.rosterQuests[0]) if (e.id == 3861) backSlot = e.slot;
+            CHECK(ok && backSlot == 2, "sparse slots survive the save (%s)", serr.c_str());
+        }
     }
     return fails ? 1 : 0;
 }

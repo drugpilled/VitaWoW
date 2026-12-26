@@ -28,8 +28,10 @@ int main() {
         CHECK(std::fabs(p.shownMs() - 2 * P) < 0.01f, "time step two periods");
         sw = 0;
         CHECK(run(p, 24, 600, &sw) == 2 && sw == 0, "stays at 30 while heavy (no flapping)");
-        CHECK(run(p, 15, 300) == 2, "15 ms of work (over 80%% of a period): still 30");
-        CHECK(run(p, 11, 89) == 2 && run(p, 11, 1) == 1, "light again for 90 frames: back to 60");
+        CHECK(run(p, 15.5f, 300) == 2, "15.5 ms of work (over 90%% of a period): still 30");
+        sw = 0;
+        CHECK(run(p, 14.5f, 89) == 2 && run(p, 14.5f, 1, &sw) == 1, "14.5 ms fits a period: back to 60 after 90 frames");
+        CHECK(run(p, 14.5f, 2000, &sw) == 1 && sw == 1, "and it stays there");
     }
     {   // occasional spikes do not drop to 30
         FramePacer p;

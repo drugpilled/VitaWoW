@@ -418,6 +418,9 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     }
     // Version 43: each auction's temporary enchant, time left and charges (parity audit I9)
     for (const auto& a : d.auctions) { payload.u32(a.ench.temp); payload.u32(a.ench.tempMs); payload.u16(a.ench.charges); }
+    // Version 44: each quest-log entry's sparse slot, per character in log order (parity audit Q4)
+    for (const auto& log : d.rosterQuests)
+        for (const auto& q : log) payload.u8(q.slot);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -1026,6 +1029,9 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     }
     if (ver >= 43)   // parity audit I9: an auction's temporary enchant (older saves: none, it was stripped at listing)
         for (auto& a : d.auctions) { a.ench.temp = p.u32(); a.ench.tempMs = p.u32(); a.ench.charges = p.u16(); }
+    if (ver >= 44)   // parity audit Q4: sparse quest-log slots (older saves: none, log order is the slot order)
+        for (auto& log : d.rosterQuests)
+            for (auto& q : log) q.slot = p.u8();
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs
         auto carry = [](CharacterProfile& b) { if (b.used) { b.equipInit = true; b.autoGear = g_legacyCompanionAutoGear; } };

@@ -57,6 +57,7 @@ static int parityAuditTestsRem38(const WorldData& data);
 static int parityAuditTestsRem39(const WorldData& data);
 static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem44(const WorldData& data);
+static int parityAuditTestsRem41(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -110,6 +111,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem39(data)) return 1;
     if (parityAuditTestsRem40(data)) return 1;
     if (parityAuditTestsRem44(data)) return 1;
+    if (parityAuditTestsRem41(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10851,6 +10853,11 @@ static int parityAuditTestsRem32(const WorldData& data) {
     } else CHECK(false, "Loksey is there");
     // Doan: bubble at half health, detonation after it, timers wait inside
     if (Entity* d = goBoss(6487, 189)) {
+        for (Entity* b : w.bots_) if (b) b->dead = true;
+        for (int ei = 0; ei < kMaxEntities; ++ei)   // the room's trash would charm/drop the player's aggro mid-check
+            if (Entity* x = w.byIndex(ei); x && x->used && x->objType == 3 && x != d && !x->self && !x->bot &&
+                x->entry != 11983 && x->entry != 14601 && x->entry != 11981)
+                { x->hp = 0; x->dead = true; x->victim = x->target = 0; x->threatCount = 0; }
         d->maxHp = 50000000; d->hp = (int32_t)d->maxHp;
         w.applyDamage(*p, *d, 1, 0, 0, h.now);
         safe(500);
@@ -11986,6 +11993,148 @@ static int parityAuditTestsRem40(const WorldData& data) {
         CHECK(!w.engineHasAuraForTest(*p, 19779), "and not on his victim");
         CHECK(w.inst_.sulfInspireAt > h.now + 15000, "Inspire rearms 20-26 s");
     } else CHECK(false, "Sulfuron is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 41 (D3): Firemaw / Ebonroc / Flamegor. Shadow Flame and Flame
+// Buffet extracted timers already matched; Wing Buffet never cut its victim's
+// threat, Shadow of Ebonroc recast over itself, Flamegor's Frenzy had no
+// emote, and none of them rolled Thrash or pulled the zone into combat.
+static int parityAuditTestsRem41(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Firemaw / Ebonroc / Flamegor ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem41.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Drake"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem41.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(469), "into Blackwing Lair");
+    for (Entity* b : w.bots_) if (b) b->dead = true;   // the drakes fight the player, not a companion
+    static const uint32_t kDrakes[3] = {11983, 14601, 11981};
+    static const char* kNames[3] = {"Firemaw", "Ebonroc", "Flamegor"};
+    for (int i = 0; i < 3; ++i) {
+        Entity* d = goBoss(kDrakes[i], 469);
+        CHECK(d != nullptr, "%s is there", kNames[i]);
+        if (!d) continue;
+        for (Entity* b : w.bots_) if (b) b->dead = true;
+        for (int ei = 0; ei < kMaxEntities; ++ei)   // the room's trash would charm/drop the player's aggro mid-check
+            if (Entity* x = w.byIndex(ei); x && x->used && x->objType == 3 && x != d && !x->self && !x->bot &&
+                x->entry != 11983 && x->entry != 14601 && x->entry != 11981)
+                { x->hp = 0; x->dead = true; x->victim = x->target = 0; x->threatCount = 0; }
+        d->maxHp = 50000000; d->hp = (int32_t)d->maxHp;
+        d->homeX = d->x; d->homeY = d->y; d->homeZ = d->z;   // pinned: no leash evade clearing threat mid-check
+        auto& db = w.brain(*d, h.now);
+        db.combatMovement = false; db.startX = d->x; db.startY = d->y; db.startZ = d->z;
+
+        w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        for (int tries = 0; tries < 6 && d->victim != p->guid; ++tries) {
+            w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.applyDamage(*p, *d, 1000, 0, 0, h.now);
+            w.addThreat(*d, p->guid, 100000);
+            safe(500);
+        }
+        CHECK(d->victim == p->guid && w.inst_.drakeOn[i], "%s is fighting the player", kNames[i]);
+        CHECK(listed(*d, 22539) && !listed(*d, 23339),
+              "%s: Shadow Flame stays extracted, Wing Buffet left the list", kNames[i]);
+        if (i == 0) CHECK(listed(*d, 23341), "Firemaw's Flame Buffet stays extracted");
+        if (i == 1) CHECK(!listed(*d, 23340), "Shadow of Ebonroc left the list");
+        if (i == 2) CHECK(!listed(*d, 23342), "Flamegor's Frenzy left the list");
+        // hold the other hand-run timers off while each piece is checked
+        w.inst_.drakeWingAt[i] = h.now + 600000;
+        w.inst_.drakeThrashAt[i] = h.now + 600000;
+        w.inst_.ebonShadowAt = h.now + 600000;
+        w.inst_.flameFrenzyAt = h.now + 600000;
+        if (i == 1) {   // Shadow of Ebonroc: only while absent
+            w.clearAurasForTest(*p);
+            w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.addThreat(*d, p->guid, 1000000);
+            for (int tries = 0; tries < 6 && !w.engineHasAuraForTest(*p, 23340); ++tries) {
+                w.inst_.ebonShadowAt = h.now;
+                safe(1000);
+            }
+            CHECK(w.engineHasAuraForTest(*p, 23340), "Shadow of Ebonroc lands on his victim");
+            CHECK(w.inst_.ebonShadowAt > h.now + 4000, "and rearms 8 s");
+            w.inst_.ebonShadowAt = h.now;   // due again, but the aura is up: no recast, no rearm
+            safe(1000);
+            CHECK(w.inst_.ebonShadowAt <= h.now, "Shadow of Ebonroc does not recast over itself");
+            w.inst_.ebonShadowAt = h.now + 600000;
+            w.clearAurasForTest(*p);
+        }
+        if (i == 2) {   // Frenzy on its timer
+            for (int tries = 0; tries < 6; ++tries) {
+                w.inst_.flameFrenzyAt = h.now;
+                safe(1000);
+                if (w.inst_.flameFrenzyAt > h.now + 6000) break;
+            }
+            CHECK(w.inst_.flameFrenzyAt > h.now + 6000, "Flamegor's Frenzy fires and rearms 10 s");
+            CHECK(w.engineHasAuraForTest(*d, 23342), "and the Frenzy aura is on him");
+            w.inst_.flameFrenzyAt = h.now + 600000;
+        }
+        // Wing Buffet halves the victim's threat
+        w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.addThreat(*d, p->guid, 1000000);
+        safe(500);
+        const int32_t before = w.threatOf(*d, p->guid);
+        for (int tries = 0; tries < 6; ++tries) {
+            w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.inst_.drakeWingAt[i] = h.now;
+            safe(1000);
+            if (w.inst_.drakeWingAt[i] > h.now + 20000) break;
+        }
+        CHECK(w.inst_.drakeWingAt[i] > h.now + 20000, "%s's Wing Buffet fires and rearms 30 s", kNames[i]);
+        CHECK(w.threatOf(*d, p->guid) < before * 3 / 4,
+              "%s's Wing Buffet halves the victim's threat (%d -> %d)", kNames[i], before, w.threatOf(*d, p->guid));
+        w.inst_.drakeWingAt[i] = h.now + 600000;
+        // Thrash rolls on his swings
+        const int thrashBefore = w.inst_.drakeThrashCasts[i];
+        for (int tries = 0; tries < 30 && w.inst_.drakeThrashCasts[i] == thrashBefore; ++tries) {
+            w.setPosition(*p, d->x + 4, d->y, d->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.addThreat(*d, p->guid, 1000000);
+            w.inst_.drakeThrashAt[i] = h.now;
+            safe(400);
+        }
+        CHECK(w.inst_.drakeThrashCasts[i] > thrashBefore, "%s rolls Thrash on his swings", kNames[i]);
+        w.clearAurasForTest(*p);
+        w.clearAurasForTest(*d);
+    }
     return fails ? 1 : 0;
 }
 

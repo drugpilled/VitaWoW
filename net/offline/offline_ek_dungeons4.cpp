@@ -163,12 +163,26 @@ void World::ekObjectUse4(Entity& go, uint32_t nowMs) {
             ek_.brdKegs.push_back(go.guid);
             if (ek_.brdKegs.size() >= 3) {   // Hurley Blackbreath and four cronies come for the beer
                 instData_[map][BRD_THUNDERBREW] = DONE;
+                // go_thunderbrew_laguer_keg (remainders 45): Hurley runs his waypoint
+                // path in (MoveWaypoint, not walking) with the cronies in formation
+                // round him (3 yd, quarter turns, move/aggro/evade together) - he
+                // does not appear already attacking whoever broke the third keg
                 if (Entity* h = summonCreature(NPC_HURLEY, 856.087f, -149.747f, -49.672f, 0.059f, 300000, nowMs)) {
-                    ekHostileTo(*h, *player_);
+                    h->homeX = h->x; h->homeY = h->y; h->homeZ = h->z; h->homeO = h->o;
+                    if (data_) {
+                        auto it = data_->waypointsByEntry.find(NPC_HURLEY);
+                        if (it != data_->waypointsByEntry.end() && !it->second.empty()) {
+                            Brain& b = brain(*h, nowMs);
+                            b.path = &it->second; b.wp = 0; b.pathOnce = true;
+                            b.pathRun = true; b.wpWaitUntil = nowMs + 1000;
+                        }
+                    }
                     for (int i = 0; i < 4; ++i) {
-                        const float a = (float)i * 1.5708f;
-                        if (Entity* c = summonCreature(NPC_HURLEY_CRONY, 856.087f + std::cos(a) * 2.0f, -149.747f + std::sin(a) * 2.0f, -49.672f, 0.059f, 0, nowMs))
-                            ekHostileTo(*c, *player_);
+                        const float a = (float)rng_.below(628) / 100.0f, r = (float)rng_.below(200) / 100.0f;
+                        if (Entity* c = summonCreature(NPC_HURLEY_CRONY, 856.087f + std::cos(a) * r, -149.747f + std::sin(a) * r, -49.672f, 0.059f, 0, nowMs)) {
+                            c->homeX = c->x; c->homeY = c->y; c->homeZ = c->z; c->homeO = c->o;
+                            joinCreatureGroup(*c, *h, 3.0f, (float)i * 1.5708f, 0x001u | 0x002u | 0x004u);
+                        }
                     }
                 }
             }

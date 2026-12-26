@@ -1337,6 +1337,7 @@ void OfflineSession::sendSelfFields() {
     f.set(UF::PLAYER_AMMO_ID, world_.playerProfile().selectedAmmo);
     f.set(UF::PLAYER_FLAGS, playerFlags());
     f.set(UF::PLAYER_BYTES_2, playerBytes2());
+    f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11)
     f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)world_.playerProfile().restBonus);
     UpdateBuilder u;
     addValues(u, p->guid, f);
@@ -4285,6 +4286,7 @@ void OfflineSession::loginPackets(uint32_t nowMs, bool afterTransfer) {
         f.set(UF::PLAYER_BYTES, (uint32_t)pr.skin | ((uint32_t)pr.face << 8) | ((uint32_t)pr.hairStyle << 16) |
                                     ((uint32_t)pr.hairColor << 24));
         f.set(UF::PLAYER_BYTES_2, playerBytes2());
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());   // remainders 22 (F11): logged in drunk
         f.set(UF::PLAYER_REST_STATE_EXPERIENCE, (uint32_t)pr.restBonus);
         for (int k = 0; k < 64; ++k) if (pr.explored[(size_t)k]) f.set((uint16_t)(kExploredZones1 + k), pr.explored[(size_t)k]);   // (parity sweep 4)
         f.set(UF::PLAYER_XP, p->levelXp);
@@ -5280,6 +5282,10 @@ uint32_t OfflineSession::playerBytes2() const {
     const uint32_t restState = pr.restBonus > 10.0f ? 1u : 2u;   // REST_STATE_RESTED / NORMAL (the XP bar's colour)
     return (uint32_t)pr.facialHair | ((uint32_t)pr.bankBagsBought << 16) | (restState << 24);   // byte 2: the bank bag slots bought
 }
+uint32_t OfflineSession::playerBytes3() const {   // remainders 22 (F11): SetDrunkValue's field (the client sways from it)
+    const CharacterProfile& pr = world_.playerProfile();
+    return (uint32_t)pr.gender | ((uint32_t)pr.drunk & 0xFFFEu);
+}
 
 void OfflineSession::sendMirror(uint32_t type, uint32_t value, uint32_t max, int32_t scale, uint32_t spell) {   // SMSG_START_MIRROR_TIMER
     Writer w; w.u32(type); w.u32(value); w.u32(max); w.u32((uint32_t)scale); w.u8(0); w.u32(spell);
@@ -5316,6 +5322,14 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
         }
         if (type != pr.restType) { pr.restType = type; world_.restDirty_ = true; sendSelfFields(); }
         world_.restTick(1000);
+    }
+    if (world_.drunkDirty_) {   // remainders 22 (F11): drank, or sobered a step
+        world_.drunkDirty_ = false;
+        FieldSet f;
+        f.set(UF::PLAYER_BYTES_3, playerBytes3());
+        UpdateBuilder u;
+        addValues(u, p->guid, f);
+        sendUpdateObject(u.finish());
     }
     if (world_.restDirty_) {
         world_.restDirty_ = false;

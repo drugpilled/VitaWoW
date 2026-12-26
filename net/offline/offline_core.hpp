@@ -1777,9 +1777,12 @@ public:
         bool kalOn = false, kalMelee = true;
         uint32_t kalT[4] = {};   // shadow word: pain, mind flay, mind blast, dominate mind
         // Ruins of Ahn'Qiraj
-        struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; };
+        struct Trap { uint64_t go = 0; uint32_t armAt = 0, until = 0; float x = 0, y = 0, z = 0; };   // (x/y/z: remainders 37 - the trap GO template is not in the shipped pack, the trap is tracked by position until the bundle rebuild)
         std::vector<Trap> sandTraps;
         uint32_t kurTrapAt = 0;
+        bool kurEnraged = false;   // remainders 37 (boss_kurinnaxx): the 30 % Enrage + emote, once a pull
+        bool moamAggro = false;   // remainders 37 (boss_moam): aggro emote + hand-run timers seeded
+        uint32_t moamTrampleAt = 0, moamDoubleAt = 0, moamDrainAt = 0;
         int moamStone = 0;   // 0 fighting, 1 stone
         uint32_t moamStoneAt = 0, moamBackAt = 0, moamLastMs = 0;
         int32_t moamPower = 0;
@@ -2185,6 +2188,7 @@ public:
         uint64_t zgGahzGuid = 0;
         uint32_t zgGahzAt = 0, zgGahzSpellAt[3] = {};
         bool zgGahzTriggered = false;
+        bool zgGahzAggro = false;   // remainders 37 (boss_gahzranka): timers seed on the pull, not the lure
         uint64_t zgThekalGuid[3] = {};
         uint32_t zgThekalReviveAt[3] = {};
         bool zgThekalFeigned[3] = {};

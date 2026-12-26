@@ -588,34 +588,82 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         for (Entity& e : pool_) if (e.used && e.objType == 3 && e.alive() && e.entry == entry && !e.hidden) return &e;
         return nullptr;
     };
-    // Kurinnaxx's sand traps: at a random target every 8 s, sprung on whoever stands in it, gone after 5 s
-    if (Entity* k = boss(15348); k && k->victim) {
-        if (!kd_.kurTrapAt) kd_.kurTrapAt = nowMs + 8000;
-        if (nowMs >= kd_.kurTrapAt) {
-            kd_.kurTrapAt = nowMs + 8000;
-            if (Entity* t = raidVictim())
-                if (Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 5000, nowMs)) kd_.sandTraps.push_back({g->guid, nowMs + 500, nowMs + 5000});
-        }
-        for (auto& tr : kd_.sandTraps) {
-            Entity* g = gameObject(tr.go);
-            if (!g || !g->used || !tr.armAt || nowMs < tr.armAt) continue;
-            std::vector<Entity*> who;
-            if (player_ && player_->alive()) who.push_back(player_);
-            for (Entity* b : bots_) if (b && b->alive()) who.push_back(b);
-            for (Entity* w : who)
-                if (std::hypot(w->x - g->x, w->y - g->y) < 3.0f) { castSpell(*k, 25656, w->guid, nullptr, nowMs, true, 0); tr.armAt = 0; break; }
-        }
-    } else kd_.kurTrapAt = 0;
+    // Kurinnaxx (boss_kurinnaxx, remainders 37): Mortal Wound / Wide Slash /
+    // Thrash timers in the extracted list already match upstream; the Sand
+    // Trap cast in it (26524) is a script effect with no engine script, so
+    // it landed as a no-op next to the hand-run trap below - stripped, the
+    // hand trap is the spell. Its target is a random attacker (upstream
+    // SelectAttackingTarget), not any raid member. The 30 % Enrage was a
+    // synthesised health event with no emote; hand-run it with EMOTE_FRENZY.
+    if (Entity* k = boss(15348)) {
+        kdStripExtracted(*k, 26524, nowMs);
+        if (k->victim) {
+            if (!kd_.kurTrapAt) kd_.kurTrapAt = nowMs + 8000;
+            if (nowMs >= kd_.kurTrapAt) {
+                kd_.kurTrapAt = nowMs + 8000;
+                std::vector<Entity*> cand;
+                for (int t = 0; t < k->threatCount; ++t)
+                    if (Entity* x = entity(k->threat[t].who); x && x->alive()) cand.push_back(x);
+                Entity* t = cand.empty() ? entity(k->victim) : cand[rng_.below((uint32_t)cand.size())];
+                if (t && t->alive()) {
+                    Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 5000, nowMs);
+                    kd_.sandTraps.push_back({g ? g->guid : 0, nowMs + 500, nowMs + 5000, t->x, t->y, t->z});
+                }
+            }
+            for (auto& tr : kd_.sandTraps) {
+                Entity* g = tr.go ? gameObject(tr.go) : nullptr;
+                if ((tr.go && (!g || !g->used)) || !tr.armAt || nowMs < tr.armAt) continue;
+                const float tx = g ? g->x : tr.x, ty = g ? g->y : tr.y;
+                std::vector<Entity*> who;
+                if (player_ && player_->alive()) who.push_back(player_);
+                for (Entity* b : bots_) if (b && b->alive()) who.push_back(b);
+                for (Entity* w : who)
+                    if (std::hypot(w->x - tx, w->y - ty) < 3.0f) { castSpell(*k, 25656, w->guid, nullptr, nowMs, true, 0); tr.armAt = 0; break; }
+            }
+            if (!kd_.kurEnraged && k->maxHp && (int64_t)k->hp * 10 <= (int64_t)k->maxHp * 3) {
+                if (aiTryCast(*k, k, 26527, 0x20u, 100, nowMs) == 0) {   // CF_AURA_NOT_PRESENT
+                    kd_.kurEnraged = true;
+                    aiSay(*k, 2384, 14, nullptr);   // EMOTE_FRENZY, zone emote
+                } else if (hasAura(*k, 26527)) kd_.kurEnraged = true;   // (the pack's health event landed it first)
+            }
+        } else if (!k->threatCount && !brain(*k, nowMs).inCombat) { kd_.kurTrapAt = 0; kd_.kurEnraged = false; }   // Reset
+    } else { kd_.kurTrapAt = 0; kd_.kurEnraged = false; }
     kd_.sandTraps.erase(std::remove_if(kd_.sandTraps.begin(), kd_.sandTraps.end(), [&](const KDungeon::Trap& t) { return nowMs >= t.until; }), kd_.sandTraps.end());
-    // Moam: Arcane Eruption at 25000 mana; every 90 s three Mana Fiends and stone (Energize) until full, 90 s, or the fiends are dead
+    // Moam (boss_moam, remainders 37): Arcane Eruption at 25000 mana; every
+    // 90 s three Mana Fiends and stone (Energize) until full, 90 s, or the
+    // fiends are dead. Trample / Double Attack / Drain Mana were extracted
+    // casts: Drain Mana (25754) is a script effect with no engine script,
+    // so it never drained anyone and Moam never gained mana outside stone
+    // form, and all three kept casting while he was stone (upstream
+    // UpdateAI returns). Hand-run all three, timers frozen in stone form.
     if (Entity* m = boss(15340)) {
-        if (!m->victim && !m->threatCount && !kd_.moamStone && !brain(*m, nowMs).inCombat) kd_.moamStoneAt = 0;   // (out of combat: Reset)
-        else {
-            if (!kd_.moamStoneAt) { kd_.moamStoneAt = nowMs + 90000; m->power = 0; }   // (Aggro: SPELL_RESET_MANA)
+        for (uint32_t sp : {15550u, 18941u, 25754u}) kdStripExtracted(*m, sp, nowMs);
+        if (!m->victim && !m->threatCount) {   // (inCombat can linger after a wipe; victim+threat gone is the evade)
+            // Reset / JustReachedHome: fiends gone, stone over, mana reset -
+            // an evade in stone form used to leave him stone with his fiends
+            // up, then send him back at the raid on the stone timer
+            if (kd_.moamAggro || kd_.moamStone) {
+                for (uint64_t g : kd_.fiends) if (Entity* f = entity(g)) f->despawnMs = nowMs + 1;
+                kd_.fiends.clear();
+                kd_.moamStone = 0; kd_.moamAggro = false; kd_.moamStoneAt = 0;
+                Brain& mb = brain(*m, nowMs); mb.combatMovement = true; mb.meleeAttack = true;
+                removeAurasOf(*m, 25685, nowMs);
+                m->power = 0;   // SPELL_RESET_MANA
+            }
+        } else {
+            if (!kd_.moamAggro && m->victim) {   // Aggro
+                kd_.moamAggro = true;
+                kd_.moamStoneAt = nowMs + 90000; m->power = 0;   // SPELL_RESET_MANA
+                kd_.moamTrampleAt = nowMs + 11000 + rng_.below(2001);
+                kd_.moamDoubleAt = nowMs + 8000 + rng_.below(5001);
+                kd_.moamDrainAt = nowMs + 6000;
+                aiSay(*m, 11441, 14, nullptr);   // EMOTE_AGGRO, zone emote
+            }
             kd_.fiends.erase(std::remove_if(kd_.fiends.begin(), kd_.fiends.end(), [&](uint64_t g) { const Entity* f = entity(g); return !f || !f->alive(); }), kd_.fiends.end());
             if (kd_.moamStone) {   // (stone: still in combat, not fighting; Energize - 500 mana a second)
                 Brain& mb = brain(*m, nowMs); mb.combatMovement = false; mb.meleeAttack = false;
                 const uint32_t dt = kd_.moamLastMs && nowMs > kd_.moamLastMs ? nowMs - kd_.moamLastMs : 0;
+                kd_.moamTrampleAt += dt; kd_.moamDoubleAt += dt; kd_.moamDrainAt += dt;   // timers freeze in stone
                 m->power = std::min<int32_t>((int32_t)m->maxPower, kd_.moamPower + (int32_t)(dt / 2));
                 kd_.moamPower = m->power;
                 if ((m->maxPower && m->power >= (int32_t)m->maxPower) || nowMs >= kd_.moamBackAt || kd_.fiends.empty()) {   // ExitStoneForm
@@ -625,18 +673,50 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     if (Entity* v = entity(kd_.moamVictim); v && v->alive()) sendAt(*m, *v); else if (Entity* v2 = raidVictim()) sendAt(*m, *v2);
                     kd_.moamStoneAt = nowMs + 90000;
                 }
-            } else {
-                if (m->power >= 25000) {
-                    castSpell(*m, 25672, m->victim, nullptr, nowMs, false, 0);
-                    aiSay(*m, 11473, 14, nullptr);
-                    m->power = 0;
+            } else if (m->victim) {
+                Entity* v = entity(m->victim);
+                if (m->power >= 25000 && v && v->alive()) {
+                    // the spell's own 25000 cost is deducted by the cast; the
+                    // remainder stays (it used to be zeroed, and the emote
+                    // fired whether the cast landed or not)
+                    if (aiTryCast(*m, v, 25672, 0, 100, nowMs) == 0) aiSay(*m, 11473, 14, nullptr);
+                } else if (nowMs >= kd_.moamDrainAt) {
+                    kd_.moamDrainAt = nowMs + 6000;   // rearm landed or not, as upstream
+                    // 25754 -> 25671 on up to six mana users with mana to
+                    // take (AQ20DrainManaScript), Moam gains what was drained
+                    std::vector<Entity*> cand;
+                    for (int t = 0; t < m->threatCount; ++t)
+                        if (Entity* x = entity(m->threat[t].who); x && x->alive() && x->powerType == 0 &&
+                            x->maxPower && (int64_t)x->power * 100 >= (int64_t)x->maxPower) cand.push_back(x);
+                    for (size_t t = cand.size(); t > 1; --t) std::swap(cand[t - 1], cand[rng_.below((uint32_t)t)]);
+                    if (cand.size() > 6) cand.resize(6);
+                    for (Entity* x : cand) {
+                        const int32_t before = x->power;
+                        castSpell(*m, 25671, x->guid, nullptr, nowMs, true, 0);
+                        if (x->power < before)
+                            m->power = std::min<int32_t>((int32_t)m->maxPower, m->power + (before - x->power));
+                    }
+                } else if (v && v->alive() && nowMs >= kd_.moamTrampleAt) {
+                    if (aiTryCast(*m, v, 15550, 0, 100, nowMs) == 0) kd_.moamTrampleAt = nowMs + 11000 + rng_.below(2001);
+                } else if (nowMs >= kd_.moamDoubleAt) {
+                    if (aiTryCast(*m, m, 18941, 0, 100, nowMs) == 0) kd_.moamDoubleAt = nowMs + 8000 + rng_.below(5001);
                 }
-                if (nowMs >= kd_.moamStoneAt && m->victim) {
+                if (kd_.moamStoneAt && nowMs >= kd_.moamStoneAt) {
                     for (int i = 0; i < 3; ++i) {
                         const float a = m->o + (i == 0 ? 0.0f : i == 1 ? 1.5708f : -1.5708f);
                         if (Entity* f = summonCreature(15527, m->x + std::cos(a) * 10.0f, m->y + std::sin(a) * 10.0f, m->z, a, 0, nowMs)) {
                             kd_.fiends.push_back(f->guid);
-                            if (Entity* v = raidVictim()) sendAt(*f, *v);
+                            // Random Aggro (25680): a random attacker from
+                            // Moam's threat list, with threat on it - not any
+                            // raid member
+                            std::vector<Entity*> cand;
+                            for (int t = 0; t < m->threatCount; ++t)
+                                if (Entity* x = entity(m->threat[t].who); x && x->alive()) cand.push_back(x);
+                            if (!cand.empty()) {
+                                Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                                addThreat(*f, t->guid, 100);
+                                sendAt(*f, *t);
+                            }
                         }
                     }
                     castSpell(*m, 25685, m->guid, nullptr, nowMs, true, 0);

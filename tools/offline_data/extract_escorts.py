@@ -73,6 +73,15 @@ for dp,_,fs in os.walk(ROOT):
                     for mm in re.finditer(r'SummonCreature\s*\(\s*(\w+)\s*,\s*('+NUM+r')\s*,\s*('+NUM+r')\s*,\s*('+NUM+r')\s*,\s*('+NUM+r')',seg):
                         e=val(mm.group(1),consts)
                         if e: acts.append(('summon',e,fl(mm.group(2)),fl(mm.group(3)),fl(mm.group(4)),fl(mm.group(5))))
+                    # summons placed from a static spawn array (Willix's boars: aBoarSpawn[i][0..2])
+                    for mm in re.finditer(r'SummonCreature\s*\(\s*(\w+)\s*,\s*(\w+)\[(\d+)\]\[0\]\s*,\s*\2\[\3\]\[1\]\s*,\s*\2\[\3\]\[2\]',seg):
+                        e=val(mm.group(1),consts)
+                        arr=re.search(r'\b'+mm.group(2)+r'\s*\[[^\]]*\]\s*\[[^\]]*\]\s*=\s*\{(.*?)\};',s,flags=re.S)
+                        if not e or not arr: continue
+                        rows=re.findall(r'\{\s*('+NUM+r')\s*,\s*('+NUM+r')\s*,\s*('+NUM+r')\s*\}',arr.group(1))
+                        i=int(mm.group(3))
+                        if i < len(rows):
+                            acts.append(('summon',e,fl(rows[i][0]),fl(rows[i][1]),fl(rows[i][2]),0))
                     for mm in re.finditer(r'(?:GroupEventHappens|AreaExploredOrEventHappens)\s*\(\s*(\w+)',seg):
                         q=val(mm.group(1),consts)
                         if q: acts.append(('complete',q))

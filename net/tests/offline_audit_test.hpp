@@ -57,6 +57,7 @@ static int parityAuditTestsRem38(const WorldData& data);
 static int parityAuditTestsRem39(const WorldData& data);
 static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
+static int parityAuditTestsRem45(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -110,6 +111,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem39(data)) return 1;
     if (parityAuditTestsRem40(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
+    if (parityAuditTestsRem45(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -12132,6 +12134,206 @@ static int parityAuditTestsRem41(const WorldData& data) {
         CHECK(w.inst_.drakeThrashCasts[i] > thrashBefore, "%s rolls Thrash on his swings", kNames[i]);
         w.clearAurasForTest(*p);
         w.clearAurasForTest(*d);
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 45: AQ20 trash (Anubisath Guardian / Silicate Feeder / Flesh
+// Hunter / Qiraji Gladiator / Tuubid's mark), Hurley's waypoint run-in with
+// crony formation, and Willix's boar ambushes.
+static int parityAuditTestsRem45(const WorldData& data) {
+    std::string err;
+    printf("\n== AQ20 trash / Hurley / Willix ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem45.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Trash"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem45.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goTo = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto clearRoom = [&](Entity* keep1, Entity* keep2 = nullptr) {
+        for (Entity* b : w.bots_) if (b) b->dead = true;
+        for (int ei = 0; ei < kMaxEntities; ++ei)
+            if (Entity* x = w.byIndex(ei); x && x->used && x->objType == 3 && x != keep1 && x != keep2 && !x->self && !x->bot)
+                { x->hp = 0; x->dead = true; x->victim = x->target = 0; x->threatCount = 0; }
+    };
+    auto fight = [&](Entity* e) {
+        e->maxHp = 50000000; e->hp = (int32_t)e->maxHp;
+        e->homeX = e->x; e->homeY = e->y; e->homeZ = e->z;
+        auto& b = w.brain(*e, h.now);
+        b.combatMovement = false; b.startX = e->x; b.startY = e->y; b.startZ = e->z;
+        for (int tries = 0; tries < 6 && e->victim != p->guid; ++tries) {
+            w.setPosition(*p, e->x + 4, e->y, e->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.applyDamage(*p, *e, 1000, 0, 0, h.now);
+            w.addThreat(*e, p->guid, 100000);
+            safe(500);
+        }
+        return e->victim == p->guid;
+    };
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    // Anubisath Guardian: rolled spells, reflect on the pull, summons, explode latch
+    if (Entity* g = goTo(15311, 509)) {
+        clearRoom(g);
+        CHECK(fight(g), "Anubisath Guardian is fighting the player");
+        auto& st = w.kd_.anu[g->guid];
+        CHECK(st.on && (st.spell1 == 24340 || st.spell1 == 22997) && (st.spell2 == 26546 || st.spell2 == 26554),
+              "Guardian rolled his spell pair (%u/%u)", st.spell1, st.spell2);
+        CHECK(w.engineHasAuraForTest(*g, st.spell3), "Guardian's reflect shield is up (%u)", st.spell3);
+        st.t1 = st.t2 = h.now + 600000;
+        st.tSummon = h.now;
+        safe(1000);
+        CHECK(!st.summons.empty(), "Guardian summoned help (%zu up)", st.summons.size());
+        st.spell4 = 25698; st.enraged = st.exploding = false;
+        g->hp = (int32_t)(g->maxHp / 20);
+        safe(1000);
+        CHECK(st.exploding && st.tExplode > h.now, "Guardian starts exploding under 10 %%");
+        g->hp = (int32_t)g->maxHp;
+    } else CHECK(false, "Anubisath Guardian is there");
+    w.clearAurasForTest(*p);
+    // Silicate Feeder: neutral until attacked
+    if (Entity* f = goTo(15313, 509)) {
+        clearRoom(f);
+        safe(1000);
+        CHECK(f->faction == 7, "Silicate Feeder is neutral before the pull (faction %u)", f->faction);
+        CHECK(fight(f), "Silicate Feeder is fighting the player");
+        CHECK(f->faction == 14, "Silicate Feeder turns hostile once attacked (faction %u)", f->faction);
+    } else CHECK(false, "Silicate Feeder is there");
+    // Flesh Hunter: Consume drains only the consumed, threat wiped
+    if (Entity* fh = goTo(15335, 509)) {
+        clearRoom(fh);
+        CHECK(fight(fh), "Flesh Hunter is fighting the player");
+        auto& st = w.kd_.flesh[fh->guid];
+        st.thrashAt = h.now + 600000;
+        w.clearAurasForTest(*p);
+        for (int tries = 0; tries < 8 && !w.engineHasAuraForTest(*p, 25371); ++tries) {
+            w.setPosition(*p, fh->x + 4, fh->y, fh->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.addThreat(*fh, p->guid, 1000000);
+            st.consumeAt = h.now;
+            safe(1000);
+        }
+        CHECK(w.engineHasAuraForTest(*p, 25371), "Consume lands on his victim");
+        CHECK(st.victim == p->guid, "and he remembers who he consumed");
+        const int32_t hpBefore = p->hp;
+        w.addThreat(*fh, p->guid, 1000000);
+        st.dmgAt = h.now;
+        h.run(300);
+        CHECK(st.charged, "Consume damage ticks on the consumed");
+        CHECK(p->hp < hpBefore - (int32_t)(p->maxHp / 20), "for a tenth of their health (%d -> %d)", hpBefore, p->hp);
+        CHECK(w.threatOf(*fh, p->guid) < 100000, "and their threat is wiped (%d)", w.threatOf(*fh, p->guid));
+        w.clearAurasForTest(*p);
+    } else CHECK(false, "Flesh Hunter is there");
+    // Qiraji Gladiator: Vengeance when his partner dies
+    if (Entity* gl = goTo(15324, 509)) {
+        clearRoom(gl);
+        CHECK(fight(gl), "Qiraji Gladiator is fighting the player");
+        w.kd_.gladDown = true;
+        safe(1000);
+        CHECK(w.engineHasAuraForTest(*gl, 25164), "Gladiator casts Vengeance for his fallen partner");
+    } else CHECK(false, "Qiraji Gladiator is there");
+    // Tuubid marks, his warrior hunts the mark
+    if (Entity* tu = goTo(15392, 509)) {
+        Entity* wa = goTo(15387, 509);
+        clearRoom(tu, wa);
+        CHECK(wa != nullptr, "Qiraji Warrior is there");
+        CHECK(fight(tu), "Tuubid is fighting the player");
+        w.clearAurasForTest(*p);
+        for (int tries = 0; tries < 8 && w.kd_.tuubidMark != p->guid; ++tries) {
+            w.setPosition(*p, tu->x + 4, tu->y, tu->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.addThreat(*tu, p->guid, 1000000);
+            w.kd_.tuubidMarkAt = h.now;
+            safe(1000);
+        }
+        CHECK(w.kd_.tuubidMark == p->guid && w.engineHasAuraForTest(*p, 25471), "Attack Order marks the player");
+        if (wa) {
+            wa->maxHp = 50000000; wa->hp = (int32_t)wa->maxHp;
+            wa->homeX = wa->x; wa->homeY = wa->y; wa->homeZ = wa->z;
+            w.brain(*wa, h.now).combatMovement = false;
+            // fighting someone else first: a revived companion
+            Entity* bot = nullptr;
+            for (Entity* b : w.bots_) if (b) { bot = b; break; }
+            if (bot) {
+                bot->dead = false; bot->hp = (int32_t)bot->maxHp;
+                w.setPosition(*bot, wa->x + 4, wa->y, wa->z, 0);
+                wa->victim = wa->target = bot->guid;
+                w.addThreat(*wa, bot->guid, 100);
+                w.kd_.markFollowAt[wa->guid] = h.now;
+                safe(2500);
+                CHECK(wa->victim == p->guid, "the Warrior switches to Tuubid's mark");
+                bot->dead = true;
+            }
+        }
+        w.clearAurasForTest(*p);
+    } else CHECK(false, "Tuubid is there");
+    // Hurley: three kegs, he runs in with cronies in formation, not attacking
+    CHECK(enter(230), "into Blackrock Depths");
+    {
+        w.setPosition(*p, 856.0f, -140.0f, -49.672f, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        for (int i = 0; i < 3; ++i)
+            if (Entity* keg = w.summonObject(164911, 850.0f + (float)i, -145.0f, -49.672f, 0, 600000, h.now))
+                w.ekObjectUse4(*keg, h.now);
+        safe(500);
+        Entity* hurley = find(9537);
+        CHECK(hurley != nullptr, "Hurley comes for the beer");
+        if (hurley) {
+            CHECK(hurley->victim == 0, "Hurley is not already attacking whoever broke the kegs");
+            int cronies = 0, inFormation = 0;
+            for (int ei = 0; ei < kMaxEntities; ++ei)
+                if (Entity* x = w.byIndex(ei); x && x->used && x->alive() && x->entry == 9541) {
+                    ++cronies;
+                    if (w.groupLeaderOf(*x) == hurley->guid) ++inFormation;
+                    CHECK(x->victim == 0, "a crony is not already attacking either");
+                }
+            CHECK(cronies == 4 && inFormation == 4, "four cronies in formation round Hurley (%d/%d)", inFormation, cronies);
+            printf("  (Hurley waypoint path in pack: %s)\n", w.brain(*hurley, h.now).path ? "yes" : "no");
+        }
+    }
+    // Willix: the boar ambushes at his escort points
+    CHECK(enter(47), "into Razorfen Kraul");
+    {
+        Entity* willix = goTo(4500, 47);
+        if (!willix) willix = w.summonCreature(4500, p->x + 2, p->y, p->z, 0, 0, h.now);
+        CHECK(willix != nullptr, "Willix is there");
+        if (willix) {
+            auto it = data.escorts.find(4500);
+            printf("  (Willix escort in pack: %s)\n", it != data.escorts.end() && !it->second.empty() ? "yes" : "no");
+            CHECK(w.kdEscortPoint(*willix, 14, h.now), "Willix's point 14 is hand-run");
+            int boars = 0;
+            for (int ei = 0; ei < kMaxEntities; ++ei)
+                if (Entity* x = w.byIndex(ei); x && x->used && x->alive() && x->entry == 4514 && x->victim == willix->guid) ++boars;
+            CHECK(boars == 2, "two Raging Agamars ambush Willix (%d)", boars);
+            CHECK(!w.kdEscortPoint(*willix, 25, h.now), "his other points stay with the extracted script");
+        }
     }
     return fails ? 1 : 0;
 }

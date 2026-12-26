@@ -1624,6 +1624,13 @@ public:
             uint32_t twinEnrageAt[2] = {};   // remainders 26 (D3): boss_twinemperors ENRAGE_TIMER, per emperor
             bool ouroUnder = false, ouroBerserk = false;
             uint32_t ouroUpAt = 0, ouroSubmergeAt = 0, ouroNoMelee = 0, ouroGrace = 0;
+            // remainders 34: Huhuran (boss_huhuran: Frenzy, Wyvern Sting, Acid Spit,
+            // Noxious Poison, Berserk) and Sartura + her Royal Guards (boss_sartura,
+            // mob_sartura_royal_guard: Cleave/Knockback, Whirlwind phase, aggro resets)
+            uint32_t huhT[5] = {}; bool huhBerserk = false;
+            uint32_t sarT[4] = {}; bool sarHardEnraged = false;   // cleave, whirlwind, whirlwind end, aggro reset (+ hard enrage in sarHardAt)
+            uint32_t sarHardAt = 0;
+            std::unordered_map<uint64_t, std::array<uint32_t, 4>> guardT;   // per guard: knockback, whirlwind, whirlwind end, aggro reset
         } aq;
         // Naxxramas (offline_naxx.cpp)
         struct NaxxTimed { uint64_t guid = 0, at64 = 0; uint32_t at = 0; };
@@ -2069,6 +2076,9 @@ public:
         uint32_t darkKeeper = 0; uint64_t darkKeeperGuid = 0;   // (BRD: 1-6 the portrait's keeper, 7 dead)
         bool marliHatched = false; uint32_t marliSpawnAt = 0, marliSpiderAt = 0, marliTrollAt = 0, marliWebAt = 0, marliChargeAt = 0;
         uint32_t marliCd[5] = {}; bool marliCdInit = false;   // her two forms' cast timers, kept across the change (boss_marli)
+        // remainders 34: Venoxis (boss_venoxis) - phase-gated timers (Holy Nova, Dispel,
+        // Holy Fire, Renew, Holy Wrath / Poison Cloud, Thrash, Venom Spit, Parasitic Serpent)
+        uint32_t venT[9] = {}; bool venPhase2 = false; std::vector<uint64_t> venAdds;
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;

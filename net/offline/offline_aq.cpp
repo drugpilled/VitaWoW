@@ -47,6 +47,12 @@ constexpr uint32_t NPC_VEKNILASH = 15275, NPC_VEKLOR = 15276, NPC_TWINS_SCARAB =
 constexpr uint32_t SPELL_HEAL_BROTHER = 7393, SPELL_UPPERCUT = 26007, SPELL_UNBALANCING_STRIKE = 26613, SPELL_DOUBLE_ATTACK = 18943,
                    SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804, SPELL_TWINS_BERSERK = 26662,
                    SPELL_MUTATE_BUG = 802, SPELL_TWIN_TELEPORT_VISUAL = 26638;
+// Huhuran / Sartura (remainders 34)
+constexpr uint32_t NPC_HUHURAN = 15509, NPC_SARTURA = 15516, NPC_ROYAL_GUARD = 15984;
+constexpr uint32_t SPELL_HUH_FRENZY = 26051, SPELL_HUH_BERSERK = 26068, SPELL_WYVERN_STING = 26180,
+                   SPELL_ACID_SPIT = 26050, SPELL_NOXIOUS_POISON = 26053;
+constexpr uint32_t SPELL_SAR_CLEAVE = 25174, SPELL_SAR_WHIRLWIND = 26083, SPELL_SAR_ENRAGE_HARD = 27680,
+                   SPELL_GUARD_KNOCKBACK = 19813, SPELL_GUARD_WHIRLWIND = 26038;
 // Ouro
 constexpr uint32_t NPC_OURO = 15517, NPC_DIRT_MOUND = 15712, NPC_OURO_SCARAB = 15718;
 constexpr uint32_t SPELL_SWEEP = 26103, SPELL_SANDBLAST = 26102, SPELL_BOULDER = 26616, SPELL_OURO_BERSERK = 26615, SPELL_BIRTH = 26262,
@@ -60,7 +66,7 @@ inline float dxy(const Entity& a, const Entity& b) { return std::hypot(a.x - b.x
 bool World::aqIsBoss(uint32_t entry) {
     switch (entry) {
         case NPC_SKERAM: case NPC_KRI: case NPC_YAUJ: case NPC_VEM: case NPC_FANKRISS: case NPC_VISCIDUS:
-        case NPC_VEKNILASH: case NPC_VEKLOR: case NPC_OURO: return true;
+        case NPC_VEKNILASH: case NPC_VEKLOR: case NPC_OURO: case NPC_HUHURAN: case NPC_SARTURA: return true;
         default: return false;
     }
 }
@@ -611,6 +617,150 @@ void World::tickAQ(uint32_t nowMs) {
             if (aqDue(a.tT[8], 7000, 10000, nowMs)) turnBug(*vl, SPELL_EXPLODE_BUG);
         } else { vn->moving = vl->moving = false; }
     } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; a.twinEnrageAt[0] = a.twinEnrageAt[1] = 0; a.twinFrozen = 0; }
+
+    // ---- Princess Huhuran (boss_huhuran, remainders 34 D3): the extracted list carried
+    // Wyvern Sting / Acid Spit / Noxious Poison on the script's timers, but her Frenzy
+    // and her Berserk (under 31 % or five minutes in, Wyvern Sting stopping then) were
+    // missing entirely. Hand-run the rotation; every timer rearms only on CAST_OK, as
+    // upstream. Frenzy/Berserk spells ride the exporter wanted set for the bundle
+    // rebuild if the shipped pack lacks them (the timer then stays expired, as CAST_OK
+    // semantics want). Her 80 yd MoveInLineOfSight aggro is not ported: detection range
+    // is the pack's, as for the other AQ40 bosses.
+    if (Entity* hu = aqBossNear(NPC_HUHURAN, 200.0f)) {
+        kdStripExtracted(*hu, SPELL_WYVERN_STING, nowMs);
+        kdStripExtracted(*hu, SPELL_ACID_SPIT, nowMs);
+        kdStripExtracted(*hu, SPELL_NOXIOUS_POISON, nowMs);
+        if (hu->victim) {
+            auto castDue = [&](uint32_t& at, uint32_t iLo, uint32_t iHi, uint32_t lo, uint32_t hi,
+                               Entity* target, uint32_t spell, uint32_t flags = 0) {
+                if (!at) { at = nowMs + iLo + rng_.below(iHi - iLo + 1); return false; }
+                if (nowMs < at || !target) return false;
+                if (aiTryCast(*hu, target, spell, flags, 100, nowMs) != 0) return false;
+                at = nowMs + lo + rng_.below(hi - lo + 1);
+                return true;
+            };
+            Entity* v = entity(hu->victim);
+            // Frenzy only while the aura is down (upstream's timer underflows if it
+            // expires under the aura; that slip is not reproduced - it stays expired)
+            if (!hasAura(*hu, SPELL_HUH_FRENZY) &&
+                castDue(a.huhT[0], 25000, 35000, 25000, 35000, hu, SPELL_HUH_FRENZY))
+                aiSay(*hu, 7797, -1, nullptr);   // EMOTE_GENERIC_FRENZY_KILL
+            if (!a.huhBerserk)   // no Wyvern Sting during the berserk; its timer waits
+                castDue(a.huhT[1], 18000, 28000, 15000, 32000, v, SPELL_WYVERN_STING);
+            castDue(a.huhT[2], 8000, 8000, 5000, 10000, v, SPELL_ACID_SPIT);
+            {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < hu->threatCount; ++i)
+                    if (Entity* t = entity(hu->threat[i].who); t && t->alive()) cand.push_back(t);
+                castDue(a.huhT[3], 10000, 20000, 12000, 24000,
+                        cand.empty() ? nullptr : cand[rng_.below((uint32_t)cand.size())], SPELL_NOXIOUS_POISON);
+            }
+            if (!a.huhT[4]) a.huhT[4] = nowMs + 300000;
+            if (a.huhBerserk) aiTryCast(*hu, hu, SPELL_HUH_BERSERK, 0x20u, 100, nowMs);   // CF_AURA_NOT_PRESENT
+            else if (pctOf(*hu) < 31.0f || nowMs >= a.huhT[4]) {
+                aiSay(*hu, 4428, -1, nullptr);   // EMOTE_GENERIC_BERSERK
+                a.huhBerserk = true;
+            }
+        } else if (!hu->threatCount) {
+            for (uint32_t& t : a.huhT) t = 0;
+            a.huhBerserk = false;
+        }
+    }
+
+    // ---- Battleguard Sartura and her Royal Guards (boss_sartura /
+    // mob_sartura_royal_guard, remainders 34 D3): Cleave/Knockback and Whirlwind were
+    // extracted, but the whirlwind phase (15 s her, 8 s a guard, the next one only
+    // after it ends), the random aggro resets (every 3-7 s, 1-2 s while whirlwinding)
+    // and her ten-minute hard enrage as a triggered cast in the whirlwind were not.
+    // Her 20 % Enrage stays the extracted health event. The y > 1780 leash evades the
+    // whole encounter, as upstream (dead guards respawn there; here the evade resets
+    // the living, and a dead guard stays dead until the instance resets).
+    {
+        auto assignRandomThreat = [&](Entity& e) {
+            std::vector<Entity*> cand;
+            for (int i = 0; i < e.threatCount; ++i)
+                if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+            if (cand.empty()) return;
+            Entity* t = cand[rng_.below((uint32_t)cand.size())];
+            e.threatCount = 0; e.victim = e.target = 0;
+            addThreat(e, t->guid, 1000 + (int32_t)rng_.below(1001));
+            sendAt(e, *t);
+        };
+        // one whirlwind-phase rotation: melee cast, whirlwind cast + phase end, aggro reset
+        auto whirlwindRotation = [&](Entity& e, auto& t, uint32_t meleeSpell, bool meleeOnly,
+                                     uint32_t meleeILo, uint32_t meleeIHi, uint32_t meleeLo, uint32_t meleeHi,
+                                     uint32_t wwSpell, uint32_t wwILo, uint32_t wwIHi, uint32_t wwPhase,
+                                     uint32_t wwNextLo, uint32_t wwNextHi) {
+            Entity* v = entity(e.victim);
+            if (t[2]) {   // in the whirlwind: aggro resets often, no melee cast
+                if (nowMs >= t[3]) { assignRandomThreat(e); t[3] = nowMs + 1000 + rng_.below(1001); }
+                if (nowMs >= t[2]) {
+                    t[2] = 0;
+                    t[1] = nowMs + wwNextLo + rng_.below(wwNextHi - wwNextLo + 1);
+                    t[3] = nowMs + 3000 + rng_.below(4001);
+                }
+                return;
+            }
+            if (!t[1]) t[1] = nowMs + wwILo + rng_.below(wwIHi - wwILo + 1);
+            else if (nowMs >= t[1] && aiTryCast(e, &e, wwSpell, 0, 100, nowMs) == 0) {
+                assignRandomThreat(e);
+                t[2] = nowMs + wwPhase;
+                t[3] = nowMs + 1000 + rng_.below(1001);
+            }
+            if (!t[3]) t[3] = nowMs + 5000 + rng_.below(2501);
+            else if (nowMs >= t[3]) { assignRandomThreat(e); t[3] = nowMs + 3000 + rng_.below(4001); }
+            if (!t[0]) t[0] = nowMs + meleeILo + rng_.below(meleeIHi - meleeILo + 1);
+            else if (nowMs >= t[0] && v && (!meleeOnly || inMeleeRange(e, *v)) &&
+                     aiTryCast(e, v, meleeSpell, 0, 100, nowMs) == 0)
+                t[0] = nowMs + meleeLo + rng_.below(meleeHi - meleeLo + 1);
+        };
+        Entity* sar = aqBossNear(NPC_SARTURA, 250.0f);
+        std::vector<Entity*> guards;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.alive() && e.entry == NPC_ROYAL_GUARD && !e.summoned) guards.push_back(&e);
+        if (sar) {
+            kdStripExtracted(*sar, SPELL_SAR_CLEAVE, nowMs);
+            kdStripExtracted(*sar, SPELL_SAR_WHIRLWIND, nowMs);
+            kdStripExtracted(*sar, SPELL_SAR_ENRAGE_HARD, nowMs);
+            if (sar->victim) {
+                naxxZone(*sar);   // SetInCombatWithZone on the pull
+                whirlwindRotation(*sar, a.sarT, SPELL_SAR_CLEAVE, false, 4000, 4000, 3000, 4000,
+                                  SPELL_SAR_WHIRLWIND, 8000, 12000, 15000, 5000, 10000);
+                // Enrage under 20 % is hand-run too (the extracted health event only
+                // lands where the database gave her no AI of its own)
+                if (pctOf(*sar) <= 20.0f && !hasAura(*sar, 26527) &&
+                    aiTryCast(*sar, sar, 26527, a.sarT[2] ? 0x2u : 0, 100, nowMs) == 0)
+                    aiSay(*sar, 2384, -1, nullptr);   // EMOTE_ENRAGE
+                if (!a.sarHardAt) a.sarHardAt = nowMs + 600000;
+                else if (!a.sarHardEnraged && nowMs >= a.sarHardAt &&
+                         aiTryCast(*sar, sar, SPELL_SAR_ENRAGE_HARD, a.sarT[2] ? 0x2u : 0, 100, nowMs) == 0) {
+                    aiSay(*sar, 4428, -1, nullptr);   // EMOTE_ENRAGEHARD
+                    a.sarHardEnraged = true;
+                }
+            } else if (!sar->threatCount) {
+                for (uint32_t& t : a.sarT) t = 0;
+                a.sarHardAt = 0; a.sarHardEnraged = false;
+            }
+        }
+        for (Entity* g : guards) {
+            kdStripExtracted(*g, SPELL_GUARD_KNOCKBACK, nowMs);
+            kdStripExtracted(*g, SPELL_GUARD_WHIRLWIND, nowMs);
+            if (g->victim) {
+                naxxZone(*g);
+                whirlwindRotation(*g, a.guardT[g->guid], SPELL_GUARD_KNOCKBACK, true, 6000, 12000, 8000, 14000,
+                                  SPELL_GUARD_WHIRLWIND, 8000, 10000, 8000, 2000, 6000);
+            } else if (!g->threatCount) a.guardT.erase(g->guid);
+        }
+        // the leash: dragged past y 1780, the encounter evades (checked on their timers
+        // upstream; every tick here reaches the same state)
+        auto leashCheck = [&](Entity* e) { return e && e->victim && e->y > 1780.0f; };
+        bool leash = leashCheck(sar);
+        for (Entity* g : guards) leash = leash || leashCheck(g);
+        if (leash) {
+            if (sar && sar->alive()) aiEnterEvade(*sar, brain(*sar, nowMs), nowMs);
+            for (Entity* g : guards) aiEnterEvade(*g, brain(*g, nowMs), nowMs);
+        }
+    }
 
     // ---- Ouro (rooted; Sweep, Sand Blast; under the sand every 90 s or when no one is in reach)
     if (Entity* ou = entity(a.ouro); ou && ou->alive() && ou->entry == NPC_OURO) {

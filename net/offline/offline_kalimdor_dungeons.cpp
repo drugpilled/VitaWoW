@@ -1065,6 +1065,246 @@ void World::tickDireMaul(uint32_t nowMs) {
                 for (const auto& m : kMin) if (Entity* a = summonCreature(11460, m[0], m[1], m[2], m[3], 20000, nowMs)) if (v) sendAt(*a, *v);
                 break;
             }
+    // ---- remainders 29 (D2): the Dire Maul boss rotations the extraction flattened.
+    // The extracted spell lists merged every form's spells (Alzzin), kept one spell of five
+    // (Tendris) and none at all (Cho'Rush, whose set is rolled per instance), so these ports
+    // own the casts and strip the extracted copies at runtime (HANDPORTED_CASTS for the bundle).
+    {
+        auto strip = [&](Entity& e, std::initializer_list<uint32_t> spells) {
+            Brain& b = brain(e, nowMs);
+            b.spells.erase(std::remove_if(b.spells.begin(), b.spells.end(),
+                                          [&](const Brain::Spell& sp) {
+                                              return sp.e && std::find(spells.begin(), spells.end(), sp.e->spell) != spells.end();
+                                          }),
+                           b.spells.end());
+        };
+        auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + (hi > lo ? rng_.below(hi - lo + 1) : 0); };
+        constexpr uint32_t CF_AURA_NOT_PRESENT_ = 0x020;
+        // Alzzin the Wildshaper: satyr / wolf / tree, a new form every 12-15 s, each form's
+        // own spells only (boss_alzzin_the_wildshaper ChangeForm + the phase switch)
+        if (Entity* a = nearestOfEntry(11492, player_->x, player_->y, 2000.0f)) {
+            strip(*a, {22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662});
+            if (!a->victim && !a->threatCount) {
+                if (kd_.alzOn) {   // Reset: satyr again, timers re-seed on the next pull
+                    kd_.alzOn = false; kd_.alzPhase = 0;
+                    removeAurasOf(*a, 22660, nowMs); removeAurasOf(*a, 22688, nowMs);
+                }
+                if (kd_.alzPhase == 0 && !hasAura(*a, 22128) && nowMs >= kd_.alzT[0] &&
+                    aiTryCast(*a, a, 22128, 0, 100, nowMs) == 0)
+                    kd_.alzT[0] = ur(10000, 15000);   // Thorns up out of combat (Reset / AuraRemoved)
+            } else if (a->victim) {
+                if (!kd_.alzOn) {
+                    kd_.alzOn = true; kd_.alzPhase = 0;
+                    kd_.alzPhaseAt = ur(12000, 15000); kd_.alzEvadeAt = nowMs + 3000;
+                    kd_.alzT[0] = ur(1000, 3000); kd_.alzT[1] = ur(5000, 10000); kd_.alzT[2] = ur(5000, 10000);
+                    kd_.alzT[3] = ur(6000, 11000); kd_.alzT[4] = ur(3000, 7000); kd_.alzT[5] = ur(5000, 10000);
+                    kd_.alzT[6] = ur(5000, 8000); kd_.alzT[7] = ur(2000, 5000);
+                }
+                Entity* v = entity(a->victim);
+                if (nowMs >= kd_.alzEvadeAt) {   // the evade zone: 40 yd from his channeling point
+                    kd_.alzEvadeAt = nowMs + 3000;
+                    const float dx = a->x - 274.844f, dy = a->y + 427.251f, dz = a->z + 119.962f;
+                    if (dx * dx + dy * dy + dz * dz > 40.0f * 40.0f) aiEnterEvade(*a, brain(*a, nowMs), nowMs);
+                }
+                if (kd_.alzOn && nowMs >= kd_.alzPhaseAt) {   // ChangeForm: one of the other two, 50/50
+                    static const int kMask[3][2] = {{1, 2}, {0, 2}, {0, 1}};
+                    kd_.alzPhase = kMask[kd_.alzPhase][rng_.below(2)];
+                    kd_.alzPhaseAt = ur(12000, 15000);
+                    if (kd_.alzPhase == 1) { aiTryCast(*a, a, 22660, 0, 100, nowMs); removeAurasOf(*a, 22688, nowMs); }
+                    else if (kd_.alzPhase == 2) { aiTryCast(*a, a, 22688, 0, 100, nowMs); removeAurasOf(*a, 22660, nowMs); }
+                    else { removeAurasOf(*a, 22660, nowMs); removeAurasOf(*a, 22688, nowMs); }
+                }
+                if (kd_.alzOn && v) {
+                    if (kd_.alzPhase == 0) {
+                        if (!hasAura(*a, 22128) && nowMs >= kd_.alzT[0] && aiTryCast(*a, a, 22128, 0, 100, nowMs) == 0)
+                            kd_.alzT[0] = ur(10000, 15000);
+                        if (nowMs >= kd_.alzT[7] && aiTryCast(*a, v, 22662, CF_AURA_NOT_PRESENT_, 100, nowMs) == 0)
+                            kd_.alzT[7] = ur(8000, 10000);   // Wither
+                        if (nowMs >= kd_.alzT[2]) {   // Enervate: a random mana-using player
+                            Entity* t = nullptr;
+                            std::vector<Entity*> mana;
+                            if (player_->alive() && player_->powerType == 0) mana.push_back(player_);
+                            for (Entity* b : bots_) if (b && b->alive() && b->powerType == 0) mana.push_back(b);
+                            if (!mana.empty()) t = mana[rng_.below((uint32_t)mana.size())];
+                            if (t && aiTryCast(*a, t, 22661, 0, 100, nowMs) == 0) kd_.alzT[2] = ur(12000, 15000);
+                        }
+                    } else if (kd_.alzPhase == 1) {
+                        if (nowMs >= kd_.alzT[4] && aiTryCast(*a, v, 22689, CF_AURA_NOT_PRESENT_, 100, nowMs) == 0)
+                            kd_.alzT[4] = ur(8000, 10000);   // Mangle
+                        if (nowMs >= kd_.alzT[5] && aiTryCast(*a, v, 19319, 0, 100, nowMs) == 0)
+                            kd_.alzT[5] = ur(8000, 15000);   // Vicious Bite
+                    } else {
+                        if (nowMs >= kd_.alzT[3] && aiTryCast(*a, v, 10101, 0, 100, nowMs) == 0)
+                            kd_.alzT[3] = ur(16000, 20000);   // Knock Away
+                        if (nowMs >= kd_.alzT[1] && aiTryCast(*a, v, 22691, 0, 100, nowMs) == 0)
+                            kd_.alzT[1] = ur(16000, 20000);   // Disarm
+                        if (nowMs >= kd_.alzT[6] && a->maxHp && a->hp < (int32_t)(a->maxHp / 2) &&
+                            aiTryCast(*a, a, 7948, CF_AURA_NOT_PRESENT_, 100, nowMs) == 0)
+                            kd_.alzT[6] = ur(10000, 15000);   // Wild Regeneration, under 50 % only
+                    }
+                }
+            }
+        }
+        // Tendris Warpwood: Trample / Uppercut / Grasping Vines on the script's timers,
+        // Enrage under 30 %, the protectors called (1.10), and a victim who keeps his
+        // distance is pulled in front of him and entangled (boss_tendris_warpwood)
+        if (Entity* t = nearestOfEntry(11489, player_->x, player_->y, 2000.0f)) {
+            strip(*t, {22994});
+            if (!t->victim && !t->threatCount) { kd_.tenOn = false; kd_.tenProtectors = false; }
+            else if (t->victim) {
+                if (!kd_.tenOn) {
+                    kd_.tenOn = true;
+                    kd_.tenTrampleAt = ur(5000, 9000); kd_.tenUpperAt = ur(2000, 4000);
+                    kd_.tenVinesAt = ur(9000, 12000); kd_.tenInvokeAt = nowMs;   // m_uiInvocation_Timer = 0
+                }
+                kd_.tenProtectors = true;   // Aggro: any Ironbark Protector still alive joins
+                for (Entity& e : pool_)   // (SetInCombatWithZone; repeated so one that loads mid-fight joins too)
+                    if (e.used && e.objType == 3 && e.alive() && e.entry == 11459 && !e.victim)
+                        if (Entity* rv = raidVictim()) sendAt(e, *rv);
+                Entity* v = entity(t->victim);
+                if (nowMs >= kd_.tenTrampleAt) { aiTryCast(*t, t, 5568, 0, 100, nowMs); kd_.tenTrampleAt = ur(9000, 14000); }
+                if (v && nowMs >= kd_.tenUpperAt) { aiTryCast(*t, v, 22916, 0, 100, nowMs); kd_.tenUpperAt = ur(12000, 15000); }
+                if (nowMs >= kd_.tenVinesAt) { aiTryCast(*t, t, 22924, 0, 100, nowMs); kd_.tenVinesAt = ur(17000, 22000); }
+                if (t->maxHp && t->hp * 10 < (int32_t)t->maxHp * 3 && !hasAura(*t, 8269))
+                    castSpell(*t, 8269, t->guid, nullptr, nowMs, true, 0);   // Enrage under 30 %
+                if (v && nowMs >= kd_.tenInvokeAt && std::hypot(v->x - t->x, v->y - t->y) > 7.0f) {
+                    kd_.tenInvokeAt = ur(10000, 15000);
+                    if (v == player_) teleport_ = Teleport{inst_.map, t->x, t->y, t->z + 1.0f, v->o, true};
+                    else setPosition(*v, t->x, t->y, t->z + 1.0f, v->o);
+                    aiTryCast(*t, v, 22994, 0, 100, nowMs);   // Enchevetrement
+                }
+            }
+        }
+        // King Gordok + Cho'Rush the Observer: the King cannot be split from his observer
+        // (1.9.3 link check both ways, every 2.5 s), Sunder Armor rests at five stacks,
+        // Berserker Charge picks a player who is not his victim, and Cho'Rush fights as
+        // the mage / shaman / priest his rolled equipment set says (boss_gordok_king)
+        Entity* king = nearestOfEntry(11501, player_->x, player_->y, 2000.0f);
+        Entity* cho = nearestOfEntry(14324, player_->x, player_->y, 2000.0f);
+        if (king) {
+            strip(*king, {16727, 15708, 15572, 22886});
+            if (!king->victim && !king->threatCount) kd_.gorOn = false;
+            else if (king->victim) {
+                if (!kd_.gorOn) {
+                    kd_.gorOn = true; kd_.gorLinkAt = nowMs + 2500;
+                    kd_.gorT[0] = ur(4000, 8000); kd_.gorT[1] = ur(15000, 25000);
+                    kd_.gorT[2] = ur(7000, 8000); kd_.gorT[3] = ur(9000, 12000);
+                }
+                Entity* v = entity(king->victim);
+                if (v && nowMs >= kd_.gorT[0]) {   // Sunder Armor: at five stacks he rests 15-25 s
+                    aiTryCast(*king, v, 15572, 0, 100, nowMs);
+                    uint8_t stacks = 0;
+                    hasAuraNamed(*v, "Sunder Armor", 0, &stacks);
+                    kd_.gorT[0] = stacks >= 5 ? ur(15000, 25000) : ur(5000, 15000);
+                }
+                if (v && nowMs >= kd_.gorT[1] && aiTryCast(*king, v, 15708, 0, 100, nowMs) == 0)
+                    kd_.gorT[1] = ur(12000, 20000);   // Mortal Strike
+                if (nowMs >= kd_.gorT[2] && aiTryCast(*king, king, 16727, 0, 100, nowMs) == 0)
+                    kd_.gorT[2] = ur(20000, 30000);   // War Stomp
+                if (nowMs >= kd_.gorT[3]) {   // Berserker Charge: a random player, not the victim
+                    std::vector<Entity*> who;
+                    if (player_->alive() && player_->guid != king->victim) who.push_back(player_);
+                    for (Entity* b : bots_) if (b && b->alive() && b->guid != king->victim) who.push_back(b);
+                    if (!who.empty() && aiTryCast(*king, who[rng_.below((uint32_t)who.size())], 22886, 0, 100, nowMs) == 0)
+                        kd_.gorT[3] = ur(25000, 30000);
+                }
+                if (nowMs >= kd_.gorLinkAt) {
+                    kd_.gorLinkAt = nowMs + 2500;
+                    if (cho && cho->faction != 35 && !cho->victim && !brain(*cho, nowMs).inCombat)
+                        if (Entity* kv = entity(king->victim)) sendAt(*cho, *kv);
+                }
+            }
+        }
+        if (cho && cho->faction != 35) {
+            if (!instData(9)) instData_[inst_.map][9] = 1 + rng_.below(3);   // TYPE_CHORUSH_EQUIPMENT, rolled once
+            if (!kd_.choEquipped) {   // LoadEquipment(12072 mage / 12071 shaman / 12070 priest)
+                kd_.choEquipped = true;
+                loadEquipment(*cho, instData(9) == 1 ? 12072 : instData(9) == 2 ? 12071 : 12070);
+                sendVirtualItems(*cho);
+            }
+            if (!cho->victim && !cho->threatCount) {
+                kd_.choOn = false; kd_.choMelee = true;
+                Brain& cb = brain(*cho, nowMs); cb.combatMovement = true; cb.meleeAttack = true;
+            } else if (cho->victim) {
+                if (!kd_.choOn) {
+                    kd_.choOn = true; kd_.choMelee = true; kd_.choLinkAt = nowMs + 2500;
+                    for (uint32_t& at : kd_.choT) at = ur(1000, 2000);
+                }
+                Entity* v = entity(cho->victim);
+                Brain& cb = brain(*cho, nowMs);
+                const float dist = v ? std::hypot(v->x - cho->x, v->y - cho->y) : 0;
+                const bool manaLow = cho->maxPower && cho->power * 20 < (int32_t)cho->maxPower;   // under 5 %
+                if (v && !kd_.choMelee && (dist < 5.0f || dist > 30.0f || !lineOfSight(*cho, *v) || manaLow)) {
+                    kd_.choMelee = true; cb.combatMovement = true; cb.meleeAttack = true;
+                } else if (v && kd_.choMelee && dist >= 5.0f && dist <= 30.0f && lineOfSight(*cho, *v) && !manaLow) {
+                    kd_.choMelee = false; cb.combatMovement = false; cb.meleeAttack = false;
+                }
+                auto meleeNear = [&](float r) {
+                    for (Entity& e : pool_)
+                        if (e.used && e.objType == 3 && e.alive() && e.victim == cho->guid &&
+                            std::hypot(e.x - cho->x, e.y - cho->y) <= r) return true;
+                    return false;
+                };
+                auto lowestFriendly = [&](float r, int32_t missing) -> Entity* {
+                    Entity* best = nullptr; int32_t worst = missing;
+                    for (Entity& e : pool_) {
+                        if (!e.used || e.objType != 3 || !e.alive() || (e.entry != 11501 && e.guid != cho->guid)) continue;
+                        if (std::hypot(e.x - cho->x, e.y - cho->y) > r) continue;
+                        const int32_t miss = (int32_t)e.maxHp - e.hp;
+                        if (miss > worst) { worst = miss; best = &e; }
+                    }
+                    return best;
+                };
+                if (v) {
+                    const uint32_t set = instData(9);
+                    if (set == 1) {   // mage: Fireball, Arcane Explosion, Frost Nova, Bloodlust
+                        if (nowMs >= kd_.choT[0] && aiTryCast(*cho, v, 17290, 0, 100, nowMs) == 0)
+                            kd_.choT[0] = kd_.choMelee ? ur(7000, 10000) : ur(3000, 4000);
+                        if (nowMs >= kd_.choT[1] && meleeNear(8.0f) && aiTryCast(*cho, cho, 13745, 0, 100, nowMs) == 0)
+                            kd_.choT[1] = kd_.choMelee ? ur(9000, 13000) : ur(15000, 25000);
+                        if (nowMs >= kd_.choT[2] && meleeNear(8.0f) && aiTryCast(*cho, cho, 15331, 0, 100, nowMs) == 0)
+                            kd_.choT[2] = ur(20000, 30000);
+                        if (nowMs >= kd_.choT[3]) {
+                            Entity* t = hasAura(*cho, 16170) ? nullptr : cho;
+                            if (king && !hasAura(*king, 16170) && rng_.below(2)) t = king;
+                            if (t && aiTryCast(*cho, t, 16170, 0, 100, nowMs) == 0) kd_.choT[3] = ur(10000, 20000);
+                        }
+                    } else if (set == 2) {   // shaman: Lightning Bolt, Chain Lightning, Earthgrab, Healing Wave
+                        if (nowMs >= kd_.choT[0] && aiTryCast(*cho, v, 15234, 0, 100, nowMs) == 0)
+                            kd_.choT[0] = kd_.choMelee ? ur(7000, 10000) : ur(3000, 4000);
+                        if (nowMs >= kd_.choT[1] && aiTryCast(*cho, v, 15305, 0, 100, nowMs) == 0)
+                            kd_.choT[1] = ur(15000, 25000);
+                        if (nowMs >= kd_.choT[2] && meleeNear(6.0f) && aiTryCast(*cho, cho, 8376, 0, 100, nowMs) == 0)
+                            kd_.choT[2] = ur(20000, 30000);
+                        if (nowMs >= kd_.choT[3]) {
+                            Entity* t = lowestFriendly(40.0f, 15000);
+                            if (!t && cho->maxHp && cho->hp * 2 < (int32_t)cho->maxHp) t = cho;
+                            if (t && aiTryCast(*cho, t, 15982, 0, 100, nowMs) == 0) kd_.choT[3] = ur(10000, 15000);
+                        }
+                    } else {   // priest: Mind Blast, Power Word: Shield, Psychic Scream, Heal
+                        if (nowMs >= kd_.choT[0] && aiTryCast(*cho, v, 17194, 0, 100, nowMs) == 0)
+                            kd_.choT[0] = kd_.choMelee ? ur(7000, 10000) : ur(2000, 3000);
+                        if (nowMs >= kd_.choT[1]) {
+                            if (Entity* t = lowestFriendly(40.0f, 0))
+                                if (aiTryCast(*cho, t, 17139, 0, 100, nowMs) == 0) kd_.choT[1] = ur(17000, 22000);
+                        }
+                        if (nowMs >= kd_.choT[2] && meleeNear(8.0f) && aiTryCast(*cho, cho, 22884, 0, 100, nowMs) == 0)
+                            kd_.choT[2] = ur(15000, 20000);
+                        if (nowMs >= kd_.choT[3]) {
+                            Entity* t = lowestFriendly(40.0f, 15000);
+                            if (!t && cho->maxHp && cho->hp * 2 < (int32_t)cho->maxHp) t = cho;
+                            if (t && aiTryCast(*cho, t, 22883, 0, 100, nowMs) == 0) kd_.choT[3] = ur(10000, 15000);
+                        }
+                    }
+                }
+                if (nowMs >= kd_.choLinkAt) {
+                    kd_.choLinkAt = nowMs + 2500;
+                    if (king && !king->victim && !brain(*king, nowMs).inCombat)
+                        if (Entity* cv = entity(cho->victim)) sendAt(*king, *cv);
+                }
+            }
+        }
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);

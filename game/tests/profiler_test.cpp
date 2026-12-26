@@ -55,6 +55,14 @@ int main() {
         CHECK(all.find("time inside the draw calls 8.0 ms") != std::string::npos, "GL submit time");
         CHECK(all.find("CPU-bound") != std::string::npos, "verdict for a frame that does not wait");
     }
+    {   // how far from 60: the work counts, not the shown frame
+        prof::Stats st;
+        st.begin("sixty", 0);
+        for (int i = 0; i < 100; ++i) { prof::Sample s; s.totalMs = 33.4f; s.waitMs = i < 75 ? 20.0f : 10.0f; st.add(s); }
+        std::string all;
+        for (const auto& l : st.finish(nm)) all += l + "\n";
+        CHECK(all.find("fits 16.7 ms in 75% of the frames | work ms p50 13.4 p90 23.4") != std::string::npos, "frames whose work fits 60 FPS, though all were shown at 30");
+    }
     {   // the tour, all maps present: stages in order, the character kept on the loop
         prof::Tour t;
         t.start();
@@ -63,7 +71,7 @@ int main() {
         bool loading = false;
         double loadLeft = 0, tt = 0;
         int ticks = 0;
-        double maxOff = 0;
+        double maxOff = 0, turned = 0, lastLook = 0;
         bool fin = false;
         std::string teleTo;
         while (!fin && ticks++ < 200000) {
@@ -79,6 +87,7 @@ int main() {
                 loading = true; loadLeft = 3.0;
             }
             if (loading) { loadLeft -= dt; if (loadLeft <= 0) loading = false; }
+            if (o.look) { if (o.heading > lastLook) turned += o.heading - lastLook; lastLook = o.heading; }
             if (o.fly) {
                 x += std::cos(o.heading) * o.speed * (float)dt;
                 y += std::sin(o.heading) * o.speed * (float)dt;
@@ -90,10 +99,14 @@ int main() {
             fin = o.finished;
         }
         CHECK(fin, "the tour finishes (%.0f s)", tt);
-        CHECK(stages.size() == 10, "ten stages (%zu)", stages.size());
-        CHECK(stages.size() == 10 && stages[0] == "load Goldshire" && stages[1] == "fly Goldshire" && stages[2] == "load Stormwind" && stages[3] == "fly Stormwind" && stages[4] == "load Ironforge" && stages[5] == "fly Ironforge" && stages[8] == "load Orgrimmar" && stages[9] == "fly Orgrimmar", "stage order");
+        CHECK(stages.size() == 15, "fifteen stages (%zu)", stages.size());
+        bool order = stages.size() == 15;
+        for (size_t i = 0; order && i < stages.size(); ++i)
+            order = stages[i] == std::string(i % 3 == 0 ? "load " : i % 3 == 1 ? "look " : "fly ") + prof::kLegs[i / 3].label;
+        CHECK(order, "in each place: load, look, fly");
+        CHECK(std::fabs(turned - 5 * 6.2832) < 0.5, "looks once around in each place (%.1f rad)", turned);
         CHECK(maxOff < 1.0, "the flight stays within 30%% of the radius (%.1f yd over)", maxOff);
-        CHECK(tt > 200 && tt < 350, "about 4-5 minutes (%.0f s)", tt);
+        CHECK(tt > 200 && tt < 350, "about 5 minutes (%.0f s)", tt);
     }
     {   // no pack for map 1: Orgrimmar is left out, with a note
         prof::Tour t;
@@ -112,7 +125,7 @@ int main() {
             if (loading) { ll -= 1.0 / 30.0; if (ll <= 0) loading = false; }
             fin = o.finished;
         }
-        CHECK(fin && stages.size() == 8, "eight stages without map 1 (%zu)", stages.size());
+        CHECK(fin && stages.size() == 12, "twelve stages without map 1 (%zu)", stages.size());
         CHECK(notes.find("skipped Orgrimmar") != std::string::npos, "a note about the skipped leg");
     }
     printf(fails ? "PROFILER TEST: %d FAILED\n" : "PROFILER TEST: ok\n", fails);

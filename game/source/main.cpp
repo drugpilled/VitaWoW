@@ -3692,7 +3692,7 @@ int main() {
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
                         prof::request(st, game->profilerFast);
-                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 5 minutes, including loading); the report goes into perf_events.txt", netMs);
+                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
                 if (game->cpuDbgRequest) {   // WoWVita: `.dbg cpu` - fourth-core diagnostics
@@ -3799,6 +3799,12 @@ int main() {
                     const bool gok = streamerGroundHeightEx(pl[0], pl[1], &gz, &hole) && !hole;
                     const prof::Steer ps = prof::update(dt, loadingWorld, pl, gok, gz, profMask);
                     if (ps.chat) game->sendChat(0, std::string(".dbg tele ") + ps.chat, "", netMs);
+                    if (ps.look && !loadingWorld) {   // on foot, the usual camera and its walls
+                        game->dbgFly = game->dbgNoclip = false;
+                        charYaw = cam.yaw = ps.heading;
+                        cam.pitch = -0.12f;
+                        po.dir = 0;
+                    }
                     if (ps.fly && !loadingWorld) {
                         game->dbgFly = game->dbgNoclip = true;
                         charYaw = ps.heading;
@@ -5676,7 +5682,7 @@ int main() {
             const float viewer[3] = {pl[0], pl[1], pl[2] + 1.0f};
             // (the camera is on the character's side of every wall: not for the free camera, an intro, a far sight or the profiler's flight)
             const float head[3] = {pl[0], pl[1], pl[2] + 1.7f};
-            const bool sees = rendererCameraInside() && !loginUi && walk && !cinPlay.s && !prof::active() && hypotf(cam.pos[0] - pl[0], cam.pos[1] - pl[1]) < 20.0f &&
+            const bool sees = rendererCameraInside() && !loginUi && walk && !cinPlay.s && !prof::flying() && hypotf(cam.pos[0] - pl[0], cam.pos[1] - pl[1]) < 20.0f &&
                               cameraInOpen(cam, head);
             rendererSetViewer(loginUi ? nullptr : viewer, sees);
         }

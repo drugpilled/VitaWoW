@@ -1584,6 +1584,11 @@ public:
         bool orbUse = false;
         std::vector<uint64_t> razAdds;
         bool vaelHurt = false;
+        // remainders 38 (D3): Golemagg + his Core Ragers, Broodlord Lashlayer
+        bool golOn = false, golEnraged = false;
+        uint32_t golQuakeAt = 0, golTrustAt = 0;
+        bool broodOn = false, broodSuppressed = false;
+        uint32_t broodMsAt = 0, broodKnockAt = 0;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
@@ -2207,6 +2212,8 @@ public:
         uint32_t renBladesAt = 0, renGougeAt = 0, renShuffleAt = 0, renVanishAt = 0, renVisibleAt = 0, renThrashAt = 0;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
+    void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)
+    void tickBroodlord(uint32_t nowMs);  // remainders 38 (boss_broodlord)
     void tickRazorgore(uint32_t nowMs);
     void tickCthun(uint32_t nowMs);
     // offline_aq.cpp

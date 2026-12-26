@@ -11702,6 +11702,8 @@ static int parityAuditTestsRem38(const WorldData& data) {
         h.run(500);
         CHECK(w.engineHasAuraForTest(*p, 24573), "and its healing cut lands");
         w.clearAurasForTest(*p);
+        for (Entity* bot : w.bots_) if (bot) bot->dead = true;   // Knock Away's victim is the player, not a companion tank
+        b->victim = b->target = p->guid;
         w.addThreat(*b, p->guid, 1000000);
         const int32_t before = w.threatOf(*b, p->guid);
         w.inst_.broodKnockAt = h.now; w.inst_.broodMsAt = h.now + 600000;
@@ -12180,6 +12182,7 @@ static int parityAuditTestsRem42(const WorldData& data) {
         return false;
     };
     CHECK(enter(409), "into Molten Core");
+    for (Entity* b : w.bots_) if (b) b->dead = true;   // the bosses fight the player, not a companion
     // Majordomo: shields on the adds, teleports, add-death buffs
     {
         w.setPosition(*p, 758, -1172, -118.6f, 0);
@@ -12210,6 +12213,7 @@ static int parityAuditTestsRem42(const WorldData& data) {
             bool shielded = false;
             for (int tries = 0; tries < 8 && !shielded; ++tries) {
                 for (uint64_t g : w.inst_.domoAdds) if (Entity* a = w.entity(g)) { w.clearAurasForTest(*a); }
+                w.applyDamage(*p, *d, 1000, 0, 0, h.now);
                 w.inst_.domoReflectAt = h.now;
                 for (int t = 0; t < 10 && !shielded; ++t) {
                     h.run(100);
@@ -12293,13 +12297,17 @@ static int parityAuditTestsRem42(const WorldData& data) {
     }
     // Ancient Core Hound: one random debuff of six
     {
-        Entity* hd = find(11673);
-        if (!hd) {   // learn the entry from the pack if the guess was wrong
-            for (int i = 0; i < kMaxEntities && !hd; ++i) {
-                Entity* x = w.byIndex(i);
-                if (x && x->used && x->alive() && listed(*x, 19630) && listed(*x, 19771)) hd = x;
+        Entity* hd = nullptr;
+        for (const Spawn& sp : data.spawns) {
+            const CreatureTemplate* ct = data.creature(sp.entry);
+            if (sp.map == 409 && ct && ct->name.find("Ancient Core Hound") != std::string::npos) {
+                printf("    note: Ancient Core Hound entry is %u\n", sp.entry);
+                w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1200);
+                hd = find(sp.entry);
+                break;
             }
-            if (hd) printf("    note: Ancient Core Hound entry is %u\n", hd->entry);
         }
         CHECK(hd != nullptr, "Ancient Core Hound is there");
         if (hd) {

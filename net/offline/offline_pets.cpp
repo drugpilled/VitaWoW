@@ -154,6 +154,16 @@ void World::petStatsForLevel(Entity& p, uint32_t level) {
 
 // ---- its spells: petcreateinfo_spell (demons), the template's (totems, guardians), Growl + Claw / Bite (hunter pets)
 void World::petLearnSpells(Entity& p) {
+    // remainders 25 (P3): the player's autocast toggles survive relearning - upstream keeps them
+    // in pet_spell.active and a rank replacement inherits the old rank's state, but here every
+    // level sync / pet level-up reset them to the defaults (Firebolt switched back on, a
+    // switched-on Phase Shift back off, the moment the owner dinged). Snapshot by spell name
+    // (ranks share it) and reapply below; a fresh summon has no spells yet, so defaults stand.
+    std::vector<std::pair<std::string, bool>> keptAutocast;
+    if (data_)
+        for (int i = 0; i < 4; ++i)
+            if (p.petSpells[i]) if (const SpellInfo* s = data_->spellInfo(p.petSpells[i]))
+                keptAutocast.push_back({s->name, (p.petAutocast & (1u << i)) != 0});
     for (uint32_t& s : p.petSpells) s = 0;
     int n = 0;
     auto add = [&](uint32_t s) { if (s && n < 4 && data_ && data_->spellInfo(s)) p.petSpells[(size_t)n++] = s; };
@@ -232,6 +242,12 @@ void World::petLearnSpells(Entity& p) {
                   s->name == "Spell Lock" || s->name == "Phase Shift" || s->name == "Paranoia" || s->name == "Soothing Kiss" ||
                   s->name == "Lesser Invisibility"))
             p.petAutocast &= ~(1u << i);
+    }
+    for (int i = 0; i < 4; ++i) {   // remainders 25 (P3): reapply the toggles kept above
+        const SpellInfo* s = p.petSpells[i] && data_ ? data_->spellInfo(p.petSpells[i]) : nullptr;
+        if (!s) continue;
+        for (const auto& [name, on] : keptAutocast)
+            if (name == s->name) { if (on) p.petAutocast |= (1u << i); else p.petAutocast &= ~(1u << i); }
     }
 }
 

@@ -2951,6 +2951,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             if (e.petOwner) if (const Entity* o = entity(e.petOwner)) return o->self || o->bot;
             return false;
         };
+        // remainders 25 (F9): LIMITONLY (17: Hamstring, warlock curses) is DRTYPE_NONE upstream
+        // (GetDiminishingReturnsGroupType) - despite the "limit duration to 10 s" comment on the
+        // enum, no cap is applied anywhere in the core, so these neither count nor diminish nor
+        // cap, on any target; excluding the group here is the match, not a gap
         if (g && g != 17) {
             drGroup = g;
             drCounts = allTargets || target.self || target.bot;   // IncrDiminishing: DRTYPE_ALL, or DRTYPE_PLAYER on a player

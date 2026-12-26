@@ -699,6 +699,16 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.buruPlagueAt = nowMs + 6000;
             }
             if (nowMs >= kd_.buruSpeedAt) { castSpell(*b, 1834, b->guid, nullptr, nowMs, true, 0); kd_.buruSpeedAt = nowMs + 30000; }
+        } else if (!b->threatCount && kd_.buruPhase) {
+            // remainders 25 (D2): evade Reset - a Buru kited off under 20 % and re-pulled at full
+            // health stayed transformed, with no eggs to break and the plague still ticking; the
+            // phase/fixation/timers re-seed and the eggs come back through the phase-0 loop above
+            kd_.buruPhase = 0; kd_.buruFix = 0;
+            kd_.buruSpeedAt = kd_.buruPlagueAt = kd_.buruTransformAt = 0;
+            for (uint32_t& at : kd_.buruEggAt) at = 0;
+            removeAurasOf(*b, 24721, nowMs);   // Buru Transform
+            removeAurasOf(*b, 1834, nowMs);    // Full Speed
+            brain(*b, nowMs).combatMovement = true; brain(*b, nowMs).meleeAttack = true;
         }
     }
     // Ayamiss: in the air until 70 % (out of reach, her stingers), Paralyze someone every 15 s for a larva to feed on at the
@@ -735,7 +745,18 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     kd_.ayaParalyzeAt = nowMs + 15000;
                 }
             }
-        } else { kd_.ayaParalyzeAt = 0; }
+        } else {
+            kd_.ayaParalyzeAt = 0;
+            if (!a->threatCount) {
+                // remainders 25 (D2): evade Reset - an Ayamiss kited off after landing (or after
+                // her 20 % Frenzy) and re-pulled at full health started grounded and meleeing,
+                // with no air phase and no Frenzy left; the latches re-seed, she flies again
+                kd_.ayaSwarmAt = 0;
+                kd_.ayaGround = kd_.ayaFrenzy = kd_.ayaUp = false;
+                removeAurasOf(*a, 8269, nowMs);   // Frenzy
+                Brain& b = brain(*a, nowMs); b.combatMovement = false; b.meleeAttack = false;
+            }
+        }
     }
     for (size_t i = 0; i < kd_.larvae.size();) {   // mob_zara_larvaAI: along the path to the altar, then Feed on the held one
         auto& L = kd_.larvae[i];

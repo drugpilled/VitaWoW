@@ -50,6 +50,7 @@ static int parityAuditTestsRem31(const WorldData& data);
 static int parityAuditTestsRem32(const WorldData& data);
 static int parityAuditTestsRem33(const WorldData& data);
 static int parityAuditTestsRem34(const WorldData& data);
+static int parityAuditTestsRem35(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -96,6 +97,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem32(data)) return 1;
     if (parityAuditTestsRem33(data)) return 1;
     if (parityAuditTestsRem34(data)) return 1;
+    if (parityAuditTestsRem35(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -11100,5 +11102,149 @@ static int parityAuditTestsRem34(const WorldData& data) {
         CHECK(w.ek_.venT[8] > h.now + 5000, "Parasitic Serpent fires and rearms 10 s");
         CHECK(find(14884) != nullptr, "and its serpent joins the fight");
     } else CHECK(false, "Venoxis is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 35 (D3 Zul'Gurub): Jeklik, Mandokir and Renataki had no ported
+// rotation at all - the extracted lists merged Jeklik's forms, Mandokir never
+// watched/charged/feared or summoned Ohgan, Renataki never vanished.
+static int parityAuditTestsRem35(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Jeklik / Mandokir / Renataki ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem35.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Gurub"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem35.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(309), "into Zul'Gurub");
+    // Jeklik: bat form rotation, ground bats, humanoid under 50 %
+    if (Entity* j = goBoss(14517, 309)) {
+        j->maxHp = 50000000; j->hp = (int32_t)j->maxHp;
+        w.applyDamage(*p, *j, 1, 0, 0, h.now);
+        safe(1500);
+        CHECK(j->victim != 0 && w.ek_.jekAggro, "Jeklik is fighting");
+        CHECK(!listed(*j, 23919) && !listed(*j, 23953), "her casts left the extracted list");
+        CHECK(!data.spellInfo(23966) || w.engineHasAuraForTest(*j, 23966), "Bat Form on the pull");
+        w.ek_.jekChargeAt = w.ek_.jekScreechAt = w.ek_.jekSonicAt = w.ek_.jekPierceAt = h.now + 600000;
+        w.ek_.jekSwoopAt = h.now; w.ek_.jekGcdUntil = 0;
+        safe(1500);
+        CHECK(w.ek_.jekSwoopAt > h.now + 8000, "Swoop rearms 12-15 s on a landed cast");
+        w.ek_.jekGroundBatAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.jekGroundBatAt > h.now + 60000, "ground bats rearm 65 s");
+        if (data.creature(11368)) {
+            int bats = 0;
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 11368 && x->summoned) ++bats; }
+            CHECK(bats == 6, "six ground bats (%d)", bats);
+        }
+        j->hp = (int32_t)(j->maxHp * 2 / 5);   // 40 %
+        safe(1500);
+        CHECK(w.ek_.jekPhase2, "humanoid under 50 %%");
+        CHECK(!w.engineHasAuraForTest(*j, 23966), "Bat Form dropped");
+        CHECK(w.ek_.jekFlayAt != 0 && w.ek_.jekHealAt != 0, "phase-two timers seeded");
+    } else CHECK(false, "Jeklik is there");
+    w.clearAurasForTest(*p);
+    // Mandokir: Ohgan, Watch never picks his only attacker, Whirlwind,
+    // Mortal Strike only under 50 %, Charge arms Fear, Ohgan's death enrages
+    w.ek_.manVileDead = true;   // (the speaker gate is checked by its latch in code)
+    if (Entity* m = goBoss(11382, 309)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now);
+        safe(1500);
+        CHECK(m->victim != 0 && w.ek_.manAggro, "Mandokir is fighting");
+        CHECK(!listed(*m, 13736) && !listed(*m, 24314), "his casts left the extracted list");
+        if (data.creature(14988)) CHECK(w.ek_.manOhganGuid != 0, "Ohgan summoned");
+        m->threatCount = 0; w.ekHostileTo(*m, *p);   // his only attacker is the player (a stray bat may have his attention)
+        w.ek_.manWatchGuid = w.ek_.manKillGuid = 0;
+        w.ek_.manWatchAt = h.now; w.ek_.manGcdUntil = 0;
+        w.ek_.manChargeAt = w.ek_.manWwAt = w.ek_.manMsAt = h.now + 600000;
+        safe(1000);
+        CHECK(w.ek_.manWatchGuid != m->victim, "Watch never picks his current victim (upstream rule)");
+        w.ek_.manWatchAt = h.now + 600000;
+        w.ek_.manWwAt = h.now; w.ek_.manGcdUntil = 0;
+        safe(1000);
+        CHECK(w.ek_.manWwAt > h.now + 15000, "Whirlwind rearms 18 s");
+        safe(6000);   // his whirlwind channel ends
+        p->hp = (int32_t)(p->maxHp * 2 / 5);
+        for (int i = 0; i < 20 && w.ek_.manMsAt <= h.now; ++i) { p->hp = (int32_t)(p->maxHp * 2 / 5); h.run(250); }
+                CHECK(w.ek_.manMsAt > h.now + 10000, "Mortal Strike under 50 %% rearms 15 s");
+        safe(500);
+        w.setPosition(*p, m->x + 20, m->y, m->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.ek_.manChargeAt = h.now; w.ek_.manGcdUntil = 0;
+        w.ek_.manWatchAt = w.ek_.manWwAt = w.ek_.manMsAt = h.now + 600000;
+        for (int i = 0; i < 20 && w.ek_.manChargeAt <= h.now + 25000; ++i) {
+            w.setPosition(*p, m->x + 20, m->y, m->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            if (w.ek_.manChargeAt <= h.now) w.ek_.manChargeAt = h.now;
+            safe(250);
+        }
+        CHECK(w.ek_.manChargeAt > h.now + 25000, "Charge at 20 yd rearms 30-35 s");
+        w.ek_.manOhganDead = true;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now);
+        for (int i = 0; i < 20 && !w.ek_.manEnraged; ++i) safe(250);
+        CHECK(!data.spellInfo(24318) || w.ek_.manEnraged, "Ohgan's death enrages him");
+    } else CHECK(false, "Mandokir is there");
+    w.clearAurasForTest(*p);
+    // Renataki: Thousand Blades always rearms, vanish/Ambush, Frenzy
+    Entity* r = goBoss(15084, 309);
+    if (!r && data.creature(15084)) {   // Edge of Madness: event-spawned, may have no pack spawn
+        r = w.summonCreature(15084, p->x + 4, p->y, p->z, 0, 0, h.now);
+        if (r) r->summoned = false;
+        safe(500);
+    }
+    if (r) {
+        r->maxHp = 50000000; r->hp = (int32_t)r->maxHp;
+        w.setPosition(*p, r->x + 4, r->y, r->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.applyDamage(*p, *r, 1, 0, 0, h.now);
+        safe(1500);
+        CHECK(r->victim != 0 && w.ek_.renAggro, "Renataki is fighting");
+        CHECK(!listed(*r, 24649) && !listed(*r, 24698), "his casts left the extracted list");
+        w.ek_.renBladesAt = h.now;
+        w.ek_.renGougeAt = w.ek_.renShuffleAt = w.ek_.renVanishAt = h.now + 600000;
+        safe(1000);
+        CHECK(w.ek_.renBladesAt > h.now + 5000, "Thousand Blades rearms 7-12 s");
+        w.ek_.renVanishAt = h.now;
+        safe(1000);
+        CHECK(w.ek_.renInvisible && r->hidden, "he vanishes");
+        w.ek_.renVisibleAt = h.now;
+        safe(1000);
+        CHECK(!w.ek_.renInvisible && !r->hidden && r->victim != 0, "Ambush brings him back fighting");
+        r->hp = (int32_t)(r->maxHp / 5);   // 20 %
+        safe(1500);
+        CHECK(!data.spellInfo(8269) || w.engineHasAuraForTest(*r, 8269), "Frenzy under 30 %%");
+    } else CHECK(false, "Renataki is there");
     return fails ? 1 : 0;
 }

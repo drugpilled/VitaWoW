@@ -116,7 +116,8 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721), "boss_ayamiss": (25725,), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
+HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684,), "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
+                    "boss_magister_kalendris": (17146, 22919, 17287, 7645),   # (remainders 31: Mind Blast's repeat is stance-dependent, Dominate Mind skips his victim)
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
                     "boss_landslide": (21808,),   # (Summon Shardlings only under 50 %: the engine port gates it; the extracted copy fired on the pull)
@@ -2761,7 +2762,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                  22660, 22688, 22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662,   # remainders 29: Alzzin's forms and their spells
                  5568, 22916, 22924, 22994,   # Tendris Warpwood
                  16727, 15708, 15572, 22886,   # King Gordok
-                 13745, 17290, 15331, 16170, 15305, 8376, 15982, 15234, 17194, 22883, 17139, 22884})   # Cho'Rush's three sets (no extracted list at all)
+                 13745, 17290, 15331, 16170, 15305, 8376, 15982, 15234, 17194, 22883, 17139, 22884,   # Cho'Rush's three sets (no extracted list at all)
+                 96, 25748, 25749, 25852,   # remainders 31: Buru's Dismember, Ayamiss's stingers and Lash
+                 17146, 22919, 17287, 7645})   # Magister Kalendris's rotation
     want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones
     want.update({28783, 28785, 28786, 28991, 28969, 26350, 28747, 28732, 28798, 28796, 28794, 28622, 29484, 28741, 28776, 29434, 29213, 29214, 29212, 29208,
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,

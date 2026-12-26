@@ -56,6 +56,7 @@ static int parityAuditTestsRem37(const WorldData& data);
 static int parityAuditTestsRem38(const WorldData& data);
 static int parityAuditTestsRem39(const WorldData& data);
 static int parityAuditTestsRem40(const WorldData& data);
+static int parityAuditTestsRem44(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
 static int parityAuditTestsRem43(const WorldData& data);
 
@@ -110,6 +111,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem38(data)) return 1;
     if (parityAuditTestsRem39(data)) return 1;
     if (parityAuditTestsRem40(data)) return 1;
+    if (parityAuditTestsRem44(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
     if (parityAuditTestsRem43(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -12254,5 +12256,105 @@ static int parityAuditTestsRem43(const WorldData& data) {
         CHECK(!listed(*v, 23513), "Essence left the extracted list (cast once, by hand)");
         CHECK(data.spellInfo(23620) != nullptr || true, "Burning Adrenaline spell rides the converter bundle if absent");
     } else CHECK(false, "Vaelastrasz is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 44 (D3): Chromaggus (shimmer 20 s, Brood Affliction one colour
+// 11-15 times every 7.5 s, mutation, Enrage 28747), Nefarian (extracted
+// list stripped, class calls land on the member, drakes to 42), C'Thun
+// (Dark Glare actually sweeps at pi/40 per second, weakened freezes
+// spawns/grabs, giant eye single beam).
+static int parityAuditTestsRem44(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Chromaggus / Nefarian / C'Thun ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem44.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Brood"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem44.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    CHECK(enter(469), "into Blackwing Lair");
+    if (Entity* c = goBoss(14020, 469)) {
+        c->maxHp = 50000000; c->hp = (int32_t)c->maxHp;
+        w.applyDamage(*p, *c, 1000, 0, 0, h.now);
+        safe(1000);
+        bool shimmer = false;
+        for (uint32_t sp = 22277; sp <= 22281; ++sp) if (w.engineHasAuraForTest(*c, sp)) shimmer = true;
+        CHECK(c->victim != 0 && shimmer, "Chromaggus shimmers on the pull");
+        const uint32_t shimmerAt = w.ihBoss_[c->guid].t[3];
+        CHECK(shimmerAt > h.now && shimmerAt <= h.now + 20000, "shimmer rearms 20 s, not 45");
+        safe(8000);
+        bool afflicted = false;
+        for (uint32_t a : {23153u, 23154u, 23155u, 23169u, 23170u}) if (w.engineHasAuraForTest(*p, a)) afflicted = true;
+        CHECK(afflicted, "Brood Affliction lands (11-15 applications of one colour)");
+        c->hp = (int32_t)c->maxHp / 6;
+        safe(1000);
+        if (data.spellInfo(28747)) CHECK(w.engineHasAuraForTest(*c, 28747), "Enrage 28747 under 20 %%");
+    } else CHECK(false, "Chromaggus is there");
+    w.clearAurasForTest(*p);
+    // Nefarian: extracted rotation stripped once he ticks; warrior call lands on the warrior
+    if (Entity* nf = w.summonCreature(11583, p->x + 10, p->y, p->z, 0, 0, h.now)) {
+        nf->maxHp = 50000000; nf->hp = (int32_t)nf->maxHp;
+        w.inst_.nefarian = nf->guid; w.inst_.nefStage = 3; w.inst_.nefLand = 0;
+        w.inst_.nefT[0] = w.inst_.nefT[1] = w.inst_.nefT[2] = w.inst_.nefT[3] = w.inst_.nefT[4] = h.now + 600000;
+        w.inst_.nefT[5] = h.now; w.inst_.nefCalls = {1};   // warrior call next
+        w.applyDamage(*p, *nf, 1000, 0, 0, h.now);
+        safe(1000);
+        bool listed = false;
+        for (const auto& sp : w.brain(*nf, h.now).spells)
+            if (sp.e && (sp.e->spell == 22539 || sp.e->spell == 22992 || sp.e->spell == 22686)) listed = true;
+        CHECK(!listed, "extracted Nefarian rotation stripped (no double casts, no 22992 every 1 s)");
+        CHECK(w.engineHasAuraForTest(*p, 23397), "warrior class call lands on the warrior");
+        w.inst_.nefStage = 0; w.inst_.nefarian = 0; nf->despawnMs = h.now + 1;
+    } else CHECK(false, "Nefarian summoned for the test");
+    w.clearAurasForTest(*p);
+    CHECK(enter(531), "into Temple of Ahn'Qiraj");
+    if (Entity* body = goBoss(15727, 531)) {
+        safe(1000);
+        Entity* eye = w.entity(w.inst_.eye);
+        CHECK(eye != nullptr, "the Eye of C'Thun is up");
+        if (eye) {
+            w.inst_.cthunPulled = true;
+            w.inst_.glareDir = 1.0f; w.inst_.glareSign = 1;
+            w.inst_.glareStart = h.now; w.inst_.glareEnd = h.now + 38000; w.inst_.glareTick = h.now;
+            w.inst_.cT[0] = h.now + 600000; w.inst_.cT[1] = w.inst_.cT[2] = h.now + 600000;
+            safe(3000);
+            CHECK(eye->o > 1.1f && eye->o < 1.6f, "Dark Glare sweeps at pi/40 per second (facing %.2f)", eye->o);
+            w.inst_.glareEnd = 0;
+        }
+        // weakened: no spawns or grabs during phase 3
+        w.inst_.cthunPhase = 3; w.inst_.cT[4] = h.now + 45000;
+        w.inst_.cT[1] = w.inst_.cT[2] = w.inst_.cT[3] = w.inst_.cT[5] = h.now;
+        const size_t tentsBefore = w.inst_.tents.size();
+        safe(2000);
+        CHECK(w.inst_.tents.size() == tentsBefore && !w.inst_.grab, "weakened phase spawns nothing and swallows nobody");
+    } else CHECK(false, "C'Thun is there");
     return fails ? 1 : 0;
 }

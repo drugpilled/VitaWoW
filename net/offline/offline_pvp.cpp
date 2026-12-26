@@ -141,7 +141,11 @@ void World::charmedTick(Entity& e, uint32_t nowMs) {
             if (!(e.petAutocast & (1u << i)) || !e.petSpells[i]) continue;
             const SpellInfo* sp = data_ ? data_->spellInfo(e.petSpells[i]) : nullptr;
             if (!sp) continue;
-            if (!spellIsPositive(*sp)) {
+            // remainders 26: upstream's classification, as pets - IsAutocastable, the
+            // IsPositiveSpell Sacrifice case, no non-combat spell in combat
+            if ((sp->attrEx & 0x00020000u) || (sp->attributes & 0x40u)) continue;
+            if (t && (sp->attributes & 0x10000000u)) continue;
+            if (!spellIsPositiveVm(*sp)) {
                 if (t && castSpell(e, sp->id, t->guid, nullptr, nowMs, false, 0) == 0) break;
                 continue;
             }

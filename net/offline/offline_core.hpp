@@ -1609,6 +1609,13 @@ public:
         uint32_t drakeWingAt[3] = {}, drakeThrashAt[3] = {};
         int drakeThrashCasts[3] = {};   // Thrash (3391) is an instant extra attack, no aura to observe
         uint32_t ebonShadowAt = 0, flameFrenzyAt = 0;
+        // remainders 42 (D3): Majordomo's add buffs/teleports, Ragnaros's rotation,
+        // Ancient Core Hounds' random debuff (per hound: spell + next cast)
+        uint32_t domoReflectAt = 0, domoTeleportAt = 0;
+        uint32_t ragT[5] = {};   // Wrath, Might, Magma Blast, Lava Burst, lava wave
+        int ragLavaWave = 0;
+        bool ragSubmergedOnce = false, ragMagmaYelled = false;
+        std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> houndDebuff;
         uint64_t vael = 0, nefarius = 0, nefarian = 0;
         uint32_t vaelMs = 0, nefMs = 0, chromaMs = 0, drakeA = 0, drakeB = 0;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun

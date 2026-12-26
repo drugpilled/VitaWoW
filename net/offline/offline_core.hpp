@@ -2050,6 +2050,14 @@ public:
         uint64_t herod = 0;
         uint32_t herodWwUntil = 0;   // boss_herod: rooted while he whirlwinds (m_uiRootTimer 11 s)
         bool herodWw = false, herodEnraged = false, herodAggro = false;
+        // remainders 32: Doan / Loksey / Fairbanks rotations (boss_arcanist_doan,
+        // boss_houndmaster_loksey, boss_high_inquisitor_fairbanks)
+        uint32_t doanPolyAt = 0, doanSilenceAt = 0, doanExplAt = 0;
+        bool doanShielded = false, doanDetonate = false;
+        uint32_t lokBloodAt = 0;
+        bool lokAggro = false;
+        uint32_t fairCurseAt = 0, fairDispelAt = 0, fairFearAt = 0, fairHealAt = 0, fairSleepAt = 0;
+        bool fairShielded = false;
         std::vector<uint64_t> myrmidons;
         struct Trainee { uint64_t guid = 0; int group = 0, step = 0; uint32_t startAt = 0; bool fled = false; };
         std::vector<Trainee> trainees;   // (the event's last value: back to NOT_STARTED from DIED_ONCE resets her)

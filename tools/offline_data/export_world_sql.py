@@ -116,7 +116,10 @@ PET_SKILL_LINES = {203, 208, 209, 210, 211, 212, 213, 214, 215, 217, 218, 231, 2
 # Kalimdor audit: C++ gossip scripts the 2021 database still names but the vMaNGOS core no longer has (moved to newer
 # database rows): the option that completes the quest (their story pages are not reproduced - in-house)
 # Kalimdor dungeons: timed casts the engine's hand port does itself, with their conditions (offline_kalimdor_dungeons.cpp)
-HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684, 15550, 18941, 25754),   # (remainders 37: Drain Mana script effect never drained; stone froze nothing) "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
+HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
+                    "boss_victor_nefarius": (17507, 22663),   # remainders 44: extracted lists double-ran hand rotations
+                    "mob_giant_eye_tentacle": (26134,),   # remainders 44: double-cast beside hand timer
+                    "boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288,), "boss_moam": (25684, 15550, 18941, 25754),   # (remainders 37: Drain Mana script effect never drained; stone froze nothing) "boss_buru": (1834, 20512, 24721, 96, 25640), "boss_ayamiss": (25725, 25749, 25748, 3391, 25852), "boss_marli": (24084,), "boss_ironaya": (8374, 10101, 11876),
                     "boss_magister_kalendris": (17146, 22919, 17287, 7645),   # (remainders 31: Mind Blast's repeat is stance-dependent, Dominate Mind skips his victim)
                     "boss_plugger_spazzring": (8994, 13338, 13787, 12742, 12739),   # (the extracted repeats were wrong: Shadow Bolt every 1 s, Demon Armor in combat)
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
@@ -2794,13 +2797,15 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon
     want.update({19713, 23138, 23139})   # remainders 39: Shazzrah's Curse and Gate of Shazzrah (+ its effect spell)
     want.update({19411, 20474, 20494, 20495, 19428})   # remainders 40: Magmadar's Lava Bomb dummy, its summon spells and the bomb's Conflagration
+    want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398, 17131, 24180, 23419, 23420, 23422, 23423, 23424, 23426})   # Nefarian (Hover/Blink visual absent shipped, bundle)
     want.update({23339, 23340, 23341, 23342, 3391})   # remainders 41: the BWL drakes' Wing Buffet / Shadow of Ebonroc / Flame Buffet / Frenzy / Thrash
     want.update({20534, 20620, 21086, 21087, 21090, 21094, 21095})   # remainders 42: Majordomo's teleport/Aegis/add buffs
     want.update({20565, 20566, 21154, 21155, 21387, 21388, 20563, 20564, 20567, 21859, 20568})   # remainders 42: Ragnaros's rotation + submerge visuals
     want.update({19364, 19365, 19366, 19367, 19369, 19372, 19319})   # remainders 42: Ancient Core Hound's random debuffs + Vicious Bite
     want.update({22539, 22686, 22687, 20691, 23364, 22992, 22986, 23603, 23397, 23418, 23415, 23436, 23414, 23401, 23425, 23410, 23427, 23398})   # Nefarian
     want.update({19832, 23958, 19873, 23040, 20038, 19632, 24375, 22425, 23023, 19872})   # Razorgore
-    want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230})   # C'Thun and his tentacles
+    want.update({26134, 26029, 26143, 26141, 26139, 26478, 3391, 6524, 26235, 26476, 26230,
+                 26156, 26262, 16245, 26332, 26224, 26232})   # C'Thun (remainders 44: Carapace/Birth/Freeze; Mouth/Punt/Transform absent shipped, bundle)
     want.update({3391, 19983, 25812, 24213, 25807, 19408, 26561, 18813, 19128, 25790, 25646, 26662, 720, 731, 1121, 25993, 25991, 26601,
                  26575, 25989, 26034, 26036, 25937, 7393, 26007, 26613, 18943, 18941, 26006, 26607, 568, 804, 802, 26059, 26638, 26103, 26102,
                  26616, 26615, 26262, 26100, 26063, 25786, 6422, 11311, 10405, 10461, 10612,
@@ -2818,7 +2823,9 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                  16727, 15708, 15572, 22886,   # King Gordok
                  13745, 17290, 15331, 16170, 15305, 8376, 15982, 15234, 17194, 22883, 17139, 22884,   # Cho'Rush's three sets (no extracted list at all)
                  96, 25748, 25749, 25852,   # remainders 31: Buru's Dismember, Ayamiss's stingers and Lash
-                 17146, 22919, 17287, 7645})   # Magister Kalendris's rotation
+                 17146, 22919, 17287, 7645,   # Magister Kalendris's rotation
+                 22277, 22278, 22279, 22280, 22281, 23153, 23154, 23155, 23169, 23170, 23168, 23174, 23175, 23177,
+                 23128, 23308, 23310, 23313, 23315, 23187})   # remainders 44: Chromaggus shimmer/afflictions/mutation/breaths
     want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones
     want.update({28783, 28785, 28786, 28991, 28969, 26350, 28747, 28732, 28798, 28796, 28794, 28622, 29484, 28741, 28776, 29434, 29213, 29214, 29212, 29208,
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,

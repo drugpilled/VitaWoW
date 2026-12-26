@@ -1094,7 +1094,7 @@ uint8_t World::aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t fla
     if ((flags & CF_INTERRUPT_PREVIOUS) && (st.castSpell || st.channelSpell)) cancelSpellCast(c, 35, nowMs);
     const bool dest = (s->targets & 0x40) != 0;   // TARGET_FLAG_DEST_LOCATION
     const float d[3] = {target->x, target->y, target->z};
-    c.o = std::atan2(target->y - c.y, target->x - c.x);
+    if (target != &c) c.o = std::atan2(target->y - c.y, target->x - c.x);   // self casts keep facing (Dark Glare sweep)
     return castSpell(c, spell, dest ? 0 : target->guid, dest ? d : nullptr, nowMs, (flags & CF_TRIGGERED) != 0, 0);
 }
 

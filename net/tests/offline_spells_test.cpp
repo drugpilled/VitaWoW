@@ -5815,8 +5815,8 @@ bwl:
                 if (v) {
                     w.testUnkillable_ = true;   // N6 zone combat: he is on the player now, and Burning Adrenaline kills
                     CHECK(talk(v), "\"Vaelastrasz, no!!!\"");
-                    safe(28000);
-                    CHECK(w.inst_.vaelStage == 3 && v->victim, "after his speech he fights");
+                    safe(38000);
+                    CHECK(w.inst_.vaelStage == 4 && v->victim, "after his speech he fights");
                     w.applyDamage(*p, *v, v->hp + 10, 0, 1, h.now); safe(500);
                     w.testUnkillable_ = false;
                 }
@@ -6808,7 +6808,7 @@ onyxia:
                         safe(1000);
                         w.applyDamage(*p, *ony, ony->hp - (int32_t)(ony->maxHp * 6 / 10), 0, 1, h.now); safe(500);
                         CHECK(w.inst_.onyPhase == 2 && ony->z > z0 + 5, "at 60 %%: she takes off (z +%.0f)", ony->z - z0);
-                        safe(31000);
+                        safe(12000);   // (remainders 43: whelps a pair a second from 5 s in)
                         int whelps = 0;
                         for (int i = 0; i < kMaxEntities; ++i) if (const Entity* e2 = w.byIndex(i)) whelps += e2->used && e2->entry == 11262 && e2->alive();
                         CHECK(whelps >= 5, "whelps from the caves (%d)", whelps);

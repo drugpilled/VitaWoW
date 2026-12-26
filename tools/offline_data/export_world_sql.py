@@ -124,7 +124,10 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_immol_thar": (8269,),   # (Enrage plus Trample/Bite/Eye/Portal: the engine port runs the rotation; only Enrage was extracted)
                     "boss_ossirian": (25195, 25188, 25189),   # (Curse of Tongues / War Stomp / Enveloping Winds: CAST_OK timers + held threat, engine port)
                     "boss_prince_tortheldrin": (22920, 20537, 22995, 8876, 15589),   # (Arcane Blast threat wipe, Counterspell, Summon, Thrash, Whirlwind: engine port)
-                    "celebras_the_cursed": (21807, 12747, 21968)}   # (Wrath random target, Roots, Corrupt Forces self-interrupt: engine port)
+                    "celebras_the_cursed": (21807, 12747, 21968),   # (Wrath random target, Roots, Corrupt Forces self-interrupt: engine port)
+                    "boss_alzzin_the_wildshaper": (22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662),   # (remainders 29: the extracted list merged all three forms; the port gates by form)
+                    "boss_tendris_warpwood": (22994,),   # (remainders 29: Enchevetrement only after the invocation pull-in)
+                    "boss_king_gordok": (16727, 15708, 15572, 22886)}   # (remainders 29: Sunder rests at five stacks, the charge skips his victim)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -1800,6 +1803,7 @@ def build_equipment(tables, crea_entries, guids, sec, report):
                 ad[gid] = r
     by_spawn = {gid: I(g(r, "equipment_id", default=-1)) for gid, r in ad.items() if I(g(r, "equipment_id", default=-1)) >= 0}
     wanted = set(by_creature.values()) | {v for v in by_spawn.values() if v}
+    wanted |= {12070, 12071, 12072}   # remainders 29: Cho'Rush's priest / shaman / mage sets (boss_chorush LoadEquipment, rolled per instance)
     # (script command 19 SET_EQUIPMENT names items directly: their display comes from ITEM / the client's item cache)
     rows = {}
     for r in tables.get("creature_equip_template", []):
@@ -2748,7 +2752,11 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
                  27631, 25672, 25684, 25685, 25754, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 16128, 25681, 25176, 25177, 25178,
-                 25180, 25183, 25181, 25160, 25656})   # the Kalimdor dungeons (offline_kalimdor_dungeons.cpp)
+                 25180, 25183, 25181, 25160, 25656,
+                 22660, 22688, 22128, 22691, 22661, 10101, 22689, 19319, 7948, 22662,   # remainders 29: Alzzin's forms and their spells
+                 5568, 22916, 22924, 22994,   # Tendris Warpwood
+                 16727, 15708, 15572, 22886,   # King Gordok
+                 13745, 17290, 15331, 16170, 15305, 8376, 15982, 15234, 17194, 22883, 17139, 22884})   # Cho'Rush's three sets (no extracted list at all)
     want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones
     want.update({28783, 28785, 28786, 28991, 28969, 26350, 28747, 28732, 28798, 28796, 28794, 28622, 29484, 28741, 28776, 29434, 29213, 29214, 29212, 29208,
                  29209, 29210, 29211, 29247, 29248, 29249, 29216, 29230, 29231, 29256, 29268, 29226, 29239, 29217, 29224, 29225, 29227, 29238, 29255,

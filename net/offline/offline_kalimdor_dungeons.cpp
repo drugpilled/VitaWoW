@@ -664,6 +664,17 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 }
             }
         if (b->victim) {
+            // remainders 31 (boss_buru): Thorns on the pull (EnterCombat) and Dismember
+            // every 6 s until he transforms - neither was in the extracted list at all
+            if (!kd_.buruOn) {
+                kd_.buruOn = true;
+                castSpell(*b, 25640, b->guid, nullptr, nowMs, true, 0);   // Thorns
+                kd_.buruDismemberAt = nowMs + 1000;
+            }
+            if (kd_.buruPhase == 0 && nowMs >= kd_.buruDismemberAt) {
+                if (Entity* v = entity(b->victim); v && aiTryCast(*b, v, 96, 0, 100, nowMs) == 0)
+                    kd_.buruDismemberAt = nowMs + 6000;   // Dismember, CAST_OK only
+            }
             if (!kd_.buruSpeedAt) kd_.buruSpeedAt = nowMs + 30000;
             if (kd_.buruPhase == 0 && b->maxHp && b->hp < (int32_t)(b->maxHp / 5)) {   // the change
                 kd_.buruPhase = 1; kd_.buruTransformAt = nowMs + 200;
@@ -699,7 +710,9 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.buruPlagueAt = nowMs + 6000;
             }
             if (nowMs >= kd_.buruSpeedAt) { castSpell(*b, 1834, b->guid, nullptr, nowMs, true, 0); kd_.buruSpeedAt = nowMs + 30000; }
-        } else if (!b->threatCount && kd_.buruPhase) {
+        } else if (!b->threatCount && !kd_.buruPhase) kd_.buruOn = false;   // Reset: Thorns/Dismember re-seed
+        else if (!b->threatCount && kd_.buruPhase) {
+            kd_.buruOn = false;
             // remainders 25 (D2): evade Reset - a Buru kited off under 20 % and re-pulled at full
             // health stayed transformed, with no eggs to break and the plague still ticking; the
             // phase/fixation/timers re-seed and the eggs come back through the phase-0 loop above
@@ -714,8 +727,39 @@ void World::tickRuinsAQ(uint32_t nowMs) {
     // Ayamiss: in the air until 70 % (out of reach, her stingers), Paralyze someone every 15 s for a larva to feed on at the
     // altar, twenty swarmers every 60 s; at 70 % she lands (threat wiped); Frenzy at 20 %
     if (Entity* a = boss(15369)) {
+        // remainders 31 (boss_ayamiss): the extracted list cast every spell in both
+        // phases - Poison Stinger is air-only, Lash/Thrash ground-only, Stinger Spray
+        // both; the port owns them now and strips the extracted copies
+        for (uint32_t sp : {25749u, 25748u, 3391u, 25852u}) kdStripExtracted(*a, sp, nowMs);
         if (a->victim) {
-            if (!kd_.ayaParalyzeAt) { kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000; }
+            if (!kd_.ayaParalyzeAt) {
+                kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000;
+                kd_.ayaStingAt = nowMs + 5000; kd_.ayaSprayAt = nowMs + 10000;
+                kd_.ayaLashAt = nowMs + 15000; kd_.ayaThrashAt = nowMs + 10000;
+            }
+            if (Entity* v = entity(a->victim)) {
+                if (!kd_.ayaGround) {
+                    if (nowMs >= kd_.ayaStingAt && aiTryCast(*a, v, 25748, 0, 100, nowMs) == 0)
+                        kd_.ayaStingAt = nowMs + 3000;   // Poison Stinger, air only
+                } else {
+                    if (nowMs >= kd_.ayaLashAt && aiTryCast(*a, v, 25852, 0, 100, nowMs) == 0)
+                        kd_.ayaLashAt = nowMs + 10000 + rng_.below(10000);   // Lash, ground only
+                    if (nowMs >= kd_.ayaThrashAt && aiTryCast(*a, v, 3391, 0, 100, nowMs) == 0)
+                        kd_.ayaThrashAt = nowMs + 10000 + rng_.below(10000);   // Thrash, ground only
+                }
+                if (nowMs >= kd_.ayaSprayAt && aiTryCast(*a, v, 25749, 0, 100, nowMs) == 0)
+                    kd_.ayaSprayAt = nowMs + 10000 + rng_.below(5001);   // Stinger Spray, both phases
+            }
+            // the Paralyze victim's threat is held and handed back 10 s on, unless she
+            // had already landed when it hit (SpellHitTarget / m_uiSacrifice_Timer)
+            if (kd_.ayaSacGuid && nowMs >= kd_.ayaSacAt) {
+                if (!kd_.ayaSacGround) {
+                    Entity* t = player_ && player_->guid == kd_.ayaSacGuid ? player_ : entity(kd_.ayaSacGuid);
+                    if (!t) for (Entity* b : bots_) if (b && b->guid == kd_.ayaSacGuid) t = b;
+                    if (t && t->alive()) addThreat(*a, t->guid, kd_.ayaSacThreat);
+                }
+                kd_.ayaSacGuid = 0; kd_.ayaSacThreat = 0;
+            }
             Brain& b = brain(*a, nowMs);
             if (!kd_.ayaGround) {
                 b.combatMovement = false; b.meleeAttack = false;
@@ -731,12 +775,23 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             if (nowMs >= kd_.ayaSwarmAt) {
                 kd_.ayaSwarmAt = nowMs + 60000;
                 for (int i = 0; i < 20; ++i)
-                    if (Entity* sw = summonCreature(15546, -9650.0f + (float)rng_.below(10), 1577.0f + (float)rng_.below(10), 47.0f, 0, 60000, nowMs))
+                    // TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 15000: the clock below only
+                    // runs while a swarmer is not fighting (it was a flat 60 s)
+                    if (Entity* sw = summonCreature(15546, -9650.0f + (float)rng_.below(10), 1577.0f + (float)rng_.below(10), 47.0f, 0, 15000, nowMs)) {
+                        kd_.ayaSwarmers.push_back(sw->guid);
                         if (Entity* v = raidVictim()) sendAt(*sw, *v);
+                    }
             }
             if (nowMs >= kd_.ayaParalyzeAt) {
                 if (Entity* t = raidVictim()) {
                     castSpell(*a, 25725, t->guid, nullptr, nowMs, true, 0);   // (Paralyze: to the altar, held)
+                    kd_.ayaSacGuid = t->guid; kd_.ayaSacGround = kd_.ayaGround;
+                    kd_.ayaSacThreat = 0; kd_.ayaSacAt = nowMs + 10000;
+                    for (int i = 0; i < a->threatCount; ++i)
+                        if (a->threat[i].who == t->guid) {
+                            kd_.ayaSacThreat = a->threat[i].value;
+                            a->threat[i].value = a->threat[i].temp = 0;   // modifyThreatPercent(-100)
+                        }
                     const float* lp = kLarva[rng_.below(2)];
                     if (Entity* l = summonCreature(15555, lp[0], lp[1], lp[2], 0, 15000, nowMs)) {
                         l->reactState = 0;
@@ -753,10 +808,27 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 // with no air phase and no Frenzy left; the latches re-seed, she flies again
                 kd_.ayaSwarmAt = 0;
                 kd_.ayaGround = kd_.ayaFrenzy = kd_.ayaUp = false;
+                kd_.ayaSacGuid = 0; kd_.ayaSacThreat = 0;
+                for (uint64_t g : kd_.ayaSwarmers)   // Reset despawns swarmers and larvae
+                    if (Entity* sw = entity(g); sw && sw->alive()) sw->despawnMs = nowMs + 1;
+                kd_.ayaSwarmers.clear();
                 removeAurasOf(*a, 8269, nowMs);   // Frenzy
                 Brain& b = brain(*a, nowMs); b.combatMovement = false; b.meleeAttack = false;
             }
         }
+    }
+    {   // the swarmers' 15 s despawn clock only runs out of combat
+        const uint32_t delta = kd_.ayaOocLast && nowMs > kd_.ayaOocLast && nowMs - kd_.ayaOocLast <= 5000
+                                   ? nowMs - kd_.ayaOocLast : 0;
+        kd_.ayaOocLast = nowMs;
+        if (delta)
+            for (uint64_t g : kd_.ayaSwarmers)
+                if (Entity* sw = entity(g); sw && sw->alive() && sw->despawnMs &&
+                    (sw->victim || sw->threatCount || brain(*sw, nowMs).inCombat))
+                    sw->despawnMs += delta;
+        kd_.ayaSwarmers.erase(std::remove_if(kd_.ayaSwarmers.begin(), kd_.ayaSwarmers.end(),
+                                             [&](uint64_t g) { const Entity* sw = entity(g); return !sw || !sw->alive(); }),
+                              kd_.ayaSwarmers.end());
     }
     for (size_t i = 0; i < kd_.larvae.size();) {   // mob_zara_larvaAI: along the path to the altar, then Feed on the held one
         auto& L = kd_.larvae[i];
@@ -1334,6 +1406,50 @@ void World::tickDireMaul(uint32_t nowMs) {
                     kd_.choLinkAt = nowMs + 2500;
                     if (king && !king->victim && !brain(*king, nowMs).inCombat)
                         if (Entity* cv = entity(cho->victim)) sendAt(*king, *cv);
+                }
+            }
+        }
+    }
+    // Magister Kalendris (boss_magister_kalendris, remainders 31): Shadow Word: Pain
+    // only when absent, Mind Flay, Mind Blast repeating 2-3 s at range and 7-10 s in
+    // melee (the extracted repeat was ten minutes), Dominate Mind on a random player
+    // who is not his victim, and the melee/range stance; Shadowform under 50 % already
+    // rides the extracted health event. The extracted copies are stripped.
+    if (Entity* k = nearestOfEntry(11487, player_->x, player_->y, 2000.0f)) {
+        for (uint32_t sp : {17146u, 22919u, 17287u, 7645u}) kdStripExtracted(*k, sp, nowMs);
+        Brain& kb = brain(*k, nowMs);
+        if (!k->victim && !k->threatCount) {
+            kd_.kalOn = false; kd_.kalMelee = true;
+            kb.combatMovement = true; kb.meleeAttack = true;
+        } else if (k->victim) {
+            auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
+            if (!kd_.kalOn) {
+                kd_.kalOn = true; kd_.kalMelee = true;
+                kd_.kalT[0] = ur(5000, 10000); kd_.kalT[1] = ur(10000, 20000);
+                kd_.kalT[2] = nowMs; kd_.kalT[3] = ur(20000, 30000);
+            }
+            Entity* v = entity(k->victim);
+            const float dist = v ? std::hypot(v->x - k->x, v->y - k->y) : 0;
+            const bool manaLow = k->maxPower && k->power * 20 < (int32_t)k->maxPower;   // under 5 %
+            if (v && !kd_.kalMelee && (dist < 5.0f || dist > 30.0f || !lineOfSight(*k, *v) || manaLow)) {
+                kd_.kalMelee = true; kb.combatMovement = true; kb.meleeAttack = true;
+            } else if (v && kd_.kalMelee && dist >= 5.0f && dist <= 30.0f && lineOfSight(*k, *v) && !manaLow) {
+                kd_.kalMelee = false; kb.combatMovement = false; kb.meleeAttack = false;
+            }
+            if (v) {
+                constexpr uint32_t CF_AURA_NOT_PRESENT_ = 0x020;
+                if (nowMs >= kd_.kalT[0] && aiTryCast(*k, v, 17146, CF_AURA_NOT_PRESENT_, 100, nowMs) == 0)
+                    kd_.kalT[0] = ur(9000, 11000);   // Shadow Word: Pain
+                if (nowMs >= kd_.kalT[1] && aiTryCast(*k, v, 22919, 0, 100, nowMs) == 0)
+                    kd_.kalT[1] = ur(18000, 23000);   // Mind Flay
+                if (nowMs >= kd_.kalT[2] && aiTryCast(*k, v, 17287, 0, 100, nowMs) == 0)
+                    kd_.kalT[2] = kd_.kalMelee ? ur(7000, 10000) : ur(2000, 3000);   // Mind Blast
+                if (nowMs >= kd_.kalT[3]) {   // Dominate Mind: a random player, not his victim
+                    std::vector<Entity*> who;
+                    if (player_->alive() && player_->guid != k->victim) who.push_back(player_);
+                    for (Entity* b : bots_) if (b && b->alive() && b->guid != k->victim) who.push_back(b);
+                    if (!who.empty() && aiTryCast(*k, who[rng_.below((uint32_t)who.size())], 7645, 0, 100, nowMs) == 0)
+                        kd_.kalT[3] = ur(25000, 35000);
                 }
             }
         }

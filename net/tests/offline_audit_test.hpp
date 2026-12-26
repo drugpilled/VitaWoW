@@ -46,6 +46,7 @@ static int parityAuditTestsRem27(const WorldData& data);
 static int parityAuditTestsRem28(const WorldData& data);
 static int parityAuditTestsRem29(const WorldData& data);
 static int parityAuditTestsRem30(const WorldData& data);
+static int parityAuditTestsRem31(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -88,6 +89,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem28(data)) return 1;
     if (parityAuditTestsRem29(data)) return 1;
     if (parityAuditTestsRem30(data)) return 1;
+    if (parityAuditTestsRem31(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -10619,5 +10621,153 @@ static int parityAuditTestsRem30(const WorldData& data) {
         CHECK(w.kd_.ossBaseSpeed > 0 && o->speed > w.kd_.ossBaseSpeed * 1.9f,
               "ten seconds in he runs at double rate (%.2f vs base %.2f)", o->speed, w.kd_.ossBaseSpeed);
     } else CHECK(false, "Ossirian is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 31 (2026-12-26): Ayamiss's phase-gated spells + Paralyze threat hold,
+// Buru's Thorns/Dismember, Magister Kalendris's rotation and stance.
+static int parityAuditTestsRem31(const WorldData& data) {
+    std::string err;
+    printf("\n== AQ20 Ayamiss/Buru + DM Kalendris ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem31.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Stinger"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem31.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    // Ayamiss: Poison Stinger in the air, Lash/Thrash only once landed; the Paralyze
+    // victim's threat is held and handed back
+    if (Entity* a = goBoss(15369, 509)) {
+        a->maxHp = 50000000; a->hp = (int32_t)a->maxHp;
+        w.applyDamage(*p, *a, 1, 0, 0, h.now); safe(1000);
+        CHECK(a->victim != 0 && !w.kd_.ayaGround, "Ayamiss engaged in the air");
+        CHECK(!listed(*a, 25748) && !listed(*a, 25852) && !listed(*a, 3391) && !listed(*a, 25749),
+              "her phase spells left the extracted list");
+        w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaSprayAt = h.now + 600000;
+        w.kd_.ayaLashAt = w.kd_.ayaThrashAt = h.now + 100;   // due, but she is in the air
+        w.kd_.ayaStingAt = h.now + 100; safe(1000);
+        CHECK(w.kd_.ayaStingAt > h.now + 1000, "Poison Stinger fires in the air and rearms 3 s");
+        CHECK(w.kd_.ayaLashAt <= h.now && w.kd_.ayaThrashAt <= h.now, "no Lash/Thrash in the air (timers left expired)");
+        // Paralyze: threat held, then restored (bots down so the pick is the player)
+        for (Entity* b : w.bots_) if (b) b->dead = true;
+        w.addThreat(*a, p->guid, 12345);
+        int32_t before = 0;
+        for (int i = 0; i < a->threatCount; ++i) if (a->threat[i].who == p->guid) before = a->threat[i].value;
+        w.kd_.ayaParalyzeAt = h.now + 100; safe(1000);
+        CHECK(w.kd_.ayaSacGuid == p->guid && w.kd_.ayaSacThreat == before && before > 0,
+              "Paralyze holds the victim's threat (%d)", w.kd_.ayaSacThreat);
+        int32_t held = -1;
+        for (int i = 0; i < a->threatCount; ++i) if (a->threat[i].who == p->guid) held = a->threat[i].value;
+        CHECK(held == 0, "and zeroes it while held");
+        w.clearAurasForTest(*p);
+        w.setPosition(*p, a->x + 4, a->y, a->z, 0);   // back from the altar
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        for (Entity* b : w.bots_) if (b) {   // a companion keeps her engaged while held
+            b->dead = false; b->hp = (int32_t)b->maxHp;
+            w.setPosition(*b, a->x + 4, a->y, a->z, 0);
+            w.addThreat(*a, b->guid, 500);
+            a->victim = a->target = b->guid;
+            break;
+        }
+        w.kd_.ayaSacAt = h.now + 100; safe(250);
+        int32_t back = 0;
+        for (int i = 0; i < a->threatCount; ++i) if (a->threat[i].who == p->guid) back = a->threat[i].value;
+        CHECK(back >= before, "10 s on the threat is handed back (%d >= %d)", back, before);
+        for (Entity* b : w.bots_) if (b) { b->dead = false; b->hp = (int32_t)b->maxHp; }
+        // landed: Lash fires, Poison Stinger does not
+        a->hp = (int32_t)(a->maxHp * 60 / 100); safe(1000);
+        CHECK(w.kd_.ayaGround, "Ayamiss lands at 70 %%");
+        a->victim = a->target = p->guid;
+        w.setPosition(*p, a->x + 4, a->y, a->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.kd_.ayaSprayAt = w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaThrashAt = h.now + 600000;
+        w.kd_.ayaStingAt = h.now + 100;
+        for (int i = 0; i < 20 && w.kd_.ayaLashAt <= h.now; ++i) {
+            a->victim = a->target = p->guid;
+            w.setPosition(*p, a->x + 3, a->y, a->z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            w.kd_.ayaLashAt = h.now + 100; safe(500);
+        }
+        CHECK(w.kd_.ayaLashAt > h.now + 5000, "Lash fires on the ground, 10-20 s repeat");
+        CHECK(w.kd_.ayaStingAt <= h.now, "no Poison Stinger on the ground");
+        a->hp = (int32_t)a->maxHp;
+    } else CHECK(false, "Ayamiss is there");
+    // Buru: Thorns on the pull, Dismember seeded (spell 96 lands with the bundle rebuild)
+    if (Entity* b = goBoss(15370, 509)) {
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        w.applyDamage(*p, *b, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.buruOn && w.engineHasAuraForTest(*b, 25640), "Buru casts Thorns on the pull");
+        CHECK(w.kd_.buruDismemberAt != 0, "Dismember seeded 1 s out");
+        w.kd_.buruDismemberAt = h.now + 100; safe(1000);
+        CHECK(!data.spellInfo(96) || w.kd_.buruDismemberAt > h.now + 3000,
+              "Dismember fires and rearms 6 s (or spell 96 is still bundle-pending)");
+    } else CHECK(false, "Buru is there");
+    // Moam already matched: his extracted rotation is the script's
+    if (const CreatureAIInfo* ai = data.creatureAIInfo(15340)) {
+        bool trample = false, dbl = false, drain = false;
+        auto it = data.spellLists.find(ai->spellList);
+        if (it != data.spellLists.end())
+            for (const auto& sp : it->second) {
+                trample = trample || sp.spell == 15550;
+                dbl = dbl || sp.spell == 18941;
+                drain = drain || sp.spell == 25754;
+            }
+        CHECK(trample && dbl && drain, "Moam's extracted Trample/Double Attack/Drain Mana already match");
+    }
+    // Kalendris: ranged stance, Mind Blast 2-3 s at range, Dominate Mind skips his victim
+    CHECK(enter(429), "into Dire Maul");
+    if (Entity* k = goBoss(11487, 429)) {
+        k->maxHp = 50000000; k->hp = (int32_t)k->maxHp;
+        w.setPosition(*p, k->x + 15, k->y, k->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.applyDamage(*p, *k, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.kd_.kalOn, "Kalendris engaged");
+        CHECK(!listed(*k, 17146) && !listed(*k, 17287) && !listed(*k, 7645),
+              "his rotation left the extracted list");
+        k->victim = k->target = p->guid;
+        w.setPosition(*p, k->x + 15, k->y, k->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        CHECK(!w.kd_.kalMelee, "Kalendris stands off and casts at 15 yd");
+        w.kd_.kalT[0] = w.kd_.kalT[1] = h.now + 600000;
+        w.kd_.kalT[2] = h.now + 100; safe(1500);
+        CHECK(w.kd_.kalT[2] > h.now + 500 && w.kd_.kalT[2] < h.now + 4000,
+              "Mind Blast rearms 2-3 s at range (%u ms)", w.kd_.kalT[2] > h.now ? w.kd_.kalT[2] - h.now : 0);
+        w.kd_.kalT[3] = h.now + 100; safe(1000);
+        CHECK(w.kd_.kalT[3] <= h.now, "Dominate Mind never picks his only victim (timer left expired)");
+        CHECK(!w.engineHasAuraForTest(*p, 7645), "and the player is not dominated");
+    } else CHECK(false, "Kalendris is there");
     return fails ? 1 : 0;
 }

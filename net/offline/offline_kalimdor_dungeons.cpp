@@ -771,10 +771,18 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         ++i;
     }
     // Ossirian: the Strength of Ossirian until a crystal's weakness takes it (back 45 s later); two Sand Vortices; two crystals at
-    // a time - one used: a weakness on him, two more spawn near it
+    // a time - one used: a weakness on him, two more spawn near it. Remainders 30 (D3): his
+    // rotation was missing - Curse of Tongues, War Stomp and Enveloping Winds never fired
+    // (boss_ossirian timers, CAST_OK only), Enveloping Winds holds the victim's threat and
+    // hands it back when the aura ends, and he speeds up over the first 10 s of the fight
     if (Entity* o = boss(15339)) {
-        if (o->victim && !kd_.ossOn) {   // Aggro
+        kdStripExtracted(*o, 25195, nowMs);
+        kdStripExtracted(*o, 25188, nowMs);
+        kdStripExtracted(*o, 25189, nowMs);
+        if (o->victim && !kd_.ossOn) {   // Aggro (Reset's seeds)
             kd_.ossOn = true; kd_.ossStrong = true;
+            kd_.ossCurseAt = nowMs + 30000; kd_.ossStompAt = nowMs + 25000; kd_.ossWindsAt = nowMs + 20000;
+            kd_.ossPullAt = nowMs; kd_.ossBaseSpeed = o->speed; kd_.ossThreat.clear();
             aiSay(*o, 11449, -1, nullptr);
             castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0);
             static const float kTornado[2][3] = {{-9444.0f, 1857.0f, 85.55f}, {-9352.0f, 2012.0f, 85.55f}};
@@ -788,6 +796,28 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         }
         if (o->victim) {
             if (!kd_.ossStrong && nowMs >= kd_.ossStrengthAt) { castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0); kd_.ossStrong = true; }
+            {   // m_uiSpeed_Timer: run rate 1.0 at the pull, 2.0 ten seconds in
+                const uint32_t el = nowMs > kd_.ossPullAt ? nowMs - kd_.ossPullAt : 0;
+                if (kd_.ossBaseSpeed > 0) o->speed = kd_.ossBaseSpeed * (el >= 10000 ? 2.0f : 1.0f + (float)el / 10000.0f);
+            }
+            if (Entity* v = entity(o->victim)) {
+                if (nowMs >= kd_.ossCurseAt && aiTryCast(*o, v, 25195, 0, 100, nowMs) == 0)
+                    kd_.ossCurseAt = nowMs + 10000 + rng_.below(10000);   // 10000 + rand() % 10000
+                if (nowMs >= kd_.ossWindsAt && aiTryCast(*o, v, 25189, 0, 100, nowMs) == 0) {
+                    kd_.ossWindsAt = nowMs + 15000;
+                    // SpellHitTarget: the winds victim's threat is held, then restored
+                    for (int i = 0; i < o->threatCount; ++i)
+                        if (o->threat[i].who == v->guid) { kd_.ossThreat.push_back({v->guid, o->threat[i].value}); o->threat[i].value = o->threat[i].temp = 0; }
+                }
+            }
+            if (nowMs >= kd_.ossStompAt && aiTryCast(*o, o, 25188, 0, 100, nowMs) == 0)
+                kd_.ossStompAt = nowMs + 25000 + rng_.below(10000);   // 25000 + rand() % 10000
+            for (size_t i = 0; i < kd_.ossThreat.size();) {   // the aura gone: the threat comes back
+                Entity* t = entity(kd_.ossThreat[i].who);
+                if (t && t->alive() && hasAuraFrom(*t, 25189)) { ++i; continue; }
+                if (t && t->alive()) addThreat(*o, t->guid, kd_.ossThreat[i].value);
+                kd_.ossThreat.erase(kd_.ossThreat.begin() + (long)i);
+            }
             for (uint64_t g : kd_.tornadoes)   // generic_random_move: drift about, now and then at someone
                 if (Entity* t = entity(g)) {
                     Brain& tb = brain(*t, nowMs);
@@ -798,8 +828,11 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     }
                     t->victim = t->target = 0;
                 }
-        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL)
+        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL), Reset re-seeds
             kd_.ossOn = false;
+            kd_.ossCurseAt = kd_.ossStompAt = kd_.ossWindsAt = kd_.ossPullAt = 0;
+            kd_.ossThreat.clear();
+            if (kd_.ossBaseSpeed > 0) o->speed = kd_.ossBaseSpeed;
             for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
             for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
             kd_.tornadoes.clear(); kd_.crystals.clear(); kd_.crystalIdx.clear(); kd_.crystalHist.clear();

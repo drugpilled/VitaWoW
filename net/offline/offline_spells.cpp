@@ -2444,7 +2444,7 @@ void World::applyEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, co
     switch (s.effect[k]) {
         case 7: {   // ENVIRONMENTAL_DAMAGE (Spell::EffectEnvironmentalDMG: a campfire's flames, a bonfire's heat) - fire, as the world's damage
             if (!t->alive() || value <= 0) break;
-            if (t->self) environmentalDamage(5, (uint32_t)value, nowMs);   // (Player::EnvironmentalDamage, DAMAGE_FIRE)
+            if (t->self || t->bot) environmentalDamage(*t, 5, (uint32_t)value, nowMs);   // (Player::EnvironmentalDamage, DAMAGE_FIRE)
             else engineDamage(caster, *t, value, s.id, 2, nowMs, 0, false);
             break;
         }

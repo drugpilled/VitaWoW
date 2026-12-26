@@ -1272,8 +1272,32 @@ void World::tickZulFarrak(uint32_t nowMs) {
     }
 }
 
+// remainders 28 (D2): the extracted spell list carries a boss cast whose condition the
+// extraction cannot express; the hand port below casts it, so the extracted copy goes
+// (the exporter keeps it out via HANDPORTED_CASTS, landing with the bundle rebuild)
+void World::kdStripExtracted(Entity& e, uint32_t spell, uint32_t nowMs) {
+    Brain& b = brain(e, nowMs);
+    b.spells.erase(std::remove_if(b.spells.begin(), b.spells.end(),
+                                  [spell](const Brain::Spell& sp) { return sp.e && sp.e->spell == spell; }),
+                   b.spells.end());
+}
+
 // ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)
 void World::tickMaraudon(uint32_t nowMs) {
+    // Landslide (boss_landslide): Knock Away / Trample already ride the extracted list on the
+    // script's timers; Summon Shardlings is gated under 50 % health there, which the extraction
+    // lost - it fired on the pull at full health. Hand-cast it: interrupt, cast, 60 s; the
+    // timer only runs while he is under half (Reset re-arms it for the next pull)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 12203) continue;
+        kdStripExtracted(e, 21808, nowMs);
+        if (e.victim && e.maxHp && e.hp * 2 < (int32_t)e.maxHp && nowMs >= kd_.landShardAt) {
+            if (busyCasting(e)) cancelSpellCast(e, 35, nowMs);   // InterruptNonMeleeSpells
+            castSpell(e, 21808, e.guid, nullptr, nowMs, false, 0);
+            kd_.landShardAt = nowMs + 60000;
+        } else if (!e.victim && !e.threatCount) kd_.landShardAt = 0;
+        break;
+    }
     const bool cursedDead = instData(1) == DONE || allSpawnsDead(12225);
     if (cursedDead && instData(1) != DONE) instData_[inst_.map][1] = DONE;   // (TYPE_CELEBRAS)
     for (Entity& e : pool_) {

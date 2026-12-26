@@ -1701,6 +1701,7 @@ public:
     void tickNaralex(uint32_t nowMs);
     void tickBelnistrasz(uint32_t nowMs);
     void tickZulFarrak(uint32_t nowMs);
+    void kdStripExtracted(Entity& e, uint32_t spell, uint32_t nowMs);   // remainders 28: a hand-ported cast leaves the extracted list
     void tickMaraudon(uint32_t nowMs);
     void tickDireMaul(uint32_t nowMs);
     bool dreadsteedEvent(uint32_t eventId, uint32_t nowMs);
@@ -1746,6 +1747,10 @@ public:
         // Dire Maul: the crystals' rooms, the tribute run, Alzzin, Mizzle
         std::vector<uint64_t> dmRoom[5];
         bool dmSorted = false, dmAlzzinAdds = false;
+        // remainders 28 (D2): Landslide's shardlings, Zevrim's Sacrifice, Immol'thar's rotation
+        uint32_t landShardAt = 0, zevSacAt = 0;
+        uint32_t immTrampleAt = 0, immBiteAt = 0, immEyeAt = 0, immPortalAt = 0, immEnrageAt = 0;
+        std::vector<uint64_t> immEyes;
         int dmGuards = 6;
         uint64_t dmMizzle = 0;
         uint32_t dmMizzleStep = 0, dmChorushAt = 0;

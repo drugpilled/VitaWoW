@@ -252,10 +252,84 @@ World::Brain& World::brain(Entity& e, uint32_t nowMs) {
     emit(SimEvent::UnitField, e.guid, 0, kFieldBytes2, e.sheathState, 0, 0);   // (also sheath 0: the create block said melee)
     for (uint32_t a : auras)
         if (data_->spellInfo(a)) castSpell(e, a, e.guid, nullptr, nowMs, true, 0);
+    // N6: the respawn point (GetRespawnCoord) is the spawn position - waypoint arrivals move
+    // homeX to the last node for the evade return, but CallForHelp and random centres read this
+    if (sx && idx >= 1 && idx <= data_->spawns.size()) {
+        const Spawn& sp = data_->spawns[idx - 1];
+        b.respawnX = sp.x; b.respawnY = sp.y; b.respawnZ = sp.z;
+    } else { b.respawnX = e.homeX; b.respawnY = e.homeY; b.respawnZ = e.homeZ; }
+    b.respawnSet = true;
     b.nextIdleMove = nowMs + 1000;   // parity audit N7: RandomMovementGenerator initial timer is 1 s
     b.wanderSteps = (int)((e.guid >> 8) % 9);   // (from the guid, not the shared RNG stream)
     aiEventsOf(e, b, EV_SPAWNED, nullptr, nowMs);
     return b;
+}
+
+// N7: the current (command 20) generator expires and the default underneath resumes, with its
+// waypoint state as it was left. A clear-flag current generator is the stack bottom: it stays.
+void World::expireCurrentMove(Brain& b) {
+    if (b.curMove < 0 || b.curIsDefault || b.escortQuest) return;
+    if (b.curMove == 2) {
+        b.path = b.savedPath; b.wp = b.savedWp; b.wpWaitUntil = b.savedWpWaitUntil; b.pathOnce = b.savedPathOnce;
+        b.savedPath = nullptr;
+    }
+    b.curMove = -1;
+}
+
+// N6: assistance helpers share the caller's leash-extension timer (AssistDelayEvent sets the
+// assistant's shared_ptr to the owner's; MemberAssist likewise) - attacking one keeps the rest
+// from evading. The chain resolves to the root brain; CombatStop (evade) clears the share.
+uint32_t World::leashExtOf(Brain& b) {
+    Brain* root = &b;
+    for (int hops = 0; root->leashShareGuid && hops < 8; ++hops) {
+        auto it = brains_.find(root->leashShareGuid);
+        if (it == brains_.end() || &it->second == root) break;
+        root = &it->second;
+    }
+    return root->leashExtMs;
+}
+void World::touchLeash(Brain& b, uint32_t nowMs) {
+    Brain* root = &b;
+    for (int hops = 0; root->leashShareGuid && hops < 8; ++hops) {
+        auto it = brains_.find(root->leashShareGuid);
+        if (it == brains_.end() || &it->second == root) break;
+        root = &it->second;
+    }
+    if (nowMs > root->leashExtMs) root->leashExtMs = nowMs;
+}
+
+// N6: Creature::SetInCombatWithZone - dungeon only; the initial pulse attacks the nearest
+// hostile group member and puts the whole group (and their pets) on the threat list, the
+// 3 s re-pulse (Creature::Update) adds whoever is not in combat yet. Command 49 and the
+// FORCE_RAID_COMBAT static flag set it; before, command 49 pulsed once and never again.
+void World::zoneCombatPulse(Entity& e, bool initial) {
+    if (!inst_.map || !e.alive()) return;
+    Brain& b = brain(e, now_);
+    if (initial && !b.combatWithZone && !e.victim) {
+        Entity* nearest = nullptr;
+        float best = 100.0f;   // MAX_VISIBILITY_DISTANCE
+        auto consider = [&](Entity* m) {
+            if (!m || !m->alive() || !canAttack(e, *m)) return;
+            const float d = dist3e(e, *m);
+            if (d < best) { best = d; nearest = m; }
+        };
+        consider(player_);
+        for (Entity* bot : bots_) consider(bot);
+        if (nearest) { e.victim = e.target = nearest->guid; addThreat(e, nearest->guid, 1); }
+    }
+    b.combatWithZone = true;
+    auto addMember = [&](Entity* m) {
+        if (!m || !m->alive() || !canAttack(e, *m)) return;
+        if (!initial && inCombatWith(*m)) return;   // the re-pulse skips those already in combat
+        bool in = false;
+        for (int i = 0; i < e.threatCount; ++i) in = in || e.threat[i].who == m->guid;
+        if (!in) addThreat(e, m->guid, 1);
+    };
+    addMember(player_);
+    for (Entity* bot : bots_) addMember(bot);
+    for (Entity& o : pool_)
+        if (o.used && o.petOwner && o.alive())
+            if (Entity* owner = entity(o.petOwner); owner && (owner->self || owner->bot)) addMember(&o);
 }
 
 void World::receiveEmote(Entity& who, uint32_t textEmote, uint64_t target, uint32_t nowMs) {
@@ -348,21 +422,41 @@ static uint32_t spawnGuidOf(const WorldData& d, const Entity& e) {
 
 uint64_t World::groupLeaderOf(const Entity& e, GroupLink* link) {
     if (!data_) return 0;
+    // N7: leader succession (CreatureGroup::OnMemberDied / OnRespawn): while the original
+    // leader is dead a temporary leader leads; on its respawn the group reverts to it and
+    // the temporary leader goes back to following (its borrowed patrol default is dropped).
+    auto resolveLeader = [&](uint64_t original) -> uint64_t {
+        auto t = groupTempLeader_.find(original);
+        if (t == groupTempLeader_.end()) return original;
+        Entity* orig = entity(original);
+        if (orig && orig->alive()) {
+            if (auto tb = brains_.find(t->second); tb != brains_.end() && tb->second.defaultMove == 2) {
+                tb->second.path = nullptr; tb->second.pathOnce = false; tb->second.defaultMove = -1; tb->second.curMove = -1;
+            }
+            groupTempLeader_.erase(t);
+            return original;
+        }
+        Entity* temp = entity(t->second);
+        return temp && temp->alive() ? t->second : original;
+    };
     if (auto j = groupJoined_.find(e.guid); j != groupJoined_.end()) {
         if (link) *link = j->second;
-        return j->second.leader;
+        const uint64_t leader = resolveLeader(j->second.leader);
+        if (link) link->leader = leader;
+        return leader;
     }
-    for (const auto& kv : groupJoined_) if (kv.second.leader == e.guid) return e.guid;   // a script made it a leader
+    for (const auto& kv : groupJoined_) if (kv.second.leader == e.guid) return resolveLeader(e.guid);   // a script made it a leader
     if (groupLeft_.count(e.guid)) return 0;
     const uint32_t sg = spawnGuidOf(*data_, e);
     if (!sg) return 0;
     auto gm = data_->groups.find(sg);
     if (gm == data_->groups.end()) return 0;
-    if (gm->second.leader == sg) return e.guid;
+    if (gm->second.leader == sg) return resolveLeader(e.guid);
     Entity* l = spawnEntity(gm->second.leader);
     if (!l || groupLeft_.count(l->guid)) return 0;   // (no leader here, or it left: the group is gone)
-    if (link) { link->leader = l->guid; link->dist = gm->second.dist; link->angle = gm->second.angle; link->flags = gm->second.flags; }
-    return l->guid;
+    const uint64_t leader = resolveLeader(l->guid);
+    if (link) { link->leader = leader; link->dist = gm->second.dist; link->angle = gm->second.angle; link->flags = gm->second.flags; }
+    return leader;
 }
 
 std::vector<Entity*> World::groupMembersOf(const Entity& e) {
@@ -378,7 +472,8 @@ std::vector<Entity*> World::groupMembersOf(const Entity& e) {
 void World::joinCreatureGroup(Entity& e, Entity& leader, float dist, float angle, uint32_t options) {
     if (&e == &leader || e.objType != 3 || leader.objType != 3) return;
     if (groupLeaderOf(e)) return;
-    const uint64_t lg = groupLeaderOf(leader);
+    uint64_t lg = groupLeaderOf(leader);
+    for (const auto& kv : groupTempLeader_) if (kv.second == lg) lg = kv.first;   // N7: join the group, not its temporary leader
     GroupLink l; l.leader = lg ? lg : leader.guid; l.dist = dist; l.angle = angle * 180.0f / 3.14159265f; l.flags = options;
     groupJoined_[e.guid] = l;
 }
@@ -387,6 +482,13 @@ void World::joinCreatureGroup(Entity& e, Entity& leader, float dist, float angle
 void World::leaveCreatureGroup(Entity& e) {
     const uint64_t leader = groupLeaderOf(e);
     if (!leader) return;
+    for (auto it = groupTempLeader_.begin(); it != groupTempLeader_.end(); ++it)
+        if (it->second == e.guid) {   // RemoveTemporaryLeader: leadership reverts, the group stays
+            groupTempLeader_.erase(it);
+            groupJoined_.erase(e.guid);
+            groupLeft_.insert(e.guid);
+            return;
+        }
     if (leader == e.guid) {
         for (Entity* m : groupMembersOf(e)) { groupJoined_.erase(m->guid); if (m != &e) groupLeft_.insert(m->guid); }
         groupLeft_.insert(e.guid);
@@ -1196,58 +1298,108 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             Entity* other = c == src ? target : src;
             Brain& b = brain(*c, nowMs);
             const uint32_t type = s.datalong[0];
-            // remainders 15: confused/charge are current generators over the default (path /
-            // defaultMove stay underneath for RestoreMovement); another movement type replaces them
+            // N7: MotionMaster is a stack. Command 20 pushes a current generator over the
+            // default (MoveIdle/MoveRandom/MoveWaypoint Mutate); the default resumes when the
+            // current expires (evade/home Clear(false), a one-way path ends). Command 67
+            // changes only the default underneath (InitializeNewDefault): a different current
+            // generator keeps running, a same-type one is replaced by the fresh default.
+            // Before, both overwrote one override, so a scripted idle/random permanently
+            // killed a patrol and 67 interrupted whatever was running.
+            // remainders 15: confused/charge are current generators over the default;
+            // another command-20 movement type replaces them
             auto clearCurrent = [&]() { if (s.command == 20) { b.scriptConfused = false; b.chargeTarget = 0; } };
-            if (type == 0) {   // IDLE: stop, and stay stopped (MoveIdle replaces the generator)
-                if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
-                clearCurrent();
-                b.idleMoving = false; b.defaultMove = 0; c->moving = false;
-            } else if (type == 1) {   // RANDOM: wander round here (20 bool) or home, x / datalong3 yards
-                if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
-                b.idleMoving = false; b.defaultMove = 1;
-                // N7: 67's default random generator is centred on the respawn point, not wherever
-                // the creature happens to stand (RandomMovementGenerator use_current_position is
-                // only command 20's bool); a zero distance falls back to the spawn wander_distance
-                // (the generator constructor's respawn-coord fallback), not to standing still.
-                float wander = s.command == 67 ? (float)s.datalong[2] : s.x;
-                if (wander <= 0) {
-                    const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
-                    if (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) wander = data_->spawnExtra[idx - 1].wander;
-                }
-                b.defaultWander = wander;
-                const bool here = s.command == 20 && s.datalong[1];
-                b.defaultCentreX = here ? c->x : c->homeX; b.defaultCentreY = here ? c->y : c->homeY;
-                clearCurrent();
-                b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0;   // Initialize: first leg after 1 s
-            } else if (type == 2 || type == 3) {   // WAYPOINT / CYCLIC: its path again (20 datalong3: path id, unused offline)
+            auto spawnPath = [&]() -> const std::vector<WaypointNode>* {
                 const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
                 const SpawnExtra* sx = (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? &data_->spawnExtra[idx - 1] : nullptr;
                 const std::vector<WaypointNode>* path = nullptr;
                 if (sx) { auto wg = data_->waypointsByGuid.find(sx->guid); if (wg != data_->waypointsByGuid.end() && !wg->second.empty()) path = &wg->second; }
                 if (!path) { auto we = data_->waypointsByEntry.find(c->entry); if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second; }
+                return path;
+            };
+            auto spawnWander = [&]() {
+                const uint32_t idx = (uint32_t)(c->guid & 0xFFFFFF);
+                return (!c->summoned && idx >= 1 && idx <= data_->spawnExtra.size()) ? data_->spawnExtra[idx - 1].wander : 0.0f;
+            };
+            if (s.command == 67) {   // SET_DEFAULT_MOVEMENT: the default only, never an abort
+                // an unregistered type falls back to idle in InitializeNewDefault
+                int8_t newDefault = type <= 2 ? (int8_t)type : type == 3 ? (int8_t)2 : (int8_t)0;
+                if (newDefault == 1) {
+                    // centred on the respawn point, not wherever it stands; a zero distance
+                    // falls back to the spawn wander_distance (the generator constructor)
+                    float wander = (float)s.datalong[2];
+                    if (wander <= 0) wander = spawnWander();
+                    b.defaultWander = wander;
+                    b.defaultCentreX = b.respawnSet ? b.respawnX : c->homeX; b.defaultCentreY = b.respawnSet ? b.respawnY : c->homeY;
+                }
+                const std::vector<WaypointNode>* path = newDefault == 2 ? spawnPath() : nullptr;
+                if (newDefault == 2 && !path) newDefault = 0;   // the factory falls back to idle
+                const int8_t curType = b.curMove >= 0 ? b.curMove
+                    : b.defaultMove >= 0 ? b.defaultMove : b.path ? (int8_t)2 : (int8_t)-1;
+                const bool alwaysReplace = s.datalong[1] != 0;
+                b.defaultMove = newDefault;
+                if (b.curMove >= 0 && curType != newDefault) {
+                    // the current generator stays on top; only the default underneath changes
+                    if (newDefault == 2) { b.savedPath = path; b.savedWp = 0; b.savedWpWaitUntil = nowMs; b.savedPathOnce = false; }
+                    else if (b.curMove == 2) b.savedPath = nullptr;
+                    else if (!b.escortQuest) { b.path = nullptr; b.pathOnce = false; }
+                } else if (b.curMove < 0 && curType == newDefault && !alwaysReplace) {
+                    // already running that default: InitializeNewDefault leaves it alone
+                } else if (!b.escortQuest) {
+                    // the fresh default becomes the current generator
+                    b.curMove = -1; b.curIsDefault = false; b.savedPath = nullptr;
+                    b.idleMoving = false;
+                    if (newDefault == 2) { b.path = path; b.wp = 0; b.wpWaitUntil = nowMs; b.pathOnce = false; }
+                    else {
+                        b.path = nullptr; b.pathOnce = false; c->moving = false;
+                        if (newDefault == 1) { b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0; }
+                    }
+                }
+            } else if (type == 0 || type == 1) {   // 20 IDLE / RANDOM: a current generator
+                const bool clear = s.datalong[3] != 0;   // Clear(false, true): the stack is wiped
+                clearCurrent();
+                if (!b.escortQuest) {
+                    if (clear) {
+                        b.path = nullptr; b.pathOnce = false; b.savedPath = nullptr;
+                        b.defaultMove = -1; b.curIsDefault = true;
+                    } else if (b.curMove == 2 && !b.curIsDefault) {
+                        expireCurrentMove(b);   // one current level kept: the waypoint default resumes under it
+                    }
+                    b.curMove = (int8_t)type;
+                    if (type == 1) {
+                        float wander = s.x;
+                        if (wander <= 0) wander = spawnWander();
+                        b.curWander = wander;
+                        const bool here = s.datalong[1] != 0;
+                        b.curCentreX = here ? c->x : b.respawnSet ? b.respawnX : c->homeX; b.curCentreY = here ? c->y : b.respawnSet ? b.respawnY : c->homeY;
+                        b.nextIdleMove = nowMs + 1000; b.wanderSteps = 0;   // Initialize: first leg after 1 s
+                    }
+                }
+                b.idleMoving = false; c->moving = false;
+            } else if (type == 2 || type == 3) {   // 20 WAYPOINT / CYCLIC (datalong3: start point)
+                const std::vector<WaypointNode>* path = spawnPath();
                 if (!path) return fail();
                 clearCurrent();
-                // N7: command 20's int_param is the start point and its bool_param is repeat
-                // (MoveWaypoint(startPoint, ..., repeat)); both were ignored, always restarting
-                // at node 0 and looping. 67's default waypoint repeats from the start.
-                b.defaultMove = -1; b.path = path; b.idleMoving = false; b.wpWaitUntil = nowMs;
-                b.wp = s.command == 20 ? (int)(s.datalong[2] % path->size()) : 0;
-                b.pathOnce = s.command == 20 && !s.datalong[1];
-            } else if (s.command == 67) {
-                // SetDefaultMovementType takes any type; an unregistered one falls back to idle
-                // in InitializeNewDefault. It never aborts the script.
-                b.defaultMove = 0; b.idleMoving = false; c->moving = false;
-            } else if (type == 6) {   // CHASE: the victim (bool) or the other party, at x yd, angle o
+                const bool clear = s.datalong[3] != 0;
+                if (clear) {
+                    b.savedPath = nullptr; b.defaultMove = -1; b.curIsDefault = true;
+                } else if (b.curMove != 2) {
+                    // the default's path state waits underneath
+                    b.savedPath = b.path; b.savedWp = b.wp; b.savedWpWaitUntil = b.wpWaitUntil; b.savedPathOnce = b.pathOnce;
+                }
+                // int_param is the start point and bool_param is repeat (MoveWaypoint)
+                b.curMove = 2; b.path = path; b.idleMoving = false; b.wpWaitUntil = nowMs;
+                b.wp = (int)(s.datalong[2] % path->size());
+                b.pathOnce = !s.datalong[1];
+            } else if (type == 6) {   // CHASE: the victim (bool) or the other party
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
                 if (!v || v == c) return false;   // N7: no victim/target is a no-op upstream, not an abort
                 if (!canAttack(*c, *v)) return fail();
                 clearCurrent();
                 b.chaseDist = s.x; b.chaseAngle = s.o;   // N9 remainders 17: MoveChase's distance/angle were dropped
                 c->victim = c->target = v->guid; addThreat(*c, v->guid, 1);
-            } else if (type == 7) {   // HOME: walk back to its post and stay there
+            } else if (type == 7) {   // HOME: MoveTargetedHome clears to the default, then home
                 clearCurrent();
-                b.defaultMove = 0; b.path = nullptr; b.pathOnce = false;
+                expireCurrentMove(b);
                 b.idleMoving = true; b.idleX = c->homeX; b.idleY = c->homeY; b.movePoint = 0;
             } else if (type == 10) {   // FLEEING: from the victim (bool) or the other party, datalong3 ms
                 Entity* v = s.datalong[1] ? (c->victim ? entity(c->victim) : nullptr) : other;
@@ -1663,7 +1815,11 @@ bool World::aiCommand(const ScriptStep& s, Entity* source, Entity* target, uint3
             activateTaxiPath(s.datalong[0], nowMs);
             return false;
         }
-        case 49: if (src && src->objType == 3 && src->alive()) { naxxZone(*src); if (!src->victim) if (Entity* v = entity(highestThreatTarget(*src))) src->victim = src->target = v->guid; } return false;   // ZONE_COMBAT_PULSE
+        case 49: if (src && src->objType == 3 && src->alive()) {   // ZONE_COMBAT_PULSE (SetInCombatWithZone, initial)
+            if (inst_.map) zoneCombatPulse(*src, true);
+            else naxxZone(*src);
+            if (!src->victim) if (Entity* v = entity(highestThreatTarget(*src))) src->victim = src->target = v->guid;
+        } return false;
         case 57: case 58: {   // ADD_SPELL_COOLDOWN / REMOVE_SPELL_COOLDOWN (batch L; datalong spell, datalong2 seconds)
             Entity* u = target ? target : src;
             if (!u) return fail();
@@ -2122,7 +2278,7 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     // return. A bespoke hold (wpWaitUntil at the far future) is a pause, not a wait: leave it alone.
     if (b.escortQuest && b.wpWaitUntil > nowMs && b.wpWaitUntil - nowMs < 3600000u)
         b.escortWaitLeftMs = b.wpWaitUntil - nowMs;
-    b.leashExtMs = nowMs;
+    if (!b.leashShareGuid) b.leashExtMs = nowMs;   // N6: a helper inherits the caller's timer as it stands
     b.nextLeashCheck = nowMs + 3000;
     b.nextCallHelp = nowMs + 1000;
     b.calledAssist = b.noCallAssist;   // an assistance joiner stays silent; anyone else may call once
@@ -2140,6 +2296,9 @@ void World::aiEnterCombat(Entity& e, Brain& b, Entity& victim, uint32_t nowMs) {
     }
     aiEventsOf(e, b, EV_AGGRO, &victim, nowMs);
     if (e.used) callAssistance(e, b, nowMs);
+    // N6: CREATURE_STATIC_FLAG_2_FORCE_RAID_COMBAT - entering combat in a dungeon pulses the zone
+    if (e.used && inst_.map && data_ && (data_->staticFlags2(e.entry) & 0x2u) && (victim.self || victim.bot))
+        zoneCombatPulse(e, true);
 }
 
 // CreatureAI::EnterEvadeMode: the fight is over, home at a run, auras and threat gone (OnCombatStop: the spell list
@@ -2171,6 +2330,8 @@ void World::aiEnterEvade(Entity& e, Brain& b, uint32_t nowMs) {
     }
     b.inCombat = false;
     b.evading = true;
+    expireCurrentMove(b);   // N7: EnterEvadeMode Clear(false) - the default generator resumes at home
+    b.leashShareGuid = 0; b.combatWithZone = false;   // N6: CombatStop clears both
     b.unreachableMs = 0;   // N6: the unreachable clock starts over next pull
     if (b.escortQuest) {   // Q5: back to where the fight began, not the last waypoint reached
         e.homeX = b.startX; e.homeY = b.startY; e.homeZ = b.startZ; e.homeO = b.startO;
@@ -2252,6 +2413,47 @@ void World::aiJustDied(Entity& e, Entity* killer, uint32_t nowMs) {
                     aiProcessEvent(*o, ob->second, h, &e, nowMs);
         }
     }
+    // N7: leader succession (CreatureGroup::OnMemberDied): a formation group's leader dying
+    // hands the patrol to the first living member (MoveWaypointAsDefault from the last reached
+    // waypoint, 1 s delay) and the rest follow it; the original resumes on respawn. Only when
+    // the original leader's default movement is waypoint. Before, the members just stopped
+    // following and stood at their posts until the leader respawned.
+    {
+        uint64_t original = 0;
+        uint32_t flags = 0;
+        for (const auto& kv : groupTempLeader_) if (kv.second == e.guid) original = kv.first;   // a temporary leader died
+        if (!original && groupLeaderOf(e) == e.guid) original = e.guid;
+        if (original) {
+            for (Entity* m : groupMembersOf(e)) {
+                GroupLink gl;
+                if (m != &e && groupLeaderOf(*m, &gl)) flags |= gl.flags;
+            }
+            Entity* orig = entity(original);
+            auto ob = orig ? brains_.find(original) : brains_.end();
+            const std::vector<WaypointNode>* path = ob != brains_.end() ? ob->second.path : nullptr;
+            if (!path && orig) {
+                auto we = data_->waypointsByEntry.find(orig->entry);
+                if (we != data_->waypointsByEntry.end() && !we->second.empty()) path = &we->second;
+            }
+            const bool waypointDefault = path && (ob == brains_.end() || ob->second.defaultMove == 2 || ob->second.defaultMove < 0);
+            if ((flags & 0x001u) && waypointDefault) {
+                Entity* next = nullptr;
+                for (Entity* m : groupMembersOf(e))
+                    if (m->guid != e.guid && m->guid != original && m->alive() && (!next || m->guid < next->guid)) next = m;
+                if (next) {
+                    groupTempLeader_[original] = next->guid;
+                    Brain& nb = brain(*next, nowMs);
+                    nb.path = path;
+                    nb.wp = ob != brains_.end() ? ob->second.wp : 0;
+                    nb.wpWaitUntil = nowMs + 1000;   // MoveWaypointAsDefault initial delay
+                    nb.pathOnce = false;
+                    nb.defaultMove = 2; nb.curMove = -1; nb.curIsDefault = false; nb.idleMoving = false;
+                } else {
+                    groupTempLeader_.erase(original);   // everyone is dead: leader resets to the original
+                }
+            }
+        }
+    }
     // a summoner hears its summon die
     for (Entity& o : pool_) {
         auto ob = o.used && o.objType == 3 && o.alive() ? brains_.find(o.guid) : brains_.end();
@@ -2290,7 +2492,7 @@ void World::aiSpellHit(Entity& target, Entity& caster, const SpellInfo& s, uint3
                 if (has) aiProcessEvent(target, b, h, &caster, nowMs);
             }
         }
-        if (&caster != &target) b.leashExtMs = nowMs;   // (UpdateLeashExtensionTime: being hit keeps the chase on; a self-buff is not a hit)
+        if (&caster != &target) touchLeash(b, nowMs);   // (UpdateLeashExtensionTime: being hit keeps the chase on; a self-buff is not a hit)
     }
     auto ic = caster.objType == 3 ? brains_.find(caster.guid) : brains_.end();
     if (ic != brains_.end())
@@ -2431,9 +2633,13 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         return;
     }
-    if (b.defaultMove == 0 && !b.escortQuest) { e.moving = false; return; }   // MOVEMENT idle / SET_DEFAULT_MOVEMENT idle: MoveIdle replaces the generator
-    if (b.defaultMove == 1 && !b.escortQuest) {   // MOVEMENT random: wander round the centre the command chose
-        const float radius = b.defaultWander;
+    // N7: the current generator (command 20) runs over the default (67 / spawn)
+    const int8_t runMove = b.curMove >= 0 ? b.curMove : b.defaultMove;
+    if (runMove == 0 && !b.escortQuest) { e.moving = false; return; }
+    if (runMove == 1 && !b.escortQuest) {   // random: wander round the centre its command chose
+        const float radius = b.curMove == 1 ? b.curWander : b.defaultWander;
+        const float centreX = b.curMove == 1 ? b.curCentreX : b.defaultCentreX;
+        const float centreY = b.curMove == 1 ? b.curCentreY : b.defaultCentreY;
         if (radius <= 0.1f) { e.moving = false; return; }
         if (e.moving) {
             if (stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f)) wanderArrived(radius);
@@ -2441,8 +2647,8 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         if (nowMs >= b.nextIdleMove) {
             const float a = (float)rng_.below(628) / 100.0f, r = radius * std::sqrt((float)rng_.below(1000) / 1000.0f);
-            e.moveX = b.defaultCentreX + std::cos(a) * r;
-            e.moveY = b.defaultCentreY + std::sin(a) * r;
+            e.moveX = centreX + std::cos(a) * r;
+            e.moveY = centreY + std::sin(a) * r;
             stepTo(e.moveX, e.moveY, runIdle ? run : walk, 0.3f);
         }
         return;
@@ -2455,14 +2661,21 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         if (const uint64_t lg = groupLeaderOf(e, &gl); lg && lg != e.guid)
             if (Entity* lp = entity(lg); lp && lp->alive()) {
                 Entity& l = *lp;
-                if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && canAttack(e, *lv)) {   // the group fights together
+                if (Entity* lv = l.victim ? entity(l.victim) : nullptr; lv && !e.victim && e.reactState != 0 && canAttack(e, *lv)) {   // the group fights together (a passive member never joins)
                     e.victim = e.target = lv->guid;
                     addThreat(e, lv->guid, 1);
+                    b.leashShareGuid = l.guid;   // N6: MemberAssist shares the leash timer
                     return;
                 }
                 if (!(gl.flags & 0x001u)) { /* parity audit N7: only OPTION_FORMATION_MOVE groups patrol-follow;
                     aggro/evade/respawn-only members keep their own idle movement and posts */ }
                 else {
+                // N7 (PatrolMovementGenerator::StartMove): a member 100 yd or more from its
+                // moving leader teleports to the leader instead of running through terrain
+                if (l.moving && dist3e(e, l) >= 100.0f) {
+                    e.x = l.x; e.y = l.y; e.z = l.z; e.o = l.o; e.moving = false;
+                    return;
+                }
                 // PatrolMovementGenerator::StartMove: on the move, the member makes for its place round the leader's next point
                 // (the leader's travel direction), at the speed that gets it there with the leader (at most 1.3 x its run)
                 auto lb = brains_.find(l.guid);
@@ -2518,8 +2731,22 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         if (b.path->empty() || (b.pathOnce && (size_t)b.wp >= b.path->size())) {   // batch B: the end of a one-way path
             const bool escort = b.escortQuest != 0;
-            b.path = nullptr;
-            b.pathOnce = false;
+            if (!escort && !b.path->empty()) {   // N7: a finished one-way path sets home to its last node
+                const WaypointNode& last = b.path->back();
+                e.homeX = last.x; e.homeY = last.y; e.homeZ = last.z;
+                b.respawnX = last.x; b.respawnY = last.y; b.respawnZ = last.z; b.respawnSet = true;
+            }
+            if (!escort && b.curMove == 2) {
+                // N7: the current waypoint generator expires; the default underneath resumes
+                // (a default waypoint path restarts, as MotionMaster::Initialize re-selects it)
+                const bool defaultWaypoint = b.defaultMove == 2 || b.defaultMove < 0;
+                b.path = defaultWaypoint ? b.savedPath : nullptr;
+                b.wp = 0; b.wpWaitUntil = nowMs; b.pathOnce = false;
+                b.savedPath = nullptr; b.curMove = -1; b.curIsDefault = false;
+            } else {
+                b.path = nullptr;
+                b.pathOnce = false;
+            }
             e.moving = false;
             if (escort) escortReachedEnd(e, nowMs);
             return;
@@ -2652,16 +2879,20 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             const bool targetIn = std::sqrt((t->x - b.startX) * (t->x - b.startX) + (t->y - b.startY) * (t->y - b.startY) + (t->z - b.startZ) * (t->z - b.startZ)) <= area;
             const bool leash = cai && cai->leash > 0 &&
                 std::sqrt((e.x - b.startX) * (e.x - b.startX) + (e.y - b.startY) * (e.y - b.startY) + (e.z - b.startZ) * (e.z - b.startZ)) > cai->leash;
-            if (e.lastDamageMs > b.leashExtMs) b.leashExtMs = e.lastDamageMs;
+            if (e.lastDamageMs > leashExtOf(b)) touchLeash(b, e.lastDamageMs);
             // parity audit N6: crowd control extends the leash (UNIT_STATE_NO_FREE_MOVE at the 3 s check),
             // so a rooted/stunned/feared mob outside its threat area does not evade the moment CC expires.
-            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) b.leashExtMs = nowMs;
-            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - b.leashExtMs > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+            if (const UnitSpellState* lst = spellStateIf(e); lst && lst->rooted) touchLeash(b, nowMs);
+            if (leash || (!noLeash && !selfIn && !targetIn && nowMs - leashExtOf(b) > 12000)) { aiEnterEvade(e, b, nowMs); return true; }
+            else if (b.combatWithZone) zoneCombatPulse(e, false);   // N6: the raid combat pulse, every 3 s
         }
         if (nowMs >= b.nextCallHelp) {
             b.nextCallHelp = nowMs + 1000;
-            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D) from the respawn point
-            const float homeD = std::sqrt((e.x - e.homeX) * (e.x - e.homeX) + (e.y - e.homeY) * (e.y - e.homeY) + (e.z - e.homeZ) * (e.z - e.homeZ));
+            // Creature::Update: every second, CallForHelp(call_for_help_range) once 10 yd (3D)
+            // from the respawn point - not the patrol home (the last waypoint node), which is
+            // where a patroller usually stands, so it never called. N6.
+            const float rx = b.respawnSet ? b.respawnX : e.homeX, ry = b.respawnSet ? b.respawnY : e.homeY, rz = b.respawnSet ? b.respawnZ : e.homeZ;
+            const float homeD = std::sqrt((e.x - rx) * (e.x - rx) + (e.y - ry) * (e.y - ry) + (e.z - rz) * (e.z - rz));
             if (g_socialAggro && cai && cai->callForHelp > 0 && homeD > 10.0f) callForHelp(e, cai->callForHelp, nowMs);
         }
         return false;
@@ -2670,7 +2901,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     if (st) {
         if (st->stunned || e.stunnedUntilMs > nowMs) {
             if (casting) cancelSpellCast(e, 35, nowMs);
-            if (b.inCombat) b.leashExtMs = nowMs;   // parity audit N6: crowd control holds the leash timer
+            if (b.inCombat) touchLeash(b, nowMs);   // parity audit N6: crowd control holds the leash timer
             e.moving = false;
             e.aiNoMelee = true;
             // parity audit N8: CreatureEventAI::UpdateAI runs whatever holds the creature - event
@@ -2686,7 +2917,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         }
         if (st->feared || st->confused) {
             if (casting) cancelSpellCast(e, 35, nowMs);
-            if (b.inCombat) b.leashExtMs = nowMs;
+            if (b.inCombat) touchLeash(b, nowMs);
             if (st->rooted) {   // parity audit N7: root beats fear movement; N8: timers run; N3: leash/call run
                 e.moving = false; e.aiNoMelee = true;
                 aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);
@@ -2740,7 +2971,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         if (nowMs < b.fleeUntilMs) {
             aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through fleeing
             if (!e.used || !e.alive()) return;
-            if (b.inCombat) b.leashExtMs = nowMs;   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
+            if (b.inCombat) touchLeash(b, nowMs);   // UNIT_STATE_FLEEING is in UNIT_STATE_NO_FREE_MOVE: the threat-area timer holds
             if (leashAndCallChecks()) return;      // parity audit N3: but leash_range and CallForHelp keep running while it flees
             if (st && st->rooted) { e.moving = false; e.aiNoMelee = true; return; }
             e.aiNoMelee = true;
@@ -2806,6 +3037,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             for (uint64_t g : b.assistList)
                 if (Entity* o = entity(g); o && canAssistTo(*o, e, *v, true, false) && respondsToCallForHelp(*o) && canAttack(*o, *v)) {
                     brain(*o, nowMs).noCallAssist = true;
+                    brain(*o, nowMs).leashShareGuid = e.guid;   // N6: AssistDelayEvent shares the leash timer
                     o->victim = o->target = v->guid;
                     addThreat(*o, v->guid, 1);
                 }

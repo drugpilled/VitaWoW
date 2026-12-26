@@ -696,6 +696,85 @@ void World::tickGarr(uint32_t nowMs) {
     }
 }
 
+// boss_baron_geddon (remainders 39 D3): Ignite Mana and Living Bomb timers/targets already
+// matched the script. Inferno was an extracted self-cast whose periodic trigger is a dummy
+// (18947) with no script, so it dealt no damage and its root/pacify aura ran the pack's 30 s
+// fallback instead of 8 s; upstream pulses 19698 (absent from the shipped pack) eight times
+// for 500/500/1000/1000/2000/2000/3000/5000, rooted, no melee. Armageddon was an extracted
+// health event that left him meleeing and casting through it; upstream interrupts, stops,
+// says his line and does nothing else.
+void World::tickGeddon(uint32_t nowMs) {
+    Entity* g = nullptr;
+    for (Entity& e : pool_)
+        if (e.used && e.objType == 3 && e.alive() && e.entry == 12056 && !e.summoned) { g = &e; break; }
+    if (!g) { inst_.gedOn = false; inst_.gedInfernoCount = -1; return; }
+    kdStripExtracted(*g, 19695, nowMs);   // Inferno: hand-run below
+    for (auto& h : brain(*g, nowMs).events)   // the extracted Armageddon health event: hand-run below
+        if (h.ev && h.ev->type == 2) h.enabled = false;
+    Brain& b = brain(*g, nowMs);
+    if (!g->victim) {
+        if (inst_.gedOn && !g->threatCount) {   // Reset
+            inst_.gedOn = false; inst_.gedArmageddon = false; inst_.gedInfernoCount = -1;
+            b.combatMovement = true; b.meleeAttack = true;
+            removeAurasOf(*g, 19695, nowMs); removeAurasOf(*g, 20478, nowMs);
+        }
+        return;
+    }
+    if (!inst_.gedOn) {
+        inst_.gedOn = true; inst_.gedArmageddon = false; inst_.gedInfernoCount = -1;
+        inst_.gedInfernoAt = nowMs + 18000 + rng_.below(6001);
+        zoneCombatPulse(*g, false);   // SetInCombatWithZone
+    }
+    if (inst_.gedArmageddon) {
+        b.combatMovement = false; b.meleeAttack = false; b.castingDelay = 1000;
+        if (nowMs >= inst_.gedArmaAt) removeAurasOf(*g, 20478, nowMs);   // one explosion (8 s aura), not the 30 s fallback's repeats
+        return;
+    }
+    if (g->maxHp && g->hp * 20 < (int32_t)g->maxHp) {   // under 5 %: Armageddon
+        inst_.gedArmageddon = true; inst_.gedInfernoCount = -1;
+        inst_.gedArmaAt = nowMs + 8000;
+        if (busyCasting(*g)) cancelSpellCast(*g, 35, nowMs);   // InterruptNonMeleeSpells(true)
+        b.combatMovement = false; b.meleeAttack = false;
+        castSpell(*g, 20478, g->guid, nullptr, nowMs, true, 0);
+        aiSay(*g, 8253, -1, nullptr);   // EMOTE_SERVICE
+        return;
+    }
+    if (inst_.gedInfernoCount >= 0) {
+        b.combatMovement = false; b.meleeAttack = false; b.castingDelay = 1000;   // pacified: no other casts
+        if (nowMs >= inst_.gedTickAt) {
+            static const int32_t kPulse[8] = {500, 500, 1000, 1000, 2000, 2000, 3000, 5000};
+            const int32_t dmg = kPulse[std::min(7, inst_.gedInfernoCount)];
+            if (data_ && data_->spellInfo(19698)) castCustom(*g, 19698, g->guid, dmg, nowMs);
+            else {   // (19698 absent shipped: the pulse done directly, 10 yd - the engine's area fallback)
+                std::vector<Entity*> group;
+                if (player_ && player_->alive()) group.push_back(player_);
+                for (Entity* x : bots_) if (x && x->alive()) group.push_back(x);
+                for (Entity& o : pool_)
+                    if (o.used && o.petOwner && o.alive())
+                        if (Entity* ow = entity(o.petOwner); ow && (ow->self || ow->bot)) group.push_back(&o);
+                for (Entity* m : group)
+                    if (std::hypot(m->x - g->x, m->y - g->y) <= 10.0f) applyDamage(*g, *m, dmg, 19698, 2, nowMs);
+            }
+            ++inst_.gedInfernoCount;
+            inst_.gedTickAt = nowMs + 1000;
+            if (inst_.gedInfernoCount >= 8) {   // the eighth pulse ends it: root/pacify off
+                inst_.gedInfernoCount = -1;
+                b.combatMovement = true; b.meleeAttack = true; b.castingDelay = 0;
+                removeAurasOf(*g, 19695, nowMs);
+            }
+        }
+        return;
+    }
+    if (nowMs >= inst_.gedInfernoAt && !busyCasting(*g)) {
+        if (aiTryCast(*g, g, 19695, 0, 100, nowMs) == 0) {
+            inst_.gedInfernoAt = nowMs + 18000 + rng_.below(6001);
+            inst_.gedInfernoCount = 0;
+            inst_.gedTickAt = nowMs;   // upstream's first pulse is immediate (Tick seeded 1000)
+            b.combatMovement = false; b.meleeAttack = false;
+        }
+    }
+}
+
 void World::instanceDied(Entity& e, uint32_t nowMs) {
     // Death markers for the flag-on-summon encounters (see instanceEnter): instData outlives the
     // summon flag, so a killed Ramstein/Ouro/Postmaster is not re-triggered on re-entry.
@@ -771,6 +850,7 @@ void World::instanceTick(uint32_t nowMs) {
     if (inst_.map == 533) { tickNaxx(nowMs); return; }
     if (inst_.map == kMapMC) {
         tickGarr(nowMs);
+        tickGeddon(nowMs);
         Entity* d = entity(inst_.domo);
         if (inst_.stage == 1 && d && d->alive()) {
             Brain& b = brain(*d, nowMs);

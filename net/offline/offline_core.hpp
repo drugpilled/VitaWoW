@@ -1925,6 +1925,9 @@ public:
     bool playerInvulnerable_ = false;   // .dbg god: reject damage before any health/death/durability side effects
     void stitchesDied(Entity& s, uint32_t nowMs);
     void tickMarli(Entity& m, uint32_t nowMs);
+    void tickJeklik(uint32_t nowMs);      // remainders 35 (boss_jeklik)
+    void tickMandokir(uint32_t nowMs);    // remainders 35 (boss_mandokir)
+    void tickRenataki(uint32_t nowMs);    // remainders 35 (boss_renataki)
     void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Arlokk, Jin'do, Buru
     struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false; };
     std::set<uint64_t> ihEggs_;
@@ -2157,6 +2160,21 @@ public:
         bool zgThekalFeigned[3] = {};
         uint32_t zgThekalTigerAt = 0;
         bool zgThekalTigerPending = false, zgThekalTiger = false, zgThekalDone = false, zgThekalEnraged = false;
+        // remainders 35: Jeklik / Mandokir / Renataki rotations (boss_jeklik,
+        // boss_mandokir, boss_renataki)
+        bool jekAggro = false, jekPhase2 = false;
+        uint32_t jekChargeAt = 0, jekScreechAt = 0, jekSonicAt = 0, jekSwoopAt = 0, jekPierceAt = 0;
+        uint32_t jekPainAt = 0, jekHealAt = 0, jekFlayAt = 0, jekCurseAt = 0;
+        uint32_t jekGroundBatAt = 0, jekFlyBatAt = 0, jekGcdUntil = 0;
+        bool manAggro = false, manVileDead = false, manEnraged = false, manOhganDead = false, manKillSeen = false;
+        uint64_t manOhganGuid = 0, manWatchGuid = 0, manKillGuid = 0, manFearGuid = 0, manSpiritGuid = 0;
+        uint32_t manWatchAt = 0, manChargeAt = 0, manWwAt = 0, manMsAt = 0, manGcdUntil = 0, manWwUntil = 0;
+        uint32_t manWatchCheckAt = 0, manSpiritAt = 0;
+        float manWatchX = 0, manWatchY = 0; int32_t manWatchThreat = 0;
+        bool manWatchMoved = false, manWatchActed = false;
+        uint32_t ohgSunderAt = 0, ohgThrashAt = 0, ohgExecAt = 0;
+        bool renAggro = false, renInvisible = false, renLight = false;
+        uint32_t renBladesAt = 0, renGougeAt = 0, renShuffleAt = 0, renVanishAt = 0, renVisibleAt = 0, renThrashAt = 0;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickRazorgore(uint32_t nowMs);

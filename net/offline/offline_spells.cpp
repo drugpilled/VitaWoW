@@ -677,20 +677,30 @@ void World::recalcStats(Entity& e) {
             st.bAttackMs = e.attackMs; st.bSpeed = e.speed;
         }
         st.form = form;
-        const int32_t hp = (int32_t)((st.bMaxHp + auraStat[2] * 10 + auraHp) * hpPct);
+        // Remainders 18 (N4): a creature's stats take MOD_TOTAL_STAT_PERCENTAGE (137) like a player's
+        // (GetTotalStatValue: (create + flat) x total pct; MOD_PERCENT_STAT 80 is player-only upstream,
+        // HandleModPercentStat returns for a creature), and its attack power takes MOD_ATTACK_POWER_PCT
+        // (166) in the total (GetTotalAttackPowerValue). Before, both were read into the player totals
+        // and dropped here, so a +10 % stamina / +10 % AP aura on a creature or pet did nothing.
+        const float createStat[5] = {(float)e.createStr, (float)e.createAgi, (float)e.createSta,
+                                     (float)e.createInt, (float)e.createSpi};
+        float statDelta[5];
+        for (int i = 0; i < 5; ++i)
+            statDelta[i] = (createStat[i] + (float)auraStat[i]) * statTotalPct[i] - createStat[i];
+        const int32_t hp = (int32_t)((st.bMaxHp + statDelta[2] * 10.0f + auraHp) * hpPct);
         e.maxHp = (uint32_t)std::max<int32_t>(1, hp);
         if (e.hp > (int32_t)e.maxHp) e.hp = (int32_t)e.maxHp;
         // parity audit N4: Creature::UpdateArmor - create armor (agility already in bArmor) + aura agility change;
         // P2: Pet::UpdateArmor - a hunter pet's agility counts double, a demon's once
-        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0] + (float)auraStat[1] * (e.petHunter ? 2.0f : 1.0f)) * resistPct[0]));
+        e.armor = (uint32_t)std::max<int32_t>(0, (int32_t)((((float)st.bArmor + auraResBase[0]) * resBasePct[0] + auraResist[0] + exclUp[0] + exclDown[0] + statDelta[1] * (e.petHunter ? 2.0f : 1.0f)) * resistPct[0]));
         if (e.powerType == 0) {   // Creature::UpdateMaxPower: intellect change x 15, flat and percent pool auras
-            e.maxPower = (uint32_t)std::max<int32_t>(0, (int32_t)(((float)st.bMaxPower + (float)auraStat[3] * 15.0f + (float)auraMana) * mpPctMax));
+            e.maxPower = (uint32_t)std::max<int32_t>(0, (int32_t)(((float)st.bMaxPower + statDelta[3] * 15.0f + (float)auraMana) * mpPctMax));
             if (e.power > (int32_t)e.maxPower) e.power = (int32_t)e.maxPower;
         }
         if (e.dbAp > 0) {   // Creature::UpdateDamagePhysical: the weapon damage is 70 % fixed and 30 % by the attack power it has now over its database value
             uint8_t uc = 1;
             if (auto md = data_->creatureStatMods.find(e.entry); md != data_->creatureStatMods.end()) uc = md->second.unitClass;
-            const float dStr = (float)auraStat[0], dAgi = (float)auraStat[1];   // (Creature::UpdateAttackPowerAndDamage: only a change of Strength / Agility counts)
+            const float dStr = statDelta[0], dAgi = statDelta[1];   // (Creature::UpdateAttackPowerAndDamage: only a change of Strength / Agility counts)
             float fromStats = 0;
             if (e.petKind == 1) fromStats = e.entry == 416 ? dStr : 2.0f * dStr;   // P2: Pet::UpdateAttackPowerAndDamage (2x strength, the Imp 1x)
             else switch (uc) {   // Unit::GetAttackPowerFromStrengthAndAgility, the difference of the current and the created stats
@@ -698,13 +708,14 @@ void World::recalcStats(Entity& e) {
                 case 1: case 2: case 7: case 11: fromStats = 2.0f * dStr; break;
                 default: fromStats = dStr; break;
             }
-            const float apNow = std::max(0.0f, e.dbAp + (float)auraAp + fromStats);
+            const float apNow = std::max(0.0f, (e.dbAp + (float)auraAp + fromStats) * (1.0f + apPctSum / 100.0f));
             const float scale = 0.7f + 0.3f * apNow / e.dbAp;
             e.dmgMin = std::max(0.0f, (st.bMin * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
             e.dmgMax = std::max(e.dmgMin, (st.bMax * scale + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         } else {
-            e.dmgMin = std::max(1.0f, (st.bMin + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
-            e.dmgMax = std::max(e.dmgMin, (st.bMax + auraAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            const float flatAp = (float)auraAp * (1.0f + apPctSum / 100.0f);
+            e.dmgMin = std::max(1.0f, (st.bMin + flatAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+            e.dmgMax = std::max(e.dmgMin, (st.bMax + flatAp / 14.0f + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
         }
         e.attackMs = (uint32_t)std::max(500.0f, st.bAttackMs / std::max(0.1f, hasteMult));
         {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
@@ -2223,6 +2234,12 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             --drAuraTriggerDepth_; --procDepth_;
         }
     }
+    // Remainders 18 (I5): a weapon ability with no weapon-damage effect (Sap, Kidney Shot, Disarm ...)
+    // still procs the weapon, landed or not (CanTriggerWeaponProcs in DoSpellHitOnUnit); a weapon-damage
+    // ability already procced in meleeHit, whatever its outcome.
+    if (target && target != &caster && target->alive() && (caster.self || caster.bot) && !isWeaponStrike(s) &&
+        ((s.equippedItemClass == 2 && s.rangeIndex == 2) || (s.customFlags & 0x2000u)))
+        itemCombatProcs(caster, *target, nowMs);
     if (!missed) scriptAfterHit(caster, s, target, nowMs);   // (parity pass: Weakened Soul, Forbearance, Holy Nova's heal ...)
     if (!followers_.empty()) followerSpell(caster, s.id, nowMs);   // (Kalimdor audit: Shay's Bell, Spraggle's Canteen, the Horn)
     if (!missed && inst_.map && kdMap(inst_.map)) kdSpellLanded(caster, s, target, nowMs);   // (the Snufflenose Command, the Evolving Ectoplasm)

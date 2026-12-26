@@ -420,6 +420,9 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     for (const auto& a : d.auctions) { payload.u32(a.ench.temp); payload.u32(a.ench.tempMs); payload.u16(a.ench.charges); }
     // Version 44: each roster character's drunk value (remainders 22, F11; upstream saves it too)
     for (const auto& pr : d.roster) payload.u16(pr.drunk);
+    // Version 45: each quest-log entry's sparse slot, per character in log order (parity audit Q4)
+    for (const auto& log : d.rosterQuests)
+        for (const auto& q : log) payload.u8(q.slot);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -1032,6 +1035,9 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (auto& pr : d.roster) pr.drunk = p.u16();
         if (d.rosterCount && d.roster[d.active].used) d.player.drunk = d.roster[d.active].drunk;
     }
+    if (ver >= 45)   // parity audit Q4: sparse quest-log slots (older saves: none, log order is the slot order)
+        for (auto& log : d.rosterQuests)
+            for (auto& q : log) q.slot = p.u8();
     if (p.bad) { err = "malformed save payload"; return false; }
     if (ver < 29) {   // an older save: the companions keep the gear they have, and the old realm-wide AutoGear switch becomes theirs
         auto carry = [](CharacterProfile& b) { if (b.used) { b.equipInit = true; b.autoGear = g_legacyCompanionAutoGear; } };

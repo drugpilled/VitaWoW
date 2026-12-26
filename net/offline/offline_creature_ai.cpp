@@ -1953,7 +1953,7 @@ void World::aiSay(Entity& e, int32_t textId, int chatType, Entity* target) {
 
 // ---------------------------------------------------------------- assistance, fleeing
 // Creature::CanRespondToCallForHelpAgainst
-bool World::respondsToCallForHelp(const Entity& helper) const {
+bool World::respondsToCallForHelp(const Entity& helper, const Entity& enemy) const {
     const FactionTpl* f = data_ ? data_->factionTpl(helper.faction) : nullptr;
     if (!f || !(f->flags & 0x1) || (f->flags & 0x400)) return false;   // RESPOND_TO_CALL_FOR_HELP, not FLEE_FROM_CALL_FOR_HELP
     const CreatureAIInfo* ai = data_->creatureAIInfo(helper.entry);
@@ -1962,7 +1962,20 @@ bool World::respondsToCallForHelp(const Entity& helper) const {
     const UnitSpellState* st = spellStateIf(helper);
     if (st && st->pacified) return false;                  // IsTempPacified
     auto it = brains_.find(helper.guid);
-    if (it != brains_.end() && it->second.evading) return false;
+    if (it != brains_.end() && it->second.evading) return false;   // IsInEvadeMode
+    // remainders 23 (N2): prevent the player being stuck in combat with a creature out of
+    // visibility radius - a helper further than the continent visibility distance (100 yd,
+    // 2D centre distance less bounding radii, IsWithinVisibilityDistanceOf) from a
+    // player-owned enemy does not answer, except in a dungeon (IsDungeon). The call itself
+    // can reach that far when the caller was kited away from its victim or a script calls
+    // with a big radius; the helper used to join from beyond sight of the player.
+    const bool playerEnemy = enemy.self || enemy.bot ||
+        ((enemy.petOwner || enemy.charmedBy) &&
+         [&] { const Entity* o = entity(enemy.petOwner ? enemy.petOwner : enemy.charmedBy); return o && (o->self || o->bot); }());
+    if (playerEnemy && !(data_ && data_->isInstance(currentMap()))) {
+        const float d = std::hypot(helper.x - enemy.x, helper.y - enemy.y) - helper.boundingRadius - enemy.boundingRadius;
+        if (d > 100.0f) return false;   // DEFAULT_VISIBILITY_DISTANCE
+    }
     return true;
 }
 
@@ -1998,7 +2011,7 @@ void World::callAssistance(Entity& e, Brain& b, uint32_t nowMs) {
     if (!v) return;
     b.assistList.clear();
     for (Entity& o : pool_)
-        if (o.used && canAssistTo(o, e, *v, true) && respondsToCallForHelp(o) && dist3e(e, o) <= kAssistRadius) b.assistList.push_back(o.guid);
+        if (o.used && canAssistTo(o, e, *v, true) && respondsToCallForHelp(o, *v) && dist3e(e, o) <= kAssistRadius) b.assistList.push_back(o.guid);
     if (!b.assistList.empty()) { b.assistAtMs = nowMs + kAssistDelay; b.assistVictim = v->guid; }
 }
 
@@ -2009,7 +2022,7 @@ void World::callForHelp(Entity& e, float radius, uint32_t nowMs) {
     if (!v) return;
     for (Entity& o : pool_) {
         if (!o.used || dist3e(e, o) > radius || !canAssistTo(o, e, *v, false)) continue;
-        if (respondsToCallForHelp(o) && canAttack(o, *v)) {
+        if (respondsToCallForHelp(o, *v) && canAttack(o, *v)) {
             o.victim = o.target = v->guid;
             addThreat(o, v->guid, 1);
         } else if (const FactionTpl* f = data_->factionTpl(o.faction); f && (f->flags & 0x400) && dist3e(o, *v) < 10.0f) {
@@ -2043,7 +2056,7 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek) {
         for (Entity& o : pool_) {
             // NearestAssistCreatureInCreatureRangeCheck: CanAssistTo, which includes answering the call -
             // a creature that flees from calls for help is not a helper to run to
-            if (!o.used || !canAssistTo(o, e, *v, true) || !respondsToCallForHelp(o)) continue;
+            if (!o.used || !canAssistTo(o, e, *v, true) || !respondsToCallForHelp(o, *v)) continue;
             const float d = dist3e(e, o);
             if (d < bd) { bd = d; helper = &o; }
         }
@@ -3040,7 +3053,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         Entity* v = entity(b.assistVictim);
         if (v && v->alive())
             for (uint64_t g : b.assistList)
-                if (Entity* o = entity(g); o && canAssistTo(*o, e, *v, true, false) && respondsToCallForHelp(*o) && canAttack(*o, *v)) {
+                if (Entity* o = entity(g); o && canAssistTo(*o, e, *v, true, false) && respondsToCallForHelp(*o, *v) && canAttack(*o, *v)) {
                     brain(*o, nowMs).noCallAssist = true;
                     brain(*o, nowMs).leashShareGuid = e.guid;   // N6: AssistDelayEvent shares the leash timer
                     o->victim = o->target = v->guid;

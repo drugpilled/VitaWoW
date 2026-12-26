@@ -1344,6 +1344,7 @@ struct SavedCooldown { uint32_t id = 0; uint8_t category = 0; uint32_t endUnix =
 
 struct QuestLogEntry {
     uint32_t id = 0;
+    uint8_t slot = 0;   // remainders 23 (Q4): its PLAYER_QUEST_LOG slot - sparse upstream, holes stay holes
     uint16_t kills[4] = {0, 0, 0, 0};
     uint16_t items[4] = {0, 0, 0, 0};
     bool complete = false;
@@ -2468,6 +2469,14 @@ public:
     // free slot (a bag made for it first). An InventoryResult: 0 moved, 51 BANK_FULL / 50 INVENTORY_FULL (nothing moved)
     int autoBankItem(int bagV);                                  // CMSG_AUTOBANK_ITEM: from the bags into the bank
     int autoStoreBankItem(int bankV);                            // CMSG_AUTOSTORE_BANK_ITEM: from the bank into the bags
+    // remainders 23 (I6): the drag/autostore routes that used to snap back. A "place" is
+    // 0 equipment slot, 1 worn bag, 2 stored virtual slot, 3 bank virtual slot, 4 bank bag.
+    // All return an InventoryResult (0 done), all-or-nothing.
+    int swapPlaces(int fk, int fn, int tk, int tn);              // Player::SwapItem between any two places
+    int autoStoreBagItem(int fk, int fn, int dstBag);            // CMSG_AUTOSTORE_BAG_ITEM: dstBag 0 anywhere, 255 backpack, 19..22 a worn bag, 63..68 a bank bag
+    int autoMovePlace(int fk, int fn, bool toBank);              // AUTOBANK / AUTOSTORE_BANK from a worn/bank-bag place
+    int placeRoute(int op, int fk, int fn, int tk, int tn);     // the shared implementation (offline_bank.cpp)
+    int autoEquipPlace(int fk, int fn);                          // CMSG_AUTOEQUIP_ITEM from the bank / a bag slot
     int splitAny(bool fromBank, int fv, bool toBank, int tv, int count);   // Player::SplitItem between the bags and the bank
     bool destroyBankItem(int bankV, int count);                  // CMSG_DESTROYITEM in the bank (count 0 / past the stack = all)
     int destroyBankBag(int j);                                   // an empty bank bag (0, or 31 CAN_ONLY_DO_WITH_EMPTY_BAGS)
@@ -2485,7 +2494,11 @@ public:
         }
     }
     void forceQuestForTest(uint32_t id) {   // (tests: into the log, as acceptQuest would, without the giver's checks)
-        QuestLogEntry e; e.id = id; questLog_.push_back(e);
+        QuestLogEntry e; e.id = id;
+        bool used[20] = {};
+        for (const QuestLogEntry& le : questLog_) if (le.slot < 20) used[le.slot] = true;
+        e.slot = 0; while (e.slot < 20 && used[e.slot]) ++e.slot;
+        questLog_.push_back(e);
         if (const QuestDef* q = data_ ? data_->quest(id) : nullptr) updateQuestComplete(questLog_.back(), *q);
     }
     // ---- WoWVita step 2: the spell engine (offline_spells.cpp) - whole spells for the player
@@ -3141,7 +3154,7 @@ private:
     uint8_t aiTryCast(Entity& c, Entity* target, uint32_t spell, uint32_t flags, uint8_t chance, uint32_t nowMs);
     void aiSpellsList(Entity& e, Brain& b, uint32_t diff, uint32_t nowMs);
     bool canAssistTo(const Entity& helper, const Entity& friendE, const Entity& enemy, bool checkFaction, bool checkLos = true) const;
-    bool respondsToCallForHelp(const Entity& helper) const;
+    bool respondsToCallForHelp(const Entity& helper, const Entity& enemy) const;
     void callAssistance(Entity& e, Brain& b, uint32_t nowMs);
     void callForHelp(Entity& e, float radius, uint32_t nowMs);
     bool fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek = true);   // seek: DoFleeToGetAssistance, else DoFlee

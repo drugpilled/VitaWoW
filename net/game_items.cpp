@@ -828,7 +828,7 @@ void GameSession::unequipItem(const InvItem& it, uint32_t nowMs) {
     Writer w;
     w.u8(it.bag);
     w.u8(it.slot);
-    w.u8(kBagSelf);   // destination: any free slot of the backpack or the bags
+    w.u8(0);   // destination bag: 0 = anywhere (NULL_BAG); 255 would mean the backpack only
     send(CMSG_AUTOSTORE_BAG_ITEM, w.b, nowMs);
 }
 

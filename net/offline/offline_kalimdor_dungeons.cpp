@@ -843,10 +843,18 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         ++i;
     }
     // Ossirian: the Strength of Ossirian until a crystal's weakness takes it (back 45 s later); two Sand Vortices; two crystals at
-    // a time - one used: a weakness on him, two more spawn near it
+    // a time - one used: a weakness on him, two more spawn near it. Remainders 30 (D3): his
+    // rotation was missing - Curse of Tongues, War Stomp and Enveloping Winds never fired
+    // (boss_ossirian timers, CAST_OK only), Enveloping Winds holds the victim's threat and
+    // hands it back when the aura ends, and he speeds up over the first 10 s of the fight
     if (Entity* o = boss(15339)) {
-        if (o->victim && !kd_.ossOn) {   // Aggro
+        kdStripExtracted(*o, 25195, nowMs);
+        kdStripExtracted(*o, 25188, nowMs);
+        kdStripExtracted(*o, 25189, nowMs);
+        if (o->victim && !kd_.ossOn) {   // Aggro (Reset's seeds)
             kd_.ossOn = true; kd_.ossStrong = true;
+            kd_.ossCurseAt = nowMs + 30000; kd_.ossStompAt = nowMs + 25000; kd_.ossWindsAt = nowMs + 20000;
+            kd_.ossPullAt = nowMs; kd_.ossBaseSpeed = o->speed; kd_.ossThreat.clear();
             aiSay(*o, 11449, -1, nullptr);
             castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0);
             static const float kTornado[2][3] = {{-9444.0f, 1857.0f, 85.55f}, {-9352.0f, 2012.0f, 85.55f}};
@@ -860,6 +868,28 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         }
         if (o->victim) {
             if (!kd_.ossStrong && nowMs >= kd_.ossStrengthAt) { castSpell(*o, 25176, o->guid, nullptr, nowMs, true, 0); kd_.ossStrong = true; }
+            {   // m_uiSpeed_Timer: run rate 1.0 at the pull, 2.0 ten seconds in
+                const uint32_t el = nowMs > kd_.ossPullAt ? nowMs - kd_.ossPullAt : 0;
+                if (kd_.ossBaseSpeed > 0) o->speed = kd_.ossBaseSpeed * (el >= 10000 ? 2.0f : 1.0f + (float)el / 10000.0f);
+            }
+            if (Entity* v = entity(o->victim)) {
+                if (nowMs >= kd_.ossCurseAt && aiTryCast(*o, v, 25195, 0, 100, nowMs) == 0)
+                    kd_.ossCurseAt = nowMs + 10000 + rng_.below(10000);   // 10000 + rand() % 10000
+                if (nowMs >= kd_.ossWindsAt && aiTryCast(*o, v, 25189, 0, 100, nowMs) == 0) {
+                    kd_.ossWindsAt = nowMs + 15000;
+                    // SpellHitTarget: the winds victim's threat is held, then restored
+                    for (int i = 0; i < o->threatCount; ++i)
+                        if (o->threat[i].who == v->guid) { kd_.ossThreat.push_back({v->guid, o->threat[i].value}); o->threat[i].value = o->threat[i].temp = 0; }
+                }
+            }
+            if (nowMs >= kd_.ossStompAt && aiTryCast(*o, o, 25188, 0, 100, nowMs) == 0)
+                kd_.ossStompAt = nowMs + 25000 + rng_.below(10000);   // 25000 + rand() % 10000
+            for (size_t i = 0; i < kd_.ossThreat.size();) {   // the aura gone: the threat comes back
+                Entity* t = entity(kd_.ossThreat[i].who);
+                if (t && t->alive() && hasAuraFrom(*t, 25189)) { ++i; continue; }
+                if (t && t->alive()) addThreat(*o, t->guid, kd_.ossThreat[i].value);
+                kd_.ossThreat.erase(kd_.ossThreat.begin() + (long)i);
+            }
             for (uint64_t g : kd_.tornadoes)   // generic_random_move: drift about, now and then at someone
                 if (Entity* t = entity(g)) {
                     Brain& tb = brain(*t, nowMs);
@@ -870,8 +900,11 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     }
                     t->victim = t->target = 0;
                 }
-        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL)
+        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL), Reset re-seeds
             kd_.ossOn = false;
+            kd_.ossCurseAt = kd_.ossStompAt = kd_.ossWindsAt = kd_.ossPullAt = 0;
+            kd_.ossThreat.clear();
+            if (kd_.ossBaseSpeed > 0) o->speed = kd_.ossBaseSpeed;
             for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
             for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
             kd_.tornadoes.clear(); kd_.crystals.clear(); kd_.crystalIdx.clear(); kd_.crystalHist.clear();
@@ -1501,6 +1534,52 @@ void World::tickDireMaul(uint32_t nowMs) {
         }
         break;
     }
+    // Prince Tortheldrin (boss_prince_tortheldrin, remainders 30 D2): his rotation was
+    // unported - Summon, Whirlwind only with a melee attacker in 7 yd, Arcane Blast
+    // wiping his threat, Counterspell only at a mana user mid-cast, Thrash kept up.
+    // Timers rearm only on CAST_OK (the script's rule)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 11486) continue;
+        kdStripExtracted(e, 22920, nowMs);
+        kdStripExtracted(e, 20537, nowMs);
+        kdStripExtracted(e, 22995, nowMs);
+        kdStripExtracted(e, 8876, nowMs);
+        kdStripExtracted(e, 15589, nowMs);
+        if (e.victim) {
+            if (!kd_.tortBlastAt) {   // Reset's seeds, on the pull
+                kd_.tortBlastAt = nowMs + 15000 + rng_.below(5001);
+                kd_.tortCounterAt = nowMs + 10000 + rng_.below(10001);
+                kd_.tortSummonAt = nowMs + rng_.below(3001);
+                kd_.tortWhirlAt = nowMs + 14000 + rng_.below(8001);
+            }
+            if (!hasAuraFrom(e, 8876)) castSpell(e, 8876, e.guid, nullptr, nowMs, true, 0);   // Thrash (CF_TRIGGERED | CF_AURA_NOT_PRESENT)
+            Entity* v = entity(e.victim);
+            if (v && nowMs >= kd_.tortSummonAt && aiTryCast(e, v, 22995, 0, 100, nowMs) == 0)
+                kd_.tortSummonAt = nowMs + 13000 + rng_.below(7001);
+            if (nowMs >= kd_.tortWhirlAt) {
+                bool melee = false;
+                for (int i = 0; i < e.threatCount && !melee; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && std::hypot(t->x - e.x, t->y - e.y) <= 7.0f) melee = true;
+                if (melee && aiTryCast(e, &e, 15589, 0, 100, nowMs) == 0)
+                    kd_.tortWhirlAt = nowMs + 10000 + rng_.below(10001);
+            }
+            if (v && nowMs >= kd_.tortBlastAt && aiTryCast(e, v, 22920, 0, 100, nowMs) == 0) {
+                e.threatCount = 0;   // DoResetThreat
+                kd_.tortBlastAt = nowMs + 10000 + rng_.below(5001);
+            }
+            if (nowMs >= kd_.tortCounterAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive() && (t->self || t->bot) && t->powerType == 0) cand.push_back(t);
+                if (!cand.empty()) {
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    if (busyCasting(*t) && aiTryCast(e, t, 20537, 0, 100, nowMs) == 0)
+                        kd_.tortCounterAt = nowMs + 25000 + rng_.below(5001);
+                }
+            }
+        } else if (!e.threatCount) kd_.tortBlastAt = kd_.tortCounterAt = kd_.tortSummonAt = kd_.tortWhirlAt = 0;   // Reset
+        break;
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);
@@ -1721,6 +1800,36 @@ void World::kdStripExtracted(Entity& e, uint32_t spell, uint32_t nowMs) {
 // ---- Maraudon: Noxxion (boss_noxxion: Toxic Volley, Uppercut, and the split - he vanishes
 // for 15 s while five of his spawns fight, every 40 s of visible combat after the first 19 s)
 void World::tickMaraudon(uint32_t nowMs) {
+    // Celebras the Cursed (celebras_the_cursedAI, remainders 30 D2): Wrath at a random
+    // attacker every 8 s, Entangling Roots on his victim, and Corrupt Forces interrupts
+    // his own cast first; all three timers rearm whether the cast lands or not, which
+    // the extracted list could not express (it also aimed Wrath at the victim only)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 12225) continue;
+        kdStripExtracted(e, 21807, nowMs);
+        kdStripExtracted(e, 12747, nowMs);
+        kdStripExtracted(e, 21968, nowMs);
+        if (e.victim) {
+            if (!kd_.celWrathAt) { kd_.celWrathAt = nowMs + 8000; kd_.celRootsAt = nowMs + 2000; kd_.celCorruptAt = nowMs + 30000; }
+            if (nowMs >= kd_.celWrathAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 21807, 0, 100, nowMs);
+                kd_.celWrathAt = nowMs + 8000;
+            }
+            if (nowMs >= kd_.celRootsAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 12747, 0, 100, nowMs);
+                kd_.celRootsAt = nowMs + 20000;
+            }
+            if (nowMs >= kd_.celCorruptAt) {
+                if (busyCasting(e)) cancelSpellCast(e, 35, nowMs);   // InterruptNonMeleeSpells(false)
+                aiTryCast(e, &e, 21968, 0, 100, nowMs);
+                kd_.celCorruptAt = nowMs + 20000;
+            }
+        } else if (!e.threatCount) kd_.celWrathAt = kd_.celRootsAt = kd_.celCorruptAt = 0;   // Reset
+        break;
+    }
     // Landslide (boss_landslide): Knock Away / Trample already ride the extracted list on the
     // script's timers; Summon Shardlings is gated under 50 % health there, which the extraction
     // lost - it fired on the pull at full health. Hand-cast it: interrupt, cast, 60 s; the

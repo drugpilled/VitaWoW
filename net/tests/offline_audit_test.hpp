@@ -45,6 +45,7 @@ static int parityAuditTestsRem26AQ(const WorldData& data);
 static int parityAuditTestsRem27(const WorldData& data);
 static int parityAuditTestsRem28(const WorldData& data);
 static int parityAuditTestsRem29(const WorldData& data);
+static int parityAuditTestsRem30(const WorldData& data);
 static int parityAuditTestsRem31(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -87,6 +88,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem27(data)) return 1;
     if (parityAuditTestsRem28(data)) return 1;
     if (parityAuditTestsRem29(data)) return 1;
+    if (parityAuditTestsRem30(data)) return 1;
     if (parityAuditTestsRem31(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -10504,6 +10506,121 @@ static int parityAuditTestsRem29(const WorldData& data) {
         CHECK(w.kd_.gorT[0] > h.now + 4000, "Sunder Armor rearms after the cast (%u ms)",
               w.kd_.gorT[0] > h.now ? w.kd_.gorT[0] - h.now : 0);
     } else CHECK(false, "King Gordok is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 30 (D3/D2): Ossirian's rotation (Curse of Tongues / War Stomp /
+// Enveloping Winds with held threat, speed ramp), Prince Tortheldrin's rotation
+// (Summon / Whirlwind / Arcane Blast threat wipe / Counterspell / Thrash) and
+// Celebras the Cursed's (random-target Wrath, Roots, self-interrupting Corrupt
+// Forces). Crystal weakness, Tortheldrin's yell/hostile turn and Celebras's
+// escort already matched.
+static int parityAuditTestsRem30(const WorldData& data) {
+    std::string err;
+    printf("\n== D3/D2 Ossirian / Tortheldrin / Celebras ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem30.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Crystal"; ci.race = 1; ci.cls = 8;   // mage: a mana user
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem30.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    // Celebras the Cursed: timers seed on the pull, Corrupt Forces rearms 20 s
+    CHECK(enter(349), "into Maraudon");
+    if (Entity* c = goBoss(12225, 349)) {
+        w.applyDamage(*p, *c, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(c->victim != 0, "Celebras is fighting");
+        CHECK(!listed(*c, 21807) && !listed(*c, 21968), "Wrath/Corrupt Forces left the extracted list");
+        CHECK(w.kd_.celWrathAt != 0 && w.kd_.celCorruptAt != 0, "his timers seeded on the pull");
+        w.kd_.celCorruptAt = h.now; w.kd_.celWrathAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.celCorruptAt > h.now + 15000, "Corrupt Forces rearms 20 s (at %u now %u)", w.kd_.celCorruptAt, h.now);
+        CHECK(w.kd_.celWrathAt > h.now + 5000, "Wrath rearms 8 s");
+    } else CHECK(false, "Celebras is there");
+    // Prince Tortheldrin: Thrash up, Whirlwind waits for melee, Arcane Blast wipes threat
+    CHECK(enter(429), "into Dire Maul");
+    if (Entity* t = goBoss(11486, 429)) {
+        w.instData_[429][2] = 3;   // TYPE_IMMOL_THAR DONE: hostile
+        safe(500);
+        w.applyDamage(*p, *t, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(t->victim != 0, "Tortheldrin is fighting");
+        CHECK(!listed(*t, 22920) && !listed(*t, 15589), "Arcane Blast/Whirlwind left the extracted list");
+        CHECK(w.engineHasAuraForTest(*t, 8876), "Thrash is kept up");
+        w.setPosition(*p, t->x + 30, t->y, t->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.kd_.tortWhirlAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.tortWhirlAt <= h.now, "no Whirlwind with nobody in melee");
+        w.setPosition(*p, t->x + 3, t->y, t->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        CHECK(w.kd_.tortWhirlAt > h.now + 8000, "Whirlwind fires in melee and rearms");
+        w.addThreat(*t, p->guid, 1000000);
+        w.kd_.tortBlastAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.tortBlastAt > h.now + 8000, "Arcane Blast rearms 10-15 s");
+        int32_t mine = 0;
+        for (int i = 0; i < t->threatCount; ++i) if (t->threat[i].who == p->guid) mine = t->threat[i].value;
+        CHECK(mine < 100000, "Arcane Blast wiped the threat (%d left)", mine);
+    } else CHECK(false, "Tortheldrin is there");
+    // Ossirian: Curse of Tongues lands, Enveloping Winds holds then returns threat, speed doubles
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    if (Entity* o = goBoss(15339, 509)) {
+        w.applyDamage(*p, *o, 1, 0, 0, h.now);
+        safe(500);
+        CHECK(o->victim != 0, "Ossirian is fighting");
+        CHECK(!listed(*o, 25195) && !listed(*o, 25189), "Curse/Winds left the extracted list");
+        w.kd_.ossCurseAt = h.now;
+        safe(1000);
+        CHECK(w.engineHasAuraForTest(*p, 25195), "Curse of Tongues lands on his victim");
+        CHECK(w.kd_.ossCurseAt > h.now + 8000, "and rearms 10-20 s");
+        w.clearAurasForTest(*p);
+        w.addThreat(*o, p->guid, 500000);
+        w.kd_.ossWindsAt = h.now;
+        safe(1000);
+        CHECK(w.engineHasAuraForTest(*p, 25189), "Enveloping Winds lands");
+        CHECK(!w.kd_.ossThreat.empty(), "the victim's threat is held while it lasts");
+        w.clearAurasForTest(*p);
+        safe(1000);
+        int32_t mine = 0;
+        for (int i = 0; i < o->threatCount; ++i) if (o->threat[i].who == p->guid) mine = o->threat[i].value;
+        CHECK(w.kd_.ossThreat.empty() && mine >= 500000, "and handed back when the aura ends (%d)", mine);
+        w.kd_.ossPullAt = h.now - 10000;
+        safe(500);
+        CHECK(w.kd_.ossBaseSpeed > 0 && o->speed > w.kd_.ossBaseSpeed * 1.9f,
+              "ten seconds in he runs at double rate (%.2f vs base %.2f)", o->speed, w.kd_.ossBaseSpeed);
+    } else CHECK(false, "Ossirian is there");
     return fails ? 1 : 0;
 }
 

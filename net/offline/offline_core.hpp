@@ -1802,6 +1802,13 @@ public:
         std::vector<Larva> larvae;
         bool ossOn = false, ossStrong = true;
         uint32_t ossStrengthAt = 0;
+        // remainders 30 (D3/D2): Ossirian's rotation, Tortheldrin's, Celebras the Cursed's
+        uint32_t ossCurseAt = 0, ossStompAt = 0, ossWindsAt = 0, ossPullAt = 0;
+        float ossBaseSpeed = 0;
+        struct OssThreat { uint64_t who = 0; int32_t value = 0; };
+        std::vector<OssThreat> ossThreat;   // Enveloping Winds: threat held while the aura lasts
+        uint32_t tortBlastAt = 0, tortCounterAt = 0, tortSummonAt = 0, tortWhirlAt = 0;
+        uint32_t celWrathAt = 0, celRootsAt = 0, celCorruptAt = 0;
         std::vector<uint64_t> tornadoes, crystals;
         std::vector<int> crystalIdx, crystalHist;
         // Razorfen Kraul: tubers the gopher found

@@ -19,6 +19,11 @@ on:
       - 'game/source/autodetail.hpp'
       - 'game/tests/profiler_test.cpp'
       - 'game/tests/static_batch_test.cpp'
+      - 'game/source/box_cull.hpp'
+      - 'game/source/wmo_portals*'
+      - 'game/tests/box_cull_test.cpp'
+      - 'game/tests/wmo_portals_test.cpp'
+      - 'game/tests/pacer_test.cpp'
       - '.github/workflows/performance-regression.yml'
   pull_request:
     paths:
@@ -37,6 +42,11 @@ on:
       - 'game/source/autodetail.hpp'
       - 'game/tests/profiler_test.cpp'
       - 'game/tests/static_batch_test.cpp'
+      - 'game/source/box_cull.hpp'
+      - 'game/source/wmo_portals*'
+      - 'game/tests/box_cull_test.cpp'
+      - 'game/tests/wmo_portals_test.cpp'
+      - 'game/tests/pacer_test.cpp'
       - '.github/workflows/performance-regression.yml'
   workflow_dispatch:
 permissions:
@@ -58,6 +68,8 @@ jobs:
           "$RUNNER_TEMP/perf/autodetail_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Igame/source -Icommon game/tests/static_batch_test.cpp game/source/static_batch.cpp -o "$RUNNER_TEMP/perf/static_batch_test"
           "$RUNNER_TEMP/perf/static_batch_test"
+          TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_box_cull.sh
+          TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_wmo_portals.sh
           g++ -std=c++17 -O1 -Wall -Wextra -Iplatform/src game/tests/dirty_view_range_test.cpp -o "$RUNNER_TEMP/perf/dirty_view_range_test"
           "$RUNNER_TEMP/perf/dirty_view_range_test"
           g++ -std=gnu++20 -O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -Iplatform/include -Iplatform/tools/khr/include -Icommon game/tests/geometry_view_test.cpp -o "$RUNNER_TEMP/perf/geometry_view_test"

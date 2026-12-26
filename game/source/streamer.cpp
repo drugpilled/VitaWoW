@@ -4218,6 +4218,26 @@ bool streamerCollideMove(float fromX, float fromY, float zFeet, float* toX, floa
     return changed;
 }
 
+// No wall of a building between the two points (the collision of the tiles the segment crosses; nothing loaded: true).
+bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float z2) {
+    const float dx = x2 - x1, dy = y2 - y1, len = std::sqrt(dx * dx + dy * dy);
+    const float a[3] = {x1, y1, z1}, b[3] = {x2, y2, z2};
+    const uint8_t* seen[16];
+    int n = 0;
+    const int samples = std::max(2, (int)(len / 100.0f) + 2);
+    for (int s = 0; s <= samples; ++s) {
+        const float f = (float)s / (float)samples;
+        Tile* t = tileAt(x1 + dx * f, y1 + dy * f);
+        if (!t || !t->coll) continue;
+        bool dup = false;
+        for (int i = 0; i < n; ++i) dup |= seen[i] == t->coll;
+        if (dup || n >= 16) continue;
+        seen[n++] = t->coll;
+        if (w3d_coll_segment_hits(t->coll, a, b, 1)) return false;
+    }
+    return true;
+}
+
 // WoWVita: line of sight for the offline server (vMaNGOS IsWithinLOS: vmaps). The terrain along the segment (a hill between
 // the two) and the collision of buildings in the tiles it crosses; where nothing is loaded the answer is "yes" (as a
 // server without vmaps answers).
@@ -4238,21 +4258,7 @@ bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float
         const bool interior = t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
         if (los_terrain::sampleBlocks(g, eye, hole, interior)) return false;
     }
-    const float a[3] = {x1, y1, z1}, b[3] = {x2, y2, z2};
-    const uint8_t* seen[16];
-    int n = 0;
-    const int samples = std::max(2, (int)(len / 100.0f) + 2);
-    for (int s = 0; s <= samples; ++s) {
-        const float f = (float)s / (float)samples;
-        Tile* t = tileAt(x1 + dx * f, y1 + dy * f);
-        if (!t || !t->coll) continue;
-        bool dup = false;
-        for (int i = 0; i < n; ++i) dup |= seen[i] == t->coll;
-        if (dup || n >= 16) continue;
-        seen[n++] = t->coll;
-        if (w3d_coll_segment_hits(t->coll, a, b, 1)) return false;
-    }
-    return true;
+    return streamerWallsClear(x1, y1, z1, x2, y2, z2);
 }
 
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil) {

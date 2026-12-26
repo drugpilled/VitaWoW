@@ -1,3 +1,4 @@
+#include "box_cull.hpp"
 #include "w3d_doodad_light.h"
 // render.cpp — sky, terrain, doodads and water for all streamed tiles.
 //
@@ -405,6 +406,7 @@ struct Frustum {
     float d[6];
     float maxDist;
     float horizon;   // 6.34
+    wmoportal::Sight view;   // the same view for the walk through the buildings' doors
     float ground;    // how far the ground is drawn: past the horizon if need be (visibility::groundDist)
     void build(const Camera& c, float nearZ) {
         memcpy(cam, c.pos, sizeof cam);
@@ -426,6 +428,11 @@ struct Frustum {
             n[4][k] = f[k];                    // near
             n[5][k] = -f[k];                   // far
         }
+        memcpy(view.fwd, f, sizeof f);
+        memcpy(view.right, r, sizeof r);
+        memcpy(view.up, u, sizeof u);
+        view.tanX = tanf(hh);
+        view.tanY = tanf(hv);
         d[0] = d[1] = d[2] = d[3] = 0;
         d[4] = -nearZ;
         d[5] = c.drawDist;
@@ -451,6 +458,13 @@ struct Frustum {
         for (int i = 0; i < 6; ++i)
             if (n[i][0] * p[0] + n[i][1] * p[1] + n[i][2] * p[2] + d[i] < -rad) return false;
         return true;
+    }
+    // After sphere(): the box the model really fills (box_cull.hpp), when the sphere is cut by the edge of the view.
+    bool box(const Instance& in, const W3dModelHeader& h) const {
+        const float p[3] = {in.pos[0] - cam[0], in.pos[1] - cam[1], in.pos[2] - cam[2]};
+        bool edge = false;
+        for (int i = 0; i < 6 && !edge; ++i) edge = n[i][0] * p[0] + n[i][1] * p[1] + n[i][2] * p[2] + d[i] < in.radius;
+        return !edge || boxcull::inPlanes(cam, n, d, 6, in.pos, in.rot, in.scale, h.bmin, h.bmax, 0.25f);
     }
 };
 
@@ -1150,9 +1164,31 @@ static inline void nearMiss(const Instance& in, const float cam[3], int why) {
 
 static uint32_t g_portalFrame = 0;
 static bool g_camInside = false, g_camInsideNext = false;   // WoWVita: the portal walk found the camera inside a building
-static bool g_haveViewer = false;
+static bool g_haveViewer = false, g_viewerSees = false;
 static float g_viewer[3] = {0, 0, 0};
 static bool portalSphere(void* ctx, const float c[3], float r) { return ((const Frustum*)ctx)->sphere(c, r); }
+// The building groups each doodad of a building stands in (wmoportal::hidden): once, after the portal graph.
+static void placeInRooms(Tile* t) {
+    for (const Instance& in : t->instances)
+        if (in.owner && in.model->state != AssetState::Ready) return;   // (its bounds are not known yet: later)
+    t->proomsReady = true;
+    t->prooms.clear();
+    std::vector<std::vector<uint32_t>> groups(t->bldgs.size() + 1);   // the nodes of each building
+    for (uint32_t i = 0; i < t->pnodes.size(); ++i) {
+        const uint16_t b = t->instances[t->pnodes[i].inst].bldg;
+        if (b && b < groups.size()) groups[b].push_back(i);
+    }
+    for (Instance& in : t->instances) {
+        in.rooms = 0;
+        const Model* m = in.model;
+        if (m->building || !m->h || !in.owner || in.owner >= groups.size() || !(in.scale > 0)) continue;
+        wmoportal::Placed d{{in.pos[0], in.pos[1], in.pos[2]}, {in.rot[0], in.rot[1], in.rot[2]}, in.scale, m->h->bmin, m->h->bmax};
+        in.roomAt = (uint32_t)t->prooms.size();
+        for (uint32_t n : groups[in.owner])
+            if (in.rooms < 0xFFFF && wmoportal::touches(t->pnodes[n], d, 1.0f)) { t->prooms.push_back(n); ++in.rooms; }
+    }
+}
+
 static bool portalsReady(Tile* t, const Frustum& fr) {
     if (t->pstate == 2) return false;
     if (t->pstate == 1 && t->pinstances != t->instances.size()) t->pstate = 0;   // (the tile's instances changed: again)
@@ -1185,13 +1221,17 @@ static bool portalsReady(Tile* t, const Frustum& fr) {
             t->pnodes.push_back(std::move(n));
         }
         wmoportal::buildGraph(t->pnodes);
+        for (Instance& in : t->instances) in.rooms = 0;
+        t->proomsReady = false;
         t->pinstances = (uint32_t)t->instances.size();
         t->pstate = 1;
         t->pframe = 0;
     }
     if (t->pframe != g_portalFrame) {
         t->pframe = g_portalFrame;
-        t->pcomp = wmoportal::reach(t->pnodes, fr.cam, g_haveViewer ? g_viewer : nullptr, portalSphere, (void*)&fr, g_portalFrame);
+        if (!t->proomsReady) placeInRooms(t);
+        t->pcomp = wmoportal::reach(t->pnodes, fr.cam, g_haveViewer ? g_viewer : nullptr, portalSphere, (void*)&fr, g_portalFrame,
+                                    g_viewerSees ? &fr.view : nullptr);
         if (t->pcomp != wmoportal::kNone) g_camInsideNext = true;
         // 6.56: the other buildings from outside - their interior groups seen through an opening (Stormwind's canal walls and halls
         // are "interior" groups: drawn only within radius + 25 before, holes in the town at a distance)
@@ -1417,6 +1457,11 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (og && !og->open) ND_MISS(kNdOwner);
     if (in.radius <= 0) in.radius = m->h->radius * in.scale;
     if (in.radius <= 0) return;
+    // a doodad of rooms the walk did not reach (the camera is inside their building) is not drawn, as the rooms are not
+    if (in.rooms && portalsReady(t, fr) && in.rooms && wmoportal::hidden(t->pnodes, &t->prooms[in.roomAt], in.rooms, t->pcomp, g_portalFrame)) {
+        ++fc.roomHidden;
+        return;
+    }
     const bool smallD = !m->building && !m->interior && in.radius < 4.0f;
     if (smallD) ++g_sd.seen;
     if (!rs.doodads && !m->building) return;
@@ -1478,6 +1523,7 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     const float d2 = dx * dx + dy * dy + dz * dz;
     if (d2 > maxD * maxD) { if (smallD) ++g_sd.far; ND_MISS(kNdFar); }
     if (!fr.sphere(in.pos, in.radius)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }
+    if (!m->fxAnim.a && in.scale > 0 && !fr.box(in, *m->h)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }   // (animated parts swing out of their box)
     float fade = 1.0f;
     if (g_fadeOn) {
         uint32_t born = laterMs(m->drawableMs, t->readyMs);
@@ -3184,8 +3230,9 @@ void rendererSetHorizon(float yards) { g_horizonWant = yards; }
 const NearBldgDiag& rendererNearBldgDiag() { return g_nearDiag; }
 bool rendererCameraInside() { return g_camInside; }   // WoWVita: (world.h)
 
-void rendererSetViewer(const float* p) {   // 6.42: the character's position for the portal walk
+void rendererSetViewer(const float* p, bool seesCamera) {   // 6.42: the character's position for the portal walk
     g_haveViewer = p != nullptr;
+    g_viewerSees = p && seesCamera;
     if (p) memcpy(g_viewer, p, sizeof g_viewer);
 }
 

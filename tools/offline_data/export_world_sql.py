@@ -121,7 +121,10 @@ HANDPORTED_CASTS = {"boss_mr_smite": (6432,), "boss_dathrohan_balnazzar": (17288
                     "boss_archaedas": (6524, 10252, 10258),   # (Ground Tremor + the two awakens: the engine port casts them; the extracted copies doubled)
                     "boss_landslide": (21808,),   # (Summon Shardlings only under 50 %: the engine port gates it; the extracted copy fired on the pull)
                     "boss_zevrim": (22651,),   # (Sacrifice never on a pet: the engine port picks; the extracted copy could)
-                    "boss_immol_thar": (8269,)}   # (Enrage plus Trample/Bite/Eye/Portal: the engine port runs the rotation; only Enrage was extracted)
+                    "boss_immol_thar": (8269,),   # (Enrage plus Trample/Bite/Eye/Portal: the engine port runs the rotation; only Enrage was extracted)
+                    "boss_ossirian": (25195, 25188, 25189),   # (Curse of Tongues / War Stomp / Enveloping Winds: CAST_OK timers + held threat, engine port)
+                    "boss_prince_tortheldrin": (22920, 20537, 22995, 8876, 15589),   # (Arcane Blast threat wipe, Counterspell, Summon, Thrash, Whirlwind: engine port)
+                    "celebras_the_cursed": (21807, 12747, 21968)}   # (Wrath random target, Roots, Corrupt Forces self-interrupt: engine port)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon

@@ -1444,6 +1444,36 @@ void World::kdStripExtracted(Entity& e, uint32_t spell, uint32_t nowMs) {
 // ---- Maraudon: Noxxion (boss_noxxion: Toxic Volley, Uppercut, and the split - he vanishes
 // for 15 s while five of his spawns fight, every 40 s of visible combat after the first 19 s)
 void World::tickMaraudon(uint32_t nowMs) {
+    // Celebras the Cursed (celebras_the_cursedAI, remainders 30 D2): Wrath at a random
+    // attacker every 8 s, Entangling Roots on his victim, and Corrupt Forces interrupts
+    // his own cast first; all three timers rearm whether the cast lands or not, which
+    // the extracted list could not express (it also aimed Wrath at the victim only)
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive() || e.entry != 12225) continue;
+        kdStripExtracted(e, 21807, nowMs);
+        kdStripExtracted(e, 12747, nowMs);
+        kdStripExtracted(e, 21968, nowMs);
+        if (e.victim) {
+            if (!kd_.celWrathAt) { kd_.celWrathAt = nowMs + 8000; kd_.celRootsAt = nowMs + 2000; kd_.celCorruptAt = nowMs + 30000; }
+            if (nowMs >= kd_.celWrathAt) {
+                std::vector<Entity*> cand;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) cand.push_back(t);
+                if (!cand.empty()) aiTryCast(e, cand[rng_.below((uint32_t)cand.size())], 21807, 0, 100, nowMs);
+                kd_.celWrathAt = nowMs + 8000;
+            }
+            if (nowMs >= kd_.celRootsAt) {
+                if (Entity* v = entity(e.victim)) aiTryCast(e, v, 12747, 0, 100, nowMs);
+                kd_.celRootsAt = nowMs + 20000;
+            }
+            if (nowMs >= kd_.celCorruptAt) {
+                if (busyCasting(e)) cancelSpellCast(e, 35, nowMs);   // InterruptNonMeleeSpells(false)
+                aiTryCast(e, &e, 21968, 0, 100, nowMs);
+                kd_.celCorruptAt = nowMs + 20000;
+            }
+        } else if (!e.threatCount) kd_.celWrathAt = kd_.celRootsAt = kd_.celCorruptAt = 0;   // Reset
+        break;
+    }
     // Landslide (boss_landslide): Knock Away / Trample already ride the extracted list on the
     // script's timers; Summon Shardlings is gated under 50 % health there, which the extraction
     // lost - it fired on the pull at full health. Hand-cast it: interrupt, cast, 60 s; the

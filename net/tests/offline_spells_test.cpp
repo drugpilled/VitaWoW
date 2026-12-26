@@ -5791,7 +5791,7 @@ bwl:
         if (!h.start(data, "/tmp/w3d_offline_spells/bwl.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); Entity* p = w.player(); h.run(800);
         p->level = 60; w.recalcStats(*p);
-        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; h.run(250); } };
+        auto safe = [&](uint32_t ms) { for (uint32_t t = 0; t < ms; t += 250) { if (p->maxHp < 5000000) p->maxHp = 5000000; p->hp = (int32_t)p->maxHp; p->dead = false; h.run(250); } };
         if (bwlIn) {
             Writer tw; tw.u32(bwlIn); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500);
             CHECK(h.session.currentMapForTest() == 469, "into Blackwing Lair");
@@ -5813,10 +5813,12 @@ bwl:
                 Entity* v = findNear(w, 13020, vs->x, vs->y);
                 CHECK(v && v->hp < (int32_t)v->maxHp / 2, "Vaelastrasz lies dying (%d / %u)", v ? v->hp : 0, v ? v->maxHp : 0);
                 if (v) {
+                    w.testUnkillable_ = true;   // N6 zone combat: he is on the player now, and Burning Adrenaline kills
                     CHECK(talk(v), "\"Vaelastrasz, no!!!\"");
                     safe(28000);
                     CHECK(w.inst_.vaelStage == 3 && v->victim, "after his speech he fights");
                     w.applyDamage(*p, *v, v->hp + 10, 0, 1, h.now); safe(500);
+                    w.testUnkillable_ = false;
                 }
             }
             if (ns) {
@@ -6057,6 +6059,7 @@ naxx:
             kill(sp);
         } else CHECK(false, "Sapphiron");
         if (Entity* kt = goNear(15990)) {
+            w.testUnkillable_ = true;   // N6 zone combat: the raid is on his list from the pull
             safe(500);
             CHECK(n.ktPhase == 1 && (kt->unitFlags & 0x02000000u), "Kel'Thuzad: the minions' phase");
             safe(25000);
@@ -6071,6 +6074,7 @@ naxx:
             w.applyDamage(*p, *kt, (int32_t)kt->maxHp * 7 / 10, 0, 6, h.now); safe(14000);
             CHECK(n.ktPhase == 3 && count(16441) >= 1, "40 %%: Guardians of Icecrown (%d)", count(16441));
             kill(kt);
+            w.testUnkillable_ = false;
         } else CHECK(false, "Kel'Thuzad");
     }
 
@@ -8114,6 +8118,7 @@ ekdungeons:
                     CHECK(!thekal->alive() && w.ek_.zgThekalDone, "Tiger Thekal can be killed normally");
                 } else CHECK(false, "Thekal and both Zealots in Zul'Gurub");
                 if (Entity* m = bossAt(14510, 309)) {   // Mar'li: her eggs, her spider form
+                    w.testUnkillable_ = true;   // N6 zone combat: she and the spiders are on the player
                     pull(m); safe(1000);
                     int open = 0; for (int i = 0; i < kMaxGameObjects; ++i) { const Entity* g = w.gameObjectAt(i); if (g && g->used && g->entry == 179985 && g->goState == 0) ++open; }
                     CHECK(count(15041) >= 4 && open >= 4, "Mar'li's pull: four eggs hatch (%d spawn, %d eggs)", count(15041), open);

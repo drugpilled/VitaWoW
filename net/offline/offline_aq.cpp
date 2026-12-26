@@ -299,11 +299,19 @@ void World::tickAQ(uint32_t nowMs) {
             if (Entity* t = raidVictim(); t && !inMeleeRange(*vm, *t)) aiTryCast(*vm, t, SPELL_BERSERKER_CHARGE, 0, 100, nowMs);
             else a.vT[0] = nowMs;
         }
-        if (v && inMeleeRange(*vm, *v) && dueInit(a.vT[1], 15000, 20000, 10000, 14000)) {
+        // boss_vem's melee timers run from combat start; only the cast waits for melee range,
+        // an expired timer stays expired out of reach instead of reseeding a whole cycle
+        auto dueMelee = [&](uint32_t& at, uint32_t iLo, uint32_t iHi, uint32_t lo, uint32_t hi) {
+            if (!at) { at = nowMs + iLo + rng_.below(iHi - iLo + 1); return false; }
+            if (nowMs < at || !v || !inMeleeRange(*vm, *v)) return false;
+            at = nowMs + lo + rng_.below(hi - lo + 1);
+            return true;
+        };
+        if (dueMelee(a.vT[1], 15000, 20000, 10000, 14000)) {
             aiTryCast(*vm, v, SPELL_KNOCK_AWAY, 0, 100, nowMs);
             for (int i = 0; i < vm->threatCount; ++i) if (vm->threat[i].who == v->guid) vm->threat[i].value = vm->threat[i].value / 5;   // (-80 %)
         }
-        if (v && inMeleeRange(*vm, *v) && dueInit(a.vT[2], 5000, 8000, 15000, 20000)) aiTryCast(*vm, v, SPELL_KNOCKDOWN, 0, 100, nowMs);
+        if (dueMelee(a.vT[2], 5000, 8000, 15000, 20000)) aiTryCast(*vm, v, SPELL_KNOCKDOWN, 0, 100, nowMs);
     }
     if (!aqBossNear(NPC_KRI, 300) && !aqBossNear(NPC_YAUJ, 300) && !aqBossNear(NPC_VEM, 300)) {}   // (all down)
     else if (!raidVictim()) {   // a wipe: Reset() again, so the next pull gets the first-cast timers, not stale ones

@@ -525,7 +525,7 @@ void World::recalcStats(Entity& e) {
     float statBasePct[5] = {1, 1, 1, 1, 1}, statTotalPct[5] = {1, 1, 1, 1, 1}, resistPct[7] = {1, 1, 1, 1, 1, 1, 1}, resBasePct[7] = {1, 1, 1, 1, 1, 1, 1}, hpPct = 1;   // I2: MOD_PERCENT_STAT is BASE_PCT, MOD_TOTAL_STAT_PERCENTAGE TOTAL_PCT
     for (int i = 0; i < 7; ++i) { st.dmgDone[i] = 0; st.dmgTakenFlat[i] = 0; st.dmgDoneMult[i] = 1; st.dmgTakenMult[i] = 1; }
     st.healDone = 0; st.healDoneMult = 1; st.healTakenMult = 1;
-    float critSchool[7] = {}; float critMod = 0, spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, hitMod = 0, spellHitMod = 0;
+    float critSchool[7] = {}; float spellCritMod = 0, dodgeMod = 0, parryMod = 0, blockMod = 0, spellHitMod = 0;
     float speedUp = 0, speedDown = 0, hasteMult = 1, rangedHaste = 1, castMult = 1, threat = 1;
     auto hasteOf = [](int32_t v) { return v >= 0 ? 1.0f + v / 100.0f : 100.0f / (100.0f - (float)v); };
     float mountedUp = 0, runStack = 1, mountStack = 1, runNonStack = 1, mountNonStack = 1, swimUp = 0, normalSpeed = 0;
@@ -544,12 +544,39 @@ void World::recalcStats(Entity& e) {
     for (int i = 0; i < st.auraCount; ++i)
         for (int k = 0; k < 3; ++k)
             if ((st.auras[i].effMask & (1 << k)) && st.auras[i].type[k] == A_SHAPESHIFT && st.auras[i].misc[k] > 0) formMask = 1u << (st.auras[i].misc[k] - 1);
+    // I2: weapon-dependent auras (EquippedItemClass/SubClassMask on the spell: Axe/Dagger/Polearm/
+    // Wand Specialization, Two-Handed Weapon Specialization ...). Upstream gates them per hand:
+    // _ApplyWeaponDependentAuraCritMod / DamageMod and GetWeaponBasedAuraModifier (hit, parry) -
+    // a hand counts only while its weapon fits (Item::IsFitToSpellRequirements; the inventory-type
+    // mask only for item-target spells). They used to count for every hand and, for magic schools,
+    // as spell power. hand: 0 main, 1 off, 2 ranged.
+    float critHand[3] = {}, hitHand[3] = {};
+    int32_t handDmg[3] = {};
+    float handMult[3] = {1, 1, 1};
+    auto weaponFits = [&](int hand, const SpellInfo* ps) {
+        if (!ps || ps->equippedItemClass < 0) return true;   // generic: not weapon-specific
+        uint32_t cls = 0, sub = 0, inv = 0;
+        if (pr) {
+            const int slot = 15 + hand;
+            if (slotBrokenFor(*pr, slot)) return false;   // CanUseEquippedWeapon: broken does not count
+            const ItemTemplate* it = data_->item(pr->equipment[(size_t)slot]);
+            if (!it) return false;
+            cls = it->cls; sub = it->subclass; inv = it->inventoryType;
+        } else {   // a creature's virtual weapon (Creature::GetWeaponBasedAuraModifier)
+            const uint32_t info = e.virtInfo[hand][0];
+            if (!e.virtDisplay[hand] && !info) return false;
+            cls = info & 0xFF; sub = (info >> 8) & 0xFF; inv = (info >> 24) & 0xFF;
+        }
+        if ((int32_t)cls != ps->equippedItemClass) return false;
+        if (ps->equippedItemSubClassMask && sub < 32 && !(ps->equippedItemSubClassMask & (1u << sub))) return false;
+        if (ps->equippedItemInvTypeMask && (ps->targets & 0x10u) && inv < 32 && !(ps->equippedItemInvTypeMask & (1u << inv))) return false;
+        return true;
+    };
     for (int i = 0; i < st.auraCount; ++i) {
         const EAura& a = st.auras[i];
-        if (a.passive) {
-            const SpellInfo* ps = data_->spellInfo(a.spell);
-            if (ps && ps->stances && !(formMask & ps->stances)) continue;
-        }
+        const SpellInfo* ps = data_->spellInfo(a.spell);
+        if (a.passive && ps && ps->stances && !(formMask & ps->stances)) continue;
+        const bool weaponDep = ps && ps->equippedItemClass >= 0;
         for (int k = 0; k < 3; ++k) {
             if (!(a.effMask & (1 << k))) continue;
             const int32_t v = a.amount[k] * (int32_t)std::max<uint8_t>(1, a.stacks);
@@ -584,13 +611,36 @@ void World::recalcStats(Entity& e) {
                 case A_ATTACK_POWER: auraAp += v; break;
                 case A_RANGED_ATTACK_POWER: auraRap += v; break;
                 case A_DAMAGE_DONE:
-                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDone[s] += v;
+                    // I2 (HandleModDamageDone): physical counts generically only when not weapon-
+                    // specific (a creature always generically); magic counts as spell power only
+                    // with no item requirement at all - a wand specialization is wand damage, not
+                    // +spell damage, and a weapon-specific physical bonus is that hand's alone.
+                    if (!weaponDep && !(ps && ps->equippedItemInvTypeMask)) {
+                        for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDone[s] += v;
+                    } else if (!isPlayer) {
+                        if (m & 1) st.dmgDone[0] += v;
+                    } else {
+                        if ((m & 1) && weaponDep) {
+                            for (int hand = 0; hand < 3; ++hand) if (weaponFits(hand, ps)) handDmg[hand] += v;
+                        } else if (m & 1) st.dmgDone[0] += v;
+                        if ((m & ~1) && rangedSub == 19 && weaponFits(2, ps)) handDmg[2] += v;   // the wand case
+                    }
                     break;
                 case A_DAMAGE_TAKEN:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgTakenFlat[s] += v;
                     break;
                 case A_DAMAGE_PCT_DONE:
-                    for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDoneMult[s] *= 1.0f + v / 100.0f;
+                    // I2 (HandleModDamagePercentDone): as A_DAMAGE_DONE above, in percent
+                    if (!weaponDep && !(ps && ps->equippedItemInvTypeMask)) {
+                        for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgDoneMult[s] *= 1.0f + v / 100.0f;
+                    } else if (!isPlayer) {
+                        if (m & 1) st.dmgDoneMult[0] *= 1.0f + v / 100.0f;
+                    } else {
+                        if ((m & 1) && weaponDep) {
+                            for (int hand = 0; hand < 3; ++hand) if (weaponFits(hand, ps)) handMult[hand] *= 1.0f + v / 100.0f;
+                        } else if (m & 1) st.dmgDoneMult[0] *= 1.0f + v / 100.0f;
+                        if ((m & ~1) && rangedSub == 19 && weaponFits(2, ps)) handMult[2] *= 1.0f + v / 100.0f;
+                    }
                     break;
                 case A_DAMAGE_PCT_TAKEN:
                     for (int s = 0; s < 7; ++s) if (m & (1 << s)) st.dmgTakenMult[s] *= 1.0f + v / 100.0f;
@@ -604,13 +654,28 @@ void World::recalcStats(Entity& e) {
                 case 166: apPctSum += (float)v; break;   // MOD_ATTACK_POWER_PCT
                 case 167: rapPctSum += (float)v; break;  // MOD_RANGED_ATTACK_POWER_PCT
                 case 132: if (m == 0) mpPctMax *= 1.0f + v / 100.0f; break;   // MOD_INCREASE_ENERGY_PERCENT (Arcane Mind, Mental Strength, Ancestral Knowledge): the mana pool
-                case A_CRIT_PCT: critMod += (float)v; break;
+                case A_CRIT_PCT:
+                    // I2 (_ApplyWeaponDependentAuraCritMod): a weapon-specific crit bonus counts
+                    // only for a hand whose weapon fits; a talent's (no source item) never counts
+                    // for the off hand, an item's only for the hand holding that item.
+                    if (!weaponDep) { for (int hand = 0; hand < 3; ++hand) critHand[hand] += (float)v; }
+                    else for (int hand = 0; hand < 3; ++hand) {
+                        if (pr && a.sourceItem && a.sourceItem != pr->equipment[(size_t)(15 + hand)]) continue;
+                        if (pr && !a.sourceItem && hand == 1) continue;
+                        if (weaponFits(hand, ps)) critHand[hand] += (float)v;
+                    }
+                    break;
                 case A_SPELL_CRIT: spellCritMod += (float)v; break;
                 case A_SPELL_CRIT_SCHOOL: for (int sc = 0; sc < 7; ++sc) if (m & (1 << sc)) critSchool[sc] += (float)v; break;   // (Unit::UpdateSpellCritChance: only its schools)
                 case A_DODGE_PCT: dodgeMod += (float)v; break;
-                case A_PARRY_PCT: parryMod += (float)v; break;
+                case A_PARRY_PCT:   // I2: weapon-based on the main hand (UpdateParryPercentage)
+                    if (!weaponDep || weaponFits(0, ps)) parryMod += (float)v;
+                    break;
                 case A_BLOCK_PCT: blockMod += (float)v; break;
-                case A_HIT_CHANCE: hitMod += (float)v; break;
+                case A_HIT_CHANCE:   // I2: weapon-based per hand (GetMeleeMissChance)
+                    if (!weaponDep) { for (int hand = 0; hand < 3; ++hand) hitHand[hand] += (float)v; }
+                    else for (int hand = 0; hand < 3; ++hand) if (weaponFits(hand, ps)) hitHand[hand] += (float)v;
+                    break;
                 case A_SPELL_HIT: spellHitMod += (float)v; break;
                 case 182: for (int sc = 0; sc < 7; ++sc) if (m & (1 << sc)) resOfInt[sc] += v; break;
                 case A_INCREASE_SPEED: speedUp = std::max(speedUp, v / 100.0f); break;
@@ -738,10 +803,10 @@ void World::recalcStats(Entity& e) {
         // attack table rolls), and its spell crit is 5 % plus mods. The parry/block/spell-crit
         // mods were never stored here, so +parry/+block auras on a pet did nothing and a pet's or
         // totem's spells (Firebolt, Searing Totem) could never crit at all.
-        st.crit = st.offCrit = critMod; st.dodge = dodgeMod; st.parry = parryMod; st.block = blockMod;
+        st.crit = critHand[0]; st.offCrit = critHand[1]; st.rangedCrit = critHand[2]; st.dodge = dodgeMod; st.parry = parryMod; st.block = blockMod;
         st.spellCrit = 5.0f + spellCritMod;
         for (int i = 0; i < 7; ++i) st.spellCritSchool[i] = critSchool[i];
-        st.hit = hitMod; st.spellHit = spellHitMod;
+        st.hit = hitHand[0]; st.hitOff = hitHand[1]; st.hitRanged = hitHand[2]; st.spellHit = spellHitMod;
         st.meleeHasteMult = hasteMult; st.rangedHasteMult = std::max(0.1f, rangedHaste); st.castSpeedMult = castMult; st.threatMult = threat;
         for (int i = 0; i < 7; ++i) st.threatSchool[i] = threatS[i];
         if (st.rooted || st.stunned) e.moving = false;
@@ -845,8 +910,9 @@ void World::recalcStats(Entity& e) {
     } else if (!wDelay || wMax <= 0) { wMin = 1.0f; wMax = 2.0f; wDelay = 2000; }
     const float apBonus = apTotal / 14.0f * (wDelay / 1000.0f);
     e.attackMs = (uint32_t)std::max(500.0f, wDelay / hasteMult);
-    e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
-    e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus + (float)st.dmgDone[0]) * st.dmgDoneMult[0]);
+    for (int hand = 0; hand < 3; ++hand) st.dmgHandMult[hand] = handMult[hand];   // I2: for the ammo share of a shot
+    e.dmgMin = (uint32_t)std::max(1.0f, (wMin + apBonus + (float)st.dmgDone[0] + (float)handDmg[0]) * st.dmgDoneMult[0] * handMult[0]);
+    e.dmgMax = (uint32_t)std::max((float)e.dmgMin, (wMax + apBonus + (float)st.dmgDone[0] + (float)handDmg[0]) * st.dmgDoneMult[0] * handMult[0]);
     e.armor = (uint32_t)std::max(0, st.resist[0]);
     // the ranged weapon: its damage + ranged attack power / 14 a second of its speed (wands: no attack power).
     // Parity audit I2 (remainders 15): the ammo's damage a second is part of these fields, not added
@@ -856,17 +922,17 @@ void World::recalcStats(Entity& e) {
     // (The sheet used to show the bare weapon while shots quietly carried the ammo on top.)
     if (rDelay && rMax > 0 && !formActsShifted(form)) {
         const float rap = rangedSub == 19 ? 0.0f : (float)std::max(0, st.rangedAttackPower + st.rapMods) / 14.0f * (rDelay / 1000.0f);
-        const float mult = rangedSub == 19 ? 1.0f : st.dmgDoneMult[0];
+        const float mult = (rangedSub == 19 ? 1.0f : st.dmgDoneMult[0]) * handMult[2];   // I2: wand spec / ranged-weapon spec
         const float ammo = ammoDpsFor(e) * (rDelay / 1000.0f);
-        st.rangedDmgMin = std::max(1.0f, (rMin + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
-        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0])) * mult);
+        st.rangedDmgMin = std::max(1.0f, (rMin + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0]) + (float)handDmg[2]) * mult);
+        st.rangedDmgMax = std::max(st.rangedDmgMin, (rMax + ammo + rap + (rangedSub == 19 ? 0.0f : (float)st.dmgDone[0]) + (float)handDmg[2]) * mult);
         st.rangedAttackMs = rDelay;
     } else { st.rangedDmgMin = st.rangedDmgMax = 0; st.rangedAttackMs = 0; }
     // the off hand: half its damage (+ attack power), its own speed (dual wield)
     if (oDelay && oMax > 0 && !formActsShifted(form)) {
         const float ohAp = apTotal / 14.0f * (oDelay / 1000.0f);
-        st.offDmgMin = std::max(1.0f, ((oMin + ohAp + (float)st.dmgDone[0]) * st.dmgDoneMult[0]) * 0.5f);
-        st.offDmgMax = std::max(st.offDmgMin, ((oMax + ohAp + (float)st.dmgDone[0]) * st.dmgDoneMult[0]) * 0.5f);
+        st.offDmgMin = std::max(1.0f, ((oMin + ohAp + (float)st.dmgDone[0] + (float)handDmg[1]) * st.dmgDoneMult[0] * handMult[1]) * 0.5f);
+        st.offDmgMax = std::max(st.offDmgMin, ((oMax + ohAp + (float)st.dmgDone[0] + (float)handDmg[1]) * st.dmgDoneMult[0] * handMult[1]) * 0.5f);
         st.offAttackMs = (uint32_t)std::max(500.0f, oDelay / hasteMult);
     } else { st.offDmgMin = st.offDmgMax = 0; st.offAttackMs = 0; }
     // crit / dodge / parry / block / spell crit: vMaNGOS Player::UpdateAllCritPercentages / UpdateDodgePercentage /
@@ -888,15 +954,15 @@ void World::recalcStats(Entity& e) {
     // step 3: weapon skill above / below the level's maximum moves crit, defense moves dodge / parry / block (0.04% a point)
     const float wpnDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
     const float defDiff = (e.bot || skills_.count(95)) ? ((float)defenseSkillOf(e) - (float)(lvl * 5)) * 0.04f : 0.0f;   // I2: a companion's +defense gear counts
-    st.crit = std::max(0.0f, classBase + agi / critRate + critMod + wpnDiff);
+    st.crit = std::max(0.0f, classBase + agi / critRate + critHand[0] + wpnDiff);
     {   // parity audit F2: the off hand crits by its own weapon skill (Unit::UpdateCritPercentage(OFF_ATTACK)),
         // not the main hand's - a freshly picked-up off-hand weapon type crits less until its skill catches up
         const int savedHand = procHand_; procHand_ = 16;
         const float offDiff = ((float)weaponSkillOf(e) - (float)(lvl * 5)) * 0.04f;
         procHand_ = savedHand;
-        st.offCrit = std::max(0.0f, classBase + agi / critRate + critMod + offDiff);
+        st.offCrit = std::max(0.0f, classBase + agi / critRate + critHand[1] + offDiff);
     }
-    st.rangedCrit = std::max(0.0f, classBase + agi / critRate + critMod + ((float)weaponSkillOf(e, true) - (float)(lvl * 5)) * 0.04f);
+    st.rangedCrit = std::max(0.0f, classBase + agi / critRate + critHand[2] + ((float)weaponSkillOf(e, true) - (float)(lvl * 5)) * 0.04f);
     st.dodge = std::max(0.0f, classBase + agi / dodgeRate + dodgeMod + defDiff);
     st.parry = knows(e, 3127) ? std::max(0.0f, 5.0f + parryMod + defDiff) : 0.0f;   // the Parry passive (CanParry)
     bool shield = false;
@@ -908,7 +974,7 @@ void World::recalcStats(Entity& e) {
     const float* sc = kSpellCrit[cls < 12 ? cls : 0];
     st.spellCrit = std::max(0.0f, sc[0] + intel / (sc[1] + sc[2] * lvl) + spellCritMod);
     for (int i = 0; i < 7; ++i) st.spellCritSchool[i] = critSchool[i];
-    st.hit = hitMod;
+    st.hit = hitHand[0]; st.hitOff = hitHand[1]; st.hitRanged = hitHand[2];
     st.spellHit = spellHitMod;
     {   // Unit::UpdateSpeed: run (the mount's auras when mounted), swim, run back; aura 191 caps run and swim; the strongest slow on all three
             float run = mounted ? (1.0f + mountedUp) * std::max(mountStack, mountNonStack) : (1.0f + speedUp) * std::max(runStack, runNonStack);
@@ -980,27 +1046,59 @@ void World::applyPassives(Entity& e) {
             st.auras[i] = st.auras[--st.auraCount];
             st.auras[st.auraCount] = EAura();
         }
-    auto addPassive = [&](uint32_t id, uint32_t item) {
+    // I2: a companion heirloom's equip/enchant/set aura amounts take the same 0.7 weakening as
+    // its stats, armor, weapon damage and enchants (recalcStats) - they counted full before.
+    auto addPassive = [&](uint32_t id, uint32_t item, bool heirloom = false) {
         const SpellInfo* s = data_->spellInfo(id);
         if (!s) return;
         // T4: an ONLY_OUTDOORS passive (Feline Swiftness, Bestial Swiftness) is not applied indoors;
         // leaving the building reapplies it (CheckAreaExploreAndOutdoor / IsNeedCastSpellAtOutdoor).
         // The indoor report is the player's own geometry, so companions are not gated on it.
         if (e.self && indoorState_ == 1 && (s->attributes & 0x8000u)) return;
-        // two items (or an item and a set bonus / enchant) sharing one equip spell each count:
-        // vMaNGOS casts per item and the holders sum; here the duplicate becomes another stack
-        for (int i = 0; i < st.auraCount; ++i)
-            if (st.auras[i].passive && st.auras[i].spell == id && st.auras[i].caster == e.guid) {
-                if (st.auras[i].stacks < 255) ++st.auras[i].stacks;
-                return;
-            }
+        int32_t amount[3] = {};
         for (int k = 0; k < 3; ++k) {
             if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
             const int32_t v = effectValue(e, *s, k, 0);
-            addEngineAura(e, e, *s, k, v, now_);
+            amount[k] = heirloom ? (int32_t)((int64_t)v * 7 / 10) : v;
+        }
+        // two items (or an item and a set bonus / enchant) sharing one equip spell each count:
+        // vMaNGOS casts per item and the holders sum; here the duplicate becomes another stack -
+        // unless its amounts differ (an heirloom copy beside a full-strength one) or it rides a
+        // different item (a weapon-specific crit bonus belongs to its own hand, I2 above)
+        for (int i = 0; i < st.auraCount; ++i)
+            if (st.auras[i].passive && st.auras[i].spell == id && st.auras[i].caster == e.guid &&
+                st.auras[i].sourceItem == item &&
+                st.auras[i].amount[0] == amount[0] && st.auras[i].amount[1] == amount[1] && st.auras[i].amount[2] == amount[2]) {
+                if (st.auras[i].stacks < 255) ++st.auras[i].stacks;
+                return;
+            }
+        // a second copy of the same spell (another item, an heirloom beside a full-strength
+        // piece): addEngineAura would only refresh the first holder, so append this holder
+        // directly - upstream casts per item and the holders sum
+        bool duplicate = false;
+        for (int i = 0; i < st.auraCount; ++i)
+            duplicate = duplicate || (st.auras[i].passive && st.auras[i].spell == id && st.auras[i].caster == e.guid);
+        if (duplicate && st.auraCount < UnitSpellState::kMaxAuras) {
+            EAura a;
+            a.spell = id; a.caster = e.guid; a.positive = isPositiveSpell(*s);
+            a.startMs = now_; a.casterLevel = e.level; a.passive = true; a.sourceItem = item;
+            a.charges = s->procCharges ? (int16_t)s->procCharges : (int16_t)0;
+            for (int k = 0; k < 3; ++k) {
+                if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
+                a.effMask |= (uint8_t)(1 << k);
+                a.type[k] = (uint16_t)s->aura[k]; a.misc[k] = s->miscValue[k];
+                a.amount[k] = amount[k]; a.period[k] = s->amplitude[k];
+                a.nextTick[k] = a.period[k] ? now_ + a.period[k] : 0;
+            }
+            if (a.effMask) st.auras[st.auraCount++] = a;
+            return;
+        }
+        for (int k = 0; k < 3; ++k) {
+            if (s->effect[k] != E_APPLY_AURA && s->effect[k] != E_AREA_AURA_PARTY) continue;
+            addEngineAura(e, e, *s, k, amount[k], now_);
         }
         for (int i = 0; i < st.auraCount; ++i)
-            if (st.auras[i].spell == id && st.auras[i].caster == e.guid) {
+            if (st.auras[i].spell == id && st.auras[i].caster == e.guid && !st.auras[i].passive) {
                 st.auras[i].passive = true;
                 st.auras[i].endMs = 0;
                 st.auras[i].sourceItem = item;
@@ -1014,12 +1112,13 @@ void World::applyPassives(Entity& e) {
     for (int slot = 0; slot < 19; ++slot) {
         const ItemStats* is = data_->itemStat(pr.equipment[(size_t)slot]);
         if (!is || slotBrokenFor(pr, slot)) continue;   // I2: broken companion gear gives no equip spells either
+        const bool heirloom = e.bot && (pr.heirloomEquipMask & (1u << slot));
         for (const ItemSpell& sp : is->spells)
-            if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot]);   // 1 = on equip
+            if (sp.spell && sp.trigger == 1) addPassive(sp.spell, pr.equipment[(size_t)slot], heirloom);   // 1 = on equip
         for (const uint32_t id : data_->itemEnchantIds(pr.equipEnch[(size_t)slot]))   // batch C2: EQUIP_SPELL enchants (and a property's)
             if (const EnchantDef* d = id ? data_->enchant(id) : nullptr)
                 for (int k = 0; k < 3; ++k)
-                    if (d->type[k] == 3 && d->spell[k] && data_->spellInfo(d->spell[k])) addPassive(d->spell[k], pr.equipment[(size_t)slot]);
+                    if (d->type[k] == 3 && d->spell[k] && data_->spellInfo(d->spell[k])) addPassive(d->spell[k], pr.equipment[(size_t)slot], heirloom);
     }
     for (int j = 0; j < 4; ++j) {   // a worn quiver / ammo pouch carries its on-equip spell (ranged ammo haste)
         const uint32_t bagEntry = pr.wornBag[j];
@@ -1030,12 +1129,13 @@ void World::applyPassives(Entity& e) {
     }
     // parity pass: item set bonuses (vMaNGOS Player::AddItemsSetItem: a set's spells once enough of it is worn)
     if (g_realm.itemSets && !data_->itemSets.empty() && !data_->itemSetOf.empty()) {   // (realm rule)
-        std::unordered_map<uint32_t, uint8_t> worn;
+        std::unordered_map<uint32_t, uint8_t> worn, wornHeirloom;
         for (int slot = 0; slot < 19; ++slot) {
             auto it = data_->itemSetOf.find(pr.equipment[(size_t)slot]);
             // (_ApplyAllItemMods: "item set bonuses not dependent from item broken state"; every worn piece counts)
             if (it == data_->itemSetOf.end()) continue;
             ++worn[it->second];
+            if (e.bot && (pr.heirloomEquipMask & (1u << slot))) ++wornHeirloom[it->second];
         }
         for (const auto& [set, n] : worn) {
             auto is = data_->itemSets.find(set);
@@ -1043,7 +1143,7 @@ void World::applyPassives(Entity& e) {
             if (is->second.skill && e.self && skillValue(is->second.skill) < is->second.skillRank) continue;
             for (int k = 0; k < 8; ++k)
                 if (is->second.spells[(size_t)k] && is->second.thresholds[(size_t)k] && n >= is->second.thresholds[(size_t)k])
-                    addPassive(is->second.spells[(size_t)k], 0);
+                    addPassive(is->second.spells[(size_t)k], 0, wornHeirloom[set] == n);   // I2: a set worn wholly as heirlooms is weakened with them
         }
     }
     recalcStats(e);

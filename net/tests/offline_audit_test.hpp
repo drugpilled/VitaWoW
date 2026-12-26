@@ -31,6 +31,7 @@ static int parityAuditTestsRem12(const WorldData& data);
 static int parityAuditTestsRem13(const WorldData& data);
 static int parityAuditTestsRem14(const WorldData& data);
 static int parityAuditTestsRem15(const WorldData& data);
+static int parityAuditTestsRem16(const WorldData& data);
 static int parityAuditTestsRem17(const WorldData& data);
 static int parityAuditTestsRem18(const WorldData& data);
 
@@ -60,6 +61,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem13(data)) return 1;
     if (parityAuditTestsRem14(data)) return 1;
     if (parityAuditTestsRem15(data)) return 1;
+    if (parityAuditTestsRem16(data)) return 1;
     if (parityAuditTestsRem17(data)) return 1;
     if (parityAuditTestsRem18(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
@@ -5409,6 +5411,15 @@ static int parityAuditTestsD1(const WorldData& data) {
         // every tick the moment his target stepped away
         if (Entity* th = goBoss(15928, 533)) {
             auto& n = w.inst_.naxx;
+            // N6 zone combat now puts the companions on his threat list and the tank taunts
+            // him into melee, resetting the grace: park them out of the fight for this check
+            struct Parked { Entity* b; float x, y, z; uint8_t mode; };
+            std::vector<Parked> parked;
+            for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i); b && b->alive()) {
+                parked.push_back({b, b->x, b->y, b->z, b->tacticalMode});
+                b->victim = b->target = 0; b->tacticalMode = 2;
+                w.setPosition(*b, th->x + 300.0f, th->y + 300.0f, th->z, 0);
+            }
             n.thadPhase = 3;
             n.thadT[1] = n.thadT[2] = n.thadT[3] = n.thadT[5] = h.now + 600000;
             n.thadT[4] = 0; n.thadT[6] = 0;
@@ -5430,6 +5441,7 @@ static int parityAuditTestsD1(const WorldData& data) {
             h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             safe(500);
             CHECK(n.thadT[6] == 0, "back in melee reach: the grace resets");
+            for (auto& pk : parked) { pk.b->tacticalMode = pk.mode; w.setPosition(*pk.b, pk.x, pk.y, pk.z, 0); }
             kill(th);
         } else CHECK(false, "Thaddius is there");
         // D3: Sapphiron's berserk recasts every 5 min after the 15 min first (boss_sapphiron)
@@ -7430,6 +7442,347 @@ static int parityAuditTestsRem12(const WorldData& data) {
                       "random friendly picks the friendly player");
                 p->victim = 0; p->hp = 10000;
             }
+        }
+    }
+    return fails ? 1 : 0;
+}
+
+static int parityAuditTestsRem16(const WorldData& data) {
+    std::string err;
+    {   // I2: weapon-dependent auras gate per hand (HandleAuraModCritPercent /
+        // _ApplyWeaponDependentAuraCritMod/DamageMod, GetWeaponBasedAuraModifier) and
+        // heirloom equip/set aura amounts take the 0.7 weakening
+        printf("\n== I2 weapon-dependent auras, heirloom equip auras ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem16i2.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Axespec"; ci.race = 1; ci.cls = 1;   // warrior
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem16i2.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 10; p->maxHp = 100000; p->hp = 100000;   // (level 60 would clamp crit to 0: fresh weapon skill)
+        CharacterProfile& pr = w.playerProfileMutable();
+        pr.equipment.fill(0); pr.durLost.fill(0); pr.equipEnch.fill(ItemEnchants{}); pr.heirloomEquipMask = 0;
+        auto weapon = [&](uint32_t sub) {
+            for (const ItemTemplate& t : data.items)
+                if (t.cls == 2 && t.subclass == sub && t.dmgMax > 0) return t.entry;
+            return 0u;
+        };
+        auto specSpell = [&](const char* name, uint32_t auraType) -> const SpellInfo* {
+            const SpellInfo* best = nullptr;
+            for (const SpellInfo& si : data.spellInfos)
+                if (si.name == name && si.equippedItemClass == 2)
+                    for (int k = 0; k < 3; ++k)
+                        if (si.aura[k] == auraType && (!best || si.id > best->id)) best = &si;
+            return best;
+        };
+        const uint32_t axe = weapon(0), sword = weapon(7), dagger = weapon(15), bow = weapon(2), wand = weapon(19), axe2h = weapon(1);
+        const SpellInfo* axeSpec = specSpell("Axe Specialization", 52);
+        const SpellInfo* twoHand = specSpell("Two-Handed Weapon Specialization", 79);
+        const SpellInfo* wandSpec = specSpell("Wand Specialization", 79);
+        CHECK(axe && sword && dagger && bow && wand && axe2h && axeSpec && twoHand && wandSpec,
+              "weapons and specialization spells (axe spec %u, 2h %u, wand %u)",
+              axeSpec ? axeSpec->id : 0, twoHand ? twoHand->id : 0, wandSpec ? wandSpec->id : 0);
+        if (axe && sword && axeSpec) {
+            pr.equipment[15] = axe; pr.equipment[16] = dagger; pr.equipment[17] = bow;
+            w.applyPassives(*p); w.recalcStats(*p);
+            UnitSpellState& st = w.spellState(*p);
+            const float crit0 = st.crit, off0 = st.offCrit, ranged0 = st.rangedCrit;
+            for (int k = 0; k < 3; ++k)
+                if (axeSpec->aura[k] == 52)
+                    w.addEngineAura(*p, *p, *axeSpec, k, w.effectValue(*p, *axeSpec, k, 0), h.now);
+            w.recalcStats(*p);
+            const float bonus = st.crit - crit0;
+            CHECK(bonus > 0 && std::fabs(st.offCrit - off0) < 0.01f && std::fabs(st.rangedCrit - ranged0) < 0.01f,
+                  "Axe Specialization crits with the axe hand only (+%.0f main, off/ranged unchanged)", bonus);
+            pr.equipment[15] = sword; w.recalcStats(*p);
+            CHECK(std::fabs(st.crit - crit0) < 0.6f,
+                  "and not with a sword in that hand (crit %.2f, was %.2f with the axe)", st.crit, crit0 + bonus);
+            w.clearAurasForTest(*p);
+        }
+        if (axe && axe2h && twoHand) {
+            pr.equipment.fill(0); pr.equipment[15] = axe;
+            w.applyPassives(*p); w.recalcStats(*p);
+            const float dmg1h0 = (float)p->dmgMax;
+            for (int k = 0; k < 3; ++k)
+                if (twoHand->aura[k] == 79)
+                    w.addEngineAura(*p, *p, *twoHand, k, w.effectValue(*p, *twoHand, k, 0), h.now);
+            w.recalcStats(*p);
+            CHECK(std::fabs((float)p->dmgMax - dmg1h0) < 1.5f,
+                  "Two-Handed Specialization does nothing for a one-hander (%.0f of %.0f)", p->dmgMax, dmg1h0);
+            pr.equipment[15] = axe2h; w.recalcStats(*p);
+            const float dmg2h = (float)p->dmgMax;
+            w.clearAurasForTest(*p); w.recalcStats(*p);
+            CHECK(dmg2h > (float)p->dmgMax,
+                  "and raises a two-hander's damage (%.0f with, %.0f without)", dmg2h, p->dmgMax);
+        }
+        if (wand && wandSpec) {
+            pr.equipment.fill(0); pr.equipment[17] = wand;
+            w.applyPassives(*p); w.recalcStats(*p);
+            UnitSpellState& st = w.spellState(*p);
+            const float wand0 = st.rangedDmgMax;
+            float mult0[7]; for (int i = 0; i < 7; ++i) mult0[i] = st.dmgDoneMult[i];
+            for (int k = 0; k < 3; ++k)
+                if (wandSpec->aura[k] == 79)
+                    w.addEngineAura(*p, *p, *wandSpec, k, w.effectValue(*p, *wandSpec, k, 0), h.now);
+            w.recalcStats(*p);
+            bool spellMultSame = true;
+            for (int i = 1; i < 7; ++i) spellMultSame = spellMultSame && st.dmgDoneMult[i] == mult0[i];
+            CHECK(st.rangedDmgMax > wand0 && spellMultSame,
+                  "Wand Specialization raises wand shots (%.0f of %.0f), not spell damage", st.rangedDmgMax, wand0);
+            w.clearAurasForTest(*p);
+        }
+        // heirloom equip-spell and set amounts weaken with the rest of the piece
+        Entity* bot = w.summonCreature(68, p->x + 30, p->y, p->z, 0, 600000, h.now);
+        CHECK(bot != nullptr, "a companion stand-in");
+        if (bot) {
+            bot->bot = true; bot->botIndex = 0; bot->profileIndex = 1; bot->playerLike = true; bot->level = 60;
+            CharacterProfile& bp = w.botProfile(0);
+            bp.used = true; bp.race = 1; bp.cls = 1; bp.level = 60;
+            bp.equipment.fill(0); bp.durLost.fill(0); bp.equipEnch.fill(ItemEnchants{}); bp.heirloomEquipMask = 0;
+            uint32_t equipItem = 0, equipSpell = 0;
+            int32_t equipAmount = 0;
+            for (const ItemTemplate& t : data.items) {
+                const ItemStats* is = data.itemStat(t.entry);
+                if (!is || t.cls == 2) continue;
+                for (const ItemSpell& sp : is->spells)
+                    if (sp.spell && sp.trigger == 1)
+                        if (const SpellInfo* si = data.spellInfo(sp.spell))
+                            for (int k = 0; k < 3; ++k)
+                                if (si->effect[k] == 6 && si->aura[k] && std::abs(w.effectValue(*bot, *si, k, 0)) >= 20) {
+                                    equipItem = t.entry; equipSpell = sp.spell;
+                                    equipAmount = w.effectValue(*bot, *si, k, 0);
+                                    break;
+                                }
+                if (equipItem) break;
+            }
+            CHECK(equipItem && equipSpell, "an equip-spell item (%u, spell %u, amount %d)", equipItem, equipSpell, equipAmount);
+            if (equipItem) {
+                bp.equipment[0] = equipItem; bp.heirloomEquipMask = 1u << 0;
+                w.applyPassives(*bot);
+                int32_t got = 0;
+                const UnitSpellState& bst = w.spellState(*bot);
+                for (int i = 0; i < bst.auraCount; ++i)
+                    if (bst.auras[i].passive && bst.auras[i].spell == equipSpell)
+                        for (int k = 0; k < 3; ++k) if (bst.auras[i].amount[k]) got = bst.auras[i].amount[k];
+                CHECK(got == equipAmount * 7 / 10,
+                      "a heirloom's equip aura is weakened (%d of %d)", got, equipAmount);
+                bp.heirloomEquipMask = 0; w.applyPassives(*bot);
+                got = 0;
+                for (int i = 0; i < bst.auraCount; ++i)
+                    if (bst.auras[i].passive && bst.auras[i].spell == equipSpell)
+                        for (int k = 0; k < 3; ++k) if (bst.auras[i].amount[k]) got = bst.auras[i].amount[k];
+                CHECK(got == equipAmount, "the same piece as ordinary gear counts full (%d)", got);
+            }
+            // a set worn wholly as heirlooms (the shipped pack carries no ItemSet rows yet -
+            // itemSets is empty, a converter-bundle item - so the set is injected like the I3 test)
+            uint32_t setSpell = 0; int32_t setAmount = 0;
+            for (const SpellInfo& si : data.spellInfos) {
+                if (si.id == equipSpell) continue;
+                for (int j = 0; j < 3 && !setSpell; ++j)
+                    if (si.effect[j] == 6 && si.aura[j] && std::abs(w.effectValue(*bot, si, j, 0)) >= 20) {
+                        setSpell = si.id; setAmount = w.effectValue(*bot, si, j, 0);
+                    }
+                if (setSpell) break;
+            }
+            uint32_t piece2 = 0;
+            for (const ItemTemplate& t : data.items)
+                if (t.entry != equipItem && t.cls == 4 && t.inventoryType == 5) { piece2 = t.entry; break; }
+            CHECK(setSpell && equipItem && piece2, "a two-piece set bonus (spell %u, amount %d)", setSpell, setAmount);
+            if (setSpell && equipItem && piece2) {
+                auto& mut = const_cast<WorldData&>(data);
+                WorldData::ItemSetInfo is; is.spells[0] = setSpell; is.thresholds[0] = 2;
+                mut.itemSets[997] = is;
+                const auto savedOwner1 = mut.itemSetOf.count(equipItem) ? mut.itemSetOf[equipItem] : 0;
+                const auto savedOwner2 = mut.itemSetOf.count(piece2) ? mut.itemSetOf[piece2] : 0;
+                mut.itemSetOf[equipItem] = 997; mut.itemSetOf[piece2] = 997;
+                bp.equipment.fill(0); bp.equipment[0] = equipItem; bp.equipment[2] = piece2;
+                bp.heirloomEquipMask = (1u << 0) | (1u << 2);
+                w.applyPassives(*bot);
+                int32_t got = 0;
+                const UnitSpellState& bst = w.spellState(*bot);
+                for (int i = 0; i < bst.auraCount; ++i)
+                    if (bst.auras[i].passive && bst.auras[i].spell == setSpell)
+                        for (int k = 0; k < 3; ++k) if (bst.auras[i].amount[k]) got = bst.auras[i].amount[k];
+                CHECK(got == setAmount * 7 / 10,
+                      "a set worn wholly as heirlooms is weakened (%d of %d)", got, setAmount);
+                mut.itemSets.erase(997);
+                if (savedOwner1) mut.itemSetOf[equipItem] = savedOwner1; else mut.itemSetOf.erase(equipItem);
+                if (savedOwner2) mut.itemSetOf[piece2] = savedOwner2; else mut.itemSetOf.erase(piece2);
+            }
+            bot->x = p->x + 200; bot->victim = bot->target = 0; bot->threatCount = 0;
+        }
+    }
+    {   // N7: current-vs-default generator separation (MotionMaster stack), leader
+        // succession and the patrol far-teleport
+        printf("\n== N7 current vs default movement, succession ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem16n7.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Stacked"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem16n7.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 100000; p->hp = 100000;
+        auto cmd = [&](uint16_t command, uint32_t type, uint32_t d2, uint32_t d3, uint32_t d4, float x, Entity* src) {
+            ScriptStep s; s.command = command; s.datalong[0] = type; s.datalong[1] = d2; s.datalong[2] = d3; s.datalong[3] = d4;
+            s.x = x; s.dataFlags = 0x08;
+            return w.aiCommandForTest(s, src, p, h.now);
+        };
+        auto& mut = const_cast<WorldData&>(data);
+        const auto savedPath = mut.waypointsByEntry[6];
+        WaypointNode na, nb;
+        na.x = p->x + 40; na.y = p->y + 30; na.z = p->z;
+        nb.x = p->x + 60; nb.y = p->y + 30; nb.z = p->z;
+        mut.waypointsByEntry[6] = {na, nb};
+        Entity* pat = w.summonCreature(6, na.x, na.y, p->z, 0, 600000, h.now);
+        CHECK(pat != nullptr, "a patroller");
+        if (pat) {
+            pat->reactState = 0; pat->level = 10; pat->maxHp = pat->hp = 100000; pat->victim = 0; pat->threatCount = 0;
+            CHECK(!cmd(20, 2, 1, 0, 0, 0, pat), "scripted patrol starts (repeat)");
+            h.run(3000);
+            const float movedX = pat->x;
+            CHECK(movedX > na.x + 2.0f, "it patrols toward the next node (%.1f)", movedX);
+            // command 20 idle pushes over the patrol; 67 random changes only the default
+            CHECK(!cmd(20, 0, 0, 0, 0, 0, pat), "scripted idle accepted");
+            const float idleX = pat->x, idleY = pat->y;
+            CHECK(!cmd(67, 1, 0, 5, 0, 0, pat), "set-default random under the idle");
+            h.run(6000);
+            CHECK(std::hypot(pat->x - idleX, pat->y - idleY) < 0.5f && w.brain(*pat, h.now).curMove == 0 &&
+                  w.brain(*pat, h.now).defaultMove == 1,
+                  "the current idle keeps running over the new random default");
+            // HOME clears to the default: the random wander takes over at home
+            CHECK(!cmd(20, 7, 0, 0, 0, 0, pat), "scripted home accepted");
+            h.run(20000);
+            CHECK(w.brain(*pat, h.now).curMove == -1 &&
+                  std::hypot(pat->x - pat->homeX, pat->y - pat->homeY) < 12.0f,
+                  "after home the random default wanders round the respawn point (%.1f yd)",
+                  std::hypot(pat->x - pat->homeX, pat->y - pat->homeY));
+            // clear-flag idle wipes the stack: it survives HOME
+            CHECK(!cmd(20, 0, 0, 0, 1, 0, pat), "clear-flag idle accepted");
+            CHECK(w.brain(*pat, h.now).curIsDefault && !w.brain(*pat, h.now).path,
+                  "clear wipes the default under it");
+            const float cx = pat->x, cy = pat->y;
+            CHECK(!cmd(20, 7, 0, 0, 0, 0, pat), "home again");
+            h.run(15000);
+            CHECK(w.brain(*pat, h.now).curMove == 0 &&
+                  std::hypot(pat->x - pat->homeX, pat->y - pat->homeY) < 2.0f,
+                  "the clear-flag idle is the bottom generator and stays (from %.1f, %.1f)", cx, cy);
+            pat->x = p->x + 300; pat->victim = 0;
+        }
+        // succession: the patrol leader dies, a member takes the path, the rest follow it
+        Entity* leader = w.summonCreature(6, na.x, na.y, p->z, 0, 600000, h.now);
+        Entity* m1 = w.summonCreature(6, na.x + 3, na.y, p->z, 0, 600000, h.now);
+        Entity* m2 = w.summonCreature(6, na.x + 6, na.y, p->z, 0, 600000, h.now);
+        CHECK(leader && m1 && m2, "a patrol group");
+        if (leader && m1 && m2) {
+            for (Entity* e : {leader, m1, m2}) {
+                e->reactState = 0; e->level = 10; e->maxHp = e->hp = 100000; e->victim = 0; e->threatCount = 0;
+            }
+            w.joinCreatureGroup(*m1, *leader, 3.0f, 3.14159265f, 0x001);
+            w.joinCreatureGroup(*m2, *leader, 3.0f, 0.0f, 0x001);
+            CHECK(!cmd(20, 2, 1, 0, 0, 0, leader), "the leader patrols");
+            h.run(2000);
+            leader->hp = 0;
+            w.aiJustDied(*leader, p, h.now);
+            CHECK(w.groupLeaderOf(*m2) == m1->guid && w.brain(*m1, h.now).path &&
+                  w.brain(*m1, h.now).defaultMove == 2,
+                  "the first living member takes over the patrol");
+            // far teleport: a member 150 yd from its moving leader teleports to it
+            m2->x = m1->x + 150; m2->y = m1->y;
+            h.run(3000);
+            CHECK(std::hypot(m2->x - m1->x, m2->y - m1->y) < 20.0f,
+                  "a far member teleports to its leader (%.1f yd)", std::hypot(m2->x - m1->x, m2->y - m1->y));
+            // the original respawns: leadership reverts
+            leader->hp = leader->maxHp;
+            CHECK(w.groupLeaderOf(*m2) == leader->guid, "on respawn the original leads again");
+            for (Entity* e : {leader, m1, m2}) { e->x = p->x + 300; e->victim = 0; }
+        }
+        mut.waypointsByEntry[6] = savedPath;
+    }
+    {   // N6: CallForHelp gates on the respawn point, assistance helpers share the leash
+        // timer, zone combat pulses every 3 s
+        printf("\n== N6 respawn-point call, shared leash, zone pulse ==\n");
+        removeSave("/tmp/w3d_offline_spells/audit_rem16n6.w3d");
+        AUDIT_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Caller"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem16n6.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+        p->level = 60; p->maxHp = 1000000; p->hp = 1000000;
+        uint32_t entry = 0;
+        for (const CreatureTemplate& t : data.creatures) {
+            const FactionTpl* ft = data.factionTpl(t.faction);
+            if (ft && (ft->flags & 1) && !(ft->flags & 0x400) && t.rank == 0 && t.minLevel <= 10) { entry = t.entry; break; }
+        }
+        CHECK(entry != 0, "a hostile creature with friends (%u)", entry);
+        if (entry) {
+            WorldData& md = const_cast<WorldData&>(data);
+            const auto savedAI = md.creatureAI;
+            CreatureAIInfo lent; lent.detection = 1; lent.callForHelp = 30; lent.leash = 0;
+            md.creatureAI[entry] = lent;
+            auto summon = [&](float dx, float dy) {
+                Entity* e = w.summonCreature(entry, p->x + dx, p->y + dy, p->z, 0, 600000, h.now);
+                if (e) { e->summoned = false; e->level = 10; e->maxHp = 1000000; e->hp = 1000000; e->dmgMin = e->dmgMax = 1; }
+                return e;
+            };
+            // a patroller pulled at its far node: home is the node, respawn is 27 yd back
+            Entity* pat = summon(30, 0);
+            CHECK(pat != nullptr, "a patroller");
+            if (pat) {
+                pat->victim = pat->target = p->guid; w.addThreat(*pat, p->guid, 5);
+                h.run(300);   // combat starts, brain and respawn point set
+                pat->x = p->x + 3; pat->homeX = pat->x; pat->homeY = pat->y;   // the last patrol node
+                Entity* helper = summon(8, 0);
+                w.brain(*pat, h.now).nextCallHelp = h.now;
+                w.brain(*pat, h.now).nextLeashCheck = h.now + 60000;
+                h.run(500);
+                CHECK(helper && helper->victim == p->guid,
+                      "it calls for help from its far node (gate is the respawn point, not patrol home)");
+                if (helper) { helper->victim = helper->target = 0; helper->threatCount = 0; helper->x = p->x + 300; }
+                pat->victim = pat->target = 0; pat->threatCount = 0; pat->x = p->x + 300;
+            }
+            // delayed assistance: the helper shares the caller's leash timer
+            Entity* caller = summon(3, 20);
+            Entity* helper = summon(6, 20);
+            CHECK(caller && helper, "a caller and a helper");
+            if (caller && helper) {
+                caller->victim = caller->target = p->guid; w.addThreat(*caller, p->guid, 5);
+                h.run(3000);   // combat, CallAssistance, the 1.5 s delay lands
+                CHECK(helper->victim == p->guid && w.brain(*helper, h.now).leashShareGuid == caller->guid,
+                      "the assistance helper shares the caller's leash timer");
+                w.brain(*caller, h.now).leashExtMs = (uint32_t)h.now - 5000;
+                w.brain(*helper, h.now).leashExtMs = h.now;   // its own field is not what counts
+                CHECK(w.leashExtOf(w.brain(*helper, h.now)) == (uint32_t)h.now - 5000,
+                      "the shared timer reads the caller's time");
+                w.touchLeash(w.brain(*helper, h.now), h.now);
+                CHECK(w.brain(*caller, h.now).leashExtMs == h.now,
+                      "hitting the helper extends the caller's timer too");
+                for (Entity* e : {caller, helper}) { e->victim = e->target = 0; e->threatCount = 0; e->x = p->x + 300; }
+            }
+            // zone combat: command 49 sets the flag, the 3 s pulse re-adds the group
+            Entity* boss = summon(10, -20);
+            Entity* other = summon(14, -20);
+            CHECK(boss && other, "a boss and a bystander");
+            if (boss && other) {
+                w.inst_.map = 33;
+                ScriptStep s; s.command = 49;
+                CHECK(!w.aiCommandForTest(s, boss, p, h.now), "zone combat pulse accepted");
+                bool onList = false;
+                for (int i = 0; i < boss->threatCount; ++i) onList = onList || boss->threat[i].who == p->guid;
+                CHECK(w.brain(*boss, h.now).combatWithZone && onList,
+                      "the pulse puts the player on its threat list and sets the flag");
+                // the player drops off; the next 3 s pulse puts them back
+                boss->threatCount = 0; boss->victim = boss->target = other->guid;
+                w.addThreat(*boss, other->guid, 5);
+                p->victim = 0;
+                w.brain(*boss, h.now).inCombat = true;
+                w.brain(*boss, h.now).nextLeashCheck = h.now;
+                w.brain(*boss, h.now).nextCallHelp = h.now + 60000;
+                h.run(600);
+                onList = false;
+                for (int i = 0; i < boss->threatCount; ++i) onList = onList || boss->threat[i].who == p->guid;
+                CHECK(onList, "the 3 s re-pulse adds the player back");
+                w.inst_.map = 0;
+                boss->victim = boss->target = 0; boss->threatCount = 0; boss->x = p->x + 300;
+                other->victim = other->target = 0; other->threatCount = 0; other->x = p->x + 300;
+            }
+            md.creatureAI = savedAI;
         }
     }
     return fails ? 1 : 0;

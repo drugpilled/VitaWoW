@@ -207,9 +207,28 @@ void World::petLearnSpells(Entity& p) {
             };
             for (const auto& book : kDemonBooks) if (book.entry == p.entry) {
                 for (const char* name : book.names) {
+                    // remainders 26 (P3): name + spell level alone picks same-name strangers
+                    // at high level - a level-60 Voidwalker's Sacrifice was 22651 (a teleport/
+                    // stun NPC spell, not the shield) and the Imp's Phase Shift 8611 (an NPC
+                    // phase), because both out-level the real ranks. The demon's own spells
+                    // are warlock-family (5) where the family exists, ranked where ranks
+                    // exist (Tainted Blood), and never the grimoire learn spells (57/36).
+                    bool anyWarlock = false, anyRanked = false;
+                    for (const SpellInfo& si : data_->spellInfos) {
+                        if (si.name != name || si.effect[0] == 57 || si.effect[0] == 36) continue;
+                        anyWarlock = anyWarlock || si.family == 5;
+                        anyRanked = anyRanked || !si.rank.empty();
+                    }
                     uint32_t best = 0, bestLvl = 0;
-                    for (const SpellInfo& si : data_->spellInfos)
-                        if (si.name == name && si.spellLevel <= p.level && si.spellLevel > bestLvl) { best = si.id; bestLvl = si.spellLevel; }
+                    for (const SpellInfo& si : data_->spellInfos) {
+                        if (si.name != name || si.spellLevel > p.level) continue;
+                        if (si.effect[0] == 57 || si.effect[0] == 36) continue;
+                        if (anyWarlock && si.family != 5) continue;
+                        if (!anyWarlock && anyRanked && si.rank.empty()) continue;
+                        // unranked and family-less (Phase Shift): the lowest id is the pet's
+                        if (!anyWarlock && !anyRanked) { if (!best || si.id < best) best = si.id; continue; }
+                        if (si.spellLevel > bestLvl) { best = si.id; bestLvl = si.spellLevel; }
+                    }
                     add(best);
                 }
                 break;
@@ -775,39 +794,75 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
     if (t && (p.petCommand == 0 || p.petStaySet) && d3(p, *t) > 5.0f && p.victim != t->guid) t = nullptr;   // (stay: only what comes to it)
     // parity audit P3/P4 (PetAI autocast + Spell::CanAutoCast): positive autocast spells are
     // evaluated in and out of combat (Blood Pact kept up, Consume Shadows when hurt, Fire Shield
-    // on the owner once something is hitting them - before, Fire Shield never autocast and
-    // nothing positive cast out of combat). Not recast over its own aura; a heal not at full
-    // health. Phase Shift stays manual (its autocast defaults off; Prowl-like spells likewise
-    // would break the pet's attack - CanAutoCast's CANCELS_AUTO_ATTACK_COMBAT rule).
+    // on whoever is being hit). Not recast over its own aura; a heal not at full health.
+    // Remainders 26 (P3): the classification is upstream's, not the engine's simplified
+    // positivity - Sacrifice is a positive spell there (IsPositiveEffect's INSTAKILL case) and
+    // its real ranks carry NO_AUTOCAST_AI, so it never autocasts however toggled; the
+    // same-name stranger the demon book used to pick lacked that flag and was cast at the
+    // pet's enemy like a damage spell. Combat-only is PetAI's castOnlyInCombat: INSTAKILL, a cooldown
+    // outlasting the duration, Tainted Blood's icon, a MOD_DAMAGE_DONE aura - Furious Howl;
+    // Fire Shield is the named exception). A non-combat spell (Phase Shift, Prowl, Lesser
+    // Invisibility) never autocasts in combat, a CANCELS_AUTO_ATTACK_COMBAT spell never while
+    // the pet has a victim, and a NO_AUTOCAST_AI / passive spell never autocasts at all
+    // (IsAutocastable) however its toggle sits. The ally set is PetAI::UpdateAllies - the pet,
+    // the owner and the party (here the companions) - so Fire Shield lands on a companion
+    // being melee-attacked, not only ever on the owner, and a buff missing on a companion is
+    // cast for them. Self spells stay on the pet, Sacrifice on the owner.
     // P4 second pass (PetAI::UpdateAI): every ready autocast spell is a candidate and one is
     // picked at random - a fixed order meant the first spell always won. The start slot rotates
     // by think tick (not rng_: consuming the shared RNG shifts every later roll in the world).
     const int autoRot = (int)(((nowMs / 250) + p.petNumber) % 4);
+    auto autocastable = [](const SpellInfo& s) {   // SpellEntry::IsAutocastable
+        return !(s.attrEx & 0x00020000u) && !(s.attributes & 0x40u);   // NO_AUTOCAST_AI, PASSIVE
+    };
     auto positiveAutocast = [&]() -> bool {
         if (!useSpellEngine() || !think || p.petKind != 1) return false;
         for (int n = 0; n < 4; ++n) { const int i = (autoRot + n) % 4;
             if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
             const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
-            if (!s || !spellIsPositive(*s) || s->name == "Phase Shift") continue;
-            const bool selfSpell = s->targetA[0] == 1 && s->targetB[0] == 0;
-            Entity* dst = selfSpell ? &p : owner;
-            if (s->name == "Fire Shield") {   // CanAutoCast: only on someone being melee-attacked
-                bool attacked = false;
-                for (const Entity& o : pool_) if (o.used && o.alive() && (o.victim == owner->guid || o.victim == p.guid)) { attacked = true; break; }
-                if (!attacked) continue;
+            if (!s || !autocastable(*s) || !spellIsPositiveVm(*s)) continue;
+            if (t && (s->attributes & 0x10000000u)) continue;   // IsNonCombatSpell: not in combat
+            if (t && (s->attributes & 0x00100000u)) continue;   // CANCELS_AUTO_ATTACK_COMBAT with a victim
+            bool instakill = false, damageDone = false, heal = false;
+            for (int k = 0; k < 3; ++k) {
+                instakill = instakill || s->effect[k] == 1;                    // SPELL_EFFECT_INSTAKILL (Sacrifice)
+                damageDone = damageDone || (s->effect[k] == 6 && s->aura[k] == 13);   // MOD_DAMAGE_DONE (Furious Howl)
+                heal = heal || s->effect[k] == 10;                             // SPELL_EFFECT_HEAL
             }
-            bool heal = false;
-            for (int k = 0; k < 3; ++k) heal = heal || s->effect[k] == 10;   // SPELL_EFFECT_HEAL
-            if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
-            if (hasAuraFrom(*dst, s->id)) continue;
-            // PetAI: a buff whose cooldown outlasts its duration is kept for combat (Dash, Furious Howl)
-            if (!t && s->recoveryTime > 0 && (int32_t)s->recoveryTime > data_->durationMs(*s, p.level)) continue;
+            const bool fireShield = s->family == 5 && s->visual == 289;   // PetAI/CanAutoCast's Fire Shield test
+            bool combatOnly = instakill || damageDone || s->icon == 153;   // 153: Tainted Blood
+            if (!combatOnly && s->recoveryTime > 0 && (int32_t)s->recoveryTime > data_->durationMs(*s, p.level))
+                combatOnly = true;   // a buff whose cooldown outlasts its duration is kept for combat (Dash)
+            if (fireShield) combatOnly = false;
+            if (combatOnly && !t) continue;
             if (t && inMeleeRange(p, *t)) {   // CanAutoCast (1.7): no Dash/Dive once it can already reach
                 bool speedAura = false;
                 for (int k = 0; k < 3; ++k) speedAura = speedAura || (s->effect[k] == 6 && s->aura[k] == 31);
                 if (speedAura) continue;
             }
-            if (castSpell(p, s->id, dst->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }
+            // the ally set (UpdateAllies): self spells on the pet, Sacrifice on the owner, the
+            // rest on the first ally who needs it - Fire Shield only on one being melee-attacked
+            const bool selfSpell = s->targetA[0] == 1 && s->targetB[0] == 0;
+            Entity* allies[2 + kMaxGroup]; int nAllies = 0;
+            if (selfSpell) allies[nAllies++] = &p;
+            else if (instakill) allies[nAllies++] = owner;
+            else {
+                allies[nAllies++] = owner;
+                for (Entity* b : bots_) if (b && b->alive() && b != owner) allies[nAllies++] = b;
+                allies[nAllies++] = &p;
+            }
+            for (int a = 0; a < nAllies; ++a) {
+                Entity* dst = allies[a];
+                if (!dst->alive()) continue;
+                if (fireShield) {   // CanAutoCast: only on someone with a melee attacker on them
+                    bool attacked = false;
+                    for (const Entity& o : pool_) if (o.used && o.alive() && o.victim == dst->guid) { attacked = true; break; }
+                    if (!attacked) continue;
+                }
+                if (heal && dst->hp >= (int32_t)dst->maxHp) continue;
+                if (hasAuraFrom(*dst, s->id)) continue;
+                if (castSpell(p, s->id, dst->guid, nullptr, nowMs, false, 0) == 0) { petCheckLearning(p, s->id); return true; }
+            }
         }
         return false;
     };
@@ -826,7 +881,13 @@ void World::tickPet(Entity& p, uint32_t nowMs) {
             for (int n = 0; n < 4 && useSpellEngine() && think; ++n) { const int i = (autoRot + n) % 4;
                 if (!(p.petAutocast & (1u << i)) || !p.petSpells[i]) continue;
                 const SpellInfo* s = data_->spellInfo(p.petSpells[i]);
-                if (!s || spellIsPositive(*s)) continue;
+                if (!s || !autocastable(*s) || spellIsPositiveVm(*s)) continue;
+                if (s->attributes & 0x10000000u) continue;   // IsNonCombatSpell: never in combat
+                if (s->attributes & 0x00100000u) continue;   // CANCELS_AUTO_ATTACK_COMBAT with a victim
+                // CanAutoCast (1.7): no Seduction on a target already stunned
+                bool stunAura = false;
+                for (int k = 0; k < 3; ++k) stunAura = stunAura || (s->effect[k] == 6 && s->aura[k] == 12);
+                if (stunAura && (t->stunnedUntilMs > nowMs || hasAuraTypeRaw(*t, 12))) continue;
                 const bool taunt = s->name == "Growl" || s->name == "Torment" || s->name == "Suffering";
                 if (taunt && t->victim == p.guid) continue;
                 if (taunt && owner->bot && owner->botRole != (uint8_t)Role::Tank) continue;   // a companion DPS pet does not taunt the raid boss off the tank

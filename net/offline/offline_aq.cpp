@@ -45,7 +45,7 @@ constexpr float kViscidusCenter[3] = {-7993.956f, 926.309f, -52.699f};
 // the Twin Emperors
 constexpr uint32_t NPC_VEKNILASH = 15275, NPC_VEKLOR = 15276, NPC_TWINS_SCARAB = 15316, NPC_TWINS_SCORPION = 15317;
 constexpr uint32_t SPELL_HEAL_BROTHER = 7393, SPELL_UPPERCUT = 26007, SPELL_UNBALANCING_STRIKE = 26613, SPELL_DOUBLE_ATTACK = 18943,
-                   SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804,
+                   SPELL_SHADOWBOLT = 26006, SPELL_BLIZZARD = 26607, SPELL_ARCANE_BURST = 568, SPELL_EXPLODE_BUG = 804, SPELL_TWINS_BERSERK = 26662,
                    SPELL_MUTATE_BUG = 802, SPELL_TWIN_TELEPORT_VISUAL = 26638;
 // Ouro
 constexpr uint32_t NPC_OURO = 15517, NPC_DIRT_MOUND = 15712, NPC_OURO_SCARAB = 15718;
@@ -406,6 +406,11 @@ void World::tickAQ(uint32_t nowMs) {
             }
         }
     } else if (fk || !raidVictim()) {
+        // remainders 26 (D3): boss_fankriss Reset re-seeds everything - the Mortal Wound
+        // timer, the worm wave (next pull starts with one worm again, not the wave size the
+        // last pull reached) and the hatchling count all carried over before, so a re-pull
+        // could take an instant Mortal Wound and spawn a full wave at once
+        a.fT[0] = 0; a.wormsLeft = 0; a.wormIndex = 0; a.hatchlings.clear();
         a.wormAt = 0; a.webAt[0] = a.webAt[1] = a.webAt[2] = 0;
         a.hatchDue.erase(std::remove_if(a.hatchDue.begin(), a.hatchDue.end(), [](const auto& d) { return d.guid == 0; }), a.hatchDue.end());
     }
@@ -448,7 +453,14 @@ void World::tickAQ(uint32_t nowMs) {
     if (Entity* vs = aqBossNear(NPC_VISCIDUS, 200.0f)) {
         auto& v = a.visc;
         v.boss = vs->guid;
-        if (!vs->victim && v.phase != 2) { v.phase = 0; v.hits = 0; }
+        if (!vs->victim && v.phase != 2) {
+            // remainders 26 (D3): boss_viscidus Reset re-seeds Poison Shock / Volley / Toxin
+            // (7-12 / 10-15 / 30-40 s); the expired timers carried over, so a re-pull after an
+            // evade took all three at once. A pending toxin trigger is the trigger's own AI
+            // upstream and still fires, so toxinDue stands.
+            v.phase = 0; v.hits = 0; v.shatter = false; v.frozenEnd = 0;
+            v.t[0] = v.t[1] = v.t[2] = 0;
+        }
         if (vs->victim && v.phase == 0) {
             // boss_viscidus: Poison Shock / Poison Bolt Volley rearm only on CAST_OK
             if (!v.t[0]) v.t[0] = nowMs + 7000 + rng_.below(5001);
@@ -537,6 +549,19 @@ void World::tickAQ(uint32_t nowMs) {
         if (!vn->victim) if (Entity* t = raidVictim()) sendAt(*vn, *t);   // (they come together)
         if (!vl->victim) if (Entity* t = raidVictim()) sendAt(*vl, *t);
         const bool frozen = nowMs < a.twinFrozen;
+        // remainders 26 (D3): the emperors enrage at 60 minutes (ENRAGE_TIMER, per emperor;
+        // CheckEnrage waits out the teleport freeze, then force-applies Berserk 26662 and
+        // re-arms for its 5 minute duration) - there was no enrage at all before
+        {
+            Entity* twins[2] = {vn, vl};
+            for (int k = 0; k < 2; ++k) {
+                if (!a.twinEnrageAt[k]) a.twinEnrageAt[k] = nowMs + 3600000;
+                else if (nowMs >= a.twinEnrageAt[k] && !frozen && !hasAuraFrom(*twins[k], SPELL_TWINS_BERSERK)) {
+                    aiTryCast(*twins[k], twins[k], SPELL_TWINS_BERSERK, 0x2u, 100, nowMs);
+                    a.twinEnrageAt[k] = nowMs + 300000;
+                }
+            }
+        }
         if (aqDue(a.tT[0], 30000, 40000, nowMs)) {   // the swap: each to the other's place, 2 s still, threat to the nearest
             const float x = vn->x, y = vn->y, z = vn->z;
             aqMove(*vn, vl->x, vl->y, vl->z, vn->o);
@@ -585,7 +610,7 @@ void World::tickAQ(uint32_t nowMs) {
             if (aqDue(a.tT[7], 10000, 15000, nowMs)) turnBug(*vn, SPELL_MUTATE_BUG);
             if (aqDue(a.tT[8], 7000, 10000, nowMs)) turnBug(*vl, SPELL_EXPLODE_BUG);
         } else { vn->moving = vl->moving = false; }
-    } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; }
+    } else if (vn || vl) { for (uint32_t& t : a.tT) t = 0; a.twinEnrageAt[0] = a.twinEnrageAt[1] = 0; a.twinFrozen = 0; }
 
     // ---- Ouro (rooted; Sweep, Sand Blast; under the sand every 90 s or when no one is in reach)
     if (Entity* ou = entity(a.ouro); ou && ou->alive() && ou->entry == NPC_OURO) {
@@ -641,6 +666,16 @@ void World::tickAQ(uint32_t nowMs) {
             a.ouroNoMelee = nowMs + 10000;
             a.oT[0] = a.oT[1] = 0;
             aqResetThreat(*ou);
+        }
+        if (!a.ouroUnder && !ou->victim && !ou->threatCount && (ob.evading || !ob.inCombat)) {
+            // (not the tick he rises: threat is clear then too, but inCombat still stands;
+            // evading alone is not enough - creature AI clears it at home before this tick)
+            // remainders 26 (D3): boss_ouro Reset - Sweep/Sand Blast timers, the berserk
+            // latch and the submerge clock re-seed; before, an evaded Ouro re-pulled with
+            // expired timers (instant Sweep, instant submerge) and never berserked again
+            // because the latch stayed set after the aura was cleared at reset
+            a.oT[0] = a.oT[1] = a.oT[2] = a.oT[3] = 0;
+            a.ouroBerserk = false; a.ouroSubmergeAt = 0; a.ouroNoMelee = 0; a.ouroGrace = 0;
         }
         if (!raidVictim()) {   // a wipe: back under for good (JustReachedHome: it despawns, the spawner waits again)
             for (uint64_t m : a.mounds) if (Entity* me = entity(m)) me->despawnMs = nowMs + 1;

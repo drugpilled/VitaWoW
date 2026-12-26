@@ -40,6 +40,8 @@ static int parityAuditTestsRem22(const WorldData& data);
 static int parityAuditTestsRem21(const WorldData& data);
 static int parityAuditTestsRem24(const WorldData& data);
 static int parityAuditTestsRem25(const WorldData& data);
+static int parityAuditTestsRem26(const WorldData& data);
+static int parityAuditTestsRem26AQ(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -76,6 +78,8 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem21(data)) return 1;
     if (parityAuditTestsRem24(data)) return 1;
     if (parityAuditTestsRem25(data)) return 1;
+    if (parityAuditTestsRem26(data)) return 1;
+    if (parityAuditTestsRem26AQ(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -4473,7 +4477,11 @@ static int parityAuditTestsP2(const WorldData& data) {
             if (auto pc = data.petCreateSpells.find(416); pc != data.petCreateSpells.end())
                 printf("  petcreateinfo 416: %u %u %u %u (%zu rows)\n", pc->second[0], pc->second[1], pc->second[2], pc->second[3], data.petCreateSpells.size());
             else printf("  no petcreateinfo row for 416 (%zu rows)\n", data.petCreateSpells.size());
+            // remainders 26: Phase Shift autocasts when toggled on (upstream), and a phased
+            // Imp casts nothing else - leave its toggle off here, as the default does
             imp->petAutocast = 0xF;
+            for (int i = 0; i < 4; ++i) if (const SpellInfo* si = data.spellInfo(imp->petSpells[i]); si && si->name == "Phase Shift")
+                imp->petAutocast &= (uint8_t)~(1u << i);
             imp->power = (int32_t)imp->maxPower;
             h.run(6000);
             if (bloodPact)
@@ -9937,5 +9945,244 @@ static int parityAuditTestsRem25(const WorldData& data) {
             CHECK(find(15514) != nullptr, "and his eggs are back");
         } else CHECK(false, "Buru is there");
     }
+    return fails ? 1 : 0;
+}
+
+// Remainders 26 (P3): pet autocast classification and ally targeting - Sacrifice routes to
+// the owner and only in combat, Tainted Blood is combat-only, Fire Shield lands on a
+// companion being melee-attacked (PetAI castOnlyInCombat / UpdateAllies, CanAutoCast).
+static int parityAuditTestsRem26(const WorldData& data) {
+    std::string err;
+    printf("\n== P3 autocast classification / ally targeting ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem26.w3d");
+    AUDIT_HARNESS(h);   // party: a companion for the Fire Shield check
+    CharCreateInfo ci; ci.name = "Autocaster"; ci.race = 1; ci.cls = 9;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem26.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->maxHp = p->hp = 1000000;
+    Entity* bot = w.bot(0);
+    CHECK(bot != nullptr, "a companion for the ally-targeting check");
+    auto spellNamed = [&](Entity* pet, const char* name) -> uint32_t {
+        if (!pet) return 0;
+        for (uint32_t sp : pet->petSpells) if (const SpellInfo* si = data.spellInfo(sp); si && si->name == name) return sp;
+        return 0;
+    };
+    auto onlyAutocast = [&](Entity* pet, uint32_t spell) {
+        pet->petAutocast = 0;
+        for (int i = 0; i < 4; ++i) if (pet->petSpells[i] == spell) pet->petAutocast = (uint8_t)(1u << i);
+        pet->power = (int32_t)pet->maxPower;
+    };
+    // Fire Shield on the companion being hit, not on the owner standing untouched
+    if (bot) {
+        bot->level = 60; bot->maxHp = bot->hp = 1000000;
+        bot->x = p->x + 3; bot->y = p->y; bot->z = p->z; bot->tacticalMode = 2;
+        Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+        const uint32_t fireShield = spellNamed(imp, "Fire Shield");
+        CHECK(imp && fireShield, "the Imp and its Fire Shield (%u)", fireShield);
+        if (imp && fireShield) {
+            onlyAutocast(imp, fireShield);
+            Entity* mob = w.summonCreature(6, bot->x + 2, bot->y, bot->z, 0, 600000, h.now);
+            CHECK(mob != nullptr, "a mob to hit the companion");
+            if (mob) {
+                mob->level = 60; mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
+                for (int i = 0; i < 24 && !w.engineHasAuraForTest(*bot, fireShield); ++i) {
+                    mob->victim = mob->target = bot->guid; imp->power = (int32_t)imp->maxPower; h.run(250);
+                }
+                CHECK(w.engineHasAuraForTest(*bot, fireShield), "P3 Fire Shield autocast on the companion being melee-attacked");
+                CHECK(!w.engineHasAuraForTest(*p, fireShield), "P3 and not on the untouched owner");
+                mob->victim = mob->target = 0; mob->threatCount = 0;
+                mob->x = p->x + 90; mob->y = p->y + 90;
+            }
+        }
+    }
+    // Sacrifice: the real ranks carry NO_AUTOCAST_AI (IsAutocastable), so upstream PetAI
+    // never autocasts it however the toggle sits - it is a manual cast. (The wrong
+    // same-name spell the book used to pick had no such flag and was thrown at the enemy.)
+    {
+        Entity* vw = data.creature(1860) ? w.summonFor(*p, 1860, 1, 0, -1, h.now) : nullptr;
+        const uint32_t sacrifice = spellNamed(vw, "Sacrifice");
+        CHECK(vw && sacrifice, "the Voidwalker and its Sacrifice (%u)", sacrifice);
+        if (vw && sacrifice) {
+            onlyAutocast(vw, sacrifice);
+            h.run(3000);
+            CHECK(vw->alive() && !w.engineHasAuraForTest(*p, sacrifice),
+                  "P3 Sacrifice toggled on out of combat: the Voidwalker does not sacrifice itself");
+            Entity* mob = w.summonCreature(6, p->x + 4, p->y, p->z, 0, 600000, h.now);
+            if (mob) {
+                mob->level = 60; mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
+                vw->petReact = 2; vw->petCommand = 1;
+                for (int i = 0; i < 40; ++i) {
+                    vw->victim = vw->target = mob->guid; vw->power = (int32_t)vw->maxPower; h.run(250);
+                }
+                CHECK(vw->alive(), "P3 in combat the toggled-on Sacrifice still does not autocast (NO_AUTOCAST_AI)");
+                CHECK(!w.engineHasAuraForTest(*p, sacrifice), "P3 and no shield appears on the owner from autocast");
+                CHECK(!w.engineHasAuraForTest(*mob, sacrifice), "P3 the enemy gets no shield");
+                mob->victim = mob->target = 0; mob->x = p->x + 90; mob->y = p->y + 90;
+            }
+        }
+    }
+    // Tainted Blood: combat-only by PetAI's icon rule (its cooldown does not outlast it)
+    {
+        Entity* fh = data.creature(417) ? w.summonFor(*p, 417, 1, 0, -1, h.now) : nullptr;
+        const uint32_t tainted = spellNamed(fh, "Tainted Blood");
+        CHECK(fh && tainted, "the Felhunter and its Tainted Blood (%u)", tainted);
+        if (fh && tainted) {
+            onlyAutocast(fh, tainted);
+            h.run(3000);
+            CHECK(!w.engineHasAuraForTest(*fh, tainted), "P3 Tainted Blood is not autocast out of combat");
+            Entity* mob = w.summonCreature(6, p->x + 4, p->y, p->z, 0, 600000, h.now);
+            if (mob) {
+                mob->level = 60; mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
+                fh->petReact = 2; fh->petCommand = 1;
+                for (int i = 0; i < 40 && !w.engineHasAuraForTest(*fh, tainted); ++i) {
+                    fh->victim = fh->target = mob->guid; fh->power = (int32_t)fh->maxPower; h.run(250);
+                }
+                CHECK(w.engineHasAuraForTest(*fh, tainted), "P3 Tainted Blood autocast once in combat");
+                mob->victim = mob->target = 0; mob->x = p->x + 90; mob->y = p->y + 90;
+            }
+        }
+    }
+    // Phase Shift: a non-combat spell - toggled on, it autocasts out of combat (upstream;
+    // it used to be name-blocked always) and never in combat
+    {
+        Entity* imp = data.creature(416) ? w.summonFor(*p, 416, 1, 0, -1, h.now) : nullptr;
+        const uint32_t phase = spellNamed(imp, "Phase Shift");
+        CHECK(imp && phase, "the Imp and its Phase Shift (%u)", phase);
+        if (imp && phase) {
+            onlyAutocast(imp, phase);
+            Entity* mob = w.summonCreature(6, p->x + 4, p->y, p->z, 0, 600000, h.now);
+            if (mob) {
+                mob->level = 60; mob->maxHp = mob->hp = 1000000; mob->dmgMin = mob->dmgMax = 1;
+                imp->petReact = 2; imp->petCommand = 1;
+                for (int i = 0; i < 12; ++i) { imp->victim = imp->target = mob->guid; imp->power = (int32_t)imp->maxPower; h.run(250); }
+                CHECK(!w.engineHasAuraForTest(*imp, phase), "P3 Phase Shift is not autocast in combat");
+                imp->victim = imp->target = 0; mob->victim = mob->target = 0; mob->threatCount = 0;
+                mob->x = p->x + 90; mob->y = p->y + 90;
+                for (int i = 0; i < 24 && !w.engineHasAuraForTest(*imp, phase); ++i) { imp->power = (int32_t)imp->maxPower; h.run(250); }
+                CHECK(w.engineHasAuraForTest(*imp, phase), "P3 Phase Shift autocast out of combat when toggled on");
+            }
+        }
+    }
+    return fails ? 1 : 0;
+}
+
+// Remainders 26 (D3): Fankriss/Viscidus/Ouro reset fully on evade; the Twin Emperors enrage.
+static int parityAuditTestsRem26AQ(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 AQ40 evade resets / Twins enrage ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem26aq.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Resetter"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem26aq.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p);
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    auto enter = [&](uint32_t map) {
+        h.now += 61u * 60u * 1000u;
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == map;
+    };
+    auto spawnOf = [&](uint32_t e, uint32_t map) -> const Spawn* { for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) return &sp; return nullptr; };
+    auto goTo = [&](float x, float y, float z) { w.setPosition(*p, x, y, z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); safe(1200); };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        const Spawn* sp = spawnOf(e, map);
+        if (!sp) return nullptr;
+        goTo(sp->x + 4, sp->y, sp->z);
+        return find(e);
+    };
+    if (!enter(531)) { CHECK(false, "into Ahn'Qiraj"); return 1; }
+    auto& a = w.inst_.aq;
+    // Fankriss: stale Mortal Wound / wave size / hatchling count clear out of combat
+    if (Entity* fk = goBoss(15510, 531)) {
+        w.applyDamage(*p, *fk, 1, 0, 0, h.now); safe(500);
+        a.fT[0] = h.now + 100; a.wormsLeft = 3; a.wormIndex = 2; a.hatchlings.push_back(424242);
+        fk->victim = fk->target = 0; fk->threatCount = 0;
+        goTo(fk->x + 150, fk->y, fk->z);   // out of his 100 yd scripted aggro, inside tick range
+        fk->victim = fk->target = 0; fk->threatCount = 0;
+        safe(1000);
+        CHECK(a.fT[0] == 0 && a.wormsLeft == 0 && a.wormIndex == 0 && a.hatchlings.empty(),
+              "D3 Fankriss evade clears Mortal Wound, wave size and hatchlings");
+        const uint32_t t0 = h.now;
+        if (Entity* fk2 = goBoss(15510, 531)) {
+            w.applyDamage(*p, *fk2, 1, 0, 0, h.now); safe(500);
+            CHECK(a.fT[0] > t0 + 3000, "D3 the re-pull seeds Mortal Wound 4-8 s out, not instantly (%u ms)", a.fT[0] - t0);
+            fk2->victim = fk2->target = 0; fk2->threatCount = 0;
+        }
+    } else CHECK(false, "Fankriss is there");
+    // Viscidus: stale Poison Shock / Volley / Toxin timers clear out of combat
+    if (Entity* vs = goBoss(15299, 531)) {
+        w.applyDamage(*p, *vs, 1, 0, 0, h.now); safe(500);
+        auto& v = a.visc;
+        v.phase = 1; v.hits = 5; v.t[0] = v.t[1] = v.t[2] = h.now + 100;
+        vs->victim = vs->target = 0; vs->threatCount = 0;
+        goTo(vs->x - 60, vs->y, vs->z);
+        // companions left beside him keep his victim set and the reset never runs
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+            bot->victim = bot->target = 0; bot->threatCount = 0;
+            w.setPosition(*bot, p->x, p->y, p->z, 0);
+        }
+        for (int i = 0; i < 4; ++i) { vs->victim = vs->target = 0; vs->threatCount = 0; safe(250); }
+        CHECK(v.phase == 0 && v.hits == 0 && v.t[0] == 0 && v.t[1] == 0 && v.t[2] == 0,
+              "D3 Viscidus evade clears phase, hits and all three timers (phase %d hits %d t %u/%u/%u victim %llu threat %d dist %.0f)", v.phase, v.hits, v.t[0], v.t[1], v.t[2], (unsigned long long)vs->victim, vs->threatCount, std::hypot(vs->x-p->x, vs->y-p->y));
+        const uint32_t t0 = h.now;
+        if (Entity* vs2 = goBoss(15299, 531)) {
+            w.applyDamage(*p, *vs2, 1, 0, 0, h.now); safe(500);
+            CHECK(v.t[0] > t0 + 6000 && v.t[1] > t0 + 9000,
+                  "D3 the re-pull seeds Poison Shock 7-12 s and Volley 10-15 s out (%u/%u ms)", v.t[0] - t0, v.t[1] - t0);
+            vs2->victim = vs2->target = 0; vs2->threatCount = 0;
+        }
+    } else CHECK(false, "Viscidus is there");
+    // Ouro: an evade clears timers, the berserk latch and the submerge clock
+    if (Entity* ou = w.summonCreature(15517, p->x + 5, p->y, p->z, 0, 0, h.now)) {
+        a.ouro = ou->guid; a.ouroUnder = false; a.ouroBerserk = true;
+        a.oT[0] = a.oT[1] = h.now + 100; a.ouroSubmergeAt = h.now + 100;
+        // summoned beside the player he re-aggroes at once; hold the evade in place
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
+            bot->victim = bot->target = 0; bot->threatCount = 0;
+            w.setPosition(*bot, p->x, p->y, p->z, 0);
+        }
+        ou->faction = p->faction;   // no re-aggro while the evade reset is checked
+        for (int i = 0; i < 3; ++i) {
+            ou->victim = ou->target = 0; ou->threatCount = 0;
+            w.brain(*ou, h.now).evading = true; w.brain(*ou, h.now).inCombat = false;   // as EnterEvadeMode leaves him
+            safe(250);
+        }
+        CHECK(a.oT[0] == 0 && a.oT[1] == 0 && !a.ouroBerserk && a.ouroSubmergeAt == 0,
+              "D3 Ouro evade clears Sweep/Sand Blast, the berserk latch and the submerge clock (oT %u/%u berserk %d submerge %u victim %llu threat %d under %d)", a.oT[0], a.oT[1], (int)a.ouroBerserk, a.ouroSubmergeAt, (unsigned long long)ou->victim, ou->threatCount, (int)a.ouroUnder);
+        ou->despawnMs = h.now + 1; a.ouro = 0;
+    } else CHECK(false, "Ouro to evade");
+    // Twin Emperors: enrage at 60 minutes, waiting out the teleport freeze
+    if (Entity* vn = goBoss(15275, 531)) {
+        Entity* vl = find(15276);
+        CHECK(vl != nullptr, "both emperors are there");
+        if (vl) {
+            w.applyDamage(*p, *vn, 1, 0, 0, h.now);
+            w.applyDamage(*p, *vl, 1, 0, 0, h.now);
+            safe(500);
+            a.twinEnrageAt[0] = a.twinEnrageAt[1] = h.now + 100;
+            a.twinFrozen = h.now + 60000;
+            safe(1000);
+            CHECK(!w.engineHasAuraForTest(*vn, 26662) && !w.engineHasAuraForTest(*vl, 26662),
+                  "D3 the enrage waits out the teleport freeze");
+            a.twinFrozen = 0;
+            safe(1000);
+            CHECK(w.engineHasAuraForTest(*vn, 26662) && w.engineHasAuraForTest(*vl, 26662),
+                  "D3 both emperors berserk when the enrage timer runs out");
+            CHECK(a.twinEnrageAt[0] > h.now + 240000 && a.twinEnrageAt[1] > h.now + 240000,
+                  "D3 and it re-arms for the berserk's 5 minutes");
+        }
+    } else CHECK(false, "the Twin Emperors are there");
     return fails ? 1 : 0;
 }

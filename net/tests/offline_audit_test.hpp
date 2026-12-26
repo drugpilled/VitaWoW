@@ -59,6 +59,7 @@ static int parityAuditTestsRem40(const WorldData& data);
 static int parityAuditTestsRem44(const WorldData& data);
 static int parityAuditTestsRem41(const WorldData& data);
 static int parityAuditTestsRem43(const WorldData& data);
+static int parityAuditTestsRem46(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -114,6 +115,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem44(data)) return 1;
     if (parityAuditTestsRem41(data)) return 1;
     if (parityAuditTestsRem43(data)) return 1;
+    if (parityAuditTestsRem46(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -12356,5 +12358,132 @@ static int parityAuditTestsRem44(const WorldData& data) {
         safe(2000);
         CHECK(w.inst_.tents.size() == tentsBefore && !w.inst_.grab, "weakened phase spawns nothing and swallows nobody");
     } else CHECK(false, "C'Thun is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 46 (2026-12-26): D1 Kirtonos/viewing-room/Darkreaver (instance_scholomance),
+// D2 Maraudon larva spewer/vine (instance_maraudon), D2 DM Felvine Shard
+// (instance_dire_maul). Already matching: the brazier summoned Kirtonos at the script's
+// spot for 15 min, Celebras the Redeemed shows at TYPE_CELEBRAS DONE, Alzzin's death set
+// TYPE_ALZZIN DONE and opened the corrupt vine, TYPE_DARKREAVER is storage only upstream.
+static int parityAuditTestsRem46(const WorldData& data) {
+    std::string err;
+    printf("\n== D1 Kirtonos/viewing room / D2 Maraudon larva+vine / D2 Felvine Shard ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem46.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Gatekeeper"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem46.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goFind = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = w.gameObjectAt(i); if (x && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goState = [&](uint32_t map, uint32_t entry) -> int {
+        for (uint32_t i = 0; i < data.goSpawns.size(); ++i)
+            if (data.goSpawns[i].entry == entry && (data.goSpawns[i].map == 0xFFFF || data.goSpawns[i].map == map)) {
+                auto m = w.goSpawnState_.find(map);
+                if (m == w.goSpawnState_.end()) return -1;
+                auto s = m->second.find(i);
+                return s == m->second.end() ? -1 : (int)s->second;
+            }
+        return -2;
+    };
+    auto goTeleport = [&](uint32_t entry, uint32_t map) {
+        for (const auto& sp : data.goSpawns)
+            if (sp.entry == entry && (sp.map == 0xFFFF || sp.map == map)) {
+                w.setPosition(*p, sp.x + 3, sp.y, sp.z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1200);
+                return true;
+            }
+        return false;
+    };
+    // Scholomance: the brazier calls Kirtonos once, his gate shuts, a wipe resets both,
+    // his death spends the brazier; the viewing-room door stays open; Gandling's end
+    // opens the six room gates
+    CHECK(enter(289), "into Scholomance");
+    if (Entity* brazier = w.summonObject(175564, p->x + 2, p->y, p->z, 0, 600000, h.now)) {
+        w.questEventObject(*brazier, h.now); safe(500);
+        CHECK(find(10506) != nullptr && w.instData(7) == 1, "the brazier calls Kirtonos (TYPE_KIRTONOS IN_PROGRESS)");
+        CHECK(goState(289, 175570) == 1, "his gate shuts behind you (state %d)", goState(289, 175570));
+        w.setInstData(7, 2, h.now);   // FAIL: a wipe
+        CHECK(goState(289, 175570) == 0 && goState(289, 175564) == 1, "a wipe opens the gate and resets the brazier");
+        if (Entity* k = find(10506)) { w.applyDamage(*p, *k, 100000000, 0, 0, h.now); safe(500); }
+        CHECK(w.instData(7) == 3 && goState(289, 175570) == 0, "his death: DONE, gate open");
+        const uint64_t before = find(10506) ? find(10506)->guid : 0;
+        w.questEventObject(*brazier, h.now); safe(500);
+        Entity* again = find(10506);
+        CHECK(!again || again->guid == before, "the spent brazier does not call him again");
+    } else CHECK(false, "the brazier summoned for the test");
+    w.setInstData(14, 3, h.now);   // TYPE_VIEWING_ROOM_DOOR DONE (its use)
+    CHECK(goState(289, 175167) == 0, "the viewing-room door is saved open (state %d)", goState(289, 175167));
+    w.setInstData(0, 3, h.now);    // TYPE_GANDLING DONE
+    bool gatesOpen = true;
+    for (uint32_t g : {177371u, 177372u, 177373u, 177375u, 177376u, 177377u}) gatesOpen = gatesOpen && goState(289, g) == 0;
+    CHECK(gatesOpen, "Gandling done: the six room gates open again");
+    // Maraudon: a dead larva is spewed back 4 s after the spewer's animation; the
+    // destroyed spewer (DONE) stands alternative and no larva returns; a healed vine
+    // over its corrupted twin removes the corrupted one
+    CHECK(enter(349), "into Maraudon");
+    bool larvaSpawn = false;
+    for (const Spawn& sp : data.spawns) if (sp.entry == 13533 && sp.map == 349) {
+        larvaSpawn = true;
+        w.setPosition(*p, sp.x + 3, sp.y, sp.z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1200);
+        break;
+    }
+    CHECK(larvaSpawn, "the spewed larva has a spawn in the pack");
+    if (Entity* larva = find(13533)) {
+        w.applyDamage(*p, *larva, 100000000, 0, 0, h.now); safe(500);
+        CHECK(!find(13533), "the larva is dead");
+        w.setInstData(0, 1, h.now);   // TYPE_LARVA_SPEWER IN_PROGRESS (its database script)
+        CHECK(w.kd_.larvaAt == h.now + 4000, "the spewer spews: larva back in 4 s");
+        safe(5000);
+        CHECK(find(13533) != nullptr, "the larva is back");
+        w.setInstData(0, 3, h.now);   // DONE: the spewer destroyed
+        safe(500);
+        CHECK(!find(13533) && goState(349, 178559) == 2, "spewer destroyed: alternative state, no larva");
+        w.setInstData(0, 1, h.now);
+        safe(5000);
+        CHECK(!find(13533) || w.kd_.larvaAt == 0, "no spew from a destroyed spewer");
+    } else CHECK(false, "the spewed larva is there");
+    if (goTeleport(178905, 349)) {
+        CHECK(goFind(178905) != nullptr, "the corrupted vine stands");
+        float vx = p->x - 3, vy = p->y, vz = p->z;
+        if (Entity* v = goFind(178905)) { vx = v->x; vy = v->y; vz = v->z; }
+        w.summonObject(178904, vx, vy, vz, 0, 600000, h.now);
+        safe(1000);
+        bool twinGone = true;   // (other corrupted vines elsewhere in Maraudon stand)
+        for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = w.gameObjectAt(i); if (x && x->entry == 178905 && std::hypot(x->x - vx, x->y - vy) <= 5.0f) twinGone = false; }
+        CHECK(twinGone, "the healed vine removes its corrupted twin");
+    } else CHECK(false, "the corrupted vine has a spawn in the pack");
+    // Dire Maul: no Felvine Shards before Alzzin dies, shards after
+    CHECK(enter(429), "into Dire Maul");
+    if (goTeleport(179559, 429)) {
+        CHECK(goFind(179559) == nullptr, "no Felvine Shard before Alzzin dies");
+        w.setInstData(11, 3, h.now);   // TYPE_ALZZIN DONE
+        safe(1000);
+        CHECK(goFind(179559) != nullptr, "Alzzin dead: the Felvine Shards appear");
+    } else CHECK(false, "the Felvine Shard has a spawn in the pack");
     return fails ? 1 : 0;
 }

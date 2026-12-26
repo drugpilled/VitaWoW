@@ -73,8 +73,16 @@ bool World::questEventObject(Entity& go, uint32_t nowMs) {
         return true;
     }
     if (go.entry == GO_BRAZIER_HERALD) {
+        // GOOpen_brazier_herald (remainders 46): once called (IN_PROGRESS) or killed (DONE) the
+        // brazier does nothing - he could be re-summoned after his death before; a wipe sets
+        // FAIL through his database script and the brazier resets. The gate shuts on the call
+        // (instance_scholomance TYPE_KIRTONOS) and the screech sounds.
+        const uint32_t kirtonos = inst_.map == 289 ? instData(7) : 0;
+        if (kirtonos == 1 || kirtonos == 3) return true;
         if (nearestAlive(NPC_KIRTONOS, go.x, go.y, 200.0f)) return true;
-        summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs);
+        if (inst_.map == 289) setInstData(7, 1, nowMs);
+        emit(SimEvent::PlaySound, go.guid, 0, 557, 1, 0, 0);   // SOUND_SCREECH, at the brazier
+        if (Entity* k = summonCreature(NPC_KIRTONOS, 315.028f, 70.53845f, 102.1496f, 0.3859715f, 900000, nowMs)) k->keepFar = true;
         return true;
     }
     if (go.entry == GO_RESONITE_CASK) {

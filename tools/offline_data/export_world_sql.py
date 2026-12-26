@@ -2253,7 +2253,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         for s_ in tables.get(tb, []):
             if int(num(g(s_, "command"))) == 9:
                 respawned_by_script.add(int(num(g(s_, "datalong"))))
-    despawned_entries = {179668, 179669, 179670, 179671, 179672, 179673, 179674, 179681, 20920, 179564, 300400, 300401, 300402, 300403, 300404, 300405}   # tubers, the Gordok Tribute
+    despawned_entries = {179559, 179668, 179669, 179670, 179671, 179672, 179673, 179674, 179681, 20920, 179564, 300400, 300401, 300402, 300403, 300404, 300405}   # tubers, the Gordok Tribute, the Felvine Shards (remainders 46: respawned at Alzzin's death)
     despawned_entries |= EK_DESPAWNED
     for r in tables.get("gameobject", []):
         if int(num(g(r, "map"))) not in maps:

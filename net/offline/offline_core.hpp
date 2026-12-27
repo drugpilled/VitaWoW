@@ -1870,6 +1870,7 @@ public:
         int buruPhase = 0;   // 0 eggs, 1 transforming, 2 transformed
         uint64_t buruFix = 0;
         bool buruOn = false;   // remainders 31: Thorns on the pull, Dismember before the change
+        uint32_t buruArmor = 0;   // remainders 55: his template armor, restored on Reset (20000 in phase 1, 0 after)
         uint32_t buruDismemberAt = 0;
         bool ayaGround = false, ayaFrenzy = false, ayaUp = false;
         float ayaZ = 0;

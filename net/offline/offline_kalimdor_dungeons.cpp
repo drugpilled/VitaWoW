@@ -944,8 +944,9 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             // every 6 s until he transforms - neither was in the extracted list at all
             if (!kd_.buruOn) {
                 kd_.buruOn = true;
-                castSpell(*b, 25640, b->guid, nullptr, nowMs, true, 0);   // Thorns (EnterCombat; armor 20000 and run rate 0.5 below)
-                b->armor = 20000;
+                castSpell(*b, 25640, b->guid, nullptr, nowMs, true, 0);   // Thorns (EnterCombat; armor 20000 below)
+                if (!kd_.buruArmor) kd_.buruArmor = spellState(*b).bArmor;
+                spellState(*b).bArmor = 20000; b->armor = 20000;   // SetArmor (bArmor: the aura recalc reads it)
                 kd_.buruDismemberAt = nowMs + 1000;
                 setInstData(3, 1, nowMs);   // TYPE_BURU IN_PROGRESS
             }
@@ -958,7 +959,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.buruPhase = 1; kd_.buruTransformAt = nowMs + 200;
                 for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; }
                 removeAurasOf(*b, 1834, nowMs);
-                b->armor = 0;   // remainders 55: SetArmor(0) at the change (20000 on the pull)
+                spellState(*b).bArmor = 0; b->armor = 0;   // remainders 55: SetArmor(0) at the change (20000 on the pull)
                 b->threatCount = 0;
                 brain(*b, nowMs).combatMovement = false; brain(*b, nowMs).meleeAttack = false;
             }
@@ -1003,6 +1004,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             removeAurasOf(*b, 1557, nowMs);    // Full Speed (remainders 55: this removed 1834, mislabelled)
             removeAurasOf(*b, 1834, nowMs);    // Gain Speed
             removeAurasOf(*b, 25640, nowMs);   // Thorns
+            if (kd_.buruArmor) { spellState(*b).bArmor = kd_.buruArmor; b->armor = kd_.buruArmor; }
             setInstData(3, 0, nowMs);          // TYPE_BURU NOT_STARTED
             brain(*b, nowMs).combatMovement = true; brain(*b, nowMs).meleeAttack = true;
         }

@@ -1625,6 +1625,7 @@ public:
         bool vaelHalf = false, vaelOn = false;
         bool onyOn = false;
         uint32_t onyKnockAt = 0, onyWhelpAt = 0;
+        uint32_t onyAggroAt = 0, onyLeashAt = 0, onySummonAt = 0;   // remainders 50: aggro radius / leash / summon checks
         int onyWhelpLeft = 0;   // whelps still to summon this wave (pairs, 1 s apart)
         std::vector<uint64_t> onyWhelps;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
@@ -1746,7 +1747,8 @@ public:
     void kdDied(Entity& e, uint32_t nowMs);
     void kdScriptEvent(Entity* src, Entity* target, uint32_t nowMs);
     bool kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs);   // true: the script holds the escort here
-    void kdEscortEnded(Entity& npc, bool success);
+    void kdEscortEnded(Entity& npc, bool success, uint32_t nowMs);
+    void kdDiscipleReset(uint32_t nowMs);   // remainders 50: a failed Naralex event can begin again
     void kdEscortStarted(Entity& npc, uint32_t nowMs);
     void kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, uint32_t nowMs);
     void kdOpenDoor(uint32_t goEntry);

@@ -528,7 +528,29 @@ void World::razorgoreReset(uint32_t nowMs) {   // a wipe or a failure: the eggs 
     if (data_)
         for (uint32_t i = 0; i < data_->goSpawns.size() && i < goRespawnAt_.size(); ++i)
             if (data_->goSpawns[i].entry == GO_EGG && goRespawnAt_[i] == 0xFFFFFFFFu) goRespawnAt_[i] = 0;
-    if (Entity* r = entity(inst_.raz)) { if (r->charmedBy) charmBreak(*r, nowMs); Brain& b = brain(*r, nowMs); b.combatMovement = b.meleeAttack = true; }
+    // Remainders 50 (boss_razorgore SituationInitiale): Grethok and his guardsmen
+    // stand again, and Razorgore himself is whole at his place - the possessed
+    // 225k pool, spent health, threat and auras used to carry into the next pull.
+    if (data_)   // (a dead guard's entity may already be recycled, so stand them up from their spawns)
+        for (const Spawn& sp : data_->spawns) {
+            if (sp.map != 469 || (sp.entry != NPC_GRETHOK && sp.entry != NPC_BW_GUARDSMAN)) continue;
+            bool standing = false;
+            for (const Entity& e : pool_)
+                if (e.used && e.objType == 3 && e.alive() && e.entry == sp.entry &&
+                    std::hypot(e.x - sp.x, e.y - sp.y) < 30.0f) standing = true;
+            if (!standing) summonCreature(sp.entry, sp.x, sp.y, sp.z, sp.o, 0, nowMs);
+        }
+    if (Entity* r = entity(inst_.raz)) {
+        if (r->charmedBy) charmBreak(*r, nowMs);
+        Brain& b = brain(*r, nowMs); b.combatMovement = b.meleeAttack = true;
+        if (r->alive()) {
+            r->maxHp = 450000; r->hp = (int32_t)r->maxHp;
+            r->threatCount = 0; r->victim = r->target = 0;
+            if (auto it = spellState_.find(r->guid); it != spellState_.end())
+                for (int i = it->second.auraCount - 1; i >= 0; --i) removeEngineAura(*r, i, false, nowMs);
+            setPosition(*r, r->homeX, r->homeY, r->homeZ, r->homeO);
+        }
+    }
     inst_.razStage = 0; inst_.eggs = 0; inst_.eggTask = 0; inst_.razPossessor = 0; inst_.razFailMs = 0; inst_.razPullMs = 0;
     petDirty_ = true;
 }
@@ -617,6 +639,27 @@ void World::tickRazorgore(uint32_t nowMs) {
         if (due(inst_.razT[3], 15000, 25000) && aiTryCast(*r, r, SPELL_CONFLAGRATION, 0, 100, nowMs) == 0) rearm(inst_.razT[3], 15000, 25000);
     }
     if (inst_.razStage >= 1 && !raidVictim()) { razorgoreReset(nowMs); if (r->alive()) aiSay(*r, SAY_RAZ_FREE, -1, nullptr); }
+    // Remainders 50 (boss_razorgore JustReachedHome): he evaded home while the raid
+    // still lives elsewhere - the encounter resets instead of broken eggs and troop
+    // pops carrying on. (Stage 1 between possessions he is charmed or his possessor
+    // is in combat with the troops, so neither reads as reached-home.)
+    else if (inst_.razStage >= 1 && r->alive() && !r->charmedBy &&
+             std::hypot(r->x - r->homeX, r->y - r->homeY) < 5.0f) {
+        // (his own victim may be a troop or Grethok's channel - what matters is
+        // whether the raid is still engaged with him or his troops)
+        auto raid = [&](uint64_t g) {
+            if (player_ && g == player_->guid) return true;
+            for (const Entity* bt : bots_) if (bt && g == bt->guid) return true;
+            return false;
+        };
+        bool raidEngaged = raid(r->victim);
+        for (int i = 0; i < r->threatCount; ++i) raidEngaged = raidEngaged || raid(r->threat[i].who);
+        for (uint64_t g : inst_.razAdds) if (const Entity* a = entity(g); a && a->alive() && raid(a->victim)) raidEngaged = true;
+        if (!raidEngaged) {
+            razorgoreReset(nowMs);
+            aiSay(*r, SAY_RAZ_FREE, -1, nullptr);
+        }
+    }
 }
 
 uint8_t World::memberClass(const Entity& e) const {
@@ -1556,6 +1599,24 @@ void World::instanceTick(uint32_t nowMs) {
             inst_.onyKnockAt = nowMs + (landing ? 10000 : 15000) + rng_.below(landing ? 10000 : 10000);  // Knock Away
             inst_.t[3] = nowMs + 5000;                                                             // Tail Sweep (then fixed 3.5 s)
         };
+        // Remainders 50 (boss_onyxia): the 58 yd aggro-radius check every second
+        // (her chamber's front never sent MoveInLineOfSight upstream), stealth
+        // stripped on the pull; dead Onyxian Warders stand again on the aggro.
+        if (!b.inCombat && !o->victim && nowMs >= inst_.onyAggroAt) {
+            inst_.onyAggroAt = nowMs + 1000;
+            Entity* who = nullptr;
+            auto inRange = [&](Entity* e) {
+                if (!e || !e->alive() || (e->unitFlags & 0x02000000u)) return false;
+                const float dx = e->x - o->x, dy = e->y - o->y, dz = e->z - o->z;
+                return dx * dx + dy * dy + dz * dz <= 58.0f * 58.0f;
+            };
+            if (inRange(player_)) who = player_;
+            else for (Entity* bt : bots_) if (inRange(bt)) { who = bt; break; }
+            if (who) {
+                for (uint32_t st : {1784u, 1785u, 1786u, 1787u, 5215u, 6783u, 9913u}) removeAurasOf(*who, st, nowMs);
+                sendAt(*o, *who);
+            }
+        }
         if (!b.inCombat && !o->victim) {   // (a reset: on the ground, phase 1, whelps gone, timers reseeded)
             if (inst_.onyPhase != 1 || inst_.onyOn) {
                 if (inst_.onyPhase == 2) { setPosition(*o, inst_.groundX, inst_.groundY, inst_.groundZ, o->o); o->netMoveState = 1; }
@@ -1567,7 +1628,37 @@ void World::instanceTick(uint32_t nowMs) {
             }
             return;
         }
-        if (!inst_.onyOn) { inst_.onyOn = true; seedGround(false); }   // the pull (Reset timers, not all at once)
+        if (!inst_.onyOn) {   // the pull (Reset timers, not all at once)
+            inst_.onyOn = true; seedGround(false);
+            if (data_)   // Aggro: dead warders within 200 yd respawn (from their spawns;
+                for (const Spawn& sp : data_->spawns) {   // a dead warder's entity may be recycled)
+                    if (sp.map != kMapOnyxia || sp.entry != 12129 ||
+                        std::hypot(sp.x - o->x, sp.y - o->y) >= 200.0f) continue;
+                    bool standing = false;
+                    for (const Entity& e : pool_)
+                        if (e.used && e.objType == 3 && e.alive() && e.entry == 12129 &&
+                            std::hypot(e.x - sp.x, e.y - sp.y) < 30.0f) standing = true;
+                    if (!standing) summonCreature(12129, sp.x, sp.y, sp.z, sp.o, 0, nowMs);
+                }
+        }
+        // Remainders 50: the leash (x < -95, checked every 3.5 s, she evades) and
+        // the out-of-reach summon (victim to the chamber centre every 3 s: airborne
+        // and still when the victim is past x -105, on the ground past 90 yd).
+        if (nowMs >= inst_.onyLeashAt) {
+            inst_.onyLeashAt = nowMs + 3500;
+            if (o->x < -95.0f) { aiEnterEvade(*o, b, nowMs); return; }
+        }
+        if (nowMs >= inst_.onySummonAt) {
+            inst_.onySummonAt = nowMs + 3000;
+            if (Entity* v = entity(o->victim)) {
+                const bool summon = inst_.onyPhase == 2 ? v->x < -105.0f
+                                                        : std::hypot(v->x - o->x, v->y - o->y) > 90.0f;
+                if (summon) {
+                    if (v == player_) teleport_ = Teleport{inst_.map, -12.866907f, -216.626007f, -88.057808f, 0.0f, true};
+                    else setPosition(*v, -12.866907f, -216.626007f, -88.057808f, 0.0f);
+                }
+            }
+        }
         const float hpPct = o->maxHp ? (float)std::max<int32_t>(0, o->hp) * 100.0f / (float)o->maxHp : 100.0f;
         auto due = [&](uint32_t at) { return nowMs >= at; };
         auto rearm = [&](uint32_t& at, uint32_t lo, uint32_t hi) { at = nowMs + lo + (hi > lo ? rng_.below(hi - lo) : 0); };

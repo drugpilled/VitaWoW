@@ -36,6 +36,9 @@ constexpr ZgPriest kPriests[5] = {{14515, 1}, {14517, 2}, {14507, 3}, {14510, 4}
 constexpr uint32_t kMarliTrash[4] = {14880, 14532, 11338, 11370};
 // remainders 35
 constexpr uint32_t NPC_JEKLIK = 14517, NPC_MANDOKIR = 11382, NPC_OHGAN = 14988, NPC_RENATAKI = 15084;
+// remainders 51 (zulgurub_trash)
+constexpr uint32_t NPC_WITCH_DOCTOR = 11831, NPC_VOODOO_SPIRIT = 15009, NPC_JUNGLE_TOAD = 15010,
+                   NPC_GURUBASHI_BERSERKER = 11352, NPC_SON_OF_HAKKAR = 11357;
 constexpr uint32_t NPC_BAT = 11368, NPC_BATRIDER = 14965, NPC_CHAINED_SPIRIT = 15117, NPC_VILEBRANCH = 11391;
 constexpr uint32_t FLAG_PACIFIED = 0x00020000u, FLAG_IMMUNE_PLAYER = 0x100u;
 }  // namespace
@@ -107,6 +110,13 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
     }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && (!e.summoned || p.entry == NPC_ARLOKK)) instData_[kMapZG][p.type] = DONE;   // (Arlokk is gong-summoned)
     if (e.entry == NPC_OHGAN) ek_.manOhganDead = true;   // boss_mandokir: TYPE_OHGAN DONE, his enrage follows
+    if (e.entry == NPC_WITCH_DOCTOR && !e.summoned) {   // npc_hakkari_doctor JustDied: the voodoo spirit hunts the killer
+        if (player_ && player_->alive())
+            if (Entity* s = summonCreature(NPC_VOODOO_SPIRIT, e.x, e.y, e.z, e.o, 25000, nowMs)) sendAt(*s, *player_);
+    }
+    if (e.entry == NPC_SON_OF_HAKKAR && !e.summoned)   // npc_fils_hakkar JustDied: Poisonous Blood
+        castSpell(e, 24320, e.guid, nullptr, nowMs, true, 0);
+    ek_.zgTrash.erase(e.guid);
     ek_.zgPowerAt = 0;   // (UpdateHakkarPowerStacks now)
 }
 
@@ -145,6 +155,7 @@ void World::ekTick5(uint32_t nowMs) {
     tickJeklik(nowMs);
     tickMandokir(nowMs);
     tickRenataki(nowMs);
+    tickZgTrash(nowMs);
     tickArlokk(nowMs);
     tickHakkar(nowMs);
     tickJindo(nowMs);
@@ -961,6 +972,109 @@ void World::tickRenataki(uint32_t nowMs) {
         ek_.renThrashAt = nowMs + 2000;
         if (std::hypot(v->x - r->x, v->y - r->y) < 8.0f && !rng_.below(3))
             castSpell(*r, 3391, r->guid, nullptr, nowMs, true, 0);
+    }
+}
+
+// zulgurub_trash (remainders 51 D1): the scripted trash was only partly
+// extracted - the witch doctor's two casts aimed at his victim and he never
+// called his frogs or left a voodoo spirit, the berserker's knockback/fear
+// kept his threat, and the Son of Hakkar had no rotation at all. The axe
+// thrower's script is commented out upstream, so his extraction stands.
+// Timers seed on the pull (upstream seeds in Reset and only ticks them in
+// combat) and rearm as upstream: the doctor's casts and the Son's rearm
+// whether they land or not, the berserker's only on a landed cast. The
+// doctor's farthest-target casts hold (timer stays due) with nobody
+// 10-20 yd away; frog liberation (24065) is absent from the shipped pack,
+// so that cast is inert until the bundle rebuild while the toad still goes.
+void World::tickZgTrash(uint32_t nowMs) {
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || !e.alive()) continue;
+        if (e.entry == NPC_VOODOO_SPIRIT) {   // npc_esprit_vaudou: untouchable, bursts on contact
+            if (!(e.unitFlags & FLAG_NOT_SELECTABLE)) {
+                e.unitFlags |= FLAG_NOT_SELECTABLE | FLAG_SPAWNING;
+                emit(SimEvent::UnitField, e.guid, 0, UF_FLAGS, (int32_t)e.unitFlags, 0, 0);
+            }
+            if (Entity* v = entity(e.victim); v && v->alive() && std::hypot(v->x - e.x, v->y - e.y) < 5.0f) {
+                castSpell(*v, 24050, v->guid, nullptr, nowMs, true, 0);   // Spirit Burst, cast by the victim
+                e.despawnMs = nowMs + 1;
+            }
+            continue;
+        }
+        if (e.entry != NPC_WITCH_DOCTOR && e.entry != NPC_GURUBASHI_BERSERKER && e.entry != NPC_SON_OF_HAKKAR) continue;
+        if (e.entry == NPC_WITCH_DOCTOR) for (uint32_t s : {24053u, 17289u}) kdStripExtracted(e, s, nowMs);
+        if (e.entry == NPC_GURUBASHI_BERSERKER) for (uint32_t s : {11130u, 15588u, 16508u, 8269u}) kdStripExtracted(e, s, nowMs);
+        if (e.entry == NPC_SON_OF_HAKKAR) for (uint32_t s : {3391u, 16790u}) kdStripExtracted(e, s, nowMs);
+        auto& st = ek_.zgTrash[e.guid];
+        if (!e.victim) { st.on = false; st.enraged = false; continue; }   // Reset
+        Entity* v = entity(e.victim);
+        if (!v || !v->alive()) continue;
+        if (!st.on) {
+            st.on = true; st.enraged = false;
+            if (e.entry == NPC_WITCH_DOCTOR) { st.t[0] = nowMs + 5000; st.t[1] = nowMs + 15000; st.t[2] = nowMs + 15000; st.t[3] = nowMs + 4000; }
+            else if (e.entry == NPC_GURUBASHI_BERSERKER) { st.t[0] = nowMs + 10000; st.t[1] = nowMs + 5000; st.t[2] = nowMs + 15000; }
+            else { st.t[0] = nowMs + 10000; st.t[1] = nowMs + 5000; }
+        }
+        if (e.entry == NPC_WITCH_DOCTOR) {
+            auto farthest = [&]() -> Entity* {   // GetFarthestVictimInRange(10, 20)
+                Entity* best = nullptr; float bd = 0;
+                for (int i = 0; i < e.threatCount; ++i)
+                    if (Entity* t = entity(e.threat[i].who); t && t->alive()) {
+                        const float d = std::hypot(t->x - e.x, t->y - e.y);
+                        if (d >= 10.0f && d <= 20.0f && d > bd) { bd = d; best = t; }
+                    }
+                return best;
+            };
+            if (nowMs >= st.t[0]) if (Entity* t = farthest()) {   // Hex
+                aiTryCast(e, t, 24053, 0, 100, nowMs);
+                st.t[0] = nowMs + 20000 + rng_.below(20001);
+            }
+            if (nowMs >= st.t[1]) if (Entity* t = farthest()) {   // four Jungle Toads onto him
+                for (int i = 0; i < 4; ++i)
+                    if (Entity* f = summonCreature(NPC_JUNGLE_TOAD, e.x, e.y, e.z, e.o, 25000, nowMs)) sendAt(*f, *t);
+                st.t[1] = nowMs + (10 + rng_.below(31)) * 1000;
+            }
+            if (nowMs >= st.t[2]) {   // frog liberation: the nearest toad bursts and goes
+                Entity* frog = nullptr; float bd = 40.0f;
+                for (Entity& f : pool_)
+                    if (f.used && f.objType == 3 && f.alive() && f.entry == NPC_JUNGLE_TOAD) {
+                        const float d = std::hypot(f.x - e.x, f.y - e.y);
+                        if (d < bd) { bd = d; frog = &f; }
+                    }
+                if (frog) {
+                    if (data_ && data_->spellInfo(24065)) castSpell(*frog, 24065, frog->guid, nullptr, nowMs, true, 0);
+                    frog->despawnMs = nowMs + 1;
+                }
+                st.t[2] = nowMs + 1000;
+            }
+            if (nowMs >= st.t[3]) if (Entity* t = farthest()) {   // Shadow Shock
+                castSpell(e, 17289, t->guid, nullptr, nowMs, true, 0);
+                st.t[3] = nowMs + 5000 + rng_.below(15001);
+            }
+        } else if (e.entry == NPC_GURUBASHI_BERSERKER) {
+            if (nowMs >= st.t[0] && aiTryCast(e, v, 11130, 0, 100, nowMs) == 0) {   // Knock Away
+                e.threatCount = 0;   // DoResetThreat
+                st.t[0] = nowMs + 10000;
+            }
+            if (nowMs >= st.t[1] && aiTryCast(e, v, 15588, 0, 100, nowMs) == 0)   // Thunderclap
+                st.t[1] = nowMs + 14000 + rng_.below(2001);
+            if (nowMs >= st.t[2] && aiTryCast(e, v, 16508, 0, 100, nowMs) == 0) {   // Intimidating Roar
+                st.t[2] = nowMs + 25000 + rng_.below(5001);
+                e.threatCount = 0;   // DoResetThreat
+            }
+            if (!st.enraged && e.maxHp && (int64_t)e.hp * 2 < (int64_t)e.maxHp) {
+                castSpell(e, 8269, e.guid, nullptr, nowMs, true, 0);   // Enrage under 50 %
+                st.enraged = true;
+            }
+        } else {   // Son of Hakkar
+            if (nowMs >= st.t[1]) {   // Thrash
+                castSpell(e, 3391, e.guid, nullptr, nowMs, true, 0);
+                st.t[1] = nowMs + 20000 + rng_.below(20001);
+            }
+            if (nowMs >= st.t[0]) {   // Knockdown
+                castSpell(e, 16790, v->guid, nullptr, nowMs, true, 0);
+                st.t[0] = nowMs + 5000 + rng_.below(5001);
+            }
+        }
     }
 }
 

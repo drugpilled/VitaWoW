@@ -64,6 +64,7 @@ static int parityAuditTestsRem45(const WorldData& data);
 static int parityAuditTestsRem46(const WorldData& data);
 static int parityAuditTestsRem47(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
+static int parityAuditTestsRem49(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -124,6 +125,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem46(data)) return 1;
     if (parityAuditTestsRem47(data)) return 1;
     if (parityAuditTestsRem48(data)) return 1;
+    if (parityAuditTestsRem49(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -13005,6 +13007,7 @@ static int parityAuditTestsRem46(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+
 // Remainders 48 (D1/D2): boss-death patrols (Deadmines linked patrols held back
 // 45 s / 1 h / 4 s, Shadowfang Keep Wolf Guards revealed 6 s after their boss),
 // instance boss lockout types (Gnomeregan / Wailing Caverns bosses stay dead,
@@ -13151,5 +13154,203 @@ static int parityAuditTestsRem48(const WorldData& data) {
         CHECK(!w.kd_.alzOocWalking && std::fabs(a->o - 6.13f) < 0.01f, "arrived: he faces 6.13 to channel");
         CHECK(w.kd_.alzOocAt > h.now + 5000 && w.kd_.alzOocAt <= h.now + 30000, "and channels 10-30 s before walking back");
     } else CHECK(false, "Alzzin is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 49 (2026-12-26): D2 Dire Maul scripted trash (instance_dire_maul
+// npc_reste_mana / npc_arcane_aberration / npc_residual_montruosity / npc_gordok_brute)
+// and BFD DB-script types (instance_blackfathom_deeps). Already matching: the trio's
+// arcane immunity, the Aberration's Arcane Bolt, the Residual's death summon, Kelris
+// gating the fires and the random wave order.
+static int parityAuditTestsRem49(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 Dire Maul scripted trash / BFD shrine types ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem49.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Trashman"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem49.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto findNear = [&](uint32_t e) -> Entity* {
+        Entity* best = nullptr; float bd = 1e9f;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+            if (x && x->used && x->alive() && x->entry == e) { const float d = std::hypot(x->x - p->x, x->y - p->y); if (d < bd) { bd = d; best = x; } } }
+        return best;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return findNear(e);
+        }
+        return nullptr;
+    };
+    auto trash = [&](uint64_t guid) -> World::KDungeon::DmTrash* {
+        for (auto& s : w.kd_.dmTrash) if (s.guid == guid) return &s;
+        return nullptr;
+    };
+    // Dire Maul west: the Mana Remnant had no spells at all; Chain Lightning and Blink now run
+    CHECK(enter(429), "into Dire Maul");
+    if (Entity* m = goBoss(11483, 429)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now); safe(1000);
+        auto* s = trash(m->guid);
+        CHECK(s && s->on, "the Mana Remnant engaged with his script timers");
+        if (s) {
+            s->t[1] = h.now + 100; s->t[0] = h.now + 600000;   // Chain Lightning due, Blink not
+            safe(1500);
+            s = trash(m->guid);
+            CHECK(s && s->t[1] > h.now + 4000, "Chain Lightning cast and rearmed 6 s");
+            if (s) { s->t[0] = h.now + 100; s->t[1] = h.now + 600000; }
+            safe(2500);
+            s = trash(m->guid);
+            CHECK(s && s->t[0] > h.now + 4000, "Blink cast and rearmed 6 s");
+        }
+        w.applyDamage(*p, *m, 100000000, 0, 0, h.now); safe(500);
+    } else CHECK(false, "a Mana Remnant is there");
+    // Arcane Aberration: Mana Burn once on a hit taken at 5 % or under, not on the crossing hit
+    if (Entity* a = goBoss(11480, 429)) {
+        a->maxHp = 50000000; a->hp = (int32_t)a->maxHp;
+        w.applyDamage(*p, *a, 1, 0, 0, h.now); safe(1000);
+        auto* s = trash(a->guid);
+        CHECK(s && s->on && !s->done, "the Arcane Aberration engaged, Mana Burn held");
+        a->hp = (int32_t)(a->maxHp / 25);   // 4 %
+        safe(1000);
+        CHECK(s && !s->done, "no Mana Burn until he takes a hit down there");
+        w.applyDamage(*p, *a, 1, 0, 0, h.now); safe(1000);
+        s = trash(a->guid);
+        CHECK(s && s->done, "Mana Burn on the hit taken at 4 %%");
+        w.applyDamage(*p, *a, 100000000, 0, 0, h.now); safe(500);
+    } else CHECK(false, "an Arcane Aberration is there");
+    // Residual Monstrosity: database list stripped, script timers, formation walk rate
+    if (Entity* r = goBoss(11484, 429)) {
+        CHECK(!w.brainHasSpellForTest(*r, 15230, h.now) && !w.brainHasSpellForTest(*r, 22940, h.now),
+              "the database spell list is stripped");
+        r->victim = r->target = 0; r->threatCount = 0; safe(1000);
+        CHECK(w.brain(*r, h.now).walkRate > 0.0f, "formation walk rate set out of combat (%.2f)", w.brain(*r, h.now).walkRate);
+        r->maxHp = 50000000; r->hp = (int32_t)r->maxHp;
+        w.applyDamage(*p, *r, 1, 0, 0, h.now); safe(1000);
+        auto* s = trash(r->guid);
+        CHECK(s && s->on, "the Residual Monstrosity engaged");
+        if (s) {
+            s->t[0] = h.now + 100; s->t[1] = h.now + 600000;
+            safe(3500);
+            s = trash(r->guid);
+            CHECK(s && s->t[0] > h.now + 1000, "Arcane Bolt cast and rearmed 2.4-3.8 s");
+            if (s) { s->t[1] = h.now + 100; s->t[0] = h.now + 600000; }
+            r->power = (int32_t)r->maxPower;
+            safe(6000);
+            s = trash(r->guid);
+            CHECK(s && s->t[1] > h.now + 1000, "Arcane Blast cast and rearmed 3.8-5.2 s");
+        }
+        w.applyDamage(*p, *r, 100000000, 0, 0, h.now); safe(500);
+    } else CHECK(false, "a Residual Monstrosity is there");
+    // Gordok Brute: only Pummel was in the pack; the whole rotation, gated at 30 %
+    if (Entity* b = goBoss(11441, 429)) {
+        CHECK(!w.brainHasSpellForTest(*b, 15615, h.now), "the database Pummel is stripped");
+        b->homeX = b->x; b->homeY = b->y; b->homeZ = b->z;   // anchor: no patrol-point evade mid-test
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        w.applyDamage(*p, *b, 1, 0, 0, h.now); safe(500);
+        if (!b->victim) { w.applyDamage(*p, *b, 1, 0, 0, h.now); safe(500); }   // (he can evade off a patrol point)
+        auto* s = trash(b->guid);
+        CHECK(s && s->on && !s->done, "the Gordok Brute engaged, club in hand (s %p on %d done %d victim %llu dist %.0f)", (void*)s, s ? (int)s->on : -1, s ? (int)s->done : -1, (unsigned long long)b->victim, std::hypot(b->x - p->x, b->y - p->y));
+        if (s) {
+            s->t[2] = h.now + 100; s->t[0] = s->t[1] = s->t[3] = h.now + 600000;
+            safe(1500);
+            s = trash(b->guid);   // (the state vector can grow under us)
+            CHECK(s && s->t[2] > h.now + 2000, "Bruising Blow above 30 %% and rearmed");
+            // Pin him at 20 % beside the player: off a patrol point he can evade and
+            // reset to full, which is upstream behaviour but not what is under test.
+            auto pinLow = [&](uint32_t ms) {
+                for (uint32_t t = 0; t < ms; t += 250) {
+                    b->hp = 1000;   // under 30 % of either the pinned or the template max
+                                    // (a stat recalc can restore the template max under us)
+                    w.applyDamage(*p, *b, 1, 0, 0, h.now);   // keep him on the player
+                    w.brain(*b, h.now).unreachableMs = 0;   // (pathing to the pin spot is not under test)
+                    w.setPosition(*p, b->x + 3, b->y, b->z, 0);
+                    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                    safe(250);
+                }
+            };
+            pinLow(750);   // (short pins: he evades off the patrol point a few seconds in)
+            s = trash(b->guid);
+            CHECK(s && s->done && w.engineHasAuraForTest(*b, 15716),
+                  "under 30 %% he enrages (done %d aura %d hp %d/%u victim %llu)",
+                  s ? (int)s->done : -1, (int)w.engineHasAuraForTest(*b, 15716),
+                  b->hp, b->maxHp, (unsigned long long)b->victim);
+            if (s) s->t[2] = h.now + 100;
+            pinLow(750);
+            s = trash(b->guid);
+            CHECK(s && s->t[2] <= h.now, "no Bruising Blow under 30 %% (timer left expired, t2-now %d done %d on %d victim %llu hp %d)",
+                  s ? (int)(s->t[2] - h.now) : -1, s ? (int)s->done : -1, s ? (int)s->on : -1,
+                  (unsigned long long)b->victim, b->hp);
+            if (s) s->t[0] = h.now + 100;
+            pinLow(500);
+            s = trash(b->guid);
+            CHECK(s && s->t[0] > h.now + 2000, "Backhand under 30 %% and rearmed (t0-now %d)",
+                  s ? (int)(s->t[0] - h.now) : -1);
+        }
+        w.applyDamage(*p, *b, 100000000, 0, 0, h.now); safe(500);
+    } else CHECK(false, "a Gordok Brute is there");
+    // Blackfathom Deeps: the shrine survives leaving and coming back
+    CHECK(enter(48), "into Blackfathom Deeps");
+    w.setInstData(10, 3, h.now);   // TYPE_KELRIS DONE (his death script)
+    Entity* fire = nullptr;
+    for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 21118 && (sp.map == 0xFFFF || sp.map == 48)) {
+        w.setPosition(*p, sp.x + 3, sp.y, sp.z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1200);
+        break;
+    }
+    for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = w.gameObjectAt(i); if (x && x->entry == 21118) fire = x; }
+    CHECK(fire != nullptr, "a Fire of Aku'mai stands");
+    if (fire) {
+        w.kdObjectUse(*fire, h.now); safe(500);
+        CHECK(w.kd_.firesLit == 1 && w.instData(15) == 1, "one fire lit, DATA_FIRES_LIT mirrored");
+        w.instanceEnter(48, h.now);   // leave and come back to the same instance
+        CHECK(w.kd_.firesLit == 1 && w.kd_.litFires.size() == 1, "the lit fire stays lit on re-entry");
+        w.kdObjectUse(*fire, h.now); safe(500);
+        CHECK(w.kd_.firesLit == 1, "and cannot be lit again for another wave");
+        for (uint32_t e = 21119; e <= 21121; ++e) {
+            Entity* f = nullptr;
+            for (const GoSpawn& sp : data.goSpawns) if (sp.entry == e && (sp.map == 0xFFFF || sp.map == 48)) {
+                w.setPosition(*p, sp.x + 3, sp.y, sp.z, 0);
+                h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+                safe(1200);
+                break;
+            }
+            for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = w.gameObjectAt(i); if (x && x->entry == e) f = x; }
+            if (f) w.kdObjectUse(*f, h.now);
+            safe(300);
+        }
+        CHECK(w.kd_.firesLit == 4, "all four fires lit (%d)", w.kd_.firesLit);
+        safe(6000);   // the waves come
+        for (uint64_t g : w.kd_.waveMobs) if (Entity* m = w.entity(g)) w.applyDamage(*p, *m, 100000000, 0, 0, h.now);
+        safe(3000);
+        CHECK(w.instData(11) == 3, "waves dead: TYPE_SHRINE DONE");
+        w.instanceEnter(48, h.now);
+        CHECK(w.kd_.firesLit == 4 && w.kd_.litFires.size() == 4, "the shrine stays done on re-entry");
+        w.kdObjectUse(*fire, h.now); safe(500);
+        CHECK(w.kd_.firesLit == 4, "no fifth wave from a spent shrine");
+    }
     return fails ? 1 : 0;
 }

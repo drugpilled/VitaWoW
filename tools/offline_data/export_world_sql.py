@@ -166,7 +166,9 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "mob_flesh_hunter": (25371, 25373, 25383, 25378, 3391),   # (remainders 45: Consume only drains the consumed; engine port)
                     "boss_tuubid": (25471,),   # (remainders 45: Attack Order marks a random attacker, old mark cleared; engine port)
                     "mob_qiraji_gladiator": (25164,),   # (remainders 45: Vengeance when a partner dies; engine port)
-                    "boss_ragnaros": (20565, 20566, 21154, 20568)}   # (remainders 42: Magma Blast melee gate, Might mana target, Wrath threat reset, no timed Emerge; engine port)
+                    "boss_ragnaros": (20565, 20566, 21154, 20568),   # (remainders 42: Magma Blast melee gate, Might mana target, Wrath threat reset, no timed Emerge; engine port)
+                    "npc_reste_mana": (14514, 15659), "npc_residual_montruosity": (13748, 22940),
+                    "npc_gordok_brute": (6253, 18072, 22572, 15615)}   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
@@ -2841,6 +2843,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                  13745, 17290, 15331, 16170, 15305, 8376, 15982, 15234, 17194, 22883, 17139, 22884,   # Cho'Rush's three sets (no extracted list at all)
                  96, 25748, 25749, 25852,   # remainders 31: Buru's Dismember, Ayamiss's stingers and Lash
                  17146, 22919, 17287, 7645,   # Magister Kalendris's rotation
+                 14514, 15659, 22936, 13748, 22940, 6253, 18072, 22572, 15615, 15716,   # remainders 49: DM scripted trash (Mana Remnant / Aberration Mana Burn / Residual / Gordok Brute)
                  22277, 22278, 22279, 22280, 22281, 23153, 23154, 23155, 23169, 23170, 23168, 23174, 23175, 23177,
                  23128, 23308, 23310, 23313, 23315, 23187})   # remainders 44: Chromaggus shimmer/afflictions/mutation/breaths
     want.update({24734, 24744, 24756, 24758, 24760, 24763, 24765, 24768, 24770, 24772, 24784, 24786, 24788, 24789, 24790, 24803, 24746})   # wind stones

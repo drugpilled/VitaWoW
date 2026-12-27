@@ -159,7 +159,10 @@ struct UnitWorn {
 class CreatureView {
 public:
     // Once per frame with the units to show (the caller picks them: in range, nearest first).
-    // Units missing from 'seen' are dropped and their displays released.
+    // Units missing from 'seen' stop being drawn at once, but their displays are kept for a
+    // short grace (#325): in a dense town the crowd cap can drop a borderline unit for a few
+    // frames while the player moves, and releasing at once meant a reload and a fresh fade-in
+    // when it came back - models appearing and disappearing. After the grace they are dropped.
     void update(const std::vector<CreatureSeen>& seen, uint32_t nowMs, std::vector<CreatureInstance>& out);
     // True if the unit was drawn as a model this frame (no marker needed).
     bool drawn(uint64_t guid) const;
@@ -203,6 +206,7 @@ private:
         bool missing = false;    // not in the pack: marker (until the display changes)
         uint32_t shownMs = 0;    // stage 6.12: first drawn (with this display) - the fade-in starts there; 0 = not yet
         uint32_t frame = 0;
+        uint32_t lastSeenMs = 0;   // #325: last frame the caller listed this unit (the display grace)
         bool drawn = false;
         UnitAnimator anim, mountAnim;
         AnimChoice last;                     // 6.44c: what it played last frame (describeUnit)

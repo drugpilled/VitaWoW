@@ -51,8 +51,40 @@ static void testRanking() {
     puts("8192 crowd rankings matched original limits and order");
 }
 
+// #325: ranking may use an adjusted distance while the near/far partition
+// keeps the true one - hysteresis for units drawn last frame, scenery last.
+static void testRanked() {
+    crowd::Ranking ranking;
+    // three near units, cap two: raw distances 100, 121, 144 (squared)
+    const float d2[3] = {100, 121, 144};
+    auto dist = [&](size_t i) { return d2[i]; };
+    std::vector<size_t> got;
+    // unit 2 was drawn last frame: counts a quarter nearer (144*0.5625=81)
+    // and keeps its place over unit 1 instead of swapping out while moving
+    auto sticky = [&](size_t i) { return i == 2 ? d2[i] * 0.5625f : d2[i]; };
+    assert(ranking.buildRanked(3, dist, sticky, 110, 2, 30, true));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert((got == std::vector<size_t>{2, 0}));
+    // a game object at 100 counts twice as far (400) and yields to characters
+    got.clear();
+    auto scenery = [&](size_t i) { return i == 0 ? d2[i] * 4.0f : d2[i]; };
+    assert(ranking.buildRanked(3, dist, scenery, 110, 2, 30, true));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert((got == std::vector<size_t>{1, 2}));
+    // the partition is by true distance: a unit truly far (200 yd) stays in
+    // the far group however strong its rank discount, and vice versa
+    const float d3[2] = {100 * 100, 200 * 200};
+    got.clear();
+    assert(ranking.buildRanked(2, [&](size_t i) { return d3[i]; },
+                                [&](size_t i) { return i == 1 ? 1.0f : d3[i]; }, 110, 1, 1, true));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert((got == std::vector<size_t>{0, 1}));
+    puts("ranked crowd selection: hysteresis, scenery, true partition passed");
+}
+
 int main() {
     testRanking();
+    testRanked();
     std::mt19937 rand(1683);
     W3dCreatureTex tex[4]{};
     tex[2].kind = W3D_CTEX_CAPE;

@@ -1209,7 +1209,29 @@ static void jumpParity() {
     }
 }
 
+// #325: a unit the caller drops for a few frames (the crowd cap in a dense
+// town) keeps its display through a grace period, then is released.
+static void displayGrace() {
+    CreatureView view;
+    std::vector<CreatureInstance> out;
+    CreatureSeen c;
+    c.guid = 4242;
+    c.displayId = 123;   // the stub streamer has no display for it: tracked, not drawn
+    view.update({c}, 1000, out);
+    CHECK(view.tracked() == 1, "grace: unit tracked");
+    CHECK(view.missing(4242), "grace: listed unit with no display is missing (marker)");
+    view.update({}, 2000, out);   // dropped by the cap for a second
+    CHECK(view.tracked() == 1, "grace: display kept while briefly dropped");
+    CHECK(!view.missing(4242), "grace: a dropped unit gets no marker stand-in");
+    CHECK(!view.drawn(4242), "grace: a dropped unit is not drawn");
+    view.update({c}, 3000, out);   // back inside the grace: same tracked unit
+    CHECK(view.tracked() == 1, "grace: unit back inside the grace is the same entry");
+    view.update({}, 6001, out);   // gone for good (> 2.5 s since last listed)
+    CHECK(view.tracked() == 0, "grace: display released after the grace");
+}
+
 int main(int argc, char** argv) {
+    displayGrace();
     gameObjects();
     stateMachine();
     jumpVariants();

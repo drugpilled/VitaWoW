@@ -16,6 +16,7 @@
 #include <cmath>
 #include <ctime>
 #include <unordered_map>
+#include <unordered_set>
 #include "audio.hpp"
 #include "buttons.hpp"
 #include "audio_core.hpp"
@@ -413,9 +414,24 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     if (++g_groundFrame % 120 == 0)   // 6.83: forget units that have not been seen for a while
         for (auto it = g_groundMemo.begin(); it != g_groundMemo.end();) it = g_groundFrame - it->second.frame > 60 ? g_groundMemo.erase(it) : std::next(it);
     // the nearest kMaxCreatures within kCreatureRange, then the nearest kMaxFar beyond it (ourselves always: withSelf)
+    // #325 (Booty Bay): a dense multi-level town holds far more than the cap inside the range, and ranking by raw
+    // distance swapped the borderline models in and out as the player moved. A unit drawn last frame counts as a
+    // quarter nearer (hysteresis), and a game object (a lamp, a crate) counts as twice as far as a character, so
+    // scenery never evicts the people. Ourselves rank first outright (the portrait needs the model).
     static crowd::Ranking ranking;
-    ranking.build(cand.size(), [&](size_t i) { return cand[i].d2; }, kCreatureRange, kMaxCreatures, kMaxFar, true);
-    ranking.emit([&](size_t i) { out.push_back(cand[i].c); });
+    static std::unordered_set<uint64_t> drawnLast;
+    const uint64_t selfGuid = g.selfGuid();
+    ranking.buildRanked(cand.size(), [&](size_t i) { return cand[i].d2; },
+                        [&](size_t i) {
+                            if (selfGuid && cand[i].c.guid == selfGuid) return 0.0f;
+                            float r = cand[i].d2;
+                            if (drawnLast.count(cand[i].c.guid)) r *= 0.5625f;   // (0.75^2)
+                            if (cand[i].c.isGo) r *= 4.0f;                        // (2^2)
+                            return r;
+                        },
+                        kCreatureRange, kMaxCreatures, kMaxFar, true);
+    drawnLast.clear();
+    ranking.emit([&](size_t i) { drawnLast.insert(cand[i].c.guid); out.push_back(cand[i].c); });
 }
 
 // Closed doors and gates near the walker (stage 5.41): GAMEOBJECT_TYPE_DOOR in state READY (closed) whose model is drawn; each is an
@@ -4864,15 +4880,29 @@ int main() {
                 // together and lighter, have a cap of their own (the same, at most kMaxFar)
                 static crowd::Ranking ranking;
                 static std::vector<CreatureInstance> keep;
+                static std::unordered_set<uint64_t> keptLast;   // #325: hysteresis, as in collectCreatures
+                // #325: the true 3D distance, as collectCreatures partitions by - the flat XY distance let units on
+                // another deck of a multi-level town (Booty Bay) count as near and evict same-level characters.
                 auto distance = [&](size_t i) {
-                    const float x = creatures[i].pos[0]-cam.pos[0], y = creatures[i].pos[1]-cam.pos[1];
-                    return x*x + y*y;
+                    const float x = creatures[i].pos[0]-cam.pos[0], y = creatures[i].pos[1]-cam.pos[1],
+                                z = creatures[i].pos[2]-cam.pos[2];
+                    return x*x + y*y + z*z;
                 };
-                if (ranking.build(creatures.size(), distance, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
+                auto rank = [&](size_t i) {
+                    const uint64_t guid = creatures[i].guid ? creatures[i].guid : creatures[i].riderGuid;   // a mount ranks with its rider
+                    const float d = distance(i);
+                    return guid && keptLast.count(guid) ? d * 0.5625f : d;
+                };
+                if (ranking.buildRanked(creatures.size(), distance, rank, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
                     keep.clear();
                     ranking.emit([&](size_t i) { keep.push_back(creatures[i]); });
                     creatures.swap(keep);
                     keep.clear();
+                }
+                keptLast.clear();
+                for (const CreatureInstance& c : creatures) {
+                    const uint64_t guid = c.guid ? c.guid : c.riderGuid;
+                    if (guid) keptLast.insert(guid);
                 }
             }
             buildMarkers(*game, netMs, cam.pos, selfVisible, std::min(cam.drawDist, 200.0f), creatureView, markers);

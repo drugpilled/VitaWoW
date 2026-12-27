@@ -134,7 +134,7 @@ int main() {
     o = press(p, nf, 0, 0, 0.0f, -1.0f, 0, 0, true);
     CHECK(o.dir == MoveFlag::Backward, "combat: full back backpedals");
     o = press(p, nf, 0, 0, 0.0f, -0.4f, 0, 0, true);
-    CHECK(o.dir == 0, "combat: a slight pull (below the back threshold) does not backpedal");
+    CHECK(o.dir == MoveFlag::Backward && o.walk, "combat: a slight pull backpedals slowly, not dead input (#339)");
     // combat with face movement on (default): the character turns to the stick and runs forward, as out of combat
     o = press(p, f, 0, 0, 1.0f, 0.0f, 0, 0, true, 0.7f);
     CHECK(o.dir == MoveFlag::Forward && o.faceYaw && fabsf(remainderf(o.yaw - (0.7f - 1.5707963f), 6.2831853f)) < 1e-4f,
@@ -144,6 +144,10 @@ int main() {
     o = press(p, f, 0, 0, 0, 0, 0, 0, true, 2.0f);
     CHECK(o.faceYaw && o.yaw == 2.0f, "combat, standing: turn with the camera");
     CHECK(press(p, nf, 0, 0, 1.0f, 0.0f).dir == MoveFlag::StrafeRight, "face movement off: strafe out of combat too");
+    o = press(p, nf, 0, 0, 0, 0, 0, 0, false, 2.0f);
+    CHECK(o.faceYaw && o.yaw == 2.0f, "strafe, standing out of combat: right stick turns character with camera (#339)");
+    o = press(p, f, 0, 0, 0, 0, 0, 0, false, 2.0f);
+    CHECK(!o.faceYaw, "face movement, standing out of combat: camera still orbits freely");
     // camera
     o = press(p, f, 0, 0, 0, 0, 1.0f, 0.0f);
     CHECK(o.camYaw < 0 && !o.aiming, "C-Stick right turns the camera right");

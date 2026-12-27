@@ -32,8 +32,8 @@ struct PadConfig {
     PadScheme scheme = PadScheme::New3DS;
     float stickDead = 0.12f;          // fraction of the full stick throw
     float runThreshold = 0.5f;        // New 3DS "Stick Run Threshold"
-    float backThreshold = 0.6f;       // New 3DS "Back Pedal Stick Threshold": pull back this far to backpedal
-    bool faceMovement = true;         // out of combat the character faces the stick direction
+    float backThreshold = 0.6f;       // legacy pad.txt key, kept so old files round-trip; since #339 any pull back backpedals
+    bool faceMovement = true;         // true: character faces stick direction; false: strafe mode, faces camera, right stick turns (#339)
     bool toggleModifiers = false;     // New 3DS "HUD Modifier, Press to Toggle": tap ZL/ZR instead of holding
 #if defined(W3D_COMPAT)
     int l2r2 = 2;

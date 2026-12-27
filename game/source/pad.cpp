@@ -358,7 +358,9 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     // Circle Pad: digital WoW movement from an analog stick
     float m = sqrtf(in.lx * in.lx + in.ly * in.ly);
     if (m < cfg.stickDead) {
-        if (inCombat) { o.faceYaw = true; o.yaw = camYaw; }   // "turn player with camera" in combat
+        // "turn player with camera" in combat, and always in strafe mode (#339): standing still, the right
+        // stick turns character and camera together instead of orbiting then snapping on the first step.
+        if (inCombat || !cfg.faceMovement) { o.faceYaw = true; o.yaw = camYaw; }
         return o;
     }
     o.walk = m < cfg.runThreshold;
@@ -373,7 +375,8 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
     o.yaw = camYaw;
     float nx = in.lx / m, ny = in.ly / m;
     if (ny > kDirCut) o.dir |= w3n::MoveFlag::Forward;
-    else if (ny < -kDirCut && -in.ly >= cfg.backThreshold) o.dir |= w3n::MoveFlag::Backward;
+    else if (ny < -kDirCut) o.dir |= w3n::MoveFlag::Backward;   // #339: any deliberate pull backpedals (walk below
+    // runThreshold); gating on backThreshold made a slight pull dead input while still face-locking
     if (nx > kDirCut) o.dir |= w3n::MoveFlag::StrafeRight;
     else if (nx < -kDirCut) o.dir |= w3n::MoveFlag::StrafeLeft;
     return o;

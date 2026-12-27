@@ -325,6 +325,22 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
             questUseObject(go);
             return GoQuestGiver;
         case kGoChest: {
+            // Remainders 54 (go_warpwood_pod): the pod's script replaces the chest use - it casts
+            // its linked trap's spell straight on the user from the trap template (no spawned trap
+            // stands by the pods, so the generic linked-trap path never fired) and deactivates.
+            // No loot is rolled. The trap template rides the pack from the bundle rebuild
+            // (exporter linked_traps); until then this falls through to the old chest use.
+            if (t->name == "Warpwood Pod" && t->data[7]) {
+                const GoTemplate* tt = data_->gameObject(t->data[7]);
+                if (tt && tt->type == 6 && tt->data[3] && data_->spellInfo(tt->data[3])) {
+                    if (go.goLootState == 1) return GoNothing;
+                    questUseObject(go);
+                    castSpell(*player_, tt->data[3], player_->guid, nullptr, nowMs, true, 0);   // (pUser casts it on himself upstream)
+                    go.goLootState = 1;
+                    if (go.goSpawn >= 0) objectGone(go, nowMs);   // GO_JUST_DEACTIVATED: back on its respawn timer
+                    return GoNothing;
+                }
+            }
             if (t->gather == 1) return GoNeedsHerbalism;
             if (t->gather == 2) return GoNeedsMining;
             if (!questGate(t->data[8])) return GoNeedsQuest;

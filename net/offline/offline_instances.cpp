@@ -227,6 +227,7 @@ constexpr uint32_t kMapBWL = 469;
 constexpr uint32_t NPC_VAEL = 13020, NPC_NEFARIUS = 10162, NPC_NEFARIAN = 11583, NPC_CHROMATIC = 14302;
 constexpr uint32_t kDrakes[5] = {14263, 14261, 14264, 14262, 14265};   // bronze, blue, red, green, black drakonids
 constexpr int32_t SAY_VAEL_1 = 9886, SAY_VAEL_2 = 9887, SAY_VAEL_3 = 9888, SAY_GAMES_1 = 9907, SAY_GAMES_2 = 9845;
+constexpr int32_t SAY_NEF_CORRUPT_1 = 9794, SAY_NEF_CORRUPT_2 = 9844;   // remainders 54 (boss_vaelastrasz intro)
 constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513,
                    SPELL_BURNING_ADRENALINE = 23620, SPELL_BA_EXPLOSION = 23478;
 constexpr int32_t SAY_VAEL_HALF = 9965;
@@ -248,7 +249,7 @@ const char* World::instanceGossipText(const Entity& e) const {
     if (kdMap(inst_.map)) return kdGossipText(e);
     if (ekMap(inst_.map)) if (const char* t = ekGossipText(e)) return t;
     if (majordomoGossip(e)) return "Tell me more.";
-    if (inst_.map == kMapBWL && e.entry == NPC_VAEL && e.alive() && inst_.vaelStage == 0) return "Vaelastrasz, no!!!";
+    if (inst_.map == kMapBWL && e.entry == NPC_VAEL && e.alive() && inst_.vaelStage == 0 && inst_.vaelIntro >= 4) return "Vaelastrasz, no!!!";   // remainders 54: not until Nefarius has corrupted him
     if (inst_.map == kMapBWL && e.entry == NPC_NEFARIUS && e.alive() && inst_.nefStage == 0) return "Let the games begin!";
     return nullptr;
 }
@@ -259,7 +260,7 @@ bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
     if (ekMap(inst_.map) && ekGossipSelect(e, nowMs)) return true;
     if (majordomoGossip(e)) return summonRagnaros(nowMs);
     if (inst_.map != kMapBWL) return false;
-    if (e.entry == NPC_VAEL && inst_.vaelStage == 0) {   // his speech, then the fight
+    if (e.entry == NPC_VAEL && inst_.vaelStage == 0 && inst_.vaelIntro >= 4) {   // his speech, then the fight
         inst_.vael = e.guid;
         e.npcFlags = 0;
         emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
@@ -294,6 +295,41 @@ void World::tickBlackwingLair(uint32_t nowMs) {
     tickRazorgore(nowMs);
     tickBroodlord(nowMs);
     tickBwlDrakes(nowMs);
+    // Remainders 54 (boss_vaelastrasz + at_enter_vael_room): entering his room first brings
+    // Nefarius to the throne - he channels Banishment of the Scale, lays Nefarius' Corruption
+    // (23642) on Vaelastrasz and speaks twice (9794, then 9844 after 15.75 s); only 8.25 s after
+    // the second line does Vaelastrasz become talkable. He used to be talkable on sight, with
+    // no corruption scene at all. Proximity stands in for the area trigger.
+    if (inst_.vaelStage == 0 && inst_.vaelIntro < 4) {
+        Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f);
+        if (v && inst_.vaelIntro == 0 && player_ && std::hypot(player_->x - v->x, player_->y - v->y) < 60.0f) {
+            inst_.vael = v->guid;
+            setStandState(*v, 7);   // lying where he fell until the corruption takes hold
+            if (Entity* nef = summonCreature(NPC_NEFARIUS, -7466.16f, -1040.80f, 412.053f, 2.14675f, 25000, nowMs)) {
+                inst_.vaelNef = nef->guid;
+                nef->unitFlags |= 0x02000000u;   // NOT_SELECTABLE
+                brain(*nef, nowMs).nullAi = true;
+                brain(*nef, nowMs).combatMovement = false;
+                brain(*nef, nowMs).meleeAttack = false;
+            }
+            inst_.vaelIntro = 1;
+            inst_.vaelIntroMs = nowMs + 1000;
+        } else if (inst_.vaelIntro == 1 && nowMs >= inst_.vaelIntroMs) {
+            if (Entity* nef = entity(inst_.vaelNef)) {
+                aiSay(*nef, SAY_NEF_CORRUPT_1, -1, nullptr);
+                if (v && data_ && data_->spellInfo(23642)) aiTryCast(*nef, v, 23642, 0x2u, 100, nowMs);   // Nefarius' Corruption
+            }
+            inst_.vaelIntro = 2;
+            inst_.vaelIntroMs = nowMs + 15750;
+        } else if (inst_.vaelIntro == 2 && nowMs >= inst_.vaelIntroMs) {
+            if (Entity* nef = entity(inst_.vaelNef)) aiSay(*nef, SAY_NEF_CORRUPT_2, -1, nullptr);
+            if (v) setStandState(*v, 0);
+            inst_.vaelIntro = 3;
+            inst_.vaelIntroMs = nowMs + 8250;
+        } else if (inst_.vaelIntro == 3 && nowMs >= inst_.vaelIntroMs) {
+            inst_.vaelIntro = 4;   // talkable now (quest giver / gossip flags upstream)
+        }
+    }
     // Vaelastrasz: friendly and dying (30 %) until spoken to; then his lines, Essence of the Red and the fight
     if (inst_.vaelStage == 0 && !inst_.vaelHurt) {
         if (Entity* v = nearestAlive(NPC_VAEL, player_ ? player_->x : 0, player_ ? player_->y : 0, 400.0f)) {

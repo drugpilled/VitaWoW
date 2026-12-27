@@ -1819,11 +1819,9 @@ void GameUi::drawSettings(const Input& in) {
             opt(186, 62, "0.5", fabsf(c.runThreshold - 0.5f) < 0.05f, 11);
             opt(252, 62, "0.7", fabsf(c.runThreshold - 0.7f) < 0.05f, 12);
             y += rs;
-            // #339: "Off" alone read as broken movement; name the two modes and say how strafe turns.
-            list_.textFit(6, y, tr("Face movement / Strafe", "Лицом к ходу / стрейф"), 110, kText, false, Font::Small);
-            list_.textFit(6, y + 10, tr("Strafe: turn with right stick", "Стрейф: поворот правым стиком"), 110, kGrey, false, Font::Small);
-            opt(120, 96, tr("Face", "Лицом"), c.faceMovement, 20);
-            opt(220, 96, tr("Strafe", "Стрейф"), !c.faceMovement, 21);
+            label(tr("Face movement", "Лицом к ходу"));
+            opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
+            opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
             y += rs;
             label(btnText("{ZL} / {ZR}").c_str());
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);

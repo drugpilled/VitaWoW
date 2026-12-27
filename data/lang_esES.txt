@@ -194,6 +194,7 @@ Graphics/sound	Gráficos/sonido
 Interface	Interfaz
 Scheme	Esquema
 Run from	Correr desde
+Face movement	Movimiento de la cara
 On	Sí
 Off	Secundaria
 Hold	Espera
@@ -2962,6 +2963,3 @@ Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratación %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratación %s. %s: %s %s/%s, %s %s/%s
-Face movement / Strafe	Mirar / Lateral
-Strafe	Lateral
-Strafe: turn with right stick	Lateral: gira con stick derecho

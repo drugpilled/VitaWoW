@@ -194,6 +194,7 @@ Graphics/sound	Graphiques/son
 Interface	Interface
 Scheme	Schéma
 Run from	Fuir de
+Face movement	Mouvement du visage
 On	Oui
 Off	Main gauche
 Hold	Tenir
@@ -2962,6 +2963,3 @@ Party: %s of %s. %s: %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s, %s %s/%s
-Face movement / Strafe	Direction / Strafe
-Strafe	Strafe
-Strafe: turn with right stick	Strafe : tourner au stick droit

@@ -267,8 +267,19 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
             r = false;
             if (scriptedMap(currentMap())) { const uint32_t v = instData((uint32_t)c.v[0]); r = c.v[2] == 1 ? v >= (uint32_t)c.v[1] : c.v[2] == 2 ? v <= (uint32_t)c.v[1] : v == (uint32_t)c.v[1]; }
             break;
-        default: r = true; break;   // 13 cant-path (no pathing state), 18 instance script (no per-instance
-                                    // criteria ids), 32 last waypoint (semantics unverified): no gate offline
+        case 18: {   // INSTANCE_SCRIPT (remainders 55: Blackwing Lair's scepter conditions 55/56)
+            r = true;
+            if (c.v[0] == 469 && (c.v[1] == 1 || c.v[1] == 2)) {
+                const auto m = instData_.find(469);
+                const uint32_t run = m != instData_.end() && m->second.count(9) ? m->second.at(9) : 0;
+                const auto m64 = instData64_.find(469);
+                const uint64_t champion = m64 != instData64_.end() && m64->second.count(24) ? m64->second.at(24) : 0;
+                r = c.v[1] == 1 ? (run == 2 && champion != 0)                                   // CONDITION_SCEPTER_FAIL: the desk letter, for everyone
+                                : (run == 3 && champion != 0 && player_ && champion == player_->guid);   // WIN: the shard, champion only
+            }
+            break;
+        }
+        default: r = true; break;   // 13 cant-path (no pathing state), 32 last waypoint (semantics unverified): no gate offline
     }
     if (c.flags & 0x1) r = !r;   // CONDITION_FLAG_REVERSE_RESULT
     return r;
@@ -322,6 +333,15 @@ void World::tickDbScripts(uint32_t nowMs) {
 // ---------------------------------------------------------------- quests: start / end scripts, escorts, failure
 void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     if (!data_ || !player_) return;
+    // remainders 55 (QuestAccept_vaelastrasz): the first accepter of Nefarius's
+    // Corruption owns the scepter run (SPECIAL + champion); later accepters while
+    // SPECIAL get the quest but not the shard; accepting once the run is decided
+    // or running fails the quest on the spot
+    if (id == 8730) {
+        uint32_t& run = instData_[469][9];
+        if (run == 0) { run = 4; instData64_[469][24] = player_->guid; }
+        else if (run != 4) failQuest(8730);
+    }
     Entity* g = giver ? entity(giver) : nullptr;
     if (const QuestHooks* h = data_->hooksOf(id); h && h->start) runDbScript(kScriptQuestStart, h->start, g, player_, nowMs);
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 19, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_ACCEPT

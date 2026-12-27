@@ -122,8 +122,10 @@ static int bankTests(const WorldData& data) {
     for (const ItemTemplate& t : data.items) {
         const ItemStats* st = data.itemStat(t.entry);
         if (t.inventoryType != 18 || !st || !st->containerSlots) continue;
-        if (!herbBag && t.cls == 1 && t.subclass == 2) herbBag = t.entry;
-        if (!plainBag && t.cls == 1 && t.subclass == 0 && st->bonding == 2) plainBag = t.entry;
+        // a bag this warrior may actually use: CanBankItem runs CanUseItem on a bank bag slot,
+        // and the first herb bag in the pack (21857) is class-restricted, so it is rightly refused
+        if (!herbBag && t.cls == 1 && t.subclass == 2 && !w.canEquip(t.entry)) herbBag = t.entry;
+        if (!plainBag && t.cls == 1 && t.subclass == 0 && st->bonding == 2 && !w.canEquip(t.entry)) plainBag = t.entry;
     }
     CHECK(herbBag && plainBag, "an herb bag (%u) and a bind-on-equip bag (%u)", herbBag, plainBag);
     w.addItemToPlayer(plainBag, 1, h.now);

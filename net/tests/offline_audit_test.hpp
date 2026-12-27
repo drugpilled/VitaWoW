@@ -66,6 +66,7 @@ static int parityAuditTestsRem47(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
 static int parityAuditTestsRem49(const WorldData& data);
 static int parityAuditTestsRem50(const WorldData& data);
+static int parityAuditTestsRem53(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -128,6 +129,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem48(data)) return 1;
     if (parityAuditTestsRem49(data)) return 1;
     if (parityAuditTestsRem50(data)) return 1;
+    if (parityAuditTestsRem53(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -13478,6 +13480,118 @@ static int parityAuditTestsRem50(const WorldData& data) {
         place(o->x + 120, o->y, o->z); safe(1000);
         CHECK(std::hypot(p->x + 12.866907f, p->y + 216.626007f) < 5.0f,
               "an out-of-reach victim is summoned to the centre (%.1f, %.1f)", p->x, p->y);
+    } else CHECK(false, "Onyxia is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 53 (2026-12-26): D3 Onyxia's air-phase lanes (boss_onyxia
+// DoMovement: eight points, Deep Breath across), D2 Kromcrush's ogre-suit
+// gossip and run to Fengus (boss_kromcrush), D3 AQ40 aggro radii
+// (boss_huhuran 80 yd, boss_bug_trio 60 yd). Already matching: Onyxia's
+// phase timers/threat/whelps (remainders 43/50), Kromcrush's fight rotation
+// (remainders 47), Fankriss's 100 yd aggro. Candidates AQ20 boss abilities,
+// Hurley walk and Gnomeregan lockouts were already done (remainders
+// 30/37/45/48); the scepter quest stays outstanding.
+static int parityAuditTestsRem53(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Onyxia lanes + D2 Kromcrush run + D3 AQ40 aggro radii ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem53.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Lanes"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem53.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto place = [&](float x, float y, float z) {
+        w.setPosition(*p, x, y, z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    };
+    auto spawnOf = [&](uint32_t e, uint32_t map, float& x, float& y, float& z) {
+        x = y = z = 0;
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) { x = sp.x; y = sp.y; z = sp.z; }
+        return x != 0;
+    };
+    // Dire Maul: Kromcrush talked into running to Fengus (ogre suit: friendly)
+    CHECK(enter(429), "into Dire Maul");
+    float kx = 0, ky = 0, kz = 0;
+    CHECK(spawnOf(14325, 429, kx, ky, kz), "Kromcrush has a spawn in the pack");
+    place(kx + 4, ky, kz); safe(1200);
+    if (Entity* k = find(14325)) {
+        k->faction = 35;   // the ogre suit's forced reaction, in effect
+        k->victim = k->target = 0; k->threatCount = 0;
+        CHECK(w.kdGossipText(*k) != nullptr, "Kromcrush offers the ogre-suit gossip");
+        CHECK(w.kdGossipSelect(*k, h.now), "first line taken");
+        CHECK(w.kd_.kromRunPoint < 0, "he has not run yet after one line");
+        CHECK(w.kdGossipSelect(*k, h.now), "second line taken");
+        CHECK(w.instData(8) == 3, "TYPE_GORDOK_OGRE_SUIT is DONE");
+        CHECK(w.kd_.kromRunPoint == 0 && (k->unitFlags & 0x02000000u), "he runs, unselectable");
+        for (int i = 0; i < 10 && w.kd_.kromRunPoint >= 0; ++i) {
+            w.brain(*k, h.now).idleMoving = false;   // arrived at this point
+            safe(400);
+        }
+        CHECK(w.kd_.kromRunPoint == -1, "the run finishes");
+        CHECK(!(k->unitFlags & 0x02000000u), "selectable again at Fengus");
+        CHECK(std::hypot(k->homeX - 383.887f, k->homeY - 258.610f) < 1.0f, "his home is the run's end");
+    } else CHECK(false, "Kromcrush is there");
+    // AQ40: the Bug Trio at 50 yd and Huhuran at 70 yd aggro untouched
+    CHECK(enter(531), "into the Temple of Ahn'Qiraj");
+    float bx = 0, by = 0, bz = 0;
+    if (spawnOf(15511, 531, bx, by, bz)) {
+        place(bx + 50, by, bz); safe(2000);
+        Entity* kri = find(15511);
+        CHECK(kri && kri->victim != 0, "the Bug Trio aggros at 50 yd in line of sight");
+    } else CHECK(false, "Kri has a spawn in the pack");
+    float hx = 0, hy = 0, hz = 0;
+    if (spawnOf(15509, 531, hx, hy, hz)) {
+        place(hx + 70, hy, hz); safe(2000);
+        Entity* hu = find(15509);
+        CHECK(hu && hu->victim != 0, "Huhuran aggros at 70 yd in line of sight");
+    } else CHECK(false, "Huhuran has a spawn in the pack");
+    // Onyxia: takeoff flies to the north lane point; Deep Breath crosses
+    CHECK(enter(249), "into Onyxia's Lair");
+    float ox = 0, oy = 0, oz = 0;
+    spawnOf(10184, 249, ox, oy, oz);
+    place(ox + 20, oy, oz); safe(2000);
+    if (Entity* o = find(10184)) {
+        o->maxHp = 50000000; o->hp = (int32_t)(o->maxHp * 3 / 5);   // 60 %: she takes off
+        o->threatCount = 0; w.addThreat(*o, p->guid, 100000); o->victim = o->target = p->guid;
+        safe(1000);
+        CHECK(w.inst_.onyPhase == 2, "she is in her air phase");
+        CHECK(w.brain(*o, h.now).scriptMove == 1 &&
+              std::hypot(w.brain(*o, h.now).scriptX - 22.8763f, w.brain(*o, h.now).scriptY + 217.152f) < 1.0f,
+              "she flies to the north lane point first");
+        bool breath = false;
+        for (int i = 0; i < 40 && !breath; ++i) {
+            w.inst_.onyMoveAt = h.now;   // the movement timer, due
+            safe(300);
+            breath = w.inst_.onyBreathAt != 0;
+            if (!breath) { o->hp = (int32_t)(o->maxHp * 3 / 5); o->victim = o->target = p->guid; }
+        }
+        CHECK(breath, "a movement roll chooses Deep Breath");
+        if (breath) {
+            const int from = (w.inst_.onyPoint + 4) % 8;
+            CHECK(w.brain(*o, h.now).scriptMove == 2, "she holds facing the far point while casting");
+            safe(6000);
+            CHECK(w.brain(*o, h.now).scriptMove == 1, "then she flies across");
+            CHECK(w.inst_.onyPoint == (from + 4) % 8, "to the opposite lane point");
+        }
     } else CHECK(false, "Onyxia is there");
     return fails ? 1 : 0;
 }

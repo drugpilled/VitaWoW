@@ -346,7 +346,6 @@ int main() {
         Pad p0;
         PadOut o = rearPress(p0, off, 1, 0, KEY_DUP);
         CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "setting off: the rear touchpad does nothing");
-        CHECK(o.rearHeld == 1, "rear hold still reported with companion keys off (L2/R2 name reveal)");
         PadConfig on;
         on.companionKeys = true;
         Pad pc;
@@ -368,7 +367,6 @@ int main() {
         CHECK(o.compSet == 0 && o.compSlot < 0 && o.slot == 0, "rear let go: a hold, not a toggle - the hotbar is back");
         o = rearPress(pc, on, 1, 0, 0);
         CHECK(o.compSet == 1 && o.compSlot < 0, "held without a button: the set shows, nothing pressed");
-        CHECK(o.rearHeld == 1 && rearPress(pc, on, 0, 0, 0).rearHeld == 0, "rearHeld follows the hold, companion set untouched");
         {   // a Triangle that went down before the hold is no "next enemy" when it comes up during it
             Pad px;
             rearPress(px, on, 0, 0, KEY_X);
@@ -411,6 +409,11 @@ int main() {
         CHECK(rearQuadrantBit(0.5f, 0.25f) == 0 && rearQuadrantBit(0.2f, 0.5f) == 0 &&
               rearQuadrantBit(0.2f, 0.05f) == 0 && rearQuadrantBit(0.8f, 0.95f) == 0,
               "panel touch: middle cross and grip edges are dead bands");
+        // orientation: y grows down from the panel's top edge (SceTouch top-left origin, as the front
+        // panel): a sole top touch is L2/R2 (purple tier), a sole bottom touch L3/R3 (cyan tier)
+        CHECK(rearSetSection(1) == 2 && rearSetSection(2) == 2 && rearSetSection(3) == 2, "L2/R2 sets: purple section");
+        CHECK(rearSetSection(4) == 3 && rearSetSection(5) == 3 && rearSetSection(6) == 3, "L3/R3 sets: cyan section");
+        CHECK(rearSetSection(0) == 0 && rearSetSection(7) == 0, "no section outside 1..6");
         CompanionKeys k;
         CHECK(k.empty(), "empty at first");
         CompanionKey a; a.cmd = 0;
@@ -540,27 +543,26 @@ int main() {
         src.l2r2 = 1;
         Pad p8;
         o = press(p8, src, 1, 0, KEY_DUP);
-        CHECK(o.compSet == 0 && o.rearHeld == 1, "rear=hotbar source: no section, rearHeld for name reveal");
+        CHECK(o.compSet == 0 && o.keySection == 0, "rear=hotbar source: no key section");
     }
-    {   // WoWVita: NPC/mob name toggle matrix (showNames x revealed x l2r2Show x l2r2Held)
-        for (int m = 0; m < 16; ++m) {
-            const bool show = m & 1, rev = m & 2, opt = m & 4, held = m & 8;
-            CHECK(npcNameVisible(show, rev, opt, held) == (show || rev || (opt && held)),
-                  "name matrix %d", m);
+    {   // WoWVita: NPC/mob name toggle matrix (showNames x revealed); no rear-pad name option
+        for (int m = 0; m < 4; ++m) {
+            const bool show = m & 1, rev = m & 2;
+            CHECK(npcNameVisible(show, rev) == (show || rev), "name matrix %d", m);
         }
-        // settings: defaults preserve the old system; missing keys keep defaults; round trip
+        // settings: defaults preserve the old system; the removed 'l2r2names' key is ignored, not fatal
         PadConfig d;
-        CHECK(d.npcNames && d.l2r2Names, "defaults: names shown, L2/R2 reveal on");
+        CHECK(d.npcNames, "defaults: names shown");
         FILE* f = std::fopen("/tmp/w3d_names_test.txt", "w");
-        std::fputs("music 4\n", f);
+        std::fputs("music 4\nl2r2names 0\nnpcnames 0\n", f);
         std::fclose(f);
         PadConfig old;
-        CHECK(old.load("/tmp/w3d_names_test.txt") && old.npcNames && old.l2r2Names, "old pad.txt: defaults kept");
+        CHECK(old.load("/tmp/w3d_names_test.txt") && !old.npcNames, "old pad.txt: npcNames kept, l2r2names ignored");
         d.npcNames = false;
-        d.l2r2Names = false;
         CHECK(d.save("/tmp/w3d_names_test.txt"), "save names settings");
         PadConfig q;
-        CHECK(q.load("/tmp/w3d_names_test.txt") && !q.npcNames && !q.l2r2Names, "names settings round trip");
+        CHECK(q.load("/tmp/w3d_names_test.txt") && !q.npcNames, "names setting round trip");
+        CHECK(q.text().find("l2r2names") == std::string::npos, "removed option is not written back");
         std::remove("/tmp/w3d_names_test.txt");
     }
 

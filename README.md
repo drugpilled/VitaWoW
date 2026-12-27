@@ -207,8 +207,7 @@ Hold **L**, **R**, or **L + R** to select one of three additional action-bar set
 ### Key sections: L1/R1, L2/R2, L3/R3
 
 There are three key sections: the shoulders (**L1/R1**), the rear touchpad's top quadrants (**L2/R2**) and its bottom
-quadrants (**L3/R3**). Enable each rear section separately under **Settings → Interface → Navigation / more → Back
-touch** (**L2/R2 keys**, **L3/R3 keys**); both are off by default.
+quadrants (**L3/R3**). Enable each rear section separately under **Settings → Controls → Back touch** (**L2/R2 keys**, **L3/R3 keys**); both are off by default.
 
 - Pressing a section key switches to that section — most recent press wins, sections never combine. Within a
   section, left, right or both keys select one of three sets of eight D-pad/face-button binds.
@@ -216,7 +215,7 @@ touch** (**L2/R2 keys**, **L3/R3 keys**); both are off by default.
 - Anything hotkeyable binds to any section: spells, items and pet actions on the rear sections, companion orders
   and emotes on the shoulder bars. To bind, activate the section, pick the spell/item/order/emote on its page, and
   press the button to assign it.
-- The active rear section shows cyan on the bars; the shoulder section is gold. Bindings are saved per character,
+- On the bars the shoulder section is gold, L2/R2 is purple and L3/R3 is cyan. Bindings are saved per character,
   and existing companion key binds keep working.
 
 ### Menus and interface

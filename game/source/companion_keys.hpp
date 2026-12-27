@@ -51,6 +51,8 @@ const char* companionSetName(int set);
 inline int companionQuadrant(bool top, bool left) { return top ? (left ? 1 : 2) : (left ? 4 : 8); }
 // A rear-panel touch at normalized (x, y), y down from the top edge -> its quadrant bit, 0 in the dead
 // bands (middle cross, grip edges). The one mapping platform and tests share: top = L2/R2, bottom = L3/R3.
+// Which rear section a set belongs to: 2 = L2/R2 (sets 1-3, purple indicator), 3 = L3/R3 (sets 4-6, cyan).
+inline int rearSetSection(int set) { return set >= 4 && set <= 6 ? 3 : set >= 1 && set <= 3 ? 2 : 0; }
 inline int rearQuadrantBit(float x, float y) {
     if (y < 0.12f || y > 0.88f || x < 0.0f || x > 1.0f) return 0;
     const int side = x < 0.45f ? 0 : x > 0.55f ? 1 : -1;

@@ -61,7 +61,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
         else if (!strcmp(key, "npcnames")) npcNames = v != 0;             // WoWVita: missing key (old files) keeps names shown
-        else if (!strcmp(key, "l2r2names")) l2r2Names = v != 0;           // WoWVita: missing key keeps L2/R2 reveal on
+        // (the old 'l2r2names' key is ignored: that option was removed, old files still load)
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
         else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
@@ -149,7 +149,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nl2r2names %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, l2r2Names ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }
@@ -257,7 +257,6 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     o.keySection = compSet ? keySection : (o.set ? 1 : 0);
     o.compSet = compSet;
     o.compSlot = compSlot;
-    o.rearHeld = in.rear & 15;   // WoWVita: for the rear-pad name reveal; read-only
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
     if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);

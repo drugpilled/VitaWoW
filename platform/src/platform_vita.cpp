@@ -147,7 +147,7 @@ void readInput() {
             rearQuadrants |= rearQuadrantBit(x, y);   // top L2/R2, bottom L3/R3 (companion_keys.hpp)
         }
     }
-    // WoWVita (#267): the quadrants are always reported (key sections + the name reveal read them);
+    // WoWVita (#267): the quadrants are reported for the key sections;
     // pad.cpp keeps the sections off while the rear pad is the hotbar's L2 / R2 source itself
     compat::setRearHeld(rearQuadrants);
     if (compat::l2r2Source() != 1) rearL = rearR = false;

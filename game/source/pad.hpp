@@ -55,8 +55,6 @@ struct PadConfig {
                                       // its own settings toggle, off by default. Hold vs toggle follows toggleModifiers
     bool npcNames = true;             // WoWVita: NPC/mob nameplates (pad.txt 'npcnames'; on = the old system, every name shown.
                                       // Off: only the target / aimed / interact unit shows its name; player names unaffected)
-    bool l2r2Names = true;            // WoWVita: holding L2 or R2 (rear touchpad) shows NPC/mob names again while held
-                                      // (pad.txt 'l2r2names'; additive only, never touches the companion hotkey sets)
     bool enlargedWindows = false;     // WoWVita (#184): enlarged in-game windows (pad.txt 'bigwindows'); a display
                                       // preference, so it persists across logout/login and restarts like bigText
     bool spellAllRanks = true;        // WoWVita (#175): the spellbook's Book tab lists every rank of a spell, like the
@@ -172,8 +170,6 @@ struct PadOut {
     int keySection = 0;
     int compSet = 0;
     int compSlot = -1;
-    int rearHeld = 0;                 // WoWVita: rear quadrants held (bits as PadInput::rear), reported whether or not the
-                                      // key sections are on, so holding the rear pad can reveal NPC names (nameplates.hpp)
     int set = 0;                      // the set the modifiers select (New 3DS) or X chose (Old 3DS); bars highlight it
     int pageDelta = 0;
     // targeting modes

@@ -303,13 +303,16 @@ int main(int argc, char** argv) {
                 require(b.y + b.h <= GameUi::kTabY - 20, "the back touch option clears the page's bottom button");
             }
         require(found, "the back touch option is on the Navigation page");
-        bool names = false;
-        for (const auto& b : ui.buttons())
-            if (b.act == GameUi::Act::Setting && b.arg == 280) {
-                names = true;
-                require(b.y + b.h <= GameUi::kTabY - 20, "L2/R2 names button clears the page's bottom button");
+        bool names = false, l3r3 = false;
+        for (const auto& b : ui.buttons()) {
+            if (b.act == GameUi::Act::Setting && b.arg == 280) names = true;
+            if (b.act == GameUi::Act::Setting && b.arg == 282) {
+                l3r3 = true;
+                require(b.y + b.h <= GameUi::kTabY - 20, "L3/R3 keys button clears the page's bottom button");
             }
-        require(names, "L2/R2 names toggle is on the Navigation page");
+        }
+        require(!names, "no L2/R2 names option anywhere in settings");
+        require(l3r3, "the L3/R3 keys toggle is beside L2/R2 keys in Controls");
         ui.doAction(s, in, GameUi::Act::Setting, 277, o3);
         require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
 #endif

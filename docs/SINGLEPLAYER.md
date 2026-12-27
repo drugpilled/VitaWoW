@@ -29,9 +29,9 @@ Each companion has its own AutoGear setting. Lock individual equipment slots to 
 
 ## Companion orders and controls
 
-Issue orders through the companion interface. For quick access during combat, enable the rear-touchpad key sections under **Settings → Interface → Navigation / more → Back touch** (**L2/R2 keys** for the top quadrants, **L3/R3 keys** for the bottom quadrants; each has its own toggle).
+Issue orders through the companion interface. For quick access during combat, enable the rear-touchpad key sections under **Settings → Controls → Back touch** (**L2/R2 keys** for the top quadrants, **L3/R3 keys** for the bottom quadrants; each has its own toggle).
 
-Pressing a section key (shoulders L1/R1, rear L2/R2, rear L3/R3) switches to that section, most recent press wins, with no cross-section combinations; hold-versus-toggle follows the existing modifier setting. Each section has three sets (left, right, both) of eight D-pad/face-button bindings. Anything hotkeyable binds to any section — companion orders and emotes included. Open **Companions → Orders**, activate the desired section, select an order and press the button to bind it. Bindings are saved per character, and existing companion key binds keep working. The active rear section shows cyan on the bars.
+Pressing a section key (shoulders L1/R1, rear L2/R2, rear L3/R3) switches to that section, most recent press wins, with no cross-section combinations; hold-versus-toggle follows the existing modifier setting. Each section has three sets (left, right, both) of eight D-pad/face-button bindings. Anything hotkeyable binds to any section — companion orders and emotes included. Open **Companions → Orders**, activate the desired section, select an order and press the button to bind it. Bindings are saved per character, and existing companion key binds keep working. On the bars the shoulder section is gold, L2/R2 is purple and L3/R3 is cyan.
 
 ## Solo dungeons and raids
 

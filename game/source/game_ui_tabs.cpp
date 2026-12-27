@@ -1848,14 +1848,12 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         y += rs;
         // WoWVita (#267): the rear touchpad's quadrants are two key sections, each with its own toggle:
-        // top L2/R2, bottom L3/R3, plus holding the rear pad to reveal NPC names. Controls, not Interface.
+        // top L2/R2 (purple), bottom L3/R3 (cyan). Controls, not Interface.
         label(tr("Back touch", "Задняя панель"));
         opt(120, 64, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
             c.companionKeys, 277);
         opt(186, 64, c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
             c.l3r3Keys, 282);
-        opt(252, 64, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
-            c.l2r2Names, 280);
 #endif
     } else if (subSettings_ == 1) {
         y -= 4;   // 8 rows (stage 5.32)
@@ -2361,7 +2359,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
             label(set);
             btn(x0, y, 100, 22, tr("Clear a key", "Очистить"), Act::CompKeyClear, 0, compBindCmd_ == -1 ? Style::ToggleOn : Style::Danger, Font::Small);
             list_.textFit(x0 + 104, y + 6, compBinding() ? tr("now press a button", "теперь нажмите кнопку") : tr("tap an order", "выберите приказ"),
-                          kTouchW - x0 - 108, hudRgba(90, 230, 255), false, Font::Small);   // cyan: a key section is active (#267)
+                          kTouchW - x0 - 108, in.pad->compSet ? (rearSetSection(in.pad->compSet) == 3 ? hudRgba(90, 230, 255) : hudRgba(190, 110, 255)) : hudRgba(255, 210, 60), false, Font::Small);   // purple L2/R2, cyan L3/R3, gold L1/R1 (#267)
             y += 25;
             help.push_back(std::string(tr("Assigning companion keys: keep holding ", "Назначение клавиш: удерживайте ")) + set +
                            tr(", tap an order, then press a D-pad or face button.", ", выберите приказ и нажмите кнопку."));

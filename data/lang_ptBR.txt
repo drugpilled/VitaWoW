@@ -831,8 +831,6 @@ L2/R2 keys: off	Teclas L2/R2: não
 L2/R2 keys: on	Teclas L2/R2: sim
 L3/R3 keys: off	Teclas L3/R3: não
 L3/R3 keys: on	Teclas L3/R3: sim
-L2/R2 names: off	Nomes L2/R2: não
-L2/R2 names: on	Nomes L2/R2: sim
 Leave it (CC)	Deixar (CC)
 Left stick: aim | {A}: cast	Analógico esquerdo: mirar | {A}: conjurar
 Level too low	Nível muito baixo

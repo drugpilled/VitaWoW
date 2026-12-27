@@ -1865,7 +1865,7 @@ int main() {
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
-    compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys || padCfg.l2r2Names) ? 1 : 0);   // sections, or the name reveal
+    compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);   // the rear key sections
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
@@ -2830,7 +2830,7 @@ int main() {
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
-                compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys || padCfg.l2r2Names) ? 1 : 0);   // sections, or the name reveal
+                compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);   // the rear key sections
                 compatSetBarOpacity(padCfg.barOpacity);
                 if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
                     compatLayoutSet(padCfg.layout);
@@ -4937,7 +4937,7 @@ int main() {
                 pv.mode = po.mode;
                 pv.aim = gameUi.aimed();
                 pv.binding = gameUi.binding();
-                if (po.compSet) {   // WoWVita (#267): the active rear key section takes the bars (cyan in the HUD)
+                if (po.compSet) {   // WoWVita (#267): the active rear key section takes the bars (purple L2/R2, cyan L3/R3 in the HUD)
                     pv.compSet = po.compSet;
                     pv.binding = gameUi.compBinding() || gameUi.binding();
                     for (int b = 0; b < kPadButtons; ++b) {
@@ -5107,8 +5107,6 @@ int main() {
             hi.dim = padCfg.dimHud;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
             hi.npcNames = padCfg.npcNames;         // WoWVita: NPC/mob nameplates
-            hi.l2r2Names = padCfg.l2r2Names;
-            hi.l2r2Held = po.rearHeld != 0;        // holding any rear quadrant reveals NPC names (l2r2Names)
             hi.selfVisible = !walk || camDist >= 0.8f;   // 6.89: our own bubble over our head, or at the top in first person
             hi.showStats = padCfg.showStats;
             hi.fps = fps;

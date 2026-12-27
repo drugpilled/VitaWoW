@@ -830,8 +830,6 @@ L2/R2 keys: off	Teclas L2/R2: no
 L2/R2 keys: on	Teclas L2/R2: sí
 L3/R3 keys: off	Teclas L3/R3: no
 L3/R3 keys: on	Teclas L3/R3: sí
-L2/R2 names: off	Nombres L2/R2: no
-L2/R2 names: on	Nombres L2/R2: sí
 Leave it (CC)	Déjalo (CC)
 Left stick: aim | {A}: cast	Stick izquierdo: apuntar | {A}: lanzar
 Level too low	Nivel demasiado bajo

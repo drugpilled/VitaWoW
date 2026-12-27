@@ -4,7 +4,8 @@
 //     and shadowcasters of her temple. Remainders 35 adds the Jeklik, Mandokir and Renataki rotations
 //     (boss_jeklik, boss_mandokir, boss_renataki), which were not ported at all. Remainders 36: Arlokk answers the Gong of Bethekk, marks a player for her prowlers and
 //     vanishes into her panther form; Hakkar siphons blood and borrows each living priest's Aspect; Jin'do hexes,
-//     deludes, banishes and raises his totems and shades.
+//     deludes, banishes and raises his totems and shades. Remainders 57 adds the Edge of Madness: Gurubashi Mojo
+//     Madness at the Brazier of Madness summons one of Gri'lek / Hazza'rah / Renataki / Wushoolay at random.
 //
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <algorithm>
@@ -40,6 +41,11 @@ constexpr uint32_t NPC_JEKLIK = 14517, NPC_MANDOKIR = 11382, NPC_OHGAN = 14988, 
 constexpr uint32_t NPC_WITCH_DOCTOR = 11831, NPC_VOODOO_SPIRIT = 15009, NPC_JUNGLE_TOAD = 15010,
                    NPC_GURUBASHI_BERSERKER = 11352, NPC_SON_OF_HAKKAR = 11357;
 constexpr uint32_t NPC_BAT = 11368, NPC_BATRIDER = 14965, NPC_CHAINED_SPIRIT = 15117, NPC_VILEBRANCH = 11391;
+// remainders 57 (Edge of Madness): the four rotating bosses, the brazier, the mojo
+constexpr uint32_t NPC_GRILEK = 15082, NPC_HAZZARAH = 15083, NPC_WUSHOOLAY = 15085, NPC_NIGHTMARE_ILLUSION = 15163;
+constexpr uint32_t GO_BRAZIER_OF_MADNESS = 180327, ITEM_MOJO_MADNESS = 19931, TYPE_RANDOM_BOSS = 10;
+constexpr float kMadBrazierX = -11887.1f, kMadBrazierY = -1889.8f;   // the brazier's pack spawn
+constexpr uint32_t kMadBosses[4] = {NPC_GRILEK, NPC_HAZZARAH, NPC_RENATAKI, NPC_WUSHOOLAY};
 constexpr uint32_t FLAG_PACIFIED = 0x00020000u, FLAG_IMMUNE_PLAYER = 0x100u;
 }  // namespace
 
@@ -58,9 +64,17 @@ void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) {
     }
 }
 void World::ekObjectUse5(Entity& go, uint32_t nowMs) {
+    if (inst_.map != kMapZG) return;
+    // remainders 57: the Brazier of Madness - using it with a Gurubashi Mojo
+    // Madness in the bags extinguishes it and calls the boss (using the mojo
+    // itself near the brazier does the same, offline_professions.cpp)
+    if (go.entry == GO_BRAZIER_OF_MADNESS) {
+        if (hasItemInBags(ITEM_MOJO_MADNESS) && zgSummonMadness(nowMs)) removePlayerItems(ITEM_MOJO_MADNESS, 1);
+        return;
+    }
     // go_gong_of_bethekk: the gong calls Arlokk (she has no spawn in the shipped
     // pack and the gong did nothing, so she could never be fought at all)
-    if (inst_.map != kMapZG || go.entry != GO_GONG_OF_BETHEKK) return;
+    if (go.entry != GO_GONG_OF_BETHEKK) return;
     if (instData(1) == DONE || instData(1) == 1) return;   // TYPE_ARLOKK done or in progress
     for (Entity& e : pool_) if (e.used && e.entry == NPC_ARLOKK && e.alive()) return;
     instData_[kMapZG][1] = 1;   // IN_PROGRESS
@@ -110,6 +124,17 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
     }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && (!e.summoned || p.entry == NPC_ARLOKK)) instData_[kMapZG][p.type] = DONE;   // (Arlokk is gong-summoned)
     if (e.entry == NPC_OHGAN) ek_.manOhganDead = true;   // boss_mandokir: TYPE_OHGAN DONE, his enrage follows
+    // remainders 57 (instance_zulgurub OnCreatureDeath): an Edge of Madness
+    // boss's death is TYPE_RANDOM_BOSS DONE - no second boss this lockout
+    if (std::find(std::begin(kMadBosses), std::end(kMadBosses), e.entry) != std::end(kMadBosses)) {
+        instData_[kMapZG][TYPE_RANDOM_BOSS] = DONE;
+        instanceDone_[kMapZG].push_back(e.entry);   // scripted lockout (he is summoned, not a plain spawn kill)
+        scriptedBossDied_.push_back(e.entry);
+        if (ek_.zgMadGuid == e.guid) ek_.zgMadGuid = 0;
+        ek_.zgMadAggro = false;
+        for (Entity& ill : pool_)
+            if (ill.used && ill.objType == 3 && ill.entry == NPC_NIGHTMARE_ILLUSION && ill.alive()) ill.despawnMs = nowMs + 1;
+    }
     if (e.entry == NPC_WITCH_DOCTOR && !e.summoned) {   // npc_hakkari_doctor JustDied: the voodoo spirit hunts the killer
         if (player_ && player_->alive())
             if (Entity* s = summonCreature(NPC_VOODOO_SPIRIT, e.x, e.y, e.z, e.o, 25000, nowMs)) sendAt(*s, *player_);
@@ -155,6 +180,7 @@ void World::ekTick5(uint32_t nowMs) {
     tickJeklik(nowMs);
     tickMandokir(nowMs);
     tickRenataki(nowMs);
+    tickMadness(nowMs);
     tickZgTrash(nowMs);
     tickArlokk(nowMs);
     tickHakkar(nowMs);
@@ -890,7 +916,7 @@ void World::tickMandokir(uint32_t nowMs) {
 // reset-while-invisible and SPAWNING-flag slips are not reproduced.
 void World::tickRenataki(uint32_t nowMs) {
     Entity* r = nearestOfEntry(NPC_RENATAKI, player_->x, player_->y, 300.0f);
-    if (!r || !r->alive() || r->summoned) return;
+    if (!r || !r->alive()) return;   // (remainders 57: summoned by the mojo, his rotation still runs)
     for (uint32_t s : {3391u, 8269u, 24337u, 24649u, 24698u}) kdStripExtracted(*r, s, nowMs);
     if (!ek_.renLight) {   // Red Lightning, once, before the pull
         ek_.renLight = true;
@@ -972,6 +998,123 @@ void World::tickRenataki(uint32_t nowMs) {
         ek_.renThrashAt = nowMs + 2000;
         if (std::hypot(v->x - r->x, v->y - r->y) < 8.0f && !rng_.below(3))
             castSpell(*r, 3391, r->guid, nullptr, nowMs, true, 0);
+    }
+}
+
+// Edge of Madness (remainders 57). Upstream cannot be ported 1:1: its
+// SpawnRandomBoss is deactivated (an early return), GenerateRandomBoss picks
+// by a two-week rotation whose modulo only ever reaches three of the four
+// bosses, and SetData picks by game events 29-32 instead - three contradictory
+// fragments, and no spawn rows for 15082-15085 (their templates and loot are
+// in the shipped pack). Best-fit Vanilla behaviour, as directed: Gurubashi
+// Mojo Madness (19931, its Extinguish spell 24264) used at the Brazier of
+// Madness (180327) summons one of Gri'lek / Hazza'rah / Renataki /
+// Wushoolay at random, at the deactivated script's own spawn point, with the
+// green-ghost visual (25039, absent from the shipped pack, rides EK_SPELLS
+// for the bundle rebuild). One boss per lockout: his death is
+// TYPE_RANDOM_BOSS DONE. A wipe leaves him standing at the brazier to be
+// re-pulled, so the mojo is not wasted. Renataki's rotation is boss_renataki
+// (remainders 35); the other three have no upstream script, so theirs are
+// approximated from the spell cluster the pack carries for them (Avatar /
+// Entangling Roots 24646/24648, Chain Burn / Sleep / Summon Nightmare
+// Illusions / Earth Shock 24684/24664/24681/24685, Chain Lightning / Forked
+// Lightning / Lightning Cloud 24680/24682/24683) and the known Vanilla
+// fight: Gri'lek grows and fixates, Hazza'rah burns mana, sleeps the raid
+// and calls three illusions, Wushoolay throws lightning.
+bool World::zgSummonMadness(uint32_t nowMs) {
+    if (inst_.map != kMapZG || !player_ || !player_->alive()) return false;
+    if (std::hypot(player_->x - kMadBrazierX, player_->y - kMadBrazierY) > 40.0f) return false;   // at the brazier
+    if (instData(TYPE_RANDOM_BOSS) == DONE) return false;
+    for (uint32_t entry : kMadBosses) {
+        if (scriptedBossLocked(entry)) return false;   // beaten this lockout (also after re-entering)
+        if (Entity* up = nearestOfEntry(entry, kMadBrazierX, kMadBrazierY, 300.0f); up && up->alive()) return false;
+    }
+    const uint32_t entry = kMadBosses[rng_.below(4)];
+    Entity* b = summonCreature(entry, -11901.45f, -1906.337f, 65.37f, 0.7853982f, 0, nowMs);
+    if (!b) return false;
+    b->homeX = b->x; b->homeY = b->y; b->homeZ = b->z; b->homeO = b->o;
+    b->keepFar = true;
+    ek_.zgMadGuid = b->guid;
+    ek_.zgMadAggro = false;
+    ek_.renAggro = ek_.renInvisible = ek_.renLight = false;   // Renataki's rotation seeds fresh
+    if (data_ && data_->spellInfo(25039)) castSpell(*b, 25039, b->guid, nullptr, nowMs, true, 0);
+    return true;
+}
+
+void World::tickMadness(uint32_t nowMs) {
+    Entity* b = ek_.zgMadGuid ? entity(ek_.zgMadGuid) : nullptr;
+    if (!b || !b->alive() || b->entry == NPC_RENATAKI) {   // Renataki runs in tickRenataki
+        b = nullptr;
+        for (uint32_t entry : {NPC_GRILEK, NPC_HAZZARAH, NPC_WUSHOOLAY})
+            if (Entity* e = nearestOfEntry(entry, player_->x, player_->y, 300.0f); e && e->alive()) { b = e; break; }
+        if (!b) return;
+        if (ek_.zgMadGuid != b->guid) { ek_.zgMadGuid = b->guid; ek_.zgMadAggro = false; }
+    }
+    if (!b->victim) { ek_.zgMadAggro = false; return; }   // Reset / evade: timers re-seed on the next pull
+    Entity* v = entity(b->victim);
+    if (!v || !v->alive()) return;
+    auto randomFoe = [&]() -> Entity* {
+        std::vector<Entity*> cand;
+        for (int i = 0; i < b->threatCount; ++i)
+            if (Entity* t = entity(b->threat[i].who); t && t->alive()) cand.push_back(t);
+        return cand.empty() ? v : cand[rng_.below((uint32_t)cand.size())];
+    };
+    if (!ek_.zgMadAggro) {
+        ek_.zgMadAggro = true;
+        if (b->entry == NPC_GRILEK) ek_.zgMadAt[0] = nowMs + 10000;                    // Avatar
+        else if (b->entry == NPC_HAZZARAH) {
+            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Burn
+            ek_.zgMadAt[1] = nowMs + 20000;   // Sleep
+            ek_.zgMadAt[2] = nowMs + 15000;   // Nightmare Illusions
+            ek_.zgMadAt[3] = nowMs + 6000;    // Earth Shock
+        } else {
+            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Lightning
+            ek_.zgMadAt[1] = nowMs + 12000;   // Forked Lightning
+            ek_.zgMadAt[2] = nowMs + 18000;   // Lightning Cloud
+        }
+    }
+    if (b->entry == NPC_GRILEK) {
+        if (nowMs >= ek_.zgMadAt[0]) {   // Avatar: he grows, roots and fixates a random attacker
+            ek_.zgMadAt[0] = nowMs + 25000 + rng_.below(10001);
+            castSpell(*b, 24646, b->guid, nullptr, nowMs, true, 0);
+            if (Entity* t = randomFoe()) {
+                aiTryCast(*b, t, 24648, 0, 100, nowMs);   // Entangling Roots on his prey
+                for (int i = 0; i < b->threatCount; ++i) b->threat[i].value = b->threat[i].temp = 0;
+                ekHostileTo(*b, *t);
+            }
+        }
+    } else if (b->entry == NPC_HAZZARAH) {
+        if (nowMs >= ek_.zgMadAt[0]) {   // Chain Burn: only while he has mana to burn with
+            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
+            if (b->power > 0) aiTryCast(*b, randomFoe(), 24684, 0, 100, nowMs);
+        }
+        if (nowMs >= ek_.zgMadAt[1]) {   // Sleep: the whole raid
+            ek_.zgMadAt[1] = nowMs + 20000 + rng_.below(10001);
+            aiTryCast(*b, b, 24664, 0, 100, nowMs);
+        }
+        if (nowMs >= ek_.zgMadAt[2]) {   // three Nightmare Illusions, one onto a random attacker each
+            ek_.zgMadAt[2] = nowMs + 25000 + rng_.below(10001);
+            for (int i = 0; i < 3; ++i)
+                if (Entity* ill = summonCreature(NPC_NIGHTMARE_ILLUSION, b->x + 3.0f * (float)(i - 1), b->y + 3.0f, b->z, b->o, 60000, nowMs))
+                    sendAt(*ill, *randomFoe());
+        }
+        if (nowMs >= ek_.zgMadAt[3]) {   // Earth Shock on his victim
+            ek_.zgMadAt[3] = nowMs + 10000 + rng_.below(5001);
+            aiTryCast(*b, v, 24685, 0, 100, nowMs);
+        }
+    } else {   // Wushoolay
+        if (nowMs >= ek_.zgMadAt[0]) {
+            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
+            aiTryCast(*b, randomFoe(), 24680, 0, 100, nowMs);   // Chain Lightning
+        }
+        if (nowMs >= ek_.zgMadAt[1]) {
+            ek_.zgMadAt[1] = nowMs + 12000 + rng_.below(6001);
+            aiTryCast(*b, v, 24682, 0, 100, nowMs);   // Forked Lightning
+        }
+        if (nowMs >= ek_.zgMadAt[2]) {
+            ek_.zgMadAt[2] = nowMs + 20000 + rng_.below(10001);
+            aiTryCast(*b, randomFoe(), 24683, 0, 100, nowMs);   // Lightning Cloud
+        }
     }
 }
 

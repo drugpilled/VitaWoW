@@ -206,7 +206,8 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
              24212, 15582, 24210, 24213, 12540, 15589, 24190, 22766,   # remainders 36: Arlokk both phases + prowler Sneak
              24324, 24328, 24327, 27680, 24687, 24688, 24686, 24689, 24690,   # remainders 36: Hakkar + the five Aspects
              24262, 24309, 17172, 24306, 24308, 24466, 24261, 24307, 24458, 23198,   # remainders 36: Jin'do (totem/shade/delusion/banish absent from the shipped pack)
-             24053, 17289, 24065, 24050, 15588, 16508, 16790, 24320}   # remainders 51: ZG trash (witch doctor, berserker, Son of Hakkar)
+             24053, 17289, 24065, 24050, 15588, 16508, 16790, 24320,   # remainders 51: ZG trash (witch doctor, berserker, Son of Hakkar)
+             24264, 25039, 24646, 24648, 24664, 24680, 24681, 24682, 24683, 24684, 24685}   # remainders 57: Edge of Madness (Extinguish, ghost visual, the four rotations; 25039 absent from the shipped pack)
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
@@ -228,7 +229,8 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               10584, 10601, 10602, 4971, 9682,   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
               11368, 14965, 14988, 15117,   # remainders 35: Jeklik's bats/batriders, Ohgan, Mandokir's chained spirits
               14515, 15101, 14986, 15112, 14987,   # remainders 36: Arlokk (gong), her prowlers, Jin'do's shade/totems (15112 absent from the shipped pack)
-              15009, 15010}   # remainders 51: the witch doctor's voodoo spirit and frogs
+              15009, 15010,   # remainders 51: the witch doctor's voodoo spirit and frogs
+              15082, 15083, 15084, 15085, 15163}   # remainders 57: Edge of Madness bosses + Nightmare Illusion (mojo-summoned, no spawn rows)
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 # Curing the Sick (6124 Alliance / 6129 Horde): Apply Salve turns a Sickly Deer/Gazelle into the cured
 # entry (npc_sickly_critter, offline_ek_quests.cpp) and that entry is the quest's objective, but the

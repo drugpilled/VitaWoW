@@ -1098,6 +1098,15 @@ uint8_t World::useItem(int index, uint64_t target, uint32_t nowMs, const float* 
                 fit = fit || (tgt->entry == te && (ty == 1 ? tgt->alive() : !tgt->alive()));
         if (!fit) return 10;   // BAD_TARGETS
     }
+    // remainders 57: Gurubashi Mojo Madness (19931) - its Extinguish spell (24264)
+    // puts out the Brazier of Madness in Zul'Gurub and calls the Edge of Madness
+    // boss. Away from the brazier, or with a boss already up or beaten this
+    // lockout, the use is refused and the mojo is not spent.
+    if (entry == 19931 && wornSlot < 0) {
+        if (!zgSummonMadness(nowMs)) return 10;   // BAD_TARGETS: no brazier to extinguish here
+        removePlayerItems(entry, 1);
+        return 0;
+    }
     UnitSpellState& st = spellState(*player_);
     // a recipe / a book: its "learn" spell (trigger 6)
     for (const ItemSpell& sp : is->spells)

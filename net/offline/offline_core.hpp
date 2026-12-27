@@ -1810,6 +1810,10 @@ public:
         uint32_t immTrampleAt = 0, immBiteAt = 0, immEyeAt = 0, immPortalAt = 0, immEnrageAt = 0;
         std::vector<uint64_t> immEyes;
         int dmGuards = 6;
+        // remainders 49 (D2): the Dire Maul scripted trash - Mana Remnant / Arcane
+        // Aberration / Residual Monstrosity (west) and the Gordok Brute (north), per creature
+        struct DmTrash { uint64_t guid = 0; uint32_t t[4] = {}; bool on = false, done = false; int32_t prevHp = -1; };
+        std::vector<DmTrash> dmTrash;
         uint64_t dmMizzle = 0;
         uint32_t dmMizzleStep = 0, dmChorushAt = 0;
         // Dire Maul bosses (remainders 29): Alzzin's forms, Tendris, King Gordok + Cho'Rush
@@ -3229,6 +3233,7 @@ private:
         float idleX = 0, idleY = 0;
         float idleZ = 0; bool idleHasZ = false;   // N9 remainders 17: MOVE_TO's destination height
         float moveSpeed = 0;      // MOVE_TO travel time / movement options (0: the usual run or walk)
+        float walkRate = 0;       // remainders 49: SetSpeedRate(MOVE_WALK, rate) - a script's walk pace (0: the template's)
         bool moveOrientSet = false; float moveOrient = 0;   // MOVE_TO's facing on arrival (o > 0)
         int8_t runMode = -1;      // SET_RUN / a summon's set-run flag: -1 unset, 0 walk, 1 run (Unit::SetWalk)
         float chaseDist = 0, chaseAngle = 0;   // MOVEMENT chase: MoveChase's distance / angle (0: melee)

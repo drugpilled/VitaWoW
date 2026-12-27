@@ -1626,6 +1626,9 @@ public:
         bool onyOn = false;
         uint32_t onyKnockAt = 0, onyWhelpAt = 0;
         uint32_t onyAggroAt = 0, onyLeashAt = 0, onySummonAt = 0;   // remainders 50: aggro radius / leash / summon checks
+        int onyPoint = 7;   // remainders 53: her air-phase lane point (boss_onyxia aMoveData, north first)
+        uint32_t onyMoveAt = 0, onyBreathAt = 0;   // movement timer; Deep Breath cast ends (0: not casting)
+        float onyBaseSpeed = 0;   // her ground run speed, scaled in the air (1.28571 / 3.0 breath)
         int onyWhelpLeft = 0;   // whelps still to summon this wave (pairs, 1 s apart)
         std::vector<uint64_t> onyWhelps;
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
@@ -1835,6 +1838,7 @@ public:
         uint32_t kalT[4] = {};   // shadow word: pain, mind flay, mind blast, dominate mind
         // Captain Kromcrush + the Gordok guards (remainders 47): their rotations
         bool kromOn = false, kromRetal = false, kromReavers = false;
+        int kromGossip = 0, kromRunPoint = -1;   // remainders 53: ogre-suit gossip step; his run to Fengus (-1: not running)
         uint32_t kromT[2] = {};   // mortal cleave, intimidating shout
         bool guardOn[3] = {}, guardEnrage[3] = {};   // Fengus, Slip'kik, Mol'dar
         uint32_t guardT[3][4] = {};   // shield charge, shield bash, strike, knock away

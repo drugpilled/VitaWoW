@@ -16,10 +16,12 @@ const char* petCmdIcon(uint32_t id);       // the named icon of the skin ("pet_a
 bool petCmdActive(const w3n::GameSession& g, uint32_t id);   // the pet's current order / stance (lit on the bars)
 
 struct ActionSlot {
-    // UI stage 13: PetCmd (id = PetCmdId) and PetSpell (id = the spell of the pet's book) run the pet's bar
-    enum Type : uint8_t { Empty = 0, Spell = 1, Item = 2, PetCmd = 3, PetSpell = 4 };
+    // UI stage 13: PetCmd (id = PetCmdId) and PetSpell (id = the spell of the pet's book) run the pet's bar.
+    // #267: Order (id = companion order cmd | filter << 8, companion_keys.hpp) and Emote (id = emote index) bind
+    // to the L1 / R1 hotbar sets like anything else, as spells/items bind to the rear sections.
+    enum Type : uint8_t { Empty = 0, Spell = 1, Item = 2, PetCmd = 3, PetSpell = 4, Order = 5, Emote = 6 };
     uint8_t type = Empty;
-    uint32_t id = 0;                  // spell id or item entry (PetCmd: PetCmdId)
+    uint32_t id = 0;                  // spell id or item entry (PetCmd: PetCmdId; Order/Emote: see above)
 };
 
 class ActionLayout {

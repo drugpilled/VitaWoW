@@ -49,8 +49,10 @@ struct PadConfig {
     float minimapZoom = 1.0f;         // WoWVita: minimap zoom (pad.txt 'minizoom', 0.5..3; hold the minimap for the slider)
     float touchScale = 1.0f;          // WoWVita: size of the top screen's touch buttons, 0.8..1.3, apart from the HUD
     bool companionClassIcons = false;
-    bool companionKeys = false;       // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 / R2, both = L2+R2;
-                                      // companion_keys.hpp). Held, never toggled; while held they take the D-pad and face buttons
+    bool companionKeys = false;       // WoWVita (#267): the rear touchpad's top quadrants are the L2 / R2 key section
+                                      // (companion_keys.hpp); its own settings toggle, off by default
+    bool l3r3Keys = false;            // WoWVita (#267): the rear touchpad's bottom quadrants are the L3 / R3 key section;
+                                      // its own settings toggle, off by default. Hold vs toggle follows toggleModifiers
     bool npcNames = true;             // WoWVita: NPC/mob nameplates (pad.txt 'npcnames'; on = the old system, every name shown.
                                       // Off: only the target / aimed / interact unit shows its name; player names unaffected)
     bool l2r2Names = true;            // WoWVita: holding L2 or R2 (rear touchpad) shows NPC/mob names again while held
@@ -140,7 +142,8 @@ struct PadInput {
     u32 down = 0, held = 0, up = 0;
     float lx = 0, ly = 0;             // Circle Pad, -1..1 (up and right positive)
     float rx = 0, ry = 0;             // C-Stick, -1..1
-    int rear = 0;                     // WoWVita: the rear touchpad's halves held (1 left = L2, 2 right = R2; platform_vita.cpp)
+    int rear = 0;                     // WoWVita (#267): rear quadrants held: 1 top-left L2, 2 top-right R2,
+                                      // 4 bottom-left L3, 8 bottom-right R3 (platform_vita.cpp)
 };
 
 struct PadOut {
@@ -162,12 +165,15 @@ struct PadOut {
     bool nextTarget = false, toggleAttack = false, chat = false, clearTarget = false;
     // hotbar
     int slot = -1;                    // pressed this frame (see addressing above)
-    // WoWVita: the companion hotkey sets (PadConfig::companionKeys): the set the rear touchpad holds (0 none, 1 L2, 2 R2,
-    // 3 both) - it takes priority over the hotbar sets - and the companion slot pressed this frame (companion_keys.hpp)
+    // WoWVita (#267): the active key section (0 base, 1 L1/R1 shoulders, 2 L2/R2 rear top, 3 L3/R3 rear bottom).
+    // Pressing a section key activates that section, most recent press wins, no cross-section combos. compSet is the
+    // rear section's set (0 none, 1 L2, 2 R2, 3 both, 4 L3, 5 R3, 6 both) and compSlot the slot pressed this frame
+    // (companion_keys.hpp); while a rear section is active it takes the D-pad and face buttons.
+    int keySection = 0;
     int compSet = 0;
     int compSlot = -1;
-    int rearHeld = 0;                 // WoWVita: rear touchpad halves held (1 L2, 2 R2), reported whether or not the
-                                      // companion keys are on, so holding L2/R2 can reveal NPC names (nameplates.hpp)
+    int rearHeld = 0;                 // WoWVita: rear quadrants held (bits as PadInput::rear), reported whether or not the
+                                      // key sections are on, so holding the rear pad can reveal NPC names (nameplates.hpp)
     int set = 0;                      // the set the modifiers select (New 3DS) or X chose (Old 3DS); bars highlight it
     int pageDelta = 0;
     // targeting modes
@@ -187,12 +193,16 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     PadOut old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float dt);
-    int toggled_ = 0;                 // press-to-toggle modifier state
+    int toggled_ = 0;                 // press-to-toggle modifier state (the L1/R1 section's set bits)
+    int rearPrev_ = 0;                // #267: rear quadrants held last frame (press edges)
+    int rearToggled_ = 0;             // #267: toggled rear quadrant bits (toggleModifiers on; one section at a time)
+    uint32_t sectionSeq_[4] = {};     // #267: when each section was last pressed (most recent wins; 0 = never / start at zero)
+    uint32_t sectionClock_ = 0;
     int oldSet_ = 0;                  // Old 3DS: the hotbar set X selected
     bool yLook_ = false;              // Old 3DS: the Y-held look moved the camera, so its tap is not chat
     uint32_t sqHeldMs_ = 0;           // WoWVita: how long Square (Y) has been held alone: past 1 s it toggles auto run

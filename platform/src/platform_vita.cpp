@@ -132,6 +132,7 @@ void readInput() {
     // L2 / R2 (the 3DS's ZL / ZR), by the setting (layout.cpp applyL2R2): the touch buttons over the bars
     // (game/source/main.cpp), the rear touchpad's halves, or L / R themselves
     bool rearL = false, rearR = false;
+    int rearQuadrants = 0;   // #267: 1 top-left L2, 2 top-right R2, 4 bottom-left L3, 8 bottom-right R3
     if (compat::l2r2Source() == 1 || compat::rearCompanion()) {
         SceTouchData rear;
         memset(&rear, 0, sizeof rear);
@@ -140,13 +141,16 @@ void readInput() {
         for (int i = 0; i < (int)rear.reportNum && rw > 0 && rh > 0; ++i) {
             const float x = (float)(rear.report[i].x - g_rear.minAaX) / rw, y = (float)(rear.report[i].y - g_rear.minAaY) / rh;
             if (y < 0.12f || y > 0.88f) continue;     // the top / bottom edges are where the fingers grip
-            if (x < 0.45f) rearL = true;              // a band in the middle counts for neither (a palm across it)
-            else if (x > 0.55f) rearR = true;
+            const int side = x < 0.45f ? 0 : x > 0.55f ? 1 : -1;   // a band in the middle counts for neither (a palm across it)
+            if (side < 0) continue;
+            if (side == 0) rearL = true; else rearR = true;
+            if (y < 0.45f) rearQuadrants |= side ? 2 : 1;           // top: L2 / R2
+            else if (y > 0.55f) rearQuadrants |= side ? 8 : 4;      // bottom: L3 / R3 (middle band: neither)
         }
     }
-    // WoWVita: with the companion hotkey sets on (and the rear halves not already L2 / R2 of the hotbar) they hold those sets
-    if (compat::l2r2Source() == 1) compat::setRearHeld(false, false);
-    else compat::setRearHeld(rearL, rearR);
+    // WoWVita (#267): with a key section on (and the rear pad not already L2 / R2 of the hotbar) the quadrants are its keys
+    if (compat::l2r2Source() == 1) compat::setRearHeld(0);
+    else compat::setRearHeld(rearQuadrants);
     if (compat::l2r2Source() != 1) rearL = rearR = false;
     k = compat::applyL2R2(k, rearL, rearR);
 

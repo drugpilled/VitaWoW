@@ -223,7 +223,8 @@ public:
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
-    void useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out);   // WoWVita (companion_keys.hpp)
+    void useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out);   // WoWVita (#267, companion_keys.hpp)
+    void runOrderEmote(w3n::GameSession& g, const Input& in, int cmd, int filter);      // #267: an order/emote, from any set
     bool placing() const { return place_.on; }
     // Act::KeyboardKey args: a Unicode codepoint to type, or one of these (above U+10FFFF, so no
     // Cyrillic/accented codepoint can collide with a function key as 1001..1005 one day could).

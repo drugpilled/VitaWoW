@@ -58,7 +58,8 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
         else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
-        else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita: rear touchpad L2 / R2 companion sets
+        else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
+        else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
         else if (!strcmp(key, "npcnames")) npcNames = v != 0;             // WoWVita: missing key (old files) keeps names shown
         else if (!strcmp(key, "l2r2names")) l2r2Names = v != 0;           // WoWVita: missing key keeps L2/R2 reveal on
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
@@ -145,7 +146,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
                                              dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nl2r2names %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, l2r2Names ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
@@ -193,9 +194,42 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         i.down &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
         i.held &= ~(u32)(KEY_DLEFT | KEY_DRIGHT | KEY_DUP | KEY_DDOWN);
     }
-    // WoWVita: the rear touchpad's companion sets. A hold, never a toggle, and it always wins: while a half is held the
-    // D-pad and the face buttons are the companion slots only (no hotbar slot, no jump / cancel / interact).
-    const int compSet = cfg.companionKeys && cfg.scheme != PadScheme::Old3DS ? (in.rear & 3) : 0;
+    // WoWVita (#267): key sections (L1/R1 shoulders, L2/R2 rear top, L3/R3 rear bottom). Pressing a section key
+    // activates that section, most recent press wins, no cross-section combos; hold vs toggle follows the existing
+    // toggleModifiers setting. Start at zero: nothing is active until a section key is pressed. Each rear section
+    // has its own settings toggle; with both off this is exactly the old behaviour.
+    const bool rearOn = cfg.scheme != PadScheme::Old3DS && (cfg.companionKeys || cfg.l3r3Keys);
+    const int rearMask = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
+    const int rearDown = rearMask & ~rearPrev_;
+    rearPrev_ = in.rear & 15;
+    // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
+    const bool shL = (in.held & (KEY_L | KEY_ZL)) != 0, shR = (in.held & (KEY_R | KEY_ZR)) != 0;
+    const bool shDown = (in.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;
+    if (rearOn) {
+        if (shDown) sectionSeq_[1] = ++sectionClock_;
+        if (rearDown & 3) sectionSeq_[2] = ++sectionClock_;
+        if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
+        if (cfg.toggleModifiers) {
+            if (rearDown) {   // tapping a rear quadrant toggles its bit; one section at a time, shoulders cleared
+                if ((rearDown & 3) && (rearDown & 12)) rearToggled_ = 0;   // both sections at once: the later (L3/R3) wins
+                rearToggled_ ^= rearDown & ((rearDown & 12) ? 12 : 3);
+                rearToggled_ &= (rearDown & 12) ? 12 : 3;
+                toggled_ = 0;
+            }
+            if (shDown && !rearDown) rearToggled_ = 0;   // tapping a shoulder switches back to the L1/R1 section
+        } else rearToggled_ = 0;
+    } else { rearToggled_ = 0; sectionSeq_[2] = sectionSeq_[3] = 0; }
+    // which section is active: the most recently pressed one that is still on (held, or toggled on)
+    int keySection = 0, compSet = 0;
+    if (rearOn) {
+        const int rearActive = cfg.toggleModifiers ? rearToggled_ : rearMask;
+        const bool on[4] = {false, cfg.toggleModifiers ? toggled_ != 0 || shDown : (shL || shR),
+                            (rearActive & 3) != 0, (rearActive & 12) != 0};
+        for (int s = 1; s <= 3; ++s)
+            if (on[s] && (!keySection || sectionSeq_[s] >= sectionSeq_[keySection])) keySection = s;
+        if (keySection == 2) compSet = rearActive & 3;
+        else if (keySection == 3) compSet = 3 + ((rearActive >> 2) & 3);
+    }
     int compSlot = -1;
     if (compSet) {
         for (int b = 0; b < 4 && compSlot < 0; ++b)
@@ -206,12 +240,14 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         i.down &= ~mine;
         i.held &= ~mine;
         i.up &= ~mine;
-        xArmed_ = false;   // (a Triangle that went down before the hold is not "next enemy" on its release)
+        xArmed_ = false;   // (a Triangle that went down before the section is not "next enemy" on its release)
     }
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
+    if (compSet) { o.set = 0; if (cfg.toggleModifiers) toggled_ = 0; }   // the rear section is what the buttons do now
+    o.keySection = compSet ? keySection : (o.set ? 1 : 0);
     o.compSet = compSet;
     o.compSlot = compSlot;
-    o.rearHeld = in.rear & 3;   // WoWVita: for the L2/R2 name reveal; read-only, the sets above are untouched
+    o.rearHeld = in.rear & 15;   // WoWVita: for the rear-pad name reveal; read-only
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
     if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);

@@ -44,9 +44,10 @@ int layoutBarOpacity();   // percent: how solid the bar of a folded window is
 // WoWVita: L2 / R2 from the setting (layout.cpp): 0 touch buttons (the game's), 1 rear touchpad halves, 2 L / R
 int l2r2Source();
 uint32_t applyL2R2(uint32_t keys, bool rearL, bool rearR);
-// WoWVita: the rear touchpad's companion hotkey sets (layout.cpp): on when the game's setting is; the halves held this frame
+// WoWVita (#267): the rear touchpad's key sections (layout.cpp): on when either section setting is; the quadrants
+// held this frame as bits (1 top-left L2, 2 top-right R2, 4 bottom-left L3, 8 bottom-right R3)
 bool rearCompanion();
-void setRearHeld(bool rearL, bool rearR);       // the largest top-screen rectangle of all modes (the render target's size)
+void setRearHeld(int quadrantMask);
 
 // c3d_gl.cpp: linear / VRAM allocations (vertex and index data become GL buffers)
 void gpuMemAdded(void* p, size_t size);

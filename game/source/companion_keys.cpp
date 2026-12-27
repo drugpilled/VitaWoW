@@ -64,7 +64,7 @@ std::string companionCommand(int cmd, int filter, bool offline) {
 const char* companionCommandName(int cmd) { return cmd >= 0 && cmd < kCompCmdCount ? kNames[cmd] : ""; }
 
 std::string companionKeyLabel(const CompanionKey& k) {
-    if (k.empty()) return std::string();
+    if (k.empty() || k.kind != 0) return std::string();
     if (k.emote()) return companionEmoteName(k.cmd - kCompCmdCount);
     std::string s = companionCommandName(k.cmd);
     if (filtered(k.cmd) && k.filter > 0 && k.filter < kCompFilterCount) s = s + ": " + kFilterName[k.filter];
@@ -76,8 +76,8 @@ std::string companionKeyLabel(const CompanionKey& k) {
 }
 
 const char* companionSetName(int set) {
-    static const char* const kSet[4] = {"", "L2", "R2", "L2+R2"};
-    return set >= 1 && set <= 3 ? kSet[set] : "";
+    static const char* const kSet[7] = {"", "L2", "R2", "L2+R2", "L3", "R3", "L3+R3"};
+    return set >= 1 && set <= 6 ? kSet[set] : "";
 }
 
 void CompanionKeys::clear() {
@@ -97,17 +97,27 @@ const CompanionKey& CompanionKeys::at(int slot) const {
 
 void CompanionKeys::bind(int slot, CompanionKey k) {
     if (slot < 0 || slot >= kCompKeySlots) return;
-    if (k.cmd < 0 || k.cmd >= kCompKeyCmdCount) k = CompanionKey();
-    if (!(filtered(k.cmd) || k.cmd == 18 || k.cmd == 19) || k.filter > 8) k.filter = 0;
+    if (k.kind == 0) {
+        if (k.cmd < 0 || k.cmd >= kCompKeyCmdCount) k = CompanionKey();
+        else if (!(filtered(k.cmd) || k.cmd == 18 || k.cmd == 19) || k.filter > 8) k.filter = 0;
+        k.id = 0;
+    } else if (k.kind > 4 || !k.id || (k.kind == 3 && k.id > 6)) {   // 3 = pet command (PetCmdId 1..6)
+        k = CompanionKey();
+    } else {
+        k.cmd = -1;
+        k.filter = 0;
+    }
     slots_[slot] = k;
 }
 
 std::string CompanionKeys::text() const {
-    std::string s = "companionkeys 1\n";
-    char b[32];
+    std::string s = "companionkeys 2\n";
+    char b[48];
     for (int i = 0; i < kCompKeySlots; ++i) {
         if (slots_[i].empty()) continue;
-        snprintf(b, sizeof b, "%d %d %d\n", i, (int)slots_[i].cmd, (int)slots_[i].filter);
+        const CompanionKey& k = slots_[i];
+        snprintf(b, sizeof b, "%d %d %lu %d\n", i, (int)k.kind,
+                 (unsigned long)(k.kind == 0 ? (uint32_t)k.cmd : k.id), (int)k.filter);
         s += b;
     }
     return s;
@@ -123,12 +133,28 @@ bool CompanionKeys::load(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
     char line[128];
+    int version = 1;
     while (fgets(line, sizeof line, f)) {
-        int slot = -1, cmd = -1, filter = 0;
-        if (sscanf(line, "%d %d %d", &slot, &cmd, &filter) < 2) continue;   // (the "companionkeys 1" header has no numbers)
-        if (slot < 0 || slot >= kCompKeySlots || cmd < 0 || cmd >= kCompKeyCmdCount) continue;
+        int hv = 0;
+        if (sscanf(line, "companionkeys %d", &hv) == 1) { version = hv; continue; }
+        int slot = -1, a = -1, filter = 0;
+        unsigned long long id = 0;
         CompanionKey k;
-        k.cmd = (int8_t)cmd;
+        if (version >= 2) {   // "slot kind id filter"
+            if (sscanf(line, "%d %d %llu %d", &slot, &a, &id, &filter) < 3) continue;
+            if (a < 0 || a > 4 || id > 0xFFFFFFFFull) continue;
+            k.kind = (uint8_t)a;
+            if (k.kind == 0) {
+                if (id >= (unsigned long long)kCompKeyCmdCount) continue;
+                k.cmd = (int8_t)id;
+            } else k.id = (uint32_t)id;
+        } else {              // the old "slot cmd filter" (orders/emotes, 24 slots)
+            int cmd = -1;
+            if (sscanf(line, "%d %d %d", &slot, &cmd, &filter) < 2) continue;
+            if (cmd < 0 || cmd >= kCompKeyCmdCount) continue;
+            k.cmd = (int8_t)cmd;
+        }
+        if (slot < 0 || slot >= kCompKeySlots) continue;
         k.filter = (uint8_t)(filter >= 0 && filter <= 8 ? filter : 0);
         bind(slot, k);
     }

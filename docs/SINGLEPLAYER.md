@@ -29,9 +29,9 @@ Each companion has its own AutoGear setting. Lock individual equipment slots to 
 
 ## Companion orders and controls
 
-Issue orders through the companion interface. For quick access during combat, enable **Settings → Interface → Navigation / more → Back touch → L2/R2 companion keys**.
+Issue orders through the companion interface. For quick access during combat, enable the rear-touchpad key sections under **Settings → Interface → Navigation / more → Back touch** (**L2/R2 keys** for the top quadrants, **L3/R3 keys** for the bottom quadrants; each has its own toggle).
 
-Holding the left rear-touch half, right half or both selects one of three order sets. Each provides eight bindings across the D-pad and face buttons, for up to 24 companion-order shortcuts. Open **Companions → Orders**, hold the desired modifier, select an order and press the button to bind it. Bindings are saved per character.
+Pressing a section key (shoulders L1/R1, rear L2/R2, rear L3/R3) switches to that section, most recent press wins, with no cross-section combinations; hold-versus-toggle follows the existing modifier setting. Each section has three sets (left, right, both) of eight D-pad/face-button bindings. Anything hotkeyable binds to any section — companion orders and emotes included. Open **Companions → Orders**, activate the desired section, select an order and press the button to bind it. Bindings are saved per character, and existing companion key binds keep working. The active rear section shows cyan on the bars.
 
 ## Solo dungeons and raids
 

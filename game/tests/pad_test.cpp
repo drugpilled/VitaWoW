@@ -401,9 +401,10 @@ int main() {
         CHECK(companionCommand(19, 0, false) == ".z cc", "online Microbot CC command");
         CHECK(companionCommand(21, 0).empty() && companionCommand(-1, 0).empty(), "out of range");
         CHECK(std::string(companionSetName(1)) == "L2" && std::string(companionSetName(2)) == "R2" &&
-              std::string(companionSetName(3)) == "L2+R2", "set names");
-        CHECK(companionSetOf(true, false) == 1 && companionSetOf(false, true) == 2 && companionSetOf(true, true) == 3 &&
-              companionSetOf(false, false) == 0, "rear halves -> set");
+              std::string(companionSetName(3)) == "L2+R2" && std::string(companionSetName(4)) == "L3" &&
+              std::string(companionSetName(5)) == "R3" && std::string(companionSetName(6)) == "L3+R3", "set names");
+        CHECK(companionQuadrant(true, true) == 1 && companionQuadrant(true, false) == 2 &&
+              companionQuadrant(false, true) == 4 && companionQuadrant(false, false) == 8, "rear quadrants -> bits");
         CompanionKeys k;
         CHECK(k.empty(), "empty at first");
         CompanionKey a; a.cmd = 0;
@@ -412,7 +413,7 @@ int main() {
         k.bind(0, a);
         k.bind(8 + 6, c);
         k.bind(23, bad);
-        k.bind(24, a);   // out of range: ignored
+        k.bind(48, a);   // out of range: ignored
         CHECK(companionKeyLabel(k.at(14)) == "Come+stay: Tank", "label with the filter: %s", companionKeyLabel(k.at(14)).c_str());
         CHECK(k.at(23).filter == 0, "filter dropped where it does not apply");
         CHECK(k.save("/tmp/w3d_compkeys_test.txt"), "save");
@@ -431,6 +432,87 @@ int main() {
         CompanionKeys none;
         CHECK(!none.load("/tmp/w3d_no_such_compkeys.txt") && none.empty(), "no file: empty");
         std::remove("/tmp/w3d_compkeys_test.txt");
+    }
+    {   // WoWVita (#267): key sections - quadrants, most-recent priority, per-section toggles, hold vs toggle
+        auto press = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down) {
+            PadInput in;
+            in.held = padPlaces(held | down);
+            in.down = padPlaces(down);
+            in.rear = rear;
+            return p.update(in, c, false, 0, 1.0f / 30);
+        };
+        PadConfig both;
+        both.companionKeys = true;
+        both.l3r3Keys = true;
+        Pad p;
+        PadOut o = press(p, both, 0, 0, 0);
+        CHECK(o.keySection == 0 && o.compSet == 0 && o.set == 0, "start at zero: no section active");
+        o = press(p, both, 4, 0, KEY_DUP);   // bottom-left quadrant
+        CHECK(o.keySection == 3 && o.compSet == 4 && o.compSlot == 24 && o.slot < 0, "L3 + D-up: slot 24");
+        o = press(p, both, 12, 0, KEY_B);    // both bottom quadrants
+        CHECK(o.compSet == 6 && o.compSlot == 40 + 6 && !o.jump, "L3+R3 + B: slot 46, no jump");
+        o = press(p, both, 8, 0, KEY_Y);
+        CHECK(o.compSet == 5 && o.compSlot == 32 + 7 && !o.interact, "R3 + Y: slot 39");
+        // most recent press wins, no cross-section combos: L2 held, then L1 pressed -> L1/R1 section
+        Pad p2;
+        o = press(p2, both, 1, 0, 0);
+        CHECK(o.keySection == 2 && o.compSet == 1, "L2 pressed: L2/R2 section");
+        o = press(p2, both, 1, KEY_ZL, KEY_ZL | KEY_DUP);
+        CHECK(o.keySection == 1 && o.compSet == 0 && o.slot == 8, "L1 pressed after: L1/R1 section wins, hotbar slot");
+        o = press(p2, both, 1, 0, KEY_DUP);   // L1 released, L2 still held: back to the rear section
+        CHECK(o.keySection == 2 && o.compSlot == 0, "L1 let go: still-held L2 takes over again");
+        o = press(p2, both, 5, 0, KEY_DUP);   // L3 pressed while L2 held: L3/R3 section, not a combo
+        CHECK(o.keySection == 3 && o.compSet == 4 && o.compSlot == 24, "L3 pressed after L2: L3/R3 section only");
+        // each rear section has its own toggle
+        PadConfig onlyL3;
+        onlyL3.l3r3Keys = true;
+        Pad p3;
+        o = press(p3, onlyL3, 1, 0, KEY_DUP);
+        CHECK(o.compSet == 0 && o.slot == 0, "L2/R2 section off: top quadrant does nothing");
+        o = press(p3, onlyL3, 4, 0, KEY_DUP);
+        CHECK(o.compSet == 4 && o.compSlot == 24, "L3/R3 section on: bottom quadrant works");
+        PadConfig onlyL2;
+        onlyL2.companionKeys = true;
+        Pad p4;
+        o = press(p4, onlyL2, 4, 0, KEY_DUP);
+        CHECK(o.compSet == 0 && o.slot == 0, "L3/R3 section off: bottom quadrant does nothing");
+        // toggleModifiers on: tapping a quadrant toggles its section; tapping a shoulder switches back
+        PadConfig tog = both;
+        tog.toggleModifiers = true;
+        Pad p5;
+        o = press(p5, tog, 4, 0, 0);          // tap L3
+        CHECK(o.keySection == 3 && o.compSet == 4, "toggle: tap L3 activates L3/R3");
+        o = press(p5, tog, 0, 0, KEY_DUP);    // rear let go: still active
+        CHECK(o.compSet == 4 && o.compSlot == 24, "toggle: section stays after release");
+        o = press(p5, tog, 8, 0, 0);          // tap R3: both bits
+        CHECK(o.compSet == 6, "toggle: tap R3 adds its bit (L3+R3)");
+        o = press(p5, tog, 0, 0, 0);
+        o = press(p5, tog, 1, 0, 0);          // tap L2: switches section, L3/R3 cleared
+        CHECK(o.keySection == 2 && o.compSet == 1, "toggle: tap L2 switches to L2/R2 only");
+        o = press(p5, tog, 0, KEY_ZL, KEY_ZL);   // tap L1: back to shoulders
+        CHECK(o.keySection == 1 && o.compSet == 0 && o.set == 1, "toggle: tap L1 switches to L1/R1");
+        o = press(p5, tog, 0, 0, KEY_DUP);
+        CHECK(o.slot == 8 && o.compSet == 0, "toggle: L1 set still on for the button");
+        o = press(p5, tog, 4, 0, 0);          // tap L3 again: rear wins, shoulder toggle cleared
+        o = press(p5, tog, 4, 0, 0);          // (still held: no new edge)
+        o = press(p5, tog, 0, 0, 0);
+        o = press(p5, tog, 4, 0, 0);          // tap L3 off
+        CHECK(o.keySection == 0 && o.compSet == 0 && o.set == 0, "toggle: tap L3 off returns to zero");
+        p5.reset();
+        o = press(p5, tog, 0, 0, KEY_DUP);
+        CHECK(o.keySection == 0 && o.slot == 0, "reset: back to zero");
+        // the L3/R3 toggle survives a save and load; old files without it stay off
+        both.save("/tmp/w3d_pad_sections.txt");
+        PadConfig q;
+        q.load("/tmp/w3d_pad_sections.txt");
+        CHECK(q.companionKeys && q.l3r3Keys, "section toggles saved and loaded");
+        FILE* f = std::fopen("/tmp/w3d_pad_sections.txt", "w");
+        std::fputs("companionkeys 1\n", f);
+        std::fclose(f);
+        PadConfig oldFile;
+        oldFile.load("/tmp/w3d_pad_sections.txt");
+        CHECK(oldFile.companionKeys && !oldFile.l3r3Keys, "old settings file: L3/R3 stays off");
+        std::remove("/tmp/w3d_pad_sections.txt");
     }
     {   // WoWVita: NPC/mob name toggle matrix (showNames x revealed x l2r2Show x l2r2Held)
         for (int m = 0; m < 16; ++m) {

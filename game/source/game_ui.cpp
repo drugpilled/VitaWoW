@@ -474,6 +474,10 @@ void GameUi::useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out
         doAction(g, in, Act::PetCommand, (int)a.id, out);
     } else if (a.type == ActionSlot::PetSpell) {
         doAction(g, in, Act::PetCast, (int)a.id, out);
+    } else if (a.type == ActionSlot::Order) {   // #267: a companion order on the L1/R1 section
+        runOrderEmote(g, in, (int)(a.id & 0xFF), (int)(a.id >> 8));
+    } else if (a.type == ActionSlot::Emote) {
+        runOrderEmote(g, in, kCompCmdCount + (int)a.id, 0);
     } else {
         hint(tr("Empty slot: drag a spell here (Spells tab)", "Пустая ячейка: перетащите сюда заклинание (Книга)"), in.nowMs);
     }
@@ -1298,20 +1302,54 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     return out;
 }
 
-// WoWVita: a button pressed while the rear touchpad holds a companion set: binds the order picked on the Orders page, or
-// says the bound order (as the page's button would)
+// WoWVita (#267): a companion order or emote, performed as its page performs it, from whichever set it is bound to
+void GameUi::runOrderEmote(w3n::GameSession& g, const Input& in, int cmd, int filter) {
+    if (cmd >= kCompCmdCount) {   // an emote bound like an order
+        const int id = companionEmoteId(cmd - kCompCmdCount);
+        if (id >= 1000) {   // sit / sleep toggle, as on the page
+            const w3n::WorldObject* me = g.selfObject();
+            const bool down = me && me->standState() != 0;
+            g.setStandState(down ? 0 : id == 1003 ? 3 : 1, in.nowMs);
+        } else if (id > 0) g.textEmote((uint32_t)id, in.nowMs);
+        dirty_ = true;
+        return;
+    }
+    const std::string line = companionCommand(cmd, filter, in.offline);
+    if (line.empty()) return;
+    g.sendChat(0, line, "", in.nowMs);   // (say: a dot command is the server's, nobody hears it)
+    companionSent_ = line;
+    dirty_ = true;
+}
+
+// WoWVita (#267): a button pressed while a rear key section is active: binds what was picked (an order/emote from
+// its page, or a spell/item/pet action armed from its page), or uses the bound thing, whatever kind it is
 void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out) {
     if (!in.compKeys || slot < 0 || slot >= kCompKeySlots) return;
     const std::string where = std::string(companionSetName(slot / kCompKeyButtons + 1)) + "+" + padButtonGlyph(slot % kCompKeyButtons);
-    if (compBindCmd_ != kNoCompBind) {
+    if (compBindCmd_ != kNoCompBind || bindArmed_) {
         CompanionKey k;
-        k.cmd = (int8_t)compBindCmd_;
-        k.filter = (uint8_t)compBindFilter_;
+        std::string what;
+        if (compBindCmd_ != kNoCompBind) {
+            k.cmd = (int8_t)compBindCmd_;
+            k.filter = (uint8_t)compBindFilter_;
+            compBindCmd_ = kNoCompBind;
+            what = companionKeyLabel(k);
+        } else if (bindWhat_.type == ActionSlot::Order || bindWhat_.type == ActionSlot::Emote) {
+            k.cmd = (int8_t)(bindWhat_.type == ActionSlot::Order ? (bindWhat_.id & 0xFF)
+                                                                 : kCompCmdCount + bindWhat_.id);
+            k.filter = (uint8_t)(bindWhat_.id >> 8);
+            what = actionName(g, bindWhat_);
+            bindArmed_ = false;
+        } else {   // a spell / item / pet action (or Empty = clear) armed from its page
+            k.kind = bindWhat_.type;
+            k.id = bindWhat_.id;
+            what = actionName(g, bindWhat_);
+            bindArmed_ = false;
+        }
         in.compKeys->bind(slot, k);
-        compBindCmd_ = kNoCompBind;
         out.compKeysChanged = true;
-        const CompanionKey& now = in.compKeys->at(slot);
-        hint(now.empty() ? tr("Cleared ", "Очищено: ") + where : companionKeyLabel(now) + tr(" bound to ", " назначено на ") + where, in.nowMs);
+        hint(in.compKeys->at(slot).empty() ? tr("Cleared ", "Очищено: ") + where
+                                           : what + tr(" bound to ", " назначено на ") + where, in.nowMs);
         dirty_ = true;
         return;
     }
@@ -1321,19 +1359,19 @@ void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Out
                 "Пустая клавиша: удерживайте L2 / R2 на странице приказов (или Чат > Ещё > Эмоции), выберите, нажмите кнопку"), in.nowMs);
         return;
     }
-    if (k.emote()) {   // an emote bound like an order: performed as the Emotes page performs it
-        const int id = companionEmoteId(k.cmd - kCompCmdCount);
-        if (id >= 1000) {   // sit / sleep toggle, as on the page
-            const w3n::WorldObject* me = g.selfObject();
-            const bool down = me && me->standState() != 0;
-            g.setStandState(down ? 0 : id == 1003 ? 3 : 1, in.nowMs);
-        } else if (id > 0) g.textEmote((uint32_t)id, in.nowMs);
-        dirty_ = true;
-        return;
+    if (k.kind == 0) { runOrderEmote(g, in, k.cmd, k.filter); return; }
+    if (k.kind == ActionSlot::Spell) {
+        pressSpell(g, k.id, in, out);
+    } else if (k.kind == ActionSlot::Item) {
+        w3n::InvItem it;
+        if (!in.bars || !in.bars->findItem(g, k.id, &it)) refuse(g, "None left: " + g.itemName(k.id), in.nowMs);
+        else if (uint32_t gs = g.itemGroundSpell(k.id)) beginPlace(g, in, gs, k.id, out);
+        else useItemFaced(g, it, in, out);
+    } else if (k.kind == ActionSlot::PetCmd) {
+        doAction(g, in, Act::PetCommand, (int)k.id, out);
+    } else if (k.kind == ActionSlot::PetSpell) {
+        doAction(g, in, Act::PetCast, (int)k.id, out);
     }
-    const std::string cmd = companionCommand(k.cmd, k.filter, in.offline);
-    g.sendChat(0, cmd, "", in.nowMs);   // (say: a dot command is the server's, nobody hears it)
-    companionSent_ = cmd;
     dirty_ = true;
 }
 
@@ -1846,7 +1884,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 275: in.cfg->compass = !in.cfg->compass; break;
                 case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
-                case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita: rear touchpad L2 / R2 companion keys
+                case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita (#267): L2 / R2 key section
+                case 282: in.cfg->l3r3Keys = !in.cfg->l3r3Keys; break;             // WoWVita (#267): L3 / R3 key section
                 case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)
                 case 279: in.cfg->npcNames = !in.cfg->npcNames; break;       // WoWVita: NPC/mob nameplates
                 case 280: in.cfg->l2r2Names = !in.cfg->l2r2Names; break;     // WoWVita: hold L2/R2 to show NPC/mob names
@@ -1885,7 +1924,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Companion: {   // WoWVita: the companions page's command, said in chat (the server reads ".z ...")
             // 4..9 are orders that take Microbot's role filter (the page's "Who" row); companion_keys.cpp has the words
             if (arg < 0 || arg >= kCompCmdCount) break;
-            if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita: L2 / R2 (rear touchpad) held: pick it for a companion key
+            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: L1/R1 section active: bind the order there
+                bindArmed_ = true;
+                bindWhat_ = {ActionSlot::Order, (uint32_t)arg | ((uint32_t)std::clamp(compFilter_, 0, kCompFilterCount - 1) << 8)};
+                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
+                break;
+            }
+            if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita (#267): a rear section is active: pick it for a key
                 compBindCmd_ = arg;
                 compBindFilter_ = compFilter_;
                 CompanionKey k;
@@ -1899,7 +1944,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             companionSent_ = cmd;
             break;
         }
-        case Act::CompKeyClear:   // WoWVita: the next companion key pressed (L2 / R2 still held) is cleared
+        case Act::CompKeyClear:   // WoWVita (#267): the next key pressed in the active section is cleared
+            if (in.pad && in.pad->keySection == 1 && in.pad->set) {
+                bindArmed_ = true;
+                bindWhat_ = ActionSlot();
+                hint(std::string(tr("Press the button to clear on ", "Нажмите кнопку для очистки на ")) + padSetName(in.pad->set), now);
+                break;
+            }
             if (!in.pad || !in.pad->compSet || !in.compKeys) break;
             compBindCmd_ = -1;
             compBindFilter_ = 0;
@@ -2052,7 +2103,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (arg < 0 || arg >= 16) break;
             const int cmd = arg < 8 ? 18 : 19;
             const int mark = arg & 7;
-            if (in.pad && in.pad->compSet && in.compKeys) {   // rear touchpad held: bind this specific mark
+            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: bind this mark to the L1/R1 section
+                bindArmed_ = true;
+                bindWhat_ = {ActionSlot::Order, (uint32_t)cmd | ((uint32_t)(mark + 1) << 8)};
+                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
+                break;
+            }
+            if (in.pad && in.pad->compSet && in.compKeys) {   // a rear section is active: bind this specific mark
                 compBindCmd_ = cmd;
                 compBindFilter_ = mark + 1;   // 1-8: mark index + 1 (0 = generic, no mark name)
                 CompanionKey k;
@@ -2190,7 +2247,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::ChatPhrases: phrases_ = !phrases_; break;
         case Act::EmotePick:   // 2000 / 2001 the popup's pages, 999 stand up, 1000 sit, 1003 lie down, else a text emote
             if (arg >= 2000) { phrasePage_ = arg - 2000; break; }
-            if (in.pad && in.pad->compSet && in.compKeys) {   // L2 / R2 held: pick the emote for a companion key, like an order
+            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: bind the emote to the L1/R1 section
+                const int idx = companionEmoteIndexForId(arg);
+                if (idx >= 0) {
+                    bindArmed_ = true;
+                    bindWhat_ = {ActionSlot::Emote, (uint32_t)idx};
+                    hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
+                    break;
+                }
+            }
+            if (in.pad && in.pad->compSet && in.compKeys) {   // a rear section is active: pick the emote for a key, like an order
                 const int idx = companionEmoteIndexForId(arg);
                 if (idx >= 0) {
                     compBindCmd_ = kCompCmdCount + idx;

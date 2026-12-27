@@ -1,5 +1,5 @@
-// companion_keys_test.cpp — emotes bind to the L2/R2 companion key slots like orders,
-// persist in the same file format, and old saves (orders only) still load.
+// companion_keys_test.cpp — emotes bind to the rear key-section slots like orders (#267: spells/items/pet actions
+// too, across L2/R2 and L3/R3), persist, and old saves (orders only, 24 slots) still load.
 #include "../source/companion_keys.hpp"
 
 #include <cstdio>
@@ -45,6 +45,33 @@ int main() {
         check(old.load(path), "old save loads");
         check(old.at(0).cmd == 0 && old.at(5).cmd == 18 && old.at(5).filter == 8, "old orders intact");
         check(old.at(9).empty(), "no phantom emotes from old save");
+    }
+    // #267: spells, items and pet actions bind to any rear set, including L3/R3 (slots 24..47).
+    {
+        CompanionKeys gen;
+        CompanionKey spell; spell.kind = 1; spell.id = 133;          // Fireball on L3
+        gen.bind(24, spell);
+        CompanionKey item; item.kind = 2; item.id = 6948;            // Hearthstone on R3
+        gen.bind(39, item);
+        CompanionKey pet; pet.kind = 3; pet.id = 1;                  // pet attack on L3+R3
+        gen.bind(46, pet);
+        CompanionKey petSpell; petSpell.kind = 4; petSpell.id = 2649;
+        gen.bind(5, petSpell);                                       // and on L2
+        check(!gen.at(24).empty() && gen.at(24).kind == 1 && gen.at(24).id == 133, "spell binds to L3");
+        check(companionKeyLabel(gen.at(24)).empty(), "spell label is the caller's to name");
+        check(gen.save(path), "generalized save");
+        CompanionKeys back;
+        check(back.load(path), "generalized load");
+        check(back.at(24).kind == 1 && back.at(24).id == 133, "spell survives round-trip");
+        check(back.at(39).kind == 2 && back.at(39).id == 6948, "item survives round-trip");
+        check(back.at(46).kind == 3 && back.at(46).id == 1, "pet command survives round-trip");
+        check(back.at(5).kind == 4 && back.at(5).id == 2649, "pet spell survives round-trip");
+        CompanionKey badKind; badKind.kind = 9; badKind.id = 133;
+        gen.bind(0, badKind);
+        CompanionKey badPet; badPet.kind = 3; badPet.id = 99;
+        gen.bind(1, badPet);
+        check(gen.at(0).empty() && gen.at(1).empty(), "invalid kinds dropped");
+        check(std::string(companionSetName(4)) == "L3" && std::string(companionSetName(6)) == "L3+R3", "L3/R3 set names");
     }
     // Out-of-range cmd values are dropped, not crashed on.
     {

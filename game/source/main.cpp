@@ -1345,7 +1345,7 @@ extern "C" int compatPanelIsOpen(void);
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
 extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetRearCompanion(int on);   // WoWVita: the rear touchpad's companion hotkey sets (layout.cpp)
-extern "C" int compatRearHeld(void);              // ... its halves held this frame: 1 left (L2), 2 right (R2)
+extern "C" int compatRearHeld(void);              // ... its quadrants held: 1 L2, 2 R2, 4 L3, 8 R3 (#267)
 extern "C" void compatSetBarOpacity(int percent);
 extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
@@ -1865,7 +1865,7 @@ int main() {
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
-    compatSetRearCompanion(padCfg.companionKeys ? 1 : 0);
+    compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
@@ -2595,7 +2595,7 @@ int main() {
                     // screen does not stay pressed; a real finger starts its own press anyway
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
                 } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) &&
-                           !(padCfg.companionKeys && compatRearHeld())) {   // (WoWVita: L2 / R2 held: Triangle is a companion key)
+                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: Triangle is its key)
                     menuMode = !menuMode;
                     gameUi.setFocus(menuMode);
                     perf::event("input: menu buttons %s (%d buttons, frame at %d,%d)", menuMode ? "on" : "off",
@@ -2603,7 +2603,7 @@ int main() {
                     down &= ~KEY_X;
                     held &= ~KEY_X;
                 }
-                if (menuMode && !(padCfg.companionKeys && compatRearHeld())) {   // (L2 / R2 held: the keys are companion keys)
+                if (menuMode && !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: the keys are its keys)
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
@@ -2661,7 +2661,7 @@ int main() {
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
 #if defined(W3D_COMPAT)
-            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) ? 0 : compatRearHeld();   // WoWVita: L2 / R2 companion sets
+            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) ? 0 : compatRearHeld();   // WoWVita (#267): rear key sections
 #endif
             po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
 #if defined(W3D_COMPAT)
@@ -2830,7 +2830,7 @@ int main() {
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
-                compatSetRearCompanion(padCfg.companionKeys ? 1 : 0);
+                compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);
                 compatSetBarOpacity(padCfg.barOpacity);
                 if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
                     compatLayoutSet(padCfg.layout);
@@ -4937,11 +4937,48 @@ int main() {
                 pv.mode = po.mode;
                 pv.aim = gameUi.aimed();
                 pv.binding = gameUi.binding();
-                if (po.compSet) {   // WoWVita: the rear touchpad's companion set takes the bars while it is held
+                if (po.compSet) {   // WoWVita (#267): the active rear key section takes the bars (cyan in the HUD)
                     pv.compSet = po.compSet;
-                    pv.binding = gameUi.compBinding();
-                    for (int b = 0; b < kPadButtons; ++b)
-                        pv.cells[b].name = companionKeyLabel(compKeys.at((po.compSet - 1) * kCompKeyButtons + b));
+                    pv.binding = gameUi.compBinding() || gameUi.binding();
+                    for (int b = 0; b < kPadButtons; ++b) {
+                        const CompanionKey& k = compKeys.at((po.compSet - 1) * kCompKeyButtons + b);
+                        HudBarCell& c = pv.cells[b];
+                        if (k.empty()) continue;
+                        if (k.kind == 0) { c.name = companionKeyLabel(k); continue; }
+                        // a spell / item / pet bind, shown like a hotbar cell
+                        if (k.kind == 1) {
+                            c.name = game->spellNames.name(k.id);
+                            c.icon = gameUi.shownSpellIcon(k.id);
+                            c.cdKey = k.id;
+                            c.cdMs = game->cooldownLeftMs(k.id, netMs);
+                            c.cdTotalMs = game->cooldownTotalMs(k.id);
+                            if (k.id != w3n::kSpellAttack) c.gcdMs = game->gcdLeftMs(netMs);
+                            c.active = (game->cast.active && game->cast.spell == k.id) ||
+                                       (k.id == w3n::kSpellAttack && game->attackWanted());
+                        } else if (k.kind == 2) {
+                            uint32_t count = 0;
+                            for (const w3n::InvItem& it : game->inventory())
+                                if (it.entry == k.id && !it.equipped()) count += it.count;
+                            c.name = game->itemName(k.id);
+                            c.count = count;
+                            const w3n::ItemInfo* info = game->itemInfoIfKnown(k.id);
+                            if (info) c.icon = ui::assets().itemIcon(info->displayId);
+                            c.cdKey = k.id | 0x80000000u;
+                            c.cdMs = game->itemCooldownLeftMs(k.id, netMs);
+                            c.cdTotalMs = game->itemCooldownTotalMs(k.id);
+                        } else if (k.kind == 3) {
+                            c.name = petCmdName(k.id);
+                            c.icon = ui::assets().namedIcon(petCmdIcon(k.id));
+                            c.active = petCmdActive(*game, k.id);
+                        } else {
+                            c.name = game->spellNames.name(k.id);
+                            c.icon = ui::assets().spellIcon(k.id);
+                            c.cdKey = k.id | 0x40000000u;
+                            c.cdMs = game->petCooldownLeftMs(k.id, netMs);
+                            c.cdTotalMs = game->petCooldownTotalMs(k.id);
+                            c.active = game->petAutocast(k.id);
+                        }
+                    }
                 }
                 for (int b = 0; b < kPadButtons && !pv.compSet; ++b) {
                     int slot = pv.set * kPadButtons + b;
@@ -4974,6 +5011,8 @@ int main() {
                     } else if (a.type == ActionSlot::PetSpell) {
                         c.icon = ui::assets().spellIcon(a.id);
                         c.cdKey = a.id | 0x40000000u;
+                    } else if (a.type == ActionSlot::Order || a.type == ActionSlot::Emote) {
+                        // #267: a companion order / emote on the hotbar: its name is the cell (no icon)
                     } else {
                         const w3n::ItemInfo* info = game->itemInfoIfKnown(a.id);
                         if (info) c.icon = ui::assets().itemIcon(info->displayId);

@@ -166,6 +166,8 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "mob_flesh_hunter": (25371, 25373, 25383, 25378, 3391),   # (remainders 45: Consume only drains the consumed; engine port)
                     "boss_tuubid": (25471,),   # (remainders 45: Attack Order marks a random attacker, old mark cleared; engine port)
                     "mob_qiraji_gladiator": (25164,),   # (remainders 45: Vengeance when a partner dies; engine port)
+                    "npc_gurubashi_berserker": (11130, 15588, 16508, 8269),   # (remainders 51: knockback/fear threat resets + enrage, engine port)
+                    "npc_hakkari_doctor": (24053, 17289),   # (remainders 51: farthest-target casts, frogs + voodoo spirit, engine port)
                     "boss_ragnaros": (20565, 20566, 21154, 20568),   # (remainders 42: Magma Blast melee gate, Might mana target, Wrath threat reset, no timed Emerge; engine port)
                     "npc_reste_mana": (14514, 15659), "npc_residual_montruosity": (13748, 22940),
                     "npc_gordok_brute": (6253, 18072, 22572, 15615)}   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
@@ -197,7 +199,8 @@ EK_SPELLS = {6435, 6432, 6436, 6433, 6440, 3391, 14518, 5589, 8990, 9257, 9256, 
              24240, 24337, 24649, 24698,   # remainders 35: Renataki
              24212, 15582, 24210, 24213, 12540, 15589, 24190, 22766,   # remainders 36: Arlokk both phases + prowler Sneak
              24324, 24328, 24327, 27680, 24687, 24688, 24686, 24689, 24690,   # remainders 36: Hakkar + the five Aspects
-             24262, 24309, 17172, 24306, 24308, 24466, 24261, 24307, 24458, 23198}   # remainders 36: Jin'do (totem/shade/delusion/banish absent from the shipped pack)
+             24262, 24309, 17172, 24306, 24308, 24466, 24261, 24307, 24458, 23198,   # remainders 36: Jin'do (totem/shade/delusion/banish absent from the shipped pack)
+             24053, 17289, 24065, 24050, 15588, 16508, 16790, 24320}   # remainders 51: ZG trash (witch doctor, berserker, Son of Hakkar)
 EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295, 9437, 9438, 9439, 9441, 9442, 9443, 634, 7915, 1853, 16031, 10808, 10394, 11030, 10391, 10390, 10813,
               9537, 9541, 9476, 10339, 10429, 10442, 10447, 10742, 10264, 10258, 10683,
               11075, 11076, 11077, 11078, 1511, 1516, 1514,   # (EK audit: the cauldron lords, Unbagwa's apes,
@@ -218,7 +221,8 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               7361, 6215,   # Grubbis and Chomper (Emi Shortfuse's event)
               10584, 10601, 10602, 4971, 9682,   # Urok Doomhowl and his ogres, the Vilebranch Kidnappers, Slim's friend, summoned Reginald Windsor
               11368, 14965, 14988, 15117,   # remainders 35: Jeklik's bats/batriders, Ohgan, Mandokir's chained spirits
-              14515, 15101, 14986, 15112, 14987}   # remainders 36: Arlokk (gong), her prowlers, Jin'do's shade/totems (15112 absent from the shipped pack)
+              14515, 15101, 14986, 15112, 14987,   # remainders 36: Arlokk (gong), her prowlers, Jin'do's shade/totems (15112 absent from the shipped pack)
+              15009, 15010}   # remainders 51: the witch doctor's voodoo spirit and frogs
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 # Curing the Sick (6124 Alliance / 6129 Horde): Apply Salve turns a Sickly Deer/Gazelle into the cured
 # entry (npc_sickly_critter, offline_ek_quests.cpp) and that entry is the quest's objective, but the

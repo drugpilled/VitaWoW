@@ -2025,6 +2025,7 @@ public:
     void tickJeklik(uint32_t nowMs);      // remainders 35 (boss_jeklik)
     void tickMandokir(uint32_t nowMs);    // remainders 35 (boss_mandokir)
     void tickRenataki(uint32_t nowMs);    // remainders 35 (boss_renataki)
+    void tickZgTrash(uint32_t nowMs);     // remainders 51 (zulgurub_trash)
     void tickArlokk(uint32_t nowMs);     // remainders 36 (boss_arlokk + mob_prowler)
     void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
     void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
@@ -2300,6 +2301,9 @@ public:
         uint32_t ohgSunderAt = 0, ohgThrashAt = 0, ohgExecAt = 0;
         bool renAggro = false, renInvisible = false, renLight = false;
         uint32_t renBladesAt = 0, renGougeAt = 0, renShuffleAt = 0, renVanishAt = 0, renVisibleAt = 0, renThrashAt = 0;
+        // remainders 51: ZG scripted trash (zulgurub_trash), per creature
+        struct ZgTrash { uint32_t t[4] = {}; bool on = false, enraged = false; };
+        std::unordered_map<uint64_t, ZgTrash> zgTrash;
     } ek_;
     void tickNefarian(Entity& nf, uint32_t nowMs);
     void tickGolemagg(uint32_t nowMs);   // remainders 38 (boss_golemagg + mob_core_rager)

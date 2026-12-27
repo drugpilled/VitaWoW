@@ -1248,7 +1248,6 @@ static void jumpParity() {
     }
 }
 
-
 // #328: the layered pose itself. Bones: root0 pelvis1 leg2 chest3 armL4 armR5 head6; hand/helm
 // attachments on 4/5/6, so the upper root is the chest (3). Base (swim) turns the leg and chest;
 // upper (shot) turns chest/arm/head and would turn the leg the other way - the leg must keep the
@@ -1302,9 +1301,202 @@ static void layeredPose() {
     CHECK(pose[3].m[6] > 0.9f, "chest takes the upper layer");
     CHECK(pose[4].m[6] > 0.9f, "arm rides the upper chest");
     CHECK(pose[1].m[5] > 0.9f, "pelvis keeps the base");
+    // No shoulder attachments: #333's strict root test fails, so this model layers in the
+    // water via the #328 fallback (above) but would not layer a cast over the run on land.
+    CHECK(w3d_upper_body_root(b.data()) < 0, "no shoulders: strict root test fails, swim fallback layers");
+    std::printf("  layered pose: swim base under the shot's upper body (#328)\n");
+}
+
+// #326 Shadowmeld/stealth, #327 Feign Death, #333 instant casts while moving.
+static void stealthFeignLayer() {
+    std::vector<uint16_t> all;
+    for (int i = 0; i <= 138; ++i) all.push_back((uint16_t)i);
+    std::vector<uint8_t> hum = makeModel(all);
+    {   // #326: creep crouches standing and walking; the activation release plays no casting hands
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        CHECK(k.id(c) == W3D_ANIM_STAND, "#326 stand before stealth");
+        c.stealth = true;
+        c.castGoMs = k.now + 10;   // Shadowmeld's SPELL_GO lands with the creep flag
+        CHECK(k.id(c) == W3D_ANIM_STEALTH_STAND, "#326 Shadowmeld crouches (StealthStand), no cast hands");
+        c.inCombat = true;
+        CHECK(k.id(c) == W3D_ANIM_STEALTH_STAND, "#326 stealthed in combat still crouches");
+        c.speed = 7; c.moveFlags = 0x1;
+        CHECK(k.id(c) == W3D_ANIM_STEALTH_WALK, "#326 creeping forward is StealthWalk, not Run");
+        c.moveFlags = 0x2;
+        CHECK(k.id(c) == W3D_ANIM_WALK_BACKWARDS, "#326 creeping backwards keeps WalkBackwards");
+        c.speed = 0; c.moveFlags = 0; c.inCombat = false;
+        k.id(c, 1000);
+        c.castGoMs = k.now + 10;   // a later instant cast from stealth (Pick Pocket) still shows
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "#326 a cast well after entering stealth plays");
+        k.id(c, 1100);
+        c.stealth = false;
+        CHECK(k.id(c) == W3D_ANIM_STAND, "#326 leaving stealth stands");
+        CreatureSeen r;
+        r.stealth = true; r.feign = true; r.veiled = true;
+        CreatureSeen mc = mountSeen(r);
+        CHECK(!mc.stealth && !mc.feign && !mc.veiled, "#326/#327 the mount neither crouches nor feigns");
+    }
+    {   // #327: feign falls (Death) then lies (Dead), over combat and the bow stance; exit stands
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.inCombat = true; c.rangedStance = CastLook::Bow;
+        CHECK(k.id(c) == W3D_ANIM_LOAD_BOW, "#327 bow stance before feign");
+        c.feign = true;
+        c.castGoMs = k.now + 10;   // Feign Death's own SPELL_GO
+        AnimChoice a = k.step(c);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_DEATH && !a.loop, "#327 feign falls (Death), no cast hands");
+        CHECK(k.id(c, 1100) == W3D_ANIM_DEAD, "#327 feigning lies in Dead");
+        CHECK(k.id(c, 2000) == W3D_ANIM_DEAD, "#327 still lying");
+        c.feign = false; c.rangedStance = CastLook::Spell; c.inCombat = false;
+        CHECK(k.id(c) == W3D_ANIM_STAND, "#327 ending feign stands up");
+        // stand state 7 alone (offline / scripted): the same fall and lie
+        c.standState = 7;
+        CHECK(k.id(c) == W3D_ANIM_DEATH, "#327 stand state 7 falls");
+        CHECK(k.id(c, 1100) == W3D_ANIM_DEAD, "#327 stand state 7 lies");
+        c.standState = 0;
+        CHECK(k.id(c) == W3D_ANIM_STAND, "#327 stand state 0 stands");
+        // first seen feigning: already lying, no fall replayed
+        Clock fresh{UnitAnimator(), hum.data()};
+        CreatureSeen f;
+        f.feign = true;
+        CHECK(fresh.id(f) == W3D_ANIM_DEAD, "#327 first seen feigning already lies");
+    }
+    {   // the session's signals: creep byte, feign flag, Feign Death aura
+        using namespace w3n;
+        GameSession s;
+        WorldObject o;
+        o.type = ObjType::Player;
+        o.guid = 0x1234;
+        o.fields.assign(300, 0);
+        o.fields[UF::UNIT_HEALTH] = 100;
+        o.fields[UF::UNIT_BYTES_1] = 0x02u << 24;
+        CreatureSeen c;
+        fillUnitState(s, o, 1000, c);
+        CHECK(c.stealth && !c.feign, "#326 creep byte reaches the animator");
+        o.fields[UF::UNIT_BYTES_1] = 0x04u << 24;   // invisibility: no crouch
+        o.fields[UF::UNIT_FLAGS] = 0x20000000u;
+        fillUnitState(s, o, 1000, c);
+        CHECK(!c.stealth && c.feign, "#327 feign flag reaches the animator, invisibility does not crouch");
+        o.fields[UF::UNIT_FLAGS] = 0;
+        o.fields[UF::UNIT_FIELD_AURA + 3] = 5384;
+        fillUnitState(s, o, 1000, c);
+        CHECK(c.feign, "#327 Feign Death aura reaches the animator");
+    }
+    {   // #333 on a model with no usable upper body: the gait wins, legs never freeze
+        Clock k{UnitAnimator(), hum.data()};
+        CreatureSeen c;
+        c.speed = 7; c.moveFlags = 0x1;
+        CHECK(k.id(c) == W3D_ANIM_RUN, "#333 running");
+        c.castGoMs = k.now + 10;
+        AnimChoice a = k.step(c);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_RUN && a.upperSeq < 0,
+              "#333 instant cast while moving on an unlayerable model keeps running");
+    }
+    // #333 layered: a small humanoid skeleton with helm/shoulder/hand attachments.
+    // bones: 0 root, 1 pelvis, 2 spine, 3 chest, 4 neck, 5 head, 6 armR, 7 armL, 8 legR, 9 legL
+    const int parents[10] = {-1, 0, 1, 2, 3, 4, 3, 3, 1, 1};
+    const uint16_t seqIds[8] = {W3D_ANIM_STAND, W3D_ANIM_DEATH, W3D_ANIM_RUN, W3D_ANIM_DEAD,
+                                W3D_ANIM_ATTACK_1H, W3D_ANIM_SPELL_CAST_OMNI,
+                                W3D_ANIM_STEALTH_WALK, W3D_ANIM_STEALTH_STAND};
+    const uint32_t nBones = 10, nSeqs = 8, nAttach = 5;
+    const uint32_t offBones = sizeof(W3dCreatureHeader);
+    const uint32_t offSeqs = offBones + nBones * sizeof(W3dBone);
+    const uint32_t offChan = offSeqs + nSeqs * sizeof(W3dAnimSeq);
+    const uint32_t offKeys = offChan + nSeqs * nBones * 3 * sizeof(uint32_t);
+    const uint32_t offAttach = offKeys + 64 * sizeof(int16_t);
+    std::vector<uint8_t> blob(offAttach + nAttach * sizeof(W3dAttach), 0);
+    W3dCreatureHeader* h = (W3dCreatureHeader*)blob.data();
+    h->boneCount = nBones; h->seqCount = nSeqs; h->offBones = offBones; h->offSeqs = offSeqs;
+    h->offKeys = offKeys; h->transScale = 1; h->seatBone = -1;
+    h->attachCount = nAttach; h->offAttach = offAttach;
+    W3dBone* bones = (W3dBone*)(blob.data() + offBones);
+    for (uint32_t b = 0; b < nBones; ++b) bones[b].parent = (int16_t)parents[b];
+    W3dAnimSeq* seqs = (W3dAnimSeq*)(blob.data() + offSeqs);
+    uint32_t* chans = (uint32_t*)(blob.data() + offChan);
+    for (uint32_t i = 0; i < nSeqs * nBones * 3; ++i) chans[i] = W3D_CHAN_NONE;
+    for (uint32_t i = 0; i < nSeqs; ++i) {
+        seqs[i].animId = seqIds[i];
+        seqs[i].frames = 2;
+        seqs[i].durationMs = 1000;
+        seqs[i].moveSpeed = seqIds[i] == W3D_ANIM_RUN ? 7.0f : 0.0f;
+        seqs[i].offChannels = offChan + i * nBones * 3 * sizeof(uint32_t);
+    }
+    int16_t* keys = (int16_t*)(blob.data() + offKeys);
+    // key 0: identity quat; key 4: 90 degrees about z. Run turns the right leg, the cast the right arm.
+    keys[3] = 32767;
+    keys[6] = 23170; keys[7] = 23170;
+    auto rotChan = [&](uint16_t animId, uint32_t bone, uint32_t keyOff) {
+        for (uint32_t i = 0; i < nSeqs; ++i)
+            if (seqIds[i] == animId) chans[(i * nBones + bone) * 3] = keyOff;
+    };
+    rotChan(W3D_ANIM_RUN, 8, 4);            // legR turned by the run
+    rotChan(W3D_ANIM_RUN, 6, 0);            // armR identity in the run
+    rotChan(W3D_ANIM_SPELL_CAST_OMNI, 8, 0);   // legR identity in the cast (the frozen leg)
+    rotChan(W3D_ANIM_SPELL_CAST_OMNI, 6, 4);   // armR turned by the cast
+    W3dAttach* at = (W3dAttach*)(blob.data() + offAttach);
+    at[0] = {W3D_ATT_HELM, 5, {0, 0, 0}};
+    at[1] = {W3D_ATT_RSHOULDER, 6, {0, 0, 0}};
+    at[2] = {W3D_ATT_LSHOULDER, 7, {0, 0, 0}};
+    at[3] = {W3D_ATT_RHAND, 6, {0, 0, 0}};
+    at[4] = {W3D_ATT_LHAND, 7, {0, 0, 0}};
+    CHECK(w3d_upper_body_root(blob.data()) == 3, "#333 upper body hangs from the chest (got %d)",
+          w3d_upper_body_root(blob.data()));
+    CHECK(w3d_upper_body_root(hum.data()) < 0, "#333 a model without attachments does not layer");
+    {
+        const int run = w3d_find_seq(blob.data(), W3D_ANIM_RUN);
+        const int cast = w3d_find_seq(blob.data(), W3D_ANIM_SPELL_CAST_OMNI);
+        W3dMat34 plainRun[10], plainCast[10], layered[10];
+        w3d_anim_pose(blob.data(), run, 0, 1, plainRun);
+        w3d_anim_pose(blob.data(), cast, 0, 0, plainCast);
+        w3d_anim_pose_layered(blob.data(), run, 0, 1, cast, 0, 0, layered);
+        auto same = [](const W3dMat34& a, const W3dMat34& b) {
+            for (int i = 0; i < 12; ++i) if (std::fabs(a.m[i] - b.m[i]) > 1e-4f) return false;
+            return true;
+        };
+        CHECK(same(layered[8], plainRun[8]) && !same(layered[8], plainCast[8]),
+              "#333 layered pose: the leg keeps the run, not the cast's frozen leg");
+        CHECK(same(layered[6], plainCast[6]) && !same(layered[6], plainRun[6]),
+              "#333 layered pose: the arm takes the cast");
+        CHECK(same(layered[1], plainRun[1]), "#333 layered pose: the pelvis keeps the run");
+    }
+    {   // the animator: cast while running layers; stopping mid-cast goes full-body on its clock
+        Clock k{UnitAnimator(), blob.data()};
+        CreatureSeen c;
+        c.speed = 7; c.moveFlags = 0x1;
+        CHECK(k.id(c) == W3D_ANIM_RUN, "#333 layered model runs");
+        c.castGoMs = k.now + 10;
+        AnimChoice a = k.step(c);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_SPELL_CAST_OMNI,
+              "#333 instant cast while moving: Run under a SpellCastOmni upper layer");
+        a = k.step(c, 200);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperSeq >= 0 && a.upperTimeMs > 150,
+              "#333 upper-layer clock runs (%.0f)", a.upperTimeMs);
+        c.speed = 0; c.moveFlags = 0;
+        a = k.step(c, 100);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_SPELL_CAST_OMNI && a.upperSeq < 0 &&
+              k.a.timeMs() > 250, "#333 stopping mid-cast: full-body cast on its own clock (%.0f)", k.a.timeMs());
+        CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "#333 cast over: stands");
+        // cast standing, then move: the legs take over, the cast continues over them
+        c.castGoMs = k.now + 10;
+        CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "#333 cast standing is full-body");
+        c.speed = 7; c.moveFlags = 0x1;
+        a = k.step(c, 100);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_SPELL_CAST_OMNI,
+              "#333 moving mid-cast: legs run, cast layers (no slide)");
+        k.id(c, 1100);
+        // a swing while running layers the same way
+        c.weapon = CreatureWeapon::OneHand;
+        c.swingMs = k.now + 10;
+        a = k.step(c);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_ATTACK_1H,
+              "#333 swing while moving layers over the run");
+    }
+    std::printf("  stealth/feign/layer: Shadowmeld crouch, feign fall and lie, instant cast over the run\n");
 }
 
 int main(int argc, char** argv) {
+    stealthFeignLayer();
     gameObjects();
     stateMachine();
     layeredPose();

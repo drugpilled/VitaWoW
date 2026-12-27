@@ -160,6 +160,15 @@ void fillUnitState(GameSession& g, const WorldObject& o, uint32_t nowMs, Creatur
     }
     c.stunned = (flags & kStunned) != 0;
     c.standState = o.standState();
+    // #326: the creep flag (UNIT_FIELD_BYTES_1 byte 3, 0x02) is what the real client crouches
+    // for - Shadowmeld, Stealth and Prowl all set it. Pure invisibility does not crouch.
+    c.stealth = ((o.field(UF::UNIT_BYTES_1) >> 24) & 0x02) != 0 && !c.dead;
+    // #327: feigning death - the unit flag servers set for it, or the Feign Death aura (5384)
+    // in the aura fields; stand state 7 (the offline server) is read by the animator itself.
+    c.feign = (flags & 0x20000000u) != 0 && !c.dead;
+    if (!c.feign && !c.dead)
+        for (int slot = 0; slot < 48; ++slot)
+            if (o.field((uint16_t)(UF::UNIT_FIELD_AURA + slot)) == 5384) { c.feign = true; break; }
     c.loopAnim = (uint16_t)g.emotes.anim(o.emoteState());
     c.emoteAnim = (uint16_t)g.emotes.anim(o.emote);
     c.emoteMs = o.emoteMs;

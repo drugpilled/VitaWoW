@@ -2845,7 +2845,11 @@ public:
     uint64_t bobber() const { return bobber_; }
     void playerMoved(Entity& p, uint32_t nowMs);                    // casts / channels / auras that moving ends
     void removeAurasByInterrupt(Entity& e, uint32_t auraInterruptFlags, uint32_t except = 0);
-    bool veiled(const Entity& e) const { return hasAuraTypeRaw(e, 16) || hasAuraTypeRaw(e, 18); }   // stealth / invisibility
+    // UNIT_FIELD_BYTES_1 byte 3: stealth is the creep flag (0x02, the client crouches for it,
+    // #326); pure invisibility is untrackable (0x04, translucent but standing).
+    uint32_t veilByte(const Entity& e) const {
+        return (hasAuraTypeRaw(e, 16) ? 0x02u : 0u) | (hasAuraTypeRaw(e, 18) ? 0x04u : 0u);
+    }
     void dismount(Entity& e, uint32_t nowMs);              // ends every SPELL_AURA_MOUNTED aura (hit, or an attack started)
     // which drop: each on its own, one a group (mail loot takes no rate); source is the looted
     // creature/object for a loot entry's condition_id (pack6 LCND), nullptr where there is none

@@ -2202,7 +2202,7 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
         g_unitLod[i] = ci.disp->model->lods ? w3d_lod_for(d2, h->radius * s) : 0;
         // #189: a mount/rider pair is never far-shared: the seat was computed at the mount's true
         // phase, so a shared 100 ms-clock pose puts the drawn saddle somewhere the rider is not.
-        if (!ci.mountedPair && ci.upperSeq < 0 && d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {   // #328: a layered pose is the unit's own, never far-shared
+        if (!ci.mountedPair && ci.upperSeq < 0 && d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {   // #328/#333: a layered pose is the unit's own, never far-shared
             isFar[i] = 1;
             ++fc.farUnits;
             const uint8_t* blob = ci.disp->model->blob;
@@ -2248,7 +2248,7 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
                 w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, P);
             } else {
                 PoseMemo& pm = memo[ci.guid];
-                const bool same = pm.blob == blob && pm.seq == ci.seq && pm.loop == ci.loop && ci.upperSeq < 0 && pm.m.size() == h->boneCount;
+                const bool same = pm.blob == blob && pm.seq == ci.seq && pm.loop == ci.loop && ci.upperSeq < 0 && pm.m.size() == h->boneCount;   // a layered pose is posed fresh, never memoised
                 const bool due = !same || poseFrame - pm.frame >= every || ((poseFrame + (uint32_t)(ci.guid * 2654435761u)) % every) == 0;
                 if (due) {
                     w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, P);

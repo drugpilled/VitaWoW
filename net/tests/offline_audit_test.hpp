@@ -10504,6 +10504,9 @@ static int parityAuditTestsRem29(const WorldData& data) {
         t->hp = (int32_t)(t->maxHp / 4); safe(1000);
         CHECK(w.engineHasAuraForTest(*t, 8269), "Enrage under 30 %%");
         t->hp = (int32_t)t->maxHp;
+        // disengage before moving on: left in combat, his invocation timer (10-15 s) fires
+        // during the Gordok block below and pulls the player back across the instance
+        t->victim = t->target = 0; t->threatCount = 0;
     } else CHECK(false, "Tendris is there");
     // Alzzin: satyr first, a new form on the phase timer, form spells gated
     if (Entity* a = goBoss(11492, 429)) {
@@ -10521,6 +10524,7 @@ static int parityAuditTestsRem29(const WorldData& data) {
         // Wild Regeneration only under 50 %, in tree form
         w.kd_.alzPhase = 2; w.kd_.alzT[6] = h.now + 100; a->hp = (int32_t)a->maxHp; safe(1000);
         CHECK(w.kd_.alzT[6] <= h.now, "no Wild Regeneration at full health");
+        a->victim = a->target = 0; a->threatCount = 0;   // disengage, as Tendris above
     } else CHECK(false, "Alzzin is there");
     // King Gordok + Cho'Rush: the link, Sunder's rest, Cho'Rush's rolled set and ranged stance
     if (Entity* k = goBoss(11501, 429)) {

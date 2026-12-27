@@ -265,6 +265,16 @@ const char* World::instanceGossipText(const Entity& e) const {
     return nullptr;
 }
 
+const char* World::instanceGossipText2(const Entity& e) const {
+    if (inst_.map && kdMap(inst_.map)) return kdGossipText2(e);
+    return nullptr;
+}
+
+bool World::instanceGossipSelect2(Entity& e, uint32_t nowMs) {
+    if (inst_.map && kdMap(inst_.map)) return kdGossipSelect2(e, nowMs);
+    return false;
+}
+
 bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
     if (!inst_.map) return worldGossipSelect(e, nowMs);
     if (kdMap(inst_.map)) return kdGossipSelect(e, nowMs);

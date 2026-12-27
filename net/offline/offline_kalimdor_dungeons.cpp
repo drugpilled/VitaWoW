@@ -2232,6 +2232,45 @@ void World::tickDireMaul(uint32_t nowMs) {
             }
         }
     }
+    // Knot Thimblejack walks out once freed (npc_knot_thimblejack MovementInform:
+    // thirteen points, then ForcedDespawn(5000))
+    if (kd_.dmKnotStep >= 1 && kd_.dmKnotStep <= 13) {
+        static const float kKnot[13][3] = {{518.325f, 542.00f, -23.901f}, {470.225372f, 542.596065f, -25.363186f},
+            {465.367096f, 542.843689f, -23.911942f}, {453.346649f, 544.004456f, -23.900503f},
+            {435.055573f, 542.503967f, -18.395958f}, {412.700775f, 537.009277f, -18.343367f},
+            {401.076355f, 524.250061f, -12.787789f}, {390.540833f, 502.830505f, -12.675946f},
+            {386.112335f, 483.010040f, -7.232251f}, {385.963501f, 442.606476f, -7.193601f},
+            {385.531738f, 416.619385f, -1.703543f}, {385.355988f, 375.940430f, -1.623023f},
+            {385.620300f, 350.467163f, 3.825020f}};
+        Entity* k = entity(kd_.dmKnot);
+        if (!k || !k->alive()) kd_.dmKnotStep = 14;
+        else if (kd_.dmKnotAt) { if (nowMs >= kd_.dmKnotAt) { k->despawnMs = nowMs + 1; kd_.dmKnotStep = 14; } }
+        else if (!brain(*k, nowMs).idleMoving) {
+            if (kd_.dmKnotStep >= 13) kd_.dmKnotAt = nowMs + 5000;
+            else {
+                const float* p = kKnot[kd_.dmKnotStep];   // the next point (step is 1-based, point 1 already walked)
+                Brain& b = brain(*k, nowMs);
+                b.idleMoving = true; b.idleX = p[0]; b.idleY = p[1]; b.idleZ = p[2]; b.idleHasZ = true;
+                k->homeX = p[0]; k->homeY = p[1]; k->homeZ = p[2];
+                ++kd_.dmKnotStep;
+            }
+        }
+    }
+    // The fixed trap springs on Slip'kik (go_fixed_trap UpdateAI: within 2 yd he
+    // stops, drops his threat, turns immune and freezes in Ice Lock; the trap goes)
+    if (kd_.dmTrapArmed) {
+        if (Entity* s = nearestOfEntry(14323, kd_.dmTrapX, kd_.dmTrapY, 60.0f);
+            s && s->alive() && std::hypot(s->x - kd_.dmTrapX, s->y - kd_.dmTrapY) < 2.0f) {
+            s->victim = s->target = 0; s->threatCount = 0;
+            s->unitFlags |= 0x80u | 0x2u | 0x100u;   // IMMUNE_TO_NPC | SPAWNING | IMMUNE_TO_PLAYER
+            emit(SimEvent::UnitField, s->guid, 0, 46, s->unitFlags, 0, 0);
+            if (data_ && data_->spellInfo(22856)) castSpell(*s, 22856, s->guid, nullptr, nowMs, true, 0);
+            else s->stunnedUntilMs = nowMs + 3600000;   // Ice Lock absent from the shipped pack: frozen by flag until the bundle
+            kd_.guardOn[1] = false;
+            if (Entity* t = gameObject(kd_.dmFixedTrap)) objectGone(*t, nowMs);
+            kd_.dmFixedTrap = 0; kd_.dmTrapArmed = false;
+        }
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);
@@ -2272,6 +2311,37 @@ constexpr ZfSpawn kPyramid[] = {
     {3, 7275, 1889.23f, 1207.72f}, {3, 7796, 1879.77f, 1207.96f}};
 }  // namespace
 
+// remainders 52 (D2): Knot Thimblejack and Slip'kik's trap (instance_dire_maul
+// npc_knot_thimblejack / go_broken_trap / go_fixed_trap). Freeing Knot (5525 /
+// 7429) deletes his ball and chain and walks him out along the script's thirteen
+// points, despawning 5 s after the last; he stood chained forever. Fixing the
+// broken trap (1193) sets TYPE_BROKEN_TRAP DONE and stands the fixed trap in its
+// place; Slip'kik within 2 yd of it stops, drops his threat, turns immune and
+// freezes in Ice Lock while the trap springs and goes. The fixed trap's template
+// (179512), Ice Lock (22856) and the learn spells (22814/22816) are absent from
+// the shipped pack: the trap is tracked by position and Slip'kik frozen by flag
+// until the bundle rebuild lands them (the exporter scan picks the numbers up).
+void World::kdQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
+    if (inst_.map != 429 || !ender) return;
+    if ((quest == 5525 || quest == 7429) && ender->entry == 14338) {   // Free Knot!
+        for (Entity& o : goPool_)
+            if (o.used && o.entry == 179511 && std::hypot(o.x - ender->x, o.y - ender->y) < 20.0f) objectGone(o, nowMs);
+        ender->npcFlags &= ~0x3u;   // UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER
+        emit(SimEvent::UnitField, ender->guid, 0, 147, ender->npcFlags, 0, 0);
+        kd_.dmKnot = ender->guid; kd_.dmKnotStep = 1; kd_.dmKnotAt = 0;
+        Brain& b = brain(*ender, nowMs);
+        b.idleMoving = true; b.idleX = 518.325f; b.idleY = 542.00f; b.idleZ = -23.901f; b.idleHasZ = true;
+        ender->homeX = 518.325f; ender->homeY = 542.00f; ender->homeZ = -23.901f;
+    } else if (quest == 1193 && ender->entry == 179485) {   // A Broken Trap
+        setInstData(7, DONE, nowMs);   // TYPE_BROKEN_TRAP
+        kd_.dmTrapArmed = true;
+        kd_.dmTrapX = ender->x; kd_.dmTrapY = ender->y; kd_.dmTrapZ = ender->z;
+        if (Entity* t = summonObject(179512, ender->x, ender->y, ender->z, ender->o, 43200000, nowMs))
+            kd_.dmFixedTrap = t->guid;
+        objectGone(*ender, nowMs);   // the broken trap is deleted, the fixed one stands
+    }
+}
+
 const char* World::kdGossipText(const Entity& e) const {
     // remainders 53 (boss_kromcrush gossip): in the ogre suit (he is not
     // hostile to you) Captain Kromcrush can be talked into running to
@@ -2285,11 +2355,36 @@ const char* World::kdGossipText(const Entity& e) const {
         return kd_.kromGossip ? "Er... that's how I found them. I wanted to show the king that they were a threat. Say Captain... I overheard Guard Fengus calling you a fat, useless knoll lover."
                               : "Um, I'm taking some prisoners we found outside before the king for punishment.";
     }
+    if (inst_.map == 429 && e.entry == 14338 && e.alive() && !kd_.dmKnotStep)
+        return "Why should I bother fixing the trap? Why not just eliminate the guard the old fashioned way?";
     if (inst_.map == 209 && instData(EVENT_PYRAMID) == PYR_KILLED_ALL) {
         if (e.entry == ZF_BLY && !kd_.zfBly) return "That's it! I'm tired of helping you out.  It's time we settled things on the battlefield!";
         if (e.entry == ZF_WEEGLI && !kd_.zfWeegli) return "Will you blow up that door now?";
     }
     return nullptr;
+}
+
+// Knot's teach option (GossipHello_npc_knot_thimblejack): the Gordok Ogre Suit
+// quest rewarded, Leatherworking or Tailoring 275+, suit not yet known. The
+// learn spells are absent from the shipped pack, so the suit recipe itself is
+// taught directly (22815 leatherworking / 22813 tailoring, both in the pack).
+const char* World::kdGossipText2(const Entity& e) const {
+    if (inst_.map != 429 || e.entry != 14338 || !e.alive() || kd_.dmKnotStep || !questDone(5518)) return nullptr;
+    const auto lw = skills().find(165), tl = skills().find(197);
+    if (lw != skills().end() && lw->second.value >= 275 && !knowsWholeSpell(22815))
+        return "Please teach me how to make a Gordok Ogre Suit!";
+    if (tl != skills().end() && tl->second.value >= 275 && !knowsWholeSpell(22813))
+        return "Please teach me how to make a Gordok Ogre Suit!";
+    return nullptr;
+}
+
+bool World::kdGossipSelect2(Entity& e, uint32_t nowMs) {
+    (void)nowMs;
+    if (!kdGossipText2(e)) return false;
+    const auto lw = skills().find(165);
+    if (lw != skills().end() && lw->second.value >= 275 && !knowsWholeSpell(22815)) learnSpell(22815);
+    else learnSpell(22813);
+    return true;
 }
 
 bool World::kdGossipSelect(Entity& e, uint32_t nowMs) {
@@ -2315,6 +2410,7 @@ bool World::kdGossipSelect(Entity& e, uint32_t nowMs) {
         e.homeX = 501.971f; e.homeY = 482.321f; e.homeZ = 29.463f;
         return true;
     }
+    if (inst_.map == 429 && e.entry == 14338) return true;   // menu 6883's text is bundle material; the option itself is his
     if (inst_.map != 209) return false;
     auto weegliGo = [&](Entity& w) {   // DestroyDoor: to the end door with his charge
         if (kd_.zfWeegli || !w.alive()) return;

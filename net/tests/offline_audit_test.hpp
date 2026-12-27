@@ -67,6 +67,7 @@ static int parityAuditTestsRem51(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
 static int parityAuditTestsRem49(const WorldData& data);
 static int parityAuditTestsRem50(const WorldData& data);
+static int parityAuditTestsRem52(const WorldData& data);
 static int parityAuditTestsRem53(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -131,6 +132,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem48(data)) return 1;
     if (parityAuditTestsRem49(data)) return 1;
     if (parityAuditTestsRem50(data)) return 1;
+    if (parityAuditTestsRem52(data)) return 1;
     if (parityAuditTestsRem53(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -13606,6 +13608,128 @@ static int parityAuditTestsRem50(const WorldData& data) {
         CHECK(std::hypot(p->x + 12.866907f, p->y + 216.626007f) < 5.0f,
               "an out-of-reach victim is summoned to the centre (%.1f, %.1f)", p->x, p->y);
     } else CHECK(false, "Onyxia is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 52 (2026-12-26): D2 Knot Thimblejack + Slip'kik's trap
+// (instance_dire_maul npc_knot_thimblejack / go_broken_trap / go_fixed_trap) and
+// D3 Crypt Guard double-casts (mob_cryptguards). Already matching: the quests
+// themselves, Knot's spawn and ball and chain, the broken trap, the guards'
+// hand timers.
+static int parityAuditTestsRem52(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 Knot / Slip'kik trap, D3 Crypt Guards ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem52.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Knotfree"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem52.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto findNear = [&](uint32_t e) -> Entity* {
+        Entity* best = nullptr; float bd = 1e9f;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+            if (x && x->used && x->alive() && x->entry == e) { const float d = std::hypot(x->x - p->x, x->y - p->y); if (d < bd) { bd = d; best = x; } } }
+        return best;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return findNear(e);
+        }
+        return nullptr;
+    };
+    auto goFind = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = w.gameObjectAt(i); if (x && x->entry == e) return x; }
+        return nullptr;
+    };
+    CHECK(enter(429), "into Dire Maul");
+    // Knot: the why-option is his, no teach before the suit quest is rewarded
+    if (Entity* k = goBoss(14338, 429)) {
+        CHECK(w.instanceGossipText(*k) != nullptr, "Knot offers the trap question");
+        CHECK(w.instanceGossipText2(*k) == nullptr, "no teach option before the suit quest");
+        w.forceQuestForTest(5518);
+        if (const QuestDef* q = data.quest(5518))
+            for (int i = 0; i < 4; ++i) if (q->reqItem[i]) w.addItemToPlayerForTest(q->reqItem[i], q->reqItemCount[i], h.now);
+        w.forceQuestCompleteForTest(5518);
+        { const int why = w.turnInQuest(5518, 0, h.now);
+          CHECK(why == 0 && w.questDone(5518), "the ogre-suit quest rewarded (why %d complete %d)", why, (int)w.questComplete(5518)); }
+        CHECK(w.instanceGossipText2(*k) == nullptr, "still no teach without the trade skill");
+        w.setSkills({165, 300 | (300 << 16)});
+        CHECK(w.instanceGossipText2(*k) != nullptr, "a 275+ leatherworker is offered the teach");
+        CHECK(w.instanceGossipSelect2(*k, h.now) && w.knowsWholeSpell(22815), "and learns the Gordok Ogre Suit recipe");
+        CHECK(w.instanceGossipText2(*k) == nullptr, "the teach option goes once known");
+        // Free Knot!: ball and chain deleted, flags off, he walks the points out
+        CHECK(goFind(179511) != nullptr, "his ball and chain stands beside him");
+        w.kdQuestRewarded(5525, k, h.now);
+        CHECK(goFind(179511) == nullptr, "freed: the ball and chain is gone");
+        CHECK(!(k->npcFlags & 0x3u), "freed: gossip and questgiver flags off");
+        CHECK(w.kd_.dmKnotStep == 1 && w.brain(*k, h.now).idleMoving, "freed: he sets off on the first point");
+        CHECK(std::fabs(w.brain(*k, h.now).idleX - 518.325f) < 0.01f, "the first point is the script's");
+        w.setPosition(*k, 518.325f, 542.00f, -23.901f, 0);
+        w.brain(*k, h.now).idleMoving = false;
+        safe(1000);
+        CHECK(w.kd_.dmKnotStep == 2 && std::fabs(w.brain(*k, h.now).idleX - 470.225372f) < 0.01f,
+              "arrived: on to the second point (step %d)", w.kd_.dmKnotStep);
+    } else CHECK(false, "Knot Thimblejack is there");
+    // The broken trap fixed: TYPE_BROKEN_TRAP DONE, the fixed trap stands, Slip'kik freezes in it
+    Entity* slip = goBoss(14323, 429);
+    CHECK(slip != nullptr, "Guard Slip'kik is there");
+    Entity* broken = nullptr;
+    for (const GoSpawn& sp : data.goSpawns) if (sp.entry == 179485 && sp.map == 429) {
+        w.setPosition(*p, sp.x + 3, sp.y, sp.z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1200);
+        broken = goFind(179485);
+        break;
+    }
+    CHECK(broken != nullptr, "the broken trap stands by Slip'kik");
+    if (broken && slip) {
+        const float tx = broken->x, ty = broken->y;
+        w.kdQuestRewarded(1193, broken, h.now);
+        CHECK(w.instData(7) == 3, "TYPE_BROKEN_TRAP DONE");
+        CHECK(w.kd_.dmTrapArmed, "the fixed trap stands in its place");
+        CHECK(goFind(179485) == nullptr, "the broken trap is gone");
+        slip->victim = p->guid; slip->threatCount = 1; slip->threat[0].who = p->guid; slip->threat[0].value = 100;
+        w.setPosition(*slip, tx + 10, ty, slip->z, 0);
+        safe(1000);
+        CHECK(w.kd_.dmTrapArmed && slip->victim == p->guid, "Slip'kik clear of the trap: it waits");
+        w.setPosition(*slip, tx, ty, slip->z, 0);
+        safe(1000);
+        CHECK(!w.kd_.dmTrapArmed, "he steps in: the trap springs and goes");
+        CHECK(!slip->victim && !slip->threatCount, "he stops and drops his threat");
+        CHECK((slip->unitFlags & 0x182u) == 0x182u, "immune to NPC, spawning, immune to player (flags 0x%X)", slip->unitFlags);
+        CHECK(slip->stunnedUntilMs > h.now + 60000, "frozen in Ice Lock");
+    }
+    // Crypt Guards: the extracted copies of the four hand-run spells are stripped
+    CHECK(enter(533), "into Naxxramas");
+    if (Entity* anub = goBoss(15956, 533)) {
+        anub->maxHp = 50000000; anub->hp = (int32_t)anub->maxHp;
+        w.applyDamage(*p, *anub, 1, 0, 0, h.now); safe(1500);
+        Entity* g = findNear(16573);
+        CHECK(g != nullptr, "a Crypt Guard at the pull");
+        if (g) {
+            safe(1000);
+            CHECK(!w.brainHasSpellForTest(*g, 28991, h.now) && !w.brainHasSpellForTest(*g, 28969, h.now) &&
+                  !w.brainHasSpellForTest(*g, 26350, h.now) && !w.brainHasSpellForTest(*g, 28747, h.now),
+                  "Web/Acid Spit/Cleave/Enrage stripped from the extracted list");
+        }
+    } else CHECK(false, "Anub'Rekhan is there");
     return fails ? 1 : 0;
 }
 

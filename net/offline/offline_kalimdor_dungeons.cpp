@@ -30,6 +30,7 @@ namespace offline {
 
 namespace {
 constexpr uint32_t kMapWC = 43, kMapRFK = 47, kMapBFD = 48, kMapRFD = 129;
+constexpr uint32_t NPC_SPEWED_LARVA = 13533;   // remainders 46 (instance_maraudon)
 constexpr uint32_t NOT_STARTED = 0, IN_PROGRESS = 1, DONE = 3, SPECIAL = 4;
 // Blackfathom Deeps
 constexpr uint32_t TYPE_KELRIS = 10, TYPE_SHRINE = 11, NPC_KELRIS = 4832, GO_PORTAL_DOOR = 21117;
@@ -154,7 +155,12 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             updateGoActivation(nowMs, false);
         }
         if (type == 11 && value == SPECIAL) kdOpenDoor(177220);   // TYPE_ALZZIN: the Crumble Wall at 45 %
-        if (type == 11 && value == DONE) { kdOpenDoor(179502); }  // (and the corrupt vine at his death)
+        if (type == 11 && value == DONE) {   // (and the corrupt vine at his death)
+            kdOpenDoor(179502);
+            // remainders 46 (instance_dire_maul TYPE_ALZZIN DONE): the Felvine Shards appear -
+            // they start despawned and only his death respawns them; they never appeared before
+            ekRespawnObject(179559, 0, 0, -1.0f, nowMs);
+        }
         if (type == 1 && value == DONE) {   // TYPE_CRISTAL_EVENT: the force field down, Immol'thar free, his guardians on him
             kdOpenDoor(179503); kdOpenDoor(179506);
             Entity* im = nearestOfEntry(11496, player_ ? player_->x : 0, player_ ? player_->y : 0, 2000.0f);
@@ -169,6 +175,35 @@ void World::kdInstanceData(uint32_t type, uint32_t value, uint32_t nowMs) {
             }
         }
         // (TYPE_IMMOL_THAR DONE: Prince Tortheldrin turns on you - the tick, wherever he is)
+    } else if (map == 349) {   // Maraudon (instance_maraudon::SetData, remainders 46)
+        if (type == 0) {   // TYPE_LARVA_SPEWER
+            if (value == IN_PROGRESS) {
+                // the old larva goes (DisappearAndDie) and the spewer spews a new one: its
+                // animation now, the larva back 4 s later (SpewLarva / Update). Before, a dead
+                // larva simply waited out its database respawn and the spewer did nothing.
+                for (Entity& e : pool_)
+                    if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive()) {
+                        e.keepFar = true;
+                        if (!despawnUntilRespawn(e, nowMs)) e.despawnMs = nowMs + 1;
+                    }
+                bool spewerReady = true;   // (the instance script runs wherever you stand)
+                for (Entity& o : goPool_)
+                    if (o.used && o.entry == 178559) {
+                        spewerReady = o.goState == 1;   // GO_STATE_READY: a working spewer
+                        if (spewerReady) emit(SimEvent::GameObjectCustomAnim, o.guid, 0, 0, 0, 0, 0);
+                    }
+                if (spewerReady) kd_.larvaAt = nowMs + 4000;
+            } else if (value == DONE) {
+                // the spewer destroyed: it stands in its alternative (destroyed) state and no
+                // larva is spewed again (OnCreatureCreate/Respawn kill it while DONE)
+                ekObjectState(178559, 2);
+                kd_.larvaAt = 0;
+                for (Entity& e : pool_)
+                    if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive() && !despawnUntilRespawn(e, nowMs))
+                        e.despawnMs = nowMs + 1;
+            }
+        }
+        // TYPE_CELEBRAS (1) DONE shows the Redeemed - the tick already does that
     } else if (map == kMapRFK) {
         if (type == TYPE_AGATHELOS && allSpawnsDead(NPC_WARD_KEEPER)) {   // (the last Ward Keeper)
             kdOpenDoor(GO_AGATHELOS_WARD);
@@ -328,6 +363,14 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 break;
             }
             case 15370: for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; } break;
+            case 15355:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
+                summonObject(181068, e.x, e.y, e.z, 0, 345600000, nowMs);
+                kd_.anu.erase(e.guid);
+                break;
+            case 15333:   // mob_silicate_feeder JustDied: Cloud of Disease
+                castSpell(e, 17742, e.guid, nullptr, nowMs, true, 0);
+                break;
+            case 15324: kd_.gladDown = true; break;   // a Gladiator down: the others Vengeance
             case 15339:   // Ossirian: his line, the tornadoes and crystals go
                 aiSay(e, 11451, -1, nullptr);
                 for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
@@ -350,8 +393,12 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 if (Entity* t = nearestOfEntry(11486, e.x, e.y, 2000.0f)) aiSay(*t, 9407, 14, nullptr);
                 setInstData(2, DONE, nowMs);
                 break;
-            case 14326: setInstData(10, DONE, nowMs); if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;   // Mol'dar
-            case 14321: case 14323: case 14325: case 14324: if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;
+            case 14326: setInstData(10, DONE, nowMs); if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs);
+                        else { e.lootCount = 0; e.lootMoney = 0; e.noLoot = true; } break;   // Mol'dar
+            case 14321: case 14323: case 14325:
+                        if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs);
+                        else { e.lootCount = 0; e.lootMoney = 0; e.noLoot = true; } break;   // (remainders 47: no loot after the tribute)
+            case 14324: if (instData(6) != DONE) setInstData(6, SPECIAL, nowMs); break;
             case 11501:   // King Gordok: Mizzle comes; Cho'Rush yields
                 if (Entity* m = summonCreature(14353, 693.44f, 480.806f, 28.175f, 0.02757f, 3000000, nowMs)) {
                     kd_.dmMizzle = m->guid; kd_.dmMizzleStep = 1;
@@ -451,6 +498,22 @@ bool World::kdEscortPoint(Entity& npc, uint32_t point, uint32_t nowMs) {
         }
         return true;
     }
+    if (npc.entry == 4500 && inst_.map == kMapRFK && (point == 14 || point == 44)) {
+        // npc_willix_the_importer (remainders 45): two Raging Agamars ambush him on
+        // the path and again near the end. The escort extractor dropped the
+        // spawn-array summons, so the shipped pack's ESC2 has only his lines;
+        // hand-run the points (returning true keeps a rebuilt pack's extracted
+        // summons from doubling them). His other lines/complete stay extracted.
+        static const float kBoars[2][2][3] = {{{2151.420f, 1733.18f, 52.10f}, {2144.463f, 1726.89f, 51.93f}},
+                                              {{1956.433f, 1597.97f, 81.75f}, {1958.971f, 1599.01f, 81.44f}}};
+        aiSay(npc, point == 14 ? 1486 : 1490, -1, player_);
+        for (const auto& bp : kBoars[point == 14 ? 0 : 1])
+            if (Entity* m = summonCreature(4514, bp[0], bp[1], bp[2], 0, 300000, nowMs)) {
+                m->victim = m->target = npc.guid;   // JustSummoned: AttackStart(Willix)
+                addThreat(*m, npc.guid, 10);
+            }
+        return true;
+    }
     if (npc.entry == NPC_BELNISTRASZ && inst_.map == kMapRFD && point == 24) {
         aiSay(npc, SAY_BEL_START_RIT, -1, nullptr);
         kd_.belnistrasz = npc.guid;
@@ -511,6 +574,21 @@ void World::kdSpellLanded(Entity& caster, const SpellInfo& s, Entity* target, ui
 // ---- the events' timers
 void World::tickKalimdorDungeons(uint32_t nowMs) {
     if (!player_) return;
+    // remainders 46: the Felvine Shards start despawned (instance_dire_maul respawns them at
+    // Alzzin's death); the shipped pack still spawns them, so hold them down until then - the
+    // exporter marks them despawned for the bundle rebuild, after which this is a no-op.
+    if (inst_.map == 429 && !kd_.felvineOff && instData(11) != DONE && data_) {
+        kd_.felvineOff = true;
+        for (uint32_t i = 0; i < data_->goSpawns.size() && i < goEnabled_.size(); ++i)
+            if (data_->goSpawns[i].entry == 179559 && (data_->goSpawns[i].map == 0xFFFF || data_->goSpawns[i].map == 429)) {
+                goEnabled_[i] = 0;
+                goRespawnAt_[i] = 0xFFFFFFFFu;
+            }
+        for (Entity& o : goPool_) if (o.used && o.entry == 179559) objectGone(o, nowMs);
+        // objectGone re-arms a respawn time; the hold above is what stands
+        for (uint32_t i = 0; i < data_->goSpawns.size() && i < goEnabled_.size(); ++i)
+            if (data_->goSpawns[i].entry == 179559) { goEnabled_[i] = 0; goRespawnAt_[i] = 0xFFFFFFFFu; }
+    }
     // Blackfathom Deeps: the waves, and their end
     if (inst_.map == kMapBFD && kd_.firesLit) {
         for (int w = 0; w < 4; ++w) {
@@ -1026,6 +1104,171 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
             for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
             kd_.tornadoes.clear(); kd_.crystals.clear(); kd_.crystalIdx.clear(); kd_.crystalHist.clear();
+        }
+    }
+    // ---- AQ20 trash (ruins_of_ahnqiraj.cpp, remainders 45): the Anubisath Guardian and
+    // the Silicate Feeder had no extracted script at all; the Flesh Hunter's Consume
+    // damage was a plain 1 s cast on his victim; a Gladiator's Vengeance and Tuubid's
+    // mark (with his warriors/needlers following it) were missing. Hive'Zara
+    // Soldier/Stinger, the Swarmguard's Sundering Cleave and the Gladiator's
+    // Trample/Uppercut extracted timers already match their scripts.
+    {
+        auto randomAttacker = [&](Entity& e) -> Entity* {
+            std::vector<Entity*> cand;
+            for (int t = 0; t < e.threatCount; ++t)
+                if (Entity* x = entity(e.threat[t].who); x && x->alive()) cand.push_back(x);
+            return cand.empty() ? entity(e.victim) : cand[rng_.below((uint32_t)cand.size())];
+        };
+        for (Entity& e : pool_) {
+            if (!e.used || e.objType != 3 || !e.alive()) continue;
+            if (e.entry == 15355) {   // mob_anubisath_guardian: five rolls per Reset
+                for (uint32_t sp : {24340u, 22997u, 26546u, 26554u, 13022u, 19595u, 8269u, 25698u, 25699u})
+                    kdStripExtracted(e, sp, nowMs);
+                auto& st = kd_.anu[e.guid];
+                if (!e.victim && !e.threatCount) { st.on = false; continue; }
+                if (!e.victim) continue;
+                if (!st.on) {   // Reset's rolls + Aggro's reflect shield
+                    st.on = true; st.enraged = st.exploding = false; st.summons.clear();
+                    st.spell1 = rng_.below(2) ? 24340 : 22997;    // Meteor / Plague
+                    st.spell2 = rng_.below(2) ? 26546 : 26554;    // Shadow Storm / Thunderclap
+                    st.spell3 = rng_.below(2) ? 13022 : 19595;    // reflect arcane+fire / fire+shadow+frost
+                    st.spell4 = rng_.below(2) ? 8269 : 25698;     // Enrage / Explode (init)
+                    st.summonEntry = rng_.below(2) ? 15537 : 15538;   // Anubisath Warrior / Swarmguard
+                    st.t1 = nowMs + 10000; st.t2 = nowMs + 20000; st.tSummon = nowMs + 10000; st.tExplode = 0;
+                    aiTryCast(e, &e, st.spell3, 0x2u, 100, nowMs);
+                }
+                if (st.exploding && nowMs >= st.tExplode &&
+                    aiTryCast(e, &e, 25699, 0x2u, 100, nowMs) == 0)   // Explode, then every 15 s
+                    st.tExplode = nowMs + 15000;
+                if (nowMs >= st.t1) {
+                    if (Entity* t = randomAttacker(e); t && aiTryCast(e, t, st.spell1, 0, 100, nowMs) == 0)
+                        st.t1 = nowMs + 15000;
+                }
+                if (nowMs >= st.t2) {
+                    if (Entity* v = entity(e.victim); v && aiTryCast(e, v, st.spell2, 0, 100, nowMs) == 0)
+                        st.t2 = nowMs + 15000;
+                }
+                if (nowMs >= st.tSummon) {
+                    st.summons.erase(std::remove_if(st.summons.begin(), st.summons.end(),
+                        [&](uint64_t g) { const Entity* s = entity(g); return !s || !s->alive(); }), st.summons.end());
+                    if (st.summons.size() < 4)   // at most four of his summons up
+                        if (Entity* s = summonCreature(st.summonEntry, e.x, e.y, e.z, e.o, 60000, nowMs)) {
+                            st.summons.push_back(s->guid);
+                            if (Entity* v = entity(e.victim)) sendAt(*s, *v);
+                        }
+                    st.tSummon = nowMs + 15000;
+                }
+                // DamageTaken under 10 %: Enrage (with its emote) or start exploding.
+                // Upstream casts Enrage at his victim; the spell is a self frenzy, so
+                // that slip is not reproduced.
+                if (!st.enraged && !st.exploding && e.maxHp && (int64_t)e.hp * 10 < (int64_t)e.maxHp) {
+                    if (st.spell4 == 8269) {
+                        if (aiTryCast(e, &e, 8269, 0x2u, 100, nowMs) == 0) aiSay(e, 10677, -1, nullptr);
+                        st.enraged = true;
+                    } else {
+                        aiTryCast(e, &e, 25698, 0x2u, 100, nowMs);
+                        st.exploding = true;
+                        st.tExplode = nowMs + 6000;
+                    }
+                }
+            } else if (e.entry == 15333) {   // mob_silicate_feeder: neutral until attacked
+                if (e.victim || e.threatCount) {
+                    if (e.faction != 14) { e.faction = 14; emit(SimEvent::UnitField, e.guid, 0, 35, 14, 0, 0); naxxZone(e); }
+                } else if (e.faction != 7) { e.faction = 7; emit(SimEvent::UnitField, e.guid, 0, 35, 7, 0, 0); }
+            } else if (e.entry == 15335) {   // mob_flesh_hunter: Consume and what follows it
+                for (uint32_t sp : {25371u, 25373u, 25383u, 25378u, 3391u}) kdStripExtracted(e, sp, nowMs);
+                auto& st = kd_.flesh[e.guid];
+                if (!e.victim && !e.threatCount) { st.on = false; st.victim = 0; st.charged = false; continue; }
+                if (!e.victim) continue;
+                if (!st.on) {
+                    st.on = true; st.charged = false; st.victim = 0;
+                    st.consumeAt = nowMs + 3000; st.dmgAt = 0; st.thrashAt = nowMs + 5000;
+                    naxxZone(e);   // Aggro: SetInCombatWithZone
+                }
+                if (nowMs >= st.thrashAt) {
+                    if (Entity* v = entity(e.victim); v && aiTryCast(e, v, 3391, 0, 100, nowMs) == 0)
+                        st.thrashAt = nowMs + 5000 + rng_.below(2000);   // 5000 + rand() % 2000
+                }
+                if (nowMs >= st.consumeAt) {
+                    if (Entity* v = entity(e.victim); v && aiTryCast(e, v, 25371, 0, 100, nowMs) == 0) {
+                        st.victim = v->guid; st.charged = false; st.dmgAt = nowMs + 1000;
+                        st.consumeAt = nowMs + 30000;
+                    }
+                }
+                if (Entity* cv = st.victim ? entity(st.victim) : nullptr) {
+                    if (cv->alive() && hasAuraFrom(*cv, 25371)) {
+                        if (nowMs >= st.dmgAt && aiTryCast(e, cv, 25373, 0, 100, nowMs) == 0) {
+                            for (int t = 0; t < e.threatCount; ++t)
+                                if (e.threat[t].who == cv->guid) e.threat[t].value = e.threat[t].temp = 0;
+                            st.dmgAt = nowMs + 1000;
+                            st.charged = true;
+                            cv->hp = std::max<int32_t>(1, cv->hp - (int32_t)(cv->maxHp / 10));
+                            emit(SimEvent::UnitField, cv->guid, 0, 22, cv->hp, 0, 0);
+                        }
+                    } else if (!cv->alive()) {   // the consumed one died in him: he is whole again
+                        e.hp = (int32_t)e.maxHp;
+                        emit(SimEvent::UnitField, e.guid, 0, 22, e.hp, 0, 0);
+                        aiTryCast(e, &e, 25378, 0x2u, 100, nowMs);   // Consume Heal (KilledUnit)
+                        st.victim = 0; st.charged = false;
+                    } else if (st.charged) {   // spat back out: Split
+                        if (aiTryCast(e, cv, 25383, 0, 100, nowMs) == 0) { st.charged = false; st.victim = 0; }
+                    }
+                }
+            } else if (e.entry == 15324) {   // mob_qiraji_gladiator: Vengeance for a fallen partner
+                kdStripExtracted(e, 25164, nowMs);
+                if (e.victim) {
+                    naxxZone(e);
+                    if (kd_.gladDown && !hasAuraFrom(e, 25164))
+                        aiTryCast(e, &e, 25164, 0x2u, 100, nowMs);
+                }
+            } else if (e.entry == 15392) {   // boss_tuubid: Attack Order marks someone for his pack
+                kdStripExtracted(e, 25471, nowMs);
+                if (!e.victim && !e.threatCount) { kd_.tuubidMark = 0; kd_.tuubidMarkAt = 0; continue; }
+                if (!e.victim) continue;
+                if (!kd_.tuubidMarkAt) kd_.tuubidMarkAt = nowMs + 5000;
+                else if (nowMs >= kd_.tuubidMarkAt) {
+                    if (Entity* t = randomAttacker(e)) {
+                        if (Entity* old = kd_.tuubidMark ? entity(kd_.tuubidMark) : nullptr)
+                            removeAurasOf(*old, 25471, nowMs);
+                        if (aiTryCast(e, t, 25471, 0, 100, nowMs) == 0) {
+                            kd_.tuubidMark = t->guid;
+                            aiSay(e, 1900117, -1, t);   // SAY_TUUBID_KILL
+                        }
+                        kd_.tuubidMarkAt = nowMs + 9000;   // rearm landed or not, as upstream
+                    }
+                }
+            } else if (e.entry == 15387 || e.entry == 15391) {   // Qiraji Warrior / Swarmguard Needler
+                if (!e.victim && !e.threatCount) { kd_.warriorEnraged[e.guid] = false; continue; }
+                if (!e.victim) continue;
+                naxxZone(e);
+                // they go for Tuubid's marked target while he lives (upstream
+                // checks every 1.4 s and skips threat calculation entirely, so
+                // the mark stays the victim whatever the threat list says;
+                // pinning it here reaches the same state)
+                Entity* tuubid = nullptr;
+                for (Entity& x : pool_)
+                    if (x.used && x.objType == 3 && x.alive() && x.entry == 15392) { tuubid = &x; break; }
+                if (tuubid && kd_.tuubidMark)
+                    if (Entity* m = entity(kd_.tuubidMark); m && m->alive() && e.victim != m->guid) {
+                        e.threatCount = 0;
+                        addThreat(e, m->guid, 1000);
+                        e.victim = e.target = m->guid;
+                        kd_.markFollowAt[e.guid] = nowMs + 1400;
+                    }
+                if (e.entry == 15387 && !kd_.warriorEnraged[e.guid] && e.maxHp &&
+                    (int64_t)e.hp * 5 <= (int64_t)e.maxHp) {   // Enrage at 20 %
+                    aiTryCast(e, &e, 8599, 0x2u, 100, nowMs);
+                    kd_.warriorEnraged[e.guid] = true;
+                }
+            }
+        }
+        // the Gladiators' shared flag resets once none of them is fighting
+        // (upstream Reset/Aggro clears TYPE_QIRAJI_GLADIATOR)
+        if (kd_.gladDown) {
+            bool anyFighting = false;
+            for (Entity& e : pool_)
+                if (e.used && e.objType == 3 && e.alive() && e.entry == 15324 && e.victim) anyFighting = true;
+            if (!anyFighting) kd_.gladDown = false;
         }
     }
 }
@@ -1698,6 +1941,91 @@ void World::tickDireMaul(uint32_t nowMs) {
         } else if (!e.threatCount) kd_.tortBlastAt = kd_.tortCounterAt = kd_.tortSummonAt = kd_.tortWhirlAt = 0;   // Reset
         break;
     }
+    // Captain Kromcrush (boss_kromcrush, remainders 47): Mortal Cleave and
+    // Intimidating Shout on the script's timers, Retaliation once under 25 %,
+    // and under 50 % he calls two Gordok Reavers from the nearer muster point.
+    // The extracted copies are stripped; his aggro line is the script's.
+    if (Entity* k = nearestOfEntry(14325, player_->x, player_->y, 2000.0f)) {
+        for (uint32_t sp : {22859u, 19134u, 22857u}) kdStripExtracted(*k, sp, nowMs);
+        if (!k->victim && !k->threatCount) kd_.kromOn = false;
+        else if (k->victim) {
+            auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
+            if (!kd_.kromOn) {
+                kd_.kromOn = true; kd_.kromRetal = false; kd_.kromReavers = false;
+                kd_.kromT[0] = ur(7000, 13000); kd_.kromT[1] = nowMs + 10000;
+                if (Entity* v = entity(k->victim)) aiSay(*k, 9418, -1, v);   // SAY_AGGRO
+            }
+            Entity* v = entity(k->victim);
+            if (v && nowMs >= kd_.kromT[0] && aiTryCast(*k, v, 22859, 0, 100, nowMs) == 0)
+                kd_.kromT[0] = ur(15000, 20000);   // Mortal Cleave
+            if (v && nowMs >= kd_.kromT[1] && aiTryCast(*k, v, 19134, 0, 100, nowMs) == 0)
+                kd_.kromT[1] = ur(30000, 35000);   // Intimidating Shout
+            if (!kd_.kromRetal && k->maxHp && k->hp * 4 < (int32_t)k->maxHp) {
+                aiTryCast(*k, k, 22857, 0, 100, nowMs);   // Retaliation
+                aiSay(*k, 9477, -1, nullptr);   // EMOTE_RETALIATION
+                kd_.kromRetal = true;
+            }
+            if (!kd_.kromReavers && k->maxHp && k->hp * 2 < (int32_t)k->maxHp) {
+                aiSay(*k, 9478, -1, nullptr);   // SAY_CALL_HELP
+                const bool near = std::hypot(k->x - 495.395f, k->y - 482.309f) < 75.0f;
+                for (int i = 0; i < 2; ++i)
+                    if (Entity* r = summonCreature(11450, near ? 495.395f : 633.437f, 482.309f, near ? 29.4627f : 29.4653f,
+                                                   near ? 6.267f : 3.198f, 300000, nowMs))
+                        if (v) sendAt(*r, *v);   // JustSummoned: a random attacker (his victim here)
+                kd_.kromReavers = true;
+            }
+        }
+    }
+    // The Gordok guards (boss_guards, remainders 47): Fengus, Slip'kik and
+    // Mol'dar share one rotation - Shield Charge at the farthest player in
+    // sight, Shield Bash only at a caster mid-cast, Strike, Knock Away
+    // (halving its victim's threat), and Enrage under 50 % with a call for
+    // help. The extracted copies are stripped.
+    {
+        static const uint32_t kGuards[3] = {14321, 14323, 14326};
+        for (int gi = 0; gi < 3; ++gi) {
+            Entity* g = nearestOfEntry(kGuards[gi], player_->x, player_->y, 2000.0f);
+            if (!g) continue;
+            for (uint32_t sp : {10101u, 15749u, 14516u, 11972u, 8269u}) kdStripExtracted(*g, sp, nowMs);
+            if (!g->victim && !g->threatCount) { kd_.guardOn[gi] = false; continue; }
+            if (!g->victim) continue;
+            auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
+            if (!kd_.guardOn[gi]) {
+                kd_.guardOn[gi] = true; kd_.guardEnrage[gi] = false;
+                kd_.guardT[gi][0] = nowMs + 500; kd_.guardT[gi][1] = ur(8000, 15000);
+                kd_.guardT[gi][2] = ur(10000, 20000); kd_.guardT[gi][3] = ur(20000, 30000);
+            }
+            Entity* v = entity(g->victim);
+            if (nowMs >= kd_.guardT[gi][0]) {   // Shield Charge: farthest player in line of sight
+                Entity* far = nullptr; float fd = -1;
+                auto consider = [&](Entity* t) {
+                    if (!t || !t->alive() || !lineOfSight(*g, *t)) return;
+                    const float d = std::hypot(t->x - g->x, t->y - g->y);
+                    if (d > fd) { fd = d; far = t; }
+                };
+                consider(player_);
+                for (Entity* b : bots_) consider(b);
+                if (far && aiTryCast(*g, far, 15749, 0, 100, nowMs) == 0)
+                    kd_.guardT[gi][0] = ur(12000, 16000);
+            }
+            if (v && nowMs >= kd_.guardT[gi][1] && busyCasting(*v) &&
+                aiTryCast(*g, v, 11972, 0, 100, nowMs) == 0)
+                kd_.guardT[gi][1] = ur(10000, 15000);   // Shield Bash
+            if (v && nowMs >= kd_.guardT[gi][2] && aiTryCast(*g, v, 14516, 0, 100, nowMs) == 0)
+                kd_.guardT[gi][2] = ur(10000, 15000);   // Strike
+            if (v && nowMs >= kd_.guardT[gi][3] && aiTryCast(*g, v, 10101, 0, 100, nowMs) == 0) {
+                for (int i = 0; i < g->threatCount; ++i)   // SpellHitTarget: -50 % threat
+                    if (g->threat[i].who == v->guid) g->threat[i].value = g->threat[i].temp = g->threat[i].value / 2;
+                kd_.guardT[gi][3] = ur(20000, 30000);   // Knock Away
+            }
+            if (!kd_.guardEnrage[gi] && g->maxHp && g->hp * 2 < (int32_t)g->maxHp) {
+                aiTryCast(*g, g, 8269, 0, 100, nowMs);   // Enrage
+                aiSay(*g, 9413, -1, nullptr);   // EMOTE_ENRAGE
+                callForHelp(*g, 50.0f, nowMs);
+                kd_.guardEnrage[gi] = true;
+            }
+        }
+    }
     // Mizzle the Crafty walks to the throne; there he speaks and can be talked to
     if (kd_.dmMizzleStep == 1) {
         Entity* m = entity(kd_.dmMizzle);
@@ -2015,6 +2343,34 @@ void World::tickMaraudon(uint32_t nowMs) {
             kd_.noxInvis = true; kd_.noxInvisUntil = nowMs + 15000;
             kd_.noxAddsAt = kd_.noxInvisUntil + 40000;   // the 40 s counts visible combat only
         }
+        break;
+    }
+    // remainders 46 (instance_maraudon::Update): the spewed larva returns 4 s after the
+    // spewer's animation; while the spewer is destroyed (DONE) no larva stands; a healed
+    // Celebrian vine summoned over its corrupted twin removes the corrupted one.
+    if (kd_.larvaAt && nowMs >= kd_.larvaAt) {
+        kd_.larvaAt = 0;
+        if (instData(0) != DONE)
+            for (Entity& e : pool_)
+                if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && !e.alive()) { respawn(e, nowMs); break; }
+    }
+    if (instData(0) == DONE)
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == NPC_SPEWED_LARVA && e.alive() && !despawnUntilRespawn(e, nowMs))
+                e.despawnMs = nowMs + 1;
+    for (Entity& o : goPool_) {
+        if (!o.used || o.entry != 178904 || o.guid == kd_.vineHealed) continue;   // GO_HEALED_CELEBRIAN_VINE
+        kd_.vineHealed = o.guid;
+        for (Entity& v : goPool_)
+            if (v.used && v.entry == 178905 && std::hypot(v.x - o.x, v.y - o.y) <= 5.0f) {   // GO_VYLESTEM_VINE, INTERACTION_DISTANCE
+                const int32_t idx = v.goSpawn;
+                objectGone(v, nowMs);
+                if (idx >= 0 && (size_t)idx < goEnabled_.size()) {   // AddObjectToRemoveList: gone for the instance
+                    goEnabled_[(size_t)idx] = 0;
+                    goRespawnAt_[(size_t)idx] = 0xFFFFFFFFu;
+                }
+                break;
+            }
         break;
     }
     // ---- Maraudon: Celebras the Redeemed (instance_maraudon: hidden until Celebras the Cursed is dead; celebrasSpiritAI)

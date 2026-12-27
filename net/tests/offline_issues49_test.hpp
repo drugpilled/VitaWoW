@@ -123,14 +123,28 @@ static int issues49Tests(const WorldData& data) {
         for (uint32_t sp : pet->petSpells) if (const SpellInfo* si = sp ? data.spellInfo(sp) : nullptr) if (si->name == "Growl") growl = sp;
         CHECK(growl, "it knows Growl (%u)", growl);
         CHECK(pet->powerType == 2 && pet->maxPower == 100 && pet->power == 100, "the pet has full focus (%d / %u, type %u)", pet->power, pet->maxPower, pet->powerType);
-        const int32_t petThreat0 = w.threatOf(*m, pet->guid);
         h.gs.setTarget(m->guid, h.now);
-        CHECK(h.gs.petCastSpell(growl, h.now), "the bar casts Growl");
-        const int failures0 = h.failures;
-        h.run(300);
+        // Growl is a magic-class spell: at equal level it lands 96% of the time (MagicSpellHitResult),
+        // so a single cast can be resisted depending on the pack's spawn/RNG stream. Retry until one
+        // lands (waiting out the 5 s category cooldown, focus refilled) and measure that cast.
+        int32_t petThreat0 = w.threatOf(*m, pet->guid);
+        bool castOk = false, sawCost = false;
+        int failures0 = h.failures;
+        for (int attempt = 0; attempt < 8; ++attempt) {
+            pet->power = 100;
+            petThreat0 = w.threatOf(*m, pet->guid);
+            failures0 = h.failures;
+            castOk = h.gs.petCastSpell(growl, h.now);
+            h.run(300);
+            sawCost = sawCost || pet->power == 85;
+            if (w.threatOf(*m, pet->guid) >= petThreat0 + 50) break;
+            printf("  (Growl resisted, threat %d -> %d; retrying)\n", petThreat0, w.threatOf(*m, pet->guid));
+            for (int i = 0; i < 11; ++i) { p->hp = (int32_t)p->maxHp; pet->hp = (int32_t)pet->maxHp; h.run(500); }
+        }
+        CHECK(castOk, "the bar casts Growl");
         CHECK(h.failures == failures0, "no cast failure");
         CHECK(w.threatOf(*m, pet->guid) >= petThreat0 + 50, "Growl rank 1 adds its 50 threat (%d -> %d)", petThreat0, w.threatOf(*m, pet->guid));
-        CHECK(pet->power == 85, "and costs 15 focus (%d)", pet->power);
+        CHECK(sawCost, "and costs 15 focus (%d)", pet->power);
         h.run(4100);
         CHECK(pet->power > 85, "focus comes back: Pet::RegenerateFocus, 25 a 4 s (%d)", pet->power);
         // autocast: it growls by itself while the mob is on the hunter, until the mob turns on it

@@ -2538,7 +2538,13 @@ void World::tickCreature(Entity& e, uint32_t nowMs) {
     }   // (parity pass: a pet, totem or guardian of the party's)
     if (useSpellEngine() && data_->hasCreatureAI) { tickCreatureAI(e, nowMs); return; }   // WoWVita step 6
     if (e.dead) {
-        if (e.respawnAtMs && nowMs >= e.respawnAtMs) respawn(e, nowMs);
+        if (e.respawnAtMs && nowMs >= e.respawnAtMs) {
+            const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+            // remainders 48: a linked slave / beaten instance boss stays dead while its condition holds
+            if (!e.summoned && idx >= 1 && (bossLockoutDone(e.entry) || !linkedSpawnAllowed(idx - 1, nowMs)))
+                e.respawnAtMs = nowMs + 5000;
+            else respawn(e, nowMs);
+        }
         return;
     }
     // Evade: too far from home, or the target is unreachable for too long.
@@ -2919,6 +2925,8 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
                 if (data_->spawns[idx].disabled && !forcedSpawns_.count(idx)) continue;   // SPAWN_FLAG_DISABLED: only a script loads it
                 if (!spawnEventOpen(idx)) continue;   // WoWVita: a holiday's, while it does not run (or a negative one's while it runs)
                 if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;   // batch H: a raid boss under a lockout
+                if (!linkedSpawnAllowed(idx, nowMs)) continue;   // remainders 48: a linked slave waits for its master
+                if (bossLockoutDone(data_->spawns[idx].entry)) continue;   // remainders 48: a beaten boss stays dead this instance
                 const Spawn& sp = data_->spawns[idx];
                 const float d = dist2d(sp.x, sp.y, px, py);
                 if (d > kAppearDist) continue;
@@ -2965,6 +2973,7 @@ Entity* World::forceSpawn(uint32_t entry, uint32_t nowMs) {
         if (sp.entry != entry || sp.map != currentMap() || spawnActive_[idx]) continue;
         if (spawnRespawnAt_[idx] && nowMs < spawnRespawnAt_[idx]) continue;
         if (!lockedSpawns.empty() && lockedSpawns.count(idx)) continue;
+        if (!linkedSpawnAllowed(idx, nowMs) || bossLockoutDone(sp.entry)) continue;   // remainders 48
         spawnCreature(sp, nowMs, (int)idx);
         const CreatureTemplate* t = data_->creature(sp.entry);
         if (!t) return nullptr;

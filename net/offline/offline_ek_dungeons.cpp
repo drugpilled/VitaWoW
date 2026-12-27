@@ -32,7 +32,11 @@ constexpr uint32_t UF_FLAGS_ = 46, UF_FACTION_ = 35, UF_NPCFLAGS_ = 147;
 constexpr uint32_t FL_PASSIVE = 0x2u, FL_NOT_SELECTABLE = 0x02000000u;
 // ---- the Deadmines
 constexpr uint32_t DM_RHAHKZOR = 0, DM_SNEED = 1, DM_GILNID = 2, DM_ENDDOOR = 3, DM_GUNPOWDER = 5000;
-constexpr uint32_t NPC_MR_SMITE = 646, NPC_SNEED = 643, NPC_RHAHKZOR = 644, NPC_GILNID = 1763, NPC_DEFIAS_OVERSEER = 634;
+constexpr uint32_t NPC_MR_SMITE = 646, NPC_SNEED = 643, NPC_RHAHKZOR = 644, NPC_GILNID = 1763, NPC_DEFIAS_OVERSEER = 634,
+                   NPC_SNEEDS_SHREDDER = 642;
+// remainders 48: the boss-death patrols (creature.guid; linked FLAG_CANT_SPAWN_IF_BOSS_ALIVE, so they
+// wait dead until the boss dies - instance_deadmines DelayPatrolSpawn then holds them back a while)
+constexpr uint32_t kRhahkPatrol[2] = {79189, 79188}, kSneedPatrol[2] = {79177, 79170};
 constexpr uint32_t GO_FACTORY_DOOR = 13965, GO_DOOR_SNEED = 16400, GO_DOOR_GILNID = 16399, GO_IRON_CLAD = 16397, GO_DEFIAS_CANNON = 16398, GO_GUNPOWDER = 17155,
                    GO_SMITE_CHEST = 144111;
 constexpr int32_t DM_SAY_ALARM1 = 1148, DM_SAY_ALARM2 = 1149, SMITE_SAY_PHASE_2 = 1344, SMITE_SAY_PHASE_3 = 1345;
@@ -41,6 +45,7 @@ constexpr uint32_t SPELL_SMITE_SLAM = 6435, SPELL_SMITE_STOMP = 6432, SPELL_SMIT
 constexpr uint32_t kAlarmRunners[3] = {79289, 79290, 79292};   // (creature.guid: the pirates at the Iron Clad Door)
 // ---- Shadowfang Keep
 constexpr uint32_t SFK_FREE_NPC = 1, SFK_NANDOS = 4, SFK_VOIDWALKER = 6;
+constexpr uint32_t NPC_BARON_SILVERLAINE = 3887, NPC_CMD_SPRINGVALE = 4278, NPC_WOLF_GUARD = 3854;   // remainders 48
 constexpr uint32_t GO_COURTYARD_DOOR = 18895, GO_SORCERER_DOOR = 18972, GO_ARUGAL_DOOR = 18971;
 // ---- Scarlet Monastery
 constexpr uint32_t SM_MOGRAINE_WHITE = 1;
@@ -49,8 +54,9 @@ constexpr uint32_t NPC_MOGRAINE = 3976, NPC_WHITEMANE = 3977, GO_INQUISITOR_DOOR
 constexpr uint32_t kScarletHelpers[6] = {4299, 4300, 4301, 4302, 4303, 4540};   // chaplain, wizard, centurion, champion, abbot, monk
 constexpr int32_t SAY_WH_INTRO = 2973;
 // ---- Gnomeregan
-constexpr uint32_t GN_THERMAPLUGG = 1;
+constexpr uint32_t GN_THERMAPLUGG = 1, GN_VISCOUS_FALLOUT = 2, GN_ELECTROCUTIONER = 3, GN_CROWD_PUMMELER = 4;
 constexpr uint32_t NPC_THERMAPLUGG = 7800, NPC_WALKING_BOMB = 7915, GO_FINAL_CHAMBER = 142207;
+constexpr uint32_t NPC_VISCOUS_FALLOUT = 7079, NPC_ELECTROCUTIONER = 6235, NPC_CROWD_PUMMELER = 6229;   // remainders 48
 constexpr uint32_t kGnomeFaces[6] = {142211, 142210, 142209, 142208, 142213, 142212};
 constexpr uint32_t kGnomeButtons[6] = {142214, 142215, 142216, 142217, 142218, 142219};
 constexpr int32_t TP_SAY_AGGRO = 6173, TP_SAY_PHASE = 6174, TP_SAY_BOMB = 6176;
@@ -173,10 +179,30 @@ void World::ekObjectUse(Entity& go, uint32_t nowMs) {
 void World::ekDied(Entity& e, uint32_t nowMs) {
     const uint32_t map = inst_.map;
     if (map == kMapDM) {
-        if (e.entry == NPC_RHAHKZOR) setInstData(DM_RHAHKZOR, DONE, nowMs);
-        if (e.entry == NPC_SNEED) setInstData(DM_SNEED, DONE, nowMs);
+        // remainders 48: DelayPatrolSpawn - the patrol is linked to the boss and would spawn at the next
+        // update after his death; a respawn time set in the same tick holds it back (45 s / an hour / 4 s)
+        auto delayPatrol = [&](const uint32_t (&guids)[2], uint32_t seconds) {
+            if (!data_) return;
+            for (uint32_t g : guids) {
+                auto it = data_->spawnByGuid.find(g);
+                if (it == data_->spawnByGuid.end() || it->second >= spawnRespawnAt_.size()) continue;
+                if (Entity* patrol = ekCreatureByDbGuid(g); patrol && !patrol->alive())
+                    patrol->respawnAtMs = nowMs + seconds * 1000u;
+                else if (!ekCreatureByDbGuid(g))
+                    spawnRespawnAt_[it->second] = nowMs + seconds * 1000u;
+            }
+        };
+        if (e.entry == NPC_RHAHKZOR) { setInstData(DM_RHAHKZOR, DONE, nowMs); delayPatrol(kRhahkPatrol, 45); }
+        if (e.entry == NPC_SNEEDS_SHREDDER) delayPatrol(kSneedPatrol, 3600);   // (Sneed is a summon: his patrol comes after Sneed)
+        if (e.entry == NPC_SNEED) { setInstData(DM_SNEED, DONE, nowMs); delayPatrol(kSneedPatrol, 4); }
         if (e.entry == NPC_GILNID) setInstData(DM_GILNID, DONE, nowMs);
         if (e.entry == NPC_MR_SMITE) ek_.smite = 0;
+        return;
+    }
+    if (map == kMapSFK) {
+        // remainders 48: OnCreatureDeath - the Wolf Guard patrol shows itself 6 s later (tickShadowfangKeep)
+        if (e.entry == NPC_BARON_SILVERLAINE && !ek_.sfkPatrolShown[0]) ek_.sfkPatrolAt[0] = nowMs + 6000;
+        if (e.entry == NPC_CMD_SPRINGVALE && !ek_.sfkPatrolShown[1]) ek_.sfkPatrolAt[1] = nowMs + 6000;
         return;
     }
     if (map == kMapSM) {
@@ -200,7 +226,12 @@ void World::ekDied(Entity& e, uint32_t nowMs) {
         return;
     }
     if (map == kMapGnome) {
+        // remainders 48: OnCreatureDeath - every boss reports DONE, and stays dead for the instance
+        // (bossLockoutDone); only Thermaplugg's type was ever set, so the other three could respawn
         if (e.entry == NPC_THERMAPLUGG) setInstData(GN_THERMAPLUGG, DONE, nowMs);
+        if (e.entry == NPC_VISCOUS_FALLOUT) setInstData(GN_VISCOUS_FALLOUT, DONE, nowMs);
+        if (e.entry == NPC_ELECTROCUTIONER) setInstData(GN_ELECTROCUTIONER, DONE, nowMs);
+        if (e.entry == NPC_CROWD_PUMMELER) setInstData(GN_CROWD_PUMMELER, DONE, nowMs);
         if (e.entry == NPC_WALKING_BOMB) ek_.gnBombs.erase(std::remove(ek_.gnBombs.begin(), ek_.gnBombs.end(), e.guid), ek_.gnBombs.end());
         return;
     }
@@ -211,6 +242,7 @@ void World::ekTick(uint32_t nowMs) {
     if (!player_) return;
     const uint32_t map = inst_.map;
     if (map == kMapDM) tickDeadmines(nowMs);
+    else if (map == kMapSFK) tickShadowfangKeep(nowMs);
     else if (map == kMapSM) tickScarletMonastery(nowMs);
     else if (map == kMapGnome) { tickGrubbis(nowMs); tickGnomeregan(nowMs); }
     else ekTick2(nowMs);
@@ -235,6 +267,34 @@ void World::ekAreaTrigger(uint32_t id, uint32_t nowMs) {
         return;
     }
     ekAreaTrigger2(id, nowMs);
+}
+
+// ---------------------------------------------------------------- Shadowfang Keep
+// remainders 48 (instance_shadowfang_keep): the two Wolf Guards are created invisible and friendly
+// (VISIBILITY_OFF, faction 35) and show themselves, hostile (faction 17), 6 s after Baron Silverlaine
+// (respawn delay 7201) / Commander Springvale (7202) die, once. They stood visible and hostile from
+// the start, in rooms the player reaches before either boss.
+void World::tickShadowfangKeep(uint32_t nowMs) {
+    if (!data_) return;
+    for (Entity& e : pool_) {
+        if (!e.used || e.objType != 3 || e.entry != NPC_WOLF_GUARD || e.summoned || !e.alive()) continue;
+        const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+        if (idx < 1 || idx > data_->spawns.size()) continue;
+        const uint32_t delay = data_->spawns[idx - 1].respawnMs;
+        const int which = delay == 7201000u ? 0 : delay == 7202000u ? 1 : -1;
+        if (which < 0) continue;
+        if (ek_.sfkPatrolShown[which]) {
+            if (e.hidden) { e.hidden = false; emit(SimEvent::Appear, e.guid, 0, 0, 0); }
+            if (e.faction != 17) { e.faction = 17; emit(SimEvent::UnitField, e.guid, 0, UF_FACTION_, 17, 0, 0); }
+        } else if (ek_.sfkPatrolAt[which] && nowMs >= ek_.sfkPatrolAt[which]) {
+            ek_.sfkPatrolShown[which] = true;   // (do it only once)
+            e.hidden = false; emit(SimEvent::Appear, e.guid, 0, 0, 0);
+            e.faction = 17; emit(SimEvent::UnitField, e.guid, 0, UF_FACTION_, 17, 0, 0);
+        } else {
+            if (!e.hidden) { e.hidden = true; e.victim = e.target = 0; e.threatCount = 0; emit(SimEvent::Vanish, e.guid, 0, 0, 0); }
+            if (e.faction != 35) { e.faction = 35; emit(SimEvent::UnitField, e.guid, 0, UF_FACTION_, 35, 0, 0); }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- the Deadmines

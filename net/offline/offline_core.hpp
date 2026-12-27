@@ -1731,6 +1731,11 @@ public:
     std::unordered_map<uint32_t, uint32_t> savedVariables_;   // SET_SERVER_VARIABLE (54) / CONDITION_SAVED_VARIABLE (11):
                                                               // vMaNGOS persists these in its database; here in the save (v42), server-wide
     static bool kdMap(uint32_t map);
+    // remainders 48: a linked spawn's passive condition (creature_linking FLAG_CANT_SPAWN_IF_BOSS_DEAD /
+    // _ALIVE, CreatureLinkingHolder::CanSpawn) and an instance boss whose encounter type is DONE staying
+    // dead for the life of the instance (OnCreatureRespawn in the Gnomeregan / Wailing Caverns scripts)
+    bool linkedSpawnAllowed(uint32_t spawnIdx, uint32_t nowMs) const;
+    bool bossLockoutDone(uint32_t entry) const;
     uint32_t instData(uint32_t type) const;
     void setInstData(uint32_t type, uint32_t value, uint32_t nowMs);
     uint64_t instData64(uint32_t type) const;
@@ -1810,6 +1815,8 @@ public:
         // Dire Maul bosses (remainders 29): Alzzin's forms, Tendris, King Gordok + Cho'Rush
         bool alzOn = false;
         int alzPhase = 0;   // 0 satyr, 1 wolf, 2 tree (boss_alzzin_the_wildshaper m_uiChPhase)
+        // remainders 48: his out-of-combat walk between the two channeling points (m_uiOOCPhase / m_uiOOCTimer)
+        int alzOocPhase = 0; uint32_t alzOocAt = 0; bool alzOocWalking = false;
         uint32_t alzPhaseAt = 0, alzEvadeAt = 0, alzT[8] = {};   // thorns, disarm, enervate, knock, mangle, bite, regen, wither
         bool tenOn = false, tenProtectors = false;
         uint32_t tenTrampleAt = 0, tenUpperAt = 0, tenVinesAt = 0, tenInvokeAt = 0;
@@ -1927,6 +1934,7 @@ public:
     void ekAreaTrigger(uint32_t id, uint32_t nowMs);
     void ekAreaTrigger2(uint32_t id, uint32_t nowMs);
     void tickDeadmines(uint32_t nowMs);
+    void tickShadowfangKeep(uint32_t nowMs);   // remainders 48: the Wolf Guard patrols
     void smEventData(uint32_t value, uint32_t nowMs);
     void tickScarletMonastery(uint32_t nowMs);
     void gnFace(int i, bool on, uint32_t nowMs);
@@ -2131,6 +2139,9 @@ public:
         // the Deadmines
         int dmAlarm = 0;
         uint32_t dmAlarmAt = 0;
+        // remainders 48: Shadowfang Keep's Wolf Guards, revealed 6 s after Silverlaine / Springvale die
+        // (instance_shadowfang_keep m_uiSpawnPatrolOnBaronDeath / OnCmdDeath, respawn delays 7201 / 7202)
+        uint32_t sfkPatrolAt[2] = {}; bool sfkPatrolShown[2] = {};
         uint64_t smite = 0, smiteVictim = 0;
         int smitePhase = 1, smiteStep = 0;
         uint32_t smiteAt = 0, smiteSpellAt = 0;

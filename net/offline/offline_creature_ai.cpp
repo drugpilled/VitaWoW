@@ -2825,6 +2825,9 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     b.lastTick = nowMs;
     if (e.summonType) tickTempSummon(e, nowMs);   // N9 remainders 17: its despawn type's timer
     if (e.despawnMs && nowMs >= e.despawnMs) {   // a summon's (or a script's) despawn
+        // remainders 48 (instance_blackfathom_deeps OnCreatureRemove): Aquanis despawning alive resets
+        // TYPE_AQUANIS, so the Fathom Stone can summon him again; a kill leaves it DONE
+        if (e.entry == 12876 && e.alive() && inst_.map == 48 && instData(12) != 3) setInstData(12, 0, nowMs);
         if (e.summoned && e.summoner)   // (TemporarySummon::UnSummon: the summoner's SummonedCreatureDespawn - EventAI SUMMONED_JUST_DESPAWN)
             if (Entity* sm = entity(e.summoner); sm && sm->objType == 3 && sm->alive())
                 if (auto sb = brains_.find(sm->guid); sb != brains_.end()) {
@@ -2865,6 +2868,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             e.corpseDoneMs = 0;
         }
         if (e.respawnAtMs && nowMs >= e.respawnAtMs) {
+            const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+            // remainders 48: a linked slave / beaten instance boss stays dead while its condition holds
+            if (!e.summoned && idx >= 1 && (bossLockoutDone(e.entry) || !linkedSpawnAllowed(idx - 1, nowMs))) {
+                e.respawnAtMs = nowMs + 5000;
+                return;
+            }
             respawn(e, nowMs);
             brains_.erase(e.guid); chase_.erase(e.guid);   // a new life: SPAWNED again, timers from the start
         }

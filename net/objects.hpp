@@ -30,7 +30,7 @@ enum : uint16_t {
     UNIT_FIELD_AURA = 47, UNIT_FIELD_AURAFLAGS = 95, UNIT_FIELD_AURALEVELS = 101, UNIT_FIELD_AURAAPPLICATIONS = 113,
     UNIT_BOUNDINGRADIUS = 129, UNIT_COMBATREACH = 130, UNIT_DISPLAYID = 131, UNIT_NATIVEDISPLAYID = 132,
     UNIT_FIELD_CHANNEL_OBJECT = 20,
-    UNIT_FIELD_SUMMON = 8, UNIT_FIELD_PETNUMBER = 139,   // UI stage 13: our pet's guid (2 fields), the pet's number
+    UNIT_FIELD_SUMMON = 8, UNIT_FIELD_PETNUMBER = 139, UNIT_FIELD_PET_NAME_TIMESTAMP = 140,   // UI stage 13: our pet's guid (2 fields), the pet's number
     UNIT_MOUNTDISPLAYID = 133, UNIT_BYTES_1 = 138, UNIT_DYNAMIC_FLAGS = 143, UNIT_CHANNEL_SPELL = 144, UNIT_NPC_FLAGS = 147,
     UNIT_BYTES_2 = 164,   // byte 0: SheathState (0 unarmed/sheathed, 1 melee, 2 ranged)
     UNIT_NPC_EMOTESTATE = 148,
@@ -195,7 +195,7 @@ public:
     bool turtle = false;
     void clear();
     // Creature query replies are realm-specific; preserve them across map changes only.
-    void clearCreatureMetadata() { creatureNames_.clear(); creatureRank_.clear(); creatureTypeFlags_.clear(); }
+    void clearCreatureMetadata() { creatureNames_.clear(); creatureRank_.clear(); creatureTypeFlags_.clear(); petNames_.clear(); petNameAsked_.clear(); }
     void setSelf(uint64_t guid) { self_ = guid; }
     uint64_t self() const { return self_; }
     // Returns true when the opcode belongs to the object layer (consumed).
@@ -210,6 +210,10 @@ public:
 
     // Objects created since the last call (the session sends name/creature queries for them).
     std::vector<uint64_t> takeCreated() { std::vector<uint64_t> v; v.swap(created_); return v; }
+    // Pets (anyone's) whose own name must be asked for: new to us, or renamed (UNIT_FIELD_PET_NAME_TIMESTAMP changed).
+    std::vector<uint64_t> takePetNameAsks() { std::vector<uint64_t> v; v.swap(petNameAsks_); return v; }
+    // SMSG_PET_NAME_QUERY_RESPONSE: the name shown for every unit with this pet number, instead of its creature's.
+    void setPetName(uint32_t number, const std::string& name);
     // 7.27: every create / loss of a transport object, for the perf log - it answers "did the client have the zeppelin
     // while it stood at the stop".
     struct TransportEvent {
@@ -283,6 +287,9 @@ public:
     uint32_t creatureTypeFlags(uint32_t entry) const { auto it = creatureTypeFlags_.find(entry); return it == creatureTypeFlags_.end() ? 0 : it->second; }
 private:
     std::unordered_map<uint32_t, uint32_t> creatureTypeFlags_;   // entry -> type flags
+    std::unordered_map<uint32_t, std::string> petNames_;         // pet number -> its own name
+    std::unordered_map<uint32_t, uint32_t> petNameAsked_;        // pet number -> the name timestamp last asked for
+    std::vector<uint64_t> petNameAsks_;
     std::unordered_map<uint32_t, std::string> goNames_;
     std::unordered_map<uint32_t, GoInfo> goInfo_;
     std::vector<uint64_t> created_;

@@ -624,8 +624,8 @@ void World::tickAQ(uint32_t nowMs) {
     // missing entirely. Hand-run the rotation; every timer rearms only on CAST_OK, as
     // upstream. Frenzy/Berserk spells ride the exporter wanted set for the bundle
     // rebuild if the shipped pack lacks them (the timer then stays expired, as CAST_OK
-    // semantics want). Her 80 yd MoveInLineOfSight aggro is not ported: detection range
-    // is the pack's, as for the other AQ40 bosses.
+    // semantics want). Her 80 yd MoveInLineOfSight aggro (and the Bug Trio's
+    // 60 yd) landed in remainders 53, beside Fankriss's 100 yd.
     if (Entity* hu = aqBossNear(NPC_HUHURAN, 200.0f)) {
         kdStripExtracted(*hu, SPELL_WYVERN_STING, nowMs);
         kdStripExtracted(*hu, SPELL_ACID_SPIT, nowMs);

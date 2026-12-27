@@ -70,6 +70,7 @@ static int parityAuditTestsRem50(const WorldData& data);
 static int parityAuditTestsRem52(const WorldData& data);
 static int parityAuditTestsRem53(const WorldData& data);
 static int parityAuditTestsRem54(const WorldData& data);
+static int parityAuditTestsRem57(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
@@ -136,6 +137,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem52(data)) return 1;
     if (parityAuditTestsRem53(data)) return 1;
     if (parityAuditTestsRem54(data)) return 1;
+    if (parityAuditTestsRem57(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -13959,5 +13961,160 @@ static int parityAuditTestsRem54(const WorldData& data) {
     } else CHECK(false, "the lent pod stands");
     while (lentObjects-- > 0) { pack.goIndex.erase(pack.goTemplates.back().entry); pack.goTemplates.pop_back(); }
     while (lentCreatures-- > 0) pack.creatures.pop_back();
+    return fails ? 1 : 0;
+}
+
+// Remainders 57 (D1/D3): Edge of Madness. Upstream's SpawnRandomBoss is
+// deactivated and its rotation fragments contradict each other, so this is
+// the directed best-fit: Gurubashi Mojo Madness at the Brazier of Madness
+// summons one of Gri'lek / Hazza'rah / Renataki / Wushoolay at random, one
+// per lockout, the mojo spent only when a boss comes. Renataki's rotation
+// (remainders 35) must run for the summoned boss too; the other three run
+// the approximated rotations in tickMadness.
+static int parityAuditTestsRem57(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Edge of Madness (mojo summon + rotations) ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem57.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Madness"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem57.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto count = [&](uint32_t e) {
+        int n = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; }
+        return n;
+    };
+    CharacterProfile& pr = w.profiles_[0];
+    auto bagIndex = [&](uint32_t e) { for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == e) return i; return -1; };
+    const uint32_t kBosses[4] = {15082, 15083, 15084, 15085};
+    CHECK(enter(309), "into Zul'Gurub");
+    // the brazier alone, with no mojo in the bags, calls nobody
+    w.setPosition(*p, -11887.1f, -1889.8f, 63.5f, 0);
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    safe(1000);
+    for (int i = 0; i < kMaxGameObjects; ++i) {
+        Entity* x = const_cast<Entity*>(w.gameObjectAt(i));
+        if (x && x->used && x->entry == 180327) { w.useGameObject(*x, h.now); break; }
+    }
+    safe(500);
+    bool anyBoss = false;
+    for (uint32_t e : kBosses) anyBoss = anyBoss || find(e) != nullptr;
+    CHECK(!anyBoss, "the brazier without a mojo summons nobody");
+    w.setPosition(*p, -11687.1f, -1889.8f, 63.5f, 0);   // away from the brazier
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    safe(500);
+    // away from the brazier the mojo is refused and kept
+    w.addItemToPlayer(19931, 2, h.now);
+    CHECK(w.countPlayerItem(19931) == 2, "two mojos in the bags");
+    CHECK(w.useItem(bagIndex(19931), p->guid, h.now) != 0 && w.countPlayerItem(19931) == 2,
+          "the mojo does nothing away from the brazier and is not spent");
+    // at the brazier it summons one of the four and spends one mojo
+    w.setPosition(*p, -11887.1f, -1889.8f, 63.5f, 0);
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    safe(1000);
+    CHECK(w.useItem(bagIndex(19931), p->guid, h.now) == 0, "the mojo extinguishes the brazier");
+    safe(1000);
+    Entity* summoned = nullptr;
+    for (uint32_t e : kBosses) if (Entity* b = find(e)) summoned = b;
+    CHECK(summoned != nullptr, "one of Gri'lek / Hazza'rah / Renataki / Wushoolay is summoned");
+    CHECK(w.countPlayerItem(19931) == 1, "one mojo spent");
+    CHECK(w.useItem(bagIndex(19931), p->guid, h.now) != 0 && w.countPlayerItem(19931) == 1,
+          "no second boss while one is up, and the mojo is kept");
+    if (summoned) {   // clear him away so each rotation below is the only boss up
+        summoned->hp = 10;
+        w.applyDamage(*p, *summoned, 100000, 0, 6, h.now);
+        safe(1000);
+        CHECK(w.instData(10) == 3, "the summoned boss's death is TYPE_RANDOM_BOSS DONE");
+    }
+    // each boss's rotation, called directly
+    auto fight = [&](uint32_t entry) -> Entity* {
+        Entity* b = find(entry);
+        if (!b) b = w.summonCreature(entry, p->x + 4, p->y, p->z, 0, 0, h.now);
+        if (!b) return nullptr;
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        w.setPosition(*p, b->x + 4, b->y, b->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        w.clearAurasForTest(*p);
+        w.applyDamage(*p, *b, 1, 0, 0, h.now);
+        safe(1500);
+        return b;
+    };
+    auto kill = [&](Entity* b) {
+        if (!b) return;
+        b->hp = 10;
+        w.applyDamage(*p, *b, 100000, 0, 6, h.now);
+        safe(1000);
+    };
+    for (uint32_t entry : kBosses) {
+        Entity* b = fight(entry);
+        CHECK(b != nullptr && b->victim != 0, "boss %u is fighting", entry);
+        if (!b) continue;
+        if (entry == 15082) {   // Gri'lek: Avatar rearms 25-35 s
+            CHECK(w.ek_.zgMadAggro, "Gri'lek's rotation seeded on the pull");
+            w.ek_.zgMadAt[0] = h.now;
+            safe(1000);
+            CHECK(w.ek_.zgMadAt[0] > h.now + 20000, "Avatar rearms 25-35 s");
+            CHECK(!data.spellInfo(24646) || w.engineHasAuraForTest(*b, 24646), "Avatar is on him");
+        } else if (entry == 15083) {   // Hazza'rah: illusions, Chain Burn, Sleep
+            const int illBefore = count(15163);
+            w.ek_.zgMadAt[0] = w.ek_.zgMadAt[1] = w.ek_.zgMadAt[3] = h.now + 600000;
+            w.ek_.zgMadAt[2] = h.now;
+            safe(1000);
+            CHECK(count(15163) >= illBefore + 3, "three Nightmare Illusions are called (%d)", count(15163) - illBefore);
+            w.ek_.zgMadAt[0] = h.now;
+            safe(1000);
+            CHECK(w.ek_.zgMadAt[0] > h.now + 5000, "Chain Burn rearms 8-12 s");
+            w.ek_.zgMadAt[1] = h.now;
+            safe(1000);
+            CHECK(w.ek_.zgMadAt[1] > h.now + 15000, "Sleep rearms 20-30 s");
+            w.clearAurasForTest(*p);
+        } else if (entry == 15084) {   // Renataki: summoned, his rotation still runs
+            CHECK(w.ek_.renAggro, "summoned Renataki's rotation seeded on the pull");
+            w.ek_.renBladesAt = h.now;
+            w.ek_.renGougeAt = w.ek_.renShuffleAt = w.ek_.renVanishAt = h.now + 600000;
+            safe(1000);
+            CHECK(w.ek_.renBladesAt > h.now + 5000, "Thousand Blades rearms 7-12 s");
+        } else {   // Wushoolay: chain / forked / cloud all rearm
+            w.ek_.zgMadAt[0] = w.ek_.zgMadAt[1] = w.ek_.zgMadAt[2] = h.now;
+            safe(1500);
+            CHECK(w.ek_.zgMadAt[0] > h.now + 5000 && w.ek_.zgMadAt[1] > h.now + 8000 && w.ek_.zgMadAt[2] > h.now + 15000,
+                  "Chain Lightning / Forked Lightning / Lightning Cloud rearm");
+        }
+        kill(b);
+        w.clearAurasForTest(*p);
+    }
+    // the kill is the lockout: TYPE_RANDOM_BOSS DONE, no resummon, mojo kept
+    CHECK(w.instData(10) == 3, "TYPE_RANDOM_BOSS is DONE after the kill");
+    w.setPosition(*p, -11887.1f, -1889.8f, 63.5f, 0);
+    h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    safe(1000);
+    CHECK(w.useItem(bagIndex(19931), p->guid, h.now) != 0 && w.countPlayerItem(19931) == 1,
+          "no second Edge of Madness boss this lockout");
+    Entity* brazier = nullptr;
+    for (int i = 0; i < kMaxGameObjects; ++i) { Entity* x = const_cast<Entity*>(w.gameObjectAt(i)); if (x && x->used && x->entry == 180327) brazier = x; }
+    if (brazier) {
+        w.useGameObject(*brazier, h.now);
+        safe(500);
+        CHECK(w.countPlayerItem(19931) == 1, "using the brazier after the kill spends no mojo");
+    }
     return fails ? 1 : 0;
 }

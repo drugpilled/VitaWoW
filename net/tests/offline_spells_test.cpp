@@ -5813,6 +5813,7 @@ bwl:
             if (vs) {
                 w.setPosition(*p, vs->x + 4, vs->y, vs->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
                 safe(1500);
+                safe(26000);   // remainders 54: Nefarius corrupts him first (1 + 15.75 + 8.25 s), then he can be talked to
                 Entity* v = findNear(w, 13020, vs->x, vs->y);
                 CHECK(v && v->hp < (int32_t)v->maxHp / 2, "Vaelastrasz lies dying (%d / %u)", v ? v->hp : 0, v ? v->maxHp : 0);
                 if (v) {

@@ -1095,7 +1095,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.add(1191)   # remainders 41: Flamegor's frenzy emote (boss_flamegor)
     texts.update({8545, 8573, 9426, 9427})   # remainders 42: Majordomo last-add, Ragnaros second submerge / Might / Wrath lines
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
-    texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
+    texts.update({9886, 9887, 9888, 9907, 9845, 9794, 9844})   # batch I + remainders 54: Vaelastrasz, Nefarius corrupting him (offline_instances.cpp)
     texts.update({11267, 11214, 11215, 11216, 11217, 11218, 11219, 11230, 11231})   # remainders 55: the scepter run's start/taunt/fail yells (absent shipped)
     texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
@@ -2312,7 +2312,19 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         for k in (1, 2, 3):
             if int(num(g(r, f"effect{k}"))) in (50, 76, 86, 104):
                 summoned.add(int(num(g(r, f"effectMiscValue{k}"))))
-    go_used = sorted({s["entry"] for s in go_spawns} | {e for e in summoned if e in go_tmpl})
+    # remainders 54: a linked trap's template rides too, spawned or not - go_warpwood_pod's script
+    # casts its trap's spell straight from the template, and the engine cannot do that (or even
+    # spring a spawned trap) when the trap template was left out of the pack
+    linked_traps = set()
+    for _e in {s["entry"] for s in go_spawns}:
+        _t = go_tmpl.get(_e)
+        if not _t:
+            continue
+        _typ = int(num(g(_t, "type")))
+        _trap = {1: "data3", 3: "data7", 8: "data2", 10: "data12"}.get(_typ)
+        if _trap and int(num(g(_t, _trap))):
+            linked_traps.add(int(num(g(_t, _trap))))
+    go_used = sorted({s["entry"] for s in go_spawns} | {e for e in summoned | linked_traps if e in go_tmpl})
     go_loot_rows = {}
     for r in tables.get("gameobject_loot_template", []):
         go_loot_rows.setdefault(int(num(g(r, "entry"))), []).append(r)

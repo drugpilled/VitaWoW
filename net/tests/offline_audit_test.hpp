@@ -69,6 +69,7 @@ static int parityAuditTestsRem49(const WorldData& data);
 static int parityAuditTestsRem50(const WorldData& data);
 static int parityAuditTestsRem52(const WorldData& data);
 static int parityAuditTestsRem53(const WorldData& data);
+static int parityAuditTestsRem54(const WorldData& data);
 static int parityAuditTestsRem55(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -136,6 +137,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem50(data)) return 1;
     if (parityAuditTestsRem52(data)) return 1;
     if (parityAuditTestsRem53(data)) return 1;
+    if (parityAuditTestsRem54(data)) return 1;
     if (parityAuditTestsRem55(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -13848,6 +13850,121 @@ static int parityAuditTestsRem53(const WorldData& data) {
     return fails ? 1 : 0;
 }
 
+// Remainders 54 (D3/D2): Vaelastrasz's corruption intro (boss_vaelastrasz), Loatheb's eye
+// stalks (boss_loatheb WhackAStalk), the Warpwood Pod's linked trap (go_warpwood_pod).
+// The eye-stalk template and the pod's trap template are absent from the shipped pack, so
+// both are lent here - exactly the bundle-rebuild fallback being pinned.
+static int parityAuditTestsRem54(const WorldData& data) {
+    std::string err;
+    printf("\n== D3 Vaelastrasz intro / Loatheb stalks + D2 Warpwood Pod ==\n");
+    WorldData& pack = const_cast<WorldData&>(data);
+    int lentCreatures = 0, lentObjects = 0;
+    if (!data.creature(16236)) {
+        CreatureTemplate t;
+        t.entry = 16236; t.name = "Eye Stalk"; t.displayId = 1;
+        t.minLevel = t.maxLevel = 60; t.faction = 14; t.hp = 100000;
+        t.dmgMin = 1; t.dmgMax = 2; t.speed = 7.0f;
+        pack.creatures.push_back(t);
+        ++lentCreatures;
+    }
+    auto lendGo = [&](uint32_t entry, uint32_t type, const char* name) {
+        GoTemplate g;
+        g.entry = entry; g.type = type; g.displayId = 1; g.name = name;
+        pack.goIndex[entry] = (uint32_t)pack.goTemplates.size();
+        pack.goTemplates.push_back(g);
+        ++lentObjects;
+    };
+    lendGo(990054, 3, "Warpwood Pod");
+    pack.goTemplates.back().data[7] = 990055;   // its linked trap
+    lendGo(990055, 6, "Lent Trap");
+    pack.goTemplates.back().data[3] = 1243;     // Power Word: Fortitude: an observable trap spell
+    removeSave("/tmp/w3d_offline_spells/audit_rem54.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Stalk"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem54.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    // Vaelastrasz: no gossip until Nefarius has corrupted him (1 + 15.75 + 8.25 s)
+    CHECK(enter(469), "into Blackwing Lair");
+    if (Entity* v = goBoss(13020, 469)) {
+        CHECK(w.inst_.vaelIntro >= 1, "entering his room starts the corruption scene (intro %d)", w.inst_.vaelIntro);
+        CHECK(w.instanceGossipText(*v) == nullptr, "he is not talkable before the corruption");
+        CHECK(w.entity(w.inst_.vaelNef) != nullptr, "Nefarius stands at the throne");
+        safe(26000);
+        CHECK(w.inst_.vaelIntro >= 4, "the scene finishes (intro %d)", w.inst_.vaelIntro);
+        CHECK(w.instanceGossipText(*v) != nullptr, "he is talkable once corrupted");
+    } else CHECK(false, "Vaelastrasz is there");
+    // Loatheb: six eye stalks rise, a killed one waits 20 s extra, one submerges on time
+    CHECK(enter(533), "into Naxxramas");
+    if (Entity* l = goBoss(16011, 533)) {
+        (void)l;
+        w.setPosition(*p, 2820.0f, -3770.0f, 275.08f, 0);   // stand in Heigan's room, where the stalks are
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        for (auto& st : w.inst_.naxx.stalks) if (st.state == 0) st.at = h.now;
+        safe(2000);
+        int up = 0;
+        for (auto& st : w.inst_.naxx.stalks) if (st.state == 1 && w.entity(st.guid)) ++up;
+        CHECK(up >= 4, "eye stalks rise round Heigan's room (%d up)", up);
+        for (auto& st : w.inst_.naxx.stalks) if (st.state == 1) {
+            if (Entity* e = w.entity(st.guid)) {
+                w.applyDamage(*p, *e, e->hp * 4 + 10, 0, 6, h.now);
+                safe(500);
+                CHECK(st.state == 0 && st.at > h.now + 20000, "a killed stalk waits the extra 20 s");
+            }
+            break;
+        }
+        for (auto& st : w.inst_.naxx.stalks) if (st.state == 1) {
+            const uint64_t g = st.guid;
+            st.at = h.now;
+            safe(2500);
+            Entity* e = w.entity(g);
+            CHECK(st.state == 0 && (!e || !e->alive() || e->despawnMs), "a stalk submerges when its time is up");
+            break;
+        }
+    } else CHECK(false, "Loatheb is there");
+    // Warpwood Pod: the trap spell lands on the user, once, with no loot rolled
+    if (Entity* pod = w.summonObject(990054, p->x + 1.0f, p->y, p->z, 0, 600000, h.now)) {
+        w.useGameObject(*pod, h.now);
+        safe(500);
+        CHECK(w.engineHasAuraForTest(*p, 1243), "the pod's trap spell hits whoever opened it");
+        CHECK(pod->goLootState == 1 && !pod->goRolled, "the pod deactivates and rolls no loot");
+        w.clearAurasForTest(*p);
+        w.useGameObject(*pod, h.now);
+        safe(500);
+        CHECK(!w.engineHasAuraForTest(*p, 1243), "a spent pod does not spring again");
+    } else CHECK(false, "the lent pod stands");
+    while (lentObjects-- > 0) { pack.goIndex.erase(pack.goTemplates.back().entry); pack.goTemplates.pop_back(); }
+    while (lentCreatures-- > 0) pack.creatures.pop_back();
+    return fails ? 1 : 0;
+}
+
 // Remainders 55 (D2/D3): AQ20 bosses stop double-running (Buru's in-house copy
 // retired, extracted lists stripped, Moam's independent timers, Ossirian's wipe
 // guard), Vaelastrasz's scepter quest run, Onyxia's egg pits hatch.
@@ -14052,6 +14169,7 @@ static int parityAuditTestsRem55(const WorldData& data) {
     w.instData_[469][9] = 0; w.instData64_[469][24] = 0;
     if (Entity* v = goBoss(13020, 469)) {
         w.inst_.vaelStage = 0;
+        w.inst_.vaelIntro = 4;   // Nefarius's corruption scene already played (remainders 54 gate)
         CHECK(w.instanceGossipSelect(*v, h.now), "Vael's speech starts");
         CHECK(w.instData_[469][9] == 2, "speech with no accepter fails the scepter run");
     } else CHECK(false, "Vaelastrasz is there");

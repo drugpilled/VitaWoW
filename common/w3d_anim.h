@@ -169,28 +169,89 @@ static inline const float* w3d_parent_for(const float* P, const float* R, uint16
     return buf;
 }
 
+// The upper-body root: the lowest common ancestor of the hand / shoulder / helm attachment bones
+// (the chest/spine the arms and head hang from), or -1 when the model carries no such attachments
+// or they only meet at the model root (nothing to layer over). Converted blobs store no keyBoneId,
+// so the attachments the converter kept are how the torso subtree is found without a reconvert.
+static inline int w3d_upper_root(const uint8_t* blob) {
+    const W3dCreatureHeader* h = w3d_creature(blob);
+    if (!h->attachCount || !h->offAttach || !h->boneCount || h->boneCount > 256) return -1;
+    const W3dBone* bones = (const W3dBone*)(blob + h->offBones);
+    const W3dAttach* at = (const W3dAttach*)(blob + h->offAttach);
+    int meet = -1;
+    for (uint32_t k = 0; k < h->attachCount; ++k) {
+        const uint16_t id = at[k].id;
+        if (id != W3D_ATT_RHAND && id != W3D_ATT_LHAND && id != W3D_ATT_RSHOULDER &&
+            id != W3D_ATT_LSHOULDER && id != W3D_ATT_HELM) continue;
+        int b = at[k].bone;
+        if (b < 0 || (uint32_t)b >= h->boneCount) continue;
+        if (meet < 0) { meet = b; continue; }
+        // walk meet up until it is an ancestor-or-self of b
+        for (;;) {
+            int x = b, guard = 0;
+            while (x >= 0 && x != meet && guard++ < 300)
+                x = (x < (int)h->boneCount) ? bones[x].parent : -1;
+            if (x == meet) break;
+            if (bones[meet].parent < 0) return -1;
+            meet = bones[meet].parent;
+        }
+    }
+    if (meet < 0 || bones[meet].parent < 0) return -1;   // meets only at the root: no torso subtree
+    // a "torso" that is nearly the whole skeleton (beasts, attachment oddities) is not a layer
+    uint32_t sub = 0;
+    for (uint32_t b = 0; b < h->boneCount; ++b) {
+        int x = (int)b, guard = 0;
+        while (x >= 0 && x != meet && guard++ < 300) x = bones[x].parent;
+        if (x == meet) ++sub;
+    }
+    if (sub * 4 > h->boneCount * 3) return -1;
+    return meet;
+}
+
 // Pose of every bone (out[boneCount]). seq < 0 = bind pose. loop: wrap time,
-// else clamp to the last frame (death).
-static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int loop, W3dMat34* out) {
+// else clamp to the last frame (death). With upperSeq >= 0 the upper-body subtree
+// (w3d_upper_root) takes its local transforms from upperSeq at upperTimeMs while
+// every other bone keeps the base sequence - the original client's layering of a
+// shot / cast / swing over the swim (or gait) underneath.
+static inline void w3d_anim_pose_layered(const uint8_t* blob, int seq, float timeMs, int loop,
+                                         int upperSeq, float upperTimeMs, int upperLoop, W3dMat34* out) {
     const W3dCreatureHeader* h = w3d_creature(blob);
     const W3dBone* bones = (const W3dBone*)(blob + h->offBones);
     const int16_t* keys = (const int16_t*)(blob + h->offKeys);
-    const W3dAnimSeq* sq = (seq >= 0 && (uint32_t)seq < h->seqCount) ? (const W3dAnimSeq*)(blob + h->offSeqs) + seq : 0;
-    const uint32_t* ch = sq ? (const uint32_t*)(blob + sq->offChannels) : 0;
-    int i0 = 0, i1 = 0;
-    float fr = 0;
-    if (sq && sq->frames > 1 && sq->durationMs > 0) {
-        float dur = (float)sq->durationMs;
-        float t = timeMs;
-        if (loop) { t = fmodf(t, dur); if (t < 0) t += dur; }
-        else if (t > dur) t = dur;
-        if (t < 0) t = 0;
-        float pos = t / dur * (float)(sq->frames - 1);
-        i0 = (int)pos;
-        if (i0 >= sq->frames - 1) { i0 = sq->frames - 1; i1 = i0; fr = 0; }
-        else { i1 = i0 + 1; fr = pos - (float)i0; }
+    const W3dAnimSeq* sqs[2];
+    const uint32_t* chs[2];
+    int i0s[2] = {0, 0}, i1s[2] = {0, 0};
+    float frs[2] = {0, 0};
+    const int seqIn[2] = {seq, upperSeq};
+    const float timeIn[2] = {timeMs, upperTimeMs};
+    const int loopIn[2] = {loop, upperLoop};
+    for (int layer = 0; layer < 2; ++layer) {
+        const W3dAnimSeq* sq = (seqIn[layer] >= 0 && (uint32_t)seqIn[layer] < h->seqCount)
+                                   ? (const W3dAnimSeq*)(blob + h->offSeqs) + seqIn[layer] : 0;
+        sqs[layer] = sq;
+        chs[layer] = sq ? (const uint32_t*)(blob + sq->offChannels) : 0;
+        if (sq && sq->frames > 1 && sq->durationMs > 0) {
+            float dur = (float)sq->durationMs;
+            float t = timeIn[layer];
+            if (loopIn[layer]) { t = fmodf(t, dur); if (t < 0) t += dur; }
+            else if (t > dur) t = dur;
+            if (t < 0) t = 0;
+            float pos = t / dur * (float)(sq->frames - 1);
+            i0s[layer] = (int)pos;
+            if (i0s[layer] >= sq->frames - 1) { i0s[layer] = sq->frames - 1; i1s[layer] = i0s[layer]; frs[layer] = 0; }
+            else { i1s[layer] = i0s[layer] + 1; frs[layer] = pos - (float)i0s[layer]; }
+        }
     }
+    const int upperRoot = sqs[1] ? w3d_upper_root(blob) : -1;
+    uint8_t isUpper[256];
+    for (uint32_t b = 0; b < h->boneCount && b < 256; ++b)
+        isUpper[b] = upperRoot >= 0 && ((int)b == upperRoot ||
+                     (bones[b].parent >= 0 && (uint32_t)bones[b].parent < b && isUpper[bones[b].parent]));
     for (uint32_t b = 0; b < h->boneCount; ++b) {
+        const int layer = (b < 256 && isUpper[b]) ? 1 : 0;
+        const uint32_t* ch = chs[layer];
+        const int i0 = i0s[layer], i1 = i1s[layer];
+        const float fr = frs[layer];
 #ifdef W3D_VECTOR_POSE
         // No channels means an identity local transform, even at a nonzero pivot.
         // (Not when the bone ignores part of its parent: that filter still applies.)
@@ -280,4 +341,8 @@ static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int
             memcpy(out[b].m, L, sizeof L);
         }
     }
+}
+
+static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int loop, W3dMat34* out) {
+    w3d_anim_pose_layered(blob, seq, timeMs, loop, -1, 0.0f, 0, out);
 }

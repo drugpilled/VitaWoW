@@ -477,7 +477,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         latch(c.emoteMs, lastEmote_, pendEmote_, seenAt_[3]);
         // Explicit actions take precedence over routine swings. Do not consume a
         // pending release while a higher-priority transition still blocks it.
-        if (pendCast_ && !moving) {
+        if (pendCast_ && (!moving || c.swimming)) {   // #328: in water the cast layers over the swim
             const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ > kPrioCast;
             if (!blocked) {
                 int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END})
@@ -495,7 +495,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
                 pendCast_ = 0;
             }
         }
-        if (pendSwing_ && !moving) {
+        if (pendSwing_ && (!moving || c.swimming)) {
             const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ >= kPrioAttack;
             if (!blocked) {
                 int s = attackSeq(blob, c.weapon, c.swingOff);
@@ -503,25 +503,21 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
                 pendSwing_ = 0;
             }
         }
-        if (pendHit_ && !moving) {
+        if (pendHit_ && (!moving || c.swimming)) {
             int s = reactSeq(blob, c.hitReact, c.weapon);
             if (s >= 0) startOneShot(blob, s, kPrioReact, nowMs, age(pendHit_));
             pendHit_ = 0;
         }
-        if (pendEmote_ && c.emoteAnim && !moving) {
+        if (pendEmote_ && c.emoteAnim && (!moving || c.swimming)) {
             int s = findSeqOne(blob, c.emoteAnim);
             if (s >= 0) startOneShot(blob, s, kPrioEmote, nowMs, age(pendEmote_));
             pendEmote_ = 0;
         }
     }
-    // #328: a swimmer who is moving keeps the swim (the original layers the upper body; here one sequence
-    // plays, so the gait wins) and its events are consumed, never replayed on reaching shore. A stationary
-    // swimmer treads water and shoots / casts / swings: those sequences play instead of the rowing idle,
-    // which is what the report saw - bow in hand, still rowing, no draw and no loose.
-    if (c.swimming && moving) {
-        oneSeq_ = -1;
-        pendSwing_ = pendHit_ = pendCast_ = pendEmote_ = 0;
-    }
+    // #328: the original layers the upper body over the swim - a shot / cast / swing plays on the
+    // torso, arms and head while the body keeps swimming or treading water, moving or stationary.
+    // The state pick below keeps the swim as the base sequence and puts the action in the upper
+    // layer (AnimChoice::upperSeq); events are no longer consumed in water.
     lastSwing_ = c.swingMs;
     lastCastGo_ = c.castGoMs;
     lastHit_ = c.hitMs;
@@ -531,7 +527,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     // A landing ends the moment the movement flags it was picked under change (stop,
     // start, turn, direction, walk mode): the real client re-picks then, it does not
     // let the landing play out over the new gait.
-    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned ||
+    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_ && !c.swimming) || c.stunned ||
                          (oneIsLand_ && landFlags(c) != landFlags_))) {
         oneSeq_ = -1;
         oneIsLand_ = false;
@@ -577,10 +573,10 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = findSeq(blob, {W3D_ANIM_MOUNT, W3D_ANIM_SIT_GROUND, W3D_ANIM_STAND});
     } else if (c.flying) {   // a taxi mount in the air
         s = findSeq(blob, {W3D_ANIM_FLY, W3D_ANIM_RUN, W3D_ANIM_WALK, W3D_ANIM_STAND});
-    } else if (c.swimming && moving) {
-        s = moveSeq(blob, c, &a.rate);
-    } else if (c.swimming && oneSeq_ < 0 && c.rangedStance == CastLook::Spell && !c.casting && !c.stunned) {
-        s = findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
+    } else if (c.swimming) {
+        // #328: the swim is always the base; the action layers over it (below).
+        s = moving ? moveSeq(blob, c, &a.rate)
+                   : findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
     } else if (c.stunned) {
         s = findSeq(blob, {W3D_ANIM_STUN, W3D_ANIM_STAND});
     } else if (oneSeq_ >= 0) {
@@ -640,43 +636,79 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         bowStanceSounded_ = true;
         if (c.aimCastMs) lastAimCastMs_ = c.aimCastMs;
     }
+    // #328: in water the action is the upper layer over the swim base: a one-shot (shot loose,
+    // swing, cast release, reaction, emote) first, else the ranged cycle / casting pose / ready
+    // stance / stun the idle pick would name on land. No stance and no cast: no layer, plain swim.
+    int upper = -1;
+    bool upperLoop = true;
+    if (c.swimming && !c.dead && !riding) {
+        if (oneSeq_ >= 0) { upper = oneSeq_; upperLoop = false; }
+        else if (c.stunned) upper = findSeq(blob, {W3D_ANIM_STUN});
+        else if (c.rangedStance != CastLook::Spell || c.casting || c.inCombat) {
+            CreatureSeen u = c;
+            u.standState = 0; u.loopAnim = 0; u.looting = false; u.swimming = false;
+            upper = idleSeq(blob, u);
+            if (const W3dAnimSeq* us = seqAt(blob, upper))
+                if (us->animId == W3D_ANIM_STAND || us->animId == W3D_ANIM_SWIM_IDLE) upper = -1;
+        }
+    }
+    const bool layered = upper >= 0;
+    int& cyc = layered ? upper : s;   // the ranged cycle runs on the layer in water, the base on land
+    bool& cycLoop = layered ? upperLoop : a.loop;
+    const int cycPrev = layered ? upperSeq_ : seq_;
     const bool rangedCycle = (c.rangedStance == CastLook::Bow || c.rangedStance == CastLook::Rifle ||
                               c.rangedStance == CastLook::Thrown) &&
-                             oneSeq_ < 0 && !moving && !riding && s >= 0 && seqAt(blob, s);
+                             oneSeq_ < 0 && (!moving || c.swimming) && !riding && cyc >= 0 && seqAt(blob, cyc);
     bool aimClamp = false;
     float aimClampMs = 0;
-    if (moving || c.rangedStance == CastLook::Spell) aimLoaded_ = false;
+    if ((moving && !c.swimming) || c.rangedStance == CastLook::Spell) aimLoaded_ = false;
     if (rangedCycle) {
         const uint16_t holdId = c.rangedStance == CastLook::Bow ? W3D_ANIM_HOLD_BOW
                                 : c.rangedStance == CastLook::Rifle ? W3D_ANIM_HOLD_RIFLE : W3D_ANIM_HOLD_THROWN;
         if (aimLoaded_) {   // idleSeq names Load first; this cycle already loaded, so stay at full draw
             const int hold = shotSeq(blob, {holdId});
-            if (hold >= 0) s = hold;
+            if (hold >= 0) cyc = hold;
         }
-        const uint16_t id = seqAt(blob, s)->animId;
+        const uint16_t id = seqAt(blob, cyc)->animId;
         const bool load = id == W3D_ANIM_LOAD_BOW || id == W3D_ANIM_LOAD_RIFLE || id == W3D_ANIM_LOAD_THROWN;
-        if (load && s != seq_) aimLoadStartMs_ = nowMs;
-        if (load && s == seq_ && (float)(nowMs - aimLoadStartMs_) >= (float)seqAt(blob, s)->durationMs) {
+        if (load && cyc != cycPrev) aimLoadStartMs_ = nowMs;
+        if (load && cyc == cycPrev && (float)(nowMs - aimLoadStartMs_) >= (float)seqAt(blob, cyc)->durationMs) {
             aimLoaded_ = true;
             const int hold = shotSeq(blob, {holdId});
-            if (hold >= 0) s = hold;   // drawn: hold it (the clock resets on the sequence change below)
-            else { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs; }   // no Hold: stay at full draw
+            if (hold >= 0) cyc = hold;   // drawn: hold it (the clock resets on the sequence change below)
+            else { aimClamp = true; aimClampMs = (float)seqAt(blob, cyc)->durationMs; }   // no Hold: stay at full draw
         }
-        const uint16_t nowId = seqAt(blob, s)->animId;
-        if (nowId == W3D_ANIM_LOAD_BOW || nowId == W3D_ANIM_LOAD_RIFLE || nowId == W3D_ANIM_LOAD_THROWN) a.loop = false;
-        if (nowId == W3D_ANIM_ATTACK_BOW || nowId == W3D_ANIM_ATTACK_RIFLE) { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs * 0.6f; }
-        if (aimClamp) a.loop = false;
+        const uint16_t nowId = seqAt(blob, cyc)->animId;
+        if (nowId == W3D_ANIM_LOAD_BOW || nowId == W3D_ANIM_LOAD_RIFLE || nowId == W3D_ANIM_LOAD_THROWN) cycLoop = false;
+        if (nowId == W3D_ANIM_ATTACK_BOW || nowId == W3D_ANIM_ATTACK_RIFLE) { aimClamp = true; aimClampMs = (float)seqAt(blob, cyc)->durationMs * 0.6f; }
+        if (aimClamp) cycLoop = false;
     }
     a.seq = s;
     if (s != seq_) {
-        // A unit first seen dead lies at the end of its death animation.
-        timeMs_ = (c.dead && firstSeenDead_) ? 1e9f : (oneSeq_ >= 0 && s == oneSeq_ ? (float)oneSkip_ : 0.0f);
+        // A unit first seen dead lies at the end of its death animation. In water a one-shot
+        // starting must not restart the swim base clock (startOneShot clobbers seq_): the base
+        // sequence is unchanged, so its clock simply advances.
+        if (c.swimming && seq_ == -4 && upper >= 0) timeMs_ += dt * a.rate;
+        else timeMs_ = (c.dead && firstSeenDead_) ? 1e9f : (oneSeq_ >= 0 && s == oneSeq_ ? (float)oneSkip_ : 0.0f);
         seq_ = s;
     } else {
         timeMs_ += dt * a.rate;
         if (a.loop && timeMs_ > 1e7f) timeMs_ = 0;   // keep float precision
     }
-    if (aimClamp && timeMs_ > aimClampMs) timeMs_ = aimClampMs;
+    if (aimClamp && !layered && timeMs_ > aimClampMs) timeMs_ = aimClampMs;
+    // the upper layer's own clock
+    if (upper != upperSeq_) {
+        upperTimeMs_ = (oneSeq_ >= 0 && upper == oneSeq_) ? (float)oneSkip_ : 0.0f;
+        upperSeq_ = upper;
+    } else if (upper >= 0) {
+        upperTimeMs_ += dt * ((oneSeq_ >= 0 && upper == oneSeq_) ? oneRate_ : 1.0f);
+        if (upperLoop && upperTimeMs_ > 1e7f) upperTimeMs_ = 0;
+    }
+    if (aimClamp && layered && upperTimeMs_ > aimClampMs) upperTimeMs_ = aimClampMs;
+    a.upperSeq = upper;
+    a.upperTimeMs = upperTimeMs_;
+    a.upperLoop = upperLoop;
+    if (const W3dAnimSeq* us = seqAt(blob, upper)) a.upperAnimId = us->animId;
     if (!c.dead) firstSeenDead_ = false;
     wasDead_ = c.dead;
     if (const W3dAnimSeq* sq = seqAt(blob, s)) a.animId = sq->animId;
@@ -690,14 +722,18 @@ namespace {
 // release it is drawn until the release event, estimated at roughly the first two thirds. The splits are estimates to validate on
 // device - the character animation, not this swap, carries the exact loose moment.
 bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& a, float timeMs) {
-    if (a.animId == W3D_ANIM_HOLD_BOW) return true;
+    // #328: in water the bow cycle is the upper layer, on its own clock.
+    const uint16_t animId = a.upperSeq >= 0 ? a.upperAnimId : a.animId;
+    const int seqIdx = a.upperSeq >= 0 ? a.upperSeq : a.seq;
+    if (a.upperSeq >= 0) timeMs = a.upperTimeMs;
+    if (animId == W3D_ANIM_HOLD_BOW) return true;
     const W3dCreatureHeader* h = w3d_creature(blob);
-    if (a.seq < 0 || (uint32_t)a.seq >= h->seqCount) return false;
+    if (seqIdx < 0 || (uint32_t)seqIdx >= h->seqCount) return false;
     const W3dAnimSeq* seq = (const W3dAnimSeq*)(blob + h->offSeqs);
-    const uint32_t dur = seq[a.seq].durationMs;
-    if (a.animId == W3D_ANIM_LOAD_BOW) return dur && timeMs >= (float)dur * 0.75f;
+    const uint32_t dur = seq[seqIdx].durationMs;
+    if (animId == W3D_ANIM_LOAD_BOW) return dur && timeMs >= (float)dur * 0.75f;
     if (c.aiming && c.rangedStance == CastLook::Bow) return true;   // AttackBow-clamp fallback: held drawn
-    if (a.animId != W3D_ANIM_ATTACK_BOW && a.animId != W3D_ANIM_ATTACK_RIFLE) return false;
+    if (animId != W3D_ANIM_ATTACK_BOW && animId != W3D_ANIM_ATTACK_RIFLE) return false;
     return dur && timeMs < (float)dur * 0.65f;
 }
 
@@ -1138,6 +1174,9 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         ci.seq = a.seq;
         ci.timeMs = u.anim.timeMs();
         ci.loop = a.loop;
+        ci.upperSeq = a.upperSeq;
+        ci.upperTimeMs = a.upperTimeMs;
+        ci.upperLoop = a.upperLoop;
         ci.wornCount = 0;
         // item models: helmet, shoulders, weapons
         const bool shooting = c.equip[W3D_EQ_RANGED] && (c.rangedStance != CastLook::Spell ||

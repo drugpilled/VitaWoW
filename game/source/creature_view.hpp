@@ -94,7 +94,10 @@ CreatureSeen mountSeen(const CreatureSeen& c);
 // One unit's animation over time: events (swings, hits, casts, emotes, sitting down, jumping) start one-shot
 // animations, the state (moving, casting, sitting, in combat ...) picks the loop under them.
 struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0;
-                    bool bowPull = false; };   // this frame a bow activation starts: sound the draw once, immediately
+                    bool bowPull = false;   // this frame a bow activation starts: sound the draw once, immediately
+                    // #328: an upper-body layer over the base sequence (a shot / cast / swing over the
+                    // swim), as the original layers it; -1 = none. upperTimeMs is its own clock.
+                    int upperSeq = -1; float upperTimeMs = 0; bool upperLoop = true; uint16_t upperAnimId = 0; };
 class UnitAnimator {
 public:
     // blob = the unit's model; riding = drawn on a mount (rider pose). Returns the sequence to draw now.
@@ -124,6 +127,8 @@ private:
     uint32_t landFlags_ = 0;               // direction / turn / walk-mode flags at touchdown
     int seq_ = -2;
     float timeMs_ = 0;
+    int upperSeq_ = -2;      // #328: the upper-body layer's sequence and clock (over the swim base)
+    float upperTimeMs_ = 0;
     uint32_t lastMs_ = 0;
     bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
     uint32_t aimLoadStartMs_ = 0;   // when the LoadBow/LoadRifle draw started (then HoldBow/HoldRifle)

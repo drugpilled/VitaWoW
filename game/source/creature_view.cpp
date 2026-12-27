@@ -1133,6 +1133,7 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
     for (const CreatureSeen& c : seen) {
         Unit& u = units_[c.guid];
         u.frame = frame_;
+        u.lastSeenMs = nowMs ? nowMs : 1;
         u.drawn = false;
         const bool fresh = !u.disp && !u.missing;
         const uint64_t eqKey = c.look ? w3d_equip_key(c.equip) : 0;
@@ -1299,7 +1300,10 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         ++ready_;
     }
     for (auto it = units_.begin(); it != units_.end();) {
-        if (it->second.frame != frame_) {
+        if (it->second.frame != frame_) it->second.drawn = false;
+        // #325: keep a just-dropped unit's display for a grace period (see creature_view.hpp);
+        // a unit back inside it is drawn again at once, with no reload and no second fade-in.
+        if (it->second.frame != frame_ && nowMs - it->second.lastSeenMs > 2500) {
             if (it->second.disp) streamerReleaseDisplay(it->second.disp);
             if (it->second.next) streamerReleaseDisplay(it->second.next);
             if (it->second.mount) streamerReleaseDisplay(it->second.mount);
@@ -1318,7 +1322,9 @@ bool CreatureView::drawn(uint64_t guid) const {
 
 bool CreatureView::missing(uint64_t guid) const {
     auto it = units_.find(guid);
-    return it != units_.end() && it->second.missing;
+    // #325: only a unit the caller listed this frame - one kept through the display grace
+    // is over the crowd limit, and those get no marker stand-in.
+    return it != units_.end() && it->second.frame == frame_ && it->second.missing;
 }
 
 bool CreatureView::bounds(uint64_t guid, float bmin[3], float bmax[3]) const {

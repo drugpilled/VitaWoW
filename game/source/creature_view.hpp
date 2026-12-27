@@ -66,7 +66,9 @@ struct CreatureSeen {
     uint32_t mountDisplay = 0;   // UNIT_FIELD_MOUNTDISPLAYID: riding (the mount is drawn under the unit)
     bool flying = false;         // on a taxi flight (UNIT_FLAG_TAXI_FLIGHT) or script-flown (MOVEFLAG_FLYING): Fly anim
     uint8_t sheath = 1;          // SheathState (UNIT_FIELD_BYTES_2 byte 0): 0 weapons sheathed, 1 melee out, 2 ranged out
-    bool veiled = false;         // stealth / invisibility (UNIT_FIELD_BYTES_1 byte 3, UNIT_VIS_FLAGS_CREEP): drawn translucent
+    bool veiled = false;         // stealth / invisibility (UNIT_FIELD_BYTES_1 byte 3): drawn translucent
+    bool stealth = false;        // #326: the creep flag (byte 3, 0x02): StealthStand / StealthWalk, not just translucent
+    bool feign = false;          // #327: feigning death (UNIT_FLAG 0x20000000, or the Feign Death aura): falls and lies
     bool ghost = false;          // 6.62: a ghost player / a spirit healer: translucent and blue
     float farFade = 1.0f;        // stage 6.12: < 1 at the far edge of the distance units are drawn to (main.cpp)
     // Worn items (stage 5.19): ItemDisplayInfo id and inventory type per W3dEquipSlot (0 = empty / not known yet).
@@ -94,7 +96,10 @@ CreatureSeen mountSeen(const CreatureSeen& c);
 // One unit's animation over time: events (swings, hits, casts, emotes, sitting down, jumping) start one-shot
 // animations, the state (moving, casting, sitting, in combat ...) picks the loop under them.
 struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0;
-                    bool bowPull = false; };   // this frame a bow activation starts: sound the draw once, immediately
+                    bool bowPull = false;   // this frame a bow activation starts: sound the draw once, immediately
+                    // #333: an instant cast (or swing) while moving layers its upper body over the gait
+                    // in seq: the renderer poses seq for the legs and overlaySeq for the upper body.
+                    int overlaySeq = -1; float overlayTimeMs = 0; uint16_t overlayAnimId = 0; };
 class UnitAnimator {
 public:
     // blob = the unit's model; riding = drawn on a mount (rider pose). Returns the sequence to draw now.
@@ -131,6 +136,11 @@ private:
     bool bowStanceSounded_ = false;  // this bow stance already sounded its one draw (activation only, not per load)
     uint32_t lastAimCastMs_ = 0;    // last non-auto-repeat ranged cast activation that sounded
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
+    bool wasStealth_ = false, wasFeign_ = false;   // #326/#327: entering either eats its own cast release
+    uint32_t stealthSinceMs_ = 0, feignSinceMs_ = 0;
+    const uint8_t* layerBlob_ = nullptr;   // #333: w3d_upper_body_root cache for this model
+    int layerRoot_ = -1;
+    int layerRoot(const uint8_t* blob);
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93
     uint8_t shownSheath_ = 1;
     uint32_t drawSwapAt_ = 0;                                  // when drawn_ follows want_ (0 = now / nothing pending)

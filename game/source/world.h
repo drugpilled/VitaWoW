@@ -203,6 +203,8 @@ struct CreatureInstance {
     int seq;                         // sequence index (-1 = bind pose)
     float timeMs;
     bool loop;
+    int overlaySeq = -1;             // #333: upper-body sequence layered over seq (instant cast while moving), -1 = none
+    float overlayTimeMs = 0;
     bool tilted = false;             // stage 5.41: an object standing at an angle: 'rot' replaces the turn by yaw
     bool mountedPair = false;        // #189: a mount or its rider - pose must match the seat exactly, never shared/memoized
     float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};   // model -> render rotation, row-major

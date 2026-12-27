@@ -70,10 +70,12 @@ static int parityAuditTestsRem50(const WorldData& data);
 static int parityAuditTestsRem52(const WorldData& data);
 static int parityAuditTestsRem53(const WorldData& data);
 static int parityAuditTestsRem54(const WorldData& data);
+static int parityAuditTestsRem55(const WorldData& data);
 static int parityAuditTestsRem57(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
+    if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
     if (parityAuditTestsI2(data)) return 1;
@@ -137,6 +139,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem52(data)) return 1;
     if (parityAuditTestsRem53(data)) return 1;
     if (parityAuditTestsRem54(data)) return 1;
+    if (parityAuditTestsRem55(data)) return 1;
     if (parityAuditTestsRem57(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -13961,6 +13964,217 @@ static int parityAuditTestsRem54(const WorldData& data) {
     } else CHECK(false, "the lent pod stands");
     while (lentObjects-- > 0) { pack.goIndex.erase(pack.goTemplates.back().entry); pack.goTemplates.pop_back(); }
     while (lentCreatures-- > 0) pack.creatures.pop_back();
+    return fails ? 1 : 0;
+}
+
+// Remainders 55 (D2/D3): AQ20 bosses stop double-running (Buru's in-house copy
+// retired, extracted lists stripped, Moam's independent timers, Ossirian's wipe
+// guard), Vaelastrasz's scepter quest run, Onyxia's egg pits hatch.
+static int parityAuditTestsRem55(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 AQ20 double-runs, D3 scepter run + Onyxia eggs ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem55.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Scepter"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem55.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    auto countEntry = [&](uint32_t e) {
+        int n = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; }
+        return n;
+    };
+    // ---- AQ20: Buru once, not three times
+    CHECK(enter(509), "into the Ruins of Ahn'Qiraj");
+    if (Entity* b = goBoss(15370, 509)) {
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        safe(1000);   // his eggs stand
+        Entity* egg = nullptr;
+        for (uint64_t g : w.kd_.buruEggs) if (Entity* x = w.entity(g); x && x->alive()) { egg = x; break; }
+        CHECK(egg != nullptr, "Buru's eggs stand");
+        if (egg) {   // hurting an egg pulls him (mob_buru_egg DamageTaken)
+            w.applyDamage(*p, *egg, 1, 0, 0, h.now);
+            safe(1000);
+            CHECK(b->victim != 0, "hurting an egg pulls Buru");
+        }
+        if (!b->victim) { w.applyDamage(*p, *b, 1, 0, 0, h.now); safe(1000); }
+        CHECK(w.ihBoss_.find(b->guid) == w.ihBoss_.end(), "the in-house Buru no longer runs beside the port");
+        CHECK(!listed(*b, 1834) && !listed(*b, 20512) && !listed(*b, 24721) && !listed(*b, 25640),
+              "Gain Speed/Plague/Transform/Thorns left the extracted list");
+        CHECK(w.spellState(*b).bArmor == 20000, "armor 20000 on the pull (base %u, shown %u)", w.spellState(*b).bArmor, b->armor);
+        CHECK(w.instData_[509][3] == 1, "TYPE_BURU IN_PROGRESS");
+        if (egg && egg->alive()) {   // one burst, one hatchling, one 15% bite
+            const int32_t hpBefore = b->hp;
+            const int hatchBefore = countEntry(15521);
+            w.applyDamage(*p, *egg, egg->hp * 4 + 10, 0, 6, h.now);
+            safe(1000);
+            CHECK(countEntry(15521) == hatchBefore + 1, "a dead egg hatches exactly one hatchling (%d -> %d)",
+                  hatchBefore, countEntry(15521));
+            CHECK(b->hp < hpBefore && b->hp > hpBefore - (int32_t)b->maxHp / 4,
+                  "and bites Buru once, not twice (%d -> %d)", hpBefore, b->hp);
+        }
+        b->hp = (int32_t)b->maxHp / 6;   // under 20%: the change
+        safe(1000);
+        CHECK(w.kd_.buruPhase == 1 && w.spellState(*b).bArmor == 0, "armor 0 at the change");
+        safe(6000);   // transform (0.2 s) + 5 s: Full Speed, fight again
+        CHECK(w.kd_.buruPhase == 2, "transformed");
+        CHECK(w.kd_.buruPlagueAt > h.now + 3000, "first Creeping Plague 6 s after Full Speed, not on it");
+        if (data.spellInfo(25640)) CHECK(!w.engineHasAuraForTest(*b, 25640), "Thorns gone with the transform");
+        w.applyDamage(*p, *b, b->hp * 4 + 10, 0, 6, h.now);
+        safe(1000);
+        CHECK(w.instData_[509][3] == 3, "TYPE_BURU DONE");
+    } else CHECK(false, "Buru is there");
+    w.clearAurasForTest(*p);
+    // Ayamiss Paralyze / Moam fiends stripped; Moam's timers independent
+    if (Entity* a = goBoss(15369, 509)) {
+        a->maxHp = 50000000; a->hp = (int32_t)a->maxHp;
+        w.applyDamage(*p, *a, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(!listed(*a, 25725), "Paralyze left Ayamiss's extracted list (no second, larva-less one)");
+        w.applyDamage(*p, *a, a->hp * 4 + 10, 0, 6, h.now);
+        safe(500);
+        CHECK(w.instData_[509][5] == 3, "TYPE_AYAMISS DONE");
+    } else CHECK(false, "Ayamiss is there");
+    w.clearAurasForTest(*p);
+    if (Entity* m = goBoss(15340, 509)) {
+        m->maxHp = 50000000; m->hp = (int32_t)m->maxHp;
+        p->powerType = 0; p->maxPower = 10000; p->power = 10000;
+        w.applyDamage(*p, *m, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(m->victim != 0 && w.kd_.moamAggro, "Moam is fighting");
+        CHECK(!listed(*m, 25684), "Summon Mana Fiends left the extracted list");
+        w.kd_.moamDrainAt = w.kd_.moamTrampleAt = w.kd_.moamDoubleAt = h.now;   // all due the same tick
+        safe(1000);
+        CHECK(w.kd_.moamDrainAt > h.now && w.kd_.moamTrampleAt > h.now && w.kd_.moamDoubleAt > h.now,
+              "Drain/Trample/Double Attack all fire the same tick (independent timers)");
+    } else CHECK(false, "Moam is there");
+    w.clearAurasForTest(*p);
+    // Ossirian: a victim gap with threat held is not a wipe; tornadoes hunt
+    if (Entity* o = goBoss(15339, 509)) {
+        o->maxHp = 50000000; o->hp = (int32_t)o->maxHp;
+        w.applyDamage(*p, *o, 1, 0, 0, h.now);
+        safe(1000);
+        CHECK(w.kd_.ossOn && !w.kd_.tornadoes.empty(), "Ossirian pulled, tornadoes up");
+        bool hunting = false;
+        for (uint64_t g : w.kd_.tornadoes) if (Entity* t = w.entity(g); t && t->victim && t->victim == o->victim) hunting = true;
+        CHECK(hunting, "a tornado hunts his victim (oss victim %llu tornado victim %llu threat %d)", (unsigned long long)o->victim, w.kd_.tornadoes.empty() ? 0ull : (unsigned long long)(w.entity(w.kd_.tornadoes[0]) ? w.entity(w.kd_.tornadoes[0])->victim : 0), w.kd_.tornadoes.empty() || !w.entity(w.kd_.tornadoes[0]) ? -1 : w.entity(w.kd_.tornadoes[0])->threatCount);
+        o->victim = 0;   // tank death / Winds gap, threat remains
+        safe(1000);
+        CHECK(w.kd_.ossOn && !w.kd_.tornadoes.empty(), "a one-tick victim gap does not reset him");
+        if (!o->victim) w.applyDamage(*p, *o, 1, 0, 0, h.now);
+        safe(500);
+        w.applyDamage(*p, *o, o->hp * 4 + 10, 0, 6, h.now);
+        safe(500);
+        CHECK(w.instData_[509][6] == 3, "TYPE_OSSIRIAN DONE");
+    } else CHECK(false, "Ossirian is there");
+    w.clearAurasForTest(*p);
+    // ---- Onyxia's egg pits hatch before any pull
+    CHECK(enter(249), "into Onyxia's Lair");
+    {
+        const int before = countEntry(11262);
+        w.setPosition(*p, -30.127f, -254.463f, -89.440f, 0);   // the south egg cave
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(4500);
+        CHECK(countEntry(11262) > before, "stepping into the eggs hatches whelps (%d -> %d)", before, countEntry(11262));
+        w.setPosition(*p, -12.867f, -216.626f, -88.058f, 0);   // chamber centre, clear of both caves
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { w.setPosition(*b, p->x, p->y, p->z, 0); b->pausedUntilMs = 0xFFFFFFFFu; }   // companions clear of the eggs too, and stay there
+        safe(1000);
+        const int inCave = countEntry(11262);
+        safe(3000);
+        CHECK(countEntry(11262) <= inCave, "clear of the eggs, no more hatch (%d -> %d, p %.0f,%.0f)", inCave, countEntry(11262), p->x, p->y);
+    }
+    w.clearAurasForTest(*p);
+    // ---- the scepter run
+    CHECK(enter(469), "into Blackwing Lair");
+    w.forceQuestForTest(8730);
+    CHECK(w.questInLog(8730), "Nefarius's Corruption in the log");
+    w.questAccepted(8730, 0, h.now);
+    CHECK(w.instData_[469][9] == 4 && w.instData64_[469][24] == p->guid, "first accepter owns the run (SPECIAL + champion)");
+    safe(1000);
+    CHECK(w.instData_[469][9] == 1, "the run starts (IN_PROGRESS)");
+    CHECK(w.instData64_[469][25] > h.now + 4ull * 3600 * 1000, "five hours on the clock");
+    bool offered = false;
+    for (uint32_t id : w.questsOfferedBy(13020, false)) offered = offered || id == 8730;
+    CHECK(!offered, "the quest is no longer offered once the run has started");
+    w.instData64_[469][25] = h.now - 1;   // time runs out
+    safe(1000);
+    CHECK(w.instData_[469][9] == 2, "expiry fails the run");
+    CHECK(!w.questFailed(8730), "but not the quest itself");
+    if (data.conditions.count(55)) CHECK(w.conditionMet(55, p, p) && !w.conditionMet(56, p, p),
+                                         "scepter FAIL condition holds, WIN does not");
+    auto killNefarian = [&]() -> Entity* {
+        Entity* nf = w.summonCreature(11583, p->x + 6, p->y, p->z, 0, 0, h.now);
+        if (!nf) return nullptr;
+        nf->maxHp = 50000000; nf->hp = (int32_t)nf->maxHp;
+        w.inst_.nefarian = nf->guid;
+        w.applyDamage(*p, *nf, 1000, 0, 0, h.now);
+        safe(500);
+        w.applyDamage(*p, *nf, nf->hp * 4 + 10, 0, 6, h.now);
+        safe(500);
+        return nf;
+    };
+    auto lootHas = [&](Entity* e, uint32_t item) {
+        if (!e) return false;
+        for (int i = 0; i < e->lootCount; ++i) if (e->loot[i].item == item && !e->loot[i].taken) return true;
+        return false;
+    };
+    if (Entity* nf = killNefarian()) {
+        CHECK(lootHas(nf, 21142), "a failed run leaves the desk letter on Nefarian");
+        CHECK(!lootHas(nf, 21138), "and no Red Scepter Shard");
+    } else CHECK(false, "Nefarian summoned (failed run)");
+    // a won run: shard for the champion
+    w.instData_[469][9] = 1;
+    w.instData64_[469][25] = h.now + 3600u * 1000u;
+    if (Entity* nf = killNefarian()) {
+        CHECK(w.instData_[469][9] == 3, "killing Nefarian in time wins the run (DONE)");
+        CHECK(lootHas(nf, 21138), "the Red Scepter Shard drops for the champion");
+        CHECK(!lootHas(nf, 21142), "and no desk letter");
+        if (data.conditions.count(56)) CHECK(w.conditionMet(56, p, p) && !w.conditionMet(55, p, p),
+                                             "scepter WIN condition holds, FAIL does not");
+    } else CHECK(false, "Nefarian summoned (won run)");
+    w.questAccepted(8730, 0, h.now);   // accepting after the run is decided
+    CHECK(w.questFailed(8730), "accepting once the run is decided fails the quest");
+    // speech with nobody having taken it fails the run
+    w.instData_[469][9] = 0; w.instData64_[469][24] = 0;
+    if (Entity* v = goBoss(13020, 469)) {
+        w.inst_.vaelStage = 0;
+        w.inst_.vaelIntro = 4;   // Nefarius's corruption scene already played (remainders 54 gate)
+        CHECK(w.instanceGossipSelect(*v, h.now), "Vael's speech starts");
+        CHECK(w.instData_[469][9] == 2, "speech with no accepter fails the scepter run");
+    } else CHECK(false, "Vaelastrasz is there");
     return fails ? 1 : 0;
 }
 

@@ -114,6 +114,12 @@ std::vector<uint32_t> World::questsOfferedBy(uint32_t entry, bool innkeeper) con
     std::vector<uint32_t> out;
     if (!data_) return out;
     auto consider = [&](const QuestDef& q) {
+        // remainders 55 (GossipHello_boss_vael): Nefarius's Corruption is only
+        // offered while the scepter run has not started
+        if (q.id == 8730 && entry == 13020) {
+            const auto m = instData_.find(469);
+            if (m != instData_.end() && m->second.count(9) && m->second.at(9) != 0) return;
+        }
         if (givenBy(q, entry, innkeeper) && questBlock(q) == QuestOk) out.push_back(q.id);
     };
     auto it = data_->questsByGiver.find(entry);

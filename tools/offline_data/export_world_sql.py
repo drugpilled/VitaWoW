@@ -101,6 +101,11 @@ GO_TYPES = {0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 18, 19, 20, 22, 23, 25}   # d
 # flags; mini-game 27 / lottery 28 are unused in 1.12; capture point 29 / aura generator 30 need the
 # world-PvP event runtime. Admitting any of those is a bundle/runtime item, not a format-compatible fix.
 GO_NO_MODEL = {6}   # (server-only traps have no model: spawned all the same, the client is never told)
+# remainders 55: Onyxia's Whelp Spawner (176510) is a model-less generic whose
+# spawns the no-model filter dropped entirely - the template rode along, zero
+# spawns did, so the egg pits could never hatch (instance_onyxia_lair casts
+# Summon Whelp 17646 from each spawner). Keep its spawns; format-compatible.
+GO_NO_MODEL_SPAWNS = {176510}
 # pack5: spell effects whose misc value is a creature template that must ride along. 73 SUMMON_POSSESSED
 # (the Eye of Kilrogg 4277 - the runtime eye path needs its template) and 74 SUMMON_TOTEM (the slotless
 # totem: Ward of Zum'rah 7785, Ward of Zanzil, Healing Ward, Atal'ai Skeleton Totem, Battle Chicken,
@@ -1093,6 +1098,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({8545, 8573, 9426, 9427})   # remainders 42: Majordomo last-add, Ragnaros second submerge / Might / Wrath lines
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845, 9794, 9844})   # batch I + remainders 54: Vaelastrasz, Nefarius corrupting him (offline_instances.cpp)
+    texts.update({11267, 11214, 11215, 11216, 11217, 11218, 11219, 11230, 11231})   # remainders 55: the scepter run's start/taunt/fail yells (absent shipped)
     texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
     texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
@@ -2288,7 +2294,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         t = go_tmpl.get(e)
         if not t or int(num(g(t, "type"))) not in GO_TYPES:
             continue
-        if not int(num(g(t, "displayId", "display_id"))) and int(num(g(t, "type"))) not in GO_NO_MODEL:
+        if not int(num(g(t, "displayId", "display_id"))) and int(num(g(t, "type"))) not in GO_NO_MODEL and e not in GO_NO_MODEL_SPAWNS:
             continue
         respawn = int(num(g(r, "spawntimesecsmin", "spawntimesecs", default=300)))
         go_spawns.append(dict(entry=e, x=num(g(r, "position_x")), y=num(g(r, "position_y")), z=num(g(r, "position_z")),
@@ -2650,6 +2656,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                 quest_items.add(it)
     # the quest drops worth keeping: items a kept quest wants
     wanted = {it for q in quests_out for it, n in q["items"] if it}
+    wanted.add(21142)   # remainders 55: From the Desk of Lord Victor Nefarius - no quest wants it, so the scepter-fail drop was filtered out
     go_qloot = [x for x in go_qloot if x[1] in wanted and x[1] in items_db]
     for x in go_qloot:
         quest_items.add(x[1])

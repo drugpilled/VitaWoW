@@ -243,6 +243,13 @@ constexpr int32_t SAY_NEF_CORRUPT_1 = 9794, SAY_NEF_CORRUPT_2 = 9844;   // remai
 constexpr uint32_t SPELL_NEFARIUS_BARRIER = 22663, SPELL_ESSENCE_OF_THE_RED = 23513,
                    SPELL_BURNING_ADRENALINE = 23620, SPELL_BA_EXPLOSION = 23478;
 constexpr int32_t SAY_VAEL_HALF = 9965;
+// remainders 55 (boss_vaelastrasz QuestAccept / boss_victor_nefarius scepter run):
+// quest 8730 Nefarius's Corruption, TYPE_SCEPTER_RUN 9 in instData_[469]
+// (0 NOT_STARTED, 1 IN_PROGRESS, 2 FAIL, 3 DONE, 4 SPECIAL), champion in
+// instData64_[469][24], deadline [25], next taunt [26] (session clock)
+constexpr uint32_t QUEST_NEFARIUS_CORRUPTION = 8730, TYPE_SCEPTER_RUN = 9;
+constexpr int32_t SAY_SCEPTER_START = 11267, SAY_SCEPTER_FAIL = 11219, SAY_SCEPTER_LAUGH = 11231;
+constexpr int32_t kScepterTaunts[4] = {11214, 11215, 11216, 11217};   // 25/75/125/175 min (+laughter 11230 on the first; 225 min is 11218)
 constexpr float kDrakeSpawn[2][3] = {{-7599.32f, -1191.72f, 475.545f}, {-7526.27f, -1135.04f, 473.445f}};
 constexpr int32_t SAY_NEF_AGGRO = 9973, SAY_NEF_SHADOWFLAME = 9974, SAY_NEF_RAISE = 9883, SAY_NEF_SLAY = 9972, SAY_NEF_DEATH = 9971;
 constexpr uint32_t SPELL_SHADOWFLAME = 22539, SPELL_NEF_ROAR = 22686, SPELL_VEIL_OF_SHADOW = 22687, SPELL_NEF_CLEAVE = 20691,
@@ -283,6 +290,8 @@ bool World::instanceGossipSelect(Entity& e, uint32_t nowMs) {
     if (majordomoGossip(e)) return summonRagnaros(nowMs);
     if (inst_.map != kMapBWL) return false;
     if (e.entry == NPC_VAEL && inst_.vaelStage == 0 && inst_.vaelIntro >= 4) {   // his speech, then the fight
+        // remainders 55 (BeginSpeech): nobody took Nefarius's Corruption in time - the run fails
+        if (instData(TYPE_SCEPTER_RUN) == 0) setInstData(TYPE_SCEPTER_RUN, 2, nowMs);
         inst_.vael = e.guid;
         e.npcFlags = 0;
         emit(SimEvent::UnitField, e.guid, 0, 147, 0, 0, 0);
@@ -314,6 +323,35 @@ Entity* World::raidVictim() {   // a random member of the group that still stand
 }
 
 void World::tickBlackwingLair(uint32_t nowMs) {
+    // remainders 55 (boss_victor_nefarius HandleScepterRun): once the quest is taken
+    // (SPECIAL) the run starts - 5 h to kill Nefarian, taunts at 25/75/125/175/225
+    // min, expiry fails the run (not the quest: it stays incomplete in the log).
+    // The yell texts are bundle material (exporter wanted-set); aiSay no-ops until then.
+    {
+        const uint32_t run = instData(TYPE_SCEPTER_RUN);
+        Entity* nef = inst_.nefarius ? entity(inst_.nefarius)
+                                     : nearestAlive(NPC_NEFARIUS, player_ ? player_->x : 0, player_ ? player_->y : 0, 2000.0f);
+        if (run == 4) {   // SPECIAL -> IN_PROGRESS (StartScepterRun)
+            setInstData(TYPE_SCEPTER_RUN, 1, nowMs);
+            setInstData64(25, nowMs + 5u * 3600u * 1000u);
+            setInstData64(26, nowMs + 25u * 60u * 1000u);
+            if (nef) aiSay(*nef, SAY_SCEPTER_START, -1, nullptr);
+        } else if (run == 1) {
+            const uint64_t deadline = instData64(25), tauntAt = instData64(26);
+            if (deadline && nowMs >= deadline) {
+                setInstData(TYPE_SCEPTER_RUN, 2, nowMs);   // FailScepterRun
+                if (nef) { aiSay(*nef, SAY_SCEPTER_FAIL, -1, nullptr); aiSay(*nef, SAY_SCEPTER_LAUGH, -1, nullptr); }
+            } else if (tauntAt && nowMs >= tauntAt) {
+                const uint64_t elapsedMin = deadline > nowMs ? (5u * 3600u * 1000u - (deadline - nowMs)) / 60000u : 300;
+                const int idx = elapsedMin >= 225 ? 4 : elapsedMin >= 175 ? 3 : elapsedMin >= 125 ? 2 : elapsedMin >= 75 ? 1 : 0;
+                if (nef) {
+                    aiSay(*nef, idx == 4 ? 11218 : kScepterTaunts[idx], -1, nullptr);
+                    if (idx == 0) aiSay(*nef, 11230, -1, nullptr);   // laughter
+                }
+                setInstData64(26, nowMs + 50u * 60u * 1000u);
+            }
+        }
+    }
     tickRazorgore(nowMs);
     tickBroodlord(nowMs);
     tickBwlDrakes(nowMs);
@@ -1361,7 +1399,17 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
         ++inst_.drakesKilled;
         inst_.drakeBones.push_back({e.x, e.y, e.z});   // (their bones rise at Nefarian's 20 %)
     }
-    if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) aiSay(e, SAY_NEF_DEATH, -1, nullptr);
+    if (inst_.map == kMapBWL && e.entry == NPC_NEFARIAN && e.guid == inst_.nefarian) {
+        aiSay(e, SAY_NEF_DEATH, -1, nullptr);
+        // remainders 55 (SummonedCreatureJustDied): the scepter run resolves - DONE
+        // only if a run was active and the champion still holds 8730 incomplete;
+        // anything else is FAIL (the desk letter drops instead of the shard)
+        const uint32_t run = instData(TYPE_SCEPTER_RUN);
+        const bool won = (run == 1 || run == 4) && instData64(24) && player_ &&
+                         instData64(24) == player_->guid && questInLog(QUEST_NEFARIUS_CORRUPTION) &&
+                         !questComplete(QUEST_NEFARIUS_CORRUPTION) && !questFailed(QUEST_NEFARIUS_CORRUPTION);
+        setInstData(TYPE_SCEPTER_RUN, won ? 3 : 2, nowMs);
+    }
     if (inst_.map == kMapMC) {
         if (e.entry == 11988 && !e.summoned)   // Golemagg JustDied: KillAdds(false) - the ragers go with him
             for (Entity& x : pool_)
@@ -1416,7 +1464,7 @@ void World::instanceDied(Entity& e, uint32_t nowMs) {
 }
 
 void World::instanceTick(uint32_t nowMs) {
-    tickInHouseBosses(nowMs);   // (Chromaggus, Arlokk, Jin'do, Buru)
+    tickInHouseBosses(nowMs);   // (Chromaggus)
     if (kdMap(inst_.map)) { tickKalimdorDungeons(nowMs); return; }
     if (ekMap(inst_.map)) ekTick(nowMs);
     if (inst_.map == kMapBWL) { tickBlackwingLair(nowMs); return; }
@@ -1646,6 +1694,53 @@ void World::instanceTick(uint32_t nowMs) {
         return;
     }
     if (inst_.map == kMapOnyxia) {
+        // Remainders 55 (instance_onyxia_lair OnObjectCreate): each Whelp Spawner
+        // (176510, an invisible generic in the egg pits) casts Summon Whelp 17646 -
+        // stepping into the eggs hatches whelps, in any phase, pulled or not. The
+        // shipped pack carries the template but zero spawns (the exporter's
+        // no-model filter dropped them; fixed for the bundle rebuild), so until
+        // then the two cave mouths stand in: inside 10 yd (the spell's range) a
+        // whelp hatches every 2 s (its cast time), 2 min life (its duration).
+        {
+            if (inst_.onyEggSpawners < 0) {
+                inst_.onyEggSpawners = 0;
+                if (data_) for (const GoSpawn& sp : data_->goSpawns)
+                    if (sp.entry == 176510 && sp.map == kMapOnyxia) { inst_.onyEggSpawners = 1; break; }
+            }
+            auto hatch = [&](float x, float y, float z, Entity* who) {
+                if (Entity* w = summonCreature(NPC_ONYXIAN_WHELP, x, y, z, 0, 120000, nowMs)) {
+                    inst_.onyWhelps.push_back(w->guid);
+                    if (who) sendAt(*w, *who);
+                }
+            };
+            auto nearWho = [&](float x, float y, float z) -> Entity* {
+                auto near = [&](Entity* e) {
+                    return e && e->alive() && std::hypot(e->x - x, e->y - y) <= 10.0f && std::fabs(e->z - z) <= 10.0f;
+                };
+                if (near(player_)) return player_;
+                for (Entity* b : bots_) if (near(b)) return b;
+                return nullptr;
+            };
+            if (inst_.onyEggSpawners) {
+                for (Entity& g : goPool_) {
+                    if (!g.used || g.entry != 176510 || nowMs < g.goCooldownMs) continue;
+                    if (Entity* who = nearWho(g.x, g.y, g.z)) {
+                        hatch(g.x, g.y, g.z, who);
+                        const uint32_t respawn = data_ && g.goSpawn >= 0 && (size_t)g.goSpawn < data_->goSpawns.size()
+                                                     ? data_->goSpawns[(size_t)g.goSpawn].respawnMs : 120000;
+                        g.goCooldownMs = nowMs + std::max(120000u, respawn);
+                    }
+                }
+            } else {
+                for (int c = 0; c < 2; ++c) {
+                    if (nowMs < inst_.onyEggAt[c]) continue;
+                    if (Entity* who = nearWho(kWhelpCaves[c][0], kWhelpCaves[c][1], kWhelpCaves[c][2])) {
+                        hatch(kWhelpCaves[c][0], kWhelpCaves[c][1], kWhelpCaves[c][2], who);
+                        inst_.onyEggAt[c] = nowMs + 2000;
+                    }
+                }
+            }
+        }
         Entity* o = nullptr;
         for (Entity& e : pool_) if (e.used && e.objType == 3 && e.entry == NPC_ONYXIA) { o = &e; break; }
         if (!o || !o->alive()) return;

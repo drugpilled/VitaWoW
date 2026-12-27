@@ -1463,12 +1463,35 @@ void World::rollLoot(Entity& e) {
             const int32_t qc = (int32_t)std::min(10000L, std::lround((float)std::max<uint16_t>(1, li.chance) * std::max(0.01f, g_realm.dropItems)));
             if (!questWantsItem(li.item) || (li.condition && !conditionMet(li.condition, player_, &e)) ||
                 (int32_t)rng_.below(10000) >= qc) continue;   // pack6: a quest drop's condition_id too
+            // remainders 55: the Red Scepter Shard only drops for the champion of a
+            // won run (the shipped pack's QLOT row carries no condition; LCND lands
+            // with the bundle, and conditionMet type 18 then agrees with this gate)
+            if (li.item == 21138) {
+                const auto m = instData_.find(469);
+                const uint32_t run = m != instData_.end() && m->second.count(9) ? m->second.at(9) : 0;
+                const auto m64 = instData64_.find(469);
+                const uint64_t champion = m64 != instData64_.end() && m64->second.count(24) ? m64->second.at(24) : 0;
+                if (run != 3 || !player_ || champion != player_->guid) continue;
+            }
             LootSlotState& s = e.loot[e.lootCount++];
             s.item = li.item;
             s.count = (uint16_t)rng_.range(li.minCount, li.maxCount);
             s.taken = false;
             s.prop = data_ ? data_->rollRandomProperty(s.item, rng_) : 0;   // I4: rolled when the loot is made
         }
+    // remainders 55: a failed scepter run leaves From the Desk of Lord Victor
+    // Nefarius on Nefarian instead of the shard (its loot row is bundle material;
+    // the item row itself is already in the shipped pack)
+    if (e.entry == 11583 && e.lootCount < kMaxLoot) {
+        const auto m = instData_.find(469);
+        const uint32_t run = m != instData_.end() && m->second.count(9) ? m->second.at(9) : 0;
+        const auto m64 = instData64_.find(469);
+        const uint64_t champion = m64 != instData64_.end() && m64->second.count(24) ? m64->second.at(24) : 0;
+        if (run == 2 && champion) {
+            LootSlotState& s = e.loot[e.lootCount++];
+            s.item = 21142; s.count = 1; s.taken = false; s.prop = 0;
+        }
+    }
     if (e.lootMoney && e.lootCount < kMaxLoot) {
         // Money is shown as the first slot in the vanilla loot window; the server layer encodes it
         // separately (SMSG_LOOT_RESPONSE money field), so nothing is stored here.

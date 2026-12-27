@@ -1,6 +1,5 @@
 @echo off
-rem WoWVita: small update for the Silverpine grass fix (bright Elwynn/Westfall plants kept out of Silverpine) and
-rem makes ONLY what a pack converted earlier does not have - the grass and flower clumps of the ground and the animated
+rem WoWVita: makes ONLY what a pack converted earlier does not have - the grass and flower clumps of the ground and the animated
 rem sky models (clouds that drift, birds that fly) - as small extra files that lie over the pack you already have. No maps, no
 rem textures of the ground, no interface: a few minutes and a few MB, instead of the whole conversion.
 rem   update-grass-sky-vita.cmd ["<WoW Data folder>"] [language]   (or drag your WoW "Data" folder onto this file)

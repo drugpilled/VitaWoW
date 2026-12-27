@@ -1845,6 +1845,18 @@ void GameUi::drawSettings(const Input& in) {
         opt(220, 96, tr("Empty: clear", "Пусто: сброс"), c.tapClear, 256);
 #endif
         // (SELECT + ◀/▶ turns the tabs: no room for that line since the ground spells' row)
+#if defined(W3D_COMPAT)
+        y += rs;
+        // WoWVita (#267): the rear touchpad's quadrants are two key sections, each with its own toggle:
+        // top L2/R2, bottom L3/R3, plus holding the rear pad to reveal NPC names. Controls, not Interface.
+        label(tr("Back touch", "Задняя панель"));
+        opt(120, 64, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
+            c.companionKeys, 277);
+        opt(186, 64, c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
+            c.l3r3Keys, 282);
+        opt(252, 64, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
+            c.l2r2Names, 280);
+#endif
     } else if (subSettings_ == 1) {
         y -= 4;   // 8 rows (stage 5.32)
         label(tr("Draw distance", "Дальность"));
@@ -1977,18 +1989,6 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Log / Frame", "Лог / Кадр"));
         opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
         opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
-        y += 26;
-        // WoWVita (#267): the rear touchpad's quadrants are two key sections, each with its own toggle:
-        // top L2/R2, bottom L3/R3. Anything hotkeyable binds to any section; cyan on the bars while active.
-        label(tr("Back touch", "Задняя панель"));
-        opt(120, 96, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
-            c.companionKeys, 277);
-        opt(220, 96, c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
-            c.l3r3Keys, 282);
-        y += 26;
-        label("");
-        opt(120, 96, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
-            c.l2r2Names, 280);   // WoWVita: hold the rear pad to show NPC/mob names (additive, key sections untouched)
         y += 26;
         // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
         // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).

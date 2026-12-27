@@ -193,13 +193,14 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     PadOut old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float dt);
     int toggled_ = 0;                 // press-to-toggle modifier state (the L1/R1 section's set bits)
     int rearPrev_ = 0;                // #267: rear quadrants held last frame (press edges)
+    float rearOffMs_[4] = {1e9f, 1e9f, 1e9f, 1e9f};   // how long each rear section has been untouched (grip-flicker debounce)
     int rearToggled_ = 0;             // #267: toggled rear quadrant bits (toggleModifiers on; one section at a time)
     uint32_t sectionSeq_[4] = {};     // #267: when each section was last pressed (most recent wins; 0 = never / start at zero)
     uint32_t sectionClock_ = 0;

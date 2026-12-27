@@ -49,6 +49,16 @@ const char* companionSetName(int set);
 // The rear touchpad's quadrants -> the section mask they hold: bits 1 top-left (L2), 2 top-right (R2),
 // 4 bottom-left (L3), 8 bottom-right (R3). A section's set is its two bits as 1 left / 2 right / 3 both.
 inline int companionQuadrant(bool top, bool left) { return top ? (left ? 1 : 2) : (left ? 4 : 8); }
+// A rear-panel touch at normalized (x, y), y down from the top edge -> its quadrant bit, 0 in the dead
+// bands (middle cross, grip edges). The one mapping platform and tests share: top = L2/R2, bottom = L3/R3.
+inline int rearQuadrantBit(float x, float y) {
+    if (y < 0.12f || y > 0.88f || x < 0.0f || x > 1.0f) return 0;
+    const int side = x < 0.45f ? 0 : x > 0.55f ? 1 : -1;
+    if (side < 0) return 0;
+    if (y < 0.45f) return companionQuadrant(true, side == 0);
+    if (y > 0.55f) return companionQuadrant(false, side == 0);
+    return 0;
+}
 
 class CompanionKeys {
 public:

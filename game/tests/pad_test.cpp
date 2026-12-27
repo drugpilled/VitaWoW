@@ -405,6 +405,12 @@ int main() {
               std::string(companionSetName(5)) == "R3" && std::string(companionSetName(6)) == "L3+R3", "set names");
         CHECK(companionQuadrant(true, true) == 1 && companionQuadrant(true, false) == 2 &&
               companionQuadrant(false, true) == 4 && companionQuadrant(false, false) == 8, "rear quadrants -> bits");
+        CHECK(rearQuadrantBit(0.2f, 0.25f) == 1 && rearQuadrantBit(0.8f, 0.25f) == 2 &&
+              rearQuadrantBit(0.2f, 0.75f) == 4 && rearQuadrantBit(0.8f, 0.75f) == 8,
+              "panel touch: top quadrants L2/R2, bottom L3/R3");
+        CHECK(rearQuadrantBit(0.5f, 0.25f) == 0 && rearQuadrantBit(0.2f, 0.5f) == 0 &&
+              rearQuadrantBit(0.2f, 0.05f) == 0 && rearQuadrantBit(0.8f, 0.95f) == 0,
+              "panel touch: middle cross and grip edges are dead bands");
         CompanionKeys k;
         CHECK(k.empty(), "empty at first");
         CompanionKey a; a.cmd = 0;
@@ -513,6 +519,28 @@ int main() {
         oldFile.load("/tmp/w3d_pad_sections.txt");
         CHECK(oldFile.companionKeys && !oldFile.l3r3Keys, "old settings file: L3/R3 stays off");
         std::remove("/tmp/w3d_pad_sections.txt");
+        // device report: grip fingers on the bottom quadrants must not make L3/R3 the only section
+        Pad p6;
+        o = press(p6, both, 5, 0, KEY_DUP);   // top-left + bottom-left contact in the same frame
+        CHECK(o.keySection == 2 && o.compSet == 1, "simultaneous top+bottom: L2/R2 section, not grip L3");
+        Pad p7;
+        o = press(p7, both, 4, 0, 0);         // grip on L3 first
+        CHECK(o.keySection == 3, "grip L3 held: L3/R3 section");
+        o = press(p7, both, 5, 0, KEY_DUP);   // deliberate top touch while grip stays
+        CHECK(o.keySection == 2 && o.compSet == 1, "top touch over grip: L2/R2 takes over");
+        o = press(p7, both, 1, 0, 0);         // grip contact flickers off...
+        o = press(p7, both, 5, 0, KEY_DUP);   // ...and back within the debounce: no steal-back
+        CHECK(o.keySection == 2 && o.compSet == 1, "grip flicker does not steal the section back");
+        o = press(p7, both, 1, 0, 0);
+        for (int i = 0; i < 12; ++i) o = press(p7, both, 1, 0, 0);   // grip truly off >250ms
+        o = press(p7, both, 5, 0, KEY_DUP);   // deliberate bottom press now switches
+        CHECK(o.keySection == 3 && o.compSet == 4, "deliberate L3 press after release switches section");
+        // rear pad as the hotbar L2/R2 source: sections stay off, quadrants still reported for names
+        PadConfig src = both;
+        src.l2r2 = 1;
+        Pad p8;
+        o = press(p8, src, 1, 0, KEY_DUP);
+        CHECK(o.compSet == 0 && o.rearHeld == 1, "rear=hotbar source: no section, rearHeld for name reveal");
     }
     {   // WoWVita: NPC/mob name toggle matrix (showNames x revealed x l2r2Show x l2r2Held)
         for (int m = 0; m < 16; ++m) {

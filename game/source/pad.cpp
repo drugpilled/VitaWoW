@@ -198,22 +198,32 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     // activates that section, most recent press wins, no cross-section combos; hold vs toggle follows the existing
     // toggleModifiers setting. Start at zero: nothing is active until a section key is pressed. Each rear section
     // has its own settings toggle; with both off this is exactly the old behaviour.
-    const bool rearOn = cfg.scheme != PadScheme::Old3DS && (cfg.companionKeys || cfg.l3r3Keys);
+    const bool rearOn = cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys);
     const int rearMask = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
-    const int rearDown = rearMask & ~rearPrev_;
-    rearPrev_ = in.rear & 15;
+    // Grip fingers rest on the bottom quadrants and their contact flickers: a section that was touched
+    // a moment ago re-touching is the same grip, not a new press, so it must not steal the active
+    // section back (on device that read as "L3/R3 only, top and bottom"). A deliberate switch lets
+    // go for longer than the debounce first. Simultaneous top+bottom contact prefers the top section
+    // for the same reason: the bottom contact is usually the grip, the top one the intention.
+    const float offMs[4] = {0, 0, rearOffMs_[2], rearOffMs_[3]};   // untouched time before this frame
+    for (int s = 2; s <= 3; ++s)
+        rearOffMs_[s] = (rearMask & (s == 2 ? 3 : 12)) ? 0.0f : rearOffMs_[s] + dt * 1000.0f;
+    int rearDown = rearMask & ~rearPrev_;
+    if ((rearDown & 3) && offMs[2] < 250.0f && (rearMask & 12)) rearDown &= ~3;
+    if ((rearDown & 12) && offMs[3] < 250.0f && (rearMask & 3)) rearDown &= ~12;
+    rearPrev_ = rearMask;
     // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
     const bool shL = (in.held & (KEY_L | KEY_ZL)) != 0, shR = (in.held & (KEY_R | KEY_ZR)) != 0;
     const bool shDown = (in.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;
     if (rearOn) {
         if (shDown) sectionSeq_[1] = ++sectionClock_;
-        if (rearDown & 3) sectionSeq_[2] = ++sectionClock_;
         if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
+        if (rearDown & 3) sectionSeq_[2] = ++sectionClock_;   // simultaneous: top (L2/R2) wins over grip-bottom
         if (cfg.toggleModifiers) {
             if (rearDown) {   // tapping a rear quadrant toggles its bit; one section at a time, shoulders cleared
-                if ((rearDown & 3) && (rearDown & 12)) rearToggled_ = 0;   // both sections at once: the later (L3/R3) wins
-                rearToggled_ ^= rearDown & ((rearDown & 12) ? 12 : 3);
-                rearToggled_ &= (rearDown & 12) ? 12 : 3;
+                if ((rearDown & 3) && (rearDown & 12)) rearToggled_ = 0;   // both at once: top (L2/R2) wins
+                rearToggled_ ^= rearDown & ((rearDown & 3) ? 3 : 12);
+                rearToggled_ &= (rearDown & 3) ? 3 : 12;
                 toggled_ = 0;
             }
             if (shDown && !rearDown) rearToggled_ = 0;   // tapping a shoulder switches back to the L1/R1 section

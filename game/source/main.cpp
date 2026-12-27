@@ -1865,7 +1865,7 @@ int main() {
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
-    compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);
+    compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys || padCfg.l2r2Names) ? 1 : 0);   // sections, or the name reveal
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
@@ -2830,7 +2830,7 @@ int main() {
 #if defined(W3D_COMPAT)
             if (uiOut.configChanged) {   // WoWVita: L2 / R2 source and the screen layout take effect at once
                 compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);
-                compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys) ? 1 : 0);
+                compatSetRearCompanion((padCfg.companionKeys || padCfg.l3r3Keys || padCfg.l2r2Names) ? 1 : 0);   // sections, or the name reveal
                 compatSetBarOpacity(padCfg.barOpacity);
                 if (padCfg.layout >= 0 && padCfg.layout != compatLayoutMode()) {
                     compatLayoutSet(padCfg.layout);
@@ -5108,7 +5108,7 @@ int main() {
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
             hi.npcNames = padCfg.npcNames;         // WoWVita: NPC/mob nameplates
             hi.l2r2Names = padCfg.l2r2Names;
-            hi.l2r2Held = po.rearHeld != 0;        // additive: companion sets arm exactly as before
+            hi.l2r2Held = po.rearHeld != 0;        // holding any rear quadrant reveals NPC names (l2r2Names)
             hi.selfVisible = !walk || camDist >= 0.8f;   // 6.89: our own bubble over our head, or at the top in first person
             hi.showStats = padCfg.showStats;
             hi.fps = fps;

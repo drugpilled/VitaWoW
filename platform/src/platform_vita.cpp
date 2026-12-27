@@ -30,6 +30,7 @@
 
 #include "audio_out.h"
 #include "platform.h"
+#include "../../game/source/companion_keys.hpp"   // rearQuadrantBit: the one quadrant mapping
 
 // newlib's heap (malloc / new): the game's "linear" and "VRAM" allocations live here too (ctru_common.cpp budgets
 // 160 + 64 MB) next to its own heap. vitaGL keeps its textures and buffers in CDRAM and its own RAM blocks outside
@@ -141,16 +142,14 @@ void readInput() {
         for (int i = 0; i < (int)rear.reportNum && rw > 0 && rh > 0; ++i) {
             const float x = (float)(rear.report[i].x - g_rear.minAaX) / rw, y = (float)(rear.report[i].y - g_rear.minAaY) / rh;
             if (y < 0.12f || y > 0.88f) continue;     // the top / bottom edges are where the fingers grip
-            const int side = x < 0.45f ? 0 : x > 0.55f ? 1 : -1;   // a band in the middle counts for neither (a palm across it)
-            if (side < 0) continue;
-            if (side == 0) rearL = true; else rearR = true;
-            if (y < 0.45f) rearQuadrants |= side ? 2 : 1;           // top: L2 / R2
-            else if (y > 0.55f) rearQuadrants |= side ? 8 : 4;      // bottom: L3 / R3 (middle band: neither)
+            if (x < 0.45f) rearL = true;              // a band in the middle counts for neither (a palm across it)
+            else if (x > 0.55f) rearR = true;
+            rearQuadrants |= rearQuadrantBit(x, y);   // top L2/R2, bottom L3/R3 (companion_keys.hpp)
         }
     }
-    // WoWVita (#267): with a key section on (and the rear pad not already L2 / R2 of the hotbar) the quadrants are its keys
-    if (compat::l2r2Source() == 1) compat::setRearHeld(0);
-    else compat::setRearHeld(rearQuadrants);
+    // WoWVita (#267): the quadrants are always reported (key sections + the name reveal read them);
+    // pad.cpp keeps the sections off while the rear pad is the hotbar's L2 / R2 source itself
+    compat::setRearHeld(rearQuadrants);
     if (compat::l2r2Source() != 1) rearL = rearR = false;
     k = compat::applyL2R2(k, rearL, rearR);
 

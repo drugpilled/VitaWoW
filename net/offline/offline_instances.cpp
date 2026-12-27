@@ -1646,6 +1646,53 @@ void World::instanceTick(uint32_t nowMs) {
         return;
     }
     if (inst_.map == kMapOnyxia) {
+        // Remainders 55 (instance_onyxia_lair OnObjectCreate): each Whelp Spawner
+        // (176510, an invisible generic in the egg pits) casts Summon Whelp 17646 -
+        // stepping into the eggs hatches whelps, in any phase, pulled or not. The
+        // shipped pack carries the template but zero spawns (the exporter's
+        // no-model filter dropped them; fixed for the bundle rebuild), so until
+        // then the two cave mouths stand in: inside 10 yd (the spell's range) a
+        // whelp hatches every 2 s (its cast time), 2 min life (its duration).
+        {
+            if (inst_.onyEggSpawners < 0) {
+                inst_.onyEggSpawners = 0;
+                if (data_) for (const GoSpawn& sp : data_->goSpawns)
+                    if (sp.entry == 176510 && sp.map == kMapOnyxia) { inst_.onyEggSpawners = 1; break; }
+            }
+            auto hatch = [&](float x, float y, float z, Entity* who) {
+                if (Entity* w = summonCreature(NPC_ONYXIAN_WHELP, x, y, z, 0, 120000, nowMs)) {
+                    inst_.onyWhelps.push_back(w->guid);
+                    if (who) sendAt(*w, *who);
+                }
+            };
+            auto nearWho = [&](float x, float y, float z) -> Entity* {
+                auto near = [&](Entity* e) {
+                    return e && e->alive() && std::hypot(e->x - x, e->y - y) <= 10.0f && std::fabs(e->z - z) <= 10.0f;
+                };
+                if (near(player_)) return player_;
+                for (Entity* b : bots_) if (near(b)) return b;
+                return nullptr;
+            };
+            if (inst_.onyEggSpawners) {
+                for (Entity& g : goPool_) {
+                    if (!g.used || g.entry != 176510 || nowMs < g.goCooldownMs) continue;
+                    if (Entity* who = nearWho(g.x, g.y, g.z)) {
+                        hatch(g.x, g.y, g.z, who);
+                        const uint32_t respawn = data_ && g.goSpawn >= 0 && (size_t)g.goSpawn < data_->goSpawns.size()
+                                                     ? data_->goSpawns[(size_t)g.goSpawn].respawnMs : 120000;
+                        g.goCooldownMs = nowMs + std::max(120000u, respawn);
+                    }
+                }
+            } else {
+                for (int c = 0; c < 2; ++c) {
+                    if (nowMs < inst_.onyEggAt[c]) continue;
+                    if (Entity* who = nearWho(kWhelpCaves[c][0], kWhelpCaves[c][1], kWhelpCaves[c][2])) {
+                        hatch(kWhelpCaves[c][0], kWhelpCaves[c][1], kWhelpCaves[c][2], who);
+                        inst_.onyEggAt[c] = nowMs + 2000;
+                    }
+                }
+            }
+        }
         Entity* o = nullptr;
         for (Entity& e : pool_) if (e.used && e.objType == 3 && e.entry == NPC_ONYXIA) { o = &e; break; }
         if (!o || !o->alive()) return;

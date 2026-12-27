@@ -1629,6 +1629,7 @@ public:
         int onyWhelpLeft = 0;   // whelps still to summon this wave (pairs, 1 s apart)
         std::vector<uint64_t> onyWhelps;
         uint32_t onyEggAt[2] = {};   // remainders 55: egg-cave hatch stand-in while the spawner spawns are bundle material
+        int onyEggSpawners = -1;     // remainders 55: -1 unchecked, else whether the pack carries spawner spawns
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
         int ringStage = 0;
         uint32_t ringMs = 0, ringMob = 0, checkMs = 0;

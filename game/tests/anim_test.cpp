@@ -93,7 +93,8 @@ static void stateMachine() {
     c.speed = 0; c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_SWIM_IDLE, "swim idle");
     c.swimming = false;
-    // Issue #74: water posture wins over full-body land combat animations.
+    // Issue #328 (superseding #74): a stationary swimmer shoots - the bow cycle and the loose play instead of
+    // the rowing idle; a moving swimmer keeps the swim and the shot is consumed, never replayed on shore.
     {
         Clock water{UnitAnimator(), hum.data()};
         CreatureSeen u;
@@ -102,15 +103,25 @@ static void stateMachine() {
         u.castGoLook = CastLook::Bow; u.castGoMs = 1100;
         CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land bow shot");
         u.swimming = true;
-        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "enter water during shot");
+        CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "enter water during shot: the loose finishes");
         u.castGoMs = 1200;
-        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "stationary underwater shot");
+        CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "stationary underwater shot");
+        CHECK(water.id(u, 1100) == W3D_ANIM_LOAD_BOW, "stationary in water: the load cycle, not rowing");
         u.speed = 4; u.moveFlags = 1; u.castGoMs = 1250;
-        CHECK(water.id(u) == W3D_ANIM_SWIM, "moving underwater shot");
+        CHECK(water.id(u) == W3D_ANIM_SWIM, "moving underwater shot: the swim wins");
         u.speed = 0; u.moveFlags = 0; u.swimming = false;
         CHECK(water.id(u) == W3D_ANIM_LOAD_BOW, "shore does not replay underwater shot");
         u.castGoMs = 1400;
         CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land shooting restored");
+        // treading water with no stance or cast is still the swim idle; casting in water shows the cast
+        Clock tread{UnitAnimator(), hum.data()};
+        CreatureSeen t;
+        t.swimming = true;
+        CHECK(tread.id(t) == W3D_ANIM_SWIM_IDLE, "treading water");
+        t.casting = 2;
+        CHECK(tread.id(t) == W3D_ANIM_READY_SPELL_OMNI, "casting while treading water");
+        t.casting = 0;
+        CHECK(tread.id(t) == W3D_ANIM_SWIM_IDLE, "cast over: back to treading");
     }
     // combat: ready stance by weapon, swings, off hand, reactions
     c.inCombat = true; c.weapon = CreatureWeapon::OneHand;

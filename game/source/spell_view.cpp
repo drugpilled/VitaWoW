@@ -92,7 +92,9 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
         else continue;
         e.caster = w.src;
         e.spell = w.spell;
-        e.castMs = w.castMs;
+        // #332: a start packet with no cast time (an item cast, the Hearthstone) still has a precast to show:
+        // the spell's own cast time from the table lights the hand glow for as long as the cast runs.
+        e.castMs = w.castMs ? w.castMs : (e.kind == sfx::Event::Start ? g.spellNames.castMs(w.spell) : 0);
         e.nTargets = std::min<uint8_t>(w.nTargets, 4);
         for (int k = 0; k < e.nTargets; ++k) e.targets[k] = w.targets[k];
         if (e.kind == sfx::Event::Go && !e.nTargets && w.dst) { e.targets[0] = w.dst; e.nTargets = 1; }

@@ -132,8 +132,14 @@ EventResult Director::event(const Event& ev, uint32_t nowMs, const float cam[3],
     const uint32_t startedBefore = stats_.started;
     float speed = 0;
     const W3dSpellVisual* v = table_->visualOf(ev.spell, &speed);
+    // #332: an item cast (the Hearthstone) can be announced twice, the repeat carrying no cast time; that
+    // repeat must not put out the hand glow the first announcement lit - with castMs 0 nothing would relight it.
+    bool repeatNoTime = false;
+    if (ev.kind == Event::Start && ev.castMs == 0)
+        for (const Active& a : active_)
+            if (a.stage == W3D_SFX_PRECAST && a.unit == ev.caster && a.spell == ev.spell && a.endMs > nowMs) repeatNoTime = true;
     // whatever this caster was preparing ends here (a new cast, the spell going off, or failing)
-    if (ev.kind != Event::Start || v)
+    if (!repeatNoTime && (ev.kind != Event::Start || v))
         for (Active& a : active_)
             if (a.stage == W3D_SFX_PRECAST && a.unit == ev.caster && a.endMs > nowMs) a.endMs = nowMs;
     if (ev.kind == Event::Fail) return kEvFail;

@@ -253,7 +253,7 @@ int creaturePickSeq(const uint8_t* blob, bool dead, float speed, bool swimming, 
         if (s >= 0) { *loop = false; return s; }
         return findSeq(blob, {W3D_ANIM_STAND});
     }
-    if (attacking && !swimming && speed <= 0.1f) {
+    if (attacking && speed <= 0.1f) {   // #328: a stationary swimmer still shoots / swings (below: moving swims)
         int s = attackSeq(blob, CreatureWeapon::OneHand, false);
         if (s >= 0) { *loop = false; return s; }
     }
@@ -514,9 +514,11 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
             pendEmote_ = 0;
         }
     }
-    // Vanilla full-body land combat sequences cannot preserve a swimming pose.
-    // Consume events in water so they cannot replay on reaching shore.
-    if (c.swimming) {
+    // #328: a swimmer who is moving keeps the swim (the original layers the upper body; here one sequence
+    // plays, so the gait wins) and its events are consumed, never replayed on reaching shore. A stationary
+    // swimmer treads water and shoots / casts / swings: those sequences play instead of the rowing idle,
+    // which is what the report saw - bow in hand, still rowing, no draw and no loose.
+    if (c.swimming && moving) {
         oneSeq_ = -1;
         pendSwing_ = pendHit_ = pendCast_ = pendEmote_ = 0;
     }
@@ -575,8 +577,10 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = findSeq(blob, {W3D_ANIM_MOUNT, W3D_ANIM_SIT_GROUND, W3D_ANIM_STAND});
     } else if (c.flying) {   // a taxi mount in the air
         s = findSeq(blob, {W3D_ANIM_FLY, W3D_ANIM_RUN, W3D_ANIM_WALK, W3D_ANIM_STAND});
-    } else if (c.swimming) {
-        s = moving ? moveSeq(blob, c, &a.rate) : findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
+    } else if (c.swimming && moving) {
+        s = moveSeq(blob, c, &a.rate);
+    } else if (c.swimming && oneSeq_ < 0 && c.rangedStance == CastLook::Spell && !c.casting && !c.stunned) {
+        s = findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
     } else if (c.stunned) {
         s = findSeq(blob, {W3D_ANIM_STUN, W3D_ANIM_STAND});
     } else if (oneSeq_ >= 0) {

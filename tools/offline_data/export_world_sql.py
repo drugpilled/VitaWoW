@@ -2819,7 +2819,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
             want.update(x[1] for x in v["hp"])
     except Exception:
         pass
-    want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 22663, 23513})   # batch H / I: offline_instances.cpp
+    want.update({20619, 21075, 20618, 19773, 18435, 19983, 18500, 19633, 15847, 18392, 18351, 18431, 17086, 18564, 18576, 18584, 18596, 18609, 18617, 22191, 22197, 22663, 23513})   # batch H / I: offline_instances.cpp
     want.update({24573, 20544, 17683})   # remainders 38: Broodlord's 1.12 Mortal Strike, Attract Rager, Core Rager Full Heal (the last two absent from the shipped pack)
     want.update({19515, 19516, 23487, 23492, 20483, 19497, 3391})   # remainders 39: Garr's Enrage trigger/stack, Separation Anxiety + buff, Massive Eruption, Firesworn Eruption, Thrash (all but 23492/3391 absent shipped)
     want.update({19695, 19698, 20478})   # remainders 39: Geddon's Inferno + its pulse spell (19698 absent shipped) and Armageddon

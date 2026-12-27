@@ -2166,6 +2166,25 @@ void World::tickDireMaul(uint32_t nowMs) {
     // The extracted copies are stripped; his aggro line is the script's.
     if (Entity* k = nearestOfEntry(14325, player_->x, player_->y, 2000.0f)) {
         for (uint32_t sp : {22859u, 19134u, 22857u}) kdStripExtracted(*k, sp, nowMs);
+        if (kd_.kromRunPoint >= 0) {   // remainders 53: the run to Fengus (MovementInform points)
+            static const float kRun[6][3] = {{501.971f, 482.321f, 29.463f}, {536.947f, 535.784f, 27.917f},
+                                             {533.410f, 591.445f, -4.755f}, {538.760f, 540.026f, -25.403f},
+                                             {386.963f, 515.853f, -12.788f}, {383.887f, 258.610f, 11.440f}};
+            k->victim = k->target = 0; k->threatCount = 0;
+            Brain& b = brain(*k, nowMs);
+            if (!b.idleMoving) {
+                if (++kd_.kromRunPoint >= 6) {   // arrived: his line, selectable again, home is here
+                    kd_.kromRunPoint = -1;
+                    aiSay(*k, 9424, -1, nullptr);   // SAY_FIND_FURGUS
+                    k->unitFlags &= ~0x02000002u; emit(SimEvent::UnitField, k->guid, 0, 46, (int32_t)k->unitFlags, 0, 0);
+                    k->homeX = kRun[5][0]; k->homeY = kRun[5][1]; k->homeZ = kRun[5][2];
+                } else {
+                    const float* pt = kRun[kd_.kromRunPoint];
+                    b.idleMoving = true; b.idleX = pt[0]; b.idleY = pt[1];
+                    k->homeX = pt[0]; k->homeY = pt[1]; k->homeZ = pt[2];
+                }
+            }
+        }
         if (!k->victim && !k->threatCount) kd_.kromOn = false;
         else if (k->victim) {
             auto ur = [&](uint32_t lo, uint32_t hi) { return nowMs + lo + rng_.below(hi - lo + 1); };
@@ -2356,6 +2375,18 @@ void World::kdQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
 }
 
 const char* World::kdGossipText(const Entity& e) const {
+    // remainders 53 (boss_kromcrush gossip): in the ogre suit (he is not
+    // hostile to you) Captain Kromcrush can be talked into running to
+    // Fengus; once the tribute is done he instead offers the king's task.
+    // The database menus 6913-6920 are bundle material; the lines ride here.
+    if (inst_.map == 429 && e.entry == 14325 && e.alive() && kd_.kromRunPoint < 0 &&
+        player_ && !hostileTowards(*player_, e)) {
+        if (instData(6) == DONE)
+            return kd_.kromGossip ? "This sounds like a task worthy of the new king!"
+                                  : "So, now that I'm the king... what have you got for me?!";
+        return kd_.kromGossip ? "Er... that's how I found them. I wanted to show the king that they were a threat. Say Captain... I overheard Guard Fengus calling you a fat, useless knoll lover."
+                              : "Um, I'm taking some prisoners we found outside before the king for punishment.";
+    }
     if (inst_.map == 429 && e.entry == 14338 && e.alive() && !kd_.dmKnotStep)
         return "Why should I bother fixing the trap? Why not just eliminate the guard the old fashioned way?";
     if (inst_.map == 209 && instData(EVENT_PYRAMID) == PYR_KILLED_ALL) {
@@ -2389,6 +2420,28 @@ bool World::kdGossipSelect2(Entity& e, uint32_t nowMs) {
 }
 
 bool World::kdGossipSelect(Entity& e, uint32_t nowMs) {
+    if (inst_.map == 429 && e.entry == 14325 && e.alive() && kd_.kromRunPoint < 0) {
+        if (!kd_.kromGossip) { kd_.kromGossip = 1; return true; }   // first line: he answers, ask again
+        kd_.kromGossip = 0;
+        if (instData(6) == DONE) {   // the king's task: he becomes a questgiver
+            e.npcFlags |= 0x2u; emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+            return true;
+        }
+        // goToFengus: TYPE_GORDOK_OGRE_SUIT done, his line, Enrage, and he
+        // runs the six points unselectable with his gossip gone. He never
+        // ran before - the suit trick did nothing and he stayed to fight.
+        setInstData(8, DONE, nowMs);
+        aiSay(e, 9416, -1, nullptr);   // SAY_GO_FURGUS
+        aiTryCast(e, &e, 8269, 0x2u, 100, nowMs);   // SPELL_ENRAGE
+        e.unitFlags |= 0x02000002u; emit(SimEvent::UnitField, e.guid, 0, 46, (int32_t)e.unitFlags, 0, 0);
+        e.npcFlags &= ~0x1u; emit(SimEvent::UnitField, e.guid, 0, 147, (int32_t)e.npcFlags, 0, 0);
+        e.victim = e.target = 0; e.threatCount = 0;
+        kd_.kromRunPoint = 0;
+        Brain& b = brain(e, nowMs);
+        b.idleMoving = true; b.idleX = 501.971f; b.idleY = 482.321f;
+        e.homeX = 501.971f; e.homeY = 482.321f; e.homeZ = 29.463f;
+        return true;
+    }
     if (inst_.map == 429 && e.entry == 14338) return true;   // menu 6883's text is bundle material; the option itself is his
     if (inst_.map != 209) return false;
     auto weegliGo = [&](Entity& w) {   // DestroyDoor: to the end door with his charge

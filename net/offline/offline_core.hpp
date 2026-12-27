@@ -1628,6 +1628,7 @@ public:
         uint32_t onyAggroAt = 0, onyLeashAt = 0, onySummonAt = 0;   // remainders 50: aggro radius / leash / summon checks
         int onyWhelpLeft = 0;   // whelps still to summon this wave (pairs, 1 s apart)
         std::vector<uint64_t> onyWhelps;
+        uint32_t onyEggAt[2] = {};   // remainders 55: egg-cave hatch stand-in while the spawner spawns are bundle material
         // batch I: the Ring of Law, Stratholme's postboxes, Ouro, C'Thun
         int ringStage = 0;
         uint32_t ringMs = 0, ringMob = 0, checkMs = 0;
@@ -2038,10 +2039,9 @@ public:
     void tickArlokk(uint32_t nowMs);     // remainders 36 (boss_arlokk + mob_prowler)
     void tickHakkar(uint32_t nowMs);     // remainders 36 (boss_hakkar)
     void tickJindo(uint32_t nowMs);      // remainders 36 (boss_jindo + shade/totems)
-    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus, Buru
+    void tickInHouseBosses(uint32_t nowMs);   // offline_inhouse_bosses.cpp: Chromaggus
     struct IhBoss { uint32_t t[8] = {}; uint8_t phase = 0; uint8_t pick[2] = {}; uint64_t target = 0; bool refocus = false;
                     std::vector<uint64_t> red, mut; };   // Chromaggus: red-afflicted / mutated players (death heals him)
-    std::set<uint64_t> ihEggs_;
     std::unordered_map<uint64_t, IhBoss> ihBoss_;
     void tickTapoke(uint32_t nowMs);
     void tapokeHome(Entity& t, uint32_t nowMs);

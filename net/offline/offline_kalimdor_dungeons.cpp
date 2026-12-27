@@ -386,7 +386,7 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 }
                 break;
             }
-            case 15340: castSpell(e, 27631, e.guid, nullptr, nowMs, true, 0); for (uint64_t g : kd_.fiends) if (Entity* f = entity(g)) f->despawnMs = nowMs + 1; kd_.fiends.clear(); break;   // Moam: Drop Obsidian
+            case 15340: instData_[inst_.map][4] = DONE; castSpell(e, 27631, e.guid, nullptr, nowMs, true, 0);   // TYPE_MOAM for (uint64_t g : kd_.fiends) if (Entity* f = entity(g)) f->despawnMs = nowMs + 1; kd_.fiends.clear(); break;   // Moam: Drop Obsidian
             case 15514: {   // a Buru Egg: Egg Explosion (players 100-500 by distance, Buru 15 % and his fixation dropped), a hatchling
                 Entity* buru = nearestOfEntry(15370, e.x, e.y, 25.0f);
                 std::vector<Entity*> hit;
@@ -403,7 +403,14 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 if (Entity* hch = summonCreature(15521, e.x, e.y, e.z, 0, 30000, nowMs)) if (Entity* v = raidVictim()) sendAt(*hch, *v);
                 break;
             }
-            case 15370: for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; } break;
+            case 15370: {   // TYPE_BURU DONE; Creeping Plague fades off the raid with him (JustDied)
+                instData_[inst_.map][3] = DONE;
+                if (player_) removeAurasOf(*player_, 20512, nowMs);
+                for (Entity* b : bots_) if (b) removeAurasOf(*b, 20512, nowMs);
+                for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; }
+                break;
+            }
+            case 15369: instData_[inst_.map][5] = DONE; break;   // TYPE_AYAMISS (remainders 55: never set)
             case 15355:   // mob_anubisath_guardian JustDied: a Small Obsidian Chunk where he fell
                 summonObject(181068, e.x, e.y, e.z, 0, 345600000, nowMs);
                 kd_.anu.erase(e.guid);
@@ -413,6 +420,7 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
                 break;
             case 15324: kd_.gladDown = true; break;   // a Gladiator down: the others Vengeance
             case 15339:   // Ossirian: his line, the tornadoes and crystals go
+                instData_[inst_.map][6] = DONE;   // TYPE_OSSIRIAN (remainders 55: never set)
                 aiSay(e, 11451, -1, nullptr);
                 for (uint64_t g : kd_.tornadoes) if (Entity* t = entity(g)) t->despawnMs = nowMs + 1;
                 for (uint64_t g : kd_.crystals) if (Entity* c = gameObject(g)) objectGone(*c, nowMs);
@@ -812,7 +820,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
     // form, and all three kept casting while he was stone (upstream
     // UpdateAI returns). Hand-run all three, timers frozen in stone form.
     if (Entity* m = boss(15340)) {
-        for (uint32_t sp : {15550u, 18941u, 25754u}) kdStripExtracted(*m, sp, nowMs);
+        for (uint32_t sp : {15550u, 18941u, 25754u, 25684u}) kdStripExtracted(*m, sp, nowMs);   // remainders 55: Summon Mana Fiends too (the hand stone form owns it)
         if (!m->victim && !m->threatCount) {   // (inCombat can linger after a wipe; victim+threat gone is the evade)
             // Reset / JustReachedHome: fiends gone, stone over, mana reset -
             // an evade in stone form used to leave him stone with his fiends
@@ -850,12 +858,15 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 }
             } else if (m->victim) {
                 Entity* v = entity(m->victim);
+                // remainders 55 (boss_moam UpdateAI): the timers are independent - the else-if
+                // chain let a due Eruption/Drain starve Trample and Double Attack that tick
                 if (m->power >= 25000 && v && v->alive()) {
                     // the spell's own 25000 cost is deducted by the cast; the
                     // remainder stays (it used to be zeroed, and the emote
                     // fired whether the cast landed or not)
                     if (aiTryCast(*m, v, 25672, 0, 100, nowMs) == 0) aiSay(*m, 11473, 14, nullptr);
-                } else if (nowMs >= kd_.moamDrainAt) {
+                }
+                if (nowMs >= kd_.moamDrainAt) {
                     kd_.moamDrainAt = nowMs + 6000;   // rearm landed or not, as upstream
                     // 25754 -> 25671 on up to six mana users with mana to
                     // take (AQ20DrainManaScript), Moam gains what was drained
@@ -871,9 +882,11 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                         if (x->power < before)
                             m->power = std::min<int32_t>((int32_t)m->maxPower, m->power + (before - x->power));
                     }
-                } else if (v && v->alive() && nowMs >= kd_.moamTrampleAt) {
+                }
+                if (v && v->alive() && nowMs >= kd_.moamTrampleAt) {
                     if (aiTryCast(*m, v, 15550, 0, 100, nowMs) == 0) kd_.moamTrampleAt = nowMs + 11000 + rng_.below(2001);
-                } else if (nowMs >= kd_.moamDoubleAt) {
+                }
+                if (nowMs >= kd_.moamDoubleAt) {
                     if (aiTryCast(*m, m, 18941, 0, 100, nowMs) == 0) kd_.moamDoubleAt = nowMs + 8000 + rng_.below(5001);
                 }
                 if (kd_.moamStoneAt && nowMs >= kd_.moamStoneAt) {
@@ -906,7 +919,11 @@ void World::tickRuinsAQ(uint32_t nowMs) {
     }
     kd_.moamLastMs = nowMs;
     // Buru: six eggs (each back 2 min after it breaks), a fixation on someone; under 20 % - the eggs gone, transformed
+    // Remainders 55: this port ran beside the old in-house Buru (retired now) and the
+    // extracted list was never stripped, so Thorns/Gain Speed/Creeping Plague/Transform
+    // could all double-fire (Plague from the pull, Transform at the pull)
     if (Entity* b = boss(15370)) {
+        for (uint32_t sp : {1834u, 20512u, 24721u, 96u, 25640u}) kdStripExtracted(*b, sp, nowMs);
         if (kd_.buruPhase == 0)
             for (int i = 0; i < 6; ++i) {
                 Entity* egg = entity(kd_.buruEggs[i]);
@@ -918,13 +935,19 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     }
                 }
             }
+        // remainders 55 (mob_buru_egg DamageTaken): hurting an egg pulls Buru
+        if (!b->victim && player_ && player_->alive())
+            for (uint64_t g : kd_.buruEggs)
+                if (Entity* egg = entity(g); egg && egg->alive() && egg->maxHp && egg->hp < (int32_t)egg->maxHp) { sendAt(*b, *player_); break; }
         if (b->victim) {
             // remainders 31 (boss_buru): Thorns on the pull (EnterCombat) and Dismember
             // every 6 s until he transforms - neither was in the extracted list at all
             if (!kd_.buruOn) {
                 kd_.buruOn = true;
-                castSpell(*b, 25640, b->guid, nullptr, nowMs, true, 0);   // Thorns
+                castSpell(*b, 25640, b->guid, nullptr, nowMs, true, 0);   // Thorns (EnterCombat; armor 20000 and run rate 0.5 below)
+                b->armor = 20000;
                 kd_.buruDismemberAt = nowMs + 1000;
+                setInstData(3, 1, nowMs);   // TYPE_BURU IN_PROGRESS
             }
             if (kd_.buruPhase == 0 && nowMs >= kd_.buruDismemberAt) {
                 if (Entity* v = entity(b->victim); v && aiTryCast(*b, v, 96, 0, 100, nowMs) == 0)
@@ -935,6 +958,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.buruPhase = 1; kd_.buruTransformAt = nowMs + 200;
                 for (uint64_t& g : kd_.buruEggs) { if (Entity* x = entity(g)) x->despawnMs = nowMs + 1; g = 0; }
                 removeAurasOf(*b, 1834, nowMs);
+                b->armor = 0;   // remainders 55: SetArmor(0) at the change (20000 on the pull)
                 b->threatCount = 0;
                 brain(*b, nowMs).combatMovement = false; brain(*b, nowMs).meleeAttack = false;
             }
@@ -944,15 +968,16 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     if (Entity* t = raidVictim()) {   // EMOTE_TARGET: his eyes on someone
                         kd_.buruFix = t->guid;
                         aiSay(*b, 11074, -1, t);
-                        b->threatCount = 0; sendAt(*b, *t); addThreat(*b, t->guid, 1000000);
+                        sendAt(*b, *t); addThreat(*b, t->guid, 1000000);   // remainders 55: THREAT_LOCK is added, the rest of the list stays
                         removeAurasOf(*b, 1834, nowMs);
                         kd_.buruSpeedAt = nowMs + 30000;
                     }
                 if (Entity* f2 = entity(kd_.buruFix); f2 && f2->alive()) b->victim = b->target = f2->guid;
             } else if (kd_.buruPhase == 1 && nowMs >= kd_.buruTransformAt) {
                 if (!kd_.buruPlagueAt) {   // RemoveAllAuras, Buru Transform, 5 s; then Full Speed and the fight again
+                    removeAurasOf(*b, 25640, nowMs);   // remainders 55: Thorns goes with the transform (RemoveAllAuras)
                     castSpell(*b, 24721, b->guid, nullptr, nowMs, true, 0);
-                    kd_.buruPlagueAt = nowMs + 5000; kd_.buruTransformAt = nowMs + 5000;
+                    kd_.buruPlagueAt = nowMs + 11000; kd_.buruTransformAt = nowMs + 5000;   // plague timer (6 s) only ticks after the transition
                 } else {
                     castSpell(*b, 1557, b->guid, nullptr, nowMs, true, 0);
                     brain(*b, nowMs).combatMovement = true; brain(*b, nowMs).meleeAttack = true;
@@ -975,7 +1000,10 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             kd_.buruSpeedAt = kd_.buruPlagueAt = kd_.buruTransformAt = 0;
             for (uint32_t& at : kd_.buruEggAt) at = 0;
             removeAurasOf(*b, 24721, nowMs);   // Buru Transform
-            removeAurasOf(*b, 1834, nowMs);    // Full Speed
+            removeAurasOf(*b, 1557, nowMs);    // Full Speed (remainders 55: this removed 1834, mislabelled)
+            removeAurasOf(*b, 1834, nowMs);    // Gain Speed
+            removeAurasOf(*b, 25640, nowMs);   // Thorns
+            setInstData(3, 0, nowMs);          // TYPE_BURU NOT_STARTED
             brain(*b, nowMs).combatMovement = true; brain(*b, nowMs).meleeAttack = true;
         }
     }
@@ -985,7 +1013,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         // remainders 31 (boss_ayamiss): the extracted list cast every spell in both
         // phases - Poison Stinger is air-only, Lash/Thrash ground-only, Stinger Spray
         // both; the port owns them now and strips the extracted copies
-        for (uint32_t sp : {25749u, 25748u, 3391u, 25852u}) kdStripExtracted(*a, sp, nowMs);
+        for (uint32_t sp : {25749u, 25748u, 3391u, 25852u, 25725u}) kdStripExtracted(*a, sp, nowMs);   // remainders 55: Paralyze too (a second one, no larva, no threat hold)
         if (a->victim) {
             if (!kd_.ayaParalyzeAt) {
                 kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000;
@@ -1118,6 +1146,7 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                     castSpell(*t, 25160, t->guid, nullptr, nowMs, true, 0);
                     t->unitFlags |= 0x02000000u;
                     kd_.tornadoes.push_back(t->guid);
+                    if (Entity* v = entity(o->victim)) sendAt(*t, *v);   // remainders 55: AttackStart on his victim
                 }
             if (kd_.crystals.empty()) aq20SpawnCrystals(0, nowMs);
         }
@@ -1153,9 +1182,10 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                         else { const float ang = (float)rng_.below(628) / 100.0f; tb.idleX = t->x + std::cos(ang) * 25.0f; tb.idleY = t->y + std::sin(ang) * 25.0f; }
                         tb.idleMoving = true;
                     }
-                    t->victim = t->target = 0;
+                    // remainders 55 (OssirianTornadoAI + Aggro AttackStart): they hunt his victim, not drift victimless
+                    if (Entity* v = entity(o->victim); v && v->alive() && t->victim != v->guid) sendAt(*t, *v);
                 }
-        } else if (kd_.ossOn) {   // a wipe: the tornadoes and crystals go (TYPE_OSSIRIAN FAIL), Reset re-seeds
+        } else if (kd_.ossOn && !o->threatCount) {   // a wipe (remainders 55: a one-tick victim gap - tank death, Winds - is not one): tornadoes/crystals go, Reset re-seeds
             kd_.ossOn = false;
             kd_.ossCurseAt = kd_.ossStompAt = kd_.ossWindsAt = kd_.ossPullAt = 0;
             kd_.ossThreat.clear();

@@ -68,6 +68,7 @@ struct Clock {
         return a.update(blob, c, riding, now);
     }
     uint16_t id(const CreatureSeen& c, uint32_t ms = 50, bool riding = false) { return idOf(blob, step(c, ms, riding).seq); }
+    uint16_t upperId(const CreatureSeen& c, uint32_t ms = 50) { return idOf(blob, step(c, ms).upperSeq); }
 };
 
 static void stateMachine() {
@@ -93,7 +94,9 @@ static void stateMachine() {
     c.speed = 0; c.moveFlags = 0;
     CHECK(k.id(c) == W3D_ANIM_SWIM_IDLE, "swim idle");
     c.swimming = false;
-    // Issue #74: water posture wins over full-body land combat animations.
+    // Issue #328: the original layers the upper body over the swim. The base is always the swim
+    // (moving) or swim idle (treading); the bow cycle / loose / cast / swing is the upper layer,
+    // moving or stationary - never consumed, never replacing the swim.
     {
         Clock water{UnitAnimator(), hum.data()};
         CreatureSeen u;
@@ -102,15 +105,51 @@ static void stateMachine() {
         u.castGoLook = CastLook::Bow; u.castGoMs = 1100;
         CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land bow shot");
         u.swimming = true;
-        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "enter water during shot");
+        AnimChoice a = water.step(u);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE, "enter water during shot: swim base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_ATTACK_BOW, "enter water during shot: loose layers over");
         u.castGoMs = 1200;
-        CHECK(water.id(u) == W3D_ANIM_SWIM_IDLE, "stationary underwater shot");
+        a = water.step(u);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE, "stationary underwater shot: swim idle base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_ATTACK_BOW, "stationary underwater shot: loose on upper body");
+        a = water.step(u, 1100);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE, "stationary in water: still treading under the cycle");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_LOAD_BOW, "stationary in water: load cycle on upper body");
         u.speed = 4; u.moveFlags = 1; u.castGoMs = 1250;
-        CHECK(water.id(u) == W3D_ANIM_SWIM, "moving underwater shot");
-        u.speed = 0; u.moveFlags = 0; u.swimming = false;
-        CHECK(water.id(u) == W3D_ANIM_LOAD_BOW, "shore does not replay underwater shot");
-        u.castGoMs = 1400;
-        CHECK(water.id(u) == W3D_ANIM_ATTACK_BOW, "land shooting restored");
+        a = water.step(u);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM, "moving underwater shot: swim base keeps swimming");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_ATTACK_BOW, "moving underwater shot: loose layers over the swim");
+        a = water.step(u, 1100);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM, "moving in water: swim base under the cycle");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_LOAD_BOW, "moving in water: load cycle on upper body");
+        // a melee swing and a cast layer the same way while moving through water
+        Clock swim2{UnitAnimator(), hum.data()};
+        CreatureSeen m;
+        m.swimming = true; m.speed = 4; m.moveFlags = 1; m.inCombat = true; m.weapon = CreatureWeapon::OneHand;
+        a = swim2.step(m);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM, "swimming in combat: swim base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_READY_1H, "swimming in combat: ready stance upper");
+        m.swingMs = 5000;
+        a = swim2.step(m);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM, "swing while swimming: swim base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_ATTACK_1H, "swing while swimming: swing upper");
+        m.casting = 2;
+        a = swim2.step(m, 1100);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM, "casting while swimming: swim base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_READY_SPELL_OMNI, "casting while swimming: cast pose upper");
+        // treading water with no stance or cast is plain swim idle, no layer
+        Clock tread{UnitAnimator(), hum.data()};
+        CreatureSeen t;
+        t.swimming = true;
+        a = tread.step(t);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE && a.upperSeq < 0, "treading water: no layer");
+        t.casting = 2;
+        a = tread.step(t);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE, "casting while treading: swim idle base");
+        CHECK(idOf(hum.data(), a.upperSeq) == W3D_ANIM_READY_SPELL_OMNI, "casting while treading: cast pose upper");
+        t.casting = 0;
+        a = tread.step(t);
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_SWIM_IDLE && a.upperSeq < 0, "cast over: back to plain treading");
     }
     // combat: ready stance by weapon, swings, off hand, reactions
     c.inCombat = true; c.weapon = CreatureWeapon::OneHand;
@@ -1209,6 +1248,65 @@ static void jumpParity() {
     }
 }
 
+// #328: the layered pose itself. Bones: root0 pelvis1 leg2 chest3 armL4 armR5 head6; hand/helm
+// attachments on 4/5/6, so the upper root is the chest (3). Base (swim) turns the leg and chest;
+// upper (shot) turns chest/arm/head and would turn the leg the other way - the leg must keep the
+// base, the chest up must take the upper.
+static void layeredPose() {
+    const int bones = 7;
+    std::vector<uint8_t> b(sizeof(W3dCreatureHeader) + bones * sizeof(W3dBone) + 2 * sizeof(W3dAnimSeq) +
+                           2 * bones * 3 * 4 + 64 * 2 + 3 * sizeof(W3dAttach), 0);
+    W3dCreatureHeader* h = (W3dCreatureHeader*)b.data();
+    h->boneCount = bones; h->seqCount = 2; h->transScale = 1; h->seatBone = -1;
+    h->offBones = sizeof(W3dCreatureHeader);
+    h->offSeqs = h->offBones + bones * sizeof(W3dBone);
+    const uint32_t offChan = h->offSeqs + 2 * sizeof(W3dAnimSeq);
+    h->offKeys = offChan + 2 * bones * 3 * 4;
+    h->attachCount = 3;
+    h->offAttach = h->offKeys + 64 * 2;
+    const int parent[bones] = {-1, 0, 1, 1, 3, 3, 3};
+    W3dBone* bn = (W3dBone*)(b.data() + h->offBones);
+    for (int i = 0; i < bones; ++i) { bn[i].parent = (int16_t)parent[i]; bn[i].pivot[2] = (float)i; }
+    W3dAttach* at = (W3dAttach*)(b.data() + h->offAttach);
+    at[0].id = W3D_ATT_LHAND; at[0].bone = 4;
+    at[1].id = W3D_ATT_RHAND; at[1].bone = 5;
+    at[2].id = W3D_ATT_HELM; at[2].bone = 6;
+    CHECK(w3d_upper_root(b.data()) == 3, "upper root is the chest");
+    // constant rotation keys: identity, +90deg about x, -90deg about x (quaternion x = sin(45deg))
+    int16_t* keys = (int16_t*)(b.data() + h->offKeys);
+    const int16_t q = 23170;
+    int16_t ident[4] = {0, 0, 0, 32767}, plus[4] = {q, 0, 0, q}, minus[4] = {-q, 0, 0, q};
+    memcpy(keys + 0, ident, 8); memcpy(keys + 4, plus, 8); memcpy(keys + 8, minus, 8);
+    W3dAnimSeq* sq = (W3dAnimSeq*)(b.data() + h->offSeqs);
+    for (int i = 0; i < 2; ++i) {
+        sq[i].animId = i == 0 ? W3D_ANIM_SWIM : W3D_ANIM_ATTACK_BOW;
+        sq[i].frames = 1; sq[i].durationMs = 1000;
+        sq[i].offChannels = offChan + i * bones * 3 * 4;
+        uint32_t* ch = (uint32_t*)(b.data() + sq[i].offChannels);
+        for (int k = 0; k < bones * 3; ++k) ch[k] = W3D_CHAN_NONE;
+    }
+    uint32_t* base = (uint32_t*)(b.data() + sq[0].offChannels);
+    uint32_t* upper = (uint32_t*)(b.data() + sq[1].offChannels);
+    base[2 * 3] = 4;    // leg: +90
+    base[3 * 3] = 4;    // chest: +90 (must be overridden)
+    upper[2 * 3] = 8;   // leg: -90 (must be ignored)
+    upper[3 * 3] = 8;   // chest: -90
+    upper[4 * 3] = 0;   // arm: identity local
+    W3dMat34 pose[7], baseOnly[7];
+    w3d_anim_pose_layered(b.data(), 0, 0, 1, 1, 0, 0, pose);
+    w3d_anim_pose(b.data(), 0, 0, 1, baseOnly);
+    // rotation about x by +90: m[5]=cos=0, m[6]=-sin=-1; by -90: m[6]=+1 (row-major [y][z])
+    CHECK(pose[2].m[6] < -0.9f, "leg keeps the swim base");
+    CHECK(std::fabs(pose[2].m[6] - baseOnly[2].m[6]) < 1e-4f, "leg identical to base-only pose");
+    CHECK(pose[3].m[6] > 0.9f, "chest takes the upper layer");
+    CHECK(pose[4].m[6] > 0.9f, "arm rides the upper chest");
+    CHECK(pose[1].m[5] > 0.9f, "pelvis keeps the base");
+    // No shoulder attachments: #333's strict root test fails, so this model layers in the
+    // water via the #328 fallback (above) but would not layer a cast over the run on land.
+    CHECK(w3d_upper_body_root(b.data()) < 0, "no shoulders: strict root test fails, swim fallback layers");
+    std::printf("  layered pose: swim base under the shot's upper body (#328)\n");
+}
+
 // #325: a unit the caller drops for a few frames (the crowd cap in a dense
 // town) keeps its display through a grace period, then is released.
 static void displayGrace() {
@@ -1313,7 +1411,7 @@ static void stealthFeignLayer() {
         CHECK(k.id(c) == W3D_ANIM_RUN, "#333 running");
         c.castGoMs = k.now + 10;
         AnimChoice a = k.step(c);
-        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_RUN && a.overlaySeq < 0,
+        CHECK(idOf(hum.data(), a.seq) == W3D_ANIM_RUN && a.upperSeq < 0,
               "#333 instant cast while moving on an unlayerable model keeps running");
     }
     // #333 layered: a small humanoid skeleton with helm/shoulder/hand attachments.
@@ -1372,7 +1470,7 @@ static void stealthFeignLayer() {
         W3dMat34 plainRun[10], plainCast[10], layered[10];
         w3d_anim_pose(blob.data(), run, 0, 1, plainRun);
         w3d_anim_pose(blob.data(), cast, 0, 0, plainCast);
-        w3d_anim_pose_layered(blob.data(), run, 0, 1, cast, 0, layered);
+        w3d_anim_pose_layered(blob.data(), run, 0, 1, cast, 0, 0, layered);
         auto same = [](const W3dMat34& a, const W3dMat34& b) {
             for (int i = 0; i < 12; ++i) if (std::fabs(a.m[i] - b.m[i]) > 1e-4f) return false;
             return true;
@@ -1390,14 +1488,14 @@ static void stealthFeignLayer() {
         CHECK(k.id(c) == W3D_ANIM_RUN, "#333 layered model runs");
         c.castGoMs = k.now + 10;
         AnimChoice a = k.step(c);
-        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.overlayAnimId == W3D_ANIM_SPELL_CAST_OMNI,
-              "#333 instant cast while moving: Run under a SpellCastOmni overlay");
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_SPELL_CAST_OMNI,
+              "#333 instant cast while moving: Run under a SpellCastOmni upper layer");
         a = k.step(c, 200);
-        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.overlaySeq >= 0 && a.overlayTimeMs > 150,
-              "#333 overlay clock runs (%.0f)", a.overlayTimeMs);
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperSeq >= 0 && a.upperTimeMs > 150,
+              "#333 upper-layer clock runs (%.0f)", a.upperTimeMs);
         c.speed = 0; c.moveFlags = 0;
         a = k.step(c, 100);
-        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_SPELL_CAST_OMNI && a.overlaySeq < 0 &&
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_SPELL_CAST_OMNI && a.upperSeq < 0 &&
               k.a.timeMs() > 250, "#333 stopping mid-cast: full-body cast on its own clock (%.0f)", k.a.timeMs());
         CHECK(k.id(c, 1100) == W3D_ANIM_STAND, "#333 cast over: stands");
         // cast standing, then move: the legs take over, the cast continues over them
@@ -1405,14 +1503,14 @@ static void stealthFeignLayer() {
         CHECK(k.id(c) == W3D_ANIM_SPELL_CAST_OMNI, "#333 cast standing is full-body");
         c.speed = 7; c.moveFlags = 0x1;
         a = k.step(c, 100);
-        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.overlayAnimId == W3D_ANIM_SPELL_CAST_OMNI,
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_SPELL_CAST_OMNI,
               "#333 moving mid-cast: legs run, cast layers (no slide)");
         k.id(c, 1100);
         // a swing while running layers the same way
         c.weapon = CreatureWeapon::OneHand;
         c.swingMs = k.now + 10;
         a = k.step(c);
-        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.overlayAnimId == W3D_ANIM_ATTACK_1H,
+        CHECK(idOf(blob.data(), a.seq) == W3D_ANIM_RUN && a.upperAnimId == W3D_ANIM_ATTACK_1H,
               "#333 swing while moving layers over the run");
     }
     std::printf("  stealth/feign/layer: Shadowmeld crouch, feign fall and lie, instant cast over the run\n");
@@ -1423,6 +1521,7 @@ int main(int argc, char** argv) {
     stealthFeignLayer();
     gameObjects();
     stateMachine();
+    layeredPose();
     jumpVariants();
     jumpParity();
     sheathing();

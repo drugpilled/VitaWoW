@@ -2202,7 +2202,7 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
         g_unitLod[i] = ci.disp->model->lods ? w3d_lod_for(d2, h->radius * s) : 0;
         // #189: a mount/rider pair is never far-shared: the seat was computed at the mount's true
         // phase, so a shared 100 ms-clock pose puts the drawn saddle somewhere the rider is not.
-        if (!ci.mountedPair && ci.overlaySeq < 0 && d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {
+        if (!ci.mountedPair && ci.upperSeq < 0 && d2 > kCreatureFullAnimRange * kCreatureFullAnimRange && ci.seq >= 0) {   // #328/#333: a layered pose is the unit's own, never far-shared
             isFar[i] = 1;
             ++fc.farUnits;
             const uint8_t* blob = ci.disp->model->blob;
@@ -2245,14 +2245,13 @@ void prepareCreatures(const Frustum& fr, const std::vector<CreatureInstance>& li
             const uint32_t every = !ci.guid || ci.mountedPair || d2 < 22.0f * 22.0f ? 1u : d2 < 45.0f * 45.0f ? 2u : 3u;   // #189: pair poses stay in step
             const uint8_t* blob = ci.disp->model->blob;
             if (every == 1) {
-                w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.overlaySeq, ci.overlayTimeMs, P);
+                w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, P);
             } else {
                 PoseMemo& pm = memo[ci.guid];
-                const bool same = pm.blob == blob && pm.seq == ci.seq && pm.loop == ci.loop && pm.m.size() == h->boneCount &&
-                                  ci.overlaySeq < 0;   // #333: a layered cast is posed fresh, never memoised
+                const bool same = pm.blob == blob && pm.seq == ci.seq && pm.loop == ci.loop && ci.upperSeq < 0 && pm.m.size() == h->boneCount;   // a layered pose is posed fresh, never memoised
                 const bool due = !same || poseFrame - pm.frame >= every || ((poseFrame + (uint32_t)(ci.guid * 2654435761u)) % every) == 0;
                 if (due) {
-                    w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.overlaySeq, ci.overlayTimeMs, P);
+                    w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, P);
                     pm.blob = blob; pm.seq = ci.seq; pm.loop = ci.loop; pm.frame = poseFrame;
                     pm.m.assign(P, P + h->boneCount);
                     ++fc.posesFresh;
@@ -2487,7 +2486,7 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
             if (!creatureVisible(ci, fr, &h, &s)) continue;
             u64 t0 = svcGetSystemTick();
             if (g_pose.size() < h->boneCount) g_pose.resize(h->boneCount);
-            w3d_anim_pose_layered(d->model->blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.overlaySeq, ci.overlayTimeMs, g_pose.data());
+            w3d_anim_pose_layered(d->model->blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, g_pose.data());
             if (ci.guid) recordUnitPoints(ci, h, d->model->blob, s, g_pose.data());
             fc.poseMs += ticksToMs(svcGetSystemTick() - t0);
             palette.count = 0;   // scratch poses overwrite the same memory
@@ -3826,7 +3825,7 @@ bool rendererDrawPortrait(const CreatureInstance& ciIn, const float corr[4], Fra
     const float s = w3d_unit_draw_scale(ci.scale, &d->d);
     // the head: the helmet attachment through the pose, else the front top of the bounding box (beasts' heads are in front)
     if (g_pose.size() < h->boneCount) g_pose.resize(h->boneCount);
-    w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.overlaySeq, ci.overlayTimeMs, g_pose.data());
+    w3d_anim_pose_layered(blob, ci.seq, ci.timeMs, ci.loop ? 1 : 0, ci.upperSeq, ci.upperTimeMs, ci.upperLoop ? 1 : 0, g_pose.data());
     float head[3] = {0.65f * h->bmax[0] * s, 0, 0.78f * h->bmax[2] * s};
     if (h->attachCount && h->offAttach) {
         const W3dAttach* at = (const W3dAttach*)(blob + h->offAttach);

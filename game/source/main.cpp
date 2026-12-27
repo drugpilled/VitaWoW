@@ -5383,8 +5383,9 @@ int main() {
                             const bool hourLit = padCfg.dayLight && sc.haveLight, lit = hourLit || refOk;
                             const sky::Rgb &am = hourLit ? sc.ambient : a0, &su = hourLit ? sc.diffuse : d0;
                             const float amb[3] = {am.r / 255.0f, am.g / 255.0f, am.b / 255.0f}, sun[3] = {su.r / 255.0f, su.g / 255.0f, su.b / 255.0f};
-                            // (the liquids' colours were baked for noon: darker by as much as the light is)
-                            const auto share = [&](float now, float noon) { return hourLit && refOk && noon > 8.0f ? std::min(now / noon, 1.0f) : 1.0f; };
+                            // (the liquids' colours were baked for noon: darker by the hour, but not by the
+                            // light sum's whole fall - that put the water out at dusk, #329)
+                            const auto share = [&](float now, float noon) { return hourLit && refOk ? sky::liquidLightShare(now, noon) : 1.0f; };
                             const float liquid[3] = {share(am.r + su.r, a0.r + d0.r), share(am.g + su.g, a0.g + d0.g), share(am.b + su.b, a0.b + d0.b)};
                             rendererSetWorldLight(amb, sun, liquid, lit);
                             rendererSetNightGlow(hourLit ? sky::nightGlow(hour) : 0.0f);

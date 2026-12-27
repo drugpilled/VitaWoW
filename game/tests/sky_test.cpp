@@ -91,6 +91,22 @@ int main(int argc, char** argv) {
         CHECK(white.r <= 255.0f && white.b <= 255.0f && white.b >= white.r, "clamped, cold");
         CHECK(near3(sky::ghostGrade(blue, -3.0f), 70, 120, 200, 0.01f) && near3(sky::ghostGrade(blue, 9.0f), ghost.r, ghost.g, ghost.b, 0.01f), "amount clamped");
     }
+    // #329: the liquids' share of their noon colour over the day
+    {
+        CHECK(sky::liquidLightShare(300, 300) == 1.0f, "noon: the baked colour as it is");
+        CHECK(sky::liquidLightShare(600, 300) == 1.0f, "brighter than noon: never above the baked colour");
+        const float dusk = sky::liquidLightShare(75, 300);   // a quarter of noon's light sum at sunset
+        CHECK(dusk > 0.45f && dusk < 0.55f, "dusk: about half kept, not a quarter (%.2f)", dusk);
+        CHECK(sky::liquidLightShare(15, 300) == 0.35f, "night: the floor, dark but still blue");
+        CHECK(sky::liquidLightShare(0, 300) == 0.35f, "no light at all: the floor");
+        CHECK(sky::liquidLightShare(50, 0) == 1.0f && sky::liquidLightShare(50, 8) == 1.0f, "no noon reference: unchanged");
+        float prev = 0;
+        for (float now = 0; now <= 300; now += 10) {
+            const float s = sky::liquidLightShare(now, 300);
+            CHECK(s >= prev && s >= 0.35f && s <= 1.0f, "monotone within the floor and noon at %.0f", now);
+            prev = s;
+        }
+    }
     std::printf("SKY: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;
 }

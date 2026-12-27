@@ -277,6 +277,33 @@ int main(int argc, char** argv) {
     for (const sfx::Placed& p : out) back |= p.stage == W3D_SFX_STATE && p.emitting && fabsf(p.pos[0]) < 0.01f;
     CHECK(back, "a loop dropped while its unit was away starts again");
 
+    // ---- #332: a long item cast (the Hearthstone: 10 s, announced again with no cast time)
+    d.clear();
+    now += 10000;
+    units[1].here = true;
+    e = sfx::Event(); e.kind = sfx::Event::Start; e.caster = 1; e.spell = 133; e.castMs = 10000;
+    d.event(e, now, cam, where);
+    d.update(now, where, out);
+    CHECK(out.size() == 2 && out[0].emitting, "long cast: the hand glow lights (%zu)", out.size());
+    now += 100;
+    e.castMs = 0;   // the repeat announcement, no cast time: it must not put the glow out
+    d.event(e, now, cam, where);
+    d.update(now, where, out);
+    int lit = 0;
+    for (const sfx::Placed& p : out) lit += p.stage == W3D_SFX_PRECAST && p.emitting;
+    CHECK(lit == 2, "a repeat start with no cast time keeps the glow (%d)", lit);
+    now += 9000;
+    d.update(now, where, out);
+    lit = 0;
+    for (const sfx::Placed& p : out) lit += p.stage == W3D_SFX_PRECAST && p.emitting;
+    CHECK(lit == 2, "still glowing near the end of the 10 s cast (%d)", lit);
+    e = sfx::Event(); e.kind = sfx::Event::Go; e.caster = 1; e.spell = 133; e.targets[0] = 1; e.nTargets = 1;
+    d.event(e, now, cam, where);
+    d.update(now, where, out);
+    lit = 0;
+    for (const sfx::Placed& p : out) lit += p.stage == W3D_SFX_PRECAST && p.emitting;
+    CHECK(lit == 0, "the spell going off ends the glow");
+
     printf("SPELL FX: %d checks, %d failed -> %s\n", checks, fails, fails ? "FAILED" : "PASS");
     return fails ? 1 : 0;
 }

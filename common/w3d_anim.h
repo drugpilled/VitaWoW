@@ -169,6 +169,46 @@ static inline const float* w3d_parent_for(const float* P, const float* R, uint16
     return buf;
 }
 
+// The upper-body root (#328, the swim layer's fallback - see w3d_anim_pose_layered): the lowest
+// common ancestor of the hand / shoulder / helm attachment bones
+// (the chest/spine the arms and head hang from), or -1 when the model carries no such attachments
+// or they only meet at the model root (nothing to layer over). Converted blobs store no keyBoneId,
+// so the attachments the converter kept are how the torso subtree is found without a reconvert.
+static inline int w3d_upper_root(const uint8_t* blob) {
+    const W3dCreatureHeader* h = w3d_creature(blob);
+    if (!h->attachCount || !h->offAttach || !h->boneCount || h->boneCount > 256) return -1;
+    const W3dBone* bones = (const W3dBone*)(blob + h->offBones);
+    const W3dAttach* at = (const W3dAttach*)(blob + h->offAttach);
+    int meet = -1;
+    for (uint32_t k = 0; k < h->attachCount; ++k) {
+        const uint16_t id = at[k].id;
+        if (id != W3D_ATT_RHAND && id != W3D_ATT_LHAND && id != W3D_ATT_RSHOULDER &&
+            id != W3D_ATT_LSHOULDER && id != W3D_ATT_HELM) continue;
+        int b = at[k].bone;
+        if (b < 0 || (uint32_t)b >= h->boneCount) continue;
+        if (meet < 0) { meet = b; continue; }
+        // walk meet up until it is an ancestor-or-self of b
+        for (;;) {
+            int x = b, guard = 0;
+            while (x >= 0 && x != meet && guard++ < 300)
+                x = (x < (int)h->boneCount) ? bones[x].parent : -1;
+            if (x == meet) break;
+            if (bones[meet].parent < 0) return -1;
+            meet = bones[meet].parent;
+        }
+    }
+    if (meet < 0 || bones[meet].parent < 0) return -1;   // meets only at the root: no torso subtree
+    // a "torso" that is nearly the whole skeleton (beasts, attachment oddities) is not a layer
+    uint32_t sub = 0;
+    for (uint32_t b = 0; b < h->boneCount; ++b) {
+        int x = (int)b, guard = 0;
+        while (x >= 0 && x != meet && guard++ < 300) x = bones[x].parent;
+        if (x == meet) ++sub;
+    }
+    if (sub * 4 > h->boneCount * 3) return -1;
+    return meet;
+}
+
 // The bone an upper-body overlay hangs from (#333: an instant cast's arms and
 // head over the running legs, as the real client layers it), or -1 when the
 // model has no usable upper body. The blob keeps no bone names or key-bone
@@ -253,20 +293,27 @@ static inline W3dSeqSampler w3d_seq_sampler(const uint8_t* blob, int seq, float 
 }
 
 // Pose of every bone (out[boneCount]). seq < 0 = bind pose. loop: wrap time,
-// else clamp to the last frame (death). With an overlay sequence (#333), the
-// upper-body subtree (w3d_upper_body_root) takes its local transforms from
-// the overlay and everything else from the base, composed through the one
-// hierarchy: the cast's arms ride the run's pelvis instead of freezing the
-// legs in the cast pose while the unit slides. No usable upper body (or no
-// overlay): the plain base pose.
+// else clamp to the last frame (death). With an upper sequence, the upper-body
+// subtree takes its local transforms from it (at upperTimeMs, wrapping when
+// upperLoop - the swim's ranged cycle / cast pose, #328 - else clamped, a
+// one-shot cast / swing / shot) and everything else from the base, composed
+// through the one hierarchy: the cast's arms ride the run's pelvis (#333) or
+// the swim's body (#328) instead of freezing the legs / swim in the cast pose
+// while the unit slides. The subtree root is w3d_upper_body_root - the strict
+// test the animator also gates land layering on - falling back to
+// w3d_upper_root, the swim layer's looser test (a model with hand / helm
+// attachments but no shoulder pair still layers in the water, as #328 shipped;
+// on land the animator never asks it to). No usable upper body (or no upper
+// sequence): the plain base pose.
 static inline void w3d_anim_pose_layered(const uint8_t* blob, int seq, float timeMs, int loop,
-                                         int overlaySeq, float overlayTimeMs, W3dMat34* out) {
+                                         int upperSeq, float upperTimeMs, int upperLoop, W3dMat34* out) {
     const W3dCreatureHeader* h = w3d_creature(blob);
     const W3dBone* bones = (const W3dBone*)(blob + h->offBones);
     const int16_t* keys = (const int16_t*)(blob + h->offKeys);
     const W3dSeqSampler base = w3d_seq_sampler(blob, seq, timeMs, loop);
-    const int upperRoot = overlaySeq >= 0 ? w3d_upper_body_root(blob) : -1;
-    const W3dSeqSampler over = upperRoot >= 0 ? w3d_seq_sampler(blob, overlaySeq, overlayTimeMs, 0) : base;
+    int upperRoot = upperSeq >= 0 ? w3d_upper_body_root(blob) : -1;
+    if (upperSeq >= 0 && upperRoot < 0) upperRoot = w3d_upper_root(blob);   // #328 swim fallback
+    const W3dSeqSampler over = upperRoot >= 0 ? w3d_seq_sampler(blob, upperSeq, upperTimeMs, upperLoop) : base;
     uint8_t upper[512] = {0};
     if (upperRoot >= 0)
         for (uint32_t b = 0; b < h->boneCount && b < 512; ++b) {
@@ -370,5 +417,5 @@ static inline void w3d_anim_pose_layered(const uint8_t* blob, int seq, float tim
 }
 
 static inline void w3d_anim_pose(const uint8_t* blob, int seq, float timeMs, int loop, W3dMat34* out) {
-    w3d_anim_pose_layered(blob, seq, timeMs, loop, -1, 0, out);
+    w3d_anim_pose_layered(blob, seq, timeMs, loop, -1, 0.0f, 0, out);
 }

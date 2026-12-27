@@ -8,6 +8,7 @@
 // radius) fills what the others leave. The time is the SERVER's: SMSG_LOGIN_SETTIMESPEED and the game time packets (net/game.hpp
 // GameClock), not the console's clock.
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -88,6 +89,19 @@ private:
 
 // The hour of day (0..24) of a game clock: 'baseMinutes' (minutes since midnight) at the packet, + elapsedSec * minutesPerSec.
 float clockHour(float baseMinutes, double elapsedSec, float minutesPerSec);
+
+// #329: how much of its noon colour a liquid keeps at this hour, from one channel of the hour's light
+// (ambient + diffuse) against noon's. The original's liquid colours are their own LightIntBand curves and
+// fall far less over the day than the light sum does; taking the sum's ratio straight crushed the baked
+// noon colour (already multiplied by the liquid's dark texture) to a solid black plane at dusk. The root
+// of the ratio, held above a floor, keeps the water blue at sunset and dark-but-visible at night.
+inline float liquidLightShare(float now, float noon) {
+    if (!(noon > 8.0f)) return 1.0f;
+    const float ratio = now / noon;
+    if (!(ratio > 0.0f)) return 0.35f;
+    const float root = ratio >= 1.0f ? 1.0f : std::sqrt(ratio);
+    return root < 0.35f ? 0.35f : root;
+}
 
 // 6.61: the sun and the moon. dir: unit vector from the viewer (world x = north, y = west, z = up); strength 0..1: 0 below the horizon, 1
 // well above it (the moon is also dimmed by daylight). The sun rises in the east (6:00), is highest at noon, tilted a little to the

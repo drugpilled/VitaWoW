@@ -2294,10 +2294,10 @@ void World::tickDireMaul(uint32_t nowMs) {
         if (Entity* s = nearestOfEntry(14323, kd_.dmTrapX, kd_.dmTrapY, 60.0f);
             s && s->alive() && std::hypot(s->x - kd_.dmTrapX, s->y - kd_.dmTrapY) < 2.0f) {
             s->victim = s->target = 0; s->threatCount = 0;
+            if (data_ && data_->spellInfo(22856)) castSpell(*s, 22856, s->guid, nullptr, nowMs, true, 0);
+            if (s->stunnedUntilMs <= nowMs) s->stunnedUntilMs = nowMs + 3600000;   // frozen either way (the aura is the visual)
             s->unitFlags |= 0x80u | 0x2u | 0x100u;   // IMMUNE_TO_NPC | SPAWNING | IMMUNE_TO_PLAYER
             emit(SimEvent::UnitField, s->guid, 0, 46, s->unitFlags, 0, 0);
-            if (data_ && data_->spellInfo(22856)) castSpell(*s, 22856, s->guid, nullptr, nowMs, true, 0);
-            else s->stunnedUntilMs = nowMs + 3600000;   // Ice Lock absent from the shipped pack: frozen by flag until the bundle
             kd_.guardOn[1] = false;
             if (Entity* t = gameObject(kd_.dmFixedTrap)) objectGone(*t, nowMs);
             kd_.dmFixedTrap = 0; kd_.dmTrapArmed = false;

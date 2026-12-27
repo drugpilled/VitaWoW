@@ -151,6 +151,35 @@ int main() {
         for (uint16_t o : ops) asked = asked || o == 0x052;
         CHECK(asked, "CMSG_PET_NAME_QUERY sent for pet number 9");
     }
+    {   // issue #307: a pet's own name is the unit's name (over its head), not its creature's - ours or anyone else's
+        GameSession t;
+        int asks = 0;
+        t.tap = [&](uint32_t, int dir, uint16_t op, const Bytes&) { asks += dir == 1 && op == 0x052; };
+        t.objects.setSelf(me);
+        create(t, me, 4, true, {{UF::UNIT_HEALTH, 100}}, 100);
+        create(t, petG, 3, false, {{3, 0x1234}, {UF::UNIT_FIELD_PETNUMBER, 9}, {UF::UNIT_FIELD_PET_NAME_TIMESTAMP, 100}}, 100);
+        auto creature = [&] {
+            Writer w; w.u32(0x1234); w.cstr("Mottled Boar"); w.cstr(""); w.cstr(""); w.cstr(""); w.cstr("");
+            w.u32(1); w.u32(1); w.u32(5); w.u32(0);
+            t.handle(0x061, w.b, 150);
+        };
+        auto answer = [&](uint32_t num, const char* n) { Writer w; w.u32(num); w.cstr(n); w.u32(0); t.handle(0x053, w.b, 200); };
+        auto stamp = [&](uint32_t v) {
+            Writer w; w.u32(1); w.u8(0); w.u8(0); w.packedGuid(petG);
+            fields(w, {{UF::UNIT_FIELD_PET_NAME_TIMESTAMP, v}});
+            t.handle(0x0A9, w.b, 250);
+        };
+        creature();
+        CHECK(t.objects.find(petG)->name == "Mottled Boar", "until the answer it is its creature");
+        t.update(300); t.update(320);
+        CHECK(asks == 1, "someone's pet: its name is asked for once (%d)", asks);
+        answer(8, "Other"); CHECK(t.objects.find(petG)->name == "Mottled Boar", "another pet's name is not ours");
+        answer(9, "Boar"); CHECK(t.objects.find(petG)->name == "Boar", "its own name");
+        creature(); CHECK(t.objects.find(petG)->name == "Boar", "a late creature answer does not undo it");
+        stamp(100); t.update(400); CHECK(asks == 1, "the same timestamp asks nothing");
+        stamp(200); t.update(500); CHECK(asks == 2, "renamed: asked again (%d)", asks);
+        answer(9, "Rex"); stamp(200); CHECK(t.objects.find(petG)->name == "Rex", "the new name stays through updates");
+    }
 
     // ---- dismiss, rename
     sent.clear();

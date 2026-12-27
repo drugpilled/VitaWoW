@@ -305,6 +305,16 @@ void GameSession::ackForced(uint16_t ackOp, uint64_t guid, uint32_t counter, uin
 }
 
 void GameSession::sendQueries(uint32_t nowMs) {
+    for (uint64_t g : objects.takePetNameAsks()) {
+        const WorldObject* o = objects.find(g);
+        const uint32_t num = o ? o->field(UF::UNIT_FIELD_PETNUMBER) : 0;
+        if (!num) continue;
+        Writer w;
+        w.u32(num);
+        w.u64(g);
+        send(0x052, w.b, nowMs);   // CMSG_PET_NAME_QUERY
+        ++stats.queries;
+    }
     for (uint64_t g : objects.takeCreated()) {
         const WorldObject* o = objects.find(g);
         if (!o || o->self) continue;

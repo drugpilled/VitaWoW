@@ -2586,7 +2586,8 @@ void World::tickTempSummon(Entity& e, uint32_t nowMs) {
 // ---------------------------------------------------------------- out of combat movement
 void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
-    const float walk = (ai && ai->walkSpeed > 0.0f) ? ai->walkSpeed * 2.5f : 2.5f;   // parity audit N7: MOVE_WALK 2.5 x rate, no 1 yd/s floor
+    const float walk = b.walkRate > 0.0f ? b.walkRate * 2.5f   // remainders 49: SetSpeedRate(MOVE_WALK)
+                       : (ai && ai->walkSpeed > 0.0f) ? ai->walkSpeed * 2.5f : 2.5f;   // parity audit N7: MOVE_WALK 2.5 x rate, no 1 yd/s floor
     const float run = e.speed;
     const bool alwaysRun = ai && (ai->flagsExtra & EX_ALWAYS_RUN);
     const bool runIdle = b.runMode >= 0 ? b.runMode == 1 : alwaysRun;   // N9 remainders 17: SET_RUN overrides the idle pace

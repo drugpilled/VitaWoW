@@ -27,6 +27,16 @@ struct Ranking {
     // sorted each partition separately, and only when a cap was exceeded.
     template<class Distance>
     bool build(size_t count, Distance distance, float range, size_t cap, size_t farCap, bool collection) {
+        return buildRanked(count, distance, distance, range, cap, farCap, collection);
+    }
+    // #325: the near/far partition still uses the true squared distance, but
+    // ranking inside a partition may use an adjusted one (a unit drawn last
+    // frame counts as nearer, a game object as farther). In a dense town
+    // more units sit inside the range than the cap allows, and ranking by
+    // raw distance alone swapped the borderline units in and out as the
+    // player moved - models appearing and disappearing.
+    template<class Distance, class Rank>
+    bool buildRanked(size_t count, Distance distance, Rank rank, float range, size_t cap, size_t farCap, bool collection) {
         nearUnits.clear();
         farUnits.clear();
         bool interleaved = false;
@@ -35,8 +45,8 @@ struct Ranking {
             const float d = distance(i);
             if (d <= limit) {
                 interleaved |= !farUnits.empty();
-                nearUnits.push_back({d,i});
-            } else farUnits.push_back({d,i});
+                nearUnits.push_back({rank(i),i});
+            } else farUnits.push_back({rank(i),i});
         }
         if (!collection && nearUnits.size()<=cap && farUnits.size()<=farCap) return interleaved;
         // Replay the original sort on lightweight indices if ties affect output.
@@ -44,9 +54,9 @@ struct Ranking {
             scratch.clear();
             nearUnits.clear();
             farUnits.clear();
-            for (size_t i=0; i<count; ++i) scratch.push_back({distance(i),i});
+            for (size_t i=0; i<count; ++i) scratch.push_back({rank(i),i});
             if (collection) std::sort(scratch.begin(),scratch.end(),less);
-            for (auto r : scratch) (r.distance <= limit ? nearUnits : farUnits).push_back(r);
+            for (auto r : scratch) (distance(r.index) <= limit ? nearUnits : farUnits).push_back(r);
             if (!collection) {
                 std::sort(nearUnits.begin(),nearUnits.end(),less);
                 std::sort(farUnits.begin(),farUnits.end(),less);

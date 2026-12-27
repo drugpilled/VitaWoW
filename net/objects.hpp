@@ -76,6 +76,7 @@ struct WorldObject {
     MovementInfo mv;                 // last authoritative movement (position, flags, orientation)
     uint32_t posMs = 0;              // local time when 'mv' was received
     MoveSpeeds speeds;
+    bool speedsFresh = false;   // #331: a movement/create block just carried these speeds (our own: the mover adopts them)
     // Server-driven spline (SMSG_MONSTER_MOVE or SPLINE_ENABLED in a movement block).
     std::vector<Vec3f> path;         // start point first
     uint32_t pathStartMs = 0, pathDurMs = 0;

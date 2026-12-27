@@ -93,6 +93,45 @@ int main() {
     for (auto& q : out) taxiAck = taxiAck || q.first == 0x2C9;
     CHECK(!taxiAck, "a taxi spline is not acknowledged");
 
+    // #331: a hunter aspect's speed after a relog / map change. The aura is still listed, but the
+    // server sends no SMSG_FORCE_RUN_SPEED_CHANGE (the speed did not change server-side); the
+    // create block's speeds are the only word, and the mover must adopt them.
+    {
+        GameSession a;
+        const uint64_t hunter = 0x99;
+        auto createWithSpeeds = [&](float run) {
+            Writer w;
+            w.u32(1); w.u8(0); w.u8(2); w.packedGuid(hunter); w.u8(4);
+            w.u8(0x71); w.u32(0); w.u32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0); w.f32(0);
+            w.f32(2.5f); w.f32(run); w.f32(4.5f); w.f32(4.722222f); w.f32(2.5f); w.f32(3.141594f);
+            w.u32(1);
+            values(w, {{0, (uint32_t)hunter}, {1, 0}, {2, 0x19u}, {UF::UNIT_HEALTH, 100}, {UF::UNIT_MAXHEALTH, 100}});
+            a.handle(0x0A9, w.b, 5000);
+        };
+        CHECK(std::fabs(a.mover.speeds.run - 7.0f) < 1e-4f, "331: mover starts at the default run speed");
+        createWithSpeeds(9.1f);   // Aspect of the Cheetah already on at login
+        CHECK(std::fabs(a.mover.speeds.run - 9.1f) < 1e-4f,
+              "331: the create block's run speed is adopted (%.2f)", a.mover.speeds.run);
+        // a forced change in-session (aspect off) wins, and a later field update does not undo it
+        Writer f;
+        f.packedGuid(hunter); f.u32(1); f.f32(7.0f);
+        a.handle(0x0E2, f.b, 6000);   // SMSG_FORCE_RUN_SPEED_CHANGE
+        CHECK(std::fabs(a.mover.speeds.run - 7.0f) < 1e-4f, "331: a forced speed change still applies");
+        const WorldObject* selfA = a.objects.find(hunter);
+        CHECK(selfA && std::fabs(selfA->speeds.run - 7.0f) < 1e-4f, "331: the object's speed copy follows the forced change");
+        Writer v;
+        v.u32(1); v.u8(0); v.u8(0); v.packedGuid(hunter);
+        values(v, {{UF::UNIT_HEALTH, 90}});
+        a.handle(0x0A9, v.b, 7000);
+        CHECK(std::fabs(a.mover.speeds.run - 7.0f) < 1e-4f, "331: a field update does not resurrect stale speeds");
+        // map change: the world is cleared and we are created again, aspect still on
+        a.objects.clear();
+        a.mover = Mover();
+        createWithSpeeds(9.1f);
+        CHECK(std::fabs(a.mover.speeds.run - 9.1f) < 1e-4f,
+              "331: after a map change the aspect speed is adopted again (%.2f)", a.mover.speeds.run);
+    }
+
     std::printf("%d ok, %d failed\n", g_ok, g_fail);
     return g_fail ? 1 : 0;
 }

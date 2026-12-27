@@ -425,6 +425,7 @@ bool ObjectTable::parseFields(Reader& r, WorldObject* o) {
 }
 
 bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, bool transportTime) {
+    bool speedsRead = false;
     uint8_t uf = r.u8();
     if (uf & UPDATEFLAG_SELF) o.self = true;
     if (uf & UPDATEFLAG_LIVING) {
@@ -448,6 +449,7 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         if (m.flags & MoveFlag::SplineElevation) m.splineElevation = r.f32();
         o.speeds.walk = r.f32(); o.speeds.run = r.f32(); o.speeds.runBack = r.f32();
         o.speeds.swim = r.f32(); o.speeds.swimBack = r.f32(); o.speeds.turn = r.f32();
+        speedsRead = !r.bad;
         o.hasPos = true;
         o.posMs = nowMs;
         o.pathActive = false;
@@ -512,6 +514,7 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         o.hasTransportProgress = true;
         o.stationary[0] = o.mv.x; o.stationary[1] = o.mv.y; o.stationary[2] = o.mv.z; o.stationary[3] = o.mv.o;   // the create block carries the resting place
     }
+    if (speedsRead && !r.bad) o.speedsFresh = true;   // #331: only a block that parsed whole (a failed trial restores the object)
     return !r.bad;
 }
 

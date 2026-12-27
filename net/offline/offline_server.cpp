@@ -1778,6 +1778,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect(*mv, nowMs);
                 return;
             }
+            if (opt == 31001 && v && near && world_.instanceGossipText2(*v)) {   // remainders 52: Knot's teach option
+                Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
+                if (Entity* mv = world_.entity(npc)) world_.instanceGossipSelect2(*mv, nowMs);
+                return;
+            }
             if (opt >= 30000 && opt < 30000 + data_->cppQuestHooks.size() && v && near) {   // batch G: the C++ script's option
                 const WorldData::QuestHook& hk = data_->cppQuestHooks[opt - 30000];
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
@@ -1867,9 +1872,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 Writer w;
                 w.u64(npc);
                 w.u32(kGreetingText);
-                w.u32(1);
+                const char* second = world_.instanceGossipText2(*v);
+                w.u32(second ? 2 : 1);
                 w.u32(31000u); w.u8(0); w.u8(0); w.cstr(world_.instanceGossipText(*v));
-                w.u32(0);
+                if (second) { w.u32(31001u); w.u8(0); w.u8(0); w.cstr(second); }
+                writeGossipQuests(w, *v, false);   // (remainders 52: PrepareQuestMenu rides along - Knot Thimblejack is a quest giver too)
                 send(SMSG_GOSSIP_MESSAGE, w.b);
                 return;
             }

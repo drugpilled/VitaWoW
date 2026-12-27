@@ -15,11 +15,18 @@ static int failures = 0, checks = 0;
 int main() {
     using namespace w3d::grassfilter;
 
-    // Model names: bright Elwynn/Westfall grass, bare or pathed, any case.
-    CHECK(isBrightGrassModel("ElwynnGrass01.mdx"));
-    CHECK(isBrightGrassModel("World\\NoDXT\\Detail\\WestfallGrass02.mdx"));
-    CHECK(isBrightGrassModel("ELWYNNflower.m2"));
-    CHECK(!isBrightGrassModel("SilverpineGrass01.mdx"));
+    // Model names: the real GroundEffectDoodad.dbc names use abbreviated zone prefixes
+    // (Elw* / Wes*), never the full zone name - the invented "ElwynnGrass01" style names this
+    // test used before are why two fixes shipped without the filter ever matching a real model.
+    CHECK(isBrightGrassModel("ElwGra01.mdl"));
+    CHECK(isBrightGrassModel("ElwFlo01.mdl"));
+    CHECK(isBrightGrassModel("World\\NoDXT\\Detail\\WesGra01.mdl"));
+    CHECK(isBrightGrassModel("WesBus01.mdl"));
+    CHECK(isBrightGrassModel("WesWea04.mdl"));
+    CHECK(isBrightGrassModel("ELWGRA08.MDL"));
+    CHECK(!isBrightGrassModel("SilverPineGra01.mdl"));
+    CHECK(!isBrightGrassModel("SilverPineBus01.mdl"));
+    CHECK(!isBrightGrassModel("TirisfallGra01.mdl"));
     CHECK(!isBrightGrassModel("World\\Detail\\PineNeedles.mdx"));
     CHECK(!isBrightGrassModel(""));
 
@@ -42,6 +49,7 @@ int main() {
     // Area resolution: Silverpine (130) and its subzones, not neighbours.
     std::map<uint32_t, uint32_t> parent;
     parent[130] = 0;        // Silverpine Forest
+    parent[228] = 130;      // The Sepulcher (the device photo's chunk area)
     parent[209] = 130;      // a Silverpine subzone (parent chain)
     parent[999] = 209;      // nested subzone
     parent[85] = 0;         // Tirisfal Glades
@@ -49,6 +57,7 @@ int main() {
     parent[36] = 0;         // Alterac Mountains
     parent[12] = 0;         // Elwynn Forest
     CHECK(areaIsSilverpine(130, parent));
+    CHECK(areaIsSilverpine(228, parent));   // The Sepulcher chunk: filtered, and its bright models are the Elw*/Wes* names above
     CHECK(areaIsSilverpine(209, parent));
     CHECK(areaIsSilverpine(999, parent));
     CHECK(!areaIsSilverpine(85, parent));

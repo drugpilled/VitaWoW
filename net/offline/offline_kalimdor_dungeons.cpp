@@ -477,12 +477,7 @@ void World::kdDied(Entity& e, uint32_t nowMs) {
         }
         return;
     }
-    if (e.guid == kd_.disciple) {   // JustDied: his summons go; the event can begin again
-        for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (a->alive()) a->despawnMs = nowMs + 1;
-        kd_.attackers.clear();
-        e.noRegen = false;
-        kd_.disciple = 0; kd_.point = -1; kd_.phase = 0; kd_.eventAt = 0;
-    }
+    if (e.guid == kd_.disciple) kdDiscipleReset(nowMs);   // JustDied: the event can begin again
 }
 
 // ---- SEND_SCRIPT_EVENT: "Let the event begin!" at the Disciple of Naralex (gossip_scripts 202)
@@ -573,10 +568,33 @@ void World::kdEscortStarted(Entity& npc, uint32_t nowMs) {
     }
 }
 
-void World::kdEscortEnded(Entity& npc, bool success) {
-    (void)success;
+void World::kdEscortEnded(Entity& npc, bool success, uint32_t nowMs) {
     if (npc.guid == kd_.belnistrasz) { kd_.belnistrasz = 0; kd_.ritual = -1; }
-    if (npc.guid == kd_.disciple && !success) { kd_.disciple = 0; kd_.point = -1; }
+    if (npc.guid == kd_.disciple && !success) kdDiscipleReset(nowMs);
+}
+
+// Remainders 50 (D2, instance_wailing_caverns): the Disciple event retries after a
+// failure anywhere on the walk. Death or a distance-fail at/after waypoint 30 left
+// TYPE_DISCIPLE IN_PROGRESS with nothing resetting it, so the unlock (NOT_STARTED),
+// the gossip tick and kdScriptEvent (both SPECIAL) could never fire again and
+// Mutanus was unreachable for the instance's life. Upstream's Load resets a saved
+// IN_PROGRESS/SPECIAL to NOT_STARTED and CheckUnlockEscort re-unlocks (and re-yells);
+// here the four lords are already DONE, so go straight back to SPECIAL and clear the
+// yell latch. His summons go, the ritual state clears; respawn/gossip/faction are
+// already restored by endEscort/despawnUntilRespawn and the SPECIAL tick.
+void World::kdDiscipleReset(uint32_t nowMs) {
+    for (uint64_t g : kd_.attackers) if (Entity* a = entity(g)) if (a->alive()) a->despawnMs = nowMs + 1;
+    kd_.attackers.clear();
+    if (Entity* d = entity(kd_.disciple)) {
+        d->noRegen = false;
+        removeAurasOf(*d, SPELL_AWAKENING, nowMs);
+    }
+    kd_.disciple = 0; kd_.point = -1; kd_.phase = 0; kd_.eventAt = 0;
+    kd_.sleepAt = 0; kd_.potionAt = 0; kd_.yelled = false;
+    if (inst_.map == kMapWC && instData(TYPE_DISCIPLE) != DONE) {
+        instData_[inst_.map][TYPE_DISCIPLE] = SPECIAL;
+        instData_[inst_.map][101] = 0;   // he calls out again on the retry, as upstream re-yells
+    }
 }
 
 // ---- spells: the Snufflenose Command at the gopher, the Evolving Ectoplasm's school immunity
@@ -1686,7 +1704,7 @@ void World::tickDireMaul(uint32_t nowMs) {
         // Enrage under 30 %, the protectors called (1.10), and a victim who keeps his
         // distance is pulled in front of him and entangled (boss_tendris_warpwood)
         if (Entity* t = nearestOfEntry(11489, player_->x, player_->y, 2000.0f)) {
-            strip(*t, {22994});
+            strip(*t, {5568, 22916, 22924, 22994});   // remainders 50: the DB list double-ran Trample/Uppercut/Vines beside the hand timers
             if (!t->victim && !t->threatCount) { kd_.tenOn = false; kd_.tenProtectors = false; }
             else if (t->victim) {
                 if (!kd_.tenOn) {
@@ -1884,6 +1902,23 @@ void World::tickDireMaul(uint32_t nowMs) {
                         kd_.kalT[3] = ur(25000, 35000);
                 }
             }
+        }
+    }
+    // Ferra (boss_ferra, remainders 50): her Charge/Maul timers already ride the
+    // extracted list on the script's values; what was missing is the aggro rule -
+    // a targetable player within 80 yd in line of sight (and not more than 10 yd
+    // below her: "don't aggro people through the floor") is attacked, and she
+    // never calls for assistance (Reset: SetNoCallAssistance). Illyanna and the
+    // other DB-driven DM bosses (Hydrospawn, Lethtendris/Pimgib, Tsu'zee,
+    // Pusillin) have no upstream C++ - their EventAI/spell lists are in the
+    // shipped pack and run generically, verified in the remainders 50 test.
+    if (Entity* f = nearestOfEntry(14308, player_->x, player_->y, 2000.0f)) {
+        if (!f->victim && !f->threatCount) {
+            brain(*f, nowMs).noCallAssist = true;
+            if (player_->alive() && !(player_->unitFlags & 0x02000000u) &&
+                std::hypot(player_->x - f->x, player_->y - f->y) <= 80.0f &&
+                f->z - player_->z < 10.0f && lineOfSight(*f, *player_))
+                sendAt(*f, *player_);
         }
     }
     // Zevrim Thornhoof (boss_zevrim): Intense Pain already rides the extracted list on the

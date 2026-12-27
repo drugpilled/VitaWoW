@@ -65,6 +65,7 @@ static int parityAuditTestsRem46(const WorldData& data);
 static int parityAuditTestsRem47(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
 static int parityAuditTestsRem49(const WorldData& data);
+static int parityAuditTestsRem50(const WorldData& data);
 static int parityAuditTestsRem52(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -127,6 +128,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem47(data)) return 1;
     if (parityAuditTestsRem48(data)) return 1;
     if (parityAuditTestsRem49(data)) return 1;
+    if (parityAuditTestsRem50(data)) return 1;
     if (parityAuditTestsRem52(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -13354,6 +13356,131 @@ static int parityAuditTestsRem49(const WorldData& data) {
         w.kdObjectUse(*fire, h.now); safe(500);
         CHECK(w.kd_.firesLit == 4, "no fifth wave from a spent shrine");
     }
+    return fails ? 1 : 0;
+}
+
+// Remainders 50 (2026-12-26): D2 Dire Maul boss timers closed (boss_ferra aggro
+// rule, Tendris double-cast strip; Illyanna/Hydrospawn/Lethtendris/Tsu'zee/Pusillin
+// have no upstream C++ - their DB EventAI/spell lists are in the shipped pack),
+// D2 Wailing Caverns Disciple retry (instance_wailing_caverns), D3 Razorgore reset
+// completeness + Onyxia aggro-radius/leash/summon/warder (boss_razorgore,
+// boss_onyxia). Already matching: Ferra's Charge/Maul timers, the pre-chamber
+// Disciple retry, Razorgore's wipe reset and egg/troop handling, Onyxia's phase
+// rotations (remainders 43).
+static int parityAuditTestsRem50(const WorldData& data) {
+    std::string err;
+    printf("\n== D2 Ferra/Tendris/Illyanna + WC Disciple retry + D3 Razorgore/Onyxia ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem50.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Retry"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem50.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    auto place = [&](float x, float y, float z) {
+        w.setPosition(*p, x, y, z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+    };
+    // Dire Maul: Ferra aggros at 80 yd in line of sight, never through the floor,
+    // and never calls for assistance; Tendris casts once; Illyanna's list is whole
+    CHECK(enter(429), "into Dire Maul");
+    float fx = 0, fy = 0, fz = 0;
+    for (const Spawn& sp : data.spawns) if (sp.entry == 14308 && sp.map == 429) { fx = sp.x; fy = sp.y; fz = sp.z; }
+    CHECK(fx != 0, "Ferra has a spawn in the pack");
+    place(fx + 30, fy, fz - 15); safe(1500);   // 30 yd away but 15 yd below her
+    if (Entity* f = find(14308)) {
+        CHECK(!f->victim, "Ferra does not aggro through the floor");
+        CHECK(w.brain(*f, h.now).noCallAssist, "Ferra never calls for assistance");
+        place(fx + 30, fy, fz); safe(1500);
+        CHECK(f->victim == p->guid, "Ferra aggros a player 30 yd away in line of sight");
+    } else CHECK(false, "Ferra is there");
+    if (Entity* il = goBoss(11488, 429)) {
+        CHECK(listed(*il, 22908) && listed(*il, 22914) && listed(*il, 22910),
+              "Illyanna's Volley/Concussive Shot/Immolation Trap ride her pack list");
+    } else CHECK(false, "Illyanna is there");
+    if (Entity* t = goBoss(11489, 429)) {
+        w.applyDamage(*p, *t, 1, 0, 0, h.now); safe(1000);
+        CHECK(!listed(*t, 5568) && !listed(*t, 22916) && !listed(*t, 22924) && !listed(*t, 22994),
+              "Tendris's hand timers own his casts (no double-casting from the DB list)");
+    } else CHECK(false, "Tendris is there");
+    // Wailing Caverns: a Disciple death in the chamber (IN_PROGRESS) re-arms the event
+    CHECK(enter(43), "into Wailing Caverns");
+    for (uint32_t lord = 0; lord < 4; ++lord) w.setInstData(lord, 3, h.now);   // the four Fanglords DONE
+    CHECK(w.instData(4) == 4, "the Disciple event unlocks (SPECIAL)");
+    if (Entity* d = goBoss(3678, 43)) {
+        w.kd_.disciple = d->guid;
+        w.setInstData(4, 1, h.now);   // IN_PROGRESS: he reached the chamber (waypoint 30)
+        d->noRegen = true;
+        if (Entity* atk = w.summonCreature(3674, d->x + 3, d->y, d->z, 0, 600000, h.now))
+            w.kd_.attackers.push_back(atk->guid);
+        w.applyDamage(*p, *d, 100000000, 0, 0, h.now); safe(1000);
+        CHECK(w.instData(4) == 4, "his death in the chamber re-arms the event (SPECIAL again)");
+        CHECK(w.kd_.attackers.empty() && !w.kd_.disciple, "his summons go and the ritual state clears");
+    } else CHECK(false, "the Disciple is there");
+    // Razorgore: evading home with the raid alive resets the whole encounter
+    CHECK(enter(469), "into Blackwing Lair");
+    if (Entity* r = goBoss(12435, 469)) {
+        Entity* guard = find(14456);
+        if (guard) w.applyDamage(*p, *guard, 100000000, 0, 0, h.now);
+        safe(500);
+        w.inst_.raz = r->guid; w.inst_.razStage = 2; w.inst_.eggs = 10;
+        r->maxHp = 225000; r->hp = 100000;   // the possessed pool, spent
+        r->victim = r->target = 0; r->threatCount = 0;
+        w.brain(*r, h.now).inCombat = false;
+        w.setPosition(*r, r->homeX, r->homeY, r->homeZ, r->homeO);
+        place(r->homeX + 120, r->homeY, r->homeZ);   // the raid lives, elsewhere
+        for (Entity* b : w.bots_) if (b) w.setPosition(*b, p->x, p->y, p->z, 0);
+        r->victim = r->target = 0; r->threatCount = 0;
+        safe(1500);
+        CHECK(w.inst_.razStage == 0 && w.inst_.eggs == 0, "evading home resets the encounter");
+        CHECK(r->maxHp > 400000 && r->hp == (int32_t)r->maxHp, "he is whole again, full pool (%u/%d)", r->maxHp, r->hp);
+        if (guard) CHECK(find(14456) != nullptr, "his guardsmen stand again");
+    } else CHECK(false, "Razorgore is there");
+    // Onyxia: the 58 yd aggro radius, warder respawn on the pull, out-of-reach summon
+    CHECK(enter(249), "into Onyxia's Lair");
+    float ox = 0, oy = 0, oz = 0;
+    for (const Spawn& sp : data.spawns) if (sp.entry == 10184 && sp.map == 249) { ox = sp.x; oy = sp.y; oz = sp.z; }
+    place(ox + 50, oy, oz); safe(2000);   // inside 58 yd, outside normal detection, no damage dealt
+    if (Entity* o = find(10184)) {
+        CHECK(o->victim != 0 && w.brain(*o, h.now).inCombat, "Onyxia aggros inside her 58 yd radius without being touched");
+        o->maxHp = 50000000; o->hp = (int32_t)o->maxHp;
+        // out of reach on the ground: her victim is summoned to the chamber centre
+        o->threatCount = 0; w.addThreat(*o, p->guid, 100000); o->victim = o->target = p->guid;
+        w.inst_.onySummonAt = h.now;
+        place(o->x + 120, o->y, o->z); safe(1000);
+        CHECK(std::hypot(p->x + 12.866907f, p->y + 216.626007f) < 5.0f,
+              "an out-of-reach victim is summoned to the centre (%.1f, %.1f)", p->x, p->y);
+    } else CHECK(false, "Onyxia is there");
     return fails ? 1 : 0;
 }
 

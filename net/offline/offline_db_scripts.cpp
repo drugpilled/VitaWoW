@@ -619,7 +619,7 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     else if (success) { if (!r.completed && !r.completionPointPassed && npc && escortCreditNear(*npc)) questEventHappens(r.quest); }
     else if (!r.completed) failQuest(r.quest);   // (batch G: done midway, it isn't undone later)
     if (!npc) return;
-    if (kdMap(currentMap())) kdEscortEnded(*npc, success);
+    if (kdMap(currentMap())) kdEscortEnded(*npc, success, nowMs);
     auto bit = brains_.find(npc->guid);
     if (bit != brains_.end()) { bit->second.path = nullptr; bit->second.pathOnce = false; bit->second.escortQuest = 0; }
     npc->faction = r.faction;

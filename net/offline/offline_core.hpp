@@ -1584,6 +1584,7 @@ public:
         bool orbUse = false;
         std::vector<uint64_t> razAdds;
         bool vaelHurt = false;
+        int vaelIntro = 0; uint32_t vaelIntroMs = 0; uint64_t vaelNef = 0;   // remainders 54: Nefarius corrupts him first
         // remainders 38 (D3): Golemagg + his Core Ragers, Broodlord Lashlayer
         bool golOn = false, golEnraged = false;
         uint32_t golQuakeAt = 0, golTrustAt = 0;
@@ -1702,6 +1703,9 @@ public:
             uint32_t sapBirthAt = 0; bool sapBorn = false;   // (2023 on: he is no spawn - his bones, stepped on, raise him 22 s later)
             uint64_t horse[4] = {}, wingBuffet = 0;
             std::unordered_map<uint32_t, std::unordered_map<uint64_t, int>> marks;
+            // remainders 54: Loatheb's eye stalks (boss_loatheb WhackAStalk: six slots, twenty spots)
+            struct Stalk { uint64_t guid = 0; uint32_t at = 0; int idx = -1; int state = 0; uint32_t born = 0; } stalks[6];
+            bool stalksInit = false;
         } naxx;
         int theldren = 0;   // BRD's The Challenge: 1 the banner is down (DATA_THELDREN IN_PROGRESS), 2 done
         std::vector<uint64_t> ringAdds;

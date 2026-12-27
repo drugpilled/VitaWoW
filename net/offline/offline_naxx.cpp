@@ -24,6 +24,14 @@ constexpr float kWebWrapLoc[6][3] = {{3562.40f, -3890.35f, 314.30f}, {3560.78f, 
                                      {3549.02f, -3855.07f, 311.58f}, {3538.34f, -3844.68f, 314.21f}, {3528.0f, -3840.0f, 314.0f}};
 // the Plague Quarter
 constexpr uint32_t NPC_NOTH = 15954, NPC_HEIGAN = 15936, NPC_LOATHEB = 16011, NPC_SPORE = 16286;
+constexpr uint32_t NPC_EYE_STALK = 16236;   // remainders 54 (boss_loatheb WhackAStalk; the name carries the template into the bundle pack)
+// eyeStalkPossitions (naxxramas.h): the twenty spots round Heigan's room
+constexpr float kEyeStalks[20][4] = {{2761.28f,-3765.37f,275.08f,1.24f},{2770.17f,-3782.11f,275.08f,1.33f},{2798.11f,-3788.94f,275.08f,2.35f},
+    {2797.91f,-3776.86f,275.08f,2.25f},{2792.06f,-3762.52f,275.08f,2.9f},{2789.87f,-3752.15f,275.08f,2.74f},{2804.21f,-3757.96f,275.08f,3.9f},
+    {2821.16f,-3759.75f,275.08f,4.47f},{2834.64f,-3751.23f,275.08f,4.27f},{2843.54f,-3768.08f,275.08f,3.06f},{2862.4f,-3758.3f,275.08f,4.8f},
+    {2877.8f,-3762.46f,275.08f,4.8f},{2894.11f,-3757.89f,275.08f,4.56f},{2895.25f,-3779.5f,275.08f,2.4f},{2881.59f,-3782.22f,275.08f,2.79f},
+    {2867.2f,-3778.21f,275.08f,3.01f},{2851.39f,-3776.54f,275.08f,2.69f},{2846.16f,-3789.13f,275.08f,1.79f},{2830.09f,-3776.49f,275.08f,0.94f},
+    {2813.34f,-3780.97f,275.08f,1.84f}};
 constexpr uint32_t kNothChampions[10] = {29217, 29224, 29225, 29227, 29238, 29255, 29267, 29257, 29258, 29262};
 constexpr float kHeiganPort[4] = {2917.43f, -3769.18f, 273.62f, 3.1415f};
 [[maybe_unused]] constexpr float kHeiganStalks[6][4] = {{2761.28f, -3765.37f, 275.08f, 1.24f}, {2770.17f, -3782.11f, 275.08f, 1.33f}, {2798.11f, -3788.94f, 275.08f, 2.35f},
@@ -114,6 +122,11 @@ void World::naxxDied(Entity& e, uint32_t nowMs) {
                 n.wraps.erase(n.wraps.begin() + (long)i);
                 break;
             }
+    // remainders 54: an eye stalk killed (not submerged) waits 1-5 s + 20 s extra (SummonedCreatureJustDied)
+    if (e.entry == NPC_EYE_STALK)
+        for (auto& st : n.stalks) if (st.guid == e.guid && st.state == 1) {
+            st.state = 0; st.guid = 0; st.idx = -1; st.at = nowMs + 21000 + rng_.below(4001);
+        }
     // a Loatheb spore: Fungal Bloom on those near it
     if (e.entry == NPC_SPORE)
         for (Entity* m : naxxGroup()) if (dxy(*m, e) < 8.0f) castSpell(*m, 29232, m->guid, nullptr, nowMs, true, 0);
@@ -408,6 +421,56 @@ void World::tickNaxx(uint32_t nowMs) {
         if (Entity* hb = aqBossNear(NPC_HEIGAN, 200.0f)) hb->keepFar = false;
     }
 
+    // ---- Remainders 54: Loatheb's eye stalks (boss_loatheb WhackAStalk + mob_eyeStalk). Six slots
+    // cycle through the twenty spots whether or not Loatheb is engaged: a stalk rises after
+    // 0-10 s at first, stands 15-20 s rooted and Mind Flaying (29407) whoever comes within
+    // 19 yd (not in its first 3 s), then submerges (26234) and the slot cools 1-5 s; killed,
+    // it waits 20 s more. No stalks ever rose before. The template is absent from the shipped
+    // pack, so this is inert until the bundle rebuild carries NPC_EYE_STALK.
+    if (Entity* l = aqBossNear(NPC_LOATHEB, 400.0f); l && l->alive()) {
+        if (!n.stalksInit) {
+            n.stalksInit = true;
+            for (auto& st : n.stalks) { st.state = 0; st.guid = 0; st.idx = -1; st.at = nowMs + rng_.below(10001); }
+        }
+        for (auto& st : n.stalks) {
+            if (st.state == 0 && nowMs >= st.at) {
+                bool used[20] = {};
+                for (auto& o : n.stalks) if (o.state == 1 && o.idx >= 0) used[o.idx] = true;
+                int free_[20], nf = 0;
+                for (int i = 0; i < 20; ++i) if (!used[i]) free_[nf++] = i;
+                if (!nf) { st.at = nowMs + 1000; continue; }
+                const int idx = free_[rng_.below((uint32_t)nf)];
+                const auto& pos = kEyeStalks[idx];
+                if (Entity* e = summonCreature(NPC_EYE_STALK, pos[0], pos[1], pos[2], pos[3], 0, nowMs)) {
+                    st.state = 1; st.guid = e->guid; st.idx = idx; st.born = nowMs;
+                    st.at = nowMs + 15000 + rng_.below(5001);
+                    brain(*e, nowMs).combatMovement = false;
+                    brain(*e, nowMs).noCallAssist = true;
+                } else st.at = nowMs + 5000;   // template not in this pack yet (bundle rebuild)
+            } else if (st.state == 1) {
+                Entity* e = entity(st.guid);
+                if (!e || !e->alive()) {   // gone some other way: cool as a submerge
+                    if (st.guid) { st.state = 0; st.guid = 0; st.idx = -1; st.at = nowMs + 1000 + rng_.below(4001); }
+                    continue;
+                }
+                brain(*e, nowMs).combatMovement = false;
+                brain(*e, nowMs).noCallAssist = true;
+                if (!e->victim && nowMs - st.born >= 3000)   // mob_eyeStalk MoveInLineOfSight: 19 yd
+                    for (Entity* m : naxxGroup()) if (m->alive() && dxy(*m, *e) < 19.0f) { sendAt(*e, *m); break; }
+                if (e->victim) {
+                    Entity* v = entity(e->victim);
+                    if (v && v->alive() && dxy(*v, *e) < 35.0f && data_ && data_->spellInfo(29407))
+                        aiTryCast(*e, v, 29407, 0, 100, nowMs);   // Mind Flay
+                }
+                if (nowMs >= st.at && !spellState(*e).channelSpell && !spellState(*e).castSpell) {
+                    if (data_ && data_->spellInfo(26234)) aiTryCast(*e, e, 26234, 0x2u, 100, nowMs);   // submerge
+                    e->victim = e->target = 0; e->threatCount = 0;
+                    e->despawnMs = nowMs + 1100;
+                    st.state = 0; st.guid = 0; st.idx = -1; st.at = nowMs + 1000 + rng_.below(4001);
+                }
+            }
+        }
+    }
     // ---- Loatheb: spores every 13 s, Corrupted Mind, Poisonous Aura, Inevitable Doom, Remove Curse
     if (Entity* l = aqBossNear(NPC_LOATHEB, 150.0f); l && engaged(*l)) {
         if (!n.loaOn) { n.loaOn = true; n.lT[0] = nowMs + 13000; n.lT[1] = nowMs + 5000; n.lT[2] = nowMs + 5000; n.lT[3] = nowMs + 120000; n.lT[4] = nowMs + 5000; n.loaStart = nowMs; n.sporeN = 0; }

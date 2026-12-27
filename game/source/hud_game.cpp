@@ -30,8 +30,11 @@ using w3n::ObjType;
 using w3n::WorldObject;
 
 extern "C" int compatEnterIsCircle(void);
-constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGold = hudRgba(255, 209, 0), kGrey = hudRgba(160, 160, 160);
-constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150), kBorder = hudRgba(120, 100, 40, 255);
+constexpr uint32_t kWhite = hudRgba(255, 255, 255), kGrey = hudRgba(160, 160, 160);
+constexpr uint32_t kPanel = hudRgba(8, 8, 16, 150);
+// gold chrome follows the UI theme (ui_style palette: gold, or pale steel in dark mode)
+uint32_t kGoldC() { return ui::kGold; }
+uint32_t kBorderC() { return ui::kFrameDim; }
 // WoWVita micro menu: 8 buttons between the crossbars, over the experience bar
 constexpr int kMicroW = 20, kMicroH = 20, kMicroStep = 22;
 #define kMicroX ((kHudW - (8 * kMicroStep - 2)) / 2)
@@ -68,7 +71,7 @@ std::string num(uint32_t v) { return std::to_string(v); }
 
 void panel(HudList& l, int x, int y, int w, int h) {
     l.rect(x, y, w, h, kPanel);
-    l.outline(x, y, w, h, kBorder);
+    l.outline(x, y, w, h, kBorderC());
 }
 
 struct Power { uint8_t type; uint32_t cur, max; };
@@ -154,7 +157,7 @@ uint32_t difficultyColor(uint32_t level, uint32_t mine) {
     const int d = (int)level - (int)mine;
     if (d >= 5) return hudRgba(255, 26, 26);
     if (d >= 3) return hudRgba(255, 128, 64);
-    if (d >= -2) return hudRgba(255, 209, 0);
+    if (d >= -2) return ui::kGold;
     int grey = mine <= 5 ? 0 : mine <= 39 ? (int)mine - 5 - (int)mine / 10 : mine <= 59 ? (int)mine - 1 - (int)mine / 5 : (int)mine - 9;
     if ((int)level > grey) return hudRgba(64, 191, 64);
     return hudRgba(128, 128, 128);
@@ -214,7 +217,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
         l.rect(bx, by, bw, bh, hudAlpha(selectionColor(g, u), 150));
     }
     // ---- portrait: the rendered head (portrait.cpp), else the race's icon (players) or the name's initial
-    if (flat) disc(l, pcx, pcy, pr + 3, hudRgba(150, 120, 50));
+    if (flat) disc(l, pcx, pcy, pr + 3, ui::kFrameDim);
     disc(l, pcx, pcy, pr, hudRgba(10, 10, 14));
     const uint32_t tint = greyed ? hudRgba(110, 110, 110) : hudRgba(255, 255, 255);
     const ui::Image& pic = in.portrait[player ? 0 : 1];
@@ -236,7 +239,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
             if (!nm.empty()) { ui::nextCodepoint(nm, i); ini = nm.substr(0, i); }
             if (ini.empty()) ini = "?";
             const int lh = HudList::lineHeight(ui::Font::Large);
-            l.textCentered((int)pcx, (int)(pcy - lh * 0.5f), ini, greyed ? kGrey : kGold, true, ui::Font::Large);
+            l.textCentered((int)pcx, (int)(pcy - lh * 0.5f), ini, greyed ? kGrey : kGoldC(), true, ui::Font::Large);
         }
     }
     // ---- bars: health (green, grey when dead / tapped by someone else) and the power (mana, rage, energy)
@@ -270,7 +273,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
         else l.image(ax, ay, (int)lroundf(w), (int)lroundf(h), art);
     } else {
         fg.rect(kBarX0 - 1, kNameY0 - 1, kBarX1 + 1, kManaY1 + 1, &bx, &by, &bw, &bh);
-        l.outline(bx, by, bw, bh, kBorder);
+        l.outline(bx, by, bw, bh, kBorderC());
         if (u.rank && !player) {   // elite / rare without the art: a second ring, gold or silver
             const uint32_t rc = u.rank == 4 ? hudRgba(200, 200, 210) : hudRgba(255, 200, 40);
             for (int k = 0; k < 2; ++k) {
@@ -281,14 +284,14 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
                 }
             }
         }
-        disc(l, fg.x(kLevelCx), fg.y(kLevelCy), 8.0f, hudRgba(150, 120, 50));
+        disc(l, fg.x(kLevelCx), fg.y(kLevelCy), 8.0f, ui::kFrameDim);
         disc(l, fg.x(kLevelCx), fg.y(kLevelCy), 6.5f, hudRgba(10, 10, 14));
     }
     // ---- name, level (or the combat / resting icon), party leader
     {
         const std::string nm = u.self ? std::string(in.selfName) : u.name.empty() ? std::string("...") : u.name;
         fg.rect(kBarX0, kNameY0, kBarX1, kHealthY0, &bx, &by, &bw, &bh);
-        l.textCentered(bx + bw / 2, by + bh / 2 - th / 2, HudList::fit(nm, bw - 4), kGold);
+        l.textCentered(bx + bw / 2, by + bh / 2 - th / 2, HudList::fit(nm, bw - 4), kGoldC());
     }
     const int lx = (int)lroundf(fg.x(kLevelCx)), ly = (int)lroundf(fg.y(kLevelCy));
     ui::Image state = combat ? ui::assets().sprite("state_combat") : resting ? ui::assets().sprite("state_rest") : ui::Image();
@@ -297,7 +300,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
         l.image(lx - sz / 2, ly - sz / 2, sz, sz, state);
     } else {
         std::string lv = u.level() ? std::to_string(u.level()) : "??";
-        uint32_t lc = kGold;
+        uint32_t lc = kGoldC();
         bool skull = false;
         if (!player && me && u.level() && !u.self && g.canAttack(u)) {
             lc = difficultyColor(u.level(), me->level());
@@ -317,7 +320,7 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
         const int ix = (int)lroundf(fg.x(player ? 210.0f : 194.0f)), iy = (int)lroundf(fg.y(10));
         ui::Image crown = ui::assets().sprite("leader");
         if (crown.ok()) l.image(ix, iy, 12, 12, crown);
-        else { disc(l, ix + 6.0f, iy + 6.0f, 5.5f, hudRgba(150, 120, 50)); l.textCentered(ix + 6, iy, "L", kWhite, false); }
+        else { disc(l, ix + 6.0f, iy + 6.0f, 5.5f, ui::kFrameDim); l.textCentered(ix + 6, iy, "L", kWhite, false); }
     }
 }
 
@@ -348,7 +351,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     const ui::Image art = ui::assets().sprite("unitframe");
     if (!art.ok()) {
         l.rect(x, y, kPfW, kPfH, hudRgba(0, 0, 0, 140));
-        l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGold : kBorder);
+        l.outline(x - 1, y - 1, kPfW + 2, kPfH + 2, tgt ? kGoldC() : kBorderC());
     }
     const bool grey = d.dead || d.ghost || !d.online;
     // Use the same texture coordinates as the player frame, with one transform
@@ -357,7 +360,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     const auto fx = [&](float u) { return x + (256.0f - u) * sx; };
     const auto fy = [&](float v) { return y + (v - 16.0f) * sy; };
     const float pcx = fx(kPortraitCx), pcy = fy(kPortraitCy), pr = kPortraitR * sy;
-    if (!art.ok() || tgt) disc(l, pcx, pcy, pr + 1.5f, tgt ? kGold : hudRgba(150, 120, 50));
+    if (!art.ok() || tgt) disc(l, pcx, pcy, pr + 1.5f, tgt ? kGoldC() : ui::kFrameDim);
     disc(l, pcx, pcy, pr, hudRgba(10, 10, 14));
     const uint32_t tint = grey ? hudRgba(110, 110, 110) : hudRgba(255, 255, 255);
     ui::Image icon;
@@ -372,7 +375,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
         std::string ini;
         if (!d.name.empty()) { ui::nextCodepoint(d.name, i); ini = d.name.substr(0, i); }
         if (ini.empty()) ini = "?";
-        l.textCentered((int)pcx, (int)(pcy - HudList::lineHeight(ui::Font::Normal) * 0.5f), ini, grey ? kGrey : kGold, true, ui::Font::Normal);
+        l.textCentered((int)pcx, (int)(pcy - HudList::lineHeight(ui::Font::Normal) * 0.5f), ini, grey ? kGrey : kGoldC(), true, ui::Font::Normal);
     }
     if (d.pet) {   // the hunter pet's mood: a dot on the portrait (1 unhappy, 2 content, 3 happy)
         const int mood = g.petHappiness();
@@ -386,7 +389,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     const std::string lv = d.level ? std::to_string(d.level) : "";
     std::string nm = (d.leader ? "◆" : "") + d.name;
     if (nm.empty()) nm = "...";
-    l.text(tx, (int)fy(kNameY0), HudList::fit(nm, tw - HudList::width(lv) - 3), grey ? kGrey : d.leader ? kGold : kWhite);
+    l.text(tx, (int)fy(kNameY0), HudList::fit(nm, tw - HudList::width(lv) - 3), grey ? kGrey : d.leader ? kGoldC() : kWhite);
     const int by = (int)lroundf(fy(kHealthY0)), hh = (int)lroundf(fy(kHealthY1)) - by;
     l.rect(tx, by, tw, hh, hudRgba(0, 0, 0, 160));
     if (d.known && !grey && d.hpMax) l.bar(tx, by, tw, hh, std::min(1.0f, (float)d.hp / (float)d.hpMax), hudRgba(0, 220, 0));
@@ -404,7 +407,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
         // Crop the unused outer texture margin; keep the portrait and bar borders.
         l.imagePart(x, y, kPfW, kPfH, art, 1, 0.16f, 0, 0.80f);
     }
-    if (!lv.empty()) l.textCentered((int)fx(kLevelCx), (int)fy(kLevelCy) - HudList::lineHeight(ui::Font::Small)/2, lv, kGold, true, ui::Font::Small);
+    if (!lv.empty()) l.textCentered((int)fx(kLevelCx), (int)fy(kLevelCy) - HudList::lineHeight(ui::Font::Small)/2, lv, kGoldC(), true, ui::Font::Small);
     g_partyHits.push_back({(int)(pcx - pr) - 4, (int)(pcy - pr) - 4, (int)(2 * pr) + 8, (int)(2 * pr) + 8, d.guid});
 }
 
@@ -443,8 +446,8 @@ void partyStack(HudList& l, const HudInput& in, int x, int y) {
     const int bw = 22, bh = 11;
     x += kPfW - bw;
     l.rect(x, y, bw, bh, hudRgba(0, 0, 0, 150));
-    l.outline(x, y, bw, bh, kBorder);
-    l.textCentered(x + bw / 2, y, g_partyFolded ? "+" : "-", kGold, false);
+    l.outline(x, y, bw, bh, kBorderC());
+    l.textCentered(x + bw / 2, y, g_partyFolded ? "+" : "-", kGoldC(), false);
     g_partyBtn[0] = x - 3; g_partyBtn[1] = y - 3; g_partyBtn[2] = bw + 6; g_partyBtn[3] = bh + 6;
 }
 }  // namespace
@@ -495,7 +498,7 @@ void cellCooldown(HudList& l, int x, int y, int cs, const HudBarCell& c, bool ro
         if (c.cdMs >= 1000) {
             const std::string t = cdText(c.cdMs);
             const ui::Font f = t.size() <= 2 ? ui::Font::Normal : ui::Font::Small;
-            const uint32_t col = c.cdMs <= 5000 ? hudRgba(255, 80, 60) : c.cdMs < 60000 ? hudRgba(255, 230, 90) : kWhite;
+            const uint32_t col = c.cdMs <= 5000 ? hudRgba(255, 80, 60) : c.cdMs < 60000 ? ui::kYellow : kWhite;
             l.textCentered(x + cs / 2, y + cs / 2 - HudList::lineHeight(f) / 2, t, col, true, f);
         }
     } else if (c.gcdMs) {
@@ -552,9 +555,9 @@ static void drawMicroMenu(HudList& l, const HudInput& in) {
             l.rect(x, y, kMicroW, kMicroH, on ? hudRgba(90, 66, 20, 230) : hudRgba(10, 10, 20, 200));
             const ui::Image ic = ui::assets().namedIcon(kIcon[i]);
             if (ic.ok()) l.image(x + 1, y + 1, kMicroW - 2, kMicroH - 2, ic, on ? 0xFFFFFFFFu : hudRgba(215, 215, 215));
-            else l.textCentered(x + kMicroW / 2, y + 4, kLetter[i], on ? kGold : kWhite, false, ui::Font::Normal);
-            l.outline(x, y, kMicroW, kMicroH, on ? kGold : kBorder);
-            if (on) l.outline(x - 1, y - 1, kMicroW + 2, kMicroH + 2, hudAlpha(kGold, 120));
+            else l.textCentered(x + kMicroW / 2, y + 4, kLetter[i], on ? kGoldC() : kWhite, false, ui::Font::Normal);
+            l.outline(x, y, kMicroW, kMicroH, on ? kGoldC() : kBorderC());
+            if (on) l.outline(x - 1, y - 1, kMicroW + 2, kMicroH + 2, hudAlpha(kGoldC(), 120));
         }
     }
 }
@@ -582,7 +585,7 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
     const float cx = miniCx(), cy = miniCy(), R = kMiniR;
     const float kMiniYards = minimapzoom::yards(in.minimapZoom);
     l.fade = 255;
-    discF(l, cx, cy, R + 2.0f, hudRgba(150, 120, 50));   // the ring
+    discF(l, cx, cy, R + 2.0f, ui::kFrameDim);   // the ring
     discF(l, cx, cy, R + 0.75f, hudRgba(10, 10, 10));
     discF(l, cx, cy, R, hudRgba(24, 30, 34));
     ui::MapView mv = ui::assets().zoneAt(in.mapId, px, py, in.zone);
@@ -655,11 +658,11 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
         if (mark[0] && !w3n::questMarkGrey(st)) {
             ui::Image qi = ui::assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
             if (qi.ok()) l.imagePartF(sx - 4, sy - 4, 8, 8, qi, 0, 0, 1, 1);
-            else l.textCentered((int)sx, (int)sy - 5, mark, kGold, true);
+            else l.textCentered((int)sx, (int)sy - 5, mark, kGoldC(), true);
         } else if (guid == g.target()) {
             l.quadF(sx - 1.5f, sy - 1.5f, sx + 1.5f, sy + 1.5f, 0, 0, 0, 0, selectionColor(g, o), ui::kTexNone, kHudFlat);
         }
-        if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGold);
+        if (guid == g.target()) l.outline((int)sx - 3, (int)sy - 3, 7, 7, kGoldC());
     }
     for (const Dot& dot : tracked) {
         const float sx = dot.x, sy = dot.y;
@@ -708,7 +711,7 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
     }
     if (!in.zoneName.empty()) {
         const std::string z = HudList::fit(in.zoneName, (int)(2 * R + 30));
-        l.textScaled((int)cx - HudList::widthScaled(z, 0.85f) / 2, (int)(cy + R + 3), z, hudRgba(255, 209, 0), 0.85f);
+        l.textScaled((int)cx - HudList::widthScaled(z, 0.85f) / 2, (int)(cy + R + 3), z, ui::kGold, 0.85f);
     }
 }
 
@@ -721,14 +724,14 @@ static void drawMinimapZoomSlider(HudList& l, const HudInput& in) {
     panel(l, g.x, g.y, g.w, g.h);
     char b[64];
     snprintf(b, sizeof b, "%s  x%.2f", ui::tr("Minimap zoom", "Масштаб миникарты"), (double)minimapzoom::clampZoom(in.minimapZoom));
-    l.textCentered(kHudW / 2, g.y + 4, b, kGold);
+    l.textCentered(kHudW / 2, g.y + 4, b, kGoldC());
     l.textCentered(g.x + 11, g.trackY - 5, "-", kWhite, true, ui::Font::Large);
     l.textCentered(g.x + g.w - 11, g.trackY - 5, "+", kWhite, true, ui::Font::Large);
     l.rect(g.trackX, g.trackY - 1, g.trackW, 3, hudRgba(60, 60, 70));
     const int kx = minimapzoom::xForZoom(g, in.minimapZoom);
-    l.rect(g.trackX, g.trackY - 1, kx - g.trackX, 3, hudAlpha(kGold, 180));
-    l.rect(kx - 3, g.trackY - 7, 7, 15, hudRgba(200, 170, 80));
-    l.outline(kx - 3, g.trackY - 7, 7, 15, kBorder);
+    l.rect(g.trackX, g.trackY - 1, kx - g.trackX, 3, hudAlpha(kGoldC(), 180));
+    l.rect(kx - 3, g.trackY - 7, 7, 15, ui::kFrame);
+    l.outline(kx - 3, g.trackY - 7, 7, 15, kBorderC());
     l.textCentered(kHudW / 2, g.y + g.h - 13, ui::tr("Hold the minimap to close", "Удерживайте миникарту, чтобы закрыть"), kGrey);
 }
 
@@ -741,27 +744,27 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
     const w3n::CharSheet c = w3n::buildCharSheet(g);
     l.fade = 255;
     l.rect(0, 0, kHudW, kHudH, hudRgba(10, 8, 6, 238));
-    l.outline(1, 1, kHudW - 2, kHudH - 2, kBorder);
+    l.outline(1, 1, kHudW - 2, kHudH - 2, kBorderC());
     const int lh = HudList::lineHeight() + 1;
     // title: name, level and class
     const uint32_t cls = g.classId();
     char b[96];
-    l.textCentered(kHudW / 2, 5, ascii(in.selfName), kGold, true, ui::Font::Normal);
+    l.textCentered(kHudW / 2, 5, ascii(in.selfName), kGoldC(), true, ui::Font::Normal);
     snprintf(b, sizeof b, "%s %d %s", tr("Level", "Уровень"), c.level, ui::className(cls));
     l.textCentered(kHudW / 2, 5 + HudList::lineHeight(ui::Font::Normal), b, ui::classColor(cls));
-    l.rect(8, 33, kHudW - 16, 1, hudAlpha(kBorder, 160));
+    l.rect(8, 33, kHudW - 16, 1, hudAlpha(kBorderC(), 160));
     // the figure
     const int dx = 10, dy = 38, ds = 136;
     l.rect(dx - 1, dy - 1, ds + 2, ds + 2, hudRgba(0, 0, 0, 200));
     if (in.doll.ok()) l.image(dx, dy, ds, ds, in.doll);
     else l.textCentered(dx + ds / 2, dy + ds / 2 - 5, tr("loading...", "загрузка..."), kGrey);
-    l.outline(dx - 1, dy - 1, ds + 2, ds + 2, hudAlpha(kBorder, 200));
+    l.outline(dx - 1, dy - 1, ds + 2, ds + 2, hudAlpha(kBorderC(), 200));
     // item level under it
     const int iy = dy + ds + 6;
     l.textCentered(dx + ds / 2, iy, tr("Average item level", "Средний уровень предметов"), kGrey);
     if (c.itemLevel) snprintf(b, sizeof b, "%d", c.itemLevel);
     else snprintf(b, sizeof b, "-");
-    l.textCentered(dx + ds / 2, iy + lh, b, kGold, true, ui::Font::Large);
+    l.textCentered(dx + ds / 2, iy + lh, b, kGoldC(), true, ui::Font::Large);
     if (c.itemsWorn && c.itemsKnown < c.itemsWorn) {
         snprintf(b, sizeof b, "%d/%d %s", c.itemsKnown, c.itemsWorn, tr("items known", "предметов изучено"));
         l.textCentered(dx + ds / 2, iy + lh + HudList::lineHeight(ui::Font::Large), b, kGrey);
@@ -773,8 +776,8 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
     };
     auto head = [&](auto& col, const char* t) {
         if (col.y > 40) col.y += 3;
-        l.text(col.x, col.y, t, kGold);
-        l.rect(col.x, col.y + lh - 1, col.w, 1, hudAlpha(kBorder, 120));
+        l.text(col.x, col.y, t, kGoldC());
+        l.rect(col.x, col.y + lh - 1, col.w, 1, hudAlpha(kBorderC(), 120));
         col.y += lh + 1;
     };
     auto row = [&](auto& col, const char* label, const std::string& value, uint32_t vcol = kWhite) {
@@ -826,8 +829,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     if (in.wardrobePreview) {
         l.fade = 255;
         l.rect(0, 0, kHudW, kHudH, hudRgba(10, 8, 6, 245));
-        l.outline(1, 1, kHudW - 2, kHudH - 2, kBorder);
-        l.textCentered(kHudW / 2, 5, ui::tr("Appearance preview", "Предпросмотр внешности"), kGold);
+        l.outline(1, 1, kHudW - 2, kHudH - 2, kBorderC());
+        l.textCentered(kHudW / 2, 5, ui::tr("Appearance preview", "Предпросмотр внешности"), kGoldC());
         const int ds = std::min(kHudW - 16, kHudH - 38);
 #if defined(W3D_COMPAT)
         const int dw = std::min(kHudW - 16, ds * kHudW * 544 / (kHudH * 422));
@@ -962,13 +965,13 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 const char* mark = w3n::questMarkGlyph(st);
                 if (mark[0] && !o.dead()) {   // drawn twice, one pixel apart: a bold mark
                     int my = y - (in.pad && in.pad->soft == o.guid ? 23 : 12) - markUp;
-                    uint32_t mc = w3n::questMarkGrey(st) ? kGrey : kGold;
+                    uint32_t mc = w3n::questMarkGrey(st) ? kGrey : kGoldC();
                     l.textCentered((int)pl.sx, my, mark, mc);
                     l.textCentered((int)pl.sx + 1, my, mark, mc, false);
                 }
             }
             if (in.pad && in.pad->soft && o.guid == in.pad->soft && !o.self)   // interact prompt
-                l.textCentered((int)pl.sx, y - 12 - markUp, std::string("[") + in.interactKey + "] " + ui::trText(in.pad->softVerb), kGold);
+                l.textCentered((int)pl.sx, y - 12 - markUp, std::string("[") + in.interactKey + "] " + ui::trText(in.pad->softVerb), kGoldC());
         }
         // 6.67/6.68: chat bubbles over the speakers (Say, Yell, Party, the creatures' say / yell, /e), drawn as the original does:
         // a dark translucent rounded box with a thin light edge and a small tail, white text (yell red, party blue, emote
@@ -1062,8 +1065,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             if (so && so->type == ObjType::GameObject && so->hasPos) {
                 float p[3] = {so->mv.x, so->mv.y, so->mv.z + 1.4f}, sx, sy;
                 if (hudProject(in, p, &sx, &sy)) {
-                    l.textCentered((int)sx, (int)sy - 12, ascii(so->name.empty() ? std::string("Object") : so->name), kGold);
-                    l.textCentered((int)sx, (int)sy - 23, std::string("[") + in.interactKey + "] " + ui::trText(in.pad->softVerb), kGold);
+                    l.textCentered((int)sx, (int)sy - 12, ascii(so->name.empty() ? std::string("Object") : so->name), kGoldC());
+                    l.textCentered((int)sx, (int)sy - 23, std::string("[") + in.interactKey + "] " + ui::trText(in.pad->softVerb), kGoldC());
                 }
             }
         }
@@ -1112,8 +1115,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         unitFrame(l, in, *me, true, kPlayerFrameX, kFrameY);
         for (int k = 0; k < 2; ++k) {   // WoWVita: camera zoom, under the player frame, left of the target bar (a tap: main.cpp via hudZoomHit)
             l.rect(kZoomX + k * 17, kZoomY, 14, 14, hudRgba(0, 0, 0, 150));
-            l.outline(kZoomX + k * 17, kZoomY, 14, 14, hudRgba(200, 170, 60, 220));
-            l.textCentered(kZoomX + k * 17 + 7, kZoomY + 2, k ? "-" : "+", kGold, false);
+            l.outline(kZoomX + k * 17, kZoomY, 14, 14, hudAlpha(ui::kFrame, 220));
+            l.textCentered(kZoomX + k * 17 + 7, kZoomY + 2, k ? "-" : "+", kGoldC(), false);
         }
         const std::vector<w3n::GameSession::TempEnchantView> te = g.tempEnchants(now);
         std::vector<w3n::AuraView> av = g.auras(*me, now);
@@ -1140,7 +1143,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 120));
                 l.textCentered(x + 6, y + 2, auraInitials(g.spellNames.name(a.spell)), kWhite, false);
             }
-            l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
+            l.outline(x - 1, y - 1, 14, 14, a.debuff ? hudRgba(230, 40, 40) : ui::kFrame);
             if (a.stacks > 1) l.textRight(x + 12, y + 4, std::to_string(a.stacks), hudRgba(255, 230, 40));
         }
         // WoWVita (#152 follow-up): temporary weapon enchantments (imbues, poisons, stones, oils) as their own
@@ -1159,7 +1162,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             } else {
                 // no known spell icon (stones, oils, lures): the hourglass itself, draining, and no text
                 l.rect(x, y, 12, 12, hudRgba(20, 20, 30, 120));
-                const uint32_t sand = hudRgba(200, 170, 60);
+                const uint32_t sand = ui::kFrame;
                 l.rect(x + 2, y + 1, 8, 1, sand); l.rect(x + 2, y + 10, 8, 1, sand);   // caps
                 for (int r = 0; r < 4; ++r) {   // glass walls narrowing to the waist
                     l.rect(x + 2 + r, y + 2 + r, 1, 1, sand); l.rect(x + 9 - r, y + 2 + r, 1, 1, sand);
@@ -1179,7 +1182,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         if (hc.icon.ok()) l.image(x, y, sz, sz, hc.icon);
         else { l.rect(x, y, sz, sz, hudRgba(20, 20, 30, 220)); l.textCentered(x + sz / 2, y + 3, auraInitials(hc.name), kWhite, false); }
         cdSweep(l, x, y, sz, hc.totalMs ? (float)hc.ms / (float)std::max(hc.totalMs, hc.ms) : 1.0f, hudRgba(0, 0, 0, 160), false);
-        l.outline(x - 1, y - 1, sz + 2, sz + 2, kBorder);
+        l.outline(x - 1, y - 1, sz + 2, sz + 2, kBorderC());
         l.textCentered(x + sz / 2, y + sz, cdText(hc.ms), hc.ms <= 5000 ? hudRgba(255, 80, 60) : kWhite);
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
@@ -1195,10 +1198,10 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const float cf = std::min(1.0f, (float)(now - tc.startMs) / tc.durMs);
             const int cw = (int)(208 * kFrameScale), cx = kTargetFrameX + (int)(18 * kFrameScale);
             ui::Image ic = ui::assets().spellIcon(tc.spell);
-            if (ic.ok()) { l.image(cx, ay, 11, 11, ic); l.outline(cx - 1, ay - 1, 13, 13, kBorder); }
+            if (ic.ok()) { l.image(cx, ay, 11, 11, ic); l.outline(cx - 1, ay - 1, 13, 13, kBorderC()); }
             const int bx0 = cx + 14, bw0 = cw - 14;
             l.bar(bx0, ay + 1, bw0, 9, cf, hudRgba(255, 178, 0), hudRgba(0, 0, 0, 170));
-            l.outline(bx0 - 1, ay, bw0 + 2, 11, kBorder);
+            l.outline(bx0 - 1, ay, bw0 + 2, 11, kBorderC());
             char sec[16];
             snprintf(sec, sizeof sec, "%.1f", std::max(0.0f, ((float)tc.durMs - (float)(now - tc.startMs)) / 1000.0f));
             const int sw = HudList::width(sec);
@@ -1206,7 +1209,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             l.textRight(bx0 + bw0 - 2, ay - 1, sec, kWhite);
             ay += 14;
         }
-        if (tgt->dead() && (tgt->field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1)) l.textCentered(tx + tw / 2, ay, ui::tr("Lootable", "Можно обыскать"), kGold);
+        if (tgt->dead() && (tgt->field(w3n::UF::UNIT_DYNAMIC_FLAGS) & 1)) l.textCentered(tx + tw / 2, ay, ui::tr("Lootable", "Можно обыскать"), kGoldC());
         else if (!tgt->dead() && !tgt->self) {
             std::vector<w3n::AuraView> av = g.auras(*tgt, now);
             for (size_t i = 0; i < av.size() && i < 8; ++i) {
@@ -1214,7 +1217,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 ui::Image ic = ui::assets().spellIcon(av[i].spell);
                 if (ic.ok()) l.image(x, ay, 16, 16, ic);
                 else { l.rect(x, ay, 16, 16, hudRgba(20, 20, 30, 220)); l.text(x + 1, ay + 3, auraInitials(g.spellNames.name(av[i].spell)), kWhite, false); }
-                l.outline(x - 1, ay - 1, 18, 18, av[i].debuff ? hudRgba(230, 40, 40) : hudRgba(200, 170, 60));
+                l.outline(x - 1, ay - 1, 18, 18, av[i].debuff ? hudRgba(230, 40, 40) : ui::kFrame);
             }
         }
         // (the target of the target is on the touch screen, Combat tab)
@@ -1247,7 +1250,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const int tWidth = HudList::fitTracker(t,116);
             l.rect(x - 2, y, tWidth + 12, lh, hudRgba(0, 0, 0, 80));   // a faint strip: readable over the sky
             l.rect(x, y + 2, 5, 5, questSlotColor(mySlot));
-            l.textScaled(x + 8, y, t, e.failed ? hudRgba(255, 70, 70) : e.complete ? hudRgba(80, 230, 80) : kGold, kQt);
+            l.textScaled(x + 8, y, t, e.failed ? hudRgba(255, 70, 70) : e.complete ? hudRgba(80, 230, 80) : kGoldC(), kQt);
             y += lh;
             int k = 0;
             for (const std::string& line : lines) {
@@ -1281,7 +1284,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             else snprintf(b, sizeof b, "%s", ui::tr("Ghost", "Призрак"));
             l.textCentered(kHudW / 2, 48, b, hudRgba(90, 230, 255));
         }
-        if (g.spiritHealerConfirm) l.textCentered(kHudW / 2, 62, ui::tr("Spirit healer: answer on the touch screen", "Целитель душ: ответьте на сенсорном экране"), kGold);
+        if (g.spiritHealerConfirm) l.textCentered(kHudW / 2, 62, ui::tr("Spirit healer: answer on the touch screen", "Целитель душ: ответьте на сенсорном экране"), kGoldC());
     }
 
     // ---- breath / fatigue / feign death (stage 5.26): the original's bars at the top of the screen, under the frames
@@ -1295,12 +1298,12 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             static const uint32_t kCol[3] = {hudRgba(255, 230, 0), hudRgba(0, 128, 255), hudRgba(255, 178, 0)};
             const int w = 150, x = (kHudW - w) / 2;
             l.bar(x, y, w, 11, (float)left / (float)m.maxMs, kCol[k], hudRgba(0, 0, 0, 170));
-            l.outline(x - 1, y - 1, w + 2, 13, kBorder);
+            l.outline(x - 1, y - 1, w + 2, 13, kBorderC());
             l.textCentered(x + w / 2, y - 1, ui::trText(w3n::mirrorTimerName((uint32_t)k)), kWhite);
             y += 16;
         }
         if (g.fishBiting(now) && (now / 250) % 4 != 0)   // a bite: catch it with the interact button (the prompt at the bobber)
-            l.textCentered(kHudW / 2, y + 4, ui::tr("A fish bites!", "Клюёт!"), kGold);
+            l.textCentered(kHudW / 2, y + 4, ui::tr("A fish bites!", "Клюёт!"), kGoldC());
     }
 
     // ---- cast bar (bottom right: the place of the action bar and the cast bar of the original is the touch screen here)
@@ -1311,7 +1314,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const int w = 180, x = (kHudW - w) / 2, y = in.microMenu >= 0 ? (int)((float)(hudTouchH() - 26) * kHudH / hudTouchH()) - 17 - (in.compass ? (int)(22.0f * kHudH / hudTouchH()) : 0) : kHudH - 32;   // the crossbars sit in the corners: the centre is free
                                                                                     // (WoWVita: above the micro menu)
         l.bar(x, y, w, 12, f, hudRgba(255, 190, 20), hudRgba(0, 0, 0, 160));
-        l.outline(x - 1, y - 1, w + 2, 14, kBorder);
+        l.outline(x - 1, y - 1, w + 2, 14, kBorderC());
         l.textCentered(x + w / 2, y, ascii(g.spellNames.name(g.cast.spell)), kWhite);
         char b[16];
         snprintf(b, sizeof b, "%.1f", std::max(0.0f, (g.cast.durMs - (float)el) / 1000.0f));
@@ -1372,7 +1375,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                     l.image(x - 4, y - 4, rs, rs, (lit || comp) && ringHl.ok() ? ringHl : ring,
                             pv.binding ? hudRgba(90, 230, 255) : comp ? kSection : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
                     // (ConsolePort's glyph pictures are Xbox buttons: the Vita's signs as text instead)
-                    l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
+                    l.text(x + 1, y - 2, btnSlotGlyph(b), kGoldC());
                     continue;
                 }
                 l.rect(x, y, cs, cs, c.fixed ? hudRgba(30, 30, 40, 160) : hudRgba(10, 10, 20, 190));
@@ -1385,17 +1388,17 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 }
                 cellCooldown(l, x, y, cs, c, false, now);   // UI stage 12: the clock sweep, the time, the flash
                 if (c.count) l.textRight(x + cs, y + cs - 10, std::to_string(c.count), kWhite);
-                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kSection : c.active ? hudRgba(255, 210, 40) : kBorder);
-                l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
+                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kSection : c.active ? hudRgba(255, 210, 40) : kBorderC());
+                l.text(x + 1, y - 2, btnSlotGlyph(b), kGoldC());
             }
             // Crossbar modifier feedback is HUD geometry, not a platform-specific touch control.
             // Draw inactive markers too, so the two section indicators never disappear.
             // WoWVita (#267): gold L1/R1, purple L2/R2, cyan L3/R3 (the active section is what the buttons do now)
             if (!old) for (int k = 0; k < 2; ++k) {
                 const bool on = comp ? ((((pv.compSet - 1) % 3) + 1) & (1 << k)) != 0 : (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
-                const uint32_t lit = comp ? kSection : kGold;
+                const uint32_t lit = comp ? kSection : kGoldC();
                 const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
-                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? (rearSetSection(pv.compSet) == 3 ? hudRgba(20, 80, 100, 245) : hudRgba(70, 30, 120, 245)) : hudRgba(120, 90, 20, 245));
+                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? (rearSetSection(pv.compSet) == 3 ? hudRgba(20, 80, 100, 245) : hudRgba(70, 30, 120, 245)) : hudAlpha(ui::kRowSel, 245));
                 l.outline(cx - 8, cy - 5, 16, 10, on ? lit : hudRgba(150, 150, 150, 220));
                 l.rect(cx - 3, cy - 1, 6, 2, on ? lit : hudRgba(150, 150, 150, 220));
             }
@@ -1404,7 +1407,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 char t[48];
                 snprintf(t, sizeof t, "%s %s %d", btnName(Btn::X), ui::tr("set", "набор"), pv.set + 1);
                 l.rect(kHudW - 70, kHudH - 85, 66, 11, hudRgba(0, 0, 0, 120));
-                l.textCentered(kHudW - 37, kHudH - 85, t, kGold, false);
+                l.textCentered(kHudW - 37, kHudH - 85, t, kGoldC(), false);
                 l.text(4, kHudH - 85, btnText(ui::tr("{L}: target  {R}: attack", "{L}: цель  {R}: атака")).c_str(), kGrey, false);
             }
             // (WoWVita: L2 / R2 and the page are touch buttons: hudBuildTouch)
@@ -1428,7 +1431,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const int h = 5, y = kHudH - h, w = kHudW;
             const uint32_t col = isRested ? hudRgba(0, 100, 224) : hudRgba(148, 0, 140);
             l.rect(0, y - 2, w, 1, hudRgba(0, 0, 0, 200));
-            l.rect(0, y - 1, w, 1, hudAlpha(kBorder, 200));
+            l.rect(0, y - 1, w, 1, hudAlpha(kBorderC(), 200));
             l.rect(0, y, w, h, hudRgba(0, 0, 0, 150));
             const float f = std::min(1.0f, (float)xp / (float)next);
             const float fr = std::min(1.0f, (float)(xp + (isRested ? rested : 0)) / (float)next);
@@ -1459,7 +1462,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const uint32_t age = now - e.ms;
             if (age > 4000) continue;
             const int a = age > 3000 ? (int)(255 - (age - 3000) * 255 / 1000) : 255;
-            l.textCentered(kHudW / 2, y, ui::trText(e.text), e.info ? hudRgba(255, 209, 0, a) : hudRgba(255, 26, 26, a), true, ui::Font::Normal);
+            l.textCentered(kHudW / 2, y, ui::trText(e.text), e.info ? hudAlpha(ui::kGold, a) : hudRgba(255, 26, 26, a), true, ui::Font::Normal);
             y += HudList::lineHeight(ui::Font::Normal);
         }
         // experience just gained: "+54 XP", large, rising from the middle of the top screen and fading (older ones above)
@@ -1480,7 +1483,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const w3n::GameSession::DuelState& d = g.duel;
         if (d.fighting && d.startMs && now < d.startMs) {
             const unsigned sec = (unsigned)((d.startMs - now + 999) / 1000);
-            l.textCentered(kHudW / 2, 96, std::to_string(sec), hudRgba(255, 209, 0), true, ui::Font::Large);
+            l.textCentered(kHudW / 2, 96, std::to_string(sec), ui::kGold, true, ui::Font::Large);
         }
         if (d.outOfBounds) {
             const uint32_t gone = now - d.outMs;
@@ -1490,7 +1493,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             l.textCentered(kHudW / 2, 128, t, hudRgba(255, 60, 40), true, ui::Font::Normal);
         }
         if (!d.result.empty() && d.resultMs && now - d.resultMs < 5000)
-            l.textCentered(kHudW / 2, 128, ui::trText(d.result), hudRgba(255, 209, 0), true, ui::Font::Normal);
+            l.textCentered(kHudW / 2, 128, ui::trText(d.result), ui::kGold, true, ui::Font::Normal);
         if (g.following) {
             const std::string t = std::string(ui::tr("Following ", "Следование: ")) + g.followingName;
             const int w = HudList::width(t);
@@ -1516,7 +1519,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const int a = age > 5000 ? (int)(255 - (age - 5000) * 255 / 1000) : 255;
         char t[96];
         snprintf(t, sizeof t, ui::tr("Congratulations, you have reached level %u!", "Поздравляем, вы достигли %u-го уровня!"), (unsigned)levelUpTo);
-        l.textCentered(kHudW / 2, 112, t, hudRgba(255, 209, 0, a), true, ui::Font::Large);
+        l.textCentered(kHudW / 2, 112, t, hudAlpha(ui::kGold, a), true, ui::Font::Large);
     }
 
     // ---- stage 5.45: the zone's name over the top screen on entering it (the original's ZoneTextFrame): gold, large, with the
@@ -1525,7 +1528,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         l.fade = 255;
         const int a = std::clamp(in.zoneAlpha, 0, 255);
         const int lh = HudList::lineHeight(ui::Font::Large);
-        l.textCentered(kHudW / 2, 37, HudList::fit(in.zoneBig, kHudW - 24, ui::Font::Large), hudRgba(255, 209, 0, a), true, ui::Font::Large);
+        l.textCentered(kHudW / 2, 37, HudList::fit(in.zoneBig, kHudW - 24, ui::Font::Large), hudAlpha(ui::kGold, a), true, ui::Font::Large);
         if (in.zoneSmall && in.zoneSmall[0])
             l.textCentered(kHudW / 2, 37 + lh, HudList::fit(in.zoneSmall, kHudW - 24, ui::Font::Normal), hudRgba(255, 235, 160, a), true, ui::Font::Normal);
     }
@@ -1595,9 +1598,9 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             for (int k = 0; k < 2; ++k) {   // ZL / ZR lit when their set (or both) is on; a tap switches it (main.cpp)
                 const bool on = (pv.set & (1 << k)) != 0;
                 const int x = k ? kHudW - 34 : 2;   // above its cluster: ZL over the D-pad, ZR over the face buttons
-                l.rect(x, y, 32, 15, on ? hudRgba(120, 90, 20, 230) : hudRgba(0, 0, 0, 150));
-                l.outline(x, y, 32, 15, on ? kGold : hudRgba(150, 150, 150, 200));
-                l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGold : kGrey, false);
+                l.rect(x, y, 32, 15, on ? hudAlpha(ui::kRowSel, 230) : hudRgba(0, 0, 0, 150));
+                l.outline(x, y, 32, 15, on ? kGoldC() : hudRgba(150, 150, 150, 200));
+                l.textCentered(x + 16, y + 2, btnName(k ? Btn::ZR : Btn::ZL), on ? kGoldC() : kGrey, false);
             }
             char t[16];
             snprintf(t, sizeof t, "p%d", pv.page + 1);
@@ -1645,15 +1648,15 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
             const int cx = kHudW / 2, w = 174, y = kMicroY - 19;
             l.fade = 255;
             // Transparent compass: one thin baseline and cardinal directions only.
-            l.rect(cx - w/2, y + 12, w, 1, kBorder);
+            l.rect(cx - w/2, y + 12, w, 1, kBorderC());
             static const char* dirs[] = {"N","W","S","E"};
             for (int i = 0; i < 32; ++i) {
                 const float a = remainderf(i * 0.19634954f - in.camYaw, 6.2831853f);
                 if (fabsf(a) > 1.48f) continue;
                 const int x = cx - (int)lroundf(a * 52);
-                if (i % 8 == 0) l.textCentered(x, y + 1, dirs[i/8], kGold, true, ui::Font::Small);
+                if (i % 8 == 0) l.textCentered(x, y + 1, dirs[i/8], kGoldC(), true, ui::Font::Small);
                 const int tick = i % 8 == 0 ? 4 : (i % 2 == 0 ? 3 : 2);
-                l.rect(x, y + 13 - tick, 1, tick, kBorder);
+                l.rect(x, y + 13 - tick, 1, tick, kBorderC());
             }
             l.rect(cx, y + 12, 1, 3, kWhite);
             if (in.compassHasQuest) {
@@ -1664,7 +1667,7 @@ void hudBuildTouch(HudList& l, const HudInput& in) {
                 const char* glyph = fabsf(a) > 1.48f ? (a > 0 ? "<" : ">") :
                                     in.compassQuestTurnIn ? "?" : "!";
                 const int top = y - HudList::lineHeight(ui::Font::Normal) / 2;
-                l.textCentered(x, top, glyph, kGold, true, ui::Font::Normal);
+                l.textCentered(x, top, glyph, kGoldC(), true, ui::Font::Normal);
             }
         }
     }

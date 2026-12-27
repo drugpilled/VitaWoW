@@ -2966,3 +2966,5 @@ Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima 
 Face movement / Strafe	Virar / Strafe
 Strafe	Strafe
 Strafe: turn with right stick	Strafe: virar com stick direito
+Dark mode: on	Modo escuro: sim
+Dark mode: off	Modo escuro: não

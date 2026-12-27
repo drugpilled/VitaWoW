@@ -104,7 +104,9 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
             skin = assets().sprite(pressed ? "button_down" : "button");
             if (skin.ok()) list_.nine(x, y, w, h, skin);
             else {
-                list_.rect(x, y, w, h, pressed ? hudRgba(80, 10, 10) : st == Style::Danger ? hudRgba(110, 18, 14)
+                list_.rect(x, y, w, h, darkMode() ? (pressed ? hudRgba(38, 44, 52) : st == Style::Danger ? hudRgba(52, 30, 32)
+                                                                     : st == Style::Normal ? hudRgba(34, 39, 46) : hudRgba(44, 51, 60))
+                                                  : pressed ? hudRgba(80, 10, 10) : st == Style::Danger ? hudRgba(110, 18, 14)
                                                                      : st == Style::Normal ? hudRgba(100, 20, 14) : hudRgba(120, 22, 16));
                 list_.outline(x, y, w, h, kFrame);
                 list_.rect(x + 1, y + 1, w - 2, 1, hudAlpha(kWhite, 50));
@@ -267,7 +269,7 @@ void GameUi::tabBar() {
             list_.image(x + 6, y + 4, 28, 28, icon, on ? 0xFFFFFFFFu : hudRgba(170, 170, 170));
             list_.outline(x + 5, y + 3, 30, 30, on ? kGold : kFrameDim);
         } else {   // stub skin: the first letter, large
-            list_.rect(x + 6, y + 4, 28, 28, on ? hudRgba(70, 52, 20) : kBgLight);
+            list_.rect(x + 6, y + 4, 28, 28, on ? kRowSel : kBgLight);
             list_.outline(x + 5, y + 3, 30, 30, on ? kGold : kFrameDim);
             size_t j = 0;
             std::string l(labels[i]);
@@ -315,8 +317,8 @@ void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
     if (old || !tierEnabled(in, bindTier_)) bindTier_ = 1;
     const int tier = bindTier_;
     // the tiers' colours, as on the bars (hud_game.cpp): gold L1/R1, purple L2/R2, cyan L3/R3
-    static const uint32_t kTier[4] = {0, hudRgba(255, 210, 60), hudRgba(190, 110, 255), hudRgba(90, 230, 255)};
-    static const uint32_t kTierFill[4] = {0, hudRgba(120, 90, 20, 245), hudRgba(70, 30, 120, 245), hudRgba(20, 80, 100, 245)};
+    const uint32_t kTier[4] = {0, kGold, hudRgba(190, 110, 255), hudRgba(90, 230, 255)};   // L1/R1 follows theme (gold / steel)
+    const uint32_t kTierFill[4] = {0, hudAlpha(kRowSel, 245), hudRgba(70, 30, 120, 245), hudRgba(20, 80, 100, 245)};
     window(2, kTop + 1, kTouchW - 4, kContentH - 2, true);
     std::string what;
     if (drag_.active) what = actionName(g, ActionSlot{drag_.kind >= 1 && drag_.kind <= 4 ? drag_.kind : (uint8_t)ActionSlot::Item, drag_.id});

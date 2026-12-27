@@ -14,7 +14,25 @@ extern "C" __attribute__((weak)) void compatSetImeLanguage(int lang);
 
 namespace ui {
 
-int g_lang = 0;   // 6.20: English by default (0), also in the main menu
+int g_lang = 0;
+namespace { bool g_dark = false; }
+bool darkMode() { return g_dark; }
+void setDarkMode(bool on) {
+    g_dark = on;
+    if (on) {
+        kBg = hudRgba(10, 11, 13); kBgLight = hudRgba(24, 27, 32); kPanel = hudRgba(18, 20, 24, 240);
+        kRow = hudRgba(32, 36, 42, 220); kRowAlt = hudRgba(25, 28, 33, 220); kRowSel = hudRgba(54, 62, 72, 240);
+        kFrame = hudRgba(108, 118, 130); kFrameDim = hudRgba(64, 70, 78);
+        kGold = hudRgba(206, 215, 225); kText = hudRgba(232, 235, 238); kGrey = hudRgba(156, 163, 171);
+        kYellow = hudRgba(192, 206, 222);
+    } else {
+        kBg = hudRgba(14, 11, 8); kBgLight = hudRgba(30, 24, 17); kPanel = hudRgba(22, 18, 13, 240);
+        kRow = hudRgba(36, 29, 20, 220); kRowAlt = hudRgba(28, 23, 16, 220); kRowSel = hudRgba(78, 60, 22, 240);
+        kFrame = hudRgba(176, 140, 64); kFrameDim = hudRgba(96, 78, 40);
+        kGold = hudRgba(255, 209, 0); kText = hudRgba(238, 232, 214); kGrey = hudRgba(150, 146, 136);
+        kYellow = hudRgba(255, 230, 60);
+    }
+}   // 6.20: English by default (0), also in the main menu
 
 namespace {
 const char* const kLangCodes[kLangCount] = {"enUS", "ruRU", "esES", "deDE", "frFR", "ptBR"};

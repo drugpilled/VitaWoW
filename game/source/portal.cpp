@@ -1,4 +1,5 @@
 #include "portal.hpp"
+#include "ui_style.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -68,8 +69,8 @@ void PortalFx::build(HudList& l, int w, int h, const char* text) const {
         if (progress_ >= 0.0f) {
             const int bw = w - 120, bx = 60, by = h - 30;
             l.rect(bx - 2, by - 2, bw + 4, 12, hudRgba(0, 0, 0, (int)(200.0f * e)));
-            l.rect(bx, by, (int)(bw * std::clamp(progress_, 0.0f, 1.0f)), 8, hudRgba(214, 170, 40, (int)(255.0f * e)));
-            l.outline(bx - 2, by - 2, bw + 4, 12, hudRgba(120, 100, 60, (int)(255.0f * e)));
+            l.rect(bx, by, (int)(bw * std::clamp(progress_, 0.0f, 1.0f)), 8, hudAlpha(ui::kGold, (int)(255.0f * e)));
+            l.outline(bx - 2, by - 2, bw + 4, 12, hudAlpha(ui::kFrameDim, (int)(255.0f * e)));
         }
         if (text && *text && cover_ > 0.6f) l.textCentered(w / 2, h - 50, text, hudRgba(255, 235, 170), true, ui::Font::Normal);
         l.fade = savedFade;

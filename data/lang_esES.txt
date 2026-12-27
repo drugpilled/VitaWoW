@@ -2965,3 +2965,5 @@ Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima 
 Face movement / Strafe	Mirar / Lateral
 Strafe	Lateral
 Strafe: turn with right stick	Lateral: gira con stick derecho
+Dark mode: on	Modo oscuro: sí
+Dark mode: off	Modo oscuro: no

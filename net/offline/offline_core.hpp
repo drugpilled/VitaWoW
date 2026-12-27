@@ -1719,7 +1719,9 @@ public:
     bool summonRagnaros(uint32_t nowMs);
     bool majordomoGossip(const Entity& e) const;
     const char* instanceGossipText(const Entity& e) const;   // a scripted encounter's gossip option (nullptr: none)
+    const char* instanceGossipText2(const Entity& e) const;   // remainders 52: a second option beside it (Knot's teach)
     bool instanceGossipSelect(Entity& e, uint32_t nowMs);
+    bool instanceGossipSelect2(Entity& e, uint32_t nowMs);
     Entity* raidVictim();
     void tickBlackwingLair(uint32_t nowMs);
     bool instanceFlag(uint32_t f) const;
@@ -1771,7 +1773,9 @@ public:
     void tickRuinsAQ(uint32_t nowMs);
     void aq20SpawnCrystals(int used, uint32_t nowMs);
     const char* kdGossipText(const Entity& e) const;
+    const char* kdGossipText2(const Entity& e) const;
     bool kdGossipSelect(Entity& e, uint32_t nowMs);
+    bool kdGossipSelect2(Entity& e, uint32_t nowMs);
     void kdAreaTrigger(uint32_t id, uint32_t nowMs);
     struct KDungeon {
         // Blackfathom Deeps
@@ -1822,6 +1826,14 @@ public:
         std::vector<DmTrash> dmTrash;
         uint64_t dmMizzle = 0;
         uint32_t dmMizzleStep = 0, dmChorushAt = 0;
+        // remainders 52: Knot Thimblejack's walk out once freed (npc_knot_thimblejack
+        // MovementInform chain), and the fixed trap standing for Slip'kik (go_fixed_trap)
+        uint64_t dmKnot = 0;
+        int dmKnotStep = 0;   // 0 chained, 1..13 walking the points, 14 gone
+        uint32_t dmKnotAt = 0;   // the 5 s despawn once he reaches the last point
+        uint64_t dmFixedTrap = 0;
+        bool dmTrapArmed = false;   // the fixed trap stands (its template is bundle material, so position is tracked)
+        float dmTrapX = 0, dmTrapY = 0, dmTrapZ = 0;
         // Dire Maul bosses (remainders 29): Alzzin's forms, Tendris, King Gordok + Cho'Rush
         bool alzOn = false;
         int alzPhase = 0;   // 0 satyr, 1 wolf, 2 tree (boss_alzzin_the_wildshaper m_uiChPhase)
@@ -1996,6 +2008,7 @@ public:
     void tickBlackrockSpire(uint32_t nowMs);
     // Eastern Kingdoms quest events (offline_ek_quests.cpp)
     void ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);
+    void kdQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);   // remainders 52: Knot freed / the broken trap fixed (instance_dire_maul)
     void tickEkQuests(uint32_t nowMs);
     void ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);
     void tickDashel(uint32_t nowMs);

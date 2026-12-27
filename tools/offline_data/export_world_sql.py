@@ -170,7 +170,8 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "npc_hakkari_doctor": (24053, 17289),   # (remainders 51: farthest-target casts, frogs + voodoo spirit, engine port)
                     "boss_ragnaros": (20565, 20566, 21154, 20568),   # (remainders 42: Magma Blast melee gate, Might mana target, Wrath threat reset, no timed Emerge; engine port)
                     "npc_reste_mana": (14514, 15659), "npc_residual_montruosity": (13748, 22940),
-                    "npc_gordok_brute": (6253, 18072, 22572, 15615)}   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
+                    "npc_gordok_brute": (6253, 18072, 22572, 15615),   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
+                    "mob_cryptguards": (28991, 28969, 26350, 28747)}   # (remainders 52: Web/Acid Spit/Cleave/Enrage hand-run in offline_naxx.cpp; the extracted copies double-cast)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
                      "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon

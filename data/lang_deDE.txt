@@ -830,8 +830,6 @@ L2/R2 keys: off	L2/R2-Tasten: aus
 L2/R2 keys: on	L2/R2-Tasten: an
 L3/R3 keys: off	L3/R3-Tasten: aus
 L3/R3 keys: on	L3/R3-Tasten: an
-L2/R2 names: off	L2/R2-Namen: aus
-L2/R2 names: on	L2/R2-Namen: an
 Leave it (CC)	In Ruhe lassen (CC)
 Left stick: aim | {A}: cast	Linker Stick: zielen | {A}: wirken
 Level too low	Stufe zu niedrig

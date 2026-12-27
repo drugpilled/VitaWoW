@@ -21,15 +21,17 @@ static int bankTests(const WorldData& data) {
     const CharacterProfile& pr = w.playerProfile();
     int lastError = -1, showBank = 0, gossips = 0;
     std::vector<uint32_t> gossipOpts;
+    std::vector<std::string> gossipTexts;
     h.session.setSink([&](uint16_t op, const Bytes& b) {
         if (op == 0x112 && !b.empty()) lastError = b[0];
         if (op == 0x1B8) ++showBank;
         if (op == 0x17D && b.size() >= 16) {   // SMSG_GOSSIP_MESSAGE: guid, text, count, then id u32, icon, coded, text
-            ++gossips; gossipOpts.clear();
+            ++gossips; gossipOpts.clear(); gossipTexts.clear();
             size_t o = 12; const uint32_t n = b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24; o += 4;
             for (uint32_t i = 0; i < n && o + 6 <= b.size(); ++i) {
                 gossipOpts.push_back(b[o] | b[o + 1] << 8 | b[o + 2] << 16 | (uint32_t)b[o + 3] << 24);
-                o += 6; while (o < b.size() && b[o]) ++o; ++o;
+                o += 6; const size_t s = o; while (o < b.size() && b[o]) ++o;
+                gossipTexts.emplace_back((const char*)b.data() + s, o - s); ++o;
             }
         }
         h.gs.handle(op, b, h.now);
@@ -122,8 +124,10 @@ static int bankTests(const WorldData& data) {
     for (const ItemTemplate& t : data.items) {
         const ItemStats* st = data.itemStat(t.entry);
         if (t.inventoryType != 18 || !st || !st->containerSlots) continue;
-        if (!herbBag && t.cls == 1 && t.subclass == 2) herbBag = t.entry;
-        if (!plainBag && t.cls == 1 && t.subclass == 0 && st->bonding == 2) plainBag = t.entry;
+        // a bag this warrior may actually use: CanBankItem runs CanUseItem on a bank bag slot,
+        // and the first herb bag in the pack (21857) is class-restricted, so it is rightly refused
+        if (!herbBag && t.cls == 1 && t.subclass == 2 && !w.canEquip(t.entry)) herbBag = t.entry;
+        if (!plainBag && t.cls == 1 && t.subclass == 0 && st->bonding == 2 && !w.canEquip(t.entry)) plainBag = t.entry;
     }
     CHECK(herbBag && plainBag, "an herb bag (%u) and a bind-on-equip bag (%u)", herbBag, plainBag);
     w.addItemToPlayer(plainBag, 1, h.now);
@@ -183,9 +187,13 @@ static int bankTests(const WorldData& data) {
             if (b2) {
                 const int shown = showBank;
                 h.session.onClientPacket(0x17B, guidBytes(b2->guid), h.now); h.run(100);
-                const bool hasBank = std::find(gossipOpts.begin(), gossipOpts.end(), 11u) != gossipOpts.end();
-                CHECK(gossips && hasBank && showBank == shown, "the gossip menu has the bank option beside the quest");
-                Bytes sel = guidBytes(b2->guid); for (int i = 0; i < 4; ++i) sel.push_back((uint8_t)(11u >> (8 * i)));
+                // database gossip menus send option ids 10000+index (the legacy menu sent 11):
+                // find the deposit-box option by its text and select the id the menu gave it
+                uint32_t bankOpt = 0;
+                for (size_t i = 0; i < gossipTexts.size(); ++i)
+                    if (gossipTexts[i].find("deposit box") != std::string::npos) bankOpt = gossipOpts[i];
+                CHECK(gossips && bankOpt && showBank == shown, "the gossip menu has the bank option beside the quest (id %u)", bankOpt);
+                Bytes sel = guidBytes(b2->guid); for (int i = 0; i < 4; ++i) sel.push_back((uint8_t)(bankOpt >> (8 * i)));
                 h.session.onClientPacket(0x17C, sel, h.now); h.run(100);   // CMSG_GOSSIP_SELECT_OPTION
                 CHECK(showBank == shown + 1, "and it opens the bank");
             }

@@ -216,7 +216,12 @@ void World::tickNaxx(uint32_t nowMs) {
     } else n.anubOn = false;
     for (uint64_t gg : n.cryptGuards) {   // a Crypt Guard: Web, Acid Spit, Cleave, enraged at half health
         Entity* g = entity(gg);
-        if (!g || !g->alive() || !g->victim) continue;
+        if (!g || !g->alive()) continue;
+        // remainders 52: the extracted generic list carried the same four spells, so each
+        // double-cast beside the hand timers below; strip them (HANDPORTED_CASTS mob_cryptguards
+        // for the bundle rebuild, this fixes the shipped pack too)
+        for (uint32_t sp : {28991u, 28969u, 26350u, 28747u}) kdStripExtracted(*g, sp, nowMs);
+        if (!g->victim) continue;
         auto& ct = n.cgT[gg];
         Entity* v = entity(g->victim);
         // mob_cryptguards: each timer rearms only on CAST_OK, and a landed Web resets the guard's threat

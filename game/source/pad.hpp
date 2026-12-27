@@ -55,8 +55,6 @@ struct PadConfig {
                                       // its own settings toggle, off by default. Hold vs toggle follows toggleModifiers
     bool npcNames = true;             // WoWVita: NPC/mob nameplates (pad.txt 'npcnames'; on = the old system, every name shown.
                                       // Off: only the target / aimed / interact unit shows its name; player names unaffected)
-    bool l2r2Names = true;            // WoWVita: holding L2 or R2 (rear touchpad) shows NPC/mob names again while held
-                                      // (pad.txt 'l2r2names'; additive only, never touches the companion hotkey sets)
     bool enlargedWindows = false;     // WoWVita (#184): enlarged in-game windows (pad.txt 'bigwindows'); a display
                                       // preference, so it persists across logout/login and restarts like bigText
     bool spellAllRanks = true;        // WoWVita (#175): the spellbook's Book tab lists every rank of a spell, like the
@@ -172,8 +170,6 @@ struct PadOut {
     int keySection = 0;
     int compSet = 0;
     int compSlot = -1;
-    int rearHeld = 0;                 // WoWVita: rear quadrants held (bits as PadInput::rear), reported whether or not the
-                                      // key sections are on, so holding the rear pad can reveal NPC names (nameplates.hpp)
     int set = 0;                      // the set the modifiers select (New 3DS) or X chose (Old 3DS); bars highlight it
     int pageDelta = 0;
     // targeting modes
@@ -193,13 +189,14 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     PadOut old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float dt);
     int toggled_ = 0;                 // press-to-toggle modifier state (the L1/R1 section's set bits)
     int rearPrev_ = 0;                // #267: rear quadrants held last frame (press edges)
+    float rearOffMs_[4] = {1e9f, 1e9f, 1e9f, 1e9f};   // how long each rear section has been untouched (grip-flicker debounce)
     int rearToggled_ = 0;             // #267: toggled rear quadrant bits (toggleModifiers on; one section at a time)
     uint32_t sectionSeq_[4] = {};     // #267: when each section was last pressed (most recent wins; 0 = never / start at zero)
     uint32_t sectionClock_ = 0;

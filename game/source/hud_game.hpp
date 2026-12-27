@@ -32,7 +32,7 @@ struct HudPadView {
     bool leftHeld = false, rightHeld = false;
     bool binding = false;             // the next button press binds a spell / item
     int compSet = 0;                  // WoWVita (#267): the active rear key section's set (1 L2, 2 R2, 3 both, 4 L3, 5 R3,
-                                      // 6 both): the cells are its binds and the indicators are cyan (gold: L1 / R1)
+                                      // 6 both): the cells are its binds; purple indicator L2/R2, cyan L3/R3, gold L1/R1
 };
 
 // UI stage 12: a cooldown running on an action that is not on the crossbars shown now (other sets / pages): the strip
@@ -77,8 +77,6 @@ struct HudInput {
     const std::vector<uint32_t>* questKillEntries = nullptr;   // creature entries that satisfy a tracked kill objective
     bool chatBubbles = true;              // 6.67: say / yell / party lines in a bubble over the speaker
     bool npcNames = true;                 // WoWVita: NPC/mob nameplates shown (off: target/aim/interact unit only)
-    bool l2r2Names = true;                // WoWVita: holding L2/R2 shows NPC/mob names while held
-    bool l2r2Held = false;                // WoWVita: a rear-touchpad half is held this frame
     bool dim = true;                      // UI stage 2: frames fade out of combat
     bool showStats = false;               // 5.35e: FPS and ping at the bottom centre
     float fps = 0;

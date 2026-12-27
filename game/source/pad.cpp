@@ -61,7 +61,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
         else if (!strcmp(key, "npcnames")) npcNames = v != 0;             // WoWVita: missing key (old files) keeps names shown
-        else if (!strcmp(key, "l2r2names")) l2r2Names = v != 0;           // WoWVita: missing key keeps L2/R2 reveal on
+        // (the old 'l2r2names' key is ignored: that option was removed, old files still load)
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
         else if (!strcmp(key, "baropacity") && v >= 25 && v <= 100) barOpacity = (int)v;   // WoWVita
@@ -149,7 +149,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nl2r2names %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, l2r2Names ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }
@@ -198,22 +198,32 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     // activates that section, most recent press wins, no cross-section combos; hold vs toggle follows the existing
     // toggleModifiers setting. Start at zero: nothing is active until a section key is pressed. Each rear section
     // has its own settings toggle; with both off this is exactly the old behaviour.
-    const bool rearOn = cfg.scheme != PadScheme::Old3DS && (cfg.companionKeys || cfg.l3r3Keys);
+    const bool rearOn = cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys);
     const int rearMask = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
-    const int rearDown = rearMask & ~rearPrev_;
-    rearPrev_ = in.rear & 15;
+    // Grip fingers rest on the bottom quadrants and their contact flickers: a section that was touched
+    // a moment ago re-touching is the same grip, not a new press, so it must not steal the active
+    // section back (on device that read as "L3/R3 only, top and bottom"). A deliberate switch lets
+    // go for longer than the debounce first. Simultaneous top+bottom contact prefers the top section
+    // for the same reason: the bottom contact is usually the grip, the top one the intention.
+    const float offMs[4] = {0, 0, rearOffMs_[2], rearOffMs_[3]};   // untouched time before this frame
+    for (int s = 2; s <= 3; ++s)
+        rearOffMs_[s] = (rearMask & (s == 2 ? 3 : 12)) ? 0.0f : rearOffMs_[s] + dt * 1000.0f;
+    int rearDown = rearMask & ~rearPrev_;
+    if ((rearDown & 3) && offMs[2] < 250.0f && (rearMask & 12)) rearDown &= ~3;
+    if ((rearDown & 12) && offMs[3] < 250.0f && (rearMask & 3)) rearDown &= ~12;
+    rearPrev_ = rearMask;
     // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
     const bool shL = (in.held & (KEY_L | KEY_ZL)) != 0, shR = (in.held & (KEY_R | KEY_ZR)) != 0;
     const bool shDown = (in.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;
     if (rearOn) {
         if (shDown) sectionSeq_[1] = ++sectionClock_;
-        if (rearDown & 3) sectionSeq_[2] = ++sectionClock_;
         if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
+        if (rearDown & 3) sectionSeq_[2] = ++sectionClock_;   // simultaneous: top (L2/R2) wins over grip-bottom
         if (cfg.toggleModifiers) {
             if (rearDown) {   // tapping a rear quadrant toggles its bit; one section at a time, shoulders cleared
-                if ((rearDown & 3) && (rearDown & 12)) rearToggled_ = 0;   // both sections at once: the later (L3/R3) wins
-                rearToggled_ ^= rearDown & ((rearDown & 12) ? 12 : 3);
-                rearToggled_ &= (rearDown & 12) ? 12 : 3;
+                if ((rearDown & 3) && (rearDown & 12)) rearToggled_ = 0;   // both at once: top (L2/R2) wins
+                rearToggled_ ^= rearDown & ((rearDown & 3) ? 3 : 12);
+                rearToggled_ &= (rearDown & 3) ? 3 : 12;
                 toggled_ = 0;
             }
             if (shDown && !rearDown) rearToggled_ = 0;   // tapping a shoulder switches back to the L1/R1 section
@@ -247,7 +257,6 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     o.keySection = compSet ? keySection : (o.set ? 1 : 0);
     o.compSet = compSet;
     o.compSlot = compSlot;
-    o.rearHeld = in.rear & 15;   // WoWVita: for the rear-pad name reveal; read-only
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it
     if ((i.held & KEY_Y) && !(i.held & (KEY_L | KEY_R | KEY_SELECT))) {
         sqHeldMs_ += (uint32_t)(dt * 1000.0f);

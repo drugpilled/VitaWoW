@@ -3,6 +3,7 @@
 #include "hud_game.hpp"
 #include "buttons.hpp"
 #include "nameplates.hpp"   // WoWVita: toggleable NPC/mob names
+#include "companion_keys.hpp"   // rearSetSection: purple L2/R2, cyan L3/R3
 
 #include <ctype.h>
 #include <math.h>
@@ -920,10 +921,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             if (isT || pl.dist <= 25.0f) sub = ascii(g.unitSubtitle(o));
             // WoWVita: NPC/mob names toggle. Only Unit plates are governed (player names always show);
             // the target, the C-Stick aim and the soft interact unit reveal their name, and holding
-            // L2/R2 reverts to the old system while held. Health/cast bars and quest marks stay.
+            // Health/cast bars and quest marks stay.
             const bool nameShown = o.type != ObjType::Unit ||
-                npcNameVisible(in.npcNames, isT || (in.pad && (in.pad->aim == o.guid || in.pad->soft == o.guid)),
-                               in.l2r2Names, in.l2r2Held);
+                npcNameVisible(in.npcNames, isT || (in.pad && (in.pad->aim == o.guid || in.pad->soft == o.guid)));
             if (!nameShown) sub.clear();
             const int subH = sub.empty() ? 0 : 10;
             bool hurt = o.maxHealth() && o.health() < o.maxHealth() && !o.dead();
@@ -1342,8 +1342,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // the button's glyph in the corner, cooldowns as a dark sweep from the top and seconds
             static const int kDx[4] = {0, 23, 0, -23}, kDy[4] = {-19, 0, 19, 0};   // up, right, down, left
             const int cs = 22;
-            const bool comp = pv.compSet != 0;   // WoWVita (#267): a rear key section is active: names, cyan frames
-            const uint32_t kCyan = hudRgba(90, 230, 255);
+            const bool comp = pv.compSet != 0;   // WoWVita (#267): a rear key section is active
+            // L2/R2 keeps its established purple indicator; the new L3/R3 tier is cyan (gold: L1/R1)
+            const uint32_t kSection = rearSetSection(pv.compSet) == 3 ? hudRgba(90, 230, 255) : hudRgba(190, 110, 255);
             // UI stage 11: with ConsolePort's art (ui.w3dp built with --consoleport) the cells are round, like its bars:
             // the icon cut round, its ring over it, the button's glyph picture in the corner
             const ui::Image ring = ui::assets().sprite("cp_ring"), ringHl = ui::assets().sprite("cp_ring_hl");
@@ -1369,7 +1370,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                     const int rs = cs + 8;
                     const bool lit = c.active || pv.binding;
                     l.image(x - 4, y - 4, rs, rs, (lit || comp) && ringHl.ok() ? ringHl : ring,
-                            pv.binding ? hudRgba(90, 230, 255) : comp ? kCyan : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
+                            pv.binding ? hudRgba(90, 230, 255) : comp ? kSection : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
                     // (ConsolePort's glyph pictures are Xbox buttons: the Vita's signs as text instead)
                     l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
                     continue;
@@ -1384,18 +1385,17 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 }
                 cellCooldown(l, x, y, cs, c, false, now);   // UI stage 12: the clock sweep, the time, the flash
                 if (c.count) l.textRight(x + cs, y + cs - 10, std::to_string(c.count), kWhite);
-                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kCyan : c.active ? hudRgba(255, 210, 40) : kBorder);
+                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kSection : c.active ? hudRgba(255, 210, 40) : kBorder);
                 l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
             }
             // Crossbar modifier feedback is HUD geometry, not a platform-specific touch control.
             // Draw inactive markers too, so the two section indicators never disappear.
-            // WoWVita (#267): gold while the L1 / R1 section is active, cyan while a rear section (L2/R2 or L3/R3) is
-            // (the active section is what the buttons do now)
+            // WoWVita (#267): gold L1/R1, purple L2/R2, cyan L3/R3 (the active section is what the buttons do now)
             if (!old) for (int k = 0; k < 2; ++k) {
                 const bool on = comp ? ((((pv.compSet - 1) % 3) + 1) & (1 << k)) != 0 : (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
-                const uint32_t lit = comp ? kCyan : kGold;
+                const uint32_t lit = comp ? kSection : kGold;
                 const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
-                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? hudRgba(20, 80, 100, 245) : hudRgba(120, 90, 20, 245));
+                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? (rearSetSection(pv.compSet) == 3 ? hudRgba(20, 80, 100, 245) : hudRgba(70, 30, 120, 245)) : hudRgba(120, 90, 20, 245));
                 l.outline(cx - 8, cy - 5, 16, 10, on ? lit : hudRgba(150, 150, 150, 220));
                 l.rect(cx - 3, cy - 1, 6, 2, on ? lit : hudRgba(150, 150, 150, 220));
             }

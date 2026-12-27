@@ -293,7 +293,7 @@ int main(int argc, char** argv) {
         in.pad = nullptr;
 #if defined(W3D_COMPAT)
         ui.setTab(GameUi::Tab::Settings);
-        ui.subSettings_ = 5;
+        ui.subSettings_ = 0;   // Controls: the back-touch toggles live here, not Interface/Navigation
         cfg.companionKeys = true;
         shot("22_settings_back_touch");
         bool found = false;
@@ -302,14 +302,24 @@ int main(int argc, char** argv) {
                 found = true;
                 require(b.y + b.h <= GameUi::kTabY - 20, "the back touch option clears the page's bottom button");
             }
-        require(found, "the back touch option is on the Navigation page");
-        bool names = false;
-        for (const auto& b : ui.buttons())
-            if (b.act == GameUi::Act::Setting && b.arg == 280) {
-                names = true;
-                require(b.y + b.h <= GameUi::kTabY - 20, "L2/R2 names button clears the page's bottom button");
+        require(found, "the back touch option is on the Controls page");
+        bool names = false, l3r3 = false;
+        for (const auto& b : ui.buttons()) {
+            if (b.act == GameUi::Act::Setting && b.arg == 280) names = true;
+            if (b.act == GameUi::Act::Setting && b.arg == 282) {
+                l3r3 = true;
+                require(b.y + b.h <= GameUi::kTabY - 20, "L3/R3 keys button clears the page's bottom button");
             }
-        require(names, "L2/R2 names toggle is on the Navigation page");
+        }
+        require(!names, "no L2/R2 names option anywhere in settings");
+        require(l3r3, "the L3/R3 keys toggle is beside L2/R2 keys in Controls");
+        ui.subSettings_ = 5;   // Navigation: neither back-touch toggle may linger here
+        shot("22b_settings_navigation");
+        for (const auto& b : ui.buttons())
+            require(!(b.act == GameUi::Act::Setting && (b.arg == 277 || b.arg == 280 || b.arg == 282)),
+                    "no back touch option on the Navigation page");
+        ui.subSettings_ = 0;
+        shot("22_settings_back_touch");
         ui.doAction(s, in, GameUi::Act::Setting, 277, o3);
         require(!cfg.companionKeys && o3.configChanged, "the option toggles the setting");
 #endif

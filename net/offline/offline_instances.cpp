@@ -62,6 +62,44 @@ bool World::scriptedBossLocked(uint32_t entry) const {
     return it != instanceDone_.end() && std::find(it->second.begin(), it->second.end(), entry) != it->second.end();
 }
 
+// remainders 48 (D1): creature_linking's passive spawn conditions, which the pack carries (CLNK) but
+// nothing read - a boss-death patrol stood in the dungeon from the start, and a slave whose master must
+// live spawned over his corpse. CreatureLinkingHolder::CanSpawn, map-wide case (the pack's links name
+// the master by spawn guid): FLAG_CANT_SPAWN_IF_BOSS_DEAD (0x400) spawns only while the master is
+// respawn-ready (alive), FLAG_CANT_SPAWN_IF_BOSS_ALIVE (0x800) only while he is not.
+bool World::linkedSpawnAllowed(uint32_t spawnIdx, uint32_t nowMs) const {
+    if (!data_ || spawnIdx >= data_->spawnExtra.size()) return true;
+    const auto link = data_->links.find(data_->spawnExtra[spawnIdx].guid);
+    if (link == data_->links.end() || !(link->second.flag & 0xC00u)) return true;
+    const auto master = data_->spawnByGuid.find(link->second.master);
+    if (master == data_->spawnByGuid.end() || master->second >= data_->spawns.size()) return true;
+    const Spawn& ms = data_->spawns[master->second];
+    if ((ms.map == 0xFFFF ? data_->mapId : ms.map) != currentMap()) return true;   // (not this map's master)
+    bool masterDead = master->second < spawnRespawnAt_.size() && spawnRespawnAt_[master->second] > nowMs;
+    if (!masterDead)
+        for (const Entity& e : pool_)
+            if (e.used && e.objType == 3 && !e.summoned && (e.guid & 0xFFFFFF) == (uint64_t)master->second + 1)
+                masterDead = e.dead;
+    // (upstream checks CANT_SPAWN_IF_BOSS_DEAD first: a slave carrying both bits, like Faerlina's
+    // worshippers at 0x4c07, spawns while the master lives)
+    return (link->second.flag & 0x400u) ? !masterDead : masterDead;
+}
+
+// remainders 48 (D1/D2): a killed instance boss stays dead for the life of the instance, also after
+// his respawn time (instance_gnomeregan / instance_wailing_caverns OnCreatureRespawn: a boss whose
+// encounter type is DONE is removed on respawn). The types are the scripts' own indexes.
+bool World::bossLockoutDone(uint32_t entry) const {
+    struct BossType { uint32_t map, entry, type; };
+    static constexpr BossType kBosses[] = {
+        {90, 7800, 1}, {90, 7079, 2}, {90, 6235, 3}, {90, 6229, 4},   // Gnomeregan: Thermaplugg, Viscous Fallout, Electrocutioner 6000, Crowd Pummeler
+        {43, 3671, 0}, {43, 3669, 1}, {43, 3670, 2}, {43, 3673, 3},   // Wailing Caverns: Anacondra, Cobrahn, Pythas, Serpentis
+        {43, 3653, 6}, {43, 3674, 7}, {43, 5775, 8},                  // Kresh, Skum, Verdan the Everliving
+    };
+    for (const BossType& b : kBosses)
+        if (b.map == currentMap() && b.entry == entry) return instData(b.type) == 3;   // DONE
+    return false;
+}
+
 // go_rune_MC: a rune, its boss dead, doused with Aqual Quintessence (used up) or Eternal Quintessence; all seven - Majordomo
 constexpr uint32_t kRunes[7] = {176956, 176957, 176955, 176953, 176952, 176951, 176954};   // (kRuneBosses' order: Kress .. Theri)
 constexpr uint32_t kRuneFlag = 0xF0000100u;

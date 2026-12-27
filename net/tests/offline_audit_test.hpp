@@ -63,6 +63,7 @@ static int parityAuditTestsRem43(const WorldData& data);
 static int parityAuditTestsRem45(const WorldData& data);
 static int parityAuditTestsRem46(const WorldData& data);
 static int parityAuditTestsRem47(const WorldData& data);
+static int parityAuditTestsRem48(const WorldData& data);
 static int parityAuditTestsRem50(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
@@ -123,6 +124,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem45(data)) return 1;
     if (parityAuditTestsRem46(data)) return 1;
     if (parityAuditTestsRem47(data)) return 1;
+    if (parityAuditTestsRem48(data)) return 1;
     if (parityAuditTestsRem50(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
@@ -13002,6 +13004,155 @@ static int parityAuditTestsRem46(const WorldData& data) {
         safe(1000);
         CHECK(goFind(179559) != nullptr, "Alzzin dead: the Felvine Shards appear");
     } else CHECK(false, "the Felvine Shard has a spawn in the pack");
+    return fails ? 1 : 0;
+}
+
+// Remainders 48 (D1/D2): boss-death patrols (Deadmines linked patrols held back
+// 45 s / 1 h / 4 s, Shadowfang Keep Wolf Guards revealed 6 s after their boss),
+// instance boss lockout types (Gnomeregan / Wailing Caverns bosses stay dead,
+// Baron Aquanis cannot be re-summoned after a kill but can after a despawn),
+// and Alzzin's out-of-combat channeling walk.
+static int parityAuditTestsRem48(const WorldData& data) {
+    std::string err;
+    printf("\n== D1/D2 patrols / boss lockouts / Alzzin OOC ==\n");
+    printf("    spell 21157 %s\n", data.spellInfo(21157) ? "in pack" : "ABSENT from pack");
+    removeSave("/tmp/w3d_offline_spells/audit_rem48.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Patrol"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem48.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        h.now += 61u * 60u * 1000u;   // (the hourly instance limit counts distinct instances)
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e && !x->summoned) return x; }
+        return nullptr;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto kill = [&](Entity* e) {
+        if (!e) return;
+        e->hp = 1;
+        w.applyDamage(*p, *e, 100000, 0, 0, h.now);
+        safe(1000);
+    };
+    // Deadmines: Rhahk'zor's patrol waits dead, then 45 s more
+    CHECK(enter(36), "into the Deadmines");
+    auto patrolIdx = data.spawnByGuid.find(79189);
+    CHECK(patrolIdx != data.spawnByGuid.end(), "Rhahk'zor's patrol spawn is in the pack");
+    if (patrolIdx != data.spawnByGuid.end()) {
+        CHECK(!w.linkedSpawnAllowed(patrolIdx->second, h.now), "the patrol cannot spawn while Rhahk'zor lives");
+        const Spawn& ps = data.spawns[patrolIdx->second];
+        w.setPosition(*p, ps.x + 4, ps.y, ps.z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1500);
+        bool present = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->guid & 0xFFFFFF) == (uint64_t)patrolIdx->second + 1) present = true; }
+        CHECK(!present, "and it is not standing there before the kill");
+        kill(goBoss(644, 36));
+        CHECK(w.instData(0) == 3, "Rhahk'zor reports DONE");
+        CHECK(w.linkedSpawnAllowed(patrolIdx->second, h.now), "the patrol may spawn once he is dead");
+        w.setPosition(*p, ps.x + 4, ps.y, ps.z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(2000);
+        present = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->guid & 0xFFFFFF) == (uint64_t)patrolIdx->second + 1) present = true; }
+        CHECK(!present, "but DelayPatrolSpawn holds it back 45 s");
+        h.now += 46000;
+        safe(2000);
+        present = false;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && (x->guid & 0xFFFFFF) == (uint64_t)patrolIdx->second + 1) present = true; }
+        CHECK(present, "and after 45 s the patrol is there");
+    }
+    auto sneedIdx = data.spawnByGuid.find(79177);
+    if (sneedIdx != data.spawnByGuid.end())
+        CHECK(!w.linkedSpawnAllowed(sneedIdx->second, h.now), "Sneed's patrol cannot spawn while his Shredder lives");
+    // Shadowfang Keep: the Wolf Guard shows itself 6 s after Silverlaine dies
+    CHECK(enter(33), "into Shadowfang Keep");
+    const Spawn* guardSpawn = nullptr;
+    for (const Spawn& sp : data.spawns) if (sp.entry == 3854 && sp.respawnMs == 7201000u) guardSpawn = &sp;
+    CHECK(guardSpawn != nullptr, "Silverlaine's Wolf Guard spawn is in the pack");
+    if (guardSpawn) {
+        w.setPosition(*p, guardSpawn->x + 4, guardSpawn->y, guardSpawn->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1500);
+        Entity* guard = find(3854);
+        CHECK(guard && guard->hidden && guard->faction == 35, "the Wolf Guard starts invisible and friendly");
+        kill(goBoss(3887, 33));
+        CHECK(w.ek_.sfkPatrolAt[0] > h.now, "Silverlaine's death starts the 6 s patrol timer");
+        w.setPosition(*p, guardSpawn->x + 4, guardSpawn->y, guardSpawn->z, 0);
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(8000);
+        guard = find(3854);
+        CHECK(guard && !guard->hidden && guard->faction == 17 && w.ek_.sfkPatrolShown[0],
+              "6 s later the Wolf Guard stands revealed and hostile");
+    }
+    // Gnomeregan: the three side bosses report DONE and stay dead
+    CHECK(enter(90), "into Gnomeregan");
+    kill(goBoss(7079, 90));
+    CHECK(w.instData(2) == 3 && w.bossLockoutDone(7079), "Viscous Fallout reports DONE and stays dead");
+    kill(goBoss(6235, 90));
+    CHECK(w.instData(3) == 3 && w.bossLockoutDone(6235), "Electrocutioner 6000 reports DONE and stays dead");
+    kill(goBoss(6229, 90));
+    CHECK(w.instData(4) == 3 && w.bossLockoutDone(6229), "Crowd Pummeler reports DONE and stays dead");
+    // Wailing Caverns: Kresh / Skum / Verdan report DONE
+    CHECK(enter(43), "into Wailing Caverns");
+    kill(goBoss(3653, 43));
+    CHECK(w.instData(6) == 3 && w.bossLockoutDone(3653), "Kresh reports DONE and stays dead");
+    kill(goBoss(3674, 43));
+    CHECK(w.instData(7) == 3 && w.bossLockoutDone(3674), "Skum reports DONE and stays dead");
+    kill(goBoss(5775, 43));
+    CHECK(w.instData(8) == 3 && w.bossLockoutDone(5775), "Verdan reports DONE and stays dead");
+    // Blackfathom Deeps: Aquanis killed stays DONE, despawned alive resets
+    CHECK(enter(48), "into Blackfathom Deeps");
+    if (Entity* aq = w.summonCreature(12876, p->x + 4, p->y, p->z, 0, 0, h.now)) {
+        kill(aq);
+        CHECK(w.instData(12) == 3, "Baron Aquanis reports TYPE_AQUANIS DONE");
+    } else CHECK(false, "Aquanis summoned for the test");
+    w.setInstData(12, 1, h.now);
+    if (Entity* aq = w.summonCreature(12876, p->x + 4, p->y, p->z, 0, 0, h.now)) {
+        aq->despawnMs = h.now + 1;
+        safe(1500);
+        CHECK(w.instData(12) == 0, "Aquanis despawning alive resets TYPE_AQUANIS");
+    } else CHECK(false, "Aquanis summoned again for the test");
+    // Dire Maul: Alzzin's out-of-combat walk to his channeling point
+    CHECK(enter(429), "into Dire Maul");
+    if (Entity* a = goBoss(11492, 429)) {
+        a->victim = a->target = 0; a->threatCount = 0;   // (he aggroed on approach: drop the fight)
+        w.setPosition(*a, a->homeX, a->homeY, a->homeZ, a->homeO);
+        w.setPosition(*p, a->x + 60, a->y, a->z, 0);   // out of his aggro reach, still in tick range
+        h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(2000);
+        CHECK(!a->victim && w.kd_.alzOocAt > h.now, "Alzzin seeds his out-of-combat timer 30-45 s out");
+        w.kd_.alzOocAt = h.now;
+        safe(1000);
+        CHECK(w.kd_.alzOocWalking && w.brain(*a, h.now).idleMoving, "then walks to his channeling point");
+        CHECK(std::fabs(w.brain(*a, h.now).idleX - 274.844f) < 0.01f, "the first point is the channeling spot");
+        w.setPosition(*a, 274.844f, -427.251f, -119.962f, 0);
+        safe(3000);
+        CHECK(!w.kd_.alzOocWalking && std::fabs(a->o - 6.13f) < 0.01f, "arrived: he faces 6.13 to channel");
+        CHECK(w.kd_.alzOocAt > h.now + 5000 && w.kd_.alzOocAt <= h.now + 30000, "and channels 10-30 s before walking back");
+    } else CHECK(false, "Alzzin is there");
     return fails ? 1 : 0;
 }
 

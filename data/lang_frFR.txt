@@ -828,6 +828,8 @@ Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
 L2/R2 keys: off	Touches L2/R2 : non
 L2/R2 keys: on	Touches L2/R2 : oui
+L3/R3 keys: off	Touches L3/R3 : non
+L3/R3 keys: on	Touches L3/R3 : oui
 L2/R2 names: off	Noms L2/R2 : non
 L2/R2 names: on	Noms L2/R2 : oui
 Leave it (CC)	Le laisser (CC)

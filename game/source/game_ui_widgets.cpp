@@ -294,6 +294,12 @@ std::string GameUi::actionName(w3n::GameSession& g, const ActionSlot& a) const {
         case ActionSlot::Spell: case ActionSlot::PetSpell: return g.spellNames.name(a.id);
         case ActionSlot::Item: return g.itemName(a.id);
         case ActionSlot::PetCmd: return petCmdName(a.id);
+        case ActionSlot::Order: case ActionSlot::Emote: {   // #267
+            CompanionKey k;
+            k.cmd = (int8_t)(a.type == ActionSlot::Order ? (a.id & 0xFF) : kCompCmdCount + a.id);
+            k.filter = (uint8_t)(a.id >> 8);
+            return companionKeyLabel(k);
+        }
         default: return "";
     }
 }

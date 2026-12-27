@@ -1342,8 +1342,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             // the button's glyph in the corner, cooldowns as a dark sweep from the top and seconds
             static const int kDx[4] = {0, 23, 0, -23}, kDy[4] = {-19, 0, 19, 0};   // up, right, down, left
             const int cs = 22;
-            const bool comp = pv.compSet != 0;   // WoWVita: the rear touchpad's companion set: names, purple frames
-            const uint32_t kPurple = hudRgba(190, 110, 255);
+            const bool comp = pv.compSet != 0;   // WoWVita (#267): a rear key section is active: names, cyan frames
+            const uint32_t kCyan = hudRgba(90, 230, 255);
             // UI stage 11: with ConsolePort's art (ui.w3dp built with --consoleport) the cells are round, like its bars:
             // the icon cut round, its ring over it, the button's glyph picture in the corner
             const ui::Image ring = ui::assets().sprite("cp_ring"), ringHl = ui::assets().sprite("cp_ring_hl");
@@ -1369,7 +1369,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                     const int rs = cs + 8;
                     const bool lit = c.active || pv.binding;
                     l.image(x - 4, y - 4, rs, rs, (lit || comp) && ringHl.ok() ? ringHl : ring,
-                            pv.binding ? hudRgba(90, 230, 255) : comp ? kPurple : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
+                            pv.binding ? hudRgba(90, 230, 255) : comp ? kCyan : c.active ? hudRgba(255, 210, 60) : hudRgba(255, 255, 255));
                     // (ConsolePort's glyph pictures are Xbox buttons: the Vita's signs as text instead)
                     l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
                     continue;
@@ -1384,18 +1384,18 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 }
                 cellCooldown(l, x, y, cs, c, false, now);   // UI stage 12: the clock sweep, the time, the flash
                 if (c.count) l.textRight(x + cs, y + cs - 10, std::to_string(c.count), kWhite);
-                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kPurple : c.active ? hudRgba(255, 210, 40) : kBorder);
+                l.outline(x - 1, y - 1, cs + 2, cs + 2, pv.binding ? hudRgba(90, 230, 255) : comp ? kCyan : c.active ? hudRgba(255, 210, 40) : kBorder);
                 l.text(x + 1, y - 2, btnSlotGlyph(b), kGold);
             }
             // Crossbar modifier feedback is HUD geometry, not a platform-specific touch control.
             // Draw inactive markers too, so the two section indicators never disappear.
-            // WoWVita: gold while L1 / R1 hold a hotbar set, purple while the rear touchpad's L2 / R2 hold a companion set
-            // (that one wins: it is what the buttons do now)
+            // WoWVita (#267): gold while the L1 / R1 section is active, cyan while a rear section (L2/R2 or L3/R3) is
+            // (the active section is what the buttons do now)
             if (!old) for (int k = 0; k < 2; ++k) {
-                const bool on = comp ? (pv.compSet & (1 << k)) != 0 : (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
-                const uint32_t lit = comp ? kPurple : kGold;
+                const bool on = comp ? ((((pv.compSet - 1) % 3) + 1) & (1 << k)) != 0 : (k ? pv.rightHeld : pv.leftHeld) || (pv.set & (1 << k));
+                const uint32_t lit = comp ? kCyan : kGold;
                 const int cx = k ? kHudW - 37 : 37, cy = kHudH - 41;
-                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? hudRgba(70, 30, 120, 245) : hudRgba(120, 90, 20, 245));
+                l.rect(cx - 8, cy - 5, 16, 10, !on ? hudRgba(0, 0, 0, 190) : comp ? hudRgba(20, 80, 100, 245) : hudRgba(120, 90, 20, 245));
                 l.outline(cx - 8, cy - 5, 16, 10, on ? lit : hudRgba(150, 150, 150, 220));
                 l.rect(cx - 3, cy - 1, 6, 2, on ? lit : hudRgba(150, 150, 150, 220));
             }

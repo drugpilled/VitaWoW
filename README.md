@@ -204,14 +204,20 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 
 Hold **L**, **R**, or **L + R** to select one of three additional action-bar sets. Each set uses all four D-pad directions and all four face buttons, including Triangle. Together with the four unmodified D-pad slots, this gives **28 bindable action slots per page**. The HUD highlights the active modifiers.
 
-### Companion orders (single-player)
+### Key sections: L1/R1, L2/R2, L3/R3
 
-Enable **Settings → Interface → Navigation / more → Back touch → L2/R2 companion keys** to use the rear touchpad for companion orders.
+There are three key sections: the shoulders (**L1/R1**), the rear touchpad's top quadrants (**L2/R2**) and its bottom
+quadrants (**L3/R3**). Enable each rear section separately under **Settings → Interface → Navigation / more → Back
+touch** (**L2/R2 keys**, **L3/R3 keys**); both are off by default.
 
-- Hold the left half (L2), right half (R2), or both halves to select one of three companion-order sets.
-- While held, the D-pad and face buttons activate companion orders instead of normal actions or spells.
-- To bind an order, open **Companions → Orders**, hold the desired rear-touch modifier(s), tap an order, and press the button to assign it.
-- Companion modifiers are shown in purple; normal shoulder modifiers are gold. Companion bindings are saved per character.
+- Pressing a section key switches to that section — most recent press wins, sections never combine. Within a
+  section, left, right or both keys select one of three sets of eight D-pad/face-button binds.
+- Hold-versus-toggle follows your existing modifier setting.
+- Anything hotkeyable binds to any section: spells, items and pet actions on the rear sections, companion orders
+  and emotes on the shoulder bars. To bind, activate the section, pick the spell/item/order/emote on its page, and
+  press the button to assign it.
+- The active rear section shows cyan on the bars; the shoulder section is gold. Bindings are saved per character,
+  and existing companion key binds keep working.
 
 ### Menus and interface
 

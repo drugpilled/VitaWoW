@@ -1978,12 +1978,17 @@ void GameUi::drawSettings(const Input& in) {
         opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
         opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
         y += 26;
-        // WoWVita: the rear touchpad's halves hold the companion hotkey sets (L2 left, R2 right); bind them on the Orders page
+        // WoWVita (#267): the rear touchpad's quadrants are two key sections, each with its own toggle:
+        // top L2/R2, bottom L3/R3. Anything hotkeyable binds to any section; cyan on the bars while active.
         label(tr("Back touch", "Задняя панель"));
         opt(120, 96, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
             c.companionKeys, 277);
-        opt(220, 96, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
-            c.l2r2Names, 280);   // WoWVita: hold L2/R2 to show NPC/mob names (additive, companion keys untouched)
+        opt(220, 96, c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
+            c.l3r3Keys, 282);
+        y += 26;
+        label("");
+        opt(120, 96, c.l2r2Names ? tr("L2/R2 names: on", "L2/R2 имена: вкл") : tr("L2/R2 names: off", "L2/R2 имена: выкл"),
+            c.l2r2Names, 280);   // WoWVita: hold the rear pad to show NPC/mob names (additive, key sections untouched)
         y += 26;
         // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
         // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
@@ -2351,12 +2356,12 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         rowOf(tr("Fight", "Бой"), kCompFight, 4);
         rowOf(tr("Move", "Движ."), kCompMove, 4);
         rowOf(tr("Hold", "Пауза"), kCompHold, 4);
-        if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita: L2 / R2 (rear touchpad) held - the orders are picked for keys
-            const char* set = companionSetName(in.pad->compSet);
+        if (in.pad && (in.pad->compSet || (in.pad->keySection == 1 && in.pad->set)) && in.compKeys) {   // #267: a section is active - orders are picked for its keys
+            const char* set = in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set);
             label(set);
             btn(x0, y, 100, 22, tr("Clear a key", "Очистить"), Act::CompKeyClear, 0, compBindCmd_ == -1 ? Style::ToggleOn : Style::Danger, Font::Small);
             list_.textFit(x0 + 104, y + 6, compBinding() ? tr("now press a button", "теперь нажмите кнопку") : tr("tap an order", "выберите приказ"),
-                          kTouchW - x0 - 108, hudRgba(190, 120, 255), false, Font::Small);
+                          kTouchW - x0 - 108, hudRgba(90, 230, 255), false, Font::Small);   // cyan: a key section is active (#267)
             y += 25;
             help.push_back(std::string(tr("Assigning companion keys: keep holding ", "Назначение клавиш: удерживайте ")) + set +
                            tr(", tap an order, then press a D-pad or face button.", ", выберите приказ и нажмите кнопку."));

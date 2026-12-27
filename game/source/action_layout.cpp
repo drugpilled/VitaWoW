@@ -6,6 +6,7 @@
 #include <string>
 
 #include "../../common/save_paths.h"
+#include "companion_keys.hpp"
 
 const char* padFixedName(int button, bool old3ds) {
     if (old3ds) {
@@ -88,9 +89,12 @@ bool ActionLayout::load(const char* path) {
         int pg, slot, type;
         unsigned long long id;
         if (sscanf(line, "%d %d %d %llu", &pg, &slot, &type, &id) != 4) continue;
-        if (pg < 0 || pg >= kPages || !padSlotBindable(slot) || type < 1 || type > 4) continue;
-        if (!id || id > 0xFFFFFFFFull) continue;   // no spell/item 0; a wider id is not a binding, not a truncation
+        if (pg < 0 || pg >= kPages || !padSlotBindable(slot) || type < 1 || type > 6) continue;
+        if (id > 0xFFFFFFFFull) continue;   // a wider id is not a binding, not a truncation
+        if (!id && type != ActionSlot::Order && type != ActionSlot::Emote) continue;   // no spell/item 0 (order/emote 0 is real)
         if (type == ActionSlot::PetCmd && id > kPetCmdAggressive) continue;
+        if (type == ActionSlot::Order && ((id & 0xFF) >= 21 || (id >> 8) > 8)) continue;   // companion_keys.hpp counts
+        if (type == ActionSlot::Emote && id >= 12) continue;
         slots_[pg][slot].type = (uint8_t)type;
         slots_[pg][slot].id = (uint32_t)id;
     }
@@ -146,6 +150,12 @@ bool ActionLayout::findItem(const w3n::GameSession& g, uint32_t entry, w3n::InvI
 
 std::string ActionLayout::label(w3n::GameSession& g, int slot) const {
     const ActionSlot& a = at(slot);
+    if (a.type == ActionSlot::Order || a.type == ActionSlot::Emote) {
+        CompanionKey k;
+        k.cmd = (int8_t)(a.type == ActionSlot::Order ? (a.id & 0xFF) : kCompCmdCount + a.id);
+        k.filter = (uint8_t)(a.id >> 8);
+        return companionKeyLabel(k);
+    }
     if (a.type == ActionSlot::Spell) return g.spellNames.name(a.id);
     if (a.type == ActionSlot::PetCmd) return petCmdName(a.id);
     if (a.type == ActionSlot::PetSpell) return g.spellNames.name(a.id);

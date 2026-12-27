@@ -589,6 +589,22 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
     if (objects.handle(op, data, nowMs)) {
         if (!self_ && !wc_)   // replays: take our GUID from the object the server flagged as SELF
             if (const WorldObject* me = selfObject()) { self_ = me->guid; objects.setSelf(self_); }
+        // #331: our own create/movement block carries the speeds the server has for us right now - a hunter
+        // aspect's run speed among them. Adopt them into the mover, as the stock client does: the server only
+        // sends SMSG_FORCE_*_SPEED_CHANGE when a speed changes, so after a relog or a map change (the mover
+        // reset to defaults, the aura still listed) nothing else ever restored the aspect's speed until it was
+        // re-applied. Only a fresh block counts - the object's copy goes stale between blocks, and a forced
+        // change in between must not be undone by it.
+        if (WorldObject* me = self_ ? objects.find(self_) : nullptr; me && me->speedsFresh) {
+            me->speedsFresh = false;
+            auto sane = [](float v) { return v > 0.1f && v < 100.0f; };
+            if (sane(me->speeds.walk)) mover.speeds.walk = me->speeds.walk;
+            if (sane(me->speeds.run)) mover.speeds.run = me->speeds.run;
+            if (sane(me->speeds.runBack)) mover.speeds.runBack = me->speeds.runBack;
+            if (sane(me->speeds.swim)) mover.speeds.swim = me->speeds.swim;
+            if (sane(me->speeds.swimBack)) mover.speeds.swimBack = me->speeds.swimBack;
+            if (sane(me->speeds.turn)) mover.speeds.turn = me->speeds.turn;
+        }
         return true;
     }
     Reader r(data);
@@ -751,6 +767,15 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 case SMSG_FORCE_SWIM_SPEED_CHANGE: s.swim = speed; ack = CMSG_FORCE_SWIM_SPEED_CHANGE_ACK; break;
                 case SMSG_FORCE_WALK_SPEED_CHANGE: s.walk = speed; ack = CMSG_FORCE_WALK_SPEED_CHANGE_ACK; break;
                 default: s.swimBack = speed; ack = CMSG_FORCE_SWIM_BACK_SPEED_CHANGE_ACK; break;
+            }
+            if (WorldObject* me = objects.find(self_)) {   // #331: the object's copy follows, so it never disagrees
+                switch (op) {
+                    case SMSG_FORCE_RUN_SPEED_CHANGE: me->speeds.run = speed; break;
+                    case SMSG_FORCE_RUN_BACK_SPEED_CHANGE: me->speeds.runBack = speed; break;
+                    case SMSG_FORCE_SWIM_SPEED_CHANGE: me->speeds.swim = speed; break;
+                    case SMSG_FORCE_WALK_SPEED_CHANGE: me->speeds.walk = speed; break;
+                    default: me->speeds.swimBack = speed; break;
+                }
             }
             ackForced(ack, self_, counter, nowMs, &speed);
             ++stats.speedChanges;

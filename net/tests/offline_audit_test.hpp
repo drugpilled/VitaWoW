@@ -13991,9 +13991,11 @@ static int parityAuditTestsRem55(const WorldData& data) {
         w.setPosition(*p, -12.867f, -216.626f, -88.058f, 0);   // chamber centre, clear of both caves
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         safe(1000);
+        for (int i = 0; i < kMaxGroup; ++i) if (Entity* b = w.bot(i)) { w.setPosition(*b, p->x, p->y, p->z, 0); b->pausedUntilMs = 0xFFFFFFFFu; }   // companions clear of the eggs too, and stay there
+        safe(1000);
         const int inCave = countEntry(11262);
         safe(3000);
-        CHECK(countEntry(11262) <= inCave, "clear of the eggs, no more hatch (%d -> %d, p %.0f,%.0f)", inCave, countEntry(11262), p->x, p->y); printf("    ony phase %d whelpLeft %d eggAt %u/%u now %u bots %zu\n", w.inst_.onyPhase, w.inst_.onyWhelpLeft, w.inst_.onyEggAt[0], w.inst_.onyEggAt[1], h.now, w.botCount());
+        CHECK(countEntry(11262) <= inCave, "clear of the eggs, no more hatch (%d -> %d, p %.0f,%.0f)", inCave, countEntry(11262), p->x, p->y);
     }
     w.clearAurasForTest(*p);
     // ---- the scepter run

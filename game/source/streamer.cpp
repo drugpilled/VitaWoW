@@ -55,6 +55,7 @@
 #include <deque>
 #include <unordered_map>
 
+#include "furniture_light.hpp"
 #include "objcoll.hpp"
 #include "wmo_portals.hpp"
 
@@ -1859,6 +1860,7 @@ void onJobDone(Job* j) {
                     for (u32 i = 0; i < ph.count; ++i) {
                         const W3dPlacementLight* light = lightCursor < lightCount && lights[lightCursor].placementIndex == i
                             ? &lights[lightCursor++] : nullptr;
+                        if (light && furnitureInDaylight(p[i].modelId, *light)) light = nullptr;
                         Model*& m = local[p[i].modelId];
                         const uint8_t cls = bldgOf[i] ? kClsBldModel : kClsObject;
                         AnchorScope as(p[i].pos, cls);   // read in order of distance from the camera, probable buildings first
@@ -3364,6 +3366,7 @@ const ObjWmo* streamerObjWmo(uint32_t displayId, const float at[3], uint32_t now
         AnchorScope as(at, kClsBuilding);
         for (uint32_t i = 0; i < h->partCount; ++i) {
             const W3dPlacementLight* light = li < o->lights.size() && o->lights[li].placementIndex == i ? &o->lights[li++] : nullptr;
+            if (light && furnitureInDaylight(p[i].modelId, *light)) light = nullptr;
             Model* m = acquireModel(p[i].modelId);
             if (!m) continue;
             ObjWmoPart part{m, {p[i].pos[0], p[i].pos[1], p[i].pos[2]}, {p[i].rot[0], p[i].rot[1], p[i].rot[2]}, p[i].scale, light};

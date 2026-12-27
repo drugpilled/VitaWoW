@@ -25,6 +25,9 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
 
 ## Known differences
 
+- **Black furniture shared by a room and the outside** (the sails over the way into Booty Bay, a transport ship's sails, the oil
+  platform's stack and its smoke) takes the daylight by name (`game/source/furniture_light.hpp`): packed as furniture of the room its
+  colour and ambient are both black. That the original draws these outdoors is from what players see (#306), not from documentation.
 - **Sun direction.** The original's light moves a little over the day (from the client's direction
   table: polar angle 127 degrees at noon and midnight, 110 at 6:00 and 18:00). The ground's share is baked, so one direction serves
   all: noon's, at most 17 degrees off (`common/w3d_sun.h`).

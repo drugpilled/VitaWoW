@@ -427,6 +427,7 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint32_t num = r.u32();
             std::string name = r.cstr();
             if (r.bad) return true;
+            objects.setPetName(num, name);   // the name over its head and on its target frame, whoever owns it
             if (pet.active && (num == pet.number || !pet.number) && !name.empty()) { pet.name = name; if (!pet.number) pet.number = num; }
             return true;
         }

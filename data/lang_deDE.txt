@@ -194,6 +194,7 @@ Graphics/sound	Grafik/Sound
 Interface	Schnittstelle
 Scheme	Schema
 Run from	Lauf von
+Face movement	Gesichtsbewegung
 On	Ein
 Off	Nebenhand
 Hold	Halt
@@ -2962,6 +2963,3 @@ Party: %s of %s. %s: %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s, %s %s/%s
-Face movement / Strafe	Blickrichtung / Strafe
-Strafe	Strafe
-Strafe: turn with right stick	Strafe: mit rechtem Stick drehen

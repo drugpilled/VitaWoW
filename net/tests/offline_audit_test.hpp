@@ -63,6 +63,7 @@ static int parityAuditTestsRem43(const WorldData& data);
 static int parityAuditTestsRem45(const WorldData& data);
 static int parityAuditTestsRem46(const WorldData& data);
 static int parityAuditTestsRem47(const WorldData& data);
+static int parityAuditTestsRem51(const WorldData& data);
 static int parityAuditTestsRem48(const WorldData& data);
 static int parityAuditTestsRem49(const WorldData& data);
 static int parityAuditTestsRem50(const WorldData& data);
@@ -126,6 +127,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem45(data)) return 1;
     if (parityAuditTestsRem46(data)) return 1;
     if (parityAuditTestsRem47(data)) return 1;
+    if (parityAuditTestsRem51(data)) return 1;
     if (parityAuditTestsRem48(data)) return 1;
     if (parityAuditTestsRem49(data)) return 1;
     if (parityAuditTestsRem50(data)) return 1;
@@ -12881,6 +12883,129 @@ static int parityAuditTestsRem47(const WorldData& data) {
         CHECK(w.kd_.guardEnrage[0], "under 50 %% the guard enrages");
         g->hp = (int32_t)g->maxHp;
     } else CHECK(false, "Fengus is there");
+    return fails ? 1 : 0;
+}
+
+// Remainders 51 (2026-12-26): Zul'Gurub scripted trash (zulgurub_trash) -
+// Hakkari Witch Doctor farthest-target casts/frogs/voodoo spirit, Gurubashi
+// Berserker threat resets/enrage, Son of Hakkar rotation/death burst. The axe
+// thrower's script is commented out upstream; his extraction stands.
+static int parityAuditTestsRem51(const WorldData& data) {
+    std::string err;
+    printf("\n== D1 Zul'Gurub scripted trash ==\n");
+    removeSave("/tmp/w3d_offline_spells/audit_rem51.w3d");
+    AUDIT_HARNESS(h); h.party = false;
+    CharCreateInfo ci; ci.name = "Hexdoctor"; ci.race = 1; ci.cls = 1;
+    if (!h.start(data, "/tmp/w3d_offline_spells/audit_rem51.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+    World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+    p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+    auto safe = [&](uint32_t ms) {
+        for (uint32_t t = 0; t < ms; t += 250) {
+            if (p->maxHp < 50000000) p->maxHp = 50000000;
+            p->hp = (int32_t)p->maxHp; p->dead = false; p->stunnedUntilMs = 0;
+            h.run(250);
+        }
+    };
+    h.now += 61u * 60u * 1000u;
+    auto enter = [&](uint32_t map) {
+        for (const auto& [at, t] : data.areaTeleports)
+            if (t.map == map) { satisfyTrigger(data, w, at, h.now); Writer tw; tw.u32(at); h.session.onClientPacket(0x0B4, tw.b, h.now); safe(1500); break; }
+        p = w.player();
+        return h.session.currentMapForTest() == (int)map;
+    };
+    auto find = [&](uint32_t e) -> Entity* {
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) return x; }
+        return nullptr;
+    };
+    auto count = [&](uint32_t e) {
+        int n = 0;
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == e) ++n; }
+        return n;
+    };
+    auto goBoss = [&](uint32_t e, uint32_t map) -> Entity* {
+        for (const Spawn& sp : data.spawns) if (sp.entry == e && sp.map == map) {
+            w.setPosition(*p, sp.x + 4, sp.y, sp.z, 0);
+            h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            safe(1200);
+            return find(e);
+        }
+        return nullptr;
+    };
+    auto listed = [&](Entity& e, uint32_t spell) {
+        for (const auto& sp : w.brain(e, h.now).spells) if (sp.e && sp.e->spell == spell) return true;
+        return false;
+    };
+    CHECK(enter(309), "into Zul'Gurub");
+    // Witch Doctor: farthest-target timers hold in melee, fire at 15 yd, frogs come
+    if (Entity* d = goBoss(11831, 309)) {
+        d->maxHp = 50000000; d->hp = (int32_t)d->maxHp;
+        w.applyDamage(*p, *d, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.ek_.zgTrash[d->guid].on, "witch doctor engaged");
+        CHECK(!listed(*d, 24053) && !listed(*d, 17289), "his casts left the extracted list");
+        d->victim = d->target = p->guid;
+        w.addThreatForTest(*d, p->guid, 1000);
+        auto& st = w.ek_.zgTrash[d->guid];
+        st.t[0] = st.t[1] = st.t[3] = h.now + 100; st.t[2] = h.now + 600000;
+        w.setPosition(*p, d->x + 3, d->y, d->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1000);
+        CHECK(st.t[1] <= h.now, "frog timer holds with nobody 10-20 yd away");
+        w.setPosition(*p, d->x + 15, d->y, d->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        safe(1500);
+        CHECK(count(15010) == 4, "four Jungle Toads called onto the farthest target (%d)", count(15010));
+        CHECK(st.t[0] > h.now + 10000 && st.t[3] > h.now + 1000, "Hex and Shadow Shock fired and rearmed");
+        // frog liberation: one toad bursts and goes
+        st.t[2] = h.now + 100; safe(1000);
+        CHECK(count(15010) == 3, "frog liberation spends a toad (%d)", count(15010));
+        // death: the voodoo spirit rises and hunts the killer
+        w.setPosition(*p, d->x + 30, d->y, d->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        d->hp = 1; w.applyDamage(*p, *d, 100000, 0, 0, h.now); safe(1000);
+        Entity* spirit = find(15009);
+        CHECK(spirit != nullptr, "a voodoo spirit rises from the dead witch doctor");
+        if (spirit) {
+            CHECK((spirit->unitFlags & 0x02000000u) != 0, "the spirit is not selectable");
+            w.setPosition(*p, spirit->x + 2, spirit->y, spirit->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            spirit->victim = spirit->target = p->guid;
+            safe(1500);
+            CHECK(find(15009) == nullptr, "the spirit bursts on contact and is gone");
+        }
+    } else CHECK(false, "witch doctor is there");
+    // Berserker: knockback resets threat, enrage under 50 %
+    if (Entity* b = goBoss(11352, 309)) {
+        b->maxHp = 50000000; b->hp = (int32_t)b->maxHp;
+        w.applyDamage(*p, *b, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.ek_.zgTrash[b->guid].on, "berserker engaged");
+        CHECK(!listed(*b, 11130) && !listed(*b, 15588) && !listed(*b, 16508),
+              "the berserker rotation left the extracted list");
+        b->victim = b->target = p->guid;
+        w.addThreatForTest(*b, p->guid, 5000);
+        w.setPosition(*p, b->x + 3, b->y, b->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        auto& st = w.ek_.zgTrash[b->guid];
+        st.t[1] = st.t[2] = h.now + 600000; st.t[0] = h.now + 100;
+        safe(1500);
+        CHECK(!data.spellInfo(11130) || st.t[0] > h.now + 5000, "Knock Away fires and rearms 10 s");
+        int32_t threatSum = 0;
+        for (int i = 0; i < b->threatCount; ++i) threatSum += b->threat[i].value;
+        CHECK(threatSum < 5000, "Knock Away resets his threat (seeded 5000, now %d)", threatSum);
+        b->hp = (int32_t)(b->maxHp * 40 / 100); safe(1000);
+        CHECK(st.enraged, "under 50 %% the berserker enrages");
+        b->hp = (int32_t)b->maxHp;
+    } else CHECK(false, "berserker is there");
+    // Son of Hakkar: thrash/knockdown timers, death burst
+    if (Entity* s = goBoss(11357, 309)) {
+        s->maxHp = 50000000; s->hp = (int32_t)s->maxHp;
+        w.applyDamage(*p, *s, 1, 0, 0, h.now); safe(1000);
+        CHECK(w.ek_.zgTrash[s->guid].on, "Son of Hakkar engaged");
+        s->victim = s->target = p->guid;
+        w.setPosition(*p, s->x + 3, s->y, s->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        auto& st = w.ek_.zgTrash[s->guid];
+        st.t[0] = st.t[1] = h.now + 100;
+        safe(1500);
+        CHECK(st.t[1] > h.now + 10000, "Thrash fires and rearms 20-40 s");
+        CHECK(st.t[0] > h.now + 1000, "Knockdown fires and rearms 5-10 s");
+        const uint64_t guid = s->guid;
+        s->hp = 1; w.applyDamage(*p, *s, 100000, 0, 0, h.now); safe(1000);
+        CHECK(!w.ek_.zgTrash.count(guid), "his death clears his timers (Poisonous Blood cast)");
+    } else CHECK(false, "Son of Hakkar is there");
     return fails ? 1 : 0;
 }
 

@@ -37,6 +37,18 @@ constexpr Loc kDomoSpawn = {NPC_MAJORDOMO, 758.089f, -1176.71f, -118.640f, 3.124
 constexpr Loc kDomoLair = {NPC_MAJORDOMO, 847.103f, -816.153f, -229.775f, 4.344f};
 constexpr Loc kRagSpawn = {NPC_RAGNAROS, 838.308f, -831.466f, -232.185f, 2.19911f};
 constexpr float kWhelpCaves[2][3] = {{-30.127f, -254.463f, -89.440f}, {-30.817f, -177.106f, -89.258f}};
+// boss_onyxia aMoveData (remainders 53): her eight air-phase lane points, each
+// with the Deep Breath spell she casts flying from it to the opposite point
+struct OnyLane { uint32_t spell; float x, y, z; };
+constexpr OnyLane kOnyLanes[8] = {
+    {18617, 10.2191f, -247.912f, -65.896f},    // north-east, breath SE->NW
+    {18576, -31.4963f, -250.123f, -65.1278f},  // east, breath E->W
+    {18564, -63.5156f, -240.096f, -65.477f},   // south-east, breath SW->NE
+    {18351, -65.8444f, -213.809f, -65.2985f},  // south, breath S->N
+    {18596, -58.2509f, -189.020f, -65.790f},   // south-west, breath NW->SE
+    {18609, -33.5561f, -182.682f, -65.9457f},  // west, breath W->E
+    {18584, 6.8951f, -180.246f, -65.896f},     // north-west, breath NE->SW
+    {17086, 22.8763f, -217.152f, -65.0548f}};  // north, breath N->S
 // texts (broadcast_text)
 constexpr int32_t SAY_RUNES_DESTROYED = 7566, SAY_DOMO_AGGRO = 7612, SAY_DEFEAT1 = 7561, SAY_DEFEAT2 = 7567, SAY_DEFEAT3 = 7568,
                   SAY_SUMMON_MAJ = 7657, SAY_ARRIVAL1_RAG = 7636, SAY_ARRIVAL3_RAG = 7662, SAY_REINFORCEMENTS1 = 8572,
@@ -1631,6 +1643,8 @@ void World::instanceTick(uint32_t nowMs) {
             if (inst_.onyPhase != 1 || inst_.onyOn) {
                 if (inst_.onyPhase == 2) { setPosition(*o, inst_.groundX, inst_.groundY, inst_.groundZ, o->o); o->netMoveState = 1; }
                 inst_.onyPhase = 1; b.combatMovement = true; b.meleeAttack = true;
+                b.scriptMove = 0; inst_.onyPoint = 7; inst_.onyBreathAt = 0;
+                if (inst_.onyBaseSpeed > 0) o->speed = inst_.onyBaseSpeed;
                 for (uint64_t g : inst_.onyWhelps) if (Entity* w = entity(g)) w->despawnMs = nowMs + 1;
                 inst_.onyWhelps.clear(); inst_.onyWhelpLeft = 0;
                 seedGround(false);
@@ -1679,10 +1693,19 @@ void World::instanceTick(uint32_t nowMs) {
             b.combatMovement = false; b.meleeAttack = false;
             o->moving = false;
             inst_.groundX = o->x; inst_.groundY = o->y; inst_.groundZ = o->z;
-            setPosition(*o, o->x, o->y, o->z + 12.0f, o->o);
-            o->netMoveState = 1;
             o->homeX = inst_.groundX; o->homeY = inst_.groundY; o->homeZ = inst_.groundZ;
-            inst_.t[5] = nowMs + 5000; inst_.t[6] = nowMs + 20000;   // Fireball, Deep Breath
+            // remainders 53 (boss_onyxia PhaseTwo/DoMovement): she flies the
+            // eight lane points - north first, a move every 15-25 s, 35 %
+            // clockwise, 35 % counter, 30 % Deep Breath across to the
+            // opposite point. She used to hover where she took off and
+            // breathe in place every 35-45 s.
+            if (inst_.onyBaseSpeed <= 0) inst_.onyBaseSpeed = o->speed;
+            o->speed = inst_.onyBaseSpeed * 1.28571f;   // ONYXIA_NORMAL_SPEED
+            inst_.onyPoint = 7; inst_.onyBreathAt = 0;
+            o->z = kOnyLanes[7].z;
+            b.scriptMove = 1; b.scriptX = kOnyLanes[7].x; b.scriptY = kOnyLanes[7].y;
+            inst_.onyMoveAt = nowMs + 20000;   // m_uiMovementTimer (Reset)
+            inst_.t[5] = nowMs + 3000; inst_.t[6] = 0;   // Fireball (Reset), no breath timer of its own
             inst_.onyWhelpAt = nowMs + 5000; inst_.onyWhelpLeft = 16;   // first wave: 16, a pair a second
             inst_.t[7] = 0;
         } else if (inst_.onyPhase == 2 && hpPct < 40.0f) {   // lands: threat reset, immediate roar, reseeded timers
@@ -1690,6 +1713,8 @@ void World::instanceTick(uint32_t nowMs) {
             aiSay(*o, SAY_ONY_PHASE3, -1, nullptr);
             setPosition(*o, inst_.groundX, inst_.groundY, inst_.groundZ, o->o);
             o->netMoveState = 1;
+            b.scriptMove = 0; inst_.onyBreathAt = 0;
+            if (inst_.onyBaseSpeed > 0) o->speed = inst_.onyBaseSpeed;
             b.combatMovement = true; b.meleeAttack = true;
             for (int i = 0; i < o->threatCount; ++i) { o->threat[i].value = 0; o->threat[i].temp = 0; }
             if (victim) addThreat(*o, victim->guid, 1);
@@ -1706,13 +1731,50 @@ void World::instanceTick(uint32_t nowMs) {
             }
         };
         if (inst_.onyPhase == 2) {
-            // Fireball: fixed 3 s at her victim, wiping that target's threat (rotates around the raid)
-            if (victim && due(inst_.t[5]) && aiTryCast(*o, victim, SPELL_FIREBALL, 0, 100, nowMs) == 0) {
+            // remainders 53: the movement timer (DoMovement) - step to the
+            // next lane point, or Deep Breath: emote, the lane's breath
+            // spell, five seconds facing the far point, then across at
+            // breath speed with the egg pits heated
+            if (inst_.onyBreathAt && nowMs >= inst_.onyBreathAt) {
+                inst_.onyBreathAt = 0;
+                o->speed = inst_.onyBaseSpeed * 3.0f;   // ONYXIA_BREATH_SPEED
+                const OnyLane& dest = kOnyLanes[inst_.onyPoint];
+                o->z = dest.z;
+                b.scriptMove = 1; b.scriptX = dest.x; b.scriptY = dest.y;
+                aiTryCast(*o, o, 22191, 0x2u, 100, nowMs);   // Heated Ground east
+                aiTryCast(*o, o, 22197, 0x2u, 100, nowMs);   // Heated Ground west
+            } else if (!inst_.onyBreathAt && nowMs >= inst_.onyMoveAt) {
+                const uint32_t roll = rng_.below(100);
+                if (roll < 70) {   // clockwise / counter-clockwise one point
+                    inst_.onyPoint = (inst_.onyPoint + (roll < 35 ? 1 : 7)) % 8;
+                    o->speed = inst_.onyBaseSpeed * 1.28571f;
+                    const OnyLane& dest = kOnyLanes[inst_.onyPoint];
+                    o->z = dest.z;
+                    b.scriptMove = 1; b.scriptX = dest.x; b.scriptY = dest.y;
+                    rearm(inst_.onyMoveAt, 15000, 25000);
+                    inst_.t[5] = nowMs + 5000;
+                } else {   // Deep Breath to the opposite point
+                    aiSay(*o, 7213, -1, nullptr);   // EMOTE_BREATH
+                    aiTryCast(*o, o, kOnyLanes[inst_.onyPoint].spell, 0x2u, 100, nowMs);
+                    inst_.onyPoint = (inst_.onyPoint + 4) % 8;
+                    const OnyLane& dest = kOnyLanes[inst_.onyPoint];
+                    o->o = std::atan2(dest.y - o->y, dest.x - o->x);
+                    o->target = 0;
+                    b.scriptMove = 2; o->moving = false;   // holds while casting
+                    inst_.onyBreathAt = nowMs + 5000;
+                    rearm(inst_.onyMoveAt, 20000, 25000);
+                    inst_.t[5] = nowMs + 10000;
+                }
+            }
+            // Fireball: fixed 3 s at her victim, wiping that target's threat
+            // (rotates around the raid) - only stopped, not mid-move or
+            // mid-breath, and not within 3.5 s of the next move (upstream)
+            if (victim && due(inst_.t[5]) && b.scriptMove != 1 && !inst_.onyBreathAt &&
+                inst_.onyMoveAt > nowMs + 3500 && aiTryCast(*o, victim, SPELL_FIREBALL, 0, 100, nowMs) == 0) {
                 inst_.t[5] = nowMs + 3000;
                 for (int i = 0; i < o->threatCount; ++i)
                     if (o->threat[i].who == victim->guid) { o->threat[i].value = 0; o->threat[i].temp = 0; }
             }
-            if (due(inst_.t[6]) && aiTryCast(*o, o, SPELL_DEEP_BREATH, 0x2u, 100, nowMs) == 0) rearm(inst_.t[6], 35000, 45000);
             if (nowMs >= inst_.onyWhelpAt) {
                 if (inst_.onyWhelpLeft > 0) {   // a pair a second until the wave count is met
                     summonWhelp(0, 300000); summonWhelp(1, 300000);

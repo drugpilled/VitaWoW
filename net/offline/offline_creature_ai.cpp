@@ -3108,6 +3108,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // boss_fankriss MoveInLineOfSight: an extremely large aggro radius - a player (not a companion)
             // within 100 yd in line of sight is attacked, unless feigning death (SPELL_AURA_FEIGN_DEATH 66)
             if (e.entry == 15510 && p == player_ && !hasAuraOfType(*p, 66)) range = std::max(range, 100.0f);
+            // remainders 53: boss_huhuran MoveInLineOfSight - 80 yd (anyone she can attack,
+            // unless feigning); boss_bug_trio - 60 yd, players only. Both used the pack's
+            // ordinary detection range before, so the raid could stand far closer than vanilla.
+            if (e.entry == 15509 && !hasAuraOfType(*p, 66)) range = std::max(range, 80.0f);
+            if ((e.entry == 15511 || e.entry == 15543 || e.entry == 15544) && p == player_ && !hasAuraOfType(*p, 66))
+                range = std::max(range, 60.0f);
             if (d <= range && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
         };
         consider(player_);

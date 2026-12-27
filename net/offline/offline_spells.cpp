@@ -2149,6 +2149,12 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
             const float cx = dest ? dest[0] : target ? target->x : caster.x, cy = dest ? dest[1] : target ? target->y : caster.y;
             enemiesAround(cx, cy, std::max(rad, 5.0f));
             if (target && std::find(targets.begin(), targets.end(), target) == targets.end() && !dest) targets.push_back(target);
+        } else if (ta == 18 && (s.effect[k] == 76 || s.effect[k] == 41 || s.effect[k] == 27 || s.effect[k] == 28 || s.effect[k] == 50 || s.effect[k] == 112)) {
+            targets.push_back(&caster);   // a summon at the destination (Magmadar's Lava Bomb object): one, not one per party member
+        } else if (ta == 18) {   // TARGET_DEST_AREA_ENEMY (bundle pack: Geddon's Inferno pulse 19698, Flamestrike): the area at the destination, or around the caster when cast on himself
+            const float cx = dest ? dest[0] : caster.x, cy = dest ? dest[1] : caster.y;
+            if (harmful) enemiesAround(cx, cy, rad > 0 ? rad : 10.0f);
+            else partyAround(cx, cy, rad > 0 ? rad : 10.0f);
         } else if (ta == T_SELF && (tb == T_ALL_ENEMY_IN_AREA || tb == T_ALL_ENEMY_IN_AREA_INSTANT)) enemiesAround(caster.x, caster.y, rad);
         else if (ta == T_CASTER_COORDS || ta == T_ALL_ENEMY_IN_AREA_INSTANT || ta == T_ALL_ENEMY_IN_AREA ||
                  ta == T_ALL_ENEMY_IN_AREA_CHANNELED || ta == T_AREA_INSTANT || ta == T_AREA_CUSTOM) {

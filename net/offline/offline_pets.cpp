@@ -192,7 +192,10 @@ void World::petLearnSpells(Entity& p) {
         add(byLevel(kGrowl, 7, p.level));
         add(clawFamily(x ? x->family : 0) ? byLevel(kClaw, 8, p.level) : byLevel(kBite, 8, p.level));
     } else if (data_) {
-        if (auto it = data_->petCreateSpells.find(p.entry); it != data_->petCreateSpells.end())
+        // (bundle rebuild: petcreateinfo_spell now ships a partial row per demon - the Imp's is
+        // Firebolt alone - so the demon book below must win over it, not only fill an empty list)
+        const bool demonBook = p.petKind == 1 && (p.entry == 416 || p.entry == 1860 || p.entry == 1863 || p.entry == 417);
+        if (!demonBook) if (auto it = data_->petCreateSpells.find(p.entry); it != data_->petCreateSpells.end())
             for (uint32_t s : it->second) add(s);
         if (!n && p.petKind == 1) {
             // parity audit P3: the shipped pack has no petcreateinfo_spell rows for demons, so a

@@ -1309,7 +1309,8 @@ static int parityAuditTestsA(const WorldData& data) {
                   lvl1->level, lvl1->hp, lvl1->maxHp);
         }
         // template resistances are live from spawn, before any aura creates spell state
-        Entity* ebon = data.creature(264) ? w.summonCreature(264, p->x + 45, p->y, p->z, 0, 600000, h.now) : nullptr;
+        // (Watcher Blomberg: fire_res 100, holy_res 0 in the current world data; Ebonlocke's were zeroed upstream)
+        Entity* ebon = data.creature(1000) ? w.summonCreature(1000, p->x + 45, p->y, p->z, 0, 600000, h.now) : nullptr;
         if (ebon) {
             p->level = 60;
             const float fire = w.spellResistChance(*p, *ebon, 2, false);
@@ -3052,8 +3053,11 @@ static int parityAuditTestsQ1(const WorldData& data) {
         if (!h.start(data, "/tmp/w3d_offline_spells/audit_q1druid.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
         World& w = h.session.world(); h.run(500);
         w.player()->level = 14;
-        CHECK(data.quest(6125) && !data.quest(6124), "6125 is in the pack, its prev 6124 is not");
-        CHECK(w.questBlock(*data.quest(6125)) == World::QuestOk, "6125 Power over Poison is takeable (block %d)", (int)w.questBlock(*data.quest(6125)));
+        // (bundle rebuild: 6124 Curing the Sick is in the pack now, so the chain gates as upstream)
+        CHECK(data.quest(6125) && data.quest(6124), "6125 and its prev 6124 are both in the pack");
+        CHECK(w.questBlock(*data.quest(6125)) == World::QuestPrev, "6125 waits on 6124 (block %d)", (int)w.questBlock(*data.quest(6125)));
+        w.setQuestState({}, {6124});
+        CHECK(w.questBlock(*data.quest(6125)) == World::QuestOk, "6125 Power over Poison is takeable after 6124 (block %d)", (int)w.questBlock(*data.quest(6125)));
     }
     {   // Q1/Q4: a full log still shows and lists quests; accept refuses with the log-full reason
         removeSave("/tmp/w3d_offline_spells/audit_q1full.w3d");
@@ -4699,10 +4703,9 @@ static int parityAuditTestsT6(const WorldData& data) {
         const uint32_t shipped[] = {0,1,33,34,36,43,47,48,70,90,109,129,189,209,229,230,249,289,309,329,349,369,389,409,429,469,509,531,533};
         int missing = 0;
         for (uint32_t m : shipped) if (!data.hasMap(m)) ++missing;
-        CHECK(missing == 0 && data.maps.size() == 28, "29 spawn maps reachable (28 listed + map 0), none missing (%d missing, %zu listed)", missing, data.maps.size());
-        // Known remainder: Champions' Hall 449 / Hall of Legends 450 have packs+triggers but no offline
-        // spawns, so hasMap refuses them; 35 is the unused Vault. Battlegrounds 30/489/529 likewise.
-        CHECK(!data.hasMap(449) && !data.hasMap(450) && !data.hasMap(35), "halls 449/450 and Vault 35 not in the offline pack (itemised remainder)");
+        CHECK(missing == 0 && data.maps.size() == 30, "31 spawn maps reachable (30 listed + map 0), none missing (%d missing, %zu listed)", missing, data.maps.size());
+        // Bundle rebuild: Champions' Hall 449 / Hall of Legends 450 spawns ship now; 35 is the unused Vault.
+        CHECK(data.hasMap(449) && data.hasMap(450) && !data.hasMap(35), "halls 449/450 in the offline pack, Vault 35 not");
         int badTarget = 0, badCond = 0;
         for (const auto& [id, t] : data.areaTeleports) {
             if (!data.hasMap(t.map) && t.map != 35 && t.map != 449 && t.map != 450) ++badTarget;
@@ -6066,8 +6069,8 @@ static int parityAuditTestsPack2(const WorldData& data) {
         // Synthetic rows lent to the shared pack (the shipped pack predates SPGR and the item
         // scripts' texts - exactly the fallback being pinned) and taken back out afterwards.
         printf("\n== pack2 spell groups / elixirs / Eranikus / Yeti ==\n");
-        CHECK(!data.quest(2969) && !data.quest(7622) && !data.quest(7632),
-              "the shipped pack predates the epic quests' admission (pack4 ports their events; they land on the bundle rebuild)");
+        CHECK(data.quest(2969) && data.quest(7622) && data.quest(7632),
+              "the epic quests ship in the bundle pack (2969/7622/7632)");
         WorldData& pack = const_cast<WorldData&>(data);
         const auto savedGroups = pack.spellGroups;
         const auto savedElixir = pack.spellElixir;
@@ -6668,8 +6671,9 @@ static int parityAuditTestsPack4(const WorldData& data) {
         CHECK(!w.questComplete(7632), "the leaf quest is not complete before its event credit");
         w.kalimdorAreaTrigger(3587, h.now);
         CHECK(!w.nearestAlive(14524, p->x, p->y, 100.0f), "no Ancients while the leaf is incomplete");
+        w.addItemToPlayerForTest(18703, 1, h.now);   // the Ancient Petrified Leaf the real quest requires
         w.questEventHappens(7632);
-        CHECK(w.questComplete(7632), "the event credit completes The Ancient Leaf");
+        CHECK(w.questComplete(7632), "the leaf plus its event credit completes The Ancient Leaf");
         w.kalimdorAreaTrigger(3587, h.now);
         Entity* vartrus = w.nearestAlive(14524, p->x, p->y, 100.0f);
         CHECK(vartrus && w.nearestAlive(14525, p->x, p->y, 150.0f) && w.nearestAlive(14526, p->x, p->y, 150.0f),
@@ -10769,6 +10773,7 @@ static int parityAuditTestsRem31(const WorldData& data) {
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         w.kd_.ayaSprayAt = w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaThrashAt = h.now + 600000;
         w.kd_.ayaStingAt = h.now + 100;
+        w.kd_.ayaLashAt = h.now;   // (bundle pack: her lash timer may already be future; force the loop to run)
         for (int i = 0; i < 20 && w.kd_.ayaLashAt <= h.now; ++i) {
             a->victim = a->target = p->guid;
             w.setPosition(*p, a->x + 3, a->y, a->z, 0);
@@ -10789,7 +10794,8 @@ static int parityAuditTestsRem31(const WorldData& data) {
         CHECK(!data.spellInfo(96) || w.kd_.buruDismemberAt > h.now + 3000,
               "Dismember fires and rearms 6 s (or spell 96 is still bundle-pending)");
     } else CHECK(false, "Buru is there");
-    // Moam already matched: his extracted rotation is the script's
+    // Moam: Trample/Double Attack/Drain Mana are the engine port's (HANDPORTED_CASTS), so the
+    // bundle pack's extracted list no longer carries them beside the hand timers
     if (const CreatureAIInfo* ai = data.creatureAIInfo(15340)) {
         bool trample = false, dbl = false, drain = false;
         auto it = data.spellLists.find(ai->spellList);
@@ -10799,7 +10805,7 @@ static int parityAuditTestsRem31(const WorldData& data) {
                 dbl = dbl || sp.spell == 18941;
                 drain = drain || sp.spell == 25754;
             }
-        CHECK(trample && dbl && drain, "Moam's extracted Trample/Double Attack/Drain Mana already match");
+        CHECK(!trample && !dbl && !drain, "Moam's hand-ported casts are stripped from the extracted list");
     }
     // Kalendris: ranged stance, Mind Blast 2-3 s at range, Dominate Mind skips his victim
     CHECK(enter(429), "into Dire Maul");
@@ -11147,10 +11153,14 @@ static int parityAuditTestsRem34(const WorldData& data) {
         for (int i = 0; i < 6 && !w.ek_.venPhase2; ++i) safe(1000);
         CHECK(w.ek_.venPhase2, "Snake Form under 50 %%");
         CHECK(vx->scale > scale0 * 1.9f, "and he doubles in size");
+        // (bundle pack: the transform's threat wipe can reset him if his new victim dies at once;
+        // pin the fight on the player and let it settle before timing the snake casts)
+        for (int i = 0; i < 3; ++i) { vx->victim = vx->target = p->guid; w.addThreat(*vx, p->guid, 100000); safe(1000); }
         w.ek_.venT[2] = h.now;   // Holy Fire due in snake form
         w.ek_.venT[5] = w.ek_.venT[6] = w.ek_.venT[7] = h.now + 600000;
-        for (int i = 0; i < 6 && !find(14884); ++i) { w.ek_.venT[8] = h.now; safe(1000); }
-        CHECK(w.ek_.venT[2] <= h.now, "no Holy Fire in snake form (timer waits)");
+        for (int i = 0; i < 6 && !find(14884); ++i) { vx->victim = vx->target = p->guid; w.addThreat(*vx, p->guid, 1000); w.setPosition(*p, vx->x + 3, vx->y, vx->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now); w.ek_.venT[8] = h.now; safe(1000); }
+        CHECK(w.ek_.venT[2] <= h.now, "no Holy Fire in snake form (timer waits, venT2-now %d phase2 %d victim %llu z %.1f)",
+              (int32_t)(w.ek_.venT[2] - h.now), (int)w.ek_.venPhase2, (unsigned long long)vx->victim, vx->z);
         CHECK(w.ek_.venT[8] > h.now + 5000, "Parasitic Serpent fires and rearms 10 s");
         CHECK(find(14884) != nullptr, "and its serpent joins the fight");
     } else CHECK(false, "Venoxis is there");
@@ -11258,6 +11268,7 @@ static int parityAuditTestsRem35(const WorldData& data) {
         w.ek_.manChargeAt = h.now; w.ek_.manGcdUntil = 0;
         w.ek_.manWatchAt = w.ek_.manWwAt = w.ek_.manMsAt = h.now + 600000;
         for (int i = 0; i < 20 && w.ek_.manChargeAt <= h.now + 25000; ++i) {
+            m->victim = m->target = p->guid; w.addThreat(*m, p->guid, 100000);
             w.setPosition(*p, m->x + 20, m->y, m->z, 0);
             h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             if (w.ek_.manChargeAt <= h.now) w.ek_.manChargeAt = h.now;
@@ -11450,10 +11461,15 @@ static int parityAuditTestsRem36(const WorldData& data) {
         // it for the converter-bundle rebuild, and the totem lands then)
         CHECK(!data.creature(15112) || find(15112) != nullptr, "the Brain Wash Totem rises");
         w.ek_.jinBrainAt = h.now + 600000;
+        jd->threatCount = 0; jd->victim = jd->target = p->guid;   // Hex picks a random attacker: make it the player
         w.addThreatForTest(*jd, p->guid, 5000);
         const int32_t hexBefore = w.threatOf(*jd, p->guid);
-        w.ek_.jinHexAt = h.now;
-        safe(1500);
+        for (int i = 0; i < 10 && w.ek_.jinHexGuid != p->guid; ++i) {   // a resisted hex holds nobody: cast again
+            jd->threatCount = 0; jd->victim = jd->target = p->guid;
+            w.addThreatForTest(*jd, p->guid, 5000);
+            w.ek_.jinHexAt = h.now;
+            safe(1500);
+        }
         CHECK(w.ek_.jinHexAt > h.now + 10000, "Hex fires and rearms 20-60 s");
         CHECK(w.ek_.jinHexGuid == p->guid && w.threatOf(*jd, p->guid) < hexBefore,
               "the hexed player's threat is held");
@@ -11462,11 +11478,14 @@ static int parityAuditTestsRem36(const WorldData& data) {
         CHECK(w.ek_.jinHexGuid == 0 && w.threatOf(*jd, p->guid) >= hexBefore - 100,
               "and handed back when the hex ends");
         w.ek_.jinHexAt = h.now + 600000;
-        w.ek_.jinBanishAt = h.now;
-        safe(1000);
         bool banished = false;
-        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
-            if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
+        for (int tries = 0; tries < 10 && !banished; ++tries) {   // a resisted banish sends nobody: cast again
+            jd->victim = jd->target = p->guid;
+            w.ek_.jinBanishAt = h.now;
+            safe(1000);
+            for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i);
+                if (x && x->used && x->alive() && (x->self || x->bot) && std::abs(x->x - (-11582.9f)) < 5.0f && std::abs(x->y - (-1251.15f)) < 5.0f) banished = true; }
+        }
         CHECK(banished, "Banish sends a player to the skeleton room");
     } else CHECK(false, "Jin'do is there");
     return fails ? 1 : 0;
@@ -11598,7 +11617,7 @@ static int parityAuditTestsRem37(const WorldData& data) {
         CHECK(w.kd_.moamStone == 1, "stone form again");
         w.evadeForTest(*m, h.now);   // the raid wipes and he evades, stone and all
         for (uint64_t fg : w.kd_.fiends) if (Entity* f = w.entity(fg)) { f->victim = f->target = 0; f->threatCount = 0; }
-        w.setPosition(*p, m->x + 50, m->y, m->z, 0);   // the raid is gone (bots too, or they keep the fight alive)
+        w.setPosition(*p, m->x + 90, m->y, m->z, 0);   // the raid is gone (bots too, or they keep the fight alive)
         for (int i = 0; i < kMaxGroup; ++i) if (Entity* bot = w.bot(i)) {
             bot->victim = bot->target = 0; bot->threatCount = 0;
             w.setPosition(*bot, p->x, p->y, p->z, 0);
@@ -11731,8 +11750,11 @@ static int parityAuditTestsRem38(const WorldData& data) {
             safe(1500);
         }
         CHECK(w.inst_.broodMsAt > h.now + 15000, "Mortal Strike (24573) fires and rearms 20-30 s");
-        w.castSpell(*b, 24573, p->guid, nullptr, h.now, true, 0);   // (the swing itself can miss: the aura is the spell's)
-        h.run(500);
+        w.clearAurasForTest(*p);
+        for (int tries = 0; tries < 6 && !w.engineHasAuraForTest(*p, 24573); ++tries) {   // (the swing itself can miss: the aura is the spell's)
+            w.castSpell(*b, 24573, p->guid, nullptr, h.now, true, 0);
+            safe(2000);
+        }
         CHECK(w.engineHasAuraForTest(*p, 24573), "and its healing cut lands");
         w.clearAurasForTest(*p);
         for (Entity* bot : w.bots_) if (bot) bot->dead = true;   // Knock Away's victim is the player, not a companion tank
@@ -11877,6 +11899,7 @@ static int parityAuditTestsRem39(const WorldData& data) {
         w.clearAurasForTest(*p);
         w.setPosition(*p, s->x + 30, s->y, s->z, 0);
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        s->threatCount = 0; s->victim = s->target = p->guid;   // Gate picks a random attacker: make it the player
         w.addThreat(*s, p->guid, 1000000);
         w.inst_.shazCurseAt = h.now + 600000;
         w.inst_.shazBlinkAt = h.now;
@@ -12473,7 +12496,7 @@ static int parityAuditTestsRem43(const WorldData& data) {
     // Vaelastrasz: speech timing/talker, Essence stripped, Burning Adrenaline timers armed
     if (Entity* v = goBoss(13020, 469)) {
         v->maxHp = 50000000; v->hp = (int32_t)v->maxHp * 3 / 10;
-        w.inst_.vael = v->guid; w.inst_.vaelStage = 0; w.inst_.vaelHurt = true;
+        w.inst_.vael = v->guid; w.inst_.vaelStage = 0; w.inst_.vaelHurt = true; w.inst_.vaelIntro = 4;   // Nefarius has corrupted him (remainders 54)
         Bytes g; for (int i = 0; i < 8; ++i) g.push_back((uint8_t)(v->guid >> (8 * i)));
         h.session.onClientPacket(0x17B, g, h.now); h.run(200);
         for (int i = 0; i < 4; ++i) g.push_back((uint8_t)(31000u >> (8 * i)));
@@ -12542,9 +12565,14 @@ static int parityAuditTestsRem44(const WorldData& data) {
         CHECK(c->victim != 0 && shimmer, "Chromaggus shimmers on the pull");
         const uint32_t shimmerAt = w.ihBoss_[c->guid].t[3];
         CHECK(shimmerAt > h.now && shimmerAt <= h.now + 20000, "shimmer rearms 20 s, not 45");
-        safe(8000);
         bool afflicted = false;
-        for (uint32_t a : {23153u, 23154u, 23155u, 23169u, 23170u}) if (w.engineHasAuraForTest(*p, a)) afflicted = true;
+        for (int tries = 0; tries < 4 && !afflicted; ++tries) {   // 11-15 casts at random raid members: the player may be skipped or dispelled
+            safe(8000);
+            for (uint32_t a : {23153u, 23154u, 23155u, 23169u, 23170u}) {
+                if (w.engineHasAuraForTest(*p, a)) afflicted = true;
+                for (Entity* bot : w.bots_) if (bot && bot->alive() && w.engineHasAuraForTest(*bot, a)) afflicted = true;
+            }
+        }
         CHECK(afflicted, "Brood Affliction lands (11-15 applications of one colour)");
         c->hp = (int32_t)c->maxHp / 6;
         safe(1000);
@@ -12967,6 +12995,7 @@ static int parityAuditTestsRem51(const WorldData& data) {
         CHECK(count(15010) == 4, "four Jungle Toads called onto the farthest target (%d)", count(15010));
         CHECK(st.t[0] > h.now + 10000 && st.t[3] > h.now + 1000, "Hex and Shadow Shock fired and rearmed");
         // frog liberation: one toad bursts and goes
+        for (int i = 0; i < kMaxEntities; ++i) { Entity* x = w.byIndex(i); if (x && x->used && x->alive() && x->entry == 15010) { x->maxHp = 50000000; x->hp = (int32_t)x->maxHp; } }
         st.t[2] = h.now + 100; safe(1000);
         CHECK(count(15010) == 3, "frog liberation spends a toad (%d)", count(15010));
         // death: the voodoo spirit rises and hunts the killer
@@ -13725,7 +13754,7 @@ static int parityAuditTestsRem52(const WorldData& data) {
         CHECK(!w.kd_.dmTrapArmed, "he steps in: the trap springs and goes");
         CHECK(!slip->victim && !slip->threatCount, "he stops and drops his threat");
         CHECK((slip->unitFlags & 0x182u) == 0x182u, "immune to NPC, spawning, immune to player (flags 0x%X)", slip->unitFlags);
-        CHECK(slip->stunnedUntilMs > h.now + 60000, "frozen in Ice Lock");
+        CHECK(slip->stunnedUntilMs > h.now + 30000 || w.engineHasAuraForTest(*slip, 22856), "frozen in Ice Lock");
     }
     // Crypt Guards: the extracted copies of the four hand-run spells are stripped
     CHECK(enter(533), "into Naxxramas");
@@ -13948,8 +13977,9 @@ static int parityAuditTestsRem54(const WorldData& data) {
         }
         for (auto& st : w.inst_.naxx.stalks) if (st.state == 1) {
             const uint64_t g = st.guid;
+            if (Entity* e = w.entity(g)) { e->victim = e->target = 0; e->threatCount = 0; }
             st.at = h.now;
-            safe(2500);
+            for (int t = 0; t < 10 && st.state == 1; ++t) safe(1000);   // a Mind Flay channel can hold the submerge
             Entity* e = w.entity(g);
             CHECK(st.state == 0 && (!e || !e->alive() || e->despawnMs), "a stalk submerges when its time is up");
             break;

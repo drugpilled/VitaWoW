@@ -83,6 +83,14 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
 SCRIPT_TABLES = ("event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
                  "gameobject_scripts", "creature_movement_scripts")
 
+# bundle rebuild: database scripts the engine hand-ports itself; packing them too double-runs the event
+HANDPORTED_DB_SCRIPTS = {
+    32930, 32931, 32932, 32933,   # BFD Fire of Aku'mai waves (offline_kalimdor_dungeons.cpp kBfdWaves)
+    799801, 799802, 799803, 799804, 799805, 799806, 799807, 799808, 799809, 799810,
+    # Blastmaster Emi Shortfuse / Grubbis (offline_ek_dungeons.cpp tickGrubbis hand-runs the walk,
+    # packs, charges and cave-ins; upstream's DB-script map-event version double-runs and fails it)
+}
+
 HERBS = {"Peacebloom", "Silverleaf", "Earthroot", "Mageroyal", "Briarthorn", "Swiftthistle", "Stranglekelp", "Bruiseweed",
          "Wild Steelbloom", "Grave Moss", "Kingsblood", "Liferoot", "Fadeleaf", "Goldthorn", "Khadgar's Whisker",
          "Wintersbite", "Firebloom", "Purple Lotus", "Arthas' Tears", "Sungrass", "Blindweed", "Ghost Mushroom",
@@ -997,7 +1005,8 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     sec["CSPL"] = sb.b
     # ---- EventAI events of the creatures in the pack, the scripts they run, the texts those say
     eb = Bin()
-    evs = [r for e in sorted(used_set) for r in events_by.get(e, [])]
+    evs = [r for e in sorted(used_set) for r in events_by.get(e, [])
+           if I(g(r, "id")) not in HANDPORTED_DB_SCRIPTS]
     eb.u32(len(evs) + len(synth_events))
     script_ids = set()
     for (eid, cid, typ, prm, sid0) in synth_events:   # batch H: the C++ scripts' events (chance 100, not repeatable)
@@ -1040,6 +1049,8 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
             if I(g(r, "command")) == 68 and I(g(r, "datalong")):   # START_SCRIPT_FOR_ALL
                 gen_ids.add(I(g(r, "datalong")))
     for gid in sorted(gen_ids):
+        if gid in HANDPORTED_DB_SCRIPTS:
+            continue
         for r in generic.get(gid, []):
             rows.append((1, gid, r))
     sc = Bin()
@@ -1293,6 +1304,8 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         rows.append((1, I(g(r, "id")), r))
     for kind, tab in enumerate(SCRIPT_TABLES, start=2):
         for r in tables.get(tab, []):
+            if I(g(r, "id")) in HANDPORTED_DB_SCRIPTS:
+                continue
             rows.append((kind, I(g(r, "id")), r))
     todo = list(rows)
     seen = set(have_generic)
@@ -1456,13 +1469,21 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     pts_by = {}
     for r in tables.get("script_waypoint", []):
         pts_by.setdefault(I(g(r, "entry")), []).append(r)
+    # bundle: upstream moved the Disciple of Naralex escort to a DB-script map event
+    # (script_waypoint 3678 deleted, script_name cleared); its path is creature_movement_special
+    # 367801. The engine hand-runs the ritual, so keep feeding it the escort def from there.
+    if 3678 not in pts_by:
+        pts_by[3678] = [{"entry": 3678, "pointid": I(g(r, "point")), "location_x": g(r, "position_x"),
+                         "location_y": g(r, "position_y"), "location_z": g(r, "position_z"),
+                         "waittime": 0}
+                        for r in tables.get("creature_movement_special", []) if I(g(r, "id")) == 367801]
     esc_faction = {I(g(r, "creature_id")): I(g(r, "escort_faction")) for r in tables.get("script_escort_data", [])}
     eb = Bin()
     esc = [(e, q) for e in sorted(pts_by) if e in used_set for q in sorted(quest_of.get(e, []))
            if (int(num(g(next((x for x in tables.get("quest_template", []) if I(g(x, "entry")) == q), {}), "SpecialFlags"))) & 2)
            or (e == 9023 and q == 4322)]   # BRD's C++ QuestAccept starts Marshal Windsor's escort
     # (Kalimdor dungeons: escorts no quest starts - the C++ script starts them; quest 0)
-    esc += [(e, 0) for e in sorted(pts_by) if e in used_set and str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS]
+    esc += [(e, 0) for e in sorted(pts_by) if e in used_set and (e == 3678 or str(g(templates.get(e), "script_name", default="") or "") in QUESTLESS_ESCORTS)]
     # remainders 45: Willix the Importer's escort (quest 1144, npc_willix_the_importer
     # QuestAccept starts it) never reached the pack - the shipped pack has no escort
     # def for 4500, so accepting the quest started nothing
@@ -3142,9 +3163,16 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # PETC: petcreateinfo_spell)
     px = Bin()
     rows = []
+    spell_lists = {int(num(g(r, "entry"))): r for r in tables.get("creature_spells", [])}
     for t in crea:
         tt = templates.get(t["entry"], {})
         sp = [int(num(g(tt, f"spell_id{k}", default=0))) for k in (1, 2, 3, 4)]
+        if not any(sp):
+            # current vMaNGOS schema dropped spell_id1-4; the template's spells are its spell list
+            lst = spell_lists.get(int(num(g(tt, "pet_spell_list_id", default=0)))) or \
+                spell_lists.get(int(num(g(tt, "spell_list_id", default=0))))
+            if lst:
+                sp = [int(num(g(lst, f"spellId_{k}", default=0))) for k in (1, 2, 3, 4)]
         fam = int(num(g(tt, "pet_family", default=0)))
         res = [int(num(g(tt, c, default=0))) for c in ("holy_res", "fire_res", "nature_res", "frost_res", "shadow_res", "arcane_res")]
         if any(sp) or fam or any(res):

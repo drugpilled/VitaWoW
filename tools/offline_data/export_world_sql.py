@@ -1091,6 +1091,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update({8545, 8573, 9426, 9427})   # remainders 42: Majordomo last-add, Ragnaros second submerge / Might / Wrath lines
     texts.update({2301, 2318, 2355, 2320, 2421})   # batch I: the Affray (offline_quest_events.cpp)
     texts.update({9886, 9887, 9888, 9907, 9845})   # batch I: Vaelastrasz, Nefarius (offline_instances.cpp)
+    texts.update({11267, 11214, 11215, 11216, 11217, 11218, 11219, 11230, 11231})   # remainders 55: the scepter run's start/taunt/fail yells (absent shipped)
     texts.update({7865, 9968})   # remainders 38: Core Rager low-health emote, Broodlord leash line
     texts.update({9973, 9974, 9883, 9972, 9971, 9848, 9849, 9850, 9851, 9852, 9853, 9854, 9855, 9856})   # Nefarian
     texts.update({9961, 9962, 9963, 7980, 9592, 9591})   # Razorgore
@@ -2636,6 +2637,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                 quest_items.add(it)
     # the quest drops worth keeping: items a kept quest wants
     wanted = {it for q in quests_out for it, n in q["items"] if it}
+    wanted.add(21142)   # remainders 55: From the Desk of Lord Victor Nefarius - no quest wants it, so the scepter-fail drop was filtered out
     go_qloot = [x for x in go_qloot if x[1] in wanted and x[1] in items_db]
     for x in go_qloot:
         quest_items.add(x[1])

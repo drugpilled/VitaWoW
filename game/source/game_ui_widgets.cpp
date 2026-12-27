@@ -304,9 +304,19 @@ std::string GameUi::actionName(w3n::GameSession& g, const ActionSlot& a) const {
     }
 }
 
-// The hotbars of the current page over the content: 4 sets (rows) x 8 buttons; tap a cell (bind armed) or drop on it.
+// The assignment window over the content: the sets (rows) x 8 buttons of one hotkey tier; tap a cell
+// (bind armed) or drop on it. WoWVita: the tier tabs at the top switch tiers in the window - L1/R1
+// gold (the hotbars: base, L1, R1, both), L2/R2 purple and L3/R3 cyan (the rear sections, three sets
+// each) - so binding to another tier needs no section held. A rear tier whose section is switched
+// off in Settings stays greyed and untappable. The Old 3DS scheme has no tiers: its four X sets only.
 void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
     const ActionLayout* bars = barsView_;
+    const bool old = in.cfg && in.cfg->scheme == PadScheme::Old3DS;   // 7.21: X cycles the sets, the face buttons are fixed
+    if (old || !tierEnabled(in, bindTier_)) bindTier_ = 1;
+    const int tier = bindTier_;
+    // the tiers' colours, as on the bars (hud_game.cpp): gold L1/R1, purple L2/R2, cyan L3/R3
+    static const uint32_t kTier[4] = {0, hudRgba(255, 210, 60), hudRgba(190, 110, 255), hudRgba(90, 230, 255)};
+    static const uint32_t kTierFill[4] = {0, hudRgba(120, 90, 20, 245), hudRgba(70, 30, 120, 245), hudRgba(20, 80, 100, 245)};
     window(2, kTop + 1, kTouchW - 4, kContentH - 2, true);
     std::string what;
     if (drag_.active) what = actionName(g, ActionSlot{drag_.kind >= 1 && drag_.kind <= 4 ? drag_.kind : (uint8_t)ActionSlot::Item, drag_.id});
@@ -314,36 +324,63 @@ void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
     else if (bindWhat_.type != ActionSlot::Empty) what = actionName(g, bindWhat_);
     std::string title = bindWhat_.type == ActionSlot::Empty && !drag_.active ? tr("Clear which button?", "Какую кнопку очистить?")
                                                                               : std::string(tr("Bind: ", "Привязать: ")) + what;
-    list_.textFit(10, kTop + 6, title, 220, kGold, true, Font::Normal);
+    list_.textFit(10, kTop + 6, title, 220, kTier[tier], true, Font::Normal);
     if (!drag_.active) btn(kTouchW - 74, kTop + 4, 66, 20, tr("Cancel", "Отмена"), Act::ClosePanel, 0, Style::Normal, Font::Small);
-    const std::string kSet[4] = {"", btnName(Btn::ZL), btnName(Btn::ZR), btnText("{ZL}+{ZR}")};
-    const bool old = in.cfg && in.cfg->scheme == PadScheme::Old3DS;   // 7.21: X cycles the sets, the face buttons are fixed
-    const int cell = 32, gap = 3, x0 = 40, y0 = kTop + 30;
-    for (int set = 0; set < 4; ++set) {
-        const int y = y0 + set * (cell + gap);
-        const std::string setLabel = old ? std::string(btnName(Btn::X)) + std::to_string(set + 1) : set ? kSet[set] : std::string("—");
-        list_.textRight(x0 - 4, y + 10, setLabel, set == shownSet_ ? kGold : kGrey);
-        for (int b = 0; b < 8; ++b) {
-            const int slot = set * 8 + b, x = x0 + b * (cell + gap);
-            if (b == 4) list_.rect(x - 2, y, 1, cell, kFrameDim);   // D-pad | face buttons
-            if (!padSlotBindable(slot) || (old && b >= 4)) {   // Old 3DS: X / A / B / Y keep their fixed actions in every set
-                list_.rect(x, y, cell, cell, kRowAlt);
-                list_.textCentered(x + cell / 2, y + 2, btnSlotGlyph(b), kGrey);
-                const char* nm = padFixedName(b, old);
-                list_.textCentered(x + cell / 2, y + 16, HudList::fit(nm, cell - 2), hudRgba(110, 106, 98));
-                continue;
-            }
-            const ActionSlot a = bars ? bars->at(slot) : ActionSlot();
-            const bool hover = drag_.active && drag_.hoverSlot == slot;
-            if (a.type != ActionSlot::Empty) iconBox(x, y, cell, actionIcon(g, a), actionName(g, a), hover ? kGold : kFrameDim, true);
-            else { list_.rect(x, y, cell, cell, kRow); list_.outline(x - 1, y - 1, cell + 2, cell + 2, hover ? kGold : kFrameDim); }
-            if (hover) list_.outline(x - 2, y - 2, cell + 4, cell + 4, kGold);
-            list_.text(x + 2, y + cell - 12, btnSlotGlyph(b), kGold);
-            Button& r = region(x, y, cell, cell, Act::BarCell, slot);
-            pickerCells_.push_back(r);
+    const int cell = old ? 32 : 28, gap = 3, x0 = old ? 40 : 52, y0 = kTop + (old ? 30 : 42);
+    if (!old) {   // the tier tabs, over the grid; regions, so the pad's menu focus reaches them too
+        static const char* const kTierName[4] = {"", "L1/R1", "L2/R2", "L3/R3"};
+        for (int t = 1; t <= 3; ++t) {
+            const int x = x0 + (t - 1) * 82, y = kTop + 23, w = 79, h = 16;
+            const bool on = tierEnabled(in, t), sel = t == tier;
+            const bool pressed = press_.active && press_.onButton && press_.button.act == Act::BindTier && press_.button.arg == t;
+            list_.rect(x, y, w, h, !on ? kRowAlt : sel || pressed ? kTierFill[t] : kRow);
+            list_.outline(x, y, w, h, !on ? kFrameDim : sel ? kTier[t] : hudAlpha(kTier[t], 140));
+            if (sel) list_.outline(x - 1, y - 1, w + 2, h + 2, hudAlpha(kTier[t], 160));
+            list_.textCentered(x + w / 2, y + 3, kTierName[t], !on ? kGrey : sel ? kTier[t] : hudAlpha(kTier[t], 190), true, Font::Small);
+            if (on) region(x, y, w, h, Act::BindTier, t);   // a switched-off tier is shown, not tappable
         }
     }
-    list_.textCentered(kTouchW / 2, y0 + 4 * (cell + gap) + 1,
+    const int sets = tier == 1 ? 4 : 3;
+    for (int row = 0; row < sets; ++row) {
+        const int set = tier == 1 ? row : (tier - 2) * 3 + row + 1;   // gold 0..3, L2/R2 1..3, L3/R3 4..6
+        const int y = y0 + row * (cell + gap);
+        const std::string setLabel = old ? std::string(btnName(Btn::X)) + std::to_string(set + 1)
+                                         : tier == 1 ? (set ? padSetName(set) : "—") : companionSetName(set);
+        const bool active = in.pad && (tier == 1 ? !in.pad->compSet && set == shownSet_ : set == in.pad->compSet);
+        list_.textRight(x0 - 4, y + (cell - 12) / 2, setLabel, active ? kTier[tier] : kGrey);
+        for (int b = 0; b < 8; ++b) {
+            const int x = x0 + b * (cell + gap);
+            if (b == 4) list_.rect(x - 2, y, 1, cell, kFrameDim);   // D-pad | face buttons
+            if (tier == 1 && (!padSlotBindable(set * 8 + b) || (old && b >= 4))) {
+                // the base set's face buttons (Old 3DS: every set's) keep their fixed actions
+                list_.rect(x, y, cell, cell, kRowAlt);
+                list_.textCentered(x + cell / 2, y + 2, btnSlotGlyph(b), kGrey);
+                list_.textCentered(x + cell / 2, y + cell - 13, HudList::fit(padFixedName(b, old), cell - 2), hudRgba(110, 106, 98));
+                continue;
+            }
+            const int slot = tier == 1 ? set * 8 + b : (set - 1) * kCompKeyButtons + b;
+            ActionSlot a;
+            if (tier == 1) {
+                if (bars) a = bars->at(slot);
+            } else if (in.compKeys) {   // a rear key as the action it holds (order/emote, or spell/item/pet)
+                const CompanionKey& k = in.compKeys->at(slot);
+                if (!k.empty())
+                    a = k.kind ? ActionSlot{k.kind, k.id}
+                               : k.emote() ? ActionSlot{ActionSlot::Emote, (uint32_t)(k.cmd - kCompCmdCount)}
+                                           : ActionSlot{ActionSlot::Order, (uint32_t)k.cmd | ((uint32_t)k.filter << 8)};
+            }
+            const int hoverArg = tier == 1 ? slot : 100 + slot;
+            const bool hover = drag_.active && drag_.hoverSlot == hoverArg;
+            if (a.type != ActionSlot::Empty) iconBox(x, y, cell, actionIcon(g, a), actionName(g, a), hover ? kTier[tier] : kFrameDim, true);
+            else { list_.rect(x, y, cell, cell, kRow); list_.outline(x - 1, y - 1, cell + 2, cell + 2, hover ? kTier[tier] : kFrameDim); }
+            if (hover) list_.outline(x - 2, y - 2, cell + 4, cell + 4, kTier[tier]);
+            list_.text(x + 2, y + cell - 12, btnSlotGlyph(b), kTier[tier]);
+            Button& r = region(x, y, cell, cell, tier == 1 ? Act::BarCell : Act::CompCell, slot);
+            pickerCells_.push_back(r);
+            pickerCells_.back().arg = hoverArg;   // the drag reads this copy (100 + companion slot)
+        }
+    }
+    list_.textCentered(kTouchW / 2, y0 + (sets - 1) * (cell + gap) + cell + 2,
                        drag_.active ? tr("Drop it on a button", "Отпустите на кнопке")
                        : old ? tr("Tap a D-pad cell (X changes the set)", "Нажмите ячейку крестовины (X меняет набор)")
                              : tr("Tap a cell or press the button", "Нажмите ячейку или кнопку"),

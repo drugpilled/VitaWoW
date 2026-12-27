@@ -737,7 +737,7 @@ Spells: hold Y to look, tap Y to chat	Zauber: Y halten zum Schauen, Y tippen: Ch
 %u min cooldown	%u Min. Abklingzeit
 %u sec cooldown	%u s Abklingzeit
 (gear wears, repairs cost)	(Ausrüstung nutzt ab, Reparatur kostet)
-, tap an order, then press a D-pad or face button.	, tippe auf einen Befehl und drücke dann eine Steuerkreuz- oder Aktionstaste.
+, tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, tippe auf einen Befehl, dann auf eine Zelle (die Reiter oben wechseln die Ebene) oder drücke eine Taste.
 : press a button for 	: drücke eine Taste für 
 < Back	< Zurück
 < Interface	< Interface

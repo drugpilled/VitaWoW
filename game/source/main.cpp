@@ -4939,7 +4939,7 @@ int main() {
                 pv.binding = gameUi.binding();
                 if (po.compSet) {   // WoWVita (#267): the active rear key section takes the bars (purple L2/R2, cyan L3/R3 in the HUD)
                     pv.compSet = po.compSet;
-                    pv.binding = gameUi.compBinding() || gameUi.binding();
+                    pv.binding = gameUi.binding();
                     for (int b = 0; b < kPadButtons; ++b) {
                         const CompanionKey& k = compKeys.at((po.compSet - 1) * kCompKeyButtons + b);
                         HudBarCell& c = pv.cells[b];

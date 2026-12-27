@@ -398,6 +398,9 @@ int main() {
         CHECK(companionCommand(18, 0, false) == ".z focus", "online Microbot focus command");
         CHECK(companionCommand(19, 0, false) == ".z cc", "online Microbot CC command");
         CHECK(companionCommand(21, 0).empty() && companionCommand(-1, 0).empty(), "out of range");
+        CHECK(std::string(padSetName(1)) == "L1" && std::string(padSetName(2)) == "R1" &&
+              std::string(padSetName(3)) == "L1+R1" && std::string(padSetName(0)).empty(),
+              "the shoulder sets are the gold L1/R1 tier");
         CHECK(std::string(companionSetName(1)) == "L2" && std::string(companionSetName(2)) == "R2" &&
               std::string(companionSetName(3)) == "L2+R2" && std::string(companionSetName(4)) == "L3" &&
               std::string(companionSetName(5)) == "R3" && std::string(companionSetName(6)) == "L3+R3", "set names");

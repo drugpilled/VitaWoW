@@ -257,16 +257,19 @@ int main(int argc, char** argv) {
         held.compSet = 1;
         in.pad = &held;
         in.compKeys = &keys;
+        cfg.companionKeys = true;   // both rear sections on (Settings > Controls > Back touch)
+        cfg.l3r3Keys = true;
         ui.setTab(GameUi::Tab::Social);
         ui.subSocial_ = 6;
         shot("20_orders_l2_held");
         GameUi::Output o;
         ui.compFilter_ = 2;   // "Who": healers
-        ui.doAction(s, in, GameUi::Act::Companion, 4, o);   // Come, while L2 is held: picked, not sent
-        require(ui.compBinding() && ui.companionSent_.empty(), "an order tapped under L2 waits for its button");
+        ui.doAction(s, in, GameUi::Act::Companion, 4, o);   // Come, while L2 is held: the assignment window, not sent
+        require(ui.binding() && ui.companionSent_.empty(), "an order tapped under L2 waits for its button");
+        require(ui.bindTier() == 2, "the window opens on the held section's tier (L2/R2 purple)");
         shot("21_orders_l2_picked");
         ui.useCompanionKey(s, in, 0 * 8 + 1, o);           // L2 + D-pad right
-        require(!ui.compBinding() && o.compKeysChanged, "the button took it");
+        require(!ui.binding() && o.compKeysChanged, "the button took it");
         require(keys.at(1).cmd == 4 && keys.at(1).filter == 2, "L2+Right = Come (healers)");
         GameUi::Output o2;
         ui.useCompanionKey(s, in, 1, o2);                  // pressed again: says the order
@@ -281,15 +284,93 @@ int main(int argc, char** argv) {
         ui.useCompanionKey(s, in, 2, o2);
         require(ui.companionSent_ == ".z focusmark", "the same rear-touch key retains offline focus syntax");
         ui.doAction(s, in, GameUi::Act::CompKeyClear, 0, o2);
-        require(ui.compBinding(), "clear armed");
+        require(ui.binding() && ui.bindTier() == 2, "clear armed on the held tier");
         ui.useCompanionKey(s, in, 1, o2);
         require(keys.at(1).empty() && o2.compKeysChanged, "the key was cleared");
+        // WoWVita: the assignment window's tier tabs - switch tiers in the window, bind/clear there
+        {
+            GameUi::Output ot;
+            ui.doAction(s, in, GameUi::Act::Companion, 4, ot);   // Come again, under L2
+            require(ui.binding() && ui.bindTier() == 2, "order armed on L2/R2");
+            shot("21b_bind_window_l2");
+            int tabs = 0, cells = 0;
+            for (const auto& b : ui.buttons()) {
+                if (b.act == GameUi::Act::BindTier) { ++tabs; require(ui.focusable(b), "tier tab reachable by pad focus"); }
+                if (b.act == GameUi::Act::CompCell) ++cells;
+            }
+            require(tabs == 3 && cells == 24, "three tier tabs over the L2/R2 sets (3 rows x 8)");
+            ui.doAction(s, in, GameUi::Act::BindTier, 3, ot);    // the cyan tab, L2 still held
+            require(ui.bindTier() == 3 && ui.binding(), "tab switches to L3/R3 without letting go");
+            shot("21c_bind_window_l3");
+            ui.doAction(s, in, GameUi::Act::CompCell, 5, ot);    // L3 + face right
+            require(!ui.binding() && ot.compKeysChanged, "the L3 cell took the order");
+            require(keys.at(5).cmd == 4 && keys.at(5).filter == 2, "L3+Right = Come (healers)");
+            ui.doAction(s, in, GameUi::Act::CompKeyClear, 0, ot);
+            ui.doAction(s, in, GameUi::Act::BindTier, 3, ot);
+            ui.doAction(s, in, GameUi::Act::CompCell, 5, ot);
+            require(keys.at(5).empty() && !ui.binding(), "clear works on the switched tier");
+            // a switched-off tier: greyed, no tab region, and arming falls back from it to gold
+            cfg.l3r3Keys = false;
+            PadOut noPad;
+            in.pad = &noPad;                                     // nothing held; sticky tier is L3/R3
+            ui.doAction(s, in, GameUi::Act::BindSpell, 78, ot);
+            require(ui.binding() && ui.bindTier() == 1, "arming falls back to gold when the sticky tier is off");
+            shot("21d_bind_window_l3_off");
+            for (const auto& b : ui.buttons())
+                require(!(b.act == GameUi::Act::BindTier && b.arg == 3), "switched-off L3/R3 tab is not tappable");
+            ui.doAction(s, in, GameUi::Act::BindTier, 3, ot);
+            require(ui.bindTier() == 1, "switched-off tier cannot be picked");
+            ui.doAction(s, in, GameUi::Act::BindTier, 2, ot);
+            ui.doAction(s, in, GameUi::Act::CompCell, 0, ot);    // L2 + D-pad up
+            require(keys.at(0).kind == ActionSlot::Spell && keys.at(0).id == 78, "spell bound to L2+Up from the window");
+            cfg.l3r3Keys = true;
+            in.pad = &held;
+            // gold tier from the same window, and a drag dropped on a rear cell
+            ui.doAction(s, in, GameUi::Act::BindSpell, 79, ot);
+            ui.doAction(s, in, GameUi::Act::BindTier, 1, ot);
+            shot("21e_bind_window_l1");
+            ui.doAction(s, in, GameUi::Act::BarCell, 8, ot);     // L1 + D-pad up
+            require(!ui.binding() && ot.layoutChanged && bars.at(8).type == ActionSlot::Spell && bars.at(8).id == 79,
+                    "spell bound to L1+Up from the window");
+            ui.drag_ = GameUi::Drag();
+            ui.drag_.active = true; ui.drag_.kind = 1; ui.drag_.id = 80;
+            GameUi::Output od;
+            ui.dropOnSlot(in, 100 + 9, od);                      // dropped on R2 + D-pad right
+            require(od.compKeysChanged && keys.at(9).kind == ActionSlot::Spell && keys.at(9).id == 80,
+                    "dragged spell dropped on a rear cell");
+            ui.drag_ = GameUi::Drag();
+            // holding another section moves the open window to its tier
+            ui.doAction(s, in, GameUi::Act::BindSpell, 81, ot);
+            require(ui.bindTier() == 2, "armed under L2 again");
+            PadOut heldL3;
+            heldL3.compSet = 4;
+            in.pad = &heldL3;
+            s.objects.find(selfGuid)->fields[UF::UNIT_HEALTH] = 100;   // alive, or update() jumps to the Combat tab
+            ui.update(s, in, true);
+            require(ui.bindTier() == 3, "holding L3 moves the window to the cyan tier");
+            ui.doAction(s, in, GameUi::Act::ClosePanel, 0, ot);
+            require(!ui.binding(), "cancel closes the window");
+            // a pad press from another tier moves the window instead of binding unseen; again binds
+            in.pad = &noPad;                                     // sticky tier is L3/R3
+            ui.doAction(s, in, GameUi::Act::BindSpell, 82, ot);
+            require(ui.bindTier() == 3, "sticky tier kept across binds");
+            ui.useSlot(s, in, 0, ot);                            // bare D-pad up: gold, not the shown tier
+            require(ui.binding() && ui.bindTier() == 1 && bars.at(0).id != 82, "bare press switches to gold, binds nothing");
+            ui.useSlot(s, in, 0, ot);
+            require(!ui.binding() && bars.at(0).type == ActionSlot::Spell && bars.at(0).id == 82, "second press binds gold");
+            ui.doAction(s, in, GameUi::Act::BindSpell, 83, ot);  // sticky gold now
+            ui.useCompanionKey(s, in, 24, ot);                   // L3 + D-pad up while gold is shown
+            require(ui.binding() && ui.bindTier() == 3 && keys.at(24).empty(), "rear press switches to cyan, binds nothing");
+            ui.useCompanionKey(s, in, 24, ot);
+            require(!ui.binding() && keys.at(24).kind == ActionSlot::Spell && keys.at(24).id == 83, "second press binds L3");
+            in.pad = &held;
+        }
         PadOut none;
         in.pad = &none;
         ui.companionSent_.clear();
         GameUi::Output o3;
         ui.doAction(s, in, GameUi::Act::Companion, 0, o3);   // no rear held: the order is sent at once
-        require(!ui.compBinding() && ui.companionSent_ == ".z start", "without L2 / R2 the page sends as before");
+        require(!ui.binding() && ui.companionSent_ == ".z start", "without L2 / R2 the page sends as before");
         in.pad = nullptr;
 #if defined(W3D_COMPAT)
         ui.setTab(GameUi::Tab::Settings);

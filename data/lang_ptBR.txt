@@ -738,7 +738,7 @@ Spells: hold Y to look, tap Y to chat	Feitiços: segure Y para olhar, toque Y pa
 %u min cooldown	%u min de recarga
 %u sec cooldown	%u s de recarga
 (gear wears, repairs cost)	(o equipamento desgasta, o reparo custa)
-, tap an order, then press a D-pad or face button.	, toque em uma ordem e depois pressione um botão do direcional ou de ação.
+, tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, toque em uma ordem, depois em uma célula (as abas no topo trocam de nível) ou pressione um botão.
 : press a button for 	: pressione um botão para 
 < Back	< Voltar
 < Interface	< Interface

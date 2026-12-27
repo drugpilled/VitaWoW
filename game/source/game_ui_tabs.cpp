@@ -2357,12 +2357,13 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         if (in.pad && (in.pad->compSet || (in.pad->keySection == 1 && in.pad->set)) && in.compKeys) {   // #267: a section is active - orders are picked for its keys
             const char* set = in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set);
             label(set);
-            btn(x0, y, 100, 22, tr("Clear a key", "Очистить"), Act::CompKeyClear, 0, compBindCmd_ == -1 ? Style::ToggleOn : Style::Danger, Font::Small);
-            list_.textFit(x0 + 104, y + 6, compBinding() ? tr("now press a button", "теперь нажмите кнопку") : tr("tap an order", "выберите приказ"),
+            btn(x0, y, 100, 22, tr("Clear a key", "Очистить"), Act::CompKeyClear, 0, bindArmed_ && bindWhat_.type == ActionSlot::Empty ? Style::ToggleOn : Style::Danger, Font::Small);
+            list_.textFit(x0 + 104, y + 6, binding() ? tr("now press a button", "теперь нажмите кнопку") : tr("tap an order", "выберите приказ"),
                           kTouchW - x0 - 108, in.pad->compSet ? (rearSetSection(in.pad->compSet) == 3 ? hudRgba(90, 230, 255) : hudRgba(190, 110, 255)) : hudRgba(255, 210, 60), false, Font::Small);   // purple L2/R2, cyan L3/R3, gold L1/R1 (#267)
             y += 25;
             help.push_back(std::string(tr("Assigning companion keys: keep holding ", "Назначение клавиш: удерживайте ")) + set +
-                           tr(", tap an order, then press a D-pad or face button.", ", выберите приказ и нажмите кнопку."));
+                           tr(", tap an order, then tap a cell (the top tabs switch tiers) or press a button.",
+                              ", выберите приказ, затем ячейку (вкладки сверху меняют уровень) или нажмите кнопку."));
         } else if (in.offline && !in.compStatus.empty()) help.push_back(in.compStatus);
         else help.push_back(tr("Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.",
                                "Кто: приказы только для них. Атака / пулл: ваша цель. Наём у трактирщика."));

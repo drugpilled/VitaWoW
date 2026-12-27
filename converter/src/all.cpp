@@ -5,6 +5,7 @@
 #include "conv.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <thread>
 #include <cstdio>
@@ -129,6 +130,75 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     if (!pool.write(folder + "commonx.w3dp")) { std::fprintf(stderr, "cannot write %scommonx.w3dp\n", folder.c_str()); return 3; }
     std::printf("extras: %zu map files with %zu grass cells, %zu models and %zu textures in commonx.w3dp, sky.txt\n", files, cells,
                 pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE));
+    return 0;
+}
+
+// w3dconv --update-grass: the small reconvert for revision 26 (Silverpine keeps bright Elwynn/Westfall detail
+// models out; the filter now matches the DBC's abbreviated Elw*/Wes* names). Only Azeroth's grass changes, so
+// only that map's GRAS entries are re-made, as a map<ID>u.w3dp update overlay whose entries WIN over the map
+// pack's - the --extras files (map<ID>x.w3dp) cannot do this job: extras only add what a pack lacks and lose
+// ties, so a pack that already has grass would keep the old, unfiltered entries, and extras do not count
+// toward the data revision either. The grass models and textures go into commonu.w3dp, also an update
+// overlay: it carries the revision claim for every map (a player entering Kalimdor first is not told to
+// reconvert), and its entries win ties, so the GRAS model ids resolve even if a hash collision had salted
+// one differently in the player's pool. The overlays say which base revisions they apply on top of
+// (reserved[0]); older data still gets the reconvert notice.
+int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    Options o = oIn;
+    PackWriter pool;
+    W3dPackInfo pinfo{};
+    pinfo.kind = W3D_PACK_UPDATE;
+    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
+    pinfo.reserved[0] = fromRevision;
+    pinfo.reserved[1] = o.gameVersion;
+    pool.setInfo(pinfo);
+    ConvStats st;
+    DbcTable maps;
+    if (!maps.load(data, "Map.dbc") || maps.fields < 2) { std::fputs("--update-grass: Map.dbc not found\n", stderr); return 2; }
+    size_t files = 0, cells = 0;
+    for (uint32_t r = 0; r < maps.records; ++r) {
+        const uint32_t id = maps.u32(r, 0);
+        const std::string dir = maps.str(r, 1);
+        std::string lower = dir;
+        for (char& c : lower) c = (char)std::tolower((unsigned char)c);
+        if (lower != "azeroth") continue;   // Silverpine is on Azeroth; every other map's grass is unchanged
+        const std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
+        if (tiles.empty()) continue;
+        PackWriter mp;
+        mp.setPool(&pool);
+        W3dPackInfo mi{};
+        mi.kind = W3D_PACK_UPDATE;
+        mi.mapId = id;
+        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
+        mi.reserved[0] = fromRevision;
+        mi.reserved[1] = o.gameVersion;
+        mp.setInfo(mi);
+        Options m = o;
+        m.map = dir;
+        const size_t before = st.grassCells;
+        for (auto [tx, ty] : tiles) {
+            m.tileX = tx;
+            m.tileY = ty;
+            char adtPath[256];
+            std::snprintf(adtPath, sizeof adtPath, "World\\Maps\\%s\\%s_%d_%d.adt", dir.c_str(), dir.c_str(), tx, ty);
+            std::vector<uint8_t> bytes;
+            if (data.read(adtPath, bytes)) emitGrass(m, data, bytes, mp, st);
+        }
+        if (st.grassCells == before) continue;
+        const std::string file = folder + "map" + std::to_string(id) + "u.w3dp";
+        if (!mp.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
+        std::printf("  map %u (%s): %zu grass cells -> %s\n", id, dir.c_str(), st.grassCells - before, file.c_str());
+        ++files;
+        cells += st.grassCells - before;
+    }
+    if (!files) { std::fputs("--update-grass: no Azeroth grass was made (is this a full client?)\n", stderr); return 4; }
+    if (!pool.write(folder + "commonu.w3dp")) { std::fprintf(stderr, "cannot write %scommonu.w3dp\n", folder.c_str()); return 3; }
+    std::printf("update-grass: %zu map overlay(s) with %zu grass cells, %zu models and %zu textures in commonu.w3dp; "
+                "updates revision %u data to revision %u (copy map*u.w3dp and commonu.w3dp next to common.w3dp)\n",
+                files, cells, pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE), fromRevision,
+                (unsigned)w3d_data_revision_for(o.gameVersion));
     return 0;
 }
 

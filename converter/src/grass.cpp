@@ -115,7 +115,7 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
         if (n != T.names.end()) {
             for (int k = 0; k < 4; ++k)
                 if (!n->second[(size_t)k].empty()) {
-                    // The DBC gives the name, sometimes bare ("ElwynnGrass01.mdx"), the files lie in World\NoDXT\Detail\.
+                    // The DBC gives the name, sometimes bare ("ElwGra01.mdl"), the files lie in World\NoDXT\Detail\.
                     const std::string raw = n->second[(size_t)k];
                     size_t cut = raw.find_last_of("\\/");
                     const std::string base = cut == std::string::npos ? raw : raw.substr(cut + 1);

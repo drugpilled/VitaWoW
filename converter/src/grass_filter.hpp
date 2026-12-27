@@ -23,11 +23,15 @@ inline std::string lower(std::string s) {
     return s;
 }
 
-// Bright Elwynn/Westfall grass models, by file name (bare or pathed).
+// Bright Elwynn/Westfall grass models, by file name (bare or pathed). GroundEffectDoodad.dbc
+// names them with the abbreviated zone prefixes Elw* / Wes* (ElwGra01.mdl, ElwFlo01.mdl,
+// WesGra01.mdl, WesBus01.mdl, WesWea01.mdl) - never the full "Elwynn"/"Westfall", which is why
+// the original substring test matched nothing in real client data and the filter never fired.
 inline bool isBrightGrassModel(const std::string& name) {
     const size_t cut = name.find_last_of("\\/");
     const std::string base = lower(cut == std::string::npos ? name : name.substr(cut + 1));
-    return base.find("elwynn") != std::string::npos || base.find("westfall") != std::string::npos;
+    return base.rfind("elw", 0) == 0 || base.rfind("wes", 0) == 0 ||
+           base.find("elwynn") != std::string::npos || base.find("westfall") != std::string::npos;
 }
 
 inline bool isAzerothMap(const std::string& map) { return map.empty() || lower(map) == "azeroth"; }

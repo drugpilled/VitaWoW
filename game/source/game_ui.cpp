@@ -81,7 +81,8 @@ void GameUi::reset() {
     selected_ = page_ = 0;
     selTapped_ = false;
     bindArmed_ = false;
-    compBindCmd_ = kNoCompBind; shownCompSet_ = 0;
+    bindTier_ = 1;
+    shownCompSet_ = 0; shownSection_ = 0;
     useOnPick_ = false; useOnSpell_ = 0;
     aim_ = lastHostile_ = 0;
     vendorMode_ = 0; vendorSel_ = -1; vendorPage_ = 0; vendorNpc_ = 0;
@@ -444,6 +445,71 @@ void GameUi::useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Inp
     g.useItem(it, in.nowMs);
 }
 
+// WoWVita: the hotkey tiers of the assignment window (1 L1/R1 gold, 2 L2/R2 purple, 3 L3/R3 cyan).
+// A rear tier is bindable only while its section is switched on (Settings > Controls > Back touch);
+// with the rear touchpad as the L1/R1 source (l2r2 == 1) or on the Old 3DS scheme there are no rear
+// sections at all (pad.cpp rearOn), so their tabs stay greyed.
+bool GameUi::tierEnabled(const Input& in, int tier) const {
+    if (tier == 1) return true;
+    if (!in.cfg || !in.compKeys || in.cfg->scheme == PadScheme::Old3DS || in.cfg->l2r2 == 1) return false;
+    return tier == 2 ? in.cfg->companionKeys : tier == 3 ? in.cfg->l3r3Keys : false;
+}
+
+// WoWVita: arm the assignment window for 'what' (a spell / item / pet action / order / emote, or
+// Empty to clear). The window opens on the active section's tier when one is held, else on the tier
+// last picked in it (sticky, so binding a row of spells to L2/R2 takes no re-picking); a tier whose
+// section has since been switched off falls back to the gold tier. Its tabs switch tiers from there,
+// so no section has to stay held while choosing.
+void GameUi::armBind(const Input& in, ActionSlot what) {
+    bindArmed_ = true;
+    bindWhat_ = what;
+    if (in.pad && in.pad->compSet) bindTier_ = rearSetSection(in.pad->compSet);
+    else if (in.pad && in.pad->set) bindTier_ = 1;
+    if (!tierEnabled(in, bindTier_)) bindTier_ = 1;
+    dirty_ = true;
+}
+
+namespace {
+// An armed/dragged action as a rear section's key (Empty clears). Orders/emotes keep their cmd form.
+CompanionKey compKeyOf(const ActionSlot& a) {
+    CompanionKey k;
+    if (a.type == ActionSlot::Order || a.type == ActionSlot::Emote) {
+        k.cmd = (int8_t)(a.type == ActionSlot::Order ? (a.id & 0xFF) : kCompCmdCount + (int)a.id);
+        k.filter = (uint8_t)(a.id >> 8);
+    } else {
+        k.kind = a.type;
+        k.id = a.id;
+    }
+    return k;
+}
+}  // namespace
+
+// WoWVita: a rear tier's cell tapped in the assignment window: bind (or clear) there, like a gold cell.
+void GameUi::bindCompCell(w3n::GameSession& g, const Input& in, int slot, Output& out) {
+    if (!bindArmed_ || !in.compKeys || slot < 0 || slot >= kCompKeySlots) return;
+    const std::string where = std::string(companionSetName(slot / kCompKeyButtons + 1)) + "+" + padButtonGlyph(slot % kCompKeyButtons);
+    const std::string what = actionName(g, bindWhat_);
+    in.compKeys->bind(slot, compKeyOf(bindWhat_));
+    bindArmed_ = false;
+    out.compKeysChanged = true;
+    hint(in.compKeys->at(slot).empty() ? tr("Cleared ", "Очищено: ") + where
+                                       : what + tr(" bound to ", " назначено на ") + where, in.nowMs);
+    dirty_ = true;
+}
+
+// WoWVita: a button press while the assignment window is up binds on the tier the window shows.
+// A press from another tier (a bare D-pad press while L3/R3 is picked, a rear key while gold is
+// picked) first moves the window to that tier instead of binding where the player is not looking;
+// pressing again binds. Holding a section already moves the window (updateInner), so the usual
+// hold-and-press flow never meets this.
+bool GameUi::bindTierGuard(const Input& in, int pressedTier) {
+    if (bindTier_ == pressedTier) return true;
+    if (tierEnabled(in, pressedTier)) bindTier_ = pressedTier;
+    hint(tr("Tap a cell or press the button", "Нажмите ячейку или кнопку"), in.nowMs);
+    dirty_ = true;
+    return false;
+}
+
 void GameUi::useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out) {
     if (!in.bars || slot < 0 || slot >= kPadSlots) return;
     if (slot >= 4 && slot < 8) {   // set 0 face buttons: the fixed actions
@@ -455,6 +521,7 @@ void GameUi::useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out
         return;
     }
     if (bindArmed_) {
+        if (!bindTierGuard(in, 1)) return;
         in.bars->bind(slot, bindWhat_);
         bindArmed_ = false;
         out.layoutChanged = true;
@@ -485,12 +552,21 @@ void GameUi::useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out
 }
 
 void GameUi::dropOnSlot(const Input& in, int slot, Output& out) {
-    if (!in.bars || !padSlotBindable(slot) || !drag_.kind) return;
+    if (!drag_.kind) return;
+    ActionSlot a{drag_.kind >= 1 && drag_.kind <= 4 ? drag_.kind : (uint8_t)ActionSlot::Item, drag_.id};   // 1 spell, 2 item, 3 pet command, 4 pet spell
+    if (slot >= 100) {   // WoWVita: dropped on a rear tier's cell (100 + companion slot)
+        const int cs = slot - 100;
+        if (!in.compKeys || cs < 0 || cs >= kCompKeySlots) return;
+        in.compKeys->bind(cs, compKeyOf(a));
+        out.compKeysChanged = true;
+        hint("Bound to " + std::string(companionSetName(cs / kCompKeyButtons + 1)) + "+" + padButtonGlyph(cs % kCompKeyButtons), in.nowMs);
+        return;
+    }
+    if (!in.bars || !padSlotBindable(slot)) return;
     if (in.cfg && in.cfg->scheme == PadScheme::Old3DS) {   // 7.23: the face buttons are fixed on the Old 3DS
         const int b = slot % 8;
         if (b >= 4) return;
     }
-    ActionSlot a{drag_.kind >= 1 && drag_.kind <= 4 ? drag_.kind : (uint8_t)ActionSlot::Item, drag_.id};   // 1 spell, 2 item, 3 pet command, 4 pet spell
     in.bars->bind(slot, a);
     out.layoutChanged = true;
     std::string where = std::string(padSetName(slot / 8)) + (slot / 8 ? "+" : "") + padButtonGlyph(slot % 8);
@@ -762,6 +838,11 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
             drag_.active = true;
             drag_.kind = b.dragKind;
             drag_.id = b.dragId;
+            // WoWVita: the assignment window opens on the held section's tier (else the last picked);
+            // holding a section mid-drag switches it too (updateInner), the finger being busy
+            if (in.pad && in.pad->compSet) bindTier_ = rearSetSection(in.pad->compSet);
+            else if (in.pad && in.pad->set) bindTier_ = 1;
+            if (!tierEnabled(in, bindTier_)) bindTier_ = 1;
             dirty_ = true;
         }
         if (drag_.active) {
@@ -1207,12 +1288,18 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         if (set != shownSet_) { shownSet_ = set; dirty_ = true; }
     }
     if (p && p->compSet != shownCompSet_) {   // WoWVita: the rear touchpad's companion set came / went (the Orders page shows it)
-        if (!p->compSet && compBindCmd_ != kNoCompBind) {
-            compBindCmd_ = kNoCompBind;
-            hint(tr("Companion key binding cancelled", "Назначение клавиши спутников отменено"), in.nowMs);
-        }
         shownCompSet_ = p->compSet;
         dirty_ = true;
+    }
+    if (p) {   // WoWVita: a section becoming active moves the assignment window to its tier, so the window
+               // always shows where a button press would bind; letting go leaves the tier (and the
+               // window) as picked, and a tab tap while holding is not fought until the section changes
+        const int section = p->compSet ? rearSetSection(p->compSet) : p->set ? 1 : 0;
+        if (section && section != shownSection_ && (bindArmed_ || drag_.active)) {
+            bindTier_ = section;
+            dirty_ = true;
+        }
+        shownSection_ = section;
     }
     if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; dirty_ = true; }
     if (p && p->freeCamera) out.freeCamera = true;
@@ -1321,32 +1408,17 @@ void GameUi::runOrderEmote(w3n::GameSession& g, const Input& in, int cmd, int fi
     dirty_ = true;
 }
 
-// WoWVita (#267): a button pressed while a rear key section is active: binds what was picked (an order/emote from
-// its page, or a spell/item/pet action armed from its page), or uses the bound thing, whatever kind it is
+// WoWVita (#267): a button pressed while a rear key section is active: binds what the assignment
+// window has armed (an order/emote from its page, or a spell/item/pet action), or uses the bound
+// thing, whatever kind it is
 void GameUi::useCompanionKey(w3n::GameSession& g, const Input& in, int slot, Output& out) {
     if (!in.compKeys || slot < 0 || slot >= kCompKeySlots) return;
     const std::string where = std::string(companionSetName(slot / kCompKeyButtons + 1)) + "+" + padButtonGlyph(slot % kCompKeyButtons);
-    if (compBindCmd_ != kNoCompBind || bindArmed_) {
-        CompanionKey k;
-        std::string what;
-        if (compBindCmd_ != kNoCompBind) {
-            k.cmd = (int8_t)compBindCmd_;
-            k.filter = (uint8_t)compBindFilter_;
-            compBindCmd_ = kNoCompBind;
-            what = companionKeyLabel(k);
-        } else if (bindWhat_.type == ActionSlot::Order || bindWhat_.type == ActionSlot::Emote) {
-            k.cmd = (int8_t)(bindWhat_.type == ActionSlot::Order ? (bindWhat_.id & 0xFF)
-                                                                 : kCompCmdCount + bindWhat_.id);
-            k.filter = (uint8_t)(bindWhat_.id >> 8);
-            what = actionName(g, bindWhat_);
-            bindArmed_ = false;
-        } else {   // a spell / item / pet action (or Empty = clear) armed from its page
-            k.kind = bindWhat_.type;
-            k.id = bindWhat_.id;
-            what = actionName(g, bindWhat_);
-            bindArmed_ = false;
-        }
-        in.compKeys->bind(slot, k);
+    if (bindArmed_) {
+        if (!bindTierGuard(in, rearSetSection(slot / kCompKeyButtons + 1))) return;
+        const std::string what = actionName(g, bindWhat_);
+        in.compKeys->bind(slot, compKeyOf(bindWhat_));
+        bindArmed_ = false;
         out.compKeysChanged = true;
         hint(in.compKeys->at(slot).empty() ? tr("Cleared ", "Очищено: ") + where
                                            : what + tr(" bound to ", " назначено на ") + where, in.nowMs);
@@ -1729,18 +1801,20 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             else ++page_;
             break;
         case Act::BarCell: useSlot(g, in, arg, out); break;
+        case Act::CompCell: bindCompCell(g, in, arg, out); break;   // WoWVita: a rear tier's cell in the window
+        case Act::BindTier:   // WoWVita: the assignment window's tier tab (a greyed tier has no region)
+            if (arg >= 1 && arg <= 3 && tierEnabled(in, arg)) bindTier_ = arg;
+            break;
         case Act::BindSpell:
             if (g.spellNames.passive((uint32_t)arg)) {   // 6.95: passives are never bound
                 hint(tr("Passive: cannot be put on a bar", "Пассивное: нельзя поставить на панель"), now);
                 break;
             }
-            bindArmed_ = true;
-            bindWhat_ = {ActionSlot::Spell, (uint32_t)arg};
+            armBind(in, {ActionSlot::Spell, (uint32_t)arg});
             hint("Press a button (or tap a bar cell) for " + g.spellNames.name((uint32_t)arg), now);
             break;
         case Act::ClearSlot:
-            bindArmed_ = true;
-            bindWhat_ = ActionSlot();
+            armBind(in, ActionSlot());
             hint(tr("Press the button (or tap the cell) to clear", "Нажмите кнопку (или ячейку), чтобы очистить"), now);
             break;
         case Act::MenuItem:
@@ -1923,19 +1997,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Companion: {   // WoWVita: the companions page's command, said in chat (the server reads ".z ...")
             // 4..9 are orders that take Microbot's role filter (the page's "Who" row); companion_keys.cpp has the words
             if (arg < 0 || arg >= kCompCmdCount) break;
-            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: L1/R1 section active: bind the order there
-                bindArmed_ = true;
-                bindWhat_ = {ActionSlot::Order, (uint32_t)arg | ((uint32_t)std::clamp(compFilter_, 0, kCompFilterCount - 1) << 8)};
-                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
-                break;
-            }
-            if (in.pad && in.pad->compSet && in.compKeys) {   // WoWVita (#267): a rear section is active: pick it for a key
-                compBindCmd_ = arg;
-                compBindFilter_ = compFilter_;
-                CompanionKey k;
-                k.cmd = (int8_t)arg;
-                k.filter = (uint8_t)std::clamp(compFilter_, 0, kCompFilterCount - 1);
-                hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+            if (in.pad && ((in.pad->keySection == 1 && in.pad->set) || (in.pad->compSet && in.compKeys))) {
+                // #267: a section is active: the order goes to the assignment window instead of chat,
+                // opening on that section's tier; its tabs reach the other tiers from there
+                armBind(in, {ActionSlot::Order, (uint32_t)arg | ((uint32_t)std::clamp(compFilter_, 0, kCompFilterCount - 1) << 8)});
+                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") +
+                     (in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set)), now);
                 break;
             }
             const std::string cmd = companionCommand(arg, compFilter_, in.offline);
@@ -1943,17 +2010,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             companionSent_ = cmd;
             break;
         }
-        case Act::CompKeyClear:   // WoWVita (#267): the next key pressed in the active section is cleared
-            if (in.pad && in.pad->keySection == 1 && in.pad->set) {
-                bindArmed_ = true;
-                bindWhat_ = ActionSlot();
-                hint(std::string(tr("Press the button to clear on ", "Нажмите кнопку для очистки на ")) + padSetName(in.pad->set), now);
-                break;
-            }
-            if (!in.pad || !in.pad->compSet || !in.compKeys) break;
-            compBindCmd_ = -1;
-            compBindFilter_ = 0;
-            hint(std::string(tr("Press the button to clear on ", "Нажмите кнопку для очистки на ")) + companionSetName(in.pad->compSet), now);
+        case Act::CompKeyClear:   // WoWVita (#267): clear a key, picked in the assignment window (any tier)
+            if (!in.pad || !((in.pad->keySection == 1 && in.pad->set) || (in.pad->compSet && in.compKeys))) break;
+            armBind(in, ActionSlot());
+            hint(std::string(tr("Press the button to clear on ", "Нажмите кнопку для очистки на ")) +
+                 (in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set)), now);
             break;
         case Act::CompPage: {
             compPage_ = std::max(0, std::min(3, arg));
@@ -2102,19 +2163,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (arg < 0 || arg >= 16) break;
             const int cmd = arg < 8 ? 18 : 19;
             const int mark = arg & 7;
-            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: bind this mark to the L1/R1 section
-                bindArmed_ = true;
-                bindWhat_ = {ActionSlot::Order, (uint32_t)cmd | ((uint32_t)(mark + 1) << 8)};
-                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
-                break;
-            }
-            if (in.pad && in.pad->compSet && in.compKeys) {   // a rear section is active: bind this specific mark
-                compBindCmd_ = cmd;
-                compBindFilter_ = mark + 1;   // 1-8: mark index + 1 (0 = generic, no mark name)
-                CompanionKey k;
-                k.cmd = (int8_t)cmd;
-                k.filter = (uint8_t)mark;
-                hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+            if (in.pad && ((in.pad->keySection == 1 && in.pad->set) || (in.pad->compSet && in.compKeys))) {
+                // #267: a section is active: bind this mark, picked in the assignment window (any tier)
+                armBind(in, {ActionSlot::Order, (uint32_t)cmd | ((uint32_t)(mark + 1) << 8)});   // filter 1-8: mark + 1
+                hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") +
+                     (in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set)), now);
                 break;
             }
             // Microbot Basics II requires focus/cc; offline retains its own mark commands.
@@ -2169,8 +2222,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (selected_ < 0 || selected_ >= (int)items.size()) break;
             const w3n::InvItem& it = items[selected_];
             if (act == Act::BindItem) {
-                bindArmed_ = true;
-                bindWhat_ = {ActionSlot::Item, it.entry};
+                armBind(in, {ActionSlot::Item, it.entry});
                 hint("Press a button (or tap a bar cell) for " + g.itemName(it.entry), now);
             } else if (act == Act::Use) useItemFaced(g, it, in, out);
             else if (act == Act::Equip) g.equipItem(it, now);
@@ -2246,23 +2298,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::ChatPhrases: phrases_ = !phrases_; break;
         case Act::EmotePick:   // 2000 / 2001 the popup's pages, 999 stand up, 1000 sit, 1003 lie down, else a text emote
             if (arg >= 2000) { phrasePage_ = arg - 2000; break; }
-            if (in.pad && in.pad->keySection == 1 && in.pad->set) {   // #267: bind the emote to the L1/R1 section
+            if (in.pad && ((in.pad->keySection == 1 && in.pad->set) || (in.pad->compSet && in.compKeys))) {
+                // #267: a section is active: bind the emote, picked in the assignment window (any tier)
                 const int idx = companionEmoteIndexForId(arg);
                 if (idx >= 0) {
-                    bindArmed_ = true;
-                    bindWhat_ = {ActionSlot::Emote, (uint32_t)idx};
-                    hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") + padSetName(in.pad->set), now);
-                    break;
-                }
-            }
-            if (in.pad && in.pad->compSet && in.compKeys) {   // a rear section is active: pick the emote for a key, like an order
-                const int idx = companionEmoteIndexForId(arg);
-                if (idx >= 0) {
-                    compBindCmd_ = kCompCmdCount + idx;
-                    compBindFilter_ = 0;
-                    CompanionKey k;
-                    k.cmd = (int8_t)compBindCmd_;
-                    hint(companionKeyLabel(k) + tr(": press a button for ", ": нажмите кнопку для ") + companionSetName(in.pad->compSet), now);
+                    armBind(in, {ActionSlot::Emote, (uint32_t)idx});
+                    hint(actionName(g, bindWhat_) + tr(": press a button for ", ": нажмите кнопку для ") +
+                         (in.pad->compSet ? companionSetName(in.pad->compSet) : padSetName(in.pad->set)), now);
                     break;
                 }
             }
@@ -2414,10 +2456,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::PetAuto: g.petSetAutocast((uint32_t)arg, !g.petAutocast((uint32_t)arg), now); break;
         case Act::PetBind:
-            if (arg >= 100000) bindWhat_ = {ActionSlot::PetSpell, (uint32_t)(arg - 100000)};
-            else if (arg >= 1 && arg <= 6) bindWhat_ = {ActionSlot::PetCmd, (uint32_t)arg};
+            if (arg >= 100000) armBind(in, {ActionSlot::PetSpell, (uint32_t)(arg - 100000)});
+            else if (arg >= 1 && arg <= 6) armBind(in, {ActionSlot::PetCmd, (uint32_t)arg});
             else break;
-            bindArmed_ = true;
             hint("Press a button (or tap a bar cell) for " + actionName(g, bindWhat_), now);
             break;
         case Act::PetRename: {

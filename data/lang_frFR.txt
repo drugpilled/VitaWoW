@@ -737,7 +737,7 @@ Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
 %u min cooldown	%u min de recharge
 %u sec cooldown	%u s de recharge
 (gear wears, repairs cost)	(l'équipement s'use, les réparations coûtent)
-, tap an order, then press a D-pad or face button.	, touchez un ordre, puis appuyez sur la croix directionnelle ou un bouton d'action.
+, tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, touchez un ordre, puis une case (les onglets en haut changent de niveau) ou appuyez sur un bouton.
 : press a button for 	 : appuyez sur un bouton pour 
 < Back	< Retour
 < Interface	< Interface

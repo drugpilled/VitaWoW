@@ -140,8 +140,9 @@ public:
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars
     bool binding() const { return bindArmed_; }
-    // WoWVita: an order picked on the companions page while L2 / R2 (rear touchpad) was held waits for its button
-    bool compBinding() const { return compBindCmd_ != kNoCompBind; }
+    // WoWVita: the hotkey tier the assignment window shows (1 L1/R1 gold, 2 L2/R2 purple, 3 L3/R3 cyan);
+    // its tabs switch it in the window, an active section switches it too
+    int bindTier() const { return bindTier_; }
     bool dragging() const { return drag_.active; }
 
     enum class Act : uint8_t {
@@ -197,6 +198,8 @@ public:
         CompGearTab, CompGearEquip, CompGiveItem, CompGivePage, CompGiveQty, CompGiveGo, CompGiveClose,   // the Gear / Inventory tabs and the Give Items window
         LootEquip, LootPick, LootPickGo, LootPickClose,   // loot: give an upgrade to a companion, the Give and Equip picker
         LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
+        BindTier,   // WoWVita: the assignment window's tier tab (arg 1 L1/R1, 2 L2/R2, 3 L3/R3)
+        CompCell,   // WoWVita: a rear section's cell in the assignment window (arg = companion slot 0..47)
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -414,10 +417,8 @@ private:
     int lootPick_ = -1;           // the loot row whose Give and Equip picker is open
     uint64_t lootAsked_ = 0;      // the corpse whose companions' gear was requested
     void drawGiveItems(w3n::GameSession& g, const Input& in);
-    // WoWVita: the companion hotkey binding: the order waiting for its L2 / R2 button (kNoCompBind none, -1 clear the key),
-    // the "Who" filter it was picked with, and the rear set the page last showed
-    static constexpr int kNoCompBind = -2;
-    int compBindCmd_ = kNoCompBind, compBindFilter_ = 0, shownCompSet_ = 0;
+    int shownCompSet_ = 0;   // WoWVita: the rear set the Orders page last showed
+    int shownSection_ = 0;   // WoWVita: the key section last seen active (0 none, 1..3; a change moves the picker tier)
     std::string companionSent_;                            // WoWVita: the last companion command (shown on the page)
     void drawCompanions(w3n::GameSession& g, const Input& in);
     void drawCompanionGear(w3n::GameSession& g, const Input& in);
@@ -437,8 +438,14 @@ private:
     Panel open_ = Panel::Tabs;        // Menu / Context / Settings / tooltips when one is open
     int selected_ = 0, page_ = 0;     // bag/gear/spell list: selected index (absolute) and page
     bool selTapped_ = false;          // the selection came from a tap (a second tap shows the tooltip)
-    bool bindArmed_ = false;          // the next hotbar press binds bindWhat_ (Empty = clear the slot)
-    ActionSlot bindWhat_;
+    bool bindArmed_ = false;          // the assignment window is up: the next cell tap / button press binds bindWhat_
+    ActionSlot bindWhat_;             // (Empty = clear the slot)
+    int bindTier_ = 1;                // WoWVita: the tier the assignment window shows (1 gold, 2 purple, 3 cyan);
+                                      // sticky across binds, follows an active section, its tabs switch it
+    bool tierEnabled(const Input& in, int tier) const;   // a rear tier needs its settings toggle (and no Old 3DS)
+    void armBind(const Input& in, ActionSlot what);      // bindArmed_ + the tier of the active section, if any
+    void bindCompCell(w3n::GameSession& g, const Input& in, int slot, Output& out);   // a rear cell tapped while armed
+    bool bindTierGuard(const Input& in, int pressedTier);   // a pad press binds only on the window's tier
     // 7.16: "Use" on an item that goes on another one (a lure, a weapon oil): the picker of the items it fits
     bool splitOpen_ = false;   // the Bags page shows the split stepper
     int splitCount_ = 1;
@@ -541,7 +548,7 @@ private:
         uint32_t id = 0;
         int x = 0, y = 0, hoverSlot = -1;
     } drag_;
-    std::vector<Button> pickerCells_;   // the crossbar picker's cells (arg = slot)
+    std::vector<Button> pickerCells_;   // the assignment window's cells (arg = hotbar slot, or 100 + companion slot)
     // windows of stage 6
     int bankSel_ = -1, bankMode_ = 0, bankBagSel_ = -1;   // bankBagSel_: a bank bag slot picked to take the bag out
     int taxiSel_ = -1;

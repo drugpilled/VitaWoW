@@ -14,8 +14,10 @@ const char* btnName(Btn b) {
         case Btn::Y: return "□";
         case Btn::L: return "L";
         case Btn::R: return "R";
-        case Btn::ZL: return "L2";
-        case Btn::ZR: return "R2";
+        // WoWVita (#267): ZL / ZR are the shoulder hotbar sets, the gold L1 / R1 tier (the rear
+        // touchpad's top quadrants are L2 / R2, its bottom ones L3 / R3 - companion_keys.hpp)
+        case Btn::ZL: return "L1";
+        case Btn::ZR: return "R1";
         case Btn::Start: return "START";
         case Btn::Select: return "SELECT";
         case Btn::CPad: return "Left stick";

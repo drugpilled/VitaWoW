@@ -737,7 +737,7 @@ Spells: hold Y to look, tap Y to chat	Hechizos: mantén Y para mirar, pulsa Y: c
 %u min cooldown	%u min de reutilización
 %u sec cooldown	%u s de reutilización
 (gear wears, repairs cost)	(el equipo se desgasta, reparar cuesta)
-, tap an order, then press a D-pad or face button.	, toca una orden y luego pulsa un botón de la cruceta o de acción.
+, tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, toca una orden, luego una celda (las pestañas de arriba cambian de nivel) o pulsa un botón.
 : press a button for 	: pulsa un botón para 
 < Back	< Atrás
 < Interface	< Interfaz

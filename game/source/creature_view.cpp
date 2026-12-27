@@ -197,6 +197,10 @@ int idleSeq(const uint8_t* blob, const CreatureSeen& c) {
         default: break;
     }
     if (s >= 0) return s;
+    if (c.stealth && !c.swimming) {   // #326: Shadowmeld / Stealth / Prowl crouch (StealthStand 120), even in combat
+        s = findSeq(blob, {W3D_ANIM_STEALTH_STAND});
+        if (s >= 0) return s;
+    }
     if (c.loopAnim) {
         s = findSeqOne(blob, c.loopAnim);
         if (s >= 0) return s;
@@ -238,6 +242,9 @@ int moveSeq(const uint8_t* blob, const CreatureSeen& c, float* rate) {
             return s;
         }
     }
+    // #326: creeping forward is StealthWalk (119), fitted to the ground speed like the other gaits;
+    // backwards and strafing keep their own animations (the stealth set has no variants of them).
+    if (s < 0 && c.stealth && !c.swimming && !back && !strafeOnly) s = findSeq(blob, {W3D_ANIM_STEALTH_WALK});
     if (s < 0) s = c.speed < 4.5f ? findSeq(blob, {W3D_ANIM_WALK, W3D_ANIM_RUN}) : findSeq(blob, {W3D_ANIM_RUN, W3D_ANIM_WALK});
     *rate = moveRate(blob, s, c.speed, c.scale);
     return s;
@@ -287,6 +294,9 @@ CreatureSeen mountSeen(const CreatureSeen& c) {
     mc.emoteAnim = 0;
     mc.stunned = false;
     mc.looting = false;
+    mc.stealth = false;   // #326/#327: the mount does not crouch or feign with its rider
+    mc.feign = false;
+    mc.veiled = false;
     mc.rangedStance = CastLook::Spell;
     mc.aiming = false;
     mc.aimCastMs = 0;
@@ -296,6 +306,11 @@ CreatureSeen mountSeen(const CreatureSeen& c) {
 }
 
 // ------------------------------------------------------------------ UnitAnimator
+int UnitAnimator::layerRoot(const uint8_t* blob) {
+    if (layerBlob_ != blob) { layerBlob_ = blob; layerRoot_ = w3d_upper_body_root(blob); }
+    return layerRoot_;
+}
+
 void UnitAnimator::startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs,
                                 float rate, bool isLand, uint32_t landFlagSnapshot) {
     const W3dAnimSeq* sq = seqAt(blob, seq);
@@ -310,7 +325,11 @@ void UnitAnimator::startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint
     // Wall-clock length at this playback rate, so expiry lands when the animation does.
     oneDur_ = (uint32_t)((float)sq->durationMs / oneRate_ + 0.5f);
     if (!oneDur_) oneDur_ = 1;
-    oneCancelOnMove_ = prio == kPrioReact || prio == kPrioEmote;
+    // #333: a cast release or swing layers its upper body over the gait while moving, but only on a
+    // model with a usable upper body; on any other model moving cancels it, rather than the full-body
+    // pose freezing the legs while the unit slides.
+    oneCancelOnMove_ = prio == kPrioReact || prio == kPrioEmote ||
+                       ((prio == kPrioCast || prio == kPrioAttack) && layerRoot(blob) < 0);
     oneIsLand_ = isLand;
     landFlags_ = landFlagSnapshot;
     seq_ = -4;   // restart the clock
@@ -377,15 +396,38 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         lastCastGo_ = c.castGoMs;
         lastCasting_ = c.casting;
         wasAirborne_ = (c.moveFlags & (kJumping | kFallingFar)) != 0 && !c.swimming;
+        wasStealth_ = c.stealth;
+        wasFeign_ = !c.dead && (c.feign || c.standState == 7);   // first seen feigning: already lying, no fall
+        stealthSinceMs_ = feignSinceMs_ = nowMs;
     }
     const bool moving = c.speed > 0.1f;
     const bool airborne = (c.moveFlags & (kJumping | kFallingFar)) != 0 && !c.swimming;
+    // #327: feigning death reads as dead to the animation driver (the real client's dead test
+    // includes stand state 7) while health stays up: the feign flag / aura, or stand state 7
+    // itself (the offline server and scripted corpses send only that).
+    const bool feigning = !c.dead && (c.feign || c.standState == 7);
+    const bool canLayer = !riding && !c.swimming && layerRoot(blob) >= 0;   // #333
 
     // ---- events
     if (c.dead) {
         oneSeq_ = -1;
         pendSwing_ = pendHit_ = pendCast_ = pendEmote_ = 0;
     } else {
+        // #326/#327: entering stealth or feign death is the animation (crouch / fall); the
+        // activation's own SPELL_GO must not also play the spell-casting hands over it.
+        if (feigning && !wasFeign_) {
+            feignSinceMs_ = nowMs;
+            pendCast_ = 0;
+            const int s = findSeq(blob, {W3D_ANIM_DEATH});
+            if (s >= 0) startOneShot(blob, s, kPrioTransition, nowMs);
+        }
+        if (c.stealth && !wasStealth_) {
+            stealthSinceMs_ = nowMs;
+            pendCast_ = 0;
+            if (oneSeq_ >= 0 && onePrio_ == kPrioCast) oneSeq_ = -1;
+        }
+        wasFeign_ = feigning;
+        wasStealth_ = c.stealth;
         if (c.standState != lastStand_) {   // sitting down / getting up / lying down / kneeling
             const uint8_t from = lastStand_, to = c.standState;
             lastStand_ = to;
@@ -475,9 +517,17 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         latch(c.castGoMs, lastCastGo_, pendCast_, seenAt_[1]);
         latch(c.hitMs, lastHit_, pendHit_, seenAt_[2]);
         latch(c.emoteMs, lastEmote_, pendEmote_, seenAt_[3]);
+        // The activation release of stealth / feign death itself (its SPELL_GO can land a frame
+        // either side of the flag): the crouch / fall is the animation, no casting hands.
+        if (pendCast_ && (feigning ||
+                          (c.stealth && (pendCast_ > stealthSinceMs_ ? pendCast_ - stealthSinceMs_
+                                                                     : stealthSinceMs_ - pendCast_) < 250)))
+            pendCast_ = 0;
         // Explicit actions take precedence over routine swings. Do not consume a
         // pending release while a higher-priority transition still blocks it.
-        if (pendCast_ && !moving) {
+        // #333: while moving, a release that can layer starts at once over the gait; one that
+        // cannot (no usable upper body, gathering at an object) still waits for a standstill.
+        if (pendCast_ && (!moving || (canLayer && !c.castGoObject))) {
             const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ > kPrioCast;
             if (!blocked) {
                 int s = c.castGoObject ? findSeq(blob, {W3D_ANIM_KNEEL_END})
@@ -495,7 +545,7 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
                 pendCast_ = 0;
             }
         }
-        if (pendSwing_ && !moving) {
+        if (pendSwing_ && (!moving || canLayer)) {   // #333: a swing layers over the gait too
             const bool blocked = oneSeq_ >= 0 && nowMs - oneStart_ < oneDur_ && onePrio_ >= kPrioAttack;
             if (!blocked) {
                 int s = attackSeq(blob, c.weapon, c.swingOff);
@@ -529,7 +579,8 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     // A landing ends the moment the movement flags it was picked under change (stop,
     // start, turn, direction, walk mode): the real client re-picks then, it does not
     // let the landing play out over the new gait.
-    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) || c.stunned ||
+    if (oneSeq_ >= 0 && (nowMs - oneStart_ >= oneDur_ || (moving && oneCancelOnMove_) ||
+                         (c.stunned && !feigning) ||   // #327: the feign fall is not cut by a stun flag
                          (oneIsLand_ && landFlags(c) != landFlags_))) {
         oneSeq_ = -1;
         oneIsLand_ = false;
@@ -566,6 +617,10 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
     if (drawn_ == want_) shownSheath_ = c.sheath;   // the swap point passed (or no reach): show the new sheath
 
     // ---- the state
+    // #333: a cast release / swing in progress while the unit moves (or is airborne) layers over
+    // the locomotion below instead of replacing it; standing still it plays full-body as before.
+    const bool overlaying = oneSeq_ >= 0 && (onePrio_ == kPrioCast || onePrio_ == kPrioAttack) &&
+                            canLayer && !feigning && (moving || airborne);
     int s = -1;
     if (c.dead) {
         s = findSeq(blob, {W3D_ANIM_DEATH});
@@ -577,9 +632,20 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         s = findSeq(blob, {W3D_ANIM_FLY, W3D_ANIM_RUN, W3D_ANIM_WALK, W3D_ANIM_STAND});
     } else if (c.swimming) {
         s = moving ? moveSeq(blob, c, &a.rate) : findSeq(blob, {W3D_ANIM_SWIM_IDLE, W3D_ANIM_SWIM, W3D_ANIM_STAND});
+    } else if (feigning) {   // #327: fall (Death, the entry one-shot), then lie (Dead) - over combat, bow stance, all of it
+        const W3dAnimSeq* os = oneSeq_ >= 0 ? seqAt(blob, oneSeq_) : nullptr;
+        if (os && (os->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_DEATH) {
+            s = oneSeq_;
+            a.loop = false;
+            a.rate = oneRate_;
+        } else {
+            s = findSeq(blob, {W3D_ANIM_DEAD, W3D_ANIM_DEATH, W3D_ANIM_STAND});
+            if (const W3dAnimSeq* sq = seqAt(blob, s))
+                if ((sq->animId & ~W3D_ANIM_VARIANT) == W3D_ANIM_DEATH) a.loop = false;   // no Dead pose: stay at the fall's end
+        }
     } else if (c.stunned) {
         s = findSeq(blob, {W3D_ANIM_STUN, W3D_ANIM_STAND});
-    } else if (oneSeq_ >= 0) {
+    } else if (oneSeq_ >= 0 && !overlaying) {
         s = oneSeq_;
         a.loop = false;
         a.rate = oneRate_;   // a running landing plays fitted to the ground speed
@@ -663,10 +729,17 @@ AnimChoice UnitAnimator::update(const uint8_t* blob, const CreatureSeen& c, bool
         if (nowId == W3D_ANIM_ATTACK_BOW || nowId == W3D_ANIM_ATTACK_RIFLE) { aimClamp = true; aimClampMs = (float)seqAt(blob, s)->durationMs * 0.6f; }
         if (aimClamp) a.loop = false;
     }
+    if (overlaying && s >= 0 && s != oneSeq_) {   // #333: the gait in seq, the cast / swing over it
+        a.overlaySeq = oneSeq_;
+        a.overlayTimeMs = (float)(nowMs - oneStart_) * oneRate_;
+        if (const W3dAnimSeq* os = seqAt(blob, oneSeq_)) a.overlayAnimId = os->animId;
+    }
     a.seq = s;
     if (s != seq_) {
-        // A unit first seen dead lies at the end of its death animation.
-        timeMs_ = (c.dead && firstSeenDead_) ? 1e9f : (oneSeq_ >= 0 && s == oneSeq_ ? (float)oneSkip_ : 0.0f);
+        // A unit first seen dead lies at the end of its death animation. A one-shot entered
+        // from its overlay (the unit stopped mid-cast) keeps its own clock, not the skip.
+        timeMs_ = (c.dead && firstSeenDead_) ? 1e9f
+                  : (oneSeq_ >= 0 && s == oneSeq_ ? (float)(nowMs - oneStart_) * oneRate_ : 0.0f);
         seq_ = s;
     } else {
         timeMs_ += dt * a.rate;
@@ -685,7 +758,11 @@ namespace {
 // reach/notch comes first, so the string model must not show drawn from the first frame); during the AttackBow
 // release it is drawn until the release event, estimated at roughly the first two thirds. The splits are estimates to validate on
 // device - the character animation, not this swap, carries the exact loose moment.
-bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& a, float timeMs) {
+bool bowDrawn(const uint8_t* blob, const CreatureSeen& c, const AnimChoice& aIn, float timeMsIn) {
+    // #333: an instant shot while moving layers AttackBow over the gait: judge the overlay.
+    AnimChoice a = aIn;
+    float timeMs = timeMsIn;
+    if (a.overlaySeq >= 0) { a.seq = a.overlaySeq; a.animId = a.overlayAnimId; timeMs = a.overlayTimeMs; }
     if (a.animId == W3D_ANIM_HOLD_BOW) return true;
     const W3dCreatureHeader* h = w3d_creature(blob);
     if (a.seq < 0 || (uint32_t)a.seq >= h->seqCount) return false;
@@ -1134,6 +1211,8 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         ci.seq = a.seq;
         ci.timeMs = u.anim.timeMs();
         ci.loop = a.loop;
+        ci.overlaySeq = a.overlaySeq;   // #333
+        ci.overlayTimeMs = a.overlayTimeMs;
         ci.wornCount = 0;
         // item models: helmet, shoulders, weapons
         const bool shooting = c.equip[W3D_EQ_RANGED] && (c.rangedStance != CastLook::Spell ||

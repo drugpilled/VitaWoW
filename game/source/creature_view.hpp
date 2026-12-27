@@ -97,9 +97,11 @@ CreatureSeen mountSeen(const CreatureSeen& c);
 // animations, the state (moving, casting, sitting, in combat ...) picks the loop under them.
 struct AnimChoice { int seq = -1; float rate = 1; bool loop = true; uint16_t animId = 0;
                     bool bowPull = false;   // this frame a bow activation starts: sound the draw once, immediately
-                    // #333: an instant cast (or swing) while moving layers its upper body over the gait
-                    // in seq: the renderer poses seq for the legs and overlaySeq for the upper body.
-                    int overlaySeq = -1; float overlayTimeMs = 0; uint16_t overlayAnimId = 0; };
+                    // An upper-body layer over the base sequence in seq, as the original layers it:
+                    // a shot / cast / swing over the swim (#328), or an instant cast / swing over the
+                    // gait while moving (#333); -1 = none. upperTimeMs is its own clock; upperLoop
+                    // wraps it (the swim's ranged cycle / cast pose) instead of clamping (a one-shot).
+                    int upperSeq = -1; float upperTimeMs = 0; bool upperLoop = true; uint16_t upperAnimId = 0; };
 class UnitAnimator {
 public:
     // blob = the unit's model; riding = drawn on a mount (rider pose). Returns the sequence to draw now.
@@ -119,7 +121,7 @@ private:
     // the movement flags it landed under - any change to them re-picks at once (#189).
     void startOneShot(const uint8_t* blob, int seq, uint8_t prio, uint32_t nowMs, uint32_t skipMs = 0,
                       float rate = 1.0f, bool isLand = false, uint32_t landFlags = 0);
-    uint32_t pendSwing_ = 0, pendHit_ = 0, pendCast_ = 0, pendEmote_ = 0, oneSkip_ = 0, seenAt_[4] = {0, 0, 0, 0};   // 6.64: events waiting to play
+    uint32_t pendSwing_ = 0, pendHit_ = 0, pendCast_ = 0, pendEmote_ = 0, seenAt_[4] = {0, 0, 0, 0};   // 6.64: events waiting to play
     int oneSeq_ = -1;            // one-shot playing (-1 none)
     uint8_t onePrio_ = 0;
     uint32_t oneStart_ = 0, oneDur_ = 0;   // oneDur_: wall-clock length (already divided by oneRate_)
@@ -129,6 +131,8 @@ private:
     uint32_t landFlags_ = 0;               // direction / turn / walk-mode flags at touchdown
     int seq_ = -2;
     float timeMs_ = 0;
+    int upperSeq_ = -2;      // the upper-body layer's sequence and clock (#328 swim base, #333 gait)
+    float upperTimeMs_ = 0;
     uint32_t lastMs_ = 0;
     bool started_ = false, wasDead_ = false, firstSeenDead_ = false, wasAirborne_ = false;
     uint32_t aimLoadStartMs_ = 0;   // when the LoadBow/LoadRifle draw started (then HoldBow/HoldRifle)
@@ -138,7 +142,7 @@ private:
     uint8_t lastStand_ = 0xFF, lastCasting_ = 0;
     bool wasStealth_ = false, wasFeign_ = false;   // #326/#327: entering either eats its own cast release
     uint32_t stealthSinceMs_ = 0, feignSinceMs_ = 0;
-    const uint8_t* layerBlob_ = nullptr;   // #333: w3d_upper_body_root cache for this model
+    const uint8_t* layerBlob_ = nullptr;   // #333: w3d_upper_body_root cache (the land layering gate)
     int layerRoot_ = -1;
     int layerRoot(const uint8_t* blob);
     bool drawInit_ = false, drawn_ = false, want_ = false;   // 6.93

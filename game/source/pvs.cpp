@@ -2,6 +2,7 @@
 #include "pvs.hpp"
 
 #include "world.h"
+#include "io_buffer.hpp"
 #include "w3d_pvs.h"
 #include "w3d_pack_reader.hpp"   // w3dSeek64 / w3dFileSize64 (offsets past 2 GiB)
 
@@ -30,7 +31,7 @@ std::vector<uint32_t> g_sortedOffs;  // every cell's offset, sorted: a cell's si
 // 6.54c: the cells are read by a thread of their own, each in one read (6.54b read a cell with a dozen small freads on the main thread:
 // 100-300 ms hitches at every cell crossing), cached (the last kCache cells), the 8 neighbours of the camera's cell asked for ahead.
 // Until the camera's cell is in, the PVS is off for that frame (everything drawn, as without it).
-struct Entry { std::vector<uint8_t> data; uint8_t state = 0; uint32_t used = 0; uint32_t off = 0, size = 0; };   // state 0 asked, 1 in, 2 failed
+struct Entry { IoBuffer data; uint8_t state = 0; uint32_t used = 0; uint32_t off = 0, size = 0; };   // state 0 asked, 1 in, 2 failed
 constexpr size_t kCache = 40;
 std::unordered_map<int64_t, Entry> g_cache;
 std::deque<int64_t> g_queue;
@@ -58,7 +59,6 @@ bool readAt(uint32_t off, void* dst, uint32_t n) {
 }
 
 void readerMain(void*) {
-    std::vector<uint8_t> buf;
     while (!g_quit) {
         LightEvent_Wait(&g_wake);
         for (;;) {
@@ -73,12 +73,12 @@ void readerMain(void*) {
             }
             LightLock_Unlock(&g_lock);
             if (key < 0 || g_quit) break;
-            buf.resize(size);
-            const bool ok = size && size <= (2u << 20) && readAt(off, buf.data(), size);
+            IoBuffer buf;   // (no memory for it: failed, as an unreadable cell - everything is drawn there)
+            const bool ok = size && size <= (2u << 20) && buf.allocate(size) && readAt(off, buf.data(), size);
             LightLock_Lock(&g_lock);
             auto it = g_cache.find(key);
             if (it != g_cache.end() && it->second.state == 0) {
-                if (ok) it->second.data.assign(buf.begin(), buf.end());
+                if (ok) it->second.data = std::move(buf);
                 it->second.state = ok ? 1 : 2;
                 ++g_cellReads;
             }

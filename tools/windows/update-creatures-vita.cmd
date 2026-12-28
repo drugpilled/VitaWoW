@@ -1,16 +1,16 @@
 @echo off
 setlocal
 rem WoWVita: SMALL reconvert for data revision 24 (creature animation variations) - only the creature models whose
-rem baked animation actually changed, as one small file (commonu.w3dp) that lies over the packs you already have.
+rem baked animation actually changed, as one small file (commonu-creatures.w3dp, its own slot: it does not overwrite the grass update) that lies over the packs you already have.
 rem No maps, no textures, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
 rem   update-creatures-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
-rem Needs data converted at revision 23 (the previous reconvert). Older data still needs convert-all-vita.cmd.
-rem Then copy commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
+rem Needs data converted at exactly revision 23. It credits revision 24 only; any other base still needs a full reconvert (or the later small updates in order).
+rem Then copy commonu-creatures.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
 set "DATA=%~1"
 if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
-set "OUT=%~dp0wowvita-update"
+set "OUT=%~dp0wowvita-update-creatures"
 cd /d "%~dp0"
 if not exist "w3dconv.exe" (
   echo w3dconv.exe not found next to this script - keep the script in the converter folder.
@@ -31,13 +31,13 @@ if not "%ERRORLEVEL%"=="0" (
   pause
   exit /b 1
 )
-if not exist "%OUT%\commonu.w3dp" (
-  echo Failed - no commonu.w3dp was made. See "%OUT%\log_update_creatures.txt". Your existing packs were not touched.
+if not exist "%OUT%\commonu-creatures.w3dp" (
+  echo Failed - no commonu-creatures.w3dp was made. See "%OUT%\log_update_creatures.txt". Your existing packs were not touched.
   pause
   exit /b 1
 )
 findstr /b "update-creatures:" "%OUT%\log_update_creatures.txt"
 echo.
-echo Done. Partial update: copy "%OUT%\commonu.w3dp" into your existing classic folder, next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Merge it in - do not replace the classic folder.
-echo Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models.
+echo Done. Partial update: copy "%OUT%\commonu-creatures.w3dp" into your existing classic folder, next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Merge it in - do not replace the classic folder.
+echo Nothing else changes. Delete commonu-creatures.w3dp on the Vita to go back to the old creature models.
 pause

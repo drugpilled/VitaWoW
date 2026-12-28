@@ -41,3 +41,22 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
 6. **Wrath work** follows `docs/WRATH_MERGE.md` (design: `docs/GAME_VERSIONS.md`): PRs target the `wrath-merge`
    test branch, one system or one shared change per PR, shared-code changes first in their own PR, and
    `supportedInBuild` flips last. Classic/offline work targets `main` as before.
+
+# Code graph (Graphify, optional)
+
+[Graphify](https://github.com/Graphify-Labs/graphify) indexes the code locally (no API key, nothing uploaded) so that
+"who calls this" and "what is in this file" can be asked without reading files. It is a lookup aid, not a required step.
+
+- **Install once per machine or container:** `uv tool install graphifyy` (two y's). Skip `graphify install`: its skill
+  and hooks tell the agent to ask the graph first for every question, which the trial below does not support.
+- **Build** (about 35 s): `graphify extract . --code-only`. **Refresh** after edits or a pull: `graphify update .`.
+- **Output** goes to `graphify-out/` (about 80 MB, git-ignored). Never commit it. `.graphifyignore` lists what is skipped.
+- **Use** for a name you already know: `graphify def NAME`, `graphify callers NAME`, `graphify callees NAME`,
+  `graphify outline FILE`. If a name is ambiguous, use `FILE:NAME`.
+- **Do not use** `graphify query "<plain question>"` to find where a feature lives: it returned about 1,600 tokens of
+  unrelated names in the trial. Use grep for that, and for strings and comments.
+- **Do not trust it as complete.** The graph itself lacked about 80 % of the calls to 12 functions we checked (mostly
+  calls in tests). `callers` finds more by text search ("graph-miss" lines); do not count on that elsewhere. Before
+  changing a signature or deleting code, grep as well. `outline` of `offline_core.hpp` prints 190 KB: grep it instead.
+- **Trial (2026-12-28):** locating the #358 crowd-limit fix, once each way, at 4 bytes a token: about 5,400 tokens with
+  grep, 6,000 with the graph, or 4,400 without the failed plain question. The source still has to be read.

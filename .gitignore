@@ -10,3 +10,6 @@ build-pc-lite/
 
 # a device path committed by accident once (sdmc:/...): never again
 sdmc:/
+
+# Graphify code graph: built locally, never committed (CLAUDE.md, "Code graph")
+graphify-out/

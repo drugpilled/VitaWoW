@@ -1,0 +1,2 @@
+# Third-party headers: not our code, they only add noise to the graph (see CLAUDE.md, "Code graph").
+converter/extern/

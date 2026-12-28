@@ -657,6 +657,17 @@ public:
     struct WeatherNow { uint32_t type = 0; float grade = 0; uint32_t sound = 0; bool instant = true; uint32_t updates = 0; } weather;
     uint64_t selfGuid() const { return self_; }
     std::string selfName;               // from the character list (NPC texts say $N)
+    // Tier0 G03 (S4-B05): who this character is, for scoping its export side
+    // files. The login flow sets it before entering the world (online: server +
+    // realm + account; offline: the offline mode alone), the same identity the
+    // hotbar key uses (#151), so a same-name character elsewhere never shares
+    // or overwrites this one's .wchar/.rewarded/.taxi files. Race/class come
+    // from the character list at attach().
+    void setExportIdentity(bool offline, const std::string& server, const std::string& realm,
+                           const std::string& account);
+    bool exportOffline_ = false;
+    std::string exportServer_, exportRealm_, exportAccount_;
+    uint8_t selfRace_ = 0, selfCls_ = 0;
     // Our own player object: by GUID once attached, else the object the server flagged as SELF (replays).
     const WorldObject* selfObject() const;
 
@@ -1375,6 +1386,13 @@ public:
     bool knownTaxiSet = false;
     void saveKnownTaxi();     // char_export.cpp: the flight paths a flight master showed, kept per character for /export after a relog
     bool loadKnownTaxi();
+    // S6-C08: the rewarded-quest set, loaded once per character and kept in
+    // memory (bounded, deduplicated), instead of re-reading and linear-searching
+    // the whole side file on every quest hand-in. Mutable: rewardedQuestIds()
+    // is const and loads lazily.
+    mutable std::unordered_set<uint32_t> rewardedCache_;
+    mutable bool rewardedLoaded_ = false;
+    mutable std::string rewardedStem_;   // the character the cache belongs to
 private:
     bool handleSpells(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleItems(uint16_t opcode, const Bytes& data, uint32_t nowMs);

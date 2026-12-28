@@ -1,6 +1,7 @@
 // WoWVita: regressions for the docs/PARITY_AUDIT.md rows (ONLY_AUDIT=1). Included by offline_spells_test.cpp after its
 // Harness / CHECK helpers.
 #pragma once
+#include <filesystem>
 #include <memory>
 #define AUDIT_HARNESS(h) auto h##_box = std::make_unique<Harness>(); Harness& h = *h##_box
 
@@ -73,10 +74,12 @@ static int parityAuditTestsRem54(const WorldData& data);
 static int parityAuditTestsRem55(const WorldData& data);
 static int parityAuditTestsRem57(const WorldData& data);
 static int parityAuditTestsG03(const WorldData& data);
+static int parityAuditTestsG03b(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
+    if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
@@ -144,6 +147,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem55(data)) return 1;
     if (parityAuditTestsRem57(data)) return 1;
     if (parityAuditTestsG03(data)) return 1;
+    if (parityAuditTestsG03b(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -14529,11 +14533,315 @@ static int parityAuditTestsG03(const WorldData& data) {
         sv.rosterBots[1][0].used = true; sv.rosterBots[1][0].name = "Pal";
         const size_t mailBefore = sv.rosterMail[1].size();
         std::string nm;
-        const std::string exp = "name Charlie\nrace 1 class 1 gender 0\nlevel 7\n";
+        const std::string exp = "WCHAR 2\nname Charlie\nrace 1 class 1 gender 0\nlevel 7\n";
         CHECK(h.session.importCharacter(exp, &nm) == CHAR_CREATE_SUCCESS, "G03 re-import Charlie");
         CHECK(sv.rosterMail[1].size() == mailBefore && sv.rosterBots[1][0].used &&
               sv.rosterBots[1][0].name == "Pal" && sv.rosterWardrobe[1].size() == 1,
               "G03 re-import keeps mail, companions and wardrobe");
+    }
+    return fails ? 1 : 0;
+}
+
+// Tier0 G03 second PR + G02 remainder: quarantine causes (A6-18), backup depth
+// and the pre-session snapshot (S3-A15, S4-C18), side-file scoping (S4-B05),
+// disk-full surfacing (S6-D08), export index (S6-D23), rewarded bounds
+// (S6-C08), and duplicate-name / race-class / money / XP repair (S3-B05).
+static int parityAuditTestsG03b(const WorldData& data) {
+    printf("\n== G03b save quarantine/backups, export scoping, semantic repair ==\n");
+    const std::string path = "/tmp/w3d_offline_spells/g03b.w3d";
+    auto corrupt = [](const std::string& file) {
+        FILE* f = fopen(file.c_str(), "r+b");
+        if (f) { fseek(f, 40, SEEK_SET); fputc(0xFF, f); fclose(f); }
+        return f != nullptr;
+    };
+    auto baseSave = [](OfflineSaveData& sd, uint32_t money) {
+        sd.roster[0].used = true; sd.roster[0].guid = 11; sd.roster[0].name = "Alpha";
+        sd.roster[0].race = 1; sd.roster[0].cls = 1; sd.roster[0].money = money;
+        sd.rosterCount = 1; sd.active = 0;
+    };
+    {   // backup depth: three generations, oldest still reachable (S3-A15)
+        removeSave(path.c_str());
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        std::string e2;
+        for (uint32_t money = 1; money <= 4; ++money) {
+            baseSave(*sdBox, money);
+            CHECK(saveOffline(path.c_str(), *sdBox, e2), "G03b generation save %u (%s)", money, e2.c_str());
+        }
+        CHECK(corrupt(path) && corrupt(path + ".bak") && corrupt(path + ".bak2"),
+              "G03b corrupt main and two generations");
+        auto backBox = std::make_unique<OfflineSaveData>();
+        OfflineLoadReport report;
+        CHECK(loadOffline(path.c_str(), *backBox, e2, &report) && backBox->roster[0].money == 1 &&
+                  report.source == ".bak3" && report.restored,
+              "G03b third backup generation restores (%s, %s)", e2.c_str(), report.source.c_str());
+    }
+    {   // pre-session snapshot + restored notice (S4-C18)
+        removeSave(path.c_str());
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        baseSave(*sdBox, 10);
+        std::string e2;
+        CHECK(saveOffline(path.c_str(), *sdBox, e2), "G03b snapshot baseline (%s)", e2.c_str());
+        {
+            OfflineSession session;
+            session.setParty(false);
+            session.setup(&data, path.c_str());
+            CHECK(session.open(e2), "G03b session opens for snapshot (%s)", e2.c_str());
+            CHECK(session.openNotice().empty(), "G03b clean open has no restored notice");
+        }
+        for (uint32_t money = 20; money <= 23; ++money) {
+            baseSave(*sdBox, money);
+            saveOffline(path.c_str(), *sdBox, e2);   // autosaves rotate every generation
+        }
+        corrupt(path); corrupt(path + ".bak"); corrupt(path + ".bak2"); corrupt(path + ".bak3");
+        auto backBox = std::make_unique<OfflineSaveData>();
+        OfflineLoadReport report;
+        CHECK(loadOffline(path.c_str(), *backBox, e2, &report) && backBox->roster[0].money == 10 &&
+                  report.source == ".session-bak",
+              "G03b pre-session snapshot survives autosave rotation (%s)", report.source.c_str());
+        removeSave(path.c_str());
+        baseSave(*sdBox, 30);
+        saveOffline(path.c_str(), *sdBox, e2);
+        baseSave(*sdBox, 31);
+        saveOffline(path.c_str(), *sdBox, e2);
+        corrupt(path);
+        OfflineSession session;
+        session.setParty(false);
+        session.setup(&data, path.c_str());
+        CHECK(session.open(e2) && !session.openNotice().empty() &&
+                  session.characters().size() == 1,
+              "G03b restored backup is announced on open (%s)", session.openNotice().c_str());
+    }
+    {   // quarantine causes: newer / unavailable / unreadable / no world (A6-18)
+        removeSave(path.c_str());
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        baseSave(*sdBox, 1);
+        std::string e2;
+        saveOffline(path.c_str(), *sdBox, e2);
+        if (FILE* f = fopen(path.c_str(), "r+b")) {   // a save from a newer build
+            fseek(f, 4, SEEK_SET);
+            fputc(99, f); fputc(0, f);
+            fclose(f);
+        }
+        auto backBox = std::make_unique<OfflineSaveData>();
+        OfflineLoadReport report;
+        CHECK(!loadOffline(path.c_str(), *backBox, e2, &report) &&
+                  report.failure == OfflineOpenFailure::NewerVersion,
+              "G03b newer save is named as newer, not corrupt (%s)", e2.c_str());
+        {
+            OfflineSession session;
+            session.setup(&data, path.c_str());
+            CHECK(!session.open(e2) && session.openFailure() == OfflineOpenFailure::NewerVersion,
+                  "G03b session refuses a newer save without quarantining it");
+            FILE* f = fopen(path.c_str(), "rb");
+            CHECK(f != nullptr, "G03b newer save file left untouched");
+            if (f) fclose(f);
+        }
+        const std::string dirPath = "/tmp/w3d_offline_spells/g03b_dir.w3d";
+        std::filesystem::remove_all(dirPath);
+        std::filesystem::create_directories(dirPath);
+        CHECK(!loadOffline(dirPath.c_str(), *backBox, e2, &report) &&
+                  report.failure == OfflineOpenFailure::Unavailable,
+              "G03b unopenable save is unavailable, not corrupt (%s)", e2.c_str());
+        std::filesystem::remove_all(dirPath);
+        removeSave(path.c_str());
+        if (FILE* f = fopen(path.c_str(), "wb")) { fputs("not a save at all, honestly", f); fclose(f); }
+        CHECK(!loadOffline(path.c_str(), *backBox, e2, &report) &&
+                  report.failure == OfflineOpenFailure::Unreadable,
+              "G03b garbage save is genuinely unreadable (%s)", e2.c_str());
+        {
+            OfflineSession session;
+            session.setup(nullptr, path.c_str());
+            CHECK(!session.open(e2) && session.openFailure() == OfflineOpenFailure::NoWorldData,
+                  "G03b missing world data does not quarantine the save");
+        }
+        removeSave(path.c_str());
+    }
+    {   // semantic repair: duplicate names, race/class, money, XP (S3-B05)
+        removeSave(path.c_str());
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        OfflineSaveData& sd = *sdBox;
+        sd.rosterCount = 4; sd.active = 0;
+        auto prof = [&](int i, const char* name, uint8_t race, uint8_t cls) {
+            CharacterProfile& pr = sd.roster[(size_t)i];
+            pr.used = true; pr.guid = (uint64_t)(50 + i); pr.name = name;
+            pr.race = race; pr.cls = cls;
+        };
+        prof(0, "Same", 2, 2);    // orc paladin: cannot exist
+        sd.roster[0].gender = 9;
+        sd.roster[0].money = 0xFFFFFFFFu;
+        sd.roster[0].level = 60;
+        sd.roster[0].xp = 999999999u;
+        sd.roster[0].nextXp = 999999999u;
+        prof(1, "same", 99, 99);  // duplicate name, unknown race and class
+        prof(2, "", 1, 11);       // no name, human druid: cannot exist
+        prof(3, "LongNameExceeds", 8, 2);   // troll paladin, over-long name
+        sd.roster[3].xp = 500;
+        sd.roster[3].nextXp = 400;
+        std::string e2;
+        CHECK(saveOffline(path.c_str(), sd, e2), "G03b absurd save writes (%s)", e2.c_str());
+        auto backBox = std::make_unique<OfflineSaveData>();
+        CHECK(loadOffline(path.c_str(), *backBox, e2), "G03b absurd save loads repaired (%s)", e2.c_str());
+        const OfflineSaveData& back = *backBox;
+        CHECK(back.roster[0].name == "Same" && back.roster[1].name == "same2" &&
+                  back.roster[2].name == "Hero" && back.roster[3].name.size() == 12,
+              "G03b names unique, usable and capped (%s/%s/%s/%s)", back.roster[0].name.c_str(),
+              back.roster[1].name.c_str(), back.roster[2].name.c_str(), back.roster[3].name.c_str());
+        CHECK(back.roster[0].cls == 2 && back.roster[0].race == 1 &&
+                  back.roster[1].cls == 1 && back.roster[1].race == 1 &&
+                  back.roster[2].cls == 11 && back.roster[2].race == 4 &&
+                  back.roster[3].cls == 2 && back.roster[3].race == 1,
+              "G03b race/class repaired to combinations that exist, class kept");
+        CHECK(back.roster[0].gender == 0 && back.roster[0].money == 0x7FFFFFFFu &&
+                  back.roster[0].nextXp <= 1000000u && back.roster[0].xp < back.roster[0].nextXp &&
+                  back.roster[3].xp == 399,
+              "G03b gender/money/XP back inside producible ranges");
+    }
+    {   // disk-full surfacing: autosave keeps reporting, logout reports (S6-D08)
+        const std::string noDir = "/tmp/w3d_offline_spells/g03b_nodir";
+        std::filesystem::remove_all(noDir);
+        AUDIT_HARNESS(h); h.party = false;
+        std::string err;
+        if (!h.start(data, (noDir + "/save.w3d").c_str(), err)) {
+            printf("start: %s\n", err.c_str());
+            return 1;
+        }
+        for (int sec = 0; sec < 140; ++sec) {
+            h.now += 1000;
+            h.session.update(h.now);
+            saveOfflineFlush();
+        }
+        int warnings = 0;
+        bool stillFailing = false;
+        for (const ChatLine& line : h.gs.chat) {
+            if (line.text.find("Offline save") != std::string::npos) ++warnings;
+            if (line.text.find("still failing") != std::string::npos) stillFailing = true;
+        }
+        CHECK(warnings >= 2 && stillFailing,
+              "G03b failing autosave keeps being reported (%d warnings)", warnings);
+        std::string leaveErr;
+        CHECK(!h.session.leaveWorld(&leaveErr) && !leaveErr.empty(),
+              "G03b failed final save at logout is reported (%s)", leaveErr.c_str());
+        std::filesystem::create_directories(noDir);
+        CHECK(h.session.save(&leaveErr), "G03b save works again once the folder is back (%s)",
+              leaveErr.c_str());
+        std::filesystem::remove_all(noDir);
+    }
+    {   // export side-file scoping, rewarded bounds, export index (S4-B05/S6-C08/S6-D23)
+        namespace fs = std::filesystem;
+        const fs::path cwd = fs::current_path();
+        const fs::path root = "/tmp/g03b_export";
+        fs::remove_all(root);
+        fs::create_directories(root);
+        fs::current_path(root);
+        const std::string exportDir = "sdmc:/3ds/w3dproto/saves/classic/export";
+        {
+            GameSession gs;
+            gs.selfName = "Same";
+            gs.selfRace_ = 1; gs.selfCls_ = 1;
+            gs.setExportIdentity(false, "srv", "RealmA", "acct");
+            gs.noteRewardedQuest(111);
+            gs.knownTaxi[0] = 7; gs.knownTaxiSet = true;
+            gs.saveKnownTaxi();
+            gs.setExportIdentity(false, "srv", "RealmB", "acct");
+            CHECK(gs.rewardedQuestIds().empty() && !gs.loadKnownTaxi(),
+                  "G03b same-name character on another realm starts with its own side files");
+            gs.noteRewardedQuest(222);
+            gs.knownTaxi[0] = 9; gs.knownTaxiSet = true;
+            gs.saveKnownTaxi();
+            gs.setExportIdentity(false, "srv", "RealmA", "acct");
+            const std::vector<uint32_t> rewarded = gs.rewardedQuestIds();
+            CHECK(rewarded.size() == 1 && rewarded[0] == 111 && gs.loadKnownTaxi() &&
+                      gs.knownTaxi[0] == 7,
+                  "G03b first realm's rewarded quests and taxi paths are its own again");
+            gs.setExportIdentity(true, "", "", "");
+            CHECK(gs.rewardedQuestIds().empty(),
+                  "G03b offline character does not merge the online rewarded quests");
+        }
+        {   // legacy adoption + bounds: an unbounded duplicated name-only file
+            fs::create_directories(exportDir);
+            if (FILE* f = fopen((exportDir + "/Legacy.rewarded").c_str(), "wb")) {
+                for (int i = 1; i <= 20000; ++i) fprintf(f, "%d\n%d\n", i, i);
+                fputs("0\n99999999\njunk\n", f);
+                fclose(f);
+            }
+            GameSession gs;
+            gs.selfName = "Legacy";
+            gs.selfRace_ = 1; gs.selfCls_ = 1;
+            gs.setExportIdentity(false, "srv", "RealmA", "acct");
+            const std::vector<uint32_t> rewarded = gs.rewardedQuestIds();
+            CHECK(rewarded.size() == 16000 && rewarded.front() == 1 && rewarded.back() == 16000,
+                  "G03b rewarded file adopted, deduplicated and capped (%zu)", rewarded.size());
+            gs.noteRewardedQuest(16001);   // at the cap: no growth
+            CHECK(gs.rewardedQuestIds().size() == 16000, "G03b rewarded set stays bounded");
+            FILE* f = fopen((exportDir + "/Legacy.rewarded").c_str(), "rb");
+            CHECK(f == nullptr, "G03b legacy name-only rewarded file adopted into the scoped name");
+            if (f) fclose(f);
+        }
+        {   // exports scoped; an unreadable index is never overwritten
+            removeSave("/tmp/w3d_offline_spells/g03b_export.w3d");
+            AUDIT_HARNESS(h); h.party = false;
+            std::string err;
+            if (!h.start(data, "/tmp/w3d_offline_spells/g03b_export.w3d", err)) {
+                printf("start: %s\n", err.c_str());
+                fs::current_path(cwd);
+                return 1;
+            }
+            std::string fileA, fileB;
+            h.run(200);   // login packets land: the client knows its own character
+            h.gs.setExportIdentity(false, "srv", "RealmA", "acct");
+            const bool exportedA = h.gs.exportCharacter(&fileA, h.now);
+            if (!exportedA)
+                for (const ChatLine& line : h.gs.chat) printf("    export chat: %s\n", line.text.c_str());
+            fflush(stdout);
+            CHECK(exportedA && !fileA.empty(),
+                  "G03b export on the first realm (%s)", fileA.c_str());
+            if (FILE* f = fopen((exportDir + "/" + fileA).c_str(), "ab")) {
+                fputs("marker\n", f);
+                fclose(f);
+            }
+            h.gs.setExportIdentity(false, "srv", "RealmB", "acct");
+            CHECK(h.gs.exportCharacter(&fileB, h.now) && fileB != fileA,
+                  "G03b same-name export on another realm is a different file (%s)", fileB.c_str());
+            std::string indexText, firstText;
+            {
+                FILE* f = fopen((exportDir + "/index.txt").c_str(), "rb");
+                char buf[4096];
+                size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+                if (f) fclose(f);
+                indexText.assign(buf, n);
+            }
+            {
+                FILE* f = fopen((exportDir + "/" + fileA).c_str(), "rb");
+                char buf[65536];
+                size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+                if (f) fclose(f);
+                firstText.assign(buf, n);
+            }
+            CHECK(indexText.find(fileA) != std::string::npos &&
+                      indexText.find(fileB) != std::string::npos &&
+                      firstText.find("marker") != std::string::npos,
+                  "G03b both exports listed, neither overwrote the other");
+            // Unreadable, not absent: a folder where index.txt belongs (a card
+            // hiccup reads the same way, and this also holds running as root).
+            fs::rename(exportDir + "/index.txt", exportDir + "/index.txt.kept");
+            fs::create_directories(exportDir + "/index.txt");
+            std::string fileC;
+            const bool exported = h.gs.exportCharacter(&fileC, h.now);
+            fs::remove_all(exportDir + "/index.txt");
+            fs::rename(exportDir + "/index.txt.kept", exportDir + "/index.txt");
+            std::string indexAfter;
+            {
+                FILE* f = fopen((exportDir + "/index.txt").c_str(), "rb");
+                char buf[4096];
+                size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+                if (f) fclose(f);
+                indexAfter.assign(buf, n);
+            }
+            CHECK(!exported && indexAfter == indexText,
+                  "G03b unreadable export index left untouched, export not reported listed");
+        }
+        fs::current_path(cwd);
+        fs::remove_all(root);
     }
     return fails ? 1 : 0;
 }

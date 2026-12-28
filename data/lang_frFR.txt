@@ -2967,3 +2967,8 @@ Dark mode: on	Mode sombre : oui
 Dark mode: off	Mode sombre : non
 That account name is not valid.	Ce nom de compte n'est pas valide.
 That server address is not valid.	Cette adresse de serveur n'est pas valide.
+Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Votre sauvegarde hors ligne a été créée par une version plus récente du jeu, cette version ne peut donc pas l'ouvrir. La sauvegarde n'a pas été modifiée ; mettez le jeu à jour pour continuer à y jouer.
+The offline save could not be read right now (SD card full, removed or busy). Nothing was changed; check the card and try again.	La sauvegarde hors ligne n'a pas pu être lue pour le moment (carte SD pleine, retirée ou occupée). Rien n'a été modifié ; vérifiez la carte et réessayez.
+The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	La sauvegarde hors ligne principale était illisible, une ancienne copie de sauvegarde a donc été restaurée. La progression depuis cette copie peut être manquante.
+Your offline progress could not be saved (	Votre progression hors ligne n'a pas pu être enregistrée (
+). Progress since the last successful save may be lost; check the SD card.	). La progression depuis la dernière sauvegarde réussie peut être perdue ; vérifiez la carte SD.

@@ -425,6 +425,11 @@ struct GoTemplate {
                                         // goober: 0 lock, 1 quest; text: 0 page)
     uint8_t gather = 0;                 // 1 herb, 2 ore (they need the professions)
     uint32_t moneyMin = 0, moneyMax = 0;
+    // Never shown to the client. Vanilla marks most quest spots (a spell focus, data3) and some traps (data8) server-only;
+    // their display is a placeholder: the red jewel with a white star of "Mana Rift Disturbance" in the Undercity.
+    bool neverSeen() const {
+        return !displayId || (type == 6 && (data[8] || data[9])) || (type == 8 && data[3]);   // (data9: a stealthed trap)
+    }
 };
 struct GoSpawn {
     uint32_t entry = 0;

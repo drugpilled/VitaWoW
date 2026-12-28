@@ -54,7 +54,12 @@ public:
     // offline server does not handle (once per opcode)
     std::function<void(const std::string&)> trace;
     // Load the profile, or create a fresh one. The four companions come from the .w3do templates.
+    // On failure openFailure() says why (A6-18): only Unreadable may be quarantined.
     bool open(std::string& err);
+    OfflineOpenFailure openFailure() const { return openFailure_; }
+    // Non-empty when open() restored an older copy because the main save was
+    // unusable: the login screen says so instead of silently rolling back.
+    const std::string& openNotice() const { return openNotice_; }
     bool save(std::string* err = nullptr);
     bool saveAsync(std::string* err = nullptr);   // the autosave: the file written by a background thread
 
@@ -69,7 +74,9 @@ public:
     void clearSlotExtras(size_t slot);   // a new character's slot: nothing left from a deleted one
     uint64_t freeGuid() const;           // a roster guid nobody has              // returns a CHAR_DELETE_* code
     bool enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], float* orient);
-    void leaveWorld();                               // sync profiles, save, detach
+    // Sync profiles, save, detach. False when the final save failed (S6-D08):
+    // the caller must tell the player before they walk away from the session.
+    bool leaveWorld(std::string* err = nullptr);
 
     bool inWorld() const { return inWorld_; }
     uint64_t playerGuid() const { return playerGuid_; }
@@ -448,7 +455,12 @@ private:
     uint64_t lootGuid_ = 0;
     uint32_t lastPartyStats_ = 0, lastMoveSend_ = 0, lastSave_ = 0;
     uint32_t partyHash_ = 0, lastPartyFull_ = 0;
-    bool saveWarned_ = false;
+    // S6-D08: a failing autosave retries in seconds and keeps being reported
+    // (at most once a minute), instead of latching silent at the 20 s cadence.
+    uint32_t saveRetryAtMs_ = 0, saveWarnedAtMs_ = 0;
+    bool saveFailing_ = false;
+    OfflineOpenFailure openFailure_ = OfflineOpenFailure::None;
+    std::string openNotice_;
     uint32_t lastInventoryItems_ = 0;  // a cheap change detector for the bag sync
     std::string lastError_;
     std::string playerName_;

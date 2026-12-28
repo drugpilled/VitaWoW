@@ -486,15 +486,31 @@ void OfflineSession::defaultPlayer() {
 }
 
 bool OfflineSession::open(std::string& err) {
-    if (!data_) { err = "no offline world data"; return false; }
+    openFailure_ = OfflineOpenFailure::None;
+    openNotice_.clear();
+    if (!data_) {
+        openFailure_ = OfflineOpenFailure::NoWorldData;
+        err = "no offline world data";
+        return false;
+    }
     { auto blank = std::make_unique<OfflineSaveData>(); save_ = *blank; }   // (a 140 KB temporary on the heap: the main thread's stack is 256 KB)
     std::string loadErr;
     if (offlineSaveExists(savePath_.c_str())) {
-        if (!loadOffline(savePath_.c_str(), save_, loadErr)) {
+        OfflineLoadReport report;
+        if (!loadOffline(savePath_.c_str(), save_, loadErr, &report)) {
+            openFailure_ = report.failure;
             lastError_ = loadErr;
             err = "the offline save could not be read: " + loadErr;
             return false;
         }
+        if (report.restored)
+            openNotice_ = "The main offline save was unreadable, so an older backup copy was restored. "
+                          "Progress since that backup may be missing.";
+        // S4-C18: keep the state exactly as this session found it. Autosaves
+        // rotate the generations every 20 s, so without this an odd load (or a
+        // repair the player did not want) would seal itself in within a minute;
+        // profile.w3d.session-bak stays put for a manual rollback.
+        snapshotOfflineSave(savePath_.c_str(), report.source);
         if (save_.version < 35)   // an older save: what is worn and binds on equip was bound when it was put on
             for (CharacterProfile* pr : {&save_.player, &save_.roster[0], &save_.roster[1], &save_.roster[2], &save_.roster[3]})
                 for (int s = 0; s < 19; ++s)
@@ -1269,11 +1285,15 @@ bool OfflineSession::saveAsync(std::string* errOut) {
     return true;
 }
 
-void OfflineSession::leaveWorld() {
-    if (!inWorld_) return;
-    save();
+bool OfflineSession::leaveWorld(std::string* errOut) {
+    if (!inWorld_) { if (errOut) errOut->clear(); return true; }
+    std::string err;
+    const bool ok = save(&err);   // S6-D08: a full/removed card at logout is reported, not swallowed
+    if (!ok && trace) trace("save FAILED at logout: " + err);
+    if (errOut) *errOut = err;
     inWorld_ = false;
     world_.clearEvents();
+    return ok;
 }
 
 // ---------------------------------------------------------------- packet plumbing
@@ -8018,9 +8038,9 @@ void OfflineSession::update(uint32_t nowMs) {
     }
     // WoWVita: every 20 s, and 2 s after anything worth keeping (a purchase, loot, a level) - the Vita is often
     // closed with the PS button, which never reaches leaveWorld()
-    if (nowMs - lastSave_ >= 20000 || (saveSoon_ && nowMs - lastSave_ >= 2000)) {
-        lastSave_ = nowMs;
-        saveSoon_ = false;
+    const bool saveDue = saveRetryAtMs_ ? nowMs >= saveRetryAtMs_
+                                        : (nowMs - lastSave_ >= 20000 || (saveSoon_ && nowMs - lastSave_ >= 2000));
+    if (saveDue) {
         std::string serr;
         const bool ok = saveAsync(&serr);   // (the SD card's 50-200 ms are a background thread's, not a frame's)
         if (trace && (!ok || !saveTraced_)) {
@@ -8028,12 +8048,25 @@ void OfflineSession::update(uint32_t nowMs) {
             trace(ok ? std::string("save ok: ") + savePath_ : "save FAILED: " + serr);
         }
         if (!ok) {
-            if (!saveWarned_) {
-                saveWarned_ = true;
-                sendChat(0x0A, 0, "Offline save failed (" + serr + "). The SD card may be full or removed.");
+            // S6-D08: do not reset the cadence and latch silent while progress
+            // keeps not landing — retry in 5 s and keep saying so (once a
+            // minute at most, so a full card is not a chat flood).
+            saveRetryAtMs_ = nowMs + 5000;
+            saveSoon_ = true;
+            if (!saveFailing_ || nowMs - saveWarnedAtMs_ >= 60000) {
+                saveWarnedAtMs_ = nowMs;
+                sendChat(0x0A, 0, saveFailing_
+                                      ? "Offline save is still failing (" + serr +
+                                            "). Progress is not being saved; check the SD card."
+                                      : "Offline save failed (" + serr + "). The SD card may be full or removed.");
             }
+            saveFailing_ = true;
         } else {
-            saveWarned_ = false;
+            lastSave_ = nowMs;
+            saveSoon_ = false;
+            saveRetryAtMs_ = 0;
+            if (saveFailing_) sendChat(0x0A, 0, "Offline save is working again.");
+            saveFailing_ = false;
         }
     }
     flush();

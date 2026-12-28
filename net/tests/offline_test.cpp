@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
     const char* golden = argc > 1 ? argv[1] : nullptr;
     const char* savePath = "offline_test_save.w3d";
     remove(savePath);
-    remove("offline_test_save.w3d.bak");
+    remove("offline_test_save.w3d.bak"); remove("offline_test_save.w3d.bak2"); remove("offline_test_save.w3d.bak3"); remove("offline_test_save.w3d.session-bak");
     remove("offline_test_save.w3d.tmp");
 
     // Verbatim mercenary dialogue catalog: all events and Vanilla races.
@@ -296,7 +296,7 @@ int main(int argc, char** argv) {
 
         // Serve points, in German, with per-entry English fallback.
         const char* locSave = "offline_test_loc_save.w3d";
-        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.tmp");
+        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.bak2"); remove("offline_test_loc_save.w3d.bak3"); remove("offline_test_loc_save.w3d.session-bak"); remove("offline_test_loc_save.w3d.tmp");
         static OfflineSession session;
         std::vector<std::pair<uint16_t, Bytes>> sent;
         session.setup(&loc, locSave, "deDE");
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
         session.setLanguage(nullptr);
         CHECK(session.language() == "enUS", "no language is English");
         session.leaveWorld();
-        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.tmp");
+        remove(locSave); remove("offline_test_loc_save.w3d.bak"); remove("offline_test_loc_save.w3d.bak2"); remove("offline_test_loc_save.w3d.bak3"); remove("offline_test_loc_save.w3d.session-bak"); remove("offline_test_loc_save.w3d.tmp");
     }
 
     // The LTXT section as the exporter writes it (tools/offline_data/localized_text.py):
@@ -464,7 +464,7 @@ int main(int argc, char** argv) {
         for (auto& t : fixture.creatures) if (t.entry == 299) t.subname = "Tabard Vendor";
         const char* subtitleSave = "offline_subtitle_test.w3d";
         remove(subtitleSave);
-        remove("offline_subtitle_test.w3d.bak");
+        remove("offline_subtitle_test.w3d.bak"); remove("offline_subtitle_test.w3d.bak2"); remove("offline_subtitle_test.w3d.bak3"); remove("offline_subtitle_test.w3d.session-bak");
         Harness sub;
         Writer stale;
         stale.u32(299); stale.cstr("Vendor"); stale.cstr(""); stale.cstr(""); stale.cstr("");
@@ -479,7 +479,7 @@ int main(int argc, char** argv) {
             CHECK(obj && obj->subname == "Transmogrifier", "offline creature query replaces stale tabard subtitle");
         } else CHECK(false, "subtitle fixture login: %s", subErr.c_str());
         remove(subtitleSave);
-        remove("offline_subtitle_test.w3d.bak");
+        remove("offline_subtitle_test.w3d.bak"); remove("offline_subtitle_test.w3d.bak2"); remove("offline_subtitle_test.w3d.bak3"); remove("offline_subtitle_test.w3d.session-bak");
     }
 
     // ---------------------------------------------------------------- 2. offline login
@@ -709,7 +709,7 @@ int main(int argc, char** argv) {
             *playerHp = w.player()->hp;
             (void)seed;
             remove("offline_det_a.w3d");
-            remove("offline_det_a.w3d.bak");
+            remove("offline_det_a.w3d.bak"); remove("offline_det_a.w3d.bak2"); remove("offline_det_a.w3d.bak3"); remove("offline_det_a.w3d.session-bak");
         };
         int a1 = 0, a2 = 0, b1 = 0, b2 = 0;
         runFight(0, &a1, &a2);
@@ -742,7 +742,7 @@ int main(int argc, char** argv) {
         // A poisoned in-memory position is never written: the save is refused
         // and neither the main file nor the .bak rotates into the bad state.
         const char* poisonPath = "offline_test_poison.w3d";
-        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.tmp");
+        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.bak2"); remove("offline_test_poison.w3d.bak3"); remove("offline_test_poison.w3d.session-bak"); remove("offline_test_poison.w3d.tmp");
         auto sd = std::make_unique<OfflineSaveData>();
         sd->rosterCount = 1;
         sd->roster[0].used = true;
@@ -761,7 +761,7 @@ int main(int argc, char** argv) {
         auto loaded = std::make_unique<OfflineSaveData>();
         CHECK(loadOffline(poisonPath, *loaded, perr) && loaded->roster[0].x == 100,
               "the last good save still loads (%s)", perr.c_str());
-        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.tmp");
+        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.bak2"); remove("offline_test_poison.w3d.bak3"); remove("offline_test_poison.w3d.session-bak"); remove("offline_test_poison.w3d.tmp");
     }
 
     // ---------------------------------------------------------------- 8. neural runtime
@@ -892,7 +892,7 @@ int main(int argc, char** argv) {
             }
         }
         remove("offline_move.w3d");
-        remove("offline_move.w3d.bak");
+        remove("offline_move.w3d.bak"); remove("offline_move.w3d.bak2"); remove("offline_move.w3d.bak3"); remove("offline_move.w3d.session-bak");
     }
 
     // ---------------------------------------------------------------- 10. WoWVita: companions as on Microbot WoW (.z)
@@ -1018,7 +1018,7 @@ int main(int argc, char** argv) {
               "a hired companion comes back from the save as hired");
         d.session.leaveWorld();
         remove("offline_comp.w3d");
-        remove("offline_comp.w3d.bak");
+        remove("offline_comp.w3d.bak"); remove("offline_comp.w3d.bak2"); remove("offline_comp.w3d.bak3"); remove("offline_comp.w3d.session-bak");
     }
 
     // ---------------------------------------------------------------- 11. WoWVita: The Basics (party size) and the innkeeper
@@ -1135,7 +1135,7 @@ int main(int argc, char** argv) {
         d.session.leaveWorld();
         c.session.leaveWorld();
         remove("offline_basics.w3d");
-        remove("offline_basics.w3d.bak");
+        remove("offline_basics.w3d.bak"); remove("offline_basics.w3d.bak2"); remove("offline_basics.w3d.bak3"); remove("offline_basics.w3d.session-bak");
     }
 
     // ---------------------------------------------------------------- 12. WoWVita: a quest of the pack, from giver to reward
@@ -1194,7 +1194,7 @@ int main(int argc, char** argv) {
         CHECK(c.gs.questGiverStatus(giver->guid) == 0, "done once: no mark any more (%u)", c.gs.questGiverStatus(giver->guid));
         c.session.leaveWorld();
         remove("offline_quest.w3d");
-        remove("offline_quest.w3d.bak");
+        remove("offline_quest.w3d.bak"); remove("offline_quest.w3d.bak2"); remove("offline_quest.w3d.bak3"); remove("offline_quest.w3d.session-bak");
     }
 
     {   // WoWVita: the weather - a zone with game_weather chances gets SMSG_WEATHER when the client names it (vMaNGOS Weather)
@@ -1222,13 +1222,13 @@ int main(int argc, char** argv) {
         CHECK(wx.gs.weather.type == 0, "weather: a zone without chances is fine (type %u)", (unsigned)wx.gs.weather.type);
         wx.session.leaveWorld();
         remove("offline_weather.w3d");
-        remove("offline_weather.w3d.bak");
+        remove("offline_weather.w3d.bak"); remove("offline_weather.w3d.bak2"); remove("offline_weather.w3d.bak3"); remove("offline_weather.w3d.session-bak");
         wd.weather.erase(12);
     }
 
     h.session.leaveWorld();
     remove(savePath);
-    remove("offline_test_save.w3d.bak");
+    remove("offline_test_save.w3d.bak"); remove("offline_test_save.w3d.bak2"); remove("offline_test_save.w3d.bak3"); remove("offline_test_save.w3d.session-bak");
 
     std::printf("OFFLINE CORE: %d checks, %d failed -> %s\n", g_ok + g_fail, g_fail, g_fail ? "FAIL" : "PASS");
     {
@@ -1254,7 +1254,7 @@ int main(int argc, char** argv) {
         
         }
         remove("offline_dialogue_diagnostic.w3d");
-        remove("offline_dialogue_diagnostic.w3d.bak");
+        remove("offline_dialogue_diagnostic.w3d.bak"); remove("offline_dialogue_diagnostic.w3d.bak2"); remove("offline_dialogue_diagnostic.w3d.bak3"); remove("offline_dialogue_diagnostic.w3d.session-bak");
     }
     return g_fail != 0;
 }

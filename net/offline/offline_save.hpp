@@ -128,8 +128,26 @@ bool saveOffline(const char* path, const OfflineSaveData& data, std::string& err
 // The autosave: the same bytes, written by a background thread (the SD card's 50-200 ms are not the frame's). false: the one before failed (err).
 bool saveOfflineAsync(const char* path, const OfflineSaveData& data, std::string& err);
 void saveOfflineFlush();   // waits for a pending autosave
-// Tries 'path', then '<path>.bak'. Returns false with a reason when both are unusable.
-bool loadOffline(const char* path, OfflineSaveData& data, std::string& err);
+// Why a save could not be opened (Tier0 G03, A6-18). Only Unreadable — every copy
+// present is genuinely corrupt — may be quarantined and replaced with a fresh
+// profile. A save from a newer build, a card that cannot be read right now, or
+// missing world data must leave the save exactly where it is.
+enum class OfflineOpenFailure { None, NoWorldData, NewerVersion, Unavailable, Unreadable };
+struct OfflineLoadReport {
+    OfflineOpenFailure failure = OfflineOpenFailure::None;
+    std::string source;   // suffix of the copy that loaded ("", ".tmp", ".bak", ".bak2", ".bak3", ".session-bak")
+    bool restored = false;   // the main file was unusable and an older copy loaded instead
+};
+// Tries 'path', then '.tmp', '.bak', '.bak2', '.bak3' and the pre-session snapshot
+// '.session-bak' (S3-A15/S4-C18: more than one generation, so a damaged state
+// autosaved twice does not seal the loss). Returns false with a reason when no
+// copy is usable; 'report' (when given) says which cause that was.
+bool loadOffline(const char* path, OfflineSaveData& data, std::string& err,
+                 OfflineLoadReport* report = nullptr);
+// Copy the save at 'path' + 'sourceSuffix' to '<path>.session-bak': the state as
+// this session found it, kept while autosaves rotate the generations, so an odd
+// load can still be rolled back by hand after playing. Best effort.
+bool snapshotOfflineSave(const char* path, const std::string& sourceSuffix);
 bool offlineSaveExists(const char* path);
 // Delete the save (the "delete character" path never removes the file, this is for a fresh start).
 bool deleteOfflineSave(const char* path, std::string& err);

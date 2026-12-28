@@ -19,7 +19,11 @@
 namespace w3n {
 namespace offline {
 
-constexpr uint32_t kWorldDataMaxBytes = 64u << 20;   // a test-region pack is tens of KB
+constexpr uint32_t kWorldDataMaxBytes = 64u << 20;   // one section unpacked (the shipped LTXT is ~39 MB)
+// All sections unpacked together. The shipped pack totals ~79 MB unpacked, so this leaves
+// headroom for growth while still bounding the total inflate work and retained bodies a
+// damaged or hostile pack can force, however its sections are arranged or aliased.
+constexpr uint32_t kWorldDataMaxUnpackedBytes = 128u << 20;
 constexpr uint16_t kWorldDataVersion = 1;
 
 // Loads 'path'. On failure returns false and fills 'err'; 'out' is left empty.
@@ -31,8 +35,10 @@ bool loadSpellIndex(const char* path, WorldData& w);
 bool loadRandPropNames(const char* path, WorldData& w);
 bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::string& err);
 // Bundled open-source offline translations (converter package payload, zlib LTXT):
-// merges over the pack's texts, last row wins; absent/corrupt = English, returns count merged.
-size_t loadLocalizedTextsFile(const char* path, WorldData& w);
+// merges over the pack's texts; absent/corrupt = English. Returns how many rows for
+// language 'lang' were merged (all of them when lang < 0), so a file holding only other
+// languages does not block the caller's fallback copy.
+size_t loadLocalizedTextsFile(const char* path, WorldData& w, int lang = -1);
 
 // A built-in fallback used by tests and by `Offline` when no pack is on the SD card yet: the same
 // data the sample exporter writes, in C++. It keeps M1..M5 playable without a PC conversion.

@@ -4440,9 +4440,12 @@ bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float
         // In a cave or building the terrain overhead is the roof over a building floor, not a hill
         // between the two: counting it blocked every shot and aggro check beyond point blank in
         // caves (#270/#271). The building's own collision below still blocks real walls.
-        Tile* t = tileAt(sx, sy);
-        const bool interior = t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
-        if (los_terrain::sampleBlocks(g, eye, hole, interior)) return false;
+        // Asked only where the ground does stand in the way: the floor search is up to nine collision
+        // queries, and running it at every sample of every sight line made crowded places crawl (#358).
+        if (los_terrain::sampleBlocks(g, eye, hole, [&] {
+                Tile* t = tileAt(sx, sy);
+                return t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
+            })) return false;
     }
     return streamerWallsClear(x1, y1, z1, x2, y2, z2);
 }

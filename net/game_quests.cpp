@@ -347,7 +347,11 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_QUESTGIVER_STATUS: {
             uint64_t g = r.u64();
             uint32_t st = r.u32();
-            if (r.bad || !statusAskedMs_.erase(g)) return true;   // unsolicited status mints nothing
+            // Unsolicited status mints nothing. The answered giver stays listed (0 = answered): dropping it made
+            // sendQueries ask every giver in range again each frame (#358), until the quest log changes clears it.
+            const auto asked = statusAskedMs_.find(g);
+            if (r.bad || asked == statusAskedMs_.end() || !asked->second) return true;
+            asked->second = 0;
             questStatus_.put(g, st);
             return true;
         }

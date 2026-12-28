@@ -18,9 +18,10 @@ inline int sampleSteps(float len) {
 // Does this terrain sample block the sight line at eye height eyeZ? interiorFloor is
 // "a building floor lies near the feet under this sample" (buildingFloorNear): the sample
 // is then under a roof, and the building's own collision, tested separately, decides.
-inline bool sampleBlocks(float groundZ, float eyeZ, bool hole, bool interiorFloor) {
-    if (hole || interiorFloor) return false;
-    return groundZ > eyeZ + 0.25f;
+// interiorFloor is a query, not a value: it is expensive, and only a sample whose ground is above the eye needs it.
+template <class InteriorFloor>
+inline bool sampleBlocks(float groundZ, float eyeZ, bool hole, InteriorFloor interiorFloor) {
+    return !hole && groundZ > eyeZ + 0.25f && !interiorFloor();
 }
 
 }  // namespace los_terrain

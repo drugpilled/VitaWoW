@@ -1493,6 +1493,7 @@ public:
     int equipFromBag(int index, int slotsOut[2], int want = -1);   // want: the slot it was dropped on (a second ring, the off hand)
     // ---- bags (a stored item's virtual slot: see kBackpackSlots)
     void normalizeBags();
+    void normalizeBank();   // Tier0 G03: the bank's duplicate/stranded slots, like normalizeBags for the bags
     int bagSlotsOf(int j) const;                 // the size of worn bag j (0 = none)
     int bagCapacity() const;                     // backpack + worn bags
     int keyringSize() const;                     // vMaNGOS Player::GetMaxKeyringSize: 4, 8 at level 40, 12 at 50, 16 above 60

@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "coords.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -56,6 +57,21 @@ struct MovementInfo {
     float splineElevation = 0;
 };
 
+// Every float a movement packet carries, checked with coords.hpp: pose, deck
+// offset, swim pitch, jump arc and spline elevation. Relayed moves and server
+// teleports are refused whole when this fails (readMovementInfo).
+inline bool validMovementInfo(const MovementInfo& m) {
+    if (!validPose(m.x, m.y, m.z, m.o)) return false;
+    if ((m.flags & MoveFlag::OnTransport) && !validDeckOffset(m.tx, m.ty, m.tz, m.to)) return false;
+    if ((m.flags & MoveFlag::Swimming) && !validCoord(m.pitch, 10.0f)) return false;
+    if ((m.flags & MoveFlag::Jumping) &&
+        !(validCoord(m.jumpZSpeed, 1000.0f) && validCoord(m.jumpSin, 2.0f) &&
+          validCoord(m.jumpCos, 2.0f) && validCoord(m.jumpXYSpeed, 1000.0f)))
+        return false;
+    if ((m.flags & MoveFlag::SplineElevation) && !validCoord(m.splineElevation, 10000.0f)) return false;
+    return true;
+}
+
 void writeMovementInfo(Writer& w, const MovementInfo& m);
 // Turtle's incoming layout uses a packed transport GUID plus transport time; Vanilla does not.
 bool readMovementInfo(Reader& r, MovementInfo& m, bool turtleTransport = false);
@@ -65,6 +81,11 @@ struct MoveSpeeds {
     // Ground speed for a set of movement flags (backward wins over forward, as in the client).
     float forFlags(uint32_t flags) const;
 };
+
+inline bool validMoveSpeeds(const MoveSpeeds& s) {
+    return validSpeed(s.walk) && validSpeed(s.run) && validSpeed(s.runBack) &&
+           validSpeed(s.swim) && validSpeed(s.swimBack) && validSpeed(s.turn);
+}
 
 struct OutPacket {
     uint16_t opcode;

@@ -72,10 +72,12 @@ static int parityAuditTestsRem53(const WorldData& data);
 static int parityAuditTestsRem54(const WorldData& data);
 static int parityAuditTestsRem55(const WorldData& data);
 static int parityAuditTestsRem57(const WorldData& data);
+static int parityAuditTestsG03(const WorldData& data);
 
 static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
+    if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
     if (parityAuditTestsI2(data)) return 1;
@@ -141,6 +143,7 @@ static int parityAuditTests(const WorldData& data) {
     if (parityAuditTestsRem54(data)) return 1;
     if (parityAuditTestsRem55(data)) return 1;
     if (parityAuditTestsRem57(data)) return 1;
+    if (parityAuditTestsG03(data)) return 1;
     printf(fails ? "\nAUDIT TEST: %d FAILED\n" : "\nAUDIT TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }
@@ -14363,6 +14366,174 @@ static int parityAuditTestsRem57(const WorldData& data) {
         w.useGameObject(*brazier, h.now);
         safe(500);
         CHECK(w.countPlayerItem(19931) == 1, "using the brazier after the kill spends no mojo");
+    }
+    return fails ? 1 : 0;
+}
+
+// Tier0 G03 (first PR: reader/writer symmetry, slot remapping/repair): a save the game
+// wrote loads back past every old count cap, roster holes keep their characters, stored
+// items land in unique slots, deletion remaps mail/auction references, and re-import
+// keeps mail/companions/wardrobe.
+static int parityAuditTestsG03(const WorldData& data) {
+    printf("\n== G03 save integrity: caps, roster holes, slot repair ==\n");
+    const std::string path = "/tmp/w3d_offline_spells/g03.w3d";
+    removeSave(path.c_str());
+    {
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        OfflineSaveData& sd = *sdBox;
+        sd.roster[0].used = true; sd.roster[0].guid = 11; sd.roster[0].name = "Alpha";
+        sd.roster[1].used = true; sd.roster[1].guid = 12; sd.roster[1].name = "Bravo";
+        sd.rosterCount = 2; sd.active = 0; sd.nextMailId = 5000;
+        for (int i = 0; i < 2100; ++i) {   // past the old 200-letter reader cap and the new shared cap
+            OfflineSaveData::Letter m;
+            m.id = (uint32_t)(i + 1); m.type = 3; m.subject = "letter " + std::to_string(i + 1);
+            m.item = 100; m.itemCount = 1; m.itemDurLost = (uint16_t)(i % 50);
+            if (i == 2099) m.mailTemplate = 77;
+            sd.rosterMail[0].push_back(m);
+        }
+        for (int i = 0; i < 70; ++i) {
+            OfflineSaveData::RaidLock l; l.map = (uint32_t)(400 + i); l.resetAt = 123456;
+            for (int k = 0; k < 600; ++k) l.dead.push_back((uint32_t)k);
+            sd.rosterLocks[0].push_back(l);
+        }
+        for (int i = 0; i < 20005; ++i) sd.rosterWardrobe[0].push_back((uint32_t)(1000 + i));
+        for (int i = 0; i < 70; ++i) { w3n::offline::QuestLogEntry q; q.id = (uint32_t)(500 + i); q.slot = (uint8_t)i; sd.rosterQuests[0].push_back(q); }
+        OfflineSaveData::Auction a; a.id = 9; a.house = 1; a.item = 200; a.owner = 2; a.bidder = 1; a.leftMs = 60000;
+        sd.auctions.push_back(a);
+        // duplicate / out-of-range / empty stored slots (S3-B09)
+        CharacterProfile& pr = sd.roster[0];
+        pr.bagCount = 5;
+        pr.bag[0] = BagItem{300, 1, 0}; pr.bag[1] = BagItem{301, 1, 0};
+        pr.bag[2] = BagItem{302, 1, 250}; pr.bag[3] = BagItem{303, 0, 3}; pr.bag[4] = BagItem{0, 1, 4};
+        pr.bankCount = 3;
+        pr.bank[0] = BagItem{400, 1, 5}; pr.bank[1] = BagItem{401, 1, 5}; pr.bank[2] = BagItem{402, 1, 255};
+        std::string e2;
+        CHECK(saveOffline(path.c_str(), sd, e2), "G03 capped save writes (%s)", e2.c_str());
+        auto backBox = std::make_unique<OfflineSaveData>();
+        OfflineSaveData& back = *backBox;
+        CHECK(loadOffline(path.c_str(), back, e2), "G03 capped save loads back (%s)", e2.c_str());
+        CHECK(back.rosterMail[0].size() == 2000 && back.rosterMail[0].front().id == 101 &&
+              back.rosterMail[0].back().id == 2100 && back.rosterMail[0].back().mailTemplate == 77,
+              "G03 mailbox keeps the newest 2000 letters, sections after it aligned (%zu)", back.rosterMail[0].size());
+        CHECK(back.rosterLocks[0].size() == 64 && back.rosterLocks[0][0].dead.size() == 512,
+              "G03 locks/dead capped symmetrically (%zu/%zu)", back.rosterLocks[0].size(),
+              back.rosterLocks[0].empty() ? (size_t)0 : back.rosterLocks[0][0].dead.size());
+        CHECK(back.rosterWardrobe[0].size() == 20000 && back.rosterQuests[0].size() == 64 &&
+              back.rosterQuests[0][63].slot == 63 && back.auctions.size() == 1 && back.auctions[0].owner == 2,
+              "G03 wardrobe/quest-log caps aligned, auction intact");
+        bool unique = back.roster[0].bagCount == 3 && back.roster[0].bankCount == 3;
+        for (int i = 0; i < back.roster[0].bagCount; ++i)
+            for (int k = i + 1; k < back.roster[0].bagCount; ++k)
+                unique = unique && back.roster[0].bag[i].slot != back.roster[0].bag[k].slot;
+        for (int i = 0; i < back.roster[0].bankCount; ++i) {
+            unique = unique && back.roster[0].bank[(size_t)i].slot < kMaxBank;
+            for (int k = i + 1; k < back.roster[0].bankCount; ++k)
+                unique = unique && back.roster[0].bank[(size_t)i].slot != back.roster[0].bank[(size_t)k].slot;
+        }
+        CHECK(unique, "G03 duplicate/stranded bag and bank slots repaired, empties dropped (%d/%d)",
+              back.roster[0].bagCount, back.roster[0].bankCount);
+    }
+    {   // roster holes: count 0, characters in slots 1 and 3 (S3-B06)
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        OfflineSaveData& sd = *sdBox;
+        sd.roster[1].used = true; sd.roster[1].guid = 21; sd.roster[1].name = "Second";
+        sd.roster[3].used = true; sd.roster[3].guid = 23; sd.roster[3].name = "Fourth";
+        sd.rosterCount = 0; sd.active = 3;
+        sd.rosterWardrobe[3] = {555};
+        OfflineSaveData::Letter m; m.id = 1; m.type = 0; m.senderSlot = 3; m.subject = "hi"; m.cod = 10; m.item = 100;
+        sd.rosterMail[1].push_back(m);   // Second's box, sent by Fourth
+        OfflineSaveData::Letter orphan; orphan.id = 2; orphan.type = 0; orphan.senderSlot = 2; orphan.subject = "gone";
+        sd.rosterMail[1].push_back(orphan);
+        OfflineSaveData::Auction a; a.id = 3; a.house = 1; a.item = 200; a.owner = 4; a.bidder = 2;
+        sd.auctions.push_back(a);
+        std::string e2;
+        CHECK(saveOffline(path.c_str(), sd, e2) && loadOffline(path.c_str(), sd, e2), "G03 holey roster round-trips (%s)", e2.c_str());
+        CHECK(sd.rosterCount == 2 && sd.roster[0].name == "Second" && sd.roster[1].name == "Fourth" && sd.active == 1,
+              "G03 roster holes compacted, nobody discarded (%d, %s/%s)", sd.rosterCount,
+              sd.roster[0].name.c_str(), sd.roster[1].name.c_str());
+        CHECK(sd.rosterWardrobe[1].size() == 1 && sd.rosterWardrobe[1][0] == 555 &&
+              sd.auctions.size() == 1 && sd.auctions[0].owner == 2 && sd.auctions[0].bidder == 1,
+              "G03 wardrobe and auction owner/bidder follow their character");
+        CHECK(sd.rosterMail[0].size() == 2 && sd.rosterMail[0][0].senderSlot == 1 &&
+              sd.rosterMail[0][0].type == 0,
+              "G03 mail sender remapped to the same character");
+        bool orphanNeutral = false;
+        for (auto& box : sd.rosterMail) for (auto& l : box) if (l.id == 2) orphanNeutral = l.type == 3;
+        CHECK(orphanNeutral, "G03 mail from an empty slot cannot pay whoever lands there");
+    }
+    {   // size cap: shed spent letters, else refuse and leave the old save (S2-O14)
+        auto sdBox = std::make_unique<OfflineSaveData>();
+        OfflineSaveData& sd = *sdBox;
+        sd.roster[0].used = true; sd.roster[0].guid = 31; sd.roster[0].name = "Heavy";
+        sd.rosterCount = 1;
+        std::string e2;
+        CHECK(saveOffline(path.c_str(), sd, e2), "G03 baseline save (%s)", e2.c_str());
+        for (int i = 0; i < 1000; ++i) {
+            OfflineSaveData::Letter m; m.id = (uint32_t)(i + 1); m.type = 3;
+            m.subject = "bulk"; m.body.assign(5000, 'x'); m.flags = 1;   // read, carrying nothing
+            sd.rosterMail[0].push_back(m);
+        }
+        CHECK(saveOffline(path.c_str(), sd, e2), "G03 oversize save sheds read empty letters (%s)", e2.c_str());
+        auto backBox = std::make_unique<OfflineSaveData>();
+        CHECK(loadOffline(path.c_str(), *backBox, e2) && backBox->roster[0].name == "Heavy",
+              "G03 shed save loads back (%s)", e2.c_str());
+        for (auto& m : sd.rosterMail[0]) m.money = 5;   // now every letter carries value: nothing safe to shed
+        CHECK(!saveOffline(path.c_str(), sd, e2), "G03 unsheddable oversize save refused (%s)", e2.c_str());
+        CHECK(loadOffline(path.c_str(), *backBox, e2) && backBox->roster[0].name == "Heavy",
+              "G03 refused save left the previous save untouched");
+        // corrupt main falls back to the backup
+        CHECK(saveOffline(path.c_str(), *backBox, e2), "G03 re-save for backup (%s)", e2.c_str());
+        FILE* f = fopen(path.c_str(), "r+b");
+        CHECK(f != nullptr, "G03 corrupt fixture opens");
+        if (f) { fseek(f, 40, SEEK_SET); fputc(0xFF, f); fclose(f); }
+        auto recBox = std::make_unique<OfflineSaveData>();
+        CHECK(loadOffline(path.c_str(), *recBox, e2) && recBox->roster[0].name == "Heavy",
+              "G03 corrupt main restores the backup (%s)", e2.c_str());
+    }
+    {   // delete remapping + no wardrobe inheritance + re-import preservation (S2-O01, S3-B13)
+        removeSave(path.c_str());
+        AUDIT_HARNESS(h); h.party = false;
+        std::string err;
+        if (!h.start(data, path.c_str(), err)) { printf("start: %s\n", err.c_str()); return 1; }
+        CharCreateInfo ci; ci.race = 1; ci.cls = 1;
+        ci.name = "Bravo"; CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "G03 create Bravo");
+        ci.name = "Charlie"; CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "G03 create Charlie");
+        OfflineSaveData& sv = h.session.saveForTest();
+        sv.rosterWardrobe[1] = {111}; sv.rosterWardrobe[2] = {222};
+        sv.rosterOutfitUsed[2] = 1; sv.rosterOutfits[2][0][0] = 999;
+        OfflineSaveData::Letter fromBravo; fromBravo.id = 1; fromBravo.type = 0; fromBravo.senderSlot = 1;
+        fromBravo.subject = "cod"; fromBravo.item = 100; fromBravo.cod = 50;
+        OfflineSaveData::Letter fromCharlie = fromBravo; fromCharlie.id = 2; fromCharlie.senderSlot = 2;
+        sv.rosterMail[2].push_back(fromBravo); sv.rosterMail[2].push_back(fromCharlie);
+        OfflineSaveData::Auction charlies; charlies.id = 1; charlies.house = 1; charlies.item = 200;
+        charlies.owner = 3; charlies.bidder = 2;
+        OfflineSaveData::Auction bravos = charlies; bravos.id = 2; bravos.owner = 2; bravos.bidder = 3;
+        sv.auctions = {charlies, bravos};
+        const uint64_t bravoGuid = h.session.characters()[1].guid;
+        CHECK(h.session.deleteCharacter(bravoGuid) == CHAR_DELETE_SUCCESS, "G03 delete Bravo");
+        CHECK(sv.rosterCount == 2 && sv.roster[1].name == "Charlie" &&
+              sv.rosterWardrobe[1].size() == 1 && sv.rosterWardrobe[1][0] == 222 &&
+              sv.rosterOutfits[1][0][0] == 999,
+              "G03 Charlie keeps her own wardrobe/outfits after the shift");
+        CHECK(sv.rosterMail[1].size() == 2 && sv.rosterMail[1][0].type == 3 &&
+              sv.rosterMail[1][1].type == 0 && sv.rosterMail[1][1].senderSlot == 1,
+              "G03 deleted sender neutralised, surviving sender remapped");
+        CHECK(sv.auctions.size() == 2 && sv.auctions[0].owner == 2 && sv.auctions[0].bidder == 0 &&
+              sv.auctions[1].owner == 0 && sv.auctions[1].bidder == 2,
+              "G03 auction owner/bidder remapped, deleted side to bot/nobody");
+        ci.name = "Delta";
+        CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "G03 create Delta");
+        CHECK(sv.rosterWardrobe[2].empty() && sv.rosterOutfitUsed[2] == 0,
+              "G03 a new character inherits no wardrobe/outfits");
+        // re-import Charlie: mail, companions and wardrobe survive
+        sv.rosterBots[1][0].used = true; sv.rosterBots[1][0].name = "Pal";
+        const size_t mailBefore = sv.rosterMail[1].size();
+        std::string nm;
+        const std::string exp = "name Charlie\nrace 1 class 1 gender 0\nlevel 7\n";
+        CHECK(h.session.importCharacter(exp, &nm) == CHAR_CREATE_SUCCESS, "G03 re-import Charlie");
+        CHECK(sv.rosterMail[1].size() == mailBefore && sv.rosterBots[1][0].used &&
+              sv.rosterBots[1][0].name == "Pal" && sv.rosterWardrobe[1].size() == 1,
+              "G03 re-import keeps mail, companions and wardrobe");
     }
     return fails ? 1 : 0;
 }

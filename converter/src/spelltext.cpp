@@ -363,10 +363,7 @@ bool exportSpellDescriptions(const DataDir& data, const std::string& path, bool 
     uint32_t off = (uint32_t)(out.size() + list.size() * 12);
     for (const E& e : list) { put32(out, e.id); put32(out, off); put32(out, (uint32_t)e.text.size()); off += (uint32_t)e.text.size(); }
     for (const E& e : list) out += e.text;
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!writeFileAtomic(path, out.data(), out.size())) return false;
     std::printf("  spell descriptions: %zu written to %s (%zu from the buff tooltip), %zu KB\n", list.size(), path.c_str(), withTip, out.size() / 1024);
     (void)verbose;
     return true;

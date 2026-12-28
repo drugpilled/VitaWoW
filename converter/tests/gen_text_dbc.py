@@ -194,3 +194,19 @@ for i in range(20):
         _row[5 + fill] = _rp_s(SUFFIX[code] if i == 0 else f"{SUFFIX[code]} {i}")
     _rows.append(_row)
 open(os.path.join(out, "DBFilesClient", "ItemRandomProperties.dbc"), "wb").write(dbc(14, _rows, _rp))
+
+# G04: every text export gates --texts-only/--ui/--all, so the fixture carries a minimal row of
+# each remaining table those exports read (a full client has them all).
+def _w(name, fields, rows, strings=b"\0"):
+    open(os.path.join(out, "DBFilesClient", name), "wb").write(dbc(fields, rows, strings))
+_w("TalentTab.dbc", 16, [[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]])
+_w("Talent.dbc", 15, [[1, 1, 0, 0, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]])
+_w("TaxiNodes.dbc", 14, [[1, 0, 0.0, 0.0, 0.0] + [0] * 9])
+_w("TaxiPath.dbc", 4, [[1, 1, 1, 100]])
+_w("TaxiPathNode.dbc", 9, [[1, 1, 0, 0, 0.0, 0.0, 0.0, 0, 0]])
+_w("Lock.dbc", 25, [[1] + [0] * 24])
+_w("AreaTrigger.dbc", 10, [[1, 0, 0.0, 0.0, 0.0, 5.0, 0.0, 0.0, 0.0, 0.0]])
+_w("Emotes.dbc", 3, [[1, 0, 10]])
+_w("WorldSafeLocs.dbc", 5, [[1, 0, 0.0, 0.0, 0.0]])
+_w("Light.dbc", 12, [[1, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 1, 0, 0, 0, 0]])
+_w("LightIntBand.dbc", 34, [[1] + [0] * 33])

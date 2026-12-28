@@ -30,6 +30,14 @@ namespace w3d {
 void progress(bool force, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 void progressDone(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
+// ------------------------------------------------------------ atomic output files (G04)
+// Every file the converter writes over an existing conversion goes to a temp file beside its
+// destination first and is renamed over it only once complete (fwrite and fclose checked), so a
+// crash, cancel or full disk never truncates the file that was there. renameOverFile replaces an
+// existing destination on Windows too (std::rename does not).
+bool renameOverFile(const std::string& from, const std::string& to);
+bool writeFileAtomic(const std::string& path, const void* data, size_t n);
+
 // ------------------------------------------------------------ crash guard (crashguard.cpp)
 // installCrashGuard(): call first thing in main. If the process dies (access violation, abort, uncaught exception),
 // the last trace() line is printed to stderr and stdout is flushed, so the log ends where the converter really died

@@ -333,8 +333,11 @@ int main(int argc, char** argv) {
         if (o.locale == "enUS" || o.locale == "enGB") { std::puts("offline texts: English needs no translation payload"); return 0; }
         std::error_code ec;
         if (!fs::exists(offlineTextsSrc, ec)) {
-            std::printf("offline texts: %s not found beside the converter - offline quest text stays English\n", offlineTextsSrc.c_str());
-            return 0;
+            // A missing payload is a broken converter folder, not a success: the scripts and the
+            // GUI must not tell the player the language was copied in when it was not.
+            std::fprintf(stderr, "offline texts: %s not found beside the converter - offline quest text would stay English\n",
+                         offlineTextsSrc.c_str());
+            return 1;
         }
         const std::string want = "offline_texts_" + o.locale + ".ltxtz";
         if (fs::path(offlineTextsSrc).filename().string() != want) {
@@ -342,8 +345,10 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (o.out.empty()) { std::fprintf(stderr, "--offline-texts needs -o\n"); return 1; }
-        fs::create_directories(fs::path(o.out).parent_path(), ec);
-        if (!fs::copy_file(offlineTextsSrc, o.out, fs::copy_options::overwrite_existing, ec)) {
+        if (fs::path(o.out).has_parent_path()) fs::create_directories(fs::path(o.out).parent_path(), ec);
+        std::vector<uint8_t> payload;
+        if (!readFileFast(offlineTextsSrc, payload) || payload.empty() ||
+            !writeFileAtomic(o.out, payload.data(), payload.size())) {
             std::fprintf(stderr, "offline texts: cannot copy to %s\n", o.out.c_str());
             return 1;
         }
@@ -477,50 +482,53 @@ int main(int argc, char** argv) {
             std::printf("done in %.0f s\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
             return ok ? 0 : 4;
         }
-        exportSpellNames(data, textDir() + "spells.txt", o.verbose);
-        exportEnchants(data, textDir() + "spells.txt", o.verbose);
-        exportRandProps(data, textDir() + "spells.txt", o.verbose);
-        exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
-        exportFactions(data, textDir() + "factions.txt", o.verbose);
-        exportTalents(data, textDir() + "talents.txt", o.verbose);
-        exportSkills(data, textDir() + "skills.txt", o.verbose);
-        exportRecipes(data, textDir() + "recipes.txt", o.verbose);
-        exportTaxi(data, textDir() + "taxi.txt", o.verbose);
-        exportLocks(data, textDir() + "locks.txt", o.verbose);
-        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
-        exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
-        exportSafeLocs(data, textDir() + "safelocs.txt", o.verbose);
-        exportEmotes(data, textDir() + "emotes.txt", o.verbose);
-        exportSky(data, textDir() + "sky.txt", o.verbose);
-        exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
-        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
-        exportTransports(data, textDir() + "transports.txt", o.verbose);
+        // Every text export gates the step (a failed one must not leave a stale table looking fresh).
+        ok = exportSpellNames(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportEnchants(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportRandProps(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose) && ok;
+        ok = exportFactions(data, textDir() + "factions.txt", o.verbose) && ok;
+        ok = exportTalents(data, textDir() + "talents.txt", o.verbose) && ok;
+        ok = exportSkills(data, textDir() + "skills.txt", o.verbose) && ok;
+        ok = exportRecipes(data, textDir() + "recipes.txt", o.verbose) && ok;
+        ok = exportTaxi(data, textDir() + "taxi.txt", o.verbose) && ok;
+        ok = exportLocks(data, textDir() + "locks.txt", o.verbose) && ok;
+        ok = exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose) && ok;
+        ok = exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose) && ok;
+        ok = exportSafeLocs(data, textDir() + "safelocs.txt", o.verbose) && ok;
+        ok = exportEmotes(data, textDir() + "emotes.txt", o.verbose) && ok;
+        ok = exportSky(data, textDir() + "sky.txt", o.verbose) && ok;
+        ok = exportGlueTexts(data, textDir() + "glue.txt", o.verbose) && ok;
+        ok = exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose) && ok;
+        ok = exportTransports(data, textDir() + "transports.txt", o.verbose) && ok;
         double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         std::printf("done in %.0f s\n", secs);
+        if (!ok) std::fprintf(stderr, "--ui: some files failed; do not copy this set\n");
         return ok ? 0 : 4;
     }
     if (textsOnly) {   // stage 5.12: the text files of the 3DS client without converting anything else
         if (o.synthetic) { std::fputs("--texts-only needs --data\n", stderr); return 1; }
         if (!textDir().empty()) { std::error_code ec; std::filesystem::create_directories(textDir(), ec); }   // as --ui above
-        bool spells = exportSpellNames(data, textDir() + "spells.txt", o.verbose);
-        exportEnchants(data, textDir() + "spells.txt", o.verbose);
-        exportRandProps(data, textDir() + "spells.txt", o.verbose);
-        exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
-        bool facts = exportFactions(data, textDir() + "factions.txt", o.verbose);
-        exportTalents(data, textDir() + "talents.txt", o.verbose);
-        exportSkills(data, textDir() + "skills.txt", o.verbose);
-        exportRecipes(data, textDir() + "recipes.txt", o.verbose);
-        exportTaxi(data, textDir() + "taxi.txt", o.verbose);
-        exportLocks(data, textDir() + "locks.txt", o.verbose);
-        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
-        exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
-        exportEmotes(data, textDir() + "emotes.txt", o.verbose);
-        exportSky(data, textDir() + "sky.txt", o.verbose);
-        exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
-        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
-        exportTransports(data, textDir() + "transports.txt", o.verbose);
-        if (!spells || !facts) std::fprintf(stderr, "--texts-only: some text files failed to write; do not copy this set\n");
-        return spells && facts ? 0 : 4;
+        bool ok = true;   // every export gates the step, not only spells and factions
+        ok = exportSpellNames(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportEnchants(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportRandProps(data, textDir() + "spells.txt", o.verbose) && ok;
+        ok = exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose) && ok;
+        ok = exportFactions(data, textDir() + "factions.txt", o.verbose) && ok;
+        ok = exportTalents(data, textDir() + "talents.txt", o.verbose) && ok;
+        ok = exportSkills(data, textDir() + "skills.txt", o.verbose) && ok;
+        ok = exportRecipes(data, textDir() + "recipes.txt", o.verbose) && ok;
+        ok = exportTaxi(data, textDir() + "taxi.txt", o.verbose) && ok;
+        ok = exportLocks(data, textDir() + "locks.txt", o.verbose) && ok;
+        ok = exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose) && ok;
+        ok = exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose) && ok;
+        ok = exportEmotes(data, textDir() + "emotes.txt", o.verbose) && ok;
+        ok = exportSky(data, textDir() + "sky.txt", o.verbose) && ok;
+        ok = exportGlueTexts(data, textDir() + "glue.txt", o.verbose) && ok;
+        ok = exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose) && ok;
+        ok = exportTransports(data, textDir() + "transports.txt", o.verbose) && ok;
+        if (!ok) std::fprintf(stderr, "--texts-only: some text files failed; do not copy this set\n");
+        return ok ? 0 : 4;
     }
     if (o.dungeons) {   // stage 5.24: one pack per instance map, same texture/creature options as the world run
         if (o.synthetic) { std::fputs("--dungeons needs --data\n", stderr); return 1; }
@@ -600,32 +608,34 @@ int main(int argc, char** argv) {
     emitFarLod(o, o.synthetic ? nullptr : &data, pack, st);
     emitFarObjects(o, pack, st);
     emitLocalLights(pack, st);
+    bool textsOk = true;
     if ((o.creatures || o.players || o.transports || o.gameobjects) && !o.synthetic) {
         std::printf(o.creatures ? "creatures...\n" : "players...\n");
-        convertCreatures(o, data, pack, st);
+        textsOk = convertCreatures(o, data, pack, st) && textsOk;
         if (o.players) convertGlueScenes(o, data, pack, st);   // stage 5.29: the login / character screen scenes
-        if (o.spellFx) convertSpellEffects(o, data, pack, st);   // stage 5.33
+        if (o.spellFx) textsOk = convertSpellEffects(o, data, pack, st) && textsOk;   // stage 5.33
         convertSkyboxes(o, data, pack, st);   // 6.61
     }
     if (o.creatures && !o.synthetic) {   // the 3DS action bar reads spells.txt next to the pack, the reactions factions.txt
-        exportSpellNames(data, textDir() + "spells.txt", o.verbose);
-        exportEnchants(data, textDir() + "spells.txt", o.verbose);
-        exportRandProps(data, textDir() + "spells.txt", o.verbose);
-        exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose);
-        exportFactions(data, textDir() + "factions.txt", o.verbose);
-        exportTalents(data, textDir() + "talents.txt", o.verbose);
-        exportSkills(data, textDir() + "skills.txt", o.verbose);
-        exportRecipes(data, textDir() + "recipes.txt", o.verbose);
-        exportTaxi(data, textDir() + "taxi.txt", o.verbose);
-        exportLocks(data, textDir() + "locks.txt", o.verbose);
-        exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose);
-        exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose);
-        exportEmotes(data, textDir() + "emotes.txt", o.verbose);
-        exportSky(data, textDir() + "sky.txt", o.verbose);
-        exportGlueTexts(data, textDir() + "glue.txt", o.verbose);
-        exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose);
+        textsOk = exportSpellNames(data, textDir() + "spells.txt", o.verbose) && textsOk;
+        textsOk = exportEnchants(data, textDir() + "spells.txt", o.verbose) && textsOk;
+        textsOk = exportRandProps(data, textDir() + "spells.txt", o.verbose) && textsOk;
+        textsOk = exportSpellDescriptions(data, textDir() + "spelldesc.bin", o.verbose) && textsOk;
+        textsOk = exportFactions(data, textDir() + "factions.txt", o.verbose) && textsOk;
+        textsOk = exportTalents(data, textDir() + "talents.txt", o.verbose) && textsOk;
+        textsOk = exportSkills(data, textDir() + "skills.txt", o.verbose) && textsOk;
+        textsOk = exportRecipes(data, textDir() + "recipes.txt", o.verbose) && textsOk;
+        textsOk = exportTaxi(data, textDir() + "taxi.txt", o.verbose) && textsOk;
+        textsOk = exportLocks(data, textDir() + "locks.txt", o.verbose) && textsOk;
+        textsOk = exportSpellIndex(data, textDir() + "spellidx.txt", o.verbose) && textsOk;
+        textsOk = exportAreaTriggers(data, textDir() + "areatriggers.txt", o.verbose) && textsOk;
+        textsOk = exportEmotes(data, textDir() + "emotes.txt", o.verbose) && textsOk;
+        textsOk = exportSky(data, textDir() + "sky.txt", o.verbose) && textsOk;
+        textsOk = exportGlueTexts(data, textDir() + "glue.txt", o.verbose) && textsOk;
+        textsOk = exportGlobalStrings(data, textDir() + "globalstrings.txt", o.verbose) && textsOk;
     }
-    if ((o.creatures || o.transports) && !o.synthetic) exportTransports(data, textDir() + "transports.txt", o.verbose);
+    if ((o.creatures || o.transports) && !o.synthetic)
+        textsOk = exportTransports(data, textDir() + "transports.txt", o.verbose) && textsOk;
     progress(true, "writing %s ...", o.out.c_str());
     if (!pack.write(o.out)) { std::fprintf(stderr, "cannot write %s\n", o.out.c_str()); return 3; }
 
@@ -731,5 +741,7 @@ int main(int argc, char** argv) {
     std::printf("  WMO batches drawn untextured (material texture did not resolve): %zu\n", st.wmoBatchesUntextured);
     std::printf("  textures: %zu ok, %zu failed; %.1f KB in pack\n", st.texturesOk, st.texturesFailed,
                 pack.totalBytes(W3D_ENTRY_TEXTURE) / 1024.0);
-    return printPackInfo(o.out);
+    const int infoRc = printPackInfo(o.out);
+    if (!textsOk) std::fprintf(stderr, "some text files failed; do not copy this set\n");
+    return textsOk ? infoRc : 4;
 }

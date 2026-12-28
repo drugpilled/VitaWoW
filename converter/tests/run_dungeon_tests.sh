@@ -10,6 +10,7 @@ OUT=${OUT:-/tmp/w3d_dungeon}
 rm -rf "$OUT" && mkdir -p "$OUT/packs"
 python3 "$T/gen_wmo_data.py" "$OUT/Data" "$OUT/expect.json" > /dev/null
 python3 "$T/gen_dungeon_data.py" "$OUT/Data"
+python3 "$T/gen_min_text_dbcs.py" "$OUT/Data"   # G04: every text export gates --ui
 "$B/w3dconv" --data "$OUT/Data" --dungeons -o "$OUT/packs" -v | tee "$OUT/conv.log" | grep -E "dungeon|wrote|done"
 test -s "$OUT/packs/map36.w3dp"
 test "$(ls "$OUT/packs"/*.w3dp | wc -l)" = 1

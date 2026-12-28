@@ -10,6 +10,7 @@ rm -rf "$OUT" && mkdir -p "$OUT/sd"
 python3 "$T/gen_wmo_data.py" "$OUT/Data" "$OUT/wmo.json" > /dev/null
 python3 "$T/gen_creature_data.py" "$OUT/Data" "$OUT/crt.json"
 python3 "$T/gen_worldobj_data.py" "$OUT/Data" "$OUT/wo.json"
+python3 "$T/gen_min_text_dbcs.py" "$OUT/Data"   # G04: every text export gates the run
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --transports --creatures --creature-displays 999999 -v -o "$OUT/sd/t.w3dp" 2>&1 | tee "$OUT/conv.log" | grep -E "transports|default game objects|WITHOUT a deck"
 # 6.59c: Giant refused by its root box before its group is read, Wide by its collision box; the report counts both
 grep -q "too big for an object (a city / dungeon, skipped): World.wmo.Test.Giant.wmo" "$OUT/conv.log" || { echo "FAIL: Giant not refused"; exit 1; }

@@ -552,13 +552,7 @@ bool exportSpellNames(const DataDir& data, const std::string& path, bool verbose
         }
         std::printf("  spell ranges: %zu\n", ranges);
     }
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) {
-        std::fprintf(stderr, "spells: cannot write %s\n", path.c_str());
-        return false;
-    }
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!writeFileAtomic(path, out.data(), out.size())) return false;
     std::printf("  spells: %zu names + %zu trainer spells + %zu auras + %zu other named spells (creatures' own) written to %s (Spell.dbc %u records, name column %d%s)\n", n, taught, auras, others,
                 path.c_str(), spell.records, nameCol, haveSla ? ", filtered by SkillLineAbility" : ", all spells");
     (void)verbose;
@@ -639,13 +633,7 @@ bool exportFactions(const DataDir& data, const std::string& path, bool verbose) 
             out += "\t" + name + "\n";
             ++nf;
         }
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) {
-        std::fprintf(stderr, "factions: cannot write %s\n", path.c_str());
-        return false;
-    }
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!writeFileAtomic(path, out.data(), out.size())) return false;
     std::printf("  factions: %zu templates, %zu factions written to %s%s\n", nt, nf, path.c_str(),
                 haveFa ? "" : " (Faction.dbc missing: no reputations)");
     (void)verbose;
@@ -687,10 +675,7 @@ bool exportSpellIndex(const DataDir& data, const std::string& path, bool verbose
         std::fprintf(stderr, "spellidx: the spell index tables were not found (no spellidx.txt)\n");
         return false;
     }
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return false;
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!writeFileAtomic(path, out.data(), out.size())) return false;
     if (verbose) std::printf("spellidx: %zu rows -> %s\n", n, path.c_str());
     return true;
 }

@@ -9,6 +9,17 @@
 
 namespace w3n {
 
+// A string field fit to send as one cstr: bounded, and no NUL/control bytes that would make
+// the string the server reads differ from the string shown. allowNewlines is for mail bodies.
+inline bool validWireField(const std::string& s, size_t maxBytes, bool allowEmpty = false, bool allowNewlines = false) {
+    if (s.size() > maxBytes || (!allowEmpty && s.empty())) return false;
+    for (unsigned char c : s) {
+        if (allowNewlines && (c == '\n' || c == '\r' || c == '\t')) continue;
+        if (c < 0x20 || c == 0x7F) return false;
+    }
+    return true;
+}
+
 struct Writer {
     Bytes b;
     void u8(uint8_t v) { b.push_back(v); }
@@ -18,7 +29,11 @@ struct Writer {
     void f32(float f) { uint32_t v; memcpy(&v, &f, 4); u32(v); }
     void raw(const void* p, size_t n) { b.insert(b.end(), (const uint8_t*)p, (const uint8_t*)p + n); }
     void raw(const Bytes& x) { b.insert(b.end(), x.begin(), x.end()); }
-    void cstr(const std::string& s) { raw(s.c_str(), s.size() + 1); }
+    // A cstr field is exactly the bytes before its first NUL, never the tail after an embedded
+    // one: writing size+1 bytes would shift every field after it and let a server-supplied
+    // name truncate itself on the wire. Callers that address someone by name validate first
+    // (validWireField) and refuse, so the truncated prefix is never silently used instead.
+    void cstr(const std::string& s) { raw(s.c_str(), s.find('\0') == std::string::npos ? s.size() + 1 : s.find('\0') + 1); }
     // Packed GUID: a mask byte telling which of the 8 bytes are non-zero, then those bytes.
     void packedGuid(uint64_t g) {
         size_t at = b.size();

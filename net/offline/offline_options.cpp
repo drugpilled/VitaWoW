@@ -141,7 +141,8 @@ bool realmLoad(const char* path) {
     char line[256];
     int n = 0;
     Opt* t = table(n);
-    while (std::fgets(line, sizeof line, f)) {
+    savepaths::BoundedLineReader reader(f, 256 * 1024, 8192);
+    while (reader.next(line, sizeof line)) {
         char* s = line;
         while (*s == ' ' || *s == '\t') ++s;
         if (*s == '#' || *s == ';' || !*s) continue;

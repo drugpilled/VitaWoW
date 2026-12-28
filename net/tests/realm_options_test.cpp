@@ -49,6 +49,13 @@ int main() {
     assert(realmSave(path));
     assert(realmLoad(path));
     assert(!g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 60000 && g_realm.visibilityContinents == 90);
+    // Tier0 G11: a huge realm file is capped; rules past the cap keep their defaults.
+    f = std::fopen(path, "w"); assert(f);
+    for (int i = 0; i < 9000; ++i) std::fputs("# junk\n", f);
+    std::fputs("GridUnload=0\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_realm.gridUnload);   // past the 8192-line cap: not read
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

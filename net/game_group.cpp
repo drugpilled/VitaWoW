@@ -67,7 +67,7 @@ PartyMember GameSession::memberView(const PartyMember& m) const {
 }
 
 void GameSession::inviteToGroup(const std::string& name, uint32_t nowMs) {
-    if (name.empty()) return;
+    if (!validWireField(name, 64)) { if (!name.empty()) fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     send(CMSG_GROUP_INVITE, w.b, nowMs);
@@ -90,6 +90,7 @@ void GameSession::resetInstances(uint32_t nowMs) {
 }
 
 void GameSession::uninvite(const std::string& name, uint32_t nowMs) {
+    if (!validWireField(name, 64)) { if (!name.empty()) fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     send(CMSG_GROUP_UNINVITE, w.b, nowMs);

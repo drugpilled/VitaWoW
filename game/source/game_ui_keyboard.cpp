@@ -206,7 +206,15 @@ std::string GameUi::chatDestPrefix(const w3n::GameSession& g, const std::string&
     if (d == "p") return "/p ";
     if (d == "r") return "/raid ";
     if (d == "g") return "/g ";
-    if (d == "w") { std::string n = whisperTarget(g); return n.empty() ? std::string("/s ") : "/w " + n + " "; }
+    if (d == "w") {
+        // Quote the picked target whole: a name with spaces/markup must whisper that player,
+        // not its first word (sendTyped parses the quoted form; \" and \\ are escaped).
+        std::string n = whisperTarget(g);
+        if (n.empty()) return "/s ";
+        std::string q = "/w \"";
+        for (char c : n) { if (c == '"' || c == '\\') q += '\\'; q += c; }
+        return q + "\" ";
+    }
     if (d.size() >= 2 && d[0] == 'c') {
         size_t n = (size_t)atoi(d.c_str() + 1);
         if (n >= 1 && n <= g.channelSlots().size() && !g.channelSlots()[n - 1].empty()) return "/" + std::to_string(n) + " ";

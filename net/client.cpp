@@ -298,6 +298,7 @@ void WorldClient::requestCharacters() {
 }
 
 void WorldClient::createCharacter(const CharCreateInfo& c) {
+    if (!validWireField(c.name, 48)) { createResult_ = -1; return; }
     Writer w;
     w.cstr(c.name);
     w.u8(c.race); w.u8(c.cls); w.u8(c.gender);

@@ -56,7 +56,7 @@ std::string GameSession::playerName(uint64_t guid, uint32_t nowMs) {
 void GameSession::requestFriendList(uint32_t nowMs) { send(CMSG_FRIEND_LIST, {}, nowMs); }
 
 void GameSession::addFriend(const std::string& name, uint32_t nowMs) {
-    if (name.empty()) return;
+    if (!validWireField(name, 64)) { if (!name.empty()) fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     send(CMSG_ADD_FRIEND, w.b, nowMs);
@@ -69,7 +69,7 @@ void GameSession::removeFriend(uint64_t guid, uint32_t nowMs) {
 }
 
 void GameSession::addIgnore(const std::string& name, uint32_t nowMs) {
-    if (name.empty()) return;
+    if (!validWireField(name, 64)) { if (!name.empty()) fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     send(CMSG_ADD_IGNORE, w.b, nowMs);
@@ -132,7 +132,7 @@ void GameSession::requestGuildRoster(uint32_t nowMs) {
 }
 
 void GameSession::guildInvite(const std::string& name, uint32_t nowMs) {
-    if (name.empty()) return;
+    if (!validWireField(name, 64)) { if (!name.empty()) fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     send(CMSG_GUILD_INVITE, w.b, nowMs);

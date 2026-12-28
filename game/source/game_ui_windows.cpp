@@ -84,20 +84,20 @@ void GameUi::drawDeath(w3n::GameSession& g, const Input& in) {
     } else if (life == w3n::Life::Ghost) {
         list_.textCentered(kTouchW / 2, y, tr("You are a ghost.", "Вы — призрак."), kCyan, true, Font::Large);
         float d = g.corpseDistance(in.pos);
-        if (d >= 0) snprintf(b, sizeof b, tr("Your corpse: %.0f yd %s", "Ваше тело: %.0f м, %s"), d, compass(g.corpse.x - in.pos[0], g.corpse.y - in.pos[1]));
+        if (d >= 0) snprintf(b, sizeof b, "%s", trFormat("Your corpse: %.0f yd %s", "Ваше тело: %.0f м, %s", {d, compass(g.corpse.x - in.pos[0], g.corpse.y - in.pos[1])}).c_str());
         else snprintf(b, sizeof b, "%s", g.corpse.known ? tr("Your corpse is on another map.", "Тело на другой карте.") : tr("Looking for your corpse...", "Поиск тела..."));
         list_.textCentered(kTouchW / 2, y + 20, b, kText, true, Font::Normal);
         if (g.canReclaim(in.pos, in.nowMs)) {
             btn(80, y + 38, 160, 28, std::string(tr("Resurrect", "Воскреснуть")) + useKey, Act::Reclaim, 0, Style::Primary);
         } else if (d >= 0 && d <= 39.0f) {
-            snprintf(b, sizeof b, tr("You can resurrect in %u s", "Воскрешение через %u с"), (unsigned)((g.reclaimDelayLeftMs(in.nowMs) + 999) / 1000));
+            snprintf(b, sizeof b, "%s", trFormat("You can resurrect in %u s", "Воскрешение через %u с", {(unsigned)((g.reclaimDelayLeftMs(in.nowMs) + 999) / 1000)}).c_str());
             list_.textCentered(kTouchW / 2, y + 46, b, kGrey, true, Font::Normal);
         } else {
             list_.textCentered(kTouchW / 2, y + 46, tr("Run back to your body (within 39 yd)", "Бегите к телу (ближе 39 м)"), kGrey);
         }
         // 6.82: the spirit healer: where it is (kept when it is out of sight) and a button to talk to it
         const float hd = g.healerDistance(in.pos);
-        if (hd >= 0) snprintf(b, sizeof b, tr("Spirit healer: %.0f yd %s", "Целитель душ: %.0f м, %s"), hd, compass(g.healer.x - in.pos[0], g.healer.y - in.pos[1]));
+        if (hd >= 0) snprintf(b, sizeof b, "%s", trFormat("Spirit healer: %.0f yd %s", "Целитель душ: %.0f м, %s", {hd, compass(g.healer.x - in.pos[0], g.healer.y - in.pos[1])}).c_str());
         else snprintf(b, sizeof b, "%s", g.healer.known ? tr("The spirit healer is on another map.", "Целитель на другой карте.") : tr("No spirit healer seen yet.", "Целитель душ ещё не виден."));
         list_.textCentered(kTouchW / 2, y + 74, b, kText, true, Font::Normal);
         btn(50, y + 90, 220, 26, std::string(tr("Talk to the spirit healer", "Говорить с целителем душ")) + useKey, Act::HealerTalk, 0, Style::Normal);
@@ -567,7 +567,7 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
         char f[48];
         if (!g.spellNames.passive(facts)) {
             const uint32_t ms = g.spellNames.castMs(facts);
-            if (ms) { snprintf(f, sizeof f, tr("%.1f sec cast", "Применение: %.1f с"), ms / 1000.0); l1 = f; }
+            if (ms) { snprintf(f, sizeof f, "%s", trFormat("%.1f sec cast", "Применение: %.1f с", {ms / 1000.0}).c_str()); l1 = f; }
             else if (g.spellNames.cooldownCount() || g.spellNames.castMsCount()) l1 = tr("Instant", "Мгновенно");
         } else {
             l1 = tr("Passive", "Пассивное");
@@ -581,12 +581,12 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
             l1 = std::string(f) + (l1.empty() ? "" : "   ") + l1;
         }
         if (const w3n::SpellNames::Range* r = g.spellNames.range(facts))
-            if (r->max > 5.5f) { snprintf(f, sizeof f, tr("%.0f yd range", "Дальность: %.0f м"), r->max); l1 += (l1.empty() ? "" : "   ") + std::string(f); }
+            if (r->max > 5.5f) { snprintf(f, sizeof f, "%s", trFormat("%.0f yd range", "Дальность: %.0f м", {r->max}).c_str()); l1 += (l1.empty() ? "" : "   ") + std::string(f); }
         if (const w3n::SpellNames::Cooldown* c = g.spellNames.cooldown(facts)) {
             const uint32_t ms = std::max(c->rec, c->catRec);
             if (ms >= 1500) {
-                if (ms >= 60000) snprintf(f, sizeof f, tr("%u min cooldown", "Восстановление: %u мин"), (unsigned)(ms / 60000));
-                else snprintf(f, sizeof f, tr("%u sec cooldown", "Восстановление: %u с"), (unsigned)(ms / 1000));
+                if (ms >= 60000) snprintf(f, sizeof f, "%s", trFormat("%u min cooldown", "Восстановление: %u мин", {(unsigned)(ms / 60000)}).c_str());
+                else snprintf(f, sizeof f, "%s", trFormat("%u sec cooldown", "Восстановление: %u с", {(unsigned)(ms / 1000)}).c_str());
                 l2 = f;
             }
         }
@@ -615,7 +615,7 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
     }
     uint32_t cd = g.cooldownLeftMs(s, in.nowMs);
     char b[64];
-    if (cd) { snprintf(b, sizeof b, tr("Cooldown: %.1f s", "Перезарядка: %.1f с"), cd / 1000.0); list_.text(12, y, b, kYellow); y += 14; }
+    if (cd) { snprintf(b, sizeof b, "%s", trFormat("Cooldown: %.1f s", "Перезарядка: %.1f с", {cd / 1000.0}).c_str()); list_.text(12, y, b, kYellow); y += 14; }
     // our aura of this spell: time left, cancel
     const w3n::WorldObject* me = g.selfObject();
     bool aura = false, cancelable = false;
@@ -624,7 +624,7 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
             if (a.spell == s) {
                 aura = true;
                 cancelable = a.cancelable && !a.debuff;
-                if (a.leftMs) { snprintf(b, sizeof b, tr("%u s left", "Осталось %u с"), (unsigned)((a.leftMs + 999) / 1000)); list_.text(12, y, b, kText); y += 14; }
+                if (a.leftMs) { snprintf(b, sizeof b, "%s", trFormat("%u s left", "Осталось %u с", {(unsigned)((a.leftMs + 999) / 1000)}).c_str()); list_.text(12, y, b, kText); y += 14; }
                 list_.text(12, y, a.debuff ? tr("Debuff", "Отрицательный эффект") : tr("Buff", "Положительный эффект"), a.debuff ? kRed : kGreen);
                 y += 14;
             }
@@ -632,7 +632,7 @@ void GameUi::drawSpellInfo(w3n::GameSession& g, const Input& in) {
         for (const w3n::GameSession::TempEnchantView& e : g.tempEnchants(in.nowMs))
             if (e.iconSpell && e.iconSpell == s) {
                 if (e.leftMs > 0) {
-                    snprintf(b, sizeof b, tr("%u s left", "Осталось %u с"), (unsigned)((e.leftMs + 999) / 1000));
+                    snprintf(b, sizeof b, "%s", trFormat("%u s left", "Осталось %u с", {(unsigned)((e.leftMs + 999) / 1000)}).c_str());
                     list_.text(12, y, e.name + ": " + b, hudRgba(200, 160, 255));
                 } else {
                     list_.text(12, y, e.name, hudRgba(200, 160, 255));

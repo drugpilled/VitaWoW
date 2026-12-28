@@ -32,6 +32,28 @@ int main() {
     for (size_t width = 3; width < 50; ++width)   // every line fits
         for (auto& l : wrapText("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", width, 1))
             if (l.size() > width) { std::printf("FAIL width %zu: '%s'\n", width, l.c_str()); ++bad; break; }
+    // Tier0 G11: markup spoofing - only well-formed codes are consumed, the rest always shows
+    eq(stripWowCodes("hi |Hitem:1:0|h[Ax]|h bye"), "hi [Ax] bye", "well-formed link");
+    eq(stripWowCodes("hi |Hitem:1:0 unfinished"), "hi |Hitem:1:0 unfinished", "unterminated |H keeps the rest");
+    eq(stripWowCodes("|cZZZZZZZZred|r"), "|cZZZZZZZZred", "non-hex |c eats nothing");
+    eq(stripWowCodes("|cffff0000red|r plain"), "red plain", "hex colour stripped");
+    eq(stripWowCodes("a |TInterface\\Icons\\x:16|t b"), "a  b", "texture code stripped");
+    eq(stripWowCodes("a |Aatlas-name:16:16|a b"), "a  b", "atlas code stripped");
+    eq(stripWowCodes("a |Tunterminated b"), "a |Tunterminated b", "unterminated |T keeps the rest");
+    // item links: no wraparound, colon fields required, closing |h required
+    if (itemLinks("|Hitem:4294967297:0:0:0|h[Fake]|h").size() != 0) { std::printf("FAIL overflow link\n"); ++bad; }
+    if (itemLinks("|Hitem:1|h[Fake]|h").size() != 0) { std::printf("FAIL link without colon fields\n"); ++bad; }
+    if (itemLinks("|Hitem:1:0|h[Fake]").size() != 0) { std::printf("FAIL unclosed link\n"); ++bad; }
+    if (itemLinks("|Hitem:0:0|h[Fake]|h").size() != 0) { std::printf("FAIL entry 0 link\n"); ++bad; }
+    {
+        auto ls = itemLinks("x |Hitem:1959:0:0:0|h[Cold Iron Pick]|h y");
+        if (ls.size() != 1 || ls[0].entry != 1959 || ls[0].shown != "[Cold Iron Pick]") { std::printf("FAIL good link\n"); ++bad; }
+    }
+    // one packet, one line: controls/bidi become spaces, names cannot forge attribution
+    eq(sanitizeChatText("hi\n[Guild] [Officer]: forged\ttab\x01\x7f"), "hi [Guild] [Officer]: forged tab  ", "controls spaced");
+    eq(sanitizeChatText(std::string("a\0b", 3)), "a b", "interior NUL spaced");
+    eq(sanitizeChatName("Evil]\n[Guild] [Officer"), "Evil) (Guild) (Officer", "name brackets softened");
+    eq(sanitizeChatName("|cffff0000Red|r Name"), "Red Name", "name markup stripped");
     std::printf("TEXT: %s\n", bad ? "FAIL" : "PASS");
     return bad ? 1 : 0;
 }

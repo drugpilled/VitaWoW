@@ -302,7 +302,8 @@ inline Error water(const uint8_t* b, size_t size, uint32_t tile) {
 
 // TEX: a texture blob the GPU upload can trust whole - header present, a
 // format the upload knows, power-of-two dimensions the converter writes
-// (8..1024; UI-pack textures, allowUi, reach 2048 and may be A8), a mip
+// (8..2048 - its size options are not all capped at the format's documented
+// 1024; UI-pack textures, allowUi, may also be A8), a mip
 // chain that never shrinks a side below 8, and dataSize exactly the chain's
 // bytes, all of them inside the blob. Anything else is drawn white.
 inline Error texture(const uint8_t* b, size_t size, bool allowUi = false) {
@@ -312,7 +313,7 @@ inline Error texture(const uint8_t* b, size_t size, bool allowUi = false) {
     const bool known = h.format <= W3D_TEX_RGBA5551 || W3D_TEX_IS_DXT(h.format) ||
                        (allowUi && h.format == 5);   // W3D_TEX_A8 (w3d_ui.h)
     if (!known || (h.flags & ~W3D_TEXF_HAS_ALPHA)) return Error::Flags;
-    const uint32_t maxDim = allowUi ? 2048 : 1024;
+    const uint32_t maxDim = 2048;
     auto dimOk = [&](uint32_t d) { return d >= 8 && d <= maxDim && !(d & (d - 1)); };
     if (!dimOk(h.width) || !dimOk(h.height) || !h.mipCount || h.mipCount > 8) return Error::Header;
     uint64_t need = 0;

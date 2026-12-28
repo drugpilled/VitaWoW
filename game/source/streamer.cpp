@@ -970,10 +970,10 @@ GpuTex* acquireTex(uint32_t id) {
     }
     const W3dEntry* e = g_index->find(W3D_ENTRY_TEXTURE, id);
     if (!e) { ++g_stats.texNotInPack; return &g_white; }
-    // The largest texture the format holds (1024x1024, every mip) is under
-    // 3 MB; a bigger entry is not a texture, and allocating it would only
-    // fail and retry forever. White for good.
-    if (e->size > (8u << 20)) { ++g_stats.badTextures; return &g_white; }
+    // The largest texture the converter writes (2048x2048, every mip) is
+    // under 12 MB; a bigger entry is not a texture, and allocating it would
+    // only fail and retry forever. White for good.
+    if (e->size > (16u << 20)) { ++g_stats.badTextures; return &g_white; }
     GpuTex* t = new GpuTex;
     t->id = id;
     t->refs = 1;

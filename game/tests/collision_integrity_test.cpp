@@ -147,7 +147,7 @@ int main() {
     corrupt("TEX dataSize past blob",tx,X,[](auto& b){at<W3dTexHeader>(b).dataSize=UINT32_MAX;});
     corrupt("TEX dataSize short of chain",tx,X,[](auto& b){at<W3dTexHeader>(b).dataSize-=2;});
     corrupt("TEX non-power-of-two",tx,X,[](auto& b){at<W3dTexHeader>(b).width=63;});
-    corrupt("TEX oversized dimension",tx,X,[](auto& b){at<W3dTexHeader>(b).width=2048;});
+    corrupt("TEX oversized dimension",tx,X,[](auto& b){at<W3dTexHeader>(b).width=4096;});
     corrupt("TEX unknown format",tx,X,[](auto& b){at<W3dTexHeader>(b).format=7;});
     corrupt("TEX A8 in world pack",tx,X,[](auto& b){at<W3dTexHeader>(b).format=5;});
     corrupt("TEX unknown flags",tx,X,[](auto& b){at<W3dTexHeader>(b).flags=0x80;});

@@ -390,9 +390,11 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
                              "offline_durability_off.txt", "offline_party.txt"})
         migrateSaveFile(saveFile(name, root), root + "/" + name);
     // Offline saves (were in offline/)
-    for (const char* name : {"profile.w3d", "profile.w3d.bak", "profile.w3d.corrupt", "profile.w3d.corrupt.bak",
-                             "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.corrupt",
-                             "profile_lite.w3d.corrupt.bak", "party.w3nn"})
+    for (const char* name : {"profile.w3d", "profile.w3d.bak", "profile.w3d.bak2", "profile.w3d.bak3",
+                             "profile.w3d.session-bak", "profile.w3d.corrupt", "profile.w3d.corrupt.bak",
+                             "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.bak2",
+                             "profile_lite.w3d.bak3", "profile_lite.w3d.session-bak",
+                             "profile_lite.w3d.corrupt", "profile_lite.w3d.corrupt.bak", "party.w3nn"})
         migrateSaveFile(saveFile(name, root), root + "/offline/" + name);
     // The transport cache also sat flat in saves/ (pre-split) and loose in the root; both
     // are classic's and adopt into saves/classic/ below / at its use site.
@@ -412,9 +414,12 @@ inline void migrateKnownSaveFiles(const std::string& root = kDataRoot) {
     const std::string classicDir = versionSaveDirFor("classic", root);
     for (const char* name : {"login.cfg", "offline_realm.conf", "offline_social_aggro_off.txt",
                              "offline_durability_off.txt", "offline_party.txt", "profile.w3d",
-                             "profile.w3d.bak", "profile.w3d.corrupt", "profile.w3d.corrupt.bak",
-                             "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.corrupt",
-                             "profile_lite.w3d.corrupt.bak", "party.w3nn", "transport_cache.txt"})
+                             "profile.w3d.bak", "profile.w3d.bak2", "profile.w3d.bak3",
+                             "profile.w3d.session-bak", "profile.w3d.corrupt", "profile.w3d.corrupt.bak",
+                             "profile_lite.w3d", "profile_lite.w3d.bak", "profile_lite.w3d.bak2",
+                             "profile_lite.w3d.bak3", "profile_lite.w3d.session-bak",
+                             "profile_lite.w3d.corrupt", "profile_lite.w3d.corrupt.bak", "party.w3nn",
+                             "transport_cache.txt"})
         if (classify(name) == Scope::PerVersion)
             migrateSaveFile(classicDir + "/" + name, saveFile(name, root));
     // Character exports are classic offline imports: saves/export/ -> saves/classic/export/

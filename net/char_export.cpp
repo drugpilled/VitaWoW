@@ -17,10 +17,17 @@
 //   quest id k0 k1 k2 k3 complete
 //   (WCHAR 2) hp N   power TYPE N   done id id id ...   pet entry level xp happiness loyalty name   petspell id   pethp percent   demon entry
 //             cd spell leftMs   catcd category leftMs
-// <name>.wchar is written to saves/<version>/export/ (saves/classic/export/ for classic, the
-// only version with an offline world to import into) and the name is added to that folder's
-// index.txt, which the offline character screen reads (the game has no folder listing). The
-// rewarded-quest and known-taxi side files beside it are <name>.rewarded and <name>.taxi.
+// <name>__<identity>.wchar is written to saves/<version>/export/ (saves/classic/export/
+// for classic, the only version with an offline world to import into) and the name is
+// added to that folder's index.txt, which the offline character screen reads (the game
+// has no folder listing). The identity suffix scopes every per-character file — the
+// export, the rewarded-quest list and the known-taxi mask — by mode/server/realm/
+// account/race/class (Tier0 G03, S4-B05, as hotbars were scoped in #151), so a
+// same-name character on another realm (or offline) neither merges its rewarded
+// quests/taxi paths into this one's nor overwrites its export awaiting import.
+// Name-only files from before the scoping are adopted once by the first online
+// character of that name (their true owner is unknowable — they were shared); an
+// unscoped .wchar already listed in the index still imports as before.
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -37,9 +44,40 @@ namespace w3n {
 namespace {
 std::string exportDirPath() { return savepaths::versionExportDir(); }   // per-version: saves/classic/export/ (offline imports)
 const char* kLegacyExportDir = "sdmc:/3ds/w3dproto/export";
-// The export file stem for a (server-supplied) character name: inside the export
-// folder by construction, or "" when the name has nothing usable in it.
-std::string exportStem(const std::string& name) { return identity::safeFileStem(name); }
+// The unscoped stem older builds used, for adopting their files.
+std::string legacyStem(const std::string& name) { return identity::safeFileStem(name); }
+
+// The scoped stem: readable name plus a hash of the full identity, short enough
+// for an export-index line (80 chars) whatever the server/realm/account lengths.
+// Case-only differences hash the same, as the hotbar key treats them.
+std::string scopedStem(const GameSession& gs) {
+    const std::string name = legacyStem(gs.selfName);
+    if (name.empty()) return std::string();
+    uint8_t race = gs.selfRace_, cls = gs.selfCls_;
+    if ((!race || !cls) && gs.selfObject()) {
+        const uint32_t b0 = gs.selfObject()->field(UF::UNIT_BYTES_0);
+        if (!race) race = (uint8_t)(b0 & 0xFF);
+        if (!cls) cls = (uint8_t)((b0 >> 8) & 0xFF);
+    }
+    std::string identityKey = gs.exportOffline_ ? "offline" : "online";
+    auto add = [&](const std::string& part) {
+        identityKey += '\x1f';
+        for (unsigned char c : part)
+            identityKey += (char)(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
+    };
+    add(gs.exportServer_);
+    add(gs.exportRealm_);
+    add(gs.exportAccount_);
+    add(gs.selfName);
+    identityKey += '\x1f';
+    identityKey += std::to_string(race) + "/" + std::to_string(cls);
+    uint32_t h = 2166136261u;
+    for (unsigned char c : identityKey) { h ^= c; h *= 16777619u; }
+    char suffix[16];
+    snprintf(suffix, sizeof suffix, "__%08x", h);
+    return name + suffix;
+}
+
 // Adopt this character's older export files (rewarded quests, known taxi paths, the export
 // itself) at the use site: flat saves/export/ first (pre-split), then the legacy root
 // export/. This must not rely on index.txt listing the character — <name>.rewarded/.taxi can
@@ -47,7 +85,7 @@ std::string exportStem(const std::string& name) { return identity::safeFileStem(
 // index-driven "<entry>.rewarded" would look for a file that never existed. Legacy files are
 // classic's: only a classic run adopts them.
 void migrateExportFiles(const std::string& rawName) {
-    const std::string name = exportStem(rawName);
+    const std::string name = legacyStem(rawName);
     if (name.empty()) return;
     savepaths::ensureVersionExportDir();
     if (!savepaths::runningClassic()) return;
@@ -58,31 +96,126 @@ void migrateExportFiles(const std::string& rawName) {
                                    std::string(kLegacyExportDir) + "/" + name + ext);
     }
 }
-std::string rewardedPath(const std::string& name) { return exportDirPath() + "/" + exportStem(name) + ".rewarded"; }
-std::string taxiPath(const std::string& name) { return exportDirPath() + "/" + exportStem(name) + ".taxi"; }
+
+// The scoped stem for this character, with its legacy files migrated into the
+// export folder and the name-only side files adopted (online only: an offline
+// character must not claim the online character's rewarded/taxi files, and the
+// legacy export itself stays listed under its old name for import). "" when the
+// name has nothing usable in it.
+std::string sideFileStem(const GameSession& gs) {
+    const std::string stem = scopedStem(gs);
+    if (stem.empty()) return stem;
+    migrateExportFiles(gs.selfName);
+    savepaths::ensureVersionExportDir();
+    if (!gs.exportOffline_) {
+        const std::string legacy = legacyStem(gs.selfName);
+        for (const char* ext : {".rewarded", ".taxi"}) {
+            const std::string scoped = exportDirPath() + "/" + stem + ext;
+            const std::string old = exportDirPath() + "/" + legacy + ext;
+            if (!savepaths::fileExists(scoped) && savepaths::fileExists(old))
+                rename(old.c_str(), scoped.c_str());
+        }
+    }
+    return stem;
+}
+std::string rewardedPath(const std::string& stem) { return exportDirPath() + "/" + stem + ".rewarded"; }
+std::string taxiPath(const std::string& stem) { return exportDirPath() + "/" + stem + ".taxi"; }
+
+// S6-C08 bounds: 1.12 has a few thousand quests; the save's done list caps at
+// 16000, and so does this file. The read is byte-capped too, so a huge or
+// hostile side file cannot stall a quest hand-in.
+constexpr size_t kMaxRewarded = 16000;
+constexpr size_t kMaxRewardedBytes = 256u << 10;
+constexpr uint32_t kMaxQuestId = 0xFFFFFFu;
+
+void writeRewardedFile(const std::string& stem, const std::unordered_set<uint32_t>& ids) {
+    std::vector<uint32_t> sorted(ids.begin(), ids.end());
+    std::sort(sorted.begin(), sorted.end());
+    std::string text;
+    for (uint32_t id : sorted) text += std::to_string(id) + "\n";
+    savepaths::writeFileAtomic(rewardedPath(stem), text);
+}
+}  // namespace
+
+void GameSession::setExportIdentity(bool offline, const std::string& server,
+                                    const std::string& realm, const std::string& account) {
+    if (exportOffline_ == offline && exportServer_ == server && exportRealm_ == realm &&
+        exportAccount_ == account)
+        return;
+    exportOffline_ = offline;
+    exportServer_ = server;
+    exportRealm_ = realm;
+    exportAccount_ = account;
+    // A different character's side-file state must not leak into this one.
+    rewardedCache_.clear();
+    rewardedLoaded_ = false;
+    rewardedStem_.clear();
+    for (uint32_t& m : knownTaxi) m = 0;
+    knownTaxiSet = false;
+    bindInfo = BindInfo();
 }
 
 std::vector<uint32_t> GameSession::rewardedQuestIds() const {
-    std::vector<uint32_t> out;
-    if (exportStem(selfName).empty()) return out;
-    migrateExportFiles(selfName);
-    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "rb")) {
-        unsigned v = 0;
-        while (fscanf(f, "%u", &v) == 1) if (v) out.push_back(v);
-        fclose(f);
+    // Cache hit first: a quest hand-in must not probe the card at all (S6-C08).
+    std::string stem = scopedStem(*this);
+    if (stem.empty()) return {};
+    if (!rewardedLoaded_ || rewardedStem_ != stem) {
+        stem = sideFileStem(*this);   // migration/adoption once, on first load
+        rewardedCache_.clear();
+        rewardedStem_ = stem;
+        rewardedLoaded_ = true;
+        bool dirty = false;   // duplicates/invalid/over-cap: compact the file once
+        if (FILE* f = fopen(rewardedPath(stem).c_str(), "rb")) {
+            std::string text;
+            char buf[8192];
+            size_t n;
+            while (text.size() < kMaxRewardedBytes &&
+                   (n = fread(buf, 1, std::min(sizeof buf, kMaxRewardedBytes - text.size()), f)) > 0)
+                text.append(buf, n);
+            if (!feof(f)) dirty = true;   // past the byte cap: the tail is not read
+            fclose(f);
+            size_t at = 0;
+            while (at < text.size()) {
+                while (at < text.size() && (text[at] == ' ' || text[at] == '\n' || text[at] == '\r' ||
+                                            text[at] == '\t'))
+                    ++at;
+                if (at >= text.size()) break;
+                size_t end = at;
+                uint64_t v = 0;
+                bool digits = true;
+                while (end < text.size() && text[end] != ' ' && text[end] != '\n' &&
+                       text[end] != '\r' && text[end] != '\t') {
+                    if (text[end] < '0' || text[end] > '9') digits = false;
+                    else if (v <= kMaxQuestId) v = v * 10 + (uint64_t)(text[end] - '0');
+                    ++end;
+                }
+                at = end;
+                if (!digits || v == 0 || v > kMaxQuestId) { dirty = true; continue; }
+                if (rewardedCache_.size() >= kMaxRewarded) { dirty = true; continue; }
+                if (!rewardedCache_.insert((uint32_t)v).second) dirty = true;
+            }
+        }
+        if (dirty) writeRewardedFile(stem, rewardedCache_);
     }
+    std::vector<uint32_t> out(rewardedCache_.begin(), rewardedCache_.end());
+    std::sort(out.begin(), out.end());
     return out;
 }
 
 void GameSession::noteRewardedQuest(uint32_t id) {
-    if (!id || exportStem(selfName).empty()) return;
-    const std::vector<uint32_t> have = rewardedQuestIds();
-    if (std::find(have.begin(), have.end(), id) != have.end()) return;
+    if (!id || id > kMaxQuestId) return;
+    rewardedQuestIds();   // loads the cache once; later hand-ins are a set lookup
+    if (rewardedStem_.empty() || rewardedCache_.count(id)) return;
+    if (rewardedCache_.size() >= kMaxRewarded) return;
+    rewardedCache_.insert(id);
     savepaths::ensureVersionExportDir();
-    if (FILE* f = fopen(rewardedPath(selfName).c_str(), "ab")) {
-        fprintf(f, "%u\n", id);
-        fflush(f);
+    if (FILE* f = fopen(rewardedPath(rewardedStem_).c_str(), "ab")) {
+        const std::string line = std::to_string(id) + "\n";
+        const bool ok = fwrite(line.data(), 1, line.size(), f) == line.size() && fflush(f) == 0;
         fclose(f);
+        if (!ok) writeRewardedFile(rewardedStem_, rewardedCache_);   // a torn append: rewrite whole
+    } else {
+        writeRewardedFile(rewardedStem_, rewardedCache_);
     }
 }
 
@@ -102,19 +235,19 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
 
 // the flight paths are only ever told to the client by a flight master's window: kept per character so a relog does not lose them
 void GameSession::saveKnownTaxi() {
-    if (!knownTaxiSet || exportStem(selfName).empty()) return;
-    savepaths::ensureVersionExportDir();
+    const std::string stem = sideFileStem(*this);
+    if (!knownTaxiSet || stem.empty()) return;
     std::string text;
     for (uint32_t m : knownTaxi) text += std::to_string(m) + " ";
     text += "\n";
-    savepaths::writeFileAtomic(taxiPath(selfName), text);
+    savepaths::writeFileAtomic(taxiPath(stem), text);
 }
 
 bool GameSession::loadKnownTaxi() {
-    if (exportStem(selfName).empty()) return false;
-    migrateExportFiles(selfName);
+    const std::string stem = sideFileStem(*this);
+    if (stem.empty()) return false;
     bool any = false;
-    if (FILE* f = fopen(taxiPath(selfName).c_str(), "rb")) {
+    if (FILE* f = fopen(taxiPath(stem).c_str(), "rb")) {
         uint32_t m[8] = {};
         int n = 0;
         while (n < 8 && fscanf(f, "%u", &m[n]) == 1) ++n;
@@ -127,7 +260,7 @@ bool GameSession::loadKnownTaxi() {
 bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     const WorldObject* me = selfObject();
     if (!me || selfName.empty()) { addLocal("Export: no character in the world yet.", nowMs); return false; }
-    const std::string stem = exportStem(selfName);
+    const std::string stem = sideFileStem(*this);
     if (stem.empty()) { addLocal("Export: the character name cannot be used as a file name.", nowMs); return false; }
     std::string t = "WCHAR 2\n";
     char b[256];
@@ -256,8 +389,22 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     // missing trailing newline from gluing the new entry onto the last line
     const std::string ip = exportDirPath() + "/index.txt";
     savepaths::recoverAtomicWrite(ip);
+    // S6-D23: absent and unreadable are different. An index that is there but
+    // cannot be read (card hiccup, a folder in its place, absurdly large) must
+    // never be replaced by a fresh one listing only this export — that unlists
+    // every previously exported character while reporting success. The export
+    // file itself is written; listing it can be retried.
+    struct stat ist {};
+    const bool indexPresent = stat(ip.c_str(), &ist) == 0;
     std::string idx;
-    const bool haveIndex = savepaths::readWholeFile(ip, idx);
+    const bool haveIndex = indexPresent && S_ISREG(ist.st_mode) && ist.st_size <= (64 << 10) &&
+                           savepaths::readWholeFile(ip, idx);
+    if (indexPresent && !haveIndex) {
+        addLocal("Export: the file was written, but index.txt could not be read, so it was left "
+                 "untouched and this export is not listed yet. Check the SD card and export again.",
+                 nowMs);
+        return false;
+    }
     bool listed = false;
     if (haveIndex)
         for (const std::string& entry : savepaths::exportIndexEntries(idx)) listed |= entry == file;

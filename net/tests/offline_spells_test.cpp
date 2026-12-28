@@ -49,12 +49,13 @@ struct Harness {
     }
     void run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 16) { now += 16; session.update(now); gs.update(now); } }
 };
-// A save is a journal (main + .bak + .tmp) and loadOffline recovers any member, so
-// test cleanup must remove all three or a previous run's roster resurrects.
+// A save is a journal (main + .tmp + three backup generations + the pre-session
+// snapshot) and loadOffline recovers any member, so test cleanup must remove
+// them all or a previous run's roster resurrects.
 static void removeSave(const char* path) {
     std::remove(path);
-    std::remove((std::string(path) + ".bak").c_str());
-    std::remove((std::string(path) + ".tmp").c_str());
+    for (const char* suffix : {".bak", ".bak2", ".bak3", ".session-bak", ".tmp"})
+        std::remove((std::string(path) + suffix).c_str());
 }
 
 // T6: area-trigger required conditions are enforced now (attunements/keys), so a fixture that walks

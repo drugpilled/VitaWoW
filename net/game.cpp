@@ -39,8 +39,18 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     wc_ = &wc;
     self_ = wc.playerGuid();
     selfName.clear();
+    selfRace_ = 0;
+    selfCls_ = 0;
     for (const auto& c : wc.characters())
-        if (c.guid == self_) selfName = c.name;
+        if (c.guid == self_) { selfName = c.name; selfRace_ = c.race; selfCls_ = c.cls; }
+    // S4-B05: per-character export state never carries into the next character
+    // of the same session (a same-name character on another realm included).
+    for (uint32_t& m : knownTaxi) m = 0;
+    knownTaxiSet = false;
+    bindInfo = BindInfo();
+    rewardedCache_.clear();
+    rewardedLoaded_ = false;
+    rewardedStem_.clear();
     map_ = wc.mapId();
     teleported_ = false;
     transferPending_ = false;

@@ -27,10 +27,12 @@ constexpr int kMaxQuads = 8000;              // per frame, both screens
 // Now a page goes only when it was not drawn for kPageIdleMs, or the hard limit is passed.
 constexpr uint32_t kPageBudget = 4 * 1024 * 1024, kPageHardLimit = 8 * 1024 * 1024;
 constexpr uint64_t kPageIdleMs = 4000;
+constexpr uint64_t kRetryMs = 2000;          // a texture that found no memory is read again after this
 
 struct Tex {
     C3D_Tex t;
     bool ok = false, failed = false;
+    u64 retryMs = 0;   // found no memory: not asked for again before this time
     bool pending = false;           // stage 6.2: an icon / map page being read by the loader thread
     uint8_t kind = 0;
     int w = 0, h = 0;
@@ -92,7 +94,7 @@ void freeTex(Tex& t) {
 }
 
 // Makes the GPU texture of a pack texture from its TEX blob (linear memory: a memcpy, no GPU wait).
-bool makeTex(Tex& t, uint16_t id, const std::vector<uint8_t>& blob) {
+bool makeTex(Tex& t, uint16_t id, const IoBuffer& blob) {
     const ui::Assets& a = ui::assets();
     int w = 0, h = 0;
     uint8_t fmt = 0, kind = 0;
@@ -123,7 +125,7 @@ bool makeTex(Tex& t, uint16_t id, const std::vector<uint8_t>& blob) {
 // icons opened (perf log, every world hitch of the second run). Now they are read by a thread; the page shows a frame or
 // two later (its quads are skipped meanwhile) and uiPagesArrived() tells the main loop to redraw the touch screen.
 // ui::Assets::readTexture opens its own FILE: the thread shares nothing with the main thread but the queues.
-struct Loaded { uint16_t id; uint32_t gen; bool ok; double ms; std::vector<uint8_t> blob; };
+struct Loaded { uint16_t id = 0; uint32_t gen = 0; bool ok = false, noMemory = false; double ms = 0; IoBuffer blob; };
 Thread g_loader = nullptr;
 LightLock g_lLock;
 LightEvent g_lWake;
@@ -157,9 +159,11 @@ void loaderMain(void*) {
             const auto r = g_lReq.front();
             g_lReq.pop_front();
             LightLock_Unlock(&g_lLock);
-            Loaded l{r.first, r.second, false, 0.0, {}};
+            Loaded l;
+            l.id = r.first;
+            l.gen = r.second;
             const u64 t0 = svcGetSystemTick();
-            l.ok = ui::assets().readTexture(r.first, l.blob);
+            l.ok = ui::assets().readTexture(r.first, l.blob, &l.noMemory);
             l.ms = (double)(svcGetSystemTick() - t0) * 1000.0 / (double)SYSCLOCK_ARM11;
             LightLock_Lock(&g_lLock);
             g_lDone.push_back(std::move(l));
@@ -210,6 +214,7 @@ void loaderCollect() {
         Tex& t = g_tex[i];
         t.pending = false;
         if (t.ok) continue;
+        if (l.noMemory) { t.retryMs = osGetTime() + kRetryMs; continue; }
         if (!l.ok) { t.failed = true; ++g_stats.failed; continue; }
         if (makeTex(t, l.id, l.blob)) g_arrived = true;
     }
@@ -230,7 +235,7 @@ Tex* resolve(uint16_t id) {
     t.lastFrame = g_frame;
     t.lastMs = osGetTime();
     if (t.ok) return &t;
-    if (t.failed || t.pending) return nullptr;
+    if (t.failed || t.pending || (t.retryMs && osGetTime() < t.retryMs)) return nullptr;
     int w = 0, h = 0;
     uint8_t fmt = 0, kind = 0;
     if (!a.texInfo(id, &w, &h, &fmt, &kind)) { t.failed = true; ++g_stats.failed; return nullptr; }
@@ -245,12 +250,14 @@ Tex* resolve(uint16_t id) {
     }
     // the skin and the fonts (wanted at once, read at the start): here
     const u64 l0 = svcGetSystemTick();
-    std::vector<uint8_t> blob;
-    const bool read = a.readTexture(id, blob);
+    IoBuffer blob;
+    bool noMemory = false;
+    const bool read = a.readTexture(id, blob, &noMemory);
     const double ms = (double)(svcGetSystemTick() - l0) * 1000.0 / (double)SYSCLOCK_ARM11;
     g_stats.loadMs += ms;
     g_stats.syncLoadMs += ms;
     ++g_stats.syncLoads;
+    if (noMemory) { t.retryMs = osGetTime() + kRetryMs; return nullptr; }
     if (!read) { t.failed = true; ++g_stats.failed; return nullptr; }
     if (!makeTex(t, id, blob)) return nullptr;
     return &t;

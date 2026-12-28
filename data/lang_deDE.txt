@@ -2967,3 +2967,8 @@ Dark mode: on	Dunkelmodus: an
 Dark mode: off	Dunkelmodus: aus
 That account name is not valid.	Dieser Kontoname ist ungültig.
 That server address is not valid.	Diese Serveradresse ist ungültig.
+Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Euer Offline-Spielstand wurde von einer neueren Version des Spiels erstellt, daher kann diese Version ihn nicht öffnen. Der Spielstand wurde nicht verändert; aktualisiert das Spiel, um ihn weiterzuspielen.
+The offline save could not be read right now (SD card full, removed or busy). Nothing was changed; check the card and try again.	Der Offline-Spielstand konnte gerade nicht gelesen werden (SD-Karte voll, entfernt oder beschäftigt). Es wurde nichts verändert; prüft die Karte und versucht es erneut.
+The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	Der Haupt-Offline-Spielstand war unlesbar, daher wurde eine ältere Sicherungskopie wiederhergestellt. Fortschritt seit dieser Sicherung kann fehlen.
+Your offline progress could not be saved (	Euer Offline-Fortschritt konnte nicht gespeichert werden (
+). Progress since the last successful save may be lost; check the SD card.	). Fortschritt seit dem letzten erfolgreichen Speichern kann verloren sein; prüft die SD-Karte.

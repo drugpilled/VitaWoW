@@ -586,10 +586,17 @@ struct WorldData {
     };
     std::unordered_map<LocKey, std::string, LocKeyHash> locTexts;
     void locReserve(size_t n) { locTexts.reserve(n); }   // the loader, when the section says its row count
-    // One translated text. Empty text, English, and unknown languages are dropped (they would
-    // only shadow the fallback); a repeated key keeps the last row, as the locale tables do.
+    // One translated text. Empty text, English, unknown languages/surfaces/fields, and text
+    // with an embedded NUL (it would misalign the packet that serves it) are dropped; a
+    // repeated key keeps the last row, as the locale tables do - the LTXT reader itself
+    // keeps the first row of a section, so duplicates inside one file cannot shadow.
     void addLocText(LocSurface surface, uint64_t id, LocField field, int lang, std::string text) {
-        if (text.empty() || lang <= 0 || lang >= kLocLangCount) return;
+        if (text.empty() || lang <= 0 || lang >= kLocLangCount ||
+            (uint8_t)surface < (uint8_t)LocSurface::Quest ||
+            (uint8_t)surface > (uint8_t)LocSurface::QuestGreeting ||
+            (uint8_t)field < (uint8_t)LocField::Name || (uint8_t)field > (uint8_t)LocField::Greeting ||
+            text.find('\0') != std::string::npos)
+            return;
         locTexts[LocKey{id, (uint8_t)surface, (uint8_t)field, (uint8_t)lang}] = std::move(text);
     }
     void addLocText(LocSurface surface, uint64_t id, LocField field, const char* langCode, std::string text) {

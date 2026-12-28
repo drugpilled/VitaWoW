@@ -20,6 +20,7 @@
 // first and fall back to linear memory.
 #include "world.h"
 #include "read_queue.hpp"
+#include "heap_watch.hpp"
 #include "geometry_upload.hpp"
 #include "local_lights.hpp"
 #include "hlod.hpp"
@@ -660,8 +661,13 @@ static u32 heapFreeNow() {
     static const u32 fake = (u32)tunable("W3D_HEAP_FREE_MB", 64.0f) << 20;   // (tests: the heap left, as asked)
     return fake;
 #else
-    const struct mallinfo mi = mallinfo();
-    return __ctru_heap_size > (u32)mi.uordblks ? __ctru_heap_size - (u32)mi.uordblks : 0;
+    static HeapWatch watch;   // main thread only
+    return watch.freeNow(__ctru_heap_size, (u32)osGetTime(), [] { return (uintptr_t)sbrk(0); },
+                         [](u32& arena, u32& used) {
+                             const struct mallinfo mi = mallinfo();
+                             arena = (u32)mi.arena;
+                             used = (u32)mi.uordblks;
+                         });
 #endif
 }
 

@@ -617,7 +617,11 @@ void second(const Context& c) {
     const u32 linUsed = linTotal > linFree ? linTotal - linFree : 0;
     const u32 vFree = vramSpaceFree(), vLargest = vramLargest();
     const u32 vUsed = kVramSize > vFree ? kVramSize - vFree : 0;
-    const struct mallinfo mi = mallinfo();
+    // mallinfo walks every free block of the heap (tens of ms with the offline world loaded, #358): the log
+    // must not cause the hitches it is there to find, so its heap columns move every ten seconds
+    static struct mallinfo mi;
+    static u64 heapAsked = 0;
+    if (!heapAsked || osGetTime() - heapAsked >= 10000) { mi = mallinfo(); heapAsked = osGetTime(); }
     const u32 heapUsed = (u32)mi.uordblks, heapArena = (u32)mi.arena;
     const u32 heapFree = __ctru_heap_size > heapUsed ? __ctru_heap_size - heapUsed : 0;
     u32 texVram = m.bodyVramBytes, texLin = m.bodyLinearBytes;

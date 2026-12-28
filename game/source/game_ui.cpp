@@ -1960,6 +1960,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
                 case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita (#267): L2 / R2 key section
                 case 282: in.cfg->l3r3Keys = !in.cfg->l3r3Keys; break;             // WoWVita (#267): L3 / R3 key section
+                case 283: in.cfg->cameraFollow = !in.cfg->cameraFollow; break;     // WoWVita (#339): camera behind the character
                 case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)
                 case 279: in.cfg->npcNames = !in.cfg->npcNames; break;       // WoWVita: NPC/mob nameplates
                 case 281: in.cfg->spellAllRanks = !in.cfg->spellAllRanks; page_ = 0; break;   // WoWVita (#175): Book tab all ranks / highest only

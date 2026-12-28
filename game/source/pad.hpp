@@ -34,6 +34,7 @@ struct PadConfig {
     float runThreshold = 0.5f;        // New 3DS "Stick Run Threshold"
     float backThreshold = 0.6f;       // legacy pad.txt key, kept so old files round-trip; since #339 any pull back backpedals
     bool faceMovement = true;         // true: character faces stick direction; false: strafe mode, faces camera, right stick turns (#339)
+    bool cameraFollow = false;        // WoWVita (#339): camera stays behind the character (pad.txt 'camfollow'; off by default)
     bool toggleModifiers = false;     // New 3DS "HUD Modifier, Press to Toggle": tap ZL/ZR instead of holding
 #if defined(W3D_COMPAT)
     int l2r2 = 2;
@@ -180,6 +181,15 @@ struct PadOut {
     bool lastHostile = false, assist = false, selfTarget = false, cycle = false, attack = false;
     int partyPick = -1;               // friendly mode: D-pad up/right/down/left = party member 0..3 (stage 5.17)
     int tabDelta = 0;                 // SELECT + D-pad left / right: the previous / next tab of the touch screen
+};
+
+// WoWVita (#339): camera follow - the camera yaw eases to behind the character's facing (same yaw: the
+// camera looks where the character faces). A manual right-stick turn overrides it while held and for a
+// short grace after, then it eases back; snap is for teleports / zone changes. Pure logic, pad_test drives it.
+struct CameraFollow {
+    float overrideSec = 0;            // manual-orbit grace left
+    float update(float camYaw, float charYaw, float dt, bool manualTurn, bool snap = false);
+    void reset() { overrideSec = 0; }
 };
 
 u32 padPlaces(u32 keys);   // WoWVita: raw keys -> the game's A / B by place (pad.cpp); its own inverse

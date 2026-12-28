@@ -55,6 +55,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "run") && v >= 0.1f && v <= 1.0f) runThreshold = v;
         else if (!strcmp(key, "back") && v >= 0.1f && v <= 1.0f) backThreshold = v;
         else if (!strcmp(key, "face")) faceMovement = v != 0;
+        else if (!strcmp(key, "camfollow")) cameraFollow = v != 0;   // WoWVita (#339): missing key (old files) stays off
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
         else if (!strcmp(key, "l2r2") && v >= 0 && v <= 2) l2r2 = (int)v;          // WoWVita
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
@@ -149,13 +150,25 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\ncamfollow %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0, cameraFollow ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }
 
 bool PadConfig::save(const char* path) const {
     return savepaths::writeFileAtomic(path, text());   // checked; never truncates the old pad.txt
+}
+
+float CameraFollow::update(float camYaw, float charYaw, float dt, bool manualTurn, bool snap) {
+    if (snap) { overrideSec = 0; return charYaw; }
+    if (manualTurn) { overrideSec = 2.0f; return camYaw; }   // the player is orbiting by hand: don't fight them
+    if (overrideSec > 0) { overrideSec -= dt; return camYaw; }
+    const float d = remainderf(charYaw - camYaw, 6.2831853f);   // shortest way round, no full-spin catch-up
+    if (fabsf(d) < 0.001f) return charYaw;
+    // Exponential ease (frame-rate independent), capped so a 180-degree turn swings round instead of snapping.
+    const float step = d * (1.0f - expf(-7.0f * dt));
+    const float cap = 6.0f * dt;
+    return camYaw + std::clamp(step, -cap, cap);
 }
 
 // ------------------------------------------------------------------ schemes

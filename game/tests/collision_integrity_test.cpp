@@ -93,6 +93,73 @@ int main() {
     corrupt("TERR texture index",t,T,[](auto& b){at<W3dTerrainBatch>(b,at<W3dTerrainHeader>(b).offBatches).tex0=1;});
     corrupt("TERR invalid third texture offset",t,T,[](auto& b){at<W3dTerrainHeader>(b).offTex2=UINT32_MAX;});
 
+    // MODL / WATR / TEX header bounds (Tier0 G06: S6-C01, S6-C02, S6-C03)
+    const auto mo=modelFixture(), wa=waterFixture(), tx=textureFixture();
+    auto M=[&](auto& b){return model(b.data(),b.size());};
+    auto W=[&](auto& b){return water(b.data(),b.size(),id);};
+    auto X=[&](auto& b){return texture(b.data(),b.size());};
+    check("valid MODL",M(mo)==Error::None);
+    { auto legacy=modelLegacyFixture(); check("legacy MODL header",M(legacy)==Error::None); }
+    check("valid WATR",W(wa)==Error::None);
+    check("valid TEX",X(tx)==Error::None);
+    check("MODL null blob",model(nullptr,mo.size())==Error::Header);
+    check("WATR wrong indexed tile",water(wa.data(),wa.size(),id+1)==Error::Tile);
+    for(size_t len=0;len<mo.size();++len) check("MODL all truncation offsets",model(mo.data(),len)!=Error::None);
+    for(size_t len=0;len<wa.size();++len) check("WATR all truncation offsets",water(wa.data(),len,id)!=Error::None);
+    for(size_t len=0;len<tx.size();++len) check("TEX all truncation offsets",texture(tx.data(),len)!=Error::None);
+    corrupt("MODL submesh section past blob",mo,M,[](auto& b){at<W3dModelHeader>(b).offSubmeshes=UINT32_MAX-3;});
+    corrupt("MODL submesh count overflow",mo,M,[](auto& b){at<W3dModelHeader>(b).submeshCount=UINT32_MAX;});
+    corrupt("MODL tex ids past blob",mo,M,[](auto& b){at<W3dModelHeader>(b).texCount=UINT32_MAX;});
+    corrupt("MODL vertices overlap submeshes",mo,M,[](auto& b){auto& h=at<W3dModelHeader>(b);h.offVertices=h.offSubmeshes;});
+    corrupt("MODL section inside header",mo,M,[](auto& b){at<W3dModelHeader>(b).offTexIds=0;});
+    corrupt("MODL unaligned section",mo,M,[](auto& b){++at<W3dModelHeader>(b).offSubmeshes;});
+    corrupt("MODL submesh range past indices",mo,M,[](auto& b){
+        at<W3dSubmesh>(b,at<W3dModelHeader>(b).offSubmeshes).firstIndex=UINT32_MAX;});
+    corrupt("MODL submesh not triangles",mo,M,[](auto& b){
+        at<W3dSubmesh>(b,at<W3dModelHeader>(b).offSubmeshes).indexCount=4;});
+    corrupt("MODL index past vertices",mo,M,[](auto& b){
+        at<uint16_t>(b,at<W3dModelHeader>(b).offIndices)=4;});
+    corrupt("MODL NaN scale",mo,M,[&](auto& b){at<W3dModelHeader>(b).posScale[0]=nan;});
+    corrupt("MODL negative radius",mo,M,[](auto& b){at<W3dModelHeader>(b).radius=-1;});
+    {   // 6.99: a submesh naming a texture past the list is rewritten untextured
+        // by the streamer, not refused - real packs carry some.
+        auto b=mo; at<W3dSubmesh>(b,at<W3dModelHeader>(b).offSubmeshes).tex=7;
+        check("MODL submesh tex past list tolerated",M(b)==Error::None);
+    }
+    corrupt("WATR wrong tile in header",wa,W,[](auto& b){at<W3dWaterHeader>(b).tileY=30;});
+    corrupt("WATR batches past blob",wa,W,[](auto& b){at<W3dWaterHeader>(b).offBatches=UINT32_MAX-3;});
+    corrupt("WATR tex count overflow",wa,W,[](auto& b){at<W3dWaterHeader>(b).texCount=UINT32_MAX;});
+    corrupt("WATR sections overlap",wa,W,[](auto& b){auto& h=at<W3dWaterHeader>(b);h.offVertices=h.offBatches;});
+    corrupt("WATR batch range past indices",wa,W,[](auto& b){
+        at<W3dWaterBatch>(b,at<W3dWaterHeader>(b).offBatches).indexCount=UINT32_MAX;});
+    corrupt("WATR batch tex past list",wa,W,[](auto& b){
+        at<W3dWaterBatch>(b,at<W3dWaterHeader>(b).offBatches).tex=1;});
+    corrupt("WATR batch frames past list",wa,W,[](auto& b){
+        auto& batch=at<W3dWaterBatch>(b,at<W3dWaterHeader>(b).offBatches);batch.frames=30;});
+    corrupt("WATR batch liquid kind",wa,W,[](auto& b){
+        at<W3dWaterBatch>(b,at<W3dWaterHeader>(b).offBatches).liquid=9;});
+    corrupt("WATR index past vertices",wa,W,[](auto& b){
+        at<uint16_t>(b,at<W3dWaterHeader>(b).offIndices)=4;});
+    corrupt("WATR inf origin",wa,W,[&](auto& b){at<W3dWaterHeader>(b).origin[2]=inf;});
+    corrupt("TEX smaller than header",tx,X,[](auto& b){b.resize(8);});
+    corrupt("TEX zero mips",tx,X,[](auto& b){at<W3dTexHeader>(b).mipCount=0;});
+    corrupt("TEX mip chain below 8",tx,X,[](auto& b){at<W3dTexHeader>(b).mipCount=4;});
+    corrupt("TEX dataSize past blob",tx,X,[](auto& b){at<W3dTexHeader>(b).dataSize=UINT32_MAX;});
+    corrupt("TEX dataSize short of chain",tx,X,[](auto& b){at<W3dTexHeader>(b).dataSize-=2;});
+    corrupt("TEX non-power-of-two",tx,X,[](auto& b){at<W3dTexHeader>(b).width=63;});
+    corrupt("TEX oversized dimension",tx,X,[](auto& b){at<W3dTexHeader>(b).width=4096;});
+    corrupt("TEX unknown format",tx,X,[](auto& b){at<W3dTexHeader>(b).format=7;});
+    corrupt("TEX A8 in world pack",tx,X,[](auto& b){at<W3dTexHeader>(b).format=5;});
+    corrupt("TEX unknown flags",tx,X,[](auto& b){at<W3dTexHeader>(b).flags=0x80;});
+    {   // UI-pack textures may be A8 and 2048 wide (the HD font atlas)
+        W3dTexHeader h{}; h.width=2048; h.height=8; h.format=5; h.mipCount=1;
+        h.flags=W3D_TEXF_HAS_ALPHA; h.dataSize=2048*8;
+        std::vector<uint8_t> b(W3D_TEX_DATA_OFFSET+h.dataSize,0);
+        std::memcpy(b.data(),&h,sizeof h);
+        check("UI TEX A8 2048 accepted",texture(b.data(),b.size(),true)==Error::None);
+        check("UI TEX refused as world texture",texture(b.data(),b.size())!=Error::None);
+    }
+
     terrain_guard::Retry retry;
     check("initial retry immediately allowed",retry.allowed(100));
     retry.fail(100,false);
@@ -110,12 +177,14 @@ int main() {
     // Deterministic arbitrary bit corruption: never crash/perform out-of-bounds
     // reads over any validator. Some flips are valid geometry and rightly pass.
     uint32_t rng=0x90217u;
-    for (int i=0;i<1500;++i) {
-        auto b=(i%4==0?c:i%4==1?g:i%4==2?t:l);
+    for (int i=0;i<2100;++i) {
+        auto b=(i%7==0?c:i%7==1?g:i%7==2?t:i%7==3?l:i%7==4?mo:i%7==5?wa:tx);
         rng=rng*1664525u+1013904223u;
         b[rng%b.size()]^=uint8_t(1u<<(rng>>29));
-        if(i%4==0) (void)C(b); else if(i%4==1) (void)G(b); else if(i%4==2) (void)T(b); else (void)L(b);
+        if(i%7==0) (void)C(b); else if(i%7==1) (void)G(b); else if(i%7==2) (void)T(b);
+        else if(i%7==3) (void)L(b); else if(i%7==4) (void)M(b); else if(i%7==5) (void)W(b);
+        else (void)X(b);
     }
-    std::printf("Collision integrity: %d checks, %d failures, 1500 deterministic mutations\n",n,bad);
+    std::printf("Collision integrity: %d checks, %d failures, 2100 deterministic mutations\n",n,bad);
     return bad!=0;
 }

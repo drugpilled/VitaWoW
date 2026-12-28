@@ -7,6 +7,7 @@
 
 #include "ui_font_builtin.h"
 #include "w3d_format.h"   // PINF game-version tag (W3dPackInfo, w3d_tag_matches_version)
+#include "w3d_pack_reader.hpp"   // w3dSeek64 / w3dFileSize64 (pack offsets past 2 GiB)
 
 namespace ui {
 
@@ -26,7 +27,7 @@ bool packVersionOk(FILE* f, const std::vector<W3dEntry>& idx, uint32_t expected)
     for (const W3dEntry& e : idx) {
         if (e.type != W3D_ENTRY_PACKINFO) continue;
         W3dPackInfo info{};
-        if (seen || e.id != 0 || e.size < sizeof info || fseek(f, (long)e.offset, SEEK_SET) != 0 ||
+        if (seen || e.id != 0 || e.size < sizeof info || !w3dSeek64(f, e.offset) ||
             fread(&info, sizeof info, 1, f) != 1)
             return false;   // a PINF that cannot be read is not a pack to trust
         seen = true;
@@ -42,13 +43,13 @@ bool readUiIndex(FILE* f, std::vector<W3dEntry>& idx) {
     W3dPackHeader ph{};
     if (fread(&ph, sizeof ph, 1, f) != 1 || ph.magic != W3DP_MAGIC || ph.entryCount >= 100000)
         return false;
-    if (fseek(f, 0, SEEK_END) != 0) return false;
-    const long length = ftell(f);
-    if (length < 0 || ph.indexOffset < sizeof(W3dPackHeader) ||
-        uint64_t(ph.indexOffset) + uint64_t(ph.entryCount) * sizeof(W3dEntry) > uint64_t(length))
+    uint64_t length = 0;
+    if (!w3dFileSize64(f, length)) return false;
+    if (ph.indexOffset < sizeof(W3dPackHeader) ||
+        uint64_t(ph.indexOffset) + uint64_t(ph.entryCount) * sizeof(W3dEntry) > length)
         return false;
     idx.resize(ph.entryCount);
-    if (fseek(f, (long)ph.indexOffset, SEEK_SET) != 0 ||
+    if (!w3dSeek64(f, ph.indexOffset) ||
         fread(idx.data(), sizeof(W3dEntry), idx.size(), f) != idx.size())
         return false;
     std::vector<uint64_t> keys;
@@ -156,7 +157,7 @@ bool Assets::openMaps(const char* path, uint32_t expectedGameVersion) {
     std::vector<uint8_t> d;
     if (ok && dirE && dirE->size >= sizeof(W3dUiDir) && dirE->size < (8u << 20)) {
         d.resize(dirE->size);
-        ok = fseek(f, (long)dirE->offset, SEEK_SET) == 0 && fread(d.data(), 1, d.size(), f) == d.size();
+        ok = w3dSeek64(f, dirE->offset) && fread(d.data(), 1, d.size(), f) == d.size();
     } else {
         ok = false;
     }
@@ -220,7 +221,7 @@ bool Assets::open(const char* path, char* err, size_t errLen, uint32_t expectedG
             if (e.type == W3D_ENTRY_UI_DIR && e.id == 0) dirE = &e;
     if (ok && dirE && dirE->size >= sizeof(W3dUiDir) && dirE->size < (8u << 20)) {
         dir_.resize(dirE->size);
-        ok = fseek(f, (long)dirE->offset, SEEK_SET) == 0 && fread(dir_.data(), 1, dir_.size(), f) == dir_.size();
+        ok = w3dSeek64(f, dirE->offset) && fread(dir_.data(), 1, dir_.size(), f) == dir_.size();
     } else {
         ok = false;
     }
@@ -355,7 +356,7 @@ bool Assets::readTexture(uint16_t id, std::vector<uint8_t>& blob) const {
     FILE* f = fopen((l.file ? mapsPath_ : path_).c_str(), "rb");
     if (!f) return false;
     blob.resize(l.size);
-    bool ok = fseek(f, (long)l.offset, SEEK_SET) == 0 && fread(blob.data(), 1, blob.size(), f) == blob.size();
+    bool ok = w3dSeek64(f, l.offset) && fread(blob.data(), 1, blob.size(), f) == blob.size();
     fclose(f);
     if (ok && blob.size() >= W3D_TEX_DATA_OFFSET) {
         W3dTexHeader th;

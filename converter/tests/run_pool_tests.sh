@@ -89,7 +89,7 @@ done
 # (f) G04 staging: a failed reconversion leaves the previous set byte-identical and no staging
 # folder; a successful one commits, removes stale update overlays, and keeps lang/.
 mkdir -p "$OUT/all/lang/enUS" && echo keep > "$OUT/all/lang/enUS/keep.txt"
-echo stale > "$OUT/all/commonu.w3dp" && echo stale > "$OUT/all/map0u.w3dp"
+echo stale > "$OUT/all/commonu.w3dp" && echo stale > "$OUT/all/map0u.w3dp" && echo stale > "$OUT/all/commonu-creatures.w3dp" && echo stale > "$OUT/all/commonu-grass.w3dp" && echo stale > "$OUT/all/map0u-grass.w3dp"
 BEFORE=$(cat "$OUT/all/common.w3dp" "$OUT/all/map0.w3dp" | sha256sum)
 if "$B/w3dconv" --data "$OUT/Data" --all --no-ui --no-sound-step --maps 999 -o "$OUT/all" > "$OUT/keep.log" 2>&1; then
     echo "a conversion with no maps reported success"; exit 1
@@ -98,7 +98,7 @@ fi
 [ ! -e "$OUT/all.staging" ] || { echo "staging folder left after a failed reconversion"; exit 1; }
 [ -e "$OUT/all/commonu.w3dp" ] || { echo "failed reconversion removed files of the previous set"; exit 1; }
 "$B/w3dconv" --data "$OUT/Data" --all --no-ui --no-sound-step -o "$OUT/all" > "$OUT/recommit.log" 2>&1 || { tail -20 "$OUT/recommit.log"; exit 1; }
-[ ! -e "$OUT/all.staging" ] && [ ! -e "$OUT/all/commonu.w3dp" ] && [ ! -e "$OUT/all/map0u.w3dp" ] || { echo "stale overlays or staging left after commit"; exit 1; }
+[ ! -e "$OUT/all.staging" ] && [ ! -e "$OUT/all/commonu.w3dp" ] && [ ! -e "$OUT/all/map0u.w3dp" ] && [ ! -e "$OUT/all/commonu-creatures.w3dp" ] && [ ! -e "$OUT/all/commonu-grass.w3dp" ] && [ ! -e "$OUT/all/map0u-grass.w3dp" ] || { echo "stale overlays or staging left after commit"; exit 1; }
 [ "$(cat "$OUT/all/lang/enUS/keep.txt")" = keep ] || { echo "commit touched lang/"; exit 1; }
 "$B/w3dconv" --info "$OUT/all/map0.w3dp" | grep -q "^OK"
 echo "STAGING: PASS"

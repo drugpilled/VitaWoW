@@ -670,22 +670,28 @@ int main(int argc, char** argv) {
                   {{W3D_ENTRY_PACKINFO, 0, std::string(sizeof(W3dPackInfo), '\0')},
                    {W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
         check("duplicate PINF unreadable", !readPackInfo((dir + "/map0.w3dp").c_str(), &pi, err, sizeof err));
-        // Old data (below the minimum): opens, reconvert notice exactly below the minimum;
-        // a newer-than-known revision opens without the notice (forward compatible).
+        // Old data (below the minimum): opens, reconvert notice exactly below the minimum.
+        // Data newer than this build understands (converted by a newer converter) is named
+        // and refused instead of running silently, in each version's own numbering.
         for (uint32_t rev : {0u, W3D_CLASSIC_MIN_DATA_REVISION - 2, W3D_CLASSIC_MIN_DATA_REVISION - 1,
-                             W3D_CLASSIC_MIN_DATA_REVISION, W3D_CLASSIC_MIN_DATA_REVISION + 1}) {
+                             W3D_CLASSIC_MIN_DATA_REVISION}) {
             writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, rev);
             check("old classic data opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
             check("classic reconvert notice below minimum only",
                   index.needsReconversion() == (rev < W3D_CLASSIC_MIN_DATA_REVISION));
         }
-        for (uint32_t rev : {0u, W3D_WRATH_MIN_DATA_REVISION - 1, W3D_WRATH_MIN_DATA_REVISION,
-                             W3D_WRATH_MIN_DATA_REVISION + 1}) {
+        writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, W3D_CLASSIC_DATA_REVISION + 1);
+        check("newer-than-known classic data refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("classic downgrade refusal named",
+              std::strstr(err, "newer than this build understands") != nullptr);
+        for (uint32_t rev : {0u, W3D_WRATH_MIN_DATA_REVISION - 1, W3D_WRATH_MIN_DATA_REVISION}) {
             writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, rev);
             check("wrath data opens by its own numbering", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
             check("wrath reconvert notice below minimum only",
                   index.needsReconversion() == (rev < W3D_WRATH_MIN_DATA_REVISION));
         }
+        writeSet(dir, W3D_GAME_WRATH, W3D_GAME_WRATH, W3D_WRATH_DATA_REVISION + 1);
+        check("newer-than-known wrath data refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         // A second continent from the other version in the running folder: refused by
         // the running-version guard when its map is opened, classic pool beside it or not.
         writeSet(dir, W3D_GAME_CLASSIC, W3D_GAME_CLASSIC, 24);

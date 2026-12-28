@@ -2113,6 +2113,7 @@ std::string trLine(const std::string& en) {
     if (g_lang >= 2) {   // the loaded language table; lines it does not know stay English
         auto it = g_tr.find(en);
         if (it != g_tr.end()) return it->second;
+        if (en.size() > 1024) return en;   // no template/prefix scan over a hostile-length line
         std::vector<std::string> caps, bestCaps;
         size_t lit = 0, bestLit = 0;
         auto fb = g_fallback.find(en);   // exact GlobalStrings matches only (no prefix guessing on these)
@@ -2153,6 +2154,7 @@ std::string trLine(const std::string& en) {
         return m;
     }();
     if (auto it = exactRu.find(en); it != exactRu.end()) return it->second;
+    if (en.size() > 1024) return en;   // no template/prefix scan over a hostile-length line
     std::vector<std::string> caps, bestCaps;
     size_t lit = 0, bestLit = 0;
     const char* best = nullptr;

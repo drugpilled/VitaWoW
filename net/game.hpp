@@ -1338,12 +1338,12 @@ public:
 private:
     bool handlePet(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void updatePet(uint32_t nowMs);
-    std::unordered_map<uint32_t, uint32_t> petCdEnd_, petCdLen_;   // spell -> local time / length (ms)
+    BoundedMap<uint32_t, uint32_t> petCdEnd_{512}, petCdLen_{512};   // spell -> local time / length (ms)
     uint32_t petGoneMs_ = 0;
     int petMoodSeen_ = 0;          // 7.07: the happiness last seen (0 unknown): a warning when it drops to unhappy
     uint32_t petMoodWarnMs_ = 0;   // the last unhappy warning (repeated every 90 s while it lasts)
-    std::unordered_map<uint32_t, std::string> guildNames_;   // guild id -> name (SMSG_GUILD_QUERY_RESPONSE)
-    std::unordered_map<uint32_t, uint32_t> guildAskMs_;      // guild id -> when we last asked
+    BoundedMap<uint32_t, std::string> guildNames_{1024};     // guild id -> name (SMSG_GUILD_QUERY_RESPONSE)
+    BoundedMap<uint32_t, uint32_t> guildAskMs_{1024};        // guild id -> when we last asked (also the pending set)
     uint32_t guildScanMs_ = 0;
     bool handleFriends(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleServices(uint16_t opcode, const Bytes& data, uint32_t nowMs);   // bank, taxi
@@ -1351,11 +1351,11 @@ private:
     bool handleAuction(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleTrade(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleWater(uint16_t opcode, const Bytes& data, uint32_t nowMs);
-    std::unordered_map<uint32_t, std::string> mailTexts_;
-    std::unordered_set<uint32_t> mailTextAsked_;
+    BoundedMap<uint32_t, std::string> mailTexts_{256};
+    BoundedSet<uint32_t> mailTextAsked_{256};
     struct Page { std::string text; uint32_t next = 0; };
-    std::unordered_map<uint32_t, Page> pages_;     // WoWVita: page texts
-    std::unordered_set<uint32_t> pagesAsked_;
+    BoundedMap<uint32_t, Page> pages_{256};        // WoWVita: page texts
+    BoundedSet<uint32_t> pagesAsked_{256};
     uint32_t readingEntry_ = 0;                    // the item CMSG_READ_ITEM went out for
     void updateServices(uint32_t nowMs);                 // windows of NPCs / objects we walked away from close
     bool handleFactions(uint16_t opcode, const Bytes& data, uint32_t nowMs);
@@ -1363,12 +1363,13 @@ private:
     bool handleGroup(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     bool handleQuests(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void updateQuests(uint32_t nowMs);                // status queries, quest queries, closing windows far away
-    std::unordered_map<uint64_t, uint32_t> questStatus_;
-    std::unordered_map<uint64_t, uint32_t> statusAskedMs_;
-    std::unordered_map<uint32_t, QuestInfo> quests_;
-    std::unordered_map<uint32_t, std::string> questTitles_;   // from the quest givers' windows
-    std::unordered_set<uint32_t> questAsked_;
-    std::unordered_set<uint32_t> questWanted_, questLogIds_;
+    BoundedMap<uint64_t, uint32_t> questStatus_{4096};
+    BoundedMap<uint64_t, uint32_t> statusAskedMs_{4096};
+    BoundedMap<uint32_t, QuestInfo> quests_{512};
+    BoundedMap<uint32_t, std::string> questTitles_{4096};   // from the quest givers' windows
+    BoundedSet<uint32_t> questAsked_{512};
+    BoundedSet<uint32_t> questWanted_{512};
+    std::unordered_set<uint32_t> questLogIds_;   // at most the quest log's slots
     bool questLogSeen_ = false;
     uint32_t questLogHash_ = 0, questLevel_ = 0, statusRefreshMs_ = 0;
     // SMSG_QUESTUPDATE_ADD_ITEM comes before the item itself: the "x/y" line waits until the bags show it
@@ -1403,28 +1404,30 @@ private:
     void updateLife(uint32_t nowMs);                   // life-state transitions (died, released, alive again)
     void sendItemQueries(uint32_t nowMs);
     void ackFlagChange(uint16_t ackOp, uint32_t counter, uint32_t flag, bool on, uint32_t nowMs);
-    std::unordered_map<uint32_t, ItemInfo> items_;
-    std::unordered_set<uint32_t> itemAsked_, itemWanted_;
+    BoundedMap<uint32_t, ItemInfo> items_{4096};
+    BoundedSet<uint32_t> itemAsked_{4096}, itemWanted_{4096};
     // 7.16: SMSG_ITEM_ENCHANT_TIME_UPDATE: when a temporary item enchant ends (the item field holds the value at apply time)
     struct ItemEnchantTimer { uint64_t item = 0; uint8_t slot = 0; uint32_t id = 0, endMs = 0; };
     std::vector<ItemEnchantTimer> itemEnchantTimers_;
     // WoWVita: temp-enchant tile countdown anchors (item guid + enchant id -> end time): the item field is a
     // snapshot at apply/login (offline resends only on change), so the tile counts down from first sight.
     struct TempEnchantAnchor { uint32_t endMs = 0; int32_t snapshotMs = 0, totalMs = 0; };
-    mutable std::unordered_map<uint64_t, TempEnchantAnchor> tempEnchantEnd_;
+    mutable BoundedMap<uint64_t, TempEnchantAnchor> tempEnchantEnd_{256};
     int32_t enchantLeftMs(uint64_t item, uint8_t slot, uint32_t id, uint32_t fieldMs, bool* liveTimer = nullptr) const;
     uint32_t reclaimAt_ = 0, corpseAskedMs_ = 0;
     Life lastLife_ = Life::Alive;
     bool lifeSeen_ = false;
     uint32_t invScanMs_ = 0;
-    std::unordered_map<uint32_t, uint32_t> cooldownEnd_;   // spell -> local time
-    std::unordered_map<uint32_t, uint32_t> cooldownLen_;   // spell -> its length (ms) when it started
-    std::unordered_map<uint32_t, uint32_t> categoryEnd_, categoryLen_;   // cooldown category -> local time / length
-    std::unordered_map<uint32_t, uint32_t> spellCategory_;               // spell -> category (Spell.dbc, items, the server)
-    std::unordered_map<uint64_t, CastState> unitCasts_;    // other units' casts (SMSG_SPELL_START with a cast time)
+    BoundedMap<uint32_t, uint32_t> cooldownEnd_{2048};     // spell -> local time
+    BoundedMap<uint32_t, uint32_t> cooldownLen_{2048};     // spell -> its length (ms) when it started
+    BoundedMap<uint32_t, uint32_t> categoryEnd_{1024}, categoryLen_{1024};   // cooldown category -> local time / length
+    BoundedMap<uint32_t, uint32_t> spellCategory_{4096};   // spell -> category (Spell.dbc, items, the server)
+    BoundedMap<uint64_t, CastState> unitCasts_{256};       // other units' casts (SMSG_SPELL_START with a cast time)
+    void pruneCooldowns(uint32_t nowMs);   // expired cooldown/category entries go (called from update)
     struct AuraTime { uint32_t spell = 0, endMs = 0; };
     std::array<AuraTime, kAuraSlots> auraTime_{};          // our auras: SMSG_UPDATE_AURA_DURATION
     uint32_t gcdEnd_ = 0;
+    uint32_t cooldownPruneMs_ = 0;
     gamever::Systems systems_;   // loot/trade/gossip/quest protocol variants (all classic by default)
     bool wrathSystem(ProtoSystem s) const;   // that system is declared Wrath: classic layouts must not touch it
     void send(uint16_t opcode, const Bytes& data, uint32_t nowMs);
@@ -1476,8 +1479,12 @@ private:
     uint32_t transferTransportEntry_ = 0;   // 7.24: the pending transfer is on a transport (a zeppelin to another continent)
     bool transportSpawnPending_ = false;
     TransportSpawn transportSpawn_;
-    std::unordered_set<uint64_t> askedNames_;
-    std::unordered_set<uint32_t> askedCreatures_, askedGos_;
+    BoundedSet<uint64_t> askedNames_{4096};
+    BoundedSet<uint32_t> askedCreatures_{4096}, askedGos_{4096};
+    // Name/creature/gameobject queries wait here and go out a few per update,
+    // never hundreds inside one packet handler (channel list, friend list).
+    std::deque<uint64_t> nameWanted_;
+    std::deque<uint64_t> createdWanted_, petNameWanted_;
 };
 
 // Packet log: "W3DL" then records {u32 ms, u8 dir, u16 opcode, u32 len, data}.

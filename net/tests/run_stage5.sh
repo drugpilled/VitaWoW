@@ -250,6 +250,9 @@ g++ -std=c++20 $SAN -Wall "$N/tests/water_test.cpp" $SRC -o "$OUT/water_test"
 g++ -std=c++20 $SAN -Wall "$N/tests/areatrigger_test.cpp" $SRC -o "$OUT/areatrigger_test"
 # Stage 5.40: cooldowns computed by the client (spells.txt @cd, item numbers, categories, COOLDOWN_EVENT)
 g++ -std=c++20 $SAN -Wall "$N/tests/cooldown_test.cpp" $SRC -o "$OUT/cooldown_test"
+"$OUT/cache_bounds_test"
+# Tier 0 G09: bounded caches/objects, solicited answers, hostile text, batched name queries
+g++ -std=c++20 $SAN -Wall "$N/tests/cache_bounds_test.cpp" $SRC -o "$OUT/cache_bounds_test"
 g++ -std=c++20 $SAN -Wall "$N/tests/autoattack_test.cpp" $SRC -o "$OUT/autoattack_test"   # 6.87
 g++ -std=c++20 $SAN -Wall "$N/tests/lootroll_test.cpp" $SRC -o "$OUT/lootroll_test"   # 6.88
 g++ -std=c++20 $SAN -Wall "$N/tests/recipe_test.cpp" "$N/tables.cpp" -o "$OUT/recipe_test"   # 6.90

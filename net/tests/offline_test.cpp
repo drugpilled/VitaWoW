@@ -680,6 +680,7 @@ int main(int argc, char** argv) {
         Writer stale;
         stale.u32(299); stale.cstr("Vendor"); stale.cstr(""); stale.cstr(""); stale.cstr("");
         stale.cstr("Tabard Vendor"); stale.u32(0); stale.u32(7); stale.u32(0); stale.u32(0);
+        sub.gs.objects.noteCreatureQuery(299);   // the previous realm asked; its answer is cached until attach clears it
         sub.gs.handle(0x061, stale.b, sub.now);
         CHECK(sub.gs.objects.hasCreatureInfo(299), "stale creature query cached");
         std::string subErr;

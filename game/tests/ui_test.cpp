@@ -229,6 +229,8 @@ static int itemSetRegression(const std::string& dir) {
         w.u32(123); w.u32(0); w.u32(0); w.u32(456); w.u32(789);
         w.u32(0); w.u32(0); w.u32(0); w.u32(321);
         w.u32(set); w.u32(654);
+        q.s.itemInfo(entry);          // Tier0 G09: only solicited answers are cached
+        q.s.update(10);   // sends the queued item query
         q.s.handle(0x058, w.b, 10);
     };
     query(501, 77, "Test Helm"); query(502, 77, "Test Boots"); query(503, 0, "Ordinary");

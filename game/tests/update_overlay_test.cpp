@@ -25,6 +25,9 @@ static constexpr uint32_t kPreviousRev = kCurrentRev - 1;
 static constexpr uint32_t kOlderRev = kCurrentRev - 2;
 static constexpr uint32_t kNewerRev = kCurrentRev + 1;
 
+// The grass step (25 -> 26) is behind the current revision: credited, but the notice for the later steps stays.
+static constexpr bool kGrassStepIsOld = W3D_UPDATE_GRASS_TO_REVISION < W3D_CLASSIC_MIN_DATA_REVISION;
+
 struct Blob { uint32_t type, id; std::string bytes; };
 static void writePack(const std::string& path, const W3dPackInfo& info, const std::vector<Blob>& blobs) {
     FILE* f = std::fopen(path.c_str(), "wb");
@@ -83,7 +86,7 @@ static bool creatureIsNew(const PackIndex& index) {
 
 static void clearOverlays(const std::string& dir) {
     for (const char* f : {"/commonu.w3dp", "/commonu-creatures.w3dp", "/commonu-grass.w3dp",
-                          "/map0u.w3dp", "/map0u-grass.w3dp"})
+                          "/map0u.w3dp", "/map0u-grass.w3dp", "/commonu-plants.w3dp", "/map0u-plants.w3dp"})
         std::remove((dir + f).c_str());
 }
 static W3dPackInfo stamped(uint32_t category, uint32_t from, uint32_t to, uint32_t mapId = 0) {
@@ -226,7 +229,7 @@ int main(int argc, char** argv) {
         check("grass pair map entry used",
               g && std::strstr(index.files[index.fileIndex(g)], "map0u-grass.w3dp") != nullptr);
         check("grass pair credits its revision",
-              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion());
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && index.needsReconversion() == kGrassStepIsOld);
         clearOverlays(dir);
     }
     {   // Opening another map first: the grass pair is complete only if the paired map's
@@ -251,7 +254,7 @@ int main(int argc, char** argv) {
                   {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
         check("other map + whole pair opens", index.open((dir + "/map1.w3dp").c_str(), err, sizeof err));
         check("other map + whole pair credits, paired entries unused",
-              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion() &&
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && index.needsReconversion() == kGrassStepIsOld &&
               index.find(W3D_ENTRY_MODEL, 77) != nullptr &&
               index.find(W3D_ENTRY_GRASS, w3d_tile_id(32, 32)) == nullptr);
         std::remove((dir + "/map1.w3dp").c_str());
@@ -297,6 +300,62 @@ int main(int argc, char** argv) {
         check("chained creature entry used", creatureIsNew(index));
         clearOverlays(dir);
     }
+    {   // The plants step (26 -> 27) sits in slots of its own: it lies over the grass step and wins, a map with grass
+        // needs its own half, and a map without any is brought up to date by the common half alone.
+        const W3dPackInfo plants = stamped(W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_FROM_REVISION, W3D_UPDATE_PLANTS_TO_REVISION);
+        const uint32_t tile = w3d_tile_id(32, 32);
+        auto writeBase = [&](uint32_t revision, bool grass) {
+            writeSet(dir, revision, false);
+            std::vector<Blob> own = {{W3D_ENTRY_TERRAIN, tile, std::string(64, 't')}};
+            if (grass) own.push_back({W3D_ENTRY_GRASS, tile, "old grass"});
+            writePack(dir + "/map0.w3dp", info(W3D_PACK_MAP, revision), own);
+        };
+        auto fileOf = [](const PackIndex& index, uint32_t type, uint32_t id) {
+            const W3dEntry* e = index.find(type, id);
+            return std::string(e ? index.files[index.fileIndex(e)] : "");
+        };
+        const std::string opened = dir + "/map0.w3dp";
+        clearOverlays(dir);
+        PackIndex index;
+        writeBase(W3D_UPDATE_PLANTS_FROM_REVISION, true);
+        writePack(dir + "/commonu-plants.w3dp", plants, {{W3D_ENTRY_MODEL, 77, "plant"}});
+        check("plants: map with grass, common half alone opens", index.open(opened.c_str(), err, sizeof err));
+        check("plants: map with grass needs its own half",
+              index.dataRevision == W3D_UPDATE_PLANTS_FROM_REVISION && index.needsReconversion() &&
+              index.warnings.find("only part of its update") != std::string::npos);
+        writePack(dir + "/map0u-plants.w3dp", plants, {{W3D_ENTRY_GRASS, tile, "plants!"}});
+        check("plants: whole set opens", index.open(opened.c_str(), err, sizeof err));
+        check("plants: whole set applies and credits its revision",
+              index.dataRevision == W3D_UPDATE_PLANTS_TO_REVISION &&
+              fileOf(index, W3D_ENTRY_GRASS, tile).find("map0u-plants") != std::string::npos &&
+              fileOf(index, W3D_ENTRY_MODEL, 77).find("commonu-plants") != std::string::npos);
+        // Over revision-25 data with the grass step installed: both apply, the later one wins.
+        writeBase(W3D_UPDATE_GRASS_FROM_REVISION, true);
+        const W3dPackInfo grass = stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION);
+        writePack(dir + "/commonu-grass.w3dp", grass, {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        writePack(dir + "/map0u-grass.w3dp", grass, {{W3D_ENTRY_GRASS, tile, "grass!"}});
+        check("plants over grass opens", index.open(opened.c_str(), err, sizeof err));
+        check("plants chain after the grass step and win",
+              index.dataRevision == W3D_UPDATE_PLANTS_TO_REVISION &&
+              fileOf(index, W3D_ENTRY_GRASS, tile).find("map0u-plants") != std::string::npos &&
+              fileOf(index, W3D_ENTRY_MODEL, 77).find("commonu-plants") != std::string::npos);
+        // Revision-25 data without the grass step: not skipped over.
+        clearOverlays(dir);
+        writePack(dir + "/commonu-plants.w3dp", plants, {{W3D_ENTRY_MODEL, 77, "plant"}});
+        writePack(dir + "/map0u-plants.w3dp", plants, {{W3D_ENTRY_GRASS, tile, "plants!"}});
+        check("plants on older data opens", index.open(opened.c_str(), err, sizeof err));
+        check("plants on older data ignored and named",
+              index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION && index.needsReconversion() &&
+              index.warnings.find("needs revision 26") != std::string::npos);
+        // A map without grass (a dungeon).
+        clearOverlays(dir);
+        writeBase(W3D_UPDATE_PLANTS_FROM_REVISION, false);
+        writePack(dir + "/commonu-plants.w3dp", plants, {{W3D_ENTRY_MODEL, 77, "plant"}});
+        check("plants: map without grass opens", index.open(opened.c_str(), err, sizeof err));
+        check("plants: map without grass needs the common half only",
+              index.dataRevision == W3D_UPDATE_PLANTS_TO_REVISION && index.warnings.empty());
+        clearOverlays(dir);
+    }
     {   // The old over-claiming creature file (from 23, stamped current) is refused by name on
         // every base: it must not suppress the notice on revision-25 data either.
         for (uint32_t base : {W3D_UPDATE_CREATURES_FROM_REVISION, W3D_UPDATE_GRASS_FROM_REVISION}) {
@@ -326,7 +385,7 @@ int main(int argc, char** argv) {
         PackIndex index;
         check("legacy grass pair opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("legacy grass pair credits its revision",
-              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion());
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && index.needsReconversion() == kGrassStepIsOld);
         clearOverlays(dir);
     }
     {   // Map identity, slot/category match and the entry-type whitelist.

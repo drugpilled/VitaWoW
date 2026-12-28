@@ -40,8 +40,8 @@ static Bytes petSpells(uint64_t guid, uint8_t react, uint8_t command, uint8_t fl
     for (int i = 0; i < 10; ++i) w.u32(bar[i]);
     w.u8((uint8_t)book.size());
     for (uint32_t b : book) w.u32(b);
-    w.u16((uint16_t)cds.size());
-    for (auto& c : cds) { w.u32(c[0]); w.u16((uint16_t)c[1]); w.u32(c[2]); w.u32(c[3]); }
+    w.u8((uint8_t)cds.size());
+    for (auto& c : cds) { w.u16((uint16_t)c[0]); w.u16((uint16_t)c[1]); w.u32(c[2]); w.u32(c[3]); }
     return w.b;
 }
 
@@ -211,6 +211,7 @@ int main() {
         Writer w; w.u64(0x1111); w.u8(2); w.u8(1);
         w.u32(7); w.u32(1234); w.u32(12); w.cstr("Fang"); w.u32(4); w.u8(1);
         w.u32(8); w.u32(1235); w.u32(9); w.cstr("Sly"); w.u32(2); w.u8(2);
+        s.openStable(0x1111, 9900);   // (a list nobody asked for is dropped)
         s.handle(0x26F, w.b, 10000);
         CHECK(s.stable.open && s.stable.npc == 0x1111 && s.stable.slots == 1 && s.stable.pets.size() == 2, "stable list");
         CHECK(s.stable.pets[1].name == "Sly" && s.stable.pets[1].slot == 2 && s.stable.pets[0].loyalty == 4, "stable pets");
@@ -288,6 +289,16 @@ int main() {
         s.handle(0x179, w.b, 11000);
         CHECK(!s.pet.active && s.pet.spells.empty(), "empty SMSG_PET_SPELLS removes the bar");
         CHECK(s.petGuid() == petG, "the summon field still names the pet");
+    }
+
+    // ---- #367: the packet as a 1.12 server sends it: the cooldown count is one byte and ends the packet
+    {
+        Bytes b = petSpells(petG, 1, 1, 0, bar, {16827 | 0xC1u << 24}, {});
+        CHECK(b.size() == 8 + 4 + 4 + 40 + 1 + 4 + 1, "1.12 size without cooldowns");
+        s.handle(0x179, b, 11500);
+        CHECK(s.pet.active && s.pet.guid == petG && s.petKnowsSpell(16827), "a pet with no cooldowns has its bar");
+        s.handle(0x179, petSpells(petG, 1, 1, 0, bar, {16827 | 0xC1u << 24}, {{17253, 0, 5000, 0}, {24604, 0, 0, 9000}}), 11600);
+        CHECK(s.petCooldownLeftMs(17253, 11600) == 5000 && s.petCooldownLeftMs(24604, 11600) == 9000, "two cooldowns, 12 bytes each");
     }
 
     // ---- truncated / hostile packets never crash

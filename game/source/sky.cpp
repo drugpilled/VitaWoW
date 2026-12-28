@@ -159,7 +159,7 @@ bool SkyTable::setMap(uint32_t map) {
         const unsigned n = (unsigned)std::strtoul(p, &end, 10);
         if (end == p || !n || n > 16) continue;
         p = end;
-        const int slot = ch == 2 ? 0 : ch == 3 ? 1 : ch == 4 ? 2 : ch == 5 ? 3 : ch == 7 ? 4 : ch == 0 ? 5 : ch == 1 ? 6 : -1;
+        const int slot = ch == 2 ? 0 : ch == 3 ? 1 : ch == 4 ? 2 : ch == 5 ? 3 : ch == 7 ? 4 : ch == 1 ? 5 : ch == 0 ? 6 : -1;   // (0 is the sun, 1 the ambient light)
         if (slot < 0) continue;
         Curve c;
         for (unsigned k = 0; k < n; ++k) {

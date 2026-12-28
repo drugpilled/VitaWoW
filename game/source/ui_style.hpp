@@ -66,6 +66,8 @@ inline uint32_t kRow = hudRgba(36, 29, 20, 220), kRowAlt = hudRgba(28, 23, 16, 2
 inline uint32_t kFrame = hudRgba(176, 140, 64), kFrameDim = hudRgba(96, 78, 40);
 inline uint32_t kGold = hudRgba(255, 209, 0), kText = hudRgba(238, 232, 214), kGrey = hudRgba(150, 146, 136);
 inline uint32_t kYellow = hudRgba(255, 230, 60);
+// Quest marks (! and ?) and the titles of quests on offer: gold in every theme, because grey already means "not yet" there.
+constexpr uint32_t kQuestGold = hudRgba(255, 209, 0), kQuestTitle = hudRgba(255, 230, 60);
 constexpr uint32_t kRed = hudRgba(255, 84, 70), kGreen = hudRgba(96, 230, 96), kBlue = hudRgba(110, 170, 255);
 constexpr uint32_t kCyan = hudRgba(110, 220, 255), kOrange = hudRgba(255, 140, 40);
 constexpr uint32_t kWhite = hudRgba(255, 255, 255), kBlack = hudRgba(0, 0, 0);

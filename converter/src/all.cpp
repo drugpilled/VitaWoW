@@ -148,39 +148,47 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
 // update's slot): neither applies or credits revision 26 without the other. The overlays say the exact base
 // revision they apply on top of (reserved[0] = 25, stamped revision 26 whatever the current revision is);
 // any other base still gets the reconvert notice.
-int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+// (Both grass updates are made here; they differ in the revision step, the slot and the maps.)
+struct GrassUpdate {
+    const char* option;      // "update-grass"
+    const char* slot;        // the files' suffix: map<ID>u-<slot>.w3dp + commonu-<slot>.w3dp
+    uint32_t category, toRevision;
+    bool azerothOnly;
+};
+static int convertGrassOverlays(const GrassUpdate& u, const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
     if (folder.back() != '/' && folder.back() != '\\') folder += '/';
     Options o = oIn;
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_UPDATE;
-    pinfo.part = W3D_UPDATE_GRASS;
+    pinfo.part = u.category;
     pinfo.partCount = 2;
-    pinfo.dataRevision = W3D_UPDATE_GRASS_TO_REVISION;
+    pinfo.dataRevision = u.toRevision;
     pinfo.reserved[0] = fromRevision;
     pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
     ConvStats st;
     DbcTable maps;
-    if (!maps.load(data, "Map.dbc") || maps.fields < 2) { std::fputs("--update-grass: Map.dbc not found\n", stderr); return 2; }
+    if (!maps.load(data, "Map.dbc") || maps.fields < 2) { std::fprintf(stderr, "--%s: Map.dbc not found\n", u.option); return 2; }
     size_t files = 0, cells = 0;
     for (uint32_t r = 0; r < maps.records; ++r) {
         const uint32_t id = maps.u32(r, 0);
         const std::string dir = maps.str(r, 1);
         std::string lower = dir;
         for (char& c : lower) c = (char)std::tolower((unsigned char)c);
-        if (lower != "azeroth") continue;   // Silverpine is on Azeroth; every other map's grass is unchanged
+        if (u.azerothOnly && lower != "azeroth") continue;   // Silverpine is on Azeroth; every other map's grass is unchanged
+        if (!u.azerothOnly && (ao.skip.count(id) || (!ao.maps.empty() && !ao.maps.count(id)))) continue;
         const std::vector<std::pair<int, int>> tiles = mapTiles(data, dir);
         if (tiles.empty()) continue;
         PackWriter mp;
         mp.setPool(&pool);
         W3dPackInfo mi{};
         mi.kind = W3D_PACK_UPDATE;
-        mi.part = W3D_UPDATE_GRASS;
+        mi.part = u.category;
         mi.partCount = 2;
         mi.mapId = id;
-        mi.dataRevision = W3D_UPDATE_GRASS_TO_REVISION;
+        mi.dataRevision = u.toRevision;
         mi.reserved[0] = fromRevision;
         mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
@@ -196,21 +204,31 @@ int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions
             if (data.read(adtPath, bytes)) emitGrass(m, data, bytes, mp, st);
         }
         if (st.grassCells == before) continue;
-        pinfo.mapId = id;   // the common half names the map its pair half belongs to
+        if (u.azerothOnly) pinfo.mapId = id;   // the common half names the map its pair half belongs to
         pool.setInfo(pinfo);
-        const std::string file = folder + "map" + std::to_string(id) + "u-grass.w3dp";
+        const std::string file = folder + "map" + std::to_string(id) + "u-" + u.slot + ".w3dp";
         if (!mp.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
         std::printf("  map %u (%s): %zu grass cells -> %s\n", id, dir.c_str(), st.grassCells - before, file.c_str());
         ++files;
         cells += st.grassCells - before;
     }
-    if (!files) { std::fputs("--update-grass: no Azeroth grass was made (is this a full client?)\n", stderr); return 4; }
-    if (!pool.write(folder + "commonu-grass.w3dp")) { std::fprintf(stderr, "cannot write %scommonu-grass.w3dp\n", folder.c_str()); return 3; }
-    std::printf("update-grass: %zu map overlay(s) with %zu grass cells, %zu models and %zu textures in commonu-grass.w3dp; "
-                "updates revision %u data to revision %u (copy BOTH map*u-grass.w3dp and commonu-grass.w3dp next to common.w3dp)\n",
-                files, cells, pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE), fromRevision,
-                (unsigned)W3D_UPDATE_GRASS_TO_REVISION);
+    if (!files) { std::fprintf(stderr, "--%s: no grass was made (is this a full client?)\n", u.option); return 4; }
+    const std::string common = std::string("commonu-") + u.slot + ".w3dp";
+    if (!pool.write(folder + common)) { std::fprintf(stderr, "cannot write %s%s\n", folder.c_str(), common.c_str()); return 3; }
+    std::printf("%s: %zu map overlay(s) with %zu grass cells, %zu models and %zu textures in %s; "
+                "updates revision %u data to revision %u (copy ALL map*u-%s.w3dp files and %s next to common.w3dp)\n",
+                u.option, files, cells, pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE), common.c_str(), fromRevision,
+                (unsigned)u.toRevision, u.slot, common.c_str());
     return 0;
+}
+int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    return convertGrassOverlays({"update-grass", "grass", W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_TO_REVISION, true}, o, data, ao, fromRevision);
+}
+// w3dconv --update-plants: the small reconvert for revision 27 (the right plant for every ground effect, see
+// ground_effects.hpp). Every map's grass changes, so every map with grass gets its own half, in slots of their own:
+// the revision 26 grass files stay and this set lies over them.
+int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    return convertGrassOverlays({"update-plants", "plants", W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_TO_REVISION, false}, o, data, ao, fromRevision);
 }
 
 // w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).

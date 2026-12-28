@@ -1115,7 +1115,7 @@ int main(int argc, char** argv) {
                                       2 | 6u << 24, 1 | 6u << 24, 0 | 6u << 24};
             for (uint32_t b : bar) ps.u32(b);
             ps.u8(3); ps.u32(16827 | 0xC1u << 24); ps.u32(17253 | 0x81u << 24); ps.u32(24604 | 0x01u << 24);
-            ps.u16(0);
+            ps.u8(0);
             q.s.handle(0x179, ps.b, q.in.nowMs);
         }
         q.s.spellNames.add(16827, "Claw", "Rank 1");

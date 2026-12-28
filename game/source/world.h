@@ -46,7 +46,7 @@ struct PackIndex {
     int minTileX = 99, minTileY = 99, maxTileX = -1, maxTileY = -1;
     // Stage 5.27: a map pack of 'w3dconv --all' takes its assets from the pool next to it (common.w3dp, common1.w3dp
     // ...): the entries of every file in one index, fileOf[i] = the file of entries[i] (files[0] = the map pack).
-    static constexpr int kMaxFiles = 16;   // map + up to 10 pool parts + 2 extras overlays (x) + 3 update-overlay files (creatures + grass pair)
+    static constexpr int kMaxFiles = 18;   // map + up to 10 pool parts + 2 extras overlays (x) + 5 update-overlay files (creatures + grass pair + plants pair)
     char files[kMaxFiles][128] = {};
     int fileCount = 0;
     std::vector<uint8_t> fileOf;
@@ -80,6 +80,7 @@ struct GpuTex {
     C3D_Tex tex;
     bool vram = false;
     uint32_t bytes = 0;
+    bool ripples = false;            // #368: light on water only, added to its colour (water_color.hpp)
     uint8_t* staging = nullptr;      // linear buffer filled by the worker
     uint32_t stagingSize = 0;
     bool retry = false;              // out of memory: drawn white meanwhile, streamer tries again (g_retry)
@@ -272,6 +273,7 @@ struct Tile {
     const W3dWaterHeader* wh = nullptr;
     const W3dWaterBatch* wbatches = nullptr;
     std::vector<GpuTex*> wtex;
+    float waterTint[2] = {0, 0};     // #368: water / ocean: the tint baked into the colours; 0 = not looked yet, -1 = unusable
     // doodads
     uint8_t* plcm = nullptr;         // malloc'd until parsed
     uint8_t* coll = nullptr;         // COLL entry (floors + walls), malloc'd while resident

@@ -658,7 +658,7 @@ static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {
         if (mark[0] && !w3n::questMarkGrey(st)) {
             ui::Image qi = ui::assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
             if (qi.ok()) l.imagePartF(sx - 4, sy - 4, 8, 8, qi, 0, 0, 1, 1);
-            else l.textCentered((int)sx, (int)sy - 5, mark, kGoldC(), true);
+            else l.textCentered((int)sx, (int)sy - 5, mark, ui::kQuestGold, true);
         } else if (guid == g.target()) {
             l.quadF(sx - 1.5f, sy - 1.5f, sx + 1.5f, sy + 1.5f, 0, 0, 0, 0, selectionColor(g, o), ui::kTexNone, kHudFlat);
         }
@@ -967,7 +967,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 const char* mark = w3n::questMarkGlyph(st);
                 if (mark[0] && !o.dead()) {   // drawn twice, one pixel apart: a bold mark
                     int my = y - (in.pad && in.pad->soft == o.guid ? 23 : 12) - markUp;
-                    uint32_t mc = w3n::questMarkGrey(st) ? kGrey : kGoldC();
+                    uint32_t mc = w3n::questMarkGrey(st) ? kGrey : ui::kQuestGold;
                     l.textCentered((int)pl.sx, my, mark, mc);
                     l.textCentered((int)pl.sx + 1, my, mark, mc, false);
                 }

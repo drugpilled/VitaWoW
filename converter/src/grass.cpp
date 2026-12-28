@@ -13,6 +13,7 @@
 
 #include "conv.h"
 #include "grass_filter.hpp"
+#include "ground_effects.hpp"
 #include "w3d_grass.h"
 #include "pipeline/m2_loader.hpp"
 
@@ -75,20 +76,34 @@ void emitGrass(const Options& o, const DataDir& data, const std::vector<uint8_t>
                 for (uint32_t c = 0; c < gd.fields; ++c) std::printf(" %u", gd.u32(r, c));
                 std::printf("  -> '%s'\n", gd.str(r, col).c_str());
             }
-            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, 0)] = gd.str(r, col);
+            const uint32_t keyCol = groundfx::keyColumn(col);
+            for (uint32_t r = 0; r < gd.records; ++r) doodad[gd.u32(r, keyCol)] = gd.str(r, col);
+            std::printf("  GroundEffectDoodad: plants looked up by column %u\n", keyCol);
+            size_t zeroPlants = 0, zeroEmpty = 0;
             for (uint32_t r = 0; r < gt.records; ++r) {
                 const uint32_t id = gt.u32(r, 0);
                 std::array<std::string, 4> n;
                 std::array<uint8_t, 4> w{};
-                for (int k = 0; k < 4; ++k) {
+                auto slot = [&](int k) {
                     auto it = doodad.find(gt.u32(r, 1 + k));
                     if (it != doodad.end()) n[(size_t)k] = it->second;
                     w[(size_t)k] = gt.fields >= 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 5 + k), 255) : (it != doodad.end() ? 1 : 0);
+                };
+                bool zeros = false;
+                for (int k = 0; k < 4; ++k) {
+                    if (keyCol && gt.u32(r, 1 + k) == 0) zeros = true;
+                    else slot(k);
+                }
+                if (zeros) {
+                    const bool plant = groundfx::zeroIsAPlant(n);
+                    ++(plant ? zeroPlants : zeroEmpty);
+                    if (plant) for (int k = 0; k < 4; ++k) if (gt.u32(r, 1 + k) == 0) slot(k);
                 }
                 T.names[id] = n;
                 T.weights[id] = w;
                 T.amount[id] = gt.fields > 9 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 9), 255) : gt.fields >= 6 ? (uint8_t)std::min<uint32_t>(gt.u32(r, 5), 255) : 8;
             }
+            if (keyCol) std::printf("  GroundEffectTexture: number 0 is a plant in %zu effects, an empty slot in %zu\n", zeroPlants, zeroEmpty);
             T.ok = !T.names.empty();
         }
         std::printf("  ground effects: GroundEffectTexture %u rows x %u fields, GroundEffectDoodad %u rows%s\n", gt.records, gt.fields, gd.records,

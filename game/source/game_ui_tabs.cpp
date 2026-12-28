@@ -441,7 +441,7 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
                 if (toScreen(wx, wy, &sx, &sy)) { list_.rect(sx - 5, sy - 5, 11, 11, hudRgba(0, 0, 0, 170)); list_.textCentered(sx, sy - 6, glyph, col, true, Font::Normal); }
             };
             if (le->complete) {   // hand it in
-                for (const questdb::Pt& p : qd->end) markAt(p, "?", kGold);
+                for (const questdb::Pt& p : qd->end) markAt(p, "?", kQuestGold);
                 continue;
             }
             for (const questdb::Objective& ob : qd->obj) {
@@ -478,7 +478,7 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
         if (mark[0]) {
             ui::Image qi = assets().sprite(mark[0] == '!' ? "quest_new" : "quest_done");
             if (qi.ok() && !w3n::questMarkGrey(st)) list_.image(sx - 6, sy - 6, 12, 12, qi);
-            else list_.textCentered(sx, sy - 6, mark, w3n::questMarkGrey(st) ? kGrey : kGold, true, Font::Normal);
+            else list_.textCentered(sx, sy - 6, mark, w3n::questMarkGrey(st) ? kGrey : kQuestGold, true, Font::Normal);
         } else if (mapUnits_ || !mv.ok()) {   // 6.63: the creatures' dots only when asked for (the Units button)
             list_.rect(sx - 1, sy - 1, 3, 3, reactionColor(g, o));
             if (guid == g.target()) list_.outline(sx - 3, sy - 3, 7, 7, kGold);

@@ -32,7 +32,7 @@ inline float climateCover(uint32_t zone) {
 
 struct Colors {
     Rgb top, mid, band1, band2, fog;   // 0..255
-    // WoWVita: the light of the place and hour (LightIntBand 0 / 1; 0..255) and its fog (LightFloatBand 0 / 1); have* false: the
+    // WoWVita: the light of the place and hour (LightIntBand 1 / 0; 0..255) and its fog (LightFloatBand 0 / 1); have* false: the
     // sky.txt is older or the place has none (the caller keeps what it had)
     Rgb ambient, diffuse;
     float fogEnd = 0, fogStart = 0;   // yards; fogStart = fogEnd * the band's multiplier

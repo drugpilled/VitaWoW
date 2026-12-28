@@ -397,19 +397,18 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint8_t n = r.u8();
             for (uint8_t i = 0; i < n && !r.bad; ++i) p.spells.push_back(r.u32());
             if (r.bad) return true;
-            const uint16_t cdN = r.u16();
-            if (r.bad || cdN > 512) return true;   // S6-A13: no real pet book is near this
+            // #367: the bar is whole here. The 1.12 cooldown list is u8 count, then {u16 spell, u16 category, u32, u32};
+            // a list that does not parse loses its cooldowns only, never the pet's controls.
             BoundedMap<uint32_t, uint32_t> cdEnd{512}, cdLen{512};
-            for (uint16_t i = 0; i < cdN && !r.bad; ++i) {
-                const uint32_t spell = r.u32();
+            const uint8_t cdN = r.u8();
+            for (uint8_t i = 0; i < cdN && !r.bad; ++i) {
+                const uint32_t spell = r.u16();
                 r.u16();
                 const uint32_t cd = r.u32(), cat = r.u32() & 0x7FFFFFF;
                 const uint32_t ms = std::max(cd, cat);
-                if (spell && ms && ms < 24u * 3600u * 1000u) { cdEnd.put(spell, nowMs + ms); cdLen.put(spell, ms); }
+                if (!r.bad && spell && ms && ms < 24u * 3600u * 1000u) { cdEnd.put(spell, nowMs + ms); cdLen.put(spell, ms); }
             }
-            // S6-A13: truncated cooldowns drop the whole packet; the
-            // previous pet bar and cooldowns stand.
-            if (r.bad) return true;
+            if (r.bad) { cdEnd.clear(); cdLen.clear(); }
             if (g == pet.guid) { p.name = pet.name; p.number = pet.number; p.nameAskedMs = pet.nameAskedMs; }
             p.bars = pet.bars + 1;
             pet = std::move(p);

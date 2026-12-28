@@ -386,7 +386,7 @@ struct Party {
 // ---------------------------------------------------------------- pets (UI stage 13: hunter and warlock pets)
 // SMSG_PET_SPELLS (vMaNGOS Player::PetSpellInitialize): u64 guid (0 = no pet any more), u32 duration, u8 react state,
 // u8 command state, u8 0, u8 flags (0x8 = the bar is disabled), 10 x u32 bar entries (action | type << 24), u8 n,
-// n x u32 spells (the pet's book), u16 m, m x {u32 spell, u16 category, u32 cooldown, u32 category cooldown}.
+// n x u32 spells (the pet's book), u8 m, m x {u16 spell, u16 category, u32 cooldown, u32 category cooldown}.
 // Bar: 0..2 attack / follow / stay (type 7), 3..6 spells, 7..9 aggressive / defensive / passive (type 6).
 // Spell types: 0x01 passive, 0x81 castable, 0xC1 castable + auto-cast on.
 namespace PetAct {

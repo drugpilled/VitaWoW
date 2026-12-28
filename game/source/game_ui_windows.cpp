@@ -258,8 +258,8 @@ void GameUi::drawGossip(w3n::GameSession& g) {
         ui::Image ic = assets().sprite(mark[0] == '?' ? "quest_done" : "quest_new");
         const int is = std::min(16, rh - 4);
         if (ic.ok() && !grey) list_.image(13, y + (rh - is) / 2, is, is, ic);
-        else list_.text(16, y + ty - 1, mark[0] ? mark : "!", grey ? kGrey : kGold, true, f);
-        list_.textFit(34, y + ty, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kYellow, true, f);
+        else list_.text(16, y + ty - 1, mark[0] ? mark : "!", grey ? kGrey : kQuestGold, true, f);
+        list_.textFit(34, y + ty, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 50, grey ? kGrey : kQuestTitle, true, f);
         region(10, y, kTouchW - 20, rh, Act::GossipQuest, (int)i);
         y += step;
     }
@@ -678,8 +678,8 @@ void GameUi::drawQuest(w3n::GameSession& g) {
             const w3n::GossipQuest& q = d.list[i];
             const bool grey = w3n::questMarkGrey(q.icon);
             list_.rect(8, y, kTouchW - 16, 22, kRow);
-            list_.text(13, y + 2, w3n::questMarkGlyph(q.icon)[0] ? w3n::questMarkGlyph(q.icon) : "!", grey ? kGrey : kGold, true, Font::Normal);
-            list_.textFit(28, y + 3, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 44, grey ? kGrey : kYellow, true, Font::Normal);
+            list_.text(13, y + 2, w3n::questMarkGlyph(q.icon)[0] ? w3n::questMarkGlyph(q.icon) : "!", grey ? kGrey : kQuestGold, true, Font::Normal);
+            list_.textFit(28, y + 3, trText(q.title) + " [" + std::to_string(q.level) + "]", kTouchW - 44, grey ? kGrey : kQuestTitle, true, Font::Normal);
             region(8, y, kTouchW - 16, 22, Act::QuestPick, (int)i);
             y += 24;
         }

@@ -10,7 +10,7 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
 
 | What | The original | WoWVita | Certainty |
 |---|---|---|---|
-| Outdoor light | texture * (ambient + sun * max(0, N.L)), two colours of the zone's Light.dbc curves | the same, per channel, in the vertex shaders (`model*.v.pica`, `terrain.v.pica`, `skin.v.pica`); the ground, far shells and horizon meshes bake only N.L | documented |
+| Outdoor light | texture * (ambient + sun * max(0, N.L)), two colours of the zone's Light.dbc curves (LightIntBand 0 the sun, 1 the ambient light; [wiki](https://wowdev.wiki/DB/LightIntBand)) | the same, per channel, in the vertex shaders (`model*.v.pica`, `terrain.v.pica`, `skin.v.pica`); the ground, far shells and horizon meshes bake only N.L | documented |
 | Building surfaces | by render batch: baked (int), sun (ext), blend at the portals (trans, AttenTransVerts); material 0x8 and groups without MOCV take the sun | the same, `converter/src/wmo_light.hpp`: the vertex alpha is the share of outdoor light | documented |
 | Windows at night (F_SIDN) | glow in the material's colour at night | the same; in between 5:30 to 6:30 and 19:30 to 20:30 | documented, hours inferred |
 | Furniture in rooms | MODD colour in place of the sun, MOHD ambient | the same (`common/w3d_doodad_light.h`, placement light record `PLT2`) | documented |
@@ -35,7 +35,9 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
   are equal, the middle differs a little.
 - **Glowing windows inside rooms** (F_SIDN on an int batch) do not glow: their vertex colour holds the baked light.
 - **Ships and zeppelins.** Units in a cabin of a moving building take the outdoor light (the floor lookup covers placed buildings).
-- **Water** keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). The dimming is the
+- **Water** is the zone's water colour with the texture added to it: `lake_a` holds only the light on the ripples (mean 4 of 255), so
+  multiplying made every water black at any hour (#368, `game/source/water_color.hpp`; that the original adds is inferred from the
+  texture). It keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). The dimming is the
   root of the light sum's fall from noon, held above 0.35 (`sky::liquidLightShare`): the original's liquid colours are their own curves
   and fall far less than ambient + diffuse does, and the straight ratio put the water out to a black plane at dusk (#329). Under water
   the look comes from the liquid, not from MFOG's underwater entry.

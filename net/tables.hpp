@@ -100,6 +100,7 @@ public:
 private:
     struct Entry { uint32_t id, off, len; };
     std::string path_;
+    uint64_t fileSize_ = 0;   // validated at load; text() re-checks offsets against it
     std::vector<Entry> index_;
     mutable std::unordered_map<uint32_t, std::string> cache_;
 };

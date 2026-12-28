@@ -587,9 +587,10 @@ bool LoginFlow::startOffline() {
         // language (lang/<locale>/offline_texts.ltxtz), merged over the pack's English.
         const std::string uiLocale = ui::languageCode(ui::g_lang);
         size_t merged = w3n::offline::loadLocalizedTextsFile(
-            (datapaths::languageDir(uiLocale) + "/offline_texts.ltxtz").c_str(), offlineData_);
+            (datapaths::languageDir(uiLocale) + "/offline_texts.ltxtz").c_str(), offlineData_, ui::g_lang);
         if (!merged)
-            merged = w3n::offline::loadLocalizedTextsFile(datapaths::dataFile("offline_texts.ltxtz").c_str(), offlineData_);
+            merged = w3n::offline::loadLocalizedTextsFile(datapaths::dataFile("offline_texts.ltxtz").c_str(),
+                                                          offlineData_, ui::g_lang);
         perf::event("offline world: bundled %s translations merged %u (total %u)", uiLocale.c_str(),
                     (unsigned)merged, (unsigned)offlineData_.locTextCount());
     }

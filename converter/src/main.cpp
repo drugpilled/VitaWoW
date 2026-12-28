@@ -76,8 +76,10 @@ static void usage() {
         "                        map<ID>u-plants.w3dp + commonu-plants.w3dp, a set of overlays for revision-26 packs\n"
         "  --update-water        small reconvert (revision 27 -> 28): the water's colours over the day and its opacity,\n"
         "                        as commonu-water.w3dp, an update overlay for revision-27 packs\n"
+        "  --update-spells       small reconvert (revision 28 -> 29): only what spells look like, as commonu-spells.w3dp,\n"
+        "                        an update overlay for revision-28 packs\n"
         "  --from-revision N     with one of the updates above: must be that update's exact base revision\n"
-        "                        (23 / 25 / 26 / 27); anything else is refused, an overlay credits only its own revision\n"
+        "                        (23 / 25 / 26 / 27 / 28); anything else is refused, an overlay credits only its own revision\n"
         "  --skybox              only the sky models (LightSkybox.dbc) into -o pack (normally with the creatures / --all)\n"
         "  --doodad-coll-tris N  collision triangle budget per doodad model (default 0 = all; 96 was the limit before 6.18)\n"
         "  --no-exact-ground     no GRND entries (the ground to walk on = the old 129x129 grid of the drawn corners)\n"
@@ -142,7 +144,7 @@ int main(int argc, char** argv) {
     Options o;
     std::string info;
     bool textsOnly = false, uiMode = false, soundMode = false, spellFxMode = false, skyboxMode = false, extrasMode = false, listLocales = false;
-    bool updateCreaturesMode = false, updateGrassMode = false, updatePlantsMode = false, updateWaterMode = false;
+    bool updateCreaturesMode = false, updateGrassMode = false, updatePlantsMode = false, updateWaterMode = false, updateSpellsMode = false;
     std::string offlineTextsSrc;
     uint32_t fromRevision = 0;   // 0 = the update's own exact base revision (set after parsing); a given value must match it
     bool inspectOutfits = false, auditWmo = false, auditColl = false;
@@ -298,6 +300,7 @@ int main(int argc, char** argv) {
         else if (a == "--update-grass") updateGrassMode = true;
         else if (a == "--update-plants") updatePlantsMode = true;
         else if (a == "--update-water") updateWaterMode = true;
+        else if (a == "--update-spells") updateSpellsMode = true;
         else if (a == "--from-revision") { const char* s = next(); char* e = nullptr; const long v = std::strtol(s, &e, 10); if (!e || *e || v < 1 || v > 10000) { std::fprintf(stderr, "--from-revision must be a data revision number\n"); return 1; } fromRevision = (uint32_t)v; }
         else if (a == "--explain-spell") {   // 5.35f: comma list of Spell.dbc ids
             for (const char* q = next(); *q;) {
@@ -330,24 +333,27 @@ int main(int argc, char** argv) {
         else if (a == "-v") o.verbose = true;
         else { usage(); return 1; }
     }
-    if ((int)updateCreaturesMode + (int)updateGrassMode + (int)updatePlantsMode + (int)updateWaterMode > 1) {
-        std::fputs("--update-creatures, --update-grass, --update-plants and --update-water are separate small updates; run one at a time\n", stderr);
+    if ((int)updateCreaturesMode + (int)updateGrassMode + (int)updatePlantsMode + (int)updateWaterMode +
+            (int)updateSpellsMode > 1) {
+        std::fputs("--update-creatures, --update-grass, --update-plants, --update-water and --update-spells are separate small updates; run one at a time\n", stderr);
         return 1;
     }
-    if (updateCreaturesMode || updateGrassMode || updatePlantsMode || updateWaterMode) {
+    if (updateCreaturesMode || updateGrassMode || updatePlantsMode || updateWaterMode || updateSpellsMode) {
         const char* option = updateCreaturesMode ? "--update-creatures" : updateGrassMode ? "--update-grass"
-                           : updatePlantsMode ? "--update-plants" : "--update-water";
+                           : updatePlantsMode ? "--update-plants" : updateWaterMode ? "--update-water" : "--update-spells";
         // Each small update contains exactly one revision step and is stamped with it, whatever
         // the current revision is. --from-revision may restate that step, never widen it: a
         // wider span would credit revisions the overlay does not contain.
         const uint32_t exactFrom = updateCreaturesMode ? W3D_UPDATE_CREATURES_FROM_REVISION
                                  : updateGrassMode     ? W3D_UPDATE_GRASS_FROM_REVISION
                                  : updatePlantsMode    ? W3D_UPDATE_PLANTS_FROM_REVISION
-                                                       : W3D_UPDATE_WATER_FROM_REVISION;
+                                 : updateWaterMode     ? W3D_UPDATE_WATER_FROM_REVISION
+                                                       : W3D_UPDATE_SPELLS_FROM_REVISION;
         const uint32_t exactTo = updateCreaturesMode ? W3D_UPDATE_CREATURES_TO_REVISION
                                : updateGrassMode     ? W3D_UPDATE_GRASS_TO_REVISION
                                : updatePlantsMode    ? W3D_UPDATE_PLANTS_TO_REVISION
-                                                     : W3D_UPDATE_WATER_TO_REVISION;
+                               : updateWaterMode     ? W3D_UPDATE_WATER_TO_REVISION
+                                                     : W3D_UPDATE_SPELLS_TO_REVISION;
         if (o.gameVersion != W3D_GAME_CLASSIC) {
             std::fprintf(stderr, "%s is a classic small update (revision %u -> %u); there is no Wrath one\n",
                          option, exactFrom, exactTo);
@@ -360,7 +366,7 @@ int main(int argc, char** argv) {
         }
         fromRevision = exactFrom;
     } else if (fromRevision) {
-        std::fputs("--from-revision only goes with --update-creatures/--update-grass/--update-plants/--update-water\n", stderr);
+        std::fputs("--from-revision only goes with --update-creatures/--update-grass/--update-plants/--update-water/--update-spells\n", stderr);
         return 1;
     }
     if (!offlineTextsSrc.empty()) {
@@ -474,6 +480,13 @@ int main(int argc, char** argv) {
         std::error_code ec;
         std::filesystem::create_directories(ao.folder, ec);
         return convertUpdateWater(o, data, ao, fromRevision);
+    }
+    if (updateSpellsMode) {   // small reconvert: what spells look like, as a commonu-spells.w3dp update overlay
+        if (o.synthetic) { std::fputs("--update-spells needs --data\n", stderr); return 1; }
+        ao.folder = o.out == "test.w3dp" ? std::string(".") : o.out;
+        std::error_code ec;
+        std::filesystem::create_directories(ao.folder, ec);
+        return convertUpdateSpells(o, data, ao, fromRevision);
     }
     if (updateCreaturesMode) {   // small reconvert: changed creature models only, as a commonu-creatures.w3dp update overlay
         if (o.synthetic) { std::fputs("--update-creatures needs --data\n", stderr); return 1; }

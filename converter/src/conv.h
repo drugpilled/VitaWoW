@@ -293,6 +293,7 @@ struct ModelSource {               // engine-neutral mesh before packing
     std::vector<W3dRoomFog> roomFogs;   // the fogs of an indoor WMO group, model space
     std::vector<W3dPortal> portals;   // 6.42: the portals of a WMO group (w3d_format.h), written behind the UV table
     bool hasVertexColors = false;
+    bool carrier = false;             // nothing to draw: its one empty triangle only carries particles / glows and must stay
     std::vector<V> verts;
     std::vector<Sub> subs;
     std::vector<uint32_t> texIds;   // TEX entry ids referenced by Sub::texId (index)
@@ -729,6 +730,7 @@ int convertUpdateCreatures(const Options& o, const DataDir& data, const AllOptio
 int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 26 small reconvert: Azeroth grass only, as map<ID>u-grass.w3dp + commonu-grass.w3dp update overlays
 int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 27 small reconvert: every map's grass, as map<ID>u-plants.w3dp + commonu-plants.w3dp update overlays
 int convertUpdateWater(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 28 small reconvert: the water's colours over the day, as the commonu-water.w3dp update overlay
+int convertUpdateSpells(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 29 small reconvert: the spell effects, as the commonu-spells.w3dp update overlay
 int  printPackInfo(const std::string& path);   // validator, returns 0 if pack is sound
 
 // Stage 6.13: particle emitters of an M2 (model.cpp; also used for creature / game object models: a brazier's fire) and the

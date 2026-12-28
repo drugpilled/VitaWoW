@@ -224,7 +224,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
         // Small-reconvert update overlays: one data category re-made by an update script instead of a full
         // reconvert. Each category has its own slot (commonu-creatures.w3dp; the grass pair
         // commonu-grass.w3dp + map<ID>u-grass.w3dp; the plants set
-        // commonu-plants.w3dp + a map<ID>u-plants.w3dp per map; commonu-water.w3dp), so sequential updates compose instead of overwriting
+        // commonu-plants.w3dp + a map<ID>u-plants.w3dp per map; commonu-water.w3dp; commonu-spells.w3dp), so sequential updates compose instead of overwriting
         // each other; the pre-category slots (commonu.w3dp / map<ID>u.w3dp) are still read, categorised by
         // their entry types. Unlike extras below, an applicable overlay's entries WIN ties and its revision
         // counts as installed -- but only under the whole contract: it applies on exactly its from-revision
@@ -241,6 +241,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 slots.push_back({std::string(dir) + "commonu-grass.w3dp", W3D_UPDATE_GRASS, false, false});
                 slots.push_back({mapBase + "u-plants.w3dp", W3D_UPDATE_PLANTS, true, false});
                 slots.push_back({std::string(dir) + "commonu-plants.w3dp", W3D_UPDATE_PLANTS, false, false});
+                slots.push_back({std::string(dir) + "commonu-spells.w3dp", W3D_UPDATE_SPELLS, false, false});
                 slots.push_back({std::string(dir) + "commonu-water.w3dp", W3D_UPDATE_WATER, false, false});
                 slots.push_back({std::string(dir) + "commonu-creatures.w3dp", W3D_UPDATE_CREATURES, false, false});
                 slots.push_back({mapBase + "u.w3dp", W3D_UPDATE_NONE, true, true});
@@ -317,7 +318,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                     : c.category == slot.category;
                 const bool mapOk = slot.mapSlot ? c.pi.mapId == info.mapId
                                     : c.category == W3D_UPDATE_GRASS || c.pi.mapId == 0;
-                bool entriesOk = inferOk && (anyEntry || c.pi.part != W3D_UPDATE_NONE);
+                bool entriesOk = c.pi.part != W3D_UPDATE_NONE || (inferOk && anyEntry);
                 for (const W3dEntry& e : c.entries)
                     if (e.type != W3D_ENTRY_PACKINFO &&
                         !w3dUpdateEntryAllowed(c.category, slot.mapSlot, e.type))
@@ -336,7 +337,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             // step from the same conversion; half a pair applies and credits nothing.
             struct Group { uint32_t category; std::vector<const Cand*> files; uint32_t from, to; };
             std::vector<Group> groups;
-            for (uint32_t category : {W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
+            for (uint32_t category : {W3D_UPDATE_SPELLS, W3D_UPDATE_WATER, W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
                 std::vector<const Cand*> chosen;
                 for (bool mapSlot : {true, false}) {
                     const Cand* best = nullptr;

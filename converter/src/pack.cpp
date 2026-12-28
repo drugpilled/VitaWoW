@@ -509,7 +509,7 @@ int printPackInfo(const std::string& path) {
                     pi.reserved[1] == W3D_GAME_LEGACY ? " (untagged legacy pack)" : "");
         if (pi.kind == W3D_PACK_UPDATE)
             std::printf(" (%s update, applies on exactly revision %u data, credits revision %u)",
-                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : pi.part == W3D_UPDATE_WATER ? "water" : "pre-category",
+                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : pi.part == W3D_UPDATE_WATER ? "water" : pi.part == W3D_UPDATE_SPELLS ? "spells" : "pre-category",
                         pi.reserved[0], pi.dataRevision);
         std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {

@@ -20,12 +20,17 @@ grep -q "spell fx: 27 spells (13 with a missile speed), 5 visuals (2 with a miss
 grep -q "spell fx: 1 auras, 0 channels, level-up yes, loot sparkle yes" "$OUT/sfx_info.log"   # stage 5.34
 grep -q ", 1 with bone animation" "$OUT/sfx_info.log"   # stage 5.35
 grep -q "1 models of particles only" "$OUT/sfx.log"; grep -q "SpellVisual missile column 7" "$OUT/sfx.log"   # 5.35f
-"$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --gameobjects -o "$OUT/world.w3dp" > "$OUT/world.log" 2>&1
+"$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --gameobjects -o "$OUT/world.w3dp" > "$OUT/world.log" 2>&1 || true   # (4: the test data has no creatures)
 "$B/w3dconv" --info "$OUT/world.w3dp" | grep -q "spell fx: 27 spells"
+# #369: the small update holds the same table and models; none of the effects without a mesh is lost
+"$B/w3dconv" --data "$OUT/Data" --update-spells -v -o "$OUT/update" > "$OUT/update.log" 2>&1
+grep -q "11 effect models (1 failed)" "$OUT/update.log"
+grep -q "glow .* yd, colour 0 255 12[78], opacity 230" "$OUT/update.log"   # the texture's own colour
+"$B/w3dconv" --info "$OUT/update/commonu-spells.w3dp" | grep -q "spell fx: 27 spells (13 with a missile speed), 5 visuals (2 with a missile), 11 effect models"
 FL="-std=gnu++20 -g -O1 -Wall -Wno-maybe-uninitialized -fsanitize=address,undefined -I$T/../../common -I$T/../source"
 g++ $FL "$T/spellfx_test.cpp" "$T/../source/spellfx.cpp" -o "$OUT/spellfx_test"
 "$OUT/spellfx_test" "$OUT/sfx.w3dp" "$OUT/expect.json"
 g++ $FL -DW3D_PC_TEST -I"$T/stub" "$T/spell_stream_test.cpp" "$T/../source/spellfx.cpp" "$T/../source/fx.cpp" \
-    "$T/../source/streamer.cpp $T/../source/hlod.cpp $T/../source/objcoll.cpp" "$T/stub/ctru_stub.cpp" -o "$OUT/spell_stream_test" -lpthread
+    "$T/../source/streamer.cpp" "$T/../source/hlod.cpp" "$T/../source/objcoll.cpp" "$T/stub/ctru_stub.cpp" -o "$OUT/spell_stream_test" -lpthread
 "$OUT/spell_stream_test" "$OUT/world.w3dp" | tail -2
 echo "SPELL FX TESTS: PASS"

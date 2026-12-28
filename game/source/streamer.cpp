@@ -552,6 +552,9 @@ bool readExact(int fd, uint32_t offset, uint8_t* dst, uint32_t size) {
     compatIoDelay(size);
 #endif
     if (fd < 0) return false;
+    // Pool parts pass 2 GiB by design: where off_t cannot name the offset,
+    // refuse plainly instead of letting the cast wrap to a wrong position.
+    if (uint64_t(offset) > uint64_t(std::numeric_limits<off_t>::max())) return false;
     g_ioReads.fetch_add(1, std::memory_order_relaxed);
     while (size) {
         uint32_t want = size < kIoChunk ? size : kIoChunk;
@@ -841,6 +844,9 @@ void finishJob(Job* j, u64 t1) {
         else if (j->kind == JobKind::Ground) j->integrity = w3d_integrity::ground(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Liquid) j->integrity = w3d_integrity::liquid(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Collision) j->integrity = w3d_integrity::collision(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Model) j->integrity = w3d_integrity::model(j->dst,j->size);
+        else if (j->kind == JobKind::Water) j->integrity = w3d_integrity::water(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Texture) j->integrity = w3d_integrity::texture(j->dst,j->size);
         if (j->integrity != w3d_integrity::Error::None) j->ok = false;
     }
     if (j->ok && j->kind != JobKind::Placement && j->kind != JobKind::Collision && j->kind != JobKind::Display &&
@@ -1630,8 +1636,9 @@ void onJobDone(Job* j) {
                 destroyTexNow(t);
                 break;
             }
-            if (!j->ok) {                           // read failed: white stand-in, tile can still finish
-                ++g_stats.texReadFailed;
+            if (!j->ok) {                           // read failed / bad header: white stand-in, tile can still finish
+                if (j->integrity != w3d_integrity::Error::None) ++g_stats.badTextures;
+                else ++g_stats.texReadFailed;
                 linearFree(t->staging);
                 t->staging = nullptr;
                 t->tex = g_white.tex;
@@ -1653,7 +1660,14 @@ void onJobDone(Job* j) {
             }
             m->state = AssetState::Ready;
             g_stats.geomBytes += m->size;
-            if (!j->ok) { m->h = nullptr; break; }
+            if (!j->ok) {   // read failed, or a header naming arrays outside the blob: never drawn
+                if (j->integrity != w3d_integrity::Error::None) {
+                    ++g_stats.badModels;
+                    g_stats.lastBadModel = m->id;
+                }
+                m->h = nullptr;
+                break;
+            }
             GSPGPU_FlushDataCache(m->blob, m->size);
             m->h = (const W3dModelHeader*)m->blob;
             declareMeshGeometry<W3dModelVertex>(m->blob, m->size, m->h);
@@ -1894,6 +1908,7 @@ void onJobDone(Job* j) {
                 }
             }
             if (j->kind == JobKind::Terrain && !j->ok) t->th = nullptr;
+            if (j->kind == JobKind::Water && j->integrity != w3d_integrity::Error::None) ++g_stats.badWater;
             if (j->kind == JobKind::Liquid) { freeColl(t->liqRead,false); t->liqRead = nullptr; }
             if (j->kind == JobKind::Ground) { freeColl(t->grndRead,false); t->grndRead = nullptr; }
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
@@ -1928,6 +1943,15 @@ int g_gxCopies = 0;   // GX copies queued by the current upload pass (citro3d's 
 
 // Creates the GPU texture from t->staging. false: no memory anywhere (t is untouched).
 bool tryUpload(GpuTex* t) {
+    // The read job already validated the header; check again at the sink, so no
+    // path to the GPU copy trusts width/height/mips/dataSize against nothing.
+    // A bad blob is white for good (true: done, not an OOM retry).
+    if (!t->staging || w3d_integrity::texture(t->staging, t->stagingSize) != w3d_integrity::Error::None) {
+        ++g_stats.badTextures;
+        t->tex = g_white.tex;
+        t->bytes = 0;
+        return true;
+    }
     W3dTexHeader th;
     memcpy(&th, t->staging, sizeof th);
     GSPGPU_FlushDataCache(t->staging, t->stagingSize);
@@ -3251,7 +3275,7 @@ bool streamerReadEntry(uint32_t type, uint32_t id, void* dst, uint32_t size) {
     if (!e || e->size < size) return false;
     FILE* f = fopen(g_index->files[g_index->fileIndex(e)][0] ? g_index->files[g_index->fileIndex(e)] : g_index->path, "rb");
     if (!f) return false;
-    const bool ok = fseek(f, (long)e->offset, SEEK_SET) == 0 && fread(dst, 1, size, f) == size;
+    const bool ok = w3dSeek64(f, e->offset) && fread(dst, 1, size, f) == size;
     fclose(f);
     return ok;
 }

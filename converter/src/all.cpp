@@ -3,6 +3,7 @@
 // items are written once into common.w3dp (+ common1.w3dp ... when the pool passes the FAT32 limit). The files share
 // a buildId (PINF entries): the 3DS refuses a map pack whose pool is from another conversion.
 #include "conv.h"
+#include "w3d_pack_reader.hpp"   // w3dFileSize64 (packs pass 2 GiB)
 
 #include <algorithm>
 #include <cctype>
@@ -393,7 +394,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         }
         FILE* f = std::fopen(file.c_str(), "rb");
         uint64_t sz = 0;
-        if (f) { std::fseek(f, 0, SEEK_END); sz = (uint64_t)std::ftell(f); std::fclose(f); }
+        if (f) { w3dFileSize64(f, sz); std::fclose(f); }
         done.push_back({id, dir, file, st.tiles - tilesBefore, sz});
         std::printf("  map %u (%s) took %.0f s\n", id, dir.c_str(),
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - mapStart).count());

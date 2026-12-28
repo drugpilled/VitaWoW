@@ -83,3 +83,58 @@ std::vector<uint8_t> terrainFixture(bool legacy=false) {
     std::memcpy(b.data(),&h,header);
     return b;
 }
+// MODL: one textured submesh over a quad, full current header.
+std::vector<uint8_t> modelFixture() {
+    W3dModelHeader h{};
+    h.posScale[0]=h.posScale[1]=h.posScale[2]=0.01f;
+    h.bmin[0]=h.bmin[1]=h.bmin[2]=-1; h.bmax[0]=h.bmax[1]=h.bmax[2]=1; h.radius=2;
+    h.vertexCount=4; h.indexCount=6; h.submeshCount=1; h.texCount=1;
+    uint32_t tex=42;
+    W3dSubmesh sub{}; sub.tex=0; sub.indexCount=6;
+    W3dModelVertex v[4]{};
+    uint16_t ix[6]={0,1,2,0,2,3};
+    std::vector<uint8_t> b(sizeof h);
+    h.offTexIds=append(b,&tex,1); h.offSubmeshes=append(b,&sub,1);
+    h.offVertices=append(b,v,4); h.offIndices=append(b,ix,6);
+    std::memcpy(b.data(),&h,sizeof h);
+    return b;
+}
+// Pre-uvScale MODL: the header ends at offIndices (84 bytes), sections follow.
+std::vector<uint8_t> modelLegacyFixture() {
+    auto b=modelFixture();
+    auto h=at<W3dModelHeader>(b);
+    const size_t drop=sizeof h-offsetof(W3dModelHeader,uvScale);
+    b.erase(b.begin()+offsetof(W3dModelHeader,uvScale),b.begin()+sizeof h);
+    h.offTexIds-=uint32_t(drop); h.offSubmeshes-=uint32_t(drop);
+    h.offVertices-=uint32_t(drop); h.offIndices-=uint32_t(drop);
+    std::memcpy(b.data(),&h,offsetof(W3dModelHeader,uvScale));
+    return b;
+}
+// WATR for tile id: one still-texture batch over a quad.
+std::vector<uint8_t> waterFixture() {
+    W3dWaterHeader h{};
+    h.tileX=h.tileY=31; h.origin[2]=10;
+    h.origin[0]=(32.0f-31-1.0f)*W3D_GROUND_TILE_SIZE;
+    h.origin[1]=(32.0f-31-1.0f)*W3D_GROUND_TILE_SIZE;
+    h.posScale[0]=h.posScale[1]=h.posScale[2]=0.01f;
+    h.vertexCount=4; h.indexCount=6; h.batchCount=1; h.texCount=1;
+    uint32_t tex=42;
+    W3dWaterBatch batch{}; batch.indexCount=6;
+    batch.bmax[0]=batch.bmax[1]=batch.bmax[2]=1;
+    W3dTerrainVertex v[4]{};
+    uint16_t ix[6]={0,1,2,0,2,3};
+    std::vector<uint8_t> b(sizeof h);
+    h.offTexIds=append(b,&tex,1); h.offBatches=append(b,&batch,1);
+    h.offVertices=append(b,v,4); h.offIndices=append(b,ix,6);
+    std::memcpy(b.data(),&h,sizeof h);
+    return b;
+}
+// TEX: 64x32 RGB565 with two mip levels (64x32, 32x16).
+std::vector<uint8_t> textureFixture() {
+    W3dTexHeader h{};
+    h.width=64; h.height=32; h.format=W3D_TEX_RGB565; h.mipCount=2;
+    h.dataSize=w3d_tex_level_size(64,32,h.format)+w3d_tex_level_size(32,16,h.format);
+    std::vector<uint8_t> b(W3D_TEX_DATA_OFFSET+h.dataSize,0);
+    std::memcpy(b.data(),&h,sizeof h);
+    return b;
+}

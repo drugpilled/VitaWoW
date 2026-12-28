@@ -3,6 +3,7 @@
 
 #include "world.h"
 #include "w3d_pvs.h"
+#include "w3d_pack_reader.hpp"   // w3dSeek64 / w3dFileSize64 (offsets past 2 GiB)
 
 #include <algorithm>
 #include <atomic>
@@ -53,7 +54,7 @@ int findTile(int tx, int ty) {
 }
 
 bool readAt(uint32_t off, void* dst, uint32_t n) {
-    return std::fseek(g_file, (long)off, SEEK_SET) == 0 && std::fread(dst, 1, n, g_file) == n;
+    return w3dSeek64(g_file, off) && std::fread(dst, 1, n, g_file) == n;
 }
 
 void readerMain(void*) {
@@ -144,15 +145,15 @@ bool load(const char* packPath, uint32_t buildId) {
     FILE* f = std::fopen(path, "rb");
     if (!f) { std::snprintf(g_status, sizeof g_status, "no %.150s", path); return false; }
     g_file = f;
-    std::fseek(f, 0, SEEK_END);
-    const long n = std::ftell(f);
+    uint64_t n = 0;
+    if (!w3dFileSize64(f, n)) n = 0;
     auto fail = [&](const char* why) {
         std::snprintf(g_status, sizeof g_status, "%.150s: %s - not used", path, why);
         unload();
         std::snprintf(g_status, sizeof g_status, "%.150s: %s - not used", path, why);
         return false;
     };
-    if (n < (long)sizeof(W3dPvsHeader)) return fail("too short");
+    if (n < sizeof(W3dPvsHeader) || n > 0xFFFFFFFFull) return fail("too short");
     g_fileSize = (uint32_t)n;
     W3dPvsHeader h;
     if (!readAt(0, &h, sizeof h)) return fail("cannot read");

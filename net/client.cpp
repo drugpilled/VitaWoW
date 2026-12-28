@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "client.hpp"
+#include "../common/identity_sanitize.h"
 
 #include <cstring>
 
@@ -50,6 +51,7 @@ bool AuthClient::start(const std::string& hostPort, const std::string& account, 
     ver_ = ver;
     account_ = upper(account);
     password_ = password;
+    if (!identity::validAccount(account_)) { fail("bad account name"); return false; }
     std::string host;
     uint16_t port;
     if (!splitHostPort(hostPort, 3724, host, port)) { fail("bad server address"); return false; }
@@ -66,7 +68,7 @@ bool AuthClient::sendChallenge() {
     Writer w;
     w.u8(0x00);
     w.u8(ver_.authProtocol);
-    w.u16((uint16_t)(30 + account_.size()));
+    w.u16((uint16_t)(30 + account_.size()));   // account_ is capped by validAccount: no wrap
     w.fourcc("WoW");
     w.u8(ver_.major); w.u8(ver_.minor); w.u8(ver_.patch);
     w.u16(ver_.build);
@@ -119,8 +121,10 @@ bool AuthClient::handleChallenge() {
     // cmd, unk, result, B[32], gLen, g, nLen, N, salt[32], crcSalt[16], securityFlags [+extra]
     if (buf_.size() < 36) return false;
     size_t gLen = buf_[35];
+    if (gLen == 0 || gLen > 32) { fail("invalid SRP parameters from server"); return true; }
     if (buf_.size() < 37 + gLen) return false;
     size_t nLen = buf_[36 + gLen];
+    if (nLen == 0 || nLen > 32) { fail("invalid SRP parameters from server"); return true; }
     size_t base = 37 + gLen + nLen + 32 + 16 + 1;
     if (buf_.size() < base) return false;
     uint8_t sec = buf_[base - 1];
@@ -205,19 +209,26 @@ bool AuthClient::handleRealms() {
         Realm rl;
         rl.icon = r.u32();
         rl.flags = r.u8();
-        rl.name = r.cstr();
+        // Server-supplied identity: sanitized and capped here, at ingest, so nothing
+        // downstream (login.cfg, the auto-join match, the connect) ever sees a raw
+        // newline, a control byte or an unbounded string from the wire.
+        rl.name = identity::sanitizeDisplayName(r.cstr(), identity::kMaxRealmNameBytes);
         rl.address = r.cstr();
         rl.population = r.f32();
         rl.characters = r.u8();
         rl.timezone = r.u8();
         rl.id = r.u8();
         if (rl.flags & 0x04) r.skip(5);   // version info (build-specific realms)
-        if (!r.bad) realms_.push_back(rl);
+        std::string canonical;
+        if (!r.bad && !rl.name.empty() && identity::canonicalHostPort(rl.address, 8085, canonical)) {
+            rl.address = canonical;   // one spelling: what is shown is what is connected to
+            realms_.push_back(rl);
+        }
     }
     t_.realmList = (double)(nowMs() - tRealms_);
     sock_.close();   // realmd is done; the world server is a new connection
     state_ = realms_.empty() ? State::Failed : State::Done;
-    if (realms_.empty()) err_ = "the server lists no realms";
+    if (realms_.empty()) err_ = "the server lists no usable realms";
     return true;
 }
 
@@ -245,6 +256,7 @@ bool WorldClient::start(const std::string& hostPort, const std::string& account,
     t_ = Timings{};
     ver_ = ver;
     account_ = upper(account);
+    if (!identity::validAccount(account_)) { fail("bad account name"); return false; }
     K_ = sessionKey;
     std::string host;
     uint16_t port;
@@ -495,7 +507,8 @@ void WorldClient::handle(Packet& p) {
             for (uint8_t i = 0; i < count && !r.bad; ++i) {
                 Character c;
                 c.guid = r.u64();
-                c.name = r.cstr();
+                c.name = identity::sanitizeDisplayName(r.cstr(), identity::kMaxCharacterNameBytes);
+                if (c.name.empty()) c.name = "Unknown";   // still selectable by guid, never blank
                 c.race = r.u8(); c.cls = r.u8(); c.gender = r.u8();
                 c.skin = r.u8(); c.face = r.u8(); c.hairStyle = r.u8(); c.hairColor = r.u8(); c.facialHair = r.u8();
                 c.level = r.u8();

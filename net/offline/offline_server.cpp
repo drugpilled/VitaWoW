@@ -935,7 +935,7 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
             std::string line = idx.substr(at, e - at);
             at = e + 1;
             while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
-            if (!line.empty() && (line.find('/') != std::string::npos || line.find("..") != std::string::npos))
+            if (!line.empty() && !savepaths::exportIndexEntrySafe(line))
                 left += line + "\n";
         }
     }

@@ -263,6 +263,18 @@ inline bool sameFileContents(const std::string& a, const std::string& b) {
     return readWholeFile(a, x) && readWholeFile(b, y) && x == y;
 }
 
+// Is one export-index line a plain file name that stays inside the export folder?
+// No separators of either kind, no drive/ADS colon, no controls, no "..", no leading
+// dot, bounded length. The index is player-writable text; a hostile line must not be
+// able to point the importer (or the retire rename) outside the folder.
+inline bool exportIndexEntrySafe(const std::string& file) {
+    if (file.empty() || file.size() > 80 || file.front() == '.') return false;
+    if (file.find("..") != std::string::npos) return false;
+    for (unsigned char c : file)
+        if (c < 0x20 || c == 0x7F || c == '/' || c == '\\' || c == ':') return false;
+    return true;
+}
+
 // The valid entries of an export index (one file name per line), in order. Lines that are
 // not usable names (a path, "..") are counted in *dropped when asked: dropping one
 // silently and then deleting the legacy index would strand the file it named.
@@ -276,7 +288,7 @@ inline std::vector<std::string> exportIndexEntries(const std::string& idx, size_
         at = e + 1;
         while (!file.empty() && (file.back() == '\r' || file.back() == ' ')) file.pop_back();
         if (file.empty()) continue;
-        if (file.find('/') != std::string::npos || file.find("..") != std::string::npos) {
+        if (!exportIndexEntrySafe(file)) {
             if (dropped) ++*dropped;
             continue;
         }

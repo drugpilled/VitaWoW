@@ -31,6 +31,18 @@ inline std::string makeCharKey(bool offline, const std::string& server, const st
     if (!offline)
         key += charKeySanitize(server) + "_" + charKeySanitize(realm) + "_" + charKeySanitize(account) + "_";
     key += charKeySanitize(name) + "_r" + std::to_string(race) + "c" + std::to_string(cls);
+    // Server-supplied realm/name lengths are capped at ingest, but a long server
+    // address plus long names could still outgrow a file name: keep the key bounded
+    // (with a hash of the whole key, so distinct identities stay distinct). Keys of
+    // ordinary length are unchanged, so existing layout files keep matching.
+    if (key.size() > 160) {
+        uint32_t h = 2166136261u;
+        for (unsigned char c : key) { h ^= c; h *= 16777619u; }
+        char suffix[16];
+        snprintf(suffix, sizeof suffix, "_h%08x", h);
+        key.resize(140);
+        key += suffix;
+    }
     return key;
 }
 

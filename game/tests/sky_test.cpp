@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 static int g_fail = 0, g_checks = 0;
 #define CHECK(c, ...) do { ++g_checks; if (!(c)) { ++g_fail; std::printf("FAIL %d: ", __LINE__); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
@@ -105,6 +106,24 @@ int main(int argc, char** argv) {
             const float s = sky::liquidLightShare(now, 300);
             CHECK(s >= prev && s >= 0.35f && s <= 1.0f, "monotone within the floor and noon at %.0f", now);
             prev = s;
+        }
+    }
+    {   // the outdoor light: channel 0 is the sun, 1 the ambient light (a real zone's noon: a warm sun, violet shade)
+        const std::string path = std::string(argv[1]) + ".light";
+        std::FILE* f = std::fopen(path.c_str(), "w");
+        CHECK(f, "write %s", path.c_str());
+        if (f) {
+            std::fputs("L\t0\t0\t0\t0\t0\t1\t0\t0\n", f);
+            for (int ch : {2, 3, 4, 5, 7}) std::fprintf(f, "C\t1\t%d\t1\t0:808080\n", ch);
+            std::fputs("C\t1\t0\t1\t0:ffcc94\nC\t1\t1\t1\t0:8c6f8e\n", f);
+            std::fclose(f);
+            sky::SkyTable l;
+            sky::Rgb am, di;
+            CHECK(l.open(path.c_str()) && l.setMap(0) && l.colors(0, 0, 0, 12.0f, &c) && c.haveLight, "the light's curves");
+            CHECK(near3(c.diffuse, 255, 204, 148) && near3(c.ambient, 140, 111, 142), "sun %.0f %.0f %.0f ambient %.0f %.0f %.0f",
+                  c.diffuse.r, c.diffuse.g, c.diffuse.b, c.ambient.r, c.ambient.g, c.ambient.b);
+            CHECK(l.noonReference(&am, &di) && near3(di, 255, 204, 148) && near3(am, 140, 111, 142), "noon's reference the same way round");
+            std::remove(path.c_str());
         }
     }
     std::printf("SKY: %d checks, %d failed\n", g_checks, g_fail);

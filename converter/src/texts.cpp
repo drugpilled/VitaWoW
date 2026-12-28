@@ -834,7 +834,7 @@ bool exportSky(const DataDir& data, const std::string& path, bool verbose) {
     }
     size_t nc = 0;
     for (uint32_t params : used)
-        for (uint32_t ch : {0u, 1u, 2u, 3u, 4u, 5u, 7u}) {   // WoWVita: + 0 ambient, 1 direct light
+        for (uint32_t ch : {0u, 1u, 2u, 3u, 4u, 5u, 7u}) {   // WoWVita: + 0 the sun, 1 ambient light
             auto it = row.find((params - 1) * 18 + ch + 1);
             if (it == row.end()) continue;
             const uint32_t n = std::min<uint32_t>(ib.u32(it->second, 1), 16);

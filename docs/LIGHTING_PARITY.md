@@ -10,7 +10,7 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
 
 | What | The original | WoWVita | Certainty |
 |---|---|---|---|
-| Outdoor light | texture * (ambient + sun * max(0, N.L)), two colours of the zone's Light.dbc curves | the same, per channel, in the vertex shaders (`model*.v.pica`, `terrain.v.pica`, `skin.v.pica`); the ground, far shells and horizon meshes bake only N.L | documented |
+| Outdoor light | texture * (ambient + sun * max(0, N.L)), two colours of the zone's Light.dbc curves (LightIntBand 0 the sun, 1 the ambient light; [wiki](https://wowdev.wiki/DB/LightIntBand)) | the same, per channel, in the vertex shaders (`model*.v.pica`, `terrain.v.pica`, `skin.v.pica`); the ground, far shells and horizon meshes bake only N.L | documented |
 | Building surfaces | by render batch: baked (int), sun (ext), blend at the portals (trans, AttenTransVerts); material 0x8 and groups without MOCV take the sun | the same, `converter/src/wmo_light.hpp`: the vertex alpha is the share of outdoor light | documented |
 | Windows at night (F_SIDN) | glow in the material's colour at night | the same; in between 5:30 to 6:30 and 19:30 to 20:30 | documented, hours inferred |
 | Furniture in rooms | MODD colour in place of the sun, MOHD ambient | the same (`common/w3d_doodad_light.h`, placement light record `PLT2`) | documented |

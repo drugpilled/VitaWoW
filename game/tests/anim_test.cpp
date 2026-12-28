@@ -13,7 +13,8 @@
 #include "w3d_anim.h"
 
 // the streamer is not part of this test
-CreatureDisplay* streamerAcquireDisplay(uint32_t) { return nullptr; }
+static CreatureDisplay* g_testDisplay = nullptr;
+CreatureDisplay* streamerAcquireDisplay(uint32_t) { return g_testDisplay; }
 CreatureDisplay* streamerAcquirePlayerDisplay(const W3dLook&, const uint32_t*) { return nullptr; }
 ItemDisplay* streamerAcquireItem(uint32_t) { return nullptr; }
 void streamerReleaseItem(ItemDisplay*) {}
@@ -1530,7 +1531,27 @@ static void stealthFeignLayer() {
     std::printf("  stealth/feign/layer: Shadowmeld crouch, feign fall and lie, instant cast over the run\n");
 }
 
+// While a body loads, nothing stands in for it; one that is not in the pack still gets its marker.
+static void bodyLoading() {
+    CreatureView view;
+    std::vector<CreatureInstance> out;
+    CreatureSeen c;
+    c.guid = 77; c.displayId = 5;
+    CreatureDisplay d;
+    g_testDisplay = &d;
+    view.update({c}, 1000, out);
+    CHECK(view.loading(77) && !view.missing(77) && !view.drawn(77), "a body being read is loading");
+    view.update({}, 1016, out);
+    CHECK(!view.loading(77), "a unit no longer listed is not loading");
+    g_testDisplay = nullptr;
+    c.guid = 78; c.displayId = 6;
+    view.update({c}, 1032, out);
+    CHECK(!view.loading(78) && view.missing(78), "a body not in the pack is missing, not loading");
+    CHECK(!view.loading(79), "an unknown unit is not loading");
+}
+
 int main(int argc, char** argv) {
+    bodyLoading();
     displayGrace();
     stealthFeignLayer();
     gameObjects();

@@ -87,6 +87,11 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
         auto* starts=&at<uint32_t>(c,h.offCells);
         for(int i=1;i<=4;++i) starts[i]=2;
     }
+    if(supportMode==10) {   // a 45 degree ramp: z = 10 + x over (0,0) (40,0) (0,40)
+        upper={};
+        upper.x[1]=uint16_t(40/W3D_COLL_XY_SCALE);upper.y[2]=uint16_t(40/W3D_COLL_XY_SCALE);
+        upper.z[1]=4000;
+    }
     if(supportMode==2) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+255*sizeof(W3dGroundChunk)).flags=0;
     if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
     if(corrupt==W3D_ENTRY_GROUND) at<W3dGroundHeader>(g).zScale=std::numeric_limits<float>::infinity();
@@ -453,6 +458,41 @@ int main(int argc,char** argv) {
         check("actual floor crossed between XYZ endpoints",streamerFloorSweep(a,b,&hit)&&hit.found&&hit.building&&std::fabs(hit.z-10)<0.02f);
         check("ordinary supported movement on same floor still valid",
               terrain_guard::sampleSupportPath(0.5f,0.5f,1,0.5f,support));
+        stop();
+    }
+    // Undercity's bridges: a ramp of 45 degrees, jumped up at walking and at mount speed.
+    writePack(path,0,false,false,false,10);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("ramp fixture ready",until(ready));
+        float z=0;bool building=false;
+        check("ramp floor",streamerSupportBelow(4,2,50,&z,&building)&&building&&std::fabs(z-14)<0.03f);
+        for(float speed:{7.0f,11.2f,14.0f}) for(float dt:{1/60.0f,1/30.0f,1/15.0f}) {
+            float p[3]={3,2,13},vz=7.9555473f;
+            bool landed=false,under=false;
+            for(int i=0;i<200&&p[0]<20&&!landed;++i) {
+                vz=terrain_guard::applyGravity(vz,dt);
+                const float to[3]={p[0]+speed*dt,p[1],p[2]+vz*dt};
+                float land[3]={};
+                if(vz>=0) landed=streamerRisingFloor(p,to,land,&building);
+                else {
+                    TerrainSweepHit hit;
+                    landed=streamerWalkerFloorSweep(p,to,&hit)&&hit.found;
+                    land[0]=hit.x;land[1]=hit.y;land[2]=hit.z;
+                }
+                std::memcpy(p,landed?land:to,sizeof p);
+                under|=p[2]<p[0]+10-0.05f;
+            }
+            check("a jump up a ramp lands on it",landed&&!under);
+        }
+        // nothing to land on: straight up, down the ramp, and up beside it
+        float land[3];
+        const float a[3]={4,2,14},up[3]={4,2,14.2f},down[3]={3.8f,2,14.2f},c1[3]={20,40,14},c2[3]={20.4f,40,14.2f};
+        check("a standing jump leaves the ramp",!streamerRisingFloor(a,up,land,&building));
+        check("a jump down the ramp leaves it",!streamerRisingFloor(a,down,land,&building));
+        check("a jump beside the ramp rises",!streamerRisingFloor(c1,c2,land,&building));
+        const float u1[3]={4,2,12},u2[3]={4.4f,2,12.2f};
+        check("a jump under the bridge stays under it",!streamerRisingFloor(u1,u2,land,&building));
         stop();
     }
     for(int objectMode:{1,2,3,4}) {

@@ -1359,6 +1359,11 @@ bool CreatureView::missing(uint64_t guid) const {
     return it != units_.end() && it->second.frame == frame_ && it->second.missing;
 }
 
+bool CreatureView::loading(uint64_t guid) const {
+    auto it = units_.find(guid);
+    return it != units_.end() && it->second.frame == frame_ && !it->second.drawn && !it->second.missing;
+}
+
 bool CreatureView::bounds(uint64_t guid, float bmin[3], float bmax[3]) const {
     auto it = units_.find(guid);
     if (it == units_.end() || !it->second.drawn || !it->second.disp || !it->second.disp->model || !it->second.disp->model->h) return false;

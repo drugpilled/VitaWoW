@@ -656,7 +656,7 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
         }
     }
     if (const w3n::WorldObject* t = g.target() ? g.objects.find(g.target()) : nullptr) {   // the target: red diamond above it
-        if (t->hasPos) {
+        if (t->hasPos && !view.loading(t->guid)) {   // (not over an empty spot while its body loads)
             Marker mk;
             t->positionAt(nowMs, mk.pos);
             if (t->self) { const w3n::MovementInfo& me = g.mover.info(); mk.pos[0] = me.x; mk.pos[1] = me.y; mk.pos[2] = me.z; }   // ourselves: the walker's position, not the server's object (it stood where the targeting began)
@@ -690,7 +690,7 @@ static void buildMarkers(w3n::GameSession& g, uint32_t nowMs, const float camPos
             }
         }
     }
-    if (showSelf && !view.drawn(g.objects.self())) {
+    if (showSelf && !view.drawn(g.objects.self()) && !view.loading(g.objects.self())) {   // (no green diamond while our body loads)
         const w3n::MovementInfo& me = g.mover.info();
         Marker mk = {{me.x, me.y, me.z}, me.o, 2.0f, 0.45f, kColSelf};
         out.push_back(mk);
@@ -4473,6 +4473,14 @@ int main() {
                         // Server transport movement retains its existing deck rules.
                         landed = ride.guid && haveGround && plVz < 0 && pl[2] <= ground;
                         if (landed) pl[2] = ground;
+                        // A slope can climb faster than the jump: the feet then come down on it while still rising.
+                        float slopeLand[3]; bool slopeBuilding = false;
+                        if (!ride.guid && !heldVertical && streamerRisingFloor(frameFeet, pl, slopeLand, &slopeBuilding)) {
+                            memcpy(pl, slopeLand, sizeof slopeLand);
+                            ground = pl[2]; onFloor = slopeBuilding;
+                            plVz = 0;
+                            landed = true;
+                        }
                     }
                     if (!heldVertical && plVz < 0 && !ride.guid && game->mover.airborne()) {   // 6.19b: falling: FALLINGFAR for the server's fall damage
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);
@@ -4704,7 +4712,7 @@ int main() {
                     if (streamerLiquidAt(pl[0], pl[1], pl[2], &lw) && lw.level > pl[2] + 0.15f && lw.kind() <= W3D_LIQUID_OCEAN) inWater = 1;
                 }
                 perf::lap(perf::kMove);
-                if (rs.effects > 0) spellView.update(*game, netMs, cam.pos, spellModels);   // before the sounds take the events
+                if (rs.effects > 0) spellView.update(*game, netMs, cam.pos, spellModels, &creatureView);   // before the sounds take the events
                 else spellModels.clear();
                 perf::lap(perf::kSpells);
                 soundWorld.update(*game, pl, dir != 0, !airborne, po.walk, netMs, soundReqs, inWater, padCfg.weather);

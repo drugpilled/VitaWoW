@@ -561,6 +561,10 @@ struct TerrainSweepHit { bool found=false, building=false; float t=1, z=0, x=0, 
     unsigned considered=0, filtered=0, noSpan=0, underside=0, noCrossing=0, lostArbitration=0; };
 bool streamerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
 bool streamerWalkerFloorSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
+// A rising jump against ground that rises faster than the jump does (a bridge, a ramp, stairs, at a mount's speed above all):
+// true when the feet cross a floor from above on the way from 'from' to 'to'. land: where they stand then. Without
+// this the walker went into the slope, and the fall, which only looks for floors under the feet, dropped them through it.
+bool streamerRisingFloor(const float from[3], const float to[3], float land[3], bool* building);
 bool streamerCeilingSweep(const float from[3], const float to[3], TerrainSweepHit* hit);
 bool streamerMovingCollision();
 enum class TerrainCoverage { Covered, Gap, Legacy, Unavailable };

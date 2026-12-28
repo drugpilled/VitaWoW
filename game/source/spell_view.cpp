@@ -1,5 +1,6 @@
 // spell_view.cpp — see spell_view.hpp.
 #include "spell_view.hpp"
+#include "creature_view.hpp"
 #include "unit_state.hpp"
 
 #include <math.h>
@@ -45,7 +46,8 @@ void SpellView::clear() {
     tried_ = false;   // the next pack may have a table (or another one)
 }
 
-void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], std::vector<SceneModel>& out) {
+void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], std::vector<SceneModel>& out,
+                       const CreatureView* bodies) {
     out.clear();
     if (!load()) {
         return;
@@ -118,6 +120,7 @@ void SpellView::update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], 
     units_.clear();
     for (auto& [guid, o] : g.objects.all()) {
         if (!o.hasPos || (o.type != w3n::ObjType::Unit && o.type != w3n::ObjType::Player)) continue;
+        if (bodies && bodies->loading(guid)) continue;   // an aura's glow hangs on a body, not in the air where one will be
         float p[3];
         if (o.self) { const w3n::MovementInfo& me = g.mover.info(); p[0] = me.x; p[1] = me.y; p[2] = me.z; }
         else o.positionAt(nowMs, p, nullptr);

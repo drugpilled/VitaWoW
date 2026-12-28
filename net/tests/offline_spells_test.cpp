@@ -110,6 +110,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_audit_test.hpp"
 #include "offline_ah_test.hpp"
 #include "offline_city_speed_test.hpp"
+#include "offline_hidden_focus_test.hpp"
 #include "offline_issue28_test.hpp"
 #include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
@@ -410,6 +411,7 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_CITYSPEED")) return citySpeedTests(data);
+    if (getenv("ONLY_HIDDENFOCUS")) return hiddenFocusTests(data);
     if (getenv("ONLY_AH")) return auctionHouseTests(data);
     if (getenv("ONLY_ISSUE28")) return issue28Tests(data);
     if (getenv("ONLY_ISSUES49")) return issues49Tests(data);

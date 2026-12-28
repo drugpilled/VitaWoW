@@ -190,7 +190,7 @@ bool World::conditionMet(uint32_t id, const Entity* target, const Entity* source
                 (pr.explored[a->exploreBit / 32] & (1u << (a->exploreBit % 32))) != 0;
             break;
         }
-        case 48: r = target && target->objType == 5 && target->used && !target->hidden; break;   // OBJECT_IS_SPAWNED
+        case 48: r = target && target->objType == 5 && target->used && (!target->hidden || target->goType == 8); break;   // OBJECT_IS_SPAWNED (a hidden spell focus is there)
         case 49:   // OBJECT_LOOT_STATE: vMaNGOS GO_READY 1 / GO_ACTIVATED 2 / GO_JUST_DEACTIVATED 3;
                    // the pack-side state is one less (0 ready / 1 activated / 2 restocking)
             r = target && target->objType == 5 && (int32_t)target->goLootState + 1 == c.v[0];
@@ -523,8 +523,8 @@ Entity* World::summonObject(uint32_t entry, float x, float y, float z, float o, 
     e.goSpawn = -1;
     e.dead = true;
     e.despawnMs = nowMs + (lifeMs ? lifeMs : 300000u);
+    e.hidden = t->neverSeen();   // T5
     if (t->type == 6) {   // a trap a script or a spell put down (Elune's Blessing ...): armed after its start delay, then World::tickWorldTraps
-        e.hidden = !t->displayId || t->data[8] || t->data[9];   // T5: server-only or stealthed trap
         e.trapArmMs = nowMs + t->data[7] * 1000u;
         e.level = (uint8_t)std::min<uint32_t>(t->data[1] ? t->data[1] : 1, 63);   // the trap template's level, for its spell's hit roll
     }

@@ -10,13 +10,16 @@
 #include "spellfx.hpp"
 #include "world.h"
 
+class CreatureView;
+
 class SpellView {
 public:
     // The SVFX table of the pack (pool); false when it has none (an older conversion: no spell effects).
     bool load();
     bool loaded() const { return table_.loaded(); }
     // Every frame in the world, before the sounds take the events (SoundWorld::update clears them).
-    void update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], std::vector<SceneModel>& out);
+    void update(w3n::GameSession& g, uint32_t nowMs, const float cam[3], std::vector<SceneModel>& out,
+                const CreatureView* bodies = nullptr);
     void clear();                 // map change / logout: every effect and model let go
     const sfx::Stats& stats() const { return dir_.stats(); }
     size_t active() const { return dir_.active(); }

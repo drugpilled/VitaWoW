@@ -427,8 +427,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     const uint64_t selfGuid = g.selfGuid();
     ranking.buildRanked(cand.size(), [&](size_t i) { return cand[i].d2; },
                         [&](size_t i) {
-                            if (selfGuid && cand[i].c.guid == selfGuid) return 0.0f;
-                            return crowd::rankDistance(cand[i].d2, drawnLast.count(cand[i].c.guid) != 0);
+                            return crowd::rankUnit(cand[i].d2, cand[i].c.guid, 0, selfGuid, drawnLast.count(cand[i].c.guid) != 0);
                         },
                         kCreatureRange, kMaxCreatures, kMaxFar, true);
     drawnLast.clear();
@@ -4900,7 +4899,8 @@ int main() {
                 };
                 auto rank = [&](size_t i) {
                     const uint64_t guid = creatures[i].guid ? creatures[i].guid : creatures[i].riderGuid;   // a mount ranks with its rider
-                    return crowd::rankDistance(distance(i), guid && keptLast.count(guid));
+                    return crowd::rankUnit(distance(i), creatures[i].guid, creatures[i].riderGuid, game->selfGuid(),
+                                           guid && keptLast.count(guid));
                 };
                 if (ranking.buildRanked(creatures.size(), distance, rank, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
                     keep.clear();

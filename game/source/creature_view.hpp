@@ -216,6 +216,8 @@ private:
         uint64_t eqFailedKey = 0;   // the armour state whose replacement display failed to build (retried later, never per frame)
         uint32_t eqRetryMs = 0;     // not before this time
         uint8_t eqFails = 0;
+        uint8_t loadFails = 0;      // the display broke while loading (no memory, a failed read): asked for again at loadRetryMs
+        uint32_t loadRetryMs = 0;
         UnitWorn worn[kWornSlots];   // helmet, shoulders, main hand, off hand, ranged, quiver / pouch
         CreatureDisplay* mount = nullptr;
         uint32_t displayId = 0, mountDisplay = 0;
@@ -233,6 +235,7 @@ private:
     std::vector<std::string> diag_;
     std::vector<BowPull> bowPulls_;
     std::unordered_set<const uint8_t*> noted_;
+    static uint32_t retryPause(uint8_t& fails);   // 1, 2, 4, then 8 s
     static void equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs);
     void noteModel(const uint8_t* blob, uint32_t displayId);
     void noteUnit(const CreatureSeen& c);

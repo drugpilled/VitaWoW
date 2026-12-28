@@ -80,7 +80,8 @@ struct PadConfig {
     bool doodads = true;              // small world objects (trees, rocks, furniture)
     bool showStats = false;          // 5.35e: FPS and ping, small, at the bottom centre of the top screen
     int effects = 2;                  // stage 5.32: particles and lamp glows: 0 off, 1 low, 2 high
-    bool bigText = false;             // chat and lists on the touch screen in the bigger font
+    bool bigText = false;
+    bool darkMode = false;            // WoWVita: dark UI theme (pad.txt 'darkmode'; missing key = classic gold)             // chat and lists on the touch screen in the bigger font
     bool chatBubbles = true;          // 6.67: say / yell / party lines in a bubble over the speaker
     bool dimHud = true;               // the top HUD fades out of combat
     bool autoTabs = true;             // combat -> the Combat tab, after it -> the Map tab (unless a tab is pinned)

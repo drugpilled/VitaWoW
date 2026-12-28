@@ -1915,8 +1915,9 @@ void GameUi::drawSettings(const Input& in) {
         }
         y += 19;
         label(tr("Text size", "Размер текста"));
-        opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 110);
-        opt(220, 96, tr("Large", "Крупный"), c.bigText, 110);
+        opt(120, 64, tr("Normal", "Обычный"), !c.bigText, 110);
+        opt(186, 64, tr("Large", "Крупный"), c.bigText, 110);
+        opt(252, 64, c.darkMode ? tr("Dark mode: on", "Тёмная тема: вкл") : tr("Dark mode: off", "Тёмная тема: выкл"), c.darkMode, 283);   // WoWVita: dark steel UI chrome instead of gold
         y += 19;
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
         opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120);

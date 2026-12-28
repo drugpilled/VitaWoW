@@ -2963,3 +2963,5 @@ Party: %s of %s. %s: %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s, %s %s/%s
+Dark mode: on	Mode sombre : oui
+Dark mode: off	Mode sombre : non

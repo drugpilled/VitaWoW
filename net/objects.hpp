@@ -7,6 +7,7 @@
 // Positions are server coordinates (== render coordinates in wow3ds).
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -270,6 +271,22 @@ public:
     uint32_t maxFieldsOther = UF::PLAYER_END;   // fields kept for objects other than self
 
 private:
+    // S6-A08: one update packet commits whole or not at all. While a packet
+    // is being parsed, the first touch of each object (and of the small
+    // side lists a packet can append to) records its prior state here;
+    // a failed packet rolls every touch back, so earlier blocks, half a
+    // VALUES mask or a failed CREATE never stick.
+    struct UpdateUndo {
+        std::unordered_map<uint64_t, std::optional<WorldObject>> objs;
+        std::unordered_map<uint32_t, std::optional<uint32_t>> petNameAsked;
+        size_t created = 0, petNameAsks = 0, transportEvents = 0, blockNotes = 0;
+        uint64_t self = 0;
+        ObjectStats stats;
+    };
+    UpdateUndo* undo_ = nullptr;
+    void touchObject(uint64_t g);
+    void touchPetNameAsked(uint32_t num);
+    bool parseUpdateInner(const uint8_t* p, size_t n, uint32_t nowMs);
     bool parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, bool transportTime = false);
     bool parseMovementOrCreate(Reader& r, WorldObject& o, uint32_t nowMs, bool withFields);   // 6.58: Turtle layout, then 1.12's
     bool parseFields(Reader& r, WorldObject* o);

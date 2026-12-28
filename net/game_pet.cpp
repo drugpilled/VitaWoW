@@ -396,6 +396,7 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             for (uint8_t i = 0; i < n && !r.bad; ++i) p.spells.push_back(r.u32());
             if (r.bad) return true;
             const uint16_t cdN = r.u16();
+            if (r.bad || cdN > 512) return true;   // S6-A13: no real pet book is near this
             std::unordered_map<uint32_t, uint32_t> cdEnd, cdLen;
             for (uint16_t i = 0; i < cdN && !r.bad; ++i) {
                 const uint32_t spell = r.u32();
@@ -404,6 +405,9 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 const uint32_t ms = std::max(cd, cat);
                 if (ms) { cdEnd[spell] = nowMs + ms; cdLen[spell] = ms; }
             }
+            // S6-A13: truncated cooldowns drop the whole packet; the
+            // previous pet bar and cooldowns stand.
+            if (r.bad) return true;
             if (g == pet.guid) { p.name = pet.name; p.number = pet.number; p.nameAskedMs = pet.nameAskedMs; }
             p.bars = pet.bars + 1;
             pet = std::move(p);

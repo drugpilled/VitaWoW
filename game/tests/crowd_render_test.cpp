@@ -79,6 +79,19 @@ static void testRanked() {
                                 [&](size_t i) { return i == 1 ? 1.0f : d3[i]; }, 110, 1, 1, true));
     ranking.emit([&](size_t i) { got.push_back(i); });
     assert((got == std::vector<size_t>{0, 1}));
+    // our own character five yards from the camera, ten units nearer that already hold every place: it is drawn, and so
+    // is what it rides, however small the limit
+    const uint64_t self = 99;
+    std::vector<float> d4(10, 4.0f);
+    d4.push_back(25.0f);   // 10: ourselves
+    d4.push_back(25.0f);   // 11: our mount
+    got.clear();
+    assert(ranking.buildRanked(d4.size(), [&](size_t i) { return d4[i]; },
+                               [&](size_t i) { return crowd::rankUnit(d4[i], i == 10 ? self : i == 11 ? 0 : i + 1, i == 11 ? self : 0, self, i < 10); },
+                               110, 10, 10, false));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert(got.size() == 10 && got[0] == 11 && got[1] == 10);
+    assert(crowd::rankUnit(25, 0, 0, 0, false) == 25);   // no self known: nobody is special
     puts("ranked crowd selection: hysteresis, nearest first, true partition passed");
 }
 

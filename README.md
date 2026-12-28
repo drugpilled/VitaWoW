@@ -151,14 +151,14 @@ the changelog and release notes say which kind it is:
 
 - **Small update:** only one kind of data changed (for example creature models). The converter package includes
   an update script for it — `update-<thing>-vita.cmd` (for example `update-creatures-vita.cmd`). Drag your WoW
-  Data folder onto it; it makes one small file (for example `commonu.w3dp`). Copy that file **next to your
+  Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once, and the converter window has buttons for them too (**Update creatures**, **Update grass (Silverpine)**). Copy that file **next to your
   packs** — into `ux0:data/wowvita/classic/`, or the `wowvita` root if your packs are loose there. That is the
   whole update: no full reconvert, and deleting that file undoes it. The script says if your data is too old
   for the small update.
 - **Full reconvert:** everything changed. The game shows "Your converted game data is outdated. Please
-  reconvert with the latest converter." Download the latest Windows converter and run **Whole game** again. Copy the *contents* of the updated output folder into your existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs — partial updates must go beside the packs they update, or they are ignored), replacing converted files while preserving your saves and settings. Delete any `commonu.w3dp`/`map*u.w3dp` update-overlay files left from small updates: after a full reconvert they are stale. Do not copy the output folder *into* `classic/` (that makes `classic/classic/`, which is never read). Regenerate optional horizon meshes and city visibility lists if you use them.
+  reconvert with the latest converter." Download the latest Windows converter and run **Whole game** again. Copy the *contents* of the updated output folder into your existing data folder (`ux0:data/wowvita/classic/` for current installs, or the `wowvita` root for older loose-file installs — partial updates must go beside the packs they update, or they are ignored), replacing converted files while preserving your saves and settings. Delete any `commonu*.w3dp`/`map*u*.w3dp` update-overlay files left from small updates: after a full reconvert they are stale. A small update applies only on exactly the data revision it was made for and credits only the next one, so data several revisions behind still gets the reconvert notice; the grass update is two files and both must be copied. Do not copy the output folder *into* `classic/` (that makes `classic/classic/`, which is never read). Regenerate optional horizon meshes and city visibility lists if you use them.
 
-The converter also offers targeted updates for texts, grass and sky, map pictures, and horizon meshes. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
+The converter also offers targeted updates for texts, grass and sky, map pictures, horizon meshes, and the small creature/grass updates above. Use these when specifically appropriate; they are not substitutes for a full reconversion when required.
 
 ## Single player
 
@@ -254,7 +254,7 @@ large average-FPS jump, and slightly higher battery use while active.
   (One exception: an older classic install with side files still loose in `ux0:data/wowvita/` keeps working.)
 - **"Data outdated, please reconvert":** your converted data is older than this build needs. Check the
   changelog: a small update script may be enough (above); otherwise run **Whole game** with the latest
-  converter. After a full reconvert, delete leftover `commonu.w3dp` / `map*u.w3dp` small-update files — they
+  converter. After a full reconvert, delete leftover `commonu*.w3dp` / `map*u*.w3dp` small-update files — they
   are stale and the game ignores them, but they only cause confusion.
 - **The wrong copy of classic runs:** if classic data exists both loose in `ux0:data/wowvita/` and in
   `classic/`, the loose copy wins (so old installs behave as before) and the login screen says so. Delete

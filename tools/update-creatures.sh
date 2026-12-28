@@ -1,10 +1,10 @@
 #!/bin/sh
 # WoWVita: SMALL reconvert for data revision 24 (creature animation variations) - only the creature models whose
-# baked animation actually changed, as one small file (commonu.w3dp) that lies over the packs you already have.
+# baked animation actually changed, as one small file (commonu-creatures.w3dp, its own slot) that lies over the packs you already have.
 # No maps, no textures, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
 #   tools/update-creatures.sh "<WoW Data folder>" [w3dconv path]
-# Needs data converted at revision 23 (the previous reconvert). Older data still needs a full conversion.
-# Then copy commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
+# Needs data converted at exactly revision 23; it credits revision 24 only. Any other base still needs a full conversion.
+# Then copy commonu-creatures.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Delete it there to go back.
 set -eu
 DATA=${1:-}
 CONV=${2:-}
@@ -22,18 +22,18 @@ if [ -z "$CONV" ]; then
     elif command -v w3dconv >/dev/null 2>&1; then CONV=w3dconv;
     else echo "w3dconv not found - build the converter or pass its path as the second argument." >&2; exit 1; fi
 fi
-OUT="$(dirname "$0")/wowvita-update"
+OUT="$(dirname "$0")/wowvita-update-creatures"
 mkdir -p "$OUT"
 echo "Making the creature update (revision 23 data to revision 24) - log: $OUT/log_update_creatures.txt"
 if ! "$CONV" --data "$DATA" --vita --update-creatures --from-revision 23 -o "$OUT" > "$OUT/log_update_creatures.txt" 2>&1; then
     echo "Failed - see $OUT/log_update_creatures.txt. Your existing packs were not touched." >&2
     exit 1
 fi
-if [ ! -f "$OUT/commonu.w3dp" ]; then
-    echo "Failed - no commonu.w3dp was made. See $OUT/log_update_creatures.txt. Your existing packs were not touched." >&2
+if [ ! -f "$OUT/commonu-creatures.w3dp" ]; then
+    echo "Failed - no commonu-creatures.w3dp was made. See $OUT/log_update_creatures.txt. Your existing packs were not touched." >&2
     exit 1
 fi
 grep '^update-creatures:' "$OUT/log_update_creatures.txt" || true
 echo
-echo "Done. Copy $OUT/commonu.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are)."
-echo "Nothing else changes. Delete commonu.w3dp on the Vita to go back to the old creature models."
+echo "Done. Copy $OUT/commonu-creatures.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are)."
+echo "Nothing else changes. Delete commonu-creatures.w3dp on the Vita to go back to the old creature models."

@@ -724,8 +724,8 @@ struct AllOptions {
 };
 int convertAll(const Options& o, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so);
 int convertExtras(const Options& o, const DataDir& data, const AllOptions& ao);   // grass + animated skies only, as overlay files
-int convertUpdateCreatures(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 24 small reconvert: changed creature models only, as commonu.w3dp
-int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 26 small reconvert: Azeroth grass only, as map<ID>u.w3dp + commonu.w3dp update overlays
+int convertUpdateCreatures(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 24 small reconvert: changed creature models only, as commonu-creatures.w3dp
+int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision);   // revision 26 small reconvert: Azeroth grass only, as map<ID>u-grass.w3dp + commonu-grass.w3dp update overlays
 int  printPackInfo(const std::string& path);   // validator, returns 0 if pack is sound
 
 // Stage 6.13: particle emitters of an M2 (model.cpp; also used for creature / game object models: a brazier's fire) and the

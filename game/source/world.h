@@ -46,7 +46,7 @@ struct PackIndex {
     int minTileX = 99, minTileY = 99, maxTileX = -1, maxTileY = -1;
     // Stage 5.27: a map pack of 'w3dconv --all' takes its assets from the pool next to it (common.w3dp, common1.w3dp
     // ...): the entries of every file in one index, fileOf[i] = the file of entries[i] (files[0] = the map pack).
-    static constexpr int kMaxFiles = 15;   // map + up to 10 pool parts + extras overlays (x) + update overlays (u)
+    static constexpr int kMaxFiles = 16;   // map + up to 10 pool parts + 2 extras overlays (x) + 3 update-overlay files (creatures + grass pair)
     char files[kMaxFiles][128] = {};
     int fileCount = 0;
     std::vector<uint8_t> fileOf;

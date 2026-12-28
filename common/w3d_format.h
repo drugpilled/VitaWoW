@@ -63,16 +63,37 @@ typedef struct {
 //   map<ID>.w3dp                    the map's tiles only: TERR, PLCM, WATR, LIQD, COLL
 // Each file carries a PINF entry; the client opening a map pack opens the pool parts next to it and checks that every
 // file comes from the same conversion (buildId). A pack without PINF (older converters) stands alone.
-// A small reconvert (one data category, not the whole game) ships as an update overlay instead of a new pool:
-//   commonu.w3dp                    entries that REPLACE the pool's (shared assets), written by an update script
-//   map<ID>u.w3dp                   entries that replace one map pack's (tile data)
+// A small reconvert (one data category, not the whole game) ships as an update overlay instead of a new pool.
+// Each category has its OWN slot, so sequential small updates compose instead of overwriting each other:
+//   commonu-creatures.w3dp          creature models (revision 23 -> 24)
+//   commonu-grass.w3dp + map<ID>u-grass.w3dp
+//                                   grass models/textures + that map's grass cells (revision 25 -> 26), a pair:
+//                                   neither half applies or credits the revision without the other
+// (commonu.w3dp / map<ID>u.w3dp are the pre-category slots; the client still reads them, inferring the
+// category from the entry types, under the same rules.)
 // The overlay's PINF kind is W3D_PACK_UPDATE, its dataRevision is the revision it brings the data to, and
-// reserved[0] is the oldest base revision it applies on top of. The client lays an applicable overlay over the
-// conversion (its entries win ties) and counts its revision as installed; an overlay that does not apply (base
-// older than reserved[0], or the conversion already newer) is ignored, so a stale file can never regress data.
+// reserved[0] is the EXACT base revision it applies on top of: dataRevision is always reserved[0] + 1, so an
+// overlay credits only the one revision whose change it contains and can never jump a player over the
+// revisions between. PINF part is the category (W3dUpdateCategory) and partCount the number of files in its
+// set (1, or 2 for a pair); both were unused for update overlays, so stamping them changes no pack size and
+// needs no reconvert. A map overlay's PINF mapId names its map and is checked against the slot it sits in,
+// and only the category's own entry types may replace entries (creatures: CMDL; grass common: MODL/TEX;
+// grass map: GRAS). The client lays an applicable overlay over the conversion (its entries win ties) and
+// counts its revision as installed; an overlay that does not apply (base not exactly reserved[0], or the
+// conversion already newer) is ignored, so a stale file can never regress data.
 // Unlike the extras overlays (map<ID>x.w3dp / commonx.w3dp, which only add what a pack lacks and lose ties), an
 // update overlay replaces. Deleting the overlay returns to the base conversion (and its revision).
 enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
+// Which small-reconvert category an update overlay belongs to (PINF part; 0 = a pre-category overlay,
+// whose category the client infers from its entry types). One slot per category (above).
+enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2 };
+// The one revision step each shipped category contains. The converter stamps exactly these, whatever the
+// current data revision has moved on to since: a creature overlay made today still only contains the
+// revision-24 change, so it still only applies on revision-23 data and credits revision 24.
+#define W3D_UPDATE_CREATURES_FROM_REVISION 23u
+#define W3D_UPDATE_CREATURES_TO_REVISION   24u
+#define W3D_UPDATE_GRASS_FROM_REVISION     25u
+#define W3D_UPDATE_GRASS_TO_REVISION       26u
 // Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
 // existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
 // working untouched, and older clients ignore the field, so tagged classic packs also work on them.
@@ -86,14 +107,16 @@ enum W3dGameVersion {
 typedef struct {
     uint32_t buildId;             // the same in every file of one conversion
     uint16_t kind;                // W3dPackKind
-    uint16_t part;                // pool: this part's number (0 = common.w3dp, k = common<k>.w3dp)
-    uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says)
+    uint16_t part;                // pool: this part's number (0 = common.w3dp, k = common<k>.w3dp);
+                                  // update overlay: its W3dUpdateCategory (0 = pre-category overlay)
+    uint16_t partCount;           // pool: parts in the set (a map pack: 0, the pool says);
+                                  // update overlay: files in its set (1, or 2 for a map+common pair)
     uint16_t pad;
     uint32_t mapId;               // map: Map.dbc id (ids overlap between game versions: map 0 exists in both)
     uint32_t dataRevision;        // zero: legacy unsigned content; update overlay: the revision it brings data to.
                                   // Revisions are numbered per game version (classic is at 24; wrath starts at 1),
                                   // so a revision number alone never identifies a pack.
-    uint32_t reserved[2];         // reserved[0]: update overlay's oldest base revision it applies on top of.
+    uint32_t reserved[2];         // reserved[0]: update overlay's exact base revision (dataRevision = reserved[0] + 1).
                                   // reserved[1]: W3dGameVersion this pack was converted from (0 = legacy classic)
 } W3dPackInfo;                    // 28 bytes
 // The game version a pack belongs to: legacy untagged packs are classic. Returns the raw tag for

@@ -11,7 +11,7 @@
 
 namespace w3vita {
 
-enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon };
+enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon, UpdateCreatures, UpdateGrass };
 
 struct PresetInfo { Preset id; const char* button; const char* what; };
 inline const std::vector<PresetInfo>& presets() {
@@ -23,6 +23,8 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::Maps, "Update map pictures", "Only the world map pictures (ui_maps.w3dp)."},
         {Preset::Language, "Update language only", "Add the picked language to an existing conversion (lang/<locale>/). Run again per language."},
         {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below."},
+        {Preset::UpdateCreatures, "Update creatures", "Small update for revision 23 data only: creature animation variations (commonu-creatures.w3dp)."},
+        {Preset::UpdateGrass, "Update grass (Silverpine)", "Small update for revision 25 data only: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy both)."},
     };
     return v;
 }
@@ -152,6 +154,19 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
         case Preset::Horizon:
             horizon(true);
             break;
+        case Preset::UpdateCreatures:
+            // The same small update as update-creatures-vita.cmd: its own slot file, so it
+            // composes with the grass update instead of overwriting it. Exact base revision
+            // 23 -> 24; the converter refuses any other --from-revision.
+            v.push_back(conv("Creature update (revision 23 to 24)", "log_update_creatures.txt",
+                             {"--vita", "--update-creatures", "--from-revision", "23", "-o", out}));
+            break;
+        case Preset::UpdateGrass:
+            // The same small update as update-grass-vita.cmd: a pair of slot files, both
+            // copied beside the packs; neither half works alone. Exact base 25 -> 26.
+            v.push_back(conv("Grass update (revision 25 to 26)", "log_update_grass.txt",
+                             {"--vita", "--update-grass", "--from-revision", "25", "-o", out}));
+            break;
     }
     return v;
 }
@@ -178,7 +193,8 @@ inline bool isWrathFolderName(const std::string& out) { return outputBasenameLow
 // pictures, horizon meshes). Its output folder must be merged into the classic folder already
 // on the Vita, never copied over it as a replacement folder, which would drop the rest.
 inline bool isPartialUpdatePreset(Preset pr) {
-    return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Language || pr == Preset::Horizon;
+    return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Language || pr == Preset::Horizon ||
+           pr == Preset::UpdateCreatures || pr == Preset::UpdateGrass;
 }
 
 // The completion message (English key for gui_text.h, %1 = elapsed time) for a finished preset.
@@ -206,7 +222,7 @@ inline const char* completionMessage(Preset pr, const std::string& out) {
     if (isWrathFolderName(out))
         return "Done in %1. WARNING: the output folder is named wrath, but this converter made classic data. "
                "Rename it to classic, then copy it into ux0:data/wowvita/; do not copy it as the wrath folder.";
-    return "Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu.w3dp/map*u.w3dp overlays after a full reconvert).";
+    return "Done in %1. Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/ on the Vita (older loose-file installs: into ux0:data/wowvita/ itself, and delete stale commonu*.w3dp/map*u*.w3dp overlays after a full reconvert).";
 }
 // Saved output from before the version folders: "...\\wowvita" was the old drop-in folder
 // name. Point it at the sibling "classic" folder instead, so the next conversion lands in a

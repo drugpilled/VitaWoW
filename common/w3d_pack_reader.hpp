@@ -43,15 +43,46 @@ inline bool packEntryRangeOk(const W3dPackHeader& h, const W3dEntry& e) {
 }
 
 // The PINF itself, once read: kind in range, revision sane. An update overlay must also
-// name a real base revision it applies from (reserved[0] >= 1, below the revision it
-// brings): reserved[0] == 0 would lay it over any base, however old.
+// name the exact base revision it applies on (reserved[0] >= 1) and bring exactly the next
+// revision (dataRevision == reserved[0] + 1): reserved[0] == 0 would lay it over any base,
+// however old, and a wider span would credit revisions whose changes the overlay does not
+// contain, suppressing the reconvert notice for them. Its category (part) must be one this
+// build knows, with the set size that category ships as (partCount 1, or 2 for the grass
+// pair); part 0 / partCount 0 is a pre-category overlay, categorised by its entry types.
 inline bool packInfoSane(const W3dPackInfo& info) {
     if (info.kind > W3D_PACK_UPDATE || !w3dRevisionSane(info.dataRevision)) return false;
-    if (info.kind == W3D_PACK_UPDATE &&
-        (info.reserved[0] == 0 || info.reserved[0] >= info.dataRevision ||
-         !w3dRevisionSane(info.reserved[0])))
-        return false;
+    if (info.kind == W3D_PACK_UPDATE) {
+        if (info.reserved[0] == 0 || !w3dRevisionSane(info.reserved[0]) ||
+            info.dataRevision != info.reserved[0] + 1)
+            return false;
+        if (info.part == W3D_UPDATE_CREATURES && info.partCount != 1) return false;
+        if (info.part == W3D_UPDATE_GRASS && info.partCount != 2) return false;
+        if (info.part > W3D_UPDATE_GRASS) return false;
+        if (info.part == W3D_UPDATE_NONE && info.partCount != 0) return false;
+    }
     return true;
+}
+
+// Files in one update category's set: the grass update is a map+common pair, creatures a
+// single common file. A pair applies and credits its revision only whole.
+inline uint32_t w3dUpdateSetSize(uint32_t category) {
+    return category == W3D_UPDATE_GRASS ? 2 : category == W3D_UPDATE_CREATURES ? 1 : 0;
+}
+// The entry types a category may replace, per slot: a small update presented as one category
+// must not replace terrain, collision or anything else wholesale. PINF is the pack's own
+// metadata and never an overlay entry.
+inline bool w3dUpdateEntryAllowed(uint32_t category, bool mapSlot, uint32_t type) {
+    if (category == W3D_UPDATE_CREATURES) return !mapSlot && type == W3D_ENTRY_CREATURE;
+    if (category == W3D_UPDATE_GRASS)
+        return mapSlot ? type == W3D_ENTRY_GRASS
+                       : type == W3D_ENTRY_MODEL || type == W3D_ENTRY_TEXTURE;
+    return false;
+}
+// A revision this build understands for the game version: data converted by a NEWER
+// converter (revision past the current one) may use entry formats this build misreads, so
+// it is refused by name instead of running silently (the downgrade path).
+inline bool w3dRevisionKnown(uint32_t gameVersion, uint32_t revision) {
+    return revision <= w3d_data_revision_for(gameVersion);
 }
 
 inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo* info, char* err, size_t errLen) {
@@ -135,18 +166,20 @@ inline bool w3dMatchingPool(const W3dPackInfo& map, const W3dPackInfo& pool) {
            w3d_pack_game_version(&pool) == w3d_pack_game_version(&map);
 }
 
-// A small-reconvert update overlay (commonu.w3dp / map<ID>u.w3dp) applies on top of a base conversion when the
-// base is at least the revision the overlay was made from (reserved[0]) and older than the overlay itself.
-// That is what lets a player update one data category without reconverting everything, while a player several
-// revisions behind still gets the "please reconvert" notice instead of silently skipping the revisions between.
-// Strictly older: a base already at the overlay's revision is a full reconvert that left the overlay behind,
-// and re-applying it would lay the older category data back over the fresh conversion. reserved[0] must be a
-// real revision (never 0, which would apply over any base), and both revisions must be sane (above).
+// A small-reconvert update overlay applies on top of a base conversion only when the base is
+// EXACTLY the revision the overlay was made from (reserved[0]) and the overlay brings exactly
+// the next one. That is what lets a player update one data category without reconverting
+// everything, while a player several revisions behind still gets the "please reconvert"
+// notice instead of silently skipping the revisions between: no overlay, however it was
+// minted, can jump a base over an intermediate revision. A base already at (or past) the
+// overlay's revision is a full reconvert that left the overlay behind, and re-applying it
+// would lay the older category data back over the fresh conversion. reserved[0] must be a
+// real revision (never 0, which would apply over any base), and both revisions must be sane.
 inline bool w3dUpdateApplies(uint32_t baseRevision, const W3dPackInfo& update) {
     return update.kind == W3D_PACK_UPDATE && w3dRevisionSane(baseRevision) &&
            w3dRevisionSane(update.dataRevision) && update.reserved[0] >= 1 &&
-           update.reserved[0] < update.dataRevision && baseRevision >= update.reserved[0] &&
-           update.dataRevision > baseRevision;
+           update.dataRevision == update.reserved[0] + 1 &&
+           baseRevision == update.reserved[0];
 }
 // As above, and the overlay must belong to the same game version as the base conversion:
 // revision numbers are per-version, so a wrath overlay's "revision 2" must never lay over

@@ -63,17 +63,20 @@ const char* Chat::typeName(uint8_t t) {
 }
 
 void GameSession::addLine(ChatLine l) {
-    // Every stored line is length-capped, whoever built it: 64 kept lines of
-    // a server-supplied 64K string would otherwise be re-wrapped per frame.
-    capUtf8InPlace(l.text, kMaxChatBytes);
-    capUtf8InPlace(l.name, kMaxNameBytes);
-    capUtf8InPlace(l.channel, kMaxNameBytes);
+    // One packet, one line (Tier0 G11): controls/bidi in text, name or channel become spaces
+    // before anything renders them, so a message cannot forge extra system/player lines in
+    // the chat tab or a bubble. Markup stays; stripWowCodes decides what is well-formed.
+    // Length-capped too (G09): kept lines are re-wrapped per frame.
+    l.text = sanitizeChatText(l.text, kMaxChatBytes);
+    l.name = sanitizeChatText(l.name, kMaxNameBytes);
+    l.channel = sanitizeChatText(l.channel, kMaxNameBytes);
     chat.push_back(std::move(l));
     while (chat.size() > kChatKeep) chat.pop_front();
     ++chatCount;
 }
 
-std::string GameSession::channelNoticeText(uint8_t k, const std::string& ch, const std::string& a, const std::string& b) {
+std::string GameSession::channelNoticeText(uint8_t k, const std::string& chIn, const std::string& aIn, const std::string& bIn) {
+    const std::string ch = sanitizeChatName(chIn, 128), a = sanitizeChatName(aIn), b = sanitizeChatName(bIn);
     const std::string c = "[" + ch + "] ";
     switch (k) {
         case 0x00: return c + a + " joined the channel.";
@@ -124,38 +127,41 @@ std::string GameSession::lineText(const ChatLine& l) const {
     std::string who = l.name;
     if (who.empty() && l.sender) who = objects.nameOf(l.sender);
     if (who.empty() && l.sender) who = l.sender == self_ ? "You" : "?";
+    who = sanitizeChatName(who);   // brackets/controls in a name cannot forge the attribution
+    const std::string text = sanitizeChatText(l.text, 4096);
+    const std::string channel = sanitizeChatName(l.channel, 128);
     switch (l.type) {
-        case Chat::Say: case Chat::MonsterSay: return "[" + who + "] says: " + l.text;
-        case Chat::Yell: case Chat::MonsterYell: return "[" + who + "] yells: " + l.text;
-        case Chat::Whisper: case Chat::MonsterWhisper: return "[" + who + "] whispers: " + l.text;
-        case Chat::WhisperInform: return "To [" + (l.channel.empty() ? who : l.channel) + "]: " + l.text;
-        case Chat::Emote: case Chat::MonsterEmote: return who + " " + l.text;
-        case Chat::TextEmote: return l.text;
-        case Chat::Party: return "[Party] [" + who + "]: " + l.text;
-        case Chat::Raid: case Chat::RaidLeader: return "[Raid] [" + who + "]: " + l.text;
-        case Chat::RaidWarning: return "[Raid Warning] [" + who + "]: " + l.text;
-        case Chat::Guild: return "[Guild] [" + who + "]: " + l.text;
-        case Chat::Officer: return "[Officer] [" + who + "]: " + l.text;
+        case Chat::Say: case Chat::MonsterSay: return "[" + who + "] says: " + text;
+        case Chat::Yell: case Chat::MonsterYell: return "[" + who + "] yells: " + text;
+        case Chat::Whisper: case Chat::MonsterWhisper: return "[" + who + "] whispers: " + text;
+        case Chat::WhisperInform: return "To [" + (channel.empty() ? who : channel) + "]: " + text;
+        case Chat::Emote: case Chat::MonsterEmote: return who + " " + text;
+        case Chat::TextEmote: return text;
+        case Chat::Party: return "[Party] [" + who + "]: " + text;
+        case Chat::Raid: case Chat::RaidLeader: return "[Raid] [" + who + "]: " + text;
+        case Chat::RaidWarning: return "[Raid Warning] [" + who + "]: " + text;
+        case Chat::Guild: return "[Guild] [" + who + "]: " + text;
+        case Chat::Officer: return "[Officer] [" + who + "]: " + text;
         case Chat::Channel: {
             int n = channelNumber(l.channel);
-            return "[" + (n ? std::to_string(n) + ". " : std::string()) + l.channel + "] [" + who + "]: " + l.text;
+            return "[" + (n ? std::to_string(n) + ". " : std::string()) + channel + "] [" + who + "]: " + text;
         }
-        case Chat::ChannelNotice: return l.text;
-        case Chat::Afk: return who + " is Away from Keyboard" + (l.text.empty() ? std::string() : ": " + l.text);
-        case Chat::Dnd: return who + " is Do Not Disturb" + (l.text.empty() ? std::string() : ": " + l.text);
+        case Chat::ChannelNotice: return text;
+        case Chat::Afk: return who + " is Away from Keyboard" + (text.empty() ? std::string() : ": " + text);
+        case Chat::Dnd: return who + " is Do Not Disturb" + (text.empty() ? std::string() : ": " + text);
         case Chat::Ignored: return who + " is ignoring you.";
         case Chat::Loot:
-            if (!l.channel.empty()) {   // an item push: put in the name once the item query has answered
-                uint32_t entry = (uint32_t)std::strtoul(l.channel.c_str(), nullptr, 10);
+            if (!channel.empty()) {   // an item push: put in the name once the item query has answered
+                uint32_t entry = (uint32_t)std::strtoul(channel.c_str(), nullptr, 10);
                 const ItemInfo* i = itemInfoIfKnown(entry);
-                std::string placeholder = "[Item " + l.channel + "]";
-                size_t at = l.text.find(placeholder);
+                std::string placeholder = "[Item " + channel + "]";
+                size_t at = text.find(placeholder);
                 if (i && !i->name.empty() && at != std::string::npos)
-                    return l.text.substr(0, at) + "[" + i->name + "]" + l.text.substr(at + placeholder.size());
+                    return text.substr(0, at) + "[" + sanitizeChatName(i->name, 128) + "]" + text.substr(at + placeholder.size());
             }
-            return l.text;
-        case Chat::System: case Chat::Local: case Chat::Skill: return l.text;
-        default: return (who.empty() ? std::string() : "[" + who + "]: ") + l.text;
+            return text;
+        case Chat::System: case Chat::Local: case Chat::Skill: return text;
+        default: return (who.empty() ? std::string() : "[" + who + "]: ") + text;
     }
 }
 
@@ -228,11 +234,17 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
                       (dbgFly ? " (jump = up; look down and move = down)" : " (you will fall from where you are)"), nowMs);
         return;   // switched in the client; the offline server needs no copy
     }
+    // The destination is the name shown or nobody: a name with a NUL/control or past the cap
+    // is refused, never sent as its truncated prefix to a different player (Tier0 G11).
+    if ((type == Chat::Whisper || type == Chat::Channel) && !validWireField(to, 128)) {
+        fail("That name cannot be messaged.", nowMs);
+        return;
+    }
     Writer w;
     w.u32(type);
     w.u32(chatLanguage());
     if (type == Chat::Whisper || type == Chat::Channel) w.cstr(to);
-    w.cstr(text.substr(0, 255));
+    w.cstr(sanitizeChatText(text, 255));
     send(CMSG_MESSAGECHAT, w.b, nowMs);
 }
 
@@ -251,6 +263,7 @@ int GameSession::channelNumber(const std::string& name) const {
 }
 
 void GameSession::joinChannel(const std::string& name, const std::string& password, uint32_t nowMs) {
+    if (!validWireField(name, 128) || !validWireField(password, 64, true)) { fail("That channel name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(name);
     w.cstr(password);
@@ -273,18 +286,21 @@ void GameSession::updateDefaultChannels(uint32_t zoneId, const std::string& zone
 }
 
 void GameSession::leaveChannel(const std::string& name, uint32_t nowMs) {
+    if (!validWireField(name, 128)) return;
     Writer w;
     w.cstr(name);
     send(CMSG_LEAVE_CHANNEL, w.b, nowMs);
 }
 
 void GameSession::listChannel(const std::string& name, uint32_t nowMs) {
+    if (!validWireField(name, 128)) return;
     Writer w;
     w.cstr(name);
     send(CMSG_CHANNEL_LIST, w.b, nowMs);
 }
 
 void GameSession::channelCommand(uint16_t opcode, const std::string& channel, const std::string* arg, uint32_t nowMs) {
+    if (!validWireField(channel, 128) || (arg && !validWireField(*arg, 128))) { fail("That name cannot be used.", nowMs); return; }
     Writer w;
     w.cstr(channel);
     if (arg) w.cstr(*arg);
@@ -308,13 +324,14 @@ void GameSession::who(const std::string& query, uint32_t nowMs) {
     w.u32(0xFFFFFFFF);   // class mask
     w.u32(0);            // zones
     w.u32(query.empty() ? 0 : 1);
-    if (!query.empty()) w.cstr(query.substr(0, 48));
+    if (!query.empty()) w.cstr(sanitizeChatText(query, 48));
     send(CMSG_WHO, w.b, nowMs);
 }
 
 std::vector<std::string> GameSession::commandHelp() {
     return {
         "Chat: /s /y /p /g /o /raid /rw /e text, /w Name text, /r text, /1 .. /9 text",
+        "Whisper a name with spaces: /w \"Two Words\" text",
         "Channels: /join Name [password], /leave Name, /chatlist [N], /cinvite N Name, /ckick N Name, /cban N Name, /cmod N Name",
         "Offline: /export (save this character for the offline mode), /dbg help (offline test commands: fly noclip speed tele skill rep mount fall home kit)",
         "Info: /who [text], /roll [max], /emotes, /afk [text], /dnd [text]",
@@ -372,7 +389,23 @@ bool GameSession::sendTyped(const std::string& lineIn, uint32_t nowMs) {
             return true;
         }
     if (cmd == "w" || cmd == "whisper" || cmd == "t" || cmd == "tell" || cmd == "send") {
-        std::string name = firstWord(rest);
+        // A quoted name keeps its spaces/markup whole (the UI quotes the whisper target it
+        // picked, so a reply reaches that player, not the first word of their name);
+        // \" and \\ inside the quotes are the quote/backslash itself.
+        std::string name;
+        if (!rest.empty() && rest[0] == '"') {
+            size_t i = 1;
+            bool closed = false;
+            for (; i < rest.size(); ++i) {
+                if (rest[i] == '\\' && i + 1 < rest.size() && (rest[i + 1] == '"' || rest[i + 1] == '\\')) { name += rest[i + 1]; ++i; continue; }
+                if (rest[i] == '"') { closed = true; ++i; break; }
+                name += rest[i];
+            }
+            if (!closed) name.clear();
+            rest = closed && i < rest.size() ? rest.substr(i) : std::string();
+            size_t j = rest.find_first_not_of(' ');
+            rest = j == std::string::npos ? std::string() : rest.substr(j);
+        } else name = firstWord(rest);
         if (!need(!name.empty() && !rest.empty(), "/w Name text")) return false;
         lastWhisperTo = name;
         sendChat(Chat::Whisper, rest, name, nowMs);
@@ -939,7 +972,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_CHANNEL_NOTIFY: {
             uint8_t kind = r.u8();
-            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
+            std::string name = sanitizeChatText(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
             auto pn = [&](uint64_t g) { std::string n = playerName(g, nowMs); return n.empty() ? std::string("Someone") : n; };
             std::string a, b;
@@ -992,7 +1025,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_CHANNEL_LIST: {   // cstr name, u8 flags, u32 count, count x (u64 guid, u8 member flags)
-            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
+            std::string name = sanitizeChatText(r.cstr(), kMaxNameBytes);
             r.u8();
             uint32_t n = r.u32();
             if (r.bad || n > 512) return true;
@@ -1004,7 +1037,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 if (r.bad) break;
                 std::string pn = playerName(g, nowMs);
                 if (text.size() < kMaxChatBytes)
-                    text += (shown++ ? ", " : "") + (pn.empty() ? std::string("?") : pn) + ((f & 1) ? " (owner)" : (f & 2) ? " (moderator)" : "");
+                    text += (shown++ ? ", " : "") + (pn.empty() ? std::string("?") : sanitizeChatName(pn)) + ((f & 1) ? " (owner)" : (f & 2) ? " (moderator)" : "");
                 else ++shown;
             }
             int num = channelNumber(name);
@@ -1012,7 +1045,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             l.ms = nowMs;
             l.type = Chat::ChannelNotice;
             l.channel = name;
-            l.text = "Players in [" + (num ? std::to_string(num) + ". " : std::string()) + name + "] (" + std::to_string(n) + "): " + text;
+            l.text = "Players in [" + (num ? std::to_string(num) + ". " : std::string()) + sanitizeChatName(name, 128) + "] (" + std::to_string(n) + "): " + text;
             addLine(std::move(l));
             return true;
         }

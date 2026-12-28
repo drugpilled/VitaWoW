@@ -4,6 +4,7 @@
 #pragma once
 #include <stdint.h>
 
+#include <initializer_list>
 #include <string>
 
 #include "hud.hpp"
@@ -33,6 +34,28 @@ const char* languageName(int lang);         // "English", "Русский", "Esp
 void setInstalledLanguages(unsigned mask);
 bool languageDataInstalled(int lang);
 const char* tr(const char* en, const char* ru);
+// One argument for trFormat. Table text is never a printf format: trFormat validates the
+// translation's placeholders against the English key (positional reordering allowed) and
+// substitutes each argument formatted by the English specifier; a mismatched translation
+// falls back to English for that line.
+struct TrArg {
+    enum Kind { Int, UInt, Double, Str } kind;
+    long long i = 0;
+    unsigned long long u = 0;
+    double d = 0;
+    std::string s;
+    TrArg(int v) : kind(Int), i(v) {}
+    TrArg(long v) : kind(Int), i(v) {}
+    TrArg(long long v) : kind(Int), i(v) {}
+    TrArg(unsigned v) : kind(UInt), u(v) {}
+    TrArg(unsigned long v) : kind(UInt), u(v) {}
+    TrArg(unsigned long long v) : kind(UInt), u(v) {}
+    TrArg(double v) : kind(Double), d(v) {}
+    TrArg(float v) : kind(Double), d(v) {}
+    TrArg(const char* v) : kind(Str), s(v ? v : "") {}
+    TrArg(const std::string& v) : kind(Str), s(v) {}
+};
+std::string trFormat(const char* en, const char* ru, std::initializer_list<TrArg> args);
 std::string trText(const std::string& en);   // known server / session lines in the interface language
 
 // palette (mutable: Settings > Interface > Dark mode swaps the gold/brown chrome for dark

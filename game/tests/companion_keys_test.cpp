@@ -81,6 +81,24 @@ int main() {
         CompanionKeys bad;
         check(bad.load(path) && bad.empty(), "invalid cmds dropped");
     }
+    // Tier0 G11: a huge/overlong config is capped plainly on the boot path. Lines past the
+    // cap are not read, and an overlong line's tail is never parsed as a binding.
+    {
+        FILE* f = fopen(path, "wb");
+        fputs("companionkeys 2\n", f);
+        for (int i = 0; i < 5000; ++i) fputs("junk line here\n", f);
+        fputs("0 0 4 0\n", f);   // past the 4096-line cap: never reached
+        fclose(f);
+        CompanionKeys capped;
+        check(capped.load(path) && capped.empty(), "lines past the config cap are not read");
+        f = fopen(path, "wb");
+        fputs("companionkeys 2\n", f);
+        for (int i = 0; i < 200; ++i) fputc('x', f);
+        fputs(" 0 0 4 0\n1 0 4 0\n", f);   // the tail of the overlong line is not a binding; the next line is
+        fclose(f);
+        CompanionKeys over;
+        check(over.load(path) && over.at(0).empty() && !over.at(1).empty(), "overlong config line skipped whole");
+    }
     std::remove(path);
     std::printf("Companion keys: %u checks, %u failures\n", count, failed);
     return failed != 0;

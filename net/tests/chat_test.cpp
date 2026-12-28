@@ -178,6 +178,40 @@ int main() {
     // ids line up with the rest of the client
     CHECK(Chat::ChannelNotice == 0x12 && Chat::Afk == 0x14, "chat ids");
 
+    // ---- Tier0 G11: spoofing, quoted whisper names, NUL fields
+    {
+        // a monster say whose name and text try to forge a guild line: one line, softened name
+        Writer w;
+        const std::string evilName = "Evil]\n[Guild] [Officer";
+        w.u8(Chat::MonsterSay); w.u32(0); w.u64(0x71);
+        w.u32((uint32_t)evilName.size() + 1); w.cstr(evilName); w.u64(0);
+        const std::string evilText = "hi\n[Guild] [Officer]: forged\ttab";
+        w.u32((uint32_t)evilText.size()); w.raw(evilText.data(), evilText.size()); w.u8(0);
+        s.handle(0x096, w.b, ms);
+        CHECK(last(s).find('\n') == std::string::npos && last(s).find('\t') == std::string::npos,
+              "forged chat is one line: %s", last(s).c_str());
+        CHECK(has(last(s), "(Guild) (Officer] says: hi [Guild] [Officer]: forged tab"),
+              "attribution cannot be forged: %s", last(s).c_str());
+    }
+    CHECK(op("/w \"Two Words\" hello there") && sent.size() == 1, "quoted whisper name sent");
+    if (sent.size() == 1)
+        CHECK(cstrAt(sent[0].second, 8) == "Two Words" && cstrAt(sent[0].second, 18) == "hello there",
+              "quoted whisper reaches the whole name");
+    CHECK(op("/friend Two Words") && sent.size() == 1 && cstrAt(sent[0].second, 0) == "Two Words",
+          "/friend keeps a spaced name whole");
+    CHECK(op("/ginvite Two Words") && sent.size() == 1 && cstrAt(sent[0].second, 0) == "Two Words",
+          "/ginvite keeps a spaced name whole");
+    {
+        sent.clear();
+        s.sendChat(Chat::Whisper, "hi", std::string("Bob\0Eve", 7), ms);
+        CHECK(sent.empty() && has(last(s), "cannot be messaged"), "a NUL whisper target is refused, not truncated");
+        s.addFriend(std::string("Bob\0Eve", 7), ms);
+        CHECK(sent.empty(), "a NUL friend name is refused");
+        Writer w;
+        w.cstr(std::string("Bob\0Eve", 7));
+        w.u32(0x11223344);
+        CHECK(w.b.size() == 8 && w.b[3] == 0 && w.b[4] == 0x44, "Writer::cstr writes no tail after an embedded NUL");
+    }
     std::printf("chat_test: %d checks, %d failed\n", g_ok + g_fail, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -47,6 +47,41 @@ inline std::string exportFile(const std::string& name, const std::string& root =
     return exportDir(root) + "/" + name;
 }
 
+// Bounded line reader for the small startup config files (pad.txt, login.cfg, realm rules,
+// hotbar/companion-key layouts): a huge or torn hand-placed file is truncated plainly at the
+// byte/line caps instead of streaming to EOF on the boot path, and a line longer than the
+// caller's buffer is skipped whole so its tail is never parsed as a different setting.
+struct BoundedLineReader {
+    FILE* f;
+    size_t bytesLeft;
+    int linesLeft;
+    BoundedLineReader(FILE* file, size_t maxBytes, int maxLines) : f(file), bytesLeft(maxBytes), linesLeft(maxLines) {}
+    bool next(char* buf, size_t cap) {
+        while (linesLeft > 0) {
+            size_t n = 0;
+            bool over = false, any = false;
+            int ch;
+            while ((ch = fgetc(f)) != EOF) {
+                any = true;
+                if (!bytesLeft) return false;   // past the cap: stop, settings read so far stand
+                --bytesLeft;
+                if (ch == '\n') {
+                    if (n + 1 < cap) buf[n++] = '\n';
+                    break;
+                }
+                if (n + 1 < cap) buf[n++] = (char)ch;
+                else over = true;
+            }
+            if (!any) return false;
+            --linesLeft;
+            if (over) continue;
+            buf[n] = 0;
+            return true;
+        }
+        return false;
+    }
+};
+
 // Which game version is running, as the word its saves folder uses ("classic" / "wrath").
 // Startup records it once the data is detected (setChosenVersion); classic is the default, so
 // every existing install resolves exactly as before.

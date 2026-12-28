@@ -348,6 +348,7 @@ void WorldClient::requestCharacters() {
 
 void WorldClient::createCharacter(const CharCreateInfo& c) {
     if (state_ != State::CharSelect) return;   // S6-A04: character management lives at character select
+    if (!validWireField(c.name, 48)) { createResult_ = -1; return; }
     Writer w;
     w.cstr(c.name);
     w.u8(c.race); w.u8(c.cls); w.u8(c.gender);

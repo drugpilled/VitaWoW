@@ -338,8 +338,8 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
         else if (!assets().mapCount())
             snprintf(why, sizeof why, "%s", tr("ui.w3dp has no maps (log_ui: maps)", "в ui.w3dp нет карт (log_ui: maps)"));
         else
-            snprintf(why, sizeof why, tr("no map #%u in ui.w3dp (%u maps)", "нет карты #%u в ui.w3dp (карт: %u)"),
-                     (unsigned)in.mapId, (unsigned)assets().mapCount());
+            snprintf(why, sizeof why, "%s", trFormat("no map #%u in ui.w3dp (%u maps)", "нет карты #%u в ui.w3dp (карт: %u)",
+                     {(unsigned)in.mapId, (unsigned)assets().mapCount()}).c_str());
         list_.textCentered(mx + mw / 2, my + mh - 12, why, kGrey, false);
     }
     list_.outline(mx - 1, my - 1, mw + 2, mh + 2, kFrame);
@@ -637,7 +637,8 @@ void GameUi::drawMap(w3n::GameSession& g, const Input& in) {
     else if (mv.ok() && mv.m->mapId == in.mapId) snprintf(b, sizeof b, "%.0f %.0f", in.pos[0], in.pos[1]);
     else b[0] = 0;
     list_.textCentered(bx + bw / 2, kTop + 107, b, kText);
-    snprintf(b, sizeof b, mapZoom_ > 1 ? tr("x%d drag", "x%d тяни") : "x%d", mapZoom_);
+    snprintf(b, sizeof b, "%s", (mapZoom_ > 1 ? trFormat("x%d drag", "x%d тяни", {mapZoom_})
+                                               : trFormat("x%d", "x%d", {mapZoom_})).c_str());
     list_.textCentered(bx + bw / 2, kTop + 118, b, kGrey);
     // 6.63: what the map shows: the creatures' dots (off: they hid the map), the followed quests' areas
     btn(bx, kTop + 130, bw, 20, tr("Mobs", "Мобы"), Act::MapUnits, mapUnits_ ? 0 : 1, mapUnits_ ? Style::ToggleOn : Style::Toggle, Font::Small);
@@ -1115,7 +1116,7 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
     list_.text(ix + 6, gy + 22, b, rank ? kGreen : kText);
     int ty = gy + 36;
     if (sel->row * 5 > spent) {
-        snprintf(b, sizeof b, tr("Needs %u points in %s", "Нужно %u очков в «%s»"), (unsigned)(sel->row * 5), trees[talentTree_]->name.c_str());
+        snprintf(b, sizeof b, "%s", trFormat("Needs %u points in %s", "Нужно %u очков в «%s»", {(unsigned)(sel->row * 5), trees[talentTree_]->name.c_str()}).c_str());
         for (const std::string& l : HudList::wrap(b, iw - 12)) { list_.text(ix + 6, ty, l, kRed); ty += 11; }
     }
     if (sel->reqTalent)

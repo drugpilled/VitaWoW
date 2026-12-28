@@ -68,7 +68,8 @@ void LoginFlow::init() {
         bool seenServer = false, seenAccount = false, seenRealm = false, seenRealmAddr = false,
              seenChar = false, seenProtocol = false, seenClient = false, seenLog = false;
         char line[512];
-        while (fgets(line, sizeof line, f)) {
+        savepaths::BoundedLineReader reader(f, 64 * 1024, 1024);
+        while (reader.next(line, sizeof line)) {
             std::string s(line);
             if (s.empty() || s.back() != '\n') {
                 // An overlong line (or a last line without newline): if more of it

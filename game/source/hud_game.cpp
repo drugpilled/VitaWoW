@@ -915,13 +915,15 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         for (const Plate& pl : plates) {
             const WorldObject& o = *pl.o;
             bool isT = &o == tgt;
-            std::string nm = HudList::fit(o.self ? ascii(in.selfName) : ascii(o.name), 150);   // fitted like the subtitle: plate cost must not scale with name length
+            // No controls/markup (G11), fitted like the subtitle (G09): plate
+            // cost must not scale with name length.
+            std::string nm = HudList::fit(ascii(w3n::sanitizeChatName(o.self ? std::string(in.selfName) : o.name, 96)), 150);
             if (nm.empty()) continue;
             int y = (int)pl.sy - 12;
             // second line (stage 5.42): <Guild> under a player, <Subname> (profession/title) under an NPC; only for the
             // target and for units close enough to read it
             std::string sub;
-            if (isT || pl.dist <= 25.0f) sub = ascii(g.unitSubtitle(o));
+            if (isT || pl.dist <= 25.0f) sub = w3n::sanitizeChatText(w3n::stripWowCodes(g.unitSubtitle(o)), 96);
             // WoWVita: NPC/mob names toggle. Only Unit plates are governed (player names always show);
             // the target, the C-Stick aim and the soft interact unit reveal their name, and holding
             // Health/cast bars and quest marks stay.
@@ -957,7 +959,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 if (ti.ok()) { l.image((int)pl.sx - 9, y - 21 - markUp, 18, 18, ti); markUp += 18; }
                 else nm = "> " + nm + " <";
             }
-            if (nameShown) l.textCentered((int)pl.sx, y - 1, nm, isT || aimed ? kWhite : unitColor(g, o));
+            if (nameShown) l.textCentered((int)pl.sx, y - 1, HudList::fit(nm, 150), isT || aimed ? kWhite : unitColor(g, o));
             if (!sub.empty())
                 l.textCentered((int)pl.sx, y + 9, HudList::fit(sub, 150), o.type == ObjType::Player ? hudRgba(120, 230, 120) : hudRgba(235, 215, 140));
             // quest giver mark (stage 5.14): yellow ! = a quest for us, yellow ? = one to hand in, grey = not yet
@@ -1280,8 +1282,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             char b[64];
             float d = g.corpseDistance(here);
             if (g.canReclaim(here, now)) snprintf(b, sizeof b, "%s", padText(in.old3ds ? ui::tr("Ghost - {A}: Resurrect", "Призрак — {A}: воскреснуть") : ui::tr("Ghost - {Y}: Resurrect", "Призрак — {Y}: воскреснуть")).c_str());
-            else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, ui::tr("Ghost - resurrect in %u s", "Призрак — воскреснуть через %u с"), (unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000));
-            else if (d >= 0) snprintf(b, sizeof b, ui::tr("Ghost - your corpse: %.0f yd", "Призрак — ваше тело: %.0f м"), d);
+            else if (d >= 0 && d <= 39.0f) snprintf(b, sizeof b, "%s", ui::trFormat("Ghost - resurrect in %u s", "Призрак — воскреснуть через %u с", {(unsigned)((g.reclaimDelayLeftMs(now) + 999) / 1000)}).c_str());
+            else if (d >= 0) snprintf(b, sizeof b, "%s", ui::trFormat("Ghost - your corpse: %.0f yd", "Призрак — ваше тело: %.0f м", {d}).c_str());
             else snprintf(b, sizeof b, "%s", ui::tr("Ghost", "Призрак"));
             l.textCentered(kHudW / 2, 48, b, hudRgba(90, 230, 255));
         }
@@ -1490,7 +1492,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             const uint32_t gone = now - d.outMs;
             const unsigned left = gone >= 10000 ? 0 : (unsigned)((10000 - gone + 999) / 1000);
             char t[96];
-            snprintf(t, sizeof t, ui::tr("Leaving the duel area: you lose in %u s", "Вы покидаете место дуэли: поражение через %u с"), left);
+            snprintf(t, sizeof t, "%s", ui::trFormat("Leaving the duel area: you lose in %u s", "Вы покидаете место дуэли: поражение через %u с", {left}).c_str());
             l.textCentered(kHudW / 2, 128, t, hudRgba(255, 60, 40), true, ui::Font::Normal);
         }
         if (!d.result.empty() && d.resultMs && now - d.resultMs < 5000)
@@ -1519,7 +1521,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         const uint32_t age = now - levelUpMs;
         const int a = age > 5000 ? (int)(255 - (age - 5000) * 255 / 1000) : 255;
         char t[96];
-        snprintf(t, sizeof t, ui::tr("Congratulations, you have reached level %u!", "Поздравляем, вы достигли %u-го уровня!"), (unsigned)levelUpTo);
+        snprintf(t, sizeof t, "%s", ui::trFormat("Congratulations, you have reached level %u!", "Поздравляем, вы достигли %u-го уровня!", {(unsigned)levelUpTo}).c_str());
         l.textCentered(kHudW / 2, 112, t, hudAlpha(ui::kGold, a), true, ui::Font::Large);
     }
 

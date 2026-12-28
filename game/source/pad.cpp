@@ -41,7 +41,8 @@ bool PadConfig::load(const char* path) {
     // below it (and the next save sealed the loss). nan/inf are not values either: %f read
     // them, and (int)nan is undefined.
     char line[256];
-    while (fgets(line, sizeof line, f)) {
+    savepaths::BoundedLineReader reader(f, 64 * 1024, 4096);
+    while (reader.next(line, sizeof line)) {
         char key[32];
         char* end = nullptr;
         if (sscanf(line, "%31s", key) != 1) continue;

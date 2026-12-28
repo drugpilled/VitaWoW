@@ -55,7 +55,7 @@ void GameSession::openAuction(uint64_t npc, uint32_t nowMs) {
 }
 
 void GameSession::searchAuctions(const std::string& name, uint32_t page, uint32_t nowMs) {
-    if (!auction.open) return;
+    if (!auction.open || !validWireField(name, 128, true)) return;
     Writer w;
     w.u64(auction.npc);
     w.u32(page * 50);

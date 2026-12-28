@@ -144,6 +144,13 @@ bool GameSession::sendMail(const std::string& to, const std::string& subject, co
                            uint32_t money_, uint32_t nowMs) {
     if (!mail.open) return false;
     if (to.empty()) { fail("Whom to send it to?", nowMs); return false; }
+    // The recipient/subject/body on the wire are exactly the ones shown, or nothing is sent:
+    // a name with an embedded NUL must never deliver money/items to its truncated prefix.
+    if (!validWireField(to, 64) || !validWireField(subject, 128, true) ||
+        !validWireField(body, 2048, true, true)) {
+        fail("That letter cannot be sent as written.", nowMs);
+        return false;
+    }
     if (subject.empty() && !itemGuid && !money_) { fail("A letter needs a subject.", nowMs); return false; }
     if ((uint64_t)money_ + kPostage > money()) { fail("You don't have enough money (postage is 30c).", nowMs); return false; }
     Writer w;

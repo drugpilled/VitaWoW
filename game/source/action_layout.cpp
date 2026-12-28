@@ -85,7 +85,8 @@ bool ActionLayout::load(const char* path) {
     // One binding a line, a bad line skipped: the old fscanf loop stopped at the first line
     // it could not read, dropping every binding below it, and the next save sealed the loss.
     char line[128];
-    while (fgets(line, sizeof line, f)) {
+    savepaths::BoundedLineReader reader(f, 64 * 1024, 4096);
+    while (reader.next(line, sizeof line)) {
         int pg, slot, type;
         unsigned long long id;
         if (sscanf(line, "%d %d %d %llu", &pg, &slot, &type, &id) != 4) continue;

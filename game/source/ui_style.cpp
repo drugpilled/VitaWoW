@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <algorithm>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -43,37 +44,163 @@ std::unordered_map<std::string, std::string> g_global;    // globalstrings.txt b
 std::unordered_map<std::string, std::string> g_fallback;  // curated GlobalStrings values by our English tr() key
 int g_loadedLang = -1;
 
-std::string unescape(const std::string& s) {
-    std::string o;
+// --- Tier0 G11: a hand-placed/updated language table is untrusted input. Entries are
+// validated at load against their English key (the same specifier check the bundled-table
+// checker runs), files are size/entry/line capped, and table text is never a printf format
+// (trFormat substitutes into it). A bad entry is dropped, so that line falls back to English
+// instead of crashing on draw or losing the name/number it carries.
+struct FmtSpec { int pos = 0; char conv = 0; std::string text; };   // pos: 0 sequential, else %N$
+
+bool parseFmtSpecs(const std::string& s, std::vector<FmtSpec>& specs, int& percents) {
+    specs.clear();
+    percents = 0;
     for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] != '%') continue;
+        if (i + 1 < s.size() && s[i + 1] == '%') { ++percents; ++i; continue; }
+        size_t j = i + 1;
+        int pos = 0;
+        size_t digits = j;
+        while (j < s.size() && s[j] >= '0' && s[j] <= '9') ++j;
+        if (j > digits && j < s.size() && s[j] == '$') {   // positional %2$s
+            pos = 0;
+            for (size_t k = digits; k < j; ++k) { pos = pos * 10 + (s[k] - '0'); if (pos > 16) return false; }
+            if (pos < 1 || pos > 16) return false;
+            ++j;
+        } else j = digits;
+        while (j < s.size() && strchr("-+ #0", s[j])) ++j;
+        int width = 0;
+        while (j < s.size() && s[j] >= '0' && s[j] <= '9') { width = width * 10 + (s[j++] - '0'); if (width > 32) return false; }
+        if (j < s.size() && s[j] == '.') {
+            ++j;
+            int prec = 0;
+            bool any = false;
+            while (j < s.size() && s[j] >= '0' && s[j] <= '9') { prec = prec * 10 + (s[j++] - '0'); any = true; if (prec > 9) return false; }
+            if (!any || prec > 9) return false;
+        }
+        if (j >= s.size() || !strchr("sdiufFeEgGxXoc", s[j])) return false;   // no %n, %*, %ls, stray %
+        specs.push_back({pos, s[j], s.substr(i, j - i + 1)});
+        i = j;
+    }
+    return true;
+}
+
+std::vector<std::string> buttonPlaceholders(const std::string& s) {
+    std::vector<std::string> out;
+    for (size_t i = 0; i + 1 < s.size(); ++i) {
+        if (s[i] != '{') continue;
+        size_t j = i + 1;
+        while (j < s.size() && ((s[j] >= 'A' && s[j] <= 'Z') || (s[j] >= 'a' && s[j] <= 'z'))) ++j;
+        if (j > i + 1 && j < s.size() && s[j] == '}') out.push_back(s.substr(i, j - i + 1));
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// A translation may reorder with positional specifiers (%2$s %1$s) or keep the English order,
+// but it must carry exactly the English placeholders: none dropped, none extra, none retyped.
+bool validTranslation(const std::string& key, const std::string& value) {
+    std::vector<FmtSpec> ks, vs;
+    int kp = 0, vp = 0;
+    if (!parseFmtSpecs(key, ks, kp) || !parseFmtSpecs(value, vs, vp)) return false;
+    if (kp != vp || ks.size() != vs.size()) return false;
+    for (const FmtSpec& k : ks) if (k.pos) return false;   // English keys are sequential
+    bool positional = false, sequential = false;
+    std::vector<bool> seen(ks.size(), false);
+    for (size_t i = 0; i < vs.size(); ++i) {
+        if (vs[i].pos) {
+            positional = true;
+            const size_t at = (size_t)vs[i].pos - 1;
+            if (at >= ks.size() || seen[at] || vs[i].conv != ks[at].conv) return false;
+            seen[at] = true;
+        } else {
+            sequential = true;
+            if (vs[i].conv != ks[i].conv) return false;
+        }
+    }
+    if (positional && sequential) return false;
+    return buttonPlaceholders(key) == buttonPlaceholders(value);
+}
+
+// \\n \\t \\r \\ddd escapes, checked: \\000 and other controls, \\ddd past 255, and raw control
+// bytes (including an embedded NUL) reject the entry instead of truncating/masking the label.
+bool unescapeChecked(const std::string& s, std::string& o) {
+    o.clear();
+    for (size_t i = 0; i < s.size(); ++i) {
+        const unsigned char raw = (unsigned char)s[i];
+        if (raw < 0x20 || raw == 0x7F) return false;
         if (s[i] != '\\' || i + 1 >= s.size()) { o += s[i]; continue; }
         const char c = s[++i];
         if (c == 'n') o += '\n';
         else if (c == 't') o += '\t';
         else if (c == 'r') o += '\r';
-        else if (c >= '0' && c <= '9') {   // \ddd (globalstrings.txt control characters)
+        else if (c >= '0' && c <= '9') {
             int v = c - '0';
-            for (int n = 1; n < 3 && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9'; ++n) v = v * 10 + (s[++i] - '0');
-            o += (char)(v & 0xFF);
+            for (int n = 1; n < 3 && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9'; ++n)
+                v = v * 10 + (s[++i] - '0');
+            if (v > 255 || v == 0x7F || (v < 0x20 && v != '\n' && v != '\t' && v != '\r')) return false;
+            o += (char)v;
         } else o += c;
     }
-    return o;
+    return true;
+}
+
+// Read a whole table file under hard caps. An overlong line is skipped whole (never split
+// into a fragment that becomes a bogus key); a file past the byte/entry caps is refused
+// whole (false) so the caller keeps the previous table / falls back to the bundled one.
+bool readTableLines(const char* path, size_t maxBytes, size_t maxLines, size_t maxLine,
+                    std::vector<std::string>& lines) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    lines.clear();
+    std::string line;
+    bool skipLine = false;
+    size_t total = 0;
+    char buf[8192];
+    size_t got;
+    while ((got = fread(buf, 1, sizeof buf, f)) > 0) {
+        total += got;
+        if (total > maxBytes) { fclose(f); return false; }
+        for (size_t i = 0; i < got; ++i) {
+            if (buf[i] == '\n') {
+                if (!skipLine) {
+                    while (!line.empty() && line.back() == '\r') line.pop_back();
+                    lines.push_back(line);
+                    if (lines.size() > maxLines) { fclose(f); return false; }
+                }
+                line.clear();
+                skipLine = false;
+            } else if (!skipLine) {
+                line += buf[i];
+                if (line.size() > maxLine) { skipLine = true; line.clear(); }
+            }
+        }
+    }
+    const bool readError = ferror(f) != 0;
+    fclose(f);
+    if (readError) return false;
+    if (!skipLine && !line.empty()) {
+        while (!line.empty() && line.back() == '\r') line.pop_back();
+        lines.push_back(line);
+        if (lines.size() > maxLines) return false;
+    }
+    return true;
 }
 
 bool loadLangFile(const char* path) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
-    g_tr.clear();
-    char line[4096];
-    while (fgets(line, sizeof line, f)) {
-        size_t n = strlen(line);
-        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
-        char* tab = strchr(line, '\t');
-        if (!tab) continue;
-        *tab = 0;
-        g_tr.emplace(unescape(line), unescape(tab + 1));
+    std::vector<std::string> lines;
+    if (!readTableLines(path, 4u << 20, 20000, 8192, lines)) return false;
+    std::unordered_map<std::string, std::string> table;
+    for (const std::string& line : lines) {
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        std::string key, value;
+        if (!unescapeChecked(line.substr(0, tab), key) || !unescapeChecked(line.substr(tab + 1), value)) continue;
+        if (key.empty() || value.empty() || key.size() > 4096 || value.size() > 4096) continue;
+        if (!validTranslation(key, value)) continue;   // bad specifiers: English for that line
+        table.emplace(std::move(key), std::move(value));   // first wins, as before
     }
-    fclose(f);
+    if (table.empty()) return false;
+    g_tr = std::move(table);
     rebuildTemplates();
     return true;
 }
@@ -122,10 +249,22 @@ const GlobalKey kGlobalKeys[] = {
 // rejected when it still carries markup or a % placeholder (those need arguments we do not have).
 bool plainGlobalValue(const std::string& raw, std::string& out) {
     out.clear();
+    if (raw.size() > 256) return false;
     for (size_t i = 0; i < raw.size(); ++i) {
+        const unsigned char c = (unsigned char)raw[i];
+        if (c < 0x20 || c == 0x7F) return false;   // a plain label is one line, no controls/NUL
         if (raw[i] != '|') { out += raw[i]; continue; }
         if (i + 1 < raw.size() && raw[i + 1] == 'r') { ++i; continue; }
-        if (i + 9 < raw.size() && raw[i + 1] == 'c') { i += 9; continue; }   // |c + 8 hex digits
+        if (i + 9 < raw.size() && raw[i + 1] == 'c') {
+            bool hex = true;
+            for (size_t k = i + 2; k < i + 10; ++k) {
+                const char h = raw[k];
+                hex = hex && ((h >= '0' && h <= '9') || (h >= 'a' && h <= 'f') || (h >= 'A' && h <= 'F'));
+            }
+            if (!hex) return false;   // |c without 8 hex digits eats nothing: not a plain label
+            i += 9;
+            continue;
+        }
         return false;   // a hyperlink / texture / escaped pipe: not a plain label
     }
     return !out.empty() && out.find('%') == std::string::npos;
@@ -143,31 +282,34 @@ bool localeMatchesUi(const std::string& fileLocale) {
 bool loadLanguageTable(const char* path) { return loadLangFile(path); }
 
 bool loadGlobalStrings(const char* path) {
-    FILE* f = fopen(path, "rb");
-    if (!f) return false;
-    g_global.clear();
-    g_fallback.clear();
+    std::vector<std::string> lines;
+    if (!readTableLines(path, 8u << 20, 40000, 16384, lines)) return false;   // absent/oversized: previous stays
+    std::unordered_map<std::string, std::string> table;
     std::string fileLocale;
-    char line[8192];
-    while (fgets(line, sizeof line, f)) {
-        size_t n = strlen(line);
-        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
-        if (line[0] == '#') {   // the converter's header: "... (locale deDE); ..."
-            const char* at = strstr(line, "(locale ");
-            if (at) {
-                at += 8;
-                const char* end = at;
-                while (*end && *end != ')' && *end != ' ' && *end != ';') ++end;
-                fileLocale.assign(at, end);
+    for (const std::string& line : lines) {
+        if (!line.empty() && line[0] == '#') {   // the converter's header: "... (locale deDE); ..."
+            const size_t at = line.find("(locale ");
+            if (at != std::string::npos) {
+                size_t b = at + 8, e = b;
+                while (e < line.size() && line[e] != ')' && line[e] != ' ' && line[e] != ';') ++e;
+                fileLocale = line.substr(b, e - b);
             }
             continue;
         }
-        char* tab = strchr(line, '\t');
-        if (!tab) continue;
-        *tab = 0;
-        g_global[line] = unescape(tab + 1);   // a repeated key: the last value, as in Lua
+        const size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0 || tab > 128) continue;
+        const std::string key = line.substr(0, tab);
+        bool keyOk = true;
+        for (char c : key)
+            keyOk = keyOk && ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                              c == '_' || c == '.' || c == '-');
+        std::string value;
+        if (!keyOk || !unescapeChecked(line.substr(tab + 1), value) || value.size() > 8192) continue;
+        table[key] = std::move(value);   // a repeated key: the last value, as in Lua
     }
-    fclose(f);
+    if (table.empty()) return false;
+    g_global = std::move(table);
+    g_fallback.clear();
     if (!localeMatchesUi(fileLocale)) return true;   // another language's file: raw lookups only, no UI fallback
     for (const GlobalKey& gk : kGlobalKeys) {
         if (g_fallback.count(gk.en)) continue;
@@ -217,6 +359,42 @@ const char* tr(const char* en, const char* ru) {
     if (it != g_tr.end()) return it->second.c_str();
     auto fb = g_fallback.find(en);
     return fb == g_fallback.end() ? en : fb->second.c_str();
+}
+
+std::string trFormat(const char* en, const char* ru, std::initializer_list<TrArg> args) {
+    const std::string key = en ? en : "";
+    std::string trans = tr(en, ru);
+    std::vector<FmtSpec> ks;
+    int percents = 0;
+    if (!parseFmtSpecs(key, ks, percents) || ks.size() != args.size() || !validTranslation(key, trans))
+        trans = key;
+    std::vector<FmtSpec> vs;
+    parseFmtSpecs(trans, vs, percents);
+    const std::vector<TrArg> argv(args);
+    std::string out;
+    size_t specAt = 0;
+    for (size_t i = 0; i < trans.size();) {
+        if (trans[i] != '%') { out += trans[i++]; continue; }
+        if (i + 1 < trans.size() && trans[i + 1] == '%') { out += '%'; i += 2; continue; }
+        if (specAt >= vs.size()) { out += trans[i++]; continue; }   // unreachable after validation
+        const FmtSpec& spec = vs[specAt++];
+        const size_t argAt = spec.pos ? (size_t)spec.pos - 1 : specAt - 1;
+        i += spec.text.size();
+        if (argAt >= argv.size() || argAt >= ks.size()) continue;
+        // Format by the English specifier (never the table's), with the argument's own type.
+        const std::string& fmt = ks[argAt].text;
+        const TrArg& a = argv[argAt];
+        char buf[512];
+        int n = -1;
+        switch (ks[argAt].conv) {
+            case 's': n = snprintf(buf, sizeof buf, fmt.c_str(), a.s.c_str()); break;
+            case 'd': case 'i': case 'c': n = snprintf(buf, sizeof buf, fmt.c_str(), (int)a.i); break;
+            case 'u': case 'x': case 'X': case 'o': n = snprintf(buf, sizeof buf, fmt.c_str(), (unsigned)a.u); break;
+            default: n = snprintf(buf, sizeof buf, fmt.c_str(), a.d); break;
+        }
+        if (n > 0) out.append(buf, (size_t)std::min(n, (int)sizeof buf - 1));
+    }
+    return out;
 }
 
 uint32_t qualityColor(uint32_t q) {
@@ -2023,10 +2201,20 @@ static const Pair kTemplateOffline[] = {
     {"Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s", "Группа: %s из %s; следующий найм %s. %s: %s %s/%s, %s %s/%s"},
 };
 
-bool isPlaceholder(const std::string& s, size_t i, size_t* len) {
+bool isPlaceholder(const std::string& s, size_t i, size_t* len, int* pos = nullptr) {
+    if (pos) *pos = 0;
     if (s[i] != '%' || i + 1 >= s.size()) return false;
     if (s[i + 1] == '%') { *len = 2; return true; }
     size_t j = i + 1;
+    size_t digits = j;
+    while (j < s.size() && s[j] >= '0' && s[j] <= '9') ++j;
+    if (j > digits && j < s.size() && s[j] == '$') {   // positional %2$s (some locales reorder)
+        int v = 0;
+        for (size_t k = digits; k < j; ++k) { v = v * 10 + (s[k] - '0'); if (v > 16) return false; }
+        if (v < 1 || v > 16) return false;
+        if (pos) *pos = v;
+        ++j;
+    } else j = digits;
     while (j < s.size() && strchr("-+ #0123456789.", s[j])) ++j;
     if (j >= s.size() || !strchr("sdiufxX", s[j])) return false;
     *len = j - i + 1;
@@ -2084,15 +2272,18 @@ bool matchTemplate(const std::string& key, const std::string& text, std::vector<
     return anyCapture && tp == text.size() && *literal >= 4;
 }
 
+// Callers validate the translation against its key first (validTranslation), so every
+// placeholder has its capture: positional ones pick theirs, sequential ones take the next.
 std::string applyTemplate(const std::string& trans, const std::vector<std::string>& captures) {
     std::string out;
     size_t used = 0;
     for (size_t i = 0; i < trans.size();) {
         size_t plen = 0;
-        if (isPlaceholder(trans, i, &plen)) {
+        int pos = 0;
+        if (isPlaceholder(trans, i, &plen, &pos)) {
             if (trans[i + 1] == '%') { out += '%'; i += 2; continue; }
-            if (used < captures.size()) out += captures[used++];
-            else out += trans.substr(i, plen);   // a translation with more placeholders than the key: keep them visible
+            const size_t at = pos ? (size_t)pos - 1 : used++;
+            if (at < captures.size()) out += captures[at];
             i += plen;
             continue;
         }
@@ -2120,10 +2311,12 @@ std::string trLine(const std::string& en) {
         if (fb != g_fallback.end()) return fb->second;
         // a known prefix ("You receive loot: ", "Your corpse: " ...) + the server's numbers / names
         const std::string* best = nullptr;
+        const std::string* bestKey = nullptr;
         for (const auto& kv : g_templates)
             if (matchTemplate(kv.first, en, &caps, &lit) && lit > bestLit) {
-                best = &kv.second; bestLit = lit; bestCaps = caps;
+                best = &kv.second; bestKey = &kv.first; bestLit = lit; bestCaps = caps;
             }
+        if (best && !validTranslation(*bestKey, *best)) return en;   // dropped/extra placeholder: English, whole line
         if (best) {
             // a capture that is itself a known line (the login refusal reason, a class name) translates too
             for (std::string& c : bestCaps) {
@@ -2153,19 +2346,22 @@ std::string trLine(const std::string& en) {
         for (const Pair& p : kExactOffline) m.emplace(p.en, p.ru);
         return m;
     }();
-    if (auto it = exactRu.find(en); it != exactRu.end()) return it->second;
+    if (auto it = exactRu.find(en); it != exactRu.end())
+        return validTranslation(en, it->second) ? std::string(it->second) : en;
     if (en.size() > 1024) return en;   // no template/prefix scan over a hostile-length line
     std::vector<std::string> caps, bestCaps;
     size_t lit = 0, bestLit = 0;
     const char* best = nullptr;
+    const char* bestKey = nullptr;
     for (const Pair& p : kTemplate)
         if (matchTemplate(p.en, en, &caps, &lit) && lit > bestLit) {
-            best = p.ru; bestLit = lit; bestCaps = caps;
+            best = p.ru; bestKey = p.en; bestLit = lit; bestCaps = caps;
         }
     for (const Pair& p : kTemplateOffline)
         if (matchTemplate(p.en, en, &caps, &lit) && lit > bestLit) {
-            best = p.ru; bestLit = lit; bestCaps = caps;
+            best = p.ru; bestKey = p.en; bestLit = lit; bestCaps = caps;
         }
+    if (best && !validTranslation(bestKey, best)) return en;
     if (best) {
         for (std::string& c : bestCaps)
             if (auto it = exactRu.find(c); it != exactRu.end()) c = it->second;
@@ -2177,10 +2373,10 @@ std::string trLine(const std::string& en) {
         const size_t n = strlen(p.en);
         if (n > bestPreLen && en.compare(0, n, p.en) == 0) { bestPre = &p; bestPreLen = n; }
     }
-    if (bestPre) return std::string(bestPre->ru) + en.substr(bestPreLen);
+    if (bestPre && validTranslation(bestPre->en, bestPre->ru)) return std::string(bestPre->ru) + en.substr(bestPreLen);
     for (size_t at = en.find(": "); at != std::string::npos; at = en.find(": ", at + 2)) {
         if (auto it = exactRu.find(en.substr(at + 2)); it != exactRu.end())
-            return en.substr(0, at + 2) + it->second;
+            return validTranslation(en.substr(at + 2), it->second) ? en.substr(0, at + 2) + it->second : en;
     }
     return en;
 }

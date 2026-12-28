@@ -134,7 +134,8 @@ bool CompanionKeys::load(const char* path) {
     if (!f) return false;
     char line[128];
     int version = 1;
-    while (fgets(line, sizeof line, f)) {
+    savepaths::BoundedLineReader reader(f, 64 * 1024, 4096);
+    while (reader.next(line, sizeof line)) {
         int hv = 0;
         if (sscanf(line, "companionkeys %d", &hv) == 1) { version = hv; continue; }
         int slot = -1, a = -1, filter = 0;

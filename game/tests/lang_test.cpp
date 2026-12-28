@@ -1,6 +1,7 @@
 // lang_test — 7.15: the interface language tables (English key -> translation), escapes and fallbacks.
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 #include "ui_style.hpp"
 
@@ -92,6 +93,68 @@ int main(int argc, char** argv) {
           "Basics quest text keeps the name");
     ui::setLanguage(0);
     remove(path);
+    // Tier0 G11: a hand-placed table cannot crash or lose placeholders. Bad entries drop to
+    // English; positional reordering works; table text is never a printf format.
+    {
+        ui::g_lang = ui::kLangSpanish;
+        f = fopen(path, "wb");
+        if (!f) return 2;
+        fputs("Bags\tBolsas\n"
+              "%u sec cooldown\t%s %s %n\n"          // extra specifiers + %n: dropped
+              "%.1f sec cast\t%f segundos\n"          // retyped %f for %.1f is fine (same conversion)
+              "Needs %u points in %s\t%s necesita %u puntos\n"   // retyped order: dropped
+              "[%s] says: %s\t%2$s dice [%1$s]\n"     // positional reorder: kept
+              "You gain %s experience.\tGanas experiencia.\n"     // dropped capture: dropped
+              "Level %u\tNivel\n"                     // dropped number: dropped
+              "Plain\tCon %s suelto\n"                // extra placeholder in a label: dropped
+              "Bad\\000Key\tValor\n"                  // embedded NUL escape: dropped
+              "Width %u\t%999999999999u\n"            // absurd width: dropped, no overflow
+              "Big\\999\tValor\n", f);                // \ddd past 255: dropped
+        fclose(f);
+        CHECK(ui::loadLanguageTable(path), "hostile table loads its good entries");
+        CHECK(!strcmp(ui::tr("Bags", ""), "Bolsas"), "good entry kept");
+        CHECK(ui::trFormat("%u sec cooldown", "", {(unsigned)5}) == "5 sec cooldown",
+              "%%n table entry falls back to English (%s)", ui::trFormat("%u sec cooldown", "", {(unsigned)5}).c_str());
+        CHECK(ui::trFormat("%.1f sec cast", "", {1.5}) == "1.5 segundos", "same-conversion entry formats");
+        CHECK(ui::trFormat("Needs %u points in %s", "", {(unsigned)5, "Fire"}) == "Needs 5 points in Fire",
+              "retyped entry falls back");
+        CHECK(ui::trText("[Ana] says: hola") == "hola dice [Ana]", "positional template reorders (%s)",
+              ui::trText("[Ana] says: hola").c_str());
+        CHECK(ui::trText("You gain 123 experience.") == "You gain 123 experience.", "dropped capture falls back whole");
+        CHECK(ui::trFormat("Level %u", "", {(unsigned)7}) == "Level 7", "dropped number falls back");
+        CHECK(!strcmp(ui::tr("Plain", ""), "Plain"), "label with a stray placeholder falls back");
+        CHECK(ui::trFormat("Width %u", "", {(unsigned)3}) == "Width 3", "absurd-width entry falls back");
+        // an overlong line is skipped whole: its fragment never becomes a key, later lines load
+        f = fopen(path, "wb");
+        if (!f) return 2;
+        std::string big(9000, 'x');
+        fprintf(f, "Bags\t%s\nFragment\tNope\nSell \tVender \n", big.c_str());
+        fclose(f);
+        CHECK(ui::loadLanguageTable(path), "table with an overlong line loads");
+        CHECK(!strcmp(ui::tr("Bags", ""), "Bags"), "overlong entry skipped, not truncated");
+        CHECK(!strcmp(ui::tr("Sell ", ""), "Vender "), "line after the overlong one loads");
+        // a file past the entry cap is refused whole; the previous table stands
+        f = fopen(path, "wb");
+        if (!f) return 2;
+        for (int i = 0; i < 21000; ++i) fprintf(f, "Key%d\tValor%d\n", i, i);
+        fclose(f);
+        CHECK(!ui::loadLanguageTable(path), "oversized table refused");
+        CHECK(!strcmp(ui::tr("Sell ", ""), "Vender "), "previous table stands after refusal");
+        remove(path);
+        // globalstrings: non-hex |c and controls never fill a label; oversized refused
+        f = fopen(gpath, "wb");
+        if (!f) return 2;
+        fputs("# globalstrings.txt: KEY<TAB>value (locale esES); escapes\n"
+              "AMMO\t|cZZZZZZZZMunition\nQUEST\tMisi\\000on\nLEVEL\tNivel\\nAlto\nCANCEL\tCancelarGS\n", f);
+        fclose(f);
+        CHECK(ui::loadGlobalStrings(gpath), "hostile globalstrings loads");
+        CHECK(!strcmp(ui::tr("Ammo", ""), "Ammo"), "non-hex |c does not eat the label");
+        CHECK(!strcmp(ui::tr("Quest", ""), "Quest"), "NUL value does not fill");
+        CHECK(!strcmp(ui::tr("Level", ""), "Level"), "multi-line value does not fill a label");
+        CHECK(!strcmp(ui::tr("Cancel", ""), "CancelarGS"), "good globalstring still fills");
+        remove(gpath);
+        ui::setLanguage(0);
+    }
     if (argc > 1) {
         ui::g_lang = ui::kLangSpanish;
         CHECK(ui::loadLanguageTable(argv[1]), "the bundled Spanish file loads");

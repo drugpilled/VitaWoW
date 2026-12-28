@@ -30,6 +30,47 @@ inline void capUtf8InPlace(std::string& s, size_t maxBytes) {
     if (s.size() > maxBytes) s = capUtf8(std::move(s), maxBytes);
 }
 
+// One received chat packet is one line: control bytes (newline, tab, NUL, DEL, C1) and the
+// Unicode line/bidi controls that can forge extra lines or reorder attribution become spaces.
+// WoW markup is kept (stripWowCodes / itemLinks decide what is well-formed); the byte cap, when
+// given, never splits a UTF-8 sequence.
+inline std::string sanitizeChatText(const std::string& in, size_t maxBytes = 0) {
+    std::string o;
+    o.reserve(in.size());
+    for (size_t i = 0; i < in.size();) {
+        const unsigned char c = (unsigned char)in[i];
+        // U+0080..U+009F (C2 80..9F), U+2028/U+2029/U+202A..U+202E, U+2066..U+2069
+        if (c == 0xC2 && i + 1 < in.size() && (unsigned char)in[i + 1] >= 0x80 && (unsigned char)in[i + 1] <= 0x9F) {
+            o += ' '; i += 2; continue;
+        }
+        if (c == 0xE2 && i + 2 < in.size() && (unsigned char)in[i + 1] == 0x80 &&
+            (((unsigned char)in[i + 2] >= 0xA8 && (unsigned char)in[i + 2] <= 0xAE))) {
+            o += ' '; i += 3; continue;
+        }
+        if (c == 0xE2 && i + 2 < in.size() && (unsigned char)in[i + 1] == 0x81 &&
+            (unsigned char)in[i + 2] >= 0xA6 && (unsigned char)in[i + 2] <= 0xA9) {
+            o += ' '; i += 3; continue;
+        }
+        o += (c < 0x20 || c == 0x7F) ? ' ' : (char)c;
+        ++i;
+    }
+    if (maxBytes && o.size() > maxBytes) {
+        o.resize(maxBytes);
+        size_t i = o.size(), cont = 0;
+        while (i > 0 && ((unsigned char)o[i - 1] & 0xC0) == 0x80) { --i; ++cont; }
+        if (i > 0) {
+            const unsigned char lead = (unsigned char)o[i - 1];
+            const size_t need = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+            if (need > cont) o.resize(i - 1);
+        } else if (cont) o.clear();
+    }
+    return o;
+}
+
+inline bool isHexDigit(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
 // $N / $B / $G male:female; / $C (class) / $R (race) in quest and NPC texts.
 // Linear in the input and bounded in the output: the ':' / ';' searches only
 // ever move forward (a packet full of "$g" with no colon used to rescan the
@@ -72,48 +113,97 @@ inline std::string expandQuestText(const std::string& s, const std::string& name
     return out;
 }
 
-// |cAARRGGBB ... |r colour codes and |Hitem:...|h[Name]|h links keep only the visible text.
+// |cAARRGGBB ... |r colour codes and |Hlink|h[Name]|h links keep only the visible text. Only
+// well-formed codes are consumed: a |c without 8 hex digits, an unterminated |H / |T / |A, or an
+// unknown code stays visible as text instead of eating the rest of the message. Output is
+// bounded and the close-tag search only scans a bounded window, so a line of unterminated
+// codes stays linear.
 inline std::string stripWowCodes(const std::string& s, size_t maxOut = kMaxBodyBytes) {
     std::string o;
     o.reserve(std::min(s.size(), maxOut));
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '|' && i + 1 < s.size()) {
-            char c = s[i + 1];
-            if (c == 'c' && i + 10 <= s.size()) { i += 9; continue; }
-            if (c == 'r') { ++i; continue; }
-            if (c == 'H') {   // |Hlink|h  -> skip to the closing |h
-                size_t e = s.find("|h", i + 2);
-                if (e == std::string::npos) break;
-                i = e + 1;
-                continue;
-            }
-            if (c == 'h') { ++i; continue; }
-            if (c == '|') { if (o.size() < maxOut) o += '|'; ++i; continue; }
+            const char c = s[i + 1];
+            if (c == 'c' && i + 10 <= s.size()) {
+                bool hex = true;
+                for (size_t k = i + 2; k < i + 10; ++k) hex = hex && isHexDigit(s[k]);
+                if (hex) { i += 9; continue; }
+            } else if (c == 'r' || c == 'h') { ++i; continue; }
+            else if (c == 'H' || c == 'T' || c == 'A') {   // |Hlink|h, |Ttexture|t, |Aatlas|a
+                const char* close = c == 'H' ? "|h" : c == 'T' ? "|t" : "|a";
+                // Bounded window only: searching the whole tail for every
+                // unterminated code made hostile lines quadratic.
+                size_t e = std::string::npos;
+                const size_t limit = std::min(s.size(), i + 512);
+                for (size_t k = i + 2; k + 1 < limit; ++k)
+                    if (s[k] == close[0] && s[k + 1] == close[1]) { e = k; break; }
+                // A link payload is one token: no spaces/controls before its close.
+                bool token = e != std::string::npos;
+                for (size_t k = i + 2; token && k < e; ++k)
+                    if (s[k] == ' ' || s[k] == '\t' || s[k] == '\r' || s[k] == '\n') token = false;
+                if (token) { i = e + 1; continue; }
+            } else if (c == '|') { if (o.size() < maxOut) o += '|'; ++i; continue; }
         }
         if (o.size() < maxOut) o += s[i];
     }
     return o;
 }
 
-// 6.91: the item links of a chat line, in order: the entry and the visible "[Name]" (|Hitem:ENTRY:...|h[Name]|h).
+// A name/channel as shown inside "[name] says:" attribution: markup stripped, controls spaced,
+// brackets softened so the name cannot close its own bracket and forge a "[Guild] [Officer]:"
+// prefix, runs of spaces collapsed, length capped. (The stored raw name still addresses replies.)
+inline std::string sanitizeChatName(const std::string& in, size_t maxBytes = 64) {
+    std::string o;
+    bool space = true;
+    for (char c : sanitizeChatText(stripWowCodes(in))) {
+        if (c == '[') c = '(';
+        else if (c == ']') c = ')';
+        if (c == ' ') {
+            if (space) continue;
+            space = true;
+        } else space = false;
+        o += c;
+    }
+    while (!o.empty() && o.back() == ' ') o.pop_back();
+    return sanitizeChatText(o, maxBytes);
+}
+
+// 6.91: the item links of a chat line, in order: the entry and the visible "[Name]"
+// (|Hitem:ENTRY:...|h[Name]|h). Strictly the 1.12 shape: decimal entry with no uint32
+// wraparound, colon fields after it, a bounded shown name and its closing |h - anything else
+// is not a tappable link, so a line cannot display one item and open another by overflow.
 struct ItemLink { uint32_t entry = 0; std::string shown; };
 inline std::vector<ItemLink> itemLinks(const std::string& s) {
     std::vector<ItemLink> out;
-    // One forward pass, at most 32 links: searching for "|h" from every
-    // "|Hitem:" again made a line of unterminated links quadratic.
-    for (size_t i = s.find("|Hitem:"); i != std::string::npos && out.size() < 32;) {
-        ItemLink l;
+    // Bounded window searches only: an unterminated-link flood stays linear.
+    auto findTag = [&](size_t from, size_t limit) {
+        limit = std::min(s.size(), limit);
+        for (size_t k = from; k + 1 < limit; ++k)
+            if (s[k] == '|' && s[k + 1] == 'h') return k;
+        return std::string::npos;
+    };
+    for (size_t i = s.find("|Hitem:"); i != std::string::npos && out.size() < 16; i = s.find("|Hitem:", i + 1)) {
         size_t k = i + 7;
-        for (; k < s.size() && s[k] >= '0' && s[k] <= '9'; ++k)
-            if (l.entry <= 0x7FFFFFFFu / 10) l.entry = l.entry * 10 + (uint32_t)(s[k] - '0');
-        const size_t h = s.find("|h", i + 2);
-        if (h == std::string::npos) break;
-        const size_t e = s.find("|h", h + 2);
-        const size_t shownEnd = e == std::string::npos ? s.size() : e;
-        l.shown = capUtf8(s.substr(h + 2, shownEnd - h - 2), kMaxTitleBytes);
-        if (l.entry) out.push_back(std::move(l));
-        if (e == std::string::npos) break;
-        i = s.find("|Hitem:", e + 2);
+        if (k >= s.size() || s[k] < '0' || s[k] > '9') continue;
+        uint64_t entry = 0;
+        bool overflow = false;
+        for (; k < s.size() && s[k] >= '0' && s[k] <= '9'; ++k) {
+            entry = entry * 10 + (uint64_t)(s[k] - '0');
+            if (entry > 0xFFFFFFFFull) overflow = true;
+        }
+        if (overflow || !entry || k >= s.size() || s[k] != ':') continue;
+        const size_t h = findTag(k, i + 129);
+        if (h == std::string::npos) continue;
+        bool fieldsOk = true;   // enchant/gem/level fields: digits, colons and minus signs only
+        for (size_t f = k; f < h; ++f)
+            if (!((s[f] >= '0' && s[f] <= '9') || s[f] == ':' || s[f] == '-')) fieldsOk = false;
+        if (!fieldsOk) continue;
+        const size_t e = findTag(h + 2, h + 2 + 129);
+        if (e == std::string::npos || e == h + 2) continue;
+        std::string shown = s.substr(h + 2, e - h - 2);
+        if (shown.find_first_of("|\r\n") != std::string::npos) continue;
+        out.push_back({(uint32_t)entry, sanitizeChatText(shown)});
+        i = e + 1;
     }
     return out;
 }

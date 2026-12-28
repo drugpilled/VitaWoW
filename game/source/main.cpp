@@ -1889,6 +1889,7 @@ int main() {
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
     rendererSetProjection(cam.drawDist);
+    ui::setDarkMode(padCfg.darkMode);   // WoWVita: dark UI theme from the first frame (login/glue too)
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
     compat::cpu::probeFourthCore();   // WoWVita: CapUnlocker? (probe thread, read-back; changes no worker's mask)

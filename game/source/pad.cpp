@@ -88,6 +88,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "stats")) showStats = v != 0;
         else if (!strcmp(key, "effects")) effects = !(v > 0) ? 0 : v > 2 ? 2 : v;   // "nan" in a hand-edited file must not propagate
         else if (!strcmp(key, "bigtext")) bigText = v != 0;
+        else if (!strcmp(key, "darkmode")) darkMode = v != 0;   // WoWVita: missing key (old files) stays classic gold
         else if (!strcmp(key, "dimhud")) dimHud = v != 0;
         else if (!strcmp(key, "bubbles")) chatBubbles = v != 0;
         else if (!strcmp(key, "autotabs")) autoTabs = v != 0;
@@ -150,7 +151,7 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\n", fourthCore ? 1 : 0);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\ncamfollow %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0, cameraFollow ? 1 : 0);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\ncamfollow %d\ndarkmode %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0, cameraFollow ? 1 : 0, darkMode ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
     return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
 }

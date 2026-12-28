@@ -1830,7 +1830,7 @@ void GameUi::drawSettings(const Input& in) {
         }
         label(tr("Camera", "Камера"));
         // (#339: Follow shares the Camera row - a new row would slide under Debug/Quit; lit = camera follow on)
-        opt(120, 62, tr("Follow", "Следом"), c.cameraFollow, 283);
+        opt(120, 62, tr("Follow", "Следом"), c.cameraFollow, 284);   // 284: 283 is dark mode (Interface page)
         opt(186, 62, tr("Invert Y", "Инверсия Y"), c.invertY, 40);
         btn(252, y, 20, 19, "-", Act::Setting, 50, Style::Normal);
         snprintf(b, sizeof b, "%.1f", c.camSpeed);
@@ -1917,8 +1917,9 @@ void GameUi::drawSettings(const Input& in) {
         }
         y += 19;
         label(tr("Text size", "Размер текста"));
-        opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 110);
-        opt(220, 96, tr("Large", "Крупный"), c.bigText, 110);
+        opt(120, 64, tr("Normal", "Обычный"), !c.bigText, 110);
+        opt(186, 64, tr("Large", "Крупный"), c.bigText, 110);
+        opt(252, 64, c.darkMode ? tr("Dark mode: on", "Тёмная тема: вкл") : tr("Dark mode: off", "Тёмная тема: выкл"), c.darkMode, 283);   // WoWVita: dark steel UI chrome instead of gold
         y += 19;
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
         opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120);

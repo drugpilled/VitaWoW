@@ -25,7 +25,7 @@ constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u <<
                    kCRight = 1u << 28, kCLeft = 1u << 29, kCUp = 1u << 30, kCDown = 1u << 31;
 constexpr uint32_t kLeft = kDLeft | kCLeft, kRight = kDRight | kCRight, kUp = kDUp | kCUp, kDown = kDDown | kCDown;
 
-constexpr uint32_t kGlueGold = hudRgba(255, 209, 0), kGlueText = hudRgba(255, 255, 255), kGlueDim = hudRgba(170, 170, 170);
+constexpr uint32_t kGlueText = hudRgba(255, 255, 255), kGlueDim = hudRgba(170, 170, 170);
 constexpr uint32_t kAllianceBlue = hudRgba(90, 150, 255), kHordeRed = hudRgba(230, 60, 50);
 
 bool inside(int x, int y, int rx, int ry, int rw, int rh) { return x >= rx && y >= ry && x < rx + rw && y < ry + rh; }
@@ -458,12 +458,12 @@ void GlueUi::button(HudList& l, int x, int y, int w, int h, const std::string& t
     if (focus) {
         Image hl = assets().sprite("glue_button_hl");
         if (hl.ok()) l.nine(x, y, w, h, hl, hudRgba(255, 255, 255, 150));
-        l.outline(x - 1, y - 1, w + 2, h + 2, kGlueGold);
+        l.outline(x - 1, y - 1, w + 2, h + 2, kGold);
     }
     Font f = h >= 20 ? Font::Normal : Font::Small;
     if (f == Font::Normal && HudList::width(text, Font::Normal) > w - 10) f = Font::Small;   // a long label: the small font
     const int ty = y + (h - HudList::lineHeight(f)) / 2;
-    l.textCentered(x + w / 2, ty, HudList::fit(text, w - 8, f), enabled ? kGlueGold : kGlueDim, true, f);
+    l.textCentered(x + w / 2, ty, HudList::fit(text, w - 8, f), enabled ? kGold : kGlueDim, true, f);
     if (hint && enabled) l.text(x + w - 9, y + 1, hint, hudRgba(255, 255, 255, 170), true, Font::Small);
 }
 
@@ -472,7 +472,7 @@ void GlueUi::field(HudList& l, int x, int y, int w, int h, const std::string& te
     l.rect(x + 2, y + 2, w - 4, h - 4, hudRgba(0, 0, 0, 200));
     Image im = assets().sprite("editbox");
     if (im.ok()) l.nine(x, y, w, h, im);
-    else l.outline(x, y, w, h, focus ? kGlueGold : hudRgba(130, 130, 130));
+    else l.outline(x, y, w, h, focus ? kGold : hudRgba(130, 130, 130));
     std::string shown = password ? std::string(std::min<size_t>(text.size(), 16), '*') : text;
     const int ty = y + (h - HudList::lineHeight(Font::Normal)) / 2;
     if (shown.empty() && placeholder) l.text(x + 7, ty, placeholder, kGlueDim, false, Font::Small);
@@ -480,7 +480,7 @@ void GlueUi::field(HudList& l, int x, int y, int w, int h, const std::string& te
         int tw = l.text(x + 7, ty, HudList::fit(shown, w - 16, Font::Normal), kGlueText, true, Font::Normal);
         if (focus && std::fmod(blink_, 1.0f) < 0.5f) l.rect(x + 8 + tw, ty + 1, 1, HudList::lineHeight(Font::Normal) - 2, kGlueText);
     }
-    if (focus) l.outline(x - 1, y - 1, w + 2, h + 2, kGlueGold);
+    if (focus) l.outline(x - 1, y - 1, w + 2, h + 2, kGold);
 }
 
 void GlueUi::iconButton(HudList& l, int x, int y, int size, const char* iconName, const char* fallback, bool selected,
@@ -489,7 +489,7 @@ void GlueUi::iconButton(HudList& l, int x, int y, int size, const char* iconName
     const uint32_t tint = enabled ? 0xFFFFFFFFu : hudRgba(90, 90, 90);
     if (im.ok()) l.image(x, y, size, size, im, tint);
     else {
-        l.rect(x, y, size, size, enabled ? hudRgba(40, 34, 24, 230) : hudRgba(24, 22, 20, 230));
+        l.rect(x, y, size, size, enabled ? hudAlpha(kRow, 230) : hudRgba(24, 22, 20, 230));
         l.textCentered(x + size / 2, y + (size - HudList::lineHeight(Font::Small)) / 2, HudList::fit(fallback, size - 2),
                        enabled ? kGlueText : kGlueDim, true, Font::Small);
     }
@@ -498,8 +498,8 @@ void GlueUi::iconButton(HudList& l, int x, int y, int size, const char* iconName
     if (selected) {
         Image chk = assets().sprite("cc_checked");
         if (chk.ok()) l.image(x, y, size, size, chk);
-        l.outline(x - 1, y - 1, size + 2, size + 2, kGlueGold);
-        l.outline(x - 2, y - 2, size + 4, size + 4, hudRgba(255, 209, 0, 140));
+        l.outline(x - 1, y - 1, size + 2, size + 2, kGold);
+        l.outline(x - 2, y - 2, size + 4, size + 4, hudAlpha(kGold, 140));
     }
     if (focus) {
         Image hl = assets().sprite("cc_highlight");
@@ -536,7 +536,7 @@ void GlueUi::dialogs(HudList& l, int w, int h, const GlueModel& m, bool topScree
     const int dx = (w - dw) / 2, dy = (h - dh) / 2;
     panel(l, dx, dy, dw, dh, 240);
     for (size_t i = 0; i < lines.size(); ++i)
-        l.textCentered(w / 2, dy + 12 + (int)i * lh, lines[i], kGlueGold, true, Font::Normal);
+        l.textCentered(w / 2, dy + 12 + (int)i * lh, lines[i], kGold, true, Font::Normal);
     const int by = dy + dh - 30;
     if (confirmDelete_ && m.message.empty() && m.wait.empty()) {
         button(l, w / 2 - 92, by, 84, 22, tr("Okay", "Ок"), true, false, topScreen ? btnName(Btn::A) : nullptr);
@@ -572,7 +572,7 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
     Image logo = assets().sprite("glue_logo");
     if (logo.ok()) l.image(4, 2, logo.w, logo.h, logo);
     else {
-        l.text(10, 10, "World of Warcraft", kGlueGold, true, Font::Large);
+        l.text(10, 10, "World of Warcraft", kGold, true, Font::Large);
     }
     const int bx = 125, bw = 150;
     struct F { const char* label; const std::string* v; GlueAction a; bool pw; const char* ph; };
@@ -584,7 +584,7 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
                       nullptr}};
     for (int i = 0; i < 3; ++i) {
         const int y = 94 + i * 36;
-        l.textCentered(200, y, fs[i].label, kGlueGold, true, Font::Small);
+        l.textCentered(200, y, fs[i].label, kGold, true, Font::Small);
         field(l, bx, y + 11, bw, 21, *fs[i].v, focused(kField, fs[i].a, 0), fs[i].pw, fs[i].ph);
         addTop(bx, y + 11, bw, 21, fs[i].a, 0, kField);
     }
@@ -613,8 +613,8 @@ void GlueUi::topLogin(HudList& l, const GlueModel& m) {
         button(l, x, y, 49, 20, v == 1 ? "Classic" : "Wrath", current || versionSelectable(m, v),
                focused(kVersionButton, GlueAction::SelectGameVersion, v));
         if (current) {
-            l.outline(x - 1, y - 1, 51, 22, kGlueGold);
-            l.outline(x - 2, y - 2, 53, 24, hudRgba(255, 209, 0, 140));
+            l.outline(x - 1, y - 1, 51, 22, kGold);
+            l.outline(x - 2, y - 2, 53, 24, hudAlpha(kGold, 140));
         }
         addTop(x, y, 49, 20, GlueAction::SelectGameVersion, v, kVersionButton, current || versionSelectable(m, v));
     }
@@ -632,12 +632,12 @@ void GlueUi::topRealms(HudList& l, const GlueModel& m) {
     if (logo.ok()) l.image(4, 2, logo.w / 2, logo.h / 2, logo, hudRgba(255, 255, 255, 160));
     const int px = 14, py = 22, pw = 372, ph = 210;
     panel(l, px, py, pw, ph);
-    l.textCentered(200, py + 8, tr("Realm Selection", "Выбор игрового мира"), kGlueGold, true, Font::Normal);
+    l.textCentered(200, py + 8, tr("Realm Selection", "Выбор игрового мира"), kGold, true, Font::Normal);
     const int cName = px + 14, cType = px + 170, cChars = px + 240, cPop = px + 300, hy = py + 28;
-    l.text(cName, hy, tr("Realm Name", "Название"), kGlueGold, true, Font::Small);
-    l.text(cType, hy, tr("Type", "Тип"), kGlueGold, true, Font::Small);
-    l.text(cChars, hy, tr("Chars", "Персонажи"), kGlueGold, true, Font::Small);
-    l.text(cPop, hy, tr("Population", "Население"), kGlueGold, true, Font::Small);
+    l.text(cName, hy, tr("Realm Name", "Название"), kGold, true, Font::Small);
+    l.text(cType, hy, tr("Type", "Тип"), kGold, true, Font::Small);
+    l.text(cChars, hy, tr("Chars", "Персонажи"), kGold, true, Font::Small);
+    l.text(cPop, hy, tr("Population", "Население"), kGold, true, Font::Small);
     l.rect(px + 10, hy + 13, pw - 20, 1, kFrameDim);
     const int rowH = 16, rows = 8, y0 = hy + 17;
     const int n = m.realms ? (int)m.realms->size() : 0;
@@ -647,8 +647,8 @@ void GlueUi::topRealms(HudList& l, const GlueModel& m) {
         const w3n::Realm& r = (*m.realms)[(size_t)(first + i)];
         const int y = y0 + i * rowH;
         const bool sel = first + i == realm;
-        if (sel) { l.rect(px + 10, y - 1, pw - 20, rowH, hudRgba(80, 80, 140, 170)); l.outline(px + 10, y - 1, pw - 20, rowH, kGlueGold); }
-        const uint32_t c = (r.flags & 0x02) ? kGlueDim : sel ? kGlueText : hudRgba(255, 230, 140);
+        if (sel) { l.rect(px + 10, y - 1, pw - 20, rowH, hudRgba(80, 80, 140, 170)); l.outline(px + 10, y - 1, pw - 20, rowH, kGold); }
+        const uint32_t c = (r.flags & 0x02) ? kGlueDim : sel ? kGlueText : kGold;
         l.textFit(cName, y + 1, r.name, cType - cName - 6, c, true, Font::Small);
         l.text(cType, y + 1, realmType(r), (r.icon == 1 || r.icon == 8) ? hudRgba(255, 90, 70) : c, true, Font::Small);
         l.text(cChars + 18, y + 1, r.characters ? std::to_string(r.characters) : std::string(""), c, true, Font::Small);
@@ -664,7 +664,7 @@ void GlueUi::topChars(HudList& l, const GlueModel& m) {
     character = std::clamp(character, 0, std::max(0, n - 1));
     // realm name and Change Realm (top right)
     const int lx = 260, lw = 136;
-    l.textCentered(lx + lw / 2, 2, HudList::fit(m.realmName, lw, Font::Small), kGlueGold, true, Font::Small);
+    l.textCentered(lx + lw / 2, 2, HudList::fit(m.realmName, lw, Font::Small), kGold, true, Font::Small);
     button(l, lx + 8, 14, lw - 16, 18, tr("Change Realm", "Сменить мир"), true, false, "SEL");
     // the character list
     const int py = 36, ph = 152, rowH = 34, rows = (ph - 8) / rowH;
@@ -675,10 +675,10 @@ void GlueUi::topChars(HudList& l, const GlueModel& m) {
         const int y = py + 5 + i * rowH;
         const bool sel = first + i == character;
         if (sel) {
-            l.rect(lx + 4, y, lw - 8, rowH - 1, hudRgba(120, 100, 20, 120));
-            l.outline(lx + 4, y, lw - 8, rowH - 1, kGlueGold);
+            l.rect(lx + 4, y, lw - 8, rowH - 1, hudAlpha(kRowSel, 120));
+            l.outline(lx + 4, y, lw - 8, rowH - 1, kGold);
         }
-        l.textFit(lx + 9, y + 1, c.name, lw - 16, sel ? kGlueText : kGlueGold, true, Font::Normal);
+        l.textFit(lx + 9, y + 1, c.name, lw - 16, sel ? kGlueText : kGold, true, Font::Normal);
         l.textFit(lx + 9, y + 13, charLine(c), lw - 16, kGlueText, true, Font::Small);
         l.textFit(lx + 9, y + 23, zoneOf(m, c), lw - 16, kGlueDim, false, Font::Small);
     }
@@ -718,7 +718,7 @@ void GlueUi::topCreate(HudList& l, const GlueModel& m) {
                    focused(kSex, GlueAction::None, s), true);
         addTop(x, sy, ss, ss, GlueAction::None, s, kSex);
     }
-    if (nr <= 8) l.textCentered(50, 178, create.sex ? tr("Female", "Женский") : tr("Male", "Мужской"), kGlueGold, true, Font::Small);
+    if (nr <= 8) l.textCentered(50, 178, create.sex ? tr("Female", "Женский") : tr("Male", "Мужской"), kGold, true, Font::Small);
     button(l, 6, 190, 88, 20, tr("Randomize", "Случайно"), true, focused(kButton, GlueAction::None, 1), btnName(Btn::X));
     addTop(6, 190, 88, 20, GlueAction::None, 1, kButton);
     button(l, 6, 214, 88, 22, tr("Back", "Назад"), true, focused(kButton, GlueAction::CreateBack, 0), btnName(Btn::B));
@@ -740,11 +740,11 @@ void GlueUi::topCreate(HudList& l, const GlueModel& m) {
     for (int k = 0; k < 5; ++k) {
         const int y = 99 + k * 22;
         const bool f = focused(kLook, GlueAction::None, k * 2);
-        if (f) l.rect(302, y - 1, 96, 21, hudRgba(120, 100, 20, 120));
+        if (f) l.rect(302, y - 1, 96, 21, hudAlpha(kRowSel, 120));
         Image left = assets().sprite("glue_left"), right = assets().sprite("glue_right");
-        if (left.ok()) l.image(303, y, 18, 18, left); else l.text(306, y + 3, "<", kGlueGold, true, Font::Normal);
-        if (right.ok()) l.image(379, y, 18, 18, right); else l.text(386, y + 3, ">", kGlueGold, true, Font::Normal);
-        l.textCentered(350, y - 1, HudList::fit(lookLabel(k), 56, Font::Small), f ? kGlueText : kGlueGold, true, Font::Small);
+        if (left.ok()) l.image(303, y, 18, 18, left); else l.text(306, y + 3, "<", kGold, true, Font::Normal);
+        if (right.ok()) l.image(379, y, 18, 18, right); else l.text(386, y + 3, ">", kGold, true, Font::Normal);
+        l.textCentered(350, y - 1, HudList::fit(lookLabel(k), 56, Font::Small), f ? kGlueText : kGold, true, Font::Small);
         char b[16];
         if (m.appearanceKnown) {
             const auto& v = *lists[k];
@@ -752,7 +752,7 @@ void GlueUi::topCreate(HudList& l, const GlueModel& m) {
             snprintf(b, sizeof b, "%d/%d", it == v.end() ? 1 : (int)(it - v.begin()) + 1, (int)v.size());
         } else snprintf(b, sizeof b, "...");
         l.textCentered(350, y + 9, b, kGlueDim, false, Font::Small);
-        if (f) l.outline(302, y - 1, 96, 21, kGlueGold);
+        if (f) l.outline(302, y - 1, 96, 21, kGold);
         addTop(302, y - 1, 96, 21, GlueAction::None, k * 2, kLook);
     }
     button(l, 306, 212, 88, 24, tr("Accept", "Принять"), !create.name.empty(), focused(kButton, GlueAction::CreateAccept, 0),
@@ -761,8 +761,8 @@ void GlueUi::topCreate(HudList& l, const GlueModel& m) {
     // centre: race and class, the name
     std::string title = std::string(tr(glue::raceName(create.race, 0), glue::raceName(create.race, 1))) + " " +
                         tr(glue::className(create.cls, 0), glue::className(create.cls, 1));
-    l.textCentered(200, 3, title, kGlueGold, true, Font::Normal);
-    l.textCentered(200, 186, tr("Name", "Имя"), kGlueGold, true, Font::Small);
+    l.textCentered(200, 3, title, kGold, true, Font::Normal);
+    l.textCentered(200, 186, tr("Name", "Имя"), kGold, true, Font::Small);
     field(l, 130, 197, 140, 21, create.name, focused(kField, GlueAction::EditName, 0), false, btnText(tr("{Y}: enter a name", "{Y}: введите имя")).c_str());
     addTop(130, 197, 140, 21, GlueAction::EditName, 0, kField);
     l.textCentered(200, 225, btnText(tr("{L} / {R}: turn", "{L} / {R}: поворот")), kGlueDim, true, Font::Small);
@@ -772,7 +772,7 @@ void GlueUi::topCreate(HudList& l, const GlueModel& m) {
 void GlueUi::buildBottom(HudList& l, const GlueModel& m) {
     l.clear();
     bottom_.clear();
-    l.rect(0, 0, kTouchW, kTouchH, hudRgba(12, 10, 8));
+    l.rect(0, 0, kTouchW, kTouchH, kBg);
     if (changelogOpen_ && m.screen == GlueScreen::Login) { changelog(l,kTouchW,kTouchH); return; }
     switch (m.screen) {
         case GlueScreen::Login: bottomLogin(l, m); break;
@@ -784,7 +784,7 @@ void GlueUi::buildBottom(HudList& l, const GlueModel& m) {
 }
 
 void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
-    l.textCentered(160, 4, tr("Account Login", "Вход в игру"), kGlueGold, true, Font::Normal);
+    l.textCentered(160, 4, tr("Account Login", "Вход в игру"), kGold, true, Font::Normal);
     struct R { const char* label; std::string v; GlueAction a; };
     const R rows[3] = {{tr("Server", "Сервер"), m.server, GlueAction::EditServer},
                        {tr("Account", "Учётная запись"), m.account.empty() ? tr("(tap to enter)", "(нажмите, чтобы ввести)") : m.account,
@@ -794,7 +794,7 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
     for (int i = 0; i < 3; ++i) {
         const int y = 24 + i * 34;
         panel(l, 8, y, 304, 30, 200);
-        l.text(16, y + 4, rows[i].label, kGlueGold, true, Font::Small);
+        l.text(16, y + 4, rows[i].label, kGold, true, Font::Small);
         l.textFit(16, y + 15, rows[i].v, 288, kGlueText, true, Font::Normal);
         addBottom(8, y, 304, 30, rows[i].a, 0, kButton);
     }
@@ -815,8 +815,8 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
         const bool current = m.gameVersion == v;
         button(l, x, 172, 49, 24, v == 1 ? "Classic" : "Wrath", current || versionSelectable(m, v), false);
         if (current) {
-            l.outline(x - 1, 171, 51, 26, kGlueGold);
-            l.outline(x - 2, 170, 53, 28, hudRgba(255, 209, 0, 140));
+            l.outline(x - 1, 171, 51, 26, kGold);
+            l.outline(x - 2, 170, 53, 28, hudAlpha(kGold, 140));
         }
         addBottom(x, 172, 49, 24, GlueAction::SelectGameVersion, v, kVersionButton);
     }
@@ -833,7 +833,7 @@ void GlueUi::bottomLogin(HudList& l, const GlueModel& m) {
 }
 
 void GlueUi::bottomRealms(HudList& l, const GlueModel& m) {
-    l.textCentered(160, 4, tr("Realm Selection", "Выбор игрового мира"), kGlueGold, true, Font::Normal);
+    l.textCentered(160, 4, tr("Realm Selection", "Выбор игрового мира"), kGold, true, Font::Normal);
     const int n = m.realms ? (int)m.realms->size() : 0;
     const int rowH = 30, rows = 5, y0 = 22;
     listScroll_ = std::clamp(listScroll_, 0, std::max(0, n - rows));
@@ -845,7 +845,7 @@ void GlueUi::bottomRealms(HudList& l, const GlueModel& m) {
         const int y = y0 + i * rowH;
         const bool sel = idx == realm;
         l.rect(8, y, 284, rowH - 2, sel ? hudRgba(80, 80, 140, 200) : (i & 1) ? kRowAlt : kRow);
-        if (sel) l.outline(8, y, 284, rowH - 2, kGlueGold);
+        if (sel) l.outline(8, y, 284, rowH - 2, kGold);
         l.textFit(14, y + 2, r.name, 200, (r.flags & 2) ? kGlueDim : kGlueText, true, Font::Normal);
         std::string info = realmType(r);
         if (r.characters) info += std::string("  ") + std::to_string(r.characters) + tr(" chars", " перс.");
@@ -876,8 +876,8 @@ void GlueUi::bottomChars(HudList& l, const GlueModel& m) {
         const w3n::Character& c = (*m.chars)[(size_t)idx];
         const int y = y0 + i * rowH;
         const bool sel = idx == character;
-        l.rect(4, y, 288, rowH - 2, sel ? hudRgba(120, 100, 20, 200) : (i & 1) ? kRowAlt : kRow);
-        if (sel) l.outline(4, y, 288, rowH - 2, kGlueGold);
+        l.rect(4, y, 288, rowH - 2, sel ? hudAlpha(kRowSel, 200) : (i & 1) ? kRowAlt : kRow);
+        if (sel) l.outline(4, y, 288, rowH - 2, kGold);
         char icon[16];
         snprintf(icon, sizeof icon, "class_%d", c.cls);
         Image ci = assets().namedIcon(icon);
@@ -911,9 +911,9 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
     const char* tabs[2] = {tr("Race", "Раса"), tr("Class", "Класс")};
     for (int t = 0; t < 2; ++t) {
         const int x = 4 + t * 158;
-        l.rect(x, 2, 154, 22, infoTab_ == t ? hudRgba(120, 100, 20, 220) : kRow);
-        l.outline(x, 2, 154, 22, infoTab_ == t ? kGlueGold : kFrameDim);
-        l.textCentered(x + 77, 6, tabs[t], infoTab_ == t ? kGlueText : kGlueGold, true, Font::Normal);
+        l.rect(x, 2, 154, 22, infoTab_ == t ? hudAlpha(kRowSel, 220) : kRow);
+        l.outline(x, 2, 154, 22, infoTab_ == t ? kGold : kFrameDim);
+        l.textCentered(x + 77, 6, tabs[t], infoTab_ == t ? kGlueText : kGold, true, Font::Normal);
         addBottom(x, 2, 154, 22, GlueAction::None, t, kTab);
     }
     // the text, scrolled by dragging
@@ -929,7 +929,7 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
         snprintf(icon, sizeof icon, "race_%d", create.race * 2 + create.sex);
         Image im = assets().namedIcon(icon);
         if (im.ok()) l.image(8, y, 32, 32, im);
-        l.text(46, y + 2, tr(glue::raceName(create.race, 0), glue::raceName(create.race, 1)), kGlueGold, true, Font::Large);
+        l.text(46, y + 2, tr(glue::raceName(create.race, 0), glue::raceName(create.race, 1)), kGold, true, Font::Large);
         if (r) l.text(46, y + 2 + HudList::lineHeight(Font::Large),
                       r->faction == glue::Faction::Alliance ? tr("Alliance", "Альянс") : tr("Horde", "Орда"),
                       r->faction == glue::Faction::Alliance ? kAllianceBlue : kHordeRed, true, Font::Small);
@@ -959,7 +959,7 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
         const bool traits = p + 1 == paras.size() && !traitsTitle.empty();
         if (traits) {
             y += 4;
-            l.text(8, y, traitsTitle, kGlueGold, true, Font::Normal);
+            l.text(8, y, traitsTitle, kGold, true, Font::Normal);
             y += lhN;
         }
         const bool bullets = traits && infoTab_ == 0;   // racial traits: one per line
@@ -970,7 +970,7 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
             if (e == std::string::npos) e = s.size();
             const std::vector<std::string> wl = HudList::wrap(s.substr(at, e - at), w - (bullets ? 12 : 0), Font::Small);
             for (size_t k = 0; k < wl.size(); ++k) {
-                if (bullets && k == 0) l.rect(10, y + lh / 2 - 1, 3, 3, kGlueGold);
+                if (bullets && k == 0) l.rect(10, y + lh / 2 - 1, 3, 3, kGold);
                 l.text(bullets ? 18 : 8, y, wl[k], kGlueText, false, Font::Small);
                 y += lh;
             }
@@ -983,8 +983,8 @@ void GlueUi::bottomCreate(HudList& l, const GlueModel& m) {
     if (infoHeight_ > 0) {   // scroll bar
         const int trackH = bottom - top, barH = std::max(16, trackH * trackH / (trackH + infoHeight_));
         const int by = top + (trackH - barH) * infoScroll_ / std::max(1, infoHeight_);
-        l.rect(kTouchW - 5, top, 3, trackH, hudRgba(60, 50, 30));
-        l.rect(kTouchW - 5, by, 3, barH, kGlueGold);
+        l.rect(kTouchW - 5, top, 3, trackH, kFrameDim);
+        l.rect(kTouchW - 5, by, 3, barH, kGold);
     }
 }
 
@@ -1006,7 +1006,7 @@ bool GlueUi::changelogRectForTest(int& x, int& y, int& w, int& h) const {
 
 void GlueUi::changelog(HudList& l, int w, int h) {
     panel(l, 4, 4, w-8, h-8, 255);
-    l.textCentered(w/2, 12, tr("Changelog", "Изменения"), kGlueGold, true, Font::Normal);
+    l.textCentered(w/2, 12, tr("Changelog", "Изменения"), kGold, true, Font::Normal);
     const int top = 32, bottom = h-36, lh = HudList::lineHeight(Font::Small)+3;
     // Use the narrower canvas for both screens so the scroll range stays identical.
     const int textWidth = std::min(kHudW,kTouchW)-48;
@@ -1016,7 +1016,7 @@ void GlueUi::changelog(HudList& l, int w, int h) {
         y += lh;
     };
     for (const auto& entry : kChangelog) {
-        for (const auto& s : HudList::wrap(entry.title,textWidth,Font::Small)) line(s,kGlueGold);
+        for (const auto& s : HudList::wrap(entry.title,textWidth,Font::Small)) line(s,kGold);
         for (const auto& s : HudList::wrap(entry.body,textWidth,Font::Small)) line(s,kGlueText);
         y += 8;
     }
@@ -1025,6 +1025,6 @@ void GlueUi::changelog(HudList& l, int w, int h) {
     l.rect(w-17,top,5,bottom-top,kGlueDim);
     const int thumb = std::max(12,(bottom-top)*(bottom-top)/std::max(content,bottom-top));
     const int offset = changelogMax_ ? (bottom-top-thumb)*changelogScroll_/changelogMax_ : 0;
-    l.rect(w-17,top+offset,5,thumb,kGlueGold);
+    l.rect(w-17,top+offset,5,thumb,kGold);
     button(l,w/2-50,h-30,100,24,tr("Close", "Закрыть"),true,false,btnName(Btn::B));
 }

@@ -396,12 +396,12 @@ int main(int argc, char** argv) {
         require(l3r3, "the L3/R3 keys toggle is beside L2/R2 keys in Controls");
         bool follow = false;
         for (const auto& b : ui.buttons())
-            if (b.act == GameUi::Act::Setting && b.arg == 283) {
+            if (b.act == GameUi::Act::Setting && b.arg == 284) {   // camera follow (283 is dark mode)
                 follow = true;
                 require(b.y + b.h <= GameUi::kTabY - 20, "the camera follow toggle clears the page's bottom button");
             }
         require(follow, "the camera follow toggle is on the Controls page (#339)");
-        ui.doAction(s, in, GameUi::Act::Setting, 283, o3);
+        ui.doAction(s, in, GameUi::Act::Setting, 284, o3);
         require(cfg.cameraFollow && o3.configChanged, "the camera follow toggle switches the setting");
         ui.subSettings_ = 5;   // Navigation: neither back-touch toggle may linger here
         shot("22b_settings_navigation");

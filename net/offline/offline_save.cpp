@@ -1,5 +1,7 @@
 // offline_save.cpp — journaled, checksummed, versioned offline save.
 #include <memory>
+#include <type_traits>
+#include <utility>
 #include "offline_save.hpp"
 #include "offline_options.hpp"
 
@@ -21,7 +23,21 @@ namespace offline {
 namespace {
 
 constexpr uint32_t kMagic = 0x53443357u;   // 'W','3','D','S'
-constexpr size_t kMaxSaveBytes = 1u << 20;
+// Tier0 G03 (reader/writer symmetry): the reader's size cap and the writer's are the same
+// number, and every section count cap below is shared by both sides. The writer never
+// emits more than the cap; the reader parses-and-discards any excess an older (uncapped)
+// writer already wrote, so later sections stay aligned instead of the save failing.
+constexpr size_t kMaxSaveBytes = 4u << 20;
+constexpr size_t kMaxLettersPerBox = 2000;   // newest kept (system/auction letters bypass the 100 player-send cap)
+constexpr size_t kMaxAuctions = 100000;
+constexpr size_t kMaxLocksPerChar = 64;
+constexpr size_t kMaxDeadPerLock = 512;
+constexpr size_t kMaxMailTemplates = 10000;
+constexpr size_t kMaxWardrobePerChar = 20000;
+size_t mailBegin(const std::vector<OfflineSaveData::Letter>& box) {
+    return box.size() > kMaxLettersPerBox ? box.size() - kMaxLettersPerBox : 0;
+}
+size_t auctionWritten(const OfflineSaveData& d) { return std::min(d.auctions.size(), kMaxAuctions); }
 
 uint32_t fnv(const uint8_t* p, size_t n) {
     uint32_t h = 2166136261u;
@@ -46,7 +62,7 @@ void putProfile(Writer& w, const CharacterProfile& p) {
     w.f32(p.x); w.f32(p.y); w.f32(p.z); w.f32(p.o);
     w.u32(p.mapId); w.u32(p.zoneId);
     for (uint32_t e : p.equipment) w.u32(e);
-    w.u8(p.spellCount);
+    w.u8((uint8_t)std::min<size_t>(p.spellCount, p.spells.size()));
     for (uint8_t i = 0; i < p.spellCount && i < p.spells.size(); ++i) w.u32(p.spells[i]);
     w.u8(p.bagCount > 20 ? 20 : p.bagCount);
     for (uint8_t i = 0; i < p.bagCount && i < 20; ++i) {
@@ -75,15 +91,17 @@ bool getProfile(Reader& r, CharacterProfile& p) {
     p.x = r.f32(); p.y = r.f32(); p.z = r.f32(); p.o = r.f32();
     p.mapId = r.u32(); p.zoneId = r.u32();
     for (uint32_t& e : p.equipment) e = r.u32();
-    p.spellCount = r.u8();
-    if (p.spellCount > p.spells.size()) return false;
-    for (uint8_t i = 0; i < p.spellCount; ++i) p.spells[i] = r.u32();
-    p.bagCount = r.u8();
-    if (p.bagCount > 20) return false;
-    for (uint8_t i = 0; i < p.bagCount; ++i) {
-        p.bag[i].entry = r.u32();
-        p.bag[i].count = r.u16();
-        p.bag[i].slot = r.u8();
+    const uint8_t spellN = r.u8();
+    p.spellCount = (uint8_t)std::min<size_t>(spellN, p.spells.size());
+    for (uint8_t i = 0; i < spellN; ++i) { const uint32_t s = r.u32(); if (i < p.spellCount) p.spells[i] = s; }
+    const uint8_t bagN = r.u8();
+    p.bagCount = std::min<uint8_t>(bagN, 20);
+    for (uint8_t i = 0; i < bagN; ++i) {
+        BagItem b;
+        b.entry = r.u32();
+        b.count = r.u16();
+        b.slot = r.u8();
+        if (i < p.bagCount) p.bag[i] = b;
     }
     for (uint8_t& b : p.skinLook) b = r.u8();
     return !r.bad;
@@ -109,9 +127,9 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     payload.u8(d.commands.dps1); payload.u8(d.commands.dps2);
     payload.u8(d.commands.formation);
     payload.u8(0);
-    const uint32_t qn = (uint32_t)d.quests.size();
+    const size_t qn = std::min<size_t>(d.quests.size(), 64);
     payload.u16((uint16_t)qn);
-    for (const QuestLogEntry& q : d.quests) {
+    for (size_t qi = 0; qi < qn; ++qi) { const QuestLogEntry& q = d.quests[qi];
         payload.u32(q.id);
         for (uint16_t k : q.kills) payload.u16(k);
         for (uint16_t k : q.items) payload.u16(k);
@@ -162,8 +180,10 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     }
     payload.u32(d.nextMailId);
     for (int c = 0; c < 4; ++c) {
-        payload.u32((uint32_t)d.rosterMail[(size_t)c].size());
-        for (const auto& m : d.rosterMail[(size_t)c]) {
+        const auto& box = d.rosterMail[(size_t)c];
+        const size_t begin = mailBegin(box);
+        payload.u32((uint32_t)(box.size() - begin));
+        for (size_t mi = begin; mi < box.size(); ++mi) { const auto& m = box[mi];
             payload.u32(m.id); payload.u8(m.type); payload.u8(m.senderSlot); payload.u32(m.senderEntry);
             payload.cstr(m.subject); payload.cstr(m.body);
             payload.u32(m.item); payload.u32(m.itemCount); payload.u32(m.money); payload.u32(m.cod); payload.u32(m.flags);
@@ -172,17 +192,20 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     }
     // version 7: exploration objectives reached
     for (int c = 0; c < 4; ++c) {
+        const auto& log = d.rosterQuests[(size_t)c];
+        const size_t ln = std::min<size_t>(log.size(), 64);   // the log section above writes only these
         uint32_t n = 0;
-        for (const auto& q : d.rosterQuests[(size_t)c]) n += q.explored ? 1 : 0;
+        for (size_t i = 0; i < ln; ++i) n += log[i].explored ? 1 : 0;
         payload.u32(n);
-        for (const auto& q : d.rosterQuests[(size_t)c]) if (q.explored) payload.u32(q.id);
+        for (size_t i = 0; i < ln; ++i) if (log[i].explored) payload.u32(log[i].id);
     }
     // version 8: durability lost (worn items, the backpack, mailed items)
     for (int c = 0; c < 4; ++c) {
         const CharacterProfile& pr = d.roster[(size_t)c];
         for (uint16_t l : pr.durLost) payload.u16(l);
         for (int i = 0; i < 20; ++i) payload.u16(pr.bag[i].durLost);
-        for (const auto& m : d.rosterMail[(size_t)c]) payload.u16(m.itemDurLost);
+        const auto& box = d.rosterMail[(size_t)c];
+        for (size_t mi = mailBegin(box); mi < box.size(); ++mi) payload.u16(box[mi].itemDurLost);
     }
     // version 9: companions' given items
     for (uint32_t g : d.botGiven) payload.u32(g);
@@ -205,10 +228,12 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     }
     // version 13 (batch B): failed quests (an escort)
     for (int c = 0; c < 4; ++c) {
+        const auto& log = d.rosterQuests[(size_t)c];
+        const size_t ln = std::min<size_t>(log.size(), 64);
         uint32_t n = 0;
-        for (const auto& q : d.rosterQuests[(size_t)c]) n += q.failed ? 1 : 0;
+        for (size_t i = 0; i < ln; ++i) n += log[i].failed ? 1 : 0;
         payload.u32(n);
-        for (const auto& q : d.rosterQuests[(size_t)c]) if (q.failed) payload.u32(q.id);
+        for (size_t i = 0; i < ln; ++i) if (log[i].failed) payload.u32(log[i].id);
     }
     // version 14 (batch C): bag items' flags (a lockbox picked open)
     for (int c = 0; c < 4; ++c)
@@ -238,14 +263,17 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
             payload.u32(b.entry); payload.u16(b.count); payload.u16(b.durLost); payload.u8(b.flags);
             payload.u32(b.ench.perm); payload.u32(b.ench.temp); payload.u32(b.ench.tempMs); payload.u16(b.ench.charges); payload.u32(b.ench.prop);
         }
+        const auto& box = d.rosterMail[(size_t)c];
         uint32_t n = 0;
-        for (const auto& m : d.rosterMail[(size_t)c]) n += m.mailTemplate ? 1 : 0;
+        for (size_t mi = mailBegin(box); mi < box.size() && n < kMaxMailTemplates; ++mi) n += box[mi].mailTemplate ? 1 : 0;
         payload.u32(n);
-        for (const auto& m : d.rosterMail[(size_t)c]) if (m.mailTemplate) { payload.u32(m.id); payload.u32(m.mailTemplate); }
+        uint32_t written = 0;
+        for (size_t mi = mailBegin(box); mi < box.size() && written < kMaxMailTemplates; ++mi)
+            if (box[mi].mailTemplate) { payload.u32(box[mi].id); payload.u32(box[mi].mailTemplate); ++written; }
     }
     payload.u32(d.nextAuctionId);
-    payload.u32((uint32_t)d.auctions.size());
-    for (const auto& a : d.auctions) {
+    payload.u32((uint32_t)auctionWritten(d));
+    for (size_t ai = 0; ai < auctionWritten(d); ++ai) { const auto& a = d.auctions[ai];
         payload.u32(a.id); payload.u8(a.house); payload.u32(a.item); payload.u32(a.count); payload.u32(a.startBid); payload.u32(a.bid);
         payload.u32(a.buyout); payload.u32(a.deposit); payload.u32(a.expireAt); payload.u8(a.owner); payload.u8(a.bidder); payload.u16(a.durLost);
     }
@@ -260,11 +288,15 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         for (const auto& st : pr.stabled) put(st.trained, st.taught, st.tpUsed);
     }
     for (int c = 0; c < 4; ++c) {
-        payload.u32((uint32_t)d.rosterLocks[(size_t)c].size());
-        for (const auto& l : d.rosterLocks[(size_t)c]) {
+        const auto& locks = d.rosterLocks[(size_t)c];
+        const size_t ln = std::min(locks.size(), kMaxLocksPerChar);
+        payload.u32((uint32_t)ln);
+        for (size_t li = 0; li < ln; ++li) {
+            const auto& l = locks[li];
             payload.u32(l.map); payload.u32((uint32_t)(l.resetAt & 0xFFFFFFFF)); payload.u32((uint32_t)((uint64_t)l.resetAt >> 32));
-            payload.u32((uint32_t)l.dead.size());
-            for (uint32_t x : l.dead) payload.u32(x);
+            const size_t dn = std::min(l.dead.size(), kMaxDeadPerLock);
+            payload.u32((uint32_t)dn);
+            for (size_t di = 0; di < dn; ++di) payload.u32(l.dead[di]);
         }
     }
     for (int c = 0; c < 4; ++c) {   // version 19 (batch K)
@@ -285,7 +317,7 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         const CharacterProfile& pr = d.roster[(size_t)c];
         for (uint32_t b : pr.bankBag) payload.u32(b);
         payload.u8(pr.bankBagsBought);
-        payload.u16(pr.bankCount);
+        payload.u16((uint16_t)std::min<int>(pr.bankCount, kMaxBank));
         for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) {
             const BagItem& b = pr.bank[(size_t)i];
             payload.u32(b.entry); payload.u16(b.count); payload.u8(b.slot); payload.u16(b.durLost); payload.u8(b.flags);
@@ -322,8 +354,9 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
     };
     for (int c = 0; c < 4; ++c) {
         const auto& wd = d.rosterWardrobe[(size_t)c];
-        payload.u32((uint32_t)wd.size());
-        for (uint32_t e : wd) payload.u32(e);
+        const size_t wn = std::min(wd.size(), kMaxWardrobePerChar);
+        payload.u32((uint32_t)wn);
+        for (size_t wi = 0; wi < wn; ++wi) payload.u32(wd[wi]);
         payload.u16(d.rosterOutfitUsed[(size_t)c]);
         for (const auto& o : d.rosterOutfits[(size_t)c]) for (uint32_t e : o) payload.u32(e);
         putLook(d.roster[(size_t)c]);
@@ -355,10 +388,11 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
             payload.u16(b.bag[i].durLost); payload.u8(b.bag[i].flags); putEnchant(b.bag[i].ench);
         }
     }
-    // Version 31: full metadata on mail attachments.
-    for (const auto& box : d.rosterMail) for (const auto& m : box) {
-        payload.u8(m.itemFlags); putEnchant(m.itemEnch);
-    }
+    // Version 31: full metadata on mail attachments (the same letter slice as version 6).
+    for (const auto& box : d.rosterMail)
+        for (size_t mi = mailBegin(box); mi < box.size(); ++mi) {
+            payload.u8(box[mi].itemFlags); putEnchant(box[mi].itemEnch);
+        }
     for (const auto& set : d.rosterBots) for (const auto& b : set) {
         for (size_t i = 0; i < b.heirloomReserve.size() && i < 19; ++i) {
             const BagItem item = i < b.heirloomReserveDetails.size() ? b.heirloomReserveDetails[i] : BagItem();
@@ -381,16 +415,17 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u16((uint16_t)std::min<size_t>(m.taken.size(), 4096));
         for (size_t i = 0; i < m.taken.size() && i < 4096; ++i) payload.u16(m.taken[i]);
     }
-    for (const auto& a : d.auctions) { payload.u32(a.leftMs); payload.u16(a.crafted); }
+    for (size_t ai = 0; ai < auctionWritten(d); ++ai) { payload.u32(d.auctions[ai].leftMs); payload.u16(d.auctions[ai].crafted); }
     // Version 37: crafted provenance (docs/AUCTION_HOUSE_DESIGN.md section 5) of every stored, banked, worn and mailed item
     for (const auto& pr : d.roster) {
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) payload.u16(craftedOf(pr.bag[i]));
         for (int i = 0; i < pr.bankCount && i < kMaxBank; ++i) payload.u16(craftedOf(pr.bank[(size_t)i]));
         payload.u32(pr.equipCrafted);
     }
-    for (const auto& box : d.rosterMail) for (const auto& m : box) payload.u16(m.itemCrafted);
+    for (const auto& box : d.rosterMail)
+        for (size_t mi = mailBegin(box); mi < box.size(); ++mi) payload.u16(box[mi].itemCrafted);
     // Version 38: each auction's permanent enchant and random property (parity audit I4)
-    for (const auto& a : d.auctions) { payload.u32(a.ench.perm); payload.u32(a.ench.prop); }
+    for (size_t ai = 0; ai < auctionWritten(d); ++ai) { payload.u32(d.auctions[ai].ench.perm); payload.u32(d.auctions[ai].ench.prop); }
     // Version 39: on-use spell charges left (I5; INT16_MIN = untouched) of stored, banked and worn items
     for (const auto& pr : d.roster) {
         for (int i = 0; i < pr.bagCount && i < kMaxBag; ++i) payload.u16((uint16_t)pr.bag[i].spellCharges);
@@ -417,12 +452,13 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u32(index); payload.u32(value);
     }
     // Version 43: each auction's temporary enchant, time left and charges (parity audit I9)
-    for (const auto& a : d.auctions) { payload.u32(a.ench.temp); payload.u32(a.ench.tempMs); payload.u16(a.ench.charges); }
+    for (size_t ai = 0; ai < auctionWritten(d); ++ai) { const auto& a = d.auctions[ai]; payload.u32(a.ench.temp); payload.u32(a.ench.tempMs); payload.u16(a.ench.charges); }
     // Version 44: each roster character's drunk value (remainders 22, F11; upstream saves it too)
     for (const auto& pr : d.roster) payload.u16(pr.drunk);
-    // Version 45: each quest-log entry's sparse slot, per character in log order (parity audit Q4)
+    // Version 45: each quest-log entry's sparse slot, per character in log order (parity audit Q4;
+    // only the entries the version-2 log section wrote)
     for (const auto& log : d.rosterQuests)
-        for (const auto& q : log) payload.u8(q.slot);
+        for (size_t i = 0; i < log.size() && i < 64; ++i) payload.u8(log[i].slot);
     file.u32(kMagic);
     file.u16(kSaveVersion);
     file.u16(0);
@@ -432,6 +468,34 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
 }
 
 namespace {
+// Tier0 G03 (S2-O14): never write a save the reader would refuse for size. Past the shared
+// cap, shed only what is re-derivable or already spent - duplicate wardrobe entries, then
+// read letters carrying no item, money or COD, then any such letter - and if it still does
+// not fit, fail without touching the save on disk (the caller surfaces the error).
+bool buildSaveFileChecked(const OfflineSaveData& d, Writer& file, std::string& err) {
+    buildSaveFile(d, file);
+    if (file.b.size() <= kMaxSaveBytes) { err.clear(); return true; }
+    auto trimmed = std::make_unique<OfflineSaveData>(d);   // (140 KB: heap, not the Vita stack)
+    for (auto& wd : trimmed->rosterWardrobe) {
+        std::vector<uint32_t> uniq;
+        std::unordered_set<uint32_t> seen;
+        for (uint32_t e : wd) if (seen.insert(e).second) uniq.push_back(e);
+        wd = std::move(uniq);
+    }
+    for (int pass = 0; pass < 2; ++pass) {
+        for (auto& box : trimmed->rosterMail)
+            box.erase(std::remove_if(box.begin(), box.end(), [&](const OfflineSaveData::Letter& m) {
+                          return !m.item && !m.money && !m.cod && (pass == 1 || (m.flags & 1));
+                      }), box.end());
+        file.b.clear();
+        buildSaveFile(*trimmed, file);
+        if (file.b.size() <= kMaxSaveBytes) { err.clear(); return true; }
+    }
+    file.b.clear();
+    err = "the offline save is too large to write safely; the previous save was left untouched";
+    return false;
+}
+
 // The file work (the temp file, the journal, the renames): 50-200 ms on the SD card - it stalled the frame every 20 s.
 bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string& err) {
     Writer file;
@@ -508,7 +572,7 @@ void saveOfflineFlush() {
 bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
     saveOfflineFlush();   // (an autosave still being written must not land after this one)
     Writer file;
-    buildSaveFile(d, file);
+    if (!buildSaveFileChecked(d, file, err)) return false;
     return writeSaveFile(path, file.b, err);
 }
 
@@ -522,7 +586,7 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
 #endif
     AsyncSave& a = asyncSave();
     Writer file;
-    buildSaveFile(d, file);
+    if (!buildSaveFileChecked(d, file, err)) return false;
     {
         std::unique_lock<std::mutex> g(a.m);
         const bool hadFailed = a.failed;
@@ -566,13 +630,90 @@ bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& e
     return true;
 }
 
+
 namespace {
+// Tier0 G03 (S3-B09): stored items always end up in a real, unique slot. Entries with no
+// item or no count are dropped; a duplicate or out-of-range slot is moved to the first
+// free one. Which slots truly exist (worn/bank bag sizes, keyring) is the world's check
+// on entry (normalizeBags/normalizeBank); this is the structural repair for every roster
+// character, companion included, so nothing is stranded by the save itself.
+void repairStoredSlots(CharacterProfile& pr) {
+    auto repair = [](auto& items, uint8_t& count, int maxSlots) {
+        int kept = 0;
+        bool taken[256] = {};
+        for (int i = 0; i < count && i < maxSlots; ++i) {
+            BagItem item = items[(size_t)i];
+            if (!item.entry || !item.count) continue;
+            if (item.slot >= maxSlots || taken[item.slot]) {
+                int free = -1;
+                for (int v = 0; v < maxSlots; ++v) if (!taken[v]) { free = v; break; }
+                if (free < 0) continue;   // more items than slots: cannot happen at these caps
+                item.slot = (uint8_t)free;
+            }
+            taken[item.slot] = true;
+            items[(size_t)kept++] = item;
+        }
+        for (int i = kept; i < maxSlots; ++i) items[(size_t)i] = BagItem();
+        count = (uint8_t)kept;
+    };
+    repair(pr.bag, pr.bagCount, kMaxBag);
+    repair(pr.bank, pr.bankCount, kMaxBank);
+}
+
+// Tier0 G03 (S3-B06, S2-O01): a roster with holes (rosterCount 0, or slot 0 unused while
+// later slots hold characters) keeps every used character: slots are compacted, every
+// per-slot array moves with its character, and the slot references in mail (senderSlot)
+// and auctions (owner/bidder, 1 + slot) are remapped to the same character. A reference
+// to a slot nobody occupies is neutralised (a creature letter; the auction bot / no
+// bidder) instead of attaching to whoever lands in that slot next.
+void repairRoster(OfflineSaveData& d) {
+    int map[4] = {-1, -1, -1, -1};
+    int used = 0;
+    for (int i = 0; i < 4; ++i) if (d.roster[(size_t)i].used) map[i] = used++;
+    const bool compact = used != d.rosterCount ||
+        (used > 0 && (map[0] != 0 || map[used - 1] != used - 1));
+    if (compact) {
+        auto moveSlots = [&](auto& arr) {
+            std::decay_t<decltype(arr)> next{};
+            for (int i = 0; i < 4; ++i) if (map[i] >= 0) next[(size_t)map[i]] = std::move(arr[(size_t)i]);
+            arr = std::move(next);
+        };
+        moveSlots(d.roster); moveSlots(d.rosterQuests); moveSlots(d.rosterDone);
+        moveSlots(d.rosterBook); moveSlots(d.rosterBar); moveSlots(d.rosterSkills);
+        moveSlots(d.rosterTalentResets); moveSlots(d.rosterTalentResetDay);
+        moveSlots(d.rosterTaxi); moveSlots(d.rosterBind); moveSlots(d.rosterMark);
+        moveSlots(d.rosterBots); moveSlots(d.rosterBotGiven);
+        moveSlots(d.rosterWardrobe); moveSlots(d.rosterOutfits); moveSlots(d.rosterOutfitUsed);
+        moveSlots(d.rosterCinematicSeen); moveSlots(d.rosterRep); moveSlots(d.rosterRepSet);
+        moveSlots(d.rosterMail); moveSlots(d.rosterLocks); moveSlots(d.rosterFlight);
+        moveSlots(d.rosterAuras); moveSlots(d.rosterCooldowns);
+        d.rosterCount = (uint8_t)used;
+        d.active = (d.active < 4 && map[d.active] >= 0) ? (uint8_t)map[d.active] : 0;
+    }
+    for (auto& box : d.rosterMail) for (auto& m : box) {
+        if (m.type != 0) continue;
+        if (m.senderSlot < 4 && map[m.senderSlot] >= 0) m.senderSlot = (uint8_t)map[m.senderSlot];
+        else { m.type = 3; m.senderSlot = 0; m.senderEntry = 0; }
+    }
+    for (auto& a : d.auctions) {
+        if (a.owner >= 1 && a.owner <= 4) a.owner = map[a.owner - 1] >= 0 ? (uint8_t)(1 + map[a.owner - 1]) : 0;
+        else if (a.owner > 4) a.owner = 0;
+        if (a.bidder >= 1 && a.bidder <= 4) a.bidder = map[a.bidder - 1] >= 0 ? (uint8_t)(1 + map[a.bidder - 1]) : 0;
+        else if (a.bidder > 4 && a.bidder != 0xFF) a.bidder = 0;
+    }
+    if (compact && used > 0) {
+        d.player = d.roster[d.active];
+        d.bots = d.rosterBots[d.active];
+        d.botGiven = d.rosterBotGiven[d.active];
+    }
+}
+
 bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     FILE* f = fopen(path, "rb");
     if (!f) { err = "no save file"; return false; }
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); err = "seek failed"; return false; }
     const long len = ftell(f);
-    if (len < 16 || (unsigned long)len > kMaxSaveBytes) { fclose(f); err = "bad save size"; return false; }
+    if (len < 16 || (unsigned long)len > kMaxSaveBytes) { fclose(f); err = "save is larger than this build can read"; return false; }
     Bytes buf((size_t)len);
     rewind(f);
     const size_t got = fread(buf.data(), 1, buf.size(), f);
@@ -591,6 +732,12 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     Reader p(payload, payloadLen);
     auto dHeap = std::make_unique<OfflineSaveData>();   // (140 KB: not on the Vita's 256 KB main stack, with open() above it)
     OfflineSaveData& d = *dHeap;
+    // Tier0 G03: letters/auctions an older uncapped writer wrote past the shared caps are
+    // parsed and discarded; the per-letter/per-auction sections later in the file still
+    // carry entries for them, so remember how many to skip there (mail: the oldest, a
+    // prefix; auctions: the excess tail).
+    uint32_t mailSkip[4] = {0, 0, 0, 0};
+    uint32_t auctionSkip = 0;
     d.version = ver;
     (void)p.u32();   // payload format version (the file header already carries it)
     d.seed = p.u32();
@@ -611,30 +758,27 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     d.commands.formation = p.u8();
     p.u8();
     const uint16_t qn = p.u16();
-    if (qn > 64) { err = "malformed quest log"; return false; }
     for (uint16_t i = 0; i < qn && !p.bad; ++i) {
         QuestLogEntry q;
         q.id = p.u32();
         for (uint16_t& k : q.kills) k = p.u16();
         for (uint16_t& k : q.items) k = p.u16();
         q.complete = p.u8() != 0;
-        d.quests.push_back(q);
+        if (i < 64) d.quests.push_back(q);
     }
     if (ver >= 2) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint16_t n = p.u16();
-            if (n > 64) { err = "malformed quest log"; return false; }
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
                 QuestLogEntry q;
                 q.id = p.u32();
                 for (uint16_t& k : q.kills) k = p.u16();
                 for (uint16_t& k : q.items) k = p.u16();
                 q.complete = p.u8() != 0;
-                d.rosterQuests[(size_t)c].push_back(q);
+                if (i < 64) d.rosterQuests[(size_t)c].push_back(q);
             }
             const uint16_t nd = p.u16();
-            if (nd > 16000) { err = "malformed quest list"; return false; }
-            for (uint16_t i = 0; i < nd && !p.bad; ++i) d.rosterDone[(size_t)c].push_back(p.u32());
+            for (uint16_t i = 0; i < nd && !p.bad; ++i) { const uint32_t id = p.u32(); if (i < 16000) d.rosterDone[(size_t)c].push_back(id); }
         }
     } else {
         d.rosterQuests[d.active] = d.quests;   // version 1: the one log was the active character's
@@ -642,18 +786,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 3) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint16_t nb = p.u16();
-            if (nb > 4000) { err = "malformed spell book"; return false; }
-            for (uint16_t i = 0; i < nb && !p.bad; ++i) d.rosterBook[(size_t)c].push_back(p.u32());
+            for (uint16_t i = 0; i < nb && !p.bad; ++i) { const uint32_t s = p.u32(); if (i < 4000) d.rosterBook[(size_t)c].push_back(s); }
             const uint8_t na = p.u8();
-            if (na > 120) { err = "malformed action bar"; return false; }
-            for (uint8_t i = 0; i < na && !p.bad; ++i) d.rosterBar[(size_t)c].push_back(p.u32());
+            for (uint8_t i = 0; i < na && !p.bad; ++i) { const uint32_t s = p.u32(); if (i < 120) d.rosterBar[(size_t)c].push_back(s); }
         }
     }
     if (ver >= 4) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint16_t ns = p.u16();
-            if (ns > 1000) { err = "malformed skills"; return false; }
-            for (uint16_t i = 0; i < ns && !p.bad; ++i) d.rosterSkills[(size_t)c].push_back(p.u32());
+            for (uint16_t i = 0; i < ns && !p.bad; ++i) { const uint32_t s = p.u32(); if (i < 1000) d.rosterSkills[(size_t)c].push_back(s); }
             d.rosterTalentResets[(size_t)c] = p.u8();
             d.rosterTalentResetDay[(size_t)c] = p.u32();
         }
@@ -673,20 +814,21 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         d.nextMailId = p.u32();
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint32_t n = p.u32();
-            for (uint32_t i = 0; i < n && i < 200 && !p.bad; ++i) {
+            mailSkip[c] = n > kMaxLettersPerBox ? n - (uint32_t)kMaxLettersPerBox : 0;
+            for (uint32_t i = 0; i < n && !p.bad; ++i) {
                 OfflineSaveData::Letter m;
                 m.id = p.u32(); m.type = p.u8(); m.senderSlot = p.u8(); m.senderEntry = p.u32();
                 m.subject = p.cstr(); m.body = p.cstr();
                 m.item = p.u32(); m.itemCount = p.u32(); m.money = p.u32(); m.cod = p.u32(); m.flags = p.u32();
                 m.deliverAt = p.u32(); m.expireAt = p.u32();
-                d.rosterMail[(size_t)c].push_back(m);
+                if (i >= mailSkip[c]) d.rosterMail[(size_t)c].push_back(m);
             }
         }
     }
     if (ver >= 7) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint32_t n = p.u32();
-            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+            for (uint32_t i = 0; i < n && !p.bad; ++i) {
                 const uint32_t id = p.u32();
                 for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.explored = true;
             }
@@ -697,6 +839,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             CharacterProfile& pr = d.roster[(size_t)c];
             for (uint16_t& l : pr.durLost) l = p.u16();
             for (int i = 0; i < 20; ++i) pr.bag[i].durLost = p.u16();
+            for (uint32_t i = 0; i < mailSkip[c] && !p.bad; ++i) (void)p.u16();
             for (auto& m : d.rosterMail[(size_t)c]) m.itemDurLost = p.u16();
         }
     }
@@ -724,7 +867,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 13)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint32_t n = p.u32();
-            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+            for (uint32_t i = 0; i < n && !p.bad; ++i) {
                 const uint32_t id = p.u32();
                 for (auto& q : d.rosterQuests[(size_t)c]) if (q.id == id) q.failed = true;
             }
@@ -751,26 +894,30 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     if (ver >= 17) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
-            pr.bankCount = std::min<uint8_t>(p.u8(), 24);
-            for (int i = 0; i < pr.bankCount && !p.bad; ++i) {
-                BagItem& b = pr.bank[(size_t)i];
-                b.entry = p.u32(); b.count = p.u16(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
-                b.slot = (uint8_t)i;
+            const uint8_t bankN = p.u8();
+            pr.bankCount = std::min<uint8_t>(bankN, 24);
+            for (int i = 0; i < bankN && !p.bad; ++i) {
+                BagItem item;
+                item.entry = p.u32(); item.count = p.u16(); item.durLost = p.u16(); item.flags = p.u8();
+                item.ench.perm = p.u32(); item.ench.temp = p.u32(); item.ench.tempMs = p.u32(); item.ench.charges = p.u16(); if (ver >= 24) item.ench.prop = p.u32();
+                item.slot = (uint8_t)i;
+                if (i < pr.bankCount) pr.bank[(size_t)i] = item;
             }
             const uint32_t n = p.u32();
-            for (uint32_t i = 0; i < n && i < 10000 && !p.bad; ++i) {
+            for (uint32_t i = 0; i < n && !p.bad; ++i) {
                 const uint32_t id = p.u32(), t = p.u32();
-                for (auto& m : d.rosterMail[(size_t)c]) if (m.id == id) m.mailTemplate = t;
+                if (i < kMaxMailTemplates)
+                    for (auto& m : d.rosterMail[(size_t)c]) if (m.id == id) m.mailTemplate = t;
             }
         }
         d.nextAuctionId = p.u32();
         const uint32_t na = p.u32();
-        for (uint32_t i = 0; i < na && i < 100000 && !p.bad; ++i) {
+        auctionSkip = na > kMaxAuctions ? na - (uint32_t)kMaxAuctions : 0;
+        for (uint32_t i = 0; i < na && !p.bad; ++i) {
             OfflineSaveData::Auction a;
             a.id = p.u32(); a.house = p.u8(); a.item = p.u32(); a.count = p.u32(); a.startBid = p.u32(); a.bid = p.u32();
             a.buyout = p.u32(); a.deposit = p.u32(); a.expireAt = p.u32(); a.owner = p.u8(); a.bidder = p.u8(); a.durLost = p.u16();
-            if (!p.bad) d.auctions.push_back(a);
+            if (!p.bad && i < kMaxAuctions) d.auctions.push_back(a);
         }
     }
     if (ver >= 18) {
@@ -780,41 +927,41 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                 trained = p.u8() != 0; used = (int32_t)p.u32();
                 const uint8_t n = p.u8();
                 taught.clear();
-                for (uint8_t i = 0; i < n && i < 32 && !p.bad; ++i) taught.push_back(p.u32());
+                for (uint8_t i = 0; i < n && !p.bad; ++i) { const uint32_t s = p.u32(); if (i < 32) taught.push_back(s); }
             };
             get(pr.petTrained, pr.petTaught, pr.petTpUsed);
             for (auto& st : pr.stabled) get(st.trained, st.taught, st.tpUsed);
         }
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint32_t n = p.u32();
-            for (uint32_t i = 0; i < n && i < 64 && !p.bad; ++i) {
+            for (uint32_t i = 0; i < n && !p.bad; ++i) {
                 OfflineSaveData::RaidLock l;
                 l.map = p.u32();
                 const uint32_t lo = p.u32(), hi = p.u32();
                 l.resetAt = (int64_t)(((uint64_t)hi << 32) | lo);
                 const uint32_t nd = p.u32();
-                for (uint32_t k = 0; k < nd && k < 512 && !p.bad; ++k) l.dead.push_back(p.u32());
-                if (!p.bad) d.rosterLocks[(size_t)c].push_back(l);
+                for (uint32_t k = 0; k < nd && !p.bad; ++k) { const uint32_t x = p.u32(); if (k < kMaxDeadPerLock) l.dead.push_back(x); }
+                if (!p.bad && i < kMaxLocksPerChar) d.rosterLocks[(size_t)c].push_back(l);
             }
         }
     }
     if (ver >= 19)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint8_t n = p.u8();
-            for (uint8_t i = 0; i < n && !p.bad; ++i) d.rosterFlight[(size_t)c].push_back(p.u32());
+            for (uint8_t i = 0; i < n && !p.bad; ++i) { const uint32_t s = p.u32(); if (i < 64) d.rosterFlight[(size_t)c].push_back(s); }
         }
     if (ver >= 21)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
             for (uint32_t& b : pr.wornBag) b = p.u32();
             const uint16_t n = p.u16();
-            if (n > kMaxBag) { p.bad = true; break; }
             for (int i = 0; i < kMaxBag; ++i) pr.bag[i] = BagItem();
-            pr.bagCount = (uint8_t)n;
+            pr.bagCount = (uint8_t)std::min<uint16_t>(n, (uint16_t)kMaxBag);
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
-                BagItem& b = pr.bag[i];
-                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
+                BagItem item;
+                item.entry = p.u32(); item.count = p.u16(); item.slot = p.u8(); item.durLost = p.u16(); item.flags = p.u8();
+                item.ench.perm = p.u32(); item.ench.temp = p.u32(); item.ench.tempMs = p.u32(); item.ench.charges = p.u16(); if (ver >= 24) item.ench.prop = p.u32();
+                if (i < pr.bagCount) pr.bag[i] = item;
             }
         }
     if (ver >= 22)
@@ -823,33 +970,31 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint32_t& b : pr.bankBag) b = p.u32();
             pr.bankBagsBought = std::min<uint8_t>(p.u8(), (uint8_t)kBankBags);
             const uint16_t n = p.u16();
-            if (n > kMaxBank) { p.bad = true; break; }
             for (int i = 0; i < kMaxBank; ++i) pr.bank[(size_t)i] = BagItem();
-            pr.bankCount = (uint8_t)n;
+            pr.bankCount = (uint8_t)std::min<uint16_t>(n, (uint16_t)kMaxBank);
             for (uint16_t i = 0; i < n && !p.bad; ++i) {
-                BagItem& b = pr.bank[i];
-                b.entry = p.u32(); b.count = p.u16(); b.slot = p.u8(); b.durLost = p.u16(); b.flags = p.u8();
-                b.ench.perm = p.u32(); b.ench.temp = p.u32(); b.ench.tempMs = p.u32(); b.ench.charges = p.u16(); if (ver >= 24) b.ench.prop = p.u32();
+                BagItem item;
+                item.entry = p.u32(); item.count = p.u16(); item.slot = p.u8(); item.durLost = p.u16(); item.flags = p.u8();
+                item.ench.perm = p.u32(); item.ench.temp = p.u32(); item.ench.tempMs = p.u32(); item.ench.charges = p.u16(); if (ver >= 24) item.ench.prop = p.u32();
+                if (i < pr.bankCount) pr.bank[i] = item;
             }
         }
     if (ver >= 23)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint16_t na = p.u16();
-            if (na > 64) { p.bad = true; break; }
             for (uint16_t i = 0; i < na && !p.bad; ++i) {
                 SavedAura a;
                 a.spell = p.u32(); const uint32_t lo = p.u32(), hi = p.u32(); a.caster = ((uint64_t)hi << 32) | lo;
                 a.stacks = p.u8(); a.effMask = p.u8(); a.charges = p.u16(); a.leftMs = p.u32(); a.maxMs = p.u32();
                 for (int k = 0; k < 3; ++k) a.amount[k] = (int32_t)p.u32();
                 a.hasAmount = p.u8() != 0;
-                if (!p.bad) d.rosterAuras[(size_t)c].push_back(a);
+                if (!p.bad && i < 64) d.rosterAuras[(size_t)c].push_back(a);
             }
             const uint16_t nc = p.u16();
-            if (nc > 2000) { p.bad = true; break; }
             for (uint16_t i = 0; i < nc && !p.bad; ++i) {
                 SavedCooldown cd;
                 cd.id = p.u32(); cd.category = p.u8(); cd.endUnix = p.u32();
-                if (!p.bad) d.rosterCooldowns[(size_t)c].push_back(cd);
+                if (!p.bad && i < 2000) d.rosterCooldowns[(size_t)c].push_back(cd);
             }
         }
     if (ver >= 25)
@@ -875,9 +1020,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             };
             for (int c = 0; c < 4 && !p.bad; ++c) {
                 const uint32_t n = p.u32();
-                if (n > 20000) { p.bad = true; break; }
-                d.rosterWardrobe[(size_t)c].resize(n);
-                for (uint32_t& e : d.rosterWardrobe[(size_t)c]) e = p.u32();
+                d.rosterWardrobe[(size_t)c].resize(std::min<size_t>(n, kMaxWardrobePerChar));
+                for (uint32_t i = 0; i < n && !p.bad; ++i) { const uint32_t e = p.u32(); if (i < kMaxWardrobePerChar) d.rosterWardrobe[(size_t)c][i] = e; }
                 d.rosterOutfitUsed[(size_t)c] = p.u16();
                 for (auto& o : d.rosterOutfits[(size_t)c]) for (uint32_t& e : o) e = p.u32();
                 getLook(d.roster[(size_t)c]);
@@ -893,9 +1037,8 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
                     pr.heirloomEquipMask = p.u32();
                     pr.bagEntry = p.u32();
                     const uint8_t n = p.u8();
-                    if (n > 19) { p.bad = true; return; }
-                    pr.heirloomReserve.resize(n);
-                    for (uint32_t& e : pr.heirloomReserve) e = p.u32();
+                    pr.heirloomReserve.resize(std::min<uint8_t>(n, 19));
+                    for (uint8_t i = 0; i < n && !p.bad; ++i) { const uint32_t e = p.u32(); if (i < 19) pr.heirloomReserve[i] = e; }
                 };
                 for (int c = 0; c < 4 && !p.bad; ++c) {
                     getGear(d.roster[(size_t)c]);
@@ -920,10 +1063,14 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         d.rosterBots[d.active] = d.bots;
         d.rosterBotGiven[d.active] = d.botGiven;
     }
-    if (ver >= 31) for (auto& box : d.rosterMail) for (auto& m : box) {
-        m.itemFlags = p.u8();
-        auto& e = m.itemEnch;
-        e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
+    if (ver >= 31) for (int c = 0; c < 4 && !p.bad; ++c) {
+        auto skipEnchant = [&] { (void)p.u8(); (void)p.u32(); (void)p.u32(); (void)p.u32(); (void)p.u16(); (void)p.u32(); };
+        for (uint32_t i = 0; i < mailSkip[c] && !p.bad; ++i) skipEnchant();
+        for (auto& m : d.rosterMail[(size_t)c]) {
+            m.itemFlags = p.u8();
+            auto& e = m.itemEnch;
+            e.perm = p.u32(); e.temp = p.u32(); e.tempMs = p.u32(); e.charges = p.u16(); e.prop = p.u32();
+        }
     }
     if (ver >= 32) {
         for (auto& set : d.rosterBots) for (auto& b : set) {
@@ -961,17 +1108,24 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (auto& m : d.ahMarkets) {
             m.generation = p.u32(); m.seed = p.u32(); m.seed |= (uint64_t)p.u32() << 32;
             const uint16_t n = p.u16();
-            for (uint16_t i = 0; i < n && !p.bad; ++i) m.taken.push_back(p.u16());
+            for (uint16_t i = 0; i < n && !p.bad; ++i) { const uint16_t t = p.u16(); if (i < 4096) m.taken.push_back(t); }
         }
         for (auto& a : d.auctions) { a.leftMs = p.u32(); a.crafted = p.u16(); }
+        for (uint32_t i = 0; i < auctionSkip && !p.bad; ++i) { (void)p.u32(); (void)p.u16(); }
         if (ver >= 37) {
             for (auto& pr : d.roster) {
                 for (int i = 0; i < pr.bagCount && i < kMaxBag && !p.bad; ++i) pr.bag[i].crafted = p.u16();
                 for (int i = 0; i < pr.bankCount && i < kMaxBank && !p.bad; ++i) pr.bank[(size_t)i].crafted = p.u16();
                 pr.equipCrafted = p.u32();
             }
-            for (auto& box : d.rosterMail) for (auto& m : box) m.itemCrafted = p.u16();
-            if (ver >= 38) for (auto& a : d.auctions) { a.ench.perm = p.u32(); a.ench.prop = p.u32(); }   // parity audit I4
+            for (int c = 0; c < 4 && !p.bad; ++c) {
+                for (uint32_t i = 0; i < mailSkip[c] && !p.bad; ++i) (void)p.u16();
+                for (auto& m : d.rosterMail[(size_t)c]) m.itemCrafted = p.u16();
+            }
+            if (ver >= 38) {
+                for (auto& a : d.auctions) { a.ench.perm = p.u32(); a.ench.prop = p.u32(); }   // parity audit I4
+                for (uint32_t i = 0; i < auctionSkip && !p.bad; ++i) { (void)p.u32(); (void)p.u32(); }
+            }
             if (d.active < 4) {   // (the active character's working copy)
                 const CharacterProfile& pr = d.roster[d.active];
                 if (d.player.bagCount == pr.bagCount) for (int i = 0; i < pr.bagCount; ++i) d.player.bag[i].crafted = pr.bag[i].crafted;
@@ -1026,11 +1180,14 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         const uint16_t n = p.u16();
         for (uint16_t i = 0; i < n && !p.bad; ++i) {
             const uint32_t index = p.u32();
-            d.savedVariables[index] = p.u32();
+            const uint32_t value = p.u32();
+            if (i < 4096) d.savedVariables[index] = value;
         }
     }
-    if (ver >= 43)   // parity audit I9: an auction's temporary enchant (older saves: none, it was stripped at listing)
+    if (ver >= 43) {   // parity audit I9: an auction's temporary enchant (older saves: none, it was stripped at listing)
         for (auto& a : d.auctions) { a.ench.temp = p.u32(); a.ench.tempMs = p.u32(); a.ench.charges = p.u16(); }
+        for (uint32_t i = 0; i < auctionSkip && !p.bad; ++i) { (void)p.u32(); (void)p.u32(); (void)p.u16(); }
+    }
     if (ver >= 44) {   // remainders 22 (F11): drunk values (older saves: sober)
         for (auto& pr : d.roster) pr.drunk = p.u16();
         if (d.rosterCount && d.roster[d.active].used) d.player.drunk = d.roster[d.active].drunk;
@@ -1060,6 +1217,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             }
         if (d.rosterCount && d.roster[d.active].used) d.player = d.roster[d.active];
     }
+    for (auto& pr : d.roster) repairStoredSlots(pr);
+    repairStoredSlots(d.player);
+    for (auto& b : d.bots) repairStoredSlots(b);
+    for (auto& set : d.rosterBots) for (auto& b : set) repairStoredSlots(b);
+    repairRoster(d);
     out = std::move(d);
     err.clear();
     return true;

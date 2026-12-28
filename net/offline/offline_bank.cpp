@@ -29,6 +29,39 @@ int World::indexAtBankVSlot(int v) const {
     return -1;
 }
 
+// Tier0 G03 (S3-B09): the bank gets the repair normalizeBags gives the bags - an item in
+// a slot that does not exist (no such bank bag, past its size) or sharing one moves to
+// the first free real slot (the bank's own 24 first, then its bags, honouring bag
+// families); with nowhere real to go it stays at 255, kept in the save but invisible,
+// rather than overwriting another item's slot on the wire.
+void World::normalizeBank() {
+    CharacterProfile& p = profiles_[0];
+    for (int i = p.bankCount - 1; i >= 0; --i)
+        if (!p.bank[(size_t)i].entry || !p.bank[(size_t)i].count) {
+            for (int k = i; k + 1 < p.bankCount; ++k) p.bank[(size_t)k] = p.bank[(size_t)k + 1];
+            p.bank[(size_t)(--p.bankCount)] = BagItem();
+        }
+    std::vector<int> loose;
+    for (int i = 0; i < p.bankCount; ++i) {
+        bool bad = !bankSlotValid(p.bank[(size_t)i].slot);
+        for (int k = 0; k < i && !bad; ++k) bad = p.bank[(size_t)k].slot == p.bank[(size_t)i].slot;
+        if (bad) loose.push_back(i);
+    }
+    for (int i : loose) p.bank[(size_t)i].slot = 255;
+    for (int i : loose) {
+        int home = -1;
+        for (int v = 0; v < kBankMain && home < 0; ++v) if (indexAtBankVSlot(v) < 0) home = v;
+        for (int j = 0; j < kBankBags && home < 0; ++j) {
+            if (!itemFitsBag(data_, p.bankBag[j], p.bank[(size_t)i].entry)) continue;
+            for (int s = 0; s < bankBagSlotsOf(j) && home < 0; ++s) {
+                const int v = kBankMain + j * kBagStride + s;
+                if (indexAtBankVSlot(v) < 0) home = v;
+            }
+        }
+        p.bank[(size_t)i].slot = (uint8_t)(home < 0 ? 255 : home);
+    }
+}
+
 static bool bankBagTakes(const WorldData* d, uint32_t bagEntry, uint32_t item) { return itemFitsBag(d, bagEntry, item); }
 
 // a bag made for one kind of goods (vMaNGOS: BagFamily != 0): quiver, ammo pouch, soul / herb / enchanting bag

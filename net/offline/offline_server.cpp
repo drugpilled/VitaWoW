@@ -499,7 +499,11 @@ bool OfflineSession::open(std::string& err) {
                 for (int s = 0; s < 19; ++s)
                     if (const ItemStats* is = pr->equipment[(size_t)s] ? data_->itemStat(pr->equipment[(size_t)s]) : nullptr; is && is->bonding == 2)
                         pr->equipBound |= 1u << s;
-        if (!save_.rosterCount || !save_.roster[0].used) {
+        if (!save_.rosterCount) {   // Tier0 G03: loadOffline compacted any roster holes, keeping every used character
+            for (auto& box : save_.rosterMail) box.clear();   // nobody's mail: not the default character's
+            clearSlotExtras(0);
+            save_.rosterQuests[0].clear(); save_.rosterDone[0].clear();
+            save_.rosterBook[0].clear(); save_.rosterBar[0].clear(); save_.rosterSkills[0].clear();
             defaultPlayer();
             save_.roster[0] = save_.player;
             save_.rosterCount = 1;
@@ -773,7 +777,11 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
     if (!p.race || !p.cls) return 0x46;
     (void)eqN;
     p.guid = replacing ? save_.roster[slot].guid : freeGuid();
-    clearSlotExtras(slot);
+    // Tier0 G03 (S3-B13): re-import replaces the same character (the documented fix path),
+    // so what the export does not carry - mail, companions, raid locks, wardrobe, outfits -
+    // is kept, not wiped. A fresh slot starts clean; a stale flight never survives either.
+    if (!replacing) clearSlotExtras(slot);
+    else save_.rosterFlight[slot].clear();
     p.powerType = p.cls == 1 ? 1 : (p.cls == 4 ? 3 : 0);
     p.maxPower = 100; p.power = p.powerType == 1 ? 0 : 100; p.maxHp = 0; p.hp = 0; p.nextXp = 0;
     if (impHp > 0) p.hp = (int32_t)impHp;   // (a character that is not fresh keeps its health; the tables cap it at the maximum)
@@ -959,6 +967,9 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterCooldowns[slot].clear();
     save_.rosterBots[slot] = {};
     save_.rosterBotGiven[slot] = {};
+    save_.rosterWardrobe[slot].clear();   // Tier0 G03: no inheriting the previous occupant's appearances
+    save_.rosterOutfits[slot] = {};
+    save_.rosterOutfitUsed[slot] = 0;
     save_.rosterCinematicSeen[slot] = false;   // a (re)created character has not seen their race's intro yet
 }
 
@@ -996,6 +1007,24 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
             save_.rosterBots[(size_t)k] = save_.rosterBots[(size_t)k + 1];
             save_.rosterBotGiven[(size_t)k] = save_.rosterBotGiven[(size_t)k + 1];
+            save_.rosterWardrobe[(size_t)k] = save_.rosterWardrobe[(size_t)k + 1];
+            save_.rosterOutfits[(size_t)k] = save_.rosterOutfits[(size_t)k + 1];
+            save_.rosterOutfitUsed[(size_t)k] = save_.rosterOutfitUsed[(size_t)k + 1];
+        }
+        // Tier0 G03 (S2-O01): slot references follow their character down the roster.
+        // Mail from the deleted character becomes a creature letter (no COD payment or
+        // expired return to whoever takes the slot); their auctions/bids pass to the
+        // bot / nobody rather than to the character who shifts into the slot.
+        for (auto& box : save_.rosterMail) for (auto& m : box) {
+            if (m.type != 0) continue;
+            if (m.senderSlot == i) { m.type = 3; m.senderSlot = 0; m.senderEntry = 0; }
+            else if (m.senderSlot > i && m.senderSlot < 4) --m.senderSlot;
+        }
+        for (auto& a : save_.auctions) {
+            if (a.owner == i + 1) a.owner = 0;
+            else if (a.owner > i + 1 && a.owner <= 4) --a.owner;
+            if (a.bidder == i + 1) a.bidder = 0;
+            else if (a.bidder > i + 1 && a.bidder <= 4) --a.bidder;
         }
         clearSlotExtras((size_t)(save_.rosterCount - 1));
         save_.rosterFlight[(size_t)(save_.rosterCount - 1)].clear();
@@ -1005,6 +1034,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
         save_.rosterBook[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterSkills[(size_t)(save_.rosterCount - 1)].clear();
         save_.rosterTalentResets[(size_t)(save_.rosterCount - 1)] = 0;
+        save_.rosterTalentResetDay[(size_t)(save_.rosterCount - 1)] = 0;
         save_.rosterBar[(size_t)(save_.rosterCount - 1)].clear();
         --save_.rosterCount;
         if (i < save_.active) --save_.active;
@@ -8680,7 +8710,7 @@ void OfflineSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 if (p->money < m->cod) { result(id, 2, 3); return; }
                 p->money -= m->cod;
                 world_.syncMoney();
-                if (m->senderSlot < 4 && save_.roster[m->senderSlot].used) {
+                if (m->type == 0 && m->senderSlot < 4 && save_.roster[m->senderSlot].used) {
                     OfflineSaveData::Letter pay;
                     pay.id = save_.nextMailId++;
                     pay.type = 0; pay.senderSlot = (uint8_t)save_.active;

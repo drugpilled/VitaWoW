@@ -459,21 +459,21 @@ int main() {
         tr.u8(0); tr.u32(1234);   // slot entry truncated
         s.handle(0x121, tr.b, 1000);
         CHECK(s.trade.theirs.gold == 111, "truncated trade offer (gold) dropped whole");
-        // Pet spells truncated in cooldowns: prior bar stands.
+        // #367: a cooldown list that does not parse costs its cooldowns, never the pet's bar.
         auto petSpells = [](uint64_t guid, bool truncateCd) {
             Writer w;
             w.u64(guid); w.u32(0); w.u8(1); w.u8(1); w.u8(0); w.u8(0);
             for (int i = 0; i < 10; ++i) w.u32(0);
             w.u8(0);                 // no book spells
-            w.u16(1);                // one cooldown
-            w.u32(17253); w.u16(0);
+            w.u8(1);                 // one cooldown
+            w.u16(17253); w.u16(0);
             if (!truncateCd) { w.u32(5000); w.u32(0); }
             return w.b;
         };
         s.handle(0x179, petSpells(0xABC, false), 1000);
         CHECK(s.pet.active && s.pet.guid == 0xABC, "pet bar committed");
         s.handle(0x179, petSpells(0xDEF, true), 2000);
-        CHECK(s.pet.active && s.pet.guid == 0xABC, "pet spells truncated in cooldowns dropped whole");
+        CHECK(s.pet.active && s.pet.guid == 0xDEF && !s.petCooldownLeftMs(17253, 2000), "truncated cooldowns: the bar stands without them");
     }
 
     std::printf("packet_flood: %d checks ok, %d failures\n", g_ok, g_fail);

@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         Writer ps;
         ps.u64(pg); ps.u32(0); ps.u8(1); ps.u8(2); ps.u8(0); ps.u8(0);
         for (int i = 0; i < 10; ++i) ps.u32(0);
-        ps.u8(0); ps.u16(0);
+        ps.u8(0); ps.u8(0);
         s.handle(0x179, ps.b, last);
     }
     if (getenv("W3D_SUBS")) {   // stage 5.42: <Guild> under players, <Subname> under creatures

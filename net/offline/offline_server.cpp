@@ -5520,7 +5520,7 @@ void OfflineSession::sendPetSpells(uint32_t nowMs) {
         for (int i = 0; i < 4; ++i)
             if (ch->petSpells[i])
                 w.u32(ch->petSpells[i] | ((uint32_t)((ch->petAutocast & (1u << i)) ? 0xC1 : 0x81) << 24));
-        w.u16(0);
+        w.u8(0);
         send(0x179, w.b);
         return;
     }
@@ -5547,7 +5547,7 @@ void OfflineSession::sendPetSpells(uint32_t nowMs) {
     }
     w.u8((uint8_t)std::min<size_t>(book.size(), 255));
     for (size_t i = 0; i < book.size() && i < 255; ++i) w.u32(book[i]);
-    w.u16(0);
+    w.u8(0);
     send(0x179, w.b);
 }
 

@@ -3,6 +3,7 @@
 
 #include <cstring>
 
+#include "coords.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -505,6 +506,7 @@ void WorldClient::handle(Packet& p) {
                 c.firstLogin = r.u8() != 0;
                 r.skip(12);   // pet display, level, family
                 for (int k = 0; k < 20; ++k) { c.equipDisplay[k] = r.u32(); c.equipInv[k] = r.u8(); }
+                if (!validPosition(c.x, c.y, c.z)) c.x = c.y = c.z = 0;   // display only; never carry a NaN pose into login
                 if (!r.bad) chars_.push_back(c);
             }
             t_.charEnum = (double)(nowMs() - tStep_);
@@ -526,14 +528,18 @@ void WorldClient::handle(Packet& p) {
         case SMSG_CHARACTER_LOGIN_FAILED:
             fail("character login failed (code " + std::to_string(r.u8()) + ")");
             return;
-        case SMSG_LOGIN_VERIFY_WORLD:
-            map_ = r.u32();
-            pos_[0] = r.f32(); pos_[1] = r.f32(); pos_[2] = r.f32();
-            orient_ = r.f32();
+        case SMSG_LOGIN_VERIFY_WORLD: {
+            const uint32_t loginMap = r.u32();
+            const float lx = r.f32(), ly = r.f32(), lz = r.f32(), lo = r.f32();
+            if (r.bad || !validPose(lx, ly, lz, lo)) { fail("the server sent an invalid position"); return; }
+            map_ = loginMap;
+            pos_[0] = lx; pos_[1] = ly; pos_[2] = lz;
+            orient_ = lo;
             t_.enterWorld = (double)(nowMs() - tStep_);
             state_ = State::InWorld;
             lastPing_ = nowMs();
             return;
+        }
         case SMSG_TRIGGER_CINEMATIC:
             // 6.86: a new character's intro. We do not play it: say it is over at once. Until CMSG_COMPLETE_CINEMATIC the server
             // (vmangos Player::UpdateCinematic) keeps the player's view on a camera far away along the intro's path, so the

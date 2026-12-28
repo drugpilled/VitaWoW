@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 
@@ -554,11 +555,34 @@ int main(int argc, char** argv) {
             CHECK(again->open(e2) && again->characters().size() == 1, "a deleted character stays deleted after a reload (%zu)", again->characters().size());
         }
         // an export with the name of an existing character replaces it
-        const std::string exp = "name Tester\nrace 1 class 8 gender 1\nlevel 5\n";
+        const std::string exp = "WCHAR 2\nname Tester\nrace 1 class 8 gender 1\nlevel 5\n";
         CHECK(h.session.createCharacter(ci) == CHAR_CREATE_SUCCESS, "create again");
         std::string nm;
         CHECK(h.session.importCharacter(exp, &nm) == CHAR_CREATE_SUCCESS && h.session.characters().size() == 2, "an export replaces the character of its name");
         CHECK(h.session.characters().back().level == 5, "...with the exported level (%u)", (unsigned)h.session.characters().back().level);
+        // A missing/unknown WCHAR header is refused whole: the character stands.
+        CHECK(h.session.importCharacter("name Tester\nrace 1 class 8 gender 1\nlevel 9\n", &nm) != CHAR_CREATE_SUCCESS,
+              "a headerless export is refused");
+        CHECK(h.session.importCharacter("WCHAR 3\nname Tester\nrace 1 class 8 gender 1\nlevel 9\n", &nm) != CHAR_CREATE_SUCCESS,
+              "a future WCHAR version is refused");
+        CHECK(h.session.characters().back().level == 5, "...and the existing character is untouched");
+        // A NaN pos/bind in an otherwise good export is dropped, not adopted:
+        // the character lands at the spawn pose with finite coordinates.
+        {
+            const std::string nanExp = "WCHAR 2\nname Tester\nrace 1 class 8 gender 1\nlevel 6\npos " +
+                std::to_string(data.mapId) + " nan inf 1e30 nan\nbind " + std::to_string(data.mapId) + " nan nan nan 0\nrest 4294967295\n";
+            CHECK(h.session.importCharacter(nanExp, &nm) == CHAR_CREATE_SUCCESS, "a NaN-pos export still imports");
+            const Character& ip = h.session.characters().back();
+            CHECK(ip.level == 6 && std::isfinite(ip.x) && std::isfinite(ip.y) && std::isfinite(ip.z),
+                  "...at a finite pose (%f %f %f)", ip.x, ip.y, ip.z);
+        }
+        // A collection past the save's caps refuses the whole import.
+        {
+            std::string big = "WCHAR 2\nname Tester\nrace 1 class 8 gender 1\nlevel 9\n";
+            for (int i = 0; i < 65; ++i) big += "quest 1 0 0 0 0 0\n";
+            CHECK(h.session.importCharacter(big, &nm) != CHAR_CREATE_SUCCESS, "an over-cap quest log is refused whole");
+            CHECK(h.session.characters().back().level == 6, "...leaving the character as it was");
+        }
         CHECK(h.session.deleteCharacter(h.session.characters().back().guid) == CHAR_DELETE_SUCCESS, "delete it again");
     }
 
@@ -714,6 +738,30 @@ int main(int argc, char** argv) {
         s3.setup(&data, savePath);
         CHECK(s3.open(err), "backup recovery: %s", err.c_str());
         CHECK(s3.saveData().player.level == level, "level restored from the backup");
+
+        // A poisoned in-memory position is never written: the save is refused
+        // and neither the main file nor the .bak rotates into the bad state.
+        const char* poisonPath = "offline_test_poison.w3d";
+        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.tmp");
+        auto sd = std::make_unique<OfflineSaveData>();
+        sd->rosterCount = 1;
+        sd->roster[0].used = true;
+        sd->roster[0].name = "Poison";
+        sd->roster[0].race = 1; sd->roster[0].cls = 1; sd->roster[0].level = 10;
+        sd->roster[0].x = 100; sd->roster[0].y = 200; sd->roster[0].z = 10; sd->roster[0].o = 1;
+        std::string perr;
+        CHECK(saveOffline(poisonPath, *sd, perr), "a good save writes: %s", perr.c_str());
+        CHECK(saveOffline(poisonPath, *sd, perr), "a second good save rotates the backup");
+        sd->roster[0].x = std::numeric_limits<float>::quiet_NaN();
+        CHECK(!saveOffline(poisonPath, *sd, perr), "a NaN position save is refused");
+        CHECK(!saveOfflineAsync(poisonPath, *sd, perr), "a NaN position autosave is refused");
+        sd->roster[0].x = 100;
+        sd->rosterBind[0].map = 0; sd->rosterBind[0].x = std::numeric_limits<float>::infinity();
+        CHECK(!saveOffline(poisonPath, *sd, perr), "an infinite bind point save is refused");
+        auto loaded = std::make_unique<OfflineSaveData>();
+        CHECK(loadOffline(poisonPath, *loaded, perr) && loaded->roster[0].x == 100,
+              "the last good save still loads (%s)", perr.c_str());
+        remove(poisonPath); remove("offline_test_poison.w3d.bak"); remove("offline_test_poison.w3d.tmp");
     }
 
     // ---------------------------------------------------------------- 8. neural runtime

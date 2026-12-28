@@ -137,7 +137,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         snprintf(b, sizeof b, "hp %u\npower %u %u\n", me->field(UF::UNIT_HEALTH), ptype, me->field((uint16_t)(UF::UNIT_POWER1 + std::min<uint32_t>(ptype, 4u))));
         t += b;
     }
-    if (me->hasPos) {
+    if (me->hasPos && validPose(me->mv.x, me->mv.y, me->mv.z, me->mv.o)) {   // a poisoned pose is omitted, never written as "pos nan"
         snprintf(b, sizeof b, "pos %u %.2f %.2f %.2f %.3f\n", mapId(), me->mv.x, me->mv.y, me->mv.z, me->mv.o);
         t += b;
     }
@@ -182,7 +182,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         const uint32_t word = me->field((uint16_t)(1111 + k));
         if (word) { snprintf(b, sizeof b, "explored %d %u\n", k, word); t += b; }
     }
-    if (bindInfo.set) { snprintf(b, sizeof b, "bind %u %.2f %.2f %.2f %u\n", bindInfo.map, bindInfo.x, bindInfo.y, bindInfo.z, bindInfo.area); t += b; }
+    if (bindInfo.set && validPosition(bindInfo.x, bindInfo.y, bindInfo.z)) { snprintf(b, sizeof b, "bind %u %.2f %.2f %.2f %u\n", bindInfo.map, bindInfo.x, bindInfo.y, bindInfo.z, bindInfo.area); t += b; }
     loadKnownTaxi();   // (the last window of an earlier session, when this one has not opened a flight master)
     if (!knownTaxiSet) addLocal("Export: flight paths are not in it - open any flight master once and export again.", nowMs);
     if (knownTaxiSet) {

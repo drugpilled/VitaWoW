@@ -915,7 +915,9 @@ void hudBuildGame(HudList& l, const HudInput& in) {
         for (const Plate& pl : plates) {
             const WorldObject& o = *pl.o;
             bool isT = &o == tgt;
-            std::string nm = w3n::sanitizeChatName(o.self ? std::string(in.selfName) : o.name, 96);   // no controls/markup, bounded plate
+            // No controls/markup (G11), fitted like the subtitle (G09): plate
+            // cost must not scale with name length.
+            std::string nm = HudList::fit(ascii(w3n::sanitizeChatName(o.self ? std::string(in.selfName) : o.name, 96)), 150);
             if (nm.empty()) continue;
             int y = (int)pl.sy - 12;
             // second line (stage 5.42): <Guild> under a player, <Subname> (profession/title) under an NPC; only for the
@@ -1023,7 +1025,8 @@ void hudBuildGame(HudList& l, const HudInput& in) {
                 else if (cl.type == w3n::Chat::Party) tc = hudRgba(150, 190, 255);
                 else if (cl.type == w3n::Chat::Emote) tc = hudRgba(255, 150, 60);
                 else if (cl.type == w3n::Chat::Whisper || cl.type == w3n::Chat::WhisperInform) tc = hudRgba(255, 128, 255);   // 6.89
-                std::vector<std::string> lines = HudList::wrap(ascii(ui::trText(w3n::stripWowCodes(cl.text))), 150);   // companion dialogue translates here   // 6.91: links show as [Name]
+                // At most 5 short lines show: only the head of the line is stripped/translated/wrapped.
+                std::vector<std::string> lines = HudList::wrap(ascii(ui::trText(w3n::stripWowCodes(cl.text.substr(0, 512)))), 150);   // companion dialogue translates here   // 6.91: links show as [Name]
                 if (lines.size() > 5) { lines.resize(5); lines.back() = HudList::fit(lines.back() + "...", 150); }
                 int tw = 0;
                 for (const std::string& s : lines) tw = std::max(tw, HudList::width(s));
@@ -1065,7 +1068,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
             if (so && so->type == ObjType::GameObject && so->hasPos) {
                 float p[3] = {so->mv.x, so->mv.y, so->mv.z + 1.4f}, sx, sy;
                 if (hudProject(in, p, &sx, &sy)) {
-                    l.textCentered((int)sx, (int)sy - 12, ascii(so->name.empty() ? std::string("Object") : so->name), kGoldC());
+                    l.textCentered((int)sx, (int)sy - 12, HudList::fit(ascii(so->name.empty() ? std::string("Object") : so->name), 150), kGoldC());
                     l.textCentered((int)sx, (int)sy - 23, std::string("[") + in.interactKey + "] " + ui::trText(in.pad->softVerb), kGoldC());
                 }
             }

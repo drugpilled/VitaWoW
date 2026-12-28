@@ -10,6 +10,7 @@
 #include <cstring>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -915,18 +916,23 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_ITEM_QUERY_SINGLE_RESPONSE: {
             uint32_t entry = r.u32();
             if (r.bad) return true;
-            ++itemAnswers;
             if (entry & 0x80000000u) {   // unknown to the server
-                ItemInfo& i = items_[entry & 0x7FFFFFFFu];
-                i.entry = entry & 0x7FFFFFFFu;
+                const uint32_t e = entry & 0x7FFFFFFFu;
+                if (!itemAsked_.erase(e)) return true;   // unsolicited
+                ++itemAnswers;
+                ItemInfo i;
+                i.entry = e;
                 i.missing = true;
+                items_.putIfAbsent(e, i);
                 return true;
             }
+            if (!itemAsked_.count(entry)) return true;   // unsolicited: cannot mint or overwrite an item
+            ++itemAnswers;
             ItemInfo i;
             i.entry = entry;
             i.cls = r.u32();
             i.subclass = r.u32();
-            i.name = r.cstr();
+            i.name = capUtf8(r.cstr(), kMaxTitleBytes);
             r.cstr(); r.cstr(); r.cstr();   // names 2..4: always empty
             i.displayId = r.u32();
             i.quality = r.u32();
@@ -964,7 +970,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 i.spellCatCooldown[k] = (int32_t)r.u32();
             }
             i.bonding = r.u32();
-            i.description = r.cstr();
+            i.description = capUtf8(r.cstr(), kMaxTitleBytes);
             i.pageText = r.u32();           // WoWVita: the book's first page
             r.u32(); r.u32();               // language, page material
             i.startQuest = r.u32();
@@ -982,7 +988,8 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 i = head;
             }
             if (i.maxStack == 0) i.maxStack = 1;
-            items_[entry] = std::move(i);
+            itemAsked_.erase(entry);
+            items_.putIfAbsent(entry, std::move(i));   // first answer stands
             return true;
         }
         case SMSG_INVENTORY_CHANGE_FAILURE: {
@@ -996,7 +1003,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             if (r.left() >= 17) {   // our server: the reason in words after u64 item, u64, u8
                 r.u64(); r.u64(); r.u8();
-                std::string why = r.cstr();
+                std::string why = capUtf8(r.cstr(), kMaxTitleBytes);
                 if (!r.bad && !why.empty()) t = why;
             }
             error(t, vocalForInventoryResult(res), nowMs);
@@ -1011,10 +1018,10 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t id = 0;
             if (const WorldObject* o = objects.find(item))
                 id = o->field((uint16_t)(UF::ITEM_FIELD_ENCHANTMENT + UF::ITEM_FIELD_ENCHANTMENT_STRIDE * slot));
-            const uint32_t endMs = secs ? nowMs + secs * 1000u : nowMs;
+            const uint32_t endMs = secs && secs < 86400 ? nowMs + secs * 1000u : nowMs;
             for (ItemEnchantTimer& t : itemEnchantTimers_)
                 if (t.item == item && t.slot == slot) { t.id = id; t.endMs = endMs; return true; }
-            itemEnchantTimers_.push_back(ItemEnchantTimer{item, (uint8_t)slot, id, endMs});
+            if (itemEnchantTimers_.size() < 256) itemEnchantTimers_.push_back(ItemEnchantTimer{item, (uint8_t)slot, id, endMs});
             return true;
         }
         case SMSG_ITEM_PUSH_RESULT: {
@@ -1043,6 +1050,21 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t g = r.u64();
             uint8_t lootType = r.u8();
             if (r.bad) return true;
+            // G10 (S6-A14/A15): loot opens only for what the player just
+            // looted, used (chest/bobber) or cast at (skinning, pickpocket,
+            // disenchant...), while alive and -- when the looted object is
+            // known and positioned -- in reach of it (a fishing bobber is
+            // cast out, hence the generous range). Unsolicited loot never
+            // opens a window and never triggers auto-loot's take/release.
+            {
+                const bool asked = hasRequest(RequestKind::Loot, g, 0, nowMs, 15000) ||
+                                   hasRequest(RequestKind::Interact, g, 0, nowMs, 15000) ||
+                                   hasRequest(RequestKind::CastOrItem, g, 0, nowMs, 15000);
+                const WorldObject* o = objects.find(g);
+                const bool inReach = !o || !o->hasPos || nearObject(g, 30.0f, nowMs);
+                if (!asked || !inReach || life() != Life::Alive) return dropUnsolicited();
+                takeRequest(RequestKind::Loot, g, 0, nowMs, 15000);
+            }
             if (lootType == 0) {
                 uint8_t err = r.u8();
                 error(lootErrorText(r.bad ? 255 : err), vocalForLootError(r.bad ? 255 : err), nowMs);
@@ -1113,6 +1135,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             lr.startMs = nowMs;
             lr.countdownMs = cd >= 5000 && cd <= 600000 ? cd : 60000;
             for (const LootRoll& o : lootRolls) if (o.looted == lr.looted && o.slot == lr.slot) return true;   // sent again (relog)
+            if (lootRolls.size() >= 32) return dropUnsolicited();   // G10: group rolls are unsolicited, but bounded
             lootRolls.push_back(lr);
             itemInfo(lr.itemId);   // its name / icon / quality for the window
             sound("lootroll");

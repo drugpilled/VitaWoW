@@ -27,6 +27,7 @@
 #include <cstdio>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -74,32 +75,6 @@ void readItems(Reader& r, std::vector<QuestItemLine>& out, uint32_t max, bool di
     }
 }
 
-// $N / $B / $G male:female; / $C (class) / $R (race) in quest texts.
-std::string expandText(const std::string& s, const std::string& name) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '$' && i + 1 < s.size()) {
-            char c = s[i + 1];
-            if (c == 'B' || c == 'b') { out += '\n'; ++i; continue; }
-            if (c == 'N' || c == 'n') { out += name.empty() ? "friend" : name; ++i; continue; }
-            if (c == 'C' || c == 'c') { out += "adventurer"; ++i; continue; }
-            if (c == 'R' || c == 'r') { out += "traveller"; ++i; continue; }
-            if (c == 'G' || c == 'g') {
-                size_t colon = s.find(':', i), semi = s.find(';', i);
-                if (colon != std::string::npos && semi != std::string::npos && colon < semi) {
-                    size_t a = i + 2;
-                    while (a < colon && s[a] == ' ') ++a;
-                    out += s.substr(a, colon - a);
-                    i = semi;
-                    continue;
-                }
-            }
-        }
-        if (s[i] == '\r') continue;
-        out += s[i];
-    }
-    return out;
-}
 }  // namespace
 
 const char* questMarkGlyph(uint32_t st) {
@@ -372,15 +347,17 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_QUESTGIVER_STATUS: {
             uint64_t g = r.u64();
             uint32_t st = r.u32();
-            if (r.bad) return true;
-            questStatus_[g] = st;
+            if (r.bad || !statusAskedMs_.erase(g)) return true;   // unsolicited status mints nothing
+            questStatus_.put(g, st);
             return true;
         }
         case SMSG_QUESTGIVER_QUEST_LIST: {
             QuestDialog d;
             d.kind = QuestDialog::Kind::List;
             d.npc = r.u64();
-            d.text = expandText(r.cstr(), me);
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
+            d.text = expandQuestText(r.cstr(), me);
             r.u32();
             r.u32();
             uint8_t n = r.u8();
@@ -390,8 +367,8 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 q.id = r.u32();
                 q.icon = r.u32();
                 q.level = r.u32();
-                q.title = r.cstr();
-                if (q.id && !q.title.empty()) questTitles_[q.id] = q.title;
+                q.title = capUtf8(r.cstr(), kMaxTitleBytes);
+                if (q.id && !q.title.empty()) questTitles_.putIfAbsent(q.id, q.title);
                 d.list.push_back(std::move(q));
             }
             if (r.bad) return true;
@@ -405,17 +382,19 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::Details;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
-            d.title = r.cstr();
-            d.text = expandText(r.cstr(), me);
-            d.objectives = expandText(r.cstr(), me);
+            d.title = capUtf8(r.cstr(), kMaxTitleBytes);
+            d.text = expandQuestText(r.cstr(), me);
+            d.objectives = expandQuestText(r.cstr(), me);
             r.u32();   // auto finish
             readItems(r, d.choices, 6);
             readItems(r, d.rewards, 4);
             d.money = r.u32();
             d.rewardSpell = r.u32();   // the emotes after it are not needed
             if (r.bad) return true;
-            if (d.quest && !d.title.empty()) questTitles_[d.quest] = d.title;
+            if (d.quest && !d.title.empty()) questTitles_.putIfAbsent(d.quest, d.title);
             for (const QuestItemLine& l : d.choices) itemInfo(l.item);
             for (const QuestItemLine& l : d.rewards) itemInfo(l.item);
             questDialog = std::move(d);
@@ -428,9 +407,11 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::RequestItems;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
-            d.title = r.cstr();
-            d.text = expandText(r.cstr(), me);
+            d.title = capUtf8(r.cstr(), kMaxTitleBytes);
+            d.text = expandQuestText(r.cstr(), me);
             r.u32();   // emote delay
             r.u32();   // emote
             r.u32();   // close on cancel
@@ -450,9 +431,11 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::OfferReward;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
-            d.title = r.cstr();
-            d.text = expandText(r.cstr(), me);
+            d.title = capUtf8(r.cstr(), kMaxTitleBytes);
+            d.text = expandQuestText(r.cstr(), me);
             r.u32();   // auto finish
             uint32_t ne = r.u32();
             if (r.bad || ne > 16) return true;
@@ -490,6 +473,17 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t xp = r.u32(), money = r.u32();
             uint32_t n = r.u32();
             if (r.bad || n > 8) return true;
+            // G10 (S6-A21): a completion is noted as rewarded (exported)
+            // only for a quest the player just handed in, or one actually
+            // in the log (scripted/escort completions). An arbitrary quest
+            // id from an unsolicited packet poisons nothing.
+            {
+                bool inLog = questLogIds_.count(q) != 0;
+                if (!inLog) for (const QuestLogEntry& e : questLog()) inLog = inLog || e.id == q;
+                if (!inLog && !takeRequest(RequestKind::QuestComplete, 0, q, nowMs, 60000))
+                    return dropUnsolicited();
+                takeRequest(RequestKind::QuestComplete, 0, q, nowMs, 60000);   // consumed either way
+            }
             ++questsCompleted;
             noteRewardedQuest(q);   // (the export's list of quests handed in: the protocol has none)
             sound("questcomplete");
@@ -571,21 +565,23 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             for (int i = 0; i < 4; ++i) { q.rewardItem[i] = r.u32(); q.rewardCount[i] = r.u32(); }
             for (int i = 0; i < 6; ++i) { q.choiceItem[i] = r.u32(); q.choiceCount[i] = r.u32(); }
             r.u32(); r.f32(); r.f32(); r.u32();   // point of interest
-            q.title = r.cstr();
-            q.objectives = expandText(r.cstr(), me);
-            q.details = expandText(r.cstr(), me);
-            q.endText = r.cstr();
+            q.title = capUtf8(r.cstr(), kMaxTitleBytes);
+            q.objectives = expandQuestText(r.cstr(), me);
+            q.details = expandQuestText(r.cstr(), me);
+            q.endText = capUtf8(r.cstr(), kMaxBodyBytes);
             for (int i = 0; i < 4; ++i) {
                 q.obj[i].creatureOrGo = r.u32();
                 q.obj[i].count = r.u32();
                 q.obj[i].item = r.u32();
                 q.obj[i].itemCount = r.u32();
             }
-            for (int i = 0; i < 4; ++i) q.obj[i].text = r.cstr();
+            for (int i = 0; i < 4; ++i) q.obj[i].text = capUtf8(r.cstr(), kMaxTitleBytes);
             if (r.bad || !q.id) return true;
+            if (!questAsked_.erase(q.id)) return true;   // unsolicited: cannot mint or overwrite a quest
             for (int i = 0; i < 4; ++i)
                 if (q.obj[i].item) itemInfo(q.obj[i].item);
-            quests_[q.id] = std::move(q);
+            if (!q.title.empty()) questTitles_.putIfAbsent(q.id, q.title);
+            quests_.putIfAbsent(q.id, std::move(q));   // first answer stands
             return true;
         }
         default:

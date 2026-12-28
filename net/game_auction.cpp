@@ -67,7 +67,9 @@ void GameSession::searchAuctions(const std::string& name, uint32_t page, uint32_
     w.u32(auction.filterSub);       // subclass
     w.u32(auction.filterQuality);   // quality: this or better
     w.u8(0);               // usable only
-    if (auction.sort) w.u8(auction.sort);   // (WoWVita: the order, read by the offline server; a 1.12 server ignores it)
+    // G10 (7.60): the sort byte is a custom offline-only tail; a real
+    // server gets the plain 1.12 packet, nothing appended.
+    if (auction.sort && offlineOnly()) w.u8(auction.sort);
     send(CMSG_AUCTION_LIST_ITEMS, w.b, nowMs);
     auction.query = name;
     auction.page = page;
@@ -125,6 +127,8 @@ bool GameSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs) 
             uint64_t npc = r.u64();
             uint32_t house = r.u32();
             if (r.bad) return true;
+            // G10: the auction window opens only for the auctioneer just interacted with.
+            if (life() != Life::Alive || !solicitedWindow(npc, nowMs)) return dropUnsolicited();
             closeGossip();
             auction = AuctionWindow();
             auction.open = true;
@@ -133,21 +137,29 @@ bool GameSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs) 
             return true;
         }
         case SMSG_AUCTION_LIST_RESULT: case SMSG_AUCTION_OWNER_LIST_RESULT: {
+            if (!auction.open) return dropUnsolicited();   // G10: results only into the open window
             uint32_t n = r.u32();
+            // S6-A13: a page holds at most 50 entries; a larger announced
+            // count (whose "total" would be read from inside entry 51) or
+            // a truncated body drops the whole list. Prior results and
+            // the waiting flag stand; no item queries fire.
+            if (r.bad || n > 50) return true;
             std::vector<AuctionItem> list;
-            for (uint32_t i = 0; i < n && i < 50 && !r.bad; ++i) {
+            for (uint32_t i = 0; i < n && !r.bad; ++i) {
                 AuctionItem a;
                 if (readAuction(r, a)) list.push_back(a);
             }
             uint32_t total = r.u32();
+            if (r.bad || list.size() != n) return true;
             for (const AuctionItem& a : list) itemInfo(a.item);
-            if (op == SMSG_AUCTION_LIST_RESULT) { auction.results = list; auction.total = r.bad ? (uint32_t)list.size() : total; auction.waiting = false; }
-            else { auction.owned = list; auction.ownedTotal = r.bad ? (uint32_t)list.size() : total; }
+            if (op == SMSG_AUCTION_LIST_RESULT) { auction.results = list; auction.total = total; auction.waiting = false; }
+            else { auction.owned = list; auction.ownedTotal = total; }
             return true;
         }
         case SMSG_AUCTION_COMMAND_RESULT: {
             uint32_t id = r.u32(), action = r.u32(), err = r.u32();
             if (r.bad) return true;
+            if (!auction.open) return dropUnsolicited();   // G10
             auction.lastAction = action;
             auction.lastError = err;
             if (err) { fail(auctionError(err), nowMs); return true; }

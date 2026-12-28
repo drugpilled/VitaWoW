@@ -109,6 +109,13 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
             switch (s) {
                 case kBegin: {
                     uint64_t g = r.u64();
+                    // G10: a trade request is legitimately unsolicited, but
+                    // only from a known player in trade range, while alive
+                    // and not already trading -- it never replaces a trade
+                    // in progress or pops a prompt from nowhere.
+                    if (r.bad || trade.phase != TradeState::Phase::None || life() != Life::Alive ||
+                        !nearObject(g, 15.0f, nowMs))
+                        return dropUnsolicited();
                     trade = TradeState();
                     trade.phase = TradeState::Phase::Asked;
                     trade.with = g;
@@ -118,13 +125,22 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     break;
                 }
                 case kOpen:
-                    if (trade.phase == TradeState::Phase::None) trade.with = target();
+                    // G10: the window opens only for a trade we proposed or accepted.
+                    if (trade.phase != TradeState::Phase::Proposed && trade.phase != TradeState::Phase::Asked)
+                        return dropUnsolicited();
                     trade.phase = TradeState::Phase::Open;
                     for (InvItem& it : trade.myItems) it.guid = 0;
                     break;
-                case kAccept: trade.theyAccepted = true; break;
-                case kBack: trade.theyAccepted = trade.weAccepted = false; break;
+                case kAccept:
+                    if (!trade.open()) return dropUnsolicited();
+                    trade.theyAccepted = true;
+                    break;
+                case kBack:
+                    if (!trade.open()) return dropUnsolicited();
+                    trade.theyAccepted = trade.weAccepted = false;
+                    break;
                 case kComplete:
+                    if (trade.phase == TradeState::Phase::None) return dropUnsolicited();
                     ++tradesDone;
                     sound("trade");
                     addLocal("Trade complete.", nowMs);
@@ -135,6 +151,7 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     trade = TradeState();
                     break;
                 default:
+                    if (trade.phase == TradeState::Phase::None) return dropUnsolicited();   // G10: no error spam
                     fail(tradeError(s), nowMs);
                     trade = TradeState();
                     break;
@@ -142,12 +159,16 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_TRADE_STATUS_EXTENDED: {
+            if (!trade.open()) return dropUnsolicited();   // G10: offers only into the open window
             uint8_t whose = r.u8();
             r.u32();
             r.u32();
             TradeOffer o;
             o.gold = r.u32();
             r.u32();   // spell on the lowest slot
+            bool slotsOk = whose <= 1;
+            bool seenSlot[7] = {};
+            std::vector<uint32_t> entries;
             for (int i = 0; i < 7 && !r.bad; ++i) {
                 uint8_t slot = r.u8();
                 TradeSlotView v;
@@ -159,10 +180,14 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.u32();     // enchantment
                 r.u64();     // creator
                 r.skip(6 * 4);   // charges, suffix factor, random property, lock id, max durability, durability
-                if (slot < 7) o.slots[slot] = v;
-                if (v.entry) itemInfo(v.entry);
+                if (slot < 7 && !seenSlot[slot]) { seenSlot[slot] = true; o.slots[slot] = v; }
+                else slotsOk = false;
+                if (v.entry) entries.push_back(v.entry);
             }
-            if (r.bad && !o.gold) return true;
+            // S6-A13: a truncated/malformed offer commits nothing, gold
+            // included; the previous offer stands.
+            if (r.bad || !slotsOk) return true;
+            for (uint32_t entry : entries) itemInfo(entry);
             if (whose) trade.theirs = o;
             else trade.mine = o;
             return true;

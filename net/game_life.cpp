@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -461,9 +462,15 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             o.from = r.u64();
             uint32_t n = r.u32();
             if (r.bad || n > 64 || n > r.left()) return true;
-            o.name = r.cstr();
+            o.name = capUtf8(r.cstr(), kMaxNameBytes);
             o.sickness = r.u8() != 0;
             if (r.bad) return true;
+            // G10: a resurrection offer is legitimately unsolicited, but only
+            // while dead (not alive, not released as a ghost) and only from a
+            // known player in spell range -- never an Accept prompt from
+            // nowhere mid-combat.
+            if (life() != Life::Dead || !nearObject(o.from, 40.0f, nowMs)) return dropUnsolicited();
+            if (o.name.size() > 64) o.name.resize(64);
             if (o.name.empty()) o.name = objects.nameOf(o.from);
             o.active = true;
             resurrectOffer = o;
@@ -476,6 +483,8 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_SPIRIT_HEALER_CONFIRM: {
             uint64_t g = r.u64();
             if (r.bad) return true;
+            // G10: only a ghost who just talked to this healer gets the prompt.
+            if (life() != Life::Ghost || !solicitedWindow(g, nowMs)) return dropUnsolicited();
             spiritHealerConfirm = g;
             gossip = GossipMenu();
             return true;
@@ -487,6 +496,17 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             GossipMenu m;
             m.npc = r.u64();
             m.textId = r.u32();
+            // G10 (S6-A14/A15): gossip opens only for the NPC/object the
+            // player just interacted with, near it, and in a phase that can
+            // talk (alive, or a ghost at a spirit healer). In particular the
+            // ghost auto-select below can then only fire for a solicited
+            // healer menu, never for an unsolicited one.
+            {
+                const WorldObject* npc = objects.find(m.npc);
+                const bool healer = npc && (npc->field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer);
+                const bool phase = life() == Life::Alive || (life() == Life::Ghost && healer);
+                if (!phase || !solicitedWindow(m.npc, nowMs)) return dropUnsolicited();
+            }
             uint32_t n = r.u32();
             if (r.bad || n > 32) return true;
             for (uint32_t i = 0; i < n && !r.bad; ++i) {
@@ -494,7 +514,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 o.index = r.u32();
                 o.icon = r.u8();
                 o.coded = r.u8() != 0;
-                o.text = r.cstr();
+                o.text = capUtf8(r.cstr(), kMaxTitleBytes);
                 m.options.push_back(std::move(o));
             }
             uint32_t q = r.u32();
@@ -504,11 +524,13 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 g.id = r.u32();
                 g.icon = r.u32();
                 g.level = r.u32();
-                g.title = r.cstr();
-                if (g.id && !g.title.empty()) questTitles_[g.id] = g.title;
+                g.title = capUtf8(r.cstr(), kMaxTitleBytes);
+                if (g.id && !g.title.empty()) questTitles_.putIfAbsent(g.id, g.title);
                 m.quests.push_back(std::move(g));
             }
             if (r.bad) return true;
+            for (GossipOption& o : m.options) if (o.text.size() > 512) o.text.resize(512);
+            for (GossipQuest& q : m.quests) if (q.title.size() > 256) q.title.resize(256);
             m.open = true;
             if (gossip.open && gossip.npc == m.npc && gossip.textId == m.textId) m.text = gossip.text;
             gossip = std::move(m);
@@ -551,25 +573,10 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 if (!r.bad && !t.empty() && prob > bestProb) { best = t; bestProb = prob; }
             }
             if (gossip.open && gossip.textId == id) {
-                // $N = the player's name, $B = line break, $g/$G male:female; - keep it readable without a parser
-                std::string out;
-                for (size_t i = 0; i < best.size(); ++i) {
-                    if (best[i] == '$' && i + 1 < best.size()) {
-                        char c = best[i + 1];
-                        if (c == 'B' || c == 'b') { out += ' '; ++i; continue; }
-                        if (c == 'N' || c == 'n') { out += !selfName.empty() ? selfName : objects.nameOf(self_).empty() ? "friend" : objects.nameOf(self_); ++i; continue; }
-                        if ((c == 'G' || c == 'g') && best.find(';', i) != std::string::npos) {
-                            size_t colon = best.find(':', i), semi = best.find(';', i);
-                            if (colon != std::string::npos && colon < semi) {
-                                out += best.substr(i + 2, colon - i - 2);
-                                i = semi;
-                                continue;
-                            }
-                        }
-                    }
-                    out += best[i];
-                }
-                gossip.text = out;
+                // $N = the player's name, $B = a space here, $g/$G male:female;
+                // linear and output-bounded (expandQuestText), like quest text.
+                const std::string who = !selfName.empty() ? selfName : objects.nameOf(self_);
+                gossip.text = expandQuestText(capUtf8(best, kMaxBodyBytes), who, ' ', kMaxBodyBytes, false);
             }
             return true;
         }
@@ -577,7 +584,12 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             gossip = GossipMenu();
             questDialog = QuestDialog();
             return true;
-        case SMSG_PETITION_SHOWLIST: case MSG_TABARDVENDOR_ACTIVATE: addLocal("(guild window: not supported yet)", nowMs); return true;
+        case SMSG_PETITION_SHOWLIST: case MSG_TABARDVENDOR_ACTIVATE: {
+            const uint64_t g = r.u64();   // the petition seller / tabard vendor
+            if (r.bad || life() != Life::Alive || !solicitedWindow(g, nowMs)) return dropUnsolicited();
+            addLocal("(guild window: not supported yet)", nowMs);
+            return true;
+        }
         default:
             return false;
     }

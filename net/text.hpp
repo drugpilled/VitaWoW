@@ -2,11 +2,33 @@
 // UTF-8 -> ASCII with Russian transliteration (other non-ASCII -> '?', WoW colour/link codes removed),
 // and word wrapping to the console width.
 #pragma once
+#include <algorithm>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace w3n {
+
+// Length limits for server-supplied strings, near stock limits: a name, title
+// or body longer than this is truncated before storage, wrapping or drawing,
+// so one packet cannot make every later frame walk tens of kilobytes.
+constexpr size_t kMaxNameBytes = 128;      // player / creature / pet / gameobject / guild names
+constexpr size_t kMaxTitleBytes = 256;     // quest / item / mail-subject titles
+constexpr size_t kMaxBodyBytes = 8192;     // quest, NPC, page and mail body texts
+constexpr size_t kMaxChatBytes = 4096;     // one chat line (the stock message limit)
+
+// Truncate to at most maxBytes without splitting a UTF-8 sequence.
+inline std::string capUtf8(std::string s, size_t maxBytes) {
+    if (s.size() <= maxBytes) return s;
+    size_t n = maxBytes;
+    while (n > 0 && ((uint8_t)s[n] & 0xC0) == 0x80) --n;   // back off continuation bytes
+    s.resize(n);
+    return s;
+}
+inline void capUtf8InPlace(std::string& s, size_t maxBytes) {
+    if (s.size() > maxBytes) s = capUtf8(std::move(s), maxBytes);
+}
 
 // One received chat packet is one line: control bytes (newline, tab, NUL, DEL, C1) and the
 // Unicode line/bidi controls that can forge extra lines or reorder attribution become spaces.
@@ -49,11 +71,56 @@ inline bool isHexDigit(char c) {
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
+// $N / $B / $G male:female; / $C (class) / $R (race) in quest and NPC texts.
+// Linear in the input and bounded in the output: the ':' / ';' searches only
+// ever move forward (a packet full of "$g" with no colon used to rescan the
+// tail for every one), the substituted name is capped, and expansion stops
+// at maxOut instead of amplifying a 64K packet into a multi-megabyte string.
+inline std::string expandQuestText(const std::string& s, const std::string& name, char breakAs = '\n',
+                                   size_t maxOut = kMaxBodyBytes, bool trimGender = true) {
+    const std::string who = name.empty() ? std::string("friend") : capUtf8(name, 64);
+    std::string out;
+    out.reserve(std::min(s.size(), maxOut));
+    auto add = [&](std::string_view v) {
+        if (out.size() >= maxOut) return;
+        out.append(v.substr(0, maxOut - out.size()));
+    };
+    size_t colon = 0, semi = 0;   // first ':' / ';' at or after the scan point
+    for (size_t i = 0; i < s.size() && out.size() < maxOut; ++i) {
+        if (s[i] == '$' && i + 1 < s.size()) {
+            const char c = s[i + 1];
+            if (c == 'B' || c == 'b') { add(std::string_view(&breakAs, 1)); ++i; continue; }
+            if (c == 'N' || c == 'n') { add(who); ++i; continue; }
+            if (c == 'C' || c == 'c') { add("adventurer"); ++i; continue; }
+            if (c == 'R' || c == 'r') { add("traveller"); ++i; continue; }
+            if (c == 'G' || c == 'g') {
+                if (colon < i) colon = i;
+                while (colon < s.size() && s[colon] != ':') ++colon;
+                if (semi < i) semi = i;
+                while (semi < s.size() && s[semi] != ';') ++semi;
+                if (colon < s.size() && semi < s.size() && colon < semi) {
+                    size_t a = i + 2;
+                    while (trimGender && a < colon && s[a] == ' ') ++a;
+                    add(std::string_view(s).substr(a, colon - a));
+                    i = semi;
+                    continue;
+                }
+            }
+        }
+        if (s[i] == '\r') continue;
+        add(std::string_view(s).substr(i, 1));
+    }
+    return out;
+}
+
 // |cAARRGGBB ... |r colour codes and |Hlink|h[Name]|h links keep only the visible text. Only
 // well-formed codes are consumed: a |c without 8 hex digits, an unterminated |H / |T / |A, or an
-// unknown code stays visible as text instead of eating the rest of the message.
-inline std::string stripWowCodes(const std::string& s) {
+// unknown code stays visible as text instead of eating the rest of the message. Output is
+// bounded and the close-tag search only scans a bounded window, so a line of unterminated
+// codes stays linear.
+inline std::string stripWowCodes(const std::string& s, size_t maxOut = kMaxBodyBytes) {
     std::string o;
+    o.reserve(std::min(s.size(), maxOut));
     for (size_t i = 0; i < s.size(); ++i) {
         if (s[i] == '|' && i + 1 < s.size()) {
             const char c = s[i + 1];
@@ -64,13 +131,20 @@ inline std::string stripWowCodes(const std::string& s) {
             } else if (c == 'r' || c == 'h') { ++i; continue; }
             else if (c == 'H' || c == 'T' || c == 'A') {   // |Hlink|h, |Ttexture|t, |Aatlas|a
                 const char* close = c == 'H' ? "|h" : c == 'T' ? "|t" : "|a";
-                const size_t e = s.find(close, i + 2);
-                // A link payload is one token: no spaces/controls before its close, and bounded.
-                if (e != std::string::npos && e - i <= 512 &&
-                    s.find_first_of(" \t\r\n", i + 2) >= e) { i = e + 1; continue; }
-            } else if (c == '|') { o += '|'; ++i; continue; }
+                // Bounded window only: searching the whole tail for every
+                // unterminated code made hostile lines quadratic.
+                size_t e = std::string::npos;
+                const size_t limit = std::min(s.size(), i + 512);
+                for (size_t k = i + 2; k + 1 < limit; ++k)
+                    if (s[k] == close[0] && s[k + 1] == close[1]) { e = k; break; }
+                // A link payload is one token: no spaces/controls before its close.
+                bool token = e != std::string::npos;
+                for (size_t k = i + 2; token && k < e; ++k)
+                    if (s[k] == ' ' || s[k] == '\t' || s[k] == '\r' || s[k] == '\n') token = false;
+                if (token) { i = e + 1; continue; }
+            } else if (c == '|') { if (o.size() < maxOut) o += '|'; ++i; continue; }
         }
-        o += s[i];
+        if (o.size() < maxOut) o += s[i];
     }
     return o;
 }
@@ -101,6 +175,13 @@ inline std::string sanitizeChatName(const std::string& in, size_t maxBytes = 64)
 struct ItemLink { uint32_t entry = 0; std::string shown; };
 inline std::vector<ItemLink> itemLinks(const std::string& s) {
     std::vector<ItemLink> out;
+    // Bounded window searches only: an unterminated-link flood stays linear.
+    auto findTag = [&](size_t from, size_t limit) {
+        limit = std::min(s.size(), limit);
+        for (size_t k = from; k + 1 < limit; ++k)
+            if (s[k] == '|' && s[k + 1] == 'h') return k;
+        return std::string::npos;
+    };
     for (size_t i = s.find("|Hitem:"); i != std::string::npos && out.size() < 16; i = s.find("|Hitem:", i + 1)) {
         size_t k = i + 7;
         if (k >= s.size() || s[k] < '0' || s[k] > '9') continue;
@@ -111,14 +192,14 @@ inline std::vector<ItemLink> itemLinks(const std::string& s) {
             if (entry > 0xFFFFFFFFull) overflow = true;
         }
         if (overflow || !entry || k >= s.size() || s[k] != ':') continue;
-        const size_t h = s.find("|h", k);
-        if (h == std::string::npos || h - i > 128) continue;
+        const size_t h = findTag(k, i + 129);
+        if (h == std::string::npos) continue;
         bool fieldsOk = true;   // enchant/gem/level fields: digits, colons and minus signs only
         for (size_t f = k; f < h; ++f)
             if (!((s[f] >= '0' && s[f] <= '9') || s[f] == ':' || s[f] == '-')) fieldsOk = false;
         if (!fieldsOk) continue;
-        const size_t e = s.find("|h", h + 2);
-        if (e == std::string::npos || e == h + 2 || e - (h + 2) > 128) continue;
+        const size_t e = findTag(h + 2, h + 2 + 129);
+        if (e == std::string::npos || e == h + 2) continue;
         std::string shown = s.substr(h + 2, e - h - 2);
         if (shown.find_first_of("|\r\n") != std::string::npos) continue;
         out.push_back({(uint32_t)entry, sanitizeChatText(shown)});
@@ -127,14 +208,14 @@ inline std::vector<ItemLink> itemLinks(const std::string& s) {
     return out;
 }
 
-inline std::string utf8ToConsole(const std::string& in) {
+inline std::string utf8ToConsole(const std::string& in, size_t maxOut = kMaxBodyBytes) {
     static const char* kRu[64] = {   // U+0410..U+044F
         "A", "B", "V", "G", "D", "E", "Zh", "Z", "I", "Y", "K", "L", "M", "N", "O", "P",
         "R", "S", "T", "U", "F", "Kh", "Ts", "Ch", "Sh", "Shch", "\"", "Y", "'", "E", "Yu", "Ya",
         "a", "b", "v", "g", "d", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p",
         "r", "s", "t", "u", "f", "kh", "ts", "ch", "sh", "shch", "\"", "y", "'", "e", "yu", "ya"};
     std::string s = stripWowCodes(in), o;
-    for (size_t i = 0; i < s.size();) {
+    for (size_t i = 0; i < s.size() && o.size() < maxOut;) {
         uint8_t c = (uint8_t)s[i];
         uint32_t cp;
         int n;
@@ -166,33 +247,35 @@ inline std::string utf8ToConsole(const std::string& in) {
 }
 
 // Word wrap to 'width' columns; words longer than a line are cut. Continuation lines are
-// indented by 'indent' spaces.
+// indented by 'indent' spaces. Index-based (no repeated substr of the tail, which made a
+// long spaceless word quadratic) and capped at 512 lines.
 inline std::vector<std::string> wrapText(const std::string& s, size_t width, size_t indent = 1) {
-    std::vector<std::string> out, words;
+    std::vector<std::string> out;
     if (width <= indent + 1) width = indent + 2;
-    for (size_t i = 0; i < s.size();) {
-        size_t j = s.find(' ', i);
-        if (j == std::string::npos) j = s.size();
-        if (j > i) words.push_back(s.substr(i, j - i));
-        i = j + 1;
-    }
     std::string line;
     auto avail = [&] { return width - (out.empty() ? 0 : indent); };
     auto flush = [&] {
         out.push_back((out.empty() ? "" : std::string(indent, ' ')) + line);
         line.clear();
     };
-    for (std::string w : words) {
+    for (size_t i = 0; i < s.size() && out.size() < 512;) {
+        while (i < s.size() && s[i] == ' ') ++i;
+        if (i >= s.size()) break;
+        size_t j = s.find(' ', i);
+        if (j == std::string::npos) j = s.size();
+        std::string_view w = std::string_view(s).substr(i, j - i);
+        i = j;
         if (!line.empty() && line.size() + 1 + w.size() > avail()) flush();
-        while (line.empty() && w.size() > avail()) {   // longer than a line: cut it
-            line = w.substr(0, avail());
-            w = w.substr(avail());
+        while (line.empty() && w.size() > avail() && out.size() < 512) {   // longer than a line: cut it
+            line.assign(w.substr(0, avail()));
+            w.remove_prefix(avail());
             flush();
         }
         if (w.empty()) continue;
-        line += (line.empty() ? "" : " ") + w;
+        if (!line.empty()) line += ' ';
+        line.append(w);
     }
-    if (!line.empty() || out.empty()) flush();
+    if ((!line.empty() || out.empty()) && out.size() < 512) flush();
     return out;
 }
 

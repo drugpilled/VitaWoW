@@ -187,7 +187,7 @@ int main() {
 
     // ---- SRP: stock group only (S6-A02)
     {
-        const BigNum N = BigNum::fromHex("894B5E89E1535BB5AD5B8B290650530801B18EBF8E72A8ADACFDC58EAB32687");
+        const BigNum N = BigNum::fromHex("894B645E89E1535BBDAD5B8B290650530801B18EBFBF5E8FAB3C82872A3E9BB7");
         const BigNum g(7), k(3);
         Bytes salt(32, 0x2A), a(19, 0x11);
         // Server side: x from the same formula, v = g^x, B = k*v + g^b (mod N).

@@ -54,6 +54,22 @@ int main() {
     eq(sanitizeChatText(std::string("a\0b", 3)), "a b", "interior NUL spaced");
     eq(sanitizeChatName("Evil]\n[Guild] [Officer"), "Evil) (Guild) (Officer", "name brackets softened");
     eq(sanitizeChatName("|cffff0000Red|r Name"), "Red Name", "name markup stripped");
+    // G09 hostile text: expansion/wrap/links are linear-shaped and bounded
+    {
+        std::string g;
+        for (int i = 0; i < 16000; ++i) g += "$g";
+        if (expandQuestText(g, "Hero").size() > kMaxBodyBytes) { std::printf("FAIL $g flood\n"); ++bad; }
+        std::string n;
+        for (int i = 0; i < 16000; ++i) n += "$N";
+        if (expandQuestText(n, std::string(64000, 'x')).size() > kMaxBodyBytes) { std::printf("FAIL $N flood\n"); ++bad; }
+        eq(expandQuestText("Hi $N $g brother:sister;.$BGo", "Hero"), "Hi Hero brother.\nGo", "expand normal");
+        auto wl = wrapText(std::string(100000, 'x'), 40, 1);
+        if (wl.size() > 512) { std::printf("FAIL wrap lines %zu\n", wl.size()); ++bad; }
+        for (auto& l : wl) if (l.size() > 40) { std::printf("FAIL wrap width\n"); ++bad; break; }
+        std::string links;
+        for (int i = 0; i < 4000; ++i) links += "|Hitem:123";
+        if (!itemLinks(links).empty()) { std::printf("FAIL unterminated links\n"); ++bad; }
+    }
     std::printf("TEXT: %s\n", bad ? "FAIL" : "PASS");
     return bad ? 1 : 0;
 }

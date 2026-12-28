@@ -115,7 +115,15 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_bank_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
+        // G10: wardrobe opcodes are offline-only and the window opens only
+        // for the NPC just interacted with, so attach through a packetSink
+        // (the internal offline server) and talk to the NPC first.
+        WorldClient wc;
+        wc.packetSink = [](uint16_t, const Bytes&) {};
+        const float wpos[3] = {0, 0, 0};
+        wc.beginOffline(42, {}, 0, wpos, 0);
         GameSession gs;
+        gs.attach(wc, 1000);
         const uint64_t npc = 0xF130000012345678ULL;
         Writer open; open.u64(npc);
         Writer state; state.u8(0); state.u8(1); state.u16(0);
@@ -128,6 +136,7 @@ int main(int argc, char** argv) {
             const uint64_t revision = gs.wardrobe.revision;
             gs.handle(0x7FF3, state.b, 1000);
             CHECK(gs.wardrobe.npc == 0, "wardrobe data alone does not open a window");
+            gs.talkTo(npc, 1001);
             gs.handle(0x7FF2, open.b, 1001);
             CHECK(gs.wardrobe.npc == npc, "wardrobe opens on visit %d", i + 1);
             gs.handle(0x7FF3, state.b, 1002);

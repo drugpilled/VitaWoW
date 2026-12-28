@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "game.hpp"
+#include "text.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -299,13 +300,15 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
             const uint64_t g = r.u64();
             const uint32_t cost = r.u32();
             if (r.bad) return true;
+            // G10: the pay-to-reset prompt only from the trainer just talked to.
+            if (life() != Life::Alive || !solicitedWindow(g, nowMs)) return dropUnsolicited();
             wipeNpc = g;
             wipeCost = cost;
             return true;
         }
         case SMSG_AREA_TRIGGER_MESSAGE: {   // u32 length, string: "You must be level 55 to enter." (a locked door)
             r.u32();
-            std::string text = r.cstr();
+            std::string text = capUtf8(r.cstr(), kMaxTitleBytes);
             if (r.bad || text.empty()) return true;
             addLocal(text, nowMs);
             return true;
@@ -313,6 +316,7 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
         case SMSG_SHOW_BANK: {
             uint64_t npc = r.u64();
             if (r.bad) return true;
+            if (life() != Life::Alive || !solicitedWindow(npc, nowMs)) return dropUnsolicited();
             closeGossip();
             bank.open = true;
             bank.npc = npc;
@@ -321,6 +325,7 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
         case SMSG_BUY_BANK_SLOT_RESULT: {
             uint32_t res = r.u32();
             if (r.bad) return true;
+            if (!bank.open) return dropUnsolicited();   // G10: no banker window, no result line
             if (res == 3) notice("You bought a bank slot.", nowMs);
             else fail(res == 1 ? "You don't have enough money." : res == 0 ? "You can't buy more bank slots." : "You are not at a banker.", nowMs);
             return true;
@@ -332,6 +337,18 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
             t.current = r.u32();
             for (uint32_t& m : t.mask) m = r.u32();
             if (r.bad) return true;
+            // G10 (S6-A14/A21): the flight window opens only for the flight
+            // master just interacted with, and only then is the known-nodes
+            // mask saved to disk / exported. A current node the taxi table
+            // does not know is not a flight master we are standing at.
+            if (life() != Life::Alive || !solicitedWindow(t.npc, nowMs) ||
+                (taxiTable.loaded() && !taxiTable.node(t.current)))
+                return dropUnsolicited();
+            if (taxiTable.loaded())   // mask bits for nodes that do not exist are not flight paths learned
+                for (int k = 0; k < 8; ++k)
+                    for (int b = 0; b < 32; ++b)
+                        if ((t.mask[(size_t)k] & (1u << b)) && !taxiTable.node((uint32_t)(k * 32 + b + 1)))
+                            t.mask[(size_t)k] &= ~(1u << b);
             for (int k = 0; k < 8; ++k) knownTaxi[k] = t.mask[(size_t)k];   // (for /export)
             knownTaxiSet = true;
             saveKnownTaxi();
@@ -343,6 +360,7 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
         case SMSG_ACTIVATETAXIREPLY: {
             uint32_t code = r.u32();
             if (r.bad) return true;
+            if (!takeRequest(RequestKind::TaxiFly, 0, 0, nowMs, 30000)) return dropUnsolicited();   // G10
             if (code == 0) { ++flights; closeTaxi(); addLocal("You take a flight.", nowMs); }
             else fail(taxiError(code), nowMs);
             return true;

@@ -432,6 +432,7 @@ int main() {
         };
         Writer mail;
         mail.u8(1); mailEntry(mail, 42);
+        s.openMailbox(0xB0B, 1000);   // Tier0 G10: the list only into the open mailbox
         s.handle(0x23B, mail.b, 1000);
         CHECK(s.mail.mails.size() == 1 && s.mail.listed, "mail list committed");
         Writer mailBad;

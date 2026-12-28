@@ -477,12 +477,14 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint8_t n = r.u8();
             const uint8_t slots = r.u8();
             if (r.bad) return true;
+            // G10: the stable window opens only for the stable master just interacted with.
+            if (life() != Life::Alive || !solicitedWindow(npc, nowMs)) return dropUnsolicited();
             StableWindow w;
             w.open = true;
             w.npc = npc;
             w.slots = slots;
             w.result = stable.result;
-            for (uint8_t i = 0; i < n && !r.bad; ++i) {
+            for (uint8_t i = 0; i < n && i < 16 && !r.bad; ++i) {
                 StabledPet p;
                 p.number = r.u32();
                 p.entry = r.u32();
@@ -499,6 +501,9 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_STABLE_RESULT: {
             const uint8_t res = r.u8();
             if (r.bad) return true;
+            // G10 (S6-A15): only a stable action the player made counts,
+            // and only it re-requests the list (note consumed: no loop).
+            if (!takeRequest(RequestKind::StableAction, stable.npc, 0, nowMs, 30000)) return dropUnsolicited();
             stable.result = res;
             const char* t = stableText(res);
             if (*t) addLocal(t, nowMs);

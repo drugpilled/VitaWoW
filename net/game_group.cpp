@@ -108,6 +108,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_GROUP_INVITE: {
             std::string who = capUtf8(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
+            if (who.size() > 64) who.resize(64);   // G10: bounded invite text
             groupInviteFrom = who.empty() ? "Someone" : who;
             addLocal(groupInviteFrom + " invites you to a group.", nowMs);
             sound("invite");

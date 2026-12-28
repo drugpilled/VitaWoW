@@ -465,6 +465,12 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             o.name = capUtf8(r.cstr(), kMaxNameBytes);
             o.sickness = r.u8() != 0;
             if (r.bad) return true;
+            // G10: a resurrection offer is legitimately unsolicited, but only
+            // while dead (not alive, not released as a ghost) and only from a
+            // known player in spell range -- never an Accept prompt from
+            // nowhere mid-combat.
+            if (life() != Life::Dead || !nearObject(o.from, 40.0f, nowMs)) return dropUnsolicited();
+            if (o.name.size() > 64) o.name.resize(64);
             if (o.name.empty()) o.name = objects.nameOf(o.from);
             o.active = true;
             resurrectOffer = o;
@@ -477,6 +483,8 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_SPIRIT_HEALER_CONFIRM: {
             uint64_t g = r.u64();
             if (r.bad) return true;
+            // G10: only a ghost who just talked to this healer gets the prompt.
+            if (life() != Life::Ghost || !solicitedWindow(g, nowMs)) return dropUnsolicited();
             spiritHealerConfirm = g;
             gossip = GossipMenu();
             return true;
@@ -488,6 +496,17 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             GossipMenu m;
             m.npc = r.u64();
             m.textId = r.u32();
+            // G10 (S6-A14/A15): gossip opens only for the NPC/object the
+            // player just interacted with, near it, and in a phase that can
+            // talk (alive, or a ghost at a spirit healer). In particular the
+            // ghost auto-select below can then only fire for a solicited
+            // healer menu, never for an unsolicited one.
+            {
+                const WorldObject* npc = objects.find(m.npc);
+                const bool healer = npc && (npc->field(UF::UNIT_NPC_FLAGS) & kNpcSpiritHealer);
+                const bool phase = life() == Life::Alive || (life() == Life::Ghost && healer);
+                if (!phase || !solicitedWindow(m.npc, nowMs)) return dropUnsolicited();
+            }
             uint32_t n = r.u32();
             if (r.bad || n > 32) return true;
             for (uint32_t i = 0; i < n && !r.bad; ++i) {
@@ -510,6 +529,8 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 m.quests.push_back(std::move(g));
             }
             if (r.bad) return true;
+            for (GossipOption& o : m.options) if (o.text.size() > 512) o.text.resize(512);
+            for (GossipQuest& q : m.quests) if (q.title.size() > 256) q.title.resize(256);
             m.open = true;
             if (gossip.open && gossip.npc == m.npc && gossip.textId == m.textId) m.text = gossip.text;
             gossip = std::move(m);
@@ -563,7 +584,12 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             gossip = GossipMenu();
             questDialog = QuestDialog();
             return true;
-        case SMSG_PETITION_SHOWLIST: case MSG_TABARDVENDOR_ACTIVATE: addLocal("(guild window: not supported yet)", nowMs); return true;
+        case SMSG_PETITION_SHOWLIST: case MSG_TABARDVENDOR_ACTIVATE: {
+            const uint64_t g = r.u64();   // the petition seller / tabard vendor
+            if (r.bad || life() != Life::Alive || !solicitedWindow(g, nowMs)) return dropUnsolicited();
+            addLocal("(guild window: not supported yet)", nowMs);
+            return true;
+        }
         default:
             return false;
     }

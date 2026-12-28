@@ -170,10 +170,24 @@ uint32_t GameSession::chatLanguage() const {
 }
 
 void GameSession::sendChat(uint8_t type, const std::string& text, const std::string& to, uint32_t nowMs) {
-    if (!localWorld) {   // a developer command for the offline world: never broadcast it
-        std::string dev;
-        for (char c : text) if (c != ' ' && c != '\t') dev += (char)tolower((unsigned char)c);
-        if (dev.rfind(".devtreat", 0) == 0) return;
+    // G10 (7.41): ".dbg ...", "/dbg ..." and ".devtreat ..." are offline
+    // test-mode commands. Online they are never broadcast as chat (in any
+    // channel, with any spacing/case), and the fly/noclip flags below only
+    // toggle in the offline world. The purely client-side diagnostics
+    // (terrain/profiler/lights/cpu) return before any send in both modes.
+    std::string dev;
+    for (char c : text) if (c != ' ' && c != '\t') dev += (char)tolower((unsigned char)c);
+    const bool dbgCmd = dev.rfind(".dbg", 0) == 0 || dev.rfind("/dbg", 0) == 0;
+    const bool offline = localWorld || offlineOnly();   // the internal offline server, by flag or by transport
+    if (!offline && (dbgCmd || dev.rfind(".devtreat", 0) == 0 || dev.rfind("/devtreat", 0) == 0)) {
+        const bool localDiag = text.rfind(".dbg terraintest", 0) == 0 || text.rfind(".dbg terrainstats", 0) == 0 ||
+                               text.rfind(".dbg collisiondump", 0) == 0 || text.rfind(".dbg profiler", 0) == 0 ||
+                               text.rfind(".dbg charlight", 0) == 0 || text.rfind(".dbg cpu", 0) == 0 ||
+                               text.rfind(".dbg lights", 0) == 0;
+        if (!localDiag) {
+            addSystem(".dbg commands work only in the offline world; nothing was sent.", nowMs);
+            return;
+        }
     }
     if (text == ".dbg terraintest" || text == ".dbg terrainstats" || text == ".dbg collisiondump") {
         terrainDbgRequest |= text == ".dbg terraintest" ? 1 : text == ".dbg terrainstats" ? 2 : 4;
@@ -204,6 +218,7 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
         return;
     }
     if (text.rfind(".dbg fly", 0) == 0 || text.rfind(".dbg noclip", 0) == 0) {   // offline test mode: the walker is the client's
+        if (!localWorld && !offlineOnly()) return;   // G10 (7.41): no flag toggle online, and never broadcast (above)
         const bool nc = text.rfind(".dbg noclip", 0) == 0;
         bool& flag = nc ? dbgNoclip : dbgFly;
         flag = !flag;
@@ -211,6 +226,7 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
         if (!nc && !dbgFly) dbgNoclip = false;
         addSystem(std::string(".dbg: fly ") + (dbgFly ? "on" : "off") + ", noclip " + (dbgNoclip ? "on" : "off") +
                       (dbgFly ? " (jump = up; look down and move = down)" : " (you will fall from where you are)"), nowMs);
+        return;   // switched in the client; the offline server needs no copy
     }
     Writer w;
     w.u32(type);
@@ -950,10 +966,17 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             if (r.bad) return true;
             if (kind == 0x02) {
+                // G10 (S6-B21): joined channels are capped at the 1.12 limit
+                // of ten slots (/1../9 plus one) and a sane name length, so
+                // unsolicited "you joined" notices cannot grow the slot list
+                // or push real channels out of addressable range.
+                if (name.empty() || name.size() > 63) return dropUnsolicited();
                 size_t slot = 0;
                 while (slot < channels_.size() && !channels_[slot].empty() && channels_[slot] != name) ++slot;
-                if (slot == channels_.size() && channels_.size() < 16) channels_.push_back(name);   // stock: 10 channels
-                else channels_[slot] = name;
+                if (slot == channels_.size()) {
+                    if (channels_.size() >= 10) return dropUnsolicited();   // stock: 10 channels
+                    channels_.push_back(name);
+                } else channels_[slot] = name;
                 a = std::to_string(slot + 1);
             } else if (kind == 0x03) {
                 a = std::to_string(channelNumber(name));
@@ -1072,7 +1095,10 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case 0x7F0: {   // our offline test mode: the places `.dbg tele` can go to (u16 count, names)
+            // G10 (S6-A16): offline-only; online it opens no teleport list.
+            if (!offlineOnly()) { ++stats.offlineOnlyDropped; return true; }
             const uint16_t n = r.u16();
+            if (n > 512) return true;
             DbgPlaces d;
             for (uint16_t i = 0; i < n && i < 256 && !r.bad; ++i) d.names.push_back(capUtf8(r.cstr(), kMaxTitleBytes));
             if (r.bad) return true;
@@ -1196,6 +1222,15 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_DUEL_REQUESTED: {   // u64 the flag, u64 who challenged
             const uint64_t flag = r.u64(), from = r.u64();
             if (r.bad) return true;
+            // G10: our own request is answered only if we actually
+            // challenged someone; a challenge to us is legitimately
+            // unsolicited but only from a known player in range, while
+            // alive and not already duelling.
+            if (from == self_) {
+                if (!duel.opponent || duel.fighting) return dropUnsolicited();
+            } else if (duel.active() || life() != Life::Alive || !nearObject(from, 40.0f, nowMs)) {
+                return dropUnsolicited();
+            }
             duel.arbiter = flag;
             duel.result.clear();
             if (from == self_) {
@@ -1214,19 +1249,23 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_DUEL_COUNTDOWN: {   // u32 ms until the fight
             const uint32_t ms = r.u32();
             if (r.bad) return true;
+            if (!duel.arbiter) return dropUnsolicited();   // G10: no duel, no countdown
             duel.fighting = true;
             duel.asked = duel.challenged = false;
             duel.startMs = nowMs + std::min<uint32_t>(ms, 10000);
             return true;
         }
         case SMSG_DUEL_OUTOFBOUNDS:
+            if (!duel.fighting) return dropUnsolicited();
             duel.outOfBounds = true;
             duel.outMs = nowMs;
             return true;
         case SMSG_DUEL_INBOUNDS:
+            if (!duel.fighting) return dropUnsolicited();
             duel.outOfBounds = false;
             return true;
         case SMSG_DUEL_COMPLETE: {   // u8: 1 it was fought, 0 cancelled before it began
+            if (!duel.active()) return dropUnsolicited();
             const uint8_t started = r.u8();
             if (!r.bad && !started) addLocal("The duel was cancelled.", nowMs);
             const std::string res = duel.result;
@@ -1238,8 +1277,11 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_DUEL_WINNER: {   // u8 fled, winner, loser
             const uint8_t fled = r.u8();
-            const std::string winner = r.cstr(), loser = r.cstr();
+            std::string winner = r.cstr(), loser = r.cstr();
             if (r.bad) return true;
+            if (!duel.active()) return dropUnsolicited();
+            if (winner.size() > 64) winner.resize(64);
+            if (loser.size() > 64) loser.resize(64);
             duel.result = fled ? loser + " has fled from " + winner + " in a duel" : winner + " has defeated " + loser + " in a duel";
             duel.resultMs = nowMs ? nowMs : 1;
             addLocal(duel.result + ".", nowMs);

@@ -1050,6 +1050,21 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t g = r.u64();
             uint8_t lootType = r.u8();
             if (r.bad) return true;
+            // G10 (S6-A14/A15): loot opens only for what the player just
+            // looted, used (chest/bobber) or cast at (skinning, pickpocket,
+            // disenchant...), while alive and -- when the looted object is
+            // known and positioned -- in reach of it (a fishing bobber is
+            // cast out, hence the generous range). Unsolicited loot never
+            // opens a window and never triggers auto-loot's take/release.
+            {
+                const bool asked = hasRequest(RequestKind::Loot, g, 0, nowMs, 15000) ||
+                                   hasRequest(RequestKind::Interact, g, 0, nowMs, 15000) ||
+                                   hasRequest(RequestKind::CastOrItem, g, 0, nowMs, 15000);
+                const WorldObject* o = objects.find(g);
+                const bool inReach = !o || !o->hasPos || nearObject(g, 30.0f, nowMs);
+                if (!asked || !inReach || life() != Life::Alive) return dropUnsolicited();
+                takeRequest(RequestKind::Loot, g, 0, nowMs, 15000);
+            }
             if (lootType == 0) {
                 uint8_t err = r.u8();
                 error(lootErrorText(r.bad ? 255 : err), vocalForLootError(r.bad ? 255 : err), nowMs);
@@ -1120,6 +1135,7 @@ bool GameSession::handleItems(uint16_t op, const Bytes& data, uint32_t nowMs) {
             lr.startMs = nowMs;
             lr.countdownMs = cd >= 5000 && cd <= 600000 ? cd : 60000;
             for (const LootRoll& o : lootRolls) if (o.looted == lr.looted && o.slot == lr.slot) return true;   // sent again (relog)
+            if (lootRolls.size() >= 32) return dropUnsolicited();   // G10: group rolls are unsolicited, but bounded
             lootRolls.push_back(lr);
             itemInfo(lr.itemId);   // its name / icon / quality for the window
             sound("lootroll");

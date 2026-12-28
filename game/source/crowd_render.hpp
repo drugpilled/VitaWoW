@@ -9,6 +9,13 @@ namespace crowd {
 // quarter nearer, so borderline units do not swap in and out. Nothing here may favour characters over
 // game objects: that multiplies the animated models a town draws (#358).
 inline float rankDistance(float d2, bool drawnLast) { return drawnLast ? d2 * 0.5625f : d2; }   // (0.75^2)
+// Our own character (and what it rides) is never over the limit: it is several yards from the camera, and after a
+// teleport into a crowd those nearer took every place and kept it. The mount before the rider, so that they do not tie.
+inline float rankUnit(float d2, uint64_t guid, uint64_t riderGuid, uint64_t selfGuid, bool drawnLast) {
+    if (selfGuid && riderGuid == selfGuid) return -2.0f;
+    if (selfGuid && guid == selfGuid) return -1.0f;
+    return rankDistance(d2, drawnLast);
+}
 
 // Rank compact indices instead of repeatedly moving full characters and
 // their attachments. Reuse both the ranking and output buffers each frame.

@@ -22,6 +22,7 @@ Model* streamerAcquireItemModel(uint32_t) { return nullptr; }
 void streamerReleaseItemModel(Model*) {}
 void streamerReleaseDisplay(CreatureDisplay*) {}
 bool CreatureDisplay::ready() const { return false; }
+bool CreatureDisplay::broken() const { return false; }
 // nor the performance log (creature_view.cpp notes odd animation picks in it)
 namespace perf { void event(const char*, ...) {} }
 

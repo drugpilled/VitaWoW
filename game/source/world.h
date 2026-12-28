@@ -190,6 +190,7 @@ struct CreatureDisplay {
     GpuTex* tex[6] = {};             // SKIN1..3, BODY, HAIR, CAPE (W3dCreatureTexKind - 1)
     bool failed = false;
     bool ready() const;              // model + every texture resident
+    bool broken() const;             // a read or an allocation failed: it never becomes ready, only a new one can
 };
 
 // What the renderer needs for one animated creature this frame.

@@ -1118,13 +1118,17 @@ bool CreatureView::describeUnit(uint64_t guid, char* buf, size_t n) const {
     return true;
 }
 
+uint32_t CreatureView::retryPause(uint8_t& fails) {
+    if (fails < 4) ++fails;
+    return 1000u << (fails - 1);
+}
+
 // The replacement display for a changed armour state could not be built: the old display stays, but the state is no
 // longer recorded as shown, so it is built again after a pause (1, 2, 4, 8 s, then every 8 s) - not on every frame.
 void CreatureView::equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs) {
     u.eqKey = failedKey ^ 1ull;   // (any value that is not the wanted state)
     u.eqFailedKey = failedKey;
-    if (u.eqFails < 4) ++u.eqFails;
-    u.eqRetryMs = nowMs + (1000u << (u.eqFails - 1));
+    u.eqRetryMs = nowMs + retryPause(u.eqFails);
 }
 
 void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs, std::vector<CreatureInstance>& out) {
@@ -1136,6 +1140,22 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         u.frame = frame_;
         u.lastSeenMs = nowMs ? nowMs : 1;
         u.drawn = false;
+        // A display that broke while loading stayed broken for as long as the unit was listed. Others leave and come
+        // back; our own character is always listed, so one failure on arrival hid it until the next login.
+        if (u.disp && u.disp->broken()) {
+            if (!u.loadRetryMs) {
+                u.loadRetryMs = std::max(1u, nowMs + retryPause(u.loadFails));
+                perf::event("model of unit %llx (display %u%s) failed to load (try %u): asked for again later", (unsigned long long)c.guid,
+                            (unsigned)c.displayId, c.look ? ", player" : "", (unsigned)u.loadFails);
+            } else if ((int32_t)(nowMs - u.loadRetryMs) >= 0) {
+                streamerReleaseDisplay(u.disp);
+                u.disp = nullptr;   // (fresh, below)
+                u.loadRetryMs = 0;
+            }
+        } else {
+            u.loadRetryMs = 0;
+            if (u.disp && u.disp->ready()) u.loadFails = 0;
+        }
         const bool fresh = !u.disp && !u.missing;
         const uint64_t eqKey = c.look ? w3d_equip_key(c.equip) : 0;
         if (u.displayId != c.displayId || u.look != c.look || fresh) {   // new, morph, new look

@@ -350,12 +350,24 @@ bool Assets::texInfo(uint16_t id, int* w, int* h, uint8_t* format, uint8_t* kind
 }
 
 bool Assets::readTexture(uint16_t id, std::vector<uint8_t>& blob) const {
+    IoBuffer b;
+    const bool ok = readTexture(id, b);
+    blob.assign(b.data(), b.data() + b.size());
+    return ok;
+}
+
+bool Assets::readTexture(uint16_t id, IoBuffer& blob, bool* noMemory) const {
+    if (noMemory) *noMemory = false;
     if (!loaded_ || id < kTexPack0 || id - kTexPack0 >= (int)texLoc_.size()) return false;
     const TexLoc& l = texLoc_[id - kTexPack0];
     if (!l.size || l.size > (4u << 20)) return false;
     FILE* f = fopen((l.file ? mapsPath_ : path_).c_str(), "rb");
     if (!f) return false;
-    blob.resize(l.size);
+    if (!blob.allocate(l.size)) {
+        fclose(f);
+        if (noMemory) *noMemory = true;
+        return false;
+    }
     bool ok = w3dSeek64(f, l.offset) && fread(blob.data(), 1, blob.size(), f) == blob.size();
     fclose(f);
     if (ok && blob.size() >= W3D_TEX_DATA_OFFSET) {

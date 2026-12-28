@@ -486,21 +486,21 @@ bool LoginFlow::startOffline() {
 #else
     if (fileExists(kOfflinePackPath)) {
 #endif
-        loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err);
+        loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err, ui::g_lang);
         // WoWVita: a pack made before quests were exported: the one in the VPK has them
         if (loaded && packQuests() == 0 && fileExists(kOfflineBundledPath)) {
             w3n::offline::WorldData bundled;
             std::string err2;
-            if (w3n::offline::loadWorldData(kOfflineBundledPath, bundled, err2)) {
+            if (w3n::offline::loadWorldData(kOfflineBundledPath, bundled, err2, ui::g_lang)) {
                 offlineTrace("startOffline: %s has no quests: the bundled pack instead", kOfflinePackPath);
                 offlineData_ = std::move(bundled);
             }
         }
 #ifndef W3D_LITE
     } else if (fileExists(kOfflineBundledPath)) {
-        loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err);
+        loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err, ui::g_lang);
     } else if (fileExists(kOfflineSamplePath)) {
-        loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err);
+        loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err, ui::g_lang);
 #endif
     } else {
         loaded = w3n::offline::buildSampleWorldData(offlineData_);

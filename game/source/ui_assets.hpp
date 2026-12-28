@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "io_buffer.hpp"
 #include "w3d_ui.h"
 
 namespace ui {
@@ -91,7 +92,9 @@ public:
     // WoWVita: a font texture drawn smaller than its texels (HD fonts) - sampled with linear filtering
     bool texIsHdFont(uint16_t id) const;
     size_t packTextures() const { return tex_.size(); }
-    bool readTexture(uint16_t id, std::vector<uint8_t>& blob) const;
+    // noMemory: false came from a full heap, worth asking again later
+    bool readTexture(uint16_t id, IoBuffer& blob, bool* noMemory = nullptr) const;
+    bool readTexture(uint16_t id, std::vector<uint8_t>& blob) const;   // (the PC tools)
     // The built-in font atlas as 8-bit alpha, row-major (w x h).
     static void builtinFontA8(std::vector<uint8_t>& out, int* w, int* h);
 

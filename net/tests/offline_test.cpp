@@ -408,6 +408,14 @@ int main(int argc, char** argv) {
         const std::string* gossip = packed.locText(LocSurface::GossipOption, locGossipOptionId(55, 2),
                                                    LocField::Text, "ptBR");
         CHECK(gossip && *gossip == "Mostre-me", "LTXT gossip option in Portuguese");
+        // The game keeps one language: all five are 56 MB of the Vita's heap (it ran out: crash dump of build 2434).
+        static WorldData one;
+        CHECK(loadWorldDataBuffer(pack.data(), pack.size(), one, err, 5) && one.locTextCount() == 1 &&
+                  one.locText(LocSurface::GossipOption, locGossipOptionId(55, 2), LocField::Text, 5) &&
+                  !one.locText(LocSurface::Quest, 7, LocField::Title, 3),
+              "only the asked language's texts are kept: %zu", one.locTextCount());
+        CHECK(loadWorldDataBuffer(pack.data(), pack.size(), one, err, 0) && one.locTextCount() == 0,
+              "English keeps no translations: %zu", one.locTextCount());
         // Truncated tail: the first record survives, the pack still loads.
         std::vector<uint8_t> cut(body.begin(), body.begin() + 8 + 14 + 11 + 5);
         static WorldData partial;
@@ -624,6 +632,7 @@ int main(int argc, char** argv) {
             CHECK(buildSampleWorldData(merged), "LTXT merge fixture");
             CHECK(loadLocalizedTextsFile(ltxtPath, merged, 4) == 0,
                   "other-language LTXT file merges nothing for French");
+            CHECK(merged.locTextCount() == 0, "and keeps nothing of the other language: %zu", merged.locTextCount());
             CHECK(loadLocalizedTextsFile(ltxtPath, merged, 3) == 1,
                   "German LTXT row merges for German");
             remove(ltxtPath);

@@ -1234,15 +1234,16 @@ bool readTexts(Bin& b, WorldData& w) {
 // or a repeat of a key already read from this same section is dropped, so a damaged file can
 // neither shadow a good row nor break the wire. A later section/file may still replace a row
 // from an earlier one (the bundled per-language file merges over the pack's LTXT).
-// Returns how many accepted rows were for 'wantLang' (every accepted row when it is < 0), so
-// a file holding only other languages does not count as merged and block the fallback copy.
+// Only the rows of 'wantLang' are kept (every row when it is < 0): the player reads one language,
+// and all of them together are 56 MB of the Vita's heap. Returns how many, so a file holding only
+// other languages does not count as merged and block the fallback copy.
 size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
     const uint32_t version = b.u32(), n = b.u32();
     if (b.bad || version != 1 || n > 2000000) return 0;   // not ours to read: stay English
     // Reserve for the rows the bytes present could actually hold (14 bytes minimum each),
     // never for the claimed count alone: a tiny file claiming 2M rows allocates for ~none.
     const size_t plausible = std::min<size_t>(n, b.remaining() / 14);
-    w.locReserve(w.locTextCount() + plausible);
+    if (wantLang < 0) w.locReserve(w.locTextCount() + plausible);
     // The rows read so far, as record offsets + 1 in an open-addressed table. One block on purpose: a node per
     // row, freed at the end, left a hole in the heap beside each of the 338,000 texts (#358).
     size_t slots = 16;
@@ -1266,7 +1267,7 @@ size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
         if (len > 4000 || b.remaining() < len) break;
         const char* bytes = (const char*)b.p + b.pos;
         b.pos += len;
-        if (!len || lang == 0 || lang >= kLocLangCount ||
+        if (!len || lang == 0 || lang >= kLocLangCount || (wantLang >= 0 && lang != wantLang) ||
             surface < (uint8_t)LocSurface::Quest || surface > (uint8_t)LocSurface::QuestGreeting ||
             field < (uint8_t)LocField::Name || field > (uint8_t)LocField::Greeting ||
             std::memchr(bytes, '\0', len))
@@ -1277,7 +1278,7 @@ size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
         if (seen[slot]) continue;                            // first row in the section wins
         seen[slot] = (uint32_t)record + 1;
         w.addLocText((LocSurface)surface, id, (LocField)field, (int)lang, std::string(bytes, len));
-        if (wantLang < 0 || lang == wantLang) ++merged;
+        ++merged;
     }
     return merged;
 }
@@ -1617,7 +1618,7 @@ std::vector<std::string> WorldData::validate() const {
 }
 
 // ---------------------------------------------------------------- loader
-bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::string& err) {
+bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::string& err, int textLang) {
     out = WorldData();
     if (!data || size < 12) { err = "offline pack is empty or truncated"; return false; }
     Bin h(data, size);
@@ -1664,6 +1665,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     size_t unpacked = 0;   // aggregate of every section unpacked, against the pack-wide cap
     for (uint32_t i = 0; i < count; ++i) {
         if (!knownSection(sections[i].tag)) continue;   // skipped, never inflated
+        if (sections[i].tag == fourcc("LTXT") && textLang == 0) continue;   // English: the base texts are all it needs
         Bytes body;
         if (!sectionBytes(data, size, sections[i], kWorldDataMaxUnpackedBytes - unpacked, body)) {
             err = "cannot unpack a section (corrupt, unsupported codec, or the pack unpacks to too much)";
@@ -1715,7 +1717,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("EVAI"): ok = readEventAI(b, out); break;
             case fourcc("EVSC"): ok = readScripts(b, out); break;
             case fourcc("BTXT"): ok = readTexts(b, out); break;
-            case fourcc("LTXT"): readLocalizedTexts(b, out); break;   // lenient by design (see above)
+            case fourcc("LTXT"): readLocalizedTexts(b, out, textLang); break;   // lenient by design (see above)
             case fourcc("WAYP"): ok = readWaypoints(b, out); break;
             case fourcc("CGRP"): ok = readGroups(b, out); break;
             case fourcc("CLNK"): ok = readLinks(b, out); break;
@@ -2329,7 +2331,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     return true;
 }
 
-bool loadWorldData(const char* path, WorldData& out, std::string& err) {
+bool loadWorldData(const char* path, WorldData& out, std::string& err, int textLang) {
     FILE* f = fopen(path, "rb");
     if (!f) { err = std::string("cannot open ") + path; return false; }
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); err = "seek failed"; return false; }
@@ -2340,10 +2342,11 @@ bool loadWorldData(const char* path, WorldData& out, std::string& err) {
     const size_t got = fread(buf.data(), 1, buf.size(), f);
     fclose(f);
     if (got != buf.size()) { err = "short read"; return false; }
-    return loadWorldDataBuffer(buf.data(), buf.size(), out, err);
+    return loadWorldDataBuffer(buf.data(), buf.size(), out, err, textLang);
 }
 
 size_t loadLocalizedTextsFile(const char* path, WorldData& w, int lang) {
+    if (lang == 0) return 0;   // English is the base text
     FILE* f = fopen(path, "rb");
     if (!f) return 0;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }

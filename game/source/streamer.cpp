@@ -21,6 +21,7 @@
 #include "world.h"
 #include "read_queue.hpp"
 #include "heap_watch.hpp"
+#include "io_buffer.hpp"
 #include "geometry_upload.hpp"
 #include "local_lights.hpp"
 #include "hlod.hpp"
@@ -1042,9 +1043,12 @@ void runBatch(std::vector<Job*>& batch, int worker) {
     if (batch.size() == 1) { runJob(batch[0], worker); return; }
     uint32_t lo = UINT32_MAX, hi = 0;
     for (Job* j : batch) { lo = std::min(lo, j->offset); hi = std::max(hi, j->offset + j->size); }
-    static std::vector<uint8_t> bufs[kWorkers];   // (one per worker; no thread_local on the Vita)
-    std::vector<uint8_t>& buf = bufs[worker];
-    buf.resize(hi - lo);
+    static IoBuffer bufs[kWorkers];   // (one per worker; no thread_local on the Vita)
+    IoBuffer& buf = bufs[worker];
+    if (!buf.allocate(hi - lo)) {   // no memory for the one big read: the small ones go straight to their places
+        for (Job* j : batch) runJob(j, worker);
+        return;
+    }
     const int file = batch[0]->file;
     const int f = file < PackIndex::kMaxFiles ? g_ioFiles[file] : -1;
     const u64 t0 = svcGetSystemTick();
@@ -1058,7 +1062,7 @@ void runBatch(std::vector<Job*>& batch, int worker) {
         j->readUs = us;
         finishJob(j, svcGetSystemTick());
     }
-    if (buf.capacity() > 4 * kGlueSpan) std::vector<uint8_t>().swap(buf);
+    if (buf.capacity() > 4 * kGlueSpan) buf.release();
 }
 
 void workerLoop(int worker, LightEvent* wake) {

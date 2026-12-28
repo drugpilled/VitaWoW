@@ -2,6 +2,7 @@
 #include "hlod.hpp"
 
 #include "world.h"
+#include "io_buffer.hpp"
 #include "w3d_farlod.h"
 #include "w3d_hlod.h"
 #include "w3d_pack_reader.hpp"   // w3dSeek64 / w3dFileSize64 (offsets past 2 GiB)
@@ -36,9 +37,12 @@ uint32_t g_bytesIn = 0;
 struct Freed { uint8_t* p; uint32_t frame; };
 std::vector<Freed> g_freed;          // (the GPU may still read a dropped tile's meshes for a frame or two)
 constexpr uint32_t kMaxBytes = 12u << 20;
+constexpr uint32_t kHeapSpare = 8u << 20;   // left free for the rest of the game: the far meshes are the first to go without
+constexpr uint32_t kRetryFrames = 120;      // after a tile found no memory
+uint32_t g_retryFrame = 0;
 
 // the reader thread: one read per tile
-struct Done { uint32_t index; std::vector<uint8_t> data; bool ok; };
+struct Done { uint32_t index = 0; IoBuffer data; bool ok = false, noMemory = false; };
 std::deque<uint32_t> g_queue;
 std::vector<Done> g_done;
 LightLock g_lock;
@@ -63,8 +67,9 @@ void readerMain(void*) {
             Done d;
             d.index = idx;
             const W3dHlodTile& t = g_tiles[idx];
-            d.data.resize(t.dataSize);
-            d.ok = t.dataSize && t.dataSize <= (8u << 20) && readAt(t.dataOff, d.data.data(), t.dataSize) &&
+            const bool sane = t.dataSize && t.dataSize <= (8u << 20);
+            d.noMemory = sane && !d.data.allocate(t.dataSize);
+            d.ok = sane && !d.noMemory && readAt(t.dataOff, d.data.data(), t.dataSize) &&
                    w3d_hlod_tile_valid(d.data.data(), t.dataSize);
             LightLock_Lock(&g_lock);
             g_done.push_back(std::move(d));
@@ -105,6 +110,7 @@ void unload() {
     for (const Freed& f : g_freed) linearFree(f.p);
     g_freed.clear();
     g_bytesIn = 0;
+    g_retryFrame = g_frame;
     g_queue.clear();
     g_done.clear();
     g_draws.clear();
@@ -268,9 +274,10 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
         LightLock_Unlock(&g_lock);
         for (Done& d : done) {
             if (d.index >= g_state.size() || g_state[d.index] != 1) continue;
+            if (d.noMemory) { g_state[d.index] = 0; g_retryFrame = g_frame + kRetryFrames; continue; }
             if (!d.ok) { g_state[d.index] = 3; continue; }
             uint8_t* p = (uint8_t*)linearAlloc(d.data.size());
-            if (!p) { g_state[d.index] = 0; continue; }   // (asked again later)
+            if (!p) { g_state[d.index] = 0; g_retryFrame = g_frame + kRetryFrames; continue; }   // (asked again later)
             std::memcpy(p, d.data.data(), d.data.size());
             GSPGPU_FlushDataCache(p, d.data.size());
             In in;
@@ -297,8 +304,12 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
         std::sort(want.begin(), want.end());
         uint32_t pending = 0;
         for (uint32_t i = 0; i < g_tiles.size(); ++i) if (g_state[i] == 1) pending += g_tiles[i].dataSize;
+        if ((int32_t)(g_frame - g_retryFrame) < 0) want.clear();
+        const uint32_t heapFree = streamerStats().heapFree;
         LightLock_Lock(&g_lock);
         for (const auto& [d, i] : want) {
+            // (twice: a tile is in memory as read and as drawn for a moment)
+            if (2ull * ((uint64_t)pending + g_tiles[i].dataSize) + kHeapSpare > heapFree) break;
             if (g_bytesIn + pending + g_tiles[i].dataSize > kMaxBytes) break;
             g_state[i] = 1;
             g_queue.push_back(i);

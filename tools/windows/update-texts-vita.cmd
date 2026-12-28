@@ -61,12 +61,15 @@ if not exist "%DATA%\terrain.MPQ" (
 )
 if not exist "%OUT%" mkdir "%OUT%"
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --texts-only -o "%OUT%\texts.w3dp" > "%OUT%\log_texts.txt" 2>&1
+if not "%ERRORLEVEL%"=="0" goto fail
 w3dconv.exe --locale %LOCALE% --offline-texts "%~dp0offline_texts_%LOCALE%.ltxtz" -o "%OUT%\offline_texts.ltxtz" >> "%OUT%\log_texts.txt" 2>&1
-if not "%ERRORLEVEL%"=="0" (
-  echo Failed - see "%OUT%\log_texts.txt".
-  pause
-  exit /b 1
-)
+if not "%ERRORLEVEL%"=="0" goto fail
+goto done
+:fail
+echo Failed - see "%OUT%\log_texts.txt".
+pause
+exit /b 1
+:done
 echo.
 echo Done. Partial update: merge/copy these files from "%OUT%" into your existing classic folder, next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are), replacing the old ones. Do not replace the classic folder:
 dir /b "%OUT%\*.txt" "%OUT%\*.bin" "%OUT%\*.ltxtz" 2>nul | findstr /v /b "log_"

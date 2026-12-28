@@ -32,6 +32,22 @@ int main() {
     for (size_t width = 3; width < 50; ++width)   // every line fits
         for (auto& l : wrapText("Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor", width, 1))
             if (l.size() > width) { std::printf("FAIL width %zu: '%s'\n", width, l.c_str()); ++bad; break; }
+    // G09 hostile text: expansion/wrap/links are linear-shaped and bounded
+    {
+        std::string g;
+        for (int i = 0; i < 16000; ++i) g += "$g";
+        if (expandQuestText(g, "Hero").size() > kMaxBodyBytes) { std::printf("FAIL $g flood\n"); ++bad; }
+        std::string n;
+        for (int i = 0; i < 16000; ++i) n += "$N";
+        if (expandQuestText(n, std::string(64000, 'x')).size() > kMaxBodyBytes) { std::printf("FAIL $N flood\n"); ++bad; }
+        eq(expandQuestText("Hi $N $g brother:sister;.$BGo", "Hero"), "Hi Hero brother.\nGo", "expand normal");
+        auto wl = wrapText(std::string(100000, 'x'), 40, 1);
+        if (wl.size() > 512) { std::printf("FAIL wrap lines %zu\n", wl.size()); ++bad; }
+        for (auto& l : wl) if (l.size() > 40) { std::printf("FAIL wrap width\n"); ++bad; break; }
+        std::string links;
+        for (int i = 0; i < 4000; ++i) links += "|Hitem:123";
+        if (!itemLinks(links).empty()) { std::printf("FAIL unterminated links\n"); ++bad; }
+    }
     std::printf("TEXT: %s\n", bad ? "FAIL" : "PASS");
     return bad ? 1 : 0;
 }

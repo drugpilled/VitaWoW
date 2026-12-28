@@ -166,6 +166,9 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
             TradeOffer o;
             o.gold = r.u32();
             r.u32();   // spell on the lowest slot
+            bool slotsOk = whose <= 1;
+            bool seenSlot[7] = {};
+            std::vector<uint32_t> entries;
             for (int i = 0; i < 7 && !r.bad; ++i) {
                 uint8_t slot = r.u8();
                 TradeSlotView v;
@@ -177,10 +180,14 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.u32();     // enchantment
                 r.u64();     // creator
                 r.skip(6 * 4);   // charges, suffix factor, random property, lock id, max durability, durability
-                if (slot < 7) o.slots[slot] = v;
-                if (v.entry) itemInfo(v.entry);
+                if (slot < 7 && !seenSlot[slot]) { seenSlot[slot] = true; o.slots[slot] = v; }
+                else slotsOk = false;
+                if (v.entry) entries.push_back(v.entry);
             }
-            if (r.bad && !o.gold) return true;
+            // S6-A13: a truncated/malformed offer commits nothing, gold
+            // included; the previous offer stands.
+            if (r.bad || !slotsOk) return true;
+            for (uint32_t entry : entries) itemInfo(entry);
             if (whose) trade.theirs = o;
             else trade.mine = o;
             return true;

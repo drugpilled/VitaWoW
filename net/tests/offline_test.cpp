@@ -433,6 +433,217 @@ int main(int argc, char** argv) {
         CHECK(!loadWorldDataBuffer(junk, sizeof junk, bad, err), "junk data must be rejected");
         CHECK(!err.empty(), "a rejected pack explains why");
     }
+
+    // Corrupt-pack fixtures (Tier 0 G07): a truncated section is a plain pack error, never a
+    // silently partial world; sections may not alias each other; unknown sections are skipped
+    // without being unpacked; and the unpacked total is capped, not just each section.
+    {
+        struct Sec { const char* tag; std::vector<uint8_t> body; uint32_t codec = 0; };
+        auto baseSections = [] {
+            std::vector<Sec> secs;
+            std::vector<uint8_t> info(27, 0);
+            info[10] = 0x80; info[11] = 0x3F; info[24] = 1; info[26] = 'x';
+            secs.push_back({"INFO", info});
+            secs.push_back({"CREA", std::vector<uint8_t>(4, 0)});
+            secs.push_back({"SPWN", std::vector<uint8_t>(4, 0)});
+            std::vector<uint8_t> bots = {4};
+            for (int i = 0; i < 4; ++i) {
+                std::vector<uint8_t> bot(108, 0);
+                bot[0] = 1; bot[2] = 'b'; bot[3] = 1; bot[4] = 1; bot[14] = 1;
+                bots.insert(bots.end(), bot.begin(), bot.end());
+            }
+            secs.push_back({"BOTS", bots});
+            return secs;
+        };
+        auto buildPack = [](const std::vector<Sec>& secs) {
+            std::vector<uint8_t> pack = {'W', '3', 'D', 'O', 1, 0, 0, 0};
+            auto put32 = [&pack](uint32_t v) { for (int i = 0; i < 4; ++i) pack.push_back((uint8_t)(v >> (8 * i))); };
+            put32((uint32_t)secs.size());
+            uint32_t offset = (uint32_t)pack.size() + 16 * (uint32_t)secs.size();
+            for (const Sec& sec : secs) {
+                pack.insert(pack.end(), sec.tag, sec.tag + 4);
+                put32(offset); put32((uint32_t)sec.body.size()); put32(sec.codec);
+                offset += (uint32_t)sec.body.size();
+            }
+            for (const Sec& sec : secs) pack.insert(pack.end(), sec.body.begin(), sec.body.end());
+            return pack;
+        };
+        auto countBody = [](uint32_t n, size_t tail) {
+            std::vector<uint8_t> body(4 + tail, 0);
+            for (int i = 0; i < 4; ++i) body[(size_t)i] = (uint8_t)(n >> (8 * i));
+            return body;
+        };
+        static WorldData fixture;
+        std::string err;
+        auto loads = [&](const std::vector<Sec>& secs) {
+            const std::vector<uint8_t> pack = buildPack(secs);
+            return loadWorldDataBuffer(pack.data(), pack.size(), fixture, err);
+        };
+        CHECK(loads(baseSections()), "G07 base pack loads: %s", err.c_str());
+        // Inline readers that used to load a partial table: one claimed record, cut short.
+        for (const char* tag : {"FGEN", "CEQP", "CEQI", "CSTF", "SSTG", "CHSP", "PTRN", "DOOR",
+                                "QRSP", "EXBX", "TAVN", "RPRP", "PAUR", "CLST", "CMUL", "THRT", "ISET",
+                                "PICK", "QSKL", "CSPR"}) {
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({tag, countBody(1, 2)});
+            CHECK(!loads(secs), "truncated %s section is refused", tag);
+        }
+        // Deferred bodies, applied after the main loop: same refusal, empty included.
+        for (const char* tag : {"LGRP", "LCND", "SPWH", "VND2", "SPDS", "GEVT", "WPWD", "MAP2"}) {
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({tag, countBody(1, 2)});
+            CHECK(!loads(secs), "truncated deferred %s section is refused", tag);
+            secs.back().body.clear();
+            CHECK(!loads(secs), "empty deferred %s section is refused", tag);
+        }
+        {   // a count over the cap is malformed, not silently clipped to the cap
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({"PTRN", countBody(100001, 0)});
+            CHECK(!loads(secs), "over-cap PTRN count is refused");
+            secs.back() = {"SPWH", countBody(2000001, 0)};
+            CHECK(!loads(secs), "over-cap SPWH count is refused");
+        }
+        {   // a whole valid FGEN still loads
+            std::vector<Sec> secs = baseSections();
+            std::vector<uint8_t> fgen = countBody(1, 4);
+            fgen[4] = 42;
+            secs.push_back({"FGEN", fgen});
+            CHECK(loads(secs) && fixture.femaleCreatures.count(42), "valid FGEN loads: %s", err.c_str());
+        }
+        {   // unknown section: skipped without unpacking, whatever its codec claims
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({"XXXX", std::vector<uint8_t>{1, 2, 3}, 99});
+            CHECK(loads(secs), "unknown section skipped unopened: %s", err.c_str());
+        }
+        {   // aliasing: the same bytes under two tags, and a section pointing into the table
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({"FGEN", countBody(0, 0)});
+            std::vector<uint8_t> pack = buildPack(secs);
+            std::vector<uint8_t> aliased = pack;   // point FGEN at INFO's body
+            const size_t fgenEntry = 12 + 16 * 4;
+            const uint32_t infoOffset = 12 + 16 * 5;
+            for (int i = 0; i < 4; ++i) aliased[fgenEntry + 4 + (size_t)i] = (uint8_t)(infoOffset >> (8 * i));
+            CHECK(!loadWorldDataBuffer(aliased.data(), aliased.size(), fixture, err),
+                  "aliased sections are refused");
+            std::vector<uint8_t> intoTable = pack;
+            for (int i = 0; i < 4; ++i) intoTable[fgenEntry + 4 + (size_t)i] = (uint8_t)(20u >> (8 * i));
+            CHECK(!loadWorldDataBuffer(intoTable.data(), intoTable.size(), fixture, err),
+                  "a section pointing into the section table is refused");
+        }
+        // A zlib stream of n zero bytes, built with fixed-Huffman length/distance pairs
+        // (literal 0, then 258-byte repeats at distance 1): a small bomb fixture.
+        auto zerosZlib = [](size_t n) {
+            std::vector<uint8_t> out = {0x78, 0x01};
+            uint32_t cur = 0;
+            int bits = 0;
+            auto put = [&](uint32_t v, int count) {
+                cur |= v << bits;
+                bits += count;
+                while (bits >= 8) { out.push_back((uint8_t)cur); cur >>= 8; bits -= 8; }
+            };
+            auto huff = [&](uint32_t code, int count) {
+                for (int i = count - 1; i >= 0; --i) put((code >> i) & 1, 1);
+            };
+            put(1, 1); put(1, 2);   // final block, fixed Huffman
+            huff(0x30, 8);          // literal 0
+            size_t made = 1;
+            while (made < n) {
+                if (n - made >= 258) { huff(0xC5, 8); huff(0, 5); made += 258; }   // length 258, distance 1
+                else { huff(0x30, 8); ++made; }
+            }
+            huff(0, 7);             // end of block
+            if (bits) out.push_back((uint8_t)cur);
+            const uint32_t adler = (uint32_t)((n % 65521) << 16) | 1;
+            for (int i = 3; i >= 0; --i) out.push_back((uint8_t)(adler >> (8 * i)));
+            return out;
+        };
+        {   // one section past the per-section cap, and three sections past the aggregate cap
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({"LTXT", zerosZlib((size_t)kWorldDataMaxBytes + 1), 1});
+            CHECK(!loads(secs), "a section inflating past the per-section cap is refused");
+            secs.pop_back();
+            for (int i = 0; i < 3; ++i)
+                secs.push_back({"LTXT", zerosZlib(45u << 20), 1});   // 3 x 45 MB > 128 MB aggregate
+            CHECK(!loads(secs), "sections inflating past the aggregate cap are refused");
+            secs.pop_back();
+            secs.pop_back();
+            CHECK(loads(secs), "one 45 MB section is within both caps: %s", err.c_str());
+        }
+        {   // LTXT rows: duplicates keep the first, NUL/unknown rows are dropped, and a
+            // file of only other languages merges nothing for the wanted language.
+            auto record = [](std::vector<uint8_t>& body, uint8_t lang, uint8_t surface, uint8_t field,
+                             uint64_t id, const std::string& text) {
+                body.insert(body.end(), {lang, surface, field, 0});
+                for (int i = 0; i < 8; ++i) body.push_back((uint8_t)(id >> (8 * i)));
+                body.push_back((uint8_t)text.size());
+                body.push_back((uint8_t)(text.size() >> 8));
+                body.insert(body.end(), text.begin(), text.end());
+            };
+            std::vector<uint8_t> body = {1, 0, 0, 0, 6, 0, 0, 0};
+            record(body, 3, 1, 4, 7, "Erster");
+            record(body, 3, 1, 4, 7, "Zweiter");                       // duplicate: first wins
+            record(body, 3, 1, 5, 7, std::string("Mit\0Nul", 7));     // embedded NUL: dropped
+            record(body, 3, 99, 4, 7, "Flaeche");                      // unknown surface: dropped
+            record(body, 3, 1, 99, 7, "Feld");                         // unknown field: dropped
+            record(body, 1, 1, 4, 7, "Russisch");                      // another language
+            std::vector<Sec> secs = baseSections();
+            secs.push_back({"LTXT", body});
+            CHECK(loads(secs), "LTXT with bad rows still loads: %s", err.c_str());
+            const std::string* title = fixture.locText(LocSurface::Quest, 7, LocField::Title, 3);
+            CHECK(title && *title == "Erster", "duplicate LTXT row keeps the first");
+            CHECK(!fixture.locText(LocSurface::Quest, 7, LocField::Details, 3),
+                  "NUL LTXT row is dropped");
+            CHECK(fixture.locTextCount() == 2, "only the valid LTXT rows are stored: %zu",
+                  fixture.locTextCount());
+            // The same body as a bundled file, asked for French: nothing merges, so the
+            // caller falls back; asked for German, the one German row merges.
+            const char* ltxtPath = "offline_test_texts.ltxtz";
+            if (FILE* f = fopen(ltxtPath, "wb")) {
+                const Bytes packed = zlibStored(body);
+                fwrite(packed.data(), 1, packed.size(), f);
+                fclose(f);
+            }
+            static WorldData merged;
+            CHECK(buildSampleWorldData(merged), "LTXT merge fixture");
+            CHECK(loadLocalizedTextsFile(ltxtPath, merged, 4) == 0,
+                  "other-language LTXT file merges nothing for French");
+            CHECK(loadLocalizedTextsFile(ltxtPath, merged, 3) == 1,
+                  "German LTXT row merges for German");
+            remove(ltxtPath);
+        }
+    }
+
+    // Spell descriptions (spelldesc.bin): the index must be sorted and every offset inside
+    // the file past the index, or the whole table is refused instead of serving garbage.
+    {
+        auto writeDesc = [](const char* path, const std::vector<std::array<uint32_t, 3>>& index,
+                            const std::string& texts, uint32_t claimed = 0xFFFFFFFFu) {
+            std::string blob("SDSC", 4);
+            auto p32 = [&blob](uint32_t v) { blob.append((const char*)&v, 4); };
+            p32(1);
+            p32(claimed == 0xFFFFFFFFu ? (uint32_t)index.size() : claimed);
+            for (const auto& e : index) { p32(e[0]); p32(e[1]); p32(e[2]); }
+            blob += texts;
+            if (FILE* f = fopen(path, "wb")) { fwrite(blob.data(), 1, blob.size(), f); fclose(f); }
+        };
+        const char* path = "offline_test_spelldesc.bin";
+        SpellDescTable desc;
+        writeDesc(path, {{78, 36, 5}, {2457, 41, 4}}, "HelloWorld");
+        CHECK(desc.load(path) && desc.text(78) == "Hello" && desc.text(2457) == "Worl",
+              "valid spelldesc loads");
+        writeDesc(path, {{2457, 36, 5}, {78, 41, 4}}, "HelloWorld");   // unsorted
+        CHECK(!desc.load(path) && desc.text(78).empty(), "unsorted spelldesc index is refused");
+        writeDesc(path, {{78, 36, 5}, {78, 41, 4}}, "HelloWorld");     // duplicate id
+        CHECK(!desc.load(path), "duplicate spelldesc id is refused");
+        writeDesc(path, {{78, 12, 5}}, "Hello");                       // offset into the index
+        CHECK(!desc.load(path), "spelldesc offset into the index is refused");
+        writeDesc(path, {{78, 24, 100}}, "Hello");                     // runs past the file
+        CHECK(!desc.load(path), "spelldesc text past the file is refused");
+        writeDesc(path, {{78, 24, 5}}, "Hello", 999999);               // claimed count > file
+        CHECK(!desc.load(path), "spelldesc count beyond the file is refused");
+        remove(path);
+    }
+
     // The Python exporter's pack (when the test runner generated it) must load into the same model.
     if (argc > 2 && fileExists(argv[2])) {
         WorldData fromPack;
@@ -469,6 +680,7 @@ int main(int argc, char** argv) {
         Writer stale;
         stale.u32(299); stale.cstr("Vendor"); stale.cstr(""); stale.cstr(""); stale.cstr("");
         stale.cstr("Tabard Vendor"); stale.u32(0); stale.u32(7); stale.u32(0); stale.u32(0);
+        sub.gs.objects.noteCreatureQuery(299);   // the previous realm asked; its answer is cached until attach clears it
         sub.gs.handle(0x061, stale.b, sub.now);
         CHECK(sub.gs.objects.hasCreatureInfo(299), "stale creature query cached");
         std::string subErr;

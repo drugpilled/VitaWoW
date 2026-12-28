@@ -139,15 +139,21 @@ bool GameSession::handleAuction(uint16_t op, const Bytes& data, uint32_t nowMs) 
         case SMSG_AUCTION_LIST_RESULT: case SMSG_AUCTION_OWNER_LIST_RESULT: {
             if (!auction.open) return dropUnsolicited();   // G10: results only into the open window
             uint32_t n = r.u32();
+            // S6-A13: a page holds at most 50 entries; a larger announced
+            // count (whose "total" would be read from inside entry 51) or
+            // a truncated body drops the whole list. Prior results and
+            // the waiting flag stand; no item queries fire.
+            if (r.bad || n > 50) return true;
             std::vector<AuctionItem> list;
-            for (uint32_t i = 0; i < n && i < 50 && !r.bad; ++i) {
+            for (uint32_t i = 0; i < n && !r.bad; ++i) {
                 AuctionItem a;
                 if (readAuction(r, a)) list.push_back(a);
             }
             uint32_t total = r.u32();
+            if (r.bad || list.size() != n) return true;
             for (const AuctionItem& a : list) itemInfo(a.item);
-            if (op == SMSG_AUCTION_LIST_RESULT) { auction.results = list; auction.total = r.bad ? (uint32_t)list.size() : total; auction.waiting = false; }
-            else { auction.owned = list; auction.ownedTotal = r.bad ? (uint32_t)list.size() : total; }
+            if (op == SMSG_AUCTION_LIST_RESULT) { auction.results = list; auction.total = total; auction.waiting = false; }
+            else { auction.owned = list; auction.ownedTotal = total; }
             return true;
         }
         case SMSG_AUCTION_COMMAND_RESULT: {

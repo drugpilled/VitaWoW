@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -65,6 +66,25 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     askedNames_.clear();
     askedCreatures_.clear();
     askedGos_.clear();
+    nameWanted_.clear();
+    createdWanted_.clear();
+    petNameWanted_.clear();
+    // Server-fed template caches are realm-specific: another realm's first
+    // answers must not stand here (and answers are first-wins within a session).
+    items_.clear();
+    quests_.clear();
+    questTitles_.clear();
+    pages_.clear();
+    pagesAsked_.clear();
+    mailTexts_.clear();
+    guildNames_.clear();
+    guildAskMs_.clear();
+    guildScanMs_ = 0;
+    spellCategory_.clear();
+    cooldownLen_.clear();
+    categoryEnd_.clear();
+    categoryLen_.clear();
+    tempEnchantEnd_.clear();
     chat.clear();
     hits.clear();
     target_ = 0;
@@ -93,7 +113,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     autoZone_ = 0;
     autoJoined_.clear();
     autoLfg_ = false;
-    itemAsked_.clear();   // the item cache (items_) survives: static data
+    itemAsked_.clear();
     itemWanted_.clear();
     itemEnchantTimers_.clear();   // 7.16: enchant countdowns belong to the old session
     spells.clear();
@@ -110,7 +130,7 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     questDialog = QuestDialog();
     questStatus_.clear();
     statusAskedMs_.clear();
-    questAsked_.clear();      // the quest cache (quests_) survives: static data
+    questAsked_.clear();
     questWanted_.clear();
     questLogIds_.clear();
     questLogSeen_ = false;
@@ -199,6 +219,11 @@ void GameSession::noteRequest(RequestKind kind, uint64_t guid, uint32_t id, uint
 }
 
 bool GameSession::hasRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs, uint32_t maxAgeMs) {
+    // The internal offline server is this same binary, not a hostile remote
+    // one: its scripted windows/results (a trainer list after a purchase, a
+    // mined vein's loot) legitimately arrive without a client packet noting
+    // itself first. Solicitation guards are for real connections.
+    if (offlineOnly()) return true;
     for (const PendingRequest& p : pendingRequests_) {
         if (p.kind != kind || nowMs - p.ms > maxAgeMs) continue;
         if (guid && p.guid && p.guid != guid) continue;
@@ -219,7 +244,7 @@ bool GameSession::takeRequest(RequestKind kind, uint64_t guid, uint32_t id, uint
         pendingRequests_.erase(pendingRequests_.begin() + (long)i);
         return true;
     }
-    return false;
+    return offlineOnly();   // trusted internal server, as in hasRequest
 }
 
 bool GameSession::nearObject(uint64_t guid, float range, uint32_t nowMs) const {
@@ -233,7 +258,9 @@ bool GameSession::nearObject(uint64_t guid, float range, uint32_t nowMs) const {
 }
 
 bool GameSession::solicitedWindow(uint64_t guid, uint32_t nowMs, float range) {
-    if (!guid || !hasRequest(RequestKind::Interact, guid, 0, nowMs, 60000)) return false;
+    if (!guid) return false;
+    if (offlineOnly()) return true;   // scripted offline windows open unasked
+    if (!hasRequest(RequestKind::Interact, guid, 0, nowMs, 60000)) return false;
     const WorldObject* o = objects.find(guid);
     if (o && o->hasPos && !nearObject(guid, range, nowMs)) return false;   // asked, then walked away
     return true;
@@ -340,6 +367,7 @@ void GameSession::update(uint32_t nowMs) {
     for (OutPacket& p : mover.queue()) send(p.opcode, p.data, nowMs);
     mover.queue().clear();
     sendQueries(nowMs);
+    pruneCooldowns(nowMs);
     updateLife(nowMs);
     if (nowMs - invScanMs_ >= 1000 || !invScanMs_) {   // names for everything we carry (the bag page)
         invScanMs_ = nowMs ? nowMs : 1;
@@ -453,31 +481,51 @@ void GameSession::ackForced(uint16_t ackOp, uint64_t guid, uint32_t counter, uin
 }
 
 void GameSession::sendQueries(uint32_t nowMs) {
-    for (uint64_t g : objects.takePetNameAsks()) {
+    // A few queries per update, never hundreds inside one handler: a channel
+    // list (512), a friend list (255) or a create packet (4096) queues its
+    // GUIDs and they drain over the next updates (8 names, 16 object
+    // templates, 8 pet names per update — a frame's worth, not a flood).
+    for (uint64_t g : objects.takePetNameAsks())
+        if (petNameWanted_.size() < 1024) petNameWanted_.push_back(g);
+    for (uint64_t g : objects.takeCreated())
+        if (createdWanted_.size() < ObjectTable::kMaxObjects) createdWanted_.push_back(g);
+    uint32_t petSent = 0;
+    while (!petNameWanted_.empty() && petSent < 8) {
+        const uint64_t g = petNameWanted_.front();
+        petNameWanted_.pop_front();
         const WorldObject* o = objects.find(g);
         const uint32_t num = o ? o->field(UF::UNIT_FIELD_PETNUMBER) : 0;
         if (!num) continue;
+        objects.notePetNameQuery(num);
         Writer w;
         w.u32(num);
         w.u64(g);
         send(0x052, w.b, nowMs);   // CMSG_PET_NAME_QUERY
         ++stats.queries;
+        ++petSent;
     }
-    for (uint64_t g : objects.takeCreated()) {
+    uint32_t objSent = 0, scanned = 0;
+    while (!createdWanted_.empty() && objSent < 16 && scanned < 512) {
+        ++scanned;
+        const uint64_t g = createdWanted_.front();
+        createdWanted_.pop_front();
         const WorldObject* o = objects.find(g);
         if (!o || o->self) continue;
         Writer w;
         if (o->type == ObjType::Player) {
             if (objects.hasPlayerName(g) || !askedNames_.insert(g).second) continue;
+            objects.noteNameQuery(g);
             w.u64(g);
             send(ObjOp::CMSG_NAME_QUERY, w.b, nowMs);
         } else if (o->type == ObjType::Unit && o->entry()) {
             if (objects.hasCreatureInfo(o->entry()) || !askedCreatures_.insert(o->entry()).second) continue;
+            objects.noteCreatureQuery(o->entry());
             w.u32(o->entry());
             w.u64(g);
             send(ObjOp::CMSG_CREATURE_QUERY, w.b, nowMs);
         } else if (o->type == ObjType::GameObject && o->entry()) {
             if (objects.hasGameObjectInfo(o->entry()) || !askedGos_.insert(o->entry()).second) continue;
+            objects.noteGameObjectQuery(o->entry());
             w.u32(o->entry());
             w.u64(g);
             send(ObjOp::CMSG_GAMEOBJECT_QUERY, w.b, nowMs);
@@ -485,6 +533,19 @@ void GameSession::sendQueries(uint32_t nowMs) {
             continue;
         }
         ++stats.queries;
+        ++objSent;
+    }
+    uint32_t nameSent = 0;
+    while (!nameWanted_.empty() && nameSent < 8) {
+        const uint64_t g = nameWanted_.front();
+        nameWanted_.pop_front();
+        if (!g || objects.hasPlayerName(g)) continue;
+        objects.noteNameQuery(g);
+        Writer w;
+        w.u64(g);
+        send(ObjOp::CMSG_NAME_QUERY, w.b, nowMs);
+        ++stats.queries;
+        ++nameSent;
     }
 }
 
@@ -674,8 +735,7 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data, uint32_t nowMs)
     if (nt > 64) return true;   // G10: the player plus companions, never a crowd
     for (uint8_t i = 0; i < nt && !r.bad; ++i) {
         WardrobeView::Target t;
-        t.guid = r.u64(); t.active = r.u8() != 0; t.name = r.cstr();
-        if (t.name.size() > 64) t.name.resize(64);
+        t.guid = r.u64(); t.active = r.u8() != 0; t.name = capUtf8(r.cstr(), kMaxNameBytes);
         for (uint32_t& e : t.look) e = r.u32();
         for (uint32_t& e : t.real) e = r.u32();
         v.targets.push_back(std::move(t));
@@ -706,7 +766,7 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data, uint32_t n
         }
         return true;
     } view.guid = r.u64(); view.level = r.u16();
-    view.cls = r.u8(); view.role = r.u8(); view.lockedSlots = r.u32(); view.name = r.cstr();
+    view.cls = r.u8(); view.role = r.u8(); view.lockedSlots = r.u32(); view.name = capUtf8(r.cstr(), kMaxNameBytes);
     for (size_t i = 0; i < view.equipment.size(); ++i) {
         view.equipment[i] = r.u32(); view.durabilityLost[i] = r.u16();
     }

@@ -311,9 +311,33 @@ void GameSession::startCooldown(uint32_t spell, uint32_t itemEntry, uint32_t now
             if (i->spellCategory[k]) cat = i->spellCategory[k];
             if (i->spellCatCooldown[k] >= 0) catRec = (uint32_t)i->spellCatCooldown[k];
         }
-    if (cat) spellCategory_[spell] = cat;
-    if (rec && rec < 24u * 3600u * 1000u) { cooldownEnd_[spell] = nowMs + rec; cooldownLen_[spell] = rec; }
-    if (cat && catRec && catRec < 24u * 3600u * 1000u) { categoryEnd_[cat] = nowMs + catRec; categoryLen_[cat] = catRec; }
+    if (cat) spellCategory_.put(spell, cat);
+    if (rec && rec < 24u * 3600u * 1000u) { cooldownEnd_.put(spell, nowMs + rec); cooldownLen_.put(spell, rec); }
+    if (cat && catRec && catRec < 24u * 3600u * 1000u) { categoryEnd_.put(cat, nowMs + catRec); categoryLen_.put(cat, catRec); }
+}
+
+void GameSession::pruneCooldowns(uint32_t nowMs) {
+    // Expired entries go, with their length/category partners, so a session
+    // of distinct spell/category ids cannot accumulate for its whole life.
+    // (The maps are also hard-capped; this keeps the cap for live entries.)
+    if (cooldownPruneMs_ && nowMs - cooldownPruneMs_ < 5000) return;
+    cooldownPruneMs_ = nowMs ? nowMs : 1;
+    cooldownEnd_.pruneIf([&](uint32_t spell, uint32_t end) {
+        if (end > nowMs) return false;
+        cooldownLen_.erase(spell);
+        return true;
+    });
+    categoryEnd_.pruneIf([&](uint32_t cat, uint32_t end) {
+        if (end > nowMs) return false;
+        categoryLen_.erase(cat);
+        return true;
+    });
+    petCdEnd_.pruneIf([&](uint32_t spell, uint32_t end) {
+        if (end > nowMs) return false;
+        petCdLen_.erase(spell);
+        return true;
+    });
+    unitCasts_.pruneIf([&](uint64_t, const CastState& c) { return nowMs - c.startMs > c.durMs + 300; });
 }
 
 CastState GameSession::castOf(uint64_t guid, uint32_t nowMs) const {
@@ -565,7 +589,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_INITIAL_SPELLS: {
             r.u8();   // unknown
             uint16_t n = r.u16();
-            if (r.bad || (size_t)n * 4 > r.left()) return true;
+            if (r.bad || n > 2048 || (size_t)n * 4 > r.left()) return true;
             spells.clear();
             for (uint16_t i = 0; i < n; ++i) {
                 spells.push_back(r.u16());
@@ -573,18 +597,18 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             }
             uint16_t cds = r.u16();
             if (!r.bad && (size_t)cds * 14 <= r.left()) {
-                for (uint16_t i = 0; i < cds; ++i) {
+                for (uint16_t i = 0; i < cds && i < 2048; ++i) {
                     uint32_t spell = r.u16();
                     r.u16();   // item
                     const uint32_t category = r.u16();
                     uint32_t rec = r.u32(), cat = r.u32();
-                    if (rec) { cooldownEnd_[spell] = nowMs + rec; cooldownLen_[spell] = rec; }
+                    if (rec && rec < 24u * 3600u * 1000u) { cooldownEnd_.put(spell, nowMs + rec); cooldownLen_.put(spell, rec); }
                     if (category) {
-                        spellCategory_[spell] = category;
-                        if (cat) { categoryEnd_[category] = nowMs + cat; categoryLen_[category] = cat; }
-                    } else if (cat && !rec) {
-                        cooldownEnd_[spell] = nowMs + cat;
-                        cooldownLen_[spell] = cat;
+                        spellCategory_.put(spell, category);
+                        if (cat && cat < 24u * 3600u * 1000u) { categoryEnd_.put(category, nowMs + cat); categoryLen_.put(category, cat); }
+                    } else if (cat && cat < 24u * 3600u * 1000u && !rec) {
+                        cooldownEnd_.put(spell, nowMs + cat);
+                        cooldownLen_.put(spell, cat);
                     }
                 }
             }
@@ -593,7 +617,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_LEARNED_SPELL: {   // u16 spell, i16 action bar slot (vMaNGOS WorldPackets::Spell::LearnedSpell)
             uint32_t id = r.u16();
             if (r.bad || !id) return true;
-            if (!knowsSpell(id)) spells.push_back(id);
+            if (!knowsSpell(id) && spells.size() < 2048) spells.push_back(id);
             notice("You have learned a new spell: " + spellNames.name(id) +
                      (spellNames.rank(id).empty() ? "" : " (" + spellNames.rank(id) + ")"), nowMs);
             return true;
@@ -671,8 +695,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 worldSound(w);
             }
             if (caster != self_) {   // UI stage 2: the target's cast bar
-                if (ms) unitCasts_[caster] = CastState{true, spell, nowMs, ms, tgt};
-                if (unitCasts_.size() > 64) unitCasts_.clear();
+                if (ms) unitCasts_.put(caster, CastState{true, spell, nowMs, ms, tgt});
                 return true;
             }
             {   // 6.64: the server began the cast about half a round trip after we sent it: move the predicted start there
@@ -833,9 +856,9 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t g = r.u64();
             if (r.bad || g != self_) return true;
             if (r.left() % 8 == 1) r.u8();
-            while (r.left() >= 8) {
+            for (uint32_t n = 0; r.left() >= 8 && n < 2048; ++n) {
                 uint32_t spell = r.u32(), ms = r.u32();
-                if (spell && ms && ms < 3600u * 1000u) { cooldownEnd_[spell] = nowMs + ms; cooldownLen_[spell] = ms; }
+                if (spell && ms && ms < 3600u * 1000u) { cooldownEnd_.put(spell, nowMs + ms); cooldownLen_.put(spell, ms); }
             }
             return true;
         }
@@ -849,7 +872,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             const uint64_t item = r.u64();
             const uint32_t spell = r.u32();
             (void)item;
-            if (!r.bad && spell) { cooldownEnd_[spell] = nowMs + 30000; cooldownLen_[spell] = 30000; }
+            if (!r.bad && spell) { cooldownEnd_.put(spell, nowMs + 30000); cooldownLen_.put(spell, 30000); }
             return true;
         }
         case SMSG_UPDATE_AURA_DURATION: {   // u8 slot, u32 ms (our own auras)
@@ -866,7 +889,11 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t g = r.u64();
             if (!r.bad && g == self_) {
                 cooldownEnd_.erase(spell);
-                if (auto c = spellCategory_.find(spell); c != spellCategory_.end()) categoryEnd_.erase(c->second);
+                cooldownLen_.erase(spell);
+                if (auto c = spellCategory_.find(spell); c != spellCategory_.end()) {
+                    categoryEnd_.erase(c->second);
+                    categoryLen_.erase(c->second);
+                }
             }
             return true;
         }

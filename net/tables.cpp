@@ -153,15 +153,38 @@ bool SpellDescTable::load(const char* path) {
     if (!f) return false;
     index_.clear();
     cache_.clear();
+    fileSize_ = 0;
+    // The file's real size first: the claimed count is only allocated for once the index
+    // it implies is known to fit, and every entry is then checked against that size.
+    uint64_t fileSize = 0;
+    if (fseek(f, 0, SEEK_END) == 0) {
+        const long end = ftell(f);
+        if (end > 0) fileSize = (uint64_t)end;
+        rewind(f);
+    }
     uint32_t head[3] = {0, 0, 0};
-    bool ok = fread(head, 4, 3, f) == 3 && memcmp(head, "SDSC", 4) == 0 && head[1] == 1 && head[2] < 1000000;
+    bool ok = fileSize >= 12 && fread(head, 4, 3, f) == 3 && memcmp(head, "SDSC", 4) == 0 &&
+              head[1] == 1 && head[2] < 1000000 &&
+              12 + (uint64_t)head[2] * sizeof(Entry) <= fileSize;
     if (ok) {
         index_.resize(head[2]);
         ok = head[2] == 0 || fread(index_.data(), sizeof(Entry), head[2], f) == head[2];
     }
+    if (ok) {
+        // text() binary-searches the index and seeks to each entry's offset, so both are
+        // proven here: ids strictly increasing (sorted, no duplicates), and every text
+        // wholly inside the file past the header+index, never into them.
+        const uint64_t dataStart = 12 + (uint64_t)index_.size() * sizeof(Entry);
+        for (size_t i = 0; ok && i < index_.size(); ++i) {
+            const Entry& e = index_[i];
+            ok = e.len < 4096 && e.off >= dataStart && (uint64_t)e.off + e.len <= fileSize &&
+                 (i == 0 || e.id > index_[i - 1].id);
+        }
+    }
     fclose(f);
     if (!ok) { index_.clear(); return false; }
     path_ = path;
+    fileSize_ = fileSize;
     return true;
 }
 
@@ -174,7 +197,8 @@ std::string SpellDescTable::text(uint32_t id) const {
         if (index_[mid].id < id) lo = mid + 1; else hi = mid;
     }
     std::string s;
-    if (lo < index_.size() && index_[lo].id == id && index_[lo].len < 4096) {
+    if (lo < index_.size() && index_[lo].id == id && index_[lo].len < 4096 &&
+        (uint64_t)index_[lo].off + index_[lo].len <= fileSize_) {
         if (FILE* f = fopen(path_.c_str(), "rb")) {
             if (fseek(f, (long)index_[lo].off, SEEK_SET) == 0) {
                 s.resize(index_[lo].len);
@@ -182,6 +206,8 @@ std::string SpellDescTable::text(uint32_t id) const {
             }
             fclose(f);
         }
+        // A description is plain text: anything from an embedded NUL on is not served.
+        if (const size_t nul = s.find('\0'); nul != std::string::npos) s.resize(nul);
     }
     if (cache_.size() > 96) cache_.clear();
     cache_[id] = s;

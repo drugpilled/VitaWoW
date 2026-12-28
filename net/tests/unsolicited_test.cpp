@@ -217,6 +217,12 @@ int main() {
     CHECK(!sinkOps.empty() && sinkOps.back() == 0x7FF0, "companion gear reaches the offline server");
     { Writer w; w.u16(1); w.cstr("Goldshire"); feed(0x7F0, w.b); }
     CHECK(s.dbgPlaces.open, "offline dbg places accepted");
+    // The internal server is trusted: its scripted loot (a mined vein) opens
+    // without a client packet noting itself first.
+    s.autoLoot = false;
+    { Writer w; w.u64(0x999); w.u8(1); w.u32(500); w.u8(0); feed(0x160, w.b); }
+    CHECK(s.lootWindow.open, "offline server loot opens unasked");
+    s.lootWindow = LootWindow();
     wc.packetSink = nullptr;
 
     // ---- 7.41: .dbg never reaches a real server; fly/noclip toggle offline only

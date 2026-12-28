@@ -67,6 +67,7 @@ int main() {
     CHECK(sent.empty(), "known guild is not asked again");
 
     CHECK(s.unitSubtitle(*s.objects.find(npc)).empty(), "creature without query answer -> no line");
+    s.objects.noteCreatureQuery(1234);   // answers are only cached when asked for
     Writer c;
     c.u32(1234); c.cstr("Hogger"); c.cstr(""); c.cstr(""); c.cstr(""); c.cstr("Armorer");
     c.u32(0); c.u32(7); c.u32(0); c.u32(0);

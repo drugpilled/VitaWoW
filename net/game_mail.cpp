@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "game.hpp"
+#include "text.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -68,7 +69,7 @@ void GameSession::openBook(const std::string& title, uint32_t firstPage, uint32_
     if (!firstPage) return;
     book = BookWindow();
     book.open = true;
-    book.title = title;
+    book.title = capUtf8(title, kMaxTitleBytes);
     book.page = firstPage;
     uint32_t next = 0;
     pageText(firstPage, &next, nowMs);   // (asks now)
@@ -174,7 +175,7 @@ bool GameSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 m.type = r.u8();
                 if (m.type == 0) m.sender = r.u64();
                 else if (m.type != 5) m.senderEntry = r.u32();
-                m.subject = r.cstr();
+                m.subject = capUtf8(r.cstr(), kMaxTitleBytes);
                 m.textId = r.u32();
                 r.u32();   // package
                 m.stationery = r.u32();
@@ -189,7 +190,11 @@ bool GameSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.u32();   // mail template
                 if (!r.bad) list.push_back(m);
             }
-            for (MailEntry& m : list) if (m.subject.size() > 256) m.subject.resize(256);
+            for (MailEntry& m : list) m.subject = capUtf8(m.subject, kMaxTitleBytes);
+            // S6-A13: a truncated list is dropped whole; the prior list
+            // and its listed flag stand, and no name/item queries fire
+            // for entries that never committed.
+            if (r.bad || list.size() != n) return true;
             mail.mails = list;
             mail.listed = true;
             for (const MailEntry& m : mail.mails) {
@@ -201,16 +206,14 @@ bool GameSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_PAGE_TEXT_QUERY_RESPONSE: {   // u32 page, text, u32 next page
             const uint32_t id = r.u32();
             Page pg;
-            pg.text = r.cstr();
+            pg.text = capUtf8(r.cstr(), kMaxBodyBytes);
             pg.next = r.u32();
             if (!id) return true;
             // G10 (S6-A15): only a page the player asked for is kept, once;
             // unsolicited pages grow nothing and chain nowhere.
             if (!pagesAsked_.erase(id)) return dropUnsolicited();
             if (r.bad) pg.next = 0;
-            if (pg.text.size() > 8192) pg.text.resize(8192);
-            if (pages_.size() >= 512) pages_.clear();
-            pages_[id] = pg;
+            pages_.putIfAbsent(id, pg);
             return true;
         }
         case SMSG_READ_ITEM_OK: {   // u64 the item: its template names the first page
@@ -241,11 +244,9 @@ bool GameSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_ITEM_TEXT_QUERY_RESPONSE: {
             uint32_t id = r.u32();
-            std::string text = r.cstr();
-            if (!mailTextAsked_.erase(id)) return dropUnsolicited();   // G10: only asked-for letter texts
-            if (text.size() > 8192) text.resize(8192);
-            if (mailTexts_.size() >= 256) mailTexts_.clear();
-            if (!r.bad || !text.empty()) mailTexts_[id] = text;
+            std::string text = capUtf8(r.cstr(), kMaxBodyBytes);
+            if (!id || !mailTextAsked_.erase(id)) return dropUnsolicited();   // G10: only asked-for letter texts
+            if (!r.bad || !text.empty()) mailTexts_.putIfAbsent(id, text);
             return true;
         }
         case SMSG_SEND_MAIL_RESULT: {

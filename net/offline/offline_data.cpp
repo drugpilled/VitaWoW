@@ -55,6 +55,12 @@ struct Bin {
         pos += len;
         return s;
     }
+    size_t remaining() const { return bad ? 0 : n - pos; }
+    // True when 'count' records of at least 'rowBytes' each could still fit: the check a
+    // reader makes before reserve()/resize() on a count the section merely claims.
+    bool plausible(uint32_t count, size_t rowBytes) const {
+        return !bad && (uint64_t)count * rowBytes <= (uint64_t)remaining();
+    }
     const uint8_t* take(size_t k) {
         if (!need(k)) return nullptr;
         const uint8_t* q = p + pos;
@@ -67,13 +73,42 @@ struct Section { uint32_t tag = 0, offset = 0, size = 0, codec = 0; };
 
 constexpr uint32_t fourcc(const char* s) { return (uint32_t)(uint8_t)s[0] | ((uint32_t)(uint8_t)s[1] << 8) | ((uint32_t)(uint8_t)s[2] << 16) | ((uint32_t)(uint8_t)s[3] << 24); }
 
-bool sectionBytes(const uint8_t* file, size_t size, const Section& s, Bytes& out) {
+// Every tag the dispatch below reads. An unknown tag is skipped without unpacking it at
+// all: forward compatibility must not mean inflating whatever a damaged pack claims.
+bool knownSection(uint32_t tag) {
+    switch (tag) {
+        case fourcc("INFO"): case fourcc("CREA"): case fourcc("SPWN"): case fourcc("LOOT"): case fourcc("ITEM"): case fourcc("SPEL"): case fourcc("QUES"): case fourcc("QST2"):
+        case fourcc("QST3"): case fourcc("GOBJ"): case fourcc("SPL2"): case fourcc("SCHN"): case fourcc("TRNR"): case fourcc("PSTA"): case fourcc("PCRE"): case fourcc("AGIR"):
+        case fourcc("SAFF"): case fourcc("SPRC"): case fourcc("SKLA"): case fourcc("SKL2"): case fourcc("STOT"): case fourcc("SKIN"): case fourcc("PICK"): case fourcc("FISH"):
+        case fourcc("TAXI"): case fourcc("STPS"): case fourcc("PGTX"): case fourcc("TRAN"): case fourcc("MNTD"): case fourcc("TPTR"): case fourcc("CAI1"): case fourcc("SPWX"):
+        case fourcc("CSPL"): case fourcc("EVAI"): case fourcc("EVSC"): case fourcc("BTXT"): case fourcc("LTXT"): case fourcc("WAYP"): case fourcc("CGRP"): case fourcc("CLNK"):
+        case fourcc("CADD"): case fourcc("CADI"): case fourcc("FTPL"): case fourcc("FACT"): case fourcc("OKRP"): case fourcc("RSPL"): case fourcc("QREP"): case fourcc("IRSP"):
+        case fourcc("AHC1"): case fourcc("QRXP"): case fourcc("QSKL"): case fourcc("IREP"): case fourcc("ATTP"): case fourcc("MAPT"): case fourcc("GYZN"): case fourcc("WTHR"):
+        case fourcc("ATQR"): case fourcc("SCR2"): case fourcc("COND"): case fourcc("WPS2"): case fourcc("GOSP"): case fourcc("BTX2"): case fourcc("BTSN"): case fourcc("QGRT"):
+        case fourcc("RSVN"): case fourcc("ATRG"): case fourcc("SPGR"): case fourcc("SHOK"): case fourcc("ESCT"): case fourcc("ITM3"): case fourcc("ENCH"): case fourcc("QMAL"):
+        case fourcc("ESC2"): case fourcc("HOOK"): case fourcc("CRLV"): case fourcc("PETX"): case fourcc("PETL"): case fourcc("PETC"): case fourcc("CSPR"): case fourcc("MAPS"):
+        case fourcc("MAP2"): case fourcc("SPWH"): case fourcc("SPDS"): case fourcc("VND2"): case fourcc("GEVT"): case fourcc("WPWD"): case fourcc("FGEN"): case fourcc("CEQP"):
+        case fourcc("CEQI"): case fourcc("CSTF"): case fourcc("SSTG"): case fourcc("CHSP"): case fourcc("PTRN"): case fourcc("DOOR"): case fourcc("LGRP"): case fourcc("LCND"):
+        case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
+        case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
+        case fourcc("VEND"):
+            return true;
+        default: return false;
+    }
+}
+
+// 'budget' is what is left of the pack-wide unpacked cap: one section may use at most
+// kWorldDataMaxBytes, and all of them together at most kWorldDataMaxUnpackedBytes, so
+// many sections (or the same bytes aliased under many tags) cannot multiply the work.
+bool sectionBytes(const uint8_t* file, size_t size, const Section& s, size_t budget, Bytes& out) {
     if (s.offset > size || s.size > size - s.offset) return false;
     if (s.codec == 0) {
+        if (s.size > std::min<size_t>(kWorldDataMaxBytes, budget)) return false;
         out.assign(file + s.offset, file + s.offset + s.size);
         return true;
     }
-    if (s.codec == 1) return zlibInflate(file + s.offset, s.size, out, 0, kWorldDataMaxBytes);
+    if (s.codec == 1)
+        return zlibInflate(file + s.offset, s.size, out, 0, std::min<size_t>(kWorldDataMaxBytes, budget));
     return false;
 }
 
@@ -87,7 +122,7 @@ bool readInfo(Bin& b, WorldData& w) {
 
 bool readCreatures(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
-    if (b.bad || n > kMaxCreatures) return false;
+    if (b.bad || n > kMaxCreatures || !b.plausible(n, 76)) return false;
     w.creatures.clear();
     w.creatures.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -126,7 +161,7 @@ bool readCreatures(Bin& b, WorldData& w) {
 
 bool readSpawns(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
-    if (b.bad || n > kMaxSpawns) return false;
+    if (b.bad || n > kMaxSpawns || !b.plausible(n, 25)) return false;
     w.spawns.clear();
     w.spawns.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -166,7 +201,7 @@ bool readLoot(Bin& b, WorldData& w) {
 
 bool readItems(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
-    if (b.bad || n > kMaxItems) return false;
+    if (b.bad || n > kMaxItems || !b.plausible(n, 64)) return false;
     w.items.clear();
     w.items.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -195,7 +230,7 @@ bool readItems(Bin& b, WorldData& w) {
 
 bool readSpells(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
-    if (b.bad || n > kMaxSpells) return false;
+    if (b.bad || n > kMaxSpells || !b.plausible(n, 67)) return false;
     w.spells.clear();
     w.spells.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -254,7 +289,7 @@ bool readQuests(Bin& b, WorldData& w) {
 // WoWVita: whole quests (export_world_sql.py's QST2)
 bool readQuests2(Bin& b, WorldData& w, bool v3 = false) {
     uint32_t n = b.u32();
-    if (b.bad || n > kMaxQuests) return false;
+    if (b.bad || n > kMaxQuests || !b.plausible(n, 60)) return false;
     w.quests.clear();
     w.quests.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -325,7 +360,7 @@ bool readSpawnMaps(Bin& b, WorldData& w, bool wide) {   // (batch H: MAP2 - u16 
 
 bool readGameObjects(Bin& b, WorldData& w) {
     uint32_t n = b.u32();
-    if (b.bad || n > 65536) return false;
+    if (b.bad || n > 65536 || !b.plausible(n, 131)) return false;
     w.goTemplates.clear();
     w.goTemplates.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -339,7 +374,7 @@ bool readGameObjects(Bin& b, WorldData& w) {
         if (!b.bad) w.goTemplates.push_back(std::move(t));
     }
     n = b.u32();
-    if (b.bad || n > 262144) return false;
+    if (b.bad || n > 262144 || !b.plausible(n, 45)) return false;
     w.goSpawns.clear();
     w.goSpawns.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -387,7 +422,7 @@ bool readGameObjects(Bin& b, WorldData& w) {
 bool readSpells2(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
     const uint32_t nu = b.u32(), ne = b.u32(), nf = b.u32();
-    if (b.bad || n > 65536 || nu != 49 || ne != 14 || nf != 6) return false;   // the layout of export_world_sql.py
+    if (b.bad || n > 65536 || nu != 49 || ne != 14 || nf != 6 || !b.plausible(n, 520)) return false;   // the layout of export_world_sql.py
     w.spellInfos.clear();
     w.spellInfos.reserve(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
@@ -884,7 +919,7 @@ bool readCreatureAI(Bin& b, WorldData& w) {
 
 bool readSpawnExtra(Bin& b, WorldData& w) {
     const uint32_t n = b.u32();
-    if (b.bad || n > 2000000) return false;
+    if (b.bad || n > 2000000 || !b.plausible(n, 9)) return false;
     w.spawnExtra.resize(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
         SpawnExtra& x = w.spawnExtra[i];
@@ -1049,7 +1084,7 @@ bool readHooks(Bin& b, WorldData& w) {
         if (!b.bad) w.questHooks[q] = h;
     }
     n = b.u32();
-    if (b.bad || n > 1000000) return false;
+    if (b.bad || n > 1000000 || !b.plausible(n, 4)) return false;
     w.goSpawnGuid.resize(n);
     for (uint32_t i = 0; i < n && !b.bad; ++i) {
         w.goSpawnGuid[i] = b.u32();
@@ -1193,24 +1228,44 @@ bool readTexts(Bin& b, WorldData& w) {
 // u16 length, UTF-8 bytes }. Lang/surface/field are offline_core.hpp's LocSurface/LocField and
 // the ui language index (0 en, 1 ru, 2 es, 3 de, 4 fr, 5 pt). Defensive by design: a pack must
 // never fail to load over its translations, so an unknown version is ignored, a truncated tail
-// keeps the records read so far, and addLocText drops English/unknown/empty rows. Anything
-// missing falls back to the English base text at serve time.
-bool readLocalizedTexts(Bin& b, WorldData& w) {
+// keeps the records read so far, and anything missing falls back to the English base text at
+// serve time. Rows are still validated before they are stored: an unknown surface/field, an
+// embedded NUL (which would misalign every field after it in the packet that serves the text),
+// or a repeat of a key already read from this same section is dropped, so a damaged file can
+// neither shadow a good row nor break the wire. A later section/file may still replace a row
+// from an earlier one (the bundled per-language file merges over the pack's LTXT).
+// Returns how many accepted rows were for 'wantLang' (every accepted row when it is < 0), so
+// a file holding only other languages does not count as merged and block the fallback copy.
+size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
     const uint32_t version = b.u32(), n = b.u32();
-    if (b.bad || version != 1 || n > 2000000) return true;   // not ours to read: stay English
-    w.locReserve(n);
+    if (b.bad || version != 1 || n > 2000000) return 0;   // not ours to read: stay English
+    // Reserve for the rows the bytes present could actually hold (14 bytes minimum each),
+    // never for the claimed count alone: a tiny file claiming 2M rows allocates for ~none.
+    const size_t plausible = std::min<size_t>(n, b.remaining() / 14);
+    w.locReserve(w.locTextCount() + plausible);
+    std::unordered_map<WorldData::LocKey, char, WorldData::LocKeyHash> seen;
+    seen.reserve(plausible);
+    size_t merged = 0;
     for (uint32_t i = 0; i < n; ++i) {
-        if (b.pos + 14 > b.n) break;                         // truncated: keep the valid prefix
+        if (b.remaining() < 14) break;                      // truncated: keep the valid prefix
         const uint8_t lang = b.u8(), surface = b.u8(), field = b.u8();
         b.u8();                                              // reserved
         const uint64_t id = (uint64_t)b.u32() | ((uint64_t)b.u32() << 32);
         const uint16_t len = b.u16();
-        if (len > 4000 || b.pos + len > b.n) break;
-        std::string text((const char*)b.p + b.pos, len);
+        if (len > 4000 || b.remaining() < len) break;
+        const char* bytes = (const char*)b.p + b.pos;
         b.pos += len;
-        w.addLocText((LocSurface)surface, id, (LocField)field, (int)lang, std::move(text));
+        if (!len || lang == 0 || lang >= kLocLangCount ||
+            surface < (uint8_t)LocSurface::Quest || surface > (uint8_t)LocSurface::QuestGreeting ||
+            field < (uint8_t)LocField::Name || field > (uint8_t)LocField::Greeting ||
+            std::memchr(bytes, '\0', len))
+            continue;
+        const WorldData::LocKey key{id, surface, field, lang};
+        if (!seen.emplace(key, 1).second) continue;          // first row in the section wins
+        w.addLocText((LocSurface)surface, id, (LocField)field, (int)lang, std::string(bytes, len));
+        if (wantLang < 0 || lang == wantLang) ++merged;
     }
-    return true;
+    return merged;
 }
 
 bool readWaypoints(Bin& b, WorldData& w) {
@@ -1563,24 +1618,44 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     const uint32_t count = h.u32();
     if (h.bad || count == 0 || count > kMaxSections) { err = "bad section count"; return false; }
     Section sections[kMaxSections];
+    const size_t tableEnd = 12 + (size_t)count * 16;
     for (uint32_t i = 0; i < count; ++i) {
         sections[i].tag = h.u32();
         sections[i].offset = h.u32();
         sections[i].size = h.u32();
         sections[i].codec = h.u32();
         if (h.bad) { err = "truncated section table"; return false; }
-        if (sections[i].offset < h.pos || sections[i].offset > size || sections[i].size > size) {
+        // The whole range must sit past the header+table and inside the file (checked for
+        // unknown sections too, even though they are never unpacked).
+        if (sections[i].offset < tableEnd || sections[i].offset > size ||
+            sections[i].size > size - sections[i].offset) {
             err = "section points outside the file";
             return false;
         }
     }
+    // No two sections may share bytes: aliasing one compressed blob under many tags is how
+    // a small file would otherwise multiply the inflate work past the per-section cap.
+    for (uint32_t i = 0; i < count; ++i)
+        for (uint32_t j = i + 1; j < count; ++j) {
+            const uint64_t a0 = sections[i].offset, a1 = a0 + sections[i].size;
+            const uint64_t b0 = sections[j].offset, b1 = b0 + sections[j].size;
+            if (a0 < b1 && b0 < a1) { err = "sections overlap"; return false; }
+        }
     bool haveInfo = false, haveCreatures = false, haveSpawns = false, haveBots = false, haveQuests2 = false;
     Bytes mapsBody, groupsBody, spwhBody, spdsBody, vnd2Body, gevtBody, wpwdBody, lcndBody;
     bool mapsWide = false;
     bool haveSkl2 = false;
+    bool haveMaps = false, haveGroups = false, haveSpwh = false, haveSpds = false;
+    bool haveVnd2 = false, haveGevt = false, haveWpwd = false, haveLcnd = false;
+    size_t unpacked = 0;   // aggregate of every section unpacked, against the pack-wide cap
     for (uint32_t i = 0; i < count; ++i) {
+        if (!knownSection(sections[i].tag)) continue;   // skipped, never inflated
         Bytes body;
-        if (!sectionBytes(data, size, sections[i], body)) { err = "cannot unpack a section (corrupt or unsupported codec)"; return false; }
+        if (!sectionBytes(data, size, sections[i], kWorldDataMaxUnpackedBytes - unpacked, body)) {
+            err = "cannot unpack a section (corrupt, unsupported codec, or the pack unpacks to too much)";
+            return false;
+        }
+        unpacked += body.size();
         Bin b(body.data(), body.size());
         bool ok = true;
         switch (sections[i].tag) {
@@ -1608,6 +1683,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("SKIN"): ok = readSkinning(b, out); break;
             case fourcc("PICK"): {   // batch K: pick pocketing
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.pickpocket[e] = b.u32(); }
                 ok = !b.bad && readLootTables(b, out.pickLoot);
                 break;
@@ -1625,7 +1701,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("EVAI"): ok = readEventAI(b, out); break;
             case fourcc("EVSC"): ok = readScripts(b, out); break;
             case fourcc("BTXT"): ok = readTexts(b, out); break;
-            case fourcc("LTXT"): ok = readLocalizedTexts(b, out); break;
+            case fourcc("LTXT"): readLocalizedTexts(b, out); break;   // lenient by design (see above)
             case fourcc("WAYP"): ok = readWaypoints(b, out); break;
             case fourcc("CGRP"): ok = readGroups(b, out); break;
             case fourcc("CLNK"): ok = readLinks(b, out); break;
@@ -1651,7 +1727,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             case fourcc("AHC1"): {   // the auction house catalog: u32 version 1, u32 n, n x {u32 item, price, weight, u8 vol, cls, stack1, stack2, flags}
                 const uint32_t ver = b.u32(), n = b.u32();
-                if (b.bad || ver != 1 || n > 100000) { ok = false; break; }
+                if (b.bad || ver != 1 || n > 100000 || !b.plausible(n, 17)) { ok = false; break; }
                 out.ahCatalog.clear(); out.ahWeightSum.clear(); out.ahCatalogIndex.clear();
                 out.ahCatalog.reserve(n); out.ahWeightSum.reserve(n);
                 uint64_t sum = 0;
@@ -1670,7 +1746,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             case fourcc("QRXP"): {   // parity audit: quest_template.RewXP (u32 n, n x {u32 quest, u32 xp})
                 const uint32_t n = b.u32();
-                if (b.bad || n > kMaxQuests) { ok = false; break; }
+                if (b.bad || n > kMaxQuests || !b.plausible(n, 8)) { ok = false; break; }
                 out.questRewXp.reserve(n);
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); out.questRewXp[q] = b.u32(); }
                 ok = !b.bad;
@@ -1678,6 +1754,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             case fourcc("QSKL"): {   // Kalimdor audit: a quest's required skill
                 const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint16_t sk = b.u16(), sv = b.u16(); out.questSkill[q] = {sk, sv}; }
                 ok = !b.bad;
                 break;
@@ -1771,6 +1848,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             case fourcc("PETC"): ok = readPetCreateSpells(b, out); break;
             case fourcc("CSPR"): {
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t entry = b.u32(), spellId = b.u32();
                     if (!b.bad) out.creatureSpawnSpells[entry] = spellId;
@@ -1778,22 +1856,23 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 ok = !b.bad;
                 break;
             }
-            case fourcc("MAPS"): if (!mapsWide) mapsBody = body; break;
-            case fourcc("MAP2"): mapsBody = body; mapsWide = true; break;
-            case fourcc("SPWH"): spwhBody = body; break;   // batch I: hidden trigger spawns (read after SPWN)
-            case fourcc("SPDS"): spdsBody = body; break;
-            case fourcc("VND2"): vnd2Body = body; break;   // whole vendor lists (applied after VEND)   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
-            case fourcc("GEVT"): gevtBody = body; break;
-            case fourcc("WPWD"): wpwdBody = body; break;   // WoWVita: waypoints' wander_distance (applied after WPS2)   // WoWVita: the holidays (applied after the spawns and objects)
+            case fourcc("MAPS"): if (!mapsWide) { mapsBody = body; haveMaps = true; } break;
+            case fourcc("MAP2"): mapsBody = body; mapsWide = true; haveMaps = true; break;
+            case fourcc("SPWH"): spwhBody = body; haveSpwh = true; break;   // batch I: hidden trigger spawns (read after SPWN)
+            case fourcc("SPDS"): spdsBody = body; haveSpds = true; break;
+            case fourcc("VND2"): vnd2Body = body; haveVnd2 = true; break;   // whole vendor lists (applied after VEND)   // SPAWN_FLAG_DISABLED spawns (applied after the spawns and objects)
+            case fourcc("GEVT"): gevtBody = body; haveGevt = true; break;
+            case fourcc("WPWD"): wpwdBody = body; haveWpwd = true; break;   // WoWVita: waypoints' wander_distance (applied after WPS2)   // WoWVita: the holidays (applied after the spawns and objects)
             case fourcc("FGEN"): {   // batch M: female creatures (their lines' female text)
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) out.femaleCreatures.insert(b.u32());
+                ok = !b.bad;
                 break;
             }
             case fourcc("CEQP"): {   // creature weapons: equipment templates, by creature, by spawn
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t id = b.u32();
                     const uint8_t k = b.u8();
@@ -1806,54 +1885,61 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                     }
                 }
                 const uint32_t nc = b.u32();
+                if (b.bad || nc > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < nc && !b.bad; ++i) { const uint32_t e = b.u32(); out.creatureEquipment[e] = b.u32(); }
                 const uint32_t ns = b.u32();
+                if (b.bad || ns > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < ns && !b.bad; ++i) { const uint32_t g = b.u32(); out.spawnEquipment[g] = (int32_t)b.u32(); }
+                ok = !b.bad;
                 break;
             }
             case fourcc("CEQI"): {   // items script command 19 puts in a creature's hands
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t it = b.u32();
                     WorldData::VirtualItem& v = out.equipItems[it];
                     v.display = b.u32(); v.info0 = b.u32(); v.info1 = b.u32();
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("CSTF"): {   // creature static flags
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(), f1 = b.u32(), f2 = b.u32(); out.staticFlags[e] = {f1, f2}; }
+                ok = !b.bad;
                 break;
             }
             case fourcc("SSTG"): {   // spell_script_target
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t sp = b.u32();
                     WorldData::ScriptTarget t;
                     t.type = b.u8(); t.entry = b.u32(); t.condition = b.u32();
-                    out.scriptTargets[sp].push_back(t);
+                    if (!b.bad) out.scriptTargets[sp].push_back(t);
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("CHSP"): {   // batch I: creatures' own spells (a held creature's bar)
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t e = b.u32();
                     const uint8_t k = b.u8();
                     std::array<uint32_t, 4> sp{};
-                    for (uint8_t j = 0; j < k; ++j) { const uint32_t v = b.u32(); if (j < 4) sp[j] = v; }
-                    out.charmSpells[e] = sp;
+                    for (uint8_t j = 0; j < k && !b.bad; ++j) { const uint32_t v = b.u32(); if (j < 4) sp[j] = v; }
+                    if (!b.bad) out.charmSpells[e] = sp;
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("PTRN"): {   // batch H: Beast Training - pet spells' training points, teaching spells
-                Bin b(body.data(), body.size());
                 uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && i < 100000 && !b.bad; ++i) {
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t sp = b.u32();
                     WorldData::PetTp e;
                     e.tp = b.u16();
@@ -1862,26 +1948,29 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                     if (!b.bad) out.petTp[sp] = std::move(e);
                 }
                 n = b.u32();
-                for (uint32_t i = 0; i < n && i < 100000 && !b.bad; ++i) {
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t t = b.u32(), l = b.u32();
                     if (!b.bad) { out.petTeach[t] = l; out.petTeachOf[l] = t; }
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("DOOR"): {   // batch H: the doors a boss's death opens (ScriptDev's instance scripts)
-                Bin b(body.data(), body.size());
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && i < 10000 && !b.bad; ++i) {
+                if (b.bad || n > 10000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t e = b.u32();
                     const uint8_t k = b.u8();
                     std::vector<uint32_t> v;
                     for (uint8_t j = 0; j < k && !b.bad; ++j) v.push_back(b.u32());
                     if (!b.bad) out.bossDoors[e] = std::move(v);
                 }
+                ok = !b.bad;
                 break;
             }
-            case fourcc("LGRP"): groupsBody = body; break;
-            case fourcc("LCND"): lcndBody = body; break;   // pack6: loot condition_ids, applied after every loot table is read
+            case fourcc("LGRP"): groupsBody = body; haveGroups = true; break;
+            case fourcc("LCND"): lcndBody = body; haveLcnd = true; break;   // pack6: loot condition_ids, applied after every loot table is read
             case fourcc("IRTG"): {   // pack6: item_required_target (u32 n, n x {u32 item, u8 type, u32 target entry})
                 const uint32_t n = b.u32();
                 if (b.bad || n > 100000) { ok = false; break; }
@@ -1914,38 +2003,50 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             case fourcc("QRSP"): {   // parity sweep 4: the spells quests teach / cast
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); out.questSpells[q] = {rs, rc}; }
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t q = b.u32(); const uint32_t rs = b.u32(), rc = b.u32(); if (!b.bad) out.questSpells[q] = {rs, rc}; }
+                ok = !b.bad;
                 break;
             }
             case fourcc("EXBX"): {   // exploration_basexp
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint8_t l = b.u8(); const uint32_t x = b.u32(); if (l < out.exploreBaseXp.size()) out.exploreBaseXp[l] = x; }
+                if (b.bad || n > 10000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint8_t l = b.u8(); const uint32_t x = b.u32(); if (!b.bad && l < out.exploreBaseXp.size()) out.exploreBaseXp[l] = x; }
+                ok = !b.bad;
                 break;
             }
             case fourcc("TAVN"): {   // the inns (areatrigger_tavern + areatrigger_template)
                 const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     WorldData::Tavern t;
                     t.id = b.u32(); t.map = b.u16(); t.x = b.f32(); t.y = b.f32(); t.z = b.f32(); t.radius = b.f32();
                     t.bx = b.f32(); t.by = b.f32(); t.bz = b.f32(); t.bo = b.f32();
-                    out.taverns[t.id] = t;
+                    if (!b.bad) out.taverns[t.id] = t;
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("RPRP"): {   // item properties: (item, entry) pairs, then (entry, ItemRandomProperties id, chance) rows
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemRandomProp[e] = b.u32(); }
                 const uint32_t m = b.u32();
-                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); const float ch = b.f32(); if (ch > 0.000001f && ch <= 100.0f) out.randTemplate[en].push_back({pid, ch}); }   // I4: LoadItemEnchantments skips chance <=1e-6 or >100
+                if (b.bad || m > 500000) { ok = false; break; }
+                for (uint32_t i = 0; i < m && !b.bad; ++i) { const uint32_t en = b.u32(); const uint32_t pid = b.u32(); const float ch = b.f32(); if (!b.bad && ch > 0.000001f && ch <= 100.0f) out.randTemplate[en].push_back({pid, ch}); }   // I4: LoadItemEnchantments skips chance <=1e-6 or >100
+                ok = !b.bad;
                 break;
             }
             case fourcc("PAUR"): {   // spell_pet_auras: (talent spell, pet entry (0: any), the aura the pet gets)
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); out.petAuras.push_back({sp, pe, au}); }
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), pe = b.u32(), au = b.u32(); if (!b.bad) out.petAuras.push_back({sp, pe, au}); }
+                ok = !b.bad;
                 break;
             }
             case fourcc("CLST"): {   // creature_classlevelstats
                 const uint32_t n = b.u32();
+                if (b.bad || n > 100000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint8_t cls = b.u8(); const uint16_t lvl = b.u16();
                     WorldData::CreatureClassStats c;
@@ -1957,26 +2058,33 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                     c.str = std::max(1.0f, c.str); c.agi = std::max(1.0f, c.agi); c.sta = std::max(1.0f, c.sta); c.intel = std::max(1.0f, c.intel); c.spi = std::max(1.0f, c.spi);
                     if (!b.bad) { out.creatureClassStats[((uint32_t)cls << 16) | lvl] = c; out.creatureClassTop[cls] = std::max<uint16_t>(out.creatureClassTop[cls], lvl); }
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("CMUL"): {   // creature_template: unit_class and the multipliers
                 const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) {
                     const uint32_t en = b.u32();
                     WorldData::CreatureStatMods m;
                     m.unitClass = b.u8(); m.health = b.f32(); m.mana = b.f32(); m.armor = b.f32(); m.damage = b.f32(); m.variance = b.f32();
                     if (!b.bad) out.creatureStatMods[en] = m;
                 }
+                ok = !b.bad;
                 break;
             }
             case fourcc("THRT"): {   // spell_threat: (spell, flat threat, multiplier)
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), th = b.u32(); const float mu = b.f32(); out.spellThreat[sp] = {(float)th, mu}; }
+                if (b.bad || n > 100000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t sp = b.u32(), th = b.u32(); const float mu = b.f32(); if (!b.bad) out.spellThreat[sp] = {(float)th, mu}; }
+                ok = !b.bad;
                 break;
             }
             case fourcc("ISET"): {   // parity pass: item_template set_id
                 const uint32_t n = b.u32();
-                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); out.itemSetOf[e] = b.u16(); }
+                if (b.bad || n > 500000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); const uint16_t v = b.u16(); if (!b.bad) out.itemSetOf[e] = v; }
+                ok = !b.bad;
                 break;
             }   // (parity pass: loot groups, after LOOT / GOBJ / SKIN)   // read after SPWN / GOBJ, whatever their order
             case fourcc("ITM2"): ok = readItemStats(b, out); break;
@@ -1994,9 +2102,10 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
     }
     for (Spawn& sp : out.spawns) sp.map = (uint16_t)out.mapId;   // the pack's own continent, unless MAPS says
     for (GoSpawn& sp : out.goSpawns) sp.map = (uint16_t)out.mapId;
-    if (!groupsBody.empty()) {   // u32 n; per table u8 kind (0 creature, 1 object, 2 skinning), u32 id, u16 count, count x u8 group
+    if (haveGroups) {   // u32 n; per table u8 kind (0 creature, 1 object, 2 skinning), u32 id, u16 count, count x u8 group
         Bin gb(groupsBody.data(), groupsBody.size());
         const uint32_t n = gb.u32();
+        if (gb.bad || n > 500000) { err = "malformed section"; return false; }
         std::unordered_map<uint32_t, size_t> lootAt;
         for (size_t i = 0; i < out.loot.size(); ++i) lootAt[out.loot[i].id] = i;
         for (uint32_t t = 0; t < n && !gb.bad; ++t) {
@@ -2012,10 +2121,12 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 if (v && v->size() == cnt) (*v)[k].group = g;
             }
         }
+        if (gb.bad) { err = "malformed section"; return false; }
     }
-    if (!lcndBody.empty()) {   // pack6 LCND: u32 n; n x {u8 kind, u32 loot id, u16 index, u32 condition}
+    if (haveLcnd) {   // pack6 LCND: u32 n; n x {u8 kind, u32 loot id, u16 index, u32 condition}
         Bin cb(lcndBody.data(), lcndBody.size());
         const uint32_t n = cb.u32();
+        if (cb.bad || n > 500000) { err = "malformed section"; return false; }
         std::unordered_map<uint32_t, size_t> lootAt;
         for (size_t i = 0; i < out.loot.size(); ++i) lootAt[out.loot[i].id] = i;
         for (uint32_t t = 0; t < n && !cb.bad; ++t) {
@@ -2040,10 +2151,11 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 case 9: pick(out.goQuestLoot); break;
                 default: break;
             }
-            if (v && idx < v->size()) (*v)[idx].condition = cond;
+            if (!cb.bad && v && idx < v->size()) (*v)[idx].condition = cond;
         }
+        if (cb.bad) { err = "malformed section"; return false; }
     }
-    if (!mapsBody.empty()) {
+    if (haveMaps) {
         Bin mb(mapsBody.data(), mapsBody.size());
         if (!readSpawnMaps(mb, out, mapsWide)) { err = "malformed section"; return false; }
     }
@@ -2066,19 +2178,22 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             else ++it;
         }
     }
-    if (!spwhBody.empty()) {
+    if (haveSpwh) {
         Bin hb(spwhBody.data(), spwhBody.size());
         const uint32_t n = hb.u32();
-        for (uint32_t i = 0; i < n && i < 2000000 && !hb.bad; ++i) {
+        if (hb.bad || n > 2000000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < n && !hb.bad; ++i) {
             const uint32_t k = hb.u32();
             if (!hb.bad && k < out.spawns.size()) out.spawns[k].hidden = 1;
         }
+        if (hb.bad) { err = "malformed section"; return false; }
     }
-    if (!vnd2Body.empty()) {   // VND2: u32 n, n x {u32 creature, u16 count, count x {u32 item, u16 buy count, u16 maxcount, u32 incrtime, u8 flags, u32 condition}}
+    if (haveVnd2) {   // VND2: u32 n, n x {u32 creature, u16 count, count x {u32 item, u16 buy count, u16 maxcount, u32 incrtime, u8 flags, u32 condition}}
         Bin vb(vnd2Body.data(), vnd2Body.size());
         const uint32_t n = vb.u32();
+        if (vb.bad || n > 16384) { err = "malformed section"; return false; }
         std::unordered_map<uint32_t, std::vector<VendorGoods>> lists;
-        for (uint32_t i = 0; i < n && i < 16384 && !vb.bad; ++i) {
+        for (uint32_t i = 0; i < n && !vb.bad; ++i) {
             const uint32_t entry = vb.u32();
             const uint16_t count = vb.u16();
             std::vector<VendorGoods> goods;
@@ -2090,7 +2205,8 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
             if (!vb.bad && !goods.empty()) lists[entry] = std::move(goods);
         }
-        if (!vb.bad) {
+        if (vb.bad) { err = "malformed section"; return false; }
+        {
             // A pack whose VND2 was exported before the exporter read buy_count carries 1 for every good (ammo sold
             // one bullet at a time at the stack's price); the VEND lists it replaces have the true bundle size, and
             // a buy count is the item's own, never the vendor's, so take it from there where VND2 lost it.
@@ -2106,23 +2222,27 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             }
         }
     }
-    if (!spdsBody.empty()) {   // SPDS: u32 n, n creature database guids; u32 m, m object guids (vMaNGOS SPAWN_FLAG_DISABLED)
+    if (haveSpds) {   // SPDS: u32 n, n creature database guids; u32 m, m object guids (vMaNGOS SPAWN_FLAG_DISABLED)
         Bin db(spdsBody.data(), spdsBody.size());
         const uint32_t n = db.u32();
-        for (uint32_t i = 0; i < n && i < 2000000 && !db.bad; ++i) {
+        if (db.bad || n > 2000000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < n && !db.bad; ++i) {
             auto it = out.spawnByGuid.find(db.u32());
             if (!db.bad && it != out.spawnByGuid.end() && it->second < out.spawns.size()) out.spawns[it->second].disabled = 1;
         }
         const uint32_t m = db.u32();
-        for (uint32_t i = 0; i < m && i < 2000000 && !db.bad; ++i) {
+        if (db.bad || m > 2000000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < m && !db.bad; ++i) {
             auto it = out.goSpawnByGuid.find(db.u32());
             if (!db.bad && it != out.goSpawnByGuid.end() && it->second < out.goSpawns.size()) out.goSpawns[it->second].state |= 0x80;   // (despawned until a script respawns it)
         }
+        if (db.bad) { err = "malformed section"; return false; }
     }
-    if (!gevtBody.empty()) {   // GEVT (WoWVita, offline_events.cpp): the holidays - see export_world_sql.py build_events
+    if (haveGevt) {   // GEVT (WoWVita, offline_events.cpp): the holidays - see export_world_sql.py build_events
         Bin eb(gevtBody.data(), gevtBody.size());
         const uint32_t ne = eb.u32();
-        for (uint32_t i = 0; i < ne && i < 1024 && !eb.bad; ++i) {
+        if (eb.bad || ne > 1024) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < ne && !eb.bad; ++i) {
             GameEventDef e;
             e.id = eb.u16(); e.kind = (EventKind)std::min<uint8_t>(eb.u8(), 7); e.year = eb.u16();
             e.month = eb.u8(); e.day = eb.u8(); e.hour = eb.u8(); e.minute = eb.u8();
@@ -2132,41 +2252,44 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
         out.spawnEvent.assign(out.spawns.size(), 0);
         out.goSpawnEvent.assign(out.goSpawns.size(), 0);
         const uint32_t nc = eb.u32();
-        for (uint32_t i = 0; i < nc && i < 2000000 && !eb.bad; ++i) {
+        if (eb.bad || nc > 2000000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < nc && !eb.bad; ++i) {
             const uint32_t guid = eb.u32();
             const int16_t ev = (int16_t)eb.u16();
             auto it = out.spawnByGuid.find(guid);
             if (!eb.bad && it != out.spawnByGuid.end() && it->second < out.spawnEvent.size()) out.spawnEvent[it->second] = ev;
         }
         const uint32_t ng = eb.u32();
-        for (uint32_t i = 0; i < ng && i < 2000000 && !eb.bad; ++i) {
+        if (eb.bad || ng > 2000000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < ng && !eb.bad; ++i) {
             const uint32_t guid = eb.u32();
             const int16_t ev = (int16_t)eb.u16();
             auto it = out.goSpawnByGuid.find(guid);
             if (!eb.bad && it != out.goSpawnByGuid.end() && it->second < out.goSpawnEvent.size()) out.goSpawnEvent[it->second] = ev;
         }
         const uint32_t nq = eb.u32();
-        for (uint32_t i = 0; i < nq && i < 100000 && !eb.bad; ++i) {
+        if (eb.bad || nq > 100000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < nq && !eb.bad; ++i) {
             const uint32_t q = eb.u32();
             const uint16_t ev = eb.u16();
             if (!eb.bad) out.questEvent[q] = ev;
         }
         const uint32_t nd = eb.u32();
-        for (uint32_t i = 0; i < nd && i < 100000 && !eb.bad; ++i) {
+        if (eb.bad || nd > 100000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < nd && !eb.bad; ++i) {
             const uint32_t guid = eb.u32();
             GameEventCreatureChange c;
             c.event = eb.u16(); c.entry = eb.u32(); c.display = eb.u32(); c.equipment = eb.u32(); c.spellStart = eb.u32(); c.spellEnd = eb.u32();
             auto it = out.spawnByGuid.find(guid);
             if (!eb.bad && it != out.spawnByGuid.end()) out.eventCreatureChanges[it->second].push_back(c);
         }
-        if (eb.bad) {   // (a damaged section: no holidays rather than half of them)
-            out.gameEvents.clear(); out.spawnEvent.clear(); out.goSpawnEvent.clear(); out.questEvent.clear(); out.eventCreatureChanges.clear();
-        }
+        if (eb.bad) { err = "malformed section"; return false; }
     }
-    if (!wpwdBody.empty()) {   // WPWD: u32 n, (u8 kind, u32 key, u16 point index, f32 wander_distance) - creature_movement's random moves at a point
+    if (haveWpwd) {   // WPWD: u32 n, (u8 kind, u32 key, u16 point index, f32 wander_distance) - creature_movement's random moves at a point
         Bin wb(wpwdBody.data(), wpwdBody.size());
         const uint32_t nw = wb.u32();
-        for (uint32_t i = 0; i < nw && i < 100000 && !wb.bad; ++i) {
+        if (wb.bad || nw > 100000) { err = "malformed section"; return false; }
+        for (uint32_t i = 0; i < nw && !wb.bad; ++i) {
             const uint8_t kind = wb.u8();
             const uint32_t key = wb.u32();
             const uint16_t pt = wb.u16();
@@ -2176,6 +2299,7 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
             auto it = m.find(key);
             if (it != m.end() && pt < it->second.size()) it->second[pt].wander = wd;
         }
+        if (wb.bad) { err = "malformed section"; return false; }
     }
     out.formatVersion = version;
     addCompanionKits(out);   // WoWVita: every class's spells, for companions hired like on Microbot (".z add")
@@ -2205,7 +2329,7 @@ bool loadWorldData(const char* path, WorldData& out, std::string& err) {
     return loadWorldDataBuffer(buf.data(), buf.size(), out, err);
 }
 
-size_t loadLocalizedTextsFile(const char* path, WorldData& w) {
+size_t loadLocalizedTextsFile(const char* path, WorldData& w, int lang) {
     FILE* f = fopen(path, "rb");
     if (!f) return 0;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return 0; }
@@ -2218,10 +2342,8 @@ size_t loadLocalizedTextsFile(const char* path, WorldData& w) {
     if (got != buf.size()) return 0;
     Bytes raw;
     if (!zlibInflate(buf.data(), buf.size(), raw, 0, 32u << 20)) return 0;
-    const size_t before = w.locTextCount();
     Bin b{raw.data(), raw.size()};
-    readLocalizedTexts(b, w);
-    return w.locTextCount() >= before ? w.locTextCount() - before : w.locTextCount();
+    return readLocalizedTexts(b, w, lang);
 }
 
 // ---------------------------------------------------------------- built-in sample

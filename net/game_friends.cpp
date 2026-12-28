@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "game.hpp"
+#include "text.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -42,14 +43,14 @@ const char* friendResultText(uint8_t r) {
 }  // namespace
 
 std::string GameSession::playerName(uint64_t guid, uint32_t nowMs) {
+    (void)nowMs;
     if (!guid) return {};
     std::string n = objects.nameOf(guid);
-    if (n.empty() && askedNames_.insert(guid).second) {
-        Writer w;
-        w.u64(guid);
-        send(CMSG_NAME_QUERY, w.b, nowMs);
-        ++stats.queries;
-    }
+    // Queue, never send from here: a channel/friend/chat packet naming
+    // hundreds of distinct GUIDs must not emit hundreds of queries inside
+    // its handler. sendQueries drains 8 per update.
+    if (n.empty() && nameWanted_.size() < 1024 && askedNames_.insert(guid).second)
+        nameWanted_.push_back(guid);
     return n;
 }
 
@@ -125,7 +126,7 @@ void GameSession::requestGuildRoster(uint32_t nowMs) {
     if (!guildId()) return;
     send(CMSG_GUILD_ROSTER, {}, nowMs);
     if (guild.id != guildId() || guild.name.empty()) {
-        guildAskMs_[guildId()] = nowMs ? nowMs : 1;   // G10: the answer is solicited
+        guildAskMs_.put(guildId(), nowMs ? nowMs : 1);   // G10: the answer is solicited
         Writer w;
         w.u32(guildId());
         send(CMSG_GUILD_QUERY, w.b, nowMs);
@@ -163,8 +164,9 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 f.guid = r.u64();
                 f.status = r.u8();
                 if (f.status) { f.area = r.u32(); f.level = r.u32(); f.cls = r.u32(); }
-                if (!r.bad) list.push_back(f);
+                if (!r.bad && f.guid) list.push_back(f);
             }
+            if (r.bad || list.size() != n) return true;   // S6-A13: truncated list dropped whole
             friends = list;
             friendsSeen = true;
             for (const FriendEntry& f : friends) playerName(f.guid, nowMs);
@@ -175,8 +177,9 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             std::vector<uint64_t> list;
             for (uint8_t i = 0; i < n && !r.bad; ++i) {
                 uint64_t g = r.u64();
-                if (!r.bad) list.push_back(g);
+                if (!r.bad && g) list.push_back(g);
             }
+            if (r.bad || list.size() != n) return true;   // S6-A13
             ignored = list;
             for (uint64_t g : ignored) playerName(g, nowMs);
             return true;
@@ -205,7 +208,7 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                     }
                     break;
                 case 0x06: case 0x07:
-                    if (it == friends.end()) friends.push_back(info);
+                    if (it == friends.end() && friends.size() < 255) friends.push_back(info);
                     else *it = info;
                     playerName(g, nowMs);
                     break;
@@ -213,7 +216,7 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                     if (it != friends.end()) friends.erase(it);
                     break;
                 case 0x0F:
-                    if (std::find(ignored.begin(), ignored.end(), g) == ignored.end()) ignored.push_back(g);
+                    if (ignored.size() < 255 && std::find(ignored.begin(), ignored.end(), g) == ignored.end()) ignored.push_back(g);
                     playerName(g, nowMs);
                     break;
                 case 0x10:
@@ -226,7 +229,7 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             return true;
         }
         case SMSG_GUILD_INVITE: {
-            std::string from = r.cstr(), name = r.cstr();
+            std::string from = capUtf8(r.cstr(), kMaxNameBytes), name = capUtf8(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
             if (from.size() > 64) from.resize(64);
             if (name.size() > 64) name.resize(64);
@@ -236,7 +239,7 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             return true;
         }
         case SMSG_GUILD_DECLINE: {
-            std::string who = r.cstr();
+            std::string who = capUtf8(r.cstr(), kMaxNameBytes);
             addLocal(who + " declines your guild invitation.", nowMs);
             return true;
         }
@@ -257,7 +260,7 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
         case SMSG_GUILD_EVENT: {
             uint8_t ev = r.u8(), n = r.u8();
             std::vector<std::string> args;
-            for (uint8_t i = 0; i < n && !r.bad; ++i) args.push_back(r.cstr());
+            for (uint8_t i = 0; i < n && !r.bad; ++i) args.push_back(capUtf8(r.cstr(), kMaxTitleBytes));
             if (r.bad) return true;
             auto a = [&](size_t i) { return i < args.size() ? args[i] : std::string(); };
             for (std::string& x : args) if (x.size() > 512) x.resize(512);   // G10: bounded event text
@@ -283,10 +286,8 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 return dropUnsolicited();
             uint32_t n = r.u32();
             GuildState g = guild;
-            g.motd = r.cstr();
-            g.info = r.cstr();
-            if (g.motd.size() > 512) g.motd.resize(512);
-            if (g.info.size() > 1024) g.info.resize(1024);
+            g.motd = capUtf8(r.cstr(), 512);
+            g.info = capUtf8(r.cstr(), 1024);
             uint32_t ranks = r.u32();
             if (ranks > 64) return true;
             for (uint32_t i = 0; i < ranks && !r.bad; ++i) r.u32();
@@ -295,13 +296,13 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 GuildMember m;
                 m.guid = r.u64();
                 m.online = r.u8();
-                m.name = r.cstr();
+                m.name = capUtf8(r.cstr(), kMaxNameBytes);
                 m.rank = r.u32();
                 m.level = r.u8();
                 m.cls = r.u8();
                 m.zone = r.u32();
                 if (!m.online) m.offlineDays = r.f32();
-                m.note = r.cstr();
+                m.note = capUtf8(r.cstr(), kMaxTitleBytes);
                 r.cstr();   // officer note
                 if (m.name.size() > 64) m.name.resize(64);
                 if (m.note.size() > 128) m.note.resize(128);
@@ -319,24 +320,19 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
         }
         case SMSG_GUILD_QUERY_RESPONSE: {
             uint32_t id = r.u32();
-            std::string name = r.cstr();
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             std::vector<std::string> ranks;
-            for (int i = 0; i < 10 && !r.bad; ++i) ranks.push_back(r.cstr());
+            for (int i = 0; i < 10 && !r.bad; ++i) ranks.push_back(capUtf8(r.cstr(), kMaxNameBytes));
             if (r.bad && name.empty()) return true;
-            // G10 (S6-B21): only a guild we asked about is cached (bounded),
-            // and the guild state is claimed only by the player's own guild
-            // (PLAYER_GUILDID) -- an arbitrary id while guildless claims
-            // nothing.
+            // G10 (S6-B21): only a guild we asked about is cached (bounded,
+            // first answer stands), and the guild state is claimed only by
+            // the player's own guild (PLAYER_GUILDID) -- an arbitrary id
+            // while guildless claims nothing.
             if (!id || !guildAskMs_.erase(id)) return dropUnsolicited();
-            if (name.size() > 64) name.resize(64);
-            for (std::string& x : ranks) if (x.size() > 64) x.resize(64);
-            if (!name.empty()) {
-                if (guildNames_.size() >= 512 && !guildNames_.count(id)) guildNames_.clear();
-                guildNames_[id] = name;
-            }
-            if (id == guildId()) {
+            if (!name.empty()) guildNames_.putIfAbsent(id, name);
+            if (id == guildId() && guild.name.empty()) {
                 guild.id = id;
-                guild.name = name;
+                guild.name = guildNames_.find(id)->second;
                 guild.ranks = ranks;
             }
             return true;

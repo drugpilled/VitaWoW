@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "inflate.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -227,8 +228,86 @@ void ObjectTable::tickTransports(uint32_t nowMs) {
 void ObjectTable::clear() {
     poses_.clear();
     objs_.clear();
+    objOrder_.clear();
     created_.clear();
+    petNameAsks_.clear();
     stats = ObjectStats{};
+}
+
+void ObjectTable::queueCreated(uint64_t g) {
+    if (created_.size() < kMaxObjects) created_.push_back(g);
+}
+
+// Past kMaxObjects distinct GUIDs the oldest evictable object goes (never
+// ourselves, never a path transport / predicted / restored ship): a server
+// minting GUIDs forever then churns its own oldest creations instead of
+// growing memory and per-frame iteration without bound. False only when
+// nothing at all is evictable, and the caller then parses-and-discards.
+bool ObjectTable::makeObjectRoom(uint64_t incoming) {
+    if (objs_.size() < kMaxObjects || objs_.count(incoming)) return true;
+    auto protectedObj = [&](uint64_t g, const WorldObject& o) {
+        return o.self || g == self_ || o.predicted || o.restoredTransport || o.isPathTransport();
+    };
+    // First pass: oldest unit/gameobject/etc. Players and item/container
+    // objects (our bags) go last — a GUID flood should churn its own
+    // creations before it eats the inventory.
+    size_t scanned = 0;
+    const size_t limit = objOrder_.size();
+    while (objs_.size() >= kMaxObjects && scanned < limit && !objOrder_.empty()) {
+        const uint64_t g = objOrder_.front();
+        objOrder_.pop_front();
+        ++scanned;
+        auto it = objs_.find(g);
+        if (it == objs_.end() || g == incoming) continue;
+        const WorldObject& o = it->second;
+        if (protectedObj(g, o) || o.type == ObjType::Player || o.type == ObjType::Item || o.type == ObjType::Container) {
+            objOrder_.push_back(g);
+            continue;
+        }
+        touchObject(g);   // S6-A08: a damaged packet restores what it evicted
+        poses_.erase(g);
+        objs_.erase(it);
+    }
+    // Second pass: anything evictable at all, oldest first.
+    scanned = 0;
+    const size_t limit2 = objOrder_.size();
+    while (objs_.size() >= kMaxObjects && scanned < limit2 && !objOrder_.empty()) {
+        const uint64_t g = objOrder_.front();
+        objOrder_.pop_front();
+        ++scanned;
+        auto it = objs_.find(g);
+        if (it == objs_.end() || g == incoming) continue;
+        if (protectedObj(g, it->second)) {
+            objOrder_.push_back(g);
+            continue;
+        }
+        touchObject(g);
+        poses_.erase(g);
+        objs_.erase(it);
+    }
+    if (objs_.size() >= kMaxObjects) {   // order exhausted (all protected): scan once
+        for (auto it = objs_.begin(); it != objs_.end() && objs_.size() >= kMaxObjects;) {
+            if (it->first == incoming || protectedObj(it->first, it->second)) { ++it; continue; }
+            touchObject(it->first);
+            poses_.erase(it->first);
+            it = objs_.erase(it);
+        }
+    }
+    return objs_.size() < kMaxObjects;
+}
+
+void ObjectTable::touchObject(uint64_t g) {
+    if (!undo_ || undo_->objs.count(g)) return;
+    auto it = objs_.find(g);
+    if (it == objs_.end()) undo_->objs.emplace(g, std::nullopt);
+    else undo_->objs.emplace(g, it->second);
+}
+
+void ObjectTable::touchPetNameAsked(uint32_t num) {
+    if (!undo_ || undo_->petNameAsked.count(num)) return;
+    auto it = petNameAsked_.find(num);
+    if (it == petNameAsked_.end()) undo_->petNameAsked.emplace(num, std::nullopt);
+    else undo_->petNameAsked.emplace(num, it->second);
 }
 
 WorldObject* ObjectTable::find(uint64_t g) {
@@ -248,7 +327,7 @@ size_t ObjectTable::count(ObjType t) const {
 }
 
 void ObjectTable::remove(uint64_t g) {
-    if (g != self_) objs_.erase(g);
+    if (g != self_) { touchObject(g); objs_.erase(g); poses_.erase(g); }
 }
 
 // 7.28: the transports this session has, for the next one (only the path-driven ships and zeppelins)
@@ -266,6 +345,7 @@ std::vector<ObjectTable::TransportMemory> ObjectTable::transportMemory(uint32_t 
 uint64_t ObjectTable::restoreTransport(const TransportMemory& m, uint32_t nowMs) {
     // Only a GUID actually saved from a server's ship can carry the player. Never invent one from an entry.
     if (!m.entry || !m.display || (m.guid >> 48) != 0x1FC0u || find(m.guid) || hasTransportEntry(m.entry)) return 0;
+    if (!makeObjectRoom(m.guid)) return 0;
     WorldObject o;
     o.guid = m.guid;
     o.type = ObjType::GameObject;
@@ -279,7 +359,8 @@ uint64_t ObjectTable::restoreTransport(const TransportMemory& m, uint32_t nowMs)
     o.hasTransportProgress = true;
     o.posMs = nowMs;
     objs_[m.guid] = o;
-    created_.push_back(m.guid);
+    objOrder_.push_back(m.guid);
+    queueCreated(m.guid);
     return m.guid;
 }
 
@@ -304,6 +385,7 @@ bool ObjectTable::hasTransportEntry(uint32_t entry) const {
 uint64_t ObjectTable::addPredictedTransport(uint32_t entry, uint32_t display, uint32_t progressMs, uint32_t nowMs) {
     if (!entry || !display || hasTransportEntry(entry)) return 0;
     uint64_t g = 0xFFF0000000000000ull | (uint64_t)(entry & 0xFFFFFF);
+    if (!find(g) && !makeObjectRoom(g)) return 0;
     for (auto& [gg, oo] : objs_) if (oo.predicted && oo.entry() == entry) return 0;
     WorldObject o;
     o.guid = g;
@@ -316,14 +398,17 @@ uint64_t ObjectTable::addPredictedTransport(uint32_t entry, uint32_t display, ui
     o.hasTransportProgress = true;
     o.posMs = nowMs;
     objs_[g] = o;
-    created_.push_back(g);   // sendQueries asks the server for the template (type 15, path, speed)
+    objOrder_.push_back(g);
+    queueCreated(g);   // sendQueries asks the server for the template (type 15, path, speed)
     return g;
 }
 
 void ObjectTable::dropPredictedTransports(uint32_t entry) {
     for (auto it = objs_.begin(); it != objs_.end();) {
-        if (it->second.predicted && (!entry || it->second.entry() == entry)) it = objs_.erase(it);
-        else ++it;
+        if (it->second.predicted && (!entry || it->second.entry() == entry)) {
+            touchObject(it->first);
+            it = objs_.erase(it);
+        } else ++it;
     }
 }
 
@@ -348,7 +433,9 @@ void ObjectTable::noteTransport(uint8_t kind, const WorldObject& o, uint64_t gui
 }
 
 uint32_t ObjectTable::fieldCap(const WorldObject& o) const {
-    if (o.self) return UF::PLAYER_END;
+    // S6-A10: the wide player field range belongs to the logged-in GUID
+    // with player type only, whatever a SELF flag claimed.
+    if (o.self && o.guid == self_ && o.type == ObjType::Player) return UF::PLAYER_END;
     switch (o.type) {
         case ObjType::Item: return 64;
         case ObjType::Container: return 128;
@@ -368,11 +455,14 @@ std::string ObjectTable::nameOf(uint64_t g) const {
     return it != objs_.end() ? it->second.name : std::string();
 }
 
-void ObjectTable::setPetName(uint32_t number, const std::string& name) {
-    if (!number || name.empty()) return;
-    petNames_[number] = name;
+bool ObjectTable::setPetName(uint32_t number, const std::string& name) {
+    if (!number || name.empty()) return false;
+    if (!pendingPetNames_.erase(number)) return false;   // unsolicited: cannot mint or rename a pet
+    const std::string capped = capUtf8(name, kMaxNameBytes);
+    petNames_.put(number, capped);   // a solicited answer after a rename (timestamp changed) may replace
     for (auto& [g, o] : objs_)
-        if (o.type == ObjType::Unit && o.field(UF::UNIT_FIELD_PETNUMBER) == number) o.name = name;
+        if (o.type == ObjType::Unit && o.field(UF::UNIT_FIELD_PETNUMBER) == number) o.name = capped;
+    return true;
 }
 
 void ObjectTable::applyNames(WorldObject& o) {
@@ -388,8 +478,12 @@ void ObjectTable::applyNames(WorldObject& o) {
             auto pn = petNames_.find(num);
             if (pn != petNames_.end()) o.name = pn->second;
             const uint32_t stamp = o.field(UF::UNIT_FIELD_PET_NAME_TIMESTAMP);
-            auto [asked, fresh] = petNameAsked_.emplace(num, stamp);
-            if (fresh || asked->second != stamp) { asked->second = stamp; petNameAsks_.push_back(o.guid); }
+            touchPetNameAsked(num);
+            auto asked = petNameAsked_.find(num);
+            if (asked == petNameAsked_.end() || asked->second != stamp) {
+                petNameAsked_.put(num, stamp);
+                if (petNameAsks_.size() < 1024) petNameAsks_.push_back(o.guid);
+            }
         }
     } else if (o.type == ObjType::GameObject) {
         auto it = goNames_.find(o.entry());
@@ -451,7 +545,22 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         for (int i = 0; i < 4; ++i) o.stationary[i] = keepStationary[i];
     };
     uint8_t uf = r.u8();
-    if (uf & UPDATEFLAG_SELF) o.self = true;
+    // S6-A10: UPDATEFLAG_SELF is honoured only for the logged-in GUID with
+    // player type. Any other object claiming it is simply not self (its
+    // field cap, relayed-move and transport handling stay ordinary). When
+    // no self GUID is known yet (a replay fed without attach), the first
+    // player-typed SELF claim adopts that GUID and locks it in, so later
+    // claims for other GUIDs are rejected the same way.
+    if (uf & UPDATEFLAG_SELF) {
+        if (o.type == ObjType::Player && o.guid && (o.guid == self_ || !self_)) {
+            self_ = o.guid;
+            o.self = true;
+        } else if (o.guid != self_) {
+            o.self = false;
+        }
+    } else if (o.guid != self_ || o.type != ObjType::Player) {
+        o.self = false;
+    }
     if (uf & UPDATEFLAG_LIVING) {
         MovementInfo& m = o.mv;
         m.flags = r.u32();
@@ -563,6 +672,40 @@ bool ObjectTable::parseMovementOrCreate(Reader& r, WorldObject& o, uint32_t nowM
 }
 
 bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
+    if (undo_) return parseUpdateInner(p, n, nowMs);   // already inside a packet transaction
+    UpdateUndo undo;
+    undo.created = created_.size();
+    undo.petNameAsks = petNameAsks_.size();
+    undo.transportEvents = transportEvents_.size();
+    undo.blockNotes = blockNotes_.size();
+    undo.self = self_;
+    undo.stats = stats;
+    undo_ = &undo;
+    const bool ok = parseUpdateInner(p, n, nowMs);
+    undo_ = nullptr;
+    if (!ok) {
+        // S6-A08: roll the whole packet back; prior object state survives.
+        const std::string err = stats.lastError;
+        for (auto& [g, prior] : undo.objs) {
+            if (prior) objs_[g] = std::move(*prior);
+            else objs_.erase(g);
+        }
+        for (auto& [num, prior] : undo.petNameAsked) {
+            if (prior) petNameAsked_[num] = *prior;
+            else petNameAsked_.erase(num);
+        }
+        created_.resize(undo.created);
+        petNameAsks_.resize(undo.petNameAsks);
+        transportEvents_.resize(undo.transportEvents);
+        blockNotes_.resize(undo.blockNotes);
+        self_ = undo.self;
+        stats = undo.stats;
+        stats.lastError = err.empty() ? "update packet rejected" : err;
+    }
+    return ok;
+}
+
+bool ObjectTable::parseUpdateInner(const uint8_t* p, size_t n, uint32_t nowMs) {
     nowMs_ = nowMs;
     Reader r(p, n);
     uint32_t count = r.u32();
@@ -584,10 +727,11 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                 uint64_t g = r.packedGuid();
                 { BlockNote bn; bn.type = 0; bn.guid = g; noteBlock(bn); }   // 7.28
                 WorldObject* o = find(g);
+                if (o) touchObject(g);
                 const uint32_t entryWas = o ? o->entry() : 0;
                 if (!parseFields(r, o)) { stats.lastError = "VALUES block truncated"; return false; }
                 if (o) applyNames(*o);
-                if (o && o->entry() != entryWas && entryWas) created_.push_back(g);   // (Creature::UpdateEntry: ask for the new template)
+                if (o && o->entry() != entryWas && entryWas) queueCreated(g);   // (Creature::UpdateEntry: ask for the new template)
                 break;
             }
             case UPD_MOVEMENT: {
@@ -595,6 +739,7 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                 { BlockNote bn; bn.type = 1; bn.guid = g; noteBlock(bn); }   // 7.28
                 WorldObject tmp;
                 WorldObject* o = find(g);
+                if (o) touchObject(g);
                 if (!parseMovementOrCreate(r, o ? *o : tmp, nowMs, false)) { stats.lastError = "MOVEMENT block truncated"; return false; }
                 break;
             }
@@ -602,20 +747,31 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
             case UPD_CREATE2: {
                 uint64_t g = r.packedGuid();
                 uint8_t ot = r.u8();
-                if (r.bad || ot > 7) { stats.lastError = "bad object type"; return false; }
+                if (r.bad || ot > 7 || !g) { stats.lastError = "bad object type"; return false; }
+                // S6-A10: the logged-in GUID is a player; a CREATE that
+                // morphs it into something else rejects the whole packet.
+                if (g == self_ && (ObjType)ot != ObjType::Player) { stats.lastError = "self object is not a player"; return false; }
                 bool existed = objs_.count(g) != 0;
-                WorldObject& o = objs_[g];
-                if (existed && o.type != (ObjType)ot) o = WorldObject{};   // GUID reused
+                const uint32_t entryWas = existed ? objs_[g].entry() : 0;
+                const bool admitted = existed || makeObjectRoom(g);
+                if (admitted) touchObject(g);
+                WorldObject discarded;
+                WorldObject& o = admitted ? objs_[g] : discarded;   // full of protected objects: parse and drop
+                // S6-A10: a re-create starts from clean fields/movement, so
+                // values absent from the new mask cannot linger as ghosts.
+                // Names come back from the query caches in applyNames().
+                o = WorldObject{};
                 o.guid = g;
                 o.type = (ObjType)ot;
-                if (g == self_) o.self = true;
+                o.self = g == self_ && (ObjType)ot == ObjType::Player;
                 if (!parseMovementOrCreate(r, o, nowMs, true)) {
-                    if (!existed) objs_.erase(g);
                     if (stats.lastError.empty()) stats.lastError = "CREATE block truncated";
-                    return false;
+                    return false;   // S6-A08: the undo log restores/erases as needed
                 }
-                if (const uint32_t num = existed ? 0 : o.field(UF::UNIT_FIELD_PETNUMBER); num && !petNames_.count(num))
+                if (const uint32_t num = existed ? 0 : o.field(UF::UNIT_FIELD_PETNUMBER); num && !petNames_.count(num)) {
+                    touchPetNameAsked(num);
                     petNameAsked_.erase(num);   // back in view and the last question went unanswered: ask again
+                }
                 applyNames(o);
                 BlockNote bn;   // 7.28
                 bn.type = (uint8_t)(type == UPD_CREATE ? 2 : type);
@@ -624,8 +780,16 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                 bn.entry = o.entry();
                 bn.display = o.displayId();
                 noteBlock(bn);
-                if (!existed) created_.push_back(g);
-                if (o.type == ObjType::GameObject && o.hasTransportProgress) {
+                if (!existed && admitted) {
+                    objOrder_.push_back(g);
+                    if (objOrder_.size() > kMaxObjects * 2 + 64) {   // drop stale GUIDs
+                        std::deque<uint64_t> kept;
+                        for (uint64_t x : objOrder_) if (objs_.count(x)) kept.push_back(x);
+                        objOrder_.swap(kept);
+                    }
+                }
+                if (admitted && (!existed || (o.entry() && o.entry() != entryWas))) queueCreated(g);   // (re-)query the template
+                if (admitted && o.type == ObjType::GameObject && o.hasTransportProgress) {
                     o.transportOutOfRange = false;
                     o.restoredTransport = false;
                     noteTransport(existed ? 3 : 0, o, g);
@@ -636,7 +800,7 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
             case UPD_OUT_OF_RANGE:
             case UPD_NEAR: {
                 uint32_t k = r.u32();
-                if (r.bad || k > 65536) return false;
+                if (r.bad || k > 65536) { stats.lastError = "bad out-of-range block"; return false; }
                 for (uint32_t j = 0; j < k; ++j) {
                     uint64_t g = r.packedGuid();
                     { BlockNote bn; bn.type = (uint8_t)(type == UPD_OUT_OF_RANGE ? 3 : 4); bn.guid = g; noteBlock(bn); }   // 7.28
@@ -645,6 +809,7 @@ bool ObjectTable::parseUpdate(const uint8_t* p, size_t n, uint32_t nowMs) {
                         // makes it invisible on its next approach if the server only re-announces it on departure.
                         // The initial create may be followed by OUT_OF_RANGE before its template query is sent.
                         if (WorldObject* ship = find(g); ship && ship->isPathTransport() && !ship->predicted) {
+                            touchObject(g);
                             ship->transportOutOfRange = true;
                             noteTransport(4, *ship, g);
                             continue;
@@ -771,7 +936,11 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             Reader r(data);
             uint32_t size = r.u32();
             Bytes out;
-            if (r.bad || !zlibInflate(data.data() + 4, data.size() - 4, out, size)) {
+            // S6-A07: cap the announced decompressed size near real update
+            // sizes (a crowded login burst is far below 1 MiB) before any
+            // allocation or inflate work follows it.
+            if (r.bad || size == 0 || size > (1u << 20) ||
+                !zlibInflate(data.data() + 4, data.size() - 4, out, size, 1u << 20)) {
                 stats.failedPackets++;
                 stats.lastError = "inflate failed";
                 return true;
@@ -818,16 +987,31 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             Reader r(data);
             uint32_t size = r.u32();
             Bytes out;
-            if (r.bad || !zlibInflate(data.data() + 4, data.size() - 4, out, size)) {
+            // S6-A07: as compressed updates, capped near real move batches.
+            if (r.bad || size == 0 || size > (256u << 10) ||
+                !zlibInflate(data.data() + 4, data.size() - 4, out, size, 256u << 10)) {
                 stats.lastError = "inflate failed (moves)";
                 return true;
+            }
+            // S6-A08: validate the sub-packet framing whole before applying
+            // any of it; a truncated tail drops the batch, not half of it.
+            {
+                Reader scan(out);
+                bool framingOk = true;
+                while (scan.left() > 0) {
+                    if (scan.left() < 3) { framingOk = false; break; }
+                    const uint8_t len = scan.u8();
+                    scan.u16();
+                    if (len < 2 || scan.left() < (size_t)len - 2) { framingOk = false; break; }
+                    scan.skip(len - 2);
+                }
+                if (!framingOk || scan.bad) { stats.lastError = "compressed moves framing truncated"; return true; }
             }
             stats.compressedMoves++;
             Reader in(out);
             while (in.left() >= 3) {
                 uint8_t len = in.u8();
                 uint16_t sub = in.u16();
-                if (len < 2 || in.left() < (size_t)len - 2) break;
                 Bytes body(out.begin() + (long)in.pos, out.begin() + (long)(in.pos + len - 2));
                 in.skip(len - 2);
                 if (sub == ObjOp::SMSG_MONSTER_MOVE) handle(sub, body, nowMs);
@@ -837,9 +1021,10 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case ObjOp::SMSG_NAME_QUERY_RESPONSE: {
             Reader r(data);
             uint64_t g = r.u64();
-            std::string name = r.cstr();
-            if (name.empty()) return true;
-            playerNames_[g] = name;
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
+            if (r.bad || !g || name.empty()) return true;
+            if (!pendingNames_.erase(g)) return true;   // unsolicited: no minting, no renaming
+            if (!playerNames_.putIfAbsent(g, name)) return true;   // first answer stands
             if (WorldObject* o = find(g)) o->name = name;
             stats.nameAnswers++;
             return true;
@@ -847,18 +1032,21 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case ObjOp::SMSG_CREATURE_QUERY_RESPONSE: {
             Reader r(data);
             uint32_t entry = r.u32();
-            if (r.bad || (entry & 0x80000000u)) return true;   // unknown entry
-            std::string name = r.cstr();
+            if (r.bad) return true;
+            if (entry & 0x80000000u) { pendingCreatures_.erase(entry & 0x7FFFFFFFu); return true; }   // unknown entry
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             r.cstr(); r.cstr(); r.cstr();
-            std::string sub = r.cstr();
-            creatureNames_[entry] = {name, sub};
+            std::string sub = capUtf8(r.cstr(), kMaxNameBytes);
             const uint32_t tflags = r.u32();   // type flags (0x1 tameable, 0x100 herb, 0x200 mine)
-            if (!r.bad) creatureTypeFlags_[entry] = tflags;
+            const bool tflagsOk = !r.bad;
             const uint32_t ctype = r.u32();
             r.u32();   // family
             const uint32_t rank = r.u32();
+            if (!pendingCreatures_.erase(entry)) return true;   // unsolicited
+            if (!creatureNames_.putIfAbsent(entry, {name, sub})) return true;   // first answer stands
+            if (tflagsOk) creatureTypeFlags_.put(entry, tflags);
             const uint8_t rk = r.bad || rank > 4 ? 0 : (uint8_t)rank, ct = r.bad || ctype > 255 ? 0 : (uint8_t)ctype;
-            creatureRank_[entry] = {rk, ct};
+            creatureRank_.put(entry, {rk, ct});
             for (auto& [g, o] : objs_)
                 if (o.type == ObjType::Unit && o.entry() == entry) applyNames(o);
             stats.creatureAnswers++;
@@ -867,16 +1055,18 @@ bool ObjectTable::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case ObjOp::SMSG_GAMEOBJECT_QUERY_RESPONSE: {
             Reader r(data);
             uint32_t entry = r.u32();
-            if (r.bad || (entry & 0x80000000u)) return true;
+            if (r.bad) return true;
+            if (entry & 0x80000000u) { pendingGos_.erase(entry & 0x7FFFFFFFu); return true; }
             GoInfo gi;
             gi.type = r.u32();
             r.u32();   // display id
-            std::string name = r.cstr();
-            goNames_[entry] = name;
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             r.cstr(); r.cstr(); r.cstr();   // name2..4
             if (r.left() > 96) r.cstr();     // 1.12.1: the icon name
             for (int k = 0; k < 24 && r.left() >= 4; ++k) gi.data[k] = r.u32();
-            goInfo_[entry] = gi;
+            if (!pendingGos_.erase(entry)) return true;   // unsolicited
+            if (!goNames_.putIfAbsent(entry, name)) return true;   // first answer stands
+            goInfo_.putIfAbsent(entry, gi);
             for (auto& [g, o] : objs_)
                 if (o.type == ObjType::GameObject && o.entry() == entry) o.name = name;
             stats.gameobjectAnswers++;

@@ -17,6 +17,7 @@
 #include "w3d_liquid.h"
 #include "w3d_ground.h"
 #include "w3d_fx.h"
+#include "w3d_water_light.h"
 #include <unordered_set>
 #include "w3d_ui.h"
 #include "w3d_pack_reader.hpp"   // runtime pack reader + 64-bit seeks (--info, verify)
@@ -444,6 +445,7 @@ const char* typeName(uint32_t t) {
         case W3D_ENTRY_ITEM: return "ITEM";
         case W3D_ENTRY_GLUE: return "GLUE";
         case W3D_ENTRY_SPELLFX: return "SVFX";
+        case W3D_ENTRY_WATER_LIGHT: return "WLIT";
         case W3D_ENTRY_UI_DIR: return "UIDR";
         case W3D_ENTRY_UI_TEX: return "UITX";
     }
@@ -507,7 +509,7 @@ int printPackInfo(const std::string& path) {
                     pi.reserved[1] == W3D_GAME_LEGACY ? " (untagged legacy pack)" : "");
         if (pi.kind == W3D_PACK_UPDATE)
             std::printf(" (%s update, applies on exactly revision %u data, credits revision %u)",
-                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : "pre-category",
+                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : pi.part == W3D_UPDATE_WATER ? "water" : pi.part == W3D_UPDATE_SPELLS ? "spells" : "pre-category",
                         pi.reserved[0], pi.dataRevision);
         std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {
@@ -587,7 +589,7 @@ int printPackInfo(const std::string& path) {
                              e.type == W3D_ENTRY_SPELLFX || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION ||
                              e.type == W3D_ENTRY_CREATURE || e.type == W3D_ENTRY_DISPLAY || e.type == W3D_ENTRY_CHARACTER ||
                              e.type == W3D_ENTRY_CHARIMG || e.type == W3D_ENTRY_ITEM || e.type == W3D_ENTRY_GLUE ||
-                             e.type == W3D_ENTRY_LOCAL_LIGHT || e.type == W3D_ENTRY_PLACEMENT;
+                             e.type == W3D_ENTRY_LOCAL_LIGHT || e.type == W3D_ENTRY_PLACEMENT || e.type == W3D_ENTRY_WATER_LIGHT;
         if (!inspect) continue;
         const uint8_t* p = readBlob(e);
         if (!p) return fail(e.size > kMaxBlob ? "entry too large to validate" : "entry cannot be read");
@@ -690,6 +692,8 @@ int printPackInfo(const std::string& path) {
                         if (!std::isfinite(av.mat[k])) return fail("fx animation matrix");
                 }
             }
+        } else if (e.type == W3D_ENTRY_WATER_LIGHT) {
+            if (!w3d_water_light_valid(p, e.size)) return fail("water light");
         } else if (e.type == W3D_ENTRY_SPELLFX) {   // stage 5.33
             if (e.size < sizeof(W3dSpellFxHeader)) return fail("spell fx size");
             W3dSpellFxHeader h; hdr(p, e.size, h);

@@ -544,7 +544,7 @@ std::vector<uint8_t> buildModelBlob(ModelSource& m, int maxTris, size_t* trisOut
             const auto& u = m.verts[a].p; const auto& w = m.verts[b].p;
             return u[0] == w[0] && u[1] == w[1] && u[2] == w[2];
         };
-        for (auto& s : subs) {
+        if (!m.carrier) for (auto& s : subs) {
             size_t w = 0;
             for (size_t t = 0; t + 2 < s.idx.size(); t += 3) {
                 const uint32_t a = s.idx[t], b = s.idx[t + 1], c = s.idx[t + 2];
@@ -1387,6 +1387,23 @@ uint32_t addModelFromGame(PackWriter& pack, const DataDir& data, const std::stri
     }
 }
 
+// The colour a glow card's texture has where it is bright, brightest channel 1: the client draws a glow as a soft dot of its own.
+static bool glowColour(const DataDir& data, const std::string& texture, glm::vec3* out) {
+    std::vector<uint8_t> bytes;
+    Image img;
+    if (texture.empty() || !data.read(texture, bytes) || !decodeBlp(bytes, img)) return false;
+    double sum[3] = {0, 0, 0};
+    for (size_t i = 0; i + 3 < img.rgba.size(); i += 4) {
+        const uint8_t* p = &img.rgba[i];
+        const double w = std::max({p[0], p[1], p[2]}) * (double)p[3];
+        for (int k = 0; k < 3; ++k) sum[k] += p[k] * w;
+    }
+    const double top = std::max({sum[0], sum[1], sum[2]});
+    if (!(top > 0)) return false;
+    *out = glm::vec3((float)(sum[0] / top), (float)(sum[1] / top), (float)(sum[2] / top));
+    return true;
+}
+
 static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, const std::string& m2PathIn,
                                      const Options& o, ConvStats& st) {
     std::string m2Path = wowee::pipeline::modelPathToM2(m2PathIn);
@@ -1579,6 +1596,24 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
                         if (cr.r + cr.g + cr.b > 0.05f && !(cr.r > 0.99f && cr.g > 0.99f && cr.b > 0.99f)) col = cr;
                         if (b.colorIndex < mdl.colorAlphas.size()) a = std::clamp(mdl.colorAlphas[b.colorIndex], 0.2f, 1.0f);
                     }
+                    if (o.fxSpell) {   // #369: the texture's own colour and the part's own opacity (Hearthstone's Green_Glow3 is green)
+                        glm::vec3 own;
+                        if (glowColour(data, mdl.textures[mdl.textureLookup[b.textureIndex]].filename, &own)) {
+                            col = own;
+                            if (b.colorIndex < mdl.colorRGB.size() && glm::length(mdl.colorRGB[b.colorIndex]) > 0.05f) col *= mdl.colorRGB[b.colorIndex];
+                        }
+                        if (b.transparencyIndex < mdl.textureWeightLookup.size()) {
+                            FxFade f;
+                            f.weight = mdl.textureWeightLookup[b.transparencyIndex];
+                            float peak = 0;
+                            for (int k = 0; k <= 16; ++k) {
+                                float c4[4];
+                                fxFadeAt(mdl, f, fxSeq, haveLoop ? fxLoopMs * k / 16.0f : 0.0f, c4);
+                                peak = std::max(peak, c4[3]);
+                            }
+                            a = (b.colorIndex < mdl.colorAlphas.size() ? a : 1.0f) * peak;
+                        }
+                    }
                     g.color = rgba8(col, a);
                     glows.push_back(g);
                     glowBone.push_back(!animOk ? 0 : travels ? travelTag(dominantBone(b)) : tagFor(dominantBone(b)));
@@ -1685,6 +1720,10 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         s.flags = 0;
         s.idx = {0, 0, 0};
         src.subs.push_back(std::move(s));
+        // #369: the clean-up of 6.47c took the empty triangle for a broken one, and the whole model went with it - the glow of
+        // the Hearthstone's hands, Fireball's, Heal's: half of all spell effects. World doodads and invisible walls lose theirs the
+        // same way; giving them back changes every map's placements (a full reconvert), so only the effects keep it for now.
+        src.carrier = o.fxSpell;
     }
     if (src.subs.empty()) { ++st.modelsFailed; return 0; }
 
@@ -1692,7 +1731,11 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
     int flipped = 0;
     auto blob = buildModelBlob(src, o.maxModelTris, &tris, &flipped, o.drawMaxError, o.drawWallError);
     st.m2SubsFlipped += flipped;
-    if (blob.empty()) { ++st.modelsFailed; return 0; }
+    if (blob.empty()) {
+        if (o.verbose) std::fprintf(stderr, "  model empty: %s (nothing left to draw)\n", m2Path.c_str());
+        ++st.modelsFailed;
+        return 0;
+    }
     if (travels) {   // #23: the client culls and picks the draw distance by the radius: it must hold the birds wherever they fly
         W3dModelHeader* hp = reinterpret_cast<W3dModelHeader*>(blob.data());
         hp->radius = std::max(hp->radius, travel.radius);
@@ -1725,6 +1768,9 @@ static uint32_t addModelFromGameImpl(PackWriter& pack, const DataDir& data, cons
         if (o.verbose)
             std::printf("    fx %s: %zu emitters, %zu glows%s%s\n", m2Path.c_str(), emitters.size(), glows.size(), fire ? " (fire)" : "",
                         anim.empty() ? "" : " (animated)");
+        if (o.verbose && o.fxSpell)
+            for (const W3dFxGlow& g : glows)
+                std::printf("      glow %.2f yd, colour %u %u %u, opacity %u\n", g.size, g.color & 255, (g.color >> 8) & 255, (g.color >> 16) & 255, g.color >> 24);
     }
     pack.add(W3D_ENTRY_MODEL, id, std::move(blob));
     // Bounding (collision) triangles for walls/floors of every placement of this model.

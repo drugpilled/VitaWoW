@@ -60,7 +60,7 @@ struct Shader {
     shaderProgram_s prog;
     int uProj = -1, uMV = -1, uScale = -1, uOffset = -1, uUV = -1, uLight = -1, uLightAmb = -1, uLightDif = -1, uLightGlow = -1, uFog = -1, uBones = -1;
     int uMask = -1;
-    int uLitAmb = -1, uLitDif = -1, uLitOwn = -1;   // the terrain shader's light: ambient, sun, the vertex's own colour
+    int uLitAmb = -1, uLitDif = -1, uLitOwn = -1, uLitDepth = -1;   // the terrain shader's light: ambient, sun, the vertex's own colour, the water's by depth
     int uShadow = -1;           // WoWVita: the terrain shader's baked-sun shadow weights
     int uUvA = -1, uUvB = -1;   // 6.41: the model shader's texture transform rows
     int uMvp = -1;              // 6.70: the model shader's projection * modelView * T(offset) * S(scale)
@@ -205,6 +205,7 @@ void initShader(Shader& s, const u8* bin, u32 size) {
     s.uLitAmb = loc("litAmb");
     s.uLitDif = loc("litDif");
     s.uLitOwn = loc("litOwn");
+    s.uLitDepth = loc("litDepth");
     s.uFog = loc("fogParams");
     s.uBones = loc("bones");
     s.uMask = loc("fogMask");
@@ -527,6 +528,8 @@ bool g_worldLightOn = false;
 LightSet g_worldLight = kStudioLight;
 float g_nightGlow = 0;   // how brightly the windows that glow at night do now (rendererSetNightGlow), 0..1
 float g_waterTint[3] = {1, 1, 1};   // the liquids' colours are baked at the converter's hour: the hour's light against that
+water::Hour g_waterHour{};              // the original's water colours of the place and hour, when the data has them
+bool g_waterHourOn = false;
 float g_atmoStart = 0, g_atmoEnd = 0, g_atmoStrength = 1.0f;
 RoomFog g_roomFog;   // what is shown of the fog of the room the camera is in (rendererSetRoomFog)
 bool worldLit() { return g_worldPass && g_worldLightOn && !g_ghostPass; }
@@ -559,6 +562,7 @@ void setGroundLight(GroundLight what) {
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, a[0], a[1], a[2], 0);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, d[0], d[1], d[2], 0);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitOwn, o[0], o[1], o[2], 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDepth, 0, 0, 0, 0);
 }
 
 // fog (and, as a ghost, the grey stages in front of it - the fog keeps the cold colour of the spirit world); returns the next free stage
@@ -2664,6 +2668,16 @@ void setRippleLight(float tint) {
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, u.offset[0], u.offset[1], u.offset[2], 0);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, 0, 0, 0, 0);
     C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitOwn, u.scale[0], u.scale[1], u.scale[2], 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDepth, 0, 0, 0, 0);
+}
+
+// the original's own colours and opacities of the hour instead of the baked ones
+void setWaterHour(int liquid, float tint) {
+    const water::Recolor r = water::recolor(g_waterHour, liquid, tint);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, r.offset[0], r.offset[1], r.offset[2], r.offset[3]);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, 0, 0, 0, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitOwn, 0, 0, 0, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDepth, r.depth[0], r.depth[1], r.depth[2], r.depth[3]);
 }
 
 void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
@@ -2690,8 +2704,10 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     const u32 timeMs = (u32)(t * 1000.0f);
 
     BindCache bc;
-    enum class Light { Hour, Glow, Ripples } light = Light::Hour;
-    float undone = 0;   // the tint taken out for Light::Ripples
+    enum class Light { Hour, Glow, Ripples, Zone } light = Light::Hour;   // Zone: the original's colours of the hour (setWaterHour)
+    float undone = 0;   // the tint taken out for Light::Ripples, kept for Light::Zone
+    int zoneLiquid = -1;
+    bool added = false;   // the texture is added to the colour, not multiplied with it
     for (Tile* tile : streamerReadyTiles()) {
         const W3dWaterHeader* h = tile->wh;
         if (!h || !tile->waterReady) continue;
@@ -2728,14 +2744,27 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
                 else C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, fmodf(t * 0.05f, 64.0f), fmodf(t * 0.03f, 64.0f), 0, 0);
             }
             Light want = b.liquid == W3D_LIQUID_MAGMA || b.liquid == W3D_LIQUID_SLIME ? Light::Glow : Light::Hour;
-            const float tint = want == Light::Hour && tile->wtex[tex]->ripples ? waterTint(*tile, b) : 0.0f;
-            if (tint > 0) want = Light::Ripples;
-            if (want != light || (want == Light::Ripples && tint != undone)) {
-                if ((want == Light::Ripples) != (light == Light::Ripples))
-                    C3D_TexEnvFunc(C3D_GetTexEnv(0), C3D_RGB, want == Light::Ripples ? GPU_ADD : GPU_MODULATE);
+            const bool ripples = want == Light::Hour && tile->wtex[tex]->ripples;
+            float tint = 0.0f;
+            if (want == Light::Hour && g_waterHourOn) {
+                tint = ripples ? 1.0f : waterTint(*tile, b);
+                if (tint <= 0) tint = 1.0f;
+                want = Light::Zone;
+            } else if (ripples) {
+                tint = waterTint(*tile, b);
+                if (tint > 0) want = Light::Ripples;
+            }
+            const bool add = want == Light::Ripples || (want == Light::Zone && ripples);
+            if (add != added) {
+                C3D_TexEnvFunc(C3D_GetTexEnv(0), C3D_RGB, add ? GPU_ADD : GPU_MODULATE);
+                added = add;
+            }
+            if (want != light || tint != undone || (want == Light::Zone && b.liquid != zoneLiquid)) {
                 light = want;
                 undone = tint;
-                if (want == Light::Ripples) setRippleLight(tint);
+                zoneLiquid = b.liquid;
+                if (want == Light::Zone) setWaterHour(b.liquid, tint);
+                else if (want == Light::Ripples) setRippleLight(tint);
                 else setGroundLight(want == Light::Glow ? GroundLight::Glow : GroundLight::Liquid);
             }
             bc.bind(0, tile->wtex[tex], fc);
@@ -2746,6 +2775,7 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
             fc.tris += b.indexCount / 3;
         }
     }
+    if (light != Light::Hour) setGroundLight(GroundLight::Liquid);   // (nothing of the water's stays for the next pass)
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
 }
@@ -3756,6 +3786,11 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     g_fogY = keepY;
     g_ghostPass = false;
     g_worldPass = false;
+}
+
+void rendererSetWater(const water::Hour* hour) {
+    g_waterHourOn = hour != nullptr;
+    if (hour) g_waterHour = *hour;
 }
 
 void rendererSetWorldLight(const float ambient[3], const float sun[3], const float liquid[3], bool on) {

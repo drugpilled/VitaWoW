@@ -11,7 +11,7 @@
 
 namespace w3vita {
 
-enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon, UpdateCreatures, UpdateGrass, UpdatePlants };
+enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon, UpdateCreatures, UpdateGrass, UpdatePlants, UpdateWater, UpdateSpells };
 
 struct PresetInfo { Preset id; const char* button; const char* what; };
 inline const std::vector<PresetInfo>& presets() {
@@ -26,6 +26,8 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::UpdateCreatures, "Update creatures", "Small update for revision 23 data only: creature animation variations (commonu-creatures.w3dp)."},
         {Preset::UpdateGrass, "Update grass (Silverpine)", "Small update for revision 25 data only: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy both)."},
         {Preset::UpdatePlants, "Update grass (all zones)", "Small update for revision 26 data only: the right plants in every zone (map*u-plants.w3dp + commonu-plants.w3dp, copy all)."},
+        {Preset::UpdateWater, "Update water", "Small update for revision 27 data only: the water's own colours over the day and its opacity (commonu-water.w3dp)."},
+        {Preset::UpdateSpells, "Update spell effects", "Small update for revision 28 data only: the spell effects that were missing (commonu-spells.w3dp)."},
     };
     return v;
 }
@@ -174,6 +176,16 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(conv("Plants update (revision 26 to 27)", "log_update_plants.txt",
                              {"--vita", "--update-plants", "--from-revision", "26", "-o", out}));
             break;
+        case Preset::UpdateWater:
+            // The same small update as update-water-vita.cmd: one file, copied beside the packs. Exact base 27 -> 28.
+            v.push_back(conv("Water update (revision 27 to 28)", "log_update_water.txt",
+                             {"--vita", "--update-water", "--from-revision", "27", "-o", out}));
+            break;
+        case Preset::UpdateSpells:
+            // The same small update as update-spells-vita.cmd: one file, copied beside the packs. Exact base 28 -> 29.
+            v.push_back(conv("Spell effects update (revision 28 to 29)", "log_update_spells.txt",
+                             {"--vita", "--update-spells", "--from-revision", "28", "-o", out}));
+            break;
     }
     return v;
 }
@@ -201,7 +213,8 @@ inline bool isWrathFolderName(const std::string& out) { return outputBasenameLow
 // on the Vita, never copied over it as a replacement folder, which would drop the rest.
 inline bool isPartialUpdatePreset(Preset pr) {
     return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Language || pr == Preset::Horizon ||
-           pr == Preset::UpdateCreatures || pr == Preset::UpdateGrass || pr == Preset::UpdatePlants;
+           pr == Preset::UpdateCreatures || pr == Preset::UpdateGrass || pr == Preset::UpdatePlants ||
+           pr == Preset::UpdateWater || pr == Preset::UpdateSpells;
 }
 
 // The completion message (English key for gui_text.h, %1 = elapsed time) for a finished preset.

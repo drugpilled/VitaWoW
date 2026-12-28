@@ -57,7 +57,7 @@ int main() {
             CHECK(std::string(w3vita::languages()[(size_t)l].code) == codes[l]);
             CHECK(std::string(w3vita::languages()[(size_t)l].locale) == locales[l]);
             CHECK(std::string(w3vita::gameLocale(l)) == locales[l]);
-            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps, w3vita::Preset::Language, w3vita::Preset::UpdateCreatures, w3vita::Preset::UpdateGrass, w3vita::Preset::UpdatePlants})
+            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps, w3vita::Preset::Language, w3vita::Preset::UpdateCreatures, w3vita::Preset::UpdateGrass, w3vita::Preset::UpdatePlants, w3vita::Preset::UpdateWater, w3vita::Preset::UpdateSpells})
                 for (const auto& st : w3vita::steps(pr, "d", "o", false, false, ex, false, false, w3vita::gameLocale(l)))
                     CHECK(localeOf(st) == locales[l]);
             for (const auto& st : w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex, false, false, w3vita::gameLocale(l)))
@@ -89,7 +89,7 @@ int main() {
                   "Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/"));
         // Partial updates merge into the existing classic folder, whatever the output is named.
         CHECK(!w3vita::isPartialUpdatePreset(Preset::All) && !w3vita::isPartialUpdatePreset(Preset::Test));
-        for (Preset pr : {Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass, Preset::UpdatePlants}) {
+        for (Preset pr : {Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass, Preset::UpdatePlants, Preset::UpdateWater, Preset::UpdateSpells}) {
             CHECK(w3vita::isPartialUpdatePreset(pr));
             for (const char* out : {"D:\\out\\classic", "D:\\out\\myfolder"}) {
                 const char* msg = w3vita::completionMessage(pr, out);
@@ -105,7 +105,7 @@ int main() {
             CHECK(!has(msg, "Copy the output folder itself"));
         }
         // Every completion message is a translated text row.
-        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Language, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass, Preset::UpdatePlants})
+        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Language, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass, Preset::UpdatePlants, Preset::UpdateWater, Preset::UpdateSpells})
             for (const char* out : {"D:\\out\\classic", "D:\\out\\wrath", "D:\\out\\myfolder"})
                 for (int l = 1; l < 5; ++l)
                     CHECK(w3vita::tr(w3vita::completionMessage(pr, out), l) != w3vita::completionMessage(pr, out));
@@ -113,7 +113,7 @@ int main() {
 
     {   // "Update language only": texts + interface + map pictures into lang/<locale>/ under
         // the output folder, in the picked locale, for every locale; nothing shared is remade.
-        CHECK(w3vita::presets().size() == 10);
+        CHECK(w3vita::presets().size() == 12);
         auto hasArg = [](const w3gui::Step& st, const std::string& a) {
             return std::find(st.args.begin(), st.args.end(), a) != st.args.end();
         };
@@ -168,6 +168,16 @@ int main() {
               hasArg(pl[0], "--update-plants") && hasArg(pl[0], "--from-revision") && hasArg(pl[0], "26") &&
               pl[0].args.back() == "D:\\out");
         CHECK(w3vita::needsData(w3vita::Preset::UpdatePlants) && w3vita::isPartialUpdatePreset(w3vita::Preset::UpdatePlants));
+        const auto wa = w3vita::steps(w3vita::Preset::UpdateWater, "C:\\wow\\Data", "D:\\out", false, false, ex);
+        CHECK(wa.size() == 1 && wa[0].logFile == "log_update_water.txt" &&
+              hasArg(wa[0], "--update-water") && hasArg(wa[0], "--from-revision") && hasArg(wa[0], "27") &&
+              wa[0].args.back() == "D:\\out");
+        CHECK(w3vita::needsData(w3vita::Preset::UpdateWater));
+        const auto se = w3vita::steps(w3vita::Preset::UpdateSpells, "C:\\wow\\Data", "D:\\out", false, false, ex);
+        CHECK(se.size() == 1 && se[0].logFile == "log_update_spells.txt" &&
+              hasArg(se[0], "--update-spells") && hasArg(se[0], "--from-revision") && hasArg(se[0], "28") &&
+              se[0].args.back() == "D:\\out");
+        CHECK(w3vita::needsData(w3vita::Preset::UpdateSpells));
         CHECK(w3vita::needsData(w3vita::Preset::UpdateCreatures) && w3vita::needsData(w3vita::Preset::UpdateGrass));
         CHECK(w3vita::isPartialUpdatePreset(w3vita::Preset::UpdateCreatures) &&
               w3vita::isPartialUpdatePreset(w3vita::Preset::UpdateGrass));

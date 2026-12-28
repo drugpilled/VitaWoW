@@ -1,8 +1,11 @@
 // sky_test — 6.60: sky.txt (w3dconv --texts-only over converter/tests/gen_sky_data.py's Light.dbc) through the client's sky::SkyTable:
 //   the map's global light at midnight / dawn / noon / dusk (a curve wrapping through the day), the zone light inside and between its
 //   radii (the even share), outside it, another map, a map without lights; the server's clock (sky::clockHour) across midnight.
-//   sky_test <sky.txt>
+//   sky_test <sky.txt> [the --update-water file: the water's own colours]
 #include "../source/sky.hpp"
+
+#include "w3d_pack_reader.hpp"
+#include "w3d_water_light.h"
 
 #include <cmath>
 #include <cstdio>
@@ -15,7 +18,7 @@ static bool near3(const sky::Rgb& c, float r, float g, float b, float tol = 1.0f
 }
 
 int main(int argc, char** argv) {
-    if (argc < 2) { std::puts("usage: sky_test <sky.txt>"); return 2; }
+    if (argc < 2) { std::puts("usage: sky_test <sky.txt> [commonu-water.w3dp]"); return 2; }
     sky::SkyTable t;
     CHECK(!t.opened() && !t.setMap(0), "nothing before open");
     CHECK(t.open(argv[1]), "open");
@@ -125,6 +128,33 @@ int main(int argc, char** argv) {
             CHECK(l.noonReference(&am, &di) && near3(di, 255, 204, 148) && near3(am, 140, 111, 142), "noon's reference the same way round");
             std::remove(path.c_str());
         }
+    }
+    if (argc > 2) {   // the water's own colours and opacities (--update-water's file)
+        std::vector<uint8_t> blob;
+        std::vector<W3dEntry> entries;
+        W3dPackInfo pi;
+        char err[160];
+        CHECK(readPackIndex(argv[2], entries, &pi, err, sizeof err) && pi.kind == W3D_PACK_UPDATE && pi.part == W3D_UPDATE_WATER &&
+              pi.dataRevision == W3D_UPDATE_WATER_TO_REVISION, "the update file");
+        for (const W3dEntry& e : entries)
+            if (e.type == W3D_ENTRY_WATER_LIGHT)
+                if (std::FILE* f = std::fopen(argv[2], "rb")) {
+                    blob.resize(e.size);
+                    CHECK(!std::fseek(f, (long)e.offset, SEEK_SET) && std::fread(blob.data(), 1, blob.size(), f) == blob.size(), "read");
+                    std::fclose(f);
+                }
+        sky::SkyTable w;
+        CHECK(w.open(argv[1]) && w.setMap(0) && w.colors(0, 0, 0, 12.0f, &c) && !c.haveWater && !c.haveWaterAlpha, "without the entry: none");
+        CHECK(w.setWater(blob.data(), (uint32_t)blob.size()), "the entry");
+        CHECK(w.colors(0, 0, 0, 12.0f, &c) && c.haveWater && c.haveWaterAlpha && near3(c.water[0], 80, 100, 120) && near3(c.water[1], 40, 50, 60) &&
+              near3(c.water[2], 10, 20, 30) && near3(c.water[3], 0, 10, 20), "noon: lake shallow, deep, sea shallow, deep");
+        CHECK(std::fabs(c.waterAlpha[0] - 0.25f) < 0.01f && std::fabs(c.waterAlpha[1] - 0.75f) < 0.01f && std::fabs(c.waterAlpha[2] - 0.5f) < 0.01f &&
+              std::fabs(c.waterAlpha[3] - 1.0f) < 0.01f, "the opacities");
+        CHECK(w.colors(0, 0, 0, 6.0f, &c) && near3(c.water[0], 40, 50, 60) && near3(c.water[1], 40, 50, 60), "6:00: half way there");
+        CHECK(w.colors(-8800, -100, 40, 12.0f, &c) && near3(c.water[0], 180, 100, 120) && std::fabs(c.waterAlpha[0] - 0.75f) < 0.01f, "in the zone");
+        CHECK(w.colors(-8800, 100, 40, 12.0f, &c) && near3(c.water[0], 130, 100, 120) && std::fabs(c.waterAlpha[0] - 0.5f) < 0.01f, "half way out: half of each");
+        CHECK(w.setMap(1) && w.setWater(blob.data(), (uint32_t)blob.size()) && w.colors(0, 0, 0, 12.0f, &c) && !c.haveWater, "a map whose light has no water colours");
+        for (size_t n = 0; n < blob.size(); n += 7) CHECK(!w.setWater(blob.data(), (uint32_t)n), "cut short at %zu", n);
     }
     std::printf("SKY: %d checks, %d failed\n", g_checks, g_fail);
     return g_fail ? 1 : 0;

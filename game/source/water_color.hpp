@@ -45,8 +45,10 @@ inline float meanBrightness(uint32_t format, const uint8_t* data, uint32_t width
 
 // The converter's opacity by depth (liquid.cpp shade): 0 at the shore .. 1 deep, which is also where the colour is
 // between the look's close and far one.
+inline float bakedShallow(int liquid) { return liquid == W3D_LIQUID_OCEAN ? 0.55f : 0.40f; }
+inline float bakedDeep(int liquid) { return liquid == W3D_LIQUID_OCEAN ? 0.90f : 0.82f; }
 inline float depthShare(int liquid, uint8_t alpha) {
-    const float a0 = liquid == W3D_LIQUID_OCEAN ? 0.55f : 0.40f, a1 = liquid == W3D_LIQUID_OCEAN ? 0.90f : 0.82f;
+    const float a0 = bakedShallow(liquid), a1 = bakedDeep(liquid);
     return std::clamp((alpha / 255.0f - a0) / (a1 - a0), 0.0f, 1.0f);
 }
 
@@ -67,6 +69,34 @@ inline Undo undoTint(float tint, const float hour[3]) {
     Undo u;
     for (int k = 0; k < 3; ++k) { u.scale[k] = hour[k] / tint; u.offset[k] = -hour[k] * (1.0f - tint) / tint; }
     return u;
+}
+
+// The original's colours and opacities of the place and hour (data revision 28 on: w3d_water_light.h). 0..1; [0] lakes and rivers,
+// [1] the sea; [.][0] at the shore, [.][1] deep.
+struct Hour {
+    float color[2][2][3];
+    float alpha[2][2];
+    bool haveAlpha;   // false: the converter's own opacities stay
+};
+// What the terrain shader makes of a vertex's baked opacity a, which says how deep the water is: colour = offset + depth * a, opacity =
+// a * (1 + depth[3]) + offset[3]. The baked colour is not used. tint: 1, or under 1 for a texture with a colour of its own, which
+// multiplies and was given only that much of the zone's.
+struct Recolor { float offset[4], depth[4]; };
+inline Recolor recolor(const Hour& h, int liquid, float tint) {
+    const int s = liquid == W3D_LIQUID_OCEAN;
+    const float a0 = bakedShallow(liquid), span = bakedDeep(liquid) - a0;
+    Recolor r{};
+    for (int k = 0; k < 3; ++k) {
+        const float near = 1.0f + (h.color[s][0][k] - 1.0f) * tint, deep = 1.0f + (h.color[s][1][k] - 1.0f) * tint;
+        r.depth[k] = (deep - near) / span;
+        r.offset[k] = near - r.depth[k] * a0;
+    }
+    if (h.haveAlpha) {
+        const float slope = (h.alpha[s][1] - h.alpha[s][0]) / span;
+        r.depth[3] = slope - 1.0f;
+        r.offset[3] = h.alpha[s][0] - slope * a0;
+    }
+    return r;
 }
 
 }  // namespace water

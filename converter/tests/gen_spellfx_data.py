@@ -11,7 +11,7 @@ a missile only, speed 28), twelve heals (visual 12: precast on the chest, impact
 import json, os, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from m2_writer import m2, blp
+from m2_writer import m2, blp, blp_rgba
 
 out, expect_path = sys.argv[1], sys.argv[2]
 
@@ -90,7 +90,7 @@ dbc("SpellVisualEffectName.dbc", 5, [
 
 # ---- the effect models: a small additive quad and one emitter each (a glow card on the fireball)
 open(path("Spells\\Fire.blp"), "wb").write(blp(3))
-open(path("Spells\\Glow_Fire.blp"), "wb").write(blp(7))
+open(path("Spells\\Glow_Fire.blp"), "wb").write(blp_rgba(16, 16, lambda x, y: (0, 200 if 4 <= x < 12 else 0, 100 if 4 <= x < 12 else 0, 255)))   # green, black round it
 def effect(name, emitter, glow=False):
     q = [(-0.2, 0.0, 0.0), (0.2, 0.0, 0.0), (0.2, 0.0, 0.4), (-0.2, 0.0, 0.4)]
     v = [(p, (255, 0, 0, 0), (0, 0, 0, 0), (0, -1, 0), (0.0, 0.0)) for p in q]

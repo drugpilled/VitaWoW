@@ -46,7 +46,7 @@ struct PackIndex {
     int minTileX = 99, minTileY = 99, maxTileX = -1, maxTileY = -1;
     // Stage 5.27: a map pack of 'w3dconv --all' takes its assets from the pool next to it (common.w3dp, common1.w3dp
     // ...): the entries of every file in one index, fileOf[i] = the file of entries[i] (files[0] = the map pack).
-    static constexpr int kMaxFiles = 18;   // map + up to 10 pool parts + 2 extras overlays (x) + 5 update-overlay files (creatures + grass pair + plants pair)
+    static constexpr int kMaxFiles = 20;   // map + up to 10 pool parts + 2 extras overlays (x) + 7 update-overlay files (creatures + grass pair + plants pair + water + spells)
     char files[kMaxFiles][128] = {};
     int fileCount = 0;
     std::vector<uint8_t> fileOf;
@@ -850,6 +850,8 @@ void rendererSetEye(float iod);               // stereoscopic 3D: the projection
 void rendererSetOffscreen(bool offscreen);    // 7.27: FSR scene texture (landscape): untilted projection; false: the sideways screen
 // The light of the place and hour on the world outdoors (Light.dbc, 0..1 each): ambient + sun * max(0, N.L), clamped. liquid: the
 // liquids' baked colours are multiplied by this. off: the neutral studio light (no light curves known)
+namespace water { struct Hour; }
+void rendererSetWater(const water::Hour* hour);   // the original's water colours of the place and hour (water_color.hpp); null: the baked ones
 void rendererSetWorldLight(const float ambient[3], const float sun[3], const float liquid[3], bool on);
 void rendererSetNightGlow(float amount);   // 0..1: how lit the buildings' windows are (sky::nightGlow)
 // WoWVita: the zone's fog for the hour (Light.dbc floats, yards): the fog ends no farther than 'end' and starts by 'start'; 0 = none.

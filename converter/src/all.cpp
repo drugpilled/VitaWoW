@@ -231,6 +231,43 @@ int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions&
     return convertGrassOverlays({"update-plants", "plants", W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_TO_REVISION, false}, o, data, ao, fromRevision);
 }
 
+// A small reconvert that is one file for every map: commonu-<slot>.w3dp, stamped with its category and its one revision step.
+template <class Fill>
+static int convertCommonOverlay(const char* slot, uint32_t category, uint32_t fromRevision, uint32_t toRevision, const Options& o,
+                                const AllOptions& ao, Fill&& fill) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    PackWriter pool;
+    W3dPackInfo info{};
+    info.kind = W3D_PACK_UPDATE;
+    info.part = (uint16_t)category;
+    info.partCount = 1;
+    info.dataRevision = toRevision;
+    info.reserved[0] = fromRevision;
+    info.reserved[1] = o.gameVersion;
+    pool.setInfo(info);
+    if (!fill(pool)) return 4;
+    const std::string name = std::string("commonu-") + slot + ".w3dp", file = folder + name;
+    if (!pool.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
+    std::printf("update-%s: %s updates revision %u data to revision %u (copy it next to common.w3dp)\n", slot, name.c_str(), fromRevision,
+                toRevision);
+    return 0;
+}
+// w3dconv --update-water: the small reconvert for revision 28 (the water's colours over the day and its opacities): one entry,
+// the same for every map.
+int convertUpdateWater(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    return convertCommonOverlay("water", W3D_UPDATE_WATER, fromRevision, W3D_UPDATE_WATER_TO_REVISION, o, ao,
+                                [&](PackWriter& pool) { return convertWaterLight(o, data, pool); });
+}
+// w3dconv --update-spells: the small reconvert for revision 29 (#369, the effects of particles or glows alone): the whole spell
+// effect table with its models and textures, as --all puts them into the pool.
+int convertUpdateSpells(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    return convertCommonOverlay("spells", W3D_UPDATE_SPELLS, fromRevision, W3D_UPDATE_SPELLS_TO_REVISION, o, ao, [&](PackWriter& pool) {
+        ConvStats st;
+        return convertSpellEffects(o, data, pool, st);
+    });
+}
+
 // w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).
 // Only the creature/character/transport/game-object models whose baked variation actually changed go into
 // commonu-creatures.w3dp (its own slot, never the grass update's), an update overlay the client lays over
@@ -596,6 +633,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     convertGlueScenes(o, data, pool, st);   // stage 5.29: login / character screen scenes (plain backgrounds if absent)
     if (o.spellFx && !convertSpellEffects(o, data, pool, st)) ++problems;   // stage 5.33: what spells look like
     convertSkyboxes(o, data, pool, st);   // 6.61: the zones' sky models
+    if (!convertWaterLight(o, data, pool)) ++problems;
     if (!exportTransports(data, folder + "transports.txt", o.verbose)) ++problems;
 
     // ---- 5. the pool

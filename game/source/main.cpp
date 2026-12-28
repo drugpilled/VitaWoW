@@ -17,6 +17,8 @@
 #include <ctime>
 #include <unordered_map>
 #include <unordered_set>
+#include "w3d_water_light.h"
+#include "water_color.hpp"
 #include "audio.hpp"
 #include "buttons.hpp"
 #include "audio_core.hpp"
@@ -5271,6 +5273,7 @@ int main() {
             static uint32_t skyNextMs = 0, skyMap = 0xFFFFFFFFu;
             static float skyHourShown = -2.0f;
             static uint32_t skyBoxId = 0;
+            static bool waterRead = false;   // the water's curves (WLIT in the pool) are in skyTab for this map
             static Model* skyBoxModel = nullptr;
             // WoWVita: my own day length (Options > Day length): the console's clock, the same formula the offline realm uses; -1 = off.
             // The sun, the moon, the sky and the light all take this one hour.
@@ -5306,8 +5309,17 @@ int main() {
                     if (game->mapId() != skyMap) {
                         skyMap = game->mapId();
                         const bool ok = skyTab.setMap(skyMap);
+                        waterRead = false;
                         perf::event("sky: map %lu, %lu light volumes%s", (unsigned long)skyMap, (unsigned long)skyTab.volumes(),
                                     ok ? "" : " (none: the fixed sky)");
+                    }
+                    if (!waterRead) {   // (asked again while the map's packs are not open yet; older data has no entry)
+                        if (const uint32_t size = streamerEntrySize(W3D_ENTRY_WATER_LIGHT, 0); size && size <= 1024 * 1024) {
+                            waterRead = true;
+                            std::vector<uint8_t> blob(size);
+                            const bool ok = streamerReadEntry(W3D_ENTRY_WATER_LIGHT, 0, blob.data(), size) && skyTab.setWater(blob.data(), size);
+                            perf::event("water: colours of the hour %s", ok ? "read" : "unusable (the noon colours stay)");
+                        }
                     }
                     {   // 6.61: the sky model of the place (SKYB in the pool), kept acquired while it is the one in use
                         const uint32_t want = skyTab.skyboxAt(cam.pos[0], cam.pos[1], cam.pos[2]);
@@ -5382,7 +5394,21 @@ int main() {
                         cover += std::clamp(want - cover, -cstep, cstep);
                         rendererSetCloudCover(cover);
                     }
-                    if (skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm)) {
+                    const bool skyKnown = skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm);
+                    {   // the water's own colours of the hour (day light off: noon's)
+                        sky::Colors noon;
+                        const bool atNoon = !padCfg.dayLight && skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], 12.0f, &noon, wxStorm);
+                        const sky::Colors& w = atNoon ? noon : sc;
+                        water::Hour wh{};
+                        for (int c = 0; c < W3D_WC_COUNT; ++c) {
+                            const float rgb[3] = {w.water[c].r, w.water[c].g, w.water[c].b};
+                            for (int k = 0; k < 3; ++k) wh.color[c >> 1][c & 1][k] = rgb[k] / 255.0f;
+                            wh.alpha[c >> 1][c & 1] = w.waterAlpha[c];
+                        }
+                        wh.haveAlpha = w.haveWaterAlpha;
+                        rendererSetWater(skyKnown && w.haveWater ? &wh : nullptr);
+                    }
+                    if (skyKnown) {
                         rendererSetSky(&sc.top.r, &sc.mid.r, &sc.band1.r, &sc.band2.r, &sc.fog.r);
                         {   // the zone's light for the hour, its two colours as they are (day light off: the map's global light at noon)
                             static uint32_t refMap = 0xFFFFFFFFu;

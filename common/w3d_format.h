@@ -49,6 +49,7 @@ enum W3dEntryType {
     W3D_ENTRY_OBJWMO    = W3D_FOURCC('O', 'W', 'M', 'O'),   // 6.59: a game object whose model is a WMO (W3dObjWmoHeader, id 0x80000000 | display)
     W3D_ENTRY_GRASS     = W3D_FOURCC('G', 'R', 'A', 'S'),   // WoWVita: a tile's ground effects (w3d_grass.h, id = the tile's id)
     W3D_ENTRY_LOCAL_LIGHT = W3D_FOURCC('L', 'L', 'I', 'T'), // optional map catalog, id 0
+    W3D_ENTRY_WATER_LIGHT = W3D_FOURCC('W', 'L', 'I', 'T'), // the water's colours over the day and its opacities (w3d_water_light.h, id 0)
     W3D_ENTRY_SKYBOX    = W3D_FOURCC('S', 'K', 'Y', 'B'),   // 6.61: a sky model of LightSkybox.dbc (W3dSkybox, id = LightSkybox id)
 };
 typedef struct {
@@ -72,6 +73,8 @@ typedef struct {
 //   commonu-plants.w3dp + map<ID>u-plants.w3dp (one for every map with grass)
 //                                   the same entries for every map (revision 26 -> 27). Each map needs its own half
 //                                   and the common one; a map pack without grass cells needs the common one alone
+//   commonu-spells.w3dp             what spells look like: the SVFX table, its models and textures (revision 28 -> 29), one file for every map
+//   commonu-water.w3dp              the water's colours over the day and its opacities (revision 27 -> 28), one file for every map
 // (commonu.w3dp / map<ID>u.w3dp are the pre-category slots; the client still reads them, inferring the
 // category from the entry types, under the same rules.)
 // The overlay's PINF kind is W3D_PACK_UPDATE, its dataRevision is the revision it brings the data to, and
@@ -89,7 +92,8 @@ typedef struct {
 enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
 // Which small-reconvert category an update overlay belongs to (PINF part; 0 = a pre-category overlay,
 // whose category the client infers from its entry types). One slot per category (above).
-enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2, W3D_UPDATE_PLANTS = 3 };
+enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2, W3D_UPDATE_PLANTS = 3, W3D_UPDATE_WATER = 4,
+                         W3D_UPDATE_SPELLS = 5 };
 // The one revision step each shipped category contains. The converter stamps exactly these, whatever the
 // current data revision has moved on to since: a creature overlay made today still only contains the
 // revision-24 change, so it still only applies on revision-23 data and credits revision 24.
@@ -99,6 +103,10 @@ enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDA
 #define W3D_UPDATE_GRASS_TO_REVISION       26u
 #define W3D_UPDATE_PLANTS_FROM_REVISION    26u
 #define W3D_UPDATE_PLANTS_TO_REVISION      27u
+#define W3D_UPDATE_WATER_FROM_REVISION     27u
+#define W3D_UPDATE_WATER_TO_REVISION       28u
+#define W3D_UPDATE_SPELLS_FROM_REVISION    28u
+#define W3D_UPDATE_SPELLS_TO_REVISION      29u
 // Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
 // existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
 // working untouched, and older clients ignore the field, so tagged classic packs also work on them.
@@ -134,6 +142,8 @@ static inline const char* w3d_game_version_name(uint32_t v) {
     return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
 }
 // Increment only when a content change requires reconversion.
+// Revision 29 (Wrath 4): spell effects of particles or glows alone (half of them) are in the pack again (#369).
+// Revision 28: the water's colours over the day and its opacities (WLIT, w3d_water_light.h). Classic only.
 // Revision 27: the ground's plants are looked up by GroundEffectDoodad's second column, as the 1.12 tables mean
 //              it (ground_effects.hpp): every zone drew its neighbour row's plants. Wrath's table has no such column.
 // Revision 25 (Wrath 2): the lighting parity work (docs/LIGHTING_PARITY.md) - the ground and the far
@@ -152,10 +162,10 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 // version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
 // either pair means that version's players reconvert). The converter stamps the pair belonging
 // to --game-version; the client compares against the running profile's minimum only.
-#define W3D_CLASSIC_DATA_REVISION 27u
-#define W3D_CLASSIC_MIN_DATA_REVISION 27u
-#define W3D_WRATH_DATA_REVISION 3u
-#define W3D_WRATH_MIN_DATA_REVISION 3u
+#define W3D_CLASSIC_DATA_REVISION 29u
+#define W3D_CLASSIC_MIN_DATA_REVISION 29u
+#define W3D_WRATH_DATA_REVISION 4u
+#define W3D_WRATH_MIN_DATA_REVISION 4u
 // Classic aliases, kept for the many classic-only call sites. New version-aware code uses the
 // per-version names or w3d_data_revision_for() below.
 #define W3D_DATA_REVISION W3D_CLASSIC_DATA_REVISION   // 26: Silverpine grass filter matches real Elw*/Wes* detail names; 24: creature animation variation picked by M2 frequency; 23: Silverpine grass filter actually applies (per-chunk area id, split effect cache); 22: floor-only detail floors in COLL; 21: COLL per-triangle source metadata; 20: player-model animation variations tagged, primary sequence first; 14: Silverpine grass excludes Elwynn/Westfall models; 13   // 13: tram visible deck correction; 12: item set tooltip metadata; 11: a WMO group with neither the exterior (0x8 / 0x40) nor the interior (0x2000) flag counts as indoor for its furniture, as in the client (Teldrassil tree rooms); 10: an indoor doodad's placement colour is the building's MOHD ambient plus its MODD diffuse (Undercity crates and barrels no longer near-black); 9: furniture shared by an indoor and an outdoor group gets the indoor light (Undercity crates); 8: the jump's other variations (a night elf's somersault, issue #50); 7: a group file a few bytes short of its declared size is padded so WoWee loads it (Undercity group 144); 6: a MOCV missing up to 3 bytes of a cut-off group file keeps its colours; 5: a group file cut off after its MODR / MOLR keeps them; 4: oversized MOGP also accepted for vertex colours and lamp references; 3: Undercity furniture gets its indoor light (a MOGP longer than its file no longer disqualifies the building); 2: LLIT with real attenuation radii

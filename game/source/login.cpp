@@ -445,6 +445,7 @@ void LoginFlow::enterWorld() {
     const w3n::Character& c = world_.characters()[(size_t)ui_.character];
     charName_ = c.name;
     charKey_ = makeCharKey(false, server_, lastRealm_, account_, c.name, c.race, c.cls);
+    game_.setExportIdentity(false, server_, lastRealm_, account_);   // S4-B05: export side files scoped like the hotbars
     lastChar_ = c.name;
     saveConfig();
     world_.login(c.guid);
@@ -644,10 +645,37 @@ bool LoginFlow::startOffline() {
     };
     offlineTrace("startOffline: setup done");
     if (!offlineSession_.open(err)) {
-        // A corrupt save must not lock the player out: move it aside (never over an
-        // earlier .corrupt copy — each is kept, numbered) and try again. Before a fresh
-        // profile, a good legacy flat/root save gets its chance: a corrupt destination
-        // must not shadow it forever.
+        // A6-18: only a genuinely unreadable save (every copy corrupt) is
+        // quarantined. A save from a newer build, a card that cannot be read
+        // right now, or missing world data leaves the save untouched and says
+        // which it was — starting a fresh profile over a healthy save is the
+        // data loss this guards against.
+        using w3n::offline::OfflineOpenFailure;
+        const OfflineOpenFailure cause = offlineSession_.openFailure();
+        offlineTrace("startOffline: open failed cause=%d %s", (int)cause, err.c_str());
+        if (cause == OfflineOpenFailure::NewerVersion) {
+            message(tr("Your offline save was made by a newer version of the game, so this build cannot open it. "
+                       "The save was left untouched; update the game to keep playing it.",
+                       "Сохранение создано более новой версией игры, поэтому эта сборка не может его открыть. "
+                       "Файл не тронут; обновите игру, чтобы продолжить."));
+            return false;
+        }
+        if (cause == OfflineOpenFailure::Unavailable) {
+            message(tr("The offline save could not be read right now (SD card full, removed or busy). "
+                       "Nothing was changed; check the card and try again.",
+                       "Сейчас не удалось прочитать сохранение (карта заполнена, извлечена или занята). "
+                       "Ничего не изменено; проверьте карту и попробуйте ещё раз."));
+            return false;
+        }
+        if (cause == OfflineOpenFailure::NoWorldData) {
+            message(std::string(tr("Cannot open the offline world: ", "Не удалось открыть офлайн-мир: ")) + err);
+            phase_ = Phase::Offline;
+            return false;
+        }
+        // A corrupt save must not lock the player out: move every copy aside
+        // (never over an earlier .corrupt copy — each is kept, numbered) and try
+        // again. Before a fresh profile, a good legacy flat/root save gets its
+        // chance: a corrupt destination must not shadow it forever.
         const std::string first = err;
         const std::string sp = offlineSavePath();   // (Lite: its own file, never the full game's)
         auto moveAsideUnique = [](const std::string& from, const std::string& base) {
@@ -658,6 +686,9 @@ bool LoginFlow::startOffline() {
         };
         moveAsideUnique(sp, sp + ".corrupt");
         moveAsideUnique(sp + ".bak", sp + ".corrupt.bak");
+        moveAsideUnique(sp + ".bak2", sp + ".corrupt.bak2");
+        moveAsideUnique(sp + ".bak3", sp + ".corrupt.bak3");
+        moveAsideUnique(sp + ".session-bak", sp + ".corrupt.session-bak");
         moveAsideUnique(sp + ".tmp", sp + ".corrupt.tmp");
         if (savepaths::runningClassic()) {
             const std::string name = sp.substr(sp.rfind('/') + 1);
@@ -674,6 +705,12 @@ bool LoginFlow::startOffline() {
         }
         message(tr("The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).",
                    "Файл сохранения повреждён: создан новый профиль (profile.w3d.corrupt)."));
+    } else if (!offlineSession_.openNotice().empty()) {
+        // Restored from a backup generation: say so, plainly, before play.
+        message(tr("The main offline save was unreadable, so an older backup copy was restored. "
+                   "Progress since that backup may be missing.",
+                   "Основной файл сохранения повреждён, поэтому восстановлена более старая резервная копия. "
+                   "Прогресс после неё мог потеряться."));
     }
     offlineTrace("startOffline: open ok chars=%u", (unsigned)offlineSession_.characters().size());
     offlinePolicyLoaded_ = offlinePolicy_.load(offlineModelPath().c_str());
@@ -709,6 +746,7 @@ void LoginFlow::enterWorldOffline() {
     offlineTrace("enterWorldOffline: %s", cs[(size_t)ui_.character].name.c_str());
     charName_ = cs[(size_t)ui_.character].name;
     charKey_ = makeCharKey(true, "", "", "", charName_, cs[(size_t)ui_.character].race, cs[(size_t)ui_.character].cls);
+    game_.setExportIdentity(true, "", "", "");   // S4-B05: offline side files never merge with the online character's
     lastChar_ = charName_;
     saveConfig();
     phase_ = Phase::EnteringWorld;
@@ -717,8 +755,10 @@ void LoginFlow::enterWorldOffline() {
 }
 
 void LoginFlow::leaveOffline() {
+    std::string saveErr;
+    bool saved = true;
     if (offline_ && phase_ == Phase::InWorld) {
-        offlineSession_.leaveWorld();
+        saved = offlineSession_.leaveWorld(&saveErr);   // S6-D08: reported below, not swallowed
         game_.detach();
         world_.packetSink = nullptr;
         offlineSession_.setSink(nullptr);
@@ -731,6 +771,12 @@ void LoginFlow::leaveOffline() {
     wait_.clear();
     waitFixed_ = false;
     busy_ = Busy::None;
+    if (!saved)
+        message(std::string(ui::tr("Your offline progress could not be saved (",
+                                   "Не удалось сохранить офлайн-прогресс (")) +
+                saveErr +
+                ui::tr("). Progress since the last successful save may be lost; check the SD card.",
+                       "). Прогресс после последнего успешного сохранения мог потеряться; проверьте карту."));
 }
 
 void LoginFlow::loadDataTables() {
@@ -1128,7 +1174,8 @@ LoginFlow::Scene LoginFlow::scene() const {
 bool LoginFlow::requestCharacterList() {
     if (offline_) {
         if (phase_ != Phase::InWorld) return false;
-        offlineSession_.leaveWorld();
+        std::string saveErr;
+        const bool saved = offlineSession_.leaveWorld(&saveErr);   // S6-D08
         game_.detach();
         world_.packetSink = nullptr;
         offlineSession_.setSink(nullptr);
@@ -1137,6 +1184,12 @@ bool LoginFlow::requestCharacterList() {
         ui_.character = 0;
         selectByName(charName_);
         ui_.touched();
+        if (!saved)
+            message(std::string(ui::tr("Your offline progress could not be saved (",
+                                       "Не удалось сохранить офлайн-прогресс (")) +
+                    saveErr +
+                    ui::tr("). Progress since the last successful save may be lost; check the SD card.",
+                           "). Прогресс после последнего успешного сохранения мог потеряться; проверьте карту."));
         return false;   // no server-side logout timer in offline mode
     }
     if (phase_ != Phase::InWorld || logoutPending_ || world_.state() != w3n::WorldClient::State::InWorld) return false;

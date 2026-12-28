@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <sys/stat.h>
 
 namespace w3n {
 namespace offline {
@@ -111,12 +112,55 @@ bool getProfile(Reader& r, CharacterProfile& p) {
         // A checksummed but poisoned/hand-edited profile is refused whole, so
         // loadOffline falls back to the .bak instead of playing a NaN position
         // (and autosaving it over the backup). Plain scalar absurdities are
-        // repaired by clamping rather than bricking the character.
+        // repaired rather than bricking the character (Tier0 G02 remainder,
+        // S3-B05): level, race/class, gender, money and XP all come back inside
+        // the ranges the game itself can produce.
         if (!validPose(p.x, p.y, p.z, p.o)) return false;
         if (p.level < 1) p.level = 1;
         if (p.level > 60) p.level = 60;
         if (p.hp < 0) p.hp = 0;
         if (p.power < 0) p.power = 0;
+        if (p.gender > 1) p.gender = 0;
+        // Classes each race can be in 1.12 (bit = class id), as companionRaceFits.
+        static const uint16_t kClasses[9] = {
+            0,
+            (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5) | (1 << 8) | (1 << 9),   // human
+            (1 << 1) | (1 << 3) | (1 << 4) | (1 << 7) | (1 << 9),              // orc
+            (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),              // dwarf
+            (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 11),             // night elf
+            (1 << 1) | (1 << 4) | (1 << 5) | (1 << 8) | (1 << 9),              // undead
+            (1 << 1) | (1 << 3) | (1 << 7) | (1 << 11),                        // tauren
+            (1 << 1) | (1 << 4) | (1 << 8) | (1 << 9),                         // gnome
+            (1 << 1) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 7) | (1 << 8),   // troll
+        };
+        auto classKnown = [](uint8_t cls) {
+            return cls == 1 || cls == 2 || cls == 3 || cls == 4 || cls == 5 ||
+                   cls == 7 || cls == 8 || cls == 9 || cls == 11;
+        };
+        if (!classKnown(p.cls)) p.cls = 1;   // warrior: every race can be one
+        if (p.race < 1 || p.race > 8 || !(kClasses[p.race] & (1 << p.cls))) {
+            // Keep the class (spells, gear and talents hang off it) and move the
+            // race to one that can be it, same faction first when the old race
+            // named one (paladin/shaman have no same-faction home in 1.12).
+            const bool horde = p.race == 2 || p.race == 5 || p.race == 6 || p.race == 8;
+            uint8_t fixed = 0;
+            for (int pass = 0; pass < 2 && !fixed; ++pass)
+                for (uint8_t race = 1; race <= 8; ++race) {
+                    const bool raceHorde = race == 2 || race == 5 || race == 6 || race == 8;
+                    if (pass == 0 && raceHorde != horde) continue;
+                    if (kClasses[race] & (1 << p.cls)) { fixed = race; break; }
+                }
+            p.race = fixed ? fixed : 1;
+        }
+        constexpr uint32_t kMaxMoney = 0x7FFFFFFFu;   // a character holds at most 2^31 - 1 copper
+        if (p.money > kMaxMoney) p.money = kMaxMoney;
+        // XP: nextXp 0 means "recompute from the tables" (imports), so it stays;
+        // anything past the largest real level span is absurd, and xp itself must
+        // sit below the next level or the first gain levels repeatedly.
+        constexpr uint32_t kMaxNextXp = 1000000u;
+        if (p.nextXp > kMaxNextXp) p.nextXp = kMaxNextXp;
+        const uint32_t xpCap = p.nextXp ? p.nextXp - 1 : kMaxNextXp - 1;
+        if (p.xp > xpCap) p.xp = xpCap;
     }
     return true;
 }
@@ -552,9 +596,18 @@ bool writeSaveFile(const std::string& finalPath, const Bytes& bytes, std::string
         err = "the save could not be written (SD card full or removed?)";
         return false;
     }
-    // Journal: keep the previous good file as .bak, then move the new one into place.
-    remove(bak.c_str());
-    rename(finalPath.c_str(), bak.c_str());   // fails harmlessly when there is no previous save
+    // Journal with depth (S3-A15/S4-C18): three generations rotate
+    // (.bak -> .bak2 -> .bak3) before the new file moves into place, so a
+    // damaged state autosaved twice still leaves an older good copy to roll
+    // back to. Power dying mid-rotation leaves the newest complete save in
+    // .tmp and the previous ones in the generations; loadOffline tries them
+    // newest first. The pre-session snapshot (.session-bak) is not rotated.
+    const std::string bak2 = finalPath + ".bak2";
+    const std::string bak3 = finalPath + ".bak3";
+    remove(bak3.c_str());
+    rename(bak2.c_str(), bak3.c_str());   // each fails harmlessly when that generation is absent
+    rename(bak.c_str(), bak2.c_str());
+    rename(finalPath.c_str(), bak.c_str());
     if (rename(tmp.c_str(), finalPath.c_str()) != 0) {
         // The final rename failed: restore the backup so the next launch still has a save.
         rename(bak.c_str(), finalPath.c_str());
@@ -749,27 +802,103 @@ void repairRoster(OfflineSaveData& d) {
     }
 }
 
-bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
+// Tier0 G02 remainder (S3-B05): roster names come back usable and unique. The
+// character screen, mail and re-import all key on the name, so a hand-edited or
+// damaged save with two characters called the same (or a name with controls in
+// it, or none) is repaired plainly: controls/spaces dropped, length capped as
+// creation caps it, an empty name becomes "Hero", and a later duplicate gets a
+// number ("Same", "Same2") instead of shadowing the first.
+void repairRosterNames(OfflineSaveData& d) {
+    auto lower = [](std::string s) {
+        for (char& c : s) if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        return s;
+    };
+    std::vector<std::string> taken;
+    for (auto& pr : d.roster) {
+        if (!pr.used) continue;
+        std::string name;
+        for (unsigned char c : pr.name)
+            if (c > 0x20 && c != 0x7F) name += (char)c;
+        if (name.size() > 12) name.resize(12);
+        if (name.size() < 2) name = "Hero";
+        std::string candidate = name;
+        for (int n = 2; std::find(taken.begin(), taken.end(), lower(candidate)) != taken.end(); ++n) {
+            const std::string suffix = std::to_string(n);
+            candidate = name.substr(0, 12 - suffix.size()) + suffix;
+        }
+        pr.name = candidate;
+        taken.push_back(lower(candidate));
+    }
+    if (d.active < 4 && d.roster[d.active].used) d.player.name = d.roster[d.active].name;
+}
+
+bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
+              OfflineOpenFailure* failure = nullptr) {
+    // A6-18: say WHY, not just that it failed. Absent is its own answer (the
+    // caller tries the next copy); present-but-unopenable/unreadable right now
+    // is Unavailable (card hiccup: leave everything alone and retry); a header
+    // from a newer build is NewerVersion however the rest looks; the rest is
+    // genuinely Unreadable.
+    if (failure) *failure = OfflineOpenFailure::Unreadable;   // every later malformed return
+    auto fail = [&](OfflineOpenFailure cause, const std::string& why) {
+        if (failure) *failure = cause;
+        err = why;
+        return false;
+    };
+    struct stat st {};
+    const bool present = stat(path, &st) == 0;
+    if (present && S_ISDIR(st.st_mode))
+        return fail(OfflineOpenFailure::Unavailable, "the save path is a folder, not a file");
     FILE* f = fopen(path, "rb");
-    if (!f) { err = "no save file"; return false; }
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); err = "seek failed"; return false; }
+    if (!f)
+        return fail(present ? OfflineOpenFailure::Unavailable : OfflineOpenFailure::None,
+                    present ? "the save file cannot be opened right now" : "no save file");
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return fail(OfflineOpenFailure::Unavailable, "seek failed"); }
     const long len = ftell(f);
-    if (len < 16 || (unsigned long)len > kMaxSaveBytes) { fclose(f); err = "save is larger than this build can read"; return false; }
+    if (len < 0) { fclose(f); return fail(OfflineOpenFailure::Unavailable, "seek failed"); }
+    if (len < 16) { fclose(f); return fail(OfflineOpenFailure::Unreadable, "save is too small to be a save"); }
+    // The header alone decides "newer build", even past this build's size cap:
+    // a bigger save from a newer version must not be quarantined as corrupt.
+    uint8_t head[16] = {};
+    rewind(f);
+    if (fread(head, 1, sizeof head, f) != sizeof head) {
+        const bool ioErr = ferror(f) != 0;
+        fclose(f);
+        return fail(ioErr ? OfflineOpenFailure::Unavailable : OfflineOpenFailure::Unreadable, "short read");
+    }
+    Reader hr(head, sizeof head);
+    if (hr.u32() != kMagic) { fclose(f); return fail(OfflineOpenFailure::Unreadable, "not a WoW3DS save"); }
+    const uint16_t ver = hr.u16();
+    if (ver > kSaveVersion) {
+        fclose(f);
+        return fail(OfflineOpenFailure::NewerVersion,
+                    "the save was made by a newer version of the game (save version " +
+                        std::to_string(ver) + ", this build reads up to " +
+                        std::to_string(kSaveVersion) + ")");
+    }
+    if (ver < 1) { fclose(f); return fail(OfflineOpenFailure::Unreadable, "unsupported save version 0"); }
+    if ((unsigned long)len > kMaxSaveBytes) {
+        fclose(f);
+        return fail(OfflineOpenFailure::Unreadable, "save is larger than this build can read");
+    }
     Bytes buf((size_t)len);
     rewind(f);
     const size_t got = fread(buf.data(), 1, buf.size(), f);
+    const bool ioErr = got != buf.size() && ferror(f) != 0;
     fclose(f);
-    if (got != buf.size()) { err = "short read"; return false; }
+    if (got != buf.size())
+        return fail(ioErr ? OfflineOpenFailure::Unavailable : OfflineOpenFailure::Unreadable, "short read");
     Reader r(buf);
-    if (r.u32() != kMagic) { err = "not a WoW3DS save"; return false; }
-    const uint16_t ver = r.u16();
+    r.u32();   // magic, checked above
+    r.u16();   // version, checked above
     r.u16();
     const uint32_t payloadLen = r.u32();
-    if (r.bad || payloadLen > r.left() || payloadLen + 4 != r.left()) { err = "truncated save"; return false; }
+    if (r.bad || payloadLen > r.left() || payloadLen + 4 != r.left())
+        return fail(OfflineOpenFailure::Unreadable, "truncated save");
     const uint8_t* payload = buf.data() + r.pos;
     const uint32_t want = [&] { Reader c(buf, r.pos + payloadLen); return c.u32(); }();
-    if (fnv(payload, payloadLen) != want) { err = "save checksum mismatch"; return false; }
-    if (ver < 1 || ver > kSaveVersion) { err = "unsupported save version " + std::to_string(ver); return false; }
+    if (fnv(payload, payloadLen) != want)
+        return fail(OfflineOpenFailure::Unreadable, "save checksum mismatch");
     Reader p(payload, payloadLen);
     auto dHeap = std::make_unique<OfflineSaveData>();   // (140 KB: not on the Vita's 256 KB main stack, with open() above it)
     OfflineSaveData& d = *dHeap;
@@ -1273,55 +1402,107 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
     for (auto& b : d.bots) repairStoredSlots(b);
     for (auto& set : d.rosterBots) for (auto& b : set) repairStoredSlots(b);
     repairRoster(d);
+    repairRosterNames(d);
     out = std::move(d);
     err.clear();
     return true;
 }
 }  // namespace
 
-bool loadOffline(const char* path, OfflineSaveData& data, std::string& err) {
+bool loadOffline(const char* path, OfflineSaveData& data, std::string& err,
+                 OfflineLoadReport* report) {
     saveOfflineFlush();
+    if (report) *report = OfflineLoadReport();
+    // Newest first. Power can die inside the journal rotation (writeSaveFile):
+    // the final file renamed to .bak, the new one still .tmp, nothing in place —
+    // the .tmp is then the newest complete save. Then the generations, then the
+    // pre-session snapshot. A copy that does not parse whole (checksummed) is
+    // simply not a save; the next older one gets its chance.
+    static const char* kSuffixes[] = {"", ".tmp", ".bak", ".bak2", ".bak3", ".session-bak"};
     std::string first;
-    if (loadFile(path, data, first)) return true;
-    // Power can die inside the journal rotation (writeSaveFile): the final file renamed
-    // to .bak, the new one still .tmp, nothing in place. The .tmp is then the newest
-    // complete save and .bak the previous good one — try both, newest first, instead of
-    // starting fresh and letting the next save destroy the backup. A .tmp that does not
-    // parse whole (checksummed) is simply not a save.
-    const std::string tmp = std::string(path) + ".tmp";
-    std::string tmpErr;
-    if (loadFile(tmp.c_str(), data, tmpErr)) {
-        err = "the main save was unreadable (" + first + "); restored the newest save";
-        return true;
+    bool anyPresent = false, anyNewer = false, anyUnavailable = false;
+    for (const char* suffix : kSuffixes) {
+        std::string why;
+        OfflineOpenFailure cause = OfflineOpenFailure::None;
+        if (loadFile((std::string(path) + suffix).c_str(), data, why, &cause)) {
+            if (report) {
+                report->source = suffix;
+                report->restored = suffix[0] != '\0';
+            }
+            err = suffix[0] ? "the main save was unreadable (" + first + "); restored an older copy"
+                            : "";
+            return true;
+        }
+        if (first.empty()) first = why;
+        anyPresent |= cause != OfflineOpenFailure::None;
+        anyNewer |= cause == OfflineOpenFailure::NewerVersion;
+        anyUnavailable |= cause == OfflineOpenFailure::Unavailable;
     }
-    const std::string bak = std::string(path) + ".bak";
-    std::string second;
-    if (loadFile(bak.c_str(), data, second)) {
-        err = "the main save was unreadable (" + first + "); restored the backup";
-        return true;
-    }
-    err = first + " / backup: " + second;
+    // A6-18: the cause decides what the caller may do. A newer copy anywhere
+    // means this build must not touch the set; a copy that cannot be read right
+    // now means retry later, not quarantine; only all-copies-corrupt is
+    // Unreadable. Nothing present at all is not a failure (a fresh profile).
+    if (report)
+        report->failure = !anyPresent ? OfflineOpenFailure::None
+                          : anyNewer  ? OfflineOpenFailure::NewerVersion
+                          : anyUnavailable ? OfflineOpenFailure::Unavailable
+                                           : OfflineOpenFailure::Unreadable;
+    err = first;
     return false;
 }
 
+bool snapshotOfflineSave(const char* path, const std::string& sourceSuffix) {
+    const std::string from = std::string(path) + sourceSuffix;
+    const std::string to = std::string(path) + ".session-bak";
+    if (from == to) return true;   // already playing from the snapshot itself
+    FILE* in = fopen(from.c_str(), "rb");
+    if (!in) return false;
+    const std::string tmp = to + ".tmp";
+    FILE* out = fopen(tmp.c_str(), "wb");
+    if (!out) { fclose(in); return false; }
+    char buf[16 * 1024];
+    bool ok = true;
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, in)) > 0)
+        if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
+    ok = ok && ferror(in) == 0;
+    ok = fflush(out) == 0 && ok;
+    ok = fclose(out) == 0 && ok;
+    fclose(in);
+    if (!ok) { remove(tmp.c_str()); return false; }
+    if (rename(tmp.c_str(), to.c_str()) != 0) {
+        // Where rename-over is refused, step the old snapshot aside first.
+        const std::string old = to + ".old";
+        remove(old.c_str());
+        if (rename(to.c_str(), old.c_str()) != 0 || rename(tmp.c_str(), to.c_str()) != 0) {
+            rename(old.c_str(), to.c_str());
+            remove(tmp.c_str());
+            return false;
+        }
+        remove(old.c_str());
+    }
+    return true;
+}
+
 bool offlineSaveExists(const char* path) {
-    // Any journal member counts: with the final file absent but .bak/.tmp present (power
-    // loss mid-rotation), the save exists and loadOffline recovers it — a fresh profile
-    // here would overwrite the backup on its first save.
-    for (const char* suffix : {"", ".bak", ".tmp"}) {
-        FILE* f = fopen((std::string(path) + suffix).c_str(), "rb");
-        if (f) { fclose(f); return true; }
+    // Any journal member counts: with the final file absent but a backup present
+    // (power loss mid-rotation), the save exists and loadOffline recovers it — a
+    // fresh profile here would overwrite the backup on its first save. Present
+    // but unopenable counts too (stat, not fopen): that is Unavailable, not fresh.
+    for (const char* suffix : {"", ".tmp", ".bak", ".bak2", ".bak3", ".session-bak"}) {
+        struct stat st {};
+        if (stat((std::string(path) + suffix).c_str(), &st) == 0) return true;
     }
     return false;
 }
 
 bool deleteOfflineSave(const char* path, std::string& err) {
     const std::string p(path);
-    remove((p + ".tmp").c_str());
-    remove((p + ".bak").c_str());
+    for (const char* suffix : {".tmp", ".bak", ".bak2", ".bak3", ".session-bak", ".session-bak.tmp"})
+        remove((p + suffix).c_str());
     if (remove(p.c_str()) != 0) {
-        FILE* f = fopen(p.c_str(), "rb");
-        if (f) { fclose(f); err = "could not delete the save"; return false; }
+        struct stat st {};
+        if (stat(p.c_str(), &st) == 0) { err = "could not delete the save"; return false; }
     }
     err.clear();
     return true;

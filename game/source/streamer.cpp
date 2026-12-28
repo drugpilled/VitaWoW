@@ -116,6 +116,15 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                  gamever::preferenceText(gameVersion), gamever::preferenceText(g_expectedGameVersion), p);
         return false;
     }
+    if (dataRevision > w3d_data_revision_for(gameVersion)) {
+        // Converted by a newer converter than this build: entry formats may have changed
+        // since, so name it and refuse instead of running it silently.
+        snprintf(err, errLen,
+                 "%s is data revision %u, newer than this build understands (%u): update the game, "
+                 "or reconvert with the converter that matches this build",
+                 p, (unsigned)dataRevision, (unsigned)w3d_data_revision_for(gameVersion));
+        return false;
+    }
     auto warn = [&](const std::string& line) {
         if (!warnings.empty()) warnings += "\n";
         warnings += line;
@@ -209,61 +218,207 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                 return false;
             }
         }
-        // Small-reconvert update overlays (commonu.w3dp, map<ID>u.w3dp): one data category re-made by an update
-        // script instead of a full reconvert. Unlike extras below, an applicable overlay's entries WIN ties, and
-        // its revision counts as installed (w3dUpdateApplies: base at least the revision it was made from, no
-        // newer than the overlay). An overlay that does not apply is ignored whole, so a stale file left behind
-        // after a full reconvert can never regress the newer data.
+        // Small-reconvert update overlays: one data category re-made by an update script instead of a full
+        // reconvert. Each category has its own slot (commonu-creatures.w3dp; the grass pair
+        // commonu-grass.w3dp + map<ID>u-grass.w3dp), so sequential updates compose instead of overwriting
+        // each other; the pre-category slots (commonu.w3dp / map<ID>u.w3dp) are still read, categorised by
+        // their entry types. Unlike extras below, an applicable overlay's entries WIN ties and its revision
+        // counts as installed -- but only under the whole contract: it applies on exactly its from-revision
+        // and credits exactly the next (w3dUpdateApplies), a pair applies only whole, a map overlay's PINF
+        // must name this map, and only the category's own entry types may replace entries. Anything else is
+        // ignored whole and named, so a stale, swapped, incomplete or hostile file can neither regress the
+        // data nor suppress the reconvert notice.
         {
-            char xp[128];
-            const size_t n = strlen(p);
-            std::vector<std::string> upd;
-            if (n > 5 && n + 2 < sizeof xp && !strcmp(p + n - 5, ".w3dp")) { snprintf(xp, sizeof xp, "%.*su.w3dp", (int)(n - 5), p); upd.push_back(xp); }
-            snprintf(xp, sizeof xp, "%scommonu.w3dp", dir);
-            upd.push_back(xp);
-            std::vector<Tagged> updateEntries;
-            for (const std::string& ex : upd) {
-                if (fileCount >= kMaxFiles) break;
-                FILE* present = fopen(ex.c_str(), "rb");
-                if (!present) continue;   // no overlay: the normal case, silent
+            struct Slot { std::string path; uint32_t category; bool mapSlot; bool legacy; };
+            std::vector<Slot> slots;
+            const std::string mapBase = std::string(p).substr(0, strlen(p) - 5);   // ".../map<ID>"
+            if (strlen(p) > 5 && !strcmp(p + strlen(p) - 5, ".w3dp")) {
+                slots.push_back({mapBase + "u-grass.w3dp", W3D_UPDATE_GRASS, true, false});
+                slots.push_back({std::string(dir) + "commonu-grass.w3dp", W3D_UPDATE_GRASS, false, false});
+                slots.push_back({std::string(dir) + "commonu-creatures.w3dp", W3D_UPDATE_CREATURES, false, false});
+                slots.push_back({mapBase + "u.w3dp", W3D_UPDATE_NONE, true, true});
+                slots.push_back({std::string(dir) + "commonu.w3dp", W3D_UPDATE_NONE, false, true});
+            }
+            struct Cand {
+                Slot slot;
+                W3dPackInfo pi{};
+                std::vector<W3dEntry> entries;
+                uint32_t category = W3D_UPDATE_NONE;
+                bool valid = false;
+            };
+            std::vector<Cand> cands;
+            for (const Slot& slot : slots) {
+                FILE* present = fopen(slot.path.c_str(), "rb");
+                if (!present) continue;   // no overlay in this slot: the normal case, silent
                 fclose(present);
-                std::vector<W3dEntry> part;
-                W3dPackInfo pi;
+                Cand c{slot};
                 char e2[160];
-                if (!readPackIndex(ex.c_str(), part, &pi, e2, sizeof e2)) {
-                    // A corrupt overlay must not vanish silently: the data it was meant
-                    // to update is still old, and the player should hear why.
-                    warn("The update file " + ex + " cannot be read (" + e2 +
+                if (!readPackIndex(slot.path.c_str(), c.entries, &c.pi, e2, sizeof e2)) {
+                    // A corrupt (or over-claiming: a span wider than one revision) overlay must not vanish
+                    // silently: the data it was meant to update is still old, and the player should hear why.
+                    warn("The update file " + slot.path + " cannot be used (" + e2 +
                          ") and was ignored; replace it or delete it.");
                     continue;
                 }
-                if (pi.kind != W3D_PACK_UPDATE) {
-                    warn("The update file " + ex + " is not an update overlay and was ignored; "
+                if (c.pi.kind != W3D_PACK_UPDATE) {
+                    warn("The update file " + slot.path + " is not an update overlay and was ignored; "
                          "replace it or delete it.");
                     continue;
                 }
-                if (!w3dUpdateBuildOk(buildId, pi)) {
-                    warn("The update file " + ex + " belongs to another conversion and was ignored; "
+                if (!w3dUpdateBuildOk(buildId, c.pi)) {
+                    warn("The update file " + slot.path + " belongs to another conversion and was ignored; "
                          "replace it or delete it.");
                     continue;
                 }
-                if (pi.kind == W3D_PACK_UPDATE && w3d_pack_game_version(&pi) != gameVersion &&
-                    w3dUpdateApplies(info.dataRevision, pi)) {
+                if (w3d_pack_game_version(&c.pi) != gameVersion &&
+                    w3dUpdateApplies(info.dataRevision, c.pi)) {
                     // An update file for the other game version, sitting where this version's
                     // update belongs: say so instead of silently ignoring or applying it. (One
                     // whose revisions do not apply anyway is just stale and stays ignored.)
                     snprintf(err, errLen, "mixed game versions: %s is a %s update but the data here is %s; move it to that version's folder or delete it",
-                             ex.c_str(), w3d_game_version_name(w3d_pack_game_version(&pi)), w3d_game_version_name(gameVersion));
+                             slot.path.c_str(), w3d_game_version_name(w3d_pack_game_version(&c.pi)), w3d_game_version_name(gameVersion));
                     return false;
                 }
-                if (!w3dUpdateApplies(info.dataRevision, gameVersion, pi)) continue;
-                const uint8_t fi = (uint8_t)fileCount;
-                snprintf(files[fileCount++], sizeof files[0], "%s", ex.c_str());
-                for (const W3dEntry& e : part)
-                    if (e.type != W3D_ENTRY_PACKINFO) updateEntries.push_back({e, fi});
-                dataRevision = std::max(dataRevision, w3dEffectiveRevision(info.dataRevision, pi));
+                if (w3d_pack_game_version(&c.pi) != gameVersion) continue;   // stale other-version file
+                if (!w3dRevisionKnown(gameVersion, c.pi.dataRevision)) {
+                    warn("The update file " + slot.path + " brings data revision " +
+                         std::to_string(c.pi.dataRevision) + ", newer than this build understands (" +
+                         std::to_string(w3d_data_revision_for(gameVersion)) +
+                         "), and was ignored; update the game or delete it.");
+                    continue;
+                }
+                // Category: stamped in PINF part, or inferred for a pre-category file from the
+                // entry types it carries. It must match the slot it sits in.
+                uint32_t inferred = W3D_UPDATE_NONE;
+                bool inferOk = true, anyEntry = false;
+                for (const W3dEntry& e : c.entries) {
+                    if (e.type == W3D_ENTRY_PACKINFO) continue;
+                    anyEntry = true;
+                    const uint32_t cat = e.type == W3D_ENTRY_CREATURE ? W3D_UPDATE_CREATURES
+                                       : (e.type == W3D_ENTRY_GRASS || e.type == W3D_ENTRY_MODEL ||
+                                          e.type == W3D_ENTRY_TEXTURE) ? W3D_UPDATE_GRASS
+                                       : W3D_UPDATE_NONE;
+                    if (cat == W3D_UPDATE_NONE || (inferred != W3D_UPDATE_NONE && inferred != cat))
+                        inferOk = false;
+                    inferred = cat;
+                }
+                c.category = c.pi.part != W3D_UPDATE_NONE ? c.pi.part : inferred;
+                const bool slotOk = slot.legacy
+                    ? (slot.mapSlot ? c.category == W3D_UPDATE_GRASS
+                                    : c.category == W3D_UPDATE_CREATURES || c.category == W3D_UPDATE_GRASS)
+                    : c.category == slot.category;
+                const bool mapOk = slot.mapSlot ? c.pi.mapId == info.mapId
+                                    : c.category == W3D_UPDATE_GRASS || c.pi.mapId == 0;
+                bool entriesOk = inferOk && (anyEntry || c.pi.part != W3D_UPDATE_NONE);
+                for (const W3dEntry& e : c.entries)
+                    if (e.type != W3D_ENTRY_PACKINFO &&
+                        !w3dUpdateEntryAllowed(c.category, slot.mapSlot, e.type))
+                        entriesOk = false;
+                if (!slotOk || !mapOk || !entriesOk || c.category == W3D_UPDATE_NONE) {
+                    warn("The update file " + slot.path +
+                         " does not match the update it claims to be (wrong category, map or entry types) "
+                         "and was ignored; replace it or delete it.");
+                    continue;
+                }
+                c.valid = true;
+                cands.push_back(std::move(c));
             }
-            // first in the list wins a tie (stable sort below), so update entries go in front of map and pool
+            // One set per category: the category's own slots win over a legacy-slot copy of the
+            // same update. A pair (grass) is complete only with both halves at the same revision
+            // step from the same conversion; half a pair applies and credits nothing.
+            struct Group { uint32_t category; std::vector<const Cand*> files; uint32_t from, to; };
+            std::vector<Group> groups;
+            for (uint32_t category : {W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
+                std::vector<const Cand*> chosen;
+                for (bool mapSlot : {true, false}) {
+                    const Cand* best = nullptr;
+                    for (const Cand& c : cands)
+                        if (c.valid && c.category == category && c.slot.mapSlot == mapSlot &&
+                            (!best || (best->slot.legacy && !c.slot.legacy)))
+                            best = &c;
+                    if (best) chosen.push_back(best);
+                }
+                if (chosen.empty()) continue;
+                const uint32_t want = w3dUpdateSetSize(category);
+                bool whole = chosen.size() == want;
+                for (const Cand* c : chosen)
+                    whole = whole && c->pi.reserved[0] == chosen[0]->pi.reserved[0] &&
+                            c->pi.dataRevision == chosen[0]->pi.dataRevision &&
+                            c->pi.buildId == chosen[0]->pi.buildId;
+                if (!whole && category == W3D_UPDATE_GRASS && chosen.size() == 1 &&
+                    !chosen[0]->slot.mapSlot && chosen[0]->pi.mapId != info.mapId) {
+                    // Opening another map first: the pair's map half belongs to the map the
+                    // common half names, so completeness is checked against that file beside
+                    // the packs (its entries are that map's, never used here). Half a pair
+                    // installed still credits nothing, whichever map is opened first.
+                    for (const std::string& paired :
+                         {std::string(dir) + "map" + std::to_string(chosen[0]->pi.mapId) + "u-grass.w3dp",
+                          std::string(dir) + "map" + std::to_string(chosen[0]->pi.mapId) + "u.w3dp"}) {
+                        std::vector<W3dEntry> entries;
+                        W3dPackInfo pi;
+                        char e2[160];
+                        if (!readPackIndex(paired.c_str(), entries, &pi, e2, sizeof e2)) continue;
+                        bool ok = pi.kind == W3D_PACK_UPDATE && w3dUpdateBuildOk(buildId, pi) &&
+                                  w3d_pack_game_version(&pi) == gameVersion &&
+                                  (pi.part == W3D_UPDATE_GRASS || pi.part == W3D_UPDATE_NONE) &&
+                                  pi.mapId == chosen[0]->pi.mapId &&
+                                  pi.reserved[0] == chosen[0]->pi.reserved[0] &&
+                                  pi.dataRevision == chosen[0]->pi.dataRevision &&
+                                  pi.buildId == chosen[0]->pi.buildId;
+                        for (const W3dEntry& e : entries)
+                            if (e.type != W3D_ENTRY_PACKINFO &&
+                                !w3dUpdateEntryAllowed(W3D_UPDATE_GRASS, true, e.type))
+                                ok = false;
+                        if (ok) { whole = true; break; }
+                    }
+                }
+                if (!whole) {
+                    // Named only when it would otherwise apply: a stale half left after a full
+                    // reconvert stays silent, like any stale overlay.
+                    if (chosen[0]->pi.reserved[0] >= info.dataRevision)
+                        warn("The update file " + chosen[0]->slot.path +
+                             " is only part of its update (the other half is missing or does not match) "
+                             "and was ignored; copy both halves or delete it.");
+                    continue;
+                }
+                groups.push_back({category, chosen, chosen[0]->pi.reserved[0], chosen[0]->pi.dataRevision});
+            }
+            // Chain the sets in revision order: a set applies when the installed revision (base,
+            // plus every set already chained) is exactly its from-revision. Sets behind the base
+            // are stale and silent; a set ahead of it names the revision it needs first.
+            std::vector<const Group*> applied;
+            uint32_t effective = info.dataRevision;
+            for (bool progress = true; progress;) {
+                progress = false;
+                for (const Group& g : groups) {
+                    if (g.from != effective) continue;
+                    if (std::find(applied.begin(), applied.end(), &g) != applied.end()) continue;
+                    applied.push_back(&g);
+                    effective = g.to;
+                    progress = true;
+                }
+            }
+            for (const Group& g : groups)
+                if (g.from > effective &&
+                    std::find(applied.begin(), applied.end(), &g) == applied.end())
+                    warn("The update file " + g.files[0]->slot.path + " needs revision " +
+                         std::to_string(g.from) + " data first (installed: " + std::to_string(effective) +
+                         ") and was ignored; reconvert or apply the earlier update first.");
+            // Later revisions win ties over earlier ones, map half over common half, and every
+            // update entry over map and pool (first in the list wins the stable sort below).
+            std::sort(applied.begin(), applied.end(),
+                      [](const Group* a, const Group* b) { return a->to > b->to; });
+            std::vector<Tagged> updateEntries;
+            for (const Group* g : applied) {
+                for (const Cand* c : g->files) {
+                    if (fileCount >= kMaxFiles) break;
+                    const uint8_t fi = (uint8_t)fileCount;
+                    snprintf(files[fileCount++], sizeof files[0], "%s", c->slot.path.c_str());
+                    for (const W3dEntry& e : c->entries)
+                        if (e.type != W3D_ENTRY_PACKINFO) updateEntries.push_back({e, fi});
+                }
+            }
+            dataRevision = effective;
             all.insert(all.begin(), updateEntries.begin(), updateEntries.end());
         }
         // w3dconv --extras: what the pack was made without (grass, animated skies), laid over it; every entry the pack has wins a tie.
@@ -552,6 +707,9 @@ bool readExact(int fd, uint32_t offset, uint8_t* dst, uint32_t size) {
     compatIoDelay(size);
 #endif
     if (fd < 0) return false;
+    // Pool parts pass 2 GiB by design: where off_t cannot name the offset,
+    // refuse plainly instead of letting the cast wrap to a wrong position.
+    if (uint64_t(offset) > uint64_t(std::numeric_limits<off_t>::max())) return false;
     g_ioReads.fetch_add(1, std::memory_order_relaxed);
     while (size) {
         uint32_t want = size < kIoChunk ? size : kIoChunk;
@@ -841,6 +999,9 @@ void finishJob(Job* j, u64 t1) {
         else if (j->kind == JobKind::Ground) j->integrity = w3d_integrity::ground(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Liquid) j->integrity = w3d_integrity::liquid(j->dst,j->size,j->tileId);
         else if (j->kind == JobKind::Collision) j->integrity = w3d_integrity::collision(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Model) j->integrity = w3d_integrity::model(j->dst,j->size);
+        else if (j->kind == JobKind::Water) j->integrity = w3d_integrity::water(j->dst,j->size,j->tileId);
+        else if (j->kind == JobKind::Texture) j->integrity = w3d_integrity::texture(j->dst,j->size);
         if (j->integrity != w3d_integrity::Error::None) j->ok = false;
     }
     if (j->ok && j->kind != JobKind::Placement && j->kind != JobKind::Collision && j->kind != JobKind::Display &&
@@ -964,6 +1125,10 @@ GpuTex* acquireTex(uint32_t id) {
     }
     const W3dEntry* e = g_index->find(W3D_ENTRY_TEXTURE, id);
     if (!e) { ++g_stats.texNotInPack; return &g_white; }
+    // The largest texture the converter writes (2048x2048, every mip) is
+    // under 12 MB; a bigger entry is not a texture, and allocating it would
+    // only fail and retry forever. White for good.
+    if (e->size > (16u << 20)) { ++g_stats.badTextures; return &g_white; }
     GpuTex* t = new GpuTex;
     t->id = id;
     t->refs = 1;
@@ -1630,8 +1795,9 @@ void onJobDone(Job* j) {
                 destroyTexNow(t);
                 break;
             }
-            if (!j->ok) {                           // read failed: white stand-in, tile can still finish
-                ++g_stats.texReadFailed;
+            if (!j->ok) {                           // read failed / bad header: white stand-in, tile can still finish
+                if (j->integrity != w3d_integrity::Error::None) ++g_stats.badTextures;
+                else ++g_stats.texReadFailed;
                 linearFree(t->staging);
                 t->staging = nullptr;
                 t->tex = g_white.tex;
@@ -1653,7 +1819,14 @@ void onJobDone(Job* j) {
             }
             m->state = AssetState::Ready;
             g_stats.geomBytes += m->size;
-            if (!j->ok) { m->h = nullptr; break; }
+            if (!j->ok) {   // read failed, or a header naming arrays outside the blob: never drawn
+                if (j->integrity != w3d_integrity::Error::None) {
+                    ++g_stats.badModels;
+                    g_stats.lastBadModel = m->id;
+                }
+                m->h = nullptr;
+                break;
+            }
             GSPGPU_FlushDataCache(m->blob, m->size);
             m->h = (const W3dModelHeader*)m->blob;
             declareMeshGeometry<W3dModelVertex>(m->blob, m->size, m->h);
@@ -1894,6 +2067,7 @@ void onJobDone(Job* j) {
                 }
             }
             if (j->kind == JobKind::Terrain && !j->ok) t->th = nullptr;
+            if (j->kind == JobKind::Water && j->integrity != w3d_integrity::Error::None) ++g_stats.badWater;
             if (j->kind == JobKind::Liquid) { freeColl(t->liqRead,false); t->liqRead = nullptr; }
             if (j->kind == JobKind::Ground) { freeColl(t->grndRead,false); t->grndRead = nullptr; }
             if (j->kind == JobKind::Grass && !j->ok && t->grass) { free(t->grass); t->grass = nullptr; }
@@ -1928,6 +2102,15 @@ int g_gxCopies = 0;   // GX copies queued by the current upload pass (citro3d's 
 
 // Creates the GPU texture from t->staging. false: no memory anywhere (t is untouched).
 bool tryUpload(GpuTex* t) {
+    // The read job already validated the header; check again at the sink, so no
+    // path to the GPU copy trusts width/height/mips/dataSize against nothing.
+    // A bad blob is white for good (true: done, not an OOM retry).
+    if (!t->staging || w3d_integrity::texture(t->staging, t->stagingSize) != w3d_integrity::Error::None) {
+        ++g_stats.badTextures;
+        t->tex = g_white.tex;
+        t->bytes = 0;
+        return true;
+    }
     W3dTexHeader th;
     memcpy(&th, t->staging, sizeof th);
     GSPGPU_FlushDataCache(t->staging, t->stagingSize);
@@ -3251,7 +3434,7 @@ bool streamerReadEntry(uint32_t type, uint32_t id, void* dst, uint32_t size) {
     if (!e || e->size < size) return false;
     FILE* f = fopen(g_index->files[g_index->fileIndex(e)][0] ? g_index->files[g_index->fileIndex(e)] : g_index->path, "rb");
     if (!f) return false;
-    const bool ok = fseek(f, (long)e->offset, SEEK_SET) == 0 && fread(dst, 1, size, f) == size;
+    const bool ok = w3dSeek64(f, e->offset) && fread(dst, 1, size, f) == size;
     fclose(f);
     return ok;
 }

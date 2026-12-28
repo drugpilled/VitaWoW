@@ -8,7 +8,8 @@ lighting-check.cmd      Undercity lighting check: a minute, throwaway output, wr
 update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
 update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
 update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a minute)
-update-creatures-vita.cmd  SMALL reconvert for data revision 24: only the creature models whose baked animation changed (commonu.w3dp, copy it next to common.w3dp; needs revision 23 data)
+update-creatures-vita.cmd  SMALL reconvert revision 23 -> 24: only the creature models whose baked animation changed (commonu-creatures.w3dp, copy it next to common.w3dp; needs exactly revision 23 data)
+update-grass-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy BOTH next to common.w3dp; needs exactly revision 25 data)
 make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the classic folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city
@@ -76,10 +77,13 @@ Game versions, updates and saves (the short version):
   from the data itself. Never mix both versions' files in one folder - the game will refuse
   and name the files that disagree.
 - Small updates: when only one kind of data changes, an update-<thing>-vita.cmd script here
-  makes one small file (e.g. commonu.w3dp). Copy it next to your packs (inside classic/, or
-  the wowvita root if your packs are loose there). No full reconvert; deleting it undoes it.
+  makes small file(s) in their own slot (e.g. commonu-creatures.w3dp), so small updates
+  compose instead of overwriting each other; the converter window has buttons for them too.
+  Copy them next to your packs (inside classic/, or the wowvita root if your packs are
+  loose there). No full reconvert; deleting them undoes it. A small update applies only on
+  exactly the data revision it was made for.
   If the game instead says your data is outdated and no small script applies, run the whole
-  conversion again, then delete any leftover commonu.w3dp / map*u.w3dp files.
+  conversion again, then delete any leftover commonu*.w3dp / map*u*.w3dp files.
 - Your settings and saves are in ux0:data/wowvita/saves/ - back that folder up. Display/input
   settings are shared; each version keeps its own login/hotbars/saves under saves/classic/
   and saves/wrath/. Existing saves move into saves/classic/ automatically.

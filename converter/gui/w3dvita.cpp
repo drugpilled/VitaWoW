@@ -427,7 +427,7 @@ HWND mk(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int 
     return c;
 }
 
-constexpr int kH = 758;   // seven preset rows; the log keeps the height it had with six
+constexpr int kH = 842;   // nine preset rows; the log keeps the height it had with seven
 
 
 // Player-authored wizard drawing, cropped and reduced to fit the existing header.

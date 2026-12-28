@@ -1,6 +1,6 @@
-// Small-reconvert update overlays (commonu.w3dp): an applicable overlay's entries replace the pool's and its
-// revision counts as installed; an overlay made from a newer base, or left behind after a newer full
-// conversion, is ignored whole. Synthetic packs, real PackIndex::open.
+// Small-reconvert update overlays: an applicable overlay's entries replace the pool's and its
+// revision counts as installed, under the exact-revision / own-slot / pair / whitelist contract;
+// anything else is ignored whole and named. Synthetic packs, real PackIndex::open.
 #include "../source/world.h"
 #include "../../common/w3d_pack_reader.hpp"
 #include <cstdio>
@@ -78,7 +78,21 @@ static void writeSet(const std::string& dir, uint32_t baseRevision, bool withUpd
 
 static bool creatureIsNew(const PackIndex& index) {
     const W3dEntry* e = index.find(W3D_ENTRY_CREATURE, 42);
-    return e && e->size == 4 && std::strstr(index.files[index.fileIndex(e)], "commonu.w3dp") != nullptr;
+    return e && e->size == 4 && std::strstr(index.files[index.fileIndex(e)], "commonu") != nullptr;
+}
+
+static void clearOverlays(const std::string& dir) {
+    for (const char* f : {"/commonu.w3dp", "/commonu-creatures.w3dp", "/commonu-grass.w3dp",
+                          "/map0u.w3dp", "/map0u-grass.w3dp"})
+        std::remove((dir + f).c_str());
+}
+static W3dPackInfo stamped(uint32_t category, uint32_t from, uint32_t to, uint32_t mapId = 0) {
+    W3dPackInfo i = info(W3D_PACK_UPDATE, to, from);
+    i.buildId = 0;   // what the update scripts write
+    i.part = (uint16_t)category;
+    i.partCount = (uint16_t)w3dUpdateSetSize(category);
+    i.mapId = mapId;
+    return i;
 }
 
 int main(int argc, char** argv) {
@@ -93,6 +107,13 @@ int main(int argc, char** argv) {
     check("effective revision credited", w3dEffectiveRevision(kPreviousRev, currentUpdate()) == kCurrentRev);
     check("effective revision not credited when inapplicable",
           w3dEffectiveRevision(kOlderRev, currentUpdate()) == kOlderRev);
+    // Exactness: a wider span never applies on any base, and an exact step applies only on
+    // its own base -- not one revision later (that base already contains the change).
+    check("wide-span overlay never applies",
+          !w3dUpdateApplies(kOlderRev, info(W3D_PACK_UPDATE, kCurrentRev, kOlderRev)) &&
+          !w3dUpdateApplies(kPreviousRev, info(W3D_PACK_UPDATE, kCurrentRev, kOlderRev)));
+    check("exact step does not re-apply a revision later",
+          !w3dUpdateApplies(kCurrentRev, info(W3D_PACK_UPDATE, kPreviousRev, kOlderRev)));
 
     {   // previous-revision data + current creature update: entries replace, no reconvert notice
         writeSet(dir, kPreviousRev, true);
@@ -110,12 +131,13 @@ int main(int argc, char** argv) {
         check("installed revision stays older", index.dataRevision == kOlderRev);
         check("reconvert notice stays", index.needsReconversion());
     }
-    {   // stale update left behind after a newer full conversion: ignored, never regresses
+    {   // Data from a newer converter than this build: named and refused, never run silently.
         writeSet(dir, kNewerRev, true);
         PackIndex index;
-        check("newer revision + stale update opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("stale update ignored", !creatureIsNew(index));
-        check("installed revision stays newer", index.dataRevision == kNewerRev);
+        check("newer-than-known data refused", !index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("downgrade refusal names both revisions",
+              std::strstr(err, "newer than this build understands") != nullptr);
+        clearOverlays(dir);
     }
     {   // no update file: exactly the old behaviour
         writeSet(dir, kPreviousRev, false);
@@ -171,45 +193,218 @@ int main(int argc, char** argv) {
         std::remove((dir + "/commonu.w3dp").c_str());
     }
 
-    {   // The map's own overlay (map0u.w3dp) follows the same rules as commonu, and
-        // when both apply the map overlay's entry wins the tie (it is read first).
-        writeSet(dir, kPreviousRev, false);
-        W3dPackInfo mapUpd = currentUpdate();
-        mapUpd.buildId = 0;
-        writePack(dir + "/map0u.w3dp", mapUpd, {{W3D_ENTRY_CREATURE, 42, "map!"}});
+    {   // The grass pair in its own slots: both halves together apply and credit; either
+        // half alone applies and credits nothing, and is named.
+        writeSet(dir, W3D_UPDATE_GRASS_FROM_REVISION, false);
+        clearOverlays(dir);
         PackIndex index;
-        check("map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        const W3dEntry* e = index.find(W3D_ENTRY_CREATURE, 42);
-        check("map overlay entry wins", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
-        check("map overlay credits current revision", index.dataRevision == kCurrentRev && !index.needsReconversion());
-        W3dPackInfo commonUpd = currentUpdate();
-        commonUpd.buildId = 0;
-        writePack(dir + "/commonu.w3dp", commonUpd, {{W3D_ENTRY_CREATURE, 42, "new!"}});
-        check("both overlays open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        e = index.find(W3D_ENTRY_CREATURE, 42);
-        check("map overlay wins over common overlay", e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") != nullptr);
-        std::remove((dir + "/commonu.w3dp").c_str());
-        // Stale map overlay after a full reconvert to current: ignored, never regresses.
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        check("half a grass pair opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("common half alone credits nothing",
+              index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION && index.needsReconversion());
+        check("common half alone named incomplete",
+              index.warnings.find("commonu-grass.w3dp") != std::string::npos &&
+              index.warnings.find("only part of its update") != std::string::npos);
+        check("common half alone entry not used", index.find(W3D_ENTRY_MODEL, 77) == nullptr);
+        clearOverlays(dir);
+        writePack(dir + "/map0u-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 0),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        check("map half alone opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("map half alone credits nothing",
+              index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION && index.needsReconversion());
+        check("map half alone named incomplete",
+              index.warnings.find("map0u-grass.w3dp") != std::string::npos);
+        // Both halves: applies whole, credits the grass revision, no notice.
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_MODEL, 77, "grass-model"}, {W3D_ENTRY_TEXTURE, 78, "tex"}});
+        check("whole grass pair opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        const W3dEntry* g = index.find(W3D_ENTRY_GRASS, w3d_tile_id(32, 32));
+        check("grass pair map entry used",
+              g && std::strstr(index.files[index.fileIndex(g)], "map0u-grass.w3dp") != nullptr);
+        check("grass pair credits its revision",
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion());
+        clearOverlays(dir);
+    }
+    {   // Opening another map first: the grass pair is complete only if the paired map's
+        // half is installed beside the packs, even though its entries are not used here.
+        clearOverlays(dir);
+        W3dPackInfo map1 = info(W3D_PACK_MAP, W3D_UPDATE_GRASS_FROM_REVISION);
+        map1.mapId = 1;
+        writePack(dir + "/map1.w3dp", map1,
+                  {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 't')}});
+        writePack(dir + "/common.w3dp", info(W3D_PACK_POOL, W3D_UPDATE_GRASS_FROM_REVISION),
+                  {{W3D_ENTRY_CREATURE, 42, "old"}});
+        W3dPackInfo commonGrass =
+            stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 0);
+        writePack(dir + "/commonu-grass.w3dp", commonGrass, {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        PackIndex index;
+        check("other map + half pair opens", index.open((dir + "/map1.w3dp").c_str(), err, sizeof err));
+        check("other map + half pair credits nothing",
+              index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION && index.needsReconversion() &&
+              index.warnings.find("only part of its update") != std::string::npos);
+        writePack(dir + "/map0u-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 0),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        check("other map + whole pair opens", index.open((dir + "/map1.w3dp").c_str(), err, sizeof err));
+        check("other map + whole pair credits, paired entries unused",
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion() &&
+              index.find(W3D_ENTRY_MODEL, 77) != nullptr &&
+              index.find(W3D_ENTRY_GRASS, w3d_tile_id(32, 32)) == nullptr);
+        std::remove((dir + "/map1.w3dp").c_str());
+        clearOverlays(dir);
+    }
+    {   // Distinct slots compose in order, and neither overwrites the other: revision-23 data
+        // with both updates installed takes the creature step to 24 and is told the grass pair
+        // needs revision 25 first (the lighting revision between is not skipped).
+        writeSet(dir, W3D_UPDATE_CREATURES_FROM_REVISION, false);
+        clearOverlays(dir);
+        writePack(dir + "/commonu-creatures.w3dp",
+                  stamped(W3D_UPDATE_CREATURES, W3D_UPDATE_CREATURES_FROM_REVISION, W3D_UPDATE_CREATURES_TO_REVISION),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        writePack(dir + "/map0u-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 0),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        PackIndex index;
+        check("both updates on rev-23 data open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("creature step applies from its slot", creatureIsNew(index));
+        check("creature step credits 24 only",
+              index.dataRevision == W3D_UPDATE_CREATURES_TO_REVISION && index.needsReconversion());
+        check("grass pair not credited over the gap",
+              index.find(W3D_ENTRY_GRASS, w3d_tile_id(32, 32)) == nullptr);
+        check("grass pair names the revision it needs",
+              index.warnings.find("needs revision 25") != std::string::npos);
+        clearOverlays(dir);
+    }
+    {   // Sequential exact steps chain: older -> previous (creatures slot) -> current (grass pair).
+        writeSet(dir, kOlderRev, false);
+        clearOverlays(dir);
+        writePack(dir + "/commonu-creatures.w3dp", stamped(W3D_UPDATE_CREATURES, kOlderRev, kPreviousRev),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        writePack(dir + "/commonu-grass.w3dp", stamped(W3D_UPDATE_GRASS, kPreviousRev, kCurrentRev),
+                  {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        writePack(dir + "/map0u-grass.w3dp", stamped(W3D_UPDATE_GRASS, kPreviousRev, kCurrentRev, 0),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        PackIndex index;
+        check("chained updates open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("chained updates credit current", index.dataRevision == kCurrentRev && !index.needsReconversion());
+        check("chained creature entry used", creatureIsNew(index));
+        clearOverlays(dir);
+    }
+    {   // The old over-claiming creature file (from 23, stamped current) is refused by name on
+        // every base: it must not suppress the notice on revision-25 data either.
+        for (uint32_t base : {W3D_UPDATE_CREATURES_FROM_REVISION, W3D_UPDATE_GRASS_FROM_REVISION}) {
+            writeSet(dir, base, false);
+            clearOverlays(dir);
+            W3dPackInfo over = info(W3D_PACK_UPDATE, kCurrentRev, W3D_UPDATE_CREATURES_FROM_REVISION);
+            over.buildId = 0;
+            writePack(dir + "/commonu.w3dp", over, {{W3D_ENTRY_CREATURE, 42, "new!"}});
+            PackIndex index;
+            check("over-claiming overlay opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+            check("over-claiming overlay ignored and named",
+                  !creatureIsNew(index) && index.dataRevision == base && index.needsReconversion() &&
+                  index.warnings.find("commonu.w3dp") != std::string::npos);
+        }
+        clearOverlays(dir);
+    }
+    {   // Legacy slots still work under the same rules: a pre-category grass pair
+        // (commonu.w3dp + map0u.w3dp, categorised by entry types) applies whole.
+        writeSet(dir, W3D_UPDATE_GRASS_FROM_REVISION, false);
+        clearOverlays(dir);
+        W3dPackInfo common = info(W3D_PACK_UPDATE, W3D_UPDATE_GRASS_TO_REVISION, W3D_UPDATE_GRASS_FROM_REVISION);
+        common.buildId = 0;
+        writePack(dir + "/commonu.w3dp", common, {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        W3dPackInfo map = common;
+        map.mapId = 0;
+        writePack(dir + "/map0u.w3dp", map, {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        PackIndex index;
+        check("legacy grass pair opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("legacy grass pair credits its revision",
+              index.dataRevision == W3D_UPDATE_GRASS_TO_REVISION && !index.needsReconversion());
+        clearOverlays(dir);
+    }
+    {   // Map identity, slot/category match and the entry-type whitelist.
+        writeSet(dir, W3D_UPDATE_GRASS_FROM_REVISION, false);
+        clearOverlays(dir);
+        PackIndex index;
+        // Map half stamped for map 1 sitting in map 0's slot: pair cannot complete.
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_MODEL, 77, "grass-model"}});
+        writePack(dir + "/map0u-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 1),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        check("wrong-map overlay opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("wrong-map overlay credits nothing",
+              index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION && index.needsReconversion() &&
+              index.find(W3D_ENTRY_GRASS, w3d_tile_id(32, 32)) == nullptr);
+        check("wrong-map overlay named", index.warnings.find("map0u-grass.w3dp") != std::string::npos);
+        clearOverlays(dir);
+        // A creature update carrying terrain, and a grass update carrying a creature model:
+        // outside their category's whitelist, ignored and named.
+        writeSet(dir, W3D_UPDATE_CREATURES_FROM_REVISION, false);
+        writePack(dir + "/commonu-creatures.w3dp",
+                  stamped(W3D_UPDATE_CREATURES, W3D_UPDATE_CREATURES_FROM_REVISION, W3D_UPDATE_CREATURES_TO_REVISION),
+                  {{W3D_ENTRY_TERRAIN, w3d_tile_id(32, 32), std::string(64, 'x')}});
+        check("whitelist opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("creature overlay with terrain ignored and named",
+              index.dataRevision == W3D_UPDATE_CREATURES_FROM_REVISION &&
+              index.warnings.find("commonu-creatures.w3dp") != std::string::npos);
+        clearOverlays(dir);
+        writeSet(dir, W3D_UPDATE_GRASS_FROM_REVISION, false);
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        writePack(dir + "/map0u-grass.w3dp",
+                  stamped(W3D_UPDATE_GRASS, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION, 0),
+                  {{W3D_ENTRY_GRASS, w3d_tile_id(32, 32), "grass!"}});
+        check("grass whitelist opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("grass overlay with creature entry ignored, pair credits nothing",
+              !creatureIsNew(index) && index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION &&
+              index.warnings.find("commonu-grass.w3dp") != std::string::npos);
+        clearOverlays(dir);
+        // A creatures-stamped file in the grass slot: wrong category for the slot.
+        writePack(dir + "/commonu-grass.w3dp",
+                  stamped(W3D_UPDATE_CREATURES, W3D_UPDATE_GRASS_FROM_REVISION, W3D_UPDATE_GRASS_TO_REVISION),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        check("slot mismatch opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("creatures file in grass slot ignored and named",
+              !creatureIsNew(index) && index.dataRevision == W3D_UPDATE_GRASS_FROM_REVISION &&
+              index.warnings.find("commonu-grass.w3dp") != std::string::npos);
+        clearOverlays(dir);
+    }
+    {   // An overlay bringing a revision newer than this build understands: ignored and named.
         writeSet(dir, kCurrentRev, false);
-        check("current + stale map overlay opens", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
-        check("stale map overlay ignored", !creatureIsNew(index) && index.dataRevision == kCurrentRev);
-        e = index.find(W3D_ENTRY_CREATURE, 42);
-        check("stale map overlay entry not used",
-              e && std::strstr(index.files[index.fileIndex(e)], "map0u.w3dp") == nullptr);
-        // Corrupt map overlay: ignored and named, base data still opens.
+        clearOverlays(dir);
+        writePack(dir + "/commonu-creatures.w3dp", stamped(W3D_UPDATE_CREATURES, kCurrentRev, kNewerRev),
+                  {{W3D_ENTRY_CREATURE, 42, "new!"}});
+        PackIndex index;
+        check("future overlay opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
+        check("future overlay ignored and named",
+              !creatureIsNew(index) && index.dataRevision == kCurrentRev &&
+              index.warnings.find("newer than this build understands") != std::string::npos);
+        clearOverlays(dir);
+    }
+    {   // Corrupt and non-overlay files in the legacy slots: ignored and named, base opens.
         writeSet(dir, kPreviousRev, false);
+        clearOverlays(dir);
+        PackIndex index;
         { FILE* f = std::fopen((dir + "/map0u.w3dp").c_str(), "wb"); std::fputs("junk", f); std::fclose(f); }
         check("corrupt map overlay does not brick open", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("corrupt map overlay named", index.warnings.find("map0u.w3dp") != std::string::npos);
         check("corrupt map overlay credits nothing", index.dataRevision == kPreviousRev && index.needsReconversion());
-        std::remove((dir + "/map0u.w3dp").c_str());
-        // An overlay file that is not an overlay (pool kind in the update slot):
-        // ignored and named, never applied.
+        clearOverlays(dir);
         writePack(dir + "/commonu.w3dp", info(W3D_PACK_POOL, kCurrentRev), {{W3D_ENTRY_CREATURE, 42, "new!"}});
         check("non-overlay in update slot opens base", index.open((dir + "/map0.w3dp").c_str(), err, sizeof err));
         check("non-overlay ignored and named", !creatureIsNew(index) &&
               index.warnings.find("commonu.w3dp") != std::string::npos);
-        std::remove((dir + "/commonu.w3dp").c_str());
+        clearOverlays(dir);
     }
 
     std::printf("update_overlay_test: %d checks, %d failures\n", checks, failures);

@@ -1,4 +1,11 @@
 #include "socket.hpp"
+#include "../common/identity_sanitize.h"
+
+#include <atomic>
+#include <mutex>
+#if !defined(__vita__) && !defined(__3DS__)
+#include <thread>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -123,26 +130,59 @@ static void closeSock(sock_t s) {
 #endif
 }
 
-bool TcpSocket::beginConnect(const std::string& host, uint16_t port, std::string& err) {
-    close();
-    if (!netInit()) { err = "network init failed (is Wi-Fi on?)"; return false; }
+// A name lookup in flight. The resolver thread only ever touches this shared state, so
+// close() can abandon it (cancelled, result discarded) without waiting for a hostile or
+// broken name to time out in getaddrinfo.
+struct TcpSocket::ResolveState {
+    using Endpoint = TcpSocket::Endpoint;
+    std::atomic<bool> done{false};
+    std::atomic<bool> cancelled{false};
+    std::mutex m;
+    bool ok = false;
+    std::vector<TcpSocket::Endpoint> endpoints;
+    std::string error;
+};
+
+namespace {
+// Resolve one host name to its TCP endpoints. Runs on the resolver thread where
+// there is one; on Vita/3DS (no worker thread here, see socket.hpp) it runs inline.
+template <typename State>
+void resolveName(const std::string& host, uint16_t port, State& st) {
     char portStr[8];
     snprintf(portStr, sizeof portStr, "%u", port);
-    target_ = host + ":" + portStr;
-    sockaddr_in sa{};
-    sa.sin_family = AF_INET;
-    sa.sin_port = htons(port);
-    if (inet_pton(AF_INET, host.c_str(), &sa.sin_addr) != 1) {   // a name: the lookup (a numeric address needs none)
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_STREAM;
-        addrinfo* res = nullptr;
-        const int gai = getaddrinfo(host.c_str(), portStr, &hints, &res);
-        if (gai != 0 || !res) { err = "cannot resolve " + host; if (res) freeaddrinfo(res); return false; }
-        std::memcpy(&sa, res->ai_addr, std::min(sizeof sa, (size_t)res->ai_addrlen));
-        freeaddrinfo(res);
+    addrinfo hints{};
+#if defined(__vita__) || defined(__3DS__)
+    hints.ai_family = AF_INET;   // those socket stacks are IPv4-only
+#else
+    hints.ai_family = AF_UNSPEC;
+#endif
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* res = nullptr;
+    const int gai = getaddrinfo(host.c_str(), portStr, &hints, &res);
+    std::lock_guard<std::mutex> g(st.m);
+    // Every distinct endpoint, in resolver order: a name that answers IPv6 first for
+    // an IPv4-only realm (or the reverse) still connects on the next one.
+    for (addrinfo* ai = res; ai && st.endpoints.size() < 8; ai = ai->ai_next) {
+        if (!ai->ai_addr || ai->ai_addrlen > 128) continue;
+        typename State::Endpoint ep;
+        ep.family = ai->ai_family;
+        ep.addrLen = (size_t)ai->ai_addrlen;
+        std::memcpy(ep.addr, ai->ai_addr, ep.addrLen);
+        bool dup = false;
+        for (const auto& have : st.endpoints)
+            dup |= have.family == ep.family && have.addrLen == ep.addrLen &&
+                   std::memcmp(have.addr, ep.addr, ep.addrLen) == 0;
+        if (!dup) st.endpoints.push_back(ep);
     }
-    sock_t s = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (gai != 0 || st.endpoints.empty()) st.error = "cannot resolve " + host;
+    else st.ok = true;
+    if (res) freeaddrinfo(res);
+    st.done = true;
+}
+}  // namespace
+
+bool TcpSocket::startConnect(int family, const unsigned char* addr, size_t addrLen, std::string& err) {
+    sock_t s = ::socket(family, SOCK_STREAM, IPPROTO_TCP);
     if ((long long)s < 0
 #if defined(_WIN32)
         || s == INVALID_SOCKET
@@ -161,9 +201,10 @@ bool TcpSocket::beginConnect(const std::string& host, uint16_t port, std::string
 #else
     fcntl(s, F_SETFL, fcntl(s, F_GETFL, 0) | O_NONBLOCK);
 #endif
-    static_assert(sizeof sa <= sizeof addr_, "sockaddr_in");
-    std::memcpy(addr_, &sa, sizeof sa);
-    if (::connect(s, (const sockaddr*)&sa, (int)sizeof sa) == 0) {
+    if (addrLen > sizeof addr_) { closeSock(s); err = "bad address"; return false; }
+    std::memcpy(addr_, addr, addrLen);
+    addrLen_ = addrLen;
+    if (::connect(s, (const sockaddr*)addr_, (int)addrLen_) == 0) {
         connected_ = true;
     } else {
         const int e = lastErr();
@@ -173,7 +214,7 @@ bool TcpSocket::beginConnect(const std::string& host, uint16_t port, std::string
         const bool pending = e == EINPROGRESS || e == EWOULDBLOCK || e == EAGAIN || e == EALREADY;
 #endif
         if (!pending) {
-            char buf[96];
+            char buf[320];
             snprintf(buf, sizeof buf, "cannot connect to %s (error %d)", target_.c_str(), e);
             err = buf;
             closeSock(s);
@@ -189,7 +230,72 @@ bool TcpSocket::beginConnect(const std::string& host, uint16_t port, std::string
     return true;
 }
 
+int TcpSocket::tryPending(std::string& err) {
+    while (!pending_.empty()) {
+        const Endpoint ep = pending_.front();
+        pending_.erase(pending_.begin());
+        if (startConnect(ep.family, ep.addr, ep.addrLen, err)) return connected_ ? 1 : 0;
+        // refused at once: fall through to the next endpoint, if there is one
+    }
+    return -1;
+}
+
+bool TcpSocket::beginConnect(const std::string& host, uint16_t port, std::string& err) {
+    close();
+    if (!netInit()) { err = "network init failed (is Wi-Fi on?)"; return false; }
+    target_ = (host.find(':') != std::string::npos ? "[" + host + "]" : host) + ":" + std::to_string(port);
+    // A numeric address needs no lookup and connects at once.
+    sockaddr_in sa{};
+    sa.sin_family = AF_INET;
+    sa.sin_port = htons(port);
+    if (inet_pton(AF_INET, host.c_str(), &sa.sin_addr) == 1)
+        return startConnect(AF_INET, (const unsigned char*)&sa, sizeof sa, err);
+    if (host.find(':') != std::string::npos) {   // an IPv6 literal
+#if defined(__vita__) || defined(__3DS__)
+        err = "IPv6 addresses are not supported on this device";
+        return false;
+#else
+        sockaddr_in6 sa6{};
+        sa6.sin6_family = AF_INET6;
+        sa6.sin6_port = htons(port);
+        if (inet_pton(AF_INET6, host.c_str(), &sa6.sin6_addr) != 1) { err = "bad address " + host; return false; }
+        return startConnect(AF_INET6, (const unsigned char*)&sa6, sizeof sa6, err);
+#endif
+    }
+    // A name: resolve it without blocking the caller where a worker thread is safe.
+    auto st = std::make_shared<ResolveState>();
+#if defined(__vita__) || defined(__3DS__)
+    resolveName(host, port, *st);
+    if (!st->ok) { err = st->error; return false; }
+    pending_ = st->endpoints;
+    return tryPending(err) >= 0;
+#else
+    resolve_ = st;
+    try {
+        std::thread([st, host, port] { resolveName(host, port, *st); }).detach();
+    } catch (...) {
+        resolve_.reset();
+        resolveName(host, port, *st);   // no thread to be had: the old inline lookup
+        if (!st->ok) { err = st->error; return false; }
+        pending_ = st->endpoints;
+        return tryPending(err) >= 0;
+    }
+    return true;
+#endif
+}
+
 int TcpSocket::pollConnect(std::string& err) {
+    if (resolve_) {   // the name lookup: still running, failed, or ready to connect
+        if (!resolve_->done) return 0;
+        auto st = resolve_;
+        resolve_.reset();
+        {
+            std::lock_guard<std::mutex> g(st->m);
+            if (!st->ok) { err = st->error; return -1; }
+            pending_ = st->endpoints;
+        }
+        return tryPending(err);
+    }
     if (fd_ < 0) { if (err.empty()) err = "not connected"; return -1; }
     if (connected_) return 1;
     const sock_t s = (sock_t)fd_;
@@ -198,7 +304,7 @@ int TcpSocket::pollConnect(std::string& err) {
     // 6.55b: the 3DS's poll() says "writable" while the connect is still under way and SO_ERROR then holds the system's own
     // code for "in progress" (-26: the first build failed every login with "error -26"). As ftpd does: connect() again tells
     // the state - EISCONN connected, EINPROGRESS / EALREADY still waiting, anything else the error.
-    if (::connect(s, (const sockaddr*)addr_, (int)sizeof(sockaddr_in)) == 0) soErr = 0;
+    if (::connect(s, (const sockaddr*)addr_, (int)addrLen_) == 0) soErr = 0;
     else {
         const int e = errno;
         if (e == EISCONN) soErr = 0;
@@ -209,9 +315,12 @@ int TcpSocket::pollConnect(std::string& err) {
         soErr != ENETDOWN && soErr != ECONNRESET) {
         // an answer this code does not expect from the system: once more the way 0.3.x connected (blocking), not a failed login
         const int first = soErr;
+        std::vector<Endpoint> rest;
+        rest.swap(pending_);
         close();
+        pending_.swap(rest);
         sock_t b = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-        if ((long long)b >= 0 && ::connect(b, (const sockaddr*)addr_, (int)sizeof(sockaddr_in)) == 0) {
+        if ((long long)b >= 0 && ::connect(b, (const sockaddr*)addr_, (int)addrLen_) == 0) {
             fcntl(b, F_SETFL, fcntl(b, F_GETFL, 0) | O_NONBLOCK);
             fd_ = (long long)b;
             connected_ = true;
@@ -224,6 +333,7 @@ int TcpSocket::pollConnect(std::string& err) {
         char buf[128];
         snprintf(buf, sizeof buf, "cannot connect to %s (error %d, then %d)", target_.c_str(), first, e2);
         err = buf;
+        if (!pending_.empty()) return tryPending(err);
         return -1;
     }
 #else
@@ -255,10 +365,14 @@ int TcpSocket::pollConnect(std::string& err) {
     if (failed && soErr == 0) soErr = -1;
 #endif
     if (soErr != 0) {
-        char buf[96];
+        char buf[320];
         snprintf(buf, sizeof buf, "cannot connect to %s (error %d)", target_.c_str(), soErr);
         err = buf;
-        close();
+        const sock_t fd = (sock_t)fd_;
+        fd_ = -1;
+        connected_ = false;
+        closeSock(fd);
+        if (!pending_.empty()) return tryPending(err);   // the name had another endpoint
         return -1;
     }
     connected_ = true;
@@ -284,7 +398,9 @@ bool TcpSocket::connect(const std::string& host, uint16_t port, std::string& err
 }
 
 void TcpSocket::close() {
-    if (fd_ < 0) return;
+    if (resolve_) { resolve_->cancelled = true; resolve_.reset(); }
+    pending_.clear();
+    if (fd_ < 0) { connected_ = false; return; }
 #if defined(_WIN32)
     closesocket((sock_t)fd_);
 #else
@@ -322,13 +438,7 @@ int TcpSocket::recvSome(void* buf, size_t max) {
 }
 
 bool splitHostPort(const std::string& in, uint16_t defPort, std::string& host, uint16_t& port) {
-    size_t c = in.rfind(':');
-    if (c == std::string::npos) { host = in; port = defPort; return !host.empty(); }
-    host = in.substr(0, c);
-    long p = strtol(in.c_str() + c + 1, nullptr, 10);
-    if (p <= 0 || p > 65535) return false;
-    port = (uint16_t)p;
-    return !host.empty();
+    return identity::parseHostPort(in, defPort, host, port);
 }
 
 uint64_t nowMs() {

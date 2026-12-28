@@ -2,10 +2,15 @@
 // 6.55: beginConnect() starts the connect without waiting (the socket is non-blocking from the start) and pollConnect() is
 // asked each frame - the login screen keeps drawing and can be cancelled while the server does not answer (a blocking connect
 // waited for the system's own timeout: minutes on the 3DS, a black screen). connect() is the blocking form, for the tools.
+// A host name is resolved on a worker thread where the platform allows one (not Vita/3DS, whose
+// thread history is in offline_save.cpp): a hostile or broken name cannot hang the login screen,
+// and pollConnect()/close() stay in charge of the deadline and cancellation.
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace w3n {
 
@@ -21,11 +26,12 @@ public:
     TcpSocket& operator=(const TcpSocket&) = delete;
 
     bool connect(const std::string& host, uint16_t port, std::string& err, int timeoutMs = 15000);
-    // Resolves the name (a numeric address needs no lookup) and starts the connect. false: failed already (err).
+    // Starts resolving the name (a numeric address needs no lookup) and then the connect.
+    // false: failed already (err). A name that does not resolve fails in pollConnect().
     bool beginConnect(const std::string& host, uint16_t port, std::string& err);
     // 1 connected, 0 still waiting, -1 failed (err; the socket closed). The caller keeps the time.
     int pollConnect(std::string& err);
-    bool connecting() const { return fd_ >= 0 && !connected_; }
+    bool connecting() const { return resolve_ != nullptr || (fd_ >= 0 && !connected_); }
     void close();
     bool isOpen() const { return fd_ >= 0; }
     // Sends everything (retries on would-block). false = connection lost.
@@ -37,15 +43,24 @@ public:
     unsigned transientErrors() const { return transient_; }
 
 private:
+    struct ResolveState;   // defined in socket.cpp; shared with the resolver thread
+    struct Endpoint { int family = 0; unsigned char addr[128] = {}; size_t addrLen = 0; };
+    bool startConnect(int family, const unsigned char* addr, size_t addrLen, std::string& err);
+    int tryPending(std::string& err);   // start the next resolved endpoint, if any is left
     long long fd_ = -1;
     bool connected_ = false;
-    unsigned char addr_[16] = {};   // the sockaddr_in being connected to (6.55b: the 3DS asks connect() again for the state)
+    unsigned char addr_[128] = {};   // the sockaddr being connected to (6.55b: the 3DS asks connect() again for the state)
+    size_t addrLen_ = 0;
+    std::shared_ptr<ResolveState> resolve_;   // a name lookup still running (or just finished)
+    std::vector<Endpoint> pending_;   // further resolved endpoints, tried in order on failure
     std::string reason_;
     unsigned transient_ = 0;
     std::string target_;   // "host:port", for the messages
 };
 
-// "host:port" or "host" -> parts; returns false on a malformed port.
+// "host", "host:port", "[ipv6]", "[ipv6]:port" or a bare IPv6 address -> parts (host without
+// brackets). Strict (common/identity_sanitize.h): trailing junk, whitespace, userinfo/path
+// characters and out-of-range ports are refused, never half-parsed into another endpoint.
 bool splitHostPort(const std::string& in, uint16_t defPort, std::string& host, uint16_t& port);
 uint64_t nowMs();     // monotonic milliseconds
 void sleepMs(int ms);

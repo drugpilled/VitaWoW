@@ -2965,3 +2965,5 @@ Party: %s of %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s, %s %s/%
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s, %s %s/%s
 Dark mode: on	Dunkelmodus: an
 Dark mode: off	Dunkelmodus: aus
+That account name is not valid.	Dieser Kontoname ist ungültig.
+That server address is not valid.	Diese Serveradresse ist ungültig.

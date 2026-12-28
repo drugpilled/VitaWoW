@@ -643,7 +643,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_NEW_WORLD: {
             map_ = r.u32();
             float x = r.f32(), y = r.f32(), z = r.f32(), o = r.f32();
-            if (r.bad) return true;
+            if (r.bad || !validPose(x, y, z, o)) return true;   // never clear the world for a NaN/absurd spawn
             // vMaNGOS (Player::TeleportTo) puts the transport entry in SMSG_TRANSFER_PENDING only on some paths, but
             // SendNewWorld always sends the offset ON the transport while we ride one. A transfer pending without the
             // entry, while we stand on a ship / zeppelin, with a position that is plainly a deck offset: the same

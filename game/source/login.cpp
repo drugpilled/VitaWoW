@@ -11,6 +11,7 @@
 
 #include "char_key.hpp"
 #include "../../common/game_version.h"
+#include "../../common/identity_sanitize.h"
 #include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
@@ -59,21 +60,61 @@ void LoginFlow::init() {
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
     savepaths::recoverAtomicWrite(cfgPath());
     auto readConfig = [&](FILE* f) {
+        // First occurrence of each key wins and every value is validated/capped:
+        // a realm or character name a server supplied can never add a later
+        // server=/account= line that overrides the player's own (and a hand-edited
+        // or corrupted file cannot smuggle an unbounded or malformed value in).
         bool any = false;
-        char line[256];
+        bool seenServer = false, seenAccount = false, seenRealm = false, seenRealmAddr = false,
+             seenChar = false, seenProtocol = false, seenClient = false, seenLog = false;
+        char line[512];
         while (fgets(line, sizeof line, f)) {
             std::string s(line);
+            if (s.empty() || s.back() != '\n') {
+                // An overlong line (or a last line without newline): if more of it
+                // follows, discard the whole line so a fragment is never parsed
+                // as a different key.
+                if (!feof(f)) {
+                    int ch;
+                    while ((ch = fgetc(f)) != EOF && ch != '\n') {}
+                    continue;
+                }
+            }
             while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
             size_t eq = s.find('=');
             if (eq == std::string::npos) continue;
             std::string k = s.substr(0, eq), v = s.substr(eq + 1);
-            if (k == "server") { server_ = v; any = true; }
-            else if (k == "account") { account_ = v; any = true; }
-            else if (k == "protocol") protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
-            else if (k == "client") turtle_ = v == "turtle";   // 6.58
-            else if (k == "log") logOn_ = atoi(v.c_str()) != 0;
-            else if (k == "realm") { lastRealm_ = v; any = true; }
-            else if (k == "character") { lastChar_ = v; any = true; }
+            while (!v.empty() && v.back() == ' ') v.pop_back();
+            if (k == "server") {
+                any = true;
+                if (!seenServer && identity::validHostPort(v, 3724)) server_ = v;
+                seenServer = true;
+            } else if (k == "account") {
+                any = true;
+                if (!seenAccount && identity::validAccount(v)) account_ = v;
+                seenAccount = true;
+            } else if (k == "protocol") {
+                if (!seenProtocol) protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
+                seenProtocol = true;
+            } else if (k == "client") {   // 6.58
+                if (!seenClient) turtle_ = v == "turtle";
+                seenClient = true;
+            } else if (k == "log") {
+                if (!seenLog) logOn_ = atoi(v.c_str()) != 0;
+                seenLog = true;
+            } else if (k == "realm") {
+                any = true;
+                if (!seenRealm) lastRealm_ = identity::sanitizeDisplayName(v, identity::kMaxRealmNameBytes);
+                seenRealm = true;
+            } else if (k == "realm_address") {
+                std::string canonical;
+                if (!seenRealmAddr && identity::canonicalHostPort(v, 8085, canonical)) lastRealmAddress_ = canonical;
+                seenRealmAddr = true;
+            } else if (k == "character") {
+                any = true;
+                if (!seenChar) lastChar_ = identity::sanitizeDisplayName(v, identity::kMaxCharacterNameBytes);
+                seenChar = true;
+            }
         }
         fclose(f);
         return any;
@@ -123,12 +164,25 @@ void LoginFlow::showStartupNotice(const std::string& text) {
 void LoginFlow::saveConfig() {
     savepaths::ensureVersionSaveDir();
     // The password is never stored. Checked and atomic: a failed write keeps the
-    // previous login.cfg instead of truncating it.
-    char buf[1024];
-    snprintf(buf, sizeof buf, "server=%s\naccount=%s\nprotocol=%d\nclient=%s\nlog=%d\nrealm=%s\ncharacter=%s\n",
-             server_.c_str(), account_.c_str(), protocol_, turtle_ ? "turtle" : "vanilla",
-             logOn_ ? 1 : 0, lastRealm_.c_str(), lastChar_.c_str());
-    if (!savepaths::writeFileAtomic(cfgPath(), buf))
+    // previous login.cfg instead of truncating it. Every field is sanitized/capped
+    // again here (defence in depth) and the text is built dynamically, so a long
+    // server-supplied name can neither inject a line nor push another field out
+    // of a fixed buffer or cut it mid-UTF-8.
+    lastRealm_ = identity::sanitizeDisplayName(lastRealm_, identity::kMaxRealmNameBytes);
+    lastChar_ = identity::sanitizeDisplayName(lastChar_, identity::kMaxCharacterNameBytes);
+    std::string realmAddress;
+    if (!identity::canonicalHostPort(lastRealmAddress_, 8085, realmAddress)) realmAddress.clear();
+    lastRealmAddress_ = realmAddress;
+    const std::string server = identity::validHostPort(server_, 3724) ? server_ : std::string();
+    const std::string account = identity::validAccount(account_) ? account_ : std::string();
+    std::string text = "server=" + server + "\naccount=" + account +
+                       "\nprotocol=" + std::to_string(protocol_) +
+                       "\nclient=" + (turtle_ ? "turtle" : "vanilla") +
+                       "\nlog=" + (logOn_ ? "1" : "0") +
+                       "\nrealm=" + lastRealm_ +
+                       "\nrealm_address=" + lastRealmAddress_ +
+                       "\ncharacter=" + lastChar_ + "\n";
+    if (!savepaths::writeFileAtomic(cfgPath(), text))
         perf::event("login.cfg could not be written; previous settings kept");
 }
 
@@ -161,13 +215,22 @@ void LoginFlow::act(GlueAction a) {
     using ui::tr;
     switch (a) {
         case GlueAction::None: break;
-        case GlueAction::EditServer:
-            if (editText(tr("Server: host or host:port (3724 by default)", "Сервер: адрес или адрес:порт (по умолчанию 3724)"), server_, false))
-                saveConfig();
+        case GlueAction::EditServer: {
+            std::string v = server_;
+            if (editText(tr("Server: host or host:port (3724 by default)", "Сервер: адрес или адрес:порт (по умолчанию 3724)"), v, false)) {
+                if (identity::validHostPort(v, 3724)) { server_ = v; saveConfig(); }
+                else message(tr("That server address is not valid.", "Этот адрес сервера недействителен."));
+            }
             break;
-        case GlueAction::EditAccount:
-            if (editText(tr("Account name", "Учётная запись"), account_, false, 32)) saveConfig();
+        }
+        case GlueAction::EditAccount: {
+            std::string v = account_;
+            if (editText(tr("Account name", "Учётная запись"), v, false, 32)) {
+                if (identity::validAccount(v)) { account_ = v; saveConfig(); }
+                else message(tr("That account name is not valid.", "Это имя учётной записи недействительно."));
+            }
             break;
+        }
         case GlueAction::EditPassword: {
             std::string p;
             if (editText(tr("Password", "Пароль"), p, true, 32)) { std::fill(password_.begin(), password_.end(), '\0'); password_ = p; }
@@ -261,6 +324,7 @@ void LoginFlow::act(GlueAction a) {
             const w3n::Realm& r = rs[(size_t)ui_.realm];
             if (r.flags & 0x02) { message(tr("That realm is offline.", "Этот мир сейчас не в сети.")); break; }
             lastRealm_ = r.name;
+            lastRealmAddress_ = r.address;   // canonical at ingest; saveConfig re-checks it
             saveConfig();
             wait_ = std::string(tr("Connecting to ", "Соединение с ")) + r.name + "...";
             waitFixed_ = false;
@@ -726,15 +790,20 @@ void LoginFlow::network() {
                 phase_ = Phase::RealmSelect;
                 ui_.realm = 0;
                 const auto& rs = auth_.realms();
-                int online = -1, onlineCount = 0;
-                for (size_t i = 0; i < rs.size(); ++i) {
+                for (size_t i = 0; i < rs.size(); ++i)
                     if (rs[i].name == lastRealm_) ui_.realm = (int)i;
-                    if (!(rs[i].flags & 0x02)) { online = (int)i; ++onlineCount; }
-                }
-                // as the game does: straight to the realm played last (or the only one); the list otherwise
+                // Straight to the realm played last, as the game does — but only the
+                // exact endpoint picked before (name and address). A realm that is
+                // merely the only one listed, or one reusing the saved name at a
+                // different address, is shown in the list for the player to pick.
                 bool known = false;
-                for (const auto& r : rs) known |= r.name == lastRealm_ && !(r.flags & 0x02);
-                if (!known && onlineCount == 1) { ui_.realm = online; known = true; }
+                for (size_t i = 0; i < rs.size(); ++i) {
+                    if (rs[i].name == lastRealm_ && rs[i].address == lastRealmAddress_ &&
+                        !(rs[i].flags & 0x02)) {
+                        ui_.realm = (int)i;
+                        known = true;
+                    }
+                }
                 if (known) act(GlueAction::RealmAccept);
             }
             break;

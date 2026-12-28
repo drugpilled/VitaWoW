@@ -70,7 +70,7 @@ bool readMovementInfo(Reader& r, MovementInfo& m, bool turtleTransport) {
         m.jumpZSpeed = r.f32(); m.jumpSin = r.f32(); m.jumpCos = r.f32(); m.jumpXYSpeed = r.f32();
     }
     if (m.flags & MoveFlag::SplineElevation) m.splineElevation = r.f32();
-    return !r.bad;
+    return !r.bad && validMovementInfo(m);   // a NaN/absurd pose never reaches the mover or the table
 }
 
 float MoveSpeeds::forFlags(uint32_t f) const {

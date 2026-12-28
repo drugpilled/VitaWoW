@@ -2,6 +2,9 @@
 // Real streamer worker/publication test: no player save or external assets.
 #include "../source/world.h"
 #include "../source/terrain_guard.hpp"
+#include "../source/hlod.hpp"
+#include "../source/io_buffer.hpp"
+#include "../../common/w3d_hlod.h"
 #include "collision_fixtures.hpp"
 #include "../../common/w3d_pack_reader.hpp"
 #include <chrono>
@@ -211,6 +214,48 @@ static int replayCapture(const char* dir,const char* capture,const float* pos) {
     return failures!=0;
 }
 
+// The far scenery finds no memory for its tiles (a Vita crash in build 2426): the game goes on without them, does not read
+// the card again every frame, and has them once there is memory. With the heap nearly full it does not ask at all.
+static void horizonMemory(const std::string& pack) {
+    const std::string path=pack.substr(0,pack.size()-5)+".hlod";
+    constexpr uint32_t kTiles=3,kTileBytes=1u<<20;
+    W3dHlodHeader h{};
+    h.magic=W3D_HLOD_MAGIC; h.version=W3D_HLOD_VERSION;
+    h.tileCount=kTiles; h.tileTableOff=sizeof h;
+    h.palW=h.palH=256; h.palBytes=256*256*2; h.palOff=sizeof h+kTiles*sizeof(W3dHlodTile);
+    std::vector<uint8_t> file(h.palOff+h.palBytes+kTiles*kTileBytes);   // (zeros: a tile without blocks)
+    std::memcpy(file.data(),&h,sizeof h);
+    for(uint32_t i=0;i<kTiles;++i) {
+        const W3dHlodTile t{31,31+(int32_t)i-1,h.palOff+h.palBytes+i*kTileBytes,kTileBytes};
+        std::memcpy(file.data()+h.tileTableOff+i*sizeof t,&t,sizeof t);
+    }
+    std::ofstream(path,std::ios::binary).write((const char*)file.data(),(std::streamsize)file.size());
+    check("horizon opens",hlod::load(pack.c_str(),0));
+    RenderSettings rs;
+    int asked=0;
+    auto far=[&](int frames) {
+        hlod::FrameInfo fi;
+        for(int i=0;i<frames;++i) {
+            frame();
+            fi=hlod::frame(cam,2000,160,streamerReadyTiles(),rs);
+            asked+=fi.read;
+        }
+        return fi.tiles;
+    };
+    if(streamerStats().heapFree<(8u<<20)) {
+        check("no far tile is asked for with the heap nearly full",far(100)==0&&asked==0);
+    } else {
+        IoBuffer::refused=0; IoBuffer::noMemory=true;
+        const uint32_t in=far(100);
+        check("no memory: the far tiles are left out",in==0&&IoBuffer::refused>0);
+        check("no memory: not asked again every frame",asked>=1&&asked<=3);
+        IoBuffer::noMemory=false;
+        check("the far tiles come in once there is memory",far(200)==kTiles);
+    }
+    hlod::unload();
+    std::remove(path.c_str());
+}
+
 int main(int argc,char** argv) {
     if(argc==8) {
         float pos[5]{};
@@ -244,6 +289,7 @@ int main(int argc,char** argv) {
         float support=0;bool building=false;
         check("unpublished floor never used for landing",!streamerSupportBelow(3,3,20,&support,&building));
         check("valid pack publishes collision",until(ready));
+        horizonMemory(path);
         float z[8];uint16_t flags[8];
         check("validated floor actually queryable",streamerFloorsAt(cam[0],cam[1],8,z,flags)>0);
         check("upper layer selected when descending from above",streamerSupportBelow(3,3,13,&support,&building)&&building&&std::fabs(support-12)<0.02f);

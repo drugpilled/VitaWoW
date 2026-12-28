@@ -1,18 +1,45 @@
 # Pseudo players: audit (2026-12-28)
 
 Audited: main at bc890942 and the unmerged branch `codex/vault-integration` at 68cf80d5 (2026-12-13).
-This is an audit only. No game code changed. **Reconvert needed: no.**
+The audit itself changed no game code. Stage 1 of the staged rollout (below) was added afterwards. **Reconvert needed: no.**
 
 Status words: Outstanding / Confirmed defect / Source verified / Patched / Regression verified / Device verified / Complete.
 
 ## Summary
 
-- **Main has no pseudo players.** A search of `game`, `net`, `common`, `converter` and `tools` finds no actor, spawner, AI, setting or test for them.
+- **Main had no pseudo players at the time of the audit.** A search of `game`, `net`, `common`, `converter` and `tools` finds no actor, spawner, AI, setting or test for them.
   `docs/SINGLEPLAYER.md` already says they are not an available feature.
 - **A first version exists on `codex/vault-integration`.** It has friendly travellers in towns, hostile groups in enemy cities, and rare wilderness encounters.
-- **Towns work on that branch in a host simulation. Wilderness encounters do not:** every spawn writes past the end of an array, and the runs crashed.
+- **Towns failed on the Vita.** Ace reports about 2 FPS in cities, with the travellers following the player and standing on top of them. The host simulation spawned and moved them without errors and did not show this. Causes are under "Why the first attempt failed".
+- **Wilderness encounters crash:** every spawn writes past the end of an array, and the runs crashed.
 - **The branch cannot be merged as it is.** It is 1,916 commits behind main and conflicts in 26 files, including the save format. The pseudo-player parts should be ported by hand.
-- Nothing has been checked on a Vita.
+- The replacement starts with **citizens**, which share no code with the branch. They have not been checked on a Vita yet.
+
+## Why the first attempt failed
+
+Device result (Ace, 2026-12-28): about 2 FPS in cities; pseudo players surrounded and followed the player.
+
+- **Following (Source verified).** Travellers were flagged as party companions (`e.bot`). A companion that cannot see its destination takes the player's newest visible footprint instead. In a city a destination is nearly always behind a wall, so they walked to the player. In capitals the whole group was also placed around the player again after every 160 yards.
+- **Cost (Source verified, partly measured).** The same code asks for a line of sight, then for up to 32 more along the player's footprints, for every traveller at every step (20 a second). Host count in Stormwind with 16 travellers and views blocked beyond 15 yards: **4,579 line-of-sight checks a second, against 0 without them.** Each traveller also ran the full companion engine and drew as a player with its own composed gear textures. The drawing share of the 2 FPS was not measured.
+
+## Staged rollout
+
+Each stage waits for a Vita check of the one before.
+
+### Stage 1: citizens (Regression verified, not device verified)
+
+A citizen is a facade with one task for as long as it exists: **browse** a stall, with a talking gesture now and then, or **stroll** back and forth between two stalls. Code: `net/offline/offline_citizens.cpp`; tests: `ONLY_CITIZENS=1`.
+
+- It is a plain creature wearing a city trader's ready-made model. It is never a companion and uses no companion code. It has no level, gear, combat, speech or services, and it cannot be attacked.
+- The line of sight and the ground are checked once, when it appears. A walk is one straight line known to be clear. Beyond 45 yards it moves one step in four.
+- It reads the player's position only to stop short of them and to be removed when they leave. It never picks a destination from it.
+- At most 4, 8 or 12 (Settings > Realm > City citizens, **off by default**), one new one a second, 45 to 95 yards from the player, only in the capitals of the player's own faction, and none where some 28 units are within 60 yards already (busy parts of Undercity).
+- When the client has more units than it can draw, citizens lose their place before real NPCs.
+- Not saved. No converted data changes.
+
+Vita check: stand in one spot in Stormwind or Ironforge, compare the frame rate with `.dbg citizens 0` and `.dbg citizens 12`, then walk the city and see that nobody follows.
+
+Possible later tasks at a similar cost: two chatting, sitting, idling with an emote, dancing.
 
 ## What the system is meant to be
 
@@ -52,7 +79,7 @@ Everything here is **Outstanding on main**. The status column describes the bran
 | Feature | Branch status | Notes |
 |---|---|---|
 | Player-like body, class, gear, spells, talents | Source verified | Reuses the companion builder |
-| Town and city travellers | Source verified | Probe: Stormwind 16, Goldshire 12, Brill 12. All spawned and nearly all moved |
+| Town and city travellers | **Confirmed defect** (2 FPS and following on device) | Probe: Stormwind 16, Goldshire 12, Brill 12. All spawned and nearly all moved |
 | Vendor visits, gatherings, emotes, short lines | Source verified | Three vendor lines and four small-talk lines in total |
 | Regenerated per visit, not saved | Source verified | |
 | Enemy-city groups of 8 to 10 | Source verified | Probe: they attack; levels 55 to 60 in Undercity |
@@ -95,7 +122,7 @@ Risks seen in the code but not reproduced:
 - Main's save format is version 45 and the branch's is 33. Pseudo players are not saved, so the port needs no save change.
 - Contested ownership belongs in `data/offline_ek.w3do`, which ships with the game, so it needs no reconvert.
 
-## Recommended plan
+## Original plan (order replaced by the staged rollout above)
 
 One change per pull request, each with its own changelog entry and tests. None of these steps should need a reconvert.
 
@@ -108,7 +135,7 @@ One change per pull request, each with its own changelog entry and tests. None o
 7. **Enemy cities.**
 8. **Later:** PvP quest credit, more dialogue, more services, mounts and pets.
 
-Towns come before combat because they work today, carry the least risk, and answer the performance question everything else depends on.
+Step 3 no longer means porting the branch's travellers: see "Why the first attempt failed".
 
 ### Defaults proposed where the design is silent
 

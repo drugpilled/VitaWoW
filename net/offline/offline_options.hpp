@@ -40,6 +40,7 @@ struct RealmRules {
     bool raidLockouts = false;
     bool holidays = true;       // WoWVita: the holidays (Winter Veil, Hallow's End ...) come and go by the console's date (vMaNGOS game_event)
     bool partyHardcore = false;   // Party Management: false Casual (heirloom starting gear), true Hardcore (ordinary recruitment gear)
+    float cityCitizens = 0.0f;  // stage 1 of the pseudo players (offline_citizens.cpp): the most citizens about in your own capitals; 0 = off
     float dayLength = 2.0f;     // WoWVita: real hours a game day takes (the sky, the light); a realm keeps the real clock (24)
     // Map grid residency (vMaNGOS GridUnload / GridCleanUpDelay / Visibility.Distance.*): conf-only keys,
     // not Settings > Realm rows. A grid a DB script loaded a creature into stays resident this long after

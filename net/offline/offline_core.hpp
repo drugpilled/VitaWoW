@@ -36,6 +36,8 @@ namespace w3n {
 namespace offline {
 
 constexpr uint32_t kSimStepMs = 50;          // fixed simulation tick (20 Hz), independent of rendering
+constexpr int kMaxCitizens = 12;       // offline_citizens.cpp
+constexpr uint32_t kCitizenEntry = 0xC00000u;   // their creature entries: this and up (none in the data); the client tells them by it
 constexpr int kSummonReserve = 24;   // pool slots the spawn grid leaves free for summons
 constexpr int kMaxEntities = 256;   // (batch H: was 160; a raid's allies and their pets)            // player + 4 bots + the creatures around the player (WoWVita: spawn grid)
 constexpr int kMaxEvents = 2048;             // a big party fight puts hundreds of events in one update
@@ -990,6 +992,9 @@ struct Entity {
     float envPrevX = 0, envPrevY = 0, envPrevZ = 0;
     bool envPrevSet = false;
     float moveX = 0, moveY = 0;
+    bool citizen = false, citizenWalks = false;   // offline_citizens.cpp: a facade, and whether its task is walking (else browsing)
+    float citizenX = 0, citizenY = 0;             // the walk's other end (home is the first)
+    uint32_t citizenNextMs = 0;                   // when it does its task again; moving: when it gives up
     float moveStopAt = 0.4f;           // arrival radius of the current move order (chase vs formation)
     bool moving = false;
     uint64_t tramRide = 0; // transient companion carriage attachment
@@ -1389,6 +1394,8 @@ public:
     void reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
                const std::array<CharacterProfile, kMaxParty>& bots, bool botsEnabled);
     void step(uint32_t nowMs);
+    std::string citizenName(uint32_t entry) const;
+    int citizenCount() const;
     void setGroundQuery(bool (*fn)(float, float, float, float*)) { groundFn_ = fn; }
     // batch A: the client's collision - line of sight (terrain, buildings) and walls for moving creatures
     std::function<bool(float, float, float, float, float, float)> losFn;
@@ -3141,6 +3148,15 @@ public:
     // WoWVita: creatures exist only around the player (a whole continent does not fit the pool). Called by step();
     // 'initial' (from reset) spawns without Appear events - the login packets create those units.
     void updateActivation(uint32_t nowMs, bool initial);
+    // citizens (offline_citizens.cpp)
+    void updateCitizens(uint32_t nowMs);
+    bool spawnCitizen(uint32_t city, uint32_t nowMs);
+    void removeCitizen(Entity& e);
+    void tickCitizen(Entity& e, uint32_t nowMs);
+    void citizenStall(const Spawn& sp, float* x, float* y, float* z) const;
+    bool citizenWayClear(float ax, float ay, float az, float bx, float by, float bz) const;
+    uint32_t nextCitizenMs_ = 0, citizenLookMs_ = 0, citizenSerial_ = 0;
+    Rng citizenRng_{0x5EED};   // (their own: the world's sequence stays what it is without them)
     int activeCreatures() const;
     // WoWVita: the holidays (offline_events.cpp). The session sets the events running now (from the console's clock); a spawn of an
     // event is there only while it runs (a negative one only while it does not), its quests are offered only then, and its

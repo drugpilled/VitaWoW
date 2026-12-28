@@ -275,7 +275,7 @@ static bool snapToGround(const w3n::WorldObject& o, CreatureSeen& c, uint32_t no
 static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float camPos[3], bool withSelf,
                              std::vector<CreatureSeen>& out) {
     out.clear();
-    struct Cand { float d2; CreatureSeen c; };
+    struct Cand { float d2; CreatureSeen c; bool citizen = false; };
     static std::vector<Cand> cand;
     cand.clear();
     for (auto& [guid, o] : g.objects.all()) {
@@ -340,7 +340,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
                    !(o.field(w3n::UF::UNIT_FLAGS) & 0x20000000u);
         // WoWVita: spirit healers and guides are only there for a ghost - not drawn while we are alive
         if (o.type == w3n::ObjType::Unit && (o.field(w3n::UF::UNIT_NPC_FLAGS) & 0x60) != 0 && g.life() == w3n::Life::Alive) continue;
-        cand.push_back({d2, c});
+        cand.push_back({d2, c, o.type == w3n::ObjType::Unit && o.entry() >= 0xC00000u && o.entry() < 0xC60000u});   // (kCitizenEntry)
     }
     // Ships and zeppelins (stage 5.21): GAMEOBJECT_TYPE_MO_TRANSPORT objects whose pose ObjectTable::tickTransports computed
     // from the path; their models are CDSP entries under 0x80000000 | GameObjectDisplayInfo id.
@@ -429,6 +429,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
                             if (selfGuid && cand[i].c.guid == selfGuid) return 0.0f;
                             float r = cand[i].d2;
                             if (drawnLast.count(cand[i].c.guid)) r *= 0.5625f;   // (0.75^2)
+                            if (cand[i].citizen) r *= 4.0f;                       // a facade never costs a real NPC its place
                             if (cand[i].c.isGo) r *= 4.0f;                        // (2^2)
                             return r;
                         },

@@ -15,7 +15,7 @@ int main() {
     assert(g_socialAggro && g_realm.fallDamage && g_realm.drowning && g_realm.raidAllies && g_realm.raidSize == 40);
     assert(g_realm.xpKill == 2 && g_realm.xpQuest == 2 && g_realm.xpExplore == 2 && g_realm.dropItems == 2 && g_realm.dropMoney == 2 && g_realm.rest == 2);
     assert(g_realm.auctionRefresh == 8 && g_realm.dayLength == 24 && g_realm.respawn == 0.25f);
-    assert(realmOptionCount() == 23);
+    assert(realmOptionCount() == 24);
     for (int i=0; i<realmOptionCount(); ++i) {
         const char* name = realmOptionName(i);
         for (const char* removed : {"Social aggro","Fall damage","Drowning","Raid allies","Raid size"})
@@ -45,7 +45,7 @@ int main() {
     assert(realmLoad(path));
     assert(!g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 60000 &&
            g_realm.visibilityContinents == 90 && g_realm.visibilityInstances > 532 && g_realm.visibilityInstances < 533);
-    assert(realmOptionCount() == 23);
+    assert(realmOptionCount() == 24);
     assert(realmSave(path));
     assert(realmLoad(path));
     assert(!g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 60000 && g_realm.visibilityContinents == 90);

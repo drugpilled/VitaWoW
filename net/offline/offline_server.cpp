@@ -3218,6 +3218,15 @@ void OfflineSession::sendPartyStats() {
 void OfflineSession::sendCreatureQuery(uint32_t entry) {
     const CreatureTemplate* t = data_ ? data_->creature(entry) : nullptr;
     Writer w;
+    if (entry >= kCitizenEntry && entry < kCitizenEntry + 0x60000u) {   // a citizen (offline_citizens.cpp): its name, a humanoid
+        w.u32(entry);
+        w.cstr(world_.citizenName(entry));
+        w.cstr(""); w.cstr(""); w.cstr(""); w.cstr("");
+        w.u32(0); w.u32(7); w.u32(0); w.u32(0); w.u32(0); w.u32(0); w.u32(0);
+        w.u8(0); w.u8(0);
+        send(SMSG_CREATURE_QUERY_RESPONSE, w.b);
+        return;
+    }
     if (!t) { w.u32(entry | 0x80000000u); send(SMSG_CREATURE_QUERY_RESPONSE, w.b); return; }
     w.u32(entry);
     w.cstr(loc(LocSurface::Creature, entry, LocField::Name, t->name));

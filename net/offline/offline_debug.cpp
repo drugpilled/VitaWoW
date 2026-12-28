@@ -7,6 +7,7 @@
 #include <sstream>
 #include <memory>
 
+#include "offline_options.hpp"
 #include "offline_server.hpp"
 
 namespace w3n {
@@ -44,8 +45,11 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     if (cmd == "help") {
         say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
-        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | dialoguetest | ammotest | ahtest | jobtest <profession>|all");
+        say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | dialoguetest | ammotest | citizens [0-12] | ahtest | jobtest <profession>|all");
         say("lights (local light catalog: counts, memory, load status) | lights near (nearest active light: type, RGB, intensity, attenuation, groups) | lights furniture (how the 5 nearest placements are lit) | lights markers | lights radius | lights off");
+    } else if (cmd == "citizens") {   // offline_citizens.cpp: .dbg citizens [0-12] - for this session; Settings > Realm keeps it
+        if (tok.size() > 1) g_realm.cityCitizens = (float)std::max(0, std::min(kMaxCitizens, atoi(tok[1].c_str())));
+        say("citizens: " + std::to_string(world_.citizenCount()) + " here, at most " + std::to_string((int)g_realm.cityCitizens) + " (your own faction's capitals only)");
     } else if (cmd == "dialoguetest") {
         unsigned passed = 0, failed = 0, total = 0;
         auto check = [&](bool ok, const std::string& name) {

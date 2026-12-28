@@ -40,7 +40,7 @@ $N/tables.cpp $N/offline/offline_data.cpp $N/offline/offline_world.cpp $N/offlin
 $N/offline/offline_nn.cpp $N/offline/offline_save.cpp $N/offline/offline_server.cpp \
 $N/offline/offline_ahtest.cpp $N/offline/offline_auction.cpp $N/offline/offline_companion_emotes.cpp \
 $N/offline/offline_debug.cpp $N/offline/offline_ek_stormwind.cpp $N/offline/offline_inhouse_bosses.cpp \
-$N/offline/offline_jobtest.cpp $N/offline/offline_map_events.cpp"
+$N/offline/offline_jobtest.cpp $N/offline/offline_map_events.cpp $N/offline/offline_citizens.cpp"
 
 echo "== building the offline test and tools"
 $CXX -std=c++20 -O1 -g -Wall -Wextra -I "$N" "$N/tests/offline_test.cpp" $SRC -o "$OUT/offline_test$EXE" $LIBS

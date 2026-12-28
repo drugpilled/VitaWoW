@@ -19,6 +19,7 @@ constexpr float kRates[] = {0.5f, 1.0f, 1.5f, 2.0f};
 constexpr float kRespawn[] = {0.25f, 0.5f, 1.0f, 2.0f};   // (the respawn time: x0.25 = four times as fast)
 constexpr float kRest[] = {0.0f, 0.5f, 1.0f, 2.0f};
 constexpr float kAhRefresh[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f};   // (hours of active play)
+constexpr float kCitizens[] = {0.0f, 4.0f, 8.0f, 12.0f};
 constexpr float kDayLength[] = {0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 12.0f, 24.0f};   // (hours; 24 = the real clock)
 
 struct Opt {
@@ -57,6 +58,7 @@ Opt* table(int& n) {
         {"Time.DayLength", "Day length", "Real hours one day and night take (24 = the real clock, like a realm)", nullptr, &g_realm.dayLength, kDayLength, 8, 2.0f, false},
         {"Raid.Lockouts", "Raid lockouts", "Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", &g_realm.raidLockouts, nullptr, nullptr, 0, 0, false},
         {"Holidays", "Holidays", "Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time", &g_realm.holidays, nullptr, nullptr, 0, 0, true},
+        {"City.Citizens", "City citizens", "Extra people browsing and strolling in your own capitals. Experimental: turn it down if a city runs slowly", nullptr, &g_realm.cityCitizens, kCitizens, 4, 0.0f, false},
         {"Party.Hardcore", "Party Management", "Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.", &g_realm.partyHardcore, nullptr, nullptr, 0, 0, false},
     };
     n = (int)(sizeof t / sizeof t[0]);
@@ -92,6 +94,8 @@ const char* realmOptionValue(int i) {
     const Opt* o = at(i);
     if (!o) return "";
     if (o->b) return o->b == &g_realm.partyHardcore ? (*o->b ? "Hardcore" : "Casual") : *o->b ? "On" : "Off";
+    if (o->choices == kCitizens && *o->f < 0.5f) return "Off";
+    if (o->choices == kCitizens) { std::snprintf(buf, sizeof buf, "%g", (double)*o->f); return buf; }
     std::snprintf(buf, sizeof buf, (o->choices == kDayLength || o->choices == kAhRefresh) ? "%g h" : "x%g", (double)*o->f);
     return buf;
 }

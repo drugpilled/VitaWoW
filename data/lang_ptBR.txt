@@ -2769,6 +2769,8 @@ Auction house market	Mercado da casa de leilões
 Stocked auction houses that buy your fairly priced auctions	Casas de leilões abastecidas que compram seus leilões com preço justo
 Market refresh	Atualização do mercado
 Hours of play between auction house restocks (and sales)	Horas de jogo entre reabastecimentos da casa de leilões (e vendas)
+City citizens	Cidadãos
+Extra people browsing and strolling in your own capitals. Experimental: turn it down if a city runs slowly	Mais gente passeando e olhando as lojas nas suas capitais. Experimental: diminua se uma cidade ficar lenta
 Companion crowd control	Controle de multidão de companheiros
 Companions sheep, shackle, banish or trap a second enemy	Companheiros transformam em ovelha, acorrentam, banem ou prendem um segundo inimigo
 Res. sickness	Doença de ressurreição

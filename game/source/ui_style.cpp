@@ -1823,6 +1823,8 @@ static const Pair kExactOffline[] = {
     {"Stocked auction houses that buy your fairly priced auctions", "Заполненные аукционные дома, которые покупают ваши аукционы по справедливой цене"},
     {"Market refresh", "Обновление рынка"},
     {"Hours of play between auction house restocks (and sales)", "Часы игры между пополнениями аукционного дома (и продажами)"},
+    {"City citizens", "Горожане"},
+    {"Extra people browsing and strolling in your own capitals. Experimental: turn it down if a city runs slowly", "Больше прохожих и покупателей в ваших столицах. Экспериментально: уменьшите, если город тормозит"},
     {"Companion crowd control", "Контроль толпы спутников"},
     {"Companions sheep, shackle, banish or trap a second enemy", "Спутники превращают в овцу, сковывают, изгоняют или ловят второго врага"},
     {"Res. sickness", "Болезнь воскрешения"},

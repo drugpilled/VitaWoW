@@ -2768,6 +2768,8 @@ Auction house market	Auktionshausmarkt
 Stocked auction houses that buy your fairly priced auctions	Bestückte Auktionshäuser, die eure fair bepreisten Auktionen kaufen
 Market refresh	Marktauffrischung
 Hours of play between auction house restocks (and sales)	Spielstunden zwischen Auktionshaus-Auffüllungen (und Verkäufen)
+City citizens	Stadtbürger
+Extra people browsing and strolling in your own capitals. Experimental: turn it down if a city runs slowly	Zusätzliche Leute, die in euren eigenen Hauptstädten stöbern und umhergehen. Experimentell: verringern, wenn eine Stadt langsam läuft
 Companion crowd control	Gefährten-Massenkontrolle
 Companions sheep, shackle, banish or trap a second enemy	Gefährten verwandeln, fesseln, verbannen oder fangen einen zweiten Feind
 Res. sickness	Wiederbelebungskrankheit

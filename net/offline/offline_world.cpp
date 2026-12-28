@@ -93,6 +93,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     goEntryState_.clear(); goSpawnState_.clear(); lockedSpawns.clear(); scriptedDone_.clear();
     scriptedBossDied_.clear(); inst_ = InstanceRun();
     std::fill(spawnRespawnAt_.begin(), spawnRespawnAt_.end(), 0);
+    nextCitizenMs_ = citizenLookMs_ = 0;
     player_ = nullptr;
     for (Entity*& b : bots_) b = nullptr;
     botsEnabled_ = botsEnabled;
@@ -2657,6 +2658,7 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
     }
     if (!character) tickRegen(e, nowMs);
     if (e.castSpell && nowMs >= e.castEndMs) finishCast(e, nowMs);
+    if (e.citizen) { tickCitizen(e, nowMs); return; }
     if (e.objType == 3) {
         // a town full of idle citizens (Booty Bay: a couple of hundred) cost the sim - and the wall / ground queries of every one
         // of their steps - too much on the Vita: the ones far from the player that are doing nothing think a step in four and
@@ -2782,6 +2784,7 @@ void World::step(uint32_t nowMs) {
     if (nowMs - lastStepMs_ > 3 * kSimStepMs) lastStepMs_ = nowMs;
     now_ = nowMs;
     updateActivation(nowMs, false);
+    updateCitizens(nowMs);
 }
 
 // ---------------------------------------------------------------- WoWVita: the spawn grid
@@ -2901,7 +2904,7 @@ void World::updateActivation(uint32_t nowMs, bool initial) {
     for (Entity& e : pool_) {
         if (!e.used) continue;
         ++used;
-        if (e.objType != 3) continue;
+        if (e.objType != 3 || e.citizen) continue;   // (citizens: updateCitizens)
         // WoWVita: a holiday's creature goes when its holiday ends (vMaNGOS GameEventUnspawn), whatever it is doing
         const uint32_t sidx = (uint32_t)(e.guid & 0xFFFFFF);
         const bool eventGone = !e.summoned && !e.bot && !e.loadedByDbScript && sidx >= 1 && sidx <= data_->spawns.size() && !spawnEventOpen(sidx - 1);

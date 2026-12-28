@@ -97,3 +97,8 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_AH=1 /tmp/offline_spells_test data/offline_ek.w3do
+      - name: Run citizens regressions
+        if: always()
+        run: |
+          mkdir -p /tmp/w3d_offline_spells
+          ONLY_CITIZENS=1 /tmp/offline_spells_test data/offline_ek.w3do

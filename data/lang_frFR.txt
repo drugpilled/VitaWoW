@@ -2768,6 +2768,8 @@ Auction house market	Marché de l'hôtel des ventes
 Stocked auction houses that buy your fairly priced auctions	Hôtels des ventes approvisionnés qui achètent vos enchères à prix juste
 Market refresh	Actualisation du marché
 Hours of play between auction house restocks (and sales)	Heures de jeu entre les réapprovisionnements de l'hôtel des ventes (et les ventes)
+City citizens	Citadins
+Extra people browsing and strolling in your own capitals. Experimental: turn it down if a city runs slowly	Des passants de plus dans vos propres capitales. Expérimental : réduisez si une ville est lente
 Companion crowd control	Contrôle de foule des compagnons
 Companions sheep, shackle, banish or trap a second enemy	Les compagnons métamorphosent, enchaînent, bannissent ou piègent un deuxième ennemi
 Res. sickness	Maladie de résurrection

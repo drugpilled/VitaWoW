@@ -1,5 +1,6 @@
-// Read-side validation of static world collision inputs. No allocations, and
-// checked before the streamer publishes any pointers or builds a heightfield.
+// Read-side validation of pack blob headers (collision inputs, and the model /
+// water / texture blobs beside them). No allocations, and checked before the
+// streamer publishes any pointers or builds a heightfield.
 #pragma once
 #include "w3d_ground.h"
 #include <algorithm>
@@ -214,5 +215,115 @@ inline Error terrain(const uint8_t* b, size_t size, uint32_t tile) {
         }
     }
     return total == h.indexCount ? Error::None : Error::Index;
+}
+
+// MODL: the core arrays the streamer and renderer index without further checks
+// (texture ids, submeshes, vertices, indices) lie inside the blob, past the
+// header this blob actually carries and clear of each other; every submesh
+// range and every index names something real. The optional sections behind
+// the core (vertex colours, LODs, UV animation, portals, room fog, the fx
+// footer) keep their own checked accessors in w3d_format.h / w3d_fx.h, which
+// answer "none" for a broken table instead of refusing the model. A submesh
+// naming a texture past the model's list is likewise not refused here: the
+// streamer rewrites it to untextured in place (6.99, real packs carry some),
+// and that write is inside the blob once the submesh section is proven.
+// Older blobs end their header earlier (the sections start right after the
+// header the converter knew), so the header's extent is read off the first
+// section, exactly as the optional-section accessors infer it.
+inline Error model(const uint8_t* b, size_t size) {
+    constexpr size_t core = offsetof(W3dModelHeader, uvScale);
+    if (!aligned(b) || size < core) return Error::Header;
+    W3dModelHeader h{};
+    std::memcpy(&h, b, core);
+    const uint32_t first = std::min(std::min(h.offTexIds, h.offSubmeshes),
+                                    std::min(h.offVertices, h.offIndices));
+    size_t header = core;
+    for (uint32_t end : {W3D_MODEL_HDR_UV_END, W3D_MODEL_HDR_LOD_END, W3D_MODEL_HDR_UVA_END,
+                         W3D_MODEL_HDR_PORTAL_END, W3D_MODEL_HDR_LODERR_END,
+                         W3D_MODEL_HDR_COLOR_END, W3D_MODEL_HDR_FOG_END})
+        if (first >= end) header = end;
+    if (size < header) return Error::Header;
+    for (int c = 0; c < 3; ++c)
+        if (!(h.posScale[c] > 0) || !std::isfinite(h.posScale[c]) || !std::isfinite(h.posOffset[c]) ||
+            !std::isfinite(h.bmin[c]) || !std::isfinite(h.bmax[c])) return Error::Transform;
+    if (!std::isfinite(h.radius) || h.radius < 0) return Error::Transform;
+    Range r[4]{};
+    if (!section(h.offTexIds, h.texCount, sizeof(uint32_t), alignof(uint32_t), header, size, r[0]) ||
+        !section(h.offSubmeshes, h.submeshCount, sizeof(W3dSubmesh), alignof(W3dSubmesh), header, size, r[1]) ||
+        !section(h.offVertices, h.vertexCount, sizeof(W3dModelVertex), alignof(W3dModelVertex), header, size, r[2]) ||
+        !section(h.offIndices, h.indexCount, sizeof(uint16_t), alignof(uint16_t), header, size, r[3]))
+        return Error::Layout;
+    for (int i = 0; i < 4; ++i) for (int j = i + 1; j < 4; ++j) if (overlaps(r[i], r[j])) return Error::Layout;
+    const auto* subs = reinterpret_cast<const W3dSubmesh*>(b + h.offSubmeshes);
+    for (uint32_t i = 0; i < h.submeshCount; ++i)
+        if (subs[i].firstIndex > h.indexCount || subs[i].indexCount > h.indexCount - subs[i].firstIndex ||
+            subs[i].indexCount % 3) return Error::Index;
+    const auto* ix = reinterpret_cast<const uint16_t*>(b + h.offIndices);
+    for (uint32_t i = 0; i < h.indexCount; ++i) if (ix[i] >= h.vertexCount) return Error::Index;
+    return Error::None;
+}
+
+// WATR: the visual water mesh of one tile, held to the terrain's standard -
+// the header names the tile the entry claims, its sections lie inside the
+// blob clear of each other, and every batch's index range and texture frames
+// name something real (the renderer indexes the texture table by them).
+// Swimming never reads this blob; that is LIQD, validated above.
+inline Error water(const uint8_t* b, size_t size, uint32_t tile) {
+    if (!aligned(b) || size < sizeof(W3dWaterHeader)) return Error::Header;
+    W3dWaterHeader h;
+    std::memcpy(&h, b, sizeof h);
+    if (!tileOrigin(h.tileX, h.tileY, h.origin, tile)) return Error::Tile;
+    if (!finiteHeight(h.origin[2])) return Error::Transform;
+    for (int c = 0; c < 3; ++c)
+        if (!(h.posScale[c] > 0) || !std::isfinite(h.posScale[c]) || !std::isfinite(h.posOffset[c]))
+            return Error::Transform;
+    Range r[4]{};
+    if (!section(h.offTexIds, h.texCount, sizeof(uint32_t), alignof(uint32_t), sizeof h, size, r[0]) ||
+        !section(h.offBatches, h.batchCount, sizeof(W3dWaterBatch), alignof(W3dWaterBatch), sizeof h, size, r[1]) ||
+        !section(h.offVertices, h.vertexCount, sizeof(W3dTerrainVertex), alignof(W3dTerrainVertex), sizeof h, size, r[2]) ||
+        !section(h.offIndices, h.indexCount, sizeof(uint16_t), alignof(uint16_t), sizeof h, size, r[3]))
+        return Error::Layout;
+    for (int i = 0; i < 4; ++i) for (int j = i + 1; j < 4; ++j) if (overlaps(r[i], r[j])) return Error::Layout;
+    const auto* ix = reinterpret_cast<const uint16_t*>(b + h.offIndices);
+    for (uint32_t i = 0; i < h.indexCount; ++i) if (ix[i] >= h.vertexCount) return Error::Index;
+    const auto* batches = reinterpret_cast<const W3dWaterBatch*>(b + h.offBatches);
+    for (uint32_t i = 0; i < h.batchCount; ++i) {
+        const auto& a = batches[i];
+        if (a.liquid > W3D_LIQUID_SLIME || a.frames > 30) return Error::Flags;
+        if (a.firstIndex > h.indexCount || a.indexCount > h.indexCount - a.firstIndex || a.indexCount % 3)
+            return Error::Index;
+        if (uint32_t(a.tex) + std::max<uint32_t>(1, a.frames) > h.texCount) return Error::Index;
+        for (int c = 0; c < 3; ++c)
+            if (!std::isfinite(a.bmin[c]) || !std::isfinite(a.bmax[c]) || a.bmin[c] > a.bmax[c])
+                return Error::Transform;
+    }
+    return Error::None;
+}
+
+// TEX: a texture blob the GPU upload can trust whole - header present, a
+// format the upload knows, power-of-two dimensions the converter writes
+// (8..2048 - its size options are not all capped at the format's documented
+// 1024; UI-pack textures, allowUi, may also be A8), a mip
+// chain that never shrinks a side below 8, and dataSize exactly the chain's
+// bytes, all of them inside the blob. Anything else is drawn white.
+inline Error texture(const uint8_t* b, size_t size, bool allowUi = false) {
+    if (!b || size < W3D_TEX_DATA_OFFSET) return Error::Header;
+    W3dTexHeader h;
+    std::memcpy(&h, b, sizeof h);
+    const bool known = h.format <= W3D_TEX_RGBA5551 || W3D_TEX_IS_DXT(h.format) ||
+                       (allowUi && h.format == 5);   // W3D_TEX_A8 (w3d_ui.h)
+    if (!known || (h.flags & ~W3D_TEXF_HAS_ALPHA)) return Error::Flags;
+    const uint32_t maxDim = 2048;
+    auto dimOk = [&](uint32_t d) { return d >= 8 && d <= maxDim && !(d & (d - 1)); };
+    if (!dimOk(h.width) || !dimOk(h.height) || !h.mipCount || h.mipCount > 8) return Error::Header;
+    uint64_t need = 0;
+    uint32_t w = h.width, hh = h.height;
+    for (uint32_t l = 0; l < h.mipCount; ++l) {
+        if (w < 8 || hh < 8) return Error::Header;
+        need += w3d_tex_level_size(w, hh, h.format);
+        w >>= 1; hh >>= 1;
+    }
+    if (need != h.dataSize || uint64_t(W3D_TEX_DATA_OFFSET) + h.dataSize > size) return Error::Layout;
+    return Error::None;
 }
 } // namespace w3d_integrity

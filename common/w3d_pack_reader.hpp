@@ -2,7 +2,45 @@
 #include "w3d_format.h"
 #include <algorithm>
 #include <cstdio>
+#include <limits>
 #include <vector>
+#ifndef _WIN32
+#include <sys/types.h>   // off_t for fseeko/ftello
+#endif
+
+// Pack files pass 2 GiB by design (a pool part defaults to 3900 MB), so every
+// seek and length in the pack readers goes through these, never fseek/ftell
+// with a signed long: on a 32-bit-long libc (the Vita, Windows) a plain cast
+// of a uint32 offset past 2 GiB goes negative and the read fails or, worse,
+// lands somewhere else. Where the platform's off_t is itself 32-bit, an
+// offset it cannot name is refused plainly instead of truncated.
+inline bool w3dSeek64(FILE* f, uint64_t offset) {
+#ifdef _WIN32
+    return offset <= uint64_t(std::numeric_limits<long long>::max()) &&
+           _fseeki64(f, (long long)offset, SEEK_SET) == 0;
+#else
+    return offset <= uint64_t(std::numeric_limits<off_t>::max()) &&
+           fseeko(f, (off_t)offset, SEEK_SET) == 0;
+#endif
+}
+inline bool w3dTell64(FILE* f, uint64_t& offset) {
+#ifdef _WIN32
+    const long long at = _ftelli64(f);
+#else
+    const off_t at = ftello(f);
+#endif
+    if (at < 0) return false;
+    offset = uint64_t(at);
+    return true;
+}
+inline bool w3dFileSize64(FILE* f, uint64_t& size) {
+#ifdef _WIN32
+    if (_fseeki64(f, 0, SEEK_END) != 0) return false;
+#else
+    if (fseeko(f, 0, SEEK_END) != 0) return false;
+#endif
+    return w3dTell64(f, size);
+}
 
 // A data revision is a small per-version counter (classic is at 24, Wrath at 1). Anything
 // wildly beyond that is not a newer conversion, it is a corrupt or hand-edited PINF — and
@@ -24,13 +62,13 @@ inline bool readPackHeader(FILE* f, const char* p, W3dPackHeader& h, char* err, 
     if (ok) {
         // Validate the on-disk index before using its untrusted count to
         // allocate memory. All writer payloads precede the index.
-        const bool endOk = fseek(f, 0, SEEK_END) == 0;
-        const long length = endOk ? ftell(f) : -1;
+        uint64_t length = 0;
+        const bool endOk = w3dFileSize64(f, length);
         const uint64_t indexEnd = uint64_t(h.indexOffset) + uint64_t(h.entryCount) * sizeof(W3dEntry);
         constexpr uint32_t maxEntries = 2000000; // 32 MB of index alone; beyond Vita's practical budget
-        ok = length >= 0 && h.indexOffset >= sizeof(W3dPackHeader) &&
-             h.entryCount <= maxEntries && indexEnd <= uint64_t(length) &&
-             uint64_t(h.entryCount) <= (uint64_t(length) - h.indexOffset) / sizeof(W3dEntry);
+        ok = endOk && h.indexOffset >= sizeof(W3dPackHeader) &&
+             h.entryCount <= maxEntries && indexEnd <= length &&
+             uint64_t(h.entryCount) <= (length - h.indexOffset) / sizeof(W3dEntry);
         if (!ok) snprintf(err, errLen, "%s: bad pack index or entry range", p);
     }
     return ok;
@@ -39,7 +77,8 @@ inline bool readPackHeader(FILE* f, const char* p, W3dPackHeader& h, char* err, 
 inline bool packEntryRangeOk(const W3dPackHeader& h, const W3dEntry& e) {
     return e.offset >= sizeof(W3dPackHeader) && uint64_t(e.offset) + e.size <= h.indexOffset &&
            !((e.type == W3D_ENTRY_TERRAIN || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION ||
-              e.type == W3D_ENTRY_LIQUID) && e.id >= 4096);
+              e.type == W3D_ENTRY_LIQUID || e.type == W3D_ENTRY_WATER || e.type == W3D_ENTRY_PLACEMENT ||
+              e.type == W3D_ENTRY_GRASS) && e.id >= 4096);
 }
 
 // The PINF itself, once read: kind in range, revision sane. An update overlay must also
@@ -92,7 +131,7 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
     bool ok = readPackHeader(f, p, h, err, errLen);
     if (ok) {
         out.resize(h.entryCount);
-        ok = fseek(f, h.indexOffset, SEEK_SET) == 0 && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
+        ok = w3dSeek64(f, h.indexOffset) && fread(out.data(), sizeof(W3dEntry), h.entryCount, f) == h.entryCount;
         if (ok) for (const auto& e : out)
             if (!packEntryRangeOk(h, e)) { ok = false; break; }
         if (ok) {
@@ -114,7 +153,7 @@ inline bool readPackIndex(const char* p, std::vector<W3dEntry>& out, W3dPackInfo
         for (const W3dEntry& e : out)
             if (e.type == W3D_ENTRY_PACKINFO) {
                 if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
-                    fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
+                    !w3dSeek64(f, e.offset) || fread(info, sizeof *info, 1, f) != 1 ||
                     !packInfoSane(*info)) {
                     snprintf(err, errLen, "%s: malformed PINF metadata", p);
                     ok = false;
@@ -137,15 +176,15 @@ inline bool readPackInfo(const char* p, W3dPackInfo* info, char* err, size_t err
     bool ok = readPackHeader(f, p, h, err, errLen);
     *info = W3dPackInfo{};
     bool seenInfo = false;
-    if (ok && fseek(f, h.indexOffset, SEEK_SET) != 0) ok = false;
+    if (ok && !w3dSeek64(f, h.indexOffset)) ok = false;
     for (uint32_t i = 0; ok && i < h.entryCount; ++i) {
         W3dEntry e;
         if (fread(&e, sizeof e, 1, f) != 1 || !packEntryRangeOk(h, e)) { ok = false; break; }
         if (e.type != W3D_ENTRY_PACKINFO) continue;
-        const long next = ftell(f);
+        uint64_t next = 0;
         if (seenInfo || e.id != 0 || e.size < sizeof(W3dPackInfo) ||
-            fseek(f, e.offset, SEEK_SET) != 0 || fread(info, sizeof *info, 1, f) != 1 ||
-            !packInfoSane(*info) || next < 0 || fseek(f, next, SEEK_SET) != 0) {
+            !w3dTell64(f, next) || !w3dSeek64(f, e.offset) || fread(info, sizeof *info, 1, f) != 1 ||
+            !packInfoSane(*info) || !w3dSeek64(f, next)) {
             snprintf(err, errLen, "%s: malformed PINF metadata", p);
             fclose(f);
             return false;

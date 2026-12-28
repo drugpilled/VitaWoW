@@ -1829,11 +1829,13 @@ void GameUi::drawSettings(const Input& in) {
             y += rs;
         }
         label(tr("Camera", "Камера"));
-        opt(120, 96, tr("Invert Y", "Инверсия Y"), c.invertY, 40);
-        btn(220, y, 30, 19, "-", Act::Setting, 50, Style::Normal);
+        // (#339: Follow shares the Camera row - a new row would slide under Debug/Quit; lit = camera follow on)
+        opt(120, 62, tr("Follow", "Следом"), c.cameraFollow, 284);   // 284: 283 is dark mode (Interface page)
+        opt(186, 62, tr("Invert Y", "Инверсия Y"), c.invertY, 40);
+        btn(252, y, 20, 19, "-", Act::Setting, 50, Style::Normal);
         snprintf(b, sizeof b, "%.1f", c.camSpeed);
-        list_.textCentered(268, y + 4, b, kText);
-        btn(286, y, 30, 19, "+", Act::Setting, 51, Style::Normal);
+        list_.textCentered(284, y + 4, b, kText);
+        btn(296, y, 20, 19, "+", Act::Setting, 51, Style::Normal);
         y += rs;
         label(tr("Ground spells", "Спеллы на землю"));   // UI stage 10
         opt(120, 96, tr("Aim", "Прицел"), c.groundCast == 0, 190);

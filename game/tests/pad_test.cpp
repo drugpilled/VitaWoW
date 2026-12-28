@@ -211,18 +211,39 @@ int main() {
         CHECK(o.mode == PadOut::None && o.released == PadOut::Enemy && !o.clearTarget && !o.nextTarget,
               "old 3ds L+Y release: take the aimed unit, no clear, no next target");
     }
+    // #339: camera follow - eases behind the character, manual orbit overrides, snap for teleports
+    {
+        CameraFollow cf;
+        float cam = 0;
+        for (int i = 0; i < 90; ++i) cam = cf.update(cam, 1.0f, 1.0f / 30, false);
+        CHECK(fabsf(remainderf(cam - 1.0f, 6.2831853f)) < 0.01f, "camera follow settles behind the character (%f)", cam);
+        CameraFollow cf2;
+        float step = cf2.update(0, 3.14159265f, 1.0f / 30, false);
+        CHECK(step > 0 && step <= 6.0f / 30 + 1e-6f, "a 180-degree turn swings, never snaps (%f)", step);
+        float wrap = cf2.update(3.0f, -3.0f, 1.0f / 30, false);
+        CHECK(wrap > 3.0f, "follow takes the shortest way across the yaw wrap (%f)", wrap);
+        CameraFollow cf3;
+        CHECK(cf3.update(0.5f, 2.0f, 1.0f / 30, true) == 0.5f, "manual right-stick orbit overrides follow");
+        CHECK(cf3.update(0.5f, 2.0f, 1.0f, false) == 0.5f, "override grace holds after release");
+        float back = 0.5f;
+        for (int i = 0; i < 180; ++i) back = cf3.update(back, 2.0f, 1.0f / 30, false);
+        CHECK(fabsf(remainderf(back - 2.0f, 6.2831853f)) < 0.01f, "follow eases back behind after the grace (%f)", back);
+        CHECK(cf3.update(0.5f, 2.0f, 1.0f / 30, false, true) == 2.0f, "teleport/zone snap puts the camera behind at once");
+        PadConfig dflt;
+        CHECK(!dflt.cameraFollow, "camera follow off by default");
+    }
     // config round trip
     PadConfig w = f;
-    w.scheme = PadScheme::Old3DS; w.runThreshold = 0.3f; w.faceMovement = false; w.toggleModifiers = true; w.invertY = true;
+    w.scheme = PadScheme::Old3DS; w.runThreshold = 0.3f; w.faceMovement = false; w.toggleModifiers = true; w.invertY = true; w.cameraFollow = true;
     w.save("/tmp/w3d_pad_test.txt");
     PadConfig r;
     r.load("/tmp/w3d_pad_test.txt");
 #if defined(W3D_COMPAT)
     CHECK(r.scheme == PadScheme::New3DS && r.l2r2 == 2 && r.layout == 3 && fabsf(r.runThreshold - 0.3f) < 1e-3f &&
-          !r.faceMovement && r.toggleModifiers && r.invertY, "Vita pad.txt round trip keeps supported controls");
+          !r.faceMovement && r.toggleModifiers && r.invertY && r.cameraFollow, "Vita pad.txt round trip keeps supported controls");
 #else
     CHECK(r.scheme == PadScheme::Old3DS && fabsf(r.runThreshold - 0.3f) < 1e-3f && !r.faceMovement && r.toggleModifiers &&
-          r.invertY, "pad.txt round trip");
+          r.invertY && r.cameraFollow, "pad.txt round trip");
 #endif
     // 6.51: the doodad distance keys (defaults, round trip, out-of-range values ignored)
     {

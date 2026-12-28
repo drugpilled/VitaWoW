@@ -2047,6 +2047,7 @@ int main() {
     audio::setVolumes(padCfg.musicVol, padCfg.sfxVol, padCfg.ambVol);
     soundWorld.load(audio::soundsTxt());
     Pad pad;
+    CameraFollow camFollow;   // WoWVita (#339): camera-follow smoothing / manual-orbit override state
     ActionLayout bars;
     CompanionKeys compKeys;          // WoWVita: the rear touchpad's L2 / R2 companion hotkey sets, per character
     std::string compKeysPath;
@@ -3281,6 +3282,13 @@ int main() {
                     float step = 14.0f * dt;
                     charYaw += std::clamp(d, -step, step);
                 }
+                // WoWVita (#339): camera follow - behind the character, looking where they face, so the left
+                // stick alone steers (face movement on or off, in combat too). The right stick still orbits:
+                // a manual turn overrides while held and for a grace after, then the camera eases back behind.
+                // Pitch stays the player's. Snap only under a loading screen (teleport / zone change).
+                if (padCfg.cameraFollow && padCfg.scheme != PadScheme::Old3DS && !uiOut.placing)
+                    cam.yaw = camFollow.update(cam.yaw, charYaw, dt, po.camYaw != 0.0f, loadingWorld);
+                else camFollow.reset();
             } else {
                 float lookX = cs.dx / 156.0f, lookY = cs.dy / 156.0f;
                 if (held & KEY_DLEFT) lookX = -1;

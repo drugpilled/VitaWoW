@@ -425,6 +425,9 @@ struct StreamStats {
     u32 lastBadCreature = 0;            // ... the last one's id
     u32 badModelTex = 0;                // 6.99: MODL submeshes naming a texture past the model's list (drawn untextured)
     u32 lastBadModel = 0;               // ... the last such model's id
+    u32 badModels = 0;                  // MODL blobs that failed header bounds validation (not drawn)
+    u32 badTextures = 0;                // TEX blobs that failed header bounds validation (drawn white)
+    u32 badWater = 0;                   // WATR blobs that failed header bounds / tile validation (not drawn)
     // 6.31: the normal heap (24 MB) is kept from running dry: COLL takes it only above a reserve, and under kHeapLow the wanted
     // ring shrinks to 3 x 3 tiles (7o crashed in Stormwind at 533 yd with 944 KB left: libctru / citro3d do not survive a
     // failed malloc)

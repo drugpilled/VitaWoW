@@ -34,8 +34,15 @@ public:
     bool connecting() const { return resolve_ != nullptr || (fd_ >= 0 && !connected_); }
     void close();
     bool isOpen() const { return fd_ >= 0; }
-    // Sends everything (retries on would-block). false = connection lost.
+    // Queues the bytes for sending and tries to flush at once; never waits.
+    // A full send buffer keeps the rest in a capped outbound queue that
+    // flushSend() drains a bounded amount at a time, so a stalled peer
+    // cannot freeze the frame (S3-A11). false = connection lost (including
+    // a queue that overflowed its cap: the peer is not reading).
     bool sendAll(const void* data, size_t len);
+    // Sends up to 'budget' queued bytes without waiting. false = lost.
+    bool flushSend(size_t budget = 65536);
+    size_t pendingSendBytes() const { return outBuf_.size() - outOff_; }
     // >0 bytes read, 0 nothing available, -1 closed / error.
     int recvSome(void* buf, size_t max);
     // 6.66: why the last close() happened ("recv errno 104", "peer closed", "send errno 32"), and how many transient errors were ridden out
@@ -55,6 +62,8 @@ private:
     std::vector<Endpoint> pending_;   // further resolved endpoints, tried in order on failure
     std::string reason_;
     unsigned transient_ = 0;
+    std::vector<unsigned char> outBuf_;   // outbound queue (S3-A11), capped in socket.cpp
+    size_t outOff_ = 0;                   // bytes of outBuf_ already sent
     std::string target_;   // "host:port", for the messages
 };
 

@@ -954,6 +954,22 @@ void second(const Context& c) {
             event("CREATURE MODEL REFUSED: %lu so far, last id %08lx (bad bone palette / offsets: not drawn - reconvert, or the pack is damaged)",
                   (unsigned long)bad, (unsigned long)s.lastBadCreature);
         }
+        static u32 badBlob = 0, badTexBlob = 0, badWaterBlob = 0;
+        if (s.badModels != badBlob) {
+            badBlob = s.badModels;
+            event("MODEL REFUSED: %lu so far, last id %08lx (header names arrays outside its blob: not drawn - reconvert, or the pack is damaged)",
+                  (unsigned long)badBlob, (unsigned long)s.lastBadModel);
+        }
+        if (s.badTextures != badTexBlob) {
+            badTexBlob = s.badTextures;
+            event("TEXTURE REFUSED: %lu so far (header claims more mip data than the blob holds: drawn white - reconvert, or the pack is damaged)",
+                  (unsigned long)badTexBlob);
+        }
+        if (s.badWater != badWaterBlob) {
+            badWaterBlob = s.badWater;
+            event("WATER REFUSED: %lu tile(s) so far (header bounds / tile mismatch: surface not drawn - reconvert, or the pack is damaged)",
+                  (unsigned long)badWaterBlob);
+        }
         // 6.35: VRAM's books - free + textures + render targets + portraits cannot exceed the 6 MB: if they do, libctru's VRAM
         // allocator was overwritten (7z: 5.7 MB "freed" at once on the character screen, then textures drawn over each other)
         static bool vramBroken = false;

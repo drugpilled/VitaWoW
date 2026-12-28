@@ -398,14 +398,18 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             for (uint8_t i = 0; i < n && !r.bad; ++i) p.spells.push_back(r.u32());
             if (r.bad) return true;
             const uint16_t cdN = r.u16();
+            if (r.bad || cdN > 512) return true;   // S6-A13: no real pet book is near this
             BoundedMap<uint32_t, uint32_t> cdEnd{512}, cdLen{512};
-            for (uint16_t i = 0; i < cdN && i < 512 && !r.bad; ++i) {
+            for (uint16_t i = 0; i < cdN && !r.bad; ++i) {
                 const uint32_t spell = r.u32();
                 r.u16();
                 const uint32_t cd = r.u32(), cat = r.u32() & 0x7FFFFFF;
                 const uint32_t ms = std::max(cd, cat);
                 if (spell && ms && ms < 24u * 3600u * 1000u) { cdEnd.put(spell, nowMs + ms); cdLen.put(spell, ms); }
             }
+            // S6-A13: truncated cooldowns drop the whole packet; the
+            // previous pet bar and cooldowns stand.
+            if (r.bad) return true;
             if (g == pet.guid) { p.name = pet.name; p.number = pet.number; p.nameAskedMs = pet.nameAskedMs; }
             p.bars = pet.bars + 1;
             pet = std::move(p);

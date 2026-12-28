@@ -163,8 +163,9 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 f.guid = r.u64();
                 f.status = r.u8();
                 if (f.status) { f.area = r.u32(); f.level = r.u32(); f.cls = r.u32(); }
-                if (!r.bad) list.push_back(f);
+                if (!r.bad && f.guid) list.push_back(f);
             }
+            if (r.bad || list.size() != n) return true;   // S6-A13: truncated list dropped whole
             friends = list;
             friendsSeen = true;
             for (const FriendEntry& f : friends) playerName(f.guid, nowMs);
@@ -175,8 +176,9 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             std::vector<uint64_t> list;
             for (uint8_t i = 0; i < n && !r.bad; ++i) {
                 uint64_t g = r.u64();
-                if (!r.bad) list.push_back(g);
+                if (!r.bad && g) list.push_back(g);
             }
+            if (r.bad || list.size() != n) return true;   // S6-A13
             ignored = list;
             for (uint64_t g : ignored) playerName(g, nowMs);
             return true;

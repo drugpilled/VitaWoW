@@ -112,3 +112,8 @@ jobs:
         run: |
           mkdir -p /tmp/w3d_offline_spells
           ONLY_AH=1 /tmp/offline_spells_test data/offline_ek.w3do
+      - name: Run city speed regressions (issue 358)
+        if: always()
+        run: |
+          mkdir -p /tmp/w3d_offline_spells
+          ONLY_CITYSPEED=1 /tmp/offline_spells_test data/offline_ek.w3do

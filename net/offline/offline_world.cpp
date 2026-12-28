@@ -2680,15 +2680,23 @@ void World::tickEntity(Entity& e, uint32_t nowMs, bool isPlayer) {
         if (e.moving) {
             float mx = e.moveX, my = e.moveY, stop = e.moveStopAt;
             // (batch A: a companion that can't see where it goes takes the player's way - the newest footstep it can see)
-            if (e.bot && losFn && player_ && !losFn(e.x, e.y, e.z + 1.6f, mx, my, e.z + 1.6f)) {
-                const Trail& tr = trails_[0];
-                for (int k = 1; k <= tr.n; ++k) {
-                    const int i = (tr.head - k + 64) % 32;
-                    if (losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) {
-                        if (std::hypot(tr.x[i] - e.x, tr.y[i] - e.y) > 1.0f) { mx = tr.x[i]; my = tr.y[i]; stop = 0.5f; }
-                        break;
+            // Decided four times a second, as chaseTo: up to 33 sight lines each, for every companion at every step, stalled cities (#358)
+            if (losFn && player_ && e.botIndex >= 0 && e.botIndex < kMaxGroup) {
+                BotWay& way = botWay_[(size_t)e.botIndex];
+                if (nowMs - way.atMs >= 250 || way.guid != e.guid || (way.detour && std::hypot(way.x - e.x, way.y - e.y) < 1.0f)) {
+                    way = BotWay{e.guid, nowMs, false, 0, 0};
+                    if (!losFn(e.x, e.y, e.z + 1.6f, mx, my, e.z + 1.6f)) {
+                        const Trail& tr = trails_[0];
+                        for (int k = 1; k <= tr.n; ++k) {
+                            const int i = (tr.head - k + 64) % 32;
+                            if (losFn(e.x, e.y, e.z + 1.6f, tr.x[i], tr.y[i], tr.z[i] + 1.6f)) {
+                                if (std::hypot(tr.x[i] - e.x, tr.y[i] - e.y) > 1.0f) { way.detour = true; way.x = tr.x[i]; way.y = tr.y[i]; }
+                                break;
+                            }
+                        }
                     }
                 }
+                if (way.detour) { mx = way.x; my = way.y; stop = 0.5f; }
             }
             moveToward(e, mx, my, nowMs, stop);
         }

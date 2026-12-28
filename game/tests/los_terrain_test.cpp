@@ -8,6 +8,7 @@
 #include <initializer_list>
 
 static int failures = 0;
+static int floorQueries = 0;   // the expensive part (#358)
 static void check(bool ok, const char* what) {
     if (!ok) { std::printf("FAIL %s\n", what); ++failures; }
 }
@@ -16,7 +17,7 @@ static void check(bool ok, const char* what) {
 static bool terrainBlocks(float len, float groundZ, float eyeZ, bool hole, bool interiorFloor) {
     const int steps = los_terrain::sampleSteps(len);
     for (int s = 1; s < steps; ++s)
-        if (los_terrain::sampleBlocks(groundZ, eyeZ, hole, interiorFloor)) return true;
+        if (los_terrain::sampleBlocks(groundZ, eyeZ, hole, [&] { ++floorQueries; return interiorFloor; })) return true;
     return false;
 }
 
@@ -42,6 +43,12 @@ int main() {
     check(!terrainBlocks(20.0f, hill, eye, true, false), "hole does not block");
     check(!terrainBlocks(20.0f, eye + 0.25f, eye, false, false), "ground at eye level");
     check(!terrainBlocks(20.0f, 100.0f, eye, false, false), "flat ground");
+
+    // #358: the floor search runs only where the ground is above the eye, never along an open sight line.
+    floorQueries = 0;
+    terrainBlocks(40.0f, 100.0f, eye, false, true);
+    terrainBlocks(40.0f, hill, eye, true, true);
+    check(floorQueries == 0, "no floor search along an open sight line");
 
     if (failures) { std::printf("%d failures\n", failures); return 1; }
     std::printf("los_terrain ok\n");

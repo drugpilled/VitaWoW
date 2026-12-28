@@ -1406,6 +1406,8 @@ public:
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
     std::array<Trail, 1 + kMaxGroup> trails_{};
+    struct BotWay { uint64_t guid = 0; uint32_t atMs = 0; bool detour = false; float x = 0, y = 0; };   // the footstep a companion walks to instead
+    std::array<BotWay, kMaxGroup> botWay_{};
     struct ChaseState {
         uint64_t target = 0; uint32_t nextMs = 0, seenNextMs = 0; bool direct = true, seen = true; float x = 0, y = 0;
         std::vector<std::pair<float, float>> path;   // batch G: a way round the walls (findPath), followed point by point

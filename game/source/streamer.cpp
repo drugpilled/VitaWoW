@@ -223,7 +223,8 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
         }
         // Small-reconvert update overlays: one data category re-made by an update script instead of a full
         // reconvert. Each category has its own slot (commonu-creatures.w3dp; the grass pair
-        // commonu-grass.w3dp + map<ID>u-grass.w3dp), so sequential updates compose instead of overwriting
+        // commonu-grass.w3dp + map<ID>u-grass.w3dp; the plants set
+        // commonu-plants.w3dp + a map<ID>u-plants.w3dp per map), so sequential updates compose instead of overwriting
         // each other; the pre-category slots (commonu.w3dp / map<ID>u.w3dp) are still read, categorised by
         // their entry types. Unlike extras below, an applicable overlay's entries WIN ties and its revision
         // counts as installed -- but only under the whole contract: it applies on exactly its from-revision
@@ -238,6 +239,8 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             if (strlen(p) > 5 && !strcmp(p + strlen(p) - 5, ".w3dp")) {
                 slots.push_back({mapBase + "u-grass.w3dp", W3D_UPDATE_GRASS, true, false});
                 slots.push_back({std::string(dir) + "commonu-grass.w3dp", W3D_UPDATE_GRASS, false, false});
+                slots.push_back({mapBase + "u-plants.w3dp", W3D_UPDATE_PLANTS, true, false});
+                slots.push_back({std::string(dir) + "commonu-plants.w3dp", W3D_UPDATE_PLANTS, false, false});
                 slots.push_back({std::string(dir) + "commonu-creatures.w3dp", W3D_UPDATE_CREATURES, false, false});
                 slots.push_back({mapBase + "u.w3dp", W3D_UPDATE_NONE, true, true});
                 slots.push_back({std::string(dir) + "commonu.w3dp", W3D_UPDATE_NONE, false, true});
@@ -331,7 +334,7 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
             // step from the same conversion; half a pair applies and credits nothing.
             struct Group { uint32_t category; std::vector<const Cand*> files; uint32_t from, to; };
             std::vector<Group> groups;
-            for (uint32_t category : {W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
+            for (uint32_t category : {W3D_UPDATE_PLANTS, W3D_UPDATE_GRASS, W3D_UPDATE_CREATURES}) {
                 std::vector<const Cand*> chosen;
                 for (bool mapSlot : {true, false}) {
                     const Cand* best = nullptr;
@@ -348,6 +351,11 @@ bool PackIndex::open(const char* p, char* err, size_t errLen) {
                     whole = whole && c->pi.reserved[0] == chosen[0]->pi.reserved[0] &&
                             c->pi.dataRevision == chosen[0]->pi.dataRevision &&
                             c->pi.buildId == chosen[0]->pi.buildId;
+                // The plants update has a half for every map with grass: a map without any (a dungeon) has
+                // nothing to replace, so the common half alone brings it up to date.
+                if (!whole && category == W3D_UPDATE_PLANTS && chosen.size() == 1 && !chosen[0]->slot.mapSlot &&
+                    std::none_of(own.begin(), own.end(), [](const W3dEntry& e) { return e.type == W3D_ENTRY_GRASS; }))
+                    whole = true;
                 if (!whole && category == W3D_UPDATE_GRASS && chosen.size() == 1 &&
                     !chosen[0]->slot.mapSlot && chosen[0]->pi.mapId != info.mapId) {
                     // Opening another map first: the pair's map half belongs to the map the

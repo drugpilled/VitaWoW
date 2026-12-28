@@ -61,6 +61,8 @@ jobs:
           mkdir -p /tmp/update-overlay
           g++ -std=gnu++20 -O1 -g -DW3D_PC_TEST -fsanitize=address,undefined -Igame/tests/stub -Igame/source -Icommon game/tests/update_overlay_test.cpp game/source/streamer.cpp game/source/hlod.cpp game/source/objcoll.cpp game/source/fx.cpp game/source/wmo_portals.cpp game/tests/stub/ctru_stub.cpp -lpthread -o /tmp/update-overlay/update_overlay
           ASAN_OPTIONS=detect_leaks=0 /tmp/update-overlay/update_overlay /tmp/update-overlay
+      - name: Test how the ground effect tables refer to each other
+        run: g++ -std=c++20 -fsanitize=address,undefined converter/tests/ground_effects_test.cpp -o /tmp/ground_effects_test && /tmp/ground_effects_test
       - name: Test game-version detection (classic / wrath / mixed data)
         run: |
           mkdir -p /tmp/game-version

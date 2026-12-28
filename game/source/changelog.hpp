@@ -4,10 +4,10 @@
 // Build-only renderer declarations may be recorded without adding a player-facing entry.
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Every zone grows its own plants again", "The grass, flowers and bushes on the ground were each the plant listed just before the right one, so Silverpine Forest grew plants from Durotar, Tirisfal Glades grass from the Barrens, and so on in every zone. Each zone now gets the plants the original game gives it."},
     {"Quest marks are gold again in dark mode", "Dark mode turned the ! and ? above quest givers grey, which is how the game marks a quest you cannot take or hand in yet. They are gold in both themes again, over heads, on the maps and in quest lists, and only quests that are not ready are grey. No reconvert needed."},
     {"Water shows its colour", "Lakes, rivers and the sea were black at any hour. The game's water picture holds only the light on the ripples, and it was multiplied with the water's colour instead of added to it. Water now has the colour of its zone, darker at night, with the ripples on top. No reconvert needed."},
     {"Pet bar back on online servers", "On online servers the pet's bar and skills window were gone: the pet could not be sent to attack, told to stay or fed, as if there were none. The game misread the end of the server's pet message and threw all of it away. The bar is back, and the pet's skills now show their real cooldowns. No reconvert needed."},
     {"Offline world: far less memory used, fewer crashes", "The offline world kept its texts in all five translated languages in memory at once, about 56 MB of the 280 MB the game has, and the game could close by itself when the rest ran out. It now keeps only the language you play in, and none for English. Icons that find no memory are loaded a little later instead of closing the game. No reconvert needed."},
-    {"No more red and white star in the Undercity", "The bright red and white star floating in the Undercity's halls marked a mage quest spot that the original game keeps invisible. It and the other hidden quest spots like it around the world are no longer drawn. Their quests still work there. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

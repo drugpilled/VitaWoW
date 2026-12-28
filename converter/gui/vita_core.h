@@ -11,7 +11,7 @@
 
 namespace w3vita {
 
-enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon, UpdateCreatures, UpdateGrass };
+enum class Preset { Test, All, Texts, GrassSky, Maps, Language, Horizon, UpdateCreatures, UpdateGrass, UpdatePlants };
 
 struct PresetInfo { Preset id; const char* button; const char* what; };
 inline const std::vector<PresetInfo>& presets() {
@@ -25,6 +25,7 @@ inline const std::vector<PresetInfo>& presets() {
         {Preset::Horizon, "Horizon meshes", "After a whole-game conversion: far buildings as one light mesh (a few minutes). The slow city visibility lists are an option below."},
         {Preset::UpdateCreatures, "Update creatures", "Small update for revision 23 data only: creature animation variations (commonu-creatures.w3dp)."},
         {Preset::UpdateGrass, "Update grass (Silverpine)", "Small update for revision 25 data only: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy both)."},
+        {Preset::UpdatePlants, "Update grass (all zones)", "Small update for revision 26 data only: the right plants in every zone (map*u-plants.w3dp + commonu-plants.w3dp, copy all)."},
     };
     return v;
 }
@@ -167,6 +168,12 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(conv("Grass update (revision 25 to 26)", "log_update_grass.txt",
                              {"--vita", "--update-grass", "--from-revision", "25", "-o", out}));
             break;
+        case Preset::UpdatePlants:
+            // The same small update as update-plants-vita.cmd: one file per map with grass and the
+            // common one, all copied beside the packs. Exact base 26 -> 27.
+            v.push_back(conv("Plants update (revision 26 to 27)", "log_update_plants.txt",
+                             {"--vita", "--update-plants", "--from-revision", "26", "-o", out}));
+            break;
     }
     return v;
 }
@@ -194,7 +201,7 @@ inline bool isWrathFolderName(const std::string& out) { return outputBasenameLow
 // on the Vita, never copied over it as a replacement folder, which would drop the rest.
 inline bool isPartialUpdatePreset(Preset pr) {
     return pr == Preset::Texts || pr == Preset::GrassSky || pr == Preset::Maps || pr == Preset::Language || pr == Preset::Horizon ||
-           pr == Preset::UpdateCreatures || pr == Preset::UpdateGrass;
+           pr == Preset::UpdateCreatures || pr == Preset::UpdateGrass || pr == Preset::UpdatePlants;
 }
 
 // The completion message (English key for gui_text.h, %1 = elapsed time) for a finished preset.

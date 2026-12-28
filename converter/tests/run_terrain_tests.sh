@@ -19,4 +19,6 @@ g++ -std=c++20 -O2 -g -fsanitize=address,undefined -I"$T/../../common" "$T/terra
 "$OUT/seam_test" "$OUT/s.w3dp" batch expect-cracks
 g++ -std=c++17 -O2 -fsanitize=address,undefined "$T/grass_filter_test.cpp" -o "$OUT/grass_filter_test"
 "$OUT/grass_filter_test"
+g++ -std=c++17 -O2 -fsanitize=address,undefined "$T/ground_effects_test.cpp" -o "$OUT/ground_effects_test"
+"$OUT/ground_effects_test"
 echo "TERRAIN TESTS: PASS"

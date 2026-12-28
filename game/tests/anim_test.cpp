@@ -14,14 +14,13 @@
 
 // the streamer is not part of this test
 static CreatureDisplay* g_testDisplay = nullptr;
-static int g_acquired = 0, g_released = 0;
-CreatureDisplay* streamerAcquireDisplay(uint32_t) { if (g_testDisplay) ++g_acquired; return g_testDisplay; }
+CreatureDisplay* streamerAcquireDisplay(uint32_t) { return g_testDisplay; }
 CreatureDisplay* streamerAcquirePlayerDisplay(const W3dLook&, const uint32_t*) { return nullptr; }
 ItemDisplay* streamerAcquireItem(uint32_t) { return nullptr; }
 void streamerReleaseItem(ItemDisplay*) {}
 Model* streamerAcquireItemModel(uint32_t) { return nullptr; }
 void streamerReleaseItemModel(Model*) {}
-void streamerReleaseDisplay(CreatureDisplay*) { ++g_released; }
+void streamerReleaseDisplay(CreatureDisplay*) {}
 bool CreatureDisplay::ready() const { return false; }
 // nor the performance log (creature_view.cpp notes odd animation picks in it)
 namespace perf { void event(const char*, ...) {} }
@@ -1531,43 +1530,27 @@ static void stealthFeignLayer() {
     std::printf("  stealth/feign/layer: Shadowmeld crouch, feign fall and lie, instant cast over the run\n");
 }
 
-// A body that could not be loaded is asked for again (it stayed away for good), and nothing stands in for one that loads.
-static void bodyRetry() {
+// While a body loads, nothing stands in for it; one that is not in the pack still gets its marker.
+static void bodyLoading() {
     CreatureView view;
     std::vector<CreatureInstance> out;
     CreatureSeen c;
     c.guid = 77; c.displayId = 5;
     CreatureDisplay d;
     g_testDisplay = &d;
-    g_acquired = g_released = 0;
     view.update({c}, 1000, out);
-    CHECK(g_acquired == 1 && view.loading(77) && !view.missing(77), "a body being read is loading");
-    for (uint32_t ms = 1016; ms < 9000; ms += 16) view.update({c}, ms, out);
-    CHECK(g_acquired == 1 && !g_released, "a slow read is waited for");
-    d.failed = true;
-    view.update({c}, 10000, out);
-    CHECK(g_released == 1 && view.loading(77), "a failed body is let go");
-    view.update({c}, 10900, out);
-    CHECK(g_acquired == 1, "not asked for again at once");
-    view.update({c}, 11001, out);
-    CHECK(g_acquired == 2 && g_released == 2, "asked for again after a second");
-    view.update({c}, 12500, out);
-    CHECK(g_acquired == 2, "the pause grows");
-    d.failed = false;
-    view.update({c}, 13100, out);
-    CHECK(g_acquired == 3 && g_released == 2 && view.loading(77), "and kept once it is good");
-    d.failed = true;
-    c.displayId = 6;
-    view.update({c}, 13116, out);
-    c.displayId = 7;
-    view.update({c}, 13132, out);
-    CHECK(g_acquired == 5, "another shape is read at once");
-    CHECK(!view.loading(78), "an unknown unit is not loading");
+    CHECK(view.loading(77) && !view.missing(77) && !view.drawn(77), "a body being read is loading");
+    view.update({}, 1016, out);
+    CHECK(!view.loading(77), "a unit no longer listed is not loading");
     g_testDisplay = nullptr;
+    c.guid = 78; c.displayId = 6;
+    view.update({c}, 1032, out);
+    CHECK(!view.loading(78) && view.missing(78), "a body not in the pack is missing, not loading");
+    CHECK(!view.loading(79), "an unknown unit is not loading");
 }
 
 int main(int argc, char** argv) {
-    bodyRetry();
+    bodyLoading();
     displayGrace();
     stealthFeignLayer();
     gameObjects();

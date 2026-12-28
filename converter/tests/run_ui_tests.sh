@@ -10,6 +10,7 @@ D=${DEPS:-/home/claude/deps}
 LATIN=${LATIN_TTF:-/usr/share/fonts/truetype/google-fonts/Poppins-Bold.ttf}
 rm -rf "$OUT" && mkdir -p "$OUT/out"
 python3 "$T/gen_ui_data.py" "$OUT/data" "$LATIN"
+python3 "$T/gen_min_text_dbcs.py" "$OUT/data"   # G04: every text export gates --ui
 "$CONV" --data "$OUT/data" --ui -o "$OUT/out/ui.w3dp" | tail -8
 "$CONV" --info "$OUT/out/ui.w3dp" | tail -2
 g++ -std=c++20 -O1 -g -fsanitize=address,undefined -I"$W/game/source" -I"$W/game/tests" -I"$W/common" -I"$W/converter/extern/stb" \

@@ -221,10 +221,16 @@ BigNum BigNum::modPow(const BigNum& base, const BigNum& exp, const BigNum& m) {
 // ================================================================== SRP6
 bool srpCompute(const std::string& account, const std::string& password, const Bytes& Bb, const Bytes& gb,
                 const Bytes& Nb, const Bytes& salt, const Bytes& ab, SrpResult& out) {
+    // The stock WoW group, and only that group: a hostile or impersonated login endpoint
+    // must not shrink N or pick g == 1 and harvest a proof that is cheap to dictionary-
+    // attack offline. Sizes are the wire sizes too (B and the salt are 32 bytes).
+    static const BigNum kStockN = BigNum::fromHex("894B5E89E1535BB5AD5B8B290650530801B18EBF8E72A8ADACFDC58EAB32687");
+    if (Bb.size() != 32 || salt.size() != 32 || gb.empty() || gb.size() > 32 || Nb.empty() || Nb.size() > 32)
+        return false;
     const BigNum B = BigNum::fromLE(Bb), g = BigNum::fromLE(gb), N = BigNum::fromLE(Nb);
     const BigNum s = BigNum::fromLE(salt), a = BigNum::fromLE(ab), k(3);
-    if (N.isZero() || g.isZero()) return false;
-    if (BigNum::mod(B, N).isZero()) return false;   // malicious/broken server
+    if (BigNum::cmp(N, kStockN) != 0 || BigNum::cmp(g, BigNum(7)) != 0) return false;
+    if (B.isZero() || BigNum::cmp(B, N) >= 0) return false;   // malicious/broken server (B % N == 0 included)
 
     const std::string I = upper(account);
     const Bytes authHash = sha1(I + ":" + upper(password));

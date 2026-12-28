@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "game.hpp"
+#include "../common/identity_sanitize.h"
 #include "../common/save_paths.h"
 #include "objects.hpp"
 
@@ -36,13 +37,18 @@ namespace w3n {
 namespace {
 std::string exportDirPath() { return savepaths::versionExportDir(); }   // per-version: saves/classic/export/ (offline imports)
 const char* kLegacyExportDir = "sdmc:/3ds/w3dproto/export";
+// The export file stem for a (server-supplied) character name: inside the export
+// folder by construction, or "" when the name has nothing usable in it.
+std::string exportStem(const std::string& name) { return identity::safeFileStem(name); }
 // Adopt this character's older export files (rewarded quests, known taxi paths, the export
 // itself) at the use site: flat saves/export/ first (pre-split), then the legacy root
 // export/. This must not rely on index.txt listing the character — <name>.rewarded/.taxi can
 // exist with no .wchar and no index entry, and the index names are <name>.wchar, so an
 // index-driven "<entry>.rewarded" would look for a file that never existed. Legacy files are
 // classic's: only a classic run adopts them.
-void migrateExportFiles(const std::string& name) {
+void migrateExportFiles(const std::string& rawName) {
+    const std::string name = exportStem(rawName);
+    if (name.empty()) return;
     savepaths::ensureVersionExportDir();
     if (!savepaths::runningClassic()) return;
     for (const char* ext : {".rewarded", ".taxi", ".wchar", ".wchar.done", ".wchar.bad"}) {
@@ -52,13 +58,13 @@ void migrateExportFiles(const std::string& name) {
                                    std::string(kLegacyExportDir) + "/" + name + ext);
     }
 }
-std::string rewardedPath(const std::string& name) { return exportDirPath() + "/" + name + ".rewarded"; }
-std::string taxiPath(const std::string& name) { return exportDirPath() + "/" + name + ".taxi"; }
+std::string rewardedPath(const std::string& name) { return exportDirPath() + "/" + exportStem(name) + ".rewarded"; }
+std::string taxiPath(const std::string& name) { return exportDirPath() + "/" + exportStem(name) + ".taxi"; }
 }
 
 std::vector<uint32_t> GameSession::rewardedQuestIds() const {
     std::vector<uint32_t> out;
-    if (selfName.empty()) return out;
+    if (exportStem(selfName).empty()) return out;
     migrateExportFiles(selfName);
     if (FILE* f = fopen(rewardedPath(selfName).c_str(), "rb")) {
         unsigned v = 0;
@@ -69,7 +75,7 @@ std::vector<uint32_t> GameSession::rewardedQuestIds() const {
 }
 
 void GameSession::noteRewardedQuest(uint32_t id) {
-    if (!id || selfName.empty()) return;
+    if (!id || exportStem(selfName).empty()) return;
     const std::vector<uint32_t> have = rewardedQuestIds();
     if (std::find(have.begin(), have.end(), id) != have.end()) return;
     savepaths::ensureVersionExportDir();
@@ -96,7 +102,7 @@ std::vector<std::pair<uint32_t, uint32_t>> GameSession::activeCategoryCooldowns(
 
 // the flight paths are only ever told to the client by a flight master's window: kept per character so a relog does not lose them
 void GameSession::saveKnownTaxi() {
-    if (!knownTaxiSet || selfName.empty()) return;
+    if (!knownTaxiSet || exportStem(selfName).empty()) return;
     savepaths::ensureVersionExportDir();
     std::string text;
     for (uint32_t m : knownTaxi) text += std::to_string(m) + " ";
@@ -105,7 +111,7 @@ void GameSession::saveKnownTaxi() {
 }
 
 bool GameSession::loadKnownTaxi() {
-    if (selfName.empty()) return false;
+    if (exportStem(selfName).empty()) return false;
     migrateExportFiles(selfName);
     bool any = false;
     if (FILE* f = fopen(taxiPath(selfName).c_str(), "rb")) {
@@ -121,10 +127,15 @@ bool GameSession::loadKnownTaxi() {
 bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
     const WorldObject* me = selfObject();
     if (!me || selfName.empty()) { addLocal("Export: no character in the world yet.", nowMs); return false; }
+    const std::string stem = exportStem(selfName);
+    if (stem.empty()) { addLocal("Export: the character name cannot be used as a file name.", nowMs); return false; }
     std::string t = "WCHAR 2\n";
     char b[256];
     const uint32_t b0 = me->field(UF::UNIT_BYTES_0), pb = me->field(UF::PLAYER_BYTES), pb2 = me->field(UF::PLAYER_BYTES_2);
-    snprintf(b, sizeof b, "name %s\nrace %u class %u gender %u\n", selfName.c_str(), b0 & 0xFF, (b0 >> 8) & 0xFF, (b0 >> 16) & 0xFF);
+    // One token, no newline: the name line can never inject import records (money/items/pos).
+    snprintf(b, sizeof b, "name %s\nrace %u class %u gender %u\n",
+             identity::sanitizeTokenName(selfName, identity::kMaxCharacterNameBytes).c_str(),
+             b0 & 0xFF, (b0 >> 8) & 0xFF, (b0 >> 16) & 0xFF);
     t += b;
     snprintf(b, sizeof b, "look %u %u %u %u %u\n", pb & 0xFF, (pb >> 8) & 0xFF, (pb >> 16) & 0xFF, (pb >> 24) & 0xFF, pb2 & 0xFF);
     t += b;
@@ -214,8 +225,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         const WorldObject* po = petObject();
         const bool hunterPet = po && classId() == 3 && po->field((uint16_t)(UF::UNIT_MAXPOWER1 + 4)) != 0;
         if (po && hunterPet) {
-            std::string nm = petName();
-            for (char& ch : nm) if (ch == '\n' || ch == '\r') ch = ' ';
+            std::string nm = identity::sanitizeDisplayName(petName(), identity::kMaxCharacterNameBytes);
             snprintf(b, sizeof b, "pet %u %u %u %u %u ", po->entry(), po->field(UF::UNIT_LEVEL), po->field((uint16_t)141),
                      po->field((uint16_t)(UF::UNIT_POWER1 + 4)), (po->field(UF::UNIT_BYTES_1) >> 8) & 0xFF);
             t += b;
@@ -234,7 +244,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         for (const auto& c : activeCategoryCooldowns(nowMs)) { snprintf(b, sizeof b, "catcd %u %u\n", c.first, c.second); t += b; }
     }
     savepaths::ensureVersionExportDir();
-    const std::string file = selfName + ".wchar";
+    const std::string file = stem + ".wchar";
     // Checked and atomic: a failed export never truncates the previous good one, and
     // success is only reported once the file is actually in place.
     if (!savepaths::writeFileAtomic(exportDirPath() + "/" + file, t)) {
@@ -261,7 +271,7 @@ bool GameSession::exportCharacter(std::string* outName, uint32_t nowMs) {
         }
     }
     if (outName) *outName = file;
-    addLocal("Exported " + selfName + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/" +
+    addLocal("Exported " + identity::sanitizeDisplayName(selfName, identity::kMaxCharacterNameBytes) + " (level " + std::to_string(me->field(UF::UNIT_LEVEL)) + ") to saves/" +
              savepaths::chosenVersionWord() + "/export/" + file +
              ". Start offline mode and it appears on the character screen.", nowMs);
     return true;

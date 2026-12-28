@@ -5,10 +5,16 @@ on:
     branches: [main, wrath-merge]
     paths:
       - 'net/**'
+      - 'common/identity_sanitize.h'
+      - 'common/save_paths.h'
+      - 'game/source/char_key.hpp'
       - '.github/workflows/host-regression.yml'
   pull_request:
     paths:
       - 'net/**'
+      - 'common/identity_sanitize.h'
+      - 'common/save_paths.h'
+      - 'game/source/char_key.hpp'
       - '.github/workflows/host-regression.yml'
   workflow_dispatch:
 permissions:
@@ -38,6 +44,10 @@ jobs:
         with:
           path: ~/.cache/ccache
           key: host-ccache-${{ runner.os }}-${{ github.sha }}
+      - name: Run hostile-server identity regressions
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Inet net/tests/identity_test.cpp net/crypto.cpp net/socket.cpp -pthread -o /tmp/identity_test
+          /tmp/identity_test
       - name: Run offline session regressions including dialogue
         run: |
           ulimit -s unlimited

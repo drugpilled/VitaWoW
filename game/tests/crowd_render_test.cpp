@@ -61,16 +61,16 @@ static void testRanked() {
     std::vector<size_t> got;
     // unit 2 was drawn last frame: counts a quarter nearer (144*0.5625=81)
     // and keeps its place over unit 1 instead of swapping out while moving
-    auto sticky = [&](size_t i) { return i == 2 ? d2[i] * 0.5625f : d2[i]; };
+    auto sticky = [&](size_t i) { return crowd::rankDistance(d2[i], i == 2); };
     assert(ranking.buildRanked(3, dist, sticky, 110, 2, 30, true));
     ranking.emit([&](size_t i) { got.push_back(i); });
     assert((got == std::vector<size_t>{2, 0}));
-    // a game object at 100 counts twice as far (400) and yields to characters
+    // #358: with nothing drawn before, the nearest win whatever they are - a lamp at 100 keeps its slot
+    // instead of handing it to one more animated character
     got.clear();
-    auto scenery = [&](size_t i) { return i == 0 ? d2[i] * 4.0f : d2[i]; };
-    assert(ranking.buildRanked(3, dist, scenery, 110, 2, 30, true));
+    assert(ranking.buildRanked(3, dist, [&](size_t i) { return crowd::rankDistance(d2[i], false); }, 110, 2, 30, true));
     ranking.emit([&](size_t i) { got.push_back(i); });
-    assert((got == std::vector<size_t>{1, 2}));
+    assert((got == std::vector<size_t>{0, 1}));
     // the partition is by true distance: a unit truly far (200 yd) stays in
     // the far group however strong its rank discount, and vice versa
     const float d3[2] = {100 * 100, 200 * 200};
@@ -79,7 +79,7 @@ static void testRanked() {
                                 [&](size_t i) { return i == 1 ? 1.0f : d3[i]; }, 110, 1, 1, true));
     ranking.emit([&](size_t i) { got.push_back(i); });
     assert((got == std::vector<size_t>{0, 1}));
-    puts("ranked crowd selection: hysteresis, scenery, true partition passed");
+    puts("ranked crowd selection: hysteresis, nearest first, true partition passed");
 }
 
 int main() {

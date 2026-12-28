@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include <algorithm>
 #include <initializer_list>
 
 #include "perflog.hpp"
@@ -1299,11 +1300,22 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         u.drawn = true;
         ++ready_;
     }
+    // #358: at most kGraceUnits are kept that way. Running through a city drops units all the time, and every
+    // one held its model and textures for the whole grace, on top of the crowd that is drawn.
+    static std::vector<uint32_t> dropped;   // how long ago each unlisted unit was last listed
+    dropped.clear();
+    for (const auto& [g, u] : units_) if (u.frame != frame_) dropped.push_back(nowMs - u.lastSeenMs);
+    uint32_t graceMs = kGraceMs;
+    if (dropped.size() > kGraceUnits) {
+        std::nth_element(dropped.begin(), dropped.begin() + (kGraceUnits - 1), dropped.end());
+        graceMs = std::min(graceMs, dropped[kGraceUnits - 1]);
+    }
+    size_t kept = 0;
     for (auto it = units_.begin(); it != units_.end();) {
         if (it->second.frame != frame_) it->second.drawn = false;
         // #325: keep a just-dropped unit's display for a grace period (see creature_view.hpp);
         // a unit back inside it is drawn again at once, with no reload and no second fade-in.
-        if (it->second.frame != frame_ && nowMs - it->second.lastSeenMs > 2500) {
+        if (it->second.frame != frame_ && (nowMs - it->second.lastSeenMs > graceMs || ++kept > kGraceUnits)) {
             if (it->second.disp) streamerReleaseDisplay(it->second.disp);
             if (it->second.next) streamerReleaseDisplay(it->second.next);
             if (it->second.mount) streamerReleaseDisplay(it->second.mount);

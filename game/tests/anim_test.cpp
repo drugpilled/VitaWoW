@@ -1326,6 +1326,19 @@ static void displayGrace() {
     CHECK(view.tracked() == 1, "grace: unit back inside the grace is the same entry");
     view.update({}, 6001, out);   // gone for good (> 2.5 s since last listed)
     CHECK(view.tracked() == 0, "grace: display released after the grace");
+    // #358: a crowd left behind does not hold its models for the whole grace, only the last few do
+    std::vector<CreatureSeen> crowd;
+    for (uint64_t g = 1; g <= 40; ++g) { c.guid = g; crowd.push_back(c); }
+    view.update(crowd, 7000, out);
+    crowd.erase(crowd.begin() + 3, crowd.end());
+    view.update(crowd, 7016, out);   // 37 dropped together, three still listed
+    CHECK(view.tracked() == 3 + CreatureView::kGraceUnits, "grace: at most kGraceUnits kept beyond the crowd");
+    view.update({}, 7100, out);   // the three listed last outlive the older ones
+    CHECK(view.tracked() == CreatureView::kGraceUnits, "grace: still bounded");
+    CHECK(!view.missing(1), "grace: no marker for a kept unit");
+    c.guid = 1;
+    view.update({c}, 9600, out);   // the older ones are past the grace, unit 1 is listed again
+    CHECK(view.tracked() == 1, "grace: the rest released after the grace");
 }
 
 // #326 Shadowmeld/stealth, #327 Feign Death, #333 instant casts while moving.

@@ -516,6 +516,10 @@ bool CreatureDisplay::ready() const {
     return true;
 }
 
+bool CreatureDisplay::broken() const {
+    return failed || (state == AssetState::Ready && model && model->state == AssetState::Ready && !model->h);
+}
+
 bool CreatureModel::fxReady() const {
     for (const GpuTex* t : fxTex) if (t && t->state != AssetState::Ready) return false;
     return true;
@@ -1236,7 +1240,10 @@ void releaseModel(Model* m) {
 // ------------------------------------------------------------------ creatures
 CreatureModel* acquireCreatureModel(uint32_t id) {
     auto it = g_cmodels.find(id);
-    if (it != g_cmodels.end()) { it->second->refs++; return it->second; }
+    if (it != g_cmodels.end()) {
+        if (it->second->state != AssetState::Ready || it->second->h) { it->second->refs++; return it->second; }
+        g_cmodels.erase(it);   // its read failed: read anew (the old one goes with its last user)
+    }
     const W3dEntry* e = g_index->find(W3D_ENTRY_CREATURE, id);
     if (!e) return nullptr;
     CreatureModel* m = new CreatureModel;
@@ -1265,7 +1272,7 @@ void destroyCreatureModelNow(CreatureModel* m) {
 
 void releaseCreatureModel(CreatureModel* m) {
     if (--m->refs > 0) return;
-    g_cmodels.erase(m->id);
+    if (auto it = g_cmodels.find(m->id); it != g_cmodels.end() && it->second == m) g_cmodels.erase(it);
     if (m->state == AssetState::Loading) return;   // freed when its job completes
     destroyCreatureModelNow(m);
 }
@@ -3040,7 +3047,8 @@ void streamerTestCollisionNormalAllocFail(bool fail) { g_testNormalAllocFail=fai
 void streamerTestCollisionFaults(uint32_t readType, unsigned reads, uint32_t allocType, unsigned allocations) {
     auto kind = [](uint32_t type) {
         return type == W3D_ENTRY_TERRAIN ? JobKind::Terrain : type == W3D_ENTRY_GROUND ? JobKind::Ground :
-            type == W3D_ENTRY_LIQUID ? JobKind::Liquid : JobKind::Collision;
+            type == W3D_ENTRY_LIQUID ? JobKind::Liquid : type == W3D_ENTRY_CREATURE ? JobKind::Creature :
+            type == W3D_ENTRY_CHARACTER ? JobKind::CharInfo : type == W3D_ENTRY_DISPLAY ? JobKind::Display : JobKind::Collision;
     };
     g_testReadKind = uint32_t(kind(readType));
     g_testAllocKind = uint32_t(kind(allocType));
@@ -3413,7 +3421,10 @@ void streamerUpdate(const float camPos[3], float drawDist, bool uploadsLater) {
 
 CreatureDisplay* streamerAcquireDisplay(uint32_t displayId) {
     auto it = g_displays.find(displayId);
-    if (it != g_displays.end()) { it->second->refs++; return it->second; }
+    if (it != g_displays.end()) {
+        if (!it->second->broken()) { it->second->refs++; return it->second; }
+        g_displays.erase(it);   // failed: a new one (the old one goes with its last user)
+    }
     const W3dEntry* e = g_index->find(W3D_ENTRY_DISPLAY, displayId);
     if (!e || e->size < sizeof(W3dDisplay)) return nullptr;
     CreatureDisplay* d = new CreatureDisplay;
@@ -3659,9 +3670,13 @@ CreatureDisplay* streamerAcquirePlayerDisplay(const W3dLook& look, const uint32_
         key = (key ^ w3d_equip_key(equip)) | (1ull << 63);
     }
     auto it = g_playerDisplays.find(key);
-    if (it != g_playerDisplays.end()) { it->second->refs++; return it->second; }
+    if (it != g_playerDisplays.end()) {
+        if (!it->second->broken()) { it->second->refs++; return it->second; }
+        g_playerDisplays.erase(it);
+    }
     uint32_t cid = w3d_char_id(look.race, look.sex);
-    if (!g_index->find(W3D_ENTRY_CHARACTER, cid)) return nullptr;
+    const W3dEntry* ce = g_index->find(W3D_ENTRY_CHARACTER, cid);
+    if (!ce) return nullptr;
     CreatureDisplay* d = new CreatureDisplay;
     d->look = key;
     memcpy(d->eq, eq, sizeof eq);
@@ -3669,6 +3684,10 @@ CreatureDisplay* streamerAcquirePlayerDisplay(const W3dLook& look, const uint32_
     d->build = new PlayerBuild;
     d->build->look = look;
     d->build->chr = acquireCharInfo(cid);
+    if (CharInfo* c = d->build->chr; c && c->state == AssetState::Ready && !c->ok) {   // its read failed before: again
+        c->state = AssetState::Loading;
+        submit(JobKind::CharInfo, ce, c->blob, c);
+    }
     g_playerDisplays[key] = d;
     g_pendingPlayers.push_back(d);
     return d;
@@ -3677,12 +3696,12 @@ CreatureDisplay* streamerAcquirePlayerDisplay(const W3dLook& look, const uint32_
 void streamerReleaseDisplay(CreatureDisplay* d) {
     if (!d || --d->refs > 0) return;
     if (d->look) {   // player: nothing of its own is in flight, its pieces are refcounted
-        g_playerDisplays.erase(d->look);
+        if (auto it = g_playerDisplays.find(d->look); it != g_playerDisplays.end() && it->second == d) g_playerDisplays.erase(it);
         dropBuild(d);
         destroyDisplayNow(d);
         return;
     }
-    g_displays.erase(d->id);
+    if (auto it = g_displays.find(d->id); it != g_displays.end() && it->second == d) g_displays.erase(it);
     if (d->state == AssetState::Loading) return;   // freed when its job completes
     destroyDisplayNow(d);
 }

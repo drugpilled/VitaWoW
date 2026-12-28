@@ -36,4 +36,5 @@ g++ -std=gnu++20 -O2 -ffp-contract=off -DW3D_TEST_VECTOR_POSE -I"$platform/inclu
     "$P/tests/skin_stream_test.cpp" "$OUT/mtx_multiply.o" "$OUT/mtx_translate.o" \
     -o "$OUT/skin_stream_test"
 "$OUT/skin_stream_test"
+bash "$P/tests/run_display_retry.sh"
 bash "$P/tests/run_world_work.sh"

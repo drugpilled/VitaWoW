@@ -195,6 +195,7 @@ Graphics/sound	Gráficos/som
 Interface	Interface
 Scheme	Esquema
 Run from	Correr a partir de
+Face movement	Virar para o movimento
 On	Ligado
 Off	Desligado
 Hold	Segurar
@@ -2963,8 +2964,5 @@ Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s, %s %s/%s
-Face movement / Strafe	Virar / Strafe
-Strafe	Strafe
-Strafe: turn with right stick	Strafe: virar com stick direito
 Dark mode: on	Modo escuro: sim
 Dark mode: off	Modo escuro: não

@@ -109,6 +109,13 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
             switch (s) {
                 case kBegin: {
                     uint64_t g = r.u64();
+                    // G10: a trade request is legitimately unsolicited, but
+                    // only from a known player in trade range, while alive
+                    // and not already trading -- it never replaces a trade
+                    // in progress or pops a prompt from nowhere.
+                    if (r.bad || trade.phase != TradeState::Phase::None || life() != Life::Alive ||
+                        !nearObject(g, 15.0f, nowMs))
+                        return dropUnsolicited();
                     trade = TradeState();
                     trade.phase = TradeState::Phase::Asked;
                     trade.with = g;
@@ -118,13 +125,22 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     break;
                 }
                 case kOpen:
-                    if (trade.phase == TradeState::Phase::None) trade.with = target();
+                    // G10: the window opens only for a trade we proposed or accepted.
+                    if (trade.phase != TradeState::Phase::Proposed && trade.phase != TradeState::Phase::Asked)
+                        return dropUnsolicited();
                     trade.phase = TradeState::Phase::Open;
                     for (InvItem& it : trade.myItems) it.guid = 0;
                     break;
-                case kAccept: trade.theyAccepted = true; break;
-                case kBack: trade.theyAccepted = trade.weAccepted = false; break;
+                case kAccept:
+                    if (!trade.open()) return dropUnsolicited();
+                    trade.theyAccepted = true;
+                    break;
+                case kBack:
+                    if (!trade.open()) return dropUnsolicited();
+                    trade.theyAccepted = trade.weAccepted = false;
+                    break;
                 case kComplete:
+                    if (trade.phase == TradeState::Phase::None) return dropUnsolicited();
                     ++tradesDone;
                     sound("trade");
                     addLocal("Trade complete.", nowMs);
@@ -135,6 +151,7 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     trade = TradeState();
                     break;
                 default:
+                    if (trade.phase == TradeState::Phase::None) return dropUnsolicited();   // G10: no error spam
                     fail(tradeError(s), nowMs);
                     trade = TradeState();
                     break;
@@ -142,6 +159,7 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_TRADE_STATUS_EXTENDED: {
+            if (!trade.open()) return dropUnsolicited();   // G10: offers only into the open window
             uint8_t whose = r.u8();
             r.u32();
             r.u32();

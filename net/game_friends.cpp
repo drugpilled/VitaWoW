@@ -104,6 +104,7 @@ std::string GameSession::unitSubtitle(const WorldObject& o) const {
 
 void GameSession::updateGuildNames(uint32_t nowMs) {
     if (nowMs - guildScanMs_ < 1000 && guildScanMs_) return;
+    if (guildAskMs_.size() > 512) guildAskMs_.clear();   // G10: bounded ask cache
     guildScanMs_ = nowMs ? nowMs : 1;
     int asked = 0;
     for (auto& [guid, o] : objects.all()) {
@@ -124,6 +125,7 @@ void GameSession::requestGuildRoster(uint32_t nowMs) {
     if (!guildId()) return;
     send(CMSG_GUILD_ROSTER, {}, nowMs);
     if (guild.id != guildId() || guild.name.empty()) {
+        guildAskMs_[guildId()] = nowMs ? nowMs : 1;   // G10: the answer is solicited
         Writer w;
         w.u32(guildId());
         send(CMSG_GUILD_QUERY, w.b, nowMs);
@@ -226,6 +228,8 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
         case SMSG_GUILD_INVITE: {
             std::string from = r.cstr(), name = r.cstr();
             if (r.bad) return true;
+            if (from.size() > 64) from.resize(64);
+            if (name.size() > 64) name.resize(64);
             guildInviteFrom = from.empty() ? "Someone" : from;
             guildInviteName = name;
             addLocal(guildInviteFrom + " invites you to join " + name + ".", nowMs);
@@ -256,6 +260,9 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             for (uint8_t i = 0; i < n && !r.bad; ++i) args.push_back(r.cstr());
             if (r.bad) return true;
             auto a = [&](size_t i) { return i < args.size() ? args[i] : std::string(); };
+            for (std::string& x : args) if (x.size() > 512) x.resize(512);   // G10: bounded event text
+            // G10 (S6-B21): guild events describe the player's own guild only.
+            if (!guildId()) return dropUnsolicited();
             switch (ev) {   // GuildEvents: 0 promotion, 1 demotion, 2 MOTD, 3 joined, 4 left, 5 removed, 6/7 leader, 8 disbanded, 11 roster, 12/13 on/off
                 case 2: guild.motd = a(0); addLocal("Guild Message of the Day: " + a(0), nowMs); break;
                 case 3: addLocal(a(0) + " has joined the guild.", nowMs); break;
@@ -270,11 +277,18 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             return true;
         }
         case SMSG_GUILD_ROSTER: {
+            // G10 (S6-B21): the roster is the player's own guild's, and only
+            // in answer to a roster request.
+            if (!guildId() || !takeRequest(RequestKind::GuildRoster, 0, 0, nowMs, 30000))
+                return dropUnsolicited();
             uint32_t n = r.u32();
             GuildState g = guild;
             g.motd = r.cstr();
             g.info = r.cstr();
+            if (g.motd.size() > 512) g.motd.resize(512);
+            if (g.info.size() > 1024) g.info.resize(1024);
             uint32_t ranks = r.u32();
+            if (ranks > 64) return true;
             for (uint32_t i = 0; i < ranks && !r.bad; ++i) r.u32();
             g.members.clear();
             for (uint32_t i = 0; i < n && i < 1000 && !r.bad; ++i) {
@@ -289,6 +303,8 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
                 if (!m.online) m.offlineDays = r.f32();
                 m.note = r.cstr();
                 r.cstr();   // officer note
+                if (m.name.size() > 64) m.name.resize(64);
+                if (m.note.size() > 128) m.note.resize(128);
                 if (!r.bad) g.members.push_back(m);
             }
             if (r.bad && g.members.empty()) return true;
@@ -307,8 +323,18 @@ bool GameSession::handleFriends(uint16_t op, const Bytes& data, uint32_t nowMs) 
             std::vector<std::string> ranks;
             for (int i = 0; i < 10 && !r.bad; ++i) ranks.push_back(r.cstr());
             if (r.bad && name.empty()) return true;
-            if (id && !name.empty()) guildNames_[id] = name;
-            if (id == guildId() || !guild.id) {
+            // G10 (S6-B21): only a guild we asked about is cached (bounded),
+            // and the guild state is claimed only by the player's own guild
+            // (PLAYER_GUILDID) -- an arbitrary id while guildless claims
+            // nothing.
+            if (!id || !guildAskMs_.erase(id)) return dropUnsolicited();
+            if (name.size() > 64) name.resize(64);
+            for (std::string& x : ranks) if (x.size() > 64) x.resize(64);
+            if (!name.empty()) {
+                if (guildNames_.size() >= 512 && !guildNames_.count(id)) guildNames_.clear();
+                guildNames_[id] = name;
+            }
+            if (id == guildId()) {
                 guild.id = id;
                 guild.name = name;
                 guild.ranks = ranks;

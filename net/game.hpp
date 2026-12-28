@@ -680,6 +680,8 @@ public:
         uint32_t petTameFailures = 0;
         uint32_t wrathSystemPackets = 0;   // loot/trade/gossip/quest/item packets held back: that system is declared
                                            // Wrath in the profile but its Wrath implementation has not landed yet
+        uint32_t unsolicitedDropped = 0;   // Tier0 G10: window/action/persist packets with no pending player request
+        uint32_t offlineOnlyDropped = 0;   // Tier0 G10: custom offline-only opcodes seen/sent on a real connection
     } stats;
 
     // Per-system protocol variants from the chosen game version's profile (docs/GAME_VERSIONS.md).
@@ -1379,6 +1381,32 @@ private:
     std::vector<PendingSell> pendingSells_;
     struct PendingRepair { uint32_t moneyBefore = 0, ms = 0; } pendingRepair_;
     bool bindPending_ = false;
+    bool bindSeen_ = false;   // G10: the login BINDPOINTUPDATE is the only unsolicited one accepted
+    // Tier0 G10 solicitation registry: send() notes every outgoing packet that
+    // legitimately expects a window/action/persist answer, and the handlers
+    // for those answers require a fresh matching note (plus distance/phase
+    // at the call site). A hostile or buggy server therefore cannot open
+    // Accept-shaped windows mid-combat, drive auto-loot/re-requests, or
+    // poison the taxi/rewarded/bind records with unsolicited packets.
+    enum class RequestKind : uint8_t { Interact, Loot, CastOrItem, TrainerBuy, StableAction, QuestComplete, GuildRoster, TaxiFly };
+    struct PendingRequest { RequestKind kind; uint64_t guid = 0; uint32_t id = 0; uint32_t ms = 0; };
+    std::vector<PendingRequest> pendingRequests_;
+    void noteRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs);
+    void noteOutgoing(uint16_t opcode, const Bytes& data, uint32_t nowMs);
+    // Fresh matching note? guid/id 0 in the query matches any stored value;
+    // a stored guid 0 matches any queried guid only for CastOrItem (a cast
+    // with no explicit target, e.g. disenchant, still expects its loot).
+    bool hasRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs, uint32_t maxAgeMs);
+    bool takeRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs, uint32_t maxAgeMs);
+    // A window for `guid` the player asked for: fresh Interact note for that
+    // guid, and within `range` yards when the object is known with a
+    // position (an item-guid quest giver has no position; the explicit
+    // request itself is the solicitation then). Not consumed: one
+    // interaction legitimately chains gossip -> vendor/trainer/quest/...
+    bool solicitedWindow(uint64_t guid, uint32_t nowMs, float range = 15.0f);
+    bool nearObject(uint64_t guid, float range, uint32_t nowMs) const;   // known, positioned, within range
+    bool offlineOnly() const { return wc_ && wc_->packetSink; }          // the internal offline server, not a socket
+    bool dropUnsolicited() { ++stats.unsolicitedDropped; return true; }  // handler return value for a refused packet
 public:
     // what /export needs that arrives once: the home (SMSG_BINDPOINTUPDATE) and the flight paths the last flight master showed
     struct BindInfo { bool set = false; float x = 0, y = 0, z = 0; uint32_t map = 0, area = 0; } bindInfo;
@@ -1440,8 +1468,8 @@ private:
     void sendQueries(uint32_t nowMs);
     void updateLocalWardrobe();
     bool handleSocial(uint16_t opcode, const Bytes& data, uint32_t nowMs);
-    bool handleCompanionGear(uint16_t opcode, const Bytes& data);
-    bool handleWardrobe(uint16_t opcode, const Bytes& data);
+    bool handleCompanionGear(uint16_t opcode, const Bytes& data, uint32_t nowMs);
+    bool handleWardrobe(uint16_t opcode, const Bytes& data, uint32_t nowMs);
     void addLine(ChatLine l);
     uint32_t chatLanguage() const;
 

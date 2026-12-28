@@ -380,6 +380,8 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::List;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.text = expandText(r.cstr(), me);
             r.u32();
             r.u32();
@@ -405,6 +407,8 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::Details;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
@@ -428,6 +432,8 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::RequestItems;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
@@ -450,6 +456,8 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             QuestDialog d;
             d.kind = QuestDialog::Kind::OfferReward;
             d.npc = r.u64();
+            // G10: quest dialogs open only for the giver just interacted with, while alive.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(d.npc, nowMs)) return dropUnsolicited();
             d.quest = r.u32();
             d.title = r.cstr();
             d.text = expandText(r.cstr(), me);
@@ -490,6 +498,17 @@ bool GameSession::handleQuests(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint32_t xp = r.u32(), money = r.u32();
             uint32_t n = r.u32();
             if (r.bad || n > 8) return true;
+            // G10 (S6-A21): a completion is noted as rewarded (exported)
+            // only for a quest the player just handed in, or one actually
+            // in the log (scripted/escort completions). An arbitrary quest
+            // id from an unsolicited packet poisons nothing.
+            {
+                bool inLog = questLogIds_.count(q) != 0;
+                if (!inLog) for (const QuestLogEntry& e : questLog()) inLog = inLog || e.id == q;
+                if (!inLog && !takeRequest(RequestKind::QuestComplete, 0, q, nowMs, 60000))
+                    return dropUnsolicited();
+                takeRequest(RequestKind::QuestComplete, 0, q, nowMs, 60000);   // consumed either way
+            }
             ++questsCompleted;
             noteRewardedQuest(q);   // (the export's list of quests handed in: the protocol has none)
             sound("questcomplete");

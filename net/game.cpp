@@ -123,6 +123,8 @@ void GameSession::attach(WorldClient& wc, uint32_t nowMs) {
     party = Party();
     groupInviteFrom.clear();
     bindPending_ = false;
+    bindSeen_ = false;
+    pendingRequests_.clear();   // G10: no request of the last character solicits this one's windows
     friends.clear();
     ignored.clear();
     friendsSeen = false;
@@ -184,10 +186,146 @@ bool GameSession::wrathSystem(ProtoSystem s) const {
     }
 }
 
+// ------------------------------------------------------------------ Tier0 G10 solicitation
+void GameSession::noteRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs) {
+    // Bounded and self-pruning: a note is only useful for a minute or so.
+    pendingRequests_.erase(std::remove_if(pendingRequests_.begin(), pendingRequests_.end(),
+                                          [&](const PendingRequest& p) { return nowMs - p.ms > 120000; }),
+                           pendingRequests_.end());
+    for (PendingRequest& p : pendingRequests_)
+        if (p.kind == kind && p.guid == guid && p.id == id) { p.ms = nowMs; return; }
+    if (pendingRequests_.size() >= 64) pendingRequests_.erase(pendingRequests_.begin());
+    pendingRequests_.push_back(PendingRequest{kind, guid, id, nowMs});
+}
+
+bool GameSession::hasRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs, uint32_t maxAgeMs) {
+    for (const PendingRequest& p : pendingRequests_) {
+        if (p.kind != kind || nowMs - p.ms > maxAgeMs) continue;
+        if (guid && p.guid && p.guid != guid) continue;
+        if (guid && !p.guid && kind != RequestKind::CastOrItem) continue;
+        if (id && p.id && p.id != id) continue;
+        return true;
+    }
+    return false;
+}
+
+bool GameSession::takeRequest(RequestKind kind, uint64_t guid, uint32_t id, uint32_t nowMs, uint32_t maxAgeMs) {
+    for (size_t i = 0; i < pendingRequests_.size(); ++i) {
+        const PendingRequest& p = pendingRequests_[i];
+        if (p.kind != kind || nowMs - p.ms > maxAgeMs) continue;
+        if (guid && p.guid && p.guid != guid) continue;
+        if (guid && !p.guid && kind != RequestKind::CastOrItem) continue;
+        if (id && p.id && p.id != id) continue;
+        pendingRequests_.erase(pendingRequests_.begin() + (long)i);
+        return true;
+    }
+    return false;
+}
+
+bool GameSession::nearObject(uint64_t guid, float range, uint32_t nowMs) const {
+    const WorldObject* o = guid ? objects.find(guid) : nullptr;
+    if (!o || !o->hasPos) return false;
+    float p[3];
+    o->positionAt(nowMs, p);
+    const MovementInfo& m = mover.info();
+    const float dx = p[0] - m.x, dy = p[1] - m.y, dz = p[2] - m.z;
+    return dx * dx + dy * dy + dz * dz <= range * range;
+}
+
+bool GameSession::solicitedWindow(uint64_t guid, uint32_t nowMs, float range) {
+    if (!guid || !hasRequest(RequestKind::Interact, guid, 0, nowMs, 60000)) return false;
+    const WorldObject* o = objects.find(guid);
+    if (o && o->hasPos && !nearObject(guid, range, nowMs)) return false;   // asked, then walked away
+    return true;
+}
+
+// Every outgoing packet that legitimately expects a window, an action
+// result or a persisted record notes itself here, at the one send() seam,
+// so no sender can forget. Payloads below start with the NPC/object guid
+// unless noted.
+void GameSession::noteOutgoing(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    auto guid0 = [&]() -> uint64_t {
+        if (data.size() < 8) return 0;
+        uint64_t g;
+        std::memcpy(&g, data.data(), 8);
+        return g;
+    };
+    auto id8 = [&]() -> uint32_t {
+        if (data.size() < 12) return 0;
+        uint32_t v;
+        std::memcpy(&v, data.data() + 8, 4);
+        return v;
+    };
+    switch (op) {
+        // NPC/object interaction: gossip, quest giver, vendor, trainer,
+        // banker, flight master, auctioneer, stable master, mailbox,
+        // game-object use, and the actions inside those windows (they
+        // refresh the note while the player is still there).
+        case 0x17B: case 0x17C:   // gossip hello / select option
+        case 0x184: case 0x186: case 0x189: case 0x18A: case 0x18C:   // quest hello/query/accept/complete/request-reward
+        case 0x19E: case 0x1A0: case 0x1A2: case 0x290: case 0x2A8:   // vendor list/sell/buy/buyback/repair
+        case 0x1B0:               // trainer list
+        case 0x1B7: case 0x1B9:   // banker activate / buy bank slot
+        case 0x1AC:               // taxi query
+        case 0x255: case 0x256: case 0x257: case 0x258: case 0x259: case 0x25A:   // auction hello + actions
+        case 0x26F:               // list stabled pets
+        case 0x23A:               // get mail list (mailbox guid)
+        case 0x0B1:               // game-object use (chest loot, quest object, readable text)
+        case 0x1B5: case 0x21C: case 0x2AA:   // binder activate / spirit-healer activate / talent-wipe confirm
+            noteRequest(RequestKind::Interact, guid0(), 0, nowMs);
+            break;
+        case 0x18E:   // quest-giver choose reward: u64 npc, u32 quest
+            noteRequest(RequestKind::Interact, guid0(), 0, nowMs);
+            noteRequest(RequestKind::QuestComplete, guid0(), id8(), nowMs);
+            break;
+        case 0x15D:   // loot this corpse/chest
+            noteRequest(RequestKind::Loot, guid0(), 0, nowMs);
+            break;
+        case 0x12E: {   // cast spell: u32 spell, u16 target flags, packed guid for unit/object/item targets
+            uint64_t target = 0;
+            if (data.size() >= 6) {
+                Reader r(data);
+                r.u32();
+                const uint16_t flags = r.u16();
+                if (flags & (0x0002 | 0x0010 | 0x0800)) target = r.packedGuid();
+                if (r.bad) target = 0;
+            }
+            noteRequest(RequestKind::CastOrItem, target, 0, nowMs);
+            break;
+        }
+        case 0x0AB: case 0x0AC:   // use item / open item (quest starter, container, readable)
+            noteRequest(RequestKind::CastOrItem, 0, 0, nowMs);
+            break;
+        case 0x1B2:   // trainer buy spell: u64 npc, u32 spell
+            noteRequest(RequestKind::Interact, guid0(), 0, nowMs);
+            noteRequest(RequestKind::TrainerBuy, guid0(), id8(), nowMs);
+            break;
+        case 0x270: case 0x271: case 0x272: case 0x275:   // stable / unstable / buy slot / swap
+            noteRequest(RequestKind::Interact, guid0(), 0, nowMs);
+            noteRequest(RequestKind::StableAction, guid0(), 0, nowMs);
+            break;
+        case 0x089:   // guild roster
+            noteRequest(RequestKind::GuildRoster, 0, 0, nowMs);
+            break;
+        case 0x1AD: case 0x312:   // activate taxi (express)
+            noteRequest(RequestKind::Interact, guid0(), 0, nowMs);
+            noteRequest(RequestKind::TaxiFly, guid0(), 0, nowMs);
+            break;
+        default:
+            break;
+    }
+}
+
 void GameSession::send(uint16_t op, const Bytes& data, uint32_t nowMs) {
     // Tap first, exactly as handle() does: a held-back packet is still recorded, so a packet
     // log shows what would have gone out (and the two directions stay symmetric).
     if (tap) tap(nowMs, 1, op, data);
+    // G10 (7.60/S6-A16): the custom companion-gear, wardrobe and indoor-state
+    // opcodes exist only between this client and its internal offline
+    // server. On a real connection they are never sent, whoever asked: a
+    // strict core logs or kicks for unknown opcodes.
+    if ((op == 0x7FF0 || op == 0x7FF2 || op == 0x7FF4) && !offlineOnly()) { ++stats.offlineOnlyDropped; return; }
+    noteOutgoing(op, data, nowMs);
     // A system declared Wrath must not go out in the classic layout: hold the packet back
     // (counted, so the gap is visible) until that system's Wrath sender lands behind this
     // seam. Classic sessions — including offline — never take this branch.
@@ -508,11 +646,17 @@ void GameSession::wardrobeClear(uint64_t target, uint32_t nowMs) {
     Writer w; w.u8(3); w.u64(target); send(0x7FF2, w.b, nowMs);
 }
 
-bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
+bool GameSession::handleWardrobe(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    // G10 (S6-A16): wardrobe state is offline-only; an online server sending
+    // these opcodes opens no fake window and replaces no appearance state.
+    if ((op == 0x7FF2 || op == 0x7FF3) && !offlineOnly()) { ++stats.offlineOnlyDropped; return true; }
     if (op == 0x7FF2) {
         Reader r(data);
         const uint64_t npc = r.u64();
-        if (!r.bad && npc) { closeGossip(); wardrobe.npc = npc; ++wardrobe.revision; }
+        // The window opens only for the NPC the player just interacted with.
+        if (!r.bad && npc && solicitedWindow(npc, nowMs) && life() == Life::Alive) {
+            closeGossip(); wardrobe.npc = npc; ++wardrobe.revision;
+        } else if (!r.bad && npc) ++stats.unsolicitedDropped;
         return true;
     }
     if (op != 0x7FF3) return false;
@@ -527,9 +671,11 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     v.items.resize(n);
     for (uint32_t& e : v.items) e = r.u32();
     const uint8_t nt = r.u8();
+    if (nt > 64) return true;   // G10: the player plus companions, never a crowd
     for (uint8_t i = 0; i < nt && !r.bad; ++i) {
         WardrobeView::Target t;
         t.guid = r.u64(); t.active = r.u8() != 0; t.name = r.cstr();
+        if (t.name.size() > 64) t.name.resize(64);
         for (uint32_t& e : t.look) e = r.u32();
         for (uint32_t& e : t.real) e = r.u32();
         v.targets.push_back(std::move(t));
@@ -542,9 +688,12 @@ bool GameSession::handleWardrobe(uint16_t op, const Bytes& data) {
     return true;
 }
 
-bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
-    if (handleWardrobe(op, data)) return true;
+bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data, uint32_t nowMs) {
+    if (handleWardrobe(op, data, nowMs)) return true;
     if (op != SMSG_VITA_COMPANION_GEAR) return false;
+    // G10 (S6-A16): companion gear is offline-only; online it must not grow
+    // the cache by distinct GUIDs or replace the open view.
+    if (!offlineOnly()) { ++stats.offlineOnlyDropped; return true; }
     Reader r(data);
     CompanionGearView view;
     view.status = r.u8();
@@ -553,7 +702,7 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
         if (!r.bad) {
             for (auto it = companionRepairQuotes.begin(); it != companionRepairQuotes.end(); ++it)
                 if (it->first == guid) { companionRepairQuotes.erase(it); break; }
-            if (mode == 1) companionRepairQuotes.push_back({guid, cost});
+            if (mode == 1 && companionRepairQuotes.size() < 64) companionRepairQuotes.push_back({guid, cost});
         }
         return true;
     } view.guid = r.u64(); view.level = r.u16();
@@ -583,9 +732,13 @@ bool GameSession::handleCompanionGear(uint16_t op, const Bytes& data) {
         for (uint8_t i = 0; i < n; ++i) view.heirloomReserve.push_back(r.u32());
     }
     if (!r.bad) {
+        if (view.name.size() > 64) view.name.resize(64);
         bool found = false;
         for (CompanionGearView& c : companionGearCache) if (c.guid == view.guid) { c = view; found = true; }
-        if (!found) companionGearCache.push_back(view);
+        if (!found) {
+            if (companionGearCache.size() >= 64) companionGearCache.erase(companionGearCache.begin());
+            companionGearCache.push_back(view);
+        }
         companionGear = std::move(view);
     }
     return true;
@@ -803,7 +956,7 @@ bool GameSession::handle(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         default:
-            return handleCompanionGear(op, data) || handleSocial(op, data, nowMs) || handleSpells(op, data, nowMs) || handleItems(op, data, nowMs) ||
+            return handleCompanionGear(op, data, nowMs) || handleSocial(op, data, nowMs) || handleSpells(op, data, nowMs) || handleItems(op, data, nowMs) ||
                    handleLife(op, data, nowMs) || handleFactions(op, data, nowMs) || handleVendor(op, data, nowMs) ||
                    handleQuests(op, data, nowMs) || handleGroup(op, data, nowMs) || handleFriends(op, data, nowMs) ||
                    handleServices(op, data, nowMs) || handleMail(op, data, nowMs) || handleAuction(op, data, nowMs) ||

@@ -138,7 +138,9 @@ bool GameSession::buybackItem(const BuybackItem& b, uint32_t nowMs) {
 }
 
 void GameSession::companionRepair(uint64_t guid, bool pay, uint32_t nowMs) {
-    if (!vendor.open || !vendor.canRepair) return;
+    // G10 (7.60, merged 7.39): the companion tail on CMSG_REPAIR_ITEM is a
+    // custom offline-only extension; never send it to a real server.
+    if (!offlineOnly() || !vendor.open || !vendor.canRepair) return;
     Writer w; w.u64(vendor.npc); w.u64(0); w.u8(pay ? 2 : 1); w.u64(guid);
     send(CMSG_REPAIR_ITEM, w.b, nowMs);
 }
@@ -226,6 +228,8 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_LIST_INVENTORY: {
             VendorWindow v;
             v.npc = r.u64();
+            // G10: the vendor window opens only for the NPC just interacted with.
+            if (r.bad || life() != Life::Alive || !solicitedWindow(v.npc, nowMs)) return dropUnsolicited();
             uint8_t n = r.u8();
             if (r.bad) return true;
             if (n == 0) {
@@ -254,6 +258,7 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case SMSG_TRAINER_LIST: {
             TrainerWindow t;
             t.npc = r.u64();
+            if (r.bad || life() != Life::Alive || !solicitedWindow(t.npc, nowMs)) return dropUnsolicited();
             t.type = r.u32();
             uint32_t n = r.u32();
             if (r.bad || n > 512 || (size_t)n * 38 > r.left()) return true;
@@ -272,6 +277,7 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 t.spells.push_back(s);
             }
             t.greeting = r.cstr();
+            if (t.greeting.size() > 512) t.greeting.resize(512);
             if (r.bad) return true;
             t.open = true;
             trainer = std::move(t);
@@ -284,6 +290,10 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t g = r.u64();
             uint32_t spell = r.u32();
             if (r.bad) return true;
+            // G10 (S6-A15): only a buy the player actually made counts, and
+            // only it re-requests the list (the note is consumed, so a
+            // repeated result cannot drive a query loop).
+            if (!takeRequest(RequestKind::TrainerBuy, g, spell, nowMs, 30000)) return dropUnsolicited();
             ++trained;   // SMSG_LEARNED_SPELL of the taught spell says "You have learned ..."
             if (trainer.open && trainer.npc == g) {
                 for (TrainerSpell& t : trainer.spells)
@@ -293,16 +303,19 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_TRAINER_BUY_FAILED: {
-            r.u64();
-            r.u32();
+            const uint64_t g = r.u64();
+            const uint32_t spell = r.u32();
             uint32_t why = r.u32();
             if (r.bad) return true;
+            if (!takeRequest(RequestKind::TrainerBuy, g, spell, nowMs, 30000)) return dropUnsolicited();
             fail(why == 1 ? "You don't have enough money." : why == 2 ? "Your skill is not high enough." : "You can't learn that.", nowMs);
             return true;
         }
         case SMSG_BINDER_CONFIRM: {
             uint64_t g = r.u64();
             if (r.bad) return true;
+            // G10: the "make this inn your home" prompt only from the innkeeper just talked to.
+            if (life() != Life::Alive || !solicitedWindow(g, nowMs)) return dropUnsolicited();
             binderConfirm = g;
             gossip = GossipMenu();   // the question replaces any NPC window
             vendor = VendorWindow();
@@ -317,9 +330,16 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             float x = r.f32(), y = r.f32(), z = r.f32();
             const uint32_t bmap = r.u32();
             const uint32_t barea = r.u32();   // area
-            const bool bindOk = !r.bad && validPosition(x, y, z);
-            if (bindOk) { bindInfo.set = true; bindInfo.x = x; bindInfo.y = y; bindInfo.z = z; bindInfo.map = bmap; bindInfo.area = barea; }
-            if (bindOk && bindPending_) addLocal("This inn is now your home.", nowMs);
+            // G10 (S6-A21): bind info is exported, so it changes only at
+            // login (the first update of the session) or after the player
+            // accepted a binder -- never on an unsolicited packet, and
+            // never with implausible map/area/coords (NaN included).
+            const bool plausible = !r.bad && validPosition(x, y, z) && bmap <= 1000 && barea <= 100000;
+            const bool solicited = bindPending_ || !bindSeen_;
+            if (!plausible || !solicited) { if (!solicited) ++stats.unsolicitedDropped; return true; }
+            bindSeen_ = true;
+            bindInfo.set = true; bindInfo.x = x; bindInfo.y = y; bindInfo.z = z; bindInfo.map = bmap; bindInfo.area = barea;
+            if (bindPending_) addLocal("This inn is now your home.", nowMs);
             bindPending_ = false;   // the one at login is not news
             return true;
         }

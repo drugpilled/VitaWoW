@@ -80,6 +80,7 @@ struct GpuTex {
     C3D_Tex tex;
     bool vram = false;
     uint32_t bytes = 0;
+    bool ripples = false;            // #368: light on water only, added to its colour (water_color.hpp)
     uint8_t* staging = nullptr;      // linear buffer filled by the worker
     uint32_t stagingSize = 0;
     bool retry = false;              // out of memory: drawn white meanwhile, streamer tries again (g_retry)
@@ -272,6 +273,7 @@ struct Tile {
     const W3dWaterHeader* wh = nullptr;
     const W3dWaterBatch* wbatches = nullptr;
     std::vector<GpuTex*> wtex;
+    float waterTint[2] = {0, 0};     // #368: water / ocean: the tint baked into the colours; 0 = not looked yet, -1 = unusable
     // doodads
     uint8_t* plcm = nullptr;         // malloc'd until parsed
     uint8_t* coll = nullptr;         // COLL entry (floors + walls), malloc'd while resident

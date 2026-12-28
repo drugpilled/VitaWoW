@@ -1,3 +1,4 @@
+#include "water_color.hpp"
 #include "character_legs.hpp"
 #include "../../common/game_version.h"
 #ifndef W3D_PC_TEST
@@ -2158,6 +2159,8 @@ bool tryUpload(GpuTex* t) {
     t->tex = tex;
     t->vram = vram;
     const uint8_t* data = t->staging + W3D_TEX_DATA_OFFSET;
+    const float bright = water::meanBrightness(th.format, data, th.width, th.height);
+    t->ripples = bright >= 0 && bright < water::kRipplesOnly;
     u32 total = 0;
     for (u32 l = 0, w = th.width, h = th.height; l < th.mipCount; ++l, w >>= 1, h >>= 1) total += w3d_tex_level_size(w, h, th.format);
     if (vram && total == texTotalSize(t->tex)) {

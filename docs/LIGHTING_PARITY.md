@@ -35,7 +35,9 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
   are equal, the middle differs a little.
 - **Glowing windows inside rooms** (F_SIDN on an int batch) do not glow: their vertex colour holds the baked light.
 - **Ships and zeppelins.** Units in a cabin of a moving building take the outdoor light (the floor lookup covers placed buildings).
-- **Water** keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). The dimming is the
+- **Water** is the zone's water colour with the texture added to it: `lake_a` holds only the light on the ripples (mean 4 of 255), so
+  multiplying made every water black at any hour (#368, `game/source/water_color.hpp`; that the original adds is inferred from the
+  texture). It keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). The dimming is the
   root of the light sum's fall from noon, held above 0.35 (`sky::liquidLightShare`): the original's liquid colours are their own curves
   and fall far less than ambient + diffuse does, and the straight ratio put the water out to a black plane at dusk (#329). Under water
   the look comes from the liquid, not from MFOG's underwater entry.

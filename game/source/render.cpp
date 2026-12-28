@@ -1,3 +1,4 @@
+#include "water_color.hpp"
 #include "box_cull.hpp"
 #include "w3d_doodad_light.h"
 // render.cpp — sky, terrain, doodads and water for all streamed tiles.
@@ -2642,13 +2643,36 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
     drawWorn(rs, fc);
 }
 
+// #368: the tint the converter baked into this tile's water or ocean colours (0: its LIQD entry is not here yet, -1: unusable)
+float waterTint(Tile& tile, const W3dWaterBatch& b) {
+    float& t = tile.waterTint[b.liquid == W3D_LIQUID_OCEAN];
+    if (t != 0 || !tile.liq || !b.indexCount) return t;
+    const auto* v = (const W3dTerrainVertex*)(tile.water + tile.wh->offVertices);
+    const auto* idx = (const uint16_t*)(tile.water + tile.wh->offIndices) + b.firstIndex;
+    const W3dTerrainVertex* dark = &v[idx[0]];   // the darkest corner says it most exactly
+    for (u32 i = 1; i < b.indexCount && i < 256; ++i)
+        if (const auto& c = v[idx[i]]; std::min({c.r, c.g, c.b}) < std::min({dark->r, dark->g, dark->b})) dark = &c;
+    const uint8_t rgba[4] = {dark->r, dark->g, dark->b, dark->a};
+    const float got = water::bakedTint(((const W3dLiquidHeader*)tile.liq)->look[b.liquid], b.liquid, rgba);
+    return t = got < 0 || got > 0.95f ? 1.0f : got < 0.1f ? -1.0f : got;
+}
+
+// the zone's water colour at this hour out of the baked one; the texture's ripples are added to it
+void setRippleLight(float tint) {
+    const float one[3] = {1, 1, 1};
+    const water::Undo u = water::undoTint(tint, worldLit() ? g_waterTint : one);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitAmb, u.offset[0], u.offset[1], u.offset[2], 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitDif, 0, 0, 0, 0);
+    C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uLitOwn, u.scale[0], u.scale[1], u.scale[2], 0);
+}
+
 void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     bindProgram(g_terrainSh);
     C3D_SetAttrInfo(&g_terrainAttr);
     C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_terrainSh.uProj, &g_proj);
     const float t = rs.timeSec;
-    // stage 0: rgb = texture * vertex colour (the Light.dbc colour of the liquid, shallow -> deep), alpha = vertex
-    // alpha (opacity by depth); then fog. The game's animated textures move by themselves; the old still procedural
+    // stage 0: rgb = vertex colour (the Light.dbc colour of the liquid, shallow -> deep) + texture where that is only the
+    // light on the ripples (#368, water_color.hpp), else texture * vertex colour; alpha = vertex alpha (opacity by depth); then fog. The game's animated textures move by themselves; the old still procedural
     // texture (packs before stage 5.26) scrolls instead.
     C3D_TexEnv* env = C3D_GetTexEnv(0);
     C3D_TexEnvInit(env);
@@ -2666,7 +2690,8 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
     const u32 timeMs = (u32)(t * 1000.0f);
 
     BindCache bc;
-    bool glows = false;
+    enum class Light { Hour, Glow, Ripples } light = Light::Hour;
+    float undone = 0;   // the tint taken out for Light::Ripples
     for (Tile* tile : streamerReadyTiles()) {
         const W3dWaterHeader* h = tile->wh;
         if (!h || !tile->waterReady) continue;
@@ -2702,9 +2727,16 @@ void drawWater(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, const 
                 if (animated) C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, 0, 0, 0, 0);
                 else C3D_FVUnifSet(GPU_VERTEX_SHADER, g_terrainSh.uUV, fmodf(t * 0.05f, 64.0f), fmodf(t * 0.03f, 64.0f), 0, 0);
             }
-            if (const bool glow = b.liquid == W3D_LIQUID_MAGMA || b.liquid == W3D_LIQUID_SLIME; glow != glows) {
-                glows = glow;
-                setGroundLight(glow ? GroundLight::Glow : GroundLight::Liquid);
+            Light want = b.liquid == W3D_LIQUID_MAGMA || b.liquid == W3D_LIQUID_SLIME ? Light::Glow : Light::Hour;
+            const float tint = want == Light::Hour && tile->wtex[tex]->ripples ? waterTint(*tile, b) : 0.0f;
+            if (tint > 0) want = Light::Ripples;
+            if (want != light || (want == Light::Ripples && tint != undone)) {
+                if ((want == Light::Ripples) != (light == Light::Ripples))
+                    C3D_TexEnvFunc(C3D_GetTexEnv(0), C3D_RGB, want == Light::Ripples ? GPU_ADD : GPU_MODULATE);
+                light = want;
+                undone = tint;
+                if (want == Light::Ripples) setRippleLight(tint);
+                else setGroundLight(want == Light::Glow ? GroundLight::Glow : GroundLight::Liquid);
             }
             bc.bind(0, tile->wtex[tex], fc);
             drawFlush();

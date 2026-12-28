@@ -76,6 +76,7 @@ jobs:
           bash game/tests/run_slope.sh
           bash game/tests/run_ceiling.sh
           bash game/tests/run_swim.sh
+          bash game/tests/run_water_color.sh
   converted-pack:
     runs-on: ubuntu-latest
     steps:

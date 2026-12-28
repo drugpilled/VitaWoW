@@ -12,6 +12,7 @@
 #include <cstdio>
 
 #include "game.hpp"
+#include "text.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -367,6 +368,7 @@ void GameSession::updatePet(uint32_t nowMs) {
         if (num && num != pet.number) { pet.number = num; pet.name.clear(); pet.nameAskedMs = 0; }
         if (num && pet.name.empty() && (!pet.nameAskedMs || nowMs - pet.nameAskedMs > 10000)) {
             pet.nameAskedMs = nowMs ? nowMs : 1;
+            objects.notePetNameQuery(num);
             Writer w;
             w.u32(num);
             w.u64(pet.guid);
@@ -396,13 +398,13 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
             for (uint8_t i = 0; i < n && !r.bad; ++i) p.spells.push_back(r.u32());
             if (r.bad) return true;
             const uint16_t cdN = r.u16();
-            std::unordered_map<uint32_t, uint32_t> cdEnd, cdLen;
-            for (uint16_t i = 0; i < cdN && !r.bad; ++i) {
+            BoundedMap<uint32_t, uint32_t> cdEnd{512}, cdLen{512};
+            for (uint16_t i = 0; i < cdN && i < 512 && !r.bad; ++i) {
                 const uint32_t spell = r.u32();
                 r.u16();
                 const uint32_t cd = r.u32(), cat = r.u32() & 0x7FFFFFF;
                 const uint32_t ms = std::max(cd, cat);
-                if (ms) { cdEnd[spell] = nowMs + ms; cdLen[spell] = ms; }
+                if (spell && ms && ms < 24u * 3600u * 1000u) { cdEnd.put(spell, nowMs + ms); cdLen.put(spell, ms); }
             }
             if (g == pet.guid) { p.name = pet.name; p.number = pet.number; p.nameAskedMs = pet.nameAskedMs; }
             p.bars = pet.bars + 1;
@@ -425,15 +427,15 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_PET_NAME_QUERY_RESPONSE: {
             const uint32_t num = r.u32();
-            std::string name = r.cstr();
-            if (r.bad) return true;
-            objects.setPetName(num, name);   // the name over its head and on its target frame, whoever owns it
-            if (pet.active && (num == pet.number || !pet.number) && !name.empty()) { pet.name = name; if (!pet.number) pet.number = num; }
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
+            if (r.bad || name.empty()) return true;
+            if (!objects.setPetName(num, name)) return true;   // unsolicited: no minting, no renaming
+            if (pet.active && (num == pet.number || !pet.number)) { pet.name = name; if (!pet.number) pet.number = num; }
             return true;
         }
         case SMSG_PET_NAME_INVALID: {
             r.u32();
-            lastPetNameInvalid = r.cstr();
+            lastPetNameInvalid = capUtf8(r.cstr(), kMaxNameBytes);
             fail("That pet name is not allowed.", nowMs);
             return true;
         }
@@ -481,7 +483,7 @@ bool GameSession::handlePet(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 p.number = r.u32();
                 p.entry = r.u32();
                 p.level = r.u32();
-                p.name = r.cstr();
+                p.name = capUtf8(r.cstr(), kMaxNameBytes);
                 p.loyalty = r.u32();
                 p.slot = r.u8();
                 w.pets.push_back(std::move(p));

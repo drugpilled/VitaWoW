@@ -4,6 +4,7 @@
 // WorldPackets::Combat (AttackStart/AttackStop/MeleeAttackingStateUpdate), Player::SendLogXPGain,
 // Channel::MakeNotifyPacket. (Loot moved to game_items.cpp in stage 5.10.)
 #include "game.hpp"
+#include "text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -41,7 +42,7 @@ constexpr size_t kHitsKeep = 32;
 bool readSizedName(Reader& r, std::string& out) {
     uint32_t n = r.u32();
     if (r.bad || n > 256 || n > r.left()) return false;
-    out = r.cstr();
+    out = capUtf8(r.cstr(), kMaxNameBytes);
     return !r.bad;
 }
 
@@ -62,6 +63,11 @@ const char* Chat::typeName(uint8_t t) {
 }
 
 void GameSession::addLine(ChatLine l) {
+    // Every stored line is length-capped, whoever built it: 64 kept lines of
+    // a server-supplied 64K string would otherwise be re-wrapped per frame.
+    capUtf8InPlace(l.text, kMaxChatBytes);
+    capUtf8InPlace(l.name, kMaxNameBytes);
+    capUtf8InPlace(l.channel, kMaxNameBytes);
     chat.push_back(std::move(l));
     while (chat.size() > kChatKeep) chat.pop_front();
     ++chatCount;
@@ -891,7 +897,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     r.u64();
                     break;
                 case Chat::Channel:
-                    l.channel = r.cstr();
+                    l.channel = capUtf8(r.cstr(), kMaxNameBytes);
                     r.u32();   // player rank
                     l.sender = r.u64();
                     break;
@@ -909,20 +915,15 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             // the original client turns them into CHAT_MSG_ADDON. OctoWoW's server addons (AIO "SAIO...", OctoRadio's
             // "now playing" JSON) whisper them to the player: they filled the chat as whispers from and to ourselves.
             if (l.lang == 0xFFFFFFFFu) { ++stats.addonMessages; return true; }
-            if (l.sender && l.name.empty() && objects.nameOf(l.sender).empty() && l.sender != self_ &&
-                (l.sender >> 48) == 0 && askedNames_.insert(l.sender).second) {   // a player not in range: ask
-                Writer w;
-                w.u64(l.sender);
-                send(ObjOp::CMSG_NAME_QUERY, w.b, nowMs);
-                ++stats.queries;
-            }
+            if (l.sender && l.name.empty() && l.sender != self_ && (l.sender >> 48) == 0)
+                playerName(l.sender, nowMs);   // a player not in range: queue the name query (batched)
             if (l.type == Chat::Whisper) { sound("whisper"); if (l.sender) lastWhisperGuid = l.sender; }
             addLine(std::move(l));
             return true;
         }
         case SMSG_CHANNEL_NOTIFY: {
             uint8_t kind = r.u8();
-            std::string name = r.cstr();
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
             auto pn = [&](uint64_t g) { std::string n = playerName(g, nowMs); return n.empty() ? std::string("Someone") : n; };
             std::string a, b;
@@ -935,7 +936,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
                     b = pn(r.u64());
                     break;
                 case 0x09: case 0x0B: case 0x16: case 0x1D: case 0x1E:
-                    a = r.cstr();
+                    a = capUtf8(r.cstr(), kMaxNameBytes);
                     break;
                 case 0x0C: {
                     a = pn(r.u64());
@@ -951,7 +952,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (kind == 0x02) {
                 size_t slot = 0;
                 while (slot < channels_.size() && !channels_[slot].empty() && channels_[slot] != name) ++slot;
-                if (slot == channels_.size()) channels_.push_back(name);
+                if (slot == channels_.size() && channels_.size() < 16) channels_.push_back(name);   // stock: 10 channels
                 else channels_[slot] = name;
                 a = std::to_string(slot + 1);
             } else if (kind == 0x03) {
@@ -968,7 +969,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_CHANNEL_LIST: {   // cstr name, u8 flags, u32 count, count x (u64 guid, u8 member flags)
-            std::string name = r.cstr();
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             r.u8();
             uint32_t n = r.u32();
             if (r.bad || n > 512) return true;
@@ -979,7 +980,9 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 uint8_t f = r.u8();
                 if (r.bad) break;
                 std::string pn = playerName(g, nowMs);
-                text += (shown++ ? ", " : "") + (pn.empty() ? std::string("?") : pn) + ((f & 1) ? " (owner)" : (f & 2) ? " (moderator)" : "");
+                if (text.size() < kMaxChatBytes)
+                    text += (shown++ ? ", " : "") + (pn.empty() ? std::string("?") : pn) + ((f & 1) ? " (owner)" : (f & 2) ? " (moderator)" : "");
+                else ++shown;
             }
             int num = channelNumber(name);
             ChatLine l;
@@ -1045,7 +1048,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             addSystem(std::to_string(online) + " player" + (online == 1 ? "" : "s") + " total" +
                       (listed < online ? ", " + std::to_string(listed) + " shown" : std::string()) + ".", nowMs);
             for (uint32_t i = 0; i < listed; ++i) {
-                std::string nm = r.cstr(), gd = r.cstr();
+                std::string nm = capUtf8(r.cstr(), kMaxNameBytes), gd = capUtf8(r.cstr(), kMaxNameBytes);
                 uint32_t lvl = r.u32(), cls = r.u32(), race = r.u32(), zone = r.u32();
                 if (r.bad) break;
                 std::string z = areaName ? areaName(zone) : std::string();
@@ -1071,7 +1074,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
         case 0x7F0: {   // our offline test mode: the places `.dbg tele` can go to (u16 count, names)
             const uint16_t n = r.u16();
             DbgPlaces d;
-            for (uint16_t i = 0; i < n && !r.bad; ++i) d.names.push_back(r.cstr());
+            for (uint16_t i = 0; i < n && i < 256 && !r.bad; ++i) d.names.push_back(capUtf8(r.cstr(), kMaxTitleBytes));
             if (r.bad) return true;
             d.open = !d.names.empty();
             dbgPlaces = d;

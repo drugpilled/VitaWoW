@@ -21,6 +21,7 @@
 #include <cstdio>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -271,7 +272,7 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.u32();
                 t.spells.push_back(s);
             }
-            t.greeting = r.cstr();
+            t.greeting = capUtf8(r.cstr(), kMaxBodyBytes);
             if (r.bad) return true;
             t.open = true;
             trainer = std::move(t);

@@ -134,6 +134,7 @@ int main() {
         CHECK(s.petFeedback == 1 && s.chat.size() > before, "action feedback");
     }
     {
+        s.update(8250);   // asks for the pet's name (answers are only cached when asked for)
         Writer w; w.u32(7); w.cstr("Fang"); w.u32(1234);
         s.handle(0x053, w.b, 8300);
         CHECK(s.petName() == "Fang", "pet name from the query (%s)", s.petName().c_str());
@@ -169,6 +170,7 @@ int main() {
             fields(w, {{UF::UNIT_FIELD_PET_NAME_TIMESTAMP, v}});
             t.handle(0x0A9, w.b, 250);
         };
+        t.update(140);   // creature + pet-name queries go out (answers are only cached when asked for)
         creature();
         CHECK(t.objects.find(petG)->name == "Mottled Boar", "until the answer it is its creature");
         t.update(300); t.update(320);

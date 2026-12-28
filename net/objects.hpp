@@ -8,8 +8,11 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <deque>
 #include <unordered_map>
 #include <vector>
+
+#include "bounded_cache.hpp"
 
 #include "movement.hpp"
 #include "spline.hpp"
@@ -195,8 +198,23 @@ public:
     // Animation (u8 + u32) / Parabolic (f32 + u32) parts and at times zlib-compressed.
     bool turtle = false;
     void clear();
-    // Creature query replies are realm-specific; preserve them across map changes only.
-    void clearCreatureMetadata() { creatureNames_.clear(); creatureRank_.clear(); creatureTypeFlags_.clear(); petNames_.clear(); petNameAsked_.clear(); }
+    // Query replies are realm-specific; preserve them across map changes only.
+    // A new session (attach) drops every name/template cache and every pending
+    // query, player and gameobject names included.
+    void clearCreatureMetadata() {
+        creatureNames_.clear(); creatureRank_.clear(); creatureTypeFlags_.clear();
+        petNames_.clear(); petNameAsked_.clear(); playerNames_.clear();
+        goNames_.clear(); goInfo_.clear();
+        pendingNames_.clear(); pendingCreatures_.clear(); pendingGos_.clear(); pendingPetNames_.clear();
+    }
+    // Record a query just sent (before sending: an offline answer can arrive
+    // re-entrantly). Only answers to these are cached; an unsolicited answer
+    // cannot mint or overwrite a name.
+    void noteNameQuery(uint64_t g) { if (g) pendingNames_.insert(g); }
+    void noteCreatureQuery(uint32_t entry) { if (entry) pendingCreatures_.insert(entry); }
+    void noteGameObjectQuery(uint32_t entry) { if (entry) pendingGos_.insert(entry); }
+    void notePetNameQuery(uint32_t number) { if (number) pendingPetNames_.insert(number); }
+    static constexpr size_t kMaxObjects = 4096;   // distinct GUIDs kept; oldest non-self evicted past this
     void setSelf(uint64_t guid) { self_ = guid; }
     uint64_t self() const { return self_; }
     // Returns true when the opcode belongs to the object layer (consumed).
@@ -214,7 +232,7 @@ public:
     // Pets (anyone's) whose own name must be asked for: new to us, or renamed (UNIT_FIELD_PET_NAME_TIMESTAMP changed).
     std::vector<uint64_t> takePetNameAsks() { std::vector<uint64_t> v; v.swap(petNameAsks_); return v; }
     // SMSG_PET_NAME_QUERY_RESPONSE: the name shown for every unit with this pet number, instead of its creature's.
-    void setPetName(uint32_t number, const std::string& name);
+    bool setPetName(uint32_t number, const std::string& name);   // false: unsolicited / already known under another name
     // 7.27: every create / loss of a transport object, for the perf log - it answers "did the client have the zeppelin
     // while it stood at the stop".
     struct TransportEvent {
@@ -248,7 +266,7 @@ public:
     bool hasGameObjectInfo(uint32_t entry) const { return goNames_.count(entry) != 0; }
     // SMSG_GAMEOBJECT_QUERY_RESPONSE: type and the 24 data values (chest / goober / quest giver: data[0] = lock id)
     struct GoInfo { uint32_t type = 0; uint32_t data[24] = {}; };
-    void setGoInfo(uint32_t entry, const GoInfo& gi) { goInfo_[entry] = gi; }
+    void setGoInfo(uint32_t entry, const GoInfo& gi) { goInfo_.putIfAbsent(entry, gi); }
     const GoInfo* goInfo(uint32_t entry) const { auto it = goInfo_.find(entry); return it == goInfo_.end() ? nullptr : &it->second; }
     // Best known name of any GUID (players from the name cache even when out of range); "" if unknown.
     std::string nameOf(uint64_t g) const;
@@ -263,7 +281,7 @@ public:
         auto it = poses_.find(guid);
         return it == poses_.end() ? nullptr : &it->second;
     }
-    const std::unordered_map<uint64_t, TransportPose>& transportPoses() const { return poses_; }
+    const BoundedMap<uint64_t, TransportPose>& transportPoses() const { return poses_; }
 
     ObjectStats stats;
     // Hook for self-movement packets that need an answer (teleports are handled by the session).
@@ -281,24 +299,29 @@ private:
 
     uint64_t self_ = 0;
     std::unordered_map<uint64_t, WorldObject> objs_;
-    std::unordered_map<uint64_t, std::string> playerNames_;
-    std::unordered_map<uint32_t, std::pair<std::string, std::string>> creatureNames_;
-    std::unordered_map<uint32_t, std::pair<uint8_t, uint8_t>> creatureRank_;   // entry -> rank, type
+    std::deque<uint64_t> objOrder_;   // creation order, for eviction past kMaxObjects
+    bool makeObjectRoom(uint64_t incoming);   // evict oldest evictable object when full
+    void queueCreated(uint64_t g);   // bounded created_ queue for the session's queries
+    BoundedMap<uint64_t, std::string> playerNames_{4096};
+    BoundedMap<uint32_t, std::pair<std::string, std::string>> creatureNames_{4096};
+    BoundedMap<uint32_t, std::pair<uint8_t, uint8_t>> creatureRank_{4096};   // entry -> rank, type
+    BoundedSet<uint64_t> pendingNames_{2048};
+    BoundedSet<uint32_t> pendingCreatures_{4096}, pendingGos_{4096}, pendingPetNames_{1024};
 public:
     uint32_t creatureTypeFlags(uint32_t entry) const { auto it = creatureTypeFlags_.find(entry); return it == creatureTypeFlags_.end() ? 0 : it->second; }
 private:
-    std::unordered_map<uint32_t, uint32_t> creatureTypeFlags_;   // entry -> type flags
-    std::unordered_map<uint32_t, std::string> petNames_;         // pet number -> its own name
-    std::unordered_map<uint32_t, uint32_t> petNameAsked_;        // pet number -> the name timestamp last asked for
+    BoundedMap<uint32_t, uint32_t> creatureTypeFlags_{4096};   // entry -> type flags
+    BoundedMap<uint32_t, std::string> petNames_{1024};           // pet number -> its own name
+    BoundedMap<uint32_t, uint32_t> petNameAsked_{1024};          // pet number -> the name timestamp last asked for
     std::vector<uint64_t> petNameAsks_;
-    std::unordered_map<uint32_t, std::string> goNames_;
-    std::unordered_map<uint32_t, GoInfo> goInfo_;
+    BoundedMap<uint32_t, std::string> goNames_{4096};
+    BoundedMap<uint32_t, GoInfo> goInfo_{4096};
     std::vector<uint64_t> created_;
     std::vector<TransportEvent> transportEvents_;
     std::vector<BlockNote> blockNotes_;
     void noteBlock(const BlockNote& n);
     void noteTransport(uint8_t kind, const WorldObject& o, uint64_t guid);
-    std::unordered_map<uint64_t, TransportPose> poses_;
+    BoundedMap<uint64_t, TransportPose> poses_{256};
     std::string transportsFile_;
     bool transportsTried_ = false;
 };

@@ -15,6 +15,7 @@
 #include <algorithm>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -105,7 +106,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
     Reader r(data);
     switch (op) {
         case SMSG_GROUP_INVITE: {
-            std::string who = r.cstr();
+            std::string who = capUtf8(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
             groupInviteFrom = who.empty() ? "Someone" : who;
             addLocal(groupInviteFrom + " invites you to a group.", nowMs);
@@ -113,7 +114,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_GROUP_DECLINE: {
-            std::string who = r.cstr();
+            std::string who = capUtf8(r.cstr(), kMaxNameBytes);
             if (!r.bad) addLocal(who + " declines your group invitation.", nowMs);
             return true;
         }
@@ -131,7 +132,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
         }
         case SMSG_PARTY_COMMAND_RESULT: {
             uint32_t operation = r.u32();
-            std::string name = r.cstr();
+            std::string name = capUtf8(r.cstr(), kMaxNameBytes);
             uint32_t res = r.u32();
             if (r.bad) return true;
             std::string t = partyResultText(operation, res, name);
@@ -146,7 +147,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
             if (r.bad || n > 40) return true;
             for (uint32_t i = 0; i < n && !r.bad; ++i) {
                 PartyMember m;
-                m.name = r.cstr();
+                m.name = capUtf8(r.cstr(), kMaxNameBytes);
                 m.guid = r.u64();
                 m.status = r.u8();
                 uint8_t f = r.u8();
@@ -187,7 +188,7 @@ bool GameSession::handleGroup(uint16_t op, const Bytes& data, uint32_t nowMs) {
             return true;
         }
         case SMSG_GROUP_SET_LEADER: {
-            std::string who = r.cstr();
+            std::string who = capUtf8(r.cstr(), kMaxNameBytes);
             if (r.bad) return true;
             addLocal(who + " is now the group leader.", nowMs);
             return true;

@@ -658,11 +658,16 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
         btn(2 + i * 45, kTop + 2, 43, 18, names[i], Act::ChatChannel, i, chatChannel_ == i ? Style::ToggleOn : Style::Toggle, Font::Small);
     const Font f = listFont();
     const int lh = HudList::lineHeight(f), top = kTop + 24, bottom = kTabY - 28, rows = (bottom - top) / lh;
-    // newest lines first, wrapped
-    struct Line { uint32_t color; std::string text; uint32_t item = 0; };
+    // newest lines first, wrapped (cached: see chatCache_ in game_ui.hpp)
+    using Line = ChatCacheLine;
+    const bool cacheHit = chatCacheCount_ == g.chatCount && chatCacheSize_ == g.chat.size() &&
+                          chatCacheNames_ == g.objects.stats.nameAnswers && chatCacheItems_ == g.itemAnswers &&
+                          chatCacheChannel_ == chatChannel_ && chatCacheScroll_ == chatScroll_ &&
+                          chatCacheFont_ == (int)f && chatCacheLang_ == ui::g_lang;
     std::vector<Line> lines;
     const int want = rows + chatScroll_ + 3;   // (three lines more than shown: the scroll-up button needs to know there is more above)
-    for (size_t i = g.chat.size(); i-- > 0 && (int)lines.size() < want;) {
+    if (cacheHit) lines = chatCache_;
+    for (size_t i = cacheHit ? 0 : g.chat.size(); i-- > 0 && (int)lines.size() < want;) {
         const w3n::ChatLine& l = g.chat[i];
         if (!chatInChannel(l.type, chatChannel_)) continue;
         // 6.91: the line's items - links (|Hitem:N|h[Name]|h, shown without their codes) or our own loot lines (the entry kept with them)
@@ -689,6 +694,17 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
             return 0;
         };
         for (size_t k = w.size(); k-- > 0 && (int)lines.size() < want;) lines.push_back({chatColor(l.type), (k ? "  " : "") + w[k], itemOfRow(w[k])});
+    }
+    if (!cacheHit) {
+        chatCache_ = lines;
+        chatCacheCount_ = g.chatCount;
+        chatCacheSize_ = g.chat.size();
+        chatCacheNames_ = g.objects.stats.nameAnswers;
+        chatCacheItems_ = g.itemAnswers;
+        chatCacheChannel_ = chatChannel_;
+        chatCacheScroll_ = chatScroll_;
+        chatCacheFont_ = (int)f;
+        chatCacheLang_ = ui::g_lang;
     }
     const int maxScroll = std::max(0, (int)lines.size() - rows);
     chatScroll_ = std::min(chatScroll_, maxScroll);

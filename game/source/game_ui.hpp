@@ -508,6 +508,13 @@ private:
     int realmPage_ = 0;
     void drawRealm();
     int chatChannel_ = 0, chatScroll_ = 0;
+    // Wrapped chat rows, rebuilt only when the chat, a name/item answer, the
+    // tab, the scroll, the font or the language changes — not every frame.
+    struct ChatCacheLine { uint32_t color = 0; std::string text; uint32_t item = 0; };
+    std::vector<ChatCacheLine> chatCache_;
+    uint32_t chatCacheCount_ = 0xFFFFFFFFu, chatCacheNames_ = 0xFFFFFFFFu, chatCacheItems_ = 0xFFFFFFFFu;
+    size_t chatCacheSize_ = 0;
+    int chatCacheChannel_ = -1, chatCacheScroll_ = -1, chatCacheFont_ = -1, chatCacheLang_ = -1;
     bool phrases_ = false;
     int mapMode_ = 0, mapZoom_ = 1;   // mapMode_: 0 our zone, 1 our continent, 2 the world, 3 the picked zone / continent (mapPick*_)
     uint32_t mapPickMap_ = 0, mapPickArea_ = 0;   // 6.69: what a tap on the world / continent picture chose

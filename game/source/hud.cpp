@@ -239,21 +239,30 @@ int HudList::textRight(int xRight, int y, const std::string& s, uint32_t color, 
 }
 
 std::string HudList::fit(const std::string& s, int maxW, ui::Font f) {
-    if (width(s, f) <= maxW) return s;
+    // One pass that stops once the budget is spent: measuring the whole
+    // string first made a server-supplied overlong name cost its full
+    // length on every frame (nameplates fit to 150px).
     const int dots = width("..", f);
-    std::string out;
-    int w = 0;
     const ui::FontView& fv = ui::assets().font(f);
-    for (size_t i = 0; i < s.size();) {
-        size_t start = i;
+    int w = 0;
+    size_t i = 0, fitEnd = 0;
+    while (i < s.size() && i < 4096) {
         const W3dUiGlyph* g = glyphOf(fv, f, ui::nextCodepoint(s, i)).g;
-        int a = g ? g->advance : 0;
-        if (w + a + dots > maxW) break;
+        const int a = g ? g->advance : 0;
+        if (w + a > maxW) {
+            std::string out = s.substr(0, fitEnd);
+            while (!out.empty() && out.back() == ' ') out.pop_back();
+            return out + "..";
+        }
         w += a;
-        out.append(s, start, i - start);
+        if (w + dots <= maxW) fitEnd = i;
     }
-    while (!out.empty() && out.back() == ' ') out.pop_back();
-    return out + "..";
+    if (i < s.size()) {   // absurdly long: it does not fit, whatever the glyphs say
+        std::string out = s.substr(0, fitEnd);
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out + "..";
+    }
+    return s;
 }
 
 std::string HudList::textFit(int x, int y, const std::string& s, int maxW, uint32_t color, bool shadow, ui::Font f) {
@@ -263,40 +272,60 @@ std::string HudList::textFit(int x, int y, const std::string& s, int maxW, uint3
 }
 
 std::vector<std::string> HudList::wrap(const std::string& s, int maxW, ui::Font f) {
+    // Linear: glyph advances are accumulated once per codepoint. The old
+    // cutPoint re-measured width(substr) per codepoint, so one spaceless
+    // 4096-byte word was quadratic — and chat re-wrapped it every frame.
     std::vector<std::string> out;
-    std::string line, word;
-    auto cutPoint = [&](const std::string& w) {   // bytes of w that fit maxW (at least one character)
-        size_t i = 0, last = 0;
-        while (i < w.size()) {
-            size_t j = i;
-            ui::nextCodepoint(w, j);
-            if (width(w.substr(0, j), f) > maxW && last) break;
-            last = j;
-            i = j;
-        }
-        return last ? last : w.size();
+    if (maxW < 8) maxW = 8;
+    const ui::FontView& fv = ui::assets().font(f);
+    auto advanceOf = [&](const std::string& str, size_t& i) {
+        const W3dUiGlyph* g = glyphOf(fv, f, ui::nextCodepoint(str, i)).g;
+        return g ? g->advance : 0;
     };
-    auto flush = [&] {
-        if (word.empty()) return;
-        while (width(word, f) > maxW) {   // cut an overlong word
-            size_t k = cutPoint(word);
-            if (k >= word.size()) break;
-            if (!line.empty()) { out.push_back(line); line.clear(); }
-            out.push_back(word.substr(0, k));
-            word = word.substr(k);
-        }
-        std::string joined = line.empty() ? word : line + " " + word;
-        if (!line.empty() && width(joined, f) > maxW) { out.push_back(line); line = word; }
-        else line = joined;
-        word.clear();
+    std::string line;
+    int lineW = 0;
+    const int spaceW = width(" ", f);
+    auto flushLine = [&] {
+        out.push_back(line);
+        line.clear();
+        lineW = 0;
     };
-    for (char c : s) {
-        if (c == ' ') flush();
-        else if (c == '\n') { flush(); out.push_back(line); line.clear(); }
-        else word += c;
+    size_t i = 0;
+    while (i < s.size() && out.size() < 256) {
+        if (s[i] == ' ') { ++i; continue; }
+        if (s[i] == '\n') { ++i; flushLine(); continue; }
+        const size_t wordStart = i;
+        int wordW = 0;
+        while (i < s.size() && s[i] != ' ' && s[i] != '\n') wordW += advanceOf(s, i);
+        size_t at = wordStart;
+        int leftW = wordW;
+        // Cut an overlong word into maxW chunks (each codepoint measured once).
+        while (leftW > maxW && out.size() < 256) {
+            if (!line.empty()) flushLine();
+            size_t j = at, chunkEnd = at;
+            int chunkW = 0;
+            while (j < i) {
+                size_t k = j;
+                const int a = advanceOf(s, k);
+                if (chunkW + a > maxW && chunkEnd > at) break;
+                chunkW += a;
+                chunkEnd = k;
+                j = k;
+            }
+            if (chunkEnd == at) chunkEnd = i;   // one glyph wider than the line: take the word whole
+            out.push_back(s.substr(at, chunkEnd - at));
+            leftW -= chunkW;
+            at = chunkEnd;
+            if (at >= i) break;
+        }
+        if (at >= i) continue;
+        const int pieceW = leftW;
+        if (!line.empty() && lineW + spaceW + pieceW > maxW) flushLine();
+        if (!line.empty()) { line += ' '; lineW += spaceW; }
+        line.append(s, at, i - at);
+        lineW += pieceW;
     }
-    flush();
-    if (!line.empty() || out.empty()) out.push_back(line);
+    if (!line.empty() || out.empty()) flushLine();
     return out;
 }
 

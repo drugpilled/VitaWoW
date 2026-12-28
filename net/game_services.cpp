@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "game.hpp"
+#include "text.hpp"
 #include "wire.hpp"
 
 namespace w3n {
@@ -305,7 +306,7 @@ bool GameSession::handleServices(uint16_t op, const Bytes& data, uint32_t nowMs)
         }
         case SMSG_AREA_TRIGGER_MESSAGE: {   // u32 length, string: "You must be level 55 to enter." (a locked door)
             r.u32();
-            std::string text = r.cstr();
+            std::string text = capUtf8(r.cstr(), kMaxTitleBytes);
             if (r.bad || text.empty()) return true;
             addLocal(text, nowMs);
             return true;

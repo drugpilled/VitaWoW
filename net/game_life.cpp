@@ -15,6 +15,7 @@
 #include <cstdio>
 
 #include "game.hpp"
+#include "text.hpp"
 
 namespace w3n {
 
@@ -461,7 +462,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             o.from = r.u64();
             uint32_t n = r.u32();
             if (r.bad || n > 64 || n > r.left()) return true;
-            o.name = r.cstr();
+            o.name = capUtf8(r.cstr(), kMaxNameBytes);
             o.sickness = r.u8() != 0;
             if (r.bad) return true;
             if (o.name.empty()) o.name = objects.nameOf(o.from);
@@ -494,7 +495,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 o.index = r.u32();
                 o.icon = r.u8();
                 o.coded = r.u8() != 0;
-                o.text = r.cstr();
+                o.text = capUtf8(r.cstr(), kMaxTitleBytes);
                 m.options.push_back(std::move(o));
             }
             uint32_t q = r.u32();
@@ -504,8 +505,8 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 g.id = r.u32();
                 g.icon = r.u32();
                 g.level = r.u32();
-                g.title = r.cstr();
-                if (g.id && !g.title.empty()) questTitles_[g.id] = g.title;
+                g.title = capUtf8(r.cstr(), kMaxTitleBytes);
+                if (g.id && !g.title.empty()) questTitles_.putIfAbsent(g.id, g.title);
                 m.quests.push_back(std::move(g));
             }
             if (r.bad) return true;
@@ -551,25 +552,10 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 if (!r.bad && !t.empty() && prob > bestProb) { best = t; bestProb = prob; }
             }
             if (gossip.open && gossip.textId == id) {
-                // $N = the player's name, $B = line break, $g/$G male:female; - keep it readable without a parser
-                std::string out;
-                for (size_t i = 0; i < best.size(); ++i) {
-                    if (best[i] == '$' && i + 1 < best.size()) {
-                        char c = best[i + 1];
-                        if (c == 'B' || c == 'b') { out += ' '; ++i; continue; }
-                        if (c == 'N' || c == 'n') { out += !selfName.empty() ? selfName : objects.nameOf(self_).empty() ? "friend" : objects.nameOf(self_); ++i; continue; }
-                        if ((c == 'G' || c == 'g') && best.find(';', i) != std::string::npos) {
-                            size_t colon = best.find(':', i), semi = best.find(';', i);
-                            if (colon != std::string::npos && colon < semi) {
-                                out += best.substr(i + 2, colon - i - 2);
-                                i = semi;
-                                continue;
-                            }
-                        }
-                    }
-                    out += best[i];
-                }
-                gossip.text = out;
+                // $N = the player's name, $B = a space here, $g/$G male:female;
+                // linear and output-bounded (expandQuestText), like quest text.
+                const std::string who = !selfName.empty() ? selfName : objects.nameOf(self_);
+                gossip.text = expandQuestText(capUtf8(best, kMaxBodyBytes), who, ' ', kMaxBodyBytes, false);
             }
             return true;
         }

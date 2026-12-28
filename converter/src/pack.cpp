@@ -402,7 +402,10 @@ int printPackInfo(const std::string& path) {
                     pi.partCount, pi.mapId, pi.dataRevision);
         std::printf(", game version %s%s", w3d_game_version_name(w3d_pack_game_version(&pi)),
                     pi.reserved[1] == W3D_GAME_LEGACY ? " (untagged legacy pack)" : "");
-        if (pi.kind == W3D_PACK_UPDATE) std::printf(" (applies on top of revision %u data)", pi.reserved[0]);
+        if (pi.kind == W3D_PACK_UPDATE)
+            std::printf(" (%s update, applies on exactly revision %u data, credits revision %u)",
+                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : "pre-category",
+                        pi.reserved[0], pi.dataRevision);
         std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {
             const fs::path dir = fs::path(path).parent_path();

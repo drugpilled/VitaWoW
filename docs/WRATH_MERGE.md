@@ -223,8 +223,9 @@ Full text in AGENTS.md; the parts that bite during the merge:
   so naming the right pair is on you).
 - **Small reconverts ship an update script.** If a reconvert changes only one data
   category, the same PR ships `tools/windows/update-<thing>-vita.cmd` that updates just
-  that data (usually an update overlay pack with only the changed entries, stating the
-  oldest base revision it applies on). Overlays are version-scoped and write into that
+  that data (usually an update overlay pack with only the changed entries, in its own
+  category slot, stating the exact base revision it applies on and crediting exactly the
+  next one; a map+common pair applies only whole). Overlays are version-scoped and write into that
   version's folder. A reconvert that changes everything says why instead.
 - **Changelog:** player-facing changes add/update an entry in
   `game/source/changelog.hpp`, newest first, **exactly five entries** — this file

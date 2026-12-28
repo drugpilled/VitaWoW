@@ -135,14 +135,16 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
 
 // w3dconv --update-grass: the small reconvert for revision 26 (Silverpine keeps bright Elwynn/Westfall detail
 // models out; the filter now matches the DBC's abbreviated Elw*/Wes* names). Only Azeroth's grass changes, so
-// only that map's GRAS entries are re-made, as a map<ID>u.w3dp update overlay whose entries WIN over the map
+// only that map's GRAS entries are re-made, as a map<ID>u-grass.w3dp update overlay whose entries WIN over the map
 // pack's - the --extras files (map<ID>x.w3dp) cannot do this job: extras only add what a pack lacks and lose
 // ties, so a pack that already has grass would keep the old, unfiltered entries, and extras do not count
-// toward the data revision either. The grass models and textures go into commonu.w3dp, also an update
+// toward the data revision either. The grass models and textures go into commonu-grass.w3dp, also an update
 // overlay: it carries the revision claim for every map (a player entering Kalimdor first is not told to
 // reconvert), and its entries win ties, so the GRAS model ids resolve even if a hash collision had salted
-// one differently in the player's pool. The overlays say which base revisions they apply on top of
-// (reserved[0]); older data still gets the reconvert notice.
+// one differently in the player's pool. The two halves are a pair in their own slots (never the creature
+// update's slot): neither applies or credits revision 26 without the other. The overlays say the exact base
+// revision they apply on top of (reserved[0] = 25, stamped revision 26 whatever the current revision is);
+// any other base still gets the reconvert notice.
 int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
     if (folder.back() != '/' && folder.back() != '\\') folder += '/';
@@ -150,7 +152,9 @@ int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_UPDATE;
-    pinfo.dataRevision = w3d_data_revision_for(o.gameVersion);
+    pinfo.part = W3D_UPDATE_GRASS;
+    pinfo.partCount = 2;
+    pinfo.dataRevision = W3D_UPDATE_GRASS_TO_REVISION;
     pinfo.reserved[0] = fromRevision;
     pinfo.reserved[1] = o.gameVersion;
     pool.setInfo(pinfo);
@@ -170,8 +174,10 @@ int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions
         mp.setPool(&pool);
         W3dPackInfo mi{};
         mi.kind = W3D_PACK_UPDATE;
+        mi.part = W3D_UPDATE_GRASS;
+        mi.partCount = 2;
         mi.mapId = id;
-        mi.dataRevision = w3d_data_revision_for(o.gameVersion);
+        mi.dataRevision = W3D_UPDATE_GRASS_TO_REVISION;
         mi.reserved[0] = fromRevision;
         mi.reserved[1] = o.gameVersion;
         mp.setInfo(mi);
@@ -187,27 +193,31 @@ int convertUpdateGrass(const Options& oIn, const DataDir& data, const AllOptions
             if (data.read(adtPath, bytes)) emitGrass(m, data, bytes, mp, st);
         }
         if (st.grassCells == before) continue;
-        const std::string file = folder + "map" + std::to_string(id) + "u.w3dp";
+        pinfo.mapId = id;   // the common half names the map its pair half belongs to
+        pool.setInfo(pinfo);
+        const std::string file = folder + "map" + std::to_string(id) + "u-grass.w3dp";
         if (!mp.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
         std::printf("  map %u (%s): %zu grass cells -> %s\n", id, dir.c_str(), st.grassCells - before, file.c_str());
         ++files;
         cells += st.grassCells - before;
     }
     if (!files) { std::fputs("--update-grass: no Azeroth grass was made (is this a full client?)\n", stderr); return 4; }
-    if (!pool.write(folder + "commonu.w3dp")) { std::fprintf(stderr, "cannot write %scommonu.w3dp\n", folder.c_str()); return 3; }
-    std::printf("update-grass: %zu map overlay(s) with %zu grass cells, %zu models and %zu textures in commonu.w3dp; "
-                "updates revision %u data to revision %u (copy map*u.w3dp and commonu.w3dp next to common.w3dp)\n",
+    if (!pool.write(folder + "commonu-grass.w3dp")) { std::fprintf(stderr, "cannot write %scommonu-grass.w3dp\n", folder.c_str()); return 3; }
+    std::printf("update-grass: %zu map overlay(s) with %zu grass cells, %zu models and %zu textures in commonu-grass.w3dp; "
+                "updates revision %u data to revision %u (copy BOTH map*u-grass.w3dp and commonu-grass.w3dp next to common.w3dp)\n",
                 files, cells, pool.count(W3D_ENTRY_MODEL), pool.count(W3D_ENTRY_TEXTURE), fromRevision,
-                (unsigned)w3d_data_revision_for(o.gameVersion));
+                (unsigned)W3D_UPDATE_GRASS_TO_REVISION);
     return 0;
 }
 
 // w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).
 // Only the creature/character/transport/game-object models whose baked variation actually changed go into
-// commonu.w3dp, an update overlay the client lays over the player's existing pool (its entries win; see
-// W3D_PACK_UPDATE in w3d_format.h). Everything else in the pool is byte-identical to revision 23's, so a
-// player on revision 23 updates in the time creatures take to convert, not the whole game. The overlay says
-// which base revisions it applies on top of (reserved[0]); older data still gets the reconvert notice.
+// commonu-creatures.w3dp (its own slot, never the grass update's), an update overlay the client lays over
+// the player's existing pool (its entries win; see W3D_PACK_UPDATE in w3d_format.h). Everything else in the
+// pool is byte-identical to revision 23's, so a player on revision 23 updates in the time creatures take to
+// convert, not the whole game. The overlay is stamped revision 24 from exactly revision 23, whatever the
+// current revision has moved on to: it contains only the revision-24 change, so it must never credit a
+// later revision. Any other base still gets the reconvert notice.
 int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
     if (folder.back() != '/' && folder.back() != '\\') folder += '/';
@@ -215,27 +225,29 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     o.creatures = o.players = o.transports = true;   // the same creature set --all puts in the pool
     o.dungeons = false;
     PackWriter pool;
-    if (!pool.setSpillPath(folder + "commonu.spill")) {
-        std::fprintf(stderr, "cannot create %scommonu.spill\n", folder.c_str());
+    if (!pool.setSpillPath(folder + "commonu-creatures.spill")) {
+        std::fprintf(stderr, "cannot create %scommonu-creatures.spill\n", folder.c_str());
         return 3;
     }
     W3dPackInfo info{};
     info.kind = W3D_PACK_UPDATE;
-    info.dataRevision = w3d_data_revision_for(o.gameVersion);
+    info.part = W3D_UPDATE_CREATURES;
+    info.partCount = 1;
+    info.dataRevision = W3D_UPDATE_CREATURES_TO_REVISION;
     info.reserved[0] = fromRevision;
     info.reserved[1] = o.gameVersion;
     pool.setInfo(info);
     ConvStats st;
     if (!convertCreatures(o, data, pool, st)) return 4;
-    const std::string file = folder + "commonu.w3dp";
+    const std::string file = folder + "commonu-creatures.w3dp";
     if (!pool.writeOnly(file, W3D_ENTRY_CREATURE, st.variationChangedModels)) {
         std::fprintf(stderr, "cannot write %s\n", file.c_str());
         return 3;
     }
     std::printf("update-creatures: %zu of %zu creature models changed their baked animation variation; "
-                "commonu.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
+                "commonu-creatures.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
                 st.variationChangedModels.size(), st.creatureModelsOk, fromRevision,
-                (unsigned)w3d_data_revision_for(o.gameVersion));
+                (unsigned)W3D_UPDATE_CREATURES_TO_REVISION);
     return 0;
 }
 
@@ -475,7 +487,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
             std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
                         folder.c_str(), versionFolder);
     }
-    std::printf("  note: if the Vita folder already has commonu.w3dp or map*u.w3dp update overlays from a small update, delete them after copying: they are stale over a full reconvert\n");
+    std::printf("  note: if the Vita folder already has update overlays from a small update (commonu*.w3dp, map*u*.w3dp), delete them after copying: they are stale over a full reconvert\n");
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());

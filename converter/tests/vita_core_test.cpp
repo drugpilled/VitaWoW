@@ -57,7 +57,7 @@ int main() {
             CHECK(std::string(w3vita::languages()[(size_t)l].code) == codes[l]);
             CHECK(std::string(w3vita::languages()[(size_t)l].locale) == locales[l]);
             CHECK(std::string(w3vita::gameLocale(l)) == locales[l]);
-            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps, w3vita::Preset::Language})
+            for (w3vita::Preset pr : {w3vita::Preset::Test, w3vita::Preset::All, w3vita::Preset::Texts, w3vita::Preset::GrassSky, w3vita::Preset::Maps, w3vita::Preset::Language, w3vita::Preset::UpdateCreatures, w3vita::Preset::UpdateGrass})
                 for (const auto& st : w3vita::steps(pr, "d", "o", false, false, ex, false, false, w3vita::gameLocale(l)))
                     CHECK(localeOf(st) == locales[l]);
             for (const auto& st : w3vita::steps(w3vita::Preset::Horizon, "", "D:\\out", false, true, ex, false, false, w3vita::gameLocale(l)))
@@ -89,7 +89,7 @@ int main() {
                   "Copy the contents of the output folder (except log_*.txt) into ux0:data/wowvita/classic/"));
         // Partial updates merge into the existing classic folder, whatever the output is named.
         CHECK(!w3vita::isPartialUpdatePreset(Preset::All) && !w3vita::isPartialUpdatePreset(Preset::Test));
-        for (Preset pr : {Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon}) {
+        for (Preset pr : {Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass}) {
             CHECK(w3vita::isPartialUpdatePreset(pr));
             for (const char* out : {"D:\\out\\classic", "D:\\out\\myfolder"}) {
                 const char* msg = w3vita::completionMessage(pr, out);
@@ -105,7 +105,7 @@ int main() {
             CHECK(!has(msg, "Copy the output folder itself"));
         }
         // Every completion message is a translated text row.
-        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Language, Preset::Horizon})
+        for (Preset pr : {Preset::Test, Preset::All, Preset::Texts, Preset::GrassSky, Preset::Maps, Preset::Language, Preset::Horizon, Preset::UpdateCreatures, Preset::UpdateGrass})
             for (const char* out : {"D:\\out\\classic", "D:\\out\\wrath", "D:\\out\\myfolder"})
                 for (int l = 1; l < 5; ++l)
                     CHECK(w3vita::tr(w3vita::completionMessage(pr, out), l) != w3vita::completionMessage(pr, out));
@@ -113,7 +113,7 @@ int main() {
 
     {   // "Update language only": texts + interface + map pictures into lang/<locale>/ under
         // the output folder, in the picked locale, for every locale; nothing shared is remade.
-        CHECK(w3vita::presets().size() == 7);
+        CHECK(w3vita::presets().size() == 9);
         auto hasArg = [](const w3gui::Step& st, const std::string& a) {
             return std::find(st.args.begin(), st.args.end(), a) != st.args.end();
         };
@@ -149,6 +149,23 @@ int main() {
         CHECK(std::strstr(msg, "merge the lang folder") && std::strstr(msg, "pick the language in Settings > Interface and restart"));
         const char* wmsg = w3vita::completionMessage(w3vita::Preset::Language, "D:\\out\\wrath");
         CHECK(std::strstr(wmsg, "do not copy it as wrath") && !std::strstr(wmsg, "Copy the output folder itself"));
+    }
+    {   // The small-update buttons run the scripts' exact steps: own slot files, exact base
+        // revision restated, partial updates (merge, never replace the classic folder).
+        auto hasArg = [](const w3gui::Step& st, const std::string& a) {
+            return std::find(st.args.begin(), st.args.end(), a) != st.args.end();
+        };
+        const auto cr = w3vita::steps(w3vita::Preset::UpdateCreatures, "C:\\wow\\Data", "D:\\out", false, false, ex);
+        CHECK(cr.size() == 1 && cr[0].logFile == "log_update_creatures.txt" &&
+              hasArg(cr[0], "--update-creatures") && hasArg(cr[0], "--from-revision") && hasArg(cr[0], "23") &&
+              cr[0].args.back() == "D:\\out");
+        const auto gr = w3vita::steps(w3vita::Preset::UpdateGrass, "C:\\wow\\Data", "D:\\out", false, false, ex);
+        CHECK(gr.size() == 1 && gr[0].logFile == "log_update_grass.txt" &&
+              hasArg(gr[0], "--update-grass") && hasArg(gr[0], "--from-revision") && hasArg(gr[0], "25") &&
+              gr[0].args.back() == "D:\\out");
+        CHECK(w3vita::needsData(w3vita::Preset::UpdateCreatures) && w3vita::needsData(w3vita::Preset::UpdateGrass));
+        CHECK(w3vita::isPartialUpdatePreset(w3vita::Preset::UpdateCreatures) &&
+              w3vita::isPartialUpdatePreset(w3vita::Preset::UpdateGrass));
     }
     CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita") == "D:\\games\\classic");
 

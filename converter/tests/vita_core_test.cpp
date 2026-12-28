@@ -150,6 +150,18 @@ int main() {
         const char* wmsg = w3vita::completionMessage(w3vita::Preset::Language, "D:\\out\\wrath");
         CHECK(std::strstr(wmsg, "do not copy it as wrath") && !std::strstr(wmsg, "Copy the output folder itself"));
     }
+    {   // G04: "Update texts" and "Quick test" copy the offline translations in too (the
+        // scripts always did); English needs no payload and gets no extra step.
+        auto hasArg = [](const w3gui::Step& st, const std::string& a) {
+            return std::find(st.args.begin(), st.args.end(), a) != st.args.end();
+        };
+        const auto tx = w3vita::steps(w3vita::Preset::Texts, "d", "o", false, false, ex, false, false, "deDE", "exe");
+        CHECK(tx.size() == 2 && hasArg(tx[1], "--offline-texts") && tx[1].args.back() == "o\\offline_texts.ltxtz");
+        const auto te = w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex, false, false, "deDE", "exe");
+        CHECK(te.size() == 4 && hasArg(te[3], "--offline-texts") && te[3].args.back() == "o\\offline_texts.ltxtz");
+        CHECK(w3vita::steps(w3vita::Preset::Texts, "d", "o", false, false, ex).size() == 1);
+        CHECK(w3vita::steps(w3vita::Preset::Test, "d", "o", false, false, ex).size() == 3);
+    }
     CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita") == "D:\\games\\classic");
 
     CHECK(w3vita::migrateSavedOutput("D:\\games\\wowvita\\") == "D:\\games\\classic");

@@ -50,11 +50,20 @@ bool startsWithUpper(const std::string& v) {
     return false;
 }
 bool writeText(const std::string& path, const std::string& s) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
-    std::fwrite(s.data(), 1, s.size(), f);
-    std::fclose(f);
-    return true;
+    return writeFileAtomic(path, s.data(), s.size());   // checked fwrite/fclose, temp + rename
+}
+// Append lines to a file an earlier export wrote (the @enchant / @randprop lines of spells.txt):
+// read it back and rewrite the whole file atomically, so a failed append cannot leave a torn
+// spells.txt, and a missing base file is a failure instead of a file of only appended lines.
+bool appendText(const std::string& path, const std::string& s) {
+    std::vector<uint8_t> old;
+    if (!readFileFast(path, old)) {
+        std::fprintf(stderr, "cannot append to %s: it is not there\n", path.c_str());
+        return false;
+    }
+    std::string out(old.begin(), old.end());
+    out += s;
+    return writeFileAtomic(path, out.data(), out.size());
 }
 }  // namespace
 
@@ -152,10 +161,7 @@ bool exportEnchants(const DataDir& data, const std::string& path, bool verbose) 
         ++n;
     }
     // append to spells.txt (SpellNames::load reads both the names and the @enchant lines)
-    FILE* f = std::fopen(path.c_str(), "ab");
-    if (!f) { std::fprintf(stderr, "cannot append enchantments to %s\n", path.c_str()); return false; }
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!appendText(path, out)) return false;
     std::printf("  item enchantments: %zu names appended to %s (SpellItemEnchantment.dbc %u records, name column %u)\n", n,
                 path.c_str(), t.records, nameCol);
     (void)verbose;
@@ -201,10 +207,7 @@ bool exportRandProps(const DataDir& data, const std::string& path, bool verbose)
         out += "@randprop\t" + std::to_string(id) + "\t" + name + "\n";
         ++n;
     }
-    FILE* f = std::fopen(path.c_str(), "ab");
-    if (!f) { std::fprintf(stderr, "cannot append item properties to %s\n", path.c_str()); return false; }
-    std::fwrite(out.data(), 1, out.size(), f);
-    std::fclose(f);
+    if (!appendText(path, out)) return false;
     std::printf("  item properties: %zu names appended to %s (ItemRandomProperties.dbc %u records, name column %u)\n", n, path.c_str(), t.records, nameCol);
     (void)verbose;
     return true;

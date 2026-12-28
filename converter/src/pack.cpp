@@ -1,3 +1,16 @@
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// windows.h defines far/near as empty macros; conv.h has a member named `far` and
+// w3d_collision.h a local named `far`, so both macros must go before those headers.
+#undef far
+#undef near
+#endif
 #include <cmath>
 #include "conv.h"
 #include "w3d_collision.h"
@@ -17,6 +30,31 @@
 namespace fs = std::filesystem;
 
 namespace w3d {
+
+// The client's per-pack entry cap (common/w3d_pack_reader.hpp): never emit a pack it refuses.
+constexpr size_t kMaxPackEntries = 2000000;
+
+bool renameOverFile(const std::string& from, const std::string& to) {
+#ifdef _WIN32
+    return MoveFileExA(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+#else
+    return std::rename(from.c_str(), to.c_str()) == 0;
+#endif
+}
+
+bool writeFileAtomic(const std::string& path, const void* data, size_t n) {
+    const std::string tmp = path + ".w3dtmp";
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
+    bool ok = n == 0 || std::fwrite(data, 1, n, f) == n;
+    if (std::fclose(f) != 0) ok = false;   // a full disk often only shows up here
+    if (ok) ok = renameOverFile(tmp, path);
+    if (!ok) {
+        std::fprintf(stderr, "cannot write %s (disk full?)\n", path.c_str());
+        std::remove(tmp.c_str());
+    }
+    return ok;
+}
 
 // ------------------------------------------------------------ PackWriter
 PackWriter::PackWriter() = default;
@@ -52,6 +90,10 @@ uint32_t PackWriter::keyId(uint32_t type, const std::string& key) {
 }
 
 bool PackWriter::add(uint32_t type, uint32_t id, std::vector<uint8_t> blob) {
+    if (blob.size() > 0xFFFFFFFFull) {   // the index stores a 32-bit size: never truncate it silently
+        std::fprintf(stderr, "entry type %u id %08x is over 4 GiB and cannot be packed\n", type, id);
+        return false;
+    }
     if (pool_ && !w3d_is_tile_entry(type)) return pool_->add(type, id, std::move(blob));
     const uint64_t key = ((uint64_t)type << 32) | id;
     if (!keys_.insert(key).second) return false;
@@ -116,7 +158,15 @@ std::vector<const PackWriter::Item*> PackWriter::fileOrder() const {
 
 bool PackWriter::writeItems(const std::string& path, const std::vector<const Item*>& orderIn, const W3dPackInfo* info) const {
     static const uint8_t pad0[W3D_BLOB_ALIGN] = {};
-    FILE* f = std::fopen(path.c_str(), "wb");
+    if (orderIn.size() + (info ? 1 : 0) > kMaxPackEntries) {
+        std::fprintf(stderr, "%s would hold %zu entries, over the client's %zu-entry limit: not written\n", path.c_str(),
+                     orderIn.size() + (info ? 1 : 0), kMaxPackEntries);
+        return false;
+    }
+    // Stage beside the destination and rename over it only after the read-back verify passes:
+    // an interrupted or failed write leaves the previous pack (and the previous set) intact.
+    const std::string tmpPath = path + ".w3dtmp";
+    FILE* f = std::fopen(tmpPath.c_str(), "wb");
     if (!f) return false;
     std::setvbuf(f, nullptr, _IOFBF, 1 << 20);
     bool ok = true;
@@ -174,10 +224,12 @@ bool PackWriter::writeItems(const std::string& path, const std::vector<const Ite
     }
     if (std::fclose(f) != 0) ok = false;
     (void)total;
-    if (ok) {   // read the pack back: header, index and every entry we added must be in it
-        FILE* r = std::fopen(path.c_str(), "rb");
+    if (ok) {   // read the staged pack back: header, index and every entry we added must be in it
+        FILE* r = std::fopen(tmpPath.c_str(), "rb");
         W3dPackHeader h{};
-        bool good = r && std::fread(&h, sizeof h, 1, r) == 1 && h.magic == W3DP_MAGIC && h.entryCount == index.size();
+        bool good = r && std::fread(&h, sizeof h, 1, r) == 1 && h.magic == W3DP_MAGIC && h.version == W3DP_VERSION &&
+                    h.entryCount == index.size() &&
+                    (uint64_t)h.indexOffset + (uint64_t)h.entryCount * sizeof(W3dEntry) <= at;
         if (!good && r) std::fprintf(stderr, "  VERIFY: header of %s does not match\n", path.c_str());
         size_t missing = 0;
         if (good) {
@@ -196,9 +248,15 @@ bool PackWriter::writeItems(const std::string& path, const std::vector<const Ite
             }
         }
         if (r) std::fclose(r);
-        if (!good || missing) std::fprintf(stderr, "pack verify FAILED (%zu entries missing)\n", missing);
-        else std::printf("pack verify: %zu entries, every added entry is in the index\n", index.size());
+        if (!good || missing) {
+            std::fprintf(stderr, "pack verify FAILED (%zu entries missing)\n", missing);
+            ok = false;   // a pack that does not read back is a failed conversion, never a success
+        } else {
+            std::printf("pack verify: %zu entries, every added entry is in the index\n", index.size());
+        }
     }
+    if (ok) ok = renameOverFile(tmpPath, path);
+    if (!ok) std::remove(tmpPath.c_str());   // the destination keeps whatever complete pack it had
     return ok;
 }
 
@@ -227,20 +285,56 @@ int PackWriter::writeParts(const std::string& basePath, uint64_t partBytes) cons
     const uint64_t limit = std::max<uint64_t>(partBytes, 1 << 14);
     for (const Item* it : order) {
         const uint64_t need = it->size + W3D_BLOB_ALIGN + sizeof(W3dEntry);
-        if (used && used + need > limit) { parts.emplace_back(); used = 0; }
+        // Split on the client's entry cap too (one slot per part is the PINF): a part of many
+        // tiny entries must not pass the limit just because it fits the byte budget.
+        if ((used && used + need > limit) || parts.back().size() + 1 >= kMaxPackEntries) { parts.emplace_back(); used = 0; }
         parts.back().push_back(it);
         used += need;
     }
+    if (parts.size() > 0xFFFF) {
+        std::fprintf(stderr, "the pool would need %zu parts, more than the pack info can name: not written\n", parts.size());
+        return 0;
+    }
     std::string stem = basePath;
     if (stem.size() > 5 && stem.compare(stem.size() - 5, 5, ".w3dp") == 0) stem.resize(stem.size() - 5);
+    std::vector<std::string> written;
     for (size_t k = 0; k < parts.size(); ++k) {
         W3dPackInfo info = info_;
         info.kind = W3D_PACK_POOL;
         info.part = (uint16_t)k;
         info.partCount = (uint16_t)parts.size();
         const std::string p = k ? stem + std::to_string(k) + ".w3dp" : stem + ".w3dp";
-        if (!writeItems(p, parts[k], &info)) return 0;
+        if (!writeItems(p, parts[k], &info)) {
+            // A partial set must not be left looking complete (its PINF claims the full count):
+            // take back the parts this run already put in place.
+            for (const std::string& w : written) std::remove(w.c_str());
+            return 0;
+        }
+        written.push_back(p);
         std::printf("  pool part %zu: %s, %zu entries\n", k, p.c_str(), parts[k].size());
+    }
+    // Stale higher-numbered parts of a previous, larger pool are not part of this set: remove
+    // them, or a later copy could mix them in. Only this stem's own numbered parts are touched.
+    {
+        std::error_code ec;
+        const fs::path dir = fs::path(stem).parent_path();
+        const std::string base = fs::path(stem).filename().string();
+        for (fs::directory_iterator it(dir.empty() ? fs::path(".") : dir, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto& e = *it;
+            const std::string name = e.path().filename().string();
+            if (name.rfind(base, 0) != 0 || name.size() <= base.size() + 5) continue;
+            const std::string mid = name.substr(base.size(), name.size() - base.size() - 5);
+            if (name.compare(name.size() - 5, 5, ".w3dp") != 0) continue;
+            if (mid.empty() || mid.find_first_not_of("0123456789") != std::string::npos) continue;
+            if ((mid.size() > 6 || std::stoul(mid) >= parts.size()) && !fs::remove(e.path(), ec)) {
+                std::fprintf(stderr, "cannot remove the stale pool part %s\n", e.path().string().c_str());
+                return 0;
+            }
+        }
+        if (ec) {
+            std::fprintf(stderr, "cannot list %s to clean stale pool parts\n", dir.string().c_str());
+            return 0;
+        }
     }
     return (int)parts.size();
 }

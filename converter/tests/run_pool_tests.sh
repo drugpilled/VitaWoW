@@ -12,6 +12,7 @@ P=$T/../../game/tests
 OUT=${OUT:-/tmp/w3d_pool}
 rm -rf "$OUT" && mkdir -p "$OUT/single" "$OUT/all" "$OUT/parts" "$OUT/mixed" "$OUT/prev1" "$OUT/prev2"
 python3 "$T/gen_water_data.py" "$OUT/Data" "$OUT/expect.txt"
+python3 "$T/gen_min_text_dbcs.py" "$OUT/Data"   # G04: every text export gates --all
 [ -x "$B/pool_test" ] && "$B/pool_test"
 # (a) separate packs
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 0 0 63 63 -o "$OUT/single/map0.w3dp" > "$OUT/single.log" 2>&1 || { tail -20 "$OUT/single.log"; exit 1; }
@@ -66,7 +67,14 @@ grep -E "^init:" "$OUT/missing_streamer.log"
 mkdir -p "$OUT/cr/all"
 python3 "$T/gen_wmo_data.py" "$OUT/cr/Data" "$OUT/cr/wmo.json" > /dev/null
 python3 "$T/gen_creature_data.py" "$OUT/cr/Data" "$OUT/cr/crt.json" > /dev/null
-cp "$OUT/Data/DBFilesClient/Map.dbc" "$OUT/cr/Data/DBFilesClient/Map.dbc"
+# Only map 0: this fixture has no Grotto dungeon, and a listed-but-missing map is a failed
+# conversion now (G04), not a set that ships without it.
+python3 - "$OUT/cr/Data/DBFilesClient/Map.dbc" <<'PYEOF'
+import struct, sys
+strings = b"\0Test\0"
+open(sys.argv[1], "wb").write(b"WDBC" + struct.pack("<IIII", 1, 3, 12, len(strings)) + struct.pack("<III", 0, 1, 0) + strings)
+PYEOF
+python3 "$T/gen_min_text_dbcs.py" "$OUT/cr/Data"
 "$B/w3dconv" --data "$OUT/cr/Data" --map Test --tiles 32 48 33 48 --creatures --players -o "$OUT/cr/single.w3dp" > /dev/null 2>&1
 "$B/w3dconv" --data "$OUT/cr/Data" --all --no-ui --no-sound-step -o "$OUT/cr/all" > "$OUT/cr/all.log" 2>&1 || { tail -20 "$OUT/cr/all.log"; exit 1; }
 "$B/w3dconv" --info "$OUT/cr/all/common.w3dp" | grep -E "CDSP|CMDL|CHRS|ITEM"
@@ -78,4 +86,20 @@ grep -q "STREAMER: PASS" "$OUT/cr/s2.log"
 for k in "worn items: [1-9]" "seq death [0-9]+ walk [1-9]" "players: [1-9]"; do
     grep -Eq "$k" "$OUT/cr/s1.log" && grep -Eq "$k" "$OUT/cr/s2.log"
 done
+# (f) G04 staging: a failed reconversion leaves the previous set byte-identical and no staging
+# folder; a successful one commits, removes stale update overlays, and keeps lang/.
+mkdir -p "$OUT/all/lang/enUS" && echo keep > "$OUT/all/lang/enUS/keep.txt"
+echo stale > "$OUT/all/commonu.w3dp" && echo stale > "$OUT/all/map0u.w3dp"
+BEFORE=$(cat "$OUT/all/common.w3dp" "$OUT/all/map0.w3dp" | sha256sum)
+if "$B/w3dconv" --data "$OUT/Data" --all --no-ui --no-sound-step --maps 999 -o "$OUT/all" > "$OUT/keep.log" 2>&1; then
+    echo "a conversion with no maps reported success"; exit 1
+fi
+[ "$(cat "$OUT/all/common.w3dp" "$OUT/all/map0.w3dp" | sha256sum)" = "$BEFORE" ] || { echo "failed reconversion touched the previous set"; exit 1; }
+[ ! -e "$OUT/all.staging" ] || { echo "staging folder left after a failed reconversion"; exit 1; }
+[ -e "$OUT/all/commonu.w3dp" ] || { echo "failed reconversion removed files of the previous set"; exit 1; }
+"$B/w3dconv" --data "$OUT/Data" --all --no-ui --no-sound-step -o "$OUT/all" > "$OUT/recommit.log" 2>&1 || { tail -20 "$OUT/recommit.log"; exit 1; }
+[ ! -e "$OUT/all.staging" ] && [ ! -e "$OUT/all/commonu.w3dp" ] && [ ! -e "$OUT/all/map0u.w3dp" ] || { echo "stale overlays or staging left after commit"; exit 1; }
+[ "$(cat "$OUT/all/lang/enUS/keep.txt")" = keep ] || { echo "commit touched lang/"; exit 1; }
+"$B/w3dconv" --info "$OUT/all/map0.w3dp" | grep -q "^OK"
+echo "STAGING: PASS"
 echo "POOL TESTS: PASS"

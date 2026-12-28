@@ -277,11 +277,7 @@ void imaEncode(const Pcm& p, std::vector<uint8_t>& out) {
 }
 
 bool writeFile(const std::string& path, const void* d, size_t n) {
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
-    std::fwrite(d, 1, n, f);
-    std::fclose(f);
-    return true;
+    return writeFileAtomic(path, d, n);   // checked fwrite/fclose, temp + rename
 }
 
 struct SoundRow { uint32_t row = 0; std::vector<std::string> files; float volume = 1; };
@@ -829,12 +825,11 @@ bool writeWorldBank(const DataDir& data, const SoundOptions& so, WorldCtx& w, co
     W3dSfxHeader h{W3D_WORLD_MAGIC, 1, (uint32_t)entries.size(), 0};
     const uint32_t dataStart = (uint32_t)(sizeof h + entries.size() * sizeof(W3dWorldEntry));
     for (W3dWorldEntry& e : entries) e.offset += dataStart;
-    FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) { std::fprintf(stderr, "cannot write %s\n", path.c_str()); return false; }
-    std::fwrite(&h, sizeof h, 1, f);
-    if (!entries.empty()) std::fwrite(entries.data(), sizeof(W3dWorldEntry), entries.size(), f);
-    std::fwrite(blocks.data(), 1, blocks.size(), f);
-    std::fclose(f);
+    std::vector<uint8_t> out(dataStart);
+    std::memcpy(out.data(), &h, sizeof h);
+    if (!entries.empty()) std::memcpy(out.data() + sizeof h, entries.data(), entries.size() * sizeof(W3dWorldEntry));
+    out.insert(out.end(), blocks.begin(), blocks.end());
+    if (!writeFile(path, out.data(), out.size())) return false;
     progressDone("world sounds: %zu sounds, %zu files, %.1f MB", w.used.size(), entries.size(), (dataStart + blocks.size()) / 1048576.0);
     return true;
 }
@@ -955,17 +950,18 @@ void evalCamTrack(const CamTrack& tr, uint32_t t, float out[3]) {
 }
 }  // namespace
 
-size_t exportCinematics(const DataDir& data, const DbcTable& se, const std::unordered_map<uint32_t, uint32_t>& byId, const SoundOptions& so,
-                        const std::string& base, bool verbose) {
+bool exportCinematics(const DataDir& data, const DbcTable& se, const std::unordered_map<uint32_t, uint32_t>& byId, const SoundOptions& so,
+                      const std::string& base, bool verbose) {
     DbcTable seq, cam;
     if (!seq.load(data, "CinematicSequences.dbc") || !cam.load(data, "CinematicCamera.dbc") || seq.fields < 3 || cam.fields < 7) {
         std::printf("  cinematics: CinematicSequences / CinematicCamera.dbc not found\n");
-        return 0;
+        return true;   // no cinematics in this client is not a write failure
     }
     std::unordered_map<uint32_t, uint32_t> camRow;
     for (uint32_t r = 0; r < cam.records; ++r) camRow[cam.u32(r, 0)] = r;
     std::string txt = "# wow3ds intro cinematics (7.04): Q seq totalMs | S seq startMs file vol | K seq tMs x y z tx ty tz\n";
     size_t done = 0;
+    bool writeOk = true;
     auto narration = [&](uint32_t soundId, const std::string& name, int* vol) -> std::string {
         auto it = byId.find(soundId);
         if (!soundId || it == byId.end()) return std::string();
@@ -977,6 +973,7 @@ size_t exportCinematics(const DataDir& data, const DbcTable& se, const std::unor
             const std::string lp = lower(path);
             if (lp.size() > 4 && lp.substr(lp.size() - 4) == ".mp3") {
                 if (writeFile(base + "music/" + name + ".mp3", f.data(), f.size())) return name + ".mp3";
+                writeOk = false;
                 continue;
             }
             Pcm p;
@@ -985,6 +982,7 @@ size_t exportCinematics(const DataDir& data, const DbcTable& se, const std::unor
             std::vector<uint8_t> ima;
             imaEncode(p, ima);
             if (writeFile(base + "music/" + name + ".ima", ima.data(), ima.size())) return name + ".ima";
+            writeOk = false;
         }
         return std::string();
     };
@@ -1048,9 +1046,9 @@ size_t exportCinematics(const DataDir& data, const DbcTable& se, const std::unor
         txt += "Q\t" + std::to_string(sid) + "\t" + std::to_string(at) + "\n" + sounds + keys;
         ++done;
     }
-    writeFile(base + "cinematics.txt", txt.data(), txt.size());
+    if (!writeFile(base + "cinematics.txt", txt.data(), txt.size())) writeOk = false;
     std::printf("  cinematics: %zu of %u sequences\n", done, seq.records);
-    return done;
+    return writeOk;
 }
 
 bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
@@ -1204,9 +1202,8 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
             }
             std::printf("  liquid sounds:%s\n", found.empty() ? " none found" : found.c_str());
         }
-        FILE* tf = std::fopen((base + "sounds.txt").c_str(), "wb");
-        if (tf) { std::fwrite(w.txt.data(), 1, w.txt.size(), tf); std::fclose(tf); }
-        writeWorldBank(data, so, w, base + "world.w3ds");
+        if (!writeFile(base + "sounds.txt", w.txt.data(), w.txt.size())) return false;
+        if (!writeWorldBank(data, so, w, base + "world.w3ds")) return false;
     }
 
     // ---- zone music and ambience
@@ -1252,6 +1249,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
     }
     fs::create_directories(base + "music", ec);
     size_t files = 0, bytes = 0, done = 0;
+    bool writeOk = true;   // a music/ambience file that could not be written fails the step
     const size_t total = musicSounds.size() + ambSounds.size();
     auto emit = [&](uint32_t id, bool isAmb) {
         ++done;
@@ -1268,7 +1266,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
             const bool mp3 = lower(path).size() > 4 && lower(path).substr(lower(path).size() - 4) == ".mp3";
             if (mp3 && !isAmb) {   // music: the MP3 as it is
                 name += ".mp3";
-                if (!writeFile(base + "music/" + name, f.data(), f.size())) continue;
+                if (!writeFile(base + "music/" + name, f.data(), f.size())) { writeOk = false; continue; }
                 bytes += f.size();
             } else {   // WAV (or MP3 ambience): IMA ADPCM mono at <= 22050 Hz
                 Pcm p;
@@ -1277,7 +1275,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
                 std::vector<uint8_t> ima;
                 imaEncode(p, ima);
                 name += ".ima";
-                if (!writeFile(base + "music/" + name, ima.data(), ima.size())) continue;
+                if (!writeFile(base + "music/" + name, ima.data(), ima.size())) { writeOk = false; continue; }
                 bytes += ima.size();
             }
             line += "\t" + name;
@@ -1311,7 +1309,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
             std::vector<uint8_t> f;
             if (!data.read(path, f) || f.size() < 1024) continue;
             const std::string name = "glue_" + std::to_string(k++) + ".mp3";
-            if (!writeFile(base + "music/" + name, f.data(), f.size())) continue;
+            if (!writeFile(base + "music/" + name, f.data(), f.size())) { writeOk = false; continue; }
             bytes += f.size();
             line += "\t" + name;
         }
@@ -1321,7 +1319,7 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
     progressDone("music: %zu music + %zu ambience sounds, %zu files, %.0f MB", musicSounds.size(), ambSounds.size(), files,
                  bytes / 1048576.0);
 
-    if (so.music) exportCinematics(data, se, byId, so, base, verbose);   // 7.04
+    if (so.music && !exportCinematics(data, se, byId, so, base, verbose)) writeOk = false;   // 7.04
     // ---- which area each terrain chunk belongs to
     DbcTable maps;
     if (maps.load(data, "Map.dbc")) {
@@ -1332,15 +1330,13 @@ bool convertSound(const SoundOptions& so, const DataDir& data, bool verbose) {
             size_t tiles = 0;
             if (so.areas && exportAreas(data, id, dir, base + "areas_" + std::to_string(id) + ".bin", &tiles))
                 progressDone("areas: %s (map %u) %zu tiles", dir.c_str(), id, tiles);
+            else if (so.areas && tiles) writeOk = false;   // tiles were made but the file was not written
             if (mapFirstArea.count(id))   // fallback where the grid has nothing (dungeons, inside buildings)
                 txt += "M\t" + std::to_string(id) + "\t" + std::to_string(mapFirstArea[id]) + "\n";
         }
     }
-    FILE* f = std::fopen((base + "music.txt").c_str(), "wb");
-    if (!f) return false;
-    std::fwrite(txt.data(), 1, txt.size(), f);
-    std::fclose(f);
-    return true;
+    if (!writeFile(base + "music.txt", txt.data(), txt.size())) return false;
+    return writeOk;
 }
 
 }  // namespace w3d

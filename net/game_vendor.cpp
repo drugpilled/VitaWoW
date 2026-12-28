@@ -317,8 +317,9 @@ bool GameSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs) {
             float x = r.f32(), y = r.f32(), z = r.f32();
             const uint32_t bmap = r.u32();
             const uint32_t barea = r.u32();   // area
-            if (!r.bad) { bindInfo.set = true; bindInfo.x = x; bindInfo.y = y; bindInfo.z = z; bindInfo.map = bmap; bindInfo.area = barea; }
-            if (!r.bad && bindPending_) addLocal("This inn is now your home.", nowMs);
+            const bool bindOk = !r.bad && validPosition(x, y, z);
+            if (bindOk) { bindInfo.set = true; bindInfo.x = x; bindInfo.y = y; bindInfo.z = z; bindInfo.map = bmap; bindInfo.area = barea; }
+            if (bindOk && bindPending_) addLocal("This inn is now your home.", nowMs);
             bindPending_ = false;   // the one at login is not news
             return true;
         }

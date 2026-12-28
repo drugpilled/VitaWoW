@@ -37,7 +37,7 @@ Vec3f readVec(Reader& r) {
     return v;
 }
 
-bool finite3(const Vec3f& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+bool finite3(const Vec3f& v) { return validPosition(v.x, v.y, v.z); }   // finite and in range (coords.hpp)
 
 }  // namespace
 
@@ -426,6 +426,30 @@ bool ObjectTable::parseFields(Reader& r, WorldObject* o) {
 
 bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, bool transportTime) {
     bool speedsRead = false;
+    bool coordsOk = true;
+    // A block with a non-finite/absurd pose or speeds is consumed whole (so the
+    // rest of the packet still parses) but never applied: the object's last good
+    // movement state is restored instead of being poisoned.
+    const MovementInfo keepMv = o.mv;
+    const MoveSpeeds keepSpeeds = o.speeds;
+    const bool keepHasPos = o.hasPos, keepPathActive = o.pathActive, keepPathHasFinalO = o.pathHasFinalO;
+    const bool keepPathSmooth = o.pathSmooth, keepHasTransport = o.hasTransportProgress, keepSpeedsFresh = o.speedsFresh;
+    const uint32_t keepPosMs = o.posMs, keepPathStart = o.pathStartMs, keepPathDur = o.pathDurMs;
+    const uint32_t keepPathSpline = o.pathSplineId, keepTransportProgress = o.transportProgress;
+    const float keepPathFinalO = o.pathFinalO;
+    const std::vector<Vec3f> keepPath = o.path;
+    float keepStationary[4];
+    for (int i = 0; i < 4; ++i) keepStationary[i] = o.stationary[i];
+    auto restore = [&]() {
+        const bool self = o.self;
+        o.mv = keepMv; o.speeds = keepSpeeds; o.hasPos = keepHasPos; o.posMs = keepPosMs;
+        o.path = keepPath; o.pathStartMs = keepPathStart; o.pathDurMs = keepPathDur;
+        o.pathSplineId = keepPathSpline; o.pathActive = keepPathActive;
+        o.pathHasFinalO = keepPathHasFinalO; o.pathSmooth = keepPathSmooth; o.pathFinalO = keepPathFinalO;
+        o.transportProgress = keepTransportProgress; o.hasTransportProgress = keepHasTransport;
+        o.speedsFresh = keepSpeedsFresh; o.self = self;
+        for (int i = 0; i < 4; ++i) o.stationary[i] = keepStationary[i];
+    };
     uint8_t uf = r.u8();
     if (uf & UPDATEFLAG_SELF) o.self = true;
     if (uf & UPDATEFLAG_LIVING) {
@@ -449,7 +473,8 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         if (m.flags & MoveFlag::SplineElevation) m.splineElevation = r.f32();
         o.speeds.walk = r.f32(); o.speeds.run = r.f32(); o.speeds.runBack = r.f32();
         o.speeds.swim = r.f32(); o.speeds.swimBack = r.f32(); o.speeds.turn = r.f32();
-        speedsRead = !r.bad;
+        coordsOk = validMovementInfo(m) && validMoveSpeeds(o.speeds);
+        speedsRead = !r.bad && coordsOk;
         o.hasPos = true;
         o.posMs = nowMs;
         o.pathActive = false;
@@ -459,16 +484,16 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
             Vec3f faceSpot{}; uint64_t faceTarget = 0;
             if (sf & SPLINE_FINAL_POINT) faceSpot = readVec(r);
             else if (sf & SPLINE_FINAL_TARGET) faceTarget = r.u64();
-            else if (sf & SPLINE_FINAL_ANGLE) { o.pathFinalO = r.f32(); o.pathHasFinalO = std::isfinite(o.pathFinalO); }
+            else if (sf & SPLINE_FINAL_ANGLE) { o.pathFinalO = r.f32(); o.pathHasFinalO = validOrientation(o.pathFinalO); }
             uint32_t passed = r.u32(), dur = r.u32();
             o.pathSplineId = r.u32();   // spline id (7.20: echoed back in CMSG_MOVE_SPLINE_DONE)
             uint32_t count = r.u32();
-            if (r.bad || count > 256) { stats.lastError = "bad spline in movement block"; return false; }
+            if (r.bad || count > 256) { stats.lastError = "bad spline in movement block"; restore(); return false; }
             std::vector<Vec3f> pts;
             pts.reserve(count + 1);
             for (uint32_t i = 0; i < count; ++i) pts.push_back(readVec(r));
             Vec3f end = readVec(r);
-            if (r.bad) return false;
+            if (r.bad) { restore(); return false; }
             // Path: where the unit is now, then the remaining points to the end point.
             o.path.clear();
             o.path.push_back({m.x, m.y, m.z});
@@ -502,9 +527,12 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
             }
         }
     } else if (uf & UPDATEFLAG_HAS_POSITION) {
-        o.mv.x = r.f32(); o.mv.y = r.f32(); o.mv.z = r.f32(); o.mv.o = r.f32();
-        o.hasPos = true;
-        o.posMs = nowMs;
+        const float x = r.f32(), y = r.f32(), z = r.f32(), oo = r.f32();
+        if (validPose(x, y, z, oo)) {
+            o.mv.x = x; o.mv.y = y; o.mv.z = z; o.mv.o = oo;
+            o.hasPos = true;
+            o.posMs = nowMs;
+        } else coordsOk = false;
     }
     if (uf & UPDATEFLAG_HIGHGUID) r.u32();
     if (uf & UPDATEFLAG_ALL) r.u32();
@@ -515,6 +543,7 @@ bool ObjectTable::parseMovementBlock(Reader& r, WorldObject& o, uint32_t nowMs, 
         o.stationary[0] = o.mv.x; o.stationary[1] = o.mv.y; o.stationary[2] = o.mv.z; o.stationary[3] = o.mv.o;   // the create block carries the resting place
     }
     if (speedsRead && !r.bad) o.speedsFresh = true;   // #331: only a block that parsed whole (a failed trial restores the object)
+    if (!coordsOk && !r.bad) restore();   // consumed but refused: last good pose/speeds stand
     return !r.bad;
 }
 
@@ -642,12 +671,72 @@ bool ObjectTable::parseMonsterMove(Reader& r, uint32_t nowMs) {
     WorldObject tmp;
     WorldObject* op = find(g);
     WorldObject& o = op ? *op : tmp;
-    o.pathSplineId = splineId;
     float drawn[3] = {start.x, start.y, start.z};   // 6.83: where it was drawn a moment ago
     float drawnYaw = o.mv.o;
     const bool hadPos = op && o.hasPos && !o.carried &&
                         (o.type == ObjType::Unit || (o.type == ObjType::Player && !o.self));
     if (hadPos) o.positionAt(nowMs, drawn, &drawnYaw);
+    // Parse and validate the whole spline before touching the object: a bad
+    // point must leave the last good pose/path standing, not half-apply.
+    Vec3f faceSpot{}; uint64_t faceTarget = 0;
+    float finalO = 0;
+    bool hasFinalO = false;
+    switch (kind) {
+        case 0: break;                                   // normal
+        case 1: break;                                   // stop: nothing follows
+        case 2: faceSpot = readVec(r); break;            // face a spot at the end of the spline
+        case 3: faceTarget = r.u64(); break;             // face a target at the end of the spline
+        case 4: finalO = r.f32(); hasFinalO = validOrientation(finalO); break;   // final angle
+        default: return false;
+    }
+    if (r.bad) return false;
+    std::vector<Vec3f> path;
+    uint32_t flags = 0, dur = 0;
+    if (kind != 1) {
+        flags = r.u32();
+        if (turtle && (flags & 0x00400000u)) { r.u8(); r.u32(); }   // 6.58: Turtle's Animation: type, start time (WoWee readSplineBodyHead)
+        dur = r.u32();
+        if (turtle && (flags & 0x00000800u)) { r.f32(); r.u32(); }  // Parabolic: vertical acceleration, start time
+        uint32_t count = r.u32();
+        if (r.bad || count == 0 || count > 1000) return false;
+        // Uncompressed (Catmull-Rom/flying/cyclic): count absolute points.
+        // Linear: destination, then count-1 packed offsets from the midpoint.
+        size_t left = r.left();
+        bool uncompressed;
+        if (left == (size_t)count * 12) uncompressed = true;
+        else if (left == 12 + (size_t)(count - 1) * 4) uncompressed = false;
+        else uncompressed = (flags & (SPLINE_FLYING | SPLINE_CATMULLROM | SPLINE_CYCLIC | SPLINE_ENTER_CYCLE)) != 0;
+        path.push_back(start);
+        if (uncompressed) {
+            for (uint32_t i = 0; i < count; ++i) path.push_back(readVec(r));
+        } else {
+            Vec3f dest = readVec(r);
+            if (!finite3(dest)) return false;
+            Vec3f mid{(start.x + dest.x) * 0.5f, (start.y + dest.y) * 0.5f, (start.z + dest.z) * 0.5f};
+            for (uint32_t i = 1; i < count; ++i) path.push_back(unpackDelta(r.u32(), mid));
+            path.push_back(dest);
+        }
+        if (r.bad) return false;
+        for (auto& pt : path) if (!finite3(pt)) return false;
+        if (kind == 2 || kind == 3) {   // #204: the end facing is toward the spot / target, from where the spline ends
+            Vec3f at = faceSpot;
+            bool have = kind == 2 && finite3(faceSpot);
+            if (kind == 3) {
+                if (const WorldObject* t = find(faceTarget); t && t->hasPos) {
+                    float q[3];
+                    t->positionAt(nowMs, q);
+                    at = {q[0], q[1], q[2]};
+                    have = finite3(at);
+                }
+            }
+            const Vec3f& end = path.back();
+            if (have && std::fabs(at.x - end.x) + std::fabs(at.y - end.y) > 1e-4f) {
+                finalO = std::atan2(at.y - end.y, at.x - end.x);
+                hasFinalO = true;
+            }
+        }
+    }
+    o.pathSplineId = splineId;
     o.mv.x = start.x; o.mv.y = start.y; o.mv.z = start.z;
     // #204: the facing it was last drawn with becomes its standing facing. Without this a stop packet
     // (pathActive off) fell back to the create block's orientation, however it had turned since.
@@ -660,59 +749,9 @@ bool ObjectTable::parseMonsterMove(Reader& r, uint32_t nowMs) {
     }
     o.posMs = nowMs;
     o.hasPos = true;
-    o.pathHasFinalO = false;
-    Vec3f faceSpot{}; uint64_t faceTarget = 0;
-    switch (kind) {
-        case 0: break;                                   // normal
-        case 1: o.pathActive = false; return true;       // stop: nothing follows (mv.o keeps the spline's last facing)
-        case 2: faceSpot = readVec(r); break;            // face a spot at the end of the spline
-        case 3: faceTarget = r.u64(); break;             // face a target at the end of the spline
-        case 4: o.pathFinalO = r.f32(); o.pathHasFinalO = std::isfinite(o.pathFinalO); break;   // final angle
-        default: return false;
-    }
-    if (r.bad) return false;
-    uint32_t flags = r.u32();
-    if (turtle && (flags & 0x00400000u)) { r.u8(); r.u32(); }   // 6.58: Turtle's Animation: type, start time (WoWee readSplineBodyHead)
-    uint32_t dur = r.u32();
-    if (turtle && (flags & 0x00000800u)) { r.f32(); r.u32(); }  // Parabolic: vertical acceleration, start time
-    uint32_t count = r.u32();
-    if (r.bad || count == 0 || count > 1000) return false;
-    // Uncompressed (Catmull-Rom/flying/cyclic): count absolute points.
-    // Linear: destination, then count-1 packed offsets from the midpoint.
-    size_t left = r.left();
-    bool uncompressed;
-    if (left == (size_t)count * 12) uncompressed = true;
-    else if (left == 12 + (size_t)(count - 1) * 4) uncompressed = false;
-    else uncompressed = (flags & (SPLINE_FLYING | SPLINE_CATMULLROM | SPLINE_CYCLIC | SPLINE_ENTER_CYCLE)) != 0;
-    std::vector<Vec3f> path;
-    path.push_back(start);
-    if (uncompressed) {
-        for (uint32_t i = 0; i < count; ++i) path.push_back(readVec(r));
-    } else {
-        Vec3f dest = readVec(r);
-        Vec3f mid{(start.x + dest.x) * 0.5f, (start.y + dest.y) * 0.5f, (start.z + dest.z) * 0.5f};
-        for (uint32_t i = 1; i < count; ++i) path.push_back(unpackDelta(r.u32(), mid));
-        path.push_back(dest);
-    }
-    if (r.bad) return false;
-    for (auto& p : path) if (!finite3(p)) return false;
-    if (kind == 2 || kind == 3) {   // #204: the end facing is toward the spot / target, from where the spline ends
-        Vec3f at = faceSpot;
-        bool have = kind == 2 && finite3(faceSpot);
-        if (kind == 3) {
-            if (const WorldObject* t = find(faceTarget); t && t->hasPos) {
-                float q[3];
-                t->positionAt(nowMs, q);
-                at = {q[0], q[1], q[2]};
-                have = finite3(at);
-            }
-        }
-        const Vec3f& end = path.back();
-        if (have && std::fabs(at.x - end.x) + std::fabs(at.y - end.y) > 1e-4f) {
-            o.pathFinalO = std::atan2(at.y - end.y, at.x - end.x);
-            o.pathHasFinalO = true;
-        }
-    }
+    o.pathHasFinalO = hasFinalO;
+    if (hasFinalO) o.pathFinalO = finalO;
+    if (kind == 1) { o.pathActive = false; return true; }   // stop (mv.o keeps the spline's last facing)
     o.path = std::move(path);
     o.pathSmooth = (flags & SPLINE_FLYING) != 0;
     o.pathStartMs = nowMs;

@@ -444,7 +444,7 @@ bool GameSession::handleLife(uint16_t op, const Bytes& data, uint32_t nowMs) {
             int32_t map = (int32_t)r.u32();
             float x = r.f32(), y = r.f32(), z = r.f32();
             r.u32();   // the map the corpse is really on (the first map is the dungeon entrance when it differs)
-            if (r.bad) return true;
+            if (r.bad || !validPosition(x, y, z)) return true;
             corpse.known = true;
             corpse.map = (uint32_t)map;
             corpse.x = x; corpse.y = y; corpse.z = z;

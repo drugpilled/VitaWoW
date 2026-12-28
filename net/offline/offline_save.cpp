@@ -2,6 +2,7 @@
 #include <memory>
 #include "offline_save.hpp"
 #include "offline_options.hpp"
+#include "../coords.hpp"
 
 #include <algorithm>
 #include <condition_variable>
@@ -11,6 +12,7 @@
 #include <3ds.h>
 #endif
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -86,7 +88,44 @@ bool getProfile(Reader& r, CharacterProfile& p) {
         p.bag[i].slot = r.u8();
     }
     for (uint8_t& b : p.skinLook) b = r.u8();
-    return !r.bad;
+    if (r.bad) return false;
+    if (p.used) {
+        // A checksummed but poisoned/hand-edited profile is refused whole, so
+        // loadOffline falls back to the .bak instead of playing a NaN position
+        // (and autosaving it over the backup). Plain scalar absurdities are
+        // repaired by clamping rather than bricking the character.
+        if (!validPose(p.x, p.y, p.z, p.o)) return false;
+        if (p.level < 1) p.level = 1;
+        if (p.level > 60) p.level = 60;
+        if (p.hp < 0) p.hp = 0;
+        if (p.power < 0) p.power = 0;
+    }
+    return true;
+}
+
+// Every coordinate the save carries, checked before a write: a poisoned
+// in-memory position must never be written, because each save rotates the
+// previous file into .bak and two autosaves would poison both copies.
+bool validSaveCoords(const OfflineSaveData& d) {
+    auto profileOk = [](const CharacterProfile& pr) {
+        return !pr.used || validPose(pr.x, pr.y, pr.z, pr.o);
+    };
+    for (const auto& pr : d.roster) {
+        if (!profileOk(pr)) return false;
+        if (pr.ghost && !validPosition(pr.corpseX, pr.corpseY, pr.corpseZ)) return false;
+        if (pr.transportEntry &&
+            !validDeckOffset(pr.transportOffset[0], pr.transportOffset[1], pr.transportOffset[2], pr.transportOffset[3]))
+            return false;
+        if (!std::isfinite(pr.restBonus) || pr.restBonus < 0.0f || pr.restBonus > 500000.0f) return false;
+    }
+    for (const auto& b : d.bots) if (!profileOk(b)) return false;
+    for (const auto& set : d.rosterBots) for (const auto& b : set) if (!profileOk(b)) return false;
+    auto bindOk = [](const OfflineSaveData::Bind& b) {
+        return b.map == 0xFFFFFFFFu || validPosition(b.x, b.y, b.z);
+    };
+    for (const auto& b : d.rosterBind) if (!bindOk(b)) return false;
+    for (const auto& b : d.rosterMark) if (!bindOk(b)) return false;
+    return true;
 }
 
 }  // namespace
@@ -506,6 +545,7 @@ void saveOfflineFlush() {
 }
 
 bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
+    if (!validSaveCoords(d)) { err = "refusing to save an invalid position"; return false; }   // .bak stays the last good save
     saveOfflineFlush();   // (an autosave still being written must not land after this one)
     Writer file;
     buildSaveFile(d, file);
@@ -513,6 +553,7 @@ bool saveOffline(const char* path, const OfflineSaveData& d, std::string& err) {
 }
 
 bool saveOfflineAsync(const char* path, const OfflineSaveData& d, std::string& err) {
+    if (!validSaveCoords(d)) { err = "refusing to save an invalid position"; return false; }
 #if defined(__vita__)
     // The Vita: written on the calling thread, as before b624. With the background writer the heap broke at the first autosave
     // (perf_events: HEAP CORRUPT in the frame after the save was queued; dumps: malloc bin with bk = 0xFFFFFFFF), with a bare
@@ -663,6 +704,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
             for (uint32_t& m : d.rosterTaxi[(size_t)c]) m = p.u32();
             auto& b = d.rosterBind[(size_t)c];
             b.map = p.u32(); b.zone = p.u32(); b.x = p.f32(); b.y = p.f32(); b.z = p.f32();
+            if (b.map != 0xFFFFFFFFu && !validPosition(b.x, b.y, b.z)) b = OfflineSaveData::Bind();   // a poisoned bind is dropped, not played
         }
     }
     if (ver >= 6) {
@@ -712,12 +754,15 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
             pr.ghost = p.u8() != 0; pr.corpseMap = p.u32(); pr.corpseX = p.f32(); pr.corpseY = p.f32(); pr.corpseZ = p.f32();
+            if (pr.ghost && !validPosition(pr.corpseX, pr.corpseY, pr.corpseZ)) pr.ghost = false;   // alive at the profile pose beats a NaN corpse
         }
     if (ver >= 12)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             CharacterProfile& pr = d.roster[(size_t)c];
             for (uint32_t& v : pr.explored) v = p.u32();
             pr.restBonus = p.f32(); pr.restType = p.u8();
+            if (!std::isfinite(pr.restBonus) || pr.restBonus < 0.0f) pr.restBonus = 0.0f;
+            if (pr.restBonus > 500000.0f) pr.restBonus = 500000.0f;
             const uint32_t lo = p.u32(), hi = p.u32();
             pr.logoutTime = (int64_t)(((uint64_t)hi << 32) | lo);
         }
@@ -856,6 +901,7 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (int c = 0; c < 4 && !p.bad; ++c) {
             auto& m = d.rosterMark[(size_t)c];
             m.map = p.u32(); m.zone = p.u32(); m.x = p.f32(); m.y = p.f32(); m.z = p.f32();
+            if (m.map != 0xFFFFFFFFu && !validPosition(m.x, m.y, m.z)) m = OfflineSaveData::Bind();
         }
     if (ver >= 26)
         for (int c = 0; c < 4 && !p.bad; ++c) d.rosterCinematicSeen[(size_t)c] = p.u8() != 0;
@@ -1003,6 +1049,11 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err) {
         for (auto& pr : d.roster) {
             pr.transportEntry = p.u32();
             for (float& f : pr.transportOffset) f = p.f32();
+            if (pr.transportEntry &&
+                !validDeckOffset(pr.transportOffset[0], pr.transportOffset[1], pr.transportOffset[2], pr.transportOffset[3])) {
+                pr.transportEntry = 0;   // a poisoned deck offset: log in at the profile pose instead
+                for (float& f : pr.transportOffset) f = 0.0f;
+            }
         }
         if (d.active < 4) {
             d.player.transportEntry = d.roster[d.active].transportEntry;

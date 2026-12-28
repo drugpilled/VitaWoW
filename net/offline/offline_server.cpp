@@ -18,6 +18,7 @@
 #include <ctime>
 #include <chrono>
 #include <random>
+#include <sys/stat.h>
 
 #include "../game.hpp"
 #include "../movement.hpp"
@@ -650,11 +651,33 @@ int OfflineSession::createCharacter(const CharCreateInfo& ci) {
 }
 
 int OfflineSession::importCharacter(const std::string& text, std::string* nameOut) {
+    // A recognised export only: the WCHAR header with a version this build
+    // understands (1 or 2), and never an oversized/truncated file. Refusing
+    // here leaves any existing character of that name untouched.
+    if (text.size() > (1u << 20)) return 0x46;
+    {
+        size_t at = 0;
+        bool headerOk = false;
+        while (at < text.size()) {
+            size_t e = text.find('\n', at);
+            if (e == std::string::npos) e = text.size();
+            std::string line = text.substr(at, e - at);
+            at = e + 1;
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;
+            unsigned ver = 0;
+            char extra = 0;
+            headerOk = sscanf(line.c_str(), "WCHAR %u %c", &ver, &extra) == 1 && (ver == 1 || ver == 2);
+            break;
+        }
+        if (!headerOk) return 0x46;
+    }
     CharacterProfile p;
     std::vector<uint32_t> book, skills, bar(120, 0);
     std::vector<QuestLogEntry> quests;
     std::array<OfflineSaveData::Rep, 64> rep{};
     bool anyRep = false, havePos = false, haveBind = false, haveTaxi = false;
+    bool overflow = false;   // a collection past the save's own caps: refuse whole, never truncate silently
     uint32_t bindMap = 0, bindZone = 0;
     float bx = 0, by = 0, bz = 0;
     std::array<uint32_t, 8> taxi{};
@@ -687,12 +710,12 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         const char* rest = line.c_str() + strlen(key);
         const std::string k = key;
         if (k == "name") { char nm[64] = {0}; if (sscanf(rest, " %63s", nm) == 1) p.name = nm; }
-        else if (k == "race") { sscanf(rest, " %u class %u gender %u", &a, &b, &c); p.race = (uint8_t)a; p.cls = (uint8_t)b; p.gender = (uint8_t)c; }
-        else if (k == "look") { if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5) { p.skin = (uint8_t)a; p.face = (uint8_t)b; p.hairStyle = (uint8_t)c; p.hairColor = (uint8_t)d; p.facialHair = (uint8_t)f; } }
+        else if (k == "race") { if (sscanf(rest, " %u class %u gender %u", &a, &b, &c) == 3 && a <= 255 && b <= 255 && c <= 1) { p.race = (uint8_t)a; p.cls = (uint8_t)b; p.gender = (uint8_t)c; } }
+        else if (k == "look") { if (sscanf(rest, " %u %u %u %u %u", &a, &b, &c, &d, &f) == 5 && a <= 255 && b <= 255 && c <= 255 && d <= 255 && f <= 255) { p.skin = (uint8_t)a; p.face = (uint8_t)b; p.hairStyle = (uint8_t)c; p.hairColor = (uint8_t)d; p.facialHair = (uint8_t)f; } }
         else if (k == "level") { if (sscanf(rest, " %u", &a) == 1) p.level = (uint16_t)std::max(1u, std::min(60u, a)); }
         else if (k == "xp") { if (sscanf(rest, " %u", &a) == 1) p.xp = a; }
         else if (k == "money") { if (sscanf(rest, " %u", &a) == 1) p.money = a; }
-        else if (k == "pos") { float x, y, z, o; if (sscanf(rest, " %u %f %f %f %f", &a, &x, &y, &z, &o) == 5) { posMap = a; px = x; py = y; pz = z; po = o; havePos = true; } }
+        else if (k == "pos") { float x, y, z, o; if (sscanf(rest, " %u %f %f %f %f", &a, &x, &y, &z, &o) == 5 && validPose(x, y, z, o)) { posMap = a; px = x; py = y; pz = z; po = o; havePos = true; } }
         else if (k == "eq") {
             unsigned tl = 0, ch = 0, rp = 0;
             if (sscanf(rest, " %u %u %u %u %u %u %u %u", &a, &b, &c, &d, &f, &tl, &ch, &rp) >= 5 && a < 19 && data_ && data_->item(b)) {
@@ -725,13 +748,13 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
             }
         }
         else if (k == "bankslots") { if (sscanf(rest, " %u", &a) == 1) p.bankBagsBought = (uint8_t)std::min<unsigned>(a, (unsigned)kBankBags); }
-        else if (k == "rest") { if (sscanf(rest, " %u", &a) == 1) p.restBonus = (float)a; }
+        else if (k == "rest") { if (sscanf(rest, " %u", &a) == 1) p.restBonus = (float)std::min(a, 500000u); }   // rested XP caps far below this in game
         else if (k == "explored") { if (sscanf(rest, " %u %u", &a, &b) == 2 && a < 64) { p.explored[a] = b; } }
-        else if (k == "bind") { float x, y, z; unsigned ar = 0; if (sscanf(rest, " %u %f %f %f %u", &a, &x, &y, &z, &ar) >= 4) { haveBind = true; bindMap = a; bx = x; by = y; bz = z; bindZone = ar; } }
+        else if (k == "bind") { float x, y, z; unsigned ar = 0; if (sscanf(rest, " %u %f %f %f %u", &a, &x, &y, &z, &ar) >= 4 && validPosition(x, y, z)) { haveBind = true; bindMap = a; bx = x; by = y; bz = z; bindZone = ar; } }
         else if (k == "taxi") { unsigned w[8] = {0}; if (sscanf(rest, " %u %u %u %u %u %u %u %u", &w[0], &w[1], &w[2], &w[3], &w[4], &w[5], &w[6], &w[7]) == 8) { haveTaxi = true; for (int i = 0; i < 8; ++i) taxi[(size_t)i] = w[i]; } }
-        else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && (data_->spellInfo(a) || data_->spell(a)) && std::find(book.begin(), book.end(), a) == book.end()) book.push_back(a); }
+        else if (k == "spell") { if (sscanf(rest, " %u", &a) == 1 && data_ && (data_->spellInfo(a) || data_->spell(a)) && std::find(book.begin(), book.end(), a) == book.end()) { if (book.size() >= 4000) overflow = true; else book.push_back(a); } }
         else if (k == "bar") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3 && a < 120) bar[a] = b | (c << 24); }
-        else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } }
+        else if (k == "skill") { if (sscanf(rest, " %u %u %u", &a, &b, &c) == 3) { if (skills.size() >= 1000) overflow = true; else { skills.push_back(a); skills.push_back((b & 0xFFFF) | (c << 16)); } } }
         else if (k == "rep") { int sd; if (sscanf(rest, " %u %d %u %u", &a, &sd, &c, &d) == 4 && a < 64) { rep[a].standing = sd; rep[a].flags = (uint8_t)((c & 0x7F) | (d ? 0x80 : 0)); anyRep = true; } }
         else if (k == "hp") { if (sscanf(rest, " %u", &a) == 1) impHp = a; }
         else if (k == "power") { if (sscanf(rest, " %u %u", &a, &b) == 2) { impPType = a; impPower = b; } }
@@ -739,14 +762,14 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
             const char* q = rest;
             unsigned id = 0;
             int used = 0;
-            while (sscanf(q, " %u%n", &id, &used) == 1) { if (id) doneIds.push_back(id); q += used; }
+            while (sscanf(q, " %u%n", &id, &used) == 1) { if (id) { if (doneIds.size() >= 16000) overflow = true; else doneIds.push_back(id); } q += used; }
         }
         else if (k == "pet") {
             char nm[64] = {0};
             if (sscanf(rest, " %u %u %u %u %u %63[^\n]", &a, &b, &c, &d, &f, nm) >= 5) { petEntryIn = a; petLvlIn = b; petXpIn = c; petHappIn = d; petLoyIn = f; petNameIn = nm; }
         }
         else if (k == "pethp") { if (sscanf(rest, " %u", &a) == 1) petHpIn = std::min(a, 100u); }
-        else if (k == "petspell") { if (sscanf(rest, " %u", &a) == 1) petSpells.push_back(a); }
+        else if (k == "petspell") { if (sscanf(rest, " %u", &a) == 1) { if (petSpells.size() >= 512) overflow = true; else petSpells.push_back(a); } }
         else if (k == "aura") {   // a buff and the time it had left: aura spell leftMs stacks charges
             if (sscanf(rest, " %u %u %u %u", &a, &b, &c, &d) >= 3 && data_ && data_->spellInfo(a) && false && auraIn.size() < 64) {
                 SavedAura sa; sa.spell = a; sa.leftMs = b; sa.stacks = (uint8_t)std::max(1u, std::min(c, 255u)); sa.charges = (uint16_t)std::min(d, 65535u);
@@ -760,10 +783,11 @@ int OfflineSession::importCharacter(const std::string& text, std::string* nameOu
         else if (k == "quest") {
             if (sscanf(rest, " %u %u %u %u %u %u", &a, &b, &c, &d, &f, &g) == 6) {
                 QuestLogEntry q; q.id = a; q.kills[0] = (uint16_t)b; q.kills[1] = (uint16_t)c; q.kills[2] = (uint16_t)d; q.kills[3] = (uint16_t)f; q.complete = g != 0;
-                quests.push_back(q);
+                if (quests.size() >= 64) overflow = true; else quests.push_back(q);
             }
         }
     }
+    if (overflow) return 0x46;   // past a save cap: refuse whole rather than silently losing the tail on save
     if (p.name.size() < 2 || p.name.size() > 12) return 0x46;
     for (char ch : p.name) if (!((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))) return 0x48;
     bool replacing = false;   // WoWVita: a character of that name is replaced by the export (a broken one gets fixed this way)
@@ -901,13 +925,14 @@ int OfflineSession::importExports(std::vector<std::string>* names) {
     size_t dropped = 0;
     for (const std::string& file : savepaths::exportIndexEntries(idx, &dropped)) {
         std::string text;
-        if (!savepaths::readWholeFile(dir + file, text)) {
+        struct stat st {};
+        const bool oversized = stat((dir + file).c_str(), &st) == 0 && st.st_size > (long)(1u << 20);
+        if (!oversized && !savepaths::readWholeFile(dir + file, text)) {
             if (savepaths::fileExists(dir + file)) left += file + "\n";   // unreadable: keep listed, retry
             continue;   // gone: drop it from the index
         }
-        if (text.size() > (1u << 20)) text.resize(1u << 20);
         std::string nm;
-        const int rc = importCharacter(text, &nm);
+        const int rc = oversized ? 0x46 : importCharacter(text, &nm);   // oversized: refused whole, never truncated into a partial import
         // Retire the export under a name that overwrites nothing: an earlier .done/.bad
         // copy is the player's only record of that export.
         auto retire = [&](const char* suffix) {

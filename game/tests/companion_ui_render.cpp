@@ -246,10 +246,10 @@ int main(int argc, char** argv) {
                 ++count;
             }
         }
-        require(count == (page%3 == 2 ? 3 : 10) && next == 1 && reset == 1, "Realm page contents");
+        require(count == (page%3 == 2 ? 4 : 10) && next == 1 && reset == 1, "Realm page contents");
         ui.doAction(s, in, GameUi::Act::Realm, -2, out);
     }
-    require(seen.size() == 23, "All Realm options reachable");
+    require(seen.size() == 24, "All Realm options reachable");
 #endif
     {   // WoWVita: L2 / R2 (rear touchpad) companion keys - assigned on the Orders page while held, then used
         CompanionKeys keys;

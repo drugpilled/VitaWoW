@@ -86,7 +86,7 @@ static bool creatureIsNew(const PackIndex& index) {
 
 static void clearOverlays(const std::string& dir) {
     for (const char* f : {"/commonu.w3dp", "/commonu-creatures.w3dp", "/commonu-grass.w3dp",
-                          "/map0u.w3dp", "/map0u-grass.w3dp", "/commonu-plants.w3dp", "/map0u-plants.w3dp"})
+                          "/map0u.w3dp", "/map0u-grass.w3dp", "/commonu-plants.w3dp", "/map0u-plants.w3dp", "/commonu-water.w3dp"})
         std::remove((dir + f).c_str());
 }
 static W3dPackInfo stamped(uint32_t category, uint32_t from, uint32_t to, uint32_t mapId = 0) {
@@ -354,6 +354,33 @@ int main(int argc, char** argv) {
         check("plants: map without grass opens", index.open(opened.c_str(), err, sizeof err));
         check("plants: map without grass needs the common half only",
               index.dataRevision == W3D_UPDATE_PLANTS_TO_REVISION && index.warnings.empty());
+        clearOverlays(dir);
+    }
+    {   // The water step (27 -> 28): one file for every map, only its own entry, and chained after the plants.
+        const W3dPackInfo water = stamped(W3D_UPDATE_WATER, W3D_UPDATE_WATER_FROM_REVISION, W3D_UPDATE_WATER_TO_REVISION);
+        const std::string opened = dir + "/map0.w3dp";
+        PackIndex index;
+        clearOverlays(dir);
+        writeSet(dir, W3D_UPDATE_WATER_FROM_REVISION, false);
+        writePack(dir + "/commonu-water.w3dp", water, {{W3D_ENTRY_WATER_LIGHT, 0, "water"}});
+        check("water opens", index.open(opened.c_str(), err, sizeof err));
+        check("water applies and credits its revision",
+              index.dataRevision == W3D_UPDATE_WATER_TO_REVISION && index.find(W3D_ENTRY_WATER_LIGHT, 0) && index.warnings.empty());
+        writePack(dir + "/commonu-water.w3dp", water, {{W3D_ENTRY_WATER_LIGHT, 0, "water"}, {W3D_ENTRY_MODEL, 77, "model"}});
+        check("water with a model opens", index.open(opened.c_str(), err, sizeof err));
+        check("water may not replace a model",
+              index.dataRevision == W3D_UPDATE_WATER_FROM_REVISION && !index.find(W3D_ENTRY_WATER_LIGHT, 0) &&
+              index.warnings.find("commonu-water") != std::string::npos);
+        writeSet(dir, W3D_UPDATE_PLANTS_FROM_REVISION, false);
+        writePack(dir + "/commonu-water.w3dp", water, {{W3D_ENTRY_WATER_LIGHT, 0, "water"}});
+        check("water on older data opens", index.open(opened.c_str(), err, sizeof err));
+        check("water on older data ignored and named",
+              index.dataRevision == W3D_UPDATE_PLANTS_FROM_REVISION && index.needsReconversion() &&
+              index.warnings.find("needs revision 27") != std::string::npos);
+        writePack(dir + "/commonu-plants.w3dp", stamped(W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_FROM_REVISION, W3D_UPDATE_PLANTS_TO_REVISION),
+                  {{W3D_ENTRY_MODEL, 77, "plant"}});
+        check("water after plants opens", index.open(opened.c_str(), err, sizeof err));
+        check("water chains after the plants", index.dataRevision == W3D_UPDATE_WATER_TO_REVISION && index.warnings.empty());
         clearOverlays(dir);
     }
     {   // The old over-claiming creature file (from 23, stamped current) is refused by name on

@@ -1,6 +1,8 @@
 // sky.cpp — 6.60: see sky.hpp.
 #include "sky.hpp"
 
+#include "w3d_water_light.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -182,6 +184,32 @@ bool SkyTable::setMap(uint32_t map) {
     return !vols_.empty();
 }
 
+bool SkyTable::setWater(const uint8_t* blob, uint32_t size) {
+    if (!w3d_water_light_valid(blob, size)) return false;
+    W3dWaterLightHeader h;
+    std::memcpy(&h, blob, sizeof h);
+    const uint8_t* const firstSet = blob + sizeof h;
+    const uint8_t* const firstKey = firstSet + (size_t)h.setCount * sizeof(W3dWaterSet);
+    for (uint32_t i = 0; i < h.setCount; ++i) {
+        W3dWaterSet w;
+        std::memcpy(&w, firstSet + (size_t)i * sizeof w, sizeof w);
+        for (Set& s : sets_) {
+            if (s.params != w.params) continue;
+            for (int c = 0; c < W3D_WC_COUNT; ++c) {
+                s.waterAlpha[c] = w.alpha[c];
+                s.water[c].n = w.keys[c];
+                for (int k = 0; k < w.keys[c]; ++k) {
+                    W3dWaterKey key;
+                    std::memcpy(&key, firstKey + (size_t)(w.firstKey[c] + k) * sizeof key, sizeof key);
+                    s.water[c].t[k] = key.time;
+                    std::memcpy(s.water[c].rgb[k], key.rgb, 3);
+                }
+            }
+        }
+    }
+    return true;
+}
+
 float SkyTable::Vol::share(float px, float py, float pz) const {
     const float d = ball ? std::hypot(px - x, py - y, pz - z) : std::hypot(px - x, py - y);
     return d <= inner ? 1.0f : d >= outer ? 0.0f : (outer - d) / (outer - inner);
@@ -221,9 +249,10 @@ bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float 
     Colors acc{};
     float rest = 1.0f;
     bool any = false;
+    float wWater = 0, wWaterAlpha = 0;
     float wLight = 0, wFog = 0;   // WoWVita: the light and the fog by their own weights (a set may lack them)
     // one parameter set's values at this hour; false: not a whole sky
-    struct One { Rgb c[5], am, di; float fe = 0, fs = 0; bool light = false, fog = false; };
+    struct One { Rgb c[5], am, di, water[4]; float fe = 0, fs = 0, alpha[4] = {}; bool light = false, fog = false, hasWater = false, hasAlpha = false; };
     auto sampleSet = [&](const Set* s, One& o) {
         if (!s) return false;
         for (int k = 0; k < 5; ++k) if (!s->c[k].sample(hm, &o.c[k])) return false;   // (a set without all five curves is no sky)
@@ -235,6 +264,12 @@ bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float 
             o.fs = fe * std::clamp(fm, -1.0f, 0.95f);
             o.fog = true;
         }
+        o.hasWater = o.hasAlpha = true;
+        for (int k = 0; k < 4; ++k) {
+            o.hasWater = s->water[k].sample(hm, &o.water[k]) && o.hasWater;
+            o.alpha[k] = s->waterAlpha[k];
+            o.hasAlpha = o.hasAlpha && o.alpha[k] >= 0.0f;
+        }
         return true;
     };
     auto mixRgb = [](Rgb a, const Rgb& b, float t) { a.r += (b.r - a.r) * t; a.g += (b.g - a.g) * t; a.b += (b.b - a.b) * t; return a; };
@@ -245,6 +280,8 @@ bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float 
         if (storm > 0.001f && v->storm && sampleSet(find(v->storm), w)) {
             for (int k = 0; k < 5; ++k) o.c[k] = mixRgb(o.c[k], w.c[k], storm);
             if (o.light && w.light) { o.am = mixRgb(o.am, w.am, storm); o.di = mixRgb(o.di, w.di, storm); }
+            if (o.hasWater && w.hasWater) for (int k = 0; k < 4; ++k) o.water[k] = mixRgb(o.water[k], w.water[k], storm);
+            if (o.hasAlpha && w.hasAlpha) for (int k = 0; k < 4; ++k) o.alpha[k] += (w.alpha[k] - o.alpha[k]) * storm;
             if (o.fog && w.fog) { o.fe += (w.fe - o.fe) * storm; o.fs += (w.fs - o.fs) * storm; }
         }
         Rgb* dst[5] = {&acc.top, &acc.mid, &acc.band1, &acc.band2, &acc.fog};
@@ -255,6 +292,11 @@ bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float 
             wLight += share;
         }
         if (o.fog) { acc.fogEnd += o.fe * share; acc.fogStart += o.fs * share; wFog += share; }
+        if (o.hasWater) {
+            for (int k = 0; k < 4; ++k) { acc.water[k].r += o.water[k].r * share; acc.water[k].g += o.water[k].g * share; acc.water[k].b += o.water[k].b * share; }
+            wWater += share;
+        }
+        if (o.hasAlpha) { for (int k = 0; k < 4; ++k) acc.waterAlpha[k] += o.alpha[k] * share; wWaterAlpha += share; }
         rest -= share;
         any = true;
     };
@@ -274,6 +316,14 @@ bool SkyTable::colors(float x, float y, float z, float hour, Colors* out, float 
         acc.ambient.r *= k; acc.ambient.g *= k; acc.ambient.b *= k;
         acc.diffuse.r *= k; acc.diffuse.g *= k; acc.diffuse.b *= k;
         acc.haveLight = true;
+    }
+    if (wWater > 0.001f) {
+        for (Rgb& c : acc.water) { c.r /= wWater; c.g /= wWater; c.b /= wWater; }
+        acc.haveWater = true;
+    }
+    if (wWaterAlpha > 0.001f) {
+        for (float& a : acc.waterAlpha) a /= wWaterAlpha;
+        acc.haveWaterAlpha = true;
     }
     if (wFog > 0.001f) { acc.fogEnd /= wFog; acc.fogStart /= wFog; acc.haveFog = true; }
     *out = acc;

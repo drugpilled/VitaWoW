@@ -53,6 +53,30 @@ int main() {
     const uint8_t w[4] = {255, 255, 255, 200};
     CHECK(water::bakedTint(pale, 0, w) < 0, "a white zone colour tells nothing");
 
+    // ---- the original's colours and opacities of the hour, from the baked opacity (= the depth) alone
+    water::Hour hr{};
+    for (int s : {0, 1})
+        for (int d : {0, 1}) {
+            for (int k = 0; k < 3; ++k) hr.color[s][d][k] = 0.1f + 0.2f * (float)k + 0.3f * (float)d + 0.05f * (float)s;
+            hr.alpha[s][d] = 0.3f + 0.5f * (float)d + 0.1f * (float)s;
+        }
+    for (bool alpha : {true, false})
+        for (int liquid : {0, 1})
+            for (float tint : {1.0f, 0.3f})
+                for (float f : {0.0f, 0.5f, 1.0f}) {
+                    uint8_t v[4];
+                    hr.haveAlpha = alpha;
+                    bake(look, liquid, f, tint, v);
+                    const water::Recolor r = water::recolor(hr, liquid, tint);
+                    const float a = v[3] / 255.0f;
+                    for (int k = 0; k < 3; ++k) {
+                        const float zone = hr.color[liquid][0][k] + (hr.color[liquid][1][k] - hr.color[liquid][0][k]) * f;
+                        CHECK(std::fabs(r.offset[k] + r.depth[k] * a - (1 + (zone - 1) * tint)) < 0.01f, "the hour's colour by depth");
+                    }
+                    const float want = alpha ? hr.alpha[liquid][0] + (hr.alpha[liquid][1] - hr.alpha[liquid][0]) * f : a;
+                    CHECK(std::fabs(a * (1 + r.depth[3]) + r.offset[3] - want) < 0.01f, "the zone's opacity by depth");
+                }
+
     // ---- on screen: multiplied it was black at noon, added it is the zone's water
     const float ripple = 4, base = 94;
     CHECK(base * ripple / 255 < 2, "before: black at noon");

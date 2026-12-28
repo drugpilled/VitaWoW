@@ -32,6 +32,12 @@ const = {1: {3: (110, 155, 215), 4: (150, 185, 225), 5: (175, 200, 228), 7: (190
 rows.append(band(1, 2, [(0, (0, 0, 16)), (1440, (70, 120, 200))]))   # top: midnight .. noon (half minutes)
 for params, chans in const.items():
     for ch, c in chans.items(): rows.append(band(params, ch, [(1440, c)]))
+# the water (14 / 15 the sea, 16 / 17 lakes, shallow / deep): map 0's lakes go from black at midnight to noon's colour, the zone's are its own;
+# map 1 has none
+rows.append(band(1, 16, [(0, (0, 0, 0)), (1440, (80, 100, 120))]))
+for params, chans in {1: {14: (10, 20, 30), 15: (0, 10, 20), 17: (40, 50, 60)},
+                      2: {14: (110, 20, 30), 15: (100, 10, 20), 16: (180, 100, 120), 17: (140, 50, 60)}}.items():
+    for ch, c in chans.items(): rows.append(band(params, ch, [(1440, c)]))
 write("DBFilesClient/LightIntBand.dbc", dbc(34, rows))
 
 # ---- 6.61: sky models. LightParams.dbc (column 2 = LightSkybox id): sets 1 (the global light of map 0) and 2 (the zone) have none / a sky
@@ -47,9 +53,10 @@ def dbc_s(fields, rows):
             if isinstance(v, str):
                 if v not in offs: offs[v] = len(strs); strs.extend(v.encode() + b"\0")
                 recs += struct.pack("<I", offs[v])
-            else: recs += struct.pack("<I", v)
+            else: recs += struct.pack("<f" if isinstance(v, float) else "<I", v)
     return b"WDBC" + struct.pack("<IIII", len(rows), fields, fields * 4, len(strs)) + recs + bytes(strs)
-write("DBFilesClient/LightParams.dbc", dbc_s(16, [[1, 0, 0], [2, 0, 5], [3, 0, 6]]))
+write("DBFilesClient/LightParams.dbc", dbc_s(16, [[1, 0, 0, 0, 0.5, 0.25, 0.75, 0.5, 1.0], [2, 0, 5, 0, 0.5, 0.75, 1.0, 0.5, 1.0],
+                                                    [3, 0, 6, 0, 0.5, 0.5, 0.5, 0.5, 0.5]]))
 write("DBFilesClient/LightSkybox.dbc", dbc_s(2, [[5, "World\\Skyboxes\\Test_Sky.mdx"], [6, "World\\Skyboxes\\Missing_Sky.mdx"]]))
 write("Textures/Sky/Test_Sky.blp", blp(5))
 q = [(-100.0, -100.0, 20.0), (100.0, -100.0, 20.0), (100.0, 100.0, 20.0), (-100.0, 100.0, 20.0), (0.0, 0.0, 120.0)]

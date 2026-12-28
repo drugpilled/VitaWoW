@@ -11,6 +11,7 @@ update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a mi
 update-creatures-vita.cmd  SMALL reconvert revision 23 -> 24: only the creature models whose baked animation changed (commonu-creatures.w3dp, copy it next to common.w3dp; needs exactly revision 23 data)
 update-grass-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy BOTH next to common.w3dp; needs exactly revision 25 data)
 update-plants-vita.cmd  SMALL reconvert revision 26 -> 27: the right plants in every zone (map*u-plants.w3dp for each map + commonu-plants.w3dp, copy ALL next to common.w3dp; needs exactly revision 26 data)
+update-water-vita.cmd  SMALL reconvert revision 27 -> 28: the water's own colours over the day and its opacity (commonu-water.w3dp, copy it next to common.w3dp; needs exactly revision 27 data)
 make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the classic folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city

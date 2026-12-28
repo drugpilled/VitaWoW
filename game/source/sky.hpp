@@ -37,6 +37,10 @@ struct Colors {
     Rgb ambient, diffuse;
     float fogEnd = 0, fogStart = 0;   // yards; fogStart = fogEnd * the band's multiplier
     bool haveLight = false, haveFog = false;
+    // the water's own colours (0..255) and opacities (0..1) of the place and hour, by W3dWaterCurve; have* false: the data has none
+    Rgb water[4];
+    float waterAlpha[4] = {};
+    bool haveWater = false, haveWaterAlpha = false;
 };
 
 // A colour curve over the day: n keys (half minutes 0..2879), linear between, wrapping.
@@ -62,6 +66,8 @@ public:
     // Reads the light volumes of 'map' and the curves they use (two passes over the file; at a map change only).
     // false: no file / no volume on that map (colours() then says false and the caller keeps its default sky).
     bool setMap(uint32_t map);
+    // The water's curves of the sets setMap found, from the pack's WLIT entry (w3d_water_light.h); after setMap. False: unusable.
+    bool setWater(const uint8_t* blob, uint32_t size);
     uint32_t map() const { return map_; }
     // 6.61: the LightSkybox id (SKYB entry of the pool) of the place: the smallest volume the spot lies at least half inside, else the
     // map's global light; 0: that light has no sky model (or nothing is known)
@@ -79,7 +85,7 @@ private:
         // how much of it there is at a point: all within the inner radius, evenly less to none at the outer one (as the original)
         float share(float px, float py, float pz) const;
     };
-    struct Set { uint32_t params; Curve c[7]; FCurve f[2]; uint32_t skybox = 0; };   // top, middle, band 1, band 2, fog, ambient, diffuse; fog end, fog multiplier
+    struct Set { uint32_t params; Curve c[7]; FCurve f[2]; uint32_t skybox = 0; Curve water[4]; float waterAlpha[4] = {-1, -1, -1, -1}; };   // top, middle, band 1, band 2, fog, ambient, diffuse; fog end, fog multiplier
     const Set* find(uint32_t params) const;
     std::string path_;
     uint32_t map_ = 0xFFFFFFFFu;

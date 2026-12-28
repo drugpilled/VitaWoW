@@ -37,10 +37,12 @@ code. "Data": the files only make sense this way. "Inferred": neither; our best 
 - **Ships and zeppelins.** Units in a cabin of a moving building take the outdoor light (the floor lookup covers placed buildings).
 - **Water** is the zone's water colour with the texture added to it: `lake_a` holds only the light on the ripples (mean 4 of 255), so
   multiplying made every water black at any hour (#368, `game/source/water_color.hpp`; that the original adds is inferred from the
-  texture). It keeps the converter's noon colours, dimmed by the hour (lava and slime are never lit, as in the original). The dimming is the
-  root of the light sum's fall from noon, held above 0.35 (`sky::liquidLightShare`): the original's liquid colours are their own curves
-  and fall far less than ambient + diffuse does, and the straight ratio put the water out to a black plane at dusk (#329). Under water
-  the look comes from the liquid, not from MFOG's underwater entry.
+  texture). Its colour is the original's own curve over the day, shallow and deep, lakes and sea apart (LightIntBand 14..17), and its
+  opacity the zone's (LightParams), blended between light volumes and towards the storm set like the sky: the pack's WLIT entry
+  (`common/w3d_water_light.h`, data revision 28). How deep the water is at a corner is read back from the baked opacity. Data without the
+  entry (Wrath so far) keeps the converter's noon colours, dimmed by the root of the light sum's fall (`sky::liquidLightShare`, #329). Lava
+  and slime are never lit, as in the original. The depth at which water counts as deep (6 yd, sea 9 yd) is our estimate. Under water the
+  look is still the converter's noon one, from the liquid, not from MFOG's underwater entry.
 - **Far tree cards** are pictures with the shading in them; ambient and sun are applied to their mean.
 - **Spirit world.** Our own grey look and short sight (option in the settings), not the death parameters of Light.dbc.
 - **Draw distance.** Fog that ends past our draw distance is pulled in to it.

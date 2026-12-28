@@ -20,6 +20,7 @@
 .fvec litAmb            ; rgb = ambient light of the place and hour
 .fvec litDif            ; rgb = the sun's light
 .fvec litOwn            ; rgb = how much of the vertex's own colour is light (liquids)
+.fvec litDepth          ; the water by its depth (vertex alpha): rgb = light added per alpha, w = the alpha's own scale - 1; litAmb.w = alpha offset; 0 otherwise
 .fvec shadowW           ; WoWVita: xyz = weights of the baked morning / noon / afternoon suns, w = how dark a full shadow is (0 = none)
 
 .constf myconst(0.0, 1.0, 0.00392156862745, 0.0)
@@ -76,7 +77,9 @@
 	mov r4, zeros
 	mov r4.y, r3.x
 	mov r4.z, r5.y          ; second overlay weight (vertex green); the sky/water pass raw colour
-	mov r4.w, r5.w
+	mul r4.w, r5.w, litDepth.w
+	add r4.w, r4.w, r5.w
+	add r4.w, r4.w, litAmb.w
 	; WoWVita: the ground's shadow for three suns: blue = the morning's (0..255), position w = noon * 128 + afternoon (each 0..127)
 	mul r6.x, inpos.w, shc.xxxx
 	flr r6.y, r6.x               ; noon (0..127)
@@ -91,6 +94,8 @@
 	mul r10.xyz, litDif.xyz, r5.xxxx
 	add r10.xyz, litAmb.xyz, r10.xyz
 	mul r11.xyz, litOwn.xyz, r5.xyz
+	add r10.xyz, r10.xyz, r11.xyz
+	mul r11.xyz, litDepth.xyz, r5.wwww
 	add r10.xyz, r10.xyz, r11.xyz
 	min r10.xyz, ones, r10.xyz
 	mul outlit.xyz, r10.xyz, r9.xxxx   ; light * (1 - dark * shadow)

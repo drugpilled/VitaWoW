@@ -231,6 +231,28 @@ int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions&
     return convertGrassOverlays({"update-plants", "plants", W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_TO_REVISION, false}, o, data, ao, fromRevision);
 }
 
+// w3dconv --update-water: the small reconvert for revision 28 (the water's colours over the day and its opacities): one entry,
+// the same for every map, in commonu-water.w3dp.
+int convertUpdateWater(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    PackWriter pool;
+    W3dPackInfo info{};
+    info.kind = W3D_PACK_UPDATE;
+    info.part = W3D_UPDATE_WATER;
+    info.partCount = 1;
+    info.dataRevision = W3D_UPDATE_WATER_TO_REVISION;
+    info.reserved[0] = fromRevision;
+    info.reserved[1] = o.gameVersion;
+    pool.setInfo(info);
+    if (!convertWaterLight(o, data, pool)) return 4;
+    const std::string file = folder + "commonu-water.w3dp";
+    if (!pool.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
+    std::printf("update-water: commonu-water.w3dp updates revision %u data to revision %u (copy it next to common.w3dp)\n",
+                fromRevision, (unsigned)W3D_UPDATE_WATER_TO_REVISION);
+    return 0;
+}
+
 // w3dconv --update-creatures: the small reconvert for revision 24 (creature animation variation by frequency).
 // Only the creature/character/transport/game-object models whose baked variation actually changed go into
 // commonu-creatures.w3dp (its own slot, never the grass update's), an update overlay the client lays over
@@ -596,6 +618,7 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     convertGlueScenes(o, data, pool, st);   // stage 5.29: login / character screen scenes (plain backgrounds if absent)
     if (o.spellFx && !convertSpellEffects(o, data, pool, st)) ++problems;   // stage 5.33: what spells look like
     convertSkyboxes(o, data, pool, st);   // 6.61: the zones' sky models
+    if (!convertWaterLight(o, data, pool)) ++problems;
     if (!exportTransports(data, folder + "transports.txt", o.verbose)) ++problems;
 
     // ---- 5. the pool

@@ -16,8 +16,10 @@ grep -qP "^B\t2\t5\r?$" "$OUT/sd/sky.txt"; grep -qP "^B\t3\t6\r?$" "$OUT/sd/sky.
 "$B/w3dconv" --data "$OUT/data" --skybox -o "$OUT/skybox.w3dp" > "$OUT/skybox.log" 2>&1
 grep -q "sky models: 1 written (1 failed)" "$OUT/skybox.log"
 python3 "$T/../../converter/tests/check_skybox.py" "$OUT/skybox.w3dp"
-g++ -std=c++20 -g -O1 -Wall -fsanitize=address,undefined -I"$T/../source" "$T/sky_test.cpp" "$T/../source/sky.cpp" -o "$OUT/sky_test"
-"$OUT/sky_test" "$OUT/sd/sky.txt"
+g++ -std=c++20 -g -O1 -Wall -fsanitize=address,undefined -I"$T/../source" -I"$T/../../common" "$T/sky_test.cpp" "$T/../source/sky.cpp" -o "$OUT/sky_test"
+"$B/w3dconv" --data "$OUT/data" --update-water -o "$OUT/water" > "$OUT/water.log" 2>&1
+grep -q "water light: 2 parameter sets, 8 colour curves, opacity 0.25..1.00" "$OUT/water.log"
+"$OUT/sky_test" "$OUT/sd/sky.txt" "$OUT/water/commonu-water.w3dp"
 N="$T/../../net"
 SRC=$(ls "$N"/*.cpp | grep -v "/tools/")
 g++ -std=c++20 -g -O1 -Wall -fsanitize=address,undefined -I"$N" "$N/tests/clock_test.cpp" $SRC -o "$OUT/clock_test" 2> "$OUT/clock_build.log" || { cat "$OUT/clock_build.log" | head -20; exit 1; }

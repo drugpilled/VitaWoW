@@ -49,6 +49,7 @@ enum W3dEntryType {
     W3D_ENTRY_OBJWMO    = W3D_FOURCC('O', 'W', 'M', 'O'),   // 6.59: a game object whose model is a WMO (W3dObjWmoHeader, id 0x80000000 | display)
     W3D_ENTRY_GRASS     = W3D_FOURCC('G', 'R', 'A', 'S'),   // WoWVita: a tile's ground effects (w3d_grass.h, id = the tile's id)
     W3D_ENTRY_LOCAL_LIGHT = W3D_FOURCC('L', 'L', 'I', 'T'), // optional map catalog, id 0
+    W3D_ENTRY_WATER_LIGHT = W3D_FOURCC('W', 'L', 'I', 'T'), // the water's colours over the day and its opacities (w3d_water_light.h, id 0)
     W3D_ENTRY_SKYBOX    = W3D_FOURCC('S', 'K', 'Y', 'B'),   // 6.61: a sky model of LightSkybox.dbc (W3dSkybox, id = LightSkybox id)
 };
 typedef struct {
@@ -72,6 +73,7 @@ typedef struct {
 //   commonu-plants.w3dp + map<ID>u-plants.w3dp (one for every map with grass)
 //                                   the same entries for every map (revision 26 -> 27). Each map needs its own half
 //                                   and the common one; a map pack without grass cells needs the common one alone
+//   commonu-water.w3dp              the water's colours over the day and its opacities (revision 27 -> 28), one file for every map
 // (commonu.w3dp / map<ID>u.w3dp are the pre-category slots; the client still reads them, inferring the
 // category from the entry types, under the same rules.)
 // The overlay's PINF kind is W3D_PACK_UPDATE, its dataRevision is the revision it brings the data to, and
@@ -89,7 +91,7 @@ typedef struct {
 enum W3dPackKind { W3D_PACK_STANDALONE = 0, W3D_PACK_POOL = 1, W3D_PACK_MAP = 2, W3D_PACK_UPDATE = 3 };
 // Which small-reconvert category an update overlay belongs to (PINF part; 0 = a pre-category overlay,
 // whose category the client infers from its entry types). One slot per category (above).
-enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2, W3D_UPDATE_PLANTS = 3 };
+enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDATE_GRASS = 2, W3D_UPDATE_PLANTS = 3, W3D_UPDATE_WATER = 4 };
 // The one revision step each shipped category contains. The converter stamps exactly these, whatever the
 // current data revision has moved on to since: a creature overlay made today still only contains the
 // revision-24 change, so it still only applies on revision-23 data and credits revision 24.
@@ -99,6 +101,8 @@ enum W3dUpdateCategory { W3D_UPDATE_NONE = 0, W3D_UPDATE_CREATURES = 1, W3D_UPDA
 #define W3D_UPDATE_GRASS_TO_REVISION       26u
 #define W3D_UPDATE_PLANTS_FROM_REVISION    26u
 #define W3D_UPDATE_PLANTS_TO_REVISION      27u
+#define W3D_UPDATE_WATER_FROM_REVISION     27u
+#define W3D_UPDATE_WATER_TO_REVISION       28u
 // Which game a conversion was made from (PINF reserved[1]). Every pack converted before this tag
 // existed has reserved[1] == 0 and is classic data, so 0 reads as classic: existing installs keep
 // working untouched, and older clients ignore the field, so tagged classic packs also work on them.
@@ -134,6 +138,7 @@ static inline const char* w3d_game_version_name(uint32_t v) {
     return v == W3D_GAME_CLASSIC ? "classic (1.12.1)" : v == W3D_GAME_WRATH ? "Wrath of the Lich King (3.3.5a)" : "unknown";
 }
 // Increment only when a content change requires reconversion.
+// Revision 28: the water's colours over the day and its opacities (WLIT, w3d_water_light.h). Classic only.
 // Revision 27: the ground's plants are looked up by GroundEffectDoodad's second column, as the 1.12 tables mean
 //              it (ground_effects.hpp): every zone drew its neighbour row's plants. Wrath's table has no such column.
 // Revision 25 (Wrath 2): the lighting parity work (docs/LIGHTING_PARITY.md) - the ground and the far
@@ -152,8 +157,8 @@ static inline const char* w3d_game_version_name(uint32_t v) {
 // version's converter output changes (tools/check_release_rules.py checks both pairs; a bump of
 // either pair means that version's players reconvert). The converter stamps the pair belonging
 // to --game-version; the client compares against the running profile's minimum only.
-#define W3D_CLASSIC_DATA_REVISION 27u
-#define W3D_CLASSIC_MIN_DATA_REVISION 27u
+#define W3D_CLASSIC_DATA_REVISION 28u
+#define W3D_CLASSIC_MIN_DATA_REVISION 28u
 #define W3D_WRATH_DATA_REVISION 3u
 #define W3D_WRATH_MIN_DATA_REVISION 3u
 // Classic aliases, kept for the many classic-only call sites. New version-aware code uses the

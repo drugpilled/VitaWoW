@@ -4474,6 +4474,14 @@ int main() {
                         // Server transport movement retains its existing deck rules.
                         landed = ride.guid && haveGround && plVz < 0 && pl[2] <= ground;
                         if (landed) pl[2] = ground;
+                        // A slope can climb faster than the jump: the feet then come down on it while still rising.
+                        float slopeLand[3]; bool slopeBuilding = false;
+                        if (!ride.guid && !heldVertical && streamerRisingFloor(frameFeet, pl, slopeLand, &slopeBuilding)) {
+                            memcpy(pl, slopeLand, sizeof slopeLand);
+                            ground = pl[2]; onFloor = slopeBuilding;
+                            plVz = 0;
+                            landed = true;
+                        }
                     }
                     if (!heldVertical && plVz < 0 && !ride.guid && game->mover.airborne()) {   // 6.19b: falling: FALLINGFAR for the server's fall damage
                         game->mover.update(dir, pl[0], pl[1], pl[2], charYaw, netMs);

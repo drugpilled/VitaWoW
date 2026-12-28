@@ -4317,6 +4317,18 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
     }
     return true;
 }
+bool streamerRisingFloor(const float from[3],const float to[3],float land[3],bool* building) {
+    TerrainSweepHit hit;
+    if (!streamerFloorSweep(from,to,&hit) || !hit.found) return false;
+    // The feet run on up the slope for the rest of the frame, as a step on foot does.
+    float z=0;bool onBuilding=false;
+    if (streamerSupportBelow(to[0],to[1],hit.z+kStepHeight,&z,&onBuilding) && z>=to[2]-terrain_guard::landingTolerance) {
+        land[0]=to[0];land[1]=to[1];land[2]=z;*building=onBuilding;
+    } else {
+        land[0]=hit.x;land[1]=hit.y;land[2]=hit.z;*building=hit.building;
+    }
+    return true;
+}
 bool streamerCeilingSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
     return sweepTerrainAndObjects(from,to,hit,true);
 }

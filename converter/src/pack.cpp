@@ -6,6 +6,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+// windows.h defines far/near as empty macros; conv.h has a member named `far` and
+// w3d_collision.h a local named `far`, so both macros must go before those headers.
+#undef far
+#undef near
 #endif
 #include <cmath>
 #include "conv.h"

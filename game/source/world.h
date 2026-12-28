@@ -431,7 +431,7 @@ struct StreamStats {
     // 6.31: the normal heap (24 MB) is kept from running dry: COLL takes it only above a reserve, and under kHeapLow the wanted
     // ring shrinks to 3 x 3 tiles (7o crashed in Stormwind at 533 yd with 944 KB left: libctru / citro3d do not survive a
     // failed malloc)
-    u32 heapFree = 0;                   // measured once a frame (mallinfo)
+    u32 heapFree = 0;                   // at least this much is free (heap_watch.hpp)
     bool heapShrunk = false;            // the ring is 3 x 3 for want of heap now
     u32 heapShrinks = 0;                // times it happened
     // stage 6.11: buildings (placements sharing a transform) shown whole

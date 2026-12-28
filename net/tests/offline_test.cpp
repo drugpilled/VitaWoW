@@ -11,6 +11,7 @@
 //   7. the neural policy with the legal-action mask and deterministic fallback.
 //
 // Usage: offline_test [nn_golden.txt]
+#include <malloc.h>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -595,6 +596,22 @@ int main(int argc, char** argv) {
                   "NUL LTXT row is dropped");
             CHECK(fixture.locTextCount() == 2, "only the valid LTXT rows are stored: %zu",
                   fixture.locTextCount());
+#ifdef __GLIBC__
+            {   // #358: reading many rows leaves no hole in the heap beside each of them - the
+                // free-heap question walks every hole, and on the Vita it was asked every frame.
+                const uint32_t rows = 20000;
+                std::vector<uint8_t> many = {1, 0, 0, 0, (uint8_t)rows, (uint8_t)(rows >> 8), 0, 0};
+                for (uint32_t i = 1; i <= rows; ++i) record(many, 3, 1, 4, i, "Ein Titel");
+                std::vector<Sec> big = baseSections();
+                big.push_back({"LTXT", many});
+                auto holes = [] { const struct mallinfo2 m = mallinfo2(); return (long)(m.ordblks + m.smblks); };
+                const long before = holes();
+                CHECK(loads(big) && fixture.locTextCount() == rows, "%zu of %u texts read",
+                      fixture.locTextCount(), rows);
+                CHECK(holes() - before < 1000, "reading texts leaves the heap whole: %ld holes", holes() - before);
+                CHECK(loads(secs), "the small fixture again: %s", err.c_str());
+            }
+#endif
             // The same body as a bundled file, asked for French: nothing merges, so the
             // caller falls back; asked for German, the one German row merges.
             const char* ltxtPath = "offline_test_texts.ltxtz";

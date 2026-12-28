@@ -1243,11 +1243,22 @@ size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
     // never for the claimed count alone: a tiny file claiming 2M rows allocates for ~none.
     const size_t plausible = std::min<size_t>(n, b.remaining() / 14);
     w.locReserve(w.locTextCount() + plausible);
-    std::unordered_map<WorldData::LocKey, char, WorldData::LocKeyHash> seen;
-    seen.reserve(plausible);
+    // The rows read so far, as record offsets + 1 in an open-addressed table. One block on purpose: a node per
+    // row, freed at the end, left a hole in the heap beside each of the 338,000 texts (#358).
+    size_t slots = 16;
+    while (slots < plausible + plausible / 2) slots *= 2;
+    std::vector<uint32_t> seen(slots, 0);
+    auto keyAt = [&](size_t at) {
+        const uint8_t* r = b.p + at;
+        WorldData::LocKey k;
+        k.lang = r[0]; k.surface = r[1]; k.field = r[2];
+        for (int j = 0; j < 8; ++j) k.id |= (uint64_t)r[4 + j] << (8 * j);
+        return k;
+    };
     size_t merged = 0;
     for (uint32_t i = 0; i < n; ++i) {
         if (b.remaining() < 14) break;                      // truncated: keep the valid prefix
+        const size_t record = b.pos;
         const uint8_t lang = b.u8(), surface = b.u8(), field = b.u8();
         b.u8();                                              // reserved
         const uint64_t id = (uint64_t)b.u32() | ((uint64_t)b.u32() << 32);
@@ -1261,7 +1272,10 @@ size_t readLocalizedTexts(Bin& b, WorldData& w, int wantLang = -1) {
             std::memchr(bytes, '\0', len))
             continue;
         const WorldData::LocKey key{id, surface, field, lang};
-        if (!seen.emplace(key, 1).second) continue;          // first row in the section wins
+        size_t slot = WorldData::LocKeyHash{}(key) & (slots - 1);
+        while (seen[slot] && !(keyAt(seen[slot] - 1) == key)) slot = (slot + 1) & (slots - 1);
+        if (seen[slot]) continue;                            // first row in the section wins
+        seen[slot] = (uint32_t)record + 1;
         w.addLocText((LocSurface)surface, id, (LocField)field, (int)lang, std::string(bytes, len));
         if (wantLang < 0 || lang == wantLang) ++merged;
     }

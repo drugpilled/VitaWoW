@@ -12,6 +12,8 @@ for variant in scalar vector; do
 done
 cmp "$D/scalar" "$D/vector"
 echo "4096 audio blocks matched including queue state"
+g++ "${flags[@]}" game/tests/heap_watch_test.cpp -o "$D/heap"
+"$D/heap"
 g++ "${flags[@]}" game/tests/world_work_test.cpp game/source/{spellfx,hud,ui_assets}.cpp -o "$D/world"
 "$D/world"
 g++ "${flags[@]}" game/tests/fx_test.cpp game/source/fx.cpp -o "$D/fx"

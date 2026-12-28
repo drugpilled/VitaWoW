@@ -176,7 +176,10 @@ public:
     // Units missing from 'seen' stop being drawn at once, but their displays are kept for a
     // short grace (#325): in a dense town the crowd cap can drop a borderline unit for a few
     // frames while the player moves, and releasing at once meant a reload and a fresh fade-in
-    // when it came back - models appearing and disappearing. After the grace they are dropped.
+    // when it came back - models appearing and disappearing. After the grace they are dropped,
+    // and only the kGraceUnits last listed are kept at all (#358: memory in a crowded city).
+    static constexpr uint32_t kGraceMs = 2500;
+    static constexpr size_t kGraceUnits = 8;
     void update(const std::vector<CreatureSeen>& seen, uint32_t nowMs, std::vector<CreatureInstance>& out);
     // True if the unit was drawn as a model this frame (no marker needed).
     bool drawn(uint64_t guid) const;

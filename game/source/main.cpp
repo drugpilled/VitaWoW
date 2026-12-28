@@ -419,18 +419,16 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
     // the nearest kMaxCreatures within kCreatureRange, then the nearest kMaxFar beyond it (ourselves always: withSelf)
     // #325 (Booty Bay): a dense multi-level town holds far more than the cap inside the range, and ranking by raw
     // distance swapped the borderline models in and out as the player moved. A unit drawn last frame counts as a
-    // quarter nearer (hysteresis), and a game object (a lamp, a crate) counts as twice as far as a character, so
-    // scenery never evicts the people. Ourselves rank first outright (the portrait needs the model).
+    // quarter nearer (hysteresis). Ourselves rank first outright (the portrait needs the model).
+    // #358: game objects rank by the same distance as people. Counting them as farther filled their slots with animated
+    // characters, each many times the work of a lamp or a crate: up to four times as many in a city.
     static crowd::Ranking ranking;
     static std::unordered_set<uint64_t> drawnLast;
     const uint64_t selfGuid = g.selfGuid();
     ranking.buildRanked(cand.size(), [&](size_t i) { return cand[i].d2; },
                         [&](size_t i) {
                             if (selfGuid && cand[i].c.guid == selfGuid) return 0.0f;
-                            float r = cand[i].d2;
-                            if (drawnLast.count(cand[i].c.guid)) r *= 0.5625f;   // (0.75^2)
-                            if (cand[i].c.isGo) r *= 4.0f;                        // (2^2)
-                            return r;
+                            return crowd::rankDistance(cand[i].d2, drawnLast.count(cand[i].c.guid) != 0);
                         },
                         kCreatureRange, kMaxCreatures, kMaxFar, true);
     drawnLast.clear();
@@ -4902,8 +4900,7 @@ int main() {
                 };
                 auto rank = [&](size_t i) {
                     const uint64_t guid = creatures[i].guid ? creatures[i].guid : creatures[i].riderGuid;   // a mount ranks with its rider
-                    const float d = distance(i);
-                    return guid && keptLast.count(guid) ? d * 0.5625f : d;
+                    return crowd::rankDistance(distance(i), guid && keptLast.count(guid));
                 };
                 if (ranking.buildRanked(creatures.size(), distance, rank, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
                     keep.clear();

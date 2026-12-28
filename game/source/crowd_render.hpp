@@ -5,6 +5,11 @@
 #include <vector>
 
 namespace crowd {
+// The squared distance a unit competes for the crowd limit with (#325): one drawn last frame counts a
+// quarter nearer, so borderline units do not swap in and out. Nothing here may favour characters over
+// game objects: that multiplies the animated models a town draws (#358).
+inline float rankDistance(float d2, bool drawnLast) { return drawnLast ? d2 * 0.5625f : d2; }   // (0.75^2)
+
 // Rank compact indices instead of repeatedly moving full characters and
 // their attachments. Reuse both the ranking and output buffers each frame.
 struct Ranking {
@@ -31,8 +36,7 @@ struct Ranking {
     }
     // #325: the near/far partition still uses the true squared distance, but
     // ranking inside a partition may use an adjusted one (a unit drawn last
-    // frame counts as nearer, a game object as farther). In a dense town
-    // more units sit inside the range than the cap allows, and ranking by
+    // frame counts as nearer: rankDistance). In a dense town more units sit inside the range than the cap allows, and ranking by
     // raw distance alone swapped the borderline units in and out as the
     // player moved - models appearing and disappearing.
     template<class Distance, class Rank>

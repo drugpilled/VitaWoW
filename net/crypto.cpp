@@ -224,8 +224,10 @@ bool srpCompute(const std::string& account, const std::string& password, const B
     // The stock WoW group, and only that group: a hostile or impersonated login endpoint
     // must not shrink N or pick g == 1 and harvest a proof that is cheap to dictionary-
     // attack offline. Sizes are the wire sizes too (B and the salt are 32 bytes).
-    static const BigNum kStockN = BigNum::fromHex("894B5E89E1535BB5AD5B8B290650530801B18EBF8E72A8ADACFDC58EAB32687");
-    if (Bb.size() != 32 || salt.size() != 32 || gb.empty() || gb.size() > 32 || Nb.empty() || Nb.size() > 32)
+    // The MaNGOS/vMaNGOS SRP6 modulus (the fake-server e2e in run_stage5.sh
+    // pins this exact value from the server side).
+    static const BigNum kStockN = BigNum::fromHex("894B645E89E1535BBDAD5B8B290650530801B18EBFBF5E8FAB3C82872A3E9BB7");
+    if (Bb.size() != 32 || salt.size() != 32 || gb.size() != 1 || Nb.size() != 32)   // S6-A01: fixed stock wire sizes
         return false;
     const BigNum B = BigNum::fromLE(Bb), g = BigNum::fromLE(gb), N = BigNum::fromLE(Nb);
     const BigNum s = BigNum::fromLE(salt), a = BigNum::fromLE(ab), k(3);

@@ -48,6 +48,11 @@ jobs:
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Inet net/tests/identity_test.cpp net/crypto.cpp net/socket.cpp -pthread -o /tmp/identity_test
           /tmp/identity_test
+      - name: Run packet flood / state gating regressions (Tier 0 G08)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Inet -c net/tests/packet_flood_test.cpp -o /tmp/packet_flood_test.o
+          g++ /tmp/packet_flood_test.o $(find /tmp/host-objects -name '*.o' ! -name 'net_tests_offline_spells_test.cpp.o') -lz -pthread -o /tmp/packet_flood_test
+          timeout 120 /tmp/packet_flood_test
       - name: Run offline session regressions including dialogue
         run: |
           ulimit -s unlimited

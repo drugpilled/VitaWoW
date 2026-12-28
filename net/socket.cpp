@@ -400,6 +400,8 @@ bool TcpSocket::connect(const std::string& host, uint16_t port, std::string& err
 void TcpSocket::close() {
     if (resolve_) { resolve_->cancelled = true; resolve_.reset(); }
     pending_.clear();
+    outBuf_.clear();
+    outOff_ = 0;
     if (fd_ < 0) { connected_ = false; return; }
 #if defined(_WIN32)
     closesocket((sock_t)fd_);
@@ -410,17 +412,47 @@ void TcpSocket::close() {
     connected_ = false;
 }
 
+// S3-A11: outbound queue cap. Client packets are small (the world header's
+// size field caps one at 64 KiB); 256 KiB of backlog already means the peer
+// stopped reading, so the connection is dropped instead of growing or
+// freezing the frame in a busy-wait.
+static const size_t kMaxQueuedSend = 256 * 1024;
+
 bool TcpSocket::sendAll(const void* data, size_t len) {
-    const char* p = (const char*)data;
-    uint64_t start = nowMs();
-    while (len > 0 && fd_ >= 0) {
-        int n = (int)::send((sock_t)fd_, p, (int)len, 0);
-        if (n > 0) { p += n; len -= (size_t)n; continue; }
-        const int e = lastErr();
-        if (n < 0 && (W3N_WOULDBLOCK(e) || W3N_TRANSIENT(e)) && nowMs() - start < 5000) { if (!W3N_WOULDBLOCK(e)) ++transient_; sleepMs(1); continue; }
-        reason_ = n < 0 ? "send error " + std::to_string(e) + (nowMs() - start >= 5000 ? " (blocked 5 s)" : "") : "send returned 0";
+    if (fd_ < 0) return false;
+    if (len > kMaxQueuedSend || pendingSendBytes() + len > kMaxQueuedSend) {
+        reason_ = "the server stopped reading (send queue full)";
         close();
         return false;
+    }
+    if (outOff_ == outBuf_.size()) { outBuf_.clear(); outOff_ = 0; }
+    const unsigned char* p = (const unsigned char*)data;
+    outBuf_.insert(outBuf_.end(), p, p + len);
+    return flushSend();
+}
+
+bool TcpSocket::flushSend(size_t budget) {
+    size_t sent = 0;
+    while (pendingSendBytes() > 0 && sent < budget) {
+        if (fd_ < 0) return false;
+        const size_t want = std::min({pendingSendBytes(), budget - sent, (size_t)65536});
+#if defined(MSG_NOSIGNAL) && !defined(__vita__) && !defined(__3DS__) && !defined(_WIN32)
+        const int n = (int)::send((sock_t)fd_, outBuf_.data() + outOff_, (int)want, MSG_NOSIGNAL);
+#else
+        const int n = (int)::send((sock_t)fd_, (const char*)outBuf_.data() + outOff_, (int)want, 0);
+#endif
+        if (n > 0) { outOff_ += (size_t)n; sent += (size_t)n; continue; }
+        const int e = n < 0 ? lastErr() : 0;
+        if (n < 0 && W3N_WOULDBLOCK(e)) break;             // kernel buffer full: keep the rest queued
+        if (n < 0 && W3N_TRANSIENT(e)) { ++transient_; break; }   // try again next frame
+        reason_ = n < 0 ? "send error " + std::to_string(e) : "send returned 0";
+        close();
+        return false;
+    }
+    if (outOff_ == outBuf_.size()) { outBuf_.clear(); outOff_ = 0; }
+    else if (outOff_ >= 65536 && outOff_ * 2 >= outBuf_.size()) {
+        outBuf_.erase(outBuf_.begin(), outBuf_.begin() + (long)outOff_);
+        outOff_ = 0;
     }
     return fd_ >= 0;
 }

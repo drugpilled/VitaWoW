@@ -183,6 +183,10 @@ bool GameSession::handleMail(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 r.u32();   // mail template
                 if (!r.bad) list.push_back(m);
             }
+            // S6-A13: a truncated list is dropped whole; the prior list
+            // and its listed flag stand, and no name/item queries fire
+            // for entries that never committed.
+            if (r.bad || list.size() != n) return true;
             mail.mails = list;
             mail.listed = true;
             for (const MailEntry& m : mail.mails) {

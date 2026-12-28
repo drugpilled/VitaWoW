@@ -161,7 +161,7 @@ public:
     uint64_t packetsReceived() const { return packetsIn_; }
     uint64_t packetsSent() const { return packetsOut_; }
     uint64_t bytesSent() const { return bytesOut_; }
-    size_t pendingBytes() const { return inBuf_.size(); }
+    size_t pendingBytes() const { return inBuf_.size() - inOff_; }
     // True once the server sent SMSG_WARDEN_DATA (anticheat). We do not answer
     // it, so such servers usually disconnect the client shortly afterwards.
     bool wardenSeen() const { return wardenSeen_; }
@@ -187,6 +187,7 @@ private:
     std::string err_, account_;
     ClientVersion ver_;
     Bytes K_, inBuf_;
+    size_t inOff_ = 0;   // framed bytes already consumed from inBuf_ (compacted once per update, S6-A05)
     HeaderCipher cipher_;
     size_t headerDecrypted_ = 0;   // bytes of the current header already decrypted
     std::vector<Character> chars_;
@@ -204,6 +205,7 @@ private:
     uint32_t cinematicPending_ = 0;   // 7.04
     int cinematicsPlayed_ = 0;
     bool logoutToChars_ = false, logoutRefused_ = false;
+    bool createPending_ = false, deletePending_ = false;   // a create/delete answer is owed (S6-A04)
     int createResult_ = -1, deleteResult_ = -1;
 };
 

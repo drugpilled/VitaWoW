@@ -211,7 +211,10 @@ bool zlibInflate(const uint8_t* src, size_t n, Bytes& out, size_t expected, size
     if ((cmf & 0x0F) != 8 || (cmf >> 4) > 7 || ((cmf << 8) | flg) % 31 != 0 || (flg & 0x20)) return false;
     if (expected) {
         if (expected > maxOut) return false;
-        out.reserve(expected);
+        // S6-A07: the announced size is server-controlled; do not allocate
+        // it up front. Reserve a bounded slice and let the output grow
+        // only as the stream actually produces bytes.
+        out.reserve(expected < 65536 ? expected : 65536);
         maxOut = expected;
     }
     size_t used = 0;

@@ -125,7 +125,7 @@ private:
     void loadDataTables();             // spells.txt, factions.txt, ... (shared with the online path)
 
     Phase phase_ = Phase::Menu;
-    std::string server_ = "127.0.0.1:3724", account_, password_, charName_, charKey_, lastRealm_, lastChar_;
+    std::string server_ = "127.0.0.1:3724", account_, password_, charName_, charKey_, lastRealm_, lastRealmAddress_, lastChar_;
     int protocol_ = 3;
     bool turtle_ = false;   // 6.58: log in as the Turtle WoW 1.18.1 client (build 7272; world 5875)
     int gameVersion_ = 1;   // running version: 1 classic, 2 Wrath (chosen once at startup)

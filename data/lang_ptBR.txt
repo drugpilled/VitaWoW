@@ -2966,3 +2966,5 @@ Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s, %s %s/%s
 Dark mode: on	Modo escuro: sim
 Dark mode: off	Modo escuro: não
+That account name is not valid.	Esse nome de conta não é válido.
+That server address is not valid.	Esse endereço de servidor não é válido.

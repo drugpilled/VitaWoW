@@ -32,10 +32,15 @@ int main(int argc, char** argv) {
         CHECK(r == -1 && !s.isOpen() && !err.empty(), "closed port: %d", r);
         std::printf("closed port: failed in %llu ms: %s\n", (unsigned long long)(nowMs() - t0), err.c_str());
     }
-    {   // a name that cannot be resolved
+    {   // a name that cannot be resolved: beginConnect must not wait on DNS, the
+        // failure arrives through pollConnect (or at once, where lookup is inline)
         TcpSocket s;
         err.clear();
-        CHECK(!s.beginConnect("no-such-host.invalid", 3724, err) && !err.empty(), "bad name accepted");
+        const uint64_t t0 = nowMs();
+        int r = s.beginConnect("no-such-host.invalid", 3724, err) ? 0 : -1;
+        CHECK(nowMs() - t0 < 200, "beginConnect waited %llu ms on DNS", (unsigned long long)(nowMs() - t0));
+        for (int k = 0; k < 5000 && r == 0; ++k) { r = s.pollConnect(err); if (!r) sleepMs(2); }
+        CHECK(r == -1 && !err.empty(), "bad name accepted: %d", r);
         std::printf("bad name: %s\n", err.c_str());
     }
     if (argc > 3) {   // silent: stays pending, each poll returns at once; the blocking form gives up at its timeout

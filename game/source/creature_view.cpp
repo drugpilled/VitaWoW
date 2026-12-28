@@ -1127,6 +1127,11 @@ void CreatureView::equipRetryLater(Unit& u, uint64_t failedKey, uint32_t nowMs) 
     u.eqRetryMs = nowMs + (1000u << (u.eqFails - 1));
 }
 
+// The body was read or built and is no good (no memory at that moment, a failed read). It never becomes ready by itself.
+static bool displayBroken(const CreatureDisplay& d) {
+    return d.failed || (d.model && d.model->state == AssetState::Ready && !d.model->h);
+}
+
 void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs, std::vector<CreatureInstance>& out) {
     out.clear();
     ++frame_;
@@ -1136,9 +1141,11 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
         u.frame = frame_;
         u.lastSeenMs = nowMs ? nowMs : 1;
         u.drawn = false;
-        const bool fresh = !u.disp && !u.missing;
+        const bool changed = u.displayId != c.displayId || u.look != c.look;
+        if (changed) { u.loadFails = 0; u.loadRetryMs = 0; }
+        const bool fresh = !u.disp && !u.missing && (!u.loadFails || (int32_t)(nowMs - u.loadRetryMs) >= 0);
         const uint64_t eqKey = c.look ? w3d_equip_key(c.equip) : 0;
-        if (u.displayId != c.displayId || u.look != c.look || fresh) {   // new, morph, new look
+        if (changed || fresh) {   // new, morph, new look
             if (u.disp) streamerReleaseDisplay(u.disp);
             if (u.next) streamerReleaseDisplay(u.next);
             u.next = nullptr;
@@ -1181,7 +1188,20 @@ void CreatureView::update(const std::vector<CreatureSeen>& seen, uint32_t nowMs,
             u.mountDisplay = c.mountDisplay;
             u.mountAnim.reset();
         }
+        if (u.disp && displayBroken(*u.disp)) {   // let go of it and ask again after 1, 2, 4, 8 s, then every 8 s
+            if (u.loadFails < 4) ++u.loadFails;
+            u.loadRetryMs = nowMs + (1000u << (u.loadFails - 1));
+            if (u.loadFails == 1 && diag_.size() < 400) {
+                char b[160];
+                snprintf(b, sizeof b, "body not loaded: guid %llx display %lu look %llx; trying again", (unsigned long long)c.guid,
+                         (unsigned long)c.displayId, (unsigned long long)c.look);
+                diag_.push_back(b);
+            }
+            streamerReleaseDisplay(u.disp);
+            u.disp = nullptr;
+        }
         if (!u.disp || !u.disp->ready()) continue;
+        u.loadFails = 0;
         const uint8_t* blob = u.disp->model->blob;
         if (!c.isGo) { noteModel(blob, c.displayId); noteUnit(c); }
         if (!u.shownMs) u.shownMs = nowMs ? nowMs : 1;
@@ -1337,6 +1357,11 @@ bool CreatureView::missing(uint64_t guid) const {
     // #325: only a unit the caller listed this frame - one kept through the display grace
     // is over the crowd limit, and those get no marker stand-in.
     return it != units_.end() && it->second.frame == frame_ && it->second.missing;
+}
+
+bool CreatureView::loading(uint64_t guid) const {
+    auto it = units_.find(guid);
+    return it != units_.end() && it->second.frame == frame_ && !it->second.drawn && !it->second.missing;
 }
 
 bool CreatureView::bounds(uint64_t guid, float bmin[3], float bmax[3]) const {

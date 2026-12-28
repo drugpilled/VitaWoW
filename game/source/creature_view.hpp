@@ -185,6 +185,8 @@ public:
     bool drawn(uint64_t guid) const;
     // Stage 6.12: the unit is tracked and its display is not in the pack (the only case a marker stands in for it).
     bool missing(uint64_t guid) const;
+    // Listed, in the pack, but its body is not there yet (or is being read again): nothing stands in for it.
+    bool loading(uint64_t guid) const;
     bool fadeIn = true;          // stage 6.12: a unit appears over kFadeMs (the "Fade in" setting)
     // Bind-pose bounds of the model a unit is drawn with, already multiplied by the display scale (not the object scale).
     bool bounds(uint64_t guid, float bmin[3], float bmax[3]) const;
@@ -220,6 +222,8 @@ private:
         CreatureDisplay* mount = nullptr;
         uint32_t displayId = 0, mountDisplay = 0;
         uint64_t look = 0;
+        uint32_t loadRetryMs = 0;   // the body could not be loaded: not asked for again before this time
+        uint8_t loadFails = 0;
         bool missing = false;    // not in the pack: marker (until the display changes)
         uint32_t shownMs = 0;    // stage 6.12: first drawn (with this display) - the fade-in starts there; 0 = not yet
         uint32_t frame = 0;

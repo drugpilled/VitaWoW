@@ -104,7 +104,8 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
     };
     auto offlineTexts = [&](const std::string& destDir) {
         // Bundled open-source offline translations for the picked language, copied in
-        // beside the conversion; English needs none. Missing payload warns, never fails.
+        // beside the conversion; English needs none. A missing payload fails the step:
+        // the player must not be told the language is in when it is not.
         if (locale.empty() || locale == "enUS" || locale == "enGB") return;
         v.push_back(conv("Offline translations", "log_language_offline.txt",
                          {"--offline-texts", joinPath(exeDir, "offline_texts_" + languageFolderName(locale) + ".ltxtz"),
@@ -117,6 +118,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             v.push_back(conv("Elwynn Forest and Northshire", "log_map.txt",
                              {"--map", "Azeroth", "--tiles", "30", "46", "34", "50", "--creatures", "--players", "--transports", "--vita",
                               "-o", joinPath(out, "test.w3dp")}));
+            offlineTexts(out);
             break;
         case Preset::All:
             v.push_back(conv("The whole game (interface, sound, every map and dungeon)", "log_all.txt", {"--all", "--vita", "-o", out}));
@@ -125,6 +127,7 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             break;
         case Preset::Texts:
             v.push_back(conv("Text files", "log_texts.txt", {"--texts-only", "-o", joinPath(out, "texts.w3dp")}));
+            offlineTexts(out);
             break;
         case Preset::GrassSky:
             v.push_back(conv("Grass and animated skies", "log_extras.txt", {"--vita", "--extras", "-o", out}));

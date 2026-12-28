@@ -65,6 +65,7 @@ echo [2/3] Sound and music (a few minutes)...
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --sound -o "%OUT%\sound" > "%OUT%\log_sound.txt" 2>&1 || goto fail
 echo [3/3] Elwynn Forest and Northshire with creatures and models (tens of minutes)...
 w3dconv.exe --data "%DATA%" --locale %LOCALE% --map Azeroth --tiles 30 46 34 50 --creatures --players --transports --vita -o "%OUT%\test.w3dp" > "%OUT%\log_map.txt" 2>&1 || goto fail
+w3dconv.exe --locale %LOCALE% --offline-texts "%~dp0offline_texts_%LOCALE%.ltxtz" -o "%OUT%\offline_texts.ltxtz" >> "%OUT%\log_map.txt" 2>&1 || goto fail
 echo.
 rem Basename-aware: this converter makes CLASSIC data, so only a folder named classic
 rem is copied as-is. A folder named wrath must never be installed as the wrath folder.

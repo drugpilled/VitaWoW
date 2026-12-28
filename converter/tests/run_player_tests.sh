@@ -14,6 +14,7 @@ OUT=${OUT:-/tmp/w3d_players}
 rm -rf "$OUT" && mkdir -p "$OUT/prev"
 python3 "$T/gen_wmo_data.py" "$OUT/Data" "$OUT/wmo.json" > /dev/null
 python3 "$T/gen_creature_data.py" "$OUT/Data" "$OUT/crt.json"
+python3 "$T/gen_min_text_dbcs.py" "$OUT/Data"   # G04: every text export gates the run
 "$B/w3dconv" --data "$OUT/Data" --map Test --tiles 32 48 33 48 --creatures --players -o "$OUT/p.w3dp" | tee "$OUT/conv.log" | grep -E "creatures:|players:|items:|^OK"
 grep -q "players: 1 race/sex models (15 failed), 8 CharSections rows, 7 layers (1 failed)" "$OUT/conv.log"
 python3 "$T/check_creatures.py" "$OUT/p.w3dp" "$OUT/crt.json" | tail -1

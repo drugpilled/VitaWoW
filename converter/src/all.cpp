@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 #include <random>
+#include <filesystem>
+#include <set>
 
 namespace w3d {
 
@@ -68,7 +70,7 @@ int convertExtras(const Options& oIn, const DataDir& data, const AllOptions& ao)
     std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
     if (folder.back() != '/' && folder.back() != '\\') folder += '/';
     Options o = oIn;
-    exportSky(data, folder + "sky.txt", o.verbose);
+    if (!exportSky(data, folder + "sky.txt", o.verbose)) return 4;
     PackWriter pool;
     W3dPackInfo pinfo{};
     pinfo.kind = W3D_PACK_POOL;
@@ -251,10 +253,158 @@ int convertUpdateCreatures(const Options& oIn, const DataDir& data, const AllOpt
     return 0;
 }
 
+namespace {
+
+// ---- staging for --all (G04): the whole set is built in a sibling "<folder>.staging" and only
+// moved over the output folder once every step succeeded and the packs check out. A failed,
+// cancelled or interrupted reconversion therefore leaves the previous usable conversion intact
+// (the staging folder is discarded, or left beside it after a hard kill for the next run to
+// clear). The commit itself is one rename per file (packs last), so logs, lang/ and anything
+// else the player keeps in the output folder are never touched. Building beside the old set
+// needs room for both on disk while it runs.
+namespace fs = std::filesystem;
+const char* kStagingMarker = ".w3dconv-staging";
+
+struct Staging {
+    std::string out;    // the output folder, no trailing slash
+    std::string stage;  // the staging folder beside it, no trailing slash
+    bool keep = false;  // committed, or kept for manual recovery after a failed commit
+    ~Staging() {
+        if (!keep && !stage.empty()) {
+            std::error_code ec;
+            fs::remove_all(stage, ec);
+        }
+    }
+};
+
+bool prepareStaging(const std::string& folderIn, Staging& st) {
+    std::string out = folderIn.empty() ? std::string(".") : folderIn;
+    while (out.size() > 1 && (out.back() == '/' || out.back() == '\\')) out.pop_back();
+    st.out = out;
+    st.stage = out == "." ? std::string(".w3dconv-staging") : out + ".staging";
+    std::error_code ec;
+    if (fs::exists(st.stage, ec)) {
+        // Only ever clear a staging folder of our own (an interrupted run's); anything else
+        // with that name is the player's and must not be deleted.
+        if (!fs::exists(fs::path(st.stage) / kStagingMarker, ec)) {
+            std::fprintf(stderr, "%s already exists and is not a converter staging folder: move it away and run again\n",
+                         st.stage.c_str());
+            st.stage.clear();
+            return false;
+        }
+        fs::remove_all(st.stage, ec);
+        if (ec) {
+            std::fprintf(stderr, "cannot clear the old staging folder %s\n", st.stage.c_str());
+            return false;
+        }
+    }
+    fs::create_directories(st.stage, ec);
+    if (ec || !fs::is_directory(st.stage, ec)) {
+        std::fprintf(stderr, "cannot create the staging folder %s\n", st.stage.c_str());
+        return false;
+    }
+    if (!writeFileAtomic((fs::path(st.stage) / kStagingMarker).string(), "staging\n", 8)) return false;
+    if (out != ".") fs::create_directories(out, ec);
+    // exportTransports keeps explicit server-period overrides (and deck lines it cannot
+    // recompute) from the transports.txt that is already there: seed the staging copy.
+    const fs::path oldTransports = fs::path(out) / "transports.txt";
+    if (fs::exists(oldTransports, ec)) {
+        std::vector<uint8_t> bytes;
+        if (!readFileFast(oldTransports.string(), bytes) ||
+            !writeFileAtomic((fs::path(st.stage) / "transports.txt").string(), bytes.data(), bytes.size())) {
+            std::fprintf(stderr, "cannot carry %s into the staging folder\n", oldTransports.string().c_str());
+            return false;   // the guard discards the staging folder
+        }
+    }
+    std::printf("== staging in %s: %s is only replaced once the whole conversion succeeds\n", st.stage.c_str(), out.c_str());
+    return true;
+}
+
+bool isStalePackName(const std::string& name) {
+    // map<ID>.w3dp / map<ID>u.w3dp / map<ID>u-<category>.w3dp / map<ID>x.w3dp /
+    // common[N].w3dp / commonu.w3dp / commonu-<category>.w3dp / commonx.w3dp
+    if (name.size() < 6 || name.compare(name.size() - 5, 5, ".w3dp") != 0) return false;
+    const std::string stem = name.substr(0, name.size() - 5);
+    auto digits = [](const std::string& v) {
+        return !v.empty() && v.find_first_not_of("0123456789") == std::string::npos;
+    };
+    if (stem.rfind("map", 0) == 0) {
+        std::string rest = stem.substr(3);
+        const size_t dash = rest.find("u-");
+        if (dash != std::string::npos) rest = rest.substr(0, dash);
+        else if (!rest.empty() && (rest.back() == 'u' || rest.back() == 'x')) rest.pop_back();
+        return digits(rest);
+    }
+    if (stem.rfind("common", 0) == 0) {
+        const std::string rest = stem.substr(6);
+        return rest.empty() || rest == "u" || rest == "x" || digits(rest) ||
+               rest.rfind("u-", 0) == 0;
+    }
+    return false;
+}
+
+// 0 = committed, 1 = a rename failed (staging kept for manual recovery), 2 = stale cleanup failed.
+int commitStaging(Staging& st, bool fullSet) {
+    std::error_code ec;
+    std::vector<fs::path> rels;
+    for (fs::recursive_directory_iterator it(st.stage, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto& e = *it;
+        if (!e.is_regular_file(ec)) continue;
+        const fs::path rel = fs::relative(e.path(), st.stage, ec);
+        const std::string name = rel.filename().string();
+        if (name == kStagingMarker) continue;
+        if (name.size() > 6 && name.compare(name.size() - 6, 6, ".spill") == 0) continue;
+        if (name.size() > 7 && name.compare(name.size() - 7, 7, ".w3dtmp") == 0) continue;
+        rels.push_back(rel);
+    }
+    if (ec) {
+        std::fprintf(stderr, "cannot list the staging folder %s\n", st.stage.c_str());
+        return 1;
+    }
+    auto rank = [](const fs::path& rel) {
+        const std::string name = rel.filename().string();
+        if (name.rfind("common", 0) == 0 && name.size() > 5 && name.compare(name.size() - 5, 5, ".w3dp") == 0) return 2;
+        if (name.size() > 5 && name.compare(name.size() - 5, 5, ".w3dp") == 0) return 1;
+        return 0;
+    };
+    std::stable_sort(rels.begin(), rels.end(), [&](const fs::path& a, const fs::path& b) { return rank(a) < rank(b); });
+    std::set<std::string> committedTop;
+    for (const fs::path& rel : rels) {
+        const fs::path dest = fs::path(st.out) / rel;
+        if (dest.has_parent_path()) fs::create_directories(dest.parent_path(), ec);
+        if (!renameOverFile((fs::path(st.stage) / rel).string(), dest.string())) {
+            std::fprintf(stderr, "cannot move %s into place (is it open in another program?)\n", dest.string().c_str());
+            return 1;
+        }
+        committedTop.insert(rel.begin()->string());
+    }
+    if (fullSet) {
+        // Packs and update overlays/extras of the previous set that this conversion did not
+        // remake are stale over it (mixed buildIds, overlays winning over fresh entries).
+        for (fs::directory_iterator it(st.out, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto& e = *it;
+            const std::string name = e.path().filename().string();
+            if (!isStalePackName(name) || committedTop.count(name)) continue;
+            if (!fs::remove(e.path(), ec)) {
+                std::fprintf(stderr, "cannot remove the stale pack %s: delete it by hand\n", e.path().string().c_str());
+                return 2;
+            }
+        }
+        if (ec) return 2;
+    }
+    fs::remove_all(st.stage, ec);
+    st.keep = true;   // nothing left to discard
+    return 0;
+}
+
+}  // namespace
+
 int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, UiOptions uo, SoundOptions so) {
     auto t0 = std::chrono::steady_clock::now();
-    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
-    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    Staging staging;   // declared first: discarded last, after the pool's spill file is closed
+    if (!prepareStaging(ao.folder, staging)) return 3;
+    const std::string folder = staging.stage + "/";        // everything is built here...
+    const std::string outFolder = staging.out + "/";       // ...and only moved here on success
     Options o = oIn;
     o.creatures = o.players = o.transports = true;
     o.dungeons = false;
@@ -268,20 +418,22 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         if (!convertUi(uo, data, o.verbose)) ++problems;
     }
     {
+        // Every export gates the run: a missing table or an unwritable file is a problem, never
+        // a "successful" set with a stale or absent table left in the folder.
         if (!exportSpellNames(data, folder + "spells.txt", o.verbose)) ++problems;
-        exportEnchants(data, folder + "spells.txt", o.verbose);
-        exportRandProps(data, folder + "spells.txt", o.verbose);
-        exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose);
+        if (!exportEnchants(data, folder + "spells.txt", o.verbose)) ++problems;
+        if (!exportRandProps(data, folder + "spells.txt", o.verbose)) ++problems;
+        if (!exportSpellDescriptions(data, folder + "spelldesc.bin", o.verbose)) ++problems;
         if (!exportFactions(data, folder + "factions.txt", o.verbose)) ++problems;
-        exportTalents(data, folder + "talents.txt", o.verbose);
-        exportSkills(data, folder + "skills.txt", o.verbose);
-        exportRecipes(data, folder + "recipes.txt", o.verbose);
-        exportTaxi(data, folder + "taxi.txt", o.verbose);
-        exportLocks(data, folder + "locks.txt", o.verbose);
-        exportSpellIndex(data, folder + "spellidx.txt", o.verbose);
-        exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose);
-        exportSafeLocs(data, folder + "safelocs.txt", o.verbose);
-        exportEmotes(data, folder + "emotes.txt", o.verbose);
+        if (!exportTalents(data, folder + "talents.txt", o.verbose)) ++problems;
+        if (!exportSkills(data, folder + "skills.txt", o.verbose)) ++problems;
+        if (!exportRecipes(data, folder + "recipes.txt", o.verbose)) ++problems;
+        if (!exportTaxi(data, folder + "taxi.txt", o.verbose)) ++problems;
+        if (!exportLocks(data, folder + "locks.txt", o.verbose)) ++problems;
+        if (!exportSpellIndex(data, folder + "spellidx.txt", o.verbose)) ++problems;
+        if (!exportAreaTriggers(data, folder + "areatriggers.txt", o.verbose)) ++problems;
+        if (!exportSafeLocs(data, folder + "safelocs.txt", o.verbose)) ++problems;
+        if (!exportEmotes(data, folder + "emotes.txt", o.verbose)) ++problems;
         if (!exportSky(data, folder + "sky.txt", o.verbose)) ++problems;
         if (!exportGlueTexts(data, folder + "glue.txt", o.verbose)) ++problems;
         if (!exportGlobalStrings(data, folder + "globalstrings.txt", o.verbose)) ++problems;
@@ -421,11 +573,11 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("== creatures, players, items, ships, game objects\n");
     trace("creatures, players, items, ships, game objects");
     resetMapState(st);
-    convertCreatures(o, data, pool, st);
-    convertGlueScenes(o, data, pool, st);   // stage 5.29: login / character screen scenes
-    if (o.spellFx) convertSpellEffects(o, data, pool, st);   // stage 5.33: what spells look like
+    if (!convertCreatures(o, data, pool, st)) ++problems;
+    convertGlueScenes(o, data, pool, st);   // stage 5.29: login / character screen scenes (plain backgrounds if absent)
+    if (o.spellFx && !convertSpellEffects(o, data, pool, st)) ++problems;   // stage 5.33: what spells look like
     convertSkyboxes(o, data, pool, st);   // 6.61: the zones' sky models
-    exportTransports(data, folder + "transports.txt", o.verbose);
+    if (!exportTransports(data, folder + "transports.txt", o.verbose)) ++problems;
 
     // ---- 5. the pool
     trace("writing the pool");
@@ -472,28 +624,43 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
     std::printf("  big WMO groups (6.48): %zu outside groups cut into %zu pieces of about %.0f yd\n", st.wmoGroupsCut, st.wmoChunks, oIn.wmoChunk);
     printSimplifyReport();
     printHeavyGroups(20);
-    {   // The output folder is named for the game version: one drop-in folder per version.
-        const char* versionFolder = oIn.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic";
-        std::string base = folder;
-        while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
-        const size_t slash = base.find_last_of("/\\");
-        if (slash != std::string::npos) base = base.substr(slash + 1);
-        if (problems)
-            std::printf("  NOT done: %d problem(s) above; do not copy this output to the Vita\n", problems);
-        else if (base == versionFolder)
-            std::printf("  done: copy the %s folder itself into ux0:data/wowvita/ on the Vita (one folder per game version; map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
-                        folder.c_str());
-        else
-            std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
-                        folder.c_str(), versionFolder);
-    }
-    std::printf("  note: if the Vita folder already has update overlays from a small update (commonu*.w3dp, map*u*.w3dp), delete them after copying: they are stale over a full reconvert\n");
     std::printf("== checking the packs\n");
     for (const Done& d : done) {
         progress(true, "checking %s ...", d.file.c_str());
         problems += printPackInfo(d.file) != 0;
-    }   // checks their references into the pool too
-    return problems ? 4 : 0;
+    }   // checks their references into the pool too, still in the staging folder
+    if (problems) {
+        std::printf("  NOT done: %d problem(s) above; the previous conversion in %s was left untouched and the staging folder was discarded\n",
+                    problems, staging.out.c_str());
+        return 4;
+    }
+    const int committed = commitStaging(staging, ao.maps.empty());
+    if (committed == 1) {
+        staging.keep = true;
+        std::fprintf(stderr, "the conversion itself succeeded but could not be moved into %s: it is kept in %s - copy its contents over by hand\n",
+                     staging.out.c_str(), staging.stage.c_str());
+        return 3;
+    }
+    if (committed != 0) return 3;
+    {   // The output folder is named for the game version: one drop-in folder per version.
+        const char* versionFolder = oIn.gameVersion == W3D_GAME_WRATH ? "wrath" : "classic";
+        std::string base = outFolder;
+        while (!base.empty() && (base.back() == '/' || base.back() == '\\')) base.pop_back();
+        const size_t slash = base.find_last_of("/\\");
+        if (slash != std::string::npos) base = base.substr(slash + 1);
+        if (base == versionFolder)
+            std::printf("  done: copy the %s folder itself into ux0:data/wowvita/ on the Vita (one folder per game version; map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        outFolder.c_str());
+        else
+            std::printf("  done: copy everything in %s into ux0:data/wowvita/%s/ on the Vita (map0.w3dp is the Eastern Kingdoms, map1.w3dp Kalimdor)\n",
+                        outFolder.c_str(), versionFolder);
+    }
+    if (!ao.maps.empty())
+        std::printf("  note: a partial --maps conversion: delete stale commonu*.w3dp or map*u*.w3dp update overlays next to the packs, they are stale over a reconvert\n");
+    else
+        std::printf("  note: stale commonu*.w3dp / map*u*.w3dp update overlays in %s were removed; delete them on the Vita too after copying\n",
+                    staging.out.c_str());
+    return 0;
 }
 
 }  // namespace w3d

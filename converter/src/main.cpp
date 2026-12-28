@@ -1,5 +1,6 @@
 // w3dconv — offline converter: WoW 1.12 loose files -> W3DP pack for the 3DS client.
 #include "conv.h"
+#include "w3d_pack_reader.hpp"   // w3dFileSize64 (packs pass 2 GiB)
 #include "casc_source.h"
 
 #include <chrono>
@@ -666,8 +667,8 @@ int main(int argc, char** argv) {
     double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     {
         FILE* f = std::fopen(o.out.c_str(), "rb");
-        long sz = 0;
-        if (f) { std::fseek(f, 0, SEEK_END); sz = std::ftell(f); std::fclose(f); }
+        uint64_t sz = 0;
+        if (f) { w3dFileSize64(f, sz); std::fclose(f); }
         progressDone("wrote %s (%.1f MB) in %d min %02d s", o.out.c_str(), sz / 1048576.0, (int)secs / 60, (int)secs % 60);
     }
     std::printf("wrote %s in %.1fs\n", o.out.c_str(), secs);

@@ -7,6 +7,8 @@ on:
       - 'game/source/**'
       - 'game/tests/**'
       - 'common/**'
+      - 'converter/src/pack.cpp'
+      - 'converter/tests/check_pack_info.py'
       - 'net/movement.*'
       - '.github/workflows/terrain-regression.yml'
   pull_request:
@@ -14,6 +16,8 @@ on:
       - 'game/source/**'
       - 'game/tests/**'
       - 'common/**'
+      - 'converter/src/pack.cpp'
+      - 'converter/tests/check_pack_info.py'
       - 'net/movement.*'
       - '.github/workflows/terrain-regression.yml'
   workflow_dispatch:
@@ -48,6 +52,8 @@ jobs:
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/collision_integrity_test.cpp -o /tmp/collision_integrity_test
           /tmp/collision_integrity_test
+          g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/pack_bounds_test.cpp -o /tmp/pack_bounds_test
+          /tmp/pack_bounds_test /tmp/pack-bounds
       - name: Test real streamer publication and fault injection
         run: bash game/tests/run_collision_streamer.sh
       - name: Test small-reconvert update overlays
@@ -87,3 +93,5 @@ jobs:
           g++ -std=c++20 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined game/tests/collision_pack_test.cpp -o /tmp/collision_pack_test
           /tmp/collision_pack_test /tmp/terrain-synthetic/wmo.w3dp
           /tmp/collision_pack_test /tmp/terrain-synthetic/legacy.w3dp --no-ground
+          /tmp/terrain-converter/w3dconv --info /tmp/terrain-synthetic/wmo.w3dp
+          python3 converter/tests/check_pack_info.py /tmp/terrain-converter/w3dconv /tmp/pack-info

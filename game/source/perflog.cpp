@@ -39,7 +39,7 @@ constexpr size_t kQueueLimit = 512 * 1024;  // the writer is behind by this much
 constexpr u32 kVramSize = 6 * 1024 * 1024;
 
 const char* kPhaseNames[kPhases] = {"input", "net", "ui", "move", "spells", "sound", "game", "hud", "touch", "glue",
-                                    "stream", "prepare", "wait", "portrait", "world", "huddraw", "touchdraw", "flush", "mapload", "other"};
+                                    "stream", "prepare", "drawwait", "wait", "portrait", "world", "huddraw", "touchdraw", "flush", "mapload", "other"};
 const char* kPassNames[FrameCounters::kPasses] = {"sky", "terrain", "collect", "opaque", "markers", "units", "water", "alpha", "fx"};
 
 double ms(u64 ticks) { return (double)ticks * 1000.0 / (double)SYSCLOCK_ARM11; }

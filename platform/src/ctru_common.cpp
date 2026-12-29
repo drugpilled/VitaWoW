@@ -215,6 +215,12 @@ bool cpuProbeLocked() {
 #endif  // __vita__
 }  // namespace
 
+int mainThreadPriority() {
+#if defined(__vita__)
+    if (g_mainPrio >= 0) return g_mainPrio;
+#endif
+    return 0x10000100;
+}
 void pinMainThread() {
 #if defined(__vita__)
     if (g_mainPrio >= 0) return;
@@ -507,11 +513,16 @@ static const size_t kLinearBudget = 160u << 20, kVramBudget = 64u << 20;
 
 struct AllocHead { u32 magic; u32 size; u32 kind; u32 offset; };
 static const u32 kMagic = 0x4C494E45;   // "LINE"
+static const u32 kLeaving = 0x4C454156; // freed, but the drawing thread may still read it (compat::releaseLater)
 
 static void* allocKind(size_t size, size_t align, u32 kind) {
     if (align < 128) align = 128;
     const size_t pad = (sizeof(AllocHead) + align - 1) / align * align;
     u8* raw = (u8*)malloc(size + pad + align);
+    if (!raw) {   // what was freed may still wait for the drawing thread
+        compat::drawThreadCatchUp();
+        raw = (u8*)malloc(size + pad + align);
+    }
     if (!raw) return nullptr;
     uintptr_t p = ((uintptr_t)raw + pad + align - 1) & ~(uintptr_t)(align - 1);
     AllocHead* h = (AllocHead*)(p - sizeof(AllocHead));
@@ -539,16 +550,24 @@ size_t linearGetSize(void* mem) {
     AllocHead* h = headOf(mem);
     return h ? h->size : 0;
 }
-void linearFree(void* mem) {
-    AllocHead* h = headOf(mem);
-    if (!h) return;
-    {
-        std::lock_guard<std::mutex> g(g_memLock);
-        (h->kind ? g_vramUsed : g_linearUsed) -= h->size;
-    }
+extern "C++" void compat::releaseNow(void* mem) {   // the second half of linearFree: nothing reads the memory any more
+    AllocHead* h = (AllocHead*)((u8*)mem - sizeof(AllocHead));
+    if (h->magic != kLeaving) return;
     compat::gpuMemRemoved(mem);
     h->magic = 0;
     free((u8*)mem - h->offset);
+}
+void linearFree(void* mem) {
+    if (!mem) return;
+    AllocHead* h = (AllocHead*)((u8*)mem - sizeof(AllocHead));
+    if (h->magic == kMagic) {
+        {
+            std::lock_guard<std::mutex> g(g_memLock);
+            (h->kind ? g_vramUsed : g_linearUsed) -= h->size;
+        }
+        h->magic = kLeaving;
+        if (!compat::releaseLater(mem)) compat::releaseNow(mem);
+    }
 }
 void* linearRealloc(void* mem, size_t size) {
     if (!mem) return linearAlloc(size);

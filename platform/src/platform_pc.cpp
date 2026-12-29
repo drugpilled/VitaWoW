@@ -162,11 +162,14 @@ int displayWidth() { return kW; }
 int displayHeight() { return kH; }
 GLuint displayFramebuffer() { return g_fbo; }
 
+void platformFrameEnded() { ++g_frame; }   // (the input script counts the frames the game has made)
+void placeDrawThread() {}
 void platformPresent() {
-    ++g_frame;
+    static long shown = 0;   // (those that were drawn: the drawing thread's own count)
+    ++shown;
     for (long s : g_shots)
-        if (s == g_frame) writeShot(g_frame);
-    if (g_frame % 100 == 0) fprintf(stderr, "compat: frame %ld\n", g_frame);
+        if (s == shown) writeShot(shown);
+    if (shown % 100 == 0) fprintf(stderr, "compat: frame %ld\n", shown);
 }
 
 // ------------------------------------------------------------------ silent audio: render in real time, discard

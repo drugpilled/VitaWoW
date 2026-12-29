@@ -52,6 +52,13 @@ EGL_PLATFORM=surfaceless W3D_SDMC=run/sdmc W3D_FRAMES=500 W3D_SHOTS=250,500 W3D_
 Script variables: `W3D_FRAMES`, `W3D_SHOTS`, `W3D_INPUT` (`frame:A+B;frame:-`), `W3D_TOUCH` (`frame:x,y`),
 `W3D_LAYOUT` (0 side by side, 1 big world, 2 one screen, 3 WoW style), `W3D_DTOUCH` (`frame:x,y` on the 960x544 display, through the layout like a finger), `W3D_ECHO=1` (console text to stdout). See `platform/src/platform_pc.cpp`.
 
+**The drawing thread.** The game's citro3d calls only write records into a queue (`platform/src/command_ring.hpp`); one thread
+turns them into GL calls (`c3d_gl.cpp`; core 1 on the Vita). GL calls belong on that thread only (`onDrawThread`,
+`compat::runOnDrawThread`). Vertices, indices and textures a draw names must stay as they are until the frame after next
+(the rule the 3DS's own GPU set); `linearFree` waits for the queue by itself. `W3D_GL_LATE=1` (PC) carries every draw out as
+late as that rule allows and logs at the end how many draws had their vertices or indices changed under them (must be 0);
+`W3D_NO_DRAWTHREAD=1` draws on the main thread. In the game: `.dbg drawthread on|off`.
+
 ### Converter
 
 ```

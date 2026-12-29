@@ -7,6 +7,7 @@
 #include "gl_inc.h"
 
 namespace compat {
+int mainThreadPriority();
 void pinMainThread();   // WoWVita: the main thread on core 0 (ctru_common.cpp: where the other threads go)
 
 struct Rect { int x, y, w, h; };
@@ -18,7 +19,11 @@ int displayWidth();
 int displayHeight();
 GLuint displayFramebuffer();
 void platformPresent();   // after the screens were composed into the display framebuffer
-void recompose();         // c3d_gl.cpp: compose the last frame onto the display again (no present)
+void platformFrameEnded();   // the game's thread: it has ended a frame (which is presented later, by the drawing thread)
+void placeDrawThread();      // called on the drawing thread as it starts: its core and priority
+// c3d_gl.cpp: compose the last frame onto the display again (no present); any GL work of the platform's own
+void recompose();
+void runOnDrawThread(void (*fn)(void*), void* arg);   // returns when it is done
 
 // Where the 3DS screens go on the display. The top screen render target is made at (top.w x top.h) pixels so the
 // scene is drawn at the display resolution, not stretched up from 400x240.
@@ -52,6 +57,9 @@ void setRearHeld(int quadrantMask);
 // c3d_gl.cpp: linear / VRAM allocations (vertex and index data become GL buffers)
 void gpuMemAdded(void* p, size_t size);
 void gpuMemRemoved(void* p);
+bool releaseLater(void* p);    // true: a queued draw may still read p, the drawing thread calls releaseNow(p) when it is done
+void releaseNow(void* p);      // ctru_common.cpp
+void drawThreadCatchUp();      // everything released so far is freed when this returns
 
 // console.cpp: libctru's text console on the touch screen
 bool consoleShown();

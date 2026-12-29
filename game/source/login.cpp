@@ -568,10 +568,10 @@ bool LoginFlow::startOffline() {
         const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
         w3n::offline::loadRandPropNames(datapaths::dataFile("spells.txt").c_str(), offlineData_);   // remainders 22 (I4): auction search by suffix
         perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
-                    (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run update-texts-vita.cmd): guessed values");
+                    (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run updates/update-texts-r29-vita.cmd): guessed values");
         if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
-            message(tr("Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.",
-                       "Не хватает файлов данных (длительности, полёты, корабли, замки). Запустите update-texts-vita.cmd ещё раз."));
+            message(tr("Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.",
+                       "Не хватает файлов данных (длительности, полёты, корабли, замки). Запустите updates/update-texts-r29-vita.cmd ещё раз."));
     }
     perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
                 (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());

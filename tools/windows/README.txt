@@ -5,14 +5,12 @@ convert-all-vita.cmd    the whole game (minutes to an hour, depending on your PC
                    Both make Vita packs: WoW's own DXT textures at full size and finer models.
 wmo-audit.cmd           scans every building of the game for unreadable lighting data (a minute or two, no output pack); send wmo-audit.txt
 lighting-check.cmd      Undercity lighting check: a minute, throwaway output, writes lighting-check.txt to send back
-update-texts-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
-update-grass-sky-vita.cmd  grass and animated skies only, for a pack made before them (a few minutes, a few MB)
-update-maps-vita.cmd    re-makes only the map pictures (ui_maps.w3dp, about a minute)
-update-creatures-vita.cmd  SMALL reconvert revision 23 -> 24: only the creature models whose baked animation changed (commonu-creatures.w3dp, copy it next to common.w3dp; needs exactly revision 23 data)
-update-grass-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy BOTH next to common.w3dp; needs exactly revision 25 data)
-update-plants-vita.cmd  SMALL reconvert revision 26 -> 27: the right plants in every zone (map*u-plants.w3dp for each map + commonu-plants.w3dp, copy ALL next to common.w3dp; needs exactly revision 26 data)
-update-water-vita.cmd  SMALL reconvert revision 27 -> 28: the water's own colours over the day and its opacity (commonu-water.w3dp, copy it next to common.w3dp; needs exactly revision 27 data)
-update-spells-vita.cmd  SMALL reconvert revision 28 -> 29: the spell effects that were missing (commonu-spells.w3dp, copy it next to common.w3dp; needs exactly revision 28 data)
+updates/  the five newest small-update scripts, each named for the data revision it updates to
+updates/update-texts-r29-vita.cmd   re-makes only the text files (spells, descriptions...) in seconds
+updates/update-grass-r26-vita.cmd  SMALL reconvert revision 25 -> 26: Eastern Kingdoms grass (map0u-grass.w3dp + commonu-grass.w3dp, copy BOTH next to common.w3dp; needs exactly revision 25 data)
+updates/update-plants-r27-vita.cmd  SMALL reconvert revision 26 -> 27: the right plants in every zone (map*u-plants.w3dp for each map + commonu-plants.w3dp, copy ALL next to common.w3dp; needs exactly revision 26 data)
+updates/update-water-r28-vita.cmd  SMALL reconvert revision 27 -> 28: the water's own colours over the day and its opacity (commonu-water.w3dp, copy it next to common.w3dp; needs exactly revision 27 data)
+updates/update-spells-r29-vita.cmd  SMALL reconvert revision 28 -> 29: the spell effects that were missing (commonu-spells.w3dp, copy it next to common.w3dp; needs exactly revision 28 data)
 make-horizon.cmd   only the horizon: far buildings as one light mesh (a few minutes; drag the classic folder onto it)
 make-horizon-and-pvs.cmd
                    after a conversion: far buildings drawn as one light mesh, hidden city
@@ -42,7 +40,7 @@ How to use:
    - The .cmd scripts ask for the language instead (Enter = English), or take it as an extra
      argument, e.g. convert-all-vita.cmd "C:\Games\WoW\Data" classic de
      (en, de, fr, es, ru, pt, or enUS, deDE, frFR, esES, ruRU, ptBR).
-   - Partial updates (Update texts / update-texts-vita.cmd) must use the SAME language as your
+   - Partial updates (Update texts / updates/update-texts-r29-vita.cmd) must use the SAME language as your
      conversion, or your texts change language. The scripts warn about this.
    - Add or change a language later without reconverting everything: pick the language, drop
      your Data folder, point the output at your existing conversion folder, press
@@ -79,7 +77,7 @@ Game versions, updates and saves (the short version):
 - Old installs with data loose in ux0:data/wowvita/ keep working: the game reads the version
   from the data itself. Never mix both versions' files in one folder - the game will refuse
   and name the files that disagree.
-- Small updates: when only one kind of data changes, an update-<thing>-vita.cmd script here
+- Small updates: when only one kind of data changes, an updates/update-<thing>-r<revision>-vita.cmd script in the updates folder
   makes small file(s) in their own slot (e.g. commonu-creatures.w3dp), so small updates
   compose instead of overwriting each other; the converter window has buttons for them too.
   Copy them next to your packs (inside classic/, or the wowvita root if your packs are

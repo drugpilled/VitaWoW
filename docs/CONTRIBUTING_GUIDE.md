@@ -99,9 +99,9 @@ CI checks these (the **Release rules** workflow); the full text is
   `no-reconvert` label).
 - **Small reconverts ship an update script.** If a reconvert changes only one data
   category or a subset of the packs (creature models, texts, maps, grass — not the
-  whole world), the same PR provides `tools/windows/update-<thing>-vita.cmd` that
+  whole world), the same PR provides `tools/windows/updates/update-<thing>-r<revision>-vita.cmd` that
   updates just that data, and the description says
-  `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)`. A reconvert
+  `Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)`. A reconvert
   that genuinely changes everything says `Reconvert scope: full (<why>)` instead. One
   of those lines is required whenever the PR says `Reconvert needed: yes`.
 - **Shared code must be checked with both versions.** If both games run your change,

@@ -222,7 +222,7 @@ Full text in AGENTS.md; the parts that bite during the merge:
   release-rules checker checks both pairs (it cannot tell which version a change affects,
   so naming the right pair is on you).
 - **Small reconverts ship an update script.** If a reconvert changes only one data
-  category, the same PR ships `tools/windows/update-<thing>-vita.cmd` that updates just
+  category, the same PR ships `tools/windows/updates/update-<thing>-r<revision>-vita.cmd` that updates just
   that data (usually an update overlay pack with only the changed entries, in its own
   category slot, stating the exact base revision it applies on and crediting exactly the
   next one; a map+common pair applies only whole). Overlays are version-scoped and write into that
@@ -233,7 +233,7 @@ Full text in AGENTS.md; the parts that bite during the merge:
   keeping merged entries. Invisible changes put `Changelog: none (<why>)` in the commit.
 - **Every PR description** carries one line, exactly: `Reconvert needed: yes` or
   `Reconvert needed: no` — plus, when yes, one line `Reconvert scope: small (script:
-  tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`. CI checks
+  tools/windows/updates/update-<thing>-r<revision>-vita.cmd)` or `Reconvert scope: full (<why>)`. CI checks
   both, and checks the named script is actually in the PR.
 - Check before pushing: `python3 tools/check_release_rules.py upstream/wrath-merge HEAD`
   (from a fork, `origin` is your fork and has no `wrath-merge` until you fetch it).

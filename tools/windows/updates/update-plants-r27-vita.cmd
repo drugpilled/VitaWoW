@@ -1,23 +1,24 @@
 @echo off
+rem Update to data revision 27: update-plants-r27-vita.cmd (keep in the updates folder of the converter download; only the five newest update scripts are kept)
 setlocal
 rem WoWVita: SMALL reconvert for data revision 27 (every zone gets its own plants again: the converter took each
 rem ground plant from the row before the right one, so Silverpine Forest had plants from Durotar, Tirisfal Glades
 rem grass from the Barrens and so on). Only the grass is re-made, for every map, as small files (one
 rem map*u-plants.w3dp for each map with grass, and commonu-plants.w3dp) that lie over the packs you already have.
 rem No ground, no buildings, no interface: minutes instead of the whole conversion, and nothing you have is replaced.
-rem   update-plants-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
-rem Needs data at exactly revision 26: converted at 26, or at 25 with the update-grass-vita.cmd files installed
+rem   updates/update-plants-r27-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
+rem Needs data at exactly revision 26: converted at 26, or at 25 with the updates/update-grass-r26-vita.cmd files installed
 rem (keep those files). Anything older needs a full reconvert. The files are one set: copy ALL of them.
 rem Then copy them next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is
 rem where your packs are). Delete them there to go back.
 set "DATA=%~1"
-if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
+if "%DATA%"=="" if exist "%~dp0..\Data\terrain.MPQ" set "DATA=%~dp0..\Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
-set "OUT=%~dp0wowvita-update-plants"
-cd /d "%~dp0"
+set "OUT=%~dp0..\wowvita-update-plants"
+cd /d "%~dp0.."
 if not exist "w3dconv.exe" (
-  echo w3dconv.exe not found next to this script - keep the script in the converter folder.
+  echo w3dconv.exe not found in the converter folder - keep this script in the updates folder inside it.
   pause
   exit /b 1
 )

@@ -158,31 +158,31 @@ inline std::vector<w3gui::Step> steps(Preset pr, const std::string& data, const 
             horizon(true);
             break;
         case Preset::UpdateCreatures:
-            // The same small update as update-creatures-vita.cmd: its own slot file, so it
+            // The same small update as updates/update-spells-r29-vita.cmd: its own slot file, so it
             // composes with the grass update instead of overwriting it. Exact base revision
             // 23 -> 24; the converter refuses any other --from-revision.
             v.push_back(conv("Creature update (revision 23 to 24)", "log_update_creatures.txt",
                              {"--vita", "--update-creatures", "--from-revision", "23", "-o", out}));
             break;
         case Preset::UpdateGrass:
-            // The same small update as update-grass-vita.cmd: a pair of slot files, both
+            // The same small update as updates/update-grass-r26-vita.cmd: a pair of slot files, both
             // copied beside the packs; neither half works alone. Exact base 25 -> 26.
             v.push_back(conv("Grass update (revision 25 to 26)", "log_update_grass.txt",
                              {"--vita", "--update-grass", "--from-revision", "25", "-o", out}));
             break;
         case Preset::UpdatePlants:
-            // The same small update as update-plants-vita.cmd: one file per map with grass and the
+            // The same small update as updates/update-plants-r27-vita.cmd: one file per map with grass and the
             // common one, all copied beside the packs. Exact base 26 -> 27.
             v.push_back(conv("Plants update (revision 26 to 27)", "log_update_plants.txt",
                              {"--vita", "--update-plants", "--from-revision", "26", "-o", out}));
             break;
         case Preset::UpdateWater:
-            // The same small update as update-water-vita.cmd: one file, copied beside the packs. Exact base 27 -> 28.
+            // The same small update as updates/update-water-r28-vita.cmd: one file, copied beside the packs. Exact base 27 -> 28.
             v.push_back(conv("Water update (revision 27 to 28)", "log_update_water.txt",
                              {"--vita", "--update-water", "--from-revision", "27", "-o", out}));
             break;
         case Preset::UpdateSpells:
-            // The same small update as update-spells-vita.cmd: one file, copied beside the packs. Exact base 28 -> 29.
+            // The same small update as updates/update-spells-r29-vita.cmd: one file, copied beside the packs. Exact base 28 -> 29.
             v.push_back(conv("Spell effects update (revision 28 to 29)", "log_update_spells.txt",
                              {"--vita", "--update-spells", "--from-revision", "28", "-o", out}));
             break;

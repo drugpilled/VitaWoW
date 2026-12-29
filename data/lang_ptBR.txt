@@ -897,7 +897,7 @@ Sharp	Nítido
 Show	Mostrar
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	No modo solo, seu alvo atual é marcado: Foco = eles o matam primeiro, CC = eles o deixam em paz.
 Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Apenas modo solo. Aceso = alterado em relação ao vMaNGOS padrão. Salvo em offline_realm.conf.
-Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Faltam alguns arquivos de dados (durações de feitiços / voos / navios / fechaduras). Execute update-texts-vita.cmd novamente.
+Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Faltam alguns arquivos de dados (durações de feitiços / voos / navios / fechaduras). Execute updates/update-texts-r29-vita.cmd novamente.
 Speak to a Transmogrifier to save or apply.	Fale com um transmogrificador para salvar ou aplicar.
 Split	Dividir
 Split:	Dividir:

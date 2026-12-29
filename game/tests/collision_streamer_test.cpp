@@ -87,10 +87,16 @@ static void writePack(const std::string& path,uint32_t corrupt=0,bool legacy=fal
         auto* starts=&at<uint32_t>(c,h.offCells);
         for(int i=1;i<=4;++i) starts[i]=2;
     }
-    if(supportMode==10) {   // a 45 degree ramp: z = 10 + x over (0,0) (40,0) (0,40)
+    if(supportMode==10 || supportMode==11) {   // a 45 degree ramp: z = 10 + x over (0,0) (40,0) (0,40)
         upper={};
         upper.x[1]=uint16_t(40/W3D_COLL_XY_SCALE);upper.y[2]=uint16_t(40/W3D_COLL_XY_SCALE);
         upper.z[1]=4000;
+    }
+    if(supportMode==11) {   // ...over flat terrain at jumping feet height (z 14.18 under the ramp)
+        for(int i=0;i<256;++i) {
+            auto& ch=at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+i*sizeof(W3dGroundChunk));
+            for(int k=0;k<145;++k) ch.h[k]=1418;
+        }
     }
     if(supportMode==2) at<W3dGroundChunk>(g,sizeof(W3dGroundHeader)+255*sizeof(W3dGroundChunk)).flags=0;
     if(corrupt==W3D_ENTRY_COLLISION) at<W3dCollHeader>(c).offIndex=UINT32_MAX;
@@ -493,6 +499,27 @@ int main(int argc,char** argv) {
         check("a jump beside the ramp rises",!streamerRisingFloor(c1,c2,land,&building));
         const float u1[3]={4,2,12},u2[3]={4.4f,2,12.2f};
         check("a jump under the bridge stays under it",!streamerRisingFloor(u1,u2,land,&building));
+        // Edge of the ramp: the centre is beside it (y<0), the footprint is on it. A centre-only
+        // sweep missed this and the body entered the slope's edge, then dropped through.
+        const float e1[3]={19.8f,20.2f,29.9f},e2[3]={20.2f,20.2f,30.1f};
+        check("a jump at a ramp's edge lands on the footprint",streamerRisingFloor(e1,e2,land,&building)&&land[2]>=29.85f);
+        // An unfinished sweep (here: a chord past the legal step, as at a seam whose collision is
+        // still loading) is reported incomplete, never as clear air.
+        const float l1[3]={3,2,13},l2[3]={12,2,13.2f};
+        bool complete=true;
+        check("an unfinished rising sweep says so",!streamerRisingFloor(l1,l2,land,&building,&complete)&&!complete);
+        stop();
+    }
+    // A floor under the ramp's upper end must not become the landing: the feet cross the ramp
+    // first, so they land on the ramp at the crossing, not underneath it at the destination.
+    writePack(path,0,false,false,false,11);
+    {
+        PackIndex idx;if(!start(idx,path))return 2;
+        check("ramp-over-floor fixture ready",until(ready));
+        float land[3];bool building=false;
+        const float a[3]={3,2,14},b[3]={6,2,14.2f};
+        check("crossing a ramp lands on it, not on the floor under it",
+              streamerRisingFloor(a,b,land,&building)&&land[0]<5.0f&&land[2]>=14.0f);
         stop();
     }
     for(int objectMode:{1,2,3,4}) {

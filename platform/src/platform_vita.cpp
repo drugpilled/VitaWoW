@@ -367,6 +367,15 @@ int displayHeight() { return kH; }
 GLuint displayFramebuffer() { return 0; }
 
 void platformPresent() { vglSwapBuffers(GL_FALSE); }
+void platformFrameEnded() {}
+
+// WoWVita: the drawing thread on core 1, as important as the main thread (core 0): the background workers, less important,
+// share cores 1-2 (and 3 when it can be had) and give way to it; the poses, which a frame waits for, are on core 2.
+void placeDrawThread() {
+    const SceUID self = sceKernelGetThreadId();
+    sceKernelChangeThreadCpuAffinityMask(self, SCE_KERNEL_CPU_MASK_USER_1);
+    sceKernelChangeThreadPriority(self, mainThreadPriority());
+}
 
 bool audioStart(AudioRender render) {
     g_render = render;
@@ -503,7 +512,7 @@ SwkbdButton swkbdInputText(SwkbdState* swkbd, char* buf, size_t bufsize) {
         }
         if (st != SCE_COMMON_DIALOG_STATUS_RUNNING) break;
         compat::recompose();
-        vglSwapBuffers(GL_TRUE);   // GL_TRUE: draw the common dialog over the frame
+        compat::runOnDrawThread([](void*) { vglSwapBuffers(GL_TRUE); }, nullptr);   // GL_TRUE: draw the common dialog over the frame
     }
     sceImeDialogTerm();
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);   // (the dialog may have stopped it)

@@ -17,8 +17,11 @@ extern "C" uint32_t compatGlTimerCalls();
 extern "C" uint32_t compatCleanViewHits();
 extern "C" double compatGlTimerCostUs();
 
+extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
+
 namespace prof {
 namespace {
+double g_drawBusy = 0, g_drawWaited = 0;
 Tour g_tour;
 Stats g_stats;
 bool g_fast = false;           // the GL layer's split timers off
@@ -58,6 +61,7 @@ void request(const char* settings, bool fast) {
     if (!fast) perf::event("PROFILER the GL timers: one clock read costs %.2f us", g_timerCostUs);
     compatGlTiming(fast ? 0 : 1);
     readGl(&g_gl);
+    { int on = 0; compatDrawThread(&on, &g_drawBusy, &g_drawWaited); }
     g_timerCalls = compatGlTimerCalls();
     g_stats = Stats();
     g_tour.start();
@@ -134,6 +138,14 @@ void onFrame(float totalMs, float waitMs, const float phaseMs[], int phases, con
         g_timerCalls = tc;
     }
     g_gl = now;
+    {
+        int on = 0;
+        double busy = 0, waited = 0;
+        compatDrawThread(&on, &busy, &waited);
+        s.drawThread = on == 1;
+        s.drawBusyMs = busy - g_drawBusy; s.drawWaitMs = waited - g_drawWaited;
+        g_drawBusy = busy; g_drawWaited = waited;
+    }
     const StreamStats& st = streamerStats();
     s.streamUpdMs = (float)st.updateMsLastFrame; s.streamUploadMs = (float)st.uploadMsLastFrame; s.streamUploads = (uint32_t)st.uploadsLastFrame;
     s.x = g_pos[0]; s.y = g_pos[1]; s.z = g_pos[2];

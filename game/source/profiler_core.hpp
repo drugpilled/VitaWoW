@@ -18,7 +18,7 @@
 
 namespace prof {
 
-constexpr int kPh = 24;   // phases (perf::kPhases is 20)
+constexpr int kPh = 24;   // phases (perf::kPhases is 21)
 
 struct Sample {
     float totalMs = 0, waitMs = 0;          // the frame; the part of it spent waiting for the vertical blank / the GPU
@@ -28,6 +28,8 @@ struct Sample {
     uint32_t farPoseHits = 0, planBuilds = 0;
     uint32_t groundThreaded = 0;
     double groundWorkerMs = 0, groundWaitMs = 0, poseMs = 0, poseWaitMs = 0;
+    bool drawThread = false;                // the drawing has a thread of its own (the GL times below are then that thread's)
+    double drawBusyMs = 0, drawWaitMs = 0;  // that thread's work, and how long the main thread waited for it
     uint32_t joinedDraws = 0, emptyPasses = 0;
     uint32_t cityCommands = 0;
     uint32_t boneSlotsSaved = 0, attachmentTransforms = 0;
@@ -73,6 +75,7 @@ public:
         sum_[11] += s.bufUploads; sum_[12] += s.texBindCalls;
         sum_[13] += s.farPoseHits; sum_[14] += s.planBuilds;
         groundFrames_ += s.groundThreaded;
+        drawFrames_ += s.drawThread; drawBusy_ += s.drawBusyMs; drawWait_ += s.drawWaitMs;
         groundMs_ += s.groundWorkerMs; groundWait_ += s.groundWaitMs;
         poseMs_ += s.poseMs; poseWait_ += s.poseWaitMs;
         sum_[15] += s.joinedDraws; sum_[16] += s.emptyPasses;
@@ -152,6 +155,11 @@ public:
         snprintf(b, sizeof b, "PROFILE   avg ms/frame: poses %.3f (wait %.3f), terrain worker %.3f (wait %.3f), %.1f%% frames threaded terrain",
                  poseMs_/n, poseWait_/n, groundMs_/n, groundWait_/n, 100.0*groundFrames_/n);
         out.push_back(b);
+        if (drawFrames_ > 0) {
+            snprintf(b, sizeof b, "PROFILE   drawing thread (avg ms/frame): %.1f busy, the main thread waited %.1f for it, %.0f%% of the frames; the GL times below are that thread's",
+                     drawBusy_ / n, drawWait_ / n, 100.0 * drawFrames_ / n);
+            out.push_back(b);
+        }
         snprintf(b, sizeof b, "PROFILE   skinning per frame: %.2f bone slots reused, %.2f equipment transforms", sum_[18] / n, sum_[19] / n);
         out.push_back(b);
         const double submit = sumGlDrawMs_ / n;
@@ -165,7 +173,11 @@ public:
                      sumGlDriver_ / n, d > 0 ? 1000.0 * sumGlDriver_ / n / d : 0.0, sumGlView_ / n, sumGlTex_ / n,
                      (sumGlDrawMs_ - sumGlDriver_ - sumGlView_ - sumGlTex_) / n, d > 0 ? 1000.0 * submit / d : 0.0);
             out.push_back(b);
-            if (sumTimer_ > 0) {
+            if (sumTimer_ > 0 && drawFrames_ > 0) {
+                snprintf(b, sizeof b, "PROFILE   the GL timers' own cost: about %.1f ms a frame is in the drawing thread's numbers above; without it: draw calls %.1f ms",
+                         sumTimer_ / n, (sumGlDrawMs_ - sumTimer_) / n);
+                out.push_back(b);
+            } else if (sumTimer_ > 0) {
                 snprintf(b, sizeof b, "PROFILE   the GL timers' own cost: about %.1f ms a frame is in the numbers above (and in the work); without it: work %.1f ms, draw calls %.1f ms",
                          sumTimer_ / n, (sumTotal_ - sumWait_) / n - sumTimer_ / n, (sumGlDrawMs_ - sumTimer_) / n);
                 out.push_back(b);
@@ -220,6 +232,7 @@ private:
     uint32_t frames_ = 0;
     double wall_ = 0;
     double seconds_ = 0, sumTotal_ = 0, sumWait_ = 0, sumPhase_[kPh] = {};
+    double drawFrames_ = 0, drawBusy_ = 0, drawWait_ = 0;
     double groundFrames_ = 0, groundMs_ = 0, groundWait_ = 0, poseMs_ = 0, poseWait_ = 0;
     double sum_[20] = {};
     double sumTimer_ = 0;

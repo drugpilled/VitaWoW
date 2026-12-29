@@ -10,14 +10,14 @@ Status words: Outstanding / Confirmed defect / Source verified / Patched / Regre
 - **Main had no pseudo players at the time of the audit.** A search of `game`, `net`, `common`, `converter` and `tools` finds no actor, spawner, AI, setting or test for them.
   `docs/SINGLEPLAYER.md` already says they are not an available feature.
 - **A first version exists on `codex/vault-integration`.** It has friendly travellers in towns, hostile groups in enemy cities, and rare wilderness encounters.
-- **Towns failed on the Vita.** Ace reports about 2 FPS in cities, with the travellers following the player and standing on top of them. The host simulation spawned and moved them without errors and did not show this. Causes are under "Why the first attempt failed".
+- **Towns failed on the Vita.** Device testing showed about 2 FPS in cities, with the travellers following the player and standing on top of them. The host simulation spawned and moved them without errors and did not show this. Causes are under "Why the first attempt failed".
 - **Wilderness encounters crash:** every spawn writes past the end of an array, and the runs crashed.
 - **The branch cannot be merged as it is.** It is 1,916 commits behind main and conflicts in 26 files, including the save format. The pseudo-player parts should be ported by hand.
 - The replacement starts with **citizens**, which share no code with the branch. They have not been checked on a Vita yet.
 
 ## Why the first attempt failed
 
-Device result (Ace, 2026-12-28): about 2 FPS in cities; pseudo players surrounded and followed the player.
+Device result (2026-12-28): about 2 FPS in cities; pseudo players surrounded and followed the player.
 
 - **Following (Source verified).** Travellers were flagged as party companions (`e.bot`). A companion that cannot see its destination takes the player's newest visible footprint instead. In a city a destination is nearly always behind a wall, so they walked to the player. In capitals the whole group was also placed around the player again after every 160 yards.
 - **Cost (Source verified, partly measured).** The same code asks for a line of sight, then for up to 32 more along the player's footprints, for every traveller at every step (20 a second). Host count in Stormwind with 16 travellers and views blocked beyond 15 yards: **4,579 line-of-sight checks a second, against 0 without them.** Each traveller also ran the full companion engine and drew as a player with its own composed gear textures. The drawing share of the 2 FPS was not measured.

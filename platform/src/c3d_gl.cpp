@@ -7,6 +7,7 @@
 //   * textures stay in PICA format in their CPU-side buffer (tex->data, which the game fills directly, with
 //     C3D_TexLoadImage or with copies) and are converted + uploaded to GL lazily when bound after a change;
 //   * render targets are framebuffer objects; at C3D_FrameEnd the two screens are composed onto the display.
+//   * WoWVita: the citro3d calls only record; a drawing thread of its own carries the records out (see "the drawing thread").
 // Coordinate conventions: projection matrices are made without the 3DS screen tilt (see maths/tilt.c); PICA samples
 // t=1 at the top of the image, GL at t=0, so the fragment shader flips t except for render-target textures.
 #include <citro3d.h>
@@ -27,12 +28,14 @@
 #include <unordered_map>
 #include <vector>
 #include <sys/stat.h>   // mkdir (the shader cache)
+#include <pthread.h>
 
 #include "gl_inc.h"
 #include "platform.h"
 #include "w3d_dxt.h"
 #include "dirty_view_range.hpp"
 #include "geometry_view.hpp"
+#include "command_ring.hpp"
 
 // ------------------------------------------------------------------ citro3d's uniform globals
 C3D_FVec C3D_FVUnif[2][C3D_FVUNIF_COUNT];
@@ -207,7 +210,7 @@ struct GlCounters {
     double drawMs = 0, viewMs = 0, texMs = 0, driverMs = 0;   // (the parts of drawMs; profiler only)
 };
 GlCounters g_gl;
-bool g_glTiming = false;
+std::atomic<bool> g_glTiming{false};   // (the game sets it, the drawing thread reads it)
 
 // glBindBuffer without the repeats (a draw binds a handful of buffers; 0xFFFFFFFF: not known)
 GLuint g_arrayBuf = 0xFFFFFFFF, g_elemBuf = 0xFFFFFFFF;
@@ -466,7 +469,7 @@ void applyParams(TexRec& r, u32 param) {
 }
 
 std::vector<u8> g_conv, g_conv2;
-int g_dxtMode = 0;   // WoWVita: DXT textures 0 none yet, 1 sampled natively, 2 decoded to RGBA8 (GL refused them)
+std::atomic<int> g_dxtMode = 0;   // WoWVita: DXT textures 0 none yet, 1 sampled natively, 2 decoded to RGBA8 (GL refused them)
 
 // Converts every level of the PICA data into GL. Called with the texture bound.
 // WoWVita: the GPU library's own memory (vitaGL: textures, buffers). An upload it cannot hold must not be tried: vitaGL
@@ -711,6 +714,7 @@ std::unordered_map<std::string, Program> g_programs;
 #endif
 uint32_t g_shCompiled = 0, g_shCached = 0, g_shSaved = 0, g_shFailedLoads = 0;
 double g_shCompileMs = 0, g_shCacheMs = 0, g_shWorstMs = 0;
+std::mutex g_workLock;   // the counters above and below: counted by the drawing thread, read by the game's log
 uint32_t g_upN = 0, g_eagerN = 0;
 double g_upMs = 0, g_upWorstMs = 0;
 double nowMs() { return (double)svcGetSystemTick() / CPU_TICKS_PER_MSEC; }
@@ -778,6 +782,7 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
 #if defined(__vita__) && W3D_GL_CG
     if (!getenv("W3D_NO_SHADER_CACHE") && shaderFromCache(s, type, src)) {
         const double dt = nowMs() - t0;
+        std::lock_guard<std::mutex> g(g_workLock);
         ++g_shCached;
         g_shCacheMs += dt;
         return s;
@@ -791,6 +796,7 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
     {
         const double dt = nowMs() - t0;
+        std::lock_guard<std::mutex> g(g_workLock);
         ++g_shCompiled;
         g_shCompileMs += dt;
         if (dt > g_shWorstMs) g_shWorstMs = dt;
@@ -810,12 +816,9 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
 }
 
 // ================================================================== context state
-struct State {
-    bool inited = false;
+// What a draw reads, in the parts it is recorded in (each sent to the drawing thread only when it changed).
+struct DrawOps {
     shaderProgram_s* program = nullptr;
-    C3D_AttrInfo attr;
-    C3D_BufInfo buf;
-    C3D_TexEnv env[6];
     u32 envBufColor = 0;
     int alphaMode = 0;   // WoWVita: compatAlphaMode - 0 as set, 1 keep the target's alpha, 2 write alpha 0 (the god rays' sky mask)
     // fragment ops
@@ -832,12 +835,21 @@ struct State {
     // textures bound to units 0..2 (tex->data and the parameters at bind time)
     void* texData[3] = {};
     u32 texParam[3] = {};
+};
+struct DrawState : DrawOps {
+    C3D_AttrInfo attr;
+    C3D_BufInfo buf;
+    C3D_TexEnv env[6];
+};
+// F: the state the game sets (its thread). S: the state of the draw being carried out (the drawing thread).
+DrawState F;
+struct State : DrawState {
+    bool inited = false;
     // current target
     Target* drawOn = nullptr;
     bool inFrame = false;
     // timing
-    u64 frameStartUs = 0;
-    float drawMs = 0, procMs = 0;
+    std::atomic<float> drawMs{0};
 } S;
 
 u64 nowUs() {
@@ -1348,6 +1360,7 @@ void bindTextures(Program& p, float flip[6]) {
                     uploadTex(*rec, (const u8*)data);
                     gpuMemUsed(rec->total);
                     const double dt = nowMs() - t0;
+                    std::lock_guard<std::mutex> g(g_workLock);
                     ++g_upN;
                     g_upMs += dt;
                     if (dt > g_upWorstMs) g_upWorstMs = dt;
@@ -1455,18 +1468,20 @@ inline u32 bindLayout(const C3D_AttrInfo& ai, const C3D_BufCfg& bc, GLuint vbo, 
 // can differ, so rebuild the complete packed prefix before any later reuse.
 // Always upload the complete array: VitaGL uniform locations need not be adjacent.
 static Program* packedOwner = nullptr;
+// (the drawing thread's copy of the register file, and what of it changed since the last submit)
+static C3D_FVec g_regs[C3D_FVUNIF_COUNT];
+static int g_regsFirst = C3D_FVUNIF_COUNT, g_regsEnd = 0;
 static void submitVertexConstants(Program& p) {
-    constexpr int vs = GPU_VERTEX_SHADER;
     static float packed[C3D_FVUNIF_COUNT * 4];
     const int n = std::min(p.numRegs, C3D_FVUNIF_COUNT);
     const bool same = packedOwner == &p && p.cValid;
-    const int first = same ? C3D_FVFirst[vs] : 0;
-    const int end = same ? std::min(n, C3D_FVEnd[vs]) : n;
-    C3D_FVFirst[vs] = C3D_FVUNIF_COUNT;
-    C3D_FVEnd[vs] = 0;
+    const int first = same ? g_regsFirst : 0;
+    const int end = same ? std::min(n, g_regsEnd) : n;
+    g_regsFirst = C3D_FVUNIF_COUNT;
+    g_regsEnd = 0;
     packedOwner = &p;
     if (first >= end) return;
-    const auto* src = C3D_FVUnif[vs];
+    const auto* src = g_regs;
     const size_t bytes = sizeof(C3D_FVec) * (end - first);
     const bool changed = !p.cValid || memcmp(p.lastC + first, src + first, bytes);
     if (same && !changed) return;
@@ -1660,7 +1675,25 @@ void blitConsole(compat::Rect r) {
     blitTex(g_consoleTex, r, true);
 }
 
-void compose() {
+// Where the screens go, as the game had it when it ended the frame (it goes on while the frame is composed).
+struct ComposeInfo {
+    compat::Rect top, bottom, bar, hide;
+    int mode, barOpacity;
+    bool barShown, folded, bottomVisible, panelOpen;
+};
+ComposeInfo composeInfo() {
+    ComposeInfo c{};
+    c.top = compat::layoutTop();
+    c.bottom = compat::layoutBottom();
+    c.barShown = compat::layoutPanelBar(&c.bar, &c.hide, &c.folded);
+    c.mode = compat::layoutMode();
+    c.barOpacity = compat::layoutBarOpacity();
+    c.bottomVisible = compat::layoutBottomVisible();
+    c.panelOpen = compat::layoutPanelOpen();
+    return c;
+}
+
+void compose(const ComposeInfo& ci) {
     glBindFramebuffer(GL_FRAMEBUFFER, compat::displayFramebuffer());
     glViewport(0, 0, compat::displayWidth(), compat::displayHeight());
     glDisable(GL_DEPTH_TEST);
@@ -1677,17 +1710,17 @@ void compose() {
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
     for (int a = 2; a < 16; ++a) glDisableVertexAttribArray(a);
-    if (Target* top = g_outputs[GFX_TOP][GFX_LEFT]) blit(top, compat::layoutTop());
+    if (Target* top = g_outputs[GFX_TOP][GFX_LEFT]) blit(top, ci.top);
     // the touch screen: the GPU's target once drawn, the console from consoleInit / consoleClear until then
     Target* bot = g_outputs[GFX_BOTTOM][GFX_LEFT];
     if (bot && bot->drawn) compat::consoleHide();
     {   // mode 3: the window's bar (drag to move, the square folds the window away)
-        compat::Rect bar, hb;
-        bool hid = false;
-        if (compat::layoutPanelBar(&bar, &hb, &hid)) {
+        const compat::Rect bar = ci.bar, hb = ci.hide;
+        const bool hid = ci.folded;
+        if (ci.barShown) {
             const int H = compat::displayHeight();
             // a folded window's bar is see-through (the setting's percent)
-            const float alpha = hid ? compat::layoutBarOpacity() / 100.0f : 1.0f;
+            const float alpha = hid ? ci.barOpacity / 100.0f : 1.0f;
             auto fill = [&](int x, int y, int w, int h, float r, float g, float b) {
                 if (alpha >= 0.999f) {
                     glEnable(GL_SCISSOR_TEST);
@@ -1721,26 +1754,274 @@ void compose() {
             if (hid) fill(hb.x + hb.w / 2 - 1, hb.y + 6, 3, hb.h - 12, 1, 1, 1);              // ... a plus when folded
         }
     }
-    if (!compat::layoutBottomVisible() || (compat::layoutMode() == 3 && compat::layoutBottom().w == 0)) {   // mode 3 with no menu open, or folded
+    if (!ci.bottomVisible || (ci.mode == 3 && ci.bottom.w == 0)) {   // mode 3 with no menu open, or folded
         glDisableVertexAttribArray(0);
         glDisableVertexAttribArray(1);
         G = GlShadow();
         return;
     }
-    if (compat::layoutMode() != 0) {   // a frame around the touch screen where it lies over the scene
-        const compat::Rect b = compat::layoutBottom();
-        const int H = compat::displayHeight(), f = compat::layoutPanelOpen() ? 3 : 2;
+    if (ci.mode != 0) {   // a frame around the touch screen where it lies over the scene
+        const compat::Rect b = ci.bottom;
+        const int H = compat::displayHeight(), f = ci.panelOpen ? 3 : 2;
         glEnable(GL_SCISSOR_TEST);
         glScissor(b.x - f, H - (b.y + b.h) - f, b.w + 2 * f, b.h + 2 * f);
         glClearColor(0.55f, 0.42f, 0.16f, 1);
         glClear(GL_COLOR_BUFFER_BIT);
         glDisable(GL_SCISSOR_TEST);
     }
-    if (compat::consoleShown() || !bot) blitConsole(compat::layoutBottom());
-    else blit(bot, compat::layoutBottom());
+    if (compat::consoleShown() || !bot) blitConsole(ci.bottom);
+    else blit(bot, ci.bottom);
     glDisableVertexAttribArray(0);
     glDisableVertexAttribArray(1);
     G = GlShadow();
+}
+
+}  // namespace
+
+// ================================================================== the drawing thread
+// WoWVita: the game's calls below only record what they were asked (the state as it is at each draw, not the vertex data);
+// one thread on a core of its own turns the records into GL calls, in order, while the game goes on. It is what the 3DS's
+// GPU was to the game: C3D_FrameBegin waits until the previous frame was carried out, and memory a queued draw may still
+// read is changed only by the 3DS's rules (two buffers in turn, frees two frames late) - freeing itself is deferred here
+// (deadLater), so an early free cannot pull memory from under a queued draw. All GL calls are made on this thread.
+// W3D_GL_LATE=1 (PC tests): every record is carried out as late as the rules allow, and the vertices and indices are
+// checked to be what they were when the draw was recorded.
+namespace {
+
+using compat::CommandHead;
+enum Op : uint32_t { kOpDraw = 1, kOpDrawOn, kOpSetTarget, kOpClear, kOpWardrobeViewport, kOpNoScissor, kOpFrameBegin, kOpFrameEnd,
+                     kOpFlush, kOpEager, kOpPrewarm, kOpCall, kOpQuit };
+enum Part : uint8_t { kPartOps = 1, kPartAttr = 2, kPartEnv = 4 };   // (the vertex buffers go with every draw)
+
+struct DrawCmd : CommandHead {
+    u8 primitive, kind;          // kind: 0 vertices in order, 1 / 2 u8 / u16 indices
+    u8 parts, buffers;
+    u8 regFirst, regCount;       // the uniform registers written since the draw before
+    u16 pad;
+    int count, first;
+    const void* indices;
+    u32 checked, checkSum; // (W3D_GL_LATE)
+    // then: C3D_BufCfg[buffers], C3D_FVec[regCount], DrawOps, C3D_AttrInfo, C3D_TexEnv[6] (the parts there are)
+};
+struct TargetCmd : CommandHead { Target* target; };
+struct ClearCmd : CommandHead { Target* target; C3D_ClearBits bits; u32 color, depth; };
+struct ViewportCmd : CommandHead { int v[6]; };
+struct EagerCmd : CommandHead { float budgetMs; };
+struct FrameEndCmd : CommandHead { ComposeInfo info; };
+struct CallCmd : CommandHead { void (*fn)(void*); void* arg; };
+
+const bool g_late = getenv("W3D_GL_LATE") != nullptr;
+constexpr u32 kRingBytes = 4u << 20;   // (a frame of 1400 draws takes about 400 KB)
+compat::CommandRing& g_ring = *new compat::CommandRing(kRingBytes, g_late);
+pthread_t g_drawThread;
+std::atomic<bool> g_threadOn{false};
+std::atomic<bool> g_serial{false};     // `.dbg drawthread off`: every record is waited for (to compare)
+pthread_t g_drawSelf;                  // (set by the drawing thread itself before it carries out anything)
+std::atomic<bool> g_drawSelfSet{false};
+
+DrawState g_sent;                      // what the drawing thread's state will be once it has read everything recorded
+bool g_sentAny = false;
+Target* g_frontTarget = nullptr;       // S.drawOn on the game's side
+bool g_frontFrame = false;
+u64 g_frontStartUs = 0;
+float g_procMs = 0;
+u32 g_frameEndPos = 0;
+std::atomic<int> g_prewarmLeft{1};
+std::atomic<uint32_t> g_prewarmBuiltSeen{0};
+std::mutex g_seenLock;                 // the counters as of the last finished frame, for the game's thread
+GlCounters g_glSeen;
+uint32_t g_cleanSeen = 0;
+double g_busyMs = 0, g_busySeen = 0;   // the drawing thread's own time (not asleep, without the wait for the screen)
+u64 g_runStartUs = 0;
+double g_waitedMs = 0;                 // the game's thread waiting for it
+u32 g_checked = 0, g_checkBad = 0;     // (W3D_GL_LATE)
+
+inline bool threaded() { return g_threadOn.load(std::memory_order_relaxed); }
+inline bool onIt() { return g_drawSelfSet.load(std::memory_order_acquire) && pthread_equal(pthread_self(), g_drawSelf); }
+void carryOut(const CommandHead* c);
+
+// Room for a record; fill it, then submit() (one at a time, the game's main thread only).
+CommandHead* g_open = nullptr;
+template <class T> T* record(Op op, u32 extra = 0) { return (T*)(g_open = g_ring.reserve((u32)sizeof(T) + extra, op)); }
+void submit() {
+    g_ring.commit(g_open);
+    if (!threaded()) {   // no thread (it could not be made, or before C3D_Init): at once
+        while (CommandHead* n = g_ring.next()) { carryOut(n); g_ring.finish(n); }
+    } else if (g_serial.load(std::memory_order_relaxed)) g_ring.waitFor(g_ring.written());
+}
+
+// f on the drawing thread, after everything recorded so far; returns when it is done.
+template <class Fn> void onDrawThread(Fn&& f) {
+    if (!threaded() || onIt()) { f(); return; }
+    using F0 = std::remove_reference_t<Fn>;
+    CallCmd* c = record<CallCmd>(kOpCall);
+    c->fn = [](void* a) { (*(F0*)a)(); };
+    c->arg = (void*)&f;
+    submit();
+    g_ring.waitFor(g_ring.written());
+}
+
+// ---- memory freed while records may still name it
+struct Dead { u32 pos; void* data; bool texture; };
+std::mutex& g_deadLock = *new std::mutex;
+std::vector<Dead>& g_dead = *new std::vector<Dead>;
+std::atomic<u32> g_deadCount{0};
+void dropTexture(void* data) {
+    {
+        std::lock_guard<std::mutex> g(g_texLock);
+        auto it = g_texByData.find((uintptr_t)data);
+        if (it != g_texByData.end()) {
+            if (it->second.gl) {
+                g_glTexToDelete.push_back(it->second.gl);
+                gpuMemGiven(it->second.total);   // (the free-memory estimate: gpuMemFree)
+            }
+            g_texByData.erase(it);
+            g_texGen.fetch_add(1, std::memory_order_release);
+        }
+    }
+    linearFree(data);   // vramAlloc and linearAlloc share the allocator here
+}
+// True: the drawing thread frees it once it has passed what is recorded now. False: nothing is queued, free it at once.
+bool deadLater(void* data, bool texture) {
+    if (!threaded() || onIt()) return false;
+    const u32 pos = g_ring.written();
+    if (g_ring.passed(pos)) return false;
+    std::lock_guard<std::mutex> g(g_deadLock);
+    g_dead.push_back({pos, data, texture});
+    g_deadCount.fetch_add(1, std::memory_order_release);
+    return true;
+}
+void freeDead() {   // the drawing thread, or a thread that needs the memory now (compat::drawThreadCatchUp)
+    if (!g_deadCount.load(std::memory_order_acquire)) return;
+    std::vector<Dead> now;
+    {
+        std::lock_guard<std::mutex> g(g_deadLock);
+        size_t w = 0;
+        for (const Dead& d : g_dead)
+            if (g_ring.passed(d.pos)) now.push_back(d); else g_dead[w++] = d;
+        g_dead.resize(w);
+        g_deadCount.store((u32)w, std::memory_order_release);
+    }
+    for (const Dead& d : now) { if (d.texture) dropTexture(d.data); else compat::releaseNow(d.data); }
+}
+
+void busyUntilNow() {
+    const u64 t = nowUs();
+    g_busyMs += (t - g_runStartUs) / 1000.0;
+    g_runStartUs = t;
+}
+
+void* drawThreadMain(void*) {
+    g_drawSelf = pthread_self();
+    g_drawSelfSet.store(true, std::memory_order_release);
+    compat::placeDrawThread();
+    for (bool run = true; run;) {
+        g_runStartUs = nowUs();
+        while (CommandHead* c = g_ring.next()) {
+            const u32 op = c->op;
+            carryOut(c);
+            g_ring.finish(c);
+            if (op == kOpFrameEnd || op == kOpCall) freeDead();
+            if (op == kOpQuit) { run = false; break; }
+        }
+        freeDead();
+        busyUntilNow();
+        if (run) g_ring.sleep();
+    }
+    return nullptr;
+}
+void startDrawThread() {
+    if (threaded() || getenv("W3D_NO_DRAWTHREAD")) return;
+    compat::pinMainThread();   // (before the thread is placed next to it)
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 2u << 20);   // (the shader compiler runs on it)
+    g_threadOn = true;
+    if (pthread_create(&g_drawThread, &a, drawThreadMain, nullptr)) {
+        g_threadOn = false;
+        logf("compat: no drawing thread, drawing on the main thread\n");
+    }
+    pthread_attr_destroy(&a);
+}
+void stopDrawThread() {
+    if (!threaded()) return;
+    record<CommandHead>(kOpQuit);
+    submit();
+    g_ring.waitFor(g_ring.written());
+    pthread_join(g_drawThread, nullptr);
+    g_threadOn = false;
+    freeDead();
+    if (g_late) logf("compat: late drawing: %u draws checked, %u with changed vertices or indices\n", g_checked, g_checkBad);
+}
+
+// ---- recording a draw
+u32 sumOf(const void* p, size_t n) {
+    const u8* b = (const u8*)p;
+    u32 h = 2166136261u;
+    for (; n >= 4; n -= 4, b += 4) { u32 w; memcpy(&w, b, 4); h = (h ^ w) * 16777619u; h ^= h >> 15; }
+    for (; n; --n, ++b) h = (h ^ *b) * 16777619u;
+    return h;
+}
+// The indices and the vertices they name (a range: shared buffers are long and other draws' parts may change).
+u32 drawSum(const C3D_BufCfg* bufs, int n, int kind, int first, const void* indices, int count) {
+    u32 lo = (u32)first, hi = (u32)(first + count), h = 0;
+    if (kind) {
+        lo = ~0u; hi = 0;
+        for (int i = 0; i < count; ++i) {
+            const u32 v = kind == 2 ? ((const u16*)indices)[i] : ((const u8*)indices)[i];
+            lo = std::min(lo, v); hi = std::max(hi, v + 1);
+        }
+        h = sumOf(indices, (size_t)count * (size_t)kind);
+    }
+    if (hi <= lo) return h;
+    for (int b = 0; b < n; ++b) {
+        const size_t stride = (bufs[b].flags[1] >> 16) & 0xFFF;
+        h = h * 31 + sumOf((const u8*)bufs[b].ptr + lo * stride, (hi - lo) * stride);
+    }
+    return h;
+}
+void writeDraw(GPU_Primitive_t primitive, int kind, int count, int first, const void* indices) {   // (submit() is the caller's)
+    constexpr int vs = GPU_VERTEX_SHADER;
+    u8 parts = 0;
+    // (compared as bytes: the game also edits the stages through the pointers it keeps)
+    if (!g_sentAny || memcmp((const DrawOps*)&F, (const DrawOps*)&g_sent, sizeof(DrawOps))) parts |= kPartOps;
+    if (!g_sentAny || memcmp(&F.attr, &g_sent.attr, sizeof F.attr)) parts |= kPartAttr;
+    if (!g_sentAny || memcmp(F.env, g_sent.env, sizeof F.env)) parts |= kPartEnv;
+    g_sentAny = true;
+    const int r0 = C3D_FVFirst[vs], r1 = std::min(C3D_FVEnd[vs], C3D_FVUNIF_COUNT), regs = std::max(0, r1 - r0);
+    C3D_FVFirst[vs] = C3D_FVUNIF_COUNT;
+    C3D_FVEnd[vs] = 0;
+    const int bufs = F.buf.bufCount;
+    const u32 extra = (u32)(bufs * sizeof(C3D_BufCfg) + regs * sizeof(C3D_FVec) + (parts & kPartOps ? sizeof(DrawOps) : 0) +
+                            (parts & kPartAttr ? sizeof(C3D_AttrInfo) : 0) + (parts & kPartEnv ? sizeof F.env : 0));
+    DrawCmd* c = record<DrawCmd>(kOpDraw, extra);
+    c->primitive = (u8)primitive;   // (see carryOut: the enum's high bits)
+    c->kind = (u8)kind;
+    c->parts = parts;
+    c->buffers = (u8)bufs;
+    c->regFirst = (u8)(regs ? r0 : 0);
+    c->regCount = (u8)regs;
+    c->pad = (u16)((u32)primitive >> 8);
+    c->count = count;
+    c->first = first;
+    c->indices = indices;
+    c->checked = 0;
+    u8* o = (u8*)(c + 1);
+    auto put = [&](const void* p, size_t n) { memcpy(o, p, n); o += n; };
+    put(F.buf.buffers, bufs * sizeof(C3D_BufCfg));
+    put(&C3D_FVUnif[vs][regs ? r0 : 0], regs * sizeof(C3D_FVec));
+    if (parts & kPartOps) { put((const DrawOps*)&F, sizeof(DrawOps)); memcpy((void*)(DrawOps*)&g_sent, (const DrawOps*)&F, sizeof(DrawOps)); }
+    if (parts & kPartAttr) { put(&F.attr, sizeof F.attr); memcpy(&g_sent.attr, &F.attr, sizeof F.attr); }
+    if (parts & kPartEnv) { put(F.env, sizeof F.env); memcpy(g_sent.env, F.env, sizeof F.env); }
+    if (g_late) {
+        c->checked = 1;
+        c->checkSum = drawSum(F.buf.buffers, bufs, kind, first, indices, count);
+    }
+}
+void recordDraw(GPU_Primitive_t primitive, int kind, int count, int first, const void* indices) {
+    if (!g_frontTarget) return;
+    writeDraw(primitive, kind, count, first, indices);
+    submit();
 }
 
 }  // namespace
@@ -1752,7 +2033,7 @@ int compatDxtMode(void) { return g_dxtMode; }
 
 // WoWVita: the god rays. compatAlphaMode: see State::alphaMode. compatTargetTexture: a C3D_Tex that samples a render target's colour
 // (the top screen's included - a GL texture here; on a 3DS this would be a display transfer), valid while the target lives
-void compatAlphaMode(int mode) { S.alphaMode = mode < 0 || mode > 3 ? 0 : mode; }
+void compatAlphaMode(int mode) { F.alphaMode = mode < 0 || mode > 3 ? 0 : mode; }
 int compatTargetTexture(C3D_RenderTarget* rt, C3D_Tex* out) {
     if (!rt || !out) return 0;
     Target* t = targetOf(&rt->frameBuf);
@@ -1783,48 +2064,60 @@ float compatMemAskMs() { return g_memAskMs; }   // WoWVita: how long the last GP
 void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb) {
     *skipped = g_texSkipped;
     *skippedKb = g_texSkippedBytes / 1024;
-    const size_t f = gpuMemFree();
+    static bool asked = false;   // (the drawing thread keeps the estimate; only the first question waits for it)
+    if (!asked) { asked = true; onDrawThread([] { (void)gpuMemFree(); }); }
+#if defined(__vita__)
+    const size_t f = g_memFreeCached;
+#else
+    const size_t f = (size_t)-1;
+#endif
     *gpuFreeKb = f == (size_t)-1 ? 0 : (uint32_t)(f / 1024);   // (build 13: was 1 << 40 - 0 on the Vita's 32-bit size_t, never logged)
 }
 
 // WoWVita: upload textures the game has finished writing before their first draw, for at most budgetMs a frame (a
 // burst of new textures when turning or walking into a new area used to land in one frame). Returns how many wait.
-int compatEagerUploads(float budgetMs) {
+static void eagerUploads(float budgetMs) {
     const double t0 = nowMs();
     bool any = false;
-    std::unique_lock<std::mutex> lk(g_texLock);
-    while (!g_eagerQ.empty()) {
+    for (;;) {
         if (nowMs() - t0 >= budgetMs) break;
-        const uintptr_t key = g_eagerQ.back();
-        g_eagerQ.pop_back();
-        auto it = g_texByData.find(key);
-        if (it == g_texByData.end()) continue;
-        TexRec& r = it->second;
-        if (!r.dirty || r.target || !r.flushed || !uploadFits(r)) continue;
+        uintptr_t key;
+        TexRec* rec = nullptr;
+        {   // (records are erased by this thread only: the upload itself needs no lock, the game's threads would wait for it)
+            std::lock_guard<std::mutex> lk(g_texLock);
+            if (g_eagerQ.empty()) break;
+            key = g_eagerQ.back();
+            g_eagerQ.pop_back();
+            auto it = g_texByData.find(key);
+            if (it == g_texByData.end()) continue;
+            if (!it->second.dirty || it->second.target || !it->second.flushed || !uploadFits(it->second)) continue;
+            rec = &it->second;
+            rec->dirty = false;
+        }
+        TexRec& r = *rec;
         if (!r.gl) glGenTextures(1, &r.gl);
         if (!any) {
             if (G.activeUnit != 0) { glActiveTexture(GL_TEXTURE0); G.activeUnit = 0; }
             any = true;
         }
         glBindTexture(GL_TEXTURE_2D, r.gl);
-        r.dirty = false;
         const double u0 = nowMs();
-        uploadTex(r, (const u8*)key);   // (the lock keeps it from being deleted meanwhile)
+        uploadTex(r, (const u8*)key);
         gpuMemUsed(r.total);
         const double dt = nowMs() - u0;
+        std::lock_guard<std::mutex> g(g_workLock);
         ++g_upN;
         g_upMs += dt;
         if (dt > g_upWorstMs) g_upWorstMs = dt;
         ++g_eagerN;
     }
-    const int left = (int)g_eagerQ.size();
-    lk.unlock();
     if (any) glBindTexture(GL_TEXTURE_2D, G.boundTex[0] == 0xFFFFFFFF ? 0 : G.boundTex[0]);
-    return left;
 }
+// (recorded: the uploads run on the drawing thread, after the frame before)
+int compatEagerUploads(float budgetMs) { record<EagerCmd>(kOpEager)->budgetMs = budgetMs; submit(); return 0; }
 
 // WoWVita: build listed programs ahead (see rememberProgram), for at most budgetMs. Returns how many are still waiting.
-int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
+static int prewarmShaders(float budgetMs) {
     if (!g_prewarmLoaded) {
         g_prewarmLoaded = true;
         if (FILE* f = fopen(kProgListPath, "rb")) {
@@ -1843,7 +2136,6 @@ int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
             }
         }
     }
-    if (builtTotal) *builtTotal = g_prewarmBuilt;
     if (g_prewarm.empty()) return 0;
     const double t0 = nowMs();
     C3D_TexEnv envSave[6];
@@ -1887,13 +2179,21 @@ int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
     S.alphaTest = atSave;
     S.alphaFunc = afSave;
     if (any) G.program = 0;   // (buildProgram leaves its program bound)
-    if (builtTotal) *builtTotal = g_prewarmBuilt;
     return (int)g_prewarm.size();
+}
+// (returns what the last finished turn left; 1 until the first has run)
+int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
+    record<EagerCmd>(kOpPrewarm)->budgetMs = budgetMs;
+    submit();
+    const int left = g_prewarmLeft.load(std::memory_order_acquire);
+    if (builtTotal) *builtTotal = g_prewarmBuiltSeen.load(std::memory_order_relaxed);
+    return left;
 }
 
 // WoWVita: shader compiles and texture uploads since the last call (the game logs them: perf_events.txt)
 void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
                    float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs) {
+    std::lock_guard<std::mutex> g(g_workLock);
     *compiled = g_shCompiled; *cached = g_shCached; *failedLoads = g_shFailedLoads;
     *compileMs = (float)g_shCompileMs; *cacheMs = (float)g_shCacheMs; *worstCompileMs = (float)g_shWorstMs;
     *uploads = g_upN; *uploadMs = (float)g_upMs; *worstUploadMs = (float)g_upWorstMs;
@@ -1906,26 +2206,30 @@ void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, 
 bool C3D_Init(size_t cmdBufSize) {
     (void)cmdBufSize;
     if (S.inited) return true;
-    if (!compat::platformInitGL()) return false;
+    startDrawThread();
+    bool ok = false;
+    onDrawThread([&] { ok = compat::platformInitGL(); });
+    if (!ok) { stopDrawThread(); return false; }
     S.inited = true;
     if (const char* e = getenv("W3D_NO_VBO")) g_useVbo = *e != '1';
-    for (int i = 0; i < 6; ++i) C3D_TexEnvInit(&S.env[i]);
-    AttrInfo_Init(&S.attr);
-    BufInfo_Init(&S.buf);
-    S.alphaTest = false;
-    S.depthTest = true;
-    S.depthFunc = GPU_GREATER;
-    S.writeMask = GPU_WRITE_ALL;
-    S.cull = GPU_CULL_BACK_CCW;
-    S.eqC = S.eqA = GPU_BLEND_ADD;
-    S.sC = S.sA = GPU_SRC_ALPHA;
-    S.dC = S.dA = GPU_ONE_MINUS_SRC_ALPHA;
+    for (int i = 0; i < 6; ++i) C3D_TexEnvInit(&F.env[i]);
+    AttrInfo_Init(&F.attr);
+    BufInfo_Init(&F.buf);
+    F.alphaTest = false;
+    F.depthTest = true;
+    F.depthFunc = GPU_GREATER;
+    F.writeMask = GPU_WRITE_ALL;
+    F.cull = GPU_CULL_BACK_CCW;
+    F.eqC = F.eqA = GPU_BLEND_ADD;
+    F.sC = F.sA = GPU_SRC_ALPHA;
+    F.dC = F.dA = GPU_ONE_MINUS_SRC_ALPHA;
     G = GlShadow();
     return true;
 }
 
 void C3D_Fini(void) {
     if (!S.inited) return;
+    onDrawThread([] {
     for (auto& kv : g_programs)
         if (kv.second.prog) glDeleteProgram(kv.second.prog);
     for (auto& recent : g_recentPrograms) recent.program = nullptr;
@@ -1936,19 +2240,21 @@ void C3D_Fini(void) {
         if (kv.second.shader) glDeleteShader(kv.second.shader);
     g_vs.clear();
     compat::platformShutdownGL();
+    });
+    stopDrawThread();
     S.inited = false;
 }
 
 float C3D_GetCmdBufUsage(void) { return 0.05f; }
 float C3D_GetDrawingTime(void) { return S.drawMs; }
-float C3D_GetProcessingTime(void) { return S.procMs; }
+float C3D_GetProcessingTime(void) { return g_procMs; }
 float C3D_FrameRate(float fps) { (void)fps; return 60.0f; }
 void C3D_FrameSync(void) {}
 u32 C3D_FrameCounter(int id) { (void)id; return 0; }
 
-void C3D_BindProgram(shaderProgram_s* program) { S.program = program; }
+void C3D_BindProgram(shaderProgram_s* program) { F.program = program; }
 // Native-resolution subviewport for the wardrobe, in top-screen UI coordinates.
-extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH) {
+static void wardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH) {
     if (!S.drawOn) return;
     Target* t = S.drawOn;
     if (w <= 0 || h <= 0 || canvasW <= 0 || canvasH <= 0) {
@@ -1966,14 +2272,19 @@ extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, 
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 
+extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH) {
+    const int v[6] = {x, y, w, h, canvasW, canvasH};
+    memcpy(record<ViewportCmd>(kOpWardrobeViewport)->v, v, sizeof v);
+    submit();
+}
+
 void C3D_SetViewport(u32 x, u32 y, u32 w, u32 h) {
-    if (!S.drawOn) return;
     // the game's viewport is in tilted 3DS units on screens; only full-target viewports are used, keep it full
     (void)x; (void)y; (void)w; (void)h;
 }
 void C3D_SetScissor(GPU_SCISSORMODE mode, u32 left, u32 top, u32 right, u32 bottom) {
     (void)left; (void)top; (void)right; (void)bottom;
-    if (mode == GPU_SCISSOR_DISABLE) glDisable(GL_SCISSOR_TEST);
+    if (mode == GPU_SCISSOR_DISABLE) { record<CommandHead>(kOpNoScissor); submit(); }
 }
 
 namespace {
@@ -1982,7 +2293,7 @@ inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
 }
 }  // namespace
 
-void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
+static void drawArraysNow(GPU_Primitive_t primitive, int first, int size) {
     const double t0 = g_glTiming ? nowMs() : 0.0;
     if (g_glTiming) g_gl.timerCalls += 2;
     if (size > 0 && prepareDraw((u32)(first + size))) {
@@ -1997,7 +2308,7 @@ void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
 }
 
 static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices);
-void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
+static void drawElementsNow(GPU_Primitive_t primitive, int count, int type, const void* indices) {
     const double t0 = g_glTiming ? nowMs() : 0.0;
     if (g_glTiming) g_gl.timerCalls += 2;
     drawElementsImpl(primitive, count, type, indices);
@@ -2035,16 +2346,25 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
     g_gl.tris += primTris(primitive, count);
 }
 
+void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
+    if (size > 0) recordDraw(primitive, 0, size, first, nullptr);
+}
+void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
+    if (count > 0) recordDraw(primitive, type == C3D_UNSIGNED_SHORT ? 2 : 1, count, 0, indices);
+}
+
 // WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
 extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
                               uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs) {
-    *draws = g_gl.draws; *tris = g_gl.tris; *programSwitches = g_gl.programSwitches; *uniformCalls = g_gl.uniformCalls;
-    *bufferViews = g_gl.bufferViews; *bufferUploads = g_gl.bufferUploads; *bufferUploadBytes = g_gl.bufferUploadBytes;
-    *texBindCalls = g_gl.texBindCalls; *drawMs = g_gl.drawMs; *viewMs = g_gl.viewMs; *texMs = g_gl.texMs; *driverMs = g_gl.driverMs;
+    std::lock_guard<std::mutex> lk(g_seenLock);   // (as of the last frame the drawing thread finished)
+    const GlCounters& c = g_glSeen;
+    *draws = c.draws; *tris = c.tris; *programSwitches = c.programSwitches; *uniformCalls = c.uniformCalls;
+    *bufferViews = c.bufferViews; *bufferUploads = c.bufferUploads; *bufferUploadBytes = c.bufferUploadBytes;
+    *texBindCalls = c.texBindCalls; *drawMs = c.drawMs; *viewMs = c.viewMs; *texMs = c.texMs; *driverMs = c.driverMs;
 }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
-extern "C" uint32_t compatCleanViewHits() { return g_cleanHits; }
-extern "C" uint32_t compatGlTimerCalls() { return g_gl.timerCalls; }
+extern "C" uint32_t compatCleanViewHits() { std::lock_guard<std::mutex> lk(g_seenLock); return g_cleanSeen; }
+extern "C" uint32_t compatGlTimerCalls() { std::lock_guard<std::mutex> lk(g_seenLock); return g_glSeen.timerCalls; }
 // what one clock read costs (us): the timers' own price, which the profile takes off
 extern "C" double compatGlTimerCostUs() {
     const double t0 = nowMs();
@@ -2089,14 +2409,14 @@ int AttrInfo_AddFixed(C3D_AttrInfo* info, int regId) {
     return id;
 }
 
-C3D_AttrInfo* C3D_GetAttrInfo(void) { return &S.attr; }
+C3D_AttrInfo* C3D_GetAttrInfo(void) { return &F.attr; }
 void C3D_SetAttrInfo(C3D_AttrInfo* info) {
-    if (info != &S.attr) memcpy(&S.attr, info, sizeof(*info));
+    if (info != &F.attr) memcpy(&F.attr, info, sizeof(*info));
 }
 
 void BufInfo_Init(C3D_BufInfo* info) {
     // The live draw loop only reads [0, bufCount). Add overwrites every field.
-    if (info == &S.buf) {
+    if (info == &F.buf) {
         info->base_paddr = 0;
         info->bufCount = 0;
     } else memset(info, 0, sizeof(*info));
@@ -2113,48 +2433,48 @@ int BufInfo_Add(C3D_BufInfo* info, const void* data, ptrdiff_t stride, int attri
     return id;
 }
 
-C3D_BufInfo* C3D_GetBufInfo(void) { return &S.buf; }
+C3D_BufInfo* C3D_GetBufInfo(void) { return &F.buf; }
 void C3D_SetBufInfo(C3D_BufInfo* info) {
-    if (info != &S.buf) memcpy(&S.buf, info, sizeof(*info));
+    if (info != &F.buf) memcpy(&F.buf, info, sizeof(*info));
 }
 
 // ------------------------------------------------------------------ TEV
-C3D_TexEnv* C3D_GetTexEnv(int id) { return &S.env[id % 6]; }
+C3D_TexEnv* C3D_GetTexEnv(int id) { return &F.env[id % 6]; }
 void C3D_SetTexEnv(int id, C3D_TexEnv* env) {
-    if (env) memcpy(&S.env[id % 6], env, sizeof(*env));
-    else C3D_TexEnvInit(&S.env[id % 6]);
+    if (env) memcpy(&F.env[id % 6], env, sizeof(*env));
+    else C3D_TexEnvInit(&F.env[id % 6]);
 }
 void C3D_DirtyTexEnv(C3D_TexEnv* env) { (void)env; }
 void C3D_TexEnvBufUpdate(int mode, int mask) { (void)mode; (void)mask; }
-void C3D_TexEnvBufColor(u32 color) { S.envBufColor = color; }
+void C3D_TexEnvBufColor(u32 color) { F.envBufColor = color; }
 
 // ------------------------------------------------------------------ fragment operations
 void C3D_DepthMap(bool bIsZBuffer, float zScale, float zOffset) { (void)bIsZBuffer; (void)zScale; (void)zOffset; }
-void C3D_CullFace(GPU_CULLMODE mode) { S.cull = mode; }
+void C3D_CullFace(GPU_CULLMODE mode) { F.cull = mode; }
 void C3D_StencilTest(bool enable, GPU_TESTFUNC function, int ref, int inputMask, int writeMask) {
     (void)enable; (void)function; (void)ref; (void)inputMask; (void)writeMask;
 }
 void C3D_StencilOp(GPU_STENCILOP sfail, GPU_STENCILOP dfail, GPU_STENCILOP pass) { (void)sfail; (void)dfail; (void)pass; }
-void C3D_BlendingColor(u32 color) { S.blendColor = color; }
+void C3D_BlendingColor(u32 color) { F.blendColor = color; }
 void C3D_EarlyDepthTest(bool enable, GPU_EARLYDEPTHFUNC function, u32 ref) { (void)enable; (void)function; (void)ref; }
 void C3D_DepthTest(bool enable, GPU_TESTFUNC function, GPU_WRITEMASK writemask) {
-    S.depthTest = enable;
-    S.depthFunc = function;
-    S.writeMask = writemask;
+    F.depthTest = enable;
+    F.depthFunc = function;
+    F.writeMask = writemask;
 }
 void C3D_AlphaTest(bool enable, GPU_TESTFUNC function, int ref) {
-    S.alphaTest = enable;
-    S.alphaFunc = function;
-    S.alphaRef = ref;
+    F.alphaTest = enable;
+    F.alphaFunc = function;
+    F.alphaRef = ref;
 }
 void C3D_AlphaBlend(GPU_BLENDEQUATION colorEq, GPU_BLENDEQUATION alphaEq, GPU_BLENDFACTOR srcClr, GPU_BLENDFACTOR dstClr,
                     GPU_BLENDFACTOR srcAlpha, GPU_BLENDFACTOR dstAlpha) {
-    S.eqC = colorEq;
-    S.eqA = alphaEq;
-    S.sC = srcClr;
-    S.dC = dstClr;
-    S.sA = srcAlpha;
-    S.dA = dstAlpha;
+    F.eqC = colorEq;
+    F.eqA = alphaEq;
+    F.sC = srcClr;
+    F.dC = dstClr;
+    F.sA = srcAlpha;
+    F.dA = dstAlpha;
 }
 void C3D_ColorLogicOp(GPU_LOGICOP op) {
     (void)op;   // only "copy" makes sense here: plain replace
@@ -2215,8 +2535,8 @@ void C3D_TexGenerateMipmap(C3D_Tex* tex, GPU_TEXFACE face) { (void)face; markDir
 
 void C3D_TexBind(int unitId, C3D_Tex* tex) {
     if (unitId < 0 || unitId > 2) return;
-    S.texData[unitId] = tex ? tex->data : nullptr;
-    S.texParam[unitId] = tex ? tex->param : 0;
+    F.texData[unitId] = tex ? tex->data : nullptr;
+    F.texParam[unitId] = tex ? tex->param : 0;
 }
 
 void C3D_TexFlush(C3D_Tex* tex) {
@@ -2226,23 +2546,9 @@ void C3D_TexFlush(C3D_Tex* tex) {
 void C3D_TexDelete(C3D_Tex* tex) {
     if (!tex || !tex->data) return;
     void* data = tex->data;
-    bool vram = false;
-    {
-        std::lock_guard<std::mutex> g(g_texLock);
-        auto it = g_texByData.find((uintptr_t)data);
-        if (it != g_texByData.end()) {
-            if (it->second.gl) {
-                g_glTexToDelete.push_back(it->second.gl);
-                gpuMemGiven(it->second.total);   // (the free-memory estimate: gpuMemFree)
-            }
-            g_texByData.erase(it);
-            g_texGen.fetch_add(1, std::memory_order_release);
-        }
-    }
-    (void)vram;
-    linearFree(data);   // vramAlloc and linearAlloc share the allocator here
+    if (!deadLater(data, true)) dropTexture(data);
     for (int u = 0; u < 3; ++u)
-        if (S.texData[u] == data) S.texData[u] = nullptr;
+        if (F.texData[u] == data) F.texData[u] = nullptr;
     tex->data = nullptr;
 }
 
@@ -2305,7 +2611,7 @@ static Target* newTarget(int w, int h, bool screen, GLuint colorTex, bool depth)
     return t;
 }
 
-C3D_RenderTarget* C3D_RenderTargetCreate(int width, int height, GPU_COLORBUF colorFmt, C3D_DEPTHTYPE depthFmt) {
+static C3D_RenderTarget* createTarget(int width, int height, GPU_COLORBUF colorFmt, C3D_DEPTHTYPE depthFmt) {
     // A 3DS screen target is made portrait (240 x 400): the GL one is landscape, and the top screen is made at the
     // size it is shown at on the display, so the scene is rendered at the Vita's resolution.
     const int lw = height, lh = width;
@@ -2331,7 +2637,13 @@ C3D_RenderTarget* C3D_RenderTargetCreate(int width, int height, GPU_COLORBUF col
     return &t->t;
 }
 
-C3D_RenderTarget* C3D_RenderTargetCreateFromTex(C3D_Tex* tex, GPU_TEXFACE face, int level, C3D_DEPTHTYPE depthFmt) {
+C3D_RenderTarget* C3D_RenderTargetCreate(int width, int height, GPU_COLORBUF colorFmt, C3D_DEPTHTYPE depthFmt) {
+    C3D_RenderTarget* t = nullptr;
+    onDrawThread([&] { t = createTarget(width, height, colorFmt, depthFmt); });
+    return t;
+}
+
+static C3D_RenderTarget* createTargetFromTex(C3D_Tex* tex, GPU_TEXFACE face, int level, C3D_DEPTHTYPE depthFmt) {
     (void)face; (void)level;
     if (!tex || !tex->data) return nullptr;
     GLuint gl = 0;
@@ -2367,8 +2679,13 @@ C3D_RenderTarget* C3D_RenderTargetCreateFromTex(C3D_Tex* tex, GPU_TEXFACE face, 
     return &t->t;
 }
 
-void C3D_RenderTargetDelete(C3D_RenderTarget* target) {
-    if (!target) return;
+C3D_RenderTarget* C3D_RenderTargetCreateFromTex(C3D_Tex* tex, GPU_TEXFACE face, int level, C3D_DEPTHTYPE depthFmt) {
+    C3D_RenderTarget* t = nullptr;
+    onDrawThread([&] { t = createTargetFromTex(tex, face, level, depthFmt); });
+    return t;
+}
+
+static void deleteTarget(C3D_RenderTarget* target) {
     Target* t = (Target*)target;
     for (auto& s : g_outputs)
         for (auto& o : s)
@@ -2381,7 +2698,13 @@ void C3D_RenderTargetDelete(C3D_RenderTarget* target) {
     delete t;
 }
 
-void C3D_RenderTargetSetOutput(C3D_RenderTarget* target, gfxScreen_t screen, gfx3dSide_t side, u32 transferFlags) {
+void C3D_RenderTargetDelete(C3D_RenderTarget* target) {
+    if (!target) return;
+    if (g_frontTarget == (Target*)target) g_frontTarget = nullptr;
+    onDrawThread([&] { deleteTarget(target); });
+}
+
+static void setOutput(C3D_RenderTarget* target, gfxScreen_t screen, gfx3dSide_t side, u32 transferFlags) {
     (void)transferFlags;
     const int s = screen == GFX_BOTTOM ? 1 : 0, d = side == GFX_RIGHT ? 1 : 0;
     if (g_outputs[s][d] && g_outputs[s][d] != (Target*)target) g_outputs[s][d]->t.linked = false;
@@ -2394,9 +2717,11 @@ void C3D_RenderTargetSetOutput(C3D_RenderTarget* target, gfxScreen_t screen, gfx
     }
 }
 
-void C3D_FrameBufClear(C3D_FrameBuf* fb, C3D_ClearBits clearBits, u32 clearColor, u32 clearDepth) {
-    Target* t = targetOf(fb);
-    if (!t) return;
+void C3D_RenderTargetSetOutput(C3D_RenderTarget* target, gfxScreen_t screen, gfx3dSide_t side, u32 transferFlags) {
+    onDrawThread([&] { setOutput(target, screen, side, transferFlags); });
+}
+
+static void clearTarget(Target* t, C3D_ClearBits clearBits, u32 clearColor, u32 clearDepth) {
     bindTarget(t);
     GLbitfield bits = 0;
     if (clearBits & C3D_CLEAR_COLOR) {   // RGBA8: 0xRRGGBBAA
@@ -2420,17 +2745,24 @@ void C3D_FrameBufClear(C3D_FrameBuf* fb, C3D_ClearBits clearBits, u32 clearColor
     if (S.drawOn && S.drawOn != t) bindTarget(S.drawOn);
 }
 
-C3D_FrameBuf* C3D_GetFrameBuf(void) { return S.drawOn ? &S.drawOn->t.frameBuf : nullptr; }
-void C3D_SetFrameBuf(C3D_FrameBuf* fb) {
+void C3D_FrameBufClear(C3D_FrameBuf* fb, C3D_ClearBits clearBits, u32 clearColor, u32 clearDepth) {
     Target* t = targetOf(fb);
-    if (t) { S.drawOn = t; bindTarget(t); }
+    if (!t) return;
+    ClearCmd* c = record<ClearCmd>(kOpClear);
+    c->target = t; c->bits = clearBits; c->color = clearColor; c->depth = clearDepth;
+    submit();
 }
 
-bool C3D_FrameBegin(u8 flags) {
-    (void)flags;
-    if (S.inFrame) return true;
-    S.inFrame = true;
-    S.frameStartUs = nowUs();
+C3D_FrameBuf* C3D_GetFrameBuf(void) { return g_frontTarget ? &g_frontTarget->t.frameBuf : nullptr; }
+void C3D_SetFrameBuf(C3D_FrameBuf* fb) {
+    Target* t = targetOf(fb);
+    if (!t) return;
+    g_frontTarget = t;
+    record<TargetCmd>(kOpSetTarget)->target = t;
+    submit();
+}
+
+static void frameBegin() {
     {
         std::lock_guard<std::mutex> g(g_texLock);
         if (!g_glTexToDelete.empty()) {
@@ -2441,41 +2773,69 @@ bool C3D_FrameBegin(u8 flags) {
             g_glTexToDelete.clear();
         }
     }
-    {
-        std::lock_guard<std::mutex> g(g_bufLock);
-        if (!g_glBufToDelete.empty()) {
-            glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
-            forgetAttribPtrs();   // (the ids may come back for other buffers)
-            g_arrayBuf = g_elemBuf = 0xFFFFFFFF;
-            g_glBufToDelete.clear();
-        }
+    std::lock_guard<std::mutex> g(g_bufLock);
+    if (!g_glBufToDelete.empty()) {
+        glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
+        forgetAttribPtrs();   // (the ids may come back for other buffers)
+        g_arrayBuf = g_elemBuf = 0xFFFFFFFF;
+        g_glBufToDelete.clear();
     }
+}
+
+// Until the drawing thread has carried out the frame before (C3D_FrameBegin does it too; the game calls this ahead of its
+// frame pacing, so that the wait counts as work of that frame).
+void compatFinishFrame(void) {
+    if (g_ring.passed(g_frameEndPos)) return;
+    const u64 t0 = nowUs();
+    g_ring.waitFor(g_frameEndPos);
+    g_waitedMs += (nowUs() - t0) / 1000.0;
+}
+
+bool C3D_FrameBegin(u8 flags) {
+    (void)flags;
+    if (g_frontFrame) return true;
+    compatFinishFrame();
+    g_frontFrame = true;
+    g_frontStartUs = nowUs();
+    record<CommandHead>(kOpFrameBegin);
+    submit();
     return true;
 }
 
 bool C3D_FrameDrawOn(C3D_RenderTarget* target) {
     if (!target) return false;
-    Target* t = (Target*)target;
-    S.drawOn = t;
-    t->drawn = true;
-    bindTarget(t);
+    g_frontTarget = (Target*)target;
+    TargetCmd* c = record<TargetCmd>(kOpDrawOn);
+    c->target = g_frontTarget;
+    submit();
     return true;
 }
 
-void C3D_FrameSplit(u8 flags) { (void)flags; glFlush(); }
+void C3D_FrameSplit(u8 flags) { (void)flags; record<CommandHead>(kOpFlush); submit(); g_ring.wake(); }
 
 void C3D_FrameEnd(u8 flags) {
     (void)flags;
-    if (!S.inFrame) return;
-    const u64 t0 = nowUs();
-    S.procMs = (t0 - S.frameStartUs) / 1000.0f;
-    compose();
-    compat::platformPresent();
-    S.drawMs = (nowUs() - t0) / 1000.0f;
-    S.inFrame = false;
-    S.drawOn = nullptr;
-    for (Target* t : g_targets) t->drawn = false;
+    if (!g_frontFrame) return;
+    g_procMs = (nowUs() - g_frontStartUs) / 1000.0f;
+    FrameEndCmd* c = record<FrameEndCmd>(kOpFrameEnd);
+    c->info = composeInfo();
+    submit();
+    g_frameEndPos = g_ring.written();
+    g_ring.wake();
+    if (compat::consoleShown()) g_ring.waitFor(g_frameEndPos);   // (its pixels are the game's: written by printf)
+    compat::platformFrameEnded();
+    g_frontFrame = false;
+    g_frontTarget = nullptr;
 }
+
+// WoWVita: the drawing thread's own time and the game's wait for it, since the start (ms), as of the last finished frame
+void compatDrawThread(int* on, double* busyMs, double* waitedMs) {
+    std::lock_guard<std::mutex> g(g_seenLock);
+    *on = threaded() ? g_serial.load() ? 2 : 1 : 0;
+    *busyMs = g_busySeen;
+    *waitedMs = g_waitedMs;
+}
+void compatDrawThreadSerial(int on) { g_serial = on != 0; }
 
 void C3D_FrameEndHook(void (*hook)(void*), void* param) { (void)hook; (void)param; }
 
@@ -2485,8 +2845,7 @@ u32 C3D_CalcDepthBufSize(u32 width, u32 height, GPU_DEPTHBUF fmt) { return width
 // ------------------------------------------------------------------ compat-only helpers
 // Reads a render-target texture back into its C3D_Tex data in PICA layout (RGBA8, tiled, row 0 = top), for game
 // code that inspects rendered pixels on the CPU (portrait calibration). Waits for the GPU: use rarely.
-void C3D_CompatReadback(C3D_Tex* tex) {
-    if (!tex || !tex->data) return;
+static void readback(C3D_Tex* tex) {
     Target* t = nullptr;
     for (Target* x : g_targets)
         if (x->texData == tex->data) t = x;
@@ -2506,6 +2865,10 @@ void C3D_CompatReadback(C3D_Tex* tex) {
             u8* d = dst + ((size_t)((y >> 3) * tilesX + (x >> 3)) * 64 + morton8(x & 7, y & 7)) * 4;
             d[0] = s[3]; d[1] = s[2]; d[2] = s[1]; d[3] = s[0];
         }
+}
+
+void C3D_CompatReadback(C3D_Tex* tex) {
+    if (tex && tex->data) onDrawThread([&] { readback(tex); });
 }
 
 // The shbin replacement (see pica2glsl.py)
@@ -2529,7 +2892,7 @@ Result shaderProgramSetVsh(shaderProgram_s* sp, DVLE_s* dvle) {
     if (!sp || !dvle) return -1;
     if (!sp->vertexShader) sp->vertexShader = new shaderInstance_s();
     sp->vertexShader->dvle = dvle;
-    g_dvleById[dvle->id] = dvle;   // (the shader prewarm builds programs for it)
+    onDrawThread([&] { g_dvleById[dvle->id] = dvle; });   // (the shader prewarm builds programs for it)
     return 0;
 }
 s8 shaderInstanceGetUniformLocation(shaderInstance_s* si, const char* name) {
@@ -2583,8 +2946,20 @@ Result GSPGPU_InvalidateDataCache(const void* adr, u32 size) { (void)adr; (void)
 // game inside a blocking call such as the on-screen keyboard (platform_vita.cpp). The caller presents it.
 namespace compat {
 void recompose() {
-    compose();
-    if (S.drawOn) bindTarget(S.drawOn);
+    const ComposeInfo info = composeInfo();
+    onDrawThread([&] {
+        compose(info);
+        if (S.drawOn) bindTarget(S.drawOn);
+    });
+}
+void runOnDrawThread(void (*fn)(void*), void* arg) {
+    onDrawThread([&] { fn(arg); });
+}
+bool releaseLater(void* p) { return deadLater(p, false); }
+void drawThreadCatchUp() {   // (any thread) what was freed and still waits for the drawing thread is given back now
+    if (!threaded() || onIt()) return;
+    g_ring.waitFor(g_ring.written());
+    freeDead();
 }
 }  // namespace compat
 
@@ -2614,3 +2989,86 @@ void gpuMemRemoved(void* p) {
     ++g_bufGen;
 }
 }  // namespace compat
+
+// ================================================================== the drawing thread: carrying a record out
+namespace {
+void takeState(const DrawCmd& c) {   // what changed since the draw before
+    const u8* p = (const u8*)(&c + 1);
+    auto take = [&](void* to, size_t n) { memcpy(to, p, n); p += n; };
+    S.buf.bufCount = c.buffers;
+    take(S.buf.buffers, c.buffers * sizeof(C3D_BufCfg));
+    if (c.regCount) {
+        take(&g_regs[c.regFirst], c.regCount * sizeof(C3D_FVec));
+        g_regsFirst = std::min(g_regsFirst, (int)c.regFirst);
+        g_regsEnd = std::max(g_regsEnd, c.regFirst + c.regCount);
+    }
+    if (c.parts & kPartOps) take((void*)(DrawOps*)&S, sizeof(DrawOps));
+    if (c.parts & kPartAttr) take(&S.attr, sizeof S.attr);
+    if (c.parts & kPartEnv) take(S.env, sizeof S.env);
+}
+void drawNow(const DrawCmd& c) {
+    takeState(c);
+    if (c.checked) {
+        ++g_checked;
+        if (drawSum(S.buf.buffers, c.buffers, c.kind, c.first, c.indices, c.count) != c.checkSum) {
+            if (g_checkBad++ < 40) logf("compat: late drawing: changed under a queued draw: %d x %p, vertices %p\n", c.count, c.indices, S.buf.buffers[0].ptr);
+        }
+    }
+    const GPU_Primitive_t prim = (GPU_Primitive_t)((u32)c.primitive | (u32)c.pad << 8);
+    if (c.kind) drawElementsNow(prim, c.count, c.kind == 2 ? C3D_UNSIGNED_SHORT : C3D_UNSIGNED_BYTE, c.indices);
+    else drawArraysNow(prim, c.first, c.count);
+}
+
+void carryOut(const CommandHead* c) {
+    switch (c->op) {
+        case kOpDraw: drawNow(*(const DrawCmd*)c); break;
+        case kOpDrawOn: {
+            Target* t = ((const TargetCmd*)c)->target;
+            S.drawOn = t;
+            t->drawn = true;
+            bindTarget(t);
+            break;
+        }
+        case kOpSetTarget: S.drawOn = ((const TargetCmd*)c)->target; bindTarget(S.drawOn); break;
+        case kOpClear: {
+            const ClearCmd& k = *(const ClearCmd*)c;
+            clearTarget(k.target, k.bits, k.color, k.depth);
+            break;
+        }
+        case kOpWardrobeViewport: {
+            const int* v = ((const ViewportCmd*)c)->v;
+            wardrobeViewport(v[0], v[1], v[2], v[3], v[4], v[5]);
+            break;
+        }
+        case kOpNoScissor: glDisable(GL_SCISSOR_TEST); break;
+        case kOpFrameBegin: frameBegin(); break;
+        case kOpFrameEnd: {
+            const u64 t0 = nowUs();
+            compose(((const FrameEndCmd*)c)->info);
+            for (Target* t : g_targets) t->drawn = false;
+            S.drawOn = nullptr;
+            busyUntilNow();
+            {
+                std::lock_guard<std::mutex> g(g_seenLock);
+                g_glSeen = g_gl;
+                g_cleanSeen = g_cleanHits;
+                g_busySeen = g_busyMs;
+            }
+            compat::platformPresent();
+            g_runStartUs = nowUs();   // (the wait for the screen is not work)
+            S.drawMs = (g_runStartUs - t0) / 1000.0f;
+            break;
+        }
+        case kOpFlush: glFlush(); break;
+        case kOpEager: eagerUploads(((const EagerCmd*)c)->budgetMs); break;
+        case kOpPrewarm: {
+            const int left = prewarmShaders(((const EagerCmd*)c)->budgetMs);
+            g_prewarmBuiltSeen.store(g_prewarmBuilt, std::memory_order_relaxed);
+            g_prewarmLeft.store(left, std::memory_order_release);
+            break;
+        }
+        case kOpCall: { const CallCmd& k = *(const CallCmd*)c; k.fn(k.arg); break; }
+        default: break;
+    }
+}
+}  // namespace

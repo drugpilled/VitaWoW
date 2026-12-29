@@ -612,6 +612,7 @@ public:
     bool profilerRequest = false, profilerStop = false, profilerFast = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
     std::string lightsDbg;   // lighting phase 4: `.dbg lights ...` arguments (the main loop takes and clears them; "" = none)
     bool lightsDbgRequest = false;
+    int drawThreadRequest = -1;   // `.dbg drawthread on|off` (1, 0; 2: only say how it stands)
     bool cpuDbgRequest = false;   // `.dbg cpu` (the main loop answers from the affinity manager)
     bool dbgFly = false, dbgNoclip = false;   // .dbg fly / .dbg noclip (offline test mode, client side)
     bool localWorld = false;   // the world is the built-in offline one, not a remote server

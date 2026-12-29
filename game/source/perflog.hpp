@@ -32,6 +32,7 @@ enum Phase : uint8_t {
     kGlue,       // the login screens' 3D scene
     kStream,     // streamerUpdate (reads collected, texture uploads, tiles)
     kPrepare,    // stage 6.4: rendererPrepare - the visibility pass, before the wait for the GPU
+    kDrawWait,   // WoWVita: waiting for the drawing thread to finish the previous frame (its work the main thread had no other use for)
     kWait,       // C3D_FrameBegin: waiting for the vertical blank and for the GPU to finish the previous frame
     kPortrait,   // the unit frames' portraits (their own render targets)
     kWorld,      // rendererDraw (both eyes in 3D): building the GPU command list

@@ -1369,6 +1369,9 @@ extern "C" void compatSetInWorld(int inWorld);
 extern "C" int compatDxtMode(void);
 extern "C" void compatTexMemory(uint32_t* skipped, uint32_t* skippedKb, uint32_t* gpuFreeKb);
 extern "C" int compatEagerUploads(float budgetMs);
+extern "C" void compatFinishFrame(void);
+extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
+extern "C" void compatDrawThreadSerial(int on);
 extern "C" float compatMemAskMs();
 extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
@@ -3722,6 +3725,18 @@ int main() {
                         game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
+#if defined(W3D_COMPAT)
+                if (game->drawThreadRequest >= 0) {   // WoWVita: `.dbg drawthread on|off` - to compare, and to rule it out
+                    if (game->drawThreadRequest < 2) compatDrawThreadSerial(game->drawThreadRequest == 0);
+                    game->drawThreadRequest = -1;
+                    int on = 0;
+                    double busy = 0, waited = 0;
+                    compatDrawThread(&on, &busy, &waited);
+                    game->addSystem(on == 1 ? ".dbg: the drawing runs beside the game, on its own thread"
+                                    : on == 2 ? ".dbg: the game waits for every draw, as before (until `.dbg drawthread on` or a restart)"
+                                              : ".dbg: there is no drawing thread here", netMs);
+                }
+#endif
                 if (game->cpuDbgRequest) {   // WoWVita: `.dbg cpu` - fourth-core diagnostics
                     game->cpuDbgRequest = false;
                     const compat::cpu::Status cs = compat::cpu::status();
@@ -5863,6 +5878,11 @@ int main() {
         if (!loginUi) rendererPrepare(cam, rs, fc, sceneModels, &creatures);
         perf::mark("C3D_FrameBegin (waiting for the GPU)");
         perf::lap(perf::kPrepare);
+#if defined(W3D_COMPAT)
+        perf::mark("waiting for the drawing thread");
+        compatFinishFrame();   // WoWVita: (before the pacing below: a frame the drawing thread needs long for counts as long)
+        perf::lap(perf::kDrawWait);
+#endif
         u64 beforeWait = svcGetSystemTick();
         // Stage 6.4: C3D_FRAME_SYNCDRAW waits for a vertical blank before every frame: a frame of 18-20 ms of work then
         // took 33.3 ms (perf log: p50 exactly 33.4 ms for seconds, 30 FPS). Without it only the GPU is waited for; a frame

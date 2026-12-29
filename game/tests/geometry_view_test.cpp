@@ -74,6 +74,18 @@ static void checkLayout() {
     forgetAttribPtrs();
 }
 
+// The game's state reaches the drawing side in a draw's record: records one as the game does, and takes it over as the
+// drawing thread does (nothing is drawn).
+static void handOver() {
+    writeDraw(GPU_TRIANGLES, 0, 3, 0, nullptr);
+    g_ring.commit(g_open);
+    CommandHead* c = g_ring.next();
+    assert(c && c->op == kOpDraw);
+    takeState(*reinterpret_cast<const DrawCmd*>(c));
+    g_ring.finish(c);
+    assert(!g_ring.next());
+}
+
 static float captured[3][4*C3D_FVUNIF_COUNT];
 static unsigned writes;
 extern "C" void glUniform4fv(GLint loc, GLsizei n, const GLfloat* data) {
@@ -102,6 +114,7 @@ static void checkUniforms() {
         }
         if (draw % 7 == 0) C3D_FVUnifSet(GPU_VERTEX_SHADER, 0, 1, 2, 3, float(draw));
         const bool changed = !p.cValid || memcmp(p.lastC, C3D_FVUnif[GPU_VERTEX_SHADER], sizeof(C3D_FVec)*p.numRegs);
+        handOver();
         submitVertexConstants(p);
         assert(writes == before + unsigned(changed));
         for (int i = 0; i < p.numRegs; ++i)
@@ -117,22 +130,26 @@ static void checkStageCache() {
     for (int i=0; i<6; ++i) {
         auto* env = C3D_GetTexEnv(i);
         env->srcRgb ^= 1;
+        handOver();
         assert(cache.refresh());
         TevKey reference;
         fillTevKey(reference);
         assert(!memcmp(&reference, &cache.key, sizeof reference));
         assert(!cache.refresh());
         env->color ^= 1;
+        handOver();
         cache.refresh();
         assert(!memcmp(&reference, &cache.key, sizeof reference));
         env->srcRgb ^= 1;
         env->color ^= 1;
     }
+    handOver();
     cache.refresh();
-    S.alphaTest = true;
-    S.alphaFunc = GPU_GREATER;
+    C3D_AlphaTest(true, GPU_GREATER, 0);
+    handOver();
     assert(cache.refresh() && cache.key.alphaFunc == GPU_GREATER);
-    S.alphaTest = false;
+    C3D_AlphaTest(false, GPU_GREATER, 0);
+    handOver();
     assert(cache.refresh() && cache.key.alphaFunc == GPU_ALWAYS);
     auto* info = C3D_GetBufInfo();
     BufInfo_Init(info);
@@ -255,7 +272,7 @@ int main() {
         compatDeclareGeometry(p+768,512,2);
         for (unsigned k=0;k<256;++k) p[768+k]=k%96;
     }
-    const auto initialHits = compatCleanViewHits();
+    const auto initialHits = g_cleanHits;
     auto start=std::chrono::steady_clock::now();
     for (unsigned f=0;f<frames;++f) {
         compat::gpuMemAdded(pool.data(),pool.size());
@@ -275,7 +292,7 @@ int main() {
         }
     }
     std::printf("800000 draws in %.2f ms\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count());
-    const auto hits = compatCleanViewHits() - initialHits;
+    const auto hits = g_cleanHits - initialHits;
     std::printf("clean hits: %u of 1600000\n", hits);
     assert(hits > 1200000);
     for(unsigned j=0;j<meshes;++j) compat::gpuMemRemoved(slots.data()+j*1024);

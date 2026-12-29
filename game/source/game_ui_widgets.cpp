@@ -85,12 +85,14 @@ GameUi::Button& GameUi::region(int x, int y, int w, int h, Act act, int arg) {
 
 void GameUi::window(int x, int y, int w, int h, bool dialog) {
     list_.rect(x, y, w, h, kPanel);
-    ui::Image fr = assets().sprite(dialog ? "dialog" : "panel");
+    // Dark mode: the dialog/panel 9-slice artwork is gold and drawn untinted, so it kept a gold
+    // outermost wrapping around every window. Flat steel frame instead (quest gold is semantic, untouched).
+    ui::Image fr = darkMode() ? ui::Image() : assets().sprite(dialog ? "dialog" : "panel");
     if (fr.ok()) {
         list_.nine(x, y, w, h, fr, 0xFFFFFFFFu, false);
     } else {
-        list_.outline(x, y, w, h, dialog ? kFrame : kFrameDim);
-        if (dialog) list_.outline(x + 2, y + 2, w - 4, h - 4, hudAlpha(kFrameDim, 160));
+        list_.outline(x, y, w, h, darkMode() || dialog ? kFrame : kFrameDim);
+        if (dialog || darkMode()) list_.outline(x + 2, y + 2, w - 4, h - 4, hudAlpha(kFrameDim, 160));
     }
 }
 
@@ -101,7 +103,7 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
     ui::Image skin;
     switch (st) {
         case Style::Primary: case Style::Danger: case Style::Normal:   // 7.03: every push button wears the game's red one (as UIPanelButton)
-            skin = assets().sprite(pressed ? "button_down" : "button");
+            skin = darkMode() ? ui::Image() : assets().sprite(pressed ? "button_down" : "button");
             if (skin.ok()) list_.nine(x, y, w, h, skin);
             else {
                 list_.rect(x, y, w, h, darkMode() ? (pressed ? hudRgba(38, 44, 52) : st == Style::Danger ? hudRgba(52, 30, 32)
@@ -114,7 +116,7 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
             text = st == Style::Danger ? hudRgba(255, 200, 190) : st == Style::Normal ? kText : kGold;
             break;
         case Style::Disabled:
-            skin = assets().sprite("button_off");
+            skin = darkMode() ? ui::Image() : assets().sprite("button_off");
             if (skin.ok()) list_.nine(x, y, w, h, skin);
             else { list_.rect(x, y, w, h, kRowAlt); list_.outline(x, y, w, h, kFrameDim); }
             text = kGrey;

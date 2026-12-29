@@ -1932,6 +1932,12 @@ void* drawThreadMain(void*) {
 }
 void startDrawThread() {
     if (threaded() || getenv("W3D_NO_DRAWTHREAD")) return;
+#if defined(__vita__)
+    // b2449 crashed here at every start: the Vita's libstdc++ finds no pthread_cancel in the program, takes it for one
+    // without threads, and std::mutex neither is set up nor locks; the first wait on a std::condition_variable then
+    // unlocks a null mutex. Off until the queue and this layer have locks that work there: the drawing is done at once.
+    return;
+#endif
     compat::pinMainThread();   // (before the thread is placed next to it)
     pthread_attr_t a;
     pthread_attr_init(&a);

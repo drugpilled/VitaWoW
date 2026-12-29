@@ -1930,14 +1930,38 @@ void* drawThreadMain(void*) {
     }
     return nullptr;
 }
+// Whether the drawing gets a thread of its own. On the Vita only when asked for (`.dbg drawthread on`, from the next start on)
+// until it has proved itself there: b2449 had it on for everybody and crashed at every start. The file says "on"; it says
+// "trying" from the start until the thread has shown kTrialFrames, so a start that finds "trying" follows one that did not get
+// that far and goes without the thread. The PC always has it (W3D_DRAWTHREAD_FILE: by the file there too, for tests).
+constexpr const char* kDrawThreadPath = "sdmc:/3ds/w3dproto/drawthread.txt";
+constexpr int kTrialFrames = 600;
+int g_trialLeft = 0;                 // frames until the file says "on" again
+bool g_trialFailed = false;          // the start before did not survive with the thread
+void writeDrawThreadFile(const char* word) {
+    if (FILE* f = fopen(kDrawThreadPath, "wb")) { fputs(word, f); fclose(f); }
+}
+bool drawThreadWanted() {
+#if !defined(__vita__)
+    if (!getenv("W3D_DRAWTHREAD_FILE")) return true;
+#endif
+    char word[16] = {};
+    if (FILE* f = fopen(kDrawThreadPath, "rb")) { const size_t n = fread(word, 1, sizeof word - 1, f); word[n] = 0; fclose(f); }
+    if (!strncmp(word, "trying", 6)) {
+        g_trialFailed = true;
+        writeDrawThreadFile("off");
+        logf("compat: the last start with the drawing thread did not survive: off\n");
+        return false;
+    }
+    if (strncmp(word, "on", 2)) return false;
+    writeDrawThreadFile("trying");
+    g_trialLeft = kTrialFrames;
+    return true;
+}
+void drawThreadSurvived() { if (g_trialLeft) { g_trialLeft = 0; writeDrawThreadFile("on"); } }
 void startDrawThread() {
     if (threaded() || getenv("W3D_NO_DRAWTHREAD")) return;
-#if defined(__vita__)
-    // b2449 crashed here at every start: the Vita's libstdc++ finds no pthread_cancel in the program, takes it for one
-    // without threads, and std::mutex neither is set up nor locks; the first wait on a std::condition_variable then
-    // unlocks a null mutex. Off until the queue and this layer have locks that work there: the drawing is done at once.
-    return;
-#endif
+    if (!drawThreadWanted()) return;
     compat::pinMainThread();   // (before the thread is placed next to it)
     pthread_attr_t a;
     pthread_attr_init(&a);
@@ -2248,6 +2272,7 @@ void C3D_Fini(void) {
     compat::platformShutdownGL();
     });
     stopDrawThread();
+    drawThreadSurvived();
     S.inited = false;
 }
 
@@ -2828,6 +2853,8 @@ void C3D_FrameEnd(u8 flags) {
     submit();
     g_frameEndPos = g_ring.written();
     g_ring.wake();
+    if (g_trialLeft > 1) --g_trialLeft;
+    else if (g_trialLeft == 1) drawThreadSurvived();
     if (compat::consoleShown()) g_ring.waitFor(g_frameEndPos);   // (its pixels are the game's: written by printf)
     compat::platformFrameEnded();
     g_frontFrame = false;
@@ -2842,6 +2869,13 @@ void compatDrawThread(int* on, double* busyMs, double* waitedMs) {
     *waitedMs = g_waitedMs;
 }
 void compatDrawThreadSerial(int on) { g_serial = on != 0; }
+// WoWVita: `.dbg drawthread on|off` where the file decides (see drawThreadWanted). Returns 1: the next start does it.
+int compatDrawThreadChoose(int on) {
+    g_trialLeft = 0;
+    writeDrawThreadFile(on ? "on" : "off");
+    return on && !threaded();
+}
+int compatDrawThreadFailed(void) { return g_trialFailed; }
 
 void C3D_FrameEndHook(void (*hook)(void*), void* param) { (void)hook; (void)param; }
 

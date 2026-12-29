@@ -4320,7 +4320,7 @@ bool streamerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* h
 }
 // Sweep the walking footprint across real surfaces. Offset contacts are
 // expressed in foot-centre coordinates so the caller never teleports sideways.
-bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit) {
+bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweepHit* hit,bool terrainOffsets) {
     if (!streamerFloorSweep(from,to,hit)) return false;
     constexpr float r=kWalkerRadius*0.75f;
     const float offsets[8][2]={{r,0},{-r,0},{0,r},{0,-r},
@@ -4331,11 +4331,13 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
         const Point a{from[0]+off[0],from[1]+off[1],from[2]};
         const Point b{to[0]+off[0],to[1]+off[1],to[2]};
         Hit h,fo; bool legacy=false;
-        // Terrain is already covered by the centre sweep. Probe collision
-        // meshes only for the additional footprint samples.
+        // Falling: terrain is already covered by the centre sweep, so probe
+        // collision meshes only for the footprint samples. Rising into a
+        // slope (terrainOffsets) the footprint must see terrain too: at a
+        // hillside's edge the centre can be beside the slope the body enters.
         const bool complete = visitTerrainChord(a,b,legacy,[&](Point u,Point v,Point w,bool building,bool floorOnly){
-                if(building) descending(a,b,u,v,w,true,floorOnly?fo:h);
-            },[]{return false;},false,0,false,&h.filtered);
+                if(building||terrainOffsets) descending(a,b,u,v,w,building,floorOnly?fo:h);
+            },[]{return false;},false,0,terrainOffsets,&h.filtered);
         h=resolveFloorOnly(h,fo);   // stage 2b: decoration never outranks a real floor on this chord
         // Stage 1 (#170): an incomplete offset sweep fails the whole sweep;
         // the caller holds Z (never XY) instead of falling on partial data.
@@ -4347,19 +4349,25 @@ bool streamerWalkerFloorSweep(const float from[3],const float to[3],TerrainSweep
         hit->underside=merged.underside; hit->noCrossing=merged.noCrossing; hit->lostArbitration=merged.lostArbitration;
         if (!mergedOk) return false;
         if (merged.found && (!hit->found || merged.t < hit->t)) {
-            hit->found=true;hit->building=true;hit->t=float(merged.t);hit->z=merged.z;
+            hit->found=true;hit->building=merged.building;hit->t=float(merged.t);hit->z=merged.z;
             hit->x=from[0]+(to[0]-from[0])*hit->t;
             hit->y=from[1]+(to[1]-from[1])*hit->t;
         }
     }
     return true;
 }
-bool streamerRisingFloor(const float from[3],const float to[3],float land[3],bool* building) {
+bool streamerRisingFloor(const float from[3],const float to[3],float land[3],bool* building,bool* complete) {
     TerrainSweepHit hit;
-    if (!streamerFloorSweep(from,to,&hit) || !hit.found) return false;
-    // The feet run on up the slope for the rest of the frame, as a step on foot does.
+    const bool swept = streamerWalkerFloorSweep(from,to,&hit,true);
+    if (complete) *complete = swept;
+    if (!swept || !hit.found) return false;
+    // The feet run on up the slope for the rest of the frame, as a step on foot does. The support at the
+    // destination must be that slope (at or above where the feet crossed it), never an unrelated floor
+    // underneath it: landing on the floor below a bridge while the feet crossed the bridge's ramp is
+    // exactly the going-under this exists to stop.
     float z=0;bool onBuilding=false;
-    if (streamerSupportBelow(to[0],to[1],hit.z+kStepHeight,&z,&onBuilding) && z>=to[2]-terrain_guard::landingTolerance) {
+    if (streamerSupportBelow(to[0],to[1],hit.z+kStepHeight,&z,&onBuilding) &&
+        z>to[2]+terrain_guard::landingTolerance && z>=hit.z-terrain_guard::landingTolerance) {
         land[0]=to[0];land[1]=to[1];land[2]=z;*building=onBuilding;
     } else {
         land[0]=hit.x;land[1]=hit.y;land[2]=hit.z;*building=hit.building;

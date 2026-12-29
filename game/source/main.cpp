@@ -4491,12 +4491,20 @@ int main() {
                         landed = ride.guid && haveGround && plVz < 0 && pl[2] <= ground;
                         if (landed) pl[2] = ground;
                         // A slope can climb faster than the jump: the feet then come down on it while still rising.
-                        float slopeLand[3]; bool slopeBuilding = false;
-                        if (!ride.guid && !heldVertical && streamerRisingFloor(frameFeet, pl, slopeLand, &slopeBuilding)) {
+                        float slopeLand[3]; bool slopeBuilding = false, slopeComplete = true;
+                        if (!ride.guid && !heldVertical && streamerRisingFloor(frameFeet, pl, slopeLand, &slopeBuilding, &slopeComplete)) {
                             memcpy(pl, slopeLand, sizeof slopeLand);
                             ground = pl[2]; onFloor = slopeBuilding;
                             plVz = 0;
                             landed = true;
+                        } else if (!ride.guid && !heldVertical && !slopeComplete) {
+                            // The slope sweep could not be finished (a tile seam's collision still loading,
+                            // a dense city's work budget): not proof of clear air. Hold the whole step, as
+                            // an unfinished ceiling/fall sweep holds the height, instead of entering a
+                            // slope blind and dropping through it on the way down.
+                            memcpy(pl, frameFeet, sizeof frameFeet);
+                            plVz = 0;
+                            heldVertical = true;
                         }
                     }
                     if (!heldVertical && plVz < 0 && !ride.guid && game->mover.airborne()) {   // 6.19b: falling: FALLINGFAR for the server's fall damage

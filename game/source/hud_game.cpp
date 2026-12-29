@@ -269,8 +269,9 @@ void unitFrame(HudList& l, const HudInput& in, const WorldObject& u, bool player
     if (!flat) {
         const float w = 232.0f * kFrameScale, h = 100.0f * kFrameScale;
         const int ax = player ? x0 : x0, ay = y0;
-        if (player) l.imagePart(ax, ay, (int)lroundf(w), (int)lroundf(h), art, 1, 0, 0, 1);   // mirrored
-        else l.image(ax, ay, (int)lroundf(w), (int)lroundf(h), art);
+        const uint32_t frameTint = ui::darkMode() ? hudRgba(150, 175, 205) : 0xFFFFFFFFu;   // dark: gold frame art -> steel
+        if (player) l.imagePart(ax, ay, (int)lroundf(w), (int)lroundf(h), art, 1, 0, 0, 1, frameTint);   // mirrored
+        else l.image(ax, ay, (int)lroundf(w), (int)lroundf(h), art, frameTint);
     } else {
         fg.rect(kBarX0 - 1, kNameY0 - 1, kBarX1 + 1, kManaY1 + 1, &bx, &by, &bw, &bh);
         l.outline(bx, by, bw, bh, kBorderC());
@@ -405,7 +406,7 @@ void partyFrame(HudList& l, const HudInput& in, const PfData& d, int x, int y) {
     if (art.ok()) {
         // Same mirrored player frame art, fitted to the existing compact party footprint.
         // Crop the unused outer texture margin; keep the portrait and bar borders.
-        l.imagePart(x, y, kPfW, kPfH, art, 1, 0.16f, 0, 0.80f);
+        l.imagePart(x, y, kPfW, kPfH, art, 1, 0.16f, 0, 0.80f, ui::darkMode() ? hudRgba(150, 175, 205) : 0xFFFFFFFFu);
     }
     if (!lv.empty()) l.textCentered((int)fx(kLevelCx), (int)fy(kLevelCy) - HudList::lineHeight(ui::Font::Small)/2, lv, kGoldC(), true, ui::Font::Small);
     g_partyHits.push_back({(int)(pcx - pr) - 4, (int)(pcy - pr) - 4, (int)(2 * pr) + 8, (int)(2 * pr) + 8, d.guid});

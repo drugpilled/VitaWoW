@@ -440,19 +440,21 @@ void GlueUi::backdrop(HudList& l, int w, int h, const GlueModel& m) const {
 
 void GlueUi::panel(HudList& l, int x, int y, int w, int h, int alpha) const {
     l.rect(x + 3, y + 3, w - 6, h - 6, hudRgba(0, 0, 0, alpha));
-    Image b = assets().sprite("glue_border");
-    if (!b.ok()) b = assets().sprite("dialog");
+    // Dark mode: border artwork is gold/untinted; flat steel frame instead.
+    Image b = darkMode() ? Image() : assets().sprite("glue_border");
+    if (!b.ok() && !darkMode()) b = assets().sprite("dialog");
     if (b.ok()) l.nine(x, y, w, h, b, 0xFFFFFFFFu, false);
     else { l.outline(x, y, w, h, kFrame); l.outline(x + 1, y + 1, w - 2, h - 2, kFrameDim); }
 }
 
 void GlueUi::button(HudList& l, int x, int y, int w, int h, const std::string& text, bool enabled, bool focus,
                     const char* hint) const {
-    Image im = assets().sprite(enabled ? "glue_button" : "glue_button_off");
-    if (!im.ok()) im = assets().sprite(enabled ? "button" : "button_off");
+    Image im = darkMode() ? Image() : assets().sprite(enabled ? "glue_button" : "glue_button_off");
+    if (!im.ok() && !darkMode()) im = assets().sprite(enabled ? "button" : "button_off");
     if (im.ok()) l.nine(x, y, w, h, im);
     else {
-        l.rect(x, y, w, h, enabled ? hudRgba(120, 16, 8, 235) : hudRgba(60, 40, 36, 235));
+        l.rect(x, y, w, h, darkMode() ? (enabled ? hudRgba(44, 51, 60, 235) : hudRgba(30, 34, 40, 235))
+                                      : enabled ? hudRgba(120, 16, 8, 235) : hudRgba(60, 40, 36, 235));
         l.outline(x, y, w, h, enabled ? kFrame : kFrameDim);
     }
     if (focus) {
@@ -470,7 +472,7 @@ void GlueUi::button(HudList& l, int x, int y, int w, int h, const std::string& t
 void GlueUi::field(HudList& l, int x, int y, int w, int h, const std::string& text, bool focus, bool password,
                    const char* placeholder) const {
     l.rect(x + 2, y + 2, w - 4, h - 4, hudRgba(0, 0, 0, 200));
-    Image im = assets().sprite("editbox");
+    Image im = darkMode() ? Image() : assets().sprite("editbox");
     if (im.ok()) l.nine(x, y, w, h, im);
     else l.outline(x, y, w, h, focus ? kGold : hudRgba(130, 130, 130));
     std::string shown = password ? std::string(std::min<size_t>(text.size(), 16), '*') : text;

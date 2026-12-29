@@ -207,6 +207,7 @@ than a second guess.
   bug triage.
 - [AGENTS.md](../AGENTS.md) — the binding rules, exactly as CI enforces them.
 - [docs/DEVELOPMENT.md](DEVELOPMENT.md) — building the client, PC test, and converter.
+- [docs/VITADBG.md](VITADBG.md) — debugging and profiling on a real Vita with VitaDbg.
 - [docs/GAME_VERSIONS.md](GAME_VERSIONS.md) — how one VPK runs either version; protocol
   differences and the merge checklist.
 - [docs/WRATH_MERGE.md](WRATH_MERGE.md) — the practical guide for Wrath work landing

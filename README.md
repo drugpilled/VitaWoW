@@ -301,6 +301,7 @@ Issues are labelled by version (`version: classic` / `version: wrath`) so report
 ## Building from source
 
 See [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md) (VitaSDK, CMake; the converter builds with MinGW).
+Debugging on a real Vita: [`docs/VITADBG.md`](docs/VITADBG.md).
 
 ## Credits
 

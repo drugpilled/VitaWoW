@@ -10,7 +10,7 @@
 #include <cstring>
 #include <ctime>
 #include <malloc.h>
-#include <mutex>
+#include "lock.hpp"
 #include <vector>
 
 #define W3D_CPU_AFFINITY_IMPLEMENTATION   // real definitions below; skip the header's weak fallbacks
@@ -153,7 +153,7 @@ namespace compat {
 // watchdog) runs on cores 1-2 just below the main thread, so it never takes time from a frame. With the Fourth CPU
 // Core setting on and CapUnlocker detected, background workers' masks expand to cores 1-3; nothing else changes.
 namespace {
-std::mutex g_cpuMutex;
+compat::Mutex g_cpuMutex;
 cpu::Status g_cpuStatus;
 std::vector<cpu::ThreadInfo> g_cpuThreads;   // registered workers (pose included), for live toggle / diagnostics
 #if defined(__vita__)
@@ -237,17 +237,17 @@ namespace cpu {
 
 bool probeFourthCore() {
 #if defined(__vita__)
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     return cpuProbeLocked();
 #else
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     g_cpuStatus.probed = true;   // host / 3DS: no fourth core to unlock
     return false;
 #endif
 }
 
 void setFourthCoreEnabled(bool on) {
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     if (on == g_cpuStatus.enabled && (!on || g_cpuStatus.probed)) return;
     g_cpuStatus.enabled = on;
 #if defined(__vita__)
@@ -260,15 +260,15 @@ void setFourthCoreEnabled(bool on) {
 }
 
 Status status() {
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     return g_cpuStatus;
 }
 int threadCount() {
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     return (int)g_cpuThreads.size();
 }
 bool threadInfo(int index, ThreadInfo* out) {
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     if (!out || index < 0 || index >= (int)g_cpuThreads.size()) return false;
     *out = g_cpuThreads[(size_t)index];
     return true;
@@ -276,7 +276,7 @@ bool threadInfo(int index, ThreadInfo* out) {
 int reverify() {
     int repairs = 0;
 #if defined(__vita__)
-    std::lock_guard<std::mutex> lock(g_cpuMutex);
+    compat::Guard lock(g_cpuMutex);
     for (cpu::ThreadInfo& t : g_cpuThreads) {
         const uint32_t now = vitaGetMask((SceUID)t.id);
         const uint32_t want = cpu::desiredMask(t.cls, g_cpuStatus.available, g_cpuStatus.enabled);
@@ -303,7 +303,7 @@ static void vitaPlaceThread(Thread_tag* t) {
     t->cpuId = (uint32_t)self;
     const bool poses = t->core == 2 && t->prio == 0x30;
     {
-        std::lock_guard<std::mutex> lock(compat::g_cpuMutex);
+        compat::Guard lock(compat::g_cpuMutex);
         compat::cpu::ThreadInfo info;
         info.id = (uint32_t)self;
         info.core = t->core;
@@ -320,7 +320,7 @@ static void vitaPlaceThread(Thread_tag* t) {
 }
 static void vitaUnplaceThread(Thread_tag* t) {
     if (!t->cpuId) return;
-    std::lock_guard<std::mutex> lock(compat::g_cpuMutex);
+    compat::Guard lock(compat::g_cpuMutex);
     for (size_t i = 0; i < compat::g_cpuThreads.size(); ++i)
         if (compat::g_cpuThreads[i].id == t->cpuId) {
             compat::g_cpuThreads.erase(compat::g_cpuThreads.begin() + (long)i);
@@ -507,7 +507,7 @@ void LightSemaphore_Release(LightSemaphore* s, s32 count) {
 // ------------------------------------------------------------------ memory
 // "Linear" and VRAM memory are ordinary heap memory here. The game sizes its caches by linearSpaceFree /
 // vramSpaceFree, so they report a budget (larger than the 3DS had, well inside what the Vita can give).
-static std::mutex g_memLock;
+static compat::Mutex g_memLock;
 static size_t g_linearUsed = 0, g_vramUsed = 0;
 static const size_t kLinearBudget = 160u << 20, kVramBudget = 64u << 20;
 
@@ -531,7 +531,7 @@ static void* allocKind(size_t size, size_t align, u32 kind) {
     h->kind = kind;
     h->offset = (u32)(p - (uintptr_t)raw);
     {
-        std::lock_guard<std::mutex> g(g_memLock);
+        compat::Guard g(g_memLock);
         (kind ? g_vramUsed : g_linearUsed) += size;
     }
     compat::gpuMemAdded((void*)p, size);
@@ -562,7 +562,7 @@ void linearFree(void* mem) {
     AllocHead* h = (AllocHead*)((u8*)mem - sizeof(AllocHead));
     if (h->magic == kMagic) {
         {
-            std::lock_guard<std::mutex> g(g_memLock);
+            compat::Guard g(g_memLock);
             (h->kind ? g_vramUsed : g_linearUsed) -= h->size;
         }
         h->magic = kLeaving;
@@ -580,14 +580,14 @@ void* linearRealloc(void* mem, size_t size) {
     return n;
 }
 u32 linearSpaceFree(void) {
-    std::lock_guard<std::mutex> g(g_memLock);
+    compat::Guard g(g_memLock);
     return g_linearUsed >= kLinearBudget ? 0 : (u32)(kLinearBudget - g_linearUsed);
 }
 void* vramAlloc(size_t size) { return allocKind(size, 0x80, 1); }
 void* vramMemAlign(size_t size, size_t alignment) { return allocKind(size, alignment, 1); }
 void vramFree(void* mem) { linearFree(mem); }
 u32 vramSpaceFree(void) {
-    std::lock_guard<std::mutex> g(g_memLock);
+    compat::Guard g(g_memLock);
     return g_vramUsed >= kVramBudget ? 0 : (u32)(kVramBudget - g_vramUsed);
 }
 
@@ -597,7 +597,7 @@ s64 osGetMemRegionSize(MemRegion region) {
 }
 s64 osGetMemRegionUsed(MemRegion region) {
     (void)region;
-    std::lock_guard<std::mutex> g(g_memLock);
+    compat::Guard g(g_memLock);
     return (s64)(g_linearUsed + g_vramUsed) + (48ll << 20);
 }
 s64 osGetMemRegionFree(MemRegion region) { return osGetMemRegionSize(region) - osGetMemRegionUsed(region); }

@@ -23,7 +23,7 @@
 #include <cstring>
 #include <map>
 #include <atomic>
-#include <mutex>
+#include "lock.hpp"
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -86,7 +86,7 @@ struct TexRec {
     bool flushed = false;     // WoWVita: the game has written (flushed) its data since it was made: ready to upload early
 };
 
-std::mutex g_texLock;                         // the streamer's threads flush their buffers too
+compat::Mutex g_texLock;                         // the streamer's threads flush their buffers too
 std::map<uintptr_t, TexRec> g_texByData;      // keyed by the start of tex->data
 std::atomic<u32> g_texGen{1};                 // up with every record erased (g_texLock held): the render thread's cache below is then stale
 struct TexCache { uintptr_t key = 0; u32 gen = 0; TexRec* rec = nullptr; };
@@ -126,7 +126,7 @@ struct BufRec {
     compat::GeometrySpans geometry;
 };
 // (never destroyed: linear memory is still freed by other static destructors at exit)
-std::mutex& g_bufLock = *new std::mutex;    // allocations come and go on the streamer's threads too
+compat::Mutex& g_bufLock = *new compat::Mutex;    // allocations come and go on the streamer's threads too
 std::map<uintptr_t, BufRec>& g_bufs = *new std::map<uintptr_t, BufRec>;   // every linear / VRAM allocation
 std::vector<GLuint>& g_glBufToDelete = *new std::vector<GLuint>;
 bool g_useVbo = true;                        // W3D_NO_VBO=1 (PC test): the old client arrays, for comparison
@@ -167,7 +167,7 @@ void markDirtyRange(const void* p, u32 size) {
     if (!p || !size) return;
     uintptr_t a = (uintptr_t)p, e = a + size;
     {
-        std::lock_guard<std::mutex> g(g_texLock);
+        compat::Guard g(g_texLock);
         auto it = g_texByData.upper_bound(a);
         if (it != g_texByData.begin()) --it;
         for (; it != g_texByData.end() && it->first < e; ++it)
@@ -179,7 +179,7 @@ void markDirtyRange(const void* p, u32 size) {
                 }
             }
     }
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     auto it = g_bufs.upper_bound(a);
     if (it != g_bufs.begin()) --it;
     for (; it != g_bufs.end() && it->first < e; ++it) {
@@ -264,7 +264,7 @@ GLuint viewFor(const void* p, u32 need, GLenum target, int count = -1, bool u16i
             return hit.gl;
         }
     }
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     ViewCache& vc = g_viewCache[((a >> 2) ^ (a >> 11) ^ (a >> 19)) & 511];
     if (vc.key != a || vc.gen != g_bufGen || (!vc.shared && (vc.width != width || vc.requested != need)) ||
         (vc.shared && !compat::matchesSpan(vc.base, vc.span, a, need, width))) {
@@ -714,7 +714,7 @@ std::unordered_map<std::string, Program> g_programs;
 #endif
 uint32_t g_shCompiled = 0, g_shCached = 0, g_shSaved = 0, g_shFailedLoads = 0;
 double g_shCompileMs = 0, g_shCacheMs = 0, g_shWorstMs = 0;
-std::mutex g_workLock;   // the counters above and below: counted by the drawing thread, read by the game's log
+compat::Mutex g_workLock;   // the counters above and below: counted by the drawing thread, read by the game's log
 uint32_t g_upN = 0, g_eagerN = 0;
 double g_upMs = 0, g_upWorstMs = 0;
 double nowMs() { return (double)svcGetSystemTick() / CPU_TICKS_PER_MSEC; }
@@ -782,7 +782,7 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
 #if defined(__vita__) && W3D_GL_CG
     if (!getenv("W3D_NO_SHADER_CACHE") && shaderFromCache(s, type, src)) {
         const double dt = nowMs() - t0;
-        std::lock_guard<std::mutex> g(g_workLock);
+        compat::Guard g(g_workLock);
         ++g_shCached;
         g_shCacheMs += dt;
         return s;
@@ -796,7 +796,7 @@ GLuint compileShader(GLenum type, const std::string& src, const char* what) {
     glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
     {
         const double dt = nowMs() - t0;
-        std::lock_guard<std::mutex> g(g_workLock);
+        compat::Guard g(g_workLock);
         ++g_shCompiled;
         g_shCompileMs += dt;
         if (dt > g_shWorstMs) g_shWorstMs = dt;
@@ -1328,7 +1328,7 @@ void bindTextures(Program& p, float flip[6]) {
             if (tc.key == a && tc.gen == g_texGen.load(std::memory_order_acquire)) {
                 rec = tc.rec;
             } else {
-                std::lock_guard<std::mutex> g(g_texLock);
+                compat::Guard g(g_texLock);
                 auto it = g_texByData.find(a);
                 if (it != g_texByData.end()) {
                     rec = &it->second;
@@ -1360,7 +1360,7 @@ void bindTextures(Program& p, float flip[6]) {
                     uploadTex(*rec, (const u8*)data);
                     gpuMemUsed(rec->total);
                     const double dt = nowMs() - t0;
-                    std::lock_guard<std::mutex> g(g_workLock);
+                    compat::Guard g(g_workLock);
                     ++g_upN;
                     g_upMs += dt;
                     if (dt > g_upWorstMs) g_upWorstMs = dt;
@@ -1828,7 +1828,7 @@ float g_procMs = 0;
 u32 g_frameEndPos = 0;
 std::atomic<int> g_prewarmLeft{1};
 std::atomic<uint32_t> g_prewarmBuiltSeen{0};
-std::mutex g_seenLock;                 // the counters as of the last finished frame, for the game's thread
+compat::Mutex g_seenLock;                 // the counters as of the last finished frame, for the game's thread
 GlCounters g_glSeen;
 uint32_t g_cleanSeen = 0;
 double g_busyMs = 0, g_busySeen = 0;   // the drawing thread's own time (not asleep, without the wait for the screen)
@@ -1863,12 +1863,12 @@ template <class Fn> void onDrawThread(Fn&& f) {
 
 // ---- memory freed while records may still name it
 struct Dead { u32 pos; void* data; bool texture; };
-std::mutex& g_deadLock = *new std::mutex;
+compat::Mutex& g_deadLock = *new compat::Mutex;
 std::vector<Dead>& g_dead = *new std::vector<Dead>;
 std::atomic<u32> g_deadCount{0};
 void dropTexture(void* data) {
     {
-        std::lock_guard<std::mutex> g(g_texLock);
+        compat::Guard g(g_texLock);
         auto it = g_texByData.find((uintptr_t)data);
         if (it != g_texByData.end()) {
             if (it->second.gl) {
@@ -1886,7 +1886,7 @@ bool deadLater(void* data, bool texture) {
     if (!threaded() || onIt()) return false;
     const u32 pos = g_ring.written();
     if (g_ring.passed(pos)) return false;
-    std::lock_guard<std::mutex> g(g_deadLock);
+    compat::Guard g(g_deadLock);
     g_dead.push_back({pos, data, texture});
     g_deadCount.fetch_add(1, std::memory_order_release);
     return true;
@@ -1895,7 +1895,7 @@ void freeDead() {   // the drawing thread, or a thread that needs the memory now
     if (!g_deadCount.load(std::memory_order_acquire)) return;
     std::vector<Dead> now;
     {
-        std::lock_guard<std::mutex> g(g_deadLock);
+        compat::Guard g(g_deadLock);
         size_t w = 0;
         for (const Dead& d : g_dead)
             if (g_ring.passed(d.pos)) now.push_back(d); else g_dead[w++] = d;
@@ -2046,7 +2046,7 @@ int compatTargetTexture(C3D_RenderTarget* rt, C3D_Tex* out) {
     if (!t || !t->color) return 0;
     const uintptr_t key = (uintptr_t)t | 1u;   // (an odd address: no linear allocation starts there)
     {
-        std::lock_guard<std::mutex> g(g_texLock);
+        compat::Guard g(g_texLock);
         TexRec& r = g_texByData[key];
         r.gl = t->color;
         r.target = true;
@@ -2090,7 +2090,7 @@ static void eagerUploads(float budgetMs) {
         uintptr_t key;
         TexRec* rec = nullptr;
         {   // (records are erased by this thread only: the upload itself needs no lock, the game's threads would wait for it)
-            std::lock_guard<std::mutex> lk(g_texLock);
+            compat::Guard lk(g_texLock);
             if (g_eagerQ.empty()) break;
             key = g_eagerQ.back();
             g_eagerQ.pop_back();
@@ -2111,7 +2111,7 @@ static void eagerUploads(float budgetMs) {
         uploadTex(r, (const u8*)key);
         gpuMemUsed(r.total);
         const double dt = nowMs() - u0;
-        std::lock_guard<std::mutex> g(g_workLock);
+        compat::Guard g(g_workLock);
         ++g_upN;
         g_upMs += dt;
         if (dt > g_upWorstMs) g_upWorstMs = dt;
@@ -2199,7 +2199,7 @@ int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal) {
 // WoWVita: shader compiles and texture uploads since the last call (the game logs them: perf_events.txt)
 void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
                    float* worstCompileMs, uint32_t* uploads, float* uploadMs, float* worstUploadMs) {
-    std::lock_guard<std::mutex> g(g_workLock);
+    compat::Guard g(g_workLock);
     *compiled = g_shCompiled; *cached = g_shCached; *failedLoads = g_shFailedLoads;
     *compileMs = (float)g_shCompileMs; *cacheMs = (float)g_shCacheMs; *worstCompileMs = (float)g_shWorstMs;
     *uploads = g_upN; *uploadMs = (float)g_upMs; *worstUploadMs = (float)g_upWorstMs;
@@ -2362,15 +2362,15 @@ void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void
 // WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
 extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* programSwitches, uint32_t* uniformCalls, uint32_t* bufferViews,
                               uint32_t* bufferUploads, uint64_t* bufferUploadBytes, uint32_t* texBindCalls, double* drawMs, double* viewMs, double* texMs, double* driverMs) {
-    std::lock_guard<std::mutex> lk(g_seenLock);   // (as of the last frame the drawing thread finished)
+    compat::Guard lk(g_seenLock);   // (as of the last frame the drawing thread finished)
     const GlCounters& c = g_glSeen;
     *draws = c.draws; *tris = c.tris; *programSwitches = c.programSwitches; *uniformCalls = c.uniformCalls;
     *bufferViews = c.bufferViews; *bufferUploads = c.bufferUploads; *bufferUploadBytes = c.bufferUploadBytes;
     *texBindCalls = c.texBindCalls; *drawMs = c.drawMs; *viewMs = c.viewMs; *texMs = c.texMs; *driverMs = c.driverMs;
 }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
-extern "C" uint32_t compatCleanViewHits() { std::lock_guard<std::mutex> lk(g_seenLock); return g_cleanSeen; }
-extern "C" uint32_t compatGlTimerCalls() { std::lock_guard<std::mutex> lk(g_seenLock); return g_glSeen.timerCalls; }
+extern "C" uint32_t compatCleanViewHits() { compat::Guard lk(g_seenLock); return g_cleanSeen; }
+extern "C" uint32_t compatGlTimerCalls() { compat::Guard lk(g_seenLock); return g_glSeen.timerCalls; }
 // what one clock read costs (us): the timers' own price, which the profile takes off
 extern "C" double compatGlTimerCostUs() {
     const double t0 = nowMs();
@@ -2523,7 +2523,7 @@ bool C3D_TexInitWithParams(C3D_Tex* tex, C3D_TexCube* cube, C3D_TexInitParams p)
     r.fmt = p.format;
     r.maxLevel = p.maxLevel;
     r.total = total;
-    std::lock_guard<std::mutex> g(g_texLock);
+    compat::Guard g(g_texLock);
     g_texByData[(uintptr_t)data] = r;
     return true;
 }
@@ -2654,7 +2654,7 @@ static C3D_RenderTarget* createTargetFromTex(C3D_Tex* tex, GPU_TEXFACE face, int
     if (!tex || !tex->data) return nullptr;
     GLuint gl = 0;
     {
-        std::lock_guard<std::mutex> g(g_texLock);
+        compat::Guard g(g_texLock);
         auto it = g_texByData.find((uintptr_t)tex->data);
         if (it == g_texByData.end()) return nullptr;
         it->second.target = true;
@@ -2770,7 +2770,7 @@ void C3D_SetFrameBuf(C3D_FrameBuf* fb) {
 
 static void frameBegin() {
     {
-        std::lock_guard<std::mutex> g(g_texLock);
+        compat::Guard g(g_texLock);
         if (!g_glTexToDelete.empty()) {
             glDeleteTextures((GLsizei)g_glTexToDelete.size(), g_glTexToDelete.data());
             for (GLuint id : g_glTexToDelete)
@@ -2779,7 +2779,7 @@ static void frameBegin() {
             g_glTexToDelete.clear();
         }
     }
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     if (!g_glBufToDelete.empty()) {
         glDeleteBuffers((GLsizei)g_glBufToDelete.size(), g_glBufToDelete.data());
         forgetAttribPtrs();   // (the ids may come back for other buffers)
@@ -2836,7 +2836,7 @@ void C3D_FrameEnd(u8 flags) {
 
 // WoWVita: the drawing thread's own time and the game's wait for it, since the start (ms), as of the last finished frame
 void compatDrawThread(int* on, double* busyMs, double* waitedMs) {
-    std::lock_guard<std::mutex> g(g_seenLock);
+    compat::Guard g(g_seenLock);
     *on = threaded() ? g_serial.load() ? 2 : 1 : 0;
     *busyMs = g_busySeen;
     *waitedMs = g_waitedMs;
@@ -2912,7 +2912,7 @@ s8 shaderInstanceGetUniformLocation(shaderInstance_s* si, const char* name) {
 void compatDeclareGeometry(const void* p, u32 bytes, u8 indexWidth) {
     if (!p || !bytes) return;
     const uintptr_t a = (uintptr_t)p;
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     auto al = allocOf(a);
     if (al == g_bufs.end() || !compat::fitsRange(al->first, al->second.size, a, bytes)) return;
     if (al->second.geometry.count(a)) return;
@@ -2924,7 +2924,7 @@ void compatDeclareGeometry(const void* p, u32 bytes, u8 indexWidth) {
 void compatRetireGeometry(const void* p, u32 bytes) {
     if (!p || !bytes) return;
     const uintptr_t a = (uintptr_t)p;
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     auto al = allocOf(a);
     if (al == g_bufs.end() || !compat::fitsRange(al->first, al->second.size, a, bytes)) return;
     auto& views = al->second.views;
@@ -2972,7 +2972,7 @@ void drawThreadCatchUp() {   // (any thread) what was freed and still waits for 
 // ctru_common.cpp: every linear / VRAM allocation and its end (any thread)
 namespace compat {
 void gpuMemAdded(void* p, size_t size) {
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     BufRec& r = g_bufs[(uintptr_t)p];
     r.size = (u32)size;
     for (auto& kv : r.views) {
@@ -2984,7 +2984,7 @@ void gpuMemAdded(void* p, size_t size) {
     ++g_bufGen;
 }
 void gpuMemRemoved(void* p) {
-    std::lock_guard<std::mutex> g(g_bufLock);
+    compat::Guard g(g_bufLock);
     auto it = g_bufs.find((uintptr_t)p);
     if (it == g_bufs.end()) return;
     for (auto& kv : it->second.views) {
@@ -3055,7 +3055,7 @@ void carryOut(const CommandHead* c) {
             S.drawOn = nullptr;
             busyUntilNow();
             {
-                std::lock_guard<std::mutex> g(g_seenLock);
+                compat::Guard g(g_seenLock);
                 g_glSeen = g_gl;
                 g_cleanSeen = g_cleanHits;
                 g_busySeen = g_busyMs;

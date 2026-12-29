@@ -79,7 +79,7 @@ Game versions, updates and saves (the short version):
   and name the files that disagree.
 - Small updates: when only one kind of data changes, an updates/update-<thing>-r<revision>-vita.cmd script in the updates folder
   makes small file(s) in their own slot (e.g. commonu-creatures.w3dp), so small updates
-  compose instead of overwriting each other; the converter window has buttons for them too.
+  compose instead of overwriting each other. They are scripts only, not in the converter window.
   Copy them next to your packs (inside classic/, or the wowvita root if your packs are
   loose there). No full reconvert; deleting them undoes it. A small update applies only on
   exactly the data revision it was made for.

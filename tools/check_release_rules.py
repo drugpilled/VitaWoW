@@ -144,7 +144,7 @@ def main():
                 if not m:
                     problems.append("'Reconvert scope: small' must name the update script: "
                                     "'Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)'")
-                elif not re.fullmatch(r"tools/windows/update-[\w-]+-vita\.cmd", m.group(1)):
+                elif not re.fullmatch(r"tools/windows/updates/update-[\w-]+-r\d+-vita\.cmd", m.group(1)):
                     problems.append(f"the named update script {m.group(1)} must match tools/windows/updates/update-<thing>-r<revision>-vita.cmd")
                 elif m.group(1) not in changed:
                     problems.append(f"the named update script {m.group(1)} is not changed in this pull request; ship it in the same PR")

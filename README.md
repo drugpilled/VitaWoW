@@ -151,7 +151,7 @@ the changelog and release notes say which kind it is:
 
 - **Small update:** only one kind of data changed (for example creature models). The converter package includes
   an update script for it — `updates/update-<thing>-r<revision>-vita.cmd` (for example `updates/update-spells-r29-vita.cmd`). Drag your WoW
-  Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once, and the converter window has buttons for them too (**Update creatures**, **Update grass (Silverpine)**). Copy that file **next to your
+  Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once. Copy that file **next to your
   packs** — into `ux0:data/wowvita/classic/`, or the `wowvita` root if your packs are loose there. That is the
   whole update: no full reconvert, and deleting that file undoes it. The script says if your data is too old
   for the small update.

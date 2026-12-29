@@ -34,7 +34,7 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    stating the EXACT base revision it applies on top of and crediting exactly the next one - a map+common pair
    applies only whole, the map half's PINF must name its map, only the category's entry types may replace
    entries, and data at any other revision still gets the reconvert notice instead of silently skipping
-   revisions. The converter GUI offers the same small updates as buttons, not only the scripts. A reconvert that genuinely changes everything
+   revisions. Small updates are scripts only: no button or other control for them in the converter GUI. A reconvert that genuinely changes everything
    (format change, every pack) needs no script. Either way the pull request description carries one line:
    `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`
    whenever it says `Reconvert needed: yes` (CI checks it).

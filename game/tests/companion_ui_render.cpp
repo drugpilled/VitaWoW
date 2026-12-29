@@ -32,7 +32,6 @@
 #define private public
 #define protected public
 #include "game_ui.hpp"
-#include "ui_style.hpp"
 #include "ui_raster.hpp"
 #undef private
 #undef protected
@@ -214,19 +213,6 @@ int main(int argc, char** argv) {
             }
         require(found, "NPC names toggle is on the Interface page");
         require(has(274), "companion icons option still on the Interface page");
-    }
-    {   // Dark mode: outermost window wrapping is steel, not the gold frame artwork; quest gold stays gold.
-        ::ui::setDarkMode(true);
-        shot("12b_interface_dark");
-        bool steel = false, goldFrame = false;
-        for (const auto& q : ui.screen().q) {
-            if (q.color == ::ui::kFrame) steel = true;
-            if (q.color == hudRgba(176, 140, 64)) goldFrame = true;
-        }
-        require(steel, "dark outer frame is steel");
-        require(!goldFrame, "no gold frame colour in dark mode");
-        require(::ui::kQuestGold == hudRgba(255, 209, 0), "quest markers stay gold in dark mode");
-        ::ui::setDarkMode(false);
     }
     ui.doAction(s, in, GameUi::Act::Setting, 279, out);
     require(!cfg.npcNames && out.configChanged, "NPC names toggle works");

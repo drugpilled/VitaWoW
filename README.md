@@ -237,7 +237,7 @@ WoWVita can use it, but **never requires it**:
 - Without CapUnlocker — or if it is installed but not working — the game detects that at startup and simply
   runs on three cores exactly as before. The settings page says so, and nothing else changes.
 - `.dbg drawthread off` in chat makes the game wait for every draw again (to compare, or to rule the drawing thread out
-  when something looks wrong); `.dbg drawthread on` or a restart undoes it.
+  when something looks wrong); `.dbg drawthread on` or a restart undoes it. (Off on the Vita for now: it crashed at the start.)
 - `.dbg cpu` in chat and the `cpu:` lines in `perf_events.txt` show whether the fourth core is available,
   enabled, and actually in use.
 

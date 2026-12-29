@@ -896,7 +896,7 @@ Sharp	Net
 Show	Afficher
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En solo, votre cible actuelle est marquée : Focalisation = ils la tuent d'abord, CC = ils la laissent tranquille.
 Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au vMaNGOS d'origine. Enregistré dans offline_realm.conf.
-Some data files are missing (spell durations / flights / ships / locks). Run update-texts-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez update-texts-vita.cmd.
+Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez updates/update-texts-r29-vita.cmd.
 Speak to a Transmogrifier to save or apply.	Parlez à un transmogrificateur pour enregistrer ou appliquer.
 Split	Diviser
 Split:	Diviser :

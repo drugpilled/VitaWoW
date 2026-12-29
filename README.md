@@ -79,7 +79,7 @@ To convert in your language:
 Using the `.cmd` scripts instead: they ask for the language (Enter = English), or take it as an
 argument — `convert-all-vita.cmd "C:\Games\WoW\Data" classic de` (en, de, fr, es, ru, pt, or the
 full codes enUS, deDE, frFR, esES, ruRU, ptBR). Partial updates such as **Update texts** /
-`update-texts-vita.cmd` must use the same language as your conversion, or they replace your texts
+`updates/update-texts-r29-vita.cmd` must use the same language as your conversion, or they replace your texts
 with the other language — the scripts warn about this.
 
 **Adding or changing a language later** — no full reconvert: in `w3dvita.exe`, pick the new
@@ -150,8 +150,8 @@ You do not need to reconvert your game data for every VPK update. When an update
 the changelog and release notes say which kind it is:
 
 - **Small update:** only one kind of data changed (for example creature models). The converter package includes
-  an update script for it — `update-<thing>-vita.cmd` (for example `update-creatures-vita.cmd`). Drag your WoW
-  Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once, and the converter window has buttons for them too (**Update creatures**, **Update grass (Silverpine)**). Copy that file **next to your
+  an update script for it — `updates/update-<thing>-r<revision>-vita.cmd` (for example `updates/update-spells-r29-vita.cmd`). Drag your WoW
+  Data folder onto it; it makes one small file (for example `commonu-creatures.w3dp`); each small update has its own file name, so several can sit beside your packs at once. Copy that file **next to your
   packs** — into `ux0:data/wowvita/classic/`, or the `wowvita` root if your packs are loose there. That is the
   whole update: no full reconvert, and deleting that file undoes it. The script says if your data is too old
   for the small update.
@@ -268,7 +268,7 @@ large average-FPS jump, and slightly higher battery use while active.
   **Update language only** in the converter (above), copy the folder over again, then switch
   in **Settings → Interface** and restart.
 - **Offline quests are English but menus are not:** your conversion predates the bundled
-  offline translations. Run **Update language only** (or `update-texts-vita.cmd`) in your
+  offline translations. Run **Update language only** (or `updates/update-texts-r29-vita.cmd`) in your
   language and copy the result over; no full reconvert.
 - **Nothing found / game will not start:** the message names the folders it looked in and what was wrong
   with anything it found. Check the data is at `ux0:data/wowvita/classic/` (not `classic/classic/` — copying

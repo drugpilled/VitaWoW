@@ -1,11 +1,14 @@
 @echo off
-rem WoWVita: re-makes only the map pictures (world map, zone maps, minimap, loading screens) from your WoW data - a minute,
-rem nothing else is converted. Use it when a new build has better maps (full resolution, Undercity ...).
-rem   update-maps-vita.cmd ["<WoW Data folder>"] [language]   (or drag your WoW "Data" folder onto this file)
-rem Then copy ui_maps.w3dp next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). The game lays it over the old maps.
+rem Update to data revision 29: update-texts-r29-vita.cmd (keep in the updates folder of the converter download; only the five newest update scripts are kept)
+rem WoWVita: re-makes only the small text files (spells.txt, spelldesc.bin, skills, talents, factions ...) from your WoW
+rem data - seconds, no maps. Use it when a new build needs newer text files (build 23: mana costs in spells.txt).
+rem   updates/update-texts-r29-vita.cmd ["<WoW Data folder>"] [language]   (or drag your WoW "Data" folder onto this file)
+rem Language: en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR). It MUST be the language the game was
+rem converted in - a different one replaces your texts with that language. Without it you are asked.
+rem Then copy the files it lists next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are), replacing the old ones. Packs are not touched.
 setlocal
 set "DATA=%~1"
-if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
+if "%DATA%"=="" if exist "%~dp0..\Data\terrain.MPQ" set "DATA=%~dp0..\Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
 set "LANG=%~2"
@@ -13,8 +16,8 @@ if defined LANG set "LANG=%LANG:"=%"
 if defined LANG set "LANG=%LANG: =%"
 if defined LANG set "LANG=%LANG:-=%"
 if not defined LANG echo.
-if not defined LANG echo WARNING: the map pictures are re-made in the language you pick here, so it must match
-if not defined LANG echo the language your game was converted in.
+if not defined LANG echo WARNING: the texts are re-made in the language you pick here, so it must match
+if not defined LANG echo the language your game was converted in - otherwise your texts change language.
 if not defined LANG set /p "LANG=Language of your conversion - en, de, fr, es, ru or pt (or enUS, deDE, frFR, esES, ruRU, ptBR) [enUS]: "
 if defined LANG set "LANG=%LANG:"=%"
 if defined LANG set "LANG=%LANG: =%"
@@ -49,8 +52,8 @@ if not defined LOCALE (
   exit /b 1
 )
 echo Language: %LOCALE% (must match your conversion)
-set "OUT=%~dp0wowvita-maps"
-cd /d "%~dp0"
+set "OUT=%~dp0..\wowvita-texts"
+cd /d "%~dp0.."
 if not exist "%DATA%\terrain.MPQ" if exist "%DATA%\Data\terrain.MPQ" set "DATA=%DATA%\Data"
 if not exist "%DATA%\terrain.MPQ" (
   echo Not found: "%DATA%\terrain.MPQ" - choose the Data folder of a full WoW 1.12.1 client.
@@ -58,12 +61,17 @@ if not exist "%DATA%\terrain.MPQ" (
   exit /b 1
 )
 if not exist "%OUT%" mkdir "%OUT%"
-w3dconv.exe --data "%DATA%" --locale %LOCALE% --ui --ui-maps-only -o "%OUT%\ui_maps.w3dp" > "%OUT%\log_maps.txt" 2>&1
-if not "%ERRORLEVEL%"=="0" (
-  echo Failed - see "%OUT%\log_maps.txt".
-  pause
-  exit /b 1
-)
+w3dconv.exe --data "%DATA%" --locale %LOCALE% --texts-only -o "%OUT%\texts.w3dp" > "%OUT%\log_texts.txt" 2>&1
+if not "%ERRORLEVEL%"=="0" goto fail
+w3dconv.exe --locale %LOCALE% --offline-texts "%~dp0..\offline_texts_%LOCALE%.ltxtz" -o "%OUT%\offline_texts.ltxtz" >> "%OUT%\log_texts.txt" 2>&1
+if not "%ERRORLEVEL%"=="0" goto fail
+goto done
+:fail
+echo Failed - see "%OUT%\log_texts.txt".
+pause
+exit /b 1
+:done
 echo.
-echo Done. Partial update: copy "%OUT%\ui_maps.w3dp" into your existing classic folder, next to ui.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are). Merge it in - do not replace the classic folder.
+echo Done. Partial update: merge/copy these files from "%OUT%" into your existing classic folder, next to your packs on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is where your packs are), replacing the old ones. Do not replace the classic folder:
+dir /b "%OUT%\*.txt" "%OUT%\*.bin" "%OUT%\*.ltxtz" 2>nul | findstr /v /b "log_"
 pause

@@ -46,7 +46,8 @@ jobs:
           for exe in w3dconv w3dvita w3docc w3dpreview; do test -f "build-win/$exe.exe" || exit 1; done
       - name: Package
         run: |
-          mkdir -p pkg && cp build-win/*.exe pkg/ && cp tools/windows/* pkg/ && cp converter/ui_skin.txt pkg/
+          mkdir -p pkg/updates && cp build-win/*.exe pkg/ && cp tools/windows/*.* pkg/ && cp tools/windows/updates/*.cmd pkg/updates/ && cp converter/ui_skin.txt pkg/
+          test "$(ls pkg/updates/update-*.cmd | wc -l)" -le 5 && ! ls pkg/update-*.cmd >/dev/null 2>&1
           ls -la pkg
       - name: Upload unsigned programs for signing
         id: unsigned

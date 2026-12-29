@@ -25,7 +25,7 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    `python3 tools/check_release_rules.py origin/main HEAD`.
 5. **Small reconverts ship an update script.** When a reconvert changes only one data category or a subset of the
    packs (creature models, texts, maps, grass - not the whole world), the same pull request provides a script in
-   `tools/windows/` (named `update-<thing>-vita.cmd`, like the existing ones; a shell equivalent in `tools/` when
+   `tools/windows/updates/` (named `update-<thing>-r<revision>-vita.cmd` for the data revision it updates to, like the existing ones; only the five newest update scripts are kept there - adding one past five removes the oldest, so the download zip carries them in their own `updates/` folder; a shell equivalent in `tools/` when
    practical) that updates just that data: it finds the converter and the player's game data, runs only the partial
    conversion into a new folder, touches nothing the player already has, says what it made and where to copy it, and
    fails without corrupting existing packs. The usual mechanism is an update overlay (`commonu-<category>.w3dp` /
@@ -34,9 +34,9 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    stating the EXACT base revision it applies on top of and crediting exactly the next one - a map+common pair
    applies only whole, the map half's PINF must name its map, only the category's entry types may replace
    entries, and data at any other revision still gets the reconvert notice instead of silently skipping
-   revisions. The converter GUI offers the same small updates as buttons, not only the scripts. A reconvert that genuinely changes everything
+   revisions. Small updates are scripts only: no button or other control for them in the converter GUI. A reconvert that genuinely changes everything
    (format change, every pack) needs no script. Either way the pull request description carries one line:
-   `Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)` or `Reconvert scope: full (<why>)`
+   `Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)` or `Reconvert scope: full (<why>)`
    whenever it says `Reconvert needed: yes` (CI checks it).
 6. **Wrath work** follows `docs/WRATH_MERGE.md` (design: `docs/GAME_VERSIONS.md`): PRs target the `wrath-merge`
    test branch, one system or one shared change per PR, shared-code changes first in their own PR, and

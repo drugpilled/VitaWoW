@@ -1,23 +1,23 @@
 @echo off
+rem Update to data revision 26: update-grass-r26-vita.cmd (keep in the updates folder of the converter download; only the five newest update scripts are kept)
 setlocal
 rem WoWVita: SMALL reconvert for data revision 26 (Silverpine Forest keeps the bright yellow-green Elwynn and
 rem Westfall plants out) - only the grass of the Eastern Kingdoms map is re-made, as small files (map0u-grass.w3dp
 rem and commonu-grass.w3dp, their own slots: they do not overwrite the creature update) that lie over the packs you already have and replace just the grass in them. No maps, no
 rem textures of the ground, no interface: minutes instead of the whole conversion, and nothing you have is
-rem replaced. (update-grass-sky-vita.cmd cannot do this update: its files only add grass a pack does not have,
-rem they never replace grass that is already there.)
-rem   update-grass-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
+rem replaced.
+rem   updates/update-grass-r26-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
 rem Needs data converted at exactly revision 25. The two files are a pair: copy BOTH - neither half works alone. Any other base still needs a full reconvert.
 rem Then copy map0u-grass.w3dp and commonu-grass.w3dp next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the
 rem wowvita root if that is where your packs are). Delete both there to go back.
 set "DATA=%~1"
-if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
+if "%DATA%"=="" if exist "%~dp0..\Data\terrain.MPQ" set "DATA=%~dp0..\Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
-set "OUT=%~dp0wowvita-update-grass"
-cd /d "%~dp0"
+set "OUT=%~dp0..\wowvita-update-grass"
+cd /d "%~dp0.."
 if not exist "w3dconv.exe" (
-  echo w3dconv.exe not found next to this script - keep the script in the converter folder.
+  echo w3dconv.exe not found in the converter folder - keep this script in the updates folder inside it.
   pause
   exit /b 1
 )

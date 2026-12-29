@@ -1,22 +1,23 @@
 @echo off
+rem Update to data revision 29: update-spells-r29-vita.cmd (keep in the updates folder of the converter download; only the five newest update scripts are kept)
 setlocal
 rem WoWVita: SMALL reconvert for data revision 29 (about half of the spell effects were missing: the glow round the
 rem hands while casting, Hearthstone's among them, fire, healing light and many more). Only the spell effects are
 rem made (commonu-spells.w3dp), as one file that lies over the packs you already have: a minute at most instead of the
 rem whole conversion, and nothing you have is replaced.
-rem   update-spells-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
-rem Needs data at exactly revision 28: converted at 28, or at 27 with the update-water-vita.cmd file installed
+rem   updates/update-spells-r29-vita.cmd ["<WoW Data folder>"]   (or drag your WoW "Data" folder onto this file)
+rem Needs data at exactly revision 28: converted at 28, or at 27 with the updates/update-water-r28-vita.cmd file installed
 rem (keep that file). Anything older needs a full reconvert.
 rem Then copy it next to common.w3dp on the Vita: ux0:data/wowvita/classic/ (or the wowvita root if that is
 rem where your packs are). Delete it there to go back.
 set "DATA=%~1"
-if "%DATA%"=="" if exist "%~dp0Data\terrain.MPQ" set "DATA=%~dp0Data"
+if "%DATA%"=="" if exist "%~dp0..\Data\terrain.MPQ" set "DATA=%~dp0..\Data"
 if "%DATA%"=="" set /p "DATA=Path to your WoW 1.12.1 Data folder (e.g. C:\Games\WoW\Data): "
 if defined DATA set "DATA=%DATA:"=%"
-set "OUT=%~dp0wowvita-update-spells"
-cd /d "%~dp0"
+set "OUT=%~dp0..\wowvita-update-spells"
+cd /d "%~dp0.."
 if not exist "w3dconv.exe" (
-  echo w3dconv.exe not found next to this script - keep the script in the converter folder.
+  echo w3dconv.exe not found in the converter folder - keep this script in the updates folder inside it.
   pause
   exit /b 1
 )

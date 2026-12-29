@@ -15,7 +15,7 @@
 3. A pull request's description has a line "Reconvert needed: yes" or "Reconvert needed: no" (exactly one), and it
    says yes when either version's minimum revision goes up. A "yes" also carries exactly one scope line: a small reconvert
    (one data category or a subset of the packs) ships an update script in the same PR and says
-   "Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)"; a reconvert that changes
+   "Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)"; a reconvert that changes
    everything says "Reconvert scope: full (<why>)" and needs no script.
 4. AGENTS.md and CLAUDE.md hold the same rules (agents read one or the other).
 
@@ -136,20 +136,47 @@ def main():
             scopes = re.findall(r"^\s*Reconvert scope:\s*(small|full)\b\s*(?:\(([^)]*)\))?", os.environ["PR_BODY"], re.M | re.I)
             if len(scopes) != 1:
                 problems.append("the pull request needs a reconvert but does not say its scope: add exactly one line "
-                                "'Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)' (one data category "
+                                "'Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)' (one data category "
                                 "or a subset of the packs, update script shipped in this PR) or "
                                 "'Reconvert scope: full (<why everything changes>)'")
             elif scopes[0][0].lower() == "small":
                 m = re.search(r"script:\s*([\w./-]+)", scopes[0][1] or "")
                 if not m:
                     problems.append("'Reconvert scope: small' must name the update script: "
-                                    "'Reconvert scope: small (script: tools/windows/update-<thing>-vita.cmd)'")
-                elif not re.fullmatch(r"tools/windows/update-[\w-]+-vita\.cmd", m.group(1)):
-                    problems.append(f"the named update script {m.group(1)} must match tools/windows/update-<thing>-vita.cmd")
+                                    "'Reconvert scope: small (script: tools/windows/updates/update-<thing>-r<revision>-vita.cmd)'")
+                elif not re.fullmatch(r"tools/windows/updates/update-[\w-]+-r\d+-vita\.cmd", m.group(1)):
+                    problems.append(f"the named update script {m.group(1)} must match tools/windows/updates/update-<thing>-r<revision>-vita.cmd")
                 elif m.group(1) not in changed:
                     problems.append(f"the named update script {m.group(1)} is not changed in this pull request; ship it in the same PR")
             elif not (scopes[0][1] or "").strip() or "<" in (scopes[0][1] or "") or "why" in (scopes[0][1] or "").lower().split():
                 problems.append("'Reconvert scope: full' must say why everything changes: 'Reconvert scope: full (<why>)'")
+    # 4b. update scripts: own folder, five newest only, revision in the name and header
+    try:
+        tree = git("ls-tree", "-r", "--name-only", head).splitlines()
+    except subprocess.CalledProcessError:
+        tree = []
+    loose = [x for x in tree if re.fullmatch(r"tools/windows/update-[^/]+\.cmd", x)]
+    if loose:
+        problems.append("update scripts belong in tools/windows/updates/, not loose in tools/windows/: " + ", ".join(loose))
+    scripts = [x for x in tree if re.fullmatch(r"tools/windows/updates/update-[^/]+\.cmd", x)]
+    if len(scripts) > 5:
+        def script_rev(x):
+            m = re.search(r"-r(\d+)-vita\.cmd$", x)
+            return int(m.group(1)) if m else -1
+        oldest = sorted(scripts, key=lambda x: (script_rev(x), x))[:len(scripts) - 5]
+        problems.append(f"only the five newest update scripts are kept ({len(scripts)} in tools/windows/updates/); "
+                        "remove the oldest: " + ", ".join(oldest))
+    for x in scripts:
+        m = re.fullmatch(r"tools/windows/updates/update-[\w-]+-r(\d+)-vita\.cmd", x)
+        if not m:
+            problems.append(f"update script {x} must be named update-<thing>-r<revision>-vita.cmd")
+            continue
+        try:
+            head_text = git("show", f"{head}:{x}")
+        except subprocess.CalledProcessError:
+            continue
+        if f"Update to data revision {m.group(1)}" not in head_text:
+            problems.append(f"update script {x} must carry a header line 'Update to data revision {m.group(1)}'")
     # 5. one set of rules for every agent
     try:
         if git("show", f"{head}:CLAUDE.md") != git("show", f"{head}:AGENTS.md"):

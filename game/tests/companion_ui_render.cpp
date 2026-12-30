@@ -34,6 +34,7 @@
 #include "game_ui.hpp"
 #include "ui_style.hpp"
 #include "ui_raster.hpp"
+#include "../../platform/src/panel_chrome.hpp"   // the frame/bar the platform draws around the window
 #undef private
 #undef protected
 
@@ -230,7 +231,34 @@ int main(int argc, char** argv) {
         for (const auto& q : ui.screen().q) if (q.color == hudRgba(176, 140, 64)) goldFrame = true;
         require(!goldFrame, "no gold frame colour in dark mode");
         require(::ui::kQuestGold == hudRgba(255, 209, 0), "quest markers stay gold in dark mode");
+        // The gold border + drag bar in the device photo are drawn by the platform around the
+        // window (c3d_gl compose), not by this UI: rasterise that chrome as compose fills it and
+        // check the pixels - steel in dark mode, the original gold in light.
+        for (int dark = 0; dark < 2; ++dark) {
+            const compat::PanelChrome ch = compat::panelChrome(dark != 0);
+            Canvas c(120, 60);
+            auto fill = [&](int x, int y, int w, int h, const float* col) {
+                const uint32_t px = hudRgba((int)(col[0] * 255 + 0.5f), (int)(col[1] * 255 + 0.5f), (int)(col[2] * 255 + 0.5f));
+                HudList l; l.rect(x, y, w, h, px); c.draw(l);
+            };
+            fill(0, 0, 120, 60, ch.frame);        // border + bar outer edge
+            fill(3, 2, 114, 22, ch.bar);          // drag bar face
+            for (int i = 0; i < 3; ++i) fill(40, 7 + i * 5, 40, 2, ch.grip);
+            fill(76, 2, 41, 22, ch.hide);         // fold square
+            fill(3, 27, 114, 30, ch.bar);         // window body stand-in
+            c.png(dir + (dark ? "/comp_12c_panel_chrome_dark.png" : "/comp_12c_panel_chrome_light.png"));
+            bool gold = false;
+            for (size_t i = 0; i + 2 < c.rgba.size(); i += 4) {
+                const int r = c.rgba[i], g = c.rgba[i + 1], b = c.rgba[i + 2];
+                if (r > b + 40 && r > 90) gold = true;   // gold: red far above blue
+            }
+            require(gold == (dark == 0), dark ? "no gold in the dark panel frame/bar" : "light panel frame/bar still gold");
+        }
+        ui.setTab(GameUi::Tab::Quests);   // the quest log from the device photo, both themes
+        shot("12d_questlog_dark");
         ::ui::setDarkMode(false);
+        shot("12e_questlog_light");
+        ui.setTab(GameUi::Tab::Settings);
         require(::ui::kFrameArtTint == hudRgba(255, 255, 255), "frame art tint restored");
     }
     ui.subSettings_ = 4;

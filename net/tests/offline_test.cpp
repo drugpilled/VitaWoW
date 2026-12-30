@@ -955,6 +955,54 @@ int main(int argc, char** argv) {
         CHECK(a1 == b1 && a2 == b2, "the same inputs replay the same combat (%d/%d vs %d/%d)", a1, a2, b1, b2);
     }
 
+    // ---------------------------------------------------------------- leaving the offline world and entering it again
+    // The game loads the tables anew each time, into the same object: nothing built from the old ones may be used again
+    // (b2476 crashed in TransportPath::at: the ships still sailed the first visit's freed routes). Most telling with
+    // -fsanitize=address; the ship count shows it without.
+    {
+        const char* path = "offline_test_reenter.w3d";
+        auto clean = [&] { for (const char* e : {"", ".bak", ".bak2", ".bak3", ".session-bak", ".tmp"}) remove((std::string(path) + e).c_str()); };
+        clean();
+        WorldData world;
+        auto load = [&](std::initializer_list<uint32_t> ships) {
+            world = WorldData();
+            CHECK(buildSampleWorldData(world), "sample world");
+            std::string routes;
+            for (uint32_t e : ships) {
+                GoTemplate g;
+                g.entry = e; g.type = 15; g.displayId = 3015; g.data[0] = e; g.data[1] = 30; g.data[2] = 1;
+                world.goIndex[e] = (uint32_t)world.goTemplates.size();
+                world.goTemplates.push_back(g);
+                TransportInfo t;
+                t.entry = e; t.name = "ship";
+                world.transports.push_back(t);
+                for (int i = 0; i < 8; ++i) {
+                    char l[120];
+                    snprintf(l, sizeof l, "T\t%u\t%d\t0\t%.1f\t5000.0\t0.0\t%d\t%d\n", e, i, 5000.0f + i * 60.0f, i == 3 ? 2 : 0, i == 3 ? 8 : 0);
+                    routes += l;
+                }
+            }
+            CHECK(world.pathNodes.parse(routes), "routes");
+            ScriptStep late;   // a script step still waiting when the player leaves
+            late.delay = 1;
+            world.dbScripts[kScriptGossip][900001] = {late};
+        };
+        auto visit = std::make_unique<Harness>();
+        load({900001, 900002});
+        CHECK(visit->start(world, path, err), "first visit: %s", err.c_str());
+        visit->run(1000);
+        CHECK(visit->session.shipCount() == 2, "the first visit's ships sail (%zu)", visit->session.shipCount());
+        visit->session.world().runDbScript(kScriptGossip, 900001, nullptr, visit->session.world().player(), visit->now);
+        visit->session.leaveWorld();
+        visit->gs.detach();
+        load({900003});
+        CHECK(visit->start(world, path, err), "second visit: %s", err.c_str());
+        visit->run(2000);
+        CHECK(visit->session.shipCount() == 1, "the second visit's own ships sail, not the first's (%zu)", visit->session.shipCount());
+        visit->session.leaveWorld();
+        clean();
+    }
+
     // ---------------------------------------------------------------- 7. save / load
     {
         h.session.save(&err);

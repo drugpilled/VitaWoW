@@ -46,6 +46,7 @@ Rect layoutTopMax();
 // (only the bar stays) or shows it again. False when there is no bar (no window open, or another mode).
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden);
 int layoutBarOpacity();   // percent: how solid the bar of a folded window is
+bool layoutDarkMode();    // the game's dark theme (compatSetDarkMode): the window frame/bar go steel, not gold
 // WoWVita: L2 / R2 from the setting (layout.cpp): 0 touch buttons (the game's), 1 rear touchpad halves, 2 L / R
 int l2r2Source();
 uint32_t applyL2R2(uint32_t keys, bool rearL, bool rearR);

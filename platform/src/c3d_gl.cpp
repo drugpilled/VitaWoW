@@ -32,6 +32,7 @@
 
 #include "gl_inc.h"
 #include "platform.h"
+#include "panel_chrome.hpp"
 #include "w3d_dxt.h"
 #include "dirty_view_range.hpp"
 #include "geometry_view.hpp"
@@ -1679,7 +1680,7 @@ void blitConsole(compat::Rect r) {
 struct ComposeInfo {
     compat::Rect top, bottom, bar, hide;
     int mode, barOpacity;
-    bool barShown, folded, bottomVisible, panelOpen;
+    bool barShown, folded, bottomVisible, panelOpen, dark;
 };
 ComposeInfo composeInfo() {
     ComposeInfo c{};
@@ -1690,6 +1691,7 @@ ComposeInfo composeInfo() {
     c.barOpacity = compat::layoutBarOpacity();
     c.bottomVisible = compat::layoutBottomVisible();
     c.panelOpen = compat::layoutPanelOpen();
+    c.dark = compat::layoutDarkMode();
     return c;
 }
 
@@ -1746,10 +1748,11 @@ void compose(const ComposeInfo& ci) {
                 glDisable(GL_BLEND);
                 glUseProgram(g_blitProg);
             };
-            fill(bar.x - 3, bar.y - 2, bar.w + 6, bar.h + 2, 0.55f, 0.42f, 0.16f);
-            fill(bar.x, bar.y, bar.w, bar.h, 0.16f, 0.12f, 0.06f);
-            for (int i = 0; i < 3; ++i) fill(bar.x + bar.w / 2 - 40, bar.y + 7 + i * 5, 80, 2, 0.75f, 0.6f, 0.3f);   // the grip
-            fill(hb.x, hb.y, hb.w, hb.h, 0.35f, 0.26f, 0.1f);
+            const compat::PanelChrome ch = compat::panelChrome(ci.dark);   // gold, or steel in dark mode
+            fill(bar.x - 3, bar.y - 2, bar.w + 6, bar.h + 2, ch.frame[0], ch.frame[1], ch.frame[2]);
+            fill(bar.x, bar.y, bar.w, bar.h, ch.bar[0], ch.bar[1], ch.bar[2]);
+            for (int i = 0; i < 3; ++i) fill(bar.x + bar.w / 2 - 40, bar.y + 7 + i * 5, 80, 2, ch.grip[0], ch.grip[1], ch.grip[2]);   // the grip
+            fill(hb.x, hb.y, hb.w, hb.h, ch.hide[0], ch.hide[1], ch.hide[2]);
             fill(hb.x + 12, hb.y + hb.h / 2 - 1, hb.w - 24, 3, 1, 1, 1);                       // the minus ...
             if (hid) fill(hb.x + hb.w / 2 - 1, hb.y + 6, 3, hb.h - 12, 1, 1, 1);              // ... a plus when folded
         }
@@ -1765,7 +1768,8 @@ void compose(const ComposeInfo& ci) {
         const int H = compat::displayHeight(), f = ci.panelOpen ? 3 : 2;
         glEnable(GL_SCISSOR_TEST);
         glScissor(b.x - f, H - (b.y + b.h) - f, b.w + 2 * f, b.h + 2 * f);
-        glClearColor(0.55f, 0.42f, 0.16f, 1);
+        const compat::PanelChrome ch = compat::panelChrome(ci.dark);   // gold, or steel in dark mode
+        glClearColor(ch.frame[0], ch.frame[1], ch.frame[2], 1);
         glClear(GL_COLOR_BUFFER_BIT);
         glDisable(GL_SCISSOR_TEST);
     }

@@ -26,6 +26,7 @@ namespace compat {
 
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden);
 int layoutBarOpacity();
+bool layoutDarkMode();
 
 namespace {
 
@@ -159,7 +160,9 @@ bool layoutToTouch(int dx, int dy, int* tx, int* ty) {
 void layoutTouchCancel() { g_tapPending = false; }
 
 int g_barOpacityPct = 75;
+bool g_darkMode = false;   // the game's dark theme: compose draws the window frame/bar steel instead of gold
 int layoutBarOpacity() { return g_barOpacityPct; }
+bool layoutDarkMode() { return g_darkMode; }
 
 bool layoutPanelBar(Rect* bar, Rect* hideBtn, bool* hidden) {
     if (g_wardrobe || eff() != 3 || !g_panel) return false;
@@ -263,6 +266,8 @@ extern "C" void compatLayoutSet(int mode) {
     if (mode != compat::layoutMode()) compat::layoutSetMode(mode);
 }
 extern "C" void compatSetBarOpacity(int percent) { compat::g_barOpacityPct = percent < 25 ? 25 : percent > 100 ? 100 : percent; }
+// The game's dark theme (ui_style.cpp setDarkMode): the frame/bar compose draws around the menu window follow it.
+extern "C" void compatSetDarkMode(int on) { compat::g_darkMode = on != 0; }
 extern "C" void compatPanelEnlarged(int enabled) { compat::g_enlarged = enabled != 0; }
 extern "C" void compatPanelOpen(int anchor) {
     if (compat::eff() < 2) return;

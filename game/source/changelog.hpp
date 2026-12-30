@@ -4,6 +4,8 @@
 // Entries are for players, about the player experience only, and short: what changed for
 // them, e.g. "the bug which did X is gone". No internals, mechanisms, commands, file names
 // or developer detail. A highly technical or developer-only change gets no entry at all.
+// Every entry ends with the reconvert line: "No reconvert needed.", "Reconvert needed:
+// run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
     {"Rear touchpad: four quarters", "Every press on the rear touchpad now counts: top-left L2, top-right R2, bottom-left L3, bottom-right R3. Grip-case triggers should no longer miss. No reconvert needed."},

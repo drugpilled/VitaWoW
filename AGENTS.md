@@ -12,6 +12,9 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    e.g. "the bug which did X is gone". No internals, mechanisms, commands, file names or
    developer detail. A highly technical or developer-only change gets no entry at all -
    `Changelog: none (<why>)` - never a litany explaining it to players.
+   Every entry ends with the reconvert line, in player words: "No reconvert needed.",
+   "Reconvert needed: run the update script <name>." for a small reconvert, or
+   "Full reconvert needed." when everything must be reconverted.
 2. **"Data outdated, please reconvert".** Data revisions are per game version. Any change to what the converter
    writes (converter/src, common/w3d_format.h) raises both constants of the affected version's pair in
    `common/w3d_format.h` - classic: `W3D_CLASSIC_DATA_REVISION` / `W3D_CLASSIC_MIN_DATA_REVISION`; Wrath:

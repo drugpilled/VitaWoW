@@ -26,6 +26,7 @@ struct Draw {
     uint32_t count;       // indices
     float origin[3];      // the vertices are relative to it, in W3D_HLOD_POS_UNIT
     float center[3], radius;
+    float alpha = 1.0f;   // dissolve band: < 1 while the real buildings fade out over it
 };
 struct FrameInfo {
     uint16_t tiles = 0;     // tiles whose meshes are in memory

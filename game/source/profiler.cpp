@@ -34,7 +34,7 @@ double g_timerCostUs = 0;      // what one clock read costs
 uint32_t g_timerCalls = 0;
 uint32_t stageHits = 0, stageViews = 0;
 bool g_on = false, g_flying = false, g_floor = false;
-uint32_t g_off = 0;
+uint32_t g_off = 0, g_floorOff = 0;   // now; of the measured step
 std::string g_floorLabel;      // the measured step (empty: none)
 std::string g_floorSums;       // the lines of the whole run, once more at its end
 double g_floorWork = 0, g_floorGpu = 0;
@@ -55,11 +55,11 @@ void flushFloor() {
     if (!g_floorLabel.empty() && g_floorN) {
         char b[480];
         int n = 0;
-        if (g_off & kReplay) {   // (its frames stood still while it measured: their own times say nothing)
+        if (g_floorOff & kReplay) {   // (its frames stood still while it measured: their own times say nothing)
             n = snprintf(b, sizeof b, "FLOOR %s: ", g_floorLabel.c_str());
             if (!compatReplayText(b + n, (int)sizeof b - n)) snprintf(b + n, sizeof b - (size_t)n, "not finished");
         } else n = snprintf(b, sizeof b, "FLOOR %s: work %.1f ms a frame", g_floorLabel.c_str(), g_floorWork / g_floorN);
-        if (g_off & kGpuTimed) snprintf(b + n, sizeof b - (size_t)n, ", graphics chip %.1f ms (the work includes waiting for it)", g_floorGpu / g_floorN);
+        if (g_floorOff & kGpuTimed) snprintf(b + n, sizeof b - (size_t)n, ", graphics chip %.1f ms (the work includes waiting for it)", g_floorGpu / g_floorN);
         perf::event("%s", b);
         g_floorSums += std::string(b) + "\n";
     }
@@ -143,7 +143,7 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
         stageHits = compatCleanViewHits(); stageViews = g_gl.views;
         if (o.settling) g_stats = Stats();   // (not measured: textures and models are still coming or going)
         else g_stats.begin(o.stageLabel, o.stageMap);
-        if (g_floor && !o.settling && o.look) { g_floorLabel = o.stageLabel.substr(6); if (o.off & kReplay) compatReplayStart(); }   // (without "floor ")
+        if (g_floor && !o.settling && o.look) { g_floorLabel = o.stageLabel.substr(6); g_floorOff = o.off; if (o.off & kReplay) compatReplayStart(); }   // (without "floor ")
         g_stageT0 = std::chrono::steady_clock::now();
         perf::event("PROFILER stage: %s", o.stageLabel.c_str());
     }

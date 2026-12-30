@@ -80,6 +80,13 @@ int hudTouchW() { return g_touchW; }
 int hudTouchH() { return g_touchH; }
 void hudUseTouchCanvas(bool on) { g_onTouch = on; }
 
+// lround without the library call, eight times a quad (the same result for everything a HUD can hold: |v| < 2^23)
+static inline int roundHalfAway(float v) {
+    const int i = (int)v;
+    const float f = v - (float)i;
+    return i + (f >= 0.5f) - (f <= -0.5f);
+}
+
 void HudList::quad(int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, uint32_t color, uint16_t tex, uint8_t mode) {
     quadF((float)x0, (float)y0, (float)x1, (float)y1, (float)u0, (float)v0, (float)u1, (float)v1, color, tex, mode);
 }
@@ -96,8 +103,8 @@ void HudList::quadF(float x0, float y0, float x1, float y1, float u0, float v0, 
     }
     if (fade < 255) color = hudAlpha(color, (int)(color >> 24) * fade / 255);
     if ((color >> 24) == 0) return;
-    auto sub = [](float v) { return (int16_t)std::lround(v * kHudSub); };
-    auto subU = [](float v) { return (uint16_t)std::max(0L, std::lround(v * kHudSub)); };
+    auto sub = [](float v) { return (int16_t)roundHalfAway(v * kHudSub); };
+    auto subU = [](float v) { return (uint16_t)std::max(0, roundHalfAway(v * kHudSub)); };
     q.push_back({sub(x0), sub(y0), sub(x1), sub(y1), subU(u0), subU(v0), subU(u1), subU(v1), color, tex, mode, 0});
 }
 

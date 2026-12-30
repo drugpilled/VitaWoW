@@ -29,33 +29,50 @@ int main() {
             const int k = rand() % 6;
             e.flat = k == 5; e.mode = (uint8_t)(k % 2); e.tex = e.flat ? nullptr : &tex[k % 4];
         }
-        std::vector<uibatch::Batch> b;
+        uibatch::Plan b;
         uibatch::assign(q.data(), n, b);
         std::vector<int> a((size_t)n), o;
         for (int i = 0; i < n; ++i) a[(size_t)i] = i;
-        for (auto& x : b) for (int i : x.quads) o.push_back(i);
+        o = b.order;
         std::vector<std::vector<int>> p1, p2;
         paint(q.data(), a, p1, W, H);
         paint(q.data(), o, p2, W, H);
         if (p1 != p2) allSame = false;
         if ((int)o.size() != n) allSame = false;
-        totalIn += (size_t)n; totalBatches += b.size();
+        totalIn += (size_t)n; totalBatches += b.batches.size();
     }
     CHECK(allSame, "every pixel is painted by the same quads in the same order (300 random HUDs)");
     // the run a HUD is: alternating pictures that do not overlap -> two draws
     {
         std::vector<uibatch::Quad> q;
         for (int i = 0; i < 20; ++i) q.push_back({i * 10, 0, i * 10 + 8, 8, 0, &tex[i % 2], false});
-        std::vector<uibatch::Batch> b;
+        uibatch::Plan b;
         uibatch::assign(q.data(), (int)q.size(), b);
-        CHECK(b.size() == 2, "20 alternating non-overlapping quads: 2 batches (%zu)", b.size());
+        CHECK(b.batches.size() == 2, "20 alternating non-overlapping quads: 2 batches (%zu)", b.batches.size());
     }
     // overlapping ones keep their order
     {
         std::vector<uibatch::Quad> q = {{0, 0, 10, 10, 0, &tex[0], false}, {5, 5, 15, 15, 0, &tex[1], false}, {8, 8, 12, 12, 0, &tex[0], false}};
-        std::vector<uibatch::Batch> b;
+        uibatch::Plan b;
         uibatch::assign(q.data(), 3, b);
-        CHECK(b.size() == 3, "A, B over A, A over B: three batches (%zu)", b.size());
+        CHECK(b.batches.size() == 3, "A, B over A, A over B: three batches (%zu)", b.batches.size());
+    }
+    // one plan used over and over: the same as a fresh one, and kept when only the pictures' insides change
+    {
+        uibatch::Plan kept;
+        bool same = true, held = true, noticed = true;
+        for (int round = 0; round < 200; ++round) {
+            std::vector<uibatch::Quad> q((size_t)(1 + rand() % 80));
+            for (auto& e : q) { e.x0 = rand() % 60; e.y0 = rand() % 40; e.x1 = e.x0 + 1 + rand() % 14; e.y1 = e.y0 + 1 + rand() % 10; e.mode = 1; e.flat = false; e.tex = &tex[rand() % 4]; }
+            uibatch::assign(q.data(), (int)q.size(), kept);
+            if (!uibatch::assign(q.data(), (int)q.size(), kept)) held = false;
+            q[(size_t)rand() % q.size()].x1 += 30;
+            if (uibatch::assign(q.data(), (int)q.size(), kept)) noticed = false;
+            uibatch::Plan fresh;
+            uibatch::assign(q.data(), (int)q.size(), fresh);
+            if (fresh.order != kept.order || fresh.batches.size() != kept.batches.size()) same = false;
+        }
+        CHECK(same && held && noticed, "a plan kept between frames equals a fresh one");
     }
     printf("batches %zu for %zu quads in the random HUDs\n", totalBatches, totalIn);
     printf(fails ? "UI BATCH TEST: %d FAILED\n" : "UI BATCH TEST: ok\n", fails);

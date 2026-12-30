@@ -9257,17 +9257,18 @@ static int parityAuditTestsRem20(const WorldData& data) {
     // D3: Skeram's True Fulfillment carries its haste / heal-mod / immunity auras, the timer
     // rearms only on a landed cast, and the next victim cancels the previous one's auras
     {
-        // the three aura spells are absent from the shipped pack's spell table (verified):
-        // lent rows here, the exporter wanted-set fix is converter-bundle material
+        // the three aura spells come with the pack since tools/offline_data/add_spells.py; an older pack lacks them:
+        // lent rows then (removed again below)
         WorldData& md = const_cast<WorldData&>(data);
-        CHECK(!data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526),
-              "the fulfillment auras are absent from the pack spell table (bundle material)");
-        md.durations[990320] = SpellDurationRow{20000, 0, 20000};
-        for (uint32_t id : {2313u, 26525u, 26526u}) {
-            SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
-            si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
-            si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
-            md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
+        const bool lent = !data.spellInfo(2313) && !data.spellInfo(26525) && !data.spellInfo(26526);
+        if (lent) {
+            md.durations[990320] = SpellDurationRow{20000, 0, 20000};
+            for (uint32_t id : {2313u, 26525u, 26526u}) {
+                SpellInfo si; si.id = id; si.effect[0] = 6; si.aura[0] = 4;
+                si.basePoints[0] = 0; si.baseDice[0] = 1; si.targetA[0] = 6;
+                si.durationIndex = 990320; si.icon = 1000 + (id % 500); si.visual = 2000 + (id % 500);
+                md.spellInfoIndex[id] = (uint32_t)md.spellInfos.size(); md.spellInfos.push_back(si);
+            }
         }
         removeSave("/tmp/w3d_offline_spells/audit_rem20aq.w3d");
         AUDIT_HARNESS(h3);   // party on: companions for him to turn
@@ -9333,9 +9334,11 @@ static int parityAuditTestsRem20(const WorldData& data) {
                 }
             }
         }
-        for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
-        md.spellInfos.resize(md.spellInfos.size() - 3);
-        md.durations.erase(990320);
+        if (lent) {
+            for (uint32_t id : {2313u, 26525u, 26526u}) md.spellInfoIndex.erase(id);
+            md.spellInfos.resize(md.spellInfos.size() - 3);
+            md.durations.erase(990320);
+        }
     }
     return fails ? 1 : 0;
 }

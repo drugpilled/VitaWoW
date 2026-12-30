@@ -2350,9 +2350,8 @@ constexpr ZfSpawn kPyramid[] = {
 // broken trap (1193) sets TYPE_BROKEN_TRAP DONE and stands the fixed trap in its
 // place; Slip'kik within 2 yd of it stops, drops his threat, turns immune and
 // freezes in Ice Lock while the trap springs and goes. The fixed trap's template
-// (179512), Ice Lock (22856) and the learn spells (22814/22816) are absent from
-// the shipped pack: the trap is tracked by position and Slip'kik frozen by flag
-// until the bundle rebuild lands them (the exporter scan picks the numbers up).
+// (179512) and Ice Lock (22856) are in the pack: the trap is also tracked by
+// position and Slip'kik frozen by flag.
 void World::kdQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
     if (inst_.map != 429 || !ender) return;
     if ((quest == 5525 || quest == 7429) && ender->entry == 14338) {   // Free Knot!
@@ -2398,8 +2397,7 @@ const char* World::kdGossipText(const Entity& e) const {
 
 // Knot's teach option (GossipHello_npc_knot_thimblejack): the Gordok Ogre Suit
 // quest rewarded, Leatherworking or Tailoring 275+, suit not yet known. The
-// learn spells are absent from the shipped pack, so the suit recipe itself is
-// taught directly (22815 leatherworking / 22813 tailoring, both in the pack).
+// learn spells (22816 / 22814) teach the suit recipes 22815 / 22813.
 const char* World::kdGossipText2(const Entity& e) const {
     if (inst_.map != 429 || e.entry != 14338 || !e.alive() || kd_.dmKnotStep || !questDone(5518)) return nullptr;
     const auto lw = skills().find(165), tl = skills().find(197);
@@ -2411,11 +2409,14 @@ const char* World::kdGossipText2(const Entity& e) const {
 }
 
 bool World::kdGossipSelect2(Entity& e, uint32_t nowMs) {
-    (void)nowMs;
     if (!kdGossipText2(e)) return false;
     const auto lw = skills().find(165);
-    if (lw != skills().end() && lw->second.value >= 275 && !knowsWholeSpell(22815)) learnSpell(22815);
-    else learnSpell(22813);
+    const bool leather = lw != skills().end() && lw->second.value >= 275 && !knowsWholeSpell(22815);
+    // GossipSelect_npc_knot_thimblejack: the player casts the learn spell (22816 leatherworking / 22814 tailoring) on
+    // itself, triggered; a pack without them (older than the spell patch) still has the recipe taught directly
+    const uint32_t learn = leather ? 22816u : 22814u;
+    if (player_ && data_ && data_->spellInfo(learn) && castSpell(*player_, learn, player_->guid, nullptr, nowMs, true) == 0) return true;
+    learnSpell(leather ? 22815u : 22813u);
     return true;
 }
 

@@ -423,6 +423,8 @@ EASTER_EVENTS = {28}                      # Noblegarden: the database has no dat
 DARKMOON = {4: 0, 5: 1, 23: 2, 24: 3}     # vMaNGOS HardcodedEvents DarkmoonFaire: Elwynn / Mulgore, running / being built
 EV_PERIODIC, EV_YEARLY, EV_LUNAR, EV_EASTER, EV_DARKMOON, EV_FIREWORKS, EV_GOBLETS, EV_SCRIPTED = 0, 1, 2, 3, 4, 5, 6, 7
 DATE_FIXES = {41: (None, 7, 4)}           # July 4th Fireworks: the database starts it on June 4th
+EDGE_OF_MADNESS_EVENTS = {29, 30, 31, 32}   # Zul'Gurub's Gri'lek / Hazza'rah / Renataki / Wushoolay: 14 days each of 56, they gate the
+                                            # four Brazier of Madness spawns (no holiday, but a calendar all the same)
 
 
 def scheduled_events(tables):
@@ -435,7 +437,7 @@ def scheduled_events(tables):
                 continue
             if "scourge invasion" in str(g(r, "description", default="")).lower():
                 continue
-            if int(num(g(r, "holiday"))) <= 0 and e not in SEASONAL_NO_HOLIDAY_ID:
+            if int(num(g(r, "holiday"))) <= 0 and e not in SEASONAL_NO_HOLIDAY_ID and e not in EDGE_OF_MADNESS_EVENTS:
                 continue
             pmin, pmax = int(num(g(r, "patch_min", default=0))), int(num(g(r, "patch_max", default=10)))
             if not (pmin <= 10 <= pmax) or int(num(g(r, "length"))) <= 0:

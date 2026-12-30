@@ -1908,8 +1908,12 @@ public:
         std::vector<uint64_t> ayaSwarmers;
         uint32_t ayaOocLast = 0;
         uint64_t ayaVictim = 0;
-        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; };
+        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; uint32_t activeAt = 0; bool engaged = false; };   // mob_zara_larva: Active (2 s), AttackStart on the held player
         std::vector<Larva> larvae;
+        // boss_ayamiss: the air phase (SetFly at Reset, Relocate_Timer 5 s then MovePoint up 20 yd), the landing glide at 70 %
+        uint32_t ayaRelocAt = 0, ayaMoveLast = 0;
+        bool ayaRelocated = false;
+        float ayaZ0 = 0;   // her spawn height (the climb's start, the evade's return)
         bool ossOn = false, ossStrong = true;
         uint32_t ossStrengthAt = 0;
         // remainders 30 (D3/D2): Ossirian's rotation, Tortheldrin's, Celebras the Cursed's
@@ -2221,6 +2225,7 @@ public:
         uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
         float arlDmgMin = 0, arlDmgMax = 0;
         std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
+        std::vector<std::pair<uint64_t, uint32_t>> arlProwlerThrash;   // guid, next Thrash (mob_prowler m_uiThrash_Timer)
         bool hakAggro = false;
         uint32_t hakSiphonAt = 0, hakCorruptAt = 0, hakInsaneAt = 0, hakBerserkAt = 0;
         uint32_t hakAspectAt[5] = {};   // Jeklik, Venoxis, Mar'li, Thekal, Arlokk
@@ -2230,6 +2235,8 @@ public:
         uint64_t jinHexGuid = 0, jinDelusionGuid = 0; int32_t jinHexThreat = 0;
         uint64_t jinWashedGuid = 0; int32_t jinWashedThreat = 0; uint32_t jinWashCheckAt = 0;
         std::vector<uint64_t> jinSummons;
+        struct JinTotem { uint64_t totem = 0, washed = 0; int32_t threat = 0; };   // mob_brain_wash: its own PlayerMCGuid (several totems can stand at once)
+        std::vector<JinTotem> jinTotems;
         uint32_t strTrap[2][3] = {};
         // Herod (boss_herod): his Myrmidons while he fights, his Trainees when he dies (mob_scarlet_trainee: down the hall)
         uint64_t herod = 0;

@@ -43,8 +43,7 @@ constexpr uint32_t NPC_WITCH_DOCTOR = 11831, NPC_VOODOO_SPIRIT = 15009, NPC_JUNG
 constexpr uint32_t NPC_BAT = 11368, NPC_BATRIDER = 14965, NPC_CHAINED_SPIRIT = 15117, NPC_VILEBRANCH = 11391;
 // remainders 57 (Edge of Madness): the four rotating bosses, the brazier, the mojo
 constexpr uint32_t NPC_GRILEK = 15082, NPC_HAZZARAH = 15083, NPC_WUSHOOLAY = 15085, NPC_NIGHTMARE_ILLUSION = 15163;
-constexpr uint32_t GO_BRAZIER_OF_MADNESS = 180327, ITEM_MOJO_MADNESS = 19931, TYPE_RANDOM_BOSS = 10;
-constexpr float kMadBrazierX = -11887.1f, kMadBrazierY = -1889.8f;   // the brazier's pack spawn
+constexpr uint32_t GO_BRAZIER_OF_MADNESS = 180327, TYPE_RANDOM_BOSS = 10;
 constexpr uint32_t kMadBosses[4] = {NPC_GRILEK, NPC_HAZZARAH, NPC_RENATAKI, NPC_WUSHOOLAY};
 constexpr uint32_t FLAG_PACIFIED = 0x00020000u, FLAG_IMMUNE_PLAYER = 0x100u;
 }  // namespace
@@ -65,11 +64,14 @@ void World::ekInstanceData5(uint32_t type, uint32_t value, uint32_t nowMs) {
 }
 void World::ekObjectUse5(Entity& go, uint32_t nowMs) {
     if (inst_.map != kMapZG) return;
-    // remainders 57: the Brazier of Madness - using it with a Gurubashi Mojo
-    // Madness in the bags extinguishes it and calls the boss (using the mojo
-    // itself near the brazier does the same, offline_professions.cpp)
+    // The Brazier of Madness is a plain button: vMaNGOS checks no key on it (PlayerCanUse knows only doors' locks), and its
+    // gameobject_scripts row (the spawn's own, one per Edge of Madness event: only the running event's brazier is there)
+    // runs through objectScripts - the roar, the portals, and 19 s on the boss, summoned for 15 minutes at the spot.
+    // The button is not autoClose: GameObject::UseDoorOrButton ignores it once activated, so a second click does
+    // nothing (NO_INTERACT here; the Mojo Madness's Extinguish, offline_professions.cpp, goes through zgSummonMadness).
     if (go.entry == GO_BRAZIER_OF_MADNESS) {
-        if (hasItemInBags(ITEM_MOJO_MADNESS) && zgSummonMadness(nowMs)) removePlayerItems(ITEM_MOJO_MADNESS, 1);
+        if (ek_.zgMadAggro) go.goFlags |= 0x10u;   // already lit: GO_FLAG_NO_INTERACT
+        else ek_.zgMadAggro = true;
         return;
     }
     // go_gong_of_bethekk: the gong calls Arlokk (she has no spawn in the shipped
@@ -86,6 +88,7 @@ void World::ekObjectUse5(Entity& go, uint32_t nowMs) {
 }
 
 void World::ekCreatureCreated5(Entity& e) {
+    if (e.entry == NPC_RENATAKI) ek_.renAggro = ek_.renInvisible = ek_.renLight = false;   // a fresh boss_renataki: Reset seeds
     if (e.entry != NPC_GAHZRANKA || e.summoned || ek_.zgGahzTriggered || instData(TYPE_GAHZRANKA) == 1) return;
     e.hidden = true;
     e.victim = e.target = 0;
@@ -112,7 +115,7 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
         emit(SimEvent::UnitField, e.guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(e.scale), 0, 0);
         ekObjectState(GO_ARLOKK_FORCE_FIELD, 0);
         for (auto& [g, at] : ek_.arlProwlers) if (Entity* pr = entity(g); pr && pr->alive()) pr->despawnMs = nowMs + 1;
-        ek_.arlProwlers.clear();
+        ek_.arlProwlers.clear(); ek_.arlProwlerThrash.clear();
         ek_.arlAggro = ek_.arlPhase2 = ek_.arlVanished = false;
     }
     if (e.entry == NPC_HAKKAR && !e.summoned) instData_[kMapZG][9] = DONE;   // TYPE_HAKKAR
@@ -124,17 +127,10 @@ void World::ekDied5(Entity& e, uint32_t nowMs) {
     }
     for (const ZgPriest& p : kPriests) if (e.entry == p.entry && (!e.summoned || p.entry == NPC_ARLOKK)) instData_[kMapZG][p.type] = DONE;   // (Arlokk is gong-summoned)
     if (e.entry == NPC_OHGAN) ek_.manOhganDead = true;   // boss_mandokir: TYPE_OHGAN DONE, his enrage follows
-    // remainders 57 (instance_zulgurub OnCreatureDeath): an Edge of Madness
-    // boss's death is TYPE_RANDOM_BOSS DONE - no second boss this lockout
-    if (std::find(std::begin(kMadBosses), std::end(kMadBosses), e.entry) != std::end(kMadBosses)) {
-        instData_[kMapZG][TYPE_RANDOM_BOSS] = DONE;
-        instanceDone_[kMapZG].push_back(e.entry);   // scripted lockout (he is summoned, not a plain spawn kill)
-        scriptedBossDied_.push_back(e.entry);
-        if (ek_.zgMadGuid == e.guid) ek_.zgMadGuid = 0;
-        ek_.zgMadAggro = false;
-        for (Entity& ill : pool_)
-            if (ill.used && ill.objType == 3 && ill.entry == NPC_NIGHTMARE_ILLUSION && ill.alive()) ill.despawnMs = nowMs + 1;
-    }
+    // instance_zulgurub::OnCreatureDeath: an Edge of Madness boss's death is SetData(TYPE_RANDOM_BOSS, DONE) (saved; nothing
+    // reads it to refuse a second summon), and a Nightmare Illusion's corpse goes after 3 s (ForcedDespawn(3000))
+    if (std::find(std::begin(kMadBosses), std::end(kMadBosses), e.entry) != std::end(kMadBosses)) instData_[kMapZG][TYPE_RANDOM_BOSS] = DONE;
+    if (e.entry == NPC_NIGHTMARE_ILLUSION) e.despawnMs = nowMs + 3000;
     if (e.entry == NPC_WITCH_DOCTOR && !e.summoned) {   // npc_hakkari_doctor JustDied: the voodoo spirit hunts the killer
         if (player_ && player_->alive())
             if (Entity* s = summonCreature(NPC_VOODOO_SPIRIT, e.x, e.y, e.z, e.o, 25000, nowMs)) sendAt(*s, *player_);
@@ -1001,122 +997,35 @@ void World::tickRenataki(uint32_t nowMs) {
     }
 }
 
-// Edge of Madness (remainders 57). Upstream cannot be ported 1:1: its
-// SpawnRandomBoss is deactivated (an early return), GenerateRandomBoss picks
-// by a two-week rotation whose modulo only ever reaches three of the four
-// bosses, and SetData picks by game events 29-32 instead - three contradictory
-// fragments, and no spawn rows for 15082-15085 (their templates and loot are
-// in the shipped pack). Best-fit Vanilla behaviour, as directed: Gurubashi
-// Mojo Madness (19931, its Extinguish spell 24264) used at the Brazier of
-// Madness (180327) summons one of Gri'lek / Hazza'rah / Renataki /
-// Wushoolay at random, at the deactivated script's own spawn point, with the
-// green-ghost visual (25039, absent from the shipped pack, rides EK_SPELLS
-// for the bundle rebuild). One boss per lockout: his death is
-// TYPE_RANDOM_BOSS DONE. A wipe leaves him standing at the brazier to be
-// re-pulled, so the mojo is not wasted. Renataki's rotation is boss_renataki
-// (remainders 35); the other three have no upstream script, so theirs are
-// approximated from the spell cluster the pack carries for them (Avatar /
-// Entangling Roots 24646/24648, Chain Burn / Sleep / Summon Nightmare
-// Illusions / Earth Shock 24684/24664/24681/24685, Chain Lightning / Forked
-// Lightning / Lightning Cloud 24680/24682/24683) and the known Vanilla
-// fight: Gri'lek grows and fixates, Hazza'rah burns mana, sleeps the raid
-// and calls three illusions, Wushoolay throws lightning.
+// Edge of Madness (parity encounters; was remainders 57's best fit). What vMaNGOS does, from the database and
+// instance_zulgurub.cpp: the four bosses have no spawns; SpawnRandomBoss is switched off (an early return), as is the
+// two-week GenerateRandomBoss rotation; TYPE_RANDOM_BOSS is only a record. What brings a boss is the Brazier of Madness
+// (180327): four spawns at one spot, one per game event 29-32 (Gri'lek, Hazza'rah, Renataki, Wushoolay - each 14 days of
+// a 56-day cycle, the dates in game_event; the pack's GEVT carries them, add_edge_of_madness_events.py), only the
+// running event's there. Using it runs that spawn's gameobject_scripts (the db script engine does that now) and 19 s on
+// a boss stands at (-11901.3, -1906.52, 65.36), a 15-minute summon, who then fights by the database: Gri'lek's and
+// Hazza'rah's EventAI (Red Lightning on spawn; Avatar + Stun + wiped threat every 24-28 s; Nightmare Illusions
+// every 20-25 s), their and Wushoolay's creature_spells lists (Entangling Roots, Chain Burn / Sleep / Earth Shock,
+// Chain Lightning / Forked Lightning / Lightning Cloud), Renataki's script (remainders 35). The invented
+// random pick, the green ghost, the one-boss lockout and the hand-run rotations of the best fit are gone. The Gurubashi
+// Mojo Madness (19931; its Extinguish 24264 is OPEN_LOCK_ITEM on the brazier) is not consumed: it has no charges.
 bool World::zgSummonMadness(uint32_t nowMs) {
     if (inst_.map != kMapZG || !player_ || !player_->alive()) return false;
-    if (std::hypot(player_->x - kMadBrazierX, player_->y - kMadBrazierY) > 40.0f) return false;   // at the brazier
-    if (instData(TYPE_RANDOM_BOSS) == DONE) return false;
-    for (uint32_t entry : kMadBosses) {
-        if (scriptedBossLocked(entry)) return false;   // beaten this lockout (also after re-entering)
-        if (Entity* up = nearestOfEntry(entry, kMadBrazierX, kMadBrazierY, 300.0f); up && up->alive()) return false;
+    Entity* br = nullptr;
+    float best = 1e9f;
+    for (Entity& g : goPool_) {
+        if (!g.used || g.entry != GO_BRAZIER_OF_MADNESS) continue;
+        const float d = std::hypot(g.x - player_->x, g.y - player_->y);
+        if (d < best) { best = d; br = &g; }
     }
-    const uint32_t entry = kMadBosses[rng_.below(4)];
-    Entity* b = summonCreature(entry, -11901.45f, -1906.337f, 65.37f, 0.7853982f, 0, nowMs);
-    if (!b) return false;
-    b->homeX = b->x; b->homeY = b->y; b->homeZ = b->z; b->homeO = b->o;
-    b->keepFar = true;
-    ek_.zgMadGuid = b->guid;
-    ek_.zgMadAggro = false;
-    ek_.renAggro = ek_.renInvisible = ek_.renLight = false;   // Renataki's rotation seeds fresh
-    if (data_ && data_->spellInfo(25039)) castSpell(*b, 25039, b->guid, nullptr, nowMs, true, 0);
+    if (!br || best > 40.0f) return false;   // BAD_TARGETS: no brazier to extinguish here
+    if (ek_.zgMadAggro) return true;         // (already lit: UseDoorOrButton does nothing)
+    ek_.zgMadAggro = true;
+    scriptUseObject(*br, *player_, nowMs);
     return true;
 }
 
-void World::tickMadness(uint32_t nowMs) {
-    Entity* b = ek_.zgMadGuid ? entity(ek_.zgMadGuid) : nullptr;
-    if (!b || !b->alive() || b->entry == NPC_RENATAKI) {   // Renataki runs in tickRenataki
-        b = nullptr;
-        for (uint32_t entry : {NPC_GRILEK, NPC_HAZZARAH, NPC_WUSHOOLAY})
-            if (Entity* e = nearestOfEntry(entry, player_->x, player_->y, 300.0f); e && e->alive()) { b = e; break; }
-        if (!b) return;
-        if (ek_.zgMadGuid != b->guid) { ek_.zgMadGuid = b->guid; ek_.zgMadAggro = false; }
-    }
-    if (!b->victim) { ek_.zgMadAggro = false; return; }   // Reset / evade: timers re-seed on the next pull
-    Entity* v = entity(b->victim);
-    if (!v || !v->alive()) return;
-    auto randomFoe = [&]() -> Entity* {
-        std::vector<Entity*> cand;
-        for (int i = 0; i < b->threatCount; ++i)
-            if (Entity* t = entity(b->threat[i].who); t && t->alive()) cand.push_back(t);
-        return cand.empty() ? v : cand[rng_.below((uint32_t)cand.size())];
-    };
-    if (!ek_.zgMadAggro) {
-        ek_.zgMadAggro = true;
-        if (b->entry == NPC_GRILEK) ek_.zgMadAt[0] = nowMs + 10000;                    // Avatar
-        else if (b->entry == NPC_HAZZARAH) {
-            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Burn
-            ek_.zgMadAt[1] = nowMs + 20000;   // Sleep
-            ek_.zgMadAt[2] = nowMs + 15000;   // Nightmare Illusions
-            ek_.zgMadAt[3] = nowMs + 6000;    // Earth Shock
-        } else {
-            ek_.zgMadAt[0] = nowMs + 8000;    // Chain Lightning
-            ek_.zgMadAt[1] = nowMs + 12000;   // Forked Lightning
-            ek_.zgMadAt[2] = nowMs + 18000;   // Lightning Cloud
-        }
-    }
-    if (b->entry == NPC_GRILEK) {
-        if (nowMs >= ek_.zgMadAt[0]) {   // Avatar: he grows, roots and fixates a random attacker
-            ek_.zgMadAt[0] = nowMs + 25000 + rng_.below(10001);
-            castSpell(*b, 24646, b->guid, nullptr, nowMs, true, 0);
-            if (Entity* t = randomFoe()) {
-                aiTryCast(*b, t, 24648, 0, 100, nowMs);   // Entangling Roots on his prey
-                for (int i = 0; i < b->threatCount; ++i) b->threat[i].value = b->threat[i].temp = 0;
-                ekHostileTo(*b, *t);
-            }
-        }
-    } else if (b->entry == NPC_HAZZARAH) {
-        if (nowMs >= ek_.zgMadAt[0]) {   // Chain Burn: only while he has mana to burn with
-            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
-            if (b->power > 0) aiTryCast(*b, randomFoe(), 24684, 0, 100, nowMs);
-        }
-        if (nowMs >= ek_.zgMadAt[1]) {   // Sleep: the whole raid
-            ek_.zgMadAt[1] = nowMs + 20000 + rng_.below(10001);
-            aiTryCast(*b, b, 24664, 0, 100, nowMs);
-        }
-        if (nowMs >= ek_.zgMadAt[2]) {   // three Nightmare Illusions, one onto a random attacker each
-            ek_.zgMadAt[2] = nowMs + 25000 + rng_.below(10001);
-            for (int i = 0; i < 3; ++i)
-                if (Entity* ill = summonCreature(NPC_NIGHTMARE_ILLUSION, b->x + 3.0f * (float)(i - 1), b->y + 3.0f, b->z, b->o, 60000, nowMs))
-                    sendAt(*ill, *randomFoe());
-        }
-        if (nowMs >= ek_.zgMadAt[3]) {   // Earth Shock on his victim
-            ek_.zgMadAt[3] = nowMs + 10000 + rng_.below(5001);
-            aiTryCast(*b, v, 24685, 0, 100, nowMs);
-        }
-    } else {   // Wushoolay
-        if (nowMs >= ek_.zgMadAt[0]) {
-            ek_.zgMadAt[0] = nowMs + 8000 + rng_.below(4001);
-            aiTryCast(*b, randomFoe(), 24680, 0, 100, nowMs);   // Chain Lightning
-        }
-        if (nowMs >= ek_.zgMadAt[1]) {
-            ek_.zgMadAt[1] = nowMs + 12000 + rng_.below(6001);
-            aiTryCast(*b, v, 24682, 0, 100, nowMs);   // Forked Lightning
-        }
-        if (nowMs >= ek_.zgMadAt[2]) {
-            ek_.zgMadAt[2] = nowMs + 20000 + rng_.below(10001);
-            aiTryCast(*b, randomFoe(), 24683, 0, 100, nowMs);   // Lightning Cloud
-        }
-    }
-}
+void World::tickMadness(uint32_t nowMs) { (void)nowMs; }   // (the fights are the database's: EventAI, spell lists, the script)
 
 // zulgurub_trash (remainders 51 D1): the scripted trash was only partly
 // extracted - the witch doctor's two casts aimed at his victim and he never
@@ -1231,7 +1140,7 @@ void World::tickZgTrash(uint32_t nowMs) {
 // 45 s, back to troll, vanish again 30 s later. Two prowlers every 5 s from
 // the sides of the room, at most 30 alive. Timers rearm only on a landed cast
 // and only tick in their own phase. The panther's +35 % damage compounding on
-// every vanish (upstream never restores it in troll form) is not reproduced.
+// every vanish does not happen upstream either (the template's default range x 1.35 each time); it stays on in troll form.
 void World::tickArlokk(uint32_t nowMs) {
     Entity* a = ek_.arlGuid ? entity(ek_.arlGuid) : nullptr;
     if (!a || !a->alive()) {
@@ -1239,19 +1148,33 @@ void World::tickArlokk(uint32_t nowMs) {
         if (!a) return;
         ek_.arlGuid = a->guid;
     }
-    // mob_prowler: retarget the marked player every 2 s; gone with Arlokk
+    // mob_prowler: retarget the marked player every 2 s (the victim's threat wiped each time, marked or not); Sneak at its
+    // Reset, Thrash every 5-9 s; TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT 15 s; gone with Arlokk
     for (size_t i = 0; i < ek_.arlProwlers.size();) {
         Entity* pr = entity(ek_.arlProwlers[i].first);
-        if (!pr || !pr->alive()) { ek_.arlProwlers.erase(ek_.arlProwlers.begin() + (long)i); continue; }
+        if (!pr || !pr->alive()) {
+            ek_.arlProwlerThrash.erase(std::remove_if(ek_.arlProwlerThrash.begin(), ek_.arlProwlerThrash.end(),
+                                                      [&](const std::pair<uint64_t, uint32_t>& t) { return t.first == ek_.arlProwlers[i].first; }),
+                                       ek_.arlProwlerThrash.end());
+            ek_.arlProwlers.erase(ek_.arlProwlers.begin() + (long)i);
+            continue;
+        }
+        if (pr->victim) pr->despawnMs = 0;
+        else if (!pr->despawnMs) pr->despawnMs = nowMs + 15000;   // out of combat: the 15 s clock
         if (nowMs >= ek_.arlProwlers[i].second) {
             ek_.arlProwlers[i].second = nowMs + 2000;
+            if (pr->victim) for (int k = 0; k < pr->threatCount; ++k)
+                if (pr->threat[k].who == pr->victim) pr->threat[k].value = pr->threat[k].temp = 0;   // DoModifyThreatPercent(-100)
             if (Entity* marked = entity(ek_.arlMarked); marked && marked->alive()) {
-                if (pr->victim) for (int k = 0; k < pr->threatCount; ++k)
-                    if (pr->threat[k].who == pr->victim) pr->threat[k].value = pr->threat[k].temp = 0;
                 ekHostileTo(*pr, *marked);
                 castSpell(*pr, 22766, pr->guid, nullptr, nowMs, true, 0);   // Sneak
             }
         }
+        for (auto& t : ek_.arlProwlerThrash)
+            if (t.first == ek_.arlProwlers[i].first && nowMs >= t.second && pr->victim) {
+                castSpell(*pr, 3391, pr->guid, nullptr, nowMs, true, 0);   // DoCast(SPELL_ROSSER)
+                t.second = nowMs + 5000 + rng_.below(4001);
+            }
         ++i;
     }
     if (!a->victim && !ek_.arlVanished) {
@@ -1260,10 +1183,10 @@ void World::tickArlokk(uint32_t nowMs) {
             ekObjectState(GO_ARLOKK_FORCE_FIELD, 0);
             ekObjectState(GO_GONG_OF_BETHEKK, 1);
             for (auto& [g, at] : ek_.arlProwlers) if (Entity* pr = entity(g); pr && pr->alive()) pr->despawnMs = nowMs + 1;
-            ek_.arlProwlers.clear();
+            ek_.arlProwlers.clear(); ek_.arlProwlerThrash.clear();
             removeAurasOf(*a, 24190, nowMs);
             a->scale = 1.0f;
-            if (ek_.arlDmgMax > 0) { a->dmgMin = ek_.arlDmgMin; a->dmgMax = ek_.arlDmgMax; }
+            if (ek_.arlDmgMax > 0) { a->dmgMin = ek_.arlDmgMin; a->dmgMax = ek_.arlDmgMax; }   // ResetStats
             a->despawnMs = nowMs + 1;
             ek_.arlAggro = ek_.arlPhase2 = ek_.arlVanished = false;
             ek_.arlGuid = 0; ek_.arlMarked = 0;
@@ -1321,6 +1244,8 @@ void World::tickArlokk(uint32_t nowMs) {
         for (const auto& s : spots)
             if (Entity* pr = summonCreature(NPC_PROWLER, s[0], s[1], s[2], 0, 0, nowMs)) {
                 ek_.arlProwlers.push_back({pr->guid, nowMs + 2000});
+                ek_.arlProwlerThrash.push_back({pr->guid, nowMs + 5000 + rng_.below(4001)});
+                castSpell(*pr, 22766, pr->guid, nullptr, nowMs, true, 0);   // mob_prowler Reset: DoCast(22766)
                 if (target) ekHostileTo(*pr, *target);
             }
     }
@@ -1373,7 +1298,8 @@ void World::tickArlokk(uint32_t nowMs) {
         removeAurasOf(*a, 24190, nowMs);
         a->scale = 1.0f;
         emit(SimEvent::UnitField, a->guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(a->scale), 0, 0);
-        a->dmgMin = ek_.arlDmgMin; a->dmgMax = ek_.arlDmgMax;
+        // (upstream leaves the +35 % on in troll form until the next Reset's ResetStats: it is set from the template's
+        // default range each time, so it never compounds)
         ek_.arlThrashAt -= nowMs; ek_.arlRavageAt -= nowMs; ek_.arlGougeAt -= nowMs; ek_.arlWwAt -= nowMs;
         ek_.arlPainAt += nowMs; ek_.arlBackAt += nowMs; ek_.arlMarkAt += nowMs;
         ek_.arlPhase2 = false;
@@ -1450,28 +1376,29 @@ void World::tickHakkar(uint32_t nowMs) {
     struct Aspect { int i; uint32_t spell, type, lo, hi; bool self; };
     for (const Aspect& asp : {Aspect{0, 24687, 2, 10000, 14000, false}, Aspect{1, 24688, 3, 8000, 8000, false},
                               Aspect{2, 24686, 4, 10000, 10000, false}, Aspect{3, 24689, 6, 15000, 15000, true},
-                              Aspect{4, 24690, 1, 10000, 15000, false}}) {
+                              Aspect{4, 24690, 1, 10000, 15000, true}}) {
         if (instData(asp.type) == DONE || nowMs < ek_.hakAspectAt[asp.i]) continue;
         if (aiTryCast(*h, asp.self ? h : v, asp.spell, 0, 100, nowMs) == 0)
             ek_.hakAspectAt[asp.i] = nowMs + asp.lo + rng_.below(asp.hi - asp.lo + 1);
     }
 }
 
-// boss_jindo + mob_shade_of_jindo + mob_brain_wash (remainders 36 D3): he had
-// no extracted spell list, and the in-house rotation's casts (Brain Wash
-// Totem, Healing Ward, Delusions, Shade, Banish) are all absent from the
-// shipped pack, so none of them ever happened - only Hex landed, on invented
-// timers, without the threat hold. Hand-run the script timers; the summons
-// and the banish are placed directly (their spells and the Brain Wash Totem
-// template ride the exporter wanted sets for the converter-bundle rebuild),
-// and the delusion target is tracked here so the Shades can be hurt by the
-// right player until the aura itself lands with the bundle.
+// boss_jindo + mob_shade_of_jindo + mob_brain_wash (remainders 36 D3, parity encounters): the script's timers, and its
+// spells cast as spells - Summon Brain Wash Totem (24262, a totem summon: several can stand at once, each
+// mob_brain_wash brain-washes its own random attacker, Brain Wash 24261), Powerful Healing Ward (24309, only while none
+// stands within 200 yd, the timer rearmed either way), Summon Shade of Jin'do (24308, at the deluded player), Banish
+// (24466: the teleport to the skeleton room). The pack carries all of them now; where the engine does not run a spell's
+// effect (Banish's face-caster teleport, a summon refused) the old direct placement still does what the spell would.
+// Delusions of Jin'do and the Shade are tracked by the delusion's target as before.
 void World::tickJindo(uint32_t nowMs) {
     Entity* j = nearestOfEntry(NPC_JINDO, player_->x, player_->y, 600.0f);
     if (!j || !j->alive() || j->summoned) return;
-    auto despawnSummons = [&]() {
+    auto despawnSummons = [&]() {   // DespawnAllSummons: the lists, then every Brain Wash Totem within 150 yd (DisappearAndDie)
         for (uint64_t g : ek_.jinSummons) if (Entity* s = entity(g); s && s->alive()) s->despawnMs = nowMs + 1;
         ek_.jinSummons.clear();
+        ek_.jinTotems.clear();
+        for (Entity& e : pool_)
+            if (e.used && e.entry == NPC_BRAINWASH_TOTEM && e.alive() && std::hypot(e.x - j->x, e.y - j->y) < 150.0f) e.despawnMs = nowMs + 1;
     };
     if (!j->victim) {
         if (ek_.jinAggro && !j->threatCount) {   // Reset
@@ -1501,6 +1428,14 @@ void World::tickJindo(uint32_t nowMs) {
             addThreat(*j, guid, held);
         }
     };
+    auto tracked = [&](uint64_t g) { return std::find(ek_.jinSummons.begin(), ek_.jinSummons.end(), g) != ek_.jinSummons.end(); };
+    // the creatures a spell of his put in the world (JustSummoned: m_summonedCreatures)
+    auto newSummons = [&](uint32_t entry) {
+        std::vector<Entity*> out;
+        for (Entity& e : pool_)
+            if (e.used && e.objType == 3 && e.entry == entry && e.alive() && !tracked(e.guid) && std::hypot(e.x - j->x, e.y - j->y) < 150.0f) out.push_back(&e);
+        return out;
+    };
     if (!ek_.jinAggro) {   // Aggro + Reset timers
         ek_.jinAggro = true;
         instData_[kMapZG][11] = 1;   // TYPE_JINDO IN_PROGRESS
@@ -1512,18 +1447,24 @@ void World::tickJindo(uint32_t nowMs) {
         ek_.jinShadeAt = nowMs + (6 + rng_.below(3)) * 1000;
         ek_.jinBanishAt = nowMs + (15 + rng_.below(16)) * 1000;
         ek_.jinHexGuid = ek_.jinDelusionGuid = ek_.jinWashedGuid = 0;
+        ek_.jinTotems.clear();
+        ek_.jinWashCheckAt = nowMs + 1000;
     }
-    // the hexed / brain-washed player's threat comes back when the aura ends
+    // the hexed player's threat comes back when the aura ends
     if (ek_.jinHexGuid) {
         Entity* t = entity(ek_.jinHexGuid);
         if (!t || !hasAura(*t, 17172)) { restoreThreat(ek_.jinHexGuid, ek_.jinHexThreat); ek_.jinHexGuid = 0; }
     }
-    if (ek_.jinWashedGuid && nowMs >= ek_.jinWashCheckAt) {
+    // the brain-washed players' threat (m_checkBrainWashTimer): back when the aura ends, dropped when they die
+    if (!ek_.jinTotems.empty() && nowMs >= ek_.jinWashCheckAt) {
         ek_.jinWashCheckAt = nowMs + 1000;
-        Entity* t = entity(ek_.jinWashedGuid);
-        if (!t || !t->alive() || !hasAura(*t, 24261)) {
-            if (t && t->alive()) restoreThreat(ek_.jinWashedGuid, ek_.jinWashedThreat);
-            ek_.jinWashedGuid = 0;
+        for (auto& jt : ek_.jinTotems) {
+            if (!jt.washed) continue;
+            Entity* t = entity(jt.washed);
+            if (!t || !t->alive() || !hasAura(*t, 24261)) {
+                if (t && t->alive()) restoreThreat(jt.washed, jt.threat);
+                jt.washed = 0;
+            }
         }
     }
     // Shades: invisible, Shadow Shock on the extracted timer, off the hexed
@@ -1534,73 +1475,97 @@ void World::tickJindo(uint32_t nowMs) {
             for (int i = 0; i < s->threatCount; ++i)
                 if (s->threat[i].who == sv->guid) s->threat[i].value = s->threat[i].temp = 0;
     }
-    // Brain Wash Totem: mind-controls a random attacker (needs two on the list)
-    Entity* totem = nullptr;
-    for (uint64_t g : ek_.jinSummons)
-        if (Entity* s = entity(g); s && s->alive() && s->entry == NPC_BRAINWASH_TOTEM) totem = s;
-    if (totem && !ek_.jinWashedGuid && attackers(false).size() >= 2) {
+    // Brain Wash Totem: every one stands idle while its own player is brain-washed, else mind-controls a random attacker
+    // that is a player, alive, not hexed and not already brain-washed (Jin'do needs two on his list)
+    for (auto& jt : ek_.jinTotems) {
+        Entity* totem = entity(jt.totem);
+        if (!totem || !totem->alive() || jt.washed) continue;
+        if (attackers(false).size() < 2) continue;
         std::vector<Entity*> cand;
         for (Entity* t : attackers(true)) if (!hasAura(*t, 17172) && !hasAura(*t, 24261)) cand.push_back(t);
-        if (!cand.empty()) {
-            Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            holdThreat(*t, ek_.jinWashedThreat);
-            if (aiTryCast(*totem, t, 24261, 0, 100, nowMs) == 0) {
-                ek_.jinWashedGuid = t->guid;
-                ek_.jinWashCheckAt = nowMs + 1000;
-            } else restoreThreat(t->guid, ek_.jinWashedThreat);
-        }
+        if (cand.empty()) continue;
+        Entity* t = cand[rng_.below((uint32_t)cand.size())];
+        int32_t held = 0;
+        holdThreat(*t, held);
+        if (aiTryCast(*totem, t, 24261, 0, 100, nowMs) == 0) {
+            jt.washed = t->guid; jt.threat = held;
+            ek_.jinWashCheckAt = nowMs + 1000;
+        } else restoreThreat(t->guid, held);
     }
+    // SPELL_BRAIN_WASH_TOTEM, on himself, at 2+ on his list; 10-30 s after a landed cast
     if (nowMs >= ek_.jinBrainAt && attackers(false).size() >= 2) {
-        if (Entity* t = summonCreature(NPC_BRAINWASH_TOTEM, j->x, j->y, j->z, 0, 0, nowMs)) {
-            ek_.jinSummons.push_back(t->guid);
-            castSpell(*t, 23198, t->guid, nullptr, nowMs, true, 0);   // Avoidance
+        if (aiTryCast(*j, j, 24262, 0, 100, nowMs) == 0) {
+            std::vector<Entity*> fresh = newSummons(NPC_BRAINWASH_TOTEM);
+            if (fresh.empty())   // (the engine's summon refused: the totem as the spell places it, 2 yd in front)
+                if (Entity* t = summonCreature(NPC_BRAINWASH_TOTEM, j->x + std::cos(j->o) * 2.0f, j->y + std::sin(j->o) * 2.0f, j->z, 0, 0, nowMs)) fresh.push_back(t);
+            for (Entity* t : fresh) {
+                ek_.jinSummons.push_back(t->guid);
+                ek_.jinTotems.push_back({t->guid, 0, 0});
+                castSpell(*t, 23198, t->guid, nullptr, nowMs, true, 0);   // Avoidance: immune to area effects
+                t->moving = false;
+            }
             ek_.jinBrainAt = nowMs + (10 + rng_.below(21)) * 1000;
         }
-        // (template 15112 is absent from the shipped pack: the totem lands
-        // with the converter-bundle rebuild, the timer stays due until then)
     }
     if (nowMs >= ek_.jinWardAt) {
         bool wardUp = false;
         for (Entity& e : pool_) if (e.used && e.entry == NPC_HEALING_WARD && e.alive() && std::hypot(e.x - j->x, e.y - j->y) < 200.0f) wardUp = true;
         if (!wardUp) {
-            if (Entity* w = summonCreature(NPC_HEALING_WARD, j->x, j->y, j->z, 0, 0, nowMs)) ek_.jinSummons.push_back(w->guid);
+            aiTryCast(*j, j, 24309, 0, 100, nowMs);   // (DoCastSpellIfCan result unchecked: the timer rearms either way)
+            std::vector<Entity*> fresh = newSummons(NPC_HEALING_WARD);
+            if (fresh.empty())
+                if (Entity* w = summonCreature(NPC_HEALING_WARD, j->x + 3.0f, j->y - 2.0f, j->z, 0, 0, nowMs)) fresh.push_back(w);
+            for (Entity* w : fresh) ek_.jinSummons.push_back(w->guid);
             ek_.jinWardAt = nowMs + (20 + rng_.below(11)) * 1000;
         }
     }
     if (nowMs >= ek_.jinHexAt && v && aiTryCast(*j, v, 17172, 0, 100, nowMs) == 0) {
-        ek_.jinHexGuid = v->guid;
-        holdThreat(*v, ek_.jinHexThreat);
+        if (v->self || v->bot) {   // SpellHitTarget: only a player is held
+            ek_.jinHexGuid = v->guid;
+            holdThreat(*v, ek_.jinHexThreat);
+        }
         ek_.jinHexAt = nowMs + (20 + rng_.below(41)) * 1000;
     }
-    if (nowMs >= ek_.jinDelusionAt) {
+    if (nowMs >= ek_.jinDelusionAt) {   // the delusion's target is only recorded on a landed cast
         std::vector<Entity*> cand = attackers(true);
         if (!cand.empty()) {
             Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            aiTryCast(*j, t, 24306, 0, 100, nowMs);   // (absent from the shipped pack; tracked here, aura with the bundle)
-            ek_.jinDelusionGuid = t->guid;
-            ek_.jinDelusionAt = nowMs + (3 + rng_.below(7)) * 1000;
+            if (aiTryCast(*j, t, 24306, 0, 100, nowMs) == 0) {
+                ek_.jinDelusionGuid = t->guid;
+                ek_.jinDelusionAt = nowMs + (3 + rng_.below(7)) * 1000;
+            }
         }
     }
     if (nowMs >= ek_.jinShadeAt) {
-        if (Entity* t = entity(ek_.jinDelusionGuid); t && t->alive()) {
-            if (Entity* s = summonCreature(NPC_SHADE_OF_JINDO, t->x, t->y, t->z, 0, 0, nowMs)) {
-                ek_.jinSummons.push_back(s->guid);
-                castSpell(*s, 24307, s->guid, nullptr, nowMs, true, 0);   // Shade passive (invisible)
-                for (int i = 0; i < j->threatCount; ++i)   // AddThreatsOf
-                    if (Entity* at = entity(j->threat[i].who); at && at->alive()) addThreat(*s, at->guid, j->threat[i].value);
-                ekHostileTo(*s, *t);
+        if (Entity* t = entity(ek_.jinDelusionGuid); t) {
+            if (aiTryCast(*j, t, 24308, 0, 100, nowMs) == 0) {
+                std::vector<Entity*> fresh = newSummons(NPC_SHADE_OF_JINDO);
+                if (fresh.empty())
+                    if (Entity* s = summonCreature(NPC_SHADE_OF_JINDO, t->x, t->y, t->z, 0, 0, nowMs)) fresh.push_back(s);
+                for (Entity* s : fresh) {
+                    ek_.jinSummons.push_back(s->guid);
+                    castSpell(*s, 24307, s->guid, nullptr, nowMs, true, 0);   // Shade passive (invisible)
+                    for (int i = 0; i < j->threatCount; ++i)   // JustSummoned: AddThreatsOf
+                        if (Entity* at = entity(j->threat[i].who); at && at->alive()) addThreat(*s, at->guid, j->threat[i].value);
+                    if (t->alive() && hasAura(*t, 24306)) ekHostileTo(*s, *t);   // AttackStart on the deluded player
+                }
+                ek_.jinShadeAt = nowMs + (7 + rng_.below(2)) * 1000;
             }
-            ek_.jinShadeAt = nowMs + (7 + rng_.below(2)) * 1000;
         }
     }
     if (nowMs >= ek_.jinBanishAt) {
         std::vector<Entity*> cand = attackers(true);
-        if (!cand.empty()) {
-            Entity* t = cand[rng_.below((uint32_t)cand.size())];
-            // spell 24466's destination: the skeleton room (the Sacrificed Trolls wait there)
-            setPosition(*t, -11582.9f, -1251.15f, 90.0f, 4.745f);
-            t->victim = 0; t->target = 0;
-            ek_.jinBanishAt = nowMs + (15 + rng_.below(21)) * 1000;
+        std::vector<Entity*> ok;
+        for (Entity* t : cand) if (!hasAura(*t, 24466)) ok.push_back(t);   // SelectAttackingTarget(RANDOM, 0, SPELL_BANISH, PLAYER)
+        if (!ok.empty()) {
+            Entity* t = ok[rng_.below((uint32_t)ok.size())];
+            const float bx = t->x, by = t->y;
+            if (aiTryCast(*j, t, 24466, 0, 100, nowMs) == 0) {
+                // spell 24466's destination: the skeleton room (the Sacrificed Trolls wait there)
+                if (std::hypot(t->x - bx, t->y - by) < 1.0f) setPosition(*t, -11582.9f, -1251.15f, 90.0f, 4.745f);
+                t->victim = 0; t->target = 0;
+                ek_.jinBanishAt = nowMs + (15 + rng_.below(21)) * 1000;
+            }
         }
     }
 }

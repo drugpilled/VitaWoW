@@ -290,6 +290,7 @@ static void seenLook(const w3n::WorldObject& o, CreatureSeen& c) {
 // Everything about a unit that only a drawn one needs. False: not to be drawn (its ground is not loaded yet).
 static bool fillSeenUnit(w3n::GameSession& g, const w3n::WorldObject& o, uint32_t nowMs, float d2, bool serverMove, CreatureSeen& c) {
     c.farFade = farFadeAt(d2);
+    c.vanishAtOnce = o.self;
     float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
     c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
     c.speed = o.self && !serverMove
@@ -4934,6 +4935,7 @@ int main() {
             const bool selfVisible = !walk || camDist >= 0.8f;   // free camera or third person
             g_farRange = std::max(kCreatureRange, std::min(cam.drawDist, kFarRange));   // stage 6.12
             creatureView.fadeIn = padCfg.fadeIn;
+            creatureView.fadeOut = padCfg.fadeIn;
             if (prof::off(prof::kOffCreatures)) seen.clear();
             else collectCreatures(*game, netMs, cam.pos, true, seen);   // ourselves always: the portrait needs the model
             gs0 = svcGetSystemTick();

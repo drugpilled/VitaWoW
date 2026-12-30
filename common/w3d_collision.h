@@ -275,6 +275,9 @@ typedef struct {
     float bx0, bx1, by0, by1;       // XY bounds
     float nx, ny;                    // horizontal unit normal
     float umin, umax;                // extent along the wall (u = -ny * x + nx * y)
+    float sx[W3D_WALL_MAX_POLY], sy[W3D_WALL_MAX_POLY];   // the triangle cut to the body's height, XY: the same for every sub-step
+    int   sn;
+    float nmin, nmax;               // that piece's extent along the normal: farther than r outside it = not touching
 } W3dWallCand;
 
 // Appends the walls of one COLL entry whose bounds touch [x0, x1] x [y0, y1] (absolute
@@ -357,6 +360,13 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
                     if (amax < -margin || amin > len + margin || bmax < -margin || bmin > margin) continue;
                 }
                 if (count >= cap) return -1; // distinct candidate omitted: sweep is not proven
+                c->sn = pn;
+                for (int i = 0; i < pn; ++i) { c->sx[i] = px[i]; c->sy[i] = py[i]; }
+                c->nmin = 3.4e38f; c->nmax = -3.4e38f;
+                for (int i = 0; i < pn; ++i) {
+                    const float k = px[i] * (nx / nl) + py[i] * (ny / nl);
+                    c->nmin = fminf(c->nmin, k); c->nmax = fmaxf(c->nmax, k);
+                }
                 c->nx = nx / nl;
                 c->ny = ny / nl;
                 c->bx0 = xmin * S + dx; c->bx1 = xmax * S + dx;
@@ -378,7 +388,7 @@ static inline int w3d_wall_gather(const uint8_t* blob, float x0, float y0, float
 // (px, py) = where the walker came from: picks the side when it is on or inside a (sloped) wall.
 // Returns the number of walls that moved it.
 static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, float* y, float prevX, float prevY,
-                                float zLow, float zHigh, float r, int* pending) {
+                                float r, int* pending) {
     float lx = *x, ly = *y;
     int pushes = 0;
     // 6.18b: two phases. A wall made of many small coplanar triangles (an unsimplified fence, a building's panels) has seams the
@@ -392,9 +402,13 @@ static inline int w3d_wall_push(const W3dWallCand* walls, int count, float* x, f
             const int w = phase == 0 ? wi : pending[wi];
             const W3dWallCand* c = &walls[w];
             if (c->bx0 > lx + r || c->bx1 < lx - r || c->by0 > ly + r || c->by1 < ly - r) continue;
-            float px[W3D_WALL_MAX_POLY], py[W3D_WALL_MAX_POLY];
-            int m = w3d_clip_slab(c->x, c->y, c->z, zLow, zHigh, px, py);
-            if (m < 2) continue;
+            {
+                const float off = c->nx * lx + c->ny * ly;
+                if (off > c->nmax + r + 1e-3f || off < c->nmin - r - 1e-3f) continue;
+            }
+            const float* px = c->sx;
+            const float* py = c->sy;
+            const int m = c->sn;
             float qx = lx, qy = ly;
             int inside = w3d_poly_closest(px, py, m, lx, ly, &qx, &qy);
             float dx = lx - qx, dy = ly - qy, d2 = dx * dx + dy * dy;
@@ -511,7 +525,7 @@ static inline int w3d_collide_move(const uint8_t* const* colls, int ncoll, float
         x = px + dx / steps;
         y = py + dy / steps;
         for (int pass = 0; pass < 4; ++pass) {
-            if (!w3d_wall_push(cand, count, &x, &y, px, py, zl, zh, r, pending)) break;
+            if (!w3d_wall_push(cand, count, &x, &y, px, py, r, pending)) break;
             hit = 1;
         }
     }

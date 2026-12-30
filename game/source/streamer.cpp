@@ -1692,6 +1692,7 @@ void countIo(const Job* j) {
 // range of t->instances with a bounding sphere of the positions; the radii are added by the renderer (Tile::Chunk).
 void buildChunks(Tile* t) {
     t->chunks.clear();
+    t->reach.clear();
     std::vector<Instance>& v = t->instances;
     if (v.empty()) return;
     constexpr int kN = 4;
@@ -3921,7 +3922,7 @@ void streamerMemory(StreamMemory* o) {
         if (t->th) o->heightBytes += (uint32_t)(t->height.capacity() * sizeof(float));   // (built by the IO thread before th is set)
         o->instances += (uint32_t)t->instances.size();
         o->instanceBytes += (uint32_t)(t->instances.capacity() * sizeof(Instance) + t->models.capacity() * sizeof(Model*) +
-                                       t->chunks.capacity() * sizeof(Tile::Chunk));
+                                       t->chunks.capacity() * sizeof(Tile::Chunk) + t->reach.capacity() * sizeof(float));
         o->liquidBytes += t->liq ? t->liqSize : 0;
         o->groundBytes += t->grnd ? t->grndSize : 0;
         if (t->coll) (t->collLinear ? o->collLinearBytes : o->collHeapBytes) += t->collSize;

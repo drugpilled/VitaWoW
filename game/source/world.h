@@ -357,6 +357,8 @@ struct Tile {
     // 6.42: the portal graph of the tile's building groups (render.cpp portalsReady): built once every group is in, walked once a frame
     std::vector<wmoportal::Node> pnodes;
     std::vector<uint32_t> prooms;    // nodes the doodads stand in (Instance::roomAt / rooms)
+        uint32_t mergedFrame = 0;        // ... the last frame it was
+        uint8_t lod = 0;                 // ... at this level (both with hysteresis: a camera on a line does not swap)
     bool proomsReady = false;        // made (once every doodad of the tile's buildings is in)
     uint32_t pinstances = 0;         // instances.size() when built
     uint32_t pframe = 0;             // the frame the walk was made in

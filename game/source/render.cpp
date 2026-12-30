@@ -1460,7 +1460,8 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     const float dx = g.center[0] - fr.cam[0], dy = g.center[1] - fr.cam[1], dz = g.center[2] - fr.cam[2];
     const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
     const float solid = 0.75f * (40.0f + rs.doodadRange * g.minR);
-    if (dist + g.radius > solid) return;
+    const bool was = g.mergedFrame != 0 && g_portalFrame - g.mergedFrame <= 2;
+    if (dist + g.radius > (was ? solid : solid - 4.0f)) return;   // (4 yd between joining and parting)
     if (g.state == 0) {
         if (g_staticBuildsLeft <= 0 || g_staticBytes >= kStaticCapBytes) return;
         --g_staticBuildsLeft;
@@ -1475,9 +1476,12 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     g.merged = true;
     if (!fr.sphere(g.center, g.radius)) return;   // every member is out of view
     const float dn = std::max(0.0f, dist - g.radius);
-    const uint8_t lod = rs.forceLod >= 0 ? (uint8_t)std::min(rs.forceLod, 2) : w3d_lod_for(dn * dn, g.maxR);
+    g.lod = rs.forceLod >= 0 ? (uint8_t)std::min(rs.forceLod, 2)
+            : was ? lodfade::lodWant(dn, g.maxR * 12.0f, g.maxR * 30.0f, g.lod) : w3d_lod_for(dn * dn, g.maxR);
+    const uint8_t lod = g.lod;
     const uint32_t gi = (uint32_t)(&g - t->sgroups.data());
     for (uint32_t k = 0; k < g.batchCount; ++k) g_activeBatches.push_back({t, g.firstBatch + k, gi, lod});
+    g.mergedFrame = g_portalFrame;
     ++fc.sbGroups;
     fc.sbMembers += (u32)g.members.size();
 }
@@ -1959,8 +1963,17 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                     }
                 };
                 const bool cross = lodFade && m->lods;
-                if (cross) drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
-                drawLevel(in->lod, in->fade * (cross ? in->lodBlend : 1.0f));
+                // (one level is solid all the time and drawn first: two half ones let the sky through)
+                if (cross && isBlended) {   // (glass and glows add up: the two levels share one brightness)
+                    drawLevel(in->lodFrom, in->fade * (1.0f - in->lodBlend));
+                    drawLevel(in->lod, in->fade * in->lodBlend);
+                } else if (cross && in->lodBlend < 0.5f) {
+                    drawLevel(in->lodFrom, in->fade);
+                    drawLevel(in->lod, in->fade * lodfade::comingIn(in->lodBlend));
+                } else {
+                    drawLevel(in->lod, in->fade);
+                    if (cross) drawLevel(in->lodFrom, in->fade * lodfade::goingOut(in->lodBlend));
+                }
             }
         }
     }
@@ -2195,6 +2208,7 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
             mvsLight(w.light[0], w.light[1], w.light[2], 0);
             const uint16_t* idx = (const uint16_t*)(m->blob + h->offIndices);
             for (u32 i = 0; i < h->submeshCount; ++i) {
+    bool tintAlphaConst = false;
                 const W3dSubmesh& sm = m->subs[i];
                 const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
                 if (blended != (pass == 1)) continue;
@@ -2214,6 +2228,25 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
+                const bool fading = (w.tint >> 24) != 0xFFu;   // (its wearer is appearing or at the far edge)
+                if (fading && !blended) {
+                    C3D_AlphaTest(sm.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
+                    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+                }
+                const bool constAlpha = fading && sm.blend == W3D_BLEND_OPAQUE;   // (an opaque part ignores its texture's alpha)
+                if (constAlpha != tintAlphaConst) {
+                    tintAlphaConst = constAlpha;
+                    if (constAlpha) {
+                        C3D_TexEnvSrc(tintEnv, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                        C3D_TexEnvFunc(tintEnv, C3D_RGB, GPU_MODULATE);
+                        C3D_TexEnvSrc(tintEnv, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+                        C3D_TexEnvFunc(tintEnv, C3D_Alpha, GPU_REPLACE);
+                    } else {
+                        C3D_TexEnvSrc(tintEnv, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                        C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
+                    }
+                    C3D_DirtyTexEnv(tintEnv);
+                }
 }
 
 // Stage 5.33: the points spell effects hang on, per unit drawn: from its attachments (hands 1 / 2, helm 11, shoulders
@@ -2628,8 +2661,10 @@ void drawCreatures(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, co
         Mtx_Scale(&mv, s, s, s);
         C3D_FVUnifMtx4x4(GPU_VERTEX_SHADER, g_skinSh.uMV, &mv);
         C3D_FVUnifSet(GPU_VERTEX_SHADER, g_skinSh.uLight, lightObj[0], lightObj[1], lightObj[2], 0);
-        for (int w = 0; w < ci.wornCount && ci.fade >= 0.6f; ++w) {   // item models: queued with their own matrix, drawn after the creatures
-            // (6.12: a unit that is still appearing gets its helmet and weapons when it is more than half there)
+        // item models: queued with their own matrix, drawn after the creatures; they fade with the body (a ghost's stay as before:
+        // none while it is at most half there)
+        const bool ghostly = (ci.tint & 0x00FFFFFFu) != 0x00FFFFFFu;
+        for (int w = 0; w < ci.wornCount && ci.fade >= (ghostly ? 0.6f : 0.03f); ++w) {
             const CreatureInstance::Worn& wi = ci.worn[w];
             if (!wi.model || !wi.model->h || wi.model->state != AssetState::Ready || !wi.model->texturesReady()) continue;
             if (wi.bone < 0 || (u32)wi.bone >= h->boneCount) continue;

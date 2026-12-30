@@ -12,6 +12,8 @@
 // The platform's text-entry dialog (the Vita IME behind the login screens) follows the interface
 // language: setLanguage tells it, weakly, so PC tests linking ui_style alone need no stub.
 extern "C" __attribute__((weak)) void compatSetImeLanguage(int lang);
+// The frame/bar the platform draws around the menu window follow the theme too (panel_chrome.hpp).
+extern "C" __attribute__((weak)) void compatSetDarkMode(int on);
 
 namespace ui {
 
@@ -20,6 +22,7 @@ namespace { bool g_dark = false; }
 bool darkMode() { return g_dark; }
 void setDarkMode(bool on) {
     g_dark = on;
+    if (compatSetDarkMode) compatSetDarkMode(on ? 1 : 0);
     if (on) {
         kBg = hudRgba(10, 11, 13); kBgLight = hudRgba(24, 27, 32); kPanel = hudRgba(18, 20, 24, 240);
         kRow = hudRgba(32, 36, 42, 220); kRowAlt = hudRgba(25, 28, 33, 220); kRowSel = hudRgba(54, 62, 72, 240);

@@ -87,7 +87,9 @@ void GameUi::window(int x, int y, int w, int h, bool dialog) {
     list_.rect(x, y, w, h, kPanel);
     ui::Image fr = assets().sprite(dialog ? "dialog" : "panel");
     if (fr.ok()) {
-        list_.nine(x, y, w, h, fr, 0xFFFFFFFFu, false);
+        // The frame artwork is gold; in dark mode tint just that wrapping steel (kFrameArtTint),
+        // leaving buttons and everything inside the window as they are.
+        list_.nine(x, y, w, h, fr, kFrameArtTint, false);
     } else {
         list_.outline(x, y, w, h, dialog ? kFrame : kFrameDim);
         if (dialog) list_.outline(x + 2, y + 2, w - 4, h - 4, hudAlpha(kFrameDim, 160));

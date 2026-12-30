@@ -141,9 +141,9 @@ void readInput() {
         const int rw = g_rear.maxAaX - g_rear.minAaX + 1, rh = g_rear.maxAaY - g_rear.minAaY + 1;
         for (int i = 0; i < (int)rear.reportNum && rw > 0 && rh > 0; ++i) {
             const float x = (float)(rear.report[i].x - g_rear.minAaX) / rw, y = (float)(rear.report[i].y - g_rear.minAaY) / rh;
-            if (y < 0.12f || y > 0.88f) continue;     // the top / bottom edges are where the fingers grip
-            if (x < 0.45f) rearL = true;              // a band in the middle counts for neither (a palm across it)
-            else if (x > 0.55f) rearR = true;
+            // #391: no gaps - the whole pad counts, split at the centre line (grip-case triggers included)
+            if (x < 0.5f) rearL = true;
+            else rearR = true;
             rearQuadrants |= rearQuadrantBit(x, y);   // top L2/R2, bottom L3/R3 (companion_keys.hpp)
         }
     }

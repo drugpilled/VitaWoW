@@ -205,11 +205,12 @@ static constexpr float kFarRange = 200.0f;
 static constexpr size_t kMaxCreatures = 40, kMaxFar = 30;
 static float g_farRange = kCreatureRange;   // this frame's (main loop: min(draw distance, kFarRange))
 // Opacity at the far edge: the last 15% of farRange.
-static float farFadeAt(float d2) {
-    const float lim = g_farRange * 0.85f;
+static float farFadeAtRange(float d2, float range) {
+    const float lim = range * 0.85f;
     if (d2 <= lim * lim) return 1.0f;
-    return std::max(0.0f, (g_farRange - sqrtf(d2)) / (g_farRange - lim));
+    return std::max(0.0f, (range - sqrtf(d2)) / (range - lim));
 }
+static float farFadeAt(float d2) { return farFadeAtRange(d2, g_farRange); }
 // 6.83: creatures stand on OUR ground. The server's Z comes from its own height maps (or, without them, from a straight line between
 // two path points), which is not the ground the client draws: mobs hung in the air or sank on slopes. A walking creature is put on the
 // floor the client knows under it (terrain, building floors, platforms); its height eases there. Riders included: the unit Z is
@@ -359,6 +360,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > 4 * kCreatureRange * kCreatureRange) continue;
+        c.farFade = farFadeAtRange(d2, 2.0f * kCreatureRange);   // no hard cut at the transport range
         float scale = o->fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
         cand.push_back({d2, c});
@@ -378,6 +380,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > 4 * kCreatureRange * kCreatureRange) continue;
+        c.farFade = farFadeAtRange(d2, 2.0f * kCreatureRange);
         float scale = o.fieldF(w3n::UF::OBJECT_SCALE_X);
         c.scale = (scale > 0.05f && scale < 20.0f) ? scale : 1.0f;
         cand.push_back({d2, c});
@@ -414,6 +417,7 @@ static void collectCreatures(w3n::GameSession& g, uint32_t nowMs, const float ca
         float dx = c.pos[0] - camPos[0], dy = c.pos[1] - camPos[1], dz = c.pos[2] - camPos[2];
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > kCreatureRange * kCreatureRange) continue;
+        c.farFade = farFadeAtRange(d2, kCreatureRange);   // corpses fade at their edge like units
         c.scale = 1.0f;
         cand.push_back({d2, c});
     }

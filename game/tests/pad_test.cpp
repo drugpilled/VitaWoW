@@ -460,9 +460,22 @@ int main() {
         CHECK(rearQuadrantBit(0.2f, 0.25f) == 1 && rearQuadrantBit(0.8f, 0.25f) == 2 &&
               rearQuadrantBit(0.2f, 0.75f) == 4 && rearQuadrantBit(0.8f, 0.75f) == 8,
               "panel touch: top quadrants L2/R2, bottom L3/R3");
-        CHECK(rearQuadrantBit(0.5f, 0.25f) == 0 && rearQuadrantBit(0.2f, 0.5f) == 0 &&
-              rearQuadrantBit(0.2f, 0.05f) == 0 && rearQuadrantBit(0.8f, 0.95f) == 0,
-              "panel touch: middle cross and grip edges are dead bands");
+        // #391: four equal quadrants, no gaps - corners, edges, the old grip strips and middle cross
+        // all count; the centre lines belong to the right / bottom half, so every point is one quadrant
+        CHECK(rearQuadrantBit(0.0f, 0.0f) == 1 && rearQuadrantBit(1.0f, 0.0f) == 2 &&
+              rearQuadrantBit(0.0f, 1.0f) == 4 && rearQuadrantBit(1.0f, 1.0f) == 8,
+              "panel touch: the four corners are the four quadrants");
+        CHECK(rearQuadrantBit(0.2f, 0.05f) == 1 && rearQuadrantBit(0.8f, 0.95f) == 8 &&
+              rearQuadrantBit(0.5f, 0.25f) == 2 && rearQuadrantBit(0.25f, 0.5f) == 4 &&
+              rearQuadrantBit(0.5f, 0.5f) == 8 && rearQuadrantBit(0.49f, 0.49f) == 1,
+              "panel touch: no dead bands, centre lines go right / bottom");
+        {   // a sweep of the whole pad: never unmapped, and the four quadrants are equal quarters
+            int seen[16] = {};
+            for (int iy = 0; iy < 100; ++iy)
+                for (int ix = 0; ix < 100; ++ix) seen[rearQuadrantBit((ix + 0.5f) / 100.0f, (iy + 0.5f) / 100.0f)]++;
+            CHECK(seen[0] == 0 && seen[1] == 2500 && seen[2] == 2500 && seen[4] == 2500 && seen[8] == 2500,
+                  "panel touch: whole pad covered, four equal quarters");
+        }
         // orientation: y grows down from the panel's top edge (SceTouch top-left origin, as the front
         // panel): a sole top touch is L2/R2 (purple tier), a sole bottom touch L3/R3 (cyan tier)
         CHECK(rearSetSection(1) == 2 && rearSetSection(2) == 2 && rearSetSection(3) == 2, "L2/R2 sets: purple section");

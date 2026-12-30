@@ -27,6 +27,7 @@
 #include "sky.hpp"
 #include <map>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "w3d_anim.h"
 
@@ -900,8 +901,19 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             bc.bind(0, pal, fc);
             bc.bind(1, pal, fc);
             C3D_CullFace(GPU_CULL_NONE);
+            float hlodAlphaNow = 1.0f;
             for (const hlod::Draw& d : hd) {
                 if (!fr.sphereFar(d.center, d.radius)) continue;
+                if (d.alpha != hlodAlphaNow) {   // the dissolve band: alpha is the env constant (setTerrainEnv)
+                    hlodAlphaNow = d.alpha;
+                    C3D_TexEnv* env = C3D_GetTexEnv(0);
+                    C3D_TexEnvColor(env, (u32)(hlodAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
+                    C3D_DirtyTexEnv(env);
+                    if (hlodAlphaNow < 1.0f)
+                        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
+                    else
+                        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+                }
                 C3D_BufInfo* buf = C3D_GetBufInfo();
                 BufInfo_Init(buf);
                 BufInfo_Add(buf, d.verts, sizeof(W3dTerrainVertex), 3, 0x210);
@@ -914,6 +926,12 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 C3D_DrawElements(GPU_TRIANGLES, d.count, C3D_UNSIGNED_SHORT, d.idx);
                 ++fc.drawCalls;
                 fc.tris += d.count / 3;
+            }
+            if (hlodAlphaNow < 1.0f) {   // (leave the state as the ground expects it)
+                C3D_TexEnv* env = C3D_GetTexEnv(0);
+                C3D_TexEnvColor(env, 0xFFFFFFFFu);
+                C3D_DirtyTexEnv(env);
+                C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             }
             C3D_CullFace(GPU_CULL_BACK_CCW);
         }
@@ -928,14 +946,30 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             C3D_TexEnvFunc(env, C3D_RGB, GPU_MODULATE);
             C3D_TexEnvSrc(env, C3D_Alpha, GPU_TEXTURE0, GPU_TEXTURE0, GPU_TEXTURE0);
             C3D_TexEnvFunc(env, C3D_Alpha, GPU_REPLACE);
-            resetStages(fogStage(1));
+            C3D_TexEnv* cardTint = C3D_GetTexEnv(1);   // the dissolve band: alpha *= constant
+            C3D_TexEnvInit(cardTint);
+            C3D_TexEnvSrc(cardTint, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+            C3D_TexEnvFunc(cardTint, C3D_Both, GPU_MODULATE);
+            C3D_TexEnvColor(cardTint, 0xFFFFFFFFu);
+            resetStages(fogStage(2));
             bc.bind(0, at, fc);
             bc.bind(1, at, fc);
             setGroundLight(GroundLight::Cards);
             C3D_AlphaTest(true, GPU_GREATER, 0x80);
             C3D_CullFace(GPU_CULL_NONE);
+            float cardAlphaNow = 1.0f;
             for (const hlod::Draw& d : cd) {
                 if (!fr.sphereFar(d.center, d.radius)) continue;
+                if (d.alpha != cardAlphaNow) {
+                    cardAlphaNow = d.alpha;
+                    C3D_TexEnvColor(cardTint, (u32)(cardAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
+                    C3D_DirtyTexEnv(cardTint);
+                    C3D_AlphaTest(true, GPU_GREATER, cardAlphaNow < 1.0f ? 0x08 : 0x80);
+                    if (cardAlphaNow < 1.0f)
+                        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
+                    else
+                        C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+                }
                 C3D_BufInfo* buf = C3D_GetBufInfo();
                 BufInfo_Init(buf);
                 BufInfo_Add(buf, d.verts, sizeof(W3dTerrainVertex), 3, 0x210);
@@ -951,6 +985,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
             }
             setGroundLight(GroundLight::Ground);
             C3D_AlphaTest(false, GPU_ALWAYS, 0);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             C3D_CullFace(GPU_CULL_BACK_CCW);
         }
     }
@@ -1472,8 +1507,13 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (smallD) ++g_sd.seen;
     if (!rs.doodads && !m->building) return;
     if ((g_gtOff & kGtBuildings) && m->building) return;   // 6.46: the GPU test
-    // 6.57: its block is far: the horizon's mesh stands for it
-    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) { ++fc.hlodSkip; ND_MISS(kNdHlod); }
+    // 6.57: its block is far: the horizon's mesh stands for it. In the dissolve band both are drawn,
+    // the real thing at 1 - the mesh's alpha (hlod.cpp); only a fully-far block is skipped outright.
+    float horizonAlpha = 0.0f;
+    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) {
+        horizonAlpha = t->hlodAlpha[in.hblock];
+        if (horizonAlpha >= 0.97f) { ++fc.hlodSkip; ND_MISS(kNdHlod); }
+    }
     // Interior-only groups (rooms, Stormwind's halls and cellars) are drawn only when the camera is near them (radius + 25), or:
     // 6.42: in the building the camera is inside, when the portal walk reached them (to kPortalDist); 6.56: from outside, when the
     // walk from the building's outdoor groups through its openings reached them (to the draw distance, as the game).
@@ -1527,7 +1567,15 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
-    if (d2 > maxD * maxD) { if (smallD) ++g_sd.far; ND_MISS(kNdFar); }
+    // A doodad just past its line whose dissolve has not finished (the auto-detail range shrank under
+    // it, or the camera outran the ease) is kept a little past the line until it is gone: no last pop.
+    if (d2 > maxD * maxD) {
+        const float grace = maxD * 1.15f;
+        if (!g_fadeOn || m->building || m->interior || d2 > grace * grace || in.distFade.alpha <= 0.03f) {
+            if (smallD) ++g_sd.far;
+            ND_MISS(kNdFar);
+        }
+    }
     if (!fr.sphere(in.pos, in.radius)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }
     if (!m->fxAnim.a && in.scale > 0 && !fr.box(in, *m->h)) { if (smallD) ++g_sd.off; ND_MISS(kNdOff); }   // (animated parts swing out of their box)
     float fade = 1.0f;
@@ -1537,29 +1585,50 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         if (og) born = laterMs(born, og->openMs);   // (6.33: fades in with its building)
         const uint32_t age = g_nowMs - born;
         if (age < kFadeMs) fade = (float)age * (1.0f / (float)kFadeMs);
-        // Distance-based opacity is intentionally not applied here. Recomputing it every
-        // frame made nearby moving cameras repeatedly cross the dissolve boundary, causing
-        // world objects to flicker in and out. The streamer still provides a one-time fade-in
-        // when an asset becomes drawable; range culling remains hard and stable.
+        // The distance dissolve (lod_fade.hpp): a smoothstep target over a wide band, shown through
+        // eased per-instance state, so hovering on the line cannot flicker it (the old raw-distance
+        // version could, and was removed for it). Doodads dissolve over the outer quarter of their
+        // range; a building dissolves into the horizon mesh over its band, and over the last
+        // kBldgFarBand yards before the draw distance when no horizon stands for it.
+        const float dist = sqrtf(d2);
+        float target = 1.0f;
+        if (!m->building && !m->interior) target = lodfade::dissolveTarget(dist, maxD);
+        else if (m->building && !m->interior) {
+            target = 1.0f - lodfade::smooth((dist - (maxD - kBldgFarBand)) / kBldgFarBand);
+            if (horizonAlpha > 0.0f) target = std::min(target, 1.0f - horizonAlpha);
+        }
+        fade *= in.distFade.step(target, g_nowMs);
         if (fade < 0.03f) return;
         if (fade >= 0.97f) fade = 1.0f;
+    } else {
+        in.distFade.alpha = 1.0f;
+        in.distFade.ms = 0;
     }
     in.fade = fade;
-    if (fade < 1.0f) { ++m->fadeCount; ++fc.fading; }
+    // LOD with hysteresis + a cross-fade that eases a continuous level position toward the wanted
+    // level (lod_fade.hpp): re-crossing a threshold reverses the ease, it never restarts it, which
+    // is what made the old cross-fade look like vanishing. Both levels are drawn only while the
+    // position is between them (a few hundred ms at a threshold, nothing elsewhere).
     uint8_t wantLod = 0;
     if (m->lods && rs.forceLod >= 0)
         wantLod = (uint8_t)std::min(rs.forceLod, 2);
     else if (m->lods && m->lodErr[0] > 0) {
         const float dn = std::max(0.0f, sqrtf(d2) - in.radius);
-        wantLod = w3d_lod_for_error(dn, m->lodErr, in.scale > 0 ? in.scale : 1.0f, rs);
+        const float ppr = rs.wide ? 416.0f : 208.0f;
+        const float sc = (in.scale > 0 ? in.scale : 1.0f) * ppr / (rs.lodPixels > 0.1f ? rs.lodPixels : 0.1f);
+        wantLod = lodfade::lodWant(dn, m->lodErr[0] * sc, (m->lodErr[1] > 0 ? m->lodErr[1] : m->lodErr[0] * 4.0f) * sc,
+                                   in.lodPos.settled());
         ++fc.bldgLod[wantLod];
-    } else
-        wantLod = !m->lods ? 0 : m->foliage ? w3d_lod_for_foliage(d2, in.radius) : w3d_lod_for(d2, in.radius);
-    // Keep LOD selection discrete. The previous cross-fade restarted whenever a
-    // moving camera crossed a threshold, making the object look as if it vanished.
-    in.lod = wantLod;
-    in.lodFrom = wantLod;
-    in.lodBlend = 1.0f;
+    } else if (m->lods) {
+        const float t1 = in.radius * (m->foliage ? 8.0f : 12.0f), t2 = in.radius * (m->foliage ? 20.0f : 30.0f);
+        wantLod = lodfade::lodWant(sqrtf(d2), t1, t2, in.lodPos.settled());
+    }
+    if (!g_fadeOn || (m->lods && rs.forceLod >= 0)) in.lodPos.ms = 0;   // discrete, as asked
+    const lodfade::LodPos::Out lodOut = in.lodPos.step(wantLod, g_nowMs);
+    in.lod = lodOut.to;
+    in.lodFrom = lodOut.from;
+    in.lodBlend = lodOut.blend;
+    if (fade < 1.0f || in.lodBlend < 1.0f) { ++m->fadeCount; ++fc.fading; }
     if (m->visible.empty()) g_activeModels.push_back(m);
     m->visible.push_back(&in);
     if (smallD) ++g_sd.drawn;
@@ -1637,7 +1706,7 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
                 if (ch.hasB) { maxD = fr.maxDist + ch.maxRb; r = ch.maxRb; }
                 // (6.56: an interior group seen through an opening from outside is drawn to the draw distance; each decides itself)
                 if (ch.hasI) { maxD = std::max(maxD, fr.maxDist + ch.maxRi); r = std::max(r, ch.maxRi); }
-                if (doods) { maxD = std::max(maxD, 40.0f + rs.doodadRange * ch.maxRd); r = std::max(r, ch.maxRd); }
+                if (doods) { maxD = std::max(maxD, (40.0f + rs.doodadRange * ch.maxRd) * 1.15f); r = std::max(r, ch.maxRd); }   // (x1.15: the dissolve grace)
                 const float dx = ch.center[0] - fr.cam[0], dy = ch.center[1] - fr.cam[1], dz = ch.center[2] - fr.cam[2];
                 const float lim = maxD + ch.half;
                 if (dx * dx + dy * dy + dz * dz > lim * lim) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
@@ -3473,6 +3542,9 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
     // Every clump in range is a candidate; over the cap the NEAREST ones are drawn (the old code gave up the whole frame at the cap, so grass
     // showed only where the chunk order happened to stay under it: in one spot, looking one way).
     struct Cand { float d2; const Tile::GClump* g; float fade; };
+    // Cap hysteresis (lod_fade.hpp): a clump drawn last frame competes as if a quarter nearer,
+    // so clumps at the cap do not swap in and out at full opacity as the camera moves.
+    static std::unordered_set<const Tile::GClump*> grassDrawnLast;
     static std::vector<Cand> cands;
     cands.clear();
     int builds = 2;
@@ -3516,7 +3588,8 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
                     if (d > lim) gf = std::min(gf, (range - d) / (range - lim));
                 }
                 if (gf < 0.03f) continue;
-                cands.push_back({px * px + py * py, &g, std::min(gf, 1.0f)});
+                const float cd2 = px * px + py * py;
+                cands.push_back({lodfade::capRankD2(cd2, grassDrawnLast.count(&g) != 0), &g, std::min(gf, 1.0f)});
             }
         });
     }
@@ -3524,6 +3597,8 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         std::nth_element(cands.begin(), cands.begin() + (std::ptrdiff_t)cap, cands.end(), [](const Cand& a, const Cand& b) { return a.d2 < b.d2; });
         cands.resize(cap);
     }
+    grassDrawnLast.clear();
+    for (const Cand& c : cands) grassDrawnLast.insert(c.g);
     for (const Cand& c : cands) {
         const Tile::GClump& g = *c.g;
         Instance in{};

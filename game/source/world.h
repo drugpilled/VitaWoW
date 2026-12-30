@@ -13,6 +13,7 @@
 #include "w3d_format.h"
 #include "w3d_sun.h"
 #include "crowd_render.hpp"
+#include "lod_fade.hpp"
 #include "skin_work.hpp"
 #include "draw_ranges.hpp"
 #include "world_work.hpp"
@@ -149,6 +150,8 @@ struct Instance {
     uint16_t bldg = 0;               // stage 6.11: 1 + index in Tile::bldgs of the building (WMO groups sharing one transform), 0 = none
     uint16_t owner = 0;              // 6.33: 1 + the building whose doodad (tree, lamp, bench of the WMO) it is: shown only with it
     float fade = 1.0f;               // stage 6.11: opacity this frame (the renderer sets it while the instance appears / at the edge)
+    lodfade::Ease distFade;          // distance dissolve state (doodads, building/horizon): eased, cannot flicker
+    lodfade::LodPos lodPos;          // continuous LOD position: the cross-fade state
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
     uint8_t authoredLight[4] = {255,255,255,255}; // furniture of a room: MODD RGBA, its light from the sun's side; alpha is not opacity
@@ -297,6 +300,7 @@ struct Tile {
     // 6.57: the horizon - per block, = RenderSettings::hlodStamp when its mesh is drawn instead of its members this frame; the
     // instances' blocks were set for these meshes (hlodGen) and this many instances / placements
     uint32_t hlodFar[16] = {};
+    float hlodAlpha[16] = {};        // its mesh's opacity this frame (the dissolve band: members take 1 - this); 1 = fully far
     uint32_t hlodGen = 0, hlodInst = 0, hlodPl = 0;
     std::vector<Model*> models;      // one reference per distinct model
     // Stage 6.10: the instances sorted into a 4x4 grid of chunks (contiguous ranges of instances); the renderer rejects a

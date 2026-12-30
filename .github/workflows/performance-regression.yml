@@ -72,6 +72,8 @@ jobs:
           "$RUNNER_TEMP/perf/pacer_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Igame/source game/tests/autodetail_test.cpp -o "$RUNNER_TEMP/perf/autodetail_test"
           "$RUNNER_TEMP/perf/autodetail_test"
+          g++ -std=c++17 -O1 -Wall -Wextra -Igame/source game/tests/lod_fade_test.cpp -o "$RUNNER_TEMP/perf/lod_fade_test"
+          "$RUNNER_TEMP/perf/lod_fade_test"
           g++ -std=c++17 -O1 -Wall -Wextra -Igame/source -Icommon game/tests/static_batch_test.cpp game/source/static_batch.cpp -o "$RUNNER_TEMP/perf/static_batch_test"
           "$RUNNER_TEMP/perf/static_batch_test"
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_command_ring.sh

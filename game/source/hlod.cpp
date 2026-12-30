@@ -517,6 +517,8 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                 }
                 // (a tile that has just come in: its models follow later, the stand-in stays until they are there)
                 if (alpha < 1.0f && d > 40.0f) hold = heldBack(*t, in, B, bi, rs.nowMs);
+            } else if (t && t->plToInst.empty() && rs.nowMs - t->readyMs < 5000 && d > 40.0f) {
+                hold = 1.0f;   // (the ground is in, its objects are not listed yet: the stand-in does not leave before them)
             }
             // (the trees one by one where they are known: a block is 133 yards deep, the range of a tree often ends inside it)
             Trees* own = mapped && b < in.trees.size() && !in.trees[b].inst.empty() ? &in.trees[b] : nullptr;

@@ -59,6 +59,7 @@
 #include <unordered_map>
 
 #include "furniture_light.hpp"
+#include "helper_models.hpp"
 #include "objcoll.hpp"
 #include "wmo_portals.hpp"
 
@@ -1895,7 +1896,7 @@ void onJobDone(Job* j) {
                 AnchorScope as(m->anchor, m->cls == kClsUnit ? kClsUnit : m->building ? kClsBuilding : kClsDoodad);
                 for (u32 i = 0; i < m->h->texCount; ++i) m->tex.push_back(acquireTex(ids[i]));
                 m->fx = w3d_model_fx(m->blob, m->size);   // stage 5.32
-                m->meshHidden = w3d_emitter_volume(m->fx, m->h->vertexCount, m->h->indexCount, m->h->bmin, m->h->bmax);
+                m->meshHidden = w3d_emitter_volume(m->fx, m->h->vertexCount, m->h->indexCount, m->h->bmin, m->h->bmax) || helperModel(m->id);
                 m->fxAnim = w3d_fx_anim(m->blob, m->size, m->fx);   // stage 5.35
                 if (m->building && !m->uva && !m->fxAnim.a && m->h->submeshCount > 1)
                     m->city.build(m->subs, m->lods, m->h->submeshCount);

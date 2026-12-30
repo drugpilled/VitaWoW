@@ -12,6 +12,6 @@ static constexpr ChangelogEntry kChangelog[] = {
     {"Smoother fading up close", "Helmets and weapons now fade in and out together with whoever wears them, and small objects and glowing things no longer flicker when their detail changes. No reconvert needed."},
     {"No more empty ring in the distance", "Scenery no longer disappears in a ring around you when the game shortens the view in busy places, or all at once in doorways. No reconvert needed."},
     {"Smoother when a lot is on screen", "Busy places should run faster: towns, thick forests, big fights. What you see is unchanged. No reconvert needed."},
-    {"Tank companion stays beside you", "Your tank companion now runs at your right side instead of running into you and shuffling over. No reconvert needed."},
+    {"No more flicker under auctioneers", "The platforms the auctioneers stand on in Ironforge no longer flicker. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

@@ -272,12 +272,12 @@ reconvert.
 
 | # | Precompute | Today | Helps | What it could save | OpenSK has it | Picture |
 |---|---|---|---|---|---|---|
-| 1 | Small scenery merged per patch of ground and material | built on the console as you walk (`staticPlan`, `staticBuild`), one group a frame, 8 MB cap | each frame | counted: 430 to 730 draws a frame down to 80 to 250 at most (less in practice: fading, culling) | yes (`batch_build`) | same |
+| 1 | Small scenery merged per patch of ground and material | built on the console as you walk (`staticPlan`, `staticBuild`), one group a frame, 8 MB cap | each frame | counted: about 130 to 380 draws a frame down to 50 to 220 at most (less in practice: fading, culling) | yes (`batch_build`) | same |
 | 2 | Parts of one building sharing a material, joined inside a room group | one draw each (B9) | each frame | counted: smaller, for example 517 to 350 and 351 to 244 | partly | same |
 | 3 | Cut-out parts whose texture or triangles have no holes drawn as solid | the model's blend mode decides, so the chip tests every pixel even where nothing is see-through | each frame (graphics chip) | not counted | not seen | same |
 | 4 | Cut-out cards (leaves, grass) trimmed to their painted part | whole rectangles; the empty margin still costs the chip | each frame (graphics chip) | not counted; their top graphics item, 5.8 ms on one of their roads | listed, planned | same |
 | 5 | Ground ordered and pre-joined by texture set | 260 to 330 batches, joined when neighbours happen to match (B7) | each frame | estimated 1 to 3 ms | their terrain has its own format | same |
-| 6 | Grass gathered into one buffer per patch and kind | each clump is its own draw, placed on the ground as you walk (B5) | each frame, stutter | estimated 3 ms in grassy places | not seen | same if the fade stays per clump |
+| 6 | Grass gathered into one buffer per patch and kind (needs no converter change) | each clump is its own draw, placed on the ground as you walk (B5) | each frame, stutter | counted: 160 to 300 draws a frame down to 2 to 5 | not seen | same if the fade stays per clump |
 | 7 | What can be seen from where (visibility lists, occluders) | the tool exists (`w3docc --pvs`) but is a separate optional run, so normal data has none (B10) | each frame | unknown until tried | yes (`pvs`, `occluders`) | same if correct; wrong lists hide walls |
 | 8 | Walkable map for the offline creatures (where one can step, per floor) | path search tests walls live, up to about 1700 tests per search; a search took up to 4.7 ms on the PC | stutter (caves, dungeons) | large share of path search; 365 searches took 216 ms on the PC | yes (`navmesh`) | creatures may pick slightly different routes |
 | 9 | Line-of-sight helper (coarse blocker grid) | ground samples and a ray against building triangles, about 19 us a check on the PC | each frame and stutter in fights | at most the 315 ms per 16,600 checks seen on the PC | partly | same if used only to skip clear cases |
@@ -291,8 +291,10 @@ models, compressed textures, baked room light on furniture, building collision.
 
 Not copied: their sun-shading bake changes the picture, and our creatures already have lighter mesh levels.
 
-Order to do them: 1 first (biggest counted number), then 3 and 4 (graphics chip, which alone takes 33.7 ms in Goldshire),
-then 8, 5, 6, 2, 7, 10, 11, 12, 13. Items 1 to 6 change the pack format, so they should share as few reconverts as possible.
+The first count (430 to 730) included grass, which is 160 to 300 of it, so row 1 alone is smaller than first reported.
+
+Order to do them: 6 first (biggest counted number, no reconvert), then 1, then 3 and 4 (graphics chip, which alone takes 33.7 ms in Goldshire),
+then 8, 5, 2, 7, 10, 11, 12, 13. Items 1 to 6 change the pack format, so they should share as few reconverts as possible.
 
 ## 5. Existing problems found on the way
 

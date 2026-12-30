@@ -248,10 +248,10 @@ and B2. *Risk:* medium to high, same reason. *Trade-off:* only worth it if B1 an
 
 ### From OpenSK-Vita 1.4 (Ace, 2026-12-30)
 
-A native Vita engine for Skyrim ([release](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.4.0)). Read: its release notes,
-front page and [governor pull request](https://github.com/j-w-i/OpenSK-Vita/pull/100), and its author's comment. Its source was
-not read. Its author names three things: drawing with SceGxm directly, moving as much work as possible into the conversion on the
-PC, and a governor that drops mesh and texture detail under load.
+A native Vita engine for Skyrim ([release](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.4.0)). Read: its release
+notes, front page and [governor pull request](https://github.com/j-w-i/OpenSK-Vita/pull/100), and its author's comment.
+Its converter is compared case by case below. Its author names three things: drawing with SceGxm directly, moving as
+much work as possible into the conversion on the PC, and a governor that drops mesh and texture detail under load.
 
 | Idea | Here | Next step | A player would see it |
 |---|---|---|---|
@@ -259,6 +259,40 @@ PC, and a governor that drops mesh and texture detail under load.
 | P1. Precompute in the converter: merge scenery per cell and material (today built on the console or drawn one by one), order it for the chip | about 850 draws a frame, 7 to 12 ms | count, per place, the draws a merged cell would save; then the pack format | no (needs a reconvert) |
 | P2. Governor that lowers detail before it shortens distance: coarser mesh levels and smaller texture levels under load, given back smoothly | auto-detail shortens object and draw distance | build as a switch, off, and compare on the Vita | yes: needs Ace's approval before it is on |
 | Their governor hides objects under a size on screen, restores by a share of the gap, and waits while drawing calls are expensive | our restore is a fixed pace | take the pacing rules into P2 | no |
+
+### P1 in full: what the converter could work out instead of the Vita
+
+Ace asked (2026-12-30) for every case, using OpenSK-Vita's converter as a comparison. Its source (`tools/oskc`) was skimmed:
+file headers and the parts on batching, occluders, mesh levels, vertex order and file order.
+
+"Counted" means a PC count of the visible draws over a tour of the game's places, merged per 64-yard cell, texture and
+blend; it is an upper bound. Everything else is read from our code and not yet
+measured. "Each frame" lowers the frame time, "stutter" lowers spikes or loading time. Any converter change needs a
+reconvert.
+
+| # | Precompute | Today | Helps | What it could save | OpenSK has it | Picture |
+|---|---|---|---|---|---|---|
+| 1 | Small scenery merged per patch of ground and material | built on the console as you walk (`staticPlan`, `staticBuild`), one group a frame, 8 MB cap | each frame | counted: 430 to 730 draws a frame down to 80 to 250 at most (less in practice: fading, culling) | yes (`batch_build`) | same |
+| 2 | Parts of one building sharing a material, joined inside a room group | one draw each (B9) | each frame | counted: smaller, for example 517 to 350 and 351 to 244 | partly | same |
+| 3 | Cut-out parts whose texture or triangles have no holes drawn as solid | the model's blend mode decides, so the chip tests every pixel even where nothing is see-through | each frame (graphics chip) | not counted | not seen | same |
+| 4 | Cut-out cards (leaves, grass) trimmed to their painted part | whole rectangles; the empty margin still costs the chip | each frame (graphics chip) | not counted; their top graphics item, 5.8 ms on one of their roads | listed, planned | same |
+| 5 | Ground ordered and pre-joined by texture set | 260 to 330 batches, joined when neighbours happen to match (B7) | each frame | estimated 1 to 3 ms | their terrain has its own format | same |
+| 6 | Grass gathered into one buffer per patch and kind | each clump is its own draw, placed on the ground as you walk (B5) | each frame, stutter | estimated 3 ms in grassy places | not seen | same if the fade stays per clump |
+| 7 | What can be seen from where (visibility lists, occluders) | the tool exists (`w3docc --pvs`) but is a separate optional run, so normal data has none (B10) | each frame | unknown until tried | yes (`pvs`, `occluders`) | same if correct; wrong lists hide walls |
+| 8 | Walkable map for the offline creatures (where one can step, per floor) | path search tests walls live, up to about 1700 tests per search; a search took up to 4.7 ms on the PC | stutter (caves, dungeons) | large share of path search; 365 searches took 216 ms on the PC | yes (`navmesh`) | creatures may pick slightly different routes |
+| 9 | Line-of-sight helper (coarse blocker grid) | ground samples and a ray against building triangles, about 19 us a check on the PC | each frame and stutter in fights | at most the 315 ms per 16,600 checks seen on the PC | partly | same if used only to skip clear cases |
+| 10 | Textures already in the chip's memory order | vitaGL reorders each compressed texture as it uploads it (C5) | stutter | part of up to 3 ms a frame while an area loads | yes | same |
+| 11 | Per-tile tables: height grid, patch bounds, building membership, room lists, portal graph, which tree each far picture stands for | worked out as each tile loads | stutter | not measured | yes (most are baked) | same |
+| 12 | Offline world data as ready-made binary | text files read again at each entry, about 16 s (C3) | loading time | most of the 16 s | yes (`records`) | same |
+| 13 | Files laid out in the order they are read | pack order by kind | stutter, loading | unknown; their memory card pays about 3 ms per separate read | yes (`pakorder`) | same |
+
+Already done by our converter: distant scenery (horizon), mesh detail levels for models and creatures, vertex-cache order for
+models, compressed textures, baked room light on furniture, building collision.
+
+Not copied: their sun-shading bake changes the picture, and our creatures already have lighter mesh levels.
+
+Order to do them: 1 first (biggest counted number), then 3 and 4 (graphics chip, which alone takes 33.7 ms in Goldshire),
+then 8, 5, 6, 2, 7, 10, 11, 12, 13. Items 1 to 6 change the pack format, so they should share as few reconverts as possible.
 
 ## 5. Existing problems found on the way
 

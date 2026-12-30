@@ -42,7 +42,7 @@ file(GLOB NET_SOURCES ${ROOT}/net/*.cpp ${ROOT}/net/offline/*.cpp)   # net/offli
 file(GLOB MATHS_SOURCES ${COMPAT}/src/maths/*.c)
 set(COMPAT_SOURCES
   ${COMPAT}/src/c3d_gl.cpp ${COMPAT}/src/ctru_common.cpp ${COMPAT}/src/ndsp.cpp ${COMPAT}/src/paths.cpp
-  ${COMPAT}/src/layout.cpp ${COMPAT}/src/console.cpp)
+  ${COMPAT}/src/layout.cpp ${COMPAT}/src/console.cpp ${COMPAT}/src/gxm_replay.cpp)
 
 if(VITA)
   include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
@@ -89,6 +89,10 @@ if(VITA)
   # data, at the end of the code segment) moves that end; change W3D_ELF_PAD if the error ever comes back.
   set(W3D_ELF_PAD "45056" CACHE STRING "bytes of read-only padding at the end of the code segment")
   target_compile_definitions(${EXE} PRIVATE W3D_ELF_PAD=${W3D_ELF_PAD})
+  # the frame replay of `.dbg profiler floor` writes the GL library's calls to the graphics chip down (gxm_replay.cpp)
+  foreach(f IN ITEMS SetCullMode SetFrontDepthFunc SetBackDepthFunc SetFrontDepthWriteEnable SetBackDepthWriteEnable SetFrontDepthBias SetBackDepthBias SetFrontPolygonMode SetBackPolygonMode SetFrontStencilRef SetBackStencilRef SetFrontStencilFunc SetBackStencilFunc SetFrontFragmentProgramEnable SetBackFragmentProgramEnable SetVertexDefaultUniformBuffer SetFragmentDefaultUniformBuffer SetVertexUniformBuffer SetFragmentUniformBuffer SetVertexStream SetVertexTexture SetFragmentTexture SetVertexProgram SetFragmentProgram SetRegionClip SetViewport Draw DrawPrecomputed ReserveVertexDefaultUniformBuffer ReserveFragmentDefaultUniformBuffer BeginScene EndScene)
+    target_link_options(${EXE} PRIVATE -Wl,--wrap=sceGxm${f})
+  endforeach()
   # WoWVita: -O3 on the Vita (the 3DS build's level; the game is CPU-bound there too)
   target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon -O3)
   target_link_libraries(${EXE}

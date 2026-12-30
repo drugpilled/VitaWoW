@@ -263,7 +263,7 @@ constexpr Leg kLegs[] = {
 };
 constexpr int kLegCount = (int)(sizeof kLegs / sizeof *kLegs);
 // `.dbg profiler floor`: what a part of the frame can give back at most. Standing still, looking one way, with parts switched off in turn.
-enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64 };
+enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64, kReplay = 128 };
 struct FloorStep { const char* label; uint32_t off; };
 constexpr FloorStep kFloorSteps[] = {
     {"everything", 0},
@@ -276,6 +276,9 @@ constexpr FloorStep kFloorSteps[] = {
     {"no creatures", kOffCreatures},
     {"nothing", kOffDraws | kOffWorld | kOffHud | kOffCreatures | kOffServer},
 };
+// `.dbg profiler replay`: one frame of each place drawn again without the game or the GL library (gxm_replay.hpp)
+constexpr FloorStep kReplaySteps[] = {{"everything", 0}, {"replay", kReplay}};
+constexpr int kReplayStepCount = (int)(sizeof kReplaySteps / sizeof *kReplaySteps);
 constexpr int kFloorStepCount = (int)(sizeof kFloorSteps / sizeof *kFloorSteps);
 constexpr double kFloorArrive = 10.0, kFloorSettle = 2.0, kFloorSeconds = 5.0;   // after the teleport, after a switch (not measured), measured
 constexpr double kLookSeconds = 20.0;   // once around, standing
@@ -305,7 +308,7 @@ public:
     };
 
     bool active() const { return st_ != St::Idle; }
-    void start(bool floor = false) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = floor; }
+    void start(bool floor = false, bool replay = false) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = floor || replay; steps_ = replay ? kReplaySteps : kFloorSteps; stepCount_ = replay ? kReplayStepCount : kFloorStepCount; }
     void stop() { st_ = St::Idle; }
     int leg() const { return leg_; }
 
@@ -353,16 +356,16 @@ public:
                     t_ = 0;
                     if (settle_ && step_ >= 0) { settle_ = false; wait_ = kFloorSeconds; }
                     else {
-                        if (++step_ >= kFloorStepCount) { o.look = false; st_ = St::Next; break; }
+                        if (++step_ >= stepCount_) { o.look = false; st_ = St::Next; break; }
                         settle_ = true; wait_ = kFloorSettle;
                     }
                     const Leg& L = kLegs[leg_];
                     o.stageBegan = true;
                     o.settling = settle_;
-                    o.stageLabel = std::string(settle_ ? "settle " : "floor ") + L.label + ": " + kFloorSteps[step_].label;
+                    o.stageLabel = std::string(settle_ ? "settle " : "floor ") + L.label + ": " + steps_[step_].label;
                     o.stageMap = (int)L.map;
                 }
-                o.off = step_ >= 0 ? kFloorSteps[step_].off : 0;
+                o.off = step_ >= 0 ? steps_[step_].off : 0;
                 break;
             }
             case St::Look: {
@@ -413,7 +416,8 @@ private:
     enum class St { Idle, Next, WaitLoad, Look, Fly, Floor } st_ = St::Idle;
     int leg_ = -1;
     bool started_ = false, sawLoading_ = false, floor_ = false, settle_ = false;
-    int step_ = -1;
+    const FloorStep* steps_ = kFloorSteps;
+    int step_ = -1, stepCount_ = kFloorStepCount;
     double wait_ = 0;
     double t_ = 0;
     float arrivalZ_ = 0, theta0_ = 0;

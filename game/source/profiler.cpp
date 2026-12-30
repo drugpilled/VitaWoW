@@ -19,6 +19,8 @@ extern "C" double compatGlTimerCostUs();
 
 extern "C" void compatFloorTest(int noDraws, int noPixels, int timeGpu);
 extern "C" float compatGpuMs();
+extern "C" void compatReplayStart();
+extern "C" int compatReplayText(char* out, int size);
 
 extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
 
@@ -51,8 +53,12 @@ void setOff(uint32_t off) {
 
 void flushFloor() {
     if (!g_floorLabel.empty() && g_floorN) {
-        char b[200];
-        int n = snprintf(b, sizeof b, "FLOOR %s: work %.1f ms a frame", g_floorLabel.c_str(), g_floorWork / g_floorN);
+        char b[480];
+        int n = 0;
+        if (g_off & kReplay) {   // (its frames stood still while it measured: their own times say nothing)
+            n = snprintf(b, sizeof b, "FLOOR %s: ", g_floorLabel.c_str());
+            if (!compatReplayText(b + n, (int)sizeof b - n)) snprintf(b + n, sizeof b - (size_t)n, "not finished");
+        } else n = snprintf(b, sizeof b, "FLOOR %s: work %.1f ms a frame", g_floorLabel.c_str(), g_floorWork / g_floorN);
         if (g_off & kGpuTimed) snprintf(b + n, sizeof b - (size_t)n, ", graphics chip %.1f ms (the work includes waiting for it)", g_floorGpu / g_floorN);
         perf::event("%s", b);
         g_floorSums += std::string(b) + "\n";
@@ -88,12 +94,13 @@ bool active() { return g_on; }
 bool flying() { return g_on && g_flying; }
 bool off(uint32_t part) { return (g_off & part) != 0; }
 
-void request(const char* settings, bool fast, bool floor) {
+void request(const char* settings, bool fast, bool floor, bool replay) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
-    g_floor = floor;
-    if (floor) perf::event("PROFILER RUN START (`.dbg profiler floor`): standing in each place with parts of the frame switched off in turn; the FLOOR lines are the result");
+    g_floor = floor || replay;
+    if (replay) perf::event("PROFILER RUN START (`.dbg profiler replay`): one frame of each place drawn again without the game; the FLOOR lines are the result");
+    else if (floor) perf::event("PROFILER RUN START (`.dbg profiler floor`): standing in each place with parts of the frame switched off in turn; the FLOOR lines are the result");
     else perf::event("PROFILER RUN START (`.dbg profiler test`): Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar, each a look around on foot, then a flight at %.0f yd/s; auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
     g_fast = fast;
@@ -105,7 +112,7 @@ void request(const char* settings, bool fast, bool floor) {
     { int on = 0; compatDrawThread(&on, &g_drawBusy, &g_drawWaited); }
     g_timerCalls = compatGlTimerCalls();
     g_stats = Stats();
-    g_tour.start(floor);
+    g_tour.start(floor, replay);
 }
 
 void stop() {
@@ -136,7 +143,7 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
         stageHits = compatCleanViewHits(); stageViews = g_gl.views;
         if (o.settling) g_stats = Stats();   // (not measured: textures and models are still coming or going)
         else g_stats.begin(o.stageLabel, o.stageMap);
-        if (g_floor && !o.settling && o.look) g_floorLabel = o.stageLabel.substr(6);   // (without "floor ")
+        if (g_floor && !o.settling && o.look) { g_floorLabel = o.stageLabel.substr(6); if (o.off & kReplay) compatReplayStart(); }   // (without "floor ")
         g_stageT0 = std::chrono::steady_clock::now();
         perf::event("PROFILER stage: %s", o.stageLabel.c_str());
     }

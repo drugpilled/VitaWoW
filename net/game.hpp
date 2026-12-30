@@ -609,7 +609,7 @@ struct XpGain { uint32_t xp = 0, ms = 0; bool kill = false; };
 class GameSession {
 public:
     uint8_t terrainDbgRequest = 0; // bit 0: isolated self-test, bit 1: live read-only statistics, bit 2: local collision dump
-    bool profilerRequest = false, profilerStop = false, profilerFast = false, profilerFloor = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
+    bool profilerRequest = false, profilerStop = false, profilerFast = false, profilerFloor = false, profilerReplay = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
     std::string lightsDbg;   // lighting phase 4: `.dbg lights ...` arguments (the main loop takes and clears them; "" = none)
     bool lightsDbgRequest = false;
     int drawThreadRequest = -1;   // `.dbg drawthread on|off` (1, 0; 2: only say how it stands)

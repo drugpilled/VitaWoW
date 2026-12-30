@@ -89,6 +89,20 @@ int main() {
         CHECK((int)measured.size() == prof::kLegCount * prof::kFloorStepCount && settledFirst, "every step measured in every place after settling (%d)", (int)measured.size());
         CHECK(measured.front() == "floor Goldshire: everything" && measured.back() == "floor Orgrimmar: nothing", "from everything to nothing");
     }
+    {   // the replay: two steps a place
+        prof::Tour t;
+        t.start(false, true);
+        int replays = 0, measured = 0;
+        bool fin = false;
+        for (int i = 0; i < 100000 && !fin; ++i) {
+            prof::Tour::In in;
+            in.mapMask = 3;
+            const auto o = t.update(1.0 / 30.0, in);
+            if (o.stageBegan && !o.settling && !o.chat) { ++measured; replays += (o.off & prof::kReplay) != 0; }
+            fin = o.finished;
+        }
+        CHECK(fin && replays == prof::kLegCount && measured == 2 * prof::kLegCount, "one replay in every place");
+    }
     {   // the tour, all maps present: stages in order, the character kept on the loop
         prof::Tour t;
         t.start();

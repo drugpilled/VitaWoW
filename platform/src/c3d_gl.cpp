@@ -15,6 +15,12 @@
 #include <psp2/gxm.h>   // sceGxmTransferFinish (WoWVita: uploadDxtNative)
 #endif
 
+#include "gxm_replay.hpp"
+#if defined(__vita__)
+static_assert(sizeof(SceGxmTexture) == gxmreplay::kTexBytes && sizeof(SceGxmColorSurface) == gxmreplay::kColorBytes &&
+              sizeof(SceGxmDepthStencilSurface) == gxmreplay::kDepthBytes, "gxm_replay.hpp copies these");
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
@@ -213,6 +219,8 @@ struct GlCounters {
 GlCounters g_gl;
 std::atomic<bool> g_noDraws{false}, g_noPixels{false}, g_timeGpu{false};   // the floor test (compatFloorTest)
 std::atomic<float> g_gpuMs{0};
+std::atomic<int> g_replayStep{0};   // 1..3: the frame replay is on its way
+gxmreplay::Result g_replay;
 std::atomic<bool> g_glTiming{false};   // (the game sets it, the drawing thread reads it)
 
 // glBindBuffer without the repeats (a draw binds a handful of buffers; 0xFFFFFFFF: not known)
@@ -2379,6 +2387,16 @@ extern "C" void compatFloorTest(int noDraws, int noPixels, int timeGpu) {   // (
     g_noPixels = noPixels != 0;
     g_timeGpu = timeGpu != 0;
 }
+extern "C" void compatReplayStart() { g_replay = gxmreplay::Result(); g_replayStep = 1; }
+extern "C" int compatReplayText(char* out, int size) {   // 0: not done
+    const gxmreplay::Result& r = g_replay;
+    if (g_replayStep || !r.done) return 0;
+    if (r.problem) snprintf(out, (size_t)size, "no replay: %s", r.problem);
+    else snprintf(out, (size_t)size, "this picture without the game: %d draws, %d calls: %.1f ms a frame (%.1f ms of it the processor's calls) | only the %d calls that change something: %.1f ms a frame (%.1f) | one frame alone %.1f ms | the picture came out %s",
+                  r.draws, r.calls, r.frameMs, r.issueMs, r.callsNeeded, r.neededFrameMs, r.neededIssueMs, r.aloneMs,
+                  r.same == 1 ? "the same" : r.same == 0 ? "DIFFERENT: do not trust these numbers" : "unchecked");
+    return 1;
+}
 extern "C" float compatGpuMs() { return g_gpuMs; }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
 extern "C" uint32_t compatCleanViewHits() { std::lock_guard<std::mutex> lk(g_seenLock); return g_cleanSeen; }
@@ -3069,6 +3087,20 @@ void carryOut(const CommandHead* c) {
         case kOpFrameEnd: {
             const u64 t0 = nowUs();
             compose(((const FrameEndCmd*)c)->info);
+            if (const int step = g_replayStep) {   // two frames written down, then replayed (gxm_replay.hpp); the chip idle and every scene closed at each cut
+                glFinish();
+                bool more = true;
+                if (step == 1) more = gxmreplay::start();
+                else if (step == 2) gxmreplay::nextFrame();
+                else {
+                    const Target* big = nullptr;   // the game's picture: the largest target, four bytes a pixel
+                    for (const Target* t : g_targets) if (t->screen && (!big || t->w * t->h > big->w * big->h)) big = t;
+                    gxmreplay::finish(big ? (size_t)big->w * big->h * 4 : 0, &g_replay);
+                    more = false;
+                }
+                if (step == 1 && !more) { g_replay = gxmreplay::Result(); g_replay.done = true; g_replay.problem = "no memory to write a frame down"; }
+                g_replayStep = more ? step + 1 : 0;
+            }
             if (g_timeGpu) {   // the scene went to the graphics chip when compose() left its target: until the chip is done with it all
                 glFinish();
                 g_gpuMs = (nowUs() - t0) / 1000.0f;

@@ -86,6 +86,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     questsDone_.clear();
     spellState_.clear();
     brains_.clear(); chase_.clear();   // WoWVita step 6
+    scriptQueue_.clear(); escorts_.clear();   // they point into the last visit's tables, which may be gone by now
     groupJoined_.clear(); groupLeft_.clear(); chickenResetAt_.clear(); gdr_.clear(); forcedSpawns_.clear();
     // Instance state is per character (vMaNGOS binds): an alt must not inherit the last character's
     // dead mobs, encounter flags, script data or reset timers from the same process.

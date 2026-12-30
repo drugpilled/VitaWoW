@@ -30,7 +30,17 @@ uint32_t g_stamp = 0, g_frame = 0, g_gen = 0;
 std::vector<Draw> g_draws;
 
 // a tile's meshes in linear memory (the GPU reads them there)
-struct In { uint8_t* blob = nullptr; uint32_t size = 0; uint32_t gen = 0; const W3dHlodCards* cards = nullptr; };
+// A block's trees one by one: a tree is a picture (8 vertices, 12 indices of the block's cards) or real by its own distance.
+struct Trees {
+    std::vector<int32_t> inst;       // per picture: its tree in Tile::instances
+    std::vector<uint8_t> on, next;   // per picture: drawn
+    uint16_t* idx = nullptr;         // the indices of the drawn ones (null: none drawn, or all: the block's own list)
+    uint32_t count = 0;
+    float at[3] = {0, 0, 0}, range = -1.0f, line = 0;
+    uint32_t again = 0;              // (a tree still loading: looked at again in this frame)
+    bool chosen = false;
+};
+struct In { uint8_t* blob = nullptr; uint32_t size = 0; uint32_t gen = 0; const W3dHlodCards* cards = nullptr; std::vector<Trees> trees; };
 std::vector<uint8_t> g_state;        // per tile of the table: 0 not asked, 1 asked, 2 in, 3 failed
 std::unordered_map<uint32_t, In> g_in;   // by table index
 uint32_t g_bytesIn = 0;
@@ -82,6 +92,7 @@ void dropTile(uint32_t index) {
     auto it = g_in.find(index);
     if (it == g_in.end()) return;
     g_freed.push_back({it->second.blob, g_frame});
+    for (Trees& x : it->second.trees) if (x.idx) g_freed.push_back({(uint8_t*)x.idx, g_frame});
     g_bytesIn -= it->second.size;
     g_in.erase(it);
     g_state[index] = 0;
@@ -105,7 +116,10 @@ void unload() {
         g_thread = nullptr;
     }
     g_quit = false;
-    for (auto& [i, in] : g_in) linearFree(in.blob);
+    for (auto& [i, in] : g_in) {
+        for (Trees& x : in.trees) if (x.idx) linearFree(x.idx);
+        linearFree(in.blob);
+    }
     g_in.clear();
     for (const Freed& f : g_freed) linearFree(f.p);
     g_freed.clear();
@@ -254,6 +268,131 @@ bool load(const char* packPath, uint32_t buildId) {
     return true;
 }
 
+// The member instance k of a block stands for (null: none).
+static Instance* memberAt(Tile& t, const In& in, const W3dHlodBlock& B, uint32_t k) {
+    const uint32_t pl = ((const uint32_t*)(in.blob + B.memberOff))[k];
+    const int32_t i = pl < t.plToInst.size() ? t.plToInst[pl] : -1;
+    return i >= 0 && (size_t)i < t.instances.size() ? &t.instances[(size_t)i] : nullptr;
+}
+
+// Which tree each of the block's pictures is: they were written in the members' order, two crossed quads each whose lower edges pass
+// under the tree. Any that does not fit: the block's trees go by the block (inst empty).
+static void nameTrees(Tile& t, const In& in, const W3dHlodBlock& B, const W3dHlodCards& C, Trees& x) {
+    const uint32_t n = C.idxCount / 12;
+    const W3dTerrainVertex* v = (const W3dTerrainVertex*)(in.blob + C.vertOff);
+    const uint16_t* ix = (const uint16_t*)(in.blob + C.idxOff);
+    if (x.idx) g_freed.push_back({(uint8_t*)x.idx, g_frame});
+    x = Trees();
+    uint32_t k = 0;
+    for (uint32_t c = 0; c < n; ++c) {
+        if (ix[c * 12] != c * 8) { x.inst.clear(); return; }
+        const W3dTerrainVertex *a = v + c * 8, *b = a + 1;
+        const float ax = B.origin[0] + a->x * W3D_HLOD_POS_UNIT, ay = B.origin[1] + a->y * W3D_HLOD_POS_UNIT;
+        const float ex = (b->x - a->x) * W3D_HLOD_POS_UNIT, ey = (b->y - a->y) * W3D_HLOD_POS_UNIT, len = sqrtf(ex * ex + ey * ey);
+        bool found = false;
+        for (; k < B.memberCount && !found; ++k) {
+            const Instance* m = memberAt(t, in, B, k);
+            if (!m) continue;
+            const float px = m->pos[0] - ax, py = m->pos[1] - ay;
+            const float off = len > 0.1f ? std::fabs(px * ey - py * ex) / len : 1e9f, along = len > 0.1f ? (px * ex + py * ey) / len : -1.0f;
+            found = off < 0.75f && along > 0.0f && along < len;
+            if (found) x.inst.push_back((int32_t)(m - t.instances.data()));
+        }
+        if (!found) { x.inst.clear(); return; }
+    }
+    for (int32_t i : x.inst) t.instances[(size_t)i].pictured = true;
+    x.on.assign(x.inst.size(), 0);
+}
+
+// The pictures to draw this frame: of the trees that are about to dissolve, are gone, or are not there yet.
+static void chooseTrees(Tile& t, const In& in, const W3dHlodCards& C, Trees& x, const float cam[3], const RenderSettings& rs, float line) {
+    const float dx = cam[0] - x.at[0], dy = cam[1] - x.at[1], dz = cam[2] - x.at[2];
+    constexpr float kStep = 3.0f;   // (looked at again after this many yards; the pictures come this much early)
+    if (x.chosen && dx * dx + dy * dy + dz * dz < kStep * kStep && std::fabs(rs.doodadRange - x.range) < 0.25f && line == x.line &&
+        !(x.again && (int32_t)(g_frame - x.again) >= 0)) return;
+    x.chosen = true;
+    x.again = 0;
+    x.range = rs.doodadRange;
+    x.line = line;
+    for (int k = 0; k < 3; ++k) x.at[k] = cam[k];
+    x.next.resize(x.inst.size());
+    uint32_t on = 0;
+    for (size_t c = 0; c < x.inst.size(); ++c) {
+        const Instance& i = t.instances[(size_t)x.inst[c]];
+        const Model* m = i.model;
+        const bool gone = m->state == AssetState::Ready && !m->h;
+        const bool there = m->drawable && m->h && rs.nowMs - std::max(m->drawableMs, t.readyMs) >= kFadeMs;
+        const float r = i.radius > 0 ? i.radius : m->h ? m->h->radius * i.scale : 0.0f;
+        const float ax = i.pos[0] - cam[0], ay = i.pos[1] - cam[1], az = i.pos[2] - cam[2];
+        const float from = 0.75f * std::min(40.0f + rs.doodadRange * r, line) - 2.0f * kStep;
+        const bool far = ax * ax + ay * ay + az * az > from * from;
+        if (!there && !gone) x.again = g_frame + 10;
+        x.next[c] = far || (!there && !gone);
+        on += x.next[c];
+    }
+    if (x.next == x.on && (x.idx || x.count == on * 12)) return;
+    if (x.idx) { g_freed.push_back({(uint8_t*)x.idx, g_frame}); x.idx = nullptr; }
+    x.on = x.next;
+    x.count = on * 12;
+    if (!on || on == x.inst.size()) return;
+    x.idx = (uint16_t*)linearAlloc(x.count * 2);
+    if (!x.idx) { x.count = C.idxCount; x.again = g_frame + 60; return; }   // (no memory: all of them)
+    uint16_t* w = x.idx;
+    const uint16_t* ix = (const uint16_t*)(in.blob + C.idxOff);
+    for (size_t c = 0; c < x.on.size(); ++c) if (x.on[c]) { std::memcpy(w, ix + c * 12, 24); w += 12; }
+    GSPGPU_FlushDataCache(x.idx, x.count * 2);
+}
+
+// How near the block's members reach to the camera. Only the side of the line from..to matters: the answer of before is kept until
+// the camera has moved far enough to change that.
+static float nearestMember(Tile& t, const In& in, const W3dHlodBlock& B, int bi, const float cam[3], float from, float to) {
+    Tile::HorizonBlock& h = t.hblocks[bi];
+    if (h.known) {
+        const float dx = cam[0] - h.at[0], dy = cam[1] - h.at[1], dz = cam[2] - h.at[2], moved = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (moved == 0.0f) return h.nearest;
+        if (h.nearest - moved > to) return h.nearest - moved;
+        if (h.nearest + moved < from) return h.nearest + moved;
+    }
+    h.nearest = 1.0e9f;
+    h.known = true;
+    for (int k = 0; k < 3; ++k) h.at[k] = cam[k];
+    for (uint32_t k = 0; k < B.memberCount; ++k) {
+        const Instance* x = memberAt(t, in, B, k);
+        if (!x || !x->model || x->model->foliage) continue;
+        float r = x->radius;
+        if (r <= 0 && x->model->h) r = x->model->h->radius * x->scale;
+        if (r <= 0) { if (x->model->state != AssetState::Ready) h.known = false; continue; }
+        const float dx = x->pos[0] - cam[0], dy = x->pos[1] - cam[1], dz = x->pos[2] - cam[2];
+        h.nearest = std::min(h.nearest, sqrtf(dx * dx + dy * dy + dz * dz) - r);
+    }
+    return h.nearest;
+}
+
+// 1 while some of the block's members are not there yet, then down to 0 over 300 ms.
+static float heldBack(Tile& t, const In& in, const W3dHlodBlock& B, int bi, uint32_t nowMs) {
+    Tile::HorizonBlock& h = t.hblocks[bi];
+    if (h.real != 2) {
+        bool all = true;
+        for (uint32_t k = 0; k < B.memberCount && all; ++k) {
+            const Instance* x = memberAt(t, in, B, k);
+            const Model* m = x ? x->model : nullptr;
+            if (!m || m->interior || (m->state == AssetState::Ready && !m->h)) continue;
+            uint32_t born = std::max(m->drawableMs, t.readyMs);
+            if (x->bldg && x->bldg <= t.bldgs.size() && m->building) {
+                const Tile::Bldg& b = t.bldgs[x->bldg - 1];
+                if (!b.open) all = false;
+                born = std::max(born, b.openMs);
+            }
+            if (!m->drawable || nowMs - born < kFadeMs) all = false;
+        }
+        if (!all) { h.real = 1; return 1.0f; }
+        h.realMs = h.real == 1 ? nowMs : nowMs - 1000;   // (never seen incomplete: nothing to hold)
+        h.real = 2;
+    }
+    const uint32_t since = nowMs - h.realMs;
+    return since < 300 ? 1.0f - (float)since * (1.0f / 300.0f) : 0.0f;
+}
+
 FrameInfo frame(const float cam[3], float reach, float switchDist, const std::vector<Tile*>& tiles, RenderSettings& rs) {
     FrameInfo fi;
     g_draws.clear();
@@ -333,7 +472,8 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
         // the loaded tile's instances know their block (rebuilt when the tile's instances or these meshes changed)
         if (t && !t->plToInst.empty() &&
             (t->hlodGen != in.gen || t->hlodInst != t->instances.size() || t->hlodPl != t->plToInst.size())) {
-            for (Instance& x : t->instances) x.hblock = -1;
+            for (Instance& x : t->instances) { x.hblock = -1; x.pictured = false; }
+            for (auto& h : t->hblocks) h = Tile::HorizonBlock();
             const W3dHlodBlock* bl = w3d_hlod_blocks(in.blob);
             for (uint32_t b = 0; b < w3d_hlod_block_count(in.blob); ++b) {
                 const uint32_t* mem = (const uint32_t*)(in.blob + bl[b].memberOff);
@@ -342,11 +482,17 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                     if (mem[k] < t->plToInst.size() && t->plToInst[mem[k]] >= 0 && (size_t)t->plToInst[mem[k]] < t->instances.size())
                         t->instances[(size_t)t->plToInst[mem[k]]].hblock = (int8_t)bi;
             }
+            if (g_atlas && in.cards) {
+                in.trees.resize(w3d_hlod_block_count(in.blob));
+                for (uint32_t b = 0; b < in.trees.size(); ++b) nameTrees(*t, in, bl[b], in.cards[b], in.trees[b]);
+            }
+            for (auto& ch : t->chunks) ch.ready = false;   // (the members are drawn farther: the coarse distance tests again)
             t->hlodGen = in.gen;
             t->hlodInst = (uint32_t)t->instances.size();
             t->hlodPl = (uint32_t)t->plToInst.size();
         }
         const bool mapped = t && t->hlodGen == in.gen;
+        if (mapped) t->hlodPictures = stamp;
         const W3dHlodBlock* bl = w3d_hlod_blocks(in.blob);
         for (uint32_t b = 0; b < w3d_hlod_block_count(in.blob); ++b) {
             const W3dHlodBlock& B = bl[b];
@@ -355,33 +501,33 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             const float gz = std::max({0.0f, B.bmin[2] - cam[2], cam[2] - B.bmax[2]});
             const float d = sqrtf(gx * gx + gy * gy + gz * gz);
             if (d > reach) continue;
-            // The dissolve band (lod_fade.hpp): the mesh fades in over 48 yd centred on the switch while the
-            // real buildings fade out over it (their opacity is 1 - this alpha, via Tile::hlodAlpha).
-            const float alpha = !t ? 1.0f : rs.fadeIn ? lodfade::horizonTarget(d, switchDist, 48.0f) : (d < switchDist ? 0.0f : 1.0f);
-            if (t && alpha <= 0.0f) continue;   // near: the real buildings (a tile not loaded: its mesh even near - not a hole)
-            // WoWVita: a member reaching far out of its block (Lordaeron's walls and gate belong to the Undercity WMO, whose
-            // groups sit in blocks hundreds of yards away) keeps the whole block real while any of it is within the switch:
-            // its flat-coloured stand-in stood right in front of the gate
+            // The dissolve band (lod_fade.hpp): stand-in and real thing change places over 48 yd centred on the switch. The trees'
+            // pictures go by the block's own distance; the mesh also by its members': one reaching far out of its block (Lordaeron's
+            // walls and gate belong to the Undercity WMO, whose groups sit in blocks hundreds of yards away) keeps the buildings
+            // real while any of it is within the switch - its flat-coloured stand-in stood right in front of the gate. (The trees
+            // went with it: a block's trees vanished 230 yards away, past the range of the real ones.)
+            const float trees = !t ? 1.0f : rs.fadeIn ? lodfade::horizonTarget(d, switchDist, 48.0f) : (d < switchDist ? 0.0f : 1.0f);
+            float alpha = trees, hold = 0.0f;
+            const int bi = B.by * W3D_HLOD_BLOCKS + B.bx;
             if (mapped) {
-                bool memberNear = false;
-                const uint32_t* mem = (const uint32_t*)(in.blob + B.memberOff);
-                for (uint32_t k = 0; k < B.memberCount && !memberNear; ++k) {
-                    const int32_t ii = mem[k] < t->plToInst.size() ? t->plToInst[mem[k]] : -1;
-                    if (ii < 0 || (size_t)ii >= t->instances.size()) continue;
-                    const Instance& x = t->instances[(size_t)ii];
-                    float r = x.radius;
-                    if (r <= 0 && x.model && x.model->h) r = x.model->h->radius * x.scale;
-                    if (r <= 0) continue;
-                    const float dx = x.pos[0] - cam[0], dy = x.pos[1] - cam[1], dz = x.pos[2] - cam[2];
-                    memberNear = sqrtf(dx * dx + dy * dy + dz * dz) - r < switchDist - 24.0f;   // (solidly real: no dissolve for this block)
+                if (trees > 0.0f) {
+                    const float near = nearestMember(*t, in, B, bi, cam, switchDist - 24.0f, switchDist - 8.0f);
+                    if (near < switchDist - 24.0f) ++fi.nearByMember;
+                    alpha = std::min(alpha, rs.fadeIn ? lodfade::memberTarget(near, switchDist, 48.0f) : near < switchDist - 24.0f ? 0.0f : 1.0f);
                 }
-                if (memberNear) { ++fi.nearByMember; continue; }
+                // (a tile that has just come in: its models follow later, the stand-in stays until they are there)
+                if (alpha < 1.0f && d > 40.0f) hold = heldBack(*t, in, B, bi, rs.nowMs);
             }
+            // (the trees one by one where they are known: a block is 133 yards deep, the range of a tree often ends inside it)
+            Trees* own = mapped && b < in.trees.size() && !in.trees[b].inst.empty() ? &in.trees[b] : nullptr;
+            if (own) chooseTrees(*t, in, in.cards[b], *own, cam, rs, switchDist + 24.0f);
+            const float meshShown = std::max(hold, lodfade::comingIn(alpha));
+            const float treesShown = own ? (own->count ? 1.0f : 0.0f) : std::max(hold, lodfade::comingIn(trees));
+            if (t && meshShown <= 0.0f && treesShown <= 0.0f) continue;   // near: the real buildings (a tile not loaded: its mesh even near - not a hole)
             if (!t && d < switchDist) {   // WoWVita: drawn near only because its tile is not loaded (diagnostics)
                 ++fi.nearStandIns;
                 if (fi.nearTx < 0 || d < fi.nearDist) { fi.nearTx = (int8_t)ht.tx; fi.nearTy = (int8_t)ht.ty; fi.nearDist = d; }
             }
-            const int bi = B.by * W3D_HLOD_BLOCKS + B.bx;
             if (mapped) { t->hlodFar[bi] = stamp; t->hlodAlpha[bi] = alpha; }
             // the PVS: a covered tile's block whose members cannot be seen from here is not drawn at all
             if (rs.pvsOn && mapped && t->pvsStamp == rs.pvsStamp && d <= rs.pvsMaxDist) {
@@ -397,11 +543,15 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             const int l = d < g_h.levelDist[0] ? 0 : d < g_h.levelDist[1] ? 1 : 2;
             if (g_atlas)   // v3: the block's trees, as pictures (every level)
                 if (const W3dHlodCards* cs = in.cards)
-                    if (cs[b].idxCount) {
+                    if (cs[b].idxCount && treesShown > 0.0f) {
                         Draw cd;
                         cd.verts = (const W3dTerrainVertex*)(in.blob + cs[b].vertOff);
                         cd.idx = (const uint16_t*)(in.blob + cs[b].idxOff);
                         cd.count = cs[b].idxCount;
+                        if (own) {
+                            cd.count = own->count;
+                            if (own->idx) cd.idx = own->idx;
+                        }
                         float r2 = 0;
                         for (int k = 0; k < 3; ++k) {
                             cd.origin[k] = B.origin[k];
@@ -409,11 +559,11 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                             r2 += 0.25f * (B.bmax[k] - B.bmin[k]) * (B.bmax[k] - B.bmin[k]);
                         }
                         cd.radius = sqrtf(r2);
-                        cd.alpha = alpha;
+                        cd.alpha = treesShown;
                         g_cardDraws.push_back(cd);
                         fi.cardTris += cd.count / 3;
                     }
-            if (!B.idxCount[l]) continue;
+            if (!B.idxCount[l] || meshShown <= 0.0f) continue;
             Draw dr;
             dr.verts = (const W3dTerrainVertex*)(in.blob + B.vertOff[l]);
             dr.idx = (const uint16_t*)(in.blob + B.idxOff[l]);
@@ -425,7 +575,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                 r2 += 0.25f * (B.bmax[k] - B.bmin[k]) * (B.bmax[k] - B.bmin[k]);
             }
             dr.radius = sqrtf(r2);
-            dr.alpha = alpha;
+            dr.alpha = meshShown;
             g_draws.push_back(dr);
             ++fi.blocks;
             fi.tris += dr.count / 3;

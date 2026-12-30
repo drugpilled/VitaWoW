@@ -1,4 +1,46 @@
-# LOD fade in/out audit — why pop-in is still visible
+# LOD fade in/out and cross-fade
+
+## Hardening audit, 2026-12-30
+
+Ace reported trees popping in often and buildings vanishing and coming back inside view distance, then asked for a hardening and
+parity audit of fading. This section is the current state; everything below "First audit" is the older analysis, kept for its
+reasoning (its "today" table predates the fixes).
+
+Method: the code read system by system; the full converted data flown through the test tour on a PC build with a detector that
+reports any object whose opacity (real thing plus stand-in) jumps by more than a quarter between two frames while it stays on
+screen; pictures compared. Nothing here has been checked on a Vita yet.
+
+### Fixed
+
+| What you saw or could see | Cause | Fix |
+| --- | --- | --- |
+| Trees popping in and out, mostly 130-250 yd | a far block's tree pictures came all at once by the block's distance (a block is 133 yd deep), the real tree's range ends inside it | each tree is a picture or real by its own distance, the picture comes before the dissolve starts and stays while the model loads (`hlod.cpp` `chooseTrees`) |
+| Buildings gone for a moment, then back | the flat stand-in left before the real building had loaded or opened; one member coming near removed it in one frame | the stand-in stays until the members are drawable and faded in, then goes over 300 ms; a member coming near takes it away over 16 yd |
+| Rocks, fences, props missing inside a block that was still "real" | their own range ended before the block turned into its mesh | members of a horizon block are drawn until the block's mesh can stand for them |
+| A ring with nothing when the view shortens (auto-detail, 120 yd setting) | draw distance under the 160 yd switch | the switch stays 14 yd inside the draw distance (`lodfade::horizonSwitch`) |
+| All stand-ins off and on in a doorway or under an arch | "inside a building" answered differently frame to frame | the answer has to hold for half a second (`lodfade::Steady`) |
+| Holes in a half-faded object against the sky | two half-opaque versions | one side is always solid (`comingIn` / `goingOut`) |
+| Helmets, weapons, shoulders popping onto a unit at 60% opacity, and solid on a fading unit | items were skipped below 0.6 and drawn without blending | they fade with the body (ghosts unchanged) |
+| Small grouped objects flickering between detail levels | the merged groups had no hysteresis, nor had joining and leaving a group | both have it |
+| Glass and glows flashing brighter during a detail change | both levels added at nearly full strength | the two levels share the brightness |
+
+### Still open, ranked
+
+1. **Units past the crowd limit** (40 near, 30 far) appear and vanish without a fade.
+2. **A unit the server removes** (despawn, leaving the server's sight) vanishes at once.
+3. **Ground detail levels** (40 and 140 yd) swap without hysteresis or morph.
+4. **Loading fade-in** starts when the model is ready, not when first seen; a late model near the camera is a 500 ms fade.
+5. **At the moment a tile finishes loading**, some stand-in scenery 200 yd or farther can still change in one step (what the
+   detector still reports).
+6. **Occlusion** (rooms, portals, visibility cells) stays all-or-nothing by design; a wrong answer there shows as a pop.
+
+### Parity with 1.12
+
+Not established. Neither this repository nor the reference client shows what the 1.12.1 client did for fading objects, units or
+detail levels, and a web search added nothing usable. Items 1 and 2 above would be the ones to compare by watching the original
+client; until then "parity" here means every kind of thing behaves consistently: it fades where it can, and never leaves a gap.
+
+## First audit: why pop-in was still visible
 
 Audited at `68592a53`. Fixes 1, 2, 3, 5 and 6 from the ranked list were then implemented
 (doodad dissolve with eased state, LOD hysteresis + cross-fade, building/horizon dissolve,

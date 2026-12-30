@@ -153,6 +153,7 @@ struct Instance {
     lodfade::Ease distFade;          // distance dissolve state (doodads, building/horizon): eased, cannot flicker
     lodfade::LodPos lodPos;          // continuous LOD position: the cross-fade state
     uint32_t pvsStamp = 0;           // 6.54: = RenderSettings::pvsStamp when the PVS says it can be seen this frame (pvs.cpp)
+    bool pictured = false;           // a tree whose far picture is shown by itself (hlod.cpp); true only while Tile::hlodPictures is this frame's
     int8_t hblock = -1;              // 6.57: the horizon block (by * 4 + bx) whose mesh stands for it from afar (hlod.cpp), -1: none
     uint8_t authoredLight[4] = {255,255,255,255}; // furniture of a room: MODD RGBA, its light from the sun's side; alpha is not opacity
     uint8_t ambientLight[4] = {0, 0, 0, 0};       // ... and the building's MOHD ambient around it
@@ -301,6 +302,14 @@ struct Tile {
     // instances' blocks were set for these meshes (hlodGen) and this many instances / placements
     uint32_t hlodFar[16] = {};
     float hlodAlpha[16] = {};        // its mesh's opacity this frame (the dissolve band: members take 1 - this); 1 = fully far
+    uint32_t hlodPictures = 0;       // = RenderSettings::hlodStamp when its trees' pictures are chosen tree by tree this frame
+    struct HorizonBlock {            // (hlod.cpp)
+        float nearest = 0, at[3] = {0, 0, 0};   // the member reaching nearest to the camera, seen from 'at'
+        bool known = false;                     // ... with the size of every member
+        uint8_t real = 0;                       // its members: 0 not looked at, 1 some still loading (the stand-in stays), 2 all there
+        uint32_t realMs = 0;                    // ... since
+    };
+    HorizonBlock hblocks[16];
     uint32_t hlodGen = 0, hlodInst = 0, hlodPl = 0;
     std::vector<Model*> models;      // one reference per distinct model
     // Stage 6.10: the instances sorted into a 4x4 grid of chunks (contiguous ranges of instances); the renderer rejects a
@@ -348,6 +357,8 @@ struct Tile {
         uint32_t firstBatch = 0, batchCount = 0;
         uint32_t frame = 0;              // the frame of the decision below
         bool merged = false;             // drawn merged this frame (its members are not drawn alone)
+        uint32_t mergedFrame = 0;        // ... the last frame it was
+        uint8_t lod = 0;                 // ... at this level (both with hysteresis: a camera on a line does not swap)
     };
     std::vector<StaticGroup> sgroups;
     std::vector<StaticBatch> sbatches;
@@ -357,8 +368,6 @@ struct Tile {
     // 6.42: the portal graph of the tile's building groups (render.cpp portalsReady): built once every group is in, walked once a frame
     std::vector<wmoportal::Node> pnodes;
     std::vector<uint32_t> prooms;    // nodes the doodads stand in (Instance::roomAt / rooms)
-        uint32_t mergedFrame = 0;        // ... the last frame it was
-        uint8_t lod = 0;                 // ... at this level (both with hysteresis: a camera on a line does not swap)
     bool proomsReady = false;        // made (once every doodad of the tile's buildings is in)
     uint32_t pinstances = 0;         // instances.size() when built
     uint32_t pframe = 0;             // the frame the walk was made in

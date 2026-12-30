@@ -911,6 +911,8 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                     C3D_TexEnv* env = C3D_GetTexEnv(0);
                     C3D_TexEnvColor(env, (u32)(hlodAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
                     C3D_DirtyTexEnv(env);
+                    // (while it comes in the real buildings are still solid: it must not hide them, so no depth)
+                    C3D_DepthTest(true, GPU_GREATER, hlodAlphaNow < 1.0f ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
                     if (hlodAlphaNow < 1.0f)
                         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
                     else
@@ -933,6 +935,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 C3D_TexEnv* env = C3D_GetTexEnv(0);
                 C3D_TexEnvColor(env, 0xFFFFFFFFu);
                 C3D_DirtyTexEnv(env);
+                C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
                 C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             }
             C3D_CullFace(GPU_CULL_BACK_CCW);
@@ -967,6 +970,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                     C3D_TexEnvColor(cardTint, (u32)(cardAlphaNow * 255.0f + 0.5f) << 24 | 0x00FFFFFFu);
                     C3D_DirtyTexEnv(cardTint);
                     C3D_AlphaTest(true, GPU_GREATER, cardAlphaNow < 1.0f ? 0x08 : 0x80);
+                    C3D_DepthTest(true, GPU_GREATER, cardAlphaNow < 1.0f ? GPU_WRITE_COLOR : GPU_WRITE_ALL);
                     if (cardAlphaNow < 1.0f)
                         C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_ONE, GPU_ZERO);
                     else
@@ -986,6 +990,7 @@ void drawTerrain(const Camera& cam, const C3D_Mtx& view, const Frustum& fr, cons
                 fc.tris += d.count / 3;
             }
             setGroundLight(GroundLight::Ground);
+            C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
             C3D_AlphaTest(false, GPU_ALWAYS, 0);
             C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
             C3D_CullFace(GPU_CULL_BACK_CCW);
@@ -1474,6 +1479,7 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
         if (g_nowMs - born < kFadeMs) return;
     }
     g.merged = true;
+    g.mergedFrame = g_portalFrame;
     if (!fr.sphere(g.center, g.radius)) return;   // every member is out of view
     const float dn = std::max(0.0f, dist - g.radius);
     g.lod = rs.forceLod >= 0 ? (uint8_t)std::min(rs.forceLod, 2)
@@ -1481,7 +1487,6 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
     const uint8_t lod = g.lod;
     const uint32_t gi = (uint32_t)(&g - t->sgroups.data());
     for (uint32_t k = 0; k < g.batchCount; ++k) g_activeBatches.push_back({t, g.firstBatch + k, gi, lod});
-    g.mergedFrame = g_portalFrame;
     ++fc.sbGroups;
     fc.sbMembers += (u32)g.members.size();
 }
@@ -1514,9 +1519,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     if (!rs.doodads && !m->building) return;
     if ((g_gtOff & kGtBuildings) && m->building) return;   // 6.46: the GPU test
     // 6.57: its block is far: the horizon's mesh stands for it. In the dissolve band both are drawn,
-    // the real thing at 1 - the mesh's alpha (hlod.cpp); only a fully-far block is skipped outright.
+    // one over the other, never both half (lodfade::comingIn); only a fully-far block is skipped outright.
     float horizonAlpha = 0.0f;
-    if (rs.hlodStamp && in.hblock >= 0 && t->hlodFar[in.hblock] == rs.hlodStamp) {
+    const bool pictured = in.pictured && rs.hlodStamp && t->hlodPictures == rs.hlodStamp;   // (a tree: its picture comes by its own distance)
+    if (rs.hlodStamp && in.hblock >= 0 && !pictured && t->hlodFar[in.hblock] == rs.hlodStamp) {
         horizonAlpha = t->hlodAlpha[in.hblock];
         if (horizonAlpha >= 0.97f) { ++fc.hlodSkip; ND_MISS(kNdHlod); }
     }
@@ -1571,6 +1577,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
     // radius + kPortalDist, Undercity's far halls and canals in plain sight were left out and the sky showed through under the ground
     float maxD = m->interior ? (farInterior || portalGated ? fr.maxDist + in.radius : in.radius + 25.0f)
                : m->building ? fr.maxDist + in.radius : 40.0f + rs.doodadRange * in.radius;
+    if (pictured) maxD = std::min(maxD, rs.hlodSwitch + 24.0f);
+    // (a member of a horizon block that is still real stands in the stand-in's place too: a block is 133 yd deep, and one whose range
+    // ended inside it was nowhere until the whole block turned into its mesh)
+    else if (rs.hlodStamp && in.hblock >= 0 && !m->building && !m->interior) maxD = std::max(maxD, rs.hlodSwitch + 96.0f);
     float dx = in.pos[0] - fr.cam[0], dy = in.pos[1] - fr.cam[1], dz = in.pos[2] - fr.cam[2];
     const float d2 = dx * dx + dy * dy + dz * dz;
     // A doodad just past its line whose dissolve has not finished (the auto-detail range shrank under
@@ -1601,8 +1611,8 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
         if (!m->building && !m->interior) target = lodfade::dissolveTarget(dist, maxD);
         else if (m->building && !m->interior) {
             target = 1.0f - lodfade::smooth((dist - (maxD - kBldgFarBand)) / kBldgFarBand);
-            if (horizonAlpha > 0.0f) target = std::min(target, 1.0f - horizonAlpha);
         }
+        if (horizonAlpha > 0.0f && !m->interior) target = std::min(target, lodfade::goingOut(horizonAlpha));
         fade *= in.distFade.step(target, g_nowMs);
         if (fade < 0.03f) return;
         if (fade >= 0.97f) fade = 1.0f;
@@ -1644,6 +1654,10 @@ static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, con
 #undef ND_MISS
 }
 
+// The radius the coarse distance tests use. A member of a horizon block is drawn past its own range while its block is real
+// (collectInstance): those tests keep it to some 430 yd at the usual detail (256 at the lowest), and the instance's own test decides.
+static float quickRadius(const Instance& in) { return in.hblock >= 0 && !in.pictured ? std::max(in.radius, 8.7f) : in.radius; }
+
 // Stage 6.10: a chunk's largest radii, once every model in it is in (Tile::Chunk)
 static void chunkRadii(Tile* t, Tile::Chunk& ch) {
     Tile::Chunk c = ch;
@@ -1658,7 +1672,7 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
         if (in.radius <= 0) continue;
         if (m->interior) { c.hasI = true; c.maxRi = std::max(c.maxRi, in.radius); }
         else if (m->building) { c.hasB = true; c.maxRb = std::max(c.maxRb, in.radius); }
-        else { c.hasD = true; c.maxRd = std::max(c.maxRd, in.radius); }
+        else { c.hasD = true; c.maxRd = std::max(c.maxRd, quickRadius(in)); }
     }
     // their positions and radii side by side for the quick distance test; a building's rule is its own, and so is a failed model's
     if (t->reach.size() != 4 * t->instances.size()) t->reach.resize(4 * t->instances.size());
@@ -1667,7 +1681,7 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
         const Model* m = in.model;
         float* e = &t->reach[4 * i];
         for (int k = 0; k < 3; ++k) e[k] = in.pos[k];
-        e[3] = m->h && !m->interior && !m->building && in.radius > 0 ? in.radius : rangecull::kAlways;
+        e[3] = m->h && !m->interior && !m->building && in.radius > 0 ? quickRadius(in) : rangecull::kAlways;
     }
     c.ready = true;
     ch = c;
@@ -2194,6 +2208,7 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
     C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
     C3D_TexEnvColor(tintEnv, 0xFFFFFFFFu);
     u32 tintNow = 0xFFFFFFFFu;
+    bool tintAlphaConst = false;
     BindCache bc;
     for (int pass = 0; pass < 2; ++pass) {   // opaque, then blended
         for (const WornDraw& w : g_worn) {
@@ -2208,26 +2223,11 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
             mvsLight(w.light[0], w.light[1], w.light[2], 0);
             const uint16_t* idx = (const uint16_t*)(m->blob + h->offIndices);
             for (u32 i = 0; i < h->submeshCount; ++i) {
-    bool tintAlphaConst = false;
                 const W3dSubmesh& sm = m->subs[i];
                 const bool blended = sm.blend == W3D_BLEND_ALPHA || sm.blend == W3D_BLEND_ADD;
                 if (blended != (pass == 1)) continue;
                 setModelBlend(sm.blend, sm.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
                 setPartFog(g_modelSh, rs.fog, sm.blend, sm.flags);
-                bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
-                if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
-                setModelLight(g_modelSh, w.lit, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
-                drawFlush();
-                C3D_DrawElements(GPU_TRIANGLES, sm.indexCount, C3D_UNSIGNED_SHORT, idx + sm.firstIndex);
-                ++fc.drawCalls;
-                fc.tris += sm.indexCount / 3;
-            }
-        }
-    }
-    g_worn.clear();
-    C3D_AlphaTest(false, GPU_ALWAYS, 0);
-    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
-    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
                 const bool fading = (w.tint >> 24) != 0xFFu;   // (its wearer is appearing or at the far edge)
                 if (fading && !blended) {
                     C3D_AlphaTest(sm.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
@@ -2247,6 +2247,20 @@ void drawWorn(const RenderSettings& rs, FrameCounters& fc) {
                     }
                     C3D_DirtyTexEnv(tintEnv);
                 }
+                bc.bind(0, sm.tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[sm.tex], fc);   // 6.99: (also a model let go this frame: its list is empty)
+                if (w.tint != tintNow) { C3D_TexEnvColor(tintEnv, w.tint); C3D_DirtyTexEnv(tintEnv); tintNow = w.tint; }
+                setModelLight(g_modelSh, w.lit, (sm.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f);
+                drawFlush();
+                C3D_DrawElements(GPU_TRIANGLES, sm.indexCount, C3D_UNSIGNED_SHORT, idx + sm.firstIndex);
+                ++fc.drawCalls;
+                fc.tris += sm.indexCount / 3;
+            }
+        }
+    }
+    g_worn.clear();
+    C3D_AlphaTest(false, GPU_ALWAYS, 0);
+    C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_ONE, GPU_ZERO, GPU_ONE, GPU_ZERO);
+    C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
 }
 
 // Stage 5.33: the points spell effects hang on, per unit drawn: from its attachments (hands 1 / 2, helm 11, shoulders

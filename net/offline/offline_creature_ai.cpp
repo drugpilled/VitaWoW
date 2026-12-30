@@ -3094,6 +3094,16 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
     const CreatureAIInfo* ai = data_->creatureAIInfo(e.entry);
     if (!e.victim && !b.inCombat) {
         const bool passive = e.reactState != 2 || (ai && ((ai->flagsExtra & (EX_NO_AGGRO | EX_NO_TARGET)) || ai->civilian || ai->aiName == 2 || ai->aiName == 3));
+        // vMaNGOS looks (MoveInLineOfSight) about once a second (Visibility.AIRelocationNotifyDelay), not every world step: one
+        // that did not see whoever it looked for waits that long before it asks for a line of sight again
+        const bool waiting = nowMs < b.nextLookMs;
+        bool unseen = false;
+        auto sees = [&](Entity& p) {
+            if (waiting) return false;
+            if (lineOfSight(e, p)) return true;
+            unseen = true;
+            return false;
+        };
         auto consider = [&](Entity* p) {
             if (!p || !p->alive() || e.victim) return;
             if (stealthHidden(e, *p, nowMs)) return;   // (CallAIMoveLOS: unseen, at most an alert)
@@ -3101,7 +3111,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             // OOC line of sight events (any / hostile / not hostile within their range)
             for (Brain::Holder& h : b.events) {
                 // parity audit N8: OOC LOS is 3D (plus bounding radii) and needs line of sight - it fired through walls/floors
-                if (h.ev->type != EV_OOC_LOS || dist3e(e, *p) > (float)h.ev->p[1] + e.boundingRadius + p->boundingRadius || !lineOfSight(e, *p)) continue;
+                if (h.ev->type != EV_OOC_LOS || dist3e(e, *p) > (float)h.ev->p[1] + e.boundingRadius + p->boundingRadius || !sees(*p)) continue;
                 const bool hostile = hostileTowards(e, *p);
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
@@ -3116,11 +3126,12 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
             if (e.entry == 15509 && !hasAuraOfType(*p, 66)) range = std::max(range, 80.0f);
             if ((e.entry == 15511 || e.entry == 15543 || e.entry == 15544) && p == player_ && !hasAuraOfType(*p, 66))
                 range = std::max(range, 60.0f);
-            if (d <= range && lineOfSight(e, *p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
+            if (d <= range && sees(*p)) { e.victim = e.target = p->guid; addThreat(e, p->guid, 1); }   // (batch A: it must see you)
         };
         consider(player_);
         for (Entity* bt : bots_) consider(bt);
         if (!e.used) return;
+        if (unseen && !e.victim) b.nextLookMs = nowMs + 1000;
         // parity pass, GuardAI::MoveInLineOfSight: a guard takes on what attacks its friends (the party, townsfolk) within 30 yd
         if (!e.victim && g_realm.guardsHelp && ai && (ai->aiName == 4 || ai->aiName == 5) && ((nowMs / 250 + e.guid) & 3) == 0)
             for (Entity& o : pool_) {

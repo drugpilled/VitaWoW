@@ -3296,6 +3296,7 @@ private:
         float fleeX = 0, fleeY = 0;
         uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
+        uint32_t nextLookMs = 0;   // no second look at someone behind a wall before this (vMaNGOS AIRelocationNotifyDelay)
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile

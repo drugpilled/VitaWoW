@@ -32,6 +32,7 @@
 #define private public
 #define protected public
 #include "game_ui.hpp"
+#include "ui_style.hpp"
 #include "ui_raster.hpp"
 #undef private
 #undef protected
@@ -218,6 +219,20 @@ int main(int argc, char** argv) {
     require(!cfg.npcNames && out.configChanged, "NPC names toggle works");
     ui.doAction(s, in, GameUi::Act::Setting, 279, out);
     require(cfg.npcNames, "NPC names toggle back on");
+    {   // Dark mode: just the gold window-frame artwork is tinted steel; quest gold stays gold.
+        require(::ui::kFrameArtTint == hudRgba(255, 255, 255), "light mode frame art untinted");
+        ::ui::setDarkMode(true);
+        shot("12b_interface_dark");
+        const uint32_t t = ::ui::kFrameArtTint;
+        require(t != hudRgba(255, 255, 255) && (t >> 16 & 0xFF) > (t & 0xFF) && (t >> 16 & 0xFF) > (t >> 8 & 0xFF),
+                "dark mode frame art tinted steel");
+        bool goldFrame = false;
+        for (const auto& q : ui.screen().q) if (q.color == hudRgba(176, 140, 64)) goldFrame = true;
+        require(!goldFrame, "no gold frame colour in dark mode");
+        require(::ui::kQuestGold == hudRgba(255, 209, 0), "quest markers stay gold in dark mode");
+        ::ui::setDarkMode(false);
+        require(::ui::kFrameArtTint == hudRgba(255, 255, 255), "frame art tint restored");
+    }
     ui.subSettings_ = 4;
     ui.realmPage_ = 0;
     std::set<int> seen;

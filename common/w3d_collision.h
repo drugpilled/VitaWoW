@@ -146,6 +146,55 @@ static inline W3dCollMetaCounts w3d_coll_meta_counts(const uint8_t* blob) {
     return c;
 }
 
+// Is the floor w3d_coll_query_filtered would report under zMax higher than zLow? The same answer, stopping at the first
+// floor that settles it and passing over triangles that cannot count: line of sight indoors asks this at dozens of points.
+static inline bool w3d_coll_floor_over(const uint8_t* blob, float x, float y, float zLow, float zMax, uint16_t skipFlags) {
+    const W3dCollHeader* h = (const W3dCollHeader*)blob;
+    const float lx = x - h->origin[0], ly = y - h->origin[1];
+    const float ts = 533.33333f;
+    if (lx < 0 || ly < 0 || lx > ts || ly > ts) return false;
+    const int n = (int)h->gridN;
+    int cx = (int)(lx / ts * n), cy = (int)(ly / ts * n);
+    if (cx >= n) cx = n - 1;
+    if (cy >= n) cy = n - 1;
+    const uint32_t* cells = (const uint32_t*)(blob + h->offCells);
+    const uint32_t* index = (const uint32_t*)(blob + h->offIndex);
+    const W3dCollTri* tris = (const W3dCollTri*)(blob + h->offTris);
+    const float qx = lx / W3D_COLL_XY_SCALE, qy = ly / W3D_COLL_XY_SCALE;
+    // (a triangle wholly above zMax, or far enough under zLow not to matter to a floor-only face either, has no say)
+    const float qLow = (zLow - W3D_COLL_FLOOR_ONLY_TOLERANCE - 0.1f - h->origin[2]) / h->zScale;
+    const float qHigh = (zMax + 0.1f - h->origin[2]) / h->zScale;
+    bool haveFloor = false, haveOnly = false;
+    float floor = 0, only = 0;
+    for (uint32_t k = cells[cy * n + cx]; k < cells[cy * n + cx + 1]; ++k) {
+        const W3dCollTri* t = &tris[index[k]];
+        if (t->flags & (W3D_COLL_WALL | skipFlags)) continue;
+        const int za = t->z[0], zb = t->z[1], zc = t->z[2];
+        if (((float)za < qLow && (float)zb < qLow && (float)zc < qLow) || ((float)za > qHigh && (float)zb > qHigh && (float)zc > qHigh)) continue;
+        // (beside the point; 8 units of slack: more than the barycentric test's own, on the largest triangle)
+        const int xa = t->x[0], xb = t->x[1], xc = t->x[2], ya = t->y[0], yb = t->y[1], yc = t->y[2];
+        if (((float)xa < qx - 8 && (float)xb < qx - 8 && (float)xc < qx - 8) || ((float)xa > qx + 8 && (float)xb > qx + 8 && (float)xc > qx + 8) ||
+            ((float)ya < qy - 8 && (float)yb < qy - 8 && (float)yc < qy - 8) || ((float)ya > qy + 8 && (float)yb > qy + 8 && (float)yc > qy + 8)) continue;
+        const float ax = t->x[0], ay = t->y[0], bx = t->x[1], by = t->y[1], ccx = t->x[2], ccy = t->y[2];
+        const float den = (by - ccy) * (ax - ccx) + (ccx - bx) * (ay - ccy);
+        if (fabsf(den) < 1e-3f) continue;
+        const float w0 = ((by - ccy) * (qx - ccx) + (ccx - bx) * (qy - ccy)) / den;
+        const float w1 = ((ccy - ay) * (qx - ccx) + (ax - ccx) * (qy - ccy)) / den;
+        const float w2 = 1.0f - w0 - w1;
+        const float eps = -1e-4f;
+        if (w0 < eps || w1 < eps || w2 < eps) continue;
+        const float z = h->origin[2] + (w0 * za + w1 * zb + w2 * zc) * h->zScale;
+        if (z > zMax) continue;
+        if (t->flags & W3D_COLL_FLOOR_ONLY) {
+            if (!haveOnly || z > only) { only = z; haveOnly = true; }
+        } else {
+            if (z > zLow) return true;
+            if (!haveFloor || z > floor) { floor = z; haveFloor = true; }
+        }
+    }
+    return haveOnly && only > zLow && (!haveFloor || only > floor + W3D_COLL_FLOOR_ONLY_TOLERANCE);
+}
+
 // Ground for a walker whose feet are at zFeet: the highest surface (terrain or
 // floor) it can step onto (<= zFeet + step); if it is below everything, the
 // lowest surface. haveTerrain/terrainZ = the heightfield sample.
@@ -553,6 +602,11 @@ static inline int w3d_coll_segment_hits(const uint8_t* blob, const float a[3], c
     const float cell = ts / (float)n;
     int steps = (int)(sqrtf(len2) / (cell * 0.5f)) + 2;
     if (steps > 512) steps = 512;
+    // the segment's box in the triangles' own units, with slack: a triangle beside it cannot be hit
+    const float slack = 8.0f;
+    const float qx0 = (fminf(a[0], b[0]) - h->origin[0]) / W3D_COLL_XY_SCALE - slack, qx1 = (fmaxf(a[0], b[0]) - h->origin[0]) / W3D_COLL_XY_SCALE + slack;
+    const float qy0 = (fminf(a[1], b[1]) - h->origin[1]) / W3D_COLL_XY_SCALE - slack, qy1 = (fmaxf(a[1], b[1]) - h->origin[1]) / W3D_COLL_XY_SCALE + slack;
+    const float qz0 = (fminf(a[2], b[2]) - 0.1f - h->origin[2]) / h->zScale, qz1 = (fmaxf(a[2], b[2]) + 0.1f - h->origin[2]) / h->zScale;
     int lastCell = -1;
     for (int s = 0; s <= steps; ++s) {
         const float f = (float)s / (float)steps;
@@ -568,6 +622,9 @@ static inline int w3d_coll_segment_hits(const uint8_t* blob, const float a[3], c
             const W3dCollTri* t = &tris[index[k]];
             if (t->flags & W3D_COLL_FLOOR_ONLY) continue;   // stage 2b: decoration does not block sight (it was absent before)
             if (skipM2 && (t->flags & W3D_COLL_M2)) continue;   // (a doodad's bounding box is bigger than what you see)
+            const float xa = t->x[0], xb = t->x[1], xc = t->x[2], ya = t->y[0], yb = t->y[1], yc = t->y[2], za = t->z[0], zb = t->z[1], zc = t->z[2];
+            if ((xa < qx0 && xb < qx0 && xc < qx0) || (xa > qx1 && xb > qx1 && xc > qx1) || (ya < qy0 && yb < qy0 && yc < qy0) ||
+                (ya > qy1 && yb > qy1 && yc > qy1) || (za < qz0 && zb < qz0 && zc < qz0) || (za > qz1 && zb > qz1 && zc > qz1)) continue;
             float v[3][3];
             for (int i = 0; i < 3; ++i) {
                 v[i][0] = h->origin[0] + t->x[i] * W3D_COLL_XY_SCALE;

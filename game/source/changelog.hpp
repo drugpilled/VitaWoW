@@ -8,7 +8,7 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
-    {"Cheaper walls", "Places with lots of walls and fences should run a bit better, for you and for creatures. No reconvert needed."},
+    {"Smoother caves and dungeons", "Caves and dungeons should stall less when creatures are after you, and places full of walls should run a bit better. No reconvert needed."},
     {"Fewer hitches in caves", "Creatures looking for a way around walls should stall the game less. No reconvert needed."},
     {"Lighter grass", "Grassy places should run faster. The grass looks the same. No reconvert needed."},
     {"Creatures fade out", "Creatures, players and objects that leave view now fade away instead of vanishing. No reconvert needed."},

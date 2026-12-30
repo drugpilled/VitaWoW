@@ -4037,9 +4037,7 @@ int streamerFloorsAt(float wx, float wy, int max, float* zs, uint16_t* flags) { 
 static bool buildingFloorNear(const uint8_t* coll, float x, float y, float zFeet) {
     static const float kOff[9][2] = {{0, 0}, {2.5f, 0}, {-2.5f, 0}, {0, 2.5f}, {0, -2.5f}, {1.8f, 1.8f}, {-1.8f, 1.8f}, {1.8f, -1.8f}, {-1.8f, -1.8f}};
     for (const auto& o : kOff) {
-        float below=0,above=0;
-        if ((w3d_coll_query_filtered(coll,x+o[0],y+o[1],zFeet+kStepHeight,&below,&above,W3D_COLL_M2)&1) &&
-            below>zFeet-3.0f) return true;
+        if (w3d_coll_floor_over(coll, x + o[0], y + o[1], zFeet - 3.0f, zFeet + kStepHeight, W3D_COLL_M2)) return true;
     }
     return false;
 }
@@ -4493,6 +4491,9 @@ bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float 
 // the two) and the collision of buildings in the tiles it crosses; where nothing is loaded the answer is "yes" (as a
 // server without vmaps answers).
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2) {
+    // The buildings' walls first: cheap beside the ground's part (which looks for a floor at every sample under a roof),
+    // and either of the two alone blocks the line.
+    if (!streamerWallsClear(x1, y1, z1, x2, y2, z2)) return false;
     const float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
     const float len = std::sqrt(dx * dx + dy * dy);
     const int steps = los_terrain::sampleSteps(len);
@@ -4512,7 +4513,7 @@ bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float
                 return t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
             })) return false;
     }
-    return streamerWallsClear(x1, y1, z1, x2, y2, z2);
+    return true;
 }
 
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil) {

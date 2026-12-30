@@ -174,6 +174,9 @@ private:
     bool runJobSuite(const std::string& job, uint32_t nowMs, const std::function<void(bool, const std::string&)>& check);
 
     bool godMode_ = false;
+    bool godHold_ = false;                      // the profiler runs: invulnerable whatever godMode_ says
+    uint32_t heldMap_ = 0;
+    float heldPos_[3] = {};                     // where it began
     float dbgSpeed_ = 1.0f;   // .dbg speed: the run speed multiplier
     bool hireCompanion(uint8_t cls, int role, uint8_t race, int gender, uint32_t nowMs, int spec = -1, uint64_t innkeeper = 0);
     static std::string money(uint32_t copper);

@@ -459,6 +459,7 @@ void OfflineSession::setup(const WorldData* data, const char* savePath, const ch
     shipsBuilt_ = false;
     nextShipTick_ = 0;
     onShip_ = 0;
+    godHold_ = false;
     dbGossipOpts_.clear();
     opened_ = false;
     inWorld_ = false;
@@ -8000,7 +8001,7 @@ void OfflineSession::update(uint32_t nowMs) {
     const int32_t powerBefore = beforeRegen ? beforeRegen->power : 0;
     const uint32_t maxHpBefore = beforeRegen ? beforeRegen->maxHp : 0;
     const uint32_t maxPowerBefore = beforeRegen ? beforeRegen->maxPower : 0;
-    world_.setPlayerInvulnerable(godMode_);
+    world_.setPlayerInvulnerable(godMode_ || godHold_);
     world_.step(nowMs);    ++stats.steps;
     if (!world_.diag.empty()) { if (trace) for (const std::string& d : world_.diag) trace(d); world_.diag.clear(); }
     if (world_.steered() != controlSent_) {   // SMSG_CLIENT_CONTROL_UPDATE (vMaNGOS Player::SetClientControl): whose movement the client sends

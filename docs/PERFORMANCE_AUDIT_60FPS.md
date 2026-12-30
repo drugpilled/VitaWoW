@@ -53,9 +53,8 @@ What this shows:
 - **The chip limits the frame as well.** Processor and chip work side by side, so a frame lasts as long as the slower
   one. As the picture is drawn today the chip allows about 30 FPS in Goldshire, 49 in Stormwind and 55 in Orgrimmar,
   however fast the code gets. Ironforge and Undercity fit 60.
-- **10x from faster code alone is ruled out for the picture as drawn today:** the chip caps the gain at 1.4x (Goldshire),
-  2.1x (Stormwind), 2.8x (Ironforge), 3.4x (Undercity) and 2.4x (Orgrimmar). How much cheaper the same picture can be
-  made for the chip is not known.
+- **These are today's costs, not limits.** The processor's and the chip's share can both be cut, and none of the numbers
+  here says how far. 10x stays the target.
 - **Sending draw calls is the largest part:** 16 to 25 ms. Creatures are 7 to 13, the HUD 7 to 9, the server 2 to 5. The
   parts overlap and do not add up.
 - Even with free draw calls only Ironforge fits 16.7 ms. The other parts have to shrink too.

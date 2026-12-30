@@ -611,6 +611,7 @@ public:
     uint8_t terrainDbgRequest = 0; // bit 0: isolated self-test, bit 1: live read-only statistics, bit 2: local collision dump
     bool profilerRequest = false, profilerStop = false, profilerFast = false;   // `.dbg profiler test` / `.dbg profiler stop` (the main loop takes them)
     int profilerTest = 0;   // `.dbg profiler floor` 1, `replay` 2, `gpu` 3
+    int profilerPart = 0;   // `cities` 1, `wild` 2, else everywhere
     std::string lightsDbg;   // lighting phase 4: `.dbg lights ...` arguments (the main loop takes and clears them; "" = none)
     bool lightsDbgRequest = false;
     int drawThreadRequest = -1;   // `.dbg drawthread on|off` (1, 0; 2: only say how it stands)

@@ -209,9 +209,10 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
             // floor: standing, parts of the frame switched off in turn; replay: one frame drawn again without the game; gpu: the chip's time
             const auto asks = [&](const char* w) { return text.find(w) != std::string::npos; };
             profilerTest = asks("floor") ? 1 : asks("replay") ? 2 : asks("gpu") ? 3 : 0;
+            profilerPart = asks("cities") ? 1 : asks("wild") ? 2 : 0;
             profilerFast = profilerTest || text.find("fast") != std::string::npos;   // `.dbg profiler fast`: the same flight with the GL timers off
         }
-        else addSystem(".dbg: profiler test | profiler floor (stands in each place with parts of the frame switched off in turn) | profiler replay (one frame of each place drawn again without the game) | profiler gpu (the graphics chip's time, one kind of drawing left out in turn) | profiler fast (a flight over Goldshire, Undercity and Orgrimmar, measured, the report goes into perf_events.txt; fast: without the GL split timers, whose clock reads cost frame time) | profiler stop", nowMs);
+        else addSystem(".dbg: profiler test | profiler floor (stands in each place with parts of the frame switched off in turn) | profiler replay (one frame of each place drawn again without the game) | profiler gpu (the graphics chip's time, one kind of drawing left out in turn) | profiler fast (a flight through cities, open country, a cave and a dungeon, measured, the report goes into perf_events.txt; fast: without the GL split timers, whose clock reads cost frame time) | add cities or wild for one half of the places | profiler stop", nowMs);
         return;
     }
     if (text.rfind(".dbg charlight", 0) == 0) {   // lighting phase 5: local lights on characters (the main loop answers)

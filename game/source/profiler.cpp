@@ -94,7 +94,7 @@ bool active() { return g_on; }
 bool flying() { return g_on && g_flying; }
 bool off(uint32_t part) { return (g_off & part) != 0; }
 
-void request(const char* settings, bool fast, int test) {
+void request(const char* settings, bool fast, int test, int part) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
@@ -102,7 +102,7 @@ void request(const char* settings, bool fast, int test) {
     if (test == 3) perf::event("PROFILER RUN START (`.dbg profiler gpu`): the graphics chip's time with one kind of drawing left out in turn; the FLOOR lines are the result");
     else if (test == 2) perf::event("PROFILER RUN START (`.dbg profiler replay`): one frame of each place drawn again without the game; the FLOOR lines are the result");
     else if (test == 1) perf::event("PROFILER RUN START (`.dbg profiler floor`): standing in each place with parts of the frame switched off in turn; the FLOOR lines are the result");
-    else perf::event("PROFILER RUN START (`.dbg profiler test`): Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar, each a look around on foot, then a flight at %.0f yd/s; auto-detail off", (double)kTourSpeed);
+    else perf::event("PROFILER RUN START (`.dbg profiler test`): cities, open country, a cave and a dungeon, each a look around on foot, then a flight at %.0f yd/s; auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
     g_fast = fast;
     if (fast) perf::event("PROFILER fast mode: the GL layer's split timers are off (their clock reads cost frame time); the frame numbers are the true ones");
@@ -113,7 +113,7 @@ void request(const char* settings, bool fast, int test) {
     { int on = 0; compatDrawThread(&on, &g_drawBusy, &g_drawWaited); }
     g_timerCalls = compatGlTimerCalls();
     g_stats = Stats();
-    g_tour.start(test);
+    g_tour.start(test, part);
 }
 
 void stop() {
@@ -127,7 +127,7 @@ void stop() {
     perf::event("PROFILER RUN STOPPED");
 }
 
-Steer update(double dt, bool loading, const float pos[3], bool groundOk, float groundZ, uint32_t mapMask) {
+Steer update(double dt, bool loading, const float pos[3], bool groundOk, float groundZ, uint32_t legMask) {
     Steer s;
     if (!g_on) return s;
     memcpy(g_pos, pos, sizeof g_pos);
@@ -135,7 +135,7 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
     in.loading = loading;
     in.x = pos[0]; in.y = pos[1]; in.z = pos[2];
     in.groundOk = groundOk; in.groundZ = groundZ;
-    in.mapMask = mapMask;
+    in.legMask = legMask;
     const Tour::Out o = g_tour.update(dt, in);
     if (!o.note.empty()) perf::event("PROFILER %s", o.note.c_str());
     if (o.stageBegan) {

@@ -456,6 +456,27 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_KDUNGEONS")) goto kdungeons;
     if (getenv("ONLY_EKDUNGEONS")) goto ekdungeons;
     // ================= 1. the warrior (the default Recruit)
+    {   // (a world of its own: it teleports)
+        removeSave("/tmp/w3d_offline_spells/hold.w3d");
+        Harness h;
+        if (!h.start(data, "/tmp/w3d_offline_spells/hold.w3d", err)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world();
+        h.run(1000);
+        Entity* p = w.player();
+        // the profiler's hold: safe for the whole run, then back where it began with the player's own setting
+        const float x0 = p->x, y0 = p->y;
+        h.gs.sendChat(w3n::Chat::Say, std::string(".dbg ") + "god hold", "", h.now);
+        h.run(500);
+        p = w.player();
+        CHECK(w.playerInvulnerable() && p->hp == (int32_t)p->maxHp, "the profiler's hold makes the character safe");
+        h.gs.sendChat(w3n::Chat::Say, std::string(".dbg ") + "tele " + std::to_string(x0 + 300.0f) + " " + std::to_string(y0) + " 90", "", h.now);
+        h.run(500);
+        CHECK(w.playerInvulnerable(), "still safe after a teleport");
+        h.gs.sendChat(w3n::Chat::Say, std::string(".dbg ") + "god release", "", h.now);
+        h.run(500);
+        p = w.player();
+        CHECK(!w.playerInvulnerable() && std::fabs(p->x - x0) < 1.0f && std::fabs(p->y - y0) < 1.0f, "afterwards back where it began, god mode off again");
+    }
     {
         removeSave("/tmp/w3d_offline_spells/w.w3d");
         Harness h;

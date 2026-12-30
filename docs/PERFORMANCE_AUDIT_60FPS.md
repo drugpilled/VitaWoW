@@ -1,0 +1,245 @@
+# Performance audit: the road to 60 FPS
+
+Written 2026-12-30 against main `68592a53`. Classic, offline world, PS Vita at its normal top clock (444 MHz).
+
+Rule for everything here: **same picture, same game, less work.** Anything a player could see or feel is in section 6
+and waits for Ace's decision. Nothing in this list has been started; it is a plan, not a changelog.
+
+## 1. Where we stand
+
+Measured on Ace's Vita, build b2443, `.dbg profiler fast`, on-foot "look" stage. Milliseconds per frame.
+60 FPS needs all the work of a frame to fit in **16.7 ms** (the frame pacer asks for 15).
+
+| | Goldshire | Stormwind | Ironforge | Undercity | Orgrimmar |
+|---|---|---|---|---|---|
+| FPS shown | 14.2 | 19.8 | 21.2 | 15.4 | 20.1 |
+| **Work** | **61.7** | **41.4** | **37.3** | **56.8** | **39.2** |
+| Waiting for the screen | 8.6 | 9.1 | 9.9 | 8.2 | 10.4 |
+| Drawing the world | 29.1 | 18.4 | 19.2 | 26.5 | 18.8 |
+| Choosing what to draw (`prepare`) | 13.6 | 10.5 | 6.4 | 7.9 | 6.2 |
+| HUD (build + draw) | 6.5 | 5.7 | 5.6 | 6.3 | 5.1 |
+| Creatures and players (`game`) | 4.3 | 2.5 | 1.5 | 5.6 | 3.5 |
+| Offline server (`net`) | 2.5 | 1.6 | 1.3 | 4.2 | 1.5 |
+| `input` (mostly texture uploads, see C5) | 2.0 | 0.1 | 0.9 | 1.7 | 0.1 |
+| Draw calls | 1300 | 774 | 1052 | 1311 | 956 |
+| **Speed-up needed for 60** | **3.7x** | **2.5x** | **2.2x** | **3.4x** | **2.3x** |
+
+Two facts shape the whole list:
+
+- **The processor is the limit in the cities.** It is over 16.7 ms in every place measured, and no single step is the
+  cause: the largest is under half the frame. One fix cannot do it.
+- **The graphics chip has never been measured.** The log's `gpu` column (0.4 ms) is not a real reading on the Vita. In
+  Tirisfal the frame waits 5 ms on average for the last picture to finish, a sign that the chip can be the limit
+  outdoors. A plan for 60 needs that number first (A1).
+
+### Can it be 10x?
+
+Not for the whole frame, on this evidence. 10x would mean Goldshire's 61.7 ms becoming 6 ms, and Goldshire's HUD alone
+takes 6.5. Single steps can plausibly become 5 to 10 times cheaper (B1, B2, B5), and those are ranked high for that
+reason. 60 FPS needs 2.2x to 3.7x. If someone has a specific 10x idea, check it against the table above: it has to
+remove work from the big rows.
+
+## 2. What the list adds up to
+
+The sum of the low and high estimates of groups B and C, and the frame rate that work would allow. These are
+**estimates, not promises**: only the "now" column is measured.
+
+| | Work now | Saved by B + C | Work after | Allows |
+|---|---|---|---|---|
+| Goldshire | 61.7 | 20 to 35 | 27 to 42 | 24 to 37 FPS |
+| Stormwind | 41.4 | 12 to 22 | 19 to 29 | 34 to 52 FPS |
+| Ironforge | 37.3 | 12 to 21 | 16 to 25 | 40 to 60 FPS |
+| Undercity | 56.8 | 18 to 30 | 27 to 39 | 26 to 37 FPS |
+| Orgrimmar | 39.2 | 12 to 21 | 18 to 27 | 37 to 55 FPS |
+
+So, honestly:
+
+- The low- and medium-risk work should give a **steady 30 FPS** in Stormwind, Ironforge and Orgrimmar. Goldshire and
+  Undercity get there only if the savings land in the better half of the estimates. The pacer shows 60, 30 or 20, not the values between, unless B6 changes that.
+- **60 in a busy city needs at least one item of group D** (moving or replacing the drawing layer). They carry real
+  crash risk.
+- Quiet outdoor places start at 22 to 35 ms and could reach 60 without group D, if the graphics chip allows it.
+
+## 3. The ranking
+
+Gain is in ms per frame in the places it applies. **Risk** is the chance of breaking something. **Cost**: S = one small
+change, M = several files, L = a project of its own. "Same picture" is a requirement for every row of A to D, checked by
+comparing pictures before and after.
+
+| Rank | Item | Gain | Risk | Cost | Reconvert |
+|---|---|---|---|---|---|
+| 1 | A1 Measure the graphics chip; A2 split the unknown timers | none itself | low | S | no |
+| 2 | B1 Skip far objects in groups | 1.5 to 5 | low | M | no |
+| 3 | B2 Cheaper horizon bookkeeping | 0.5 to 3 | low | S to M | no |
+| 4 | B3 Keep the HUD between frames | 2.5 to 4.5 | low to medium | M | no |
+| 5 | B4 Rank creatures before filling them in | 0.3 to 3 | low to medium | M | no |
+| 6 | B5 Grass in one draw per kind | 2.5 to 4 outdoors | low to medium | M | no |
+| 7 | C1 Autosave in slices | removes a 68 to 86 ms stutter | medium | M | no |
+| 8 | B7 Join horizon and ground draws | 1 to 4.5 | medium | M | no |
+| 9 | B8 Cheaper uploads per draw | 1 to 5 | medium | M | no |
+| 10 | B9 Join building parts and objects | 1 to 7.5 | medium | L | perhaps |
+| 11 | C2 Offline server spread over frames | 0.3 to 2.5, fewer stutters | medium | M | no |
+| 12 | C3 Do not reload the offline world's texts | about 16 s per entry | medium | M | no |
+| 13 | B10 City visibility lists | unknown, up to several ms | medium | M | extra files |
+| 14 | D1 to D4 The big ones | 8 to 20 | **high** | L | no |
+
+Order of work: A first, then B1 to B5 (best gain for the least risk), then the stutters C1 and C2, then the drawing
+work B7 to B9. Measure on a Vita after each group; if the numbers are not there, the list changes.
+
+## 4. The items
+
+### A. Measure first
+
+**A1. A real timer for the graphics chip.** *Expected:* no FPS; tells us whether B or the picture's own cost is the limit
+outdoors. *Risk:* low, profiler only. *Trade-off:* the profiler run gets a little slower. *Evidence:* `flush` averages
+0.5 ms in the cities but 5.2 ms in Tirisfal at 25 FPS.
+
+**A2. Timers for the unexplained parts.** `prepare` outdoors holds 3 to 4 ms that no timer names (horizon, visibility
+lists, indoor check). `input` mixes button reading with texture uploads. *Risk:* low. *Trade-off:* none.
+
+**A3. A repeatable benchmark in the repository.** Counts draws and main-thread instructions for a fixed set of views on a
+PC, so a slowdown is caught before a nightly. *Risk:* none for players. *Trade-off:* it cannot measure the Vita driver or
+threads; a Vita run is still the judge.
+
+### B. Every frame, same picture
+
+**B1. Skip far objects in groups.** `collectModels` / `collectInstance` (`game/source/render.cpp`). About 4000 small
+objects are examined one by one every frame in Stormwind; 80 to 95 % are then rejected as too far. In one 10 s stretch
+734,199 were examined and 10,530 drawn. A ground square's range is set by its largest object, so its small ones are all
+walked. *Fix:* order each square's objects by size with a range per size group, keep the distance data packed together,
+and skip a square already hidden by the horizon as a whole. *Expected:* Goldshire 7.1 to about 3 ms, Stormwind 6.0 to
+about 2. *Risk:* low; a mistake shows as an object missing at the edge of its range. *Trade-off:* a little memory per
+tile, a little more work when a tile loads.
+
+**B2. Cheaper horizon bookkeeping.** `hlod::frame` (`game/source/hlod.cpp`). For every block of about 20 tiles it walks
+all members each frame, jumping around memory, then sorts and allocates. *Fix:* bounds per block made once; recompute
+only when the camera has moved a few yards. *Expected:* 1.5 to 3 ms outdoors, 0.5 to 1 in indoor cities. This is the
+least certain estimate in group B until A2 is done. *Risk:* low; a mistake shows as scenery swapping early or late.
+*Trade-off:* none known.
+
+**B3. Keep the HUD between frames.** `hudBuildGame` (`game/source/hud_game.cpp`), `uiDraw` (`ui_render.cpp`),
+`ui_batch.hpp`. 1150 to 1380 rectangles are rebuilt from nothing every frame: text measured and wrapped, buffs,
+durability, quest marks, cooldowns on all pages. *Fix:* rebuild a part only when its data changes, remember text
+layouts, draw rectangles with 4 corners instead of 6. *Expected:* 5 to 6.5 ms becomes 2 to 3. *Risk:* low to medium; the
+usual mistake is a part that does not update. *Trade-off:* more code to keep right; every new HUD element must say when
+it changes.
+
+**B4. Rank creatures before filling them in.** `collectCreatures` (`game/source/main.cpp`). It passes over all objects
+five times and fills in full details, some with a ground query, for everyone within 200 yards, then throws most away at
+the crowd limit. Door boxes, decks, markers and nameplates each walk all objects again. *Fix:* sort by distance first,
+fill in only those kept, share one pass. *Expected:* Undercity 4.3 to about 1.5 ms, Goldshire 3.4 to about 1.2.
+*Risk:* low to medium; this code decides who is visible, and a ranking change caused a slowdown before (PR 336, undone
+in PR 360). The ranking itself must not change. *Trade-off:* none.
+
+**B5. Grass in one draw per kind.** `collectGrass`. Every clump is its own draw, up to 300; about 250 in Goldshire, 4.1 ms.
+*Fix:* gather clumps of one kind into one buffer with each clump's fade in its corners. *Expected:* 4.1 to about 1 ms in
+Goldshire, Tirisfal and similar places; nothing in cities. *Risk:* low to medium; blending order could differ slightly.
+*Trade-off:* a few hundred KB of buffers.
+
+**B6. Do not wait twice when a frame is already late.** `pacer.hpp`, `main.cpp`. A 37 ms frame is held until 50 ms. In the
+cities 8 to 10 ms per frame are waiting. *Expected:* about 14 to 27 % more FPS in the five places at once, for one small
+change. *Risk:* low. *Trade-off:* **motion is less even**, so it is listed in section 6 for a decision. The setting
+exists today: Controls, pace off.
+
+**B7. Join horizon and ground draws.** Up to 100 to 190 horizon draws share one picture and shader but go out one by one;
+ground is 260 to 330 batches, joined only when neighbours match. *Fix:* one horizon mesh per tile; sort ground by picture
+set and join. *Expected:* 2.5 to 4.5 ms in Goldshire, 1 to 3 elsewhere. *Risk:* medium; seams or wrong ground pictures if
+wrong. *Trade-off:* more work when a tile loads, which must not become a stutter.
+
+**B8. Cheaper uploads per draw.** `platform/src/c3d_gl.cpp`. When one shader value changes, all of them are sent again;
+about 1000 to 1100 sends, 1300 to 2000 picture checks and 1650 to 2900 buffer lookups a frame. *Fix:* separate values that
+change per draw from those that do not, order draws by shader, remember more state. *Expected:* 1 to 5 ms, more where there
+are more draws; shrinks as B5, B7 and B9 remove draws. *Risk:* medium; every draw goes through this code. *Trade-off:*
+none visible.
+
+**B9. Join building parts and objects.** Undercity makes 890 solid draws, Ironforge 750, Orgrimmar 620, mostly large
+building parts, one draw each. *Fix:* join parts with the same material inside a visible group; allow objects with
+painted colours into the existing batches. *Expected:* 3 to 7.5 ms in those three, 1 to 3.5 in the other two. The largest
+gain in B. *Risk:* medium; lighting per room must stay correct, and joining across rooms draws hidden rooms. *Trade-off:*
+memory, already tight (30 to 55 MB free in cities), or a reconvert if the converter does the joining. An earlier attempt
+to join large objects saved only 5 % of draws, so this starts with a count, not with code.
+
+**B10. City visibility lists.** The log says `no .../map0.pvs`: the lists that say what can be seen from where were never
+made for this data, because the normal conversion does not include them. They are also off inside buildings. *Expected:*
+unknown until tried in Stormwind and Orgrimmar. *Risk:* medium; these lists have hidden walls before. *Trade-off:* an
+extra converter run of up to an hour (`tools/windows/make-horizon-and-pvs.cmd`) for each player.
+
+**B11. Smaller ones,** each under 1 ms: creature draws 0.9 to 2.6 ms, sharing more state between equal models (0.3 to 1,
+low risk); animate far or tiny creatures' matrices once for both drawing and picking; the heap check at 28 points in the
+frame, only needed while logging (under 0.2, low risk); link-time and profile-guided compilation (0 to 5 %, unknown,
+medium risk because it can expose hidden bugs).
+
+### C. Stutters and loading
+
+**C1. Autosave.** `offline_save.cpp`. 68 to 86 ms in one frame every 20 s, and about 2 s after loot and similar. *Fix:*
+build and write it in small slices over many frames, to a temporary file renamed at the end. *Expected:* the stutter
+disappears; average FPS unchanged. *Risk:* medium, because it touches save files: the old save must survive a crash at any
+moment. *Trade-off:* a save takes about a second to finish. A background thread did this before and damaged memory; the
+sliced version uses none.
+
+**C2. Offline server spread over frames.** `World::step`, `tickEntity`, `updateActivation`. 19 of the 40 worst frames in the
+profiler run were here, 40 to 700 ms. When FPS drops, up to three steps run in one frame, which makes a slow frame slower.
+*Fix:* a time limit per frame for spawns; spread idle creatures' thinking evenly. *Expected:* 0.3 to 2.5 ms on average and
+far fewer spikes. *Risk:* medium, it is the game's rules: fights and timers must not change. *Trade-off:* far creatures
+may appear a fraction of a second later while running.
+
+**C3. Entering the offline world.** About 16 s of text files read again at each entry, three times in one session. *Fix:*
+keep them loaded, or a ready-made binary copy. *Expected:* second entry in seconds. *Risk:* medium; reuse of this data
+caused the crash fixed in PR 388. *Trade-off:* keeping it costs memory; the binary copy costs storage.
+
+**C4. First-time work.** Spell effects set up on entering the world 1.2 s, first start 3.6 s, windows 21 to 61 ms on opening, interface 225 to
+485 ms on entering the world. *Fix:* do it behind the loading screen or in slices. *Expected:* these stutters go or
+shrink. *Risk:* low. *Trade-off:* slightly longer loading screen.
+
+**C5. Texture uploads.** Up to 3 ms a frame while an area comes in; probably most of `input` in Goldshire and Undercity
+(not proven, see A2). *Fix:* use only the time a frame has left. *Expected:* 1 to 1.5 ms while arriving, nothing once
+settled. *Risk:* low. *Trade-off:* pictures may sharpen slightly later.
+
+### D. The big ones (needed for 60 in busy cities, high risk)
+
+**D1. Draw on another core.** All drawing calls leave the main thread. *Expected:* 8 to 15 ms in heavy scenes, never
+measured on a Vita. *Risk:* **high. It crashed at every start in b2449** and is off (PR 376); the second try (PR 377) was
+closed without running. *Trade-off:* one frame more delay between button and screen. **Not to be picked up unless Ace
+asks.**
+
+**D2. Talk to the graphics chip directly.** Replace the 3DS-style layer on top of OpenGL for the world's draws with the
+Vita's own interface and prepared state. *Expected:* 14 to 22 microseconds a draw becomes perhaps 4 to 8, so 8 to 15 ms in
+the cities; no threads. *Risk:* high; it is the whole picture. *Trade-off:* a Vita-only path that PC tests cannot check.
+Can go in one kind of draw at a time, ground first, with a switch back. **The recommended big item if B and C fall short.**
+
+**D3. Offline server on another core.** *Expected:* 1.3 to 5.5 ms and its spikes. *Risk:* high; it shares map data with the
+main thread and locks have not worked there (E1). *Trade-off:* harder to debug.
+
+**D4. More of `prepare` on the second worker.** Poses and ground checks already run there. *Expected:* 1 to 3 ms after B1
+and B2. *Risk:* medium to high, same reason. *Trade-off:* only worth it if B1 and B2 leave enough to move.
+
+## 5. Existing problems found on the way
+
+| | Problem | Effect | Risk of leaving it |
+|---|---|---|---|
+| E1 | `std::mutex` does nothing on the Vita (found in b2449's crash dump) | Threads that rely on it are unprotected | Rare, hard-to-explain crashes. Blocks D1, D3, D4. Fixing the locks is separate from the drawing thread |
+| E2 | Memory: 30 to 55 MB free in cities offline | Earlier crashes were out of memory | Limits B5, B7, B9 |
+| E3 | The log's `gpu` number is meaningless on the Vita | Wrong conclusions | See A1 |
+| E4 | Quality adjusts up at 30 FPS | A scene that would hold 60 trimmed stays at 30 | See section 6 |
+| E5 | `docs/PERFLOG.md` is named by the log but does not exist | Readers cannot decode the log | None for players |
+
+## 6. Decisions for Ace (a player would notice)
+
+None of these is needed to start. The recommendation is given for each.
+
+| | Choice | Gain | What it costs | Recommendation |
+|---|---|---|---|---|
+| V1 | B6: show late frames at once | 14 to 27 % more FPS in cities, now | Less even motion | Try the setting on a Vita first, then decide |
+| V2 | Prefer 60 with shorter draw distance over 30 with full | 60 in quiet places sooner | Less distant scenery while it holds 60 | Wait until B is done |
+| V3 | Draw the 3D scene at a lower resolution and enlarge it (exists, off) | Only if A1 shows the chip is the limit | Softer picture | No, unless A1 says so |
+| V4 | Fewer creatures, less grass, no shadows or sun rays | Some ms each | Strips the game | **No.** Listed only to rule it out |
+
+## 7. How each item is accepted
+
+1. Pictures before and after, same camera, several runs each.
+2. The host tests of the code it touches.
+3. `.dbg profiler fast` on a Vita before and after: the row it claims to improve must drop. If not, the change is undone or
+   the estimate here is corrected.
+4. Tested offline and online, since the figures here are offline only.
+
+**Not covered:** online play, Wrath data, dungeons, raids and battlegrounds, large fights. No Vita numbers exist for them.

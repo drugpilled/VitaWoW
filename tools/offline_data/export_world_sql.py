@@ -260,7 +260,7 @@ def engine_summoned_objects(engine_dir=None):
     except OSError:
         return entries
     for name in names:
-        if not name.endswith(".cpp"):
+        if not name.endswith(".cpp") or name in AQ_GATE_SKIP_ENGINE:
             continue
         try:
             with open(os.path.join(engine_dir, name), errors="ignore") as f:
@@ -299,15 +299,28 @@ ITEM_SCRIPT_TEXTS = set(range(4438, 4446)) | {6327, 9055, 6314, 6301, 6306}
 # offline_kalimdor.cpp), so the quests are admitted below: 2969/7622 join event_done, and Vartrus
 # joins the spawned set for the giver/ender gate. The shipped pack is unchanged until the bundle
 # rebuild; this is format-compatible and reconvert-no.
-EPIC_EVENT_QUESTS = {2969, 7622, 7632, 8519}   # admitted in pack4: their events are ported (see above); 8519: A Pawn on the Eternal Board (parity/aqgate)
-EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526,
-                        15381, 15382, 15423, 15414, 15421, 15422, 15424, 15454,   # parity/aqgate: the gate scene (silithus.cpp npc_anachronos_the_ancient):
-                        15410, 15411, 15412, 15413}                               # Anachronos, Fandral, the armies, the trigger, the four dragon-form models
+EPIC_EVENT_QUESTS = {2969, 7622, 7632}   # admitted in pack4: their events are ported (see above)
+EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526}
 EPIC_EVENT_TEXTS = {4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125,
-                    9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728} | set(range(10901, 10936)) | {11427}   # (10901-10935: the AQ gate scene; 11427: the Scarab Gong's world announcement)
-EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127,
-                     25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25166, 25159, 25167, 25182, 17131}   # (parity/aqgate: the gate scene's transforms, wakes, Time Stop)
-EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699, 180604}   # (180604: Merithra's Wake, the green fog of the AQ gate scene)
+                    9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728} 
+EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127}
+EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699}
+
+# parity/aqgate: the Ahn'Qiraj gate events (net/offline/offline_aqgate.cpp, silithus.cpp npc_anachronos_the_ancient / scarab_gong).
+# Quest 8519 (A Pawn on the Eternal Board) is started by the Crystalline Tear and completed by the scene; the scene's creatures
+# (Anachronos, Fandral, the armies, the dragons' trigger, the four dragon-form models the transform spells name), its broadcast
+# texts (10901-10935, and the gong's world announcement 11427), the transform / wake / vengeance / molten rain / time stop
+# spells and Merithra's Wake object ride along. W3D_NO_AQGATE=1 leaves them out: tools/offline_data/add_aq_gate.py exports
+# the pack both ways and merges the difference.
+AQ_GATE = not os.environ.get("W3D_NO_AQGATE")
+AQ_GATE_QUESTS = {8519} if AQ_GATE else set()
+AQ_GATE_CREATURES = {15381, 15382, 15423, 15414, 15421, 15422, 15424, 15454, 15410, 15411, 15412, 15413} if AQ_GATE else set()
+AQ_GATE_TEXTS = (set(range(10901, 10936)) | {11427}) if AQ_GATE else set()
+AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25166, 25159, 25167, 25182,
+                  17131} if AQ_GATE else set()
+AQ_GATE_OBJECTS = {180604} if AQ_GATE else set()
+AQ_GATE_SKIP_ENGINE = set() if AQ_GATE else {"offline_aqgate.cpp"}   # (the engine scans below skip it in the "without" export, so the delta is whole)
+AQ_GATE_SCRIPTS = () if not AQ_GATE else ("npc_anachronos_the_ancient",)   # (hand-ported: no extracted boss list for the scene's Anachronos)
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},
@@ -924,7 +937,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
                                                                 "boss_thaddius", "boss_noth", "boss_patchwerk", "boss_maexxna",
                                                                 "boss_anubrekhan", "boss_grobbulus", "boss_heigan", "boss_razuvious", "boss_gothik",
                                                                 "boss_highlord_mograine", "boss_sir_zeliek", "boss_thane_korthazz", "boss_lady_blaumeux",
-                                                                "boss_sapphiron", "boss_kelthuzad"): bs = None   # (offline_aq / offline_naxx.cpp do them by hand)
+                                                                "boss_sapphiron", "boss_kelthuzad") + AQ_GATE_SCRIPTS: bs = None   # (offline_aq / offline_naxx.cpp do them by hand)
         if bs and ai_code == 0:
             used_any = False
             if not sl:
@@ -1134,6 +1147,7 @@ def build_creature_ai(tables, templates, used, spawn_extra, in_pack, sec, report
     texts.update(EK_TEXTS)   # Eastern Kingdoms dungeons
     texts.update(ITEM_SCRIPT_TEXTS)   # pack2: Eranikus whispers, Umi's Yeti (spell_item.cpp)
     texts.update(EPIC_EVENT_TEXTS)   # pack2/pack4: Kindal / Eris lines for the epic-quest events
+    texts.update(AQ_GATE_TEXTS)   # parity/aqgate
     bt = Bin()
     trows = [r for r in tables.get("broadcast_text", []) if I(g(r, "entry")) in texts]
     bt.u32(len(trows))
@@ -2045,6 +2059,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summon_entries.update(e for e in (8138, 14500, 14482, 14483, 14502, 14506, 14504, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in EPIC_EVENT_CREATURES if e in templates)   # pack2: Kindal's darters, Eris's event, the Ancients
+    summon_entries.update(e for e in AQ_GATE_CREATURES if e in templates)   # parity/aqgate: the gate scene
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in CURED_CRITTERS if e in templates)   # Curing the Sick: the cured entry is the objective (see CURED_CRITTERS)
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
@@ -2087,7 +2102,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         _eng2 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "net", "offline")
         _npc = _re2.compile(r"\bNPC_[A-Z0-9_]+\s*=\s*(\d{3,5})|summonCreature\(\s*(\d{3,5})|summonFor\([^,]*,\s*(\d{3,5})")
         for _f in sorted(os.listdir(_eng2)):
-            if not _f.endswith(".cpp"): continue
+            if not _f.endswith(".cpp") or _f in AQ_GATE_SKIP_ENGINE: continue
             for _ln in open(os.path.join(_eng2, _f), errors="ignore"):
                 if _ln.lstrip().startswith("//"): continue
                 for _m in _re2.finditer(r"\bNPC_[A-Z0-9_]+\s*=\s*(\d{3,6})", _ln): 
@@ -2333,6 +2348,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summoned |= EK_OBJECTS
     summoned |= engine_summoned_objects()   # what a hand-ported script summons by number (the Ghost Magnet's aura 177749 was missing: no spawn, no spell)
     summoned |= EPIC_EVENT_OBJECTS   # pack2: Eris's light / death posts / slain peasants
+    summoned |= AQ_GATE_OBJECTS   # parity/aqgate: Merithra's Wake
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):
@@ -2567,6 +2583,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
     event_done.update(EK_EVENT_QUESTS)   # Eastern Kingdoms dungeons: quests their scripts complete (offline_ek_dungeons*.cpp)
     event_done.update(EPIC_EVENT_QUESTS)   # pack4: Kindal's darters (2969), Eris's defence (7622), the Irontree Ancients (7632)
+    event_done.update(AQ_GATE_QUESTS)   # parity/aqgate: A Pawn on the Eternal Board (8519)
 
     # Kalimdor audit: every quest left out, with its continent (where its givers / enders stand in the full database)
     KALIMDOR_MAPS = {1, 43, 47, 48, 129, 209, 249, 349, 389, 429, 509, 531}
@@ -2785,7 +2802,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
         _eng = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "net", "offline")
         _verbs = _re.compile(r"castSpell|spellInfo|hasAura|removeSpellAura|addEngineAura|knows\(|hasAuraFrom|removeAurasOf|aiTryCast|CastSpell|summonFor|learnSpell|removeAuras")
         for _f in sorted(os.listdir(_eng)):
-            if not _f.endswith(".cpp"): continue
+            if not _f.endswith(".cpp") or _f in AQ_GATE_SKIP_ENGINE: continue
             for _ln in open(os.path.join(_eng, _f), errors="ignore"):
                 if _ln.lstrip().startswith("//") or not _verbs.search(_ln): continue
                 for _m in _re.finditer(r"(?<![\w.])(\d{3,5})(?![\w.])", _ln):
@@ -2883,6 +2900,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     want.update({11402, 15591, 17536, 25148})   # the followers' bell, canteen, horn, sleep
     want.update(EK_SPELLS)   # the Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp)
     want.update(EPIC_EVENT_SPELLS)   # pack2: Kindal's Mana Burn, Eris's event spells
+    want.update(AQ_GATE_SPELLS)   # parity/aqgate
     want.update({12766, 17166, 17163})   # pack2: Chained Essence, Release / Unsummon Umi's Yeti (spell_item.cpp)
     want.update({7741, 5232, 1090, 8141, 6270, 6271, 8153, 7943, 7944, 7945, 7946, 7942, 7940, 7941, 7743, 12774, 11088, 13259,
                  27631, 25672, 25684, 25685, 25754, 25671, 19593, 5255, 1557, 1834, 20512, 24721, 25640, 25725, 25721, 8269, 16128, 25681, 25176, 25177, 25178,

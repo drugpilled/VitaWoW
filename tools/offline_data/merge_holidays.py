@@ -183,6 +183,8 @@ def main():
     ap.add_argument("base")
     ap.add_argument("candidate")
     ap.add_argument("out")
+    ap.add_argument("--ignore", nargs="*", default=[], help="sections the two exports differ in that stay as the shipped pack has them "
+                    "(LTXT: the translations of the new texts; English is the fallback)")
     a = ap.parse_args()
     version, ship = read_pack(a.shipped)
     _, base = read_pack(a.base)
@@ -196,7 +198,7 @@ def main():
         sys.exit("the candidate has no GEVT: export it with today's export_world_sql.py")
     # a section new in the candidate that neither the base nor the shipped pack has (CADI ...) comes over whole
     new_sections = sorted(t for t in cand if t not in base and t not in ship and t != "GEVT")
-    differ = sorted(t for t in set(base) | set(cand) if base.get(t) != cand.get(t) and t != "GEVT" and t not in new_sections)
+    differ = sorted(t for t in set(base) | set(cand) if base.get(t) != cand.get(t) and t != "GEVT" and t not in new_sections and t not in a.ignore)
     unknown = [t for t in differ if t not in LAYOUT and t not in ("SPL2", "QST3")]
     if unknown:
         sys.exit(f"sections the exports differ in that this script does not know: {unknown}")

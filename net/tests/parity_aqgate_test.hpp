@@ -47,6 +47,12 @@ static int parity_aqgate_tests(const WorldData& data) {
     lendQuest(8743, "Bang a Gong!", 0);
     pack.indexQuests();
 
+    {   // what the pack patch brings
+        const QuestDef* q = data.quest(8519);
+        CHECK(q && std::find(q->goGivers.begin(), q->goGivers.end(), 180633u) != q->goGivers.end(), "8519 is given by the Crystalline Tear (180633)");
+        CHECK(q && std::find(q->enders.begin(), q->enders.end(), 15192u) != q->enders.end(), "... and taken by Anachronos (15192)");
+        CHECK(!data.quest(9422), "9422 (Scouring the Desert, the Silithyst war effort) is not in the pack");
+    }
     removeSave("/tmp/w3d_offline_spells/aqgate_a.w3d");
     auto box = std::make_unique<Harness>();
     Harness& h = *box;
@@ -115,15 +121,19 @@ static int parity_aqgate_tests(const WorldData& data) {
     for (uint64_t g : w.aqScene_.army) if (Entity* e = w.entity(g); e && e->entry == 15424 && (e->unitFlags & 0x200u)) conqImmune = true;
     CHECK(conqImmune, "the Qiraji are immune to NPCs (UNIT_FLAG_IMMUNE_TO_NPC)");
     // through the dragons: Merithra, Arygos, Caelestrasz in turn
-    bool sawMerithraRun = false, sawVisible = false;
+    bool sawMerithraRun = false, sawVisible = false, sawDragonForm = false;
+    const uint32_t merithraBefore = w.entity(w.aqScene_.merithra) ? w.entity(w.aqScene_.merithra)->displayId : 0;
     uint32_t t = 0;
     for (; t < 120000 && w.aqScene_.active && w.aqScene_.stage < 21; t += 200) {
         h.run(200);
+        if (const Entity* m = w.entity(w.aqScene_.merithra); m && m->displayId != merithraBefore) sawDragonForm = true;
         if (w.aqScene_.stage >= 10 && w.aqScene_.stage < 14) sawMerithraRun = true;
         if (w.aqScene_.stage >= 20 && !w.gameObject(gb)->hidden) sawVisible = true;
     }
     CHECK(sawMerithraRun, "Merithra attacks first (stage 10-13 reached)");
     CHECK(sawVisible, "the open gate is made visible for the close (AQ_PREPARE_CLOSE)");
+    if (data.spellInfo(25105) && data.creature(15413)) CHECK(sawDragonForm, "Merithra takes her dragon form (spell 25105 -> template 15413's model)");
+    else printf("  (this pack has no transform spells: the dragon form is not checked)\n");
     // Time Stop: Anachronos at the gate, the army frozen
     for (; t < 300000 && w.aqScene_.active && w.aqScene_.stage < 33; t += 200) h.run(200);
     CHECK(w.aqScene_.stage >= 33, "the scene reaches the barrier (stage %u)", w.aqScene_.stage);
@@ -147,7 +157,7 @@ static int parity_aqgate_tests(const WorldData& data) {
                        e.entry == 15378 || e.entry == 15379 || e.entry == 15380) && e.summoned) ++left;
     CHECK(left == 0, "armies, Fandral and the dragons are gone (%d left)", left);
     CHECK(!w.entity(anG) || !w.entity(anG)->used, "Anachronos flew off");
-    CHECK(chatHas("scene line"), "the scene's lines reached the chat log");
+    CHECK(chatHas("scene line") || chatHas("We must act quickly"), "the scene's lines reached the chat log");
 
     // ---- the scene runs again from a fresh accept after it ended; the gate was open before: it is given back open
     for (Entity* g : {w.gameObject(gb), w.gameObject(gr), w.gameObject(gt)}) w.setObjectState(*g, 0);

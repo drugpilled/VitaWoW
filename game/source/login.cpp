@@ -485,128 +485,143 @@ bool LoginFlow::startOffline() {
     mkdir("sdmc:/3ds/w3dproto", 0777);
     savepaths::ensureVersionSaveDir();
     std::string err;
-    offlineData_ = w3n::offline::WorldData();
-    bool loaded = false;
+    // WoWVita: the tables of an earlier entry are still in memory (leaving never freed them) and the session only reads
+    // them: entering again with the same language and the same packs takes them as they are instead of reading ~16 s of files.
+    std::string key = std::to_string(gameVersion_) + "/" + ui::languageCode(ui::g_lang);
+    for (const char* f : {kOfflinePackPath, kOfflineBundledPath, kOfflineSamplePath}) {
+        struct stat st {};
+        const bool there = stat(f, &st) == 0;
+        key += "/" + (there ? std::to_string((long long)st.st_size) + "," + std::to_string((long long)st.st_mtime) : std::string("-"));
+    }
+    const bool reuse = !offlineDataKey_.empty() && key == offlineDataKey_;
+    bool loaded = reuse;
     auto packQuests = [&] {   // the pack's own quests (The Basics are added to every pack)
         size_t n = 0;
         for (const auto& q : offlineData_.quests) n += q.basics ? 0 : 1;
         return n;
     };
-#ifdef W3D_LITE
-    // WoWVita Lite: the small built-in sample only (no Eastern Kingdoms / Kalimdor packs, none of the single-player steps)
-    if (false) {
-#else
-    if (fileExists(kOfflinePackPath)) {
-#endif
-        loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err, ui::g_lang);
-        // WoWVita: a pack made before quests were exported: the one in the VPK has them
-        if (loaded && packQuests() == 0 && fileExists(kOfflineBundledPath)) {
-            w3n::offline::WorldData bundled;
-            std::string err2;
-            if (w3n::offline::loadWorldData(kOfflineBundledPath, bundled, err2, ui::g_lang)) {
-                offlineTrace("startOffline: %s has no quests: the bundled pack instead", kOfflinePackPath);
-                offlineData_ = std::move(bundled);
-            }
-        }
-#ifndef W3D_LITE
-    } else if (fileExists(kOfflineBundledPath)) {
-        loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err, ui::g_lang);
-    } else if (fileExists(kOfflineSamplePath)) {
-        loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err, ui::g_lang);
-#endif
+    if (reuse) {
+        perf::event("offline world: kept from the last visit");
     } else {
-        loaded = w3n::offline::buildSampleWorldData(offlineData_);
-        if (!loaded) err = "the built-in offline sample is invalid";
-    }
-    // WoWVita: who is hostile comes from this game's own FactionTemplate (factions.txt, the converter's), not from the
-    // table the pack was made with: the pack only needs each creature's faction template id
-    if (loaded) {
-        if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
-        const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
-        if (me && game_.factions.templateCount() > 100) {
-            static const uint32_t kPlayerTemplates[8] = {1, 2, 3, 4, 5, 6, 115, 116};   // WoWVita step 2: every race's
-            std::vector<uint32_t> used;
-            for (const auto& c : offlineData_.creatures) used.push_back(c.faction);
-            std::sort(used.begin(), used.end());
-            used.erase(std::unique(used.begin(), used.end()), used.end());
-            std::vector<w3n::offline::HostilePair> host;
-            unsigned hostile = 0, neutral = 0, unknown = 0;
-            for (uint32_t pf : kPlayerTemplates) {
-                const w3n::FactionTemplate* mine = game_.factions.tmpl(pf);
-                if (!mine) continue;
-                for (uint32_t f : used) {
-                    if (!f || f == pf) continue;
-                    const w3n::FactionTemplate* t = game_.factions.tmpl(f);
-                    if (!t) { unknown += pf == 1; continue; }
-                    if (t->hostileTo(*mine) || mine->hostileTo(*t)) { host.push_back({f, pf}); hostile += pf == 1; }
-                    else if (!t->friendlyTo(*mine) && !mine->friendlyTo(*t)) { host.push_back({f | w3n::offline::WorldData::kNeutralFlag, pf}); neutral += pf == 1; }
+        offlineDataKey_.clear();
+        offlineData_ = w3n::offline::WorldData();
+#ifdef W3D_LITE
+        // WoWVita Lite: the small built-in sample only (no Eastern Kingdoms / Kalimdor packs, none of the single-player steps)
+        if (false) {
+#else
+        if (fileExists(kOfflinePackPath)) {
+#endif
+            loaded = w3n::offline::loadWorldData(kOfflinePackPath, offlineData_, err, ui::g_lang);
+            // WoWVita: a pack made before quests were exported: the one in the VPK has them
+            if (loaded && packQuests() == 0 && fileExists(kOfflineBundledPath)) {
+                w3n::offline::WorldData bundled;
+                std::string err2;
+                if (w3n::offline::loadWorldData(kOfflineBundledPath, bundled, err2, ui::g_lang)) {
+                    offlineTrace("startOffline: %s has no quests: the bundled pack instead", kOfflinePackPath);
+                    offlineData_ = std::move(bundled);
                 }
             }
-            offlineData_.setHostility(std::move(host));
-            perf::event("offline world: hostility from factions.txt: %u hostile, %u neutral, %u unknown factions", hostile, neutral, unknown);
+#ifndef W3D_LITE
+        } else if (fileExists(kOfflineBundledPath)) {
+            loaded = w3n::offline::loadWorldData(kOfflineBundledPath, offlineData_, err, ui::g_lang);
+        } else if (fileExists(kOfflineSamplePath)) {
+            loaded = w3n::offline::loadWorldData(kOfflineSamplePath, offlineData_, err, ui::g_lang);
+#endif
         } else {
-            perf::event("offline world: no factions.txt (or a tiny one): the pack's own hostility");
+            loaded = w3n::offline::buildSampleWorldData(offlineData_);
+            if (!loaded) err = "the built-in offline sample is invalid";
         }
-    }
-    offlineTrace("startOffline: pack=%d creatures=%u spawns=%u quests=%u err=%s", loaded ? 1 : 0,
-                 (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
-    // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
-    if (!offlineData_.spellInfos.empty()) {
-        // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
-        const bool tal = offlineData_.talents.load(datapaths::dataFile("talents.txt").c_str());
-        const bool skl = offlineData_.skillLines.load(datapaths::dataFile("skills.txt").c_str());
-        const bool lck = offlineData_.locks.load(datapaths::dataFile("locks.txt").c_str());   // step 4: herbs / ore / lock skills
-        perf::event("offline world: locks.txt %s, skinning %u, fishing tables %u", lck ? "loaded" : "MISSING (herbs / ore at skill 1)",
-                    (unsigned)offlineData_.skinning.size(), (unsigned)offlineData_.fishLoot.size());
-        perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
-                    tal ? "loaded" : "MISSING", skl ? "loaded" : "MISSING (built-in categories)",
-                    (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
-                    (unsigned)offlineData_.skillBySpell.size());
-        // WoWVita step 5: flight paths (TaxiPath.dbc: taxi.txt) and their points / the ships' paths (TaxiPathNode.dbc: transports.txt)
-        const bool txi = offlineData_.taxiPaths.load(datapaths::dataFile("taxi.txt").c_str());
-        const bool trn = offlineData_.pathNodes.load(datapaths::dataFile("transports.txt").c_str());
-        perf::event("offline world: taxi.txt %s, transports.txt %s (%u paths), flight masters' nodes %u, ships %u, teleports %u, mounts %u",
-                    txi ? "loaded" : "MISSING (no flights)", trn ? "loaded" : "MISSING (no flights, no ships)",
-                    (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
-                    (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
-                    (unsigned)offlineData_.mountDisplays.size());
-        // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
-        const bool sfl = offlineData_.loadSafeLocs(datapaths::dataFile("safelocs.txt").c_str());
-        perf::event("offline world: safelocs.txt %s (%u, repair cost levels %u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
-                    sfl ? "loaded" : "MISSING (ghosts stay where they died, repairs free; re-run the converter)",
-                    (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.durCosts.size(), (unsigned)offlineData_.graveyards.size(),
-                    (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
-                    (unsigned)offlineData_.exploreQuests.size());
-        const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
-        w3n::offline::loadRandPropNames(datapaths::dataFile("spells.txt").c_str(), offlineData_);   // remainders 22 (I4): auction search by suffix
-        perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
-                    (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run updates/update-texts-r29-vita.cmd): guessed values");
-        if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
-            message(tr("Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.",
-                       "Не хватает файлов данных (длительности, полёты, корабли, замки). Запустите updates/update-texts-r29-vita.cmd ещё раз."));
-    }
-    perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
-                (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());
-    if (!loaded) {
-        message(std::string(tr("Cannot open the offline world: ", "Не удалось открыть офлайн-мир: ")) + err);
-        phase_ = Phase::Offline;   // fall back to the free-camera map flight
-        return false;
-    }
-    // The offline server answers in the chosen language where the pack carries translations
-    // (LTXT), English per entry otherwise. The UI pick is the chosen language; the converted
-    // data's language (datapaths::currentLanguage) only differs for a UI-only pick or until a
-    // restart, and offline texts are the server's to give, like online.
-    {
-        // Bundled open-source offline translations the converter copied in for the picked
-        // language (lang/<locale>/offline_texts.ltxtz), merged over the pack's English.
-        const std::string uiLocale = ui::languageCode(ui::g_lang);
-        size_t merged = w3n::offline::loadLocalizedTextsFile(
-            (datapaths::languageDir(uiLocale) + "/offline_texts.ltxtz").c_str(), offlineData_, ui::g_lang);
-        if (!merged)
-            merged = w3n::offline::loadLocalizedTextsFile(datapaths::dataFile("offline_texts.ltxtz").c_str(),
-                                                          offlineData_, ui::g_lang);
-        perf::event("offline world: bundled %s translations merged %u (total %u)", uiLocale.c_str(),
-                    (unsigned)merged, (unsigned)offlineData_.locTextCount());
+        // WoWVita: who is hostile comes from this game's own FactionTemplate (factions.txt, the converter's), not from the
+        // table the pack was made with: the pack only needs each creature's faction template id
+        if (loaded) {
+            if (!game_.factions.loaded()) game_.factions.load(datapaths::dataFile("factions.txt").c_str());
+            const w3n::FactionTemplate* me = game_.factions.tmpl(1);   // the offline player's (and companions') template: Human
+            if (me && game_.factions.templateCount() > 100) {
+                static const uint32_t kPlayerTemplates[8] = {1, 2, 3, 4, 5, 6, 115, 116};   // WoWVita step 2: every race's
+                std::vector<uint32_t> used;
+                for (const auto& c : offlineData_.creatures) used.push_back(c.faction);
+                std::sort(used.begin(), used.end());
+                used.erase(std::unique(used.begin(), used.end()), used.end());
+                std::vector<w3n::offline::HostilePair> host;
+                unsigned hostile = 0, neutral = 0, unknown = 0;
+                for (uint32_t pf : kPlayerTemplates) {
+                    const w3n::FactionTemplate* mine = game_.factions.tmpl(pf);
+                    if (!mine) continue;
+                    for (uint32_t f : used) {
+                        if (!f || f == pf) continue;
+                        const w3n::FactionTemplate* t = game_.factions.tmpl(f);
+                        if (!t) { unknown += pf == 1; continue; }
+                        if (t->hostileTo(*mine) || mine->hostileTo(*t)) { host.push_back({f, pf}); hostile += pf == 1; }
+                        else if (!t->friendlyTo(*mine) && !mine->friendlyTo(*t)) { host.push_back({f | w3n::offline::WorldData::kNeutralFlag, pf}); neutral += pf == 1; }
+                    }
+                }
+                offlineData_.setHostility(std::move(host));
+                perf::event("offline world: hostility from factions.txt: %u hostile, %u neutral, %u unknown factions", hostile, neutral, unknown);
+            } else {
+                perf::event("offline world: no factions.txt (or a tiny one): the pack's own hostility");
+            }
+        }
+        offlineTrace("startOffline: pack=%d creatures=%u spawns=%u quests=%u err=%s", loaded ? 1 : 0,
+                     (unsigned)offlineData_.creatures.size(), (unsigned)offlineData_.spawns.size(), (unsigned)packQuests(), err.c_str());
+        // WoWVita step 2: cast times / durations / ranges / radii from this game's own Spell*.dbc (the converter's spellidx.txt)
+        if (!offlineData_.spellInfos.empty()) {
+            // WoWVita step 3: this game's talent trees and skill lines (the same files the talent / skill windows read)
+            const bool tal = offlineData_.talents.load(datapaths::dataFile("talents.txt").c_str());
+            const bool skl = offlineData_.skillLines.load(datapaths::dataFile("skills.txt").c_str());
+            const bool lck = offlineData_.locks.load(datapaths::dataFile("locks.txt").c_str());   // step 4: herbs / ore / lock skills
+            perf::event("offline world: locks.txt %s, skinning %u, fishing tables %u", lck ? "loaded" : "MISSING (herbs / ore at skill 1)",
+                        (unsigned)offlineData_.skinning.size(), (unsigned)offlineData_.fishLoot.size());
+            perf::event("offline world: talents.txt %s, skills.txt %s, spell modifiers %u, proc events %u, spell skills %u",
+                        tal ? "loaded" : "MISSING", skl ? "loaded" : "MISSING (built-in categories)",
+                        (unsigned)offlineData_.spellAffect.size(), (unsigned)offlineData_.procEvents.size(),
+                        (unsigned)offlineData_.skillBySpell.size());
+            // WoWVita step 5: flight paths (TaxiPath.dbc: taxi.txt) and their points / the ships' paths (TaxiPathNode.dbc: transports.txt)
+            const bool txi = offlineData_.taxiPaths.load(datapaths::dataFile("taxi.txt").c_str());
+            const bool trn = offlineData_.pathNodes.load(datapaths::dataFile("transports.txt").c_str());
+            perf::event("offline world: taxi.txt %s, transports.txt %s (%u paths), flight masters' nodes %u, ships %u, teleports %u, mounts %u",
+                        txi ? "loaded" : "MISSING (no flights)", trn ? "loaded" : "MISSING (no flights, no ships)",
+                        (unsigned)offlineData_.pathNodes.allPaths().size(), (unsigned)offlineData_.taxiNodes.size(),
+                        (unsigned)offlineData_.transports.size(), (unsigned)offlineData_.spellTargets.size(),
+                        (unsigned)offlineData_.mountDisplays.size());
+            // WoWVita step 7: graveyards (WorldSafeLocs.dbc: safelocs.txt), dungeon doors, map types
+            const bool sfl = offlineData_.loadSafeLocs(datapaths::dataFile("safelocs.txt").c_str());
+            perf::event("offline world: safelocs.txt %s (%u, repair cost levels %u), graveyard links %u, area teleports %u, maps %u, explore triggers %u",
+                        sfl ? "loaded" : "MISSING (ghosts stay where they died, repairs free; re-run the converter)",
+                        (unsigned)offlineData_.safeLocs.size(), (unsigned)offlineData_.durCosts.size(), (unsigned)offlineData_.graveyards.size(),
+                        (unsigned)offlineData_.areaTeleports.size(), (unsigned)offlineData_.mapInfo.size(),
+                        (unsigned)offlineData_.exploreQuests.size());
+            const bool idx = w3n::offline::loadSpellIndex(datapaths::dataFile("spellidx.txt").c_str(), offlineData_);
+            w3n::offline::loadRandPropNames(datapaths::dataFile("spells.txt").c_str(), offlineData_);   // remainders 22 (I4): auction search by suffix
+            perf::event("offline world: spells %u, trainers %u, spell index %s", (unsigned)offlineData_.spellInfos.size(),
+                        (unsigned)offlineData_.trainers.size(), idx ? "loaded" : "MISSING (re-run updates/update-texts-r29-vita.cmd): guessed values");
+            if (!idx || !txi || !trn || !lck)   // the testers never saw perf_events.txt: say it on screen
+                message(tr("Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.",
+                           "Не хватает файлов данных (длительности, полёты, корабли, замки). Запустите updates/update-texts-r29-vita.cmd ещё раз."));
+        }
+        perf::event("offline world: creatures %u, spawns %u, quests %u", (unsigned)offlineData_.creatures.size(),
+                    (unsigned)offlineData_.spawns.size(), (unsigned)packQuests());
+        if (!loaded) {
+            message(std::string(tr("Cannot open the offline world: ", "Не удалось открыть офлайн-мир: ")) + err);
+            phase_ = Phase::Offline;   // fall back to the free-camera map flight
+            return false;
+        }
+        // The offline server answers in the chosen language where the pack carries translations
+        // (LTXT), English per entry otherwise. The UI pick is the chosen language; the converted
+        // data's language (datapaths::currentLanguage) only differs for a UI-only pick or until a
+        // restart, and offline texts are the server's to give, like online.
+        {
+            // Bundled open-source offline translations the converter copied in for the picked
+            // language (lang/<locale>/offline_texts.ltxtz), merged over the pack's English.
+            const std::string uiLocale = ui::languageCode(ui::g_lang);
+            size_t merged = w3n::offline::loadLocalizedTextsFile(
+                (datapaths::languageDir(uiLocale) + "/offline_texts.ltxtz").c_str(), offlineData_, ui::g_lang);
+            if (!merged)
+                merged = w3n::offline::loadLocalizedTextsFile(datapaths::dataFile("offline_texts.ltxtz").c_str(),
+                                                              offlineData_, ui::g_lang);
+            perf::event("offline world: bundled %s translations merged %u (total %u)", uiLocale.c_str(),
+                        (unsigned)merged, (unsigned)offlineData_.locTextCount());
+        }
+        offlineDataKey_ = key;
     }
     offlineSession_.setup(&offlineData_, offlineSavePath().c_str(), ui::languageCode(ui::g_lang));
     offlineSession_.dialogueDisplayRace = streamerDisplayRace;

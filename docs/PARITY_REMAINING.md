@@ -101,9 +101,16 @@ they cannot be done on vMaNGOS either). The ones that are real content:
 8. 8519 "A Pawn on the Eternal Board" (the Anachronos gate event after Crystalline Tear) and 9422 "Scouring the Desert":
    the Ahn'Qiraj opening event, no code and no quest.
 9. 2986 "Call of Water" (Narm Skychaser has it, no ender relation: completed by an event no script here provides).
-10. The Scourge Invasion quests (zone -368, 23 ids: 9085, 9153, 9154, 9247, 9260-9265, 9292, 9295, 9299-9304, 9310, 9341, 9343)
-    and the Naxxramas-era "Argent Dawn" turn-ins (9094, 9317-9321, 9333-9337): an event of limited time; the owner should say
-    whether it counts as a holiday event. Until then it is open.
+10. The Scourge Invasion (owner's decision, 2026-12-30: open work, not an accepted gap): implement it as a level 60 event.
+    The six low-level "Investigate the Scourge of ..." quests (9260-9265, levels 6-10) are cut and never offered; the rest of
+    the event (zone -368) shows up for level 60 characters only. It is code in vMaNGOS, not data: the hardcoded event
+    `ScourgeInvasionEvent` (HardcodedEvents.cpp, game events 17, 81, 90-99, 129, 130, all flagged hardcoded + disabled; a
+    21-day window recurring every 365 days with no start date in the dump) and `src/scripts/world/scourge_invasion.cpp/.h`
+    (about 1,450 + 490 lines: six attacked zones in rotation, Necropolis objects with their health, relay and proxy NPCs,
+    Necrotic Shards and minion spawners, Cultist Engineers, Shadow of Doom, Marks of the Dawn, city attacks with Pallid
+    Horrors). Nothing of it exists in the engine yet. The quests (23 ids: 9085, 9153, 9154, 9247, 9292, 9295, 9299-9304,
+    9310, 9341, 9343 and the Argent Dawn turn-ins 9094, 9317-9321, 9333-9337) need that machinery to be completable. How much
+    to build first (core loop, or the full event in stages) is not decided yet.
 11. iCoke promotion vouchers (8021-8026, 9273, 9353), test quests (7681, 7682, 8274), "Anthion's Parting Words" 9030 (a stray
     duplicate; the 16 real ones are in): no giver spawns in the dump, nothing to do.
 

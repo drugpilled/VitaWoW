@@ -1721,7 +1721,8 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
             static std::vector<uint32_t> inReach;
             const uint32_t count = ch.end - ch.begin;
             if (inReach.size() < count) inReach.resize(count);
-            const uint32_t kept = rangecull::near(&t->reach[4 * ch.begin], count, fr.cam, 40.0f, rs.doodadRange, ch.begin, inReach.data());
+            const float grace = g_fadeOn ? 1.15f : 1.0f;   // (one still dissolving past its range is drawn: collectInstance)
+            const uint32_t kept = rangecull::near(&t->reach[4 * ch.begin], count, fr.cam, 40.0f * grace, rs.doodadRange * grace, ch.begin, inReach.data());
             g_sd.quick += count - kept;
             for (uint32_t k = 0; k < kept; ++k) {
                 Instance& in = t->instances[inReach[k]];

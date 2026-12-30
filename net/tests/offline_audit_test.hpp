@@ -80,6 +80,7 @@ static int parityAuditTests(const WorldData& data) {
     // Thin dispatcher: each part function's frame is freed before the next runs (see above).
     if (getenv("ONLY_REM55")) return parityAuditTestsRem55(data);
     if (getenv("ONLY_G03B")) return parityAuditTestsG03b(data);
+    if (getenv("ONLY_REM22")) return parityAuditTestsRem22(data);
     if (getenv("ONLY_G03")) return parityAuditTestsG03(data);
     if (parityAuditTestsA(data)) return 1;
     if (parityAuditTestsN11(data)) return 1;
@@ -9392,6 +9393,44 @@ static int parityAuditTestsRem22(const WorldData& data) {
             CHECK(i2 >= 0 && w.equipFromBag(i2, changed) == 0 && pr.equipment[11] == ring,
                   "without the flag the second ring equips as before");
             if (!hadStats) md.itemStats.erase(ring);
+        }
+    }
+
+    // #393: a relic (libram / idol / totem, inventory type 28) equips in the ranged slot for its own class only,
+    // and its stats count; another class is refused
+    {
+        uint32_t libram = 0, idol = 0;
+        for (const ItemTemplate& t : data.items) {
+            if (t.inventoryType != 28 || t.requiredLevel > 60) continue;
+            if (t.subclass == 7 && !libram) libram = t.entry;
+            if (t.subclass == 8 && !idol) idol = t.entry;
+        }
+        CHECK(libram && idol, "a libram and an idol in the pack (%u, %u)", libram, idol);
+        if (libram && idol) {
+            CHECK(w.canEquip(libram) != 0, "a warrior cannot equip a libram");
+            const uint8_t savedCls = pr.cls;
+            pr.cls = 2;   // paladin
+            CHECK(w.canEquip(libram) == 0, "a paladin can equip a libram");
+            CHECK(w.canEquip(idol) != 0, "a paladin cannot equip a druid idol");
+            // lend the libram +10 stamina and watch it land
+            const bool hadStats = md.itemStats.count(libram) != 0;
+            ItemStats savedStats = hadStats ? md.itemStats[libram] : ItemStats();
+            md.itemStats[libram].statType[0] = 7; md.itemStats[libram].statValue[0] = 10;
+            md.itemStats[libram].allowableClass = 0; md.itemStats[libram].requiredSkill = 0;
+            w.recomputeGear();
+            const int32_t staBefore = w.spellState(*p).stat[2];
+            w.addItemToPlayer(libram, 1, h.now);
+            int idx = -1;
+            for (int i = 0; i < pr.bagCount; ++i) if (pr.bag[i].entry == libram) idx = i;
+            int changed[2];
+            CHECK(idx >= 0 && w.equipFromBag(idx, changed) == 0 && changed[0] == 17 && pr.equipment[17] == libram,
+                  "the libram equips in the ranged slot (slot %d)", changed[0]);
+            CHECK(w.spellState(*p).stat[2] == staBefore + 10,
+                  "its stamina applies (%d -> %d)", staBefore, w.spellState(*p).stat[2]);
+            CHECK(w.unequipToBag(17) == 0 && !pr.equipment[17], "and it comes off again");
+            if (hadStats) md.itemStats[libram] = savedStats; else md.itemStats.erase(libram);
+            pr.cls = savedCls;
+            w.recomputeGear();
         }
     }
 

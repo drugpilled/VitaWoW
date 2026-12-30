@@ -143,7 +143,10 @@ bool classWears(uint8_t cls, uint32_t sub, uint16_t level) {
         case 3: return cls == 1 || cls == 2 || ((cls == 3 || cls == 7) && level >= 40);
         case 4: return (cls == 1 || cls == 2) && level >= 40;
         case 6: return cls == 1 || cls == 2 || cls == 7;
-        default: return false;   // librams / idols / totems (relics: not in 1.12's ranged slot for companions)
+        case 7: return cls == 2;    // libram: paladin
+        case 8: return cls == 11;   // idol: druid
+        case 9: return cls == 7;    // totem: shaman
+        default: return false;
     }
 }
 bool classWields(uint8_t cls, uint32_t sub) {
@@ -355,6 +358,9 @@ std::array<uint32_t, 19> World::companionPickGear(int slot, bool starter) const 
             case 14: if (s > bestShieldS) { bestShieldS = s; bestShield = e; } break;
             case 23: if (s > bestHeldS) { bestHeldS = s; bestHeld = e; } break;
             case 22: if (s > bestOhS) { bestOhS = s; bestOh = e; } break;
+            case 28:   // a relic takes the ranged slot for its own class
+                if (s > bestRangedS) { bestRangedS = s; bestRanged = e; }
+                break;
             case 15: case 25: case 26: {
                 const bool wand = t->subclass == 19;
                 const bool wantRanged = p.cls == 3 ? !wand && t->subclass != 16
@@ -495,7 +501,7 @@ int World::companionGive(int slot, const BagItem& given, BagItem* returnedOut, b
     switch (t->inventoryType) {
         case 13: case 21: case 17: s = 15; break;
         case 14: case 22: case 23: s = 16; break;
-        case 15: case 25: case 26: s = 17; break;
+        case 15: case 25: case 26: case 28: s = 17; break;
         case 11: s = companionItemScore(slot, p.equipment[10]) <= companionItemScore(slot, p.equipment[11]) ? 10 : 11; break;
         case 12: s = companionItemScore(slot, p.equipment[12]) <= companionItemScore(slot, p.equipment[13]) ? 12 : 13; break;
         default: s = slotForInvType(t->inventoryType);

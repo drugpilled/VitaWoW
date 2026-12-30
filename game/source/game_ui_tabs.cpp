@@ -910,11 +910,17 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
             b.infoId = it.entry;
             b.guid = it.guid;
         } else {
-            ui::Image bg = assets().namedIcon(("slot_" + std::to_string(std::min(slot, 19))).c_str());
+            // slot 17 is the relic slot for paladin / shaman / druid, not a ranged weapon slot
+            const uint32_t cls = g.classId();
+            const char* relic = slot == 17 && cls == 2 ? tr("Libram", "Манускрипт")
+                              : slot == 17 && cls == 11 ? tr("Idol", "Идол")
+                              : slot == 17 && cls == 7 ? tr("Totem", "Тотем") : nullptr;
+            ui::Image bg = relic ? ui::Image() : assets().namedIcon(("slot_" + std::to_string(std::min(slot, 19))).c_str());
             if (bg.ok()) list_.image(x, y, size, size, bg, hudRgba(150, 150, 150));
             else {
                 list_.rect(x, y, size, size, kRowAlt);
-                list_.textCentered(x + size / 2, y + size / 2 - 5, HudList::fit(slotShortName(slot), size - 2), hudRgba(110, 104, 92), false);
+                list_.textCentered(x + size / 2, y + size / 2 - 5,
+                                   HudList::fit(relic ? relic : slotShortName(slot), size - 2), hudRgba(110, 104, 92), false);
             }
             list_.outline(x - 1, y - 1, size + 2, size + 2, kFrameDim);
         }
@@ -942,28 +948,34 @@ void GameUi::drawPaperDoll(w3n::GameSession& g, const Input& in) {
         }
     }
     for (int k = 0; k < 4; ++k) cellAt(19 + k, cx0 + 2 + k * 34, y0 + 44, 28);
-    // Four cells across the weapon row: main hand, off hand, ranged, ammunition.
+    // Weapon row: main hand, off hand, ranged/relic, and ammunition only for the classes that fire it
+    // (warrior, hunter, rogue; a wand or a relic takes no ammo slot).
+    const uint32_t cls = g.classId();
+    const bool hasAmmo = cls == 1 || cls == 3 || cls == 4;
     const int weaponSize = 30, weaponStep = 36;
-    const int weaponX = cx0 + (cw - (3 * weaponStep + weaponSize)) / 2;
+    const int weaponCells = hasAmmo ? 4 : 3;
+    const int weaponX = cx0 + (cw - ((weaponCells - 1) * weaponStep + weaponSize)) / 2;
     const int weaponY = y0 + 3 * step;
     for (int k = 0; k < 3; ++k) cellAt(15 + k, weaponX + k * weaponStep, weaponY, weaponSize);
-    const int ammoX = weaponX + 3 * weaponStep;
-    const uint32_t ammo = g.selectedAmmo();
-    if (ammo) {
-        const w3n::ItemInfo* info = g.itemInfo(ammo);
-        iconBox(ammoX, weaponY, weaponSize, itemIcon(g, ammo), g.itemName(ammo), qualityColor(info ? info->quality : 1));
-        const uint32_t count = g.itemCount(ammo);
-        list_.textRight(ammoX + weaponSize - 2, weaponY + weaponSize - 10, std::to_string(count), count ? kWhite : kRed, true, Font::Small);
-    } else {
-        list_.rect(ammoX, weaponY, weaponSize, weaponSize, kRowAlt);
-        list_.outline(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, kFrameDim);
-        list_.textCentered(ammoX + weaponSize / 2, weaponY + weaponSize / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
+    if (hasAmmo) {
+        const int ammoX = weaponX + 3 * weaponStep;
+        const uint32_t ammo = g.selectedAmmo();
+        if (ammo) {
+            const w3n::ItemInfo* info = g.itemInfo(ammo);
+            iconBox(ammoX, weaponY, weaponSize, itemIcon(g, ammo), g.itemName(ammo), qualityColor(info ? info->quality : 1));
+            const uint32_t count = g.itemCount(ammo);
+            list_.textRight(ammoX + weaponSize - 2, weaponY + weaponSize - 10, std::to_string(count), count ? kWhite : kRed, true, Font::Small);
+        } else {
+            list_.rect(ammoX, weaponY, weaponSize, weaponSize, kRowAlt);
+            list_.outline(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, kFrameDim);
+            list_.textCentered(ammoX + weaponSize / 2, weaponY + weaponSize / 2 - 5, tr("Ammo", "Боепр."), kGrey, true, Font::Small);
+        }
+        // Tap ammunition to browse carried stacks; hold to inspect.
+        Button& ammoHit = region(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, Act::AmmoPick, 0);
+        ammoHit.infoKind = ammo ? 1 : 0; ammoHit.infoId = ammo;
+        // Clear selection without moving or destroying any stack.
+        if (ammo) btn(164, kTop + 2, 72, 18, tr("Clear ammo", "Снять боепр."), Act::AmmoClear, 0, Style::Normal, Font::Small);
     }
-    // Tap ammunition to browse carried stacks; hold to inspect.
-    Button& ammoHit = region(ammoX - 1, weaponY - 1, weaponSize + 2, weaponSize + 2, Act::AmmoPick, 0);
-    ammoHit.infoKind = ammo ? 1 : 0; ammoHit.infoId = ammo;
-    // Clear selection without moving or destroying any stack.
-    if (ammo) btn(164, kTop + 2, 72, 18, tr("Clear ammo", "Снять боепр."), Act::AmmoClear, 0, Style::Normal, Font::Small);
     // the selected item
     const int by = y0 + 77;
     const w3n::InvItem* sel = selected_ < (int)items.size() ? &items[selected_] : nullptr;

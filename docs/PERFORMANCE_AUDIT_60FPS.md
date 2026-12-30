@@ -210,19 +210,29 @@ disappears; average FPS unchanged. *Risk:* medium, because it touches save files
 moment. *Trade-off:* a save takes about a second to finish. A background thread did this before and damaged memory; the
 sliced version uses none.
 
+**Done since (autosave, C1):** not sliced. The background writer is back on the Vita with pthread locks set up outright;
+`std::mutex` never locked there, the likely cause of the old memory damage. Not yet run on a Vita.
+
 **C2. Offline server spread over frames.** `World::step`, `tickEntity`, `updateActivation`. 19 of the 40 worst frames in the
 profiler run were here, 40 to 700 ms. When FPS drops, up to three steps run in one frame, which makes a slow frame slower.
 *Fix:* a time limit per frame for spawns; spread idle creatures' thinking evenly. *Expected:* 0.3 to 2.5 ms on average and
 far fewer spikes. *Risk:* medium, it is the game's rules: fights and timers must not change. *Trade-off:* far creatures
 may appear a fraction of a second later while running.
 
+**C2 checked again:** Ace's b2518 log shows no spawn spike without creature sight or path work behind it; spawns are
+already capped at 6 a pass. The long steps there were sight and paths, replaced since. Nothing changed.
+
 **C3. Entering the offline world.** About 16 s of text files read again at each entry, three times in one session. *Fix:*
 keep them loaded, or a ready-made binary copy. *Expected:* second entry in seconds. *Risk:* medium; reuse of this data
 caused the crash fixed in PR 388. *Trade-off:* keeping it costs memory; the binary copy costs storage.
 
+**Done since (C3):** a second entry in one run keeps the tables. The first entry is unchanged.
+
 **C4. First-time work.** Spell effects set up on entering the world 1.2 s, first start 3.6 s, windows 21 to 61 ms on opening, interface 225 to
 485 ms on entering the world. *Fix:* do it behind the loading screen or in slices. *Expected:* these stutters go or
 shrink. *Risk:* low. *Trade-off:* slightly longer loading screen.
+
+**Partly done (C4):** the spell effects' table is read behind the loading screen. Windows and interface unchanged.
 
 **C5. Texture uploads.** Up to 3 ms a frame while an area comes in; probably most of `input` in Goldshire and Undercity
 (not proven, see A2). *Fix:* use only the time a frame has left. *Expected:* 1 to 1.5 ms while arriving, nothing once

@@ -1372,8 +1372,6 @@ extern "C" int compatEagerUploads(float budgetMs);
 extern "C" void compatFinishFrame(void);
 extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
 extern "C" void compatDrawThreadSerial(int on);
-extern "C" int compatDrawThreadChoose(int on);
-extern "C" int compatDrawThreadFailed(void);
 extern "C" float compatMemAskMs();
 extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
@@ -3729,20 +3727,14 @@ int main() {
                 }
 #if defined(W3D_COMPAT)
                 if (game->drawThreadRequest >= 0) {   // WoWVita: `.dbg drawthread on|off` - to compare, and to rule it out
-                    int nextStart = 0;
-                    if (game->drawThreadRequest < 2) {
-                        compatDrawThreadSerial(game->drawThreadRequest == 0);
-                        nextStart = compatDrawThreadChoose(game->drawThreadRequest);
-                    }
+                    if (game->drawThreadRequest < 2) compatDrawThreadSerial(game->drawThreadRequest == 0);
                     game->drawThreadRequest = -1;
                     int on = 0;
                     double busy = 0, waited = 0;
                     compatDrawThread(&on, &busy, &waited);
                     game->addSystem(on == 1 ? ".dbg: the drawing runs beside the game, on its own thread"
-                                    : on == 2 ? ".dbg: the game waits for every draw now, and starts without the drawing thread next time"
-                                    : nextStart ? ".dbg: the drawing thread is a test and starts with the game: close the game and open it again"
-                                    : compatDrawThreadFailed() ? ".dbg: the drawing thread is off: the last start with it did not survive 600 frames"
-                                                               : ".dbg: the drawing thread is off (`.dbg drawthread on` to try it)", netMs);
+                                    : on == 2 ? ".dbg: the game waits for every draw, as before (until `.dbg drawthread on` or a restart)"
+                                              : ".dbg: there is no drawing thread here", netMs);
                 }
 #endif
                 if (game->cpuDbgRequest) {   // WoWVita: `.dbg cpu` - fourth-core diagnostics

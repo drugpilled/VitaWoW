@@ -58,9 +58,8 @@ turns them into GL calls (`c3d_gl.cpp`; core 1 on the Vita). GL calls belong on 
 (the rule the 3DS's own GPU set); `linearFree` waits for the queue by itself. `W3D_GL_LATE=1` (PC) carries every draw out as
 late as that rule allows and logs at the end how many draws had their vertices or indices changed under them (must be 0);
 `W3D_NO_DRAWTHREAD=1` draws on the main thread. In the game: `.dbg drawthread on|off`.
-On the Vita it is off unless `.dbg drawthread on` was typed before the start (`drawthread.txt`; `W3D_DRAWTHREAD_FILE=1` does
-the same on the PC). Locks in `platform/src` are `compat::Mutex` / `Guard` / `Condition` (`lock.hpp`): on the Vita `std::mutex`
-does nothing (libstdc++ sees no `pthread_cancel` in the program) and `std::condition_variable` crashes.
+**Off on the Vita for now**: `std::mutex` does nothing there (libstdc++ sees no `pthread_cancel` in the program), and
+`std::condition_variable` crashes. Use `pthread_mutex_init` / `pthread_cond_init` as `ctru_common.cpp` does for events.
 
 ### Converter
 

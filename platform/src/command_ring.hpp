@@ -6,10 +6,10 @@
 // producer when the position it waits for was passed.
 #pragma once
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <mutex>
 #include <vector>
-
-#include "lock.hpp"
 
 namespace compat {
 
@@ -52,8 +52,8 @@ public:
         woken_ = head_.load(std::memory_order_relaxed);
         if (hold_) return;
         if (asleep_.load(std::memory_order_seq_cst)) {
-            Guard g(m_);
-            work_.one();
+            std::lock_guard<std::mutex> g(m_);
+            work_.notify_one();
         }
     }
     uint32_t written() const { return head_.load(std::memory_order_acquire); }
@@ -64,11 +64,11 @@ public:
     // Until the consumer has passed pos (any thread but the consumer's).
     void waitFor(uint32_t pos) {
         if (passed(pos)) return;
-        Guard g(m_);
+        std::unique_lock<std::mutex> g(m_);
         if (!limitSet_ || (int32_t)(pos - limit_) > 0) { limit_ = pos; limitSet_ = true; }
         waiters_.fetch_add(1, std::memory_order_seq_cst);
-        work_.one();
-        passed_.wait(m_, [&] { return (int32_t)(tail_.load(std::memory_order_seq_cst) - pos) >= 0; });
+        work_.notify_one();
+        passed_.wait(g, [&] { return (int32_t)(tail_.load(std::memory_order_seq_cst) - pos) >= 0; });
         waiters_.fetch_sub(1, std::memory_order_relaxed);
     }
 
@@ -79,7 +79,7 @@ public:
             const uint32_t t = tail_.load(std::memory_order_relaxed);
             if (t == head_.load(std::memory_order_acquire)) return nullptr;
             if (hold_) {
-                Guard g(m_);
+                std::lock_guard<std::mutex> g(m_);
                 if (!limitSet_ || (int32_t)(limit_ - t) <= 0) return nullptr;
             }
             CommandHead* c = at(t);
@@ -90,14 +90,14 @@ public:
     void finish(const CommandHead* c) {   // the record was carried out: its memory is the producer's again
         tail_.store(tail_.load(std::memory_order_relaxed) + c->bytes, std::memory_order_seq_cst);
         if (waiters_.load(std::memory_order_seq_cst)) {
-            Guard g(m_);
-            passed_.all();
+            std::lock_guard<std::mutex> g(m_);
+            passed_.notify_all();
         }
     }
     void sleep() {
-        Guard g(m_);
+        std::unique_lock<std::mutex> g(m_);
         asleep_.store(true, std::memory_order_seq_cst);
-        work_.wait(m_, [&] {
+        work_.wait(g, [&] {
             const uint32_t t = tail_.load(std::memory_order_relaxed);
             if (t == head_.load(std::memory_order_seq_cst)) return false;
             return !hold_ || (limitSet_ && (int32_t)(limit_ - t) > 0);
@@ -119,8 +119,8 @@ private:
     uint32_t woken_ = 0;
     std::atomic<bool> asleep_{false};
     std::atomic<int> waiters_{0};
-    Mutex m_;
-    Condition work_, passed_;
+    std::mutex m_;
+    std::condition_variable work_, passed_;
     uint32_t limit_ = 0;      // (m_ held) how far somebody waits for
     bool limitSet_ = false;
 };

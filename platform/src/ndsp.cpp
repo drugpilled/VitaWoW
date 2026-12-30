@@ -8,7 +8,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstring>
-#include "lock.hpp"
+#include <mutex>
 
 #include "audio_out.h"
 
@@ -26,7 +26,7 @@ struct Chn {
     u16 seq = 0;
 };
 
-compat::Mutex g_lock;
+std::mutex g_lock;
 Chn g_chn[24];
 float g_master = 1.0f;
 bool g_up = false;
@@ -158,7 +158,7 @@ void render(s16* out, int frames, int rate) {
     ndspCallback cb = nullptr;
     void* cbData = nullptr;
     {
-        compat::Guard g(g_lock);
+        std::lock_guard<std::mutex> g(g_lock);
         for (Chn& c : g_chn) mixChannel(c, g_mixBuf, frames, rate);
         g_frames += (u32)frames / 160;
         cb = g_cb;
@@ -214,7 +214,7 @@ void ndspSetOutputCount(int count) { (void)count; }
 int ndspGetOutputCount(void) { return 1; }
 void ndspSetCapture(ndspWaveBuf* capture) { (void)capture; }
 void ndspSetCallback(ndspCallback callback, void* data) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     g_cb = callback;
     g_cbData = data;
 }
@@ -242,7 +242,7 @@ static void clearQueue(Chn& c) {
 }
 
 void ndspChnReset(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     Chn& c = g_chn[id % 24];
     clearQueue(c);
     c.paused = false;
@@ -253,7 +253,7 @@ void ndspChnReset(int id) {
     c.mix[0] = c.mix[1] = 1.0f;
 }
 void ndspChnInitParams(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     Chn& c = g_chn[id % 24];
     c.format = NDSP_FORMAT_PCM16;
     c.rate = 1.0f;
@@ -261,56 +261,56 @@ void ndspChnInitParams(int id) {
     c.mix[0] = c.mix[1] = 1.0f;
 }
 bool ndspChnIsPlaying(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     return g_chn[id % 24].playing;
 }
 u32 ndspChnGetSamplePos(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     return (u32)g_chn[id % 24].pos;
 }
 u16 ndspChnGetWaveBufSeq(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     const Chn& c = g_chn[id % 24];
     return c.head ? c.head->sequence_id : 0;
 }
 bool ndspChnIsPaused(int id) { return g_chn[id % 24].paused; }
 void ndspChnSetPaused(int id, bool paused) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     g_chn[id % 24].paused = paused;
 }
 void ndspChnSetFormat(int id, u16 format) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     g_chn[id % 24].format = format;
 }
 u16 ndspChnGetFormat(int id) { return g_chn[id % 24].format; }
 void ndspChnSetInterp(int id, ndspInterpType type) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     g_chn[id % 24].interp = type;
 }
 ndspInterpType ndspChnGetInterp(int id) { return g_chn[id % 24].interp; }
 void ndspChnSetRate(int id, float rate) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     g_chn[id % 24].rate = rate;
 }
 float ndspChnGetRate(int id) { return g_chn[id % 24].rate; }
 void ndspChnSetMix(int id, float mix[12]) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     memcpy(g_chn[id % 24].mix, mix, sizeof(float) * 12);
 }
 void ndspChnGetMix(int id, float mix[12]) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     memcpy(mix, g_chn[id % 24].mix, sizeof(float) * 12);
 }
 void ndspChnSetAdpcmCoefs(int id, u16 coefs[16]) { (void)id; (void)coefs; }
 
 void ndspChnWaveBufClear(int id) {
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     clearQueue(g_chn[id % 24]);
 }
 
 void ndspChnWaveBufAdd(int id, ndspWaveBuf* buf) {
     if (!buf || !buf->nsamples) return;
-    compat::Guard g(g_lock);
+    std::lock_guard<std::mutex> g(g_lock);
     if (buf->status == NDSP_WBUF_QUEUED || buf->status == NDSP_WBUF_PLAYING) return;
     Chn& c = g_chn[id % 24];
     buf->next = nullptr;

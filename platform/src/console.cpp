@@ -12,7 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include "lock.hpp"
+#include <mutex>
 
 #include "console_font.h"
 #include "platform.h"
@@ -22,7 +22,7 @@ namespace {
 constexpr int kCols = 40, kRows = 30, kW = 320, kH = 240;
 constexpr u32 kFg = 0xFFFFFFFFu, kBg = 0xFF000000u;   // RGBA8 in memory order R,G,B,A (little endian: A in the top byte)
 
-compat::Mutex g_lock;
+std::mutex g_lock;
 char g_grid[kRows][kCols];
 int g_row = 0, g_col = 0;
 bool g_shown = true;    // the console owns the touch screen (start-up: until the game's GPU target is drawn)
@@ -108,7 +108,7 @@ void feed(const char* s, size_t n) {
 
 void write(const char* s, size_t n) {
     {
-        compat::Guard l(g_lock);
+        std::lock_guard<std::mutex> l(g_lock);
         feed(s, n);
     }
     if (g_echo < 0) {
@@ -123,17 +123,17 @@ void write(const char* s, size_t n) {
 namespace compat {
 
 bool consoleShown() {
-    compat::Guard l(g_lock);
+    std::lock_guard<std::mutex> l(g_lock);
     return g_shown;
 }
 void consoleHide() {
-    compat::Guard l(g_lock);
+    std::lock_guard<std::mutex> l(g_lock);
     g_shown = false;
 }
 
 // The console's 320x240 RGBA8 pixels (row 0 = top); nullptr when nothing changed since the last call.
 const u32* consolePixels() {
-    compat::Guard l(g_lock);
+    std::lock_guard<std::mutex> l(g_lock);
     if (!g_dirty) return nullptr;
     g_dirty = false;
     for (int r = 0; r < kRows; ++r)
@@ -157,7 +157,7 @@ PrintConsole* consoleInit(gfxScreen_t screen, PrintConsole* console) {
     (void)screen;
     static PrintConsole def{kCols, kRows};
     {
-        compat::Guard l(g_lock);
+        std::lock_guard<std::mutex> l(g_lock);
         clearLocked();
         g_shown = true;
     }
@@ -165,7 +165,7 @@ PrintConsole* consoleInit(gfxScreen_t screen, PrintConsole* console) {
 }
 PrintConsole* consoleSelect(PrintConsole* console) { return console; }
 void consoleClear(void) {
-    compat::Guard l(g_lock);
+    std::lock_guard<std::mutex> l(g_lock);
     clearLocked();
     g_shown = true;
 }

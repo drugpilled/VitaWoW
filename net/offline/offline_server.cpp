@@ -453,6 +453,13 @@ void OfflineSession::setup(const WorldData* data, const char* savePath, const ch
     data_ = data;
     savePath_ = savePath ? savePath : "";
     world_.setData(data);
+    // Entering the offline world again loads the tables anew, at the same address: whatever the last visit built from
+    // them (the ships sail routes the tables own) points into freed memory and has to be built again.
+    ships_.clear();
+    shipsBuilt_ = false;
+    nextShipTick_ = 0;
+    onShip_ = 0;
+    dbGossipOpts_.clear();
     opened_ = false;
     inWorld_ = false;
 }

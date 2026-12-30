@@ -30,6 +30,34 @@ inline float horizonTarget(float d, float sw, float band) {
     return smooth((d - (sw - 0.5f * band)) / band);
 }
 
+// A change from one thing to another (x 0..1) without a moment where the sky shows through both: the new one comes in over the
+// solid old one, then the old one goes from under the solid new one. Whichever is solid is drawn first (it writes the depth).
+inline float comingIn(float x) { return clamp01(2.0f * x); }
+inline float goingOut(float x) { return clamp01(2.0f - 2.0f * x); }
+
+// Opacity of a block's stand-in for buildings one of which reaches out of the block to 'nearest' yards: none within the line's
+// near edge, all of it 16 yards on (so a member coming near takes the stand-in away gradually).
+inline float memberTarget(float nearest, float sw, float band) { return smooth((nearest - (sw - 0.5f * band)) / 16.0f); }
+
+// The horizon's switch line: the chosen one, but inside the draw distance, or a shortened view (auto-detail, a short setting)
+// leaves a ring with neither the real thing nor its stand-in. In steps, so an easing draw distance does not move it every frame.
+inline float horizonSwitch(float chosen, float drawDist) {
+    if (chosen <= 0.0f) return 0.0f;
+    return std::min(chosen, std::max(80.0f, 4.0f * std::floor((drawDist - 14.0f) / 4.0f)));
+}
+
+// A yes / no that only changes once the other answer has held for holdMs (a doorway, a camera under an arch).
+struct Steady {
+    bool state = false, started = false;
+    uint32_t since = 0;
+    bool step(bool want, uint32_t nowMs, uint32_t holdMs) {
+        if (!started) { started = true; state = want; since = nowMs; }
+        if (want == state) since = nowMs;
+        else if (nowMs - since >= holdMs) { state = want; since = nowMs; }
+        return state;
+    }
+};
+
 // Eased opacity state. step() low-passes `alpha` toward the target (time constant
 // kEaseMs), so frame-to-frame target jitter is averaged away; a long gap since the last step (off screen, merged, teleported) snaps to
 // the target instead of fading in view of nobody / from a stale value.

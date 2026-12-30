@@ -5838,9 +5838,10 @@ int main() {
             // WoWVita: not inside a building - Undercity is one huge building under the ruins: the horizon meshes stood in for its
             // far halls (and the ruins above showed through as flat green and blue)
             static bool hlodInside = false;
-            const bool inside = cameraIndoors(cam.pos);
+            static lodfade::Steady insideSteady;   // (a doorway or an arch did not switch every stand-in off and on)
+            const bool inside = insideSteady.step(cameraIndoors(cam.pos), streamerNowMs(), 500);
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
-            const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : (float)padCfg.hlod;
+            const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : lodfade::horizonSwitch((float)padCfg.hlod, cam.drawDist);
             rs.hlodSwitch = sw;
             const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;

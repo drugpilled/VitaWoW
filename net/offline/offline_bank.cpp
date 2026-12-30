@@ -415,7 +415,7 @@ int equipSlotForPlace(uint32_t invType) {
         case 11: return 10; case 12: return 12; case 16: return 14; case 19: return 18;
         case 13: case 17: case 21: return 15;
         case 14: case 22: case 23: return 16;
-        case 15: case 25: case 26: return 17;
+        case 15: case 25: case 26: case 28: return 17;   // ranged / thrown / wand / relic (libram, idol, totem)
         default: return -1;
     }
 }

@@ -442,7 +442,7 @@ void World::recalcStats(Entity& e) {
     uint32_t wDelay = 0, rDelay = 0, oDelay = 0;
     uint8_t rangedSub = 0;
     for (int hnd = 0; hnd < 3; ++hnd) { st.weaponSchool[hnd] = 0; for (int k = 0; k < 4; ++k) st.extraDmgMin[hnd][k] = st.extraDmgMax[hnd][k] = st.extraDmgSchool[hnd][k] = 0; }
-    if (pr) if (const ItemTemplate* ri = data_->item(pr->equipment[17])) rangedSub = (uint8_t)ri->subclass;
+    if (pr) if (const ItemTemplate* ri = data_->item(pr->equipment[17]); ri && ri->cls == 2) rangedSub = (uint8_t)ri->subclass;   // a relic is not a ranged weapon
     if (pr)
         for (int slot = 0; slot < 19; ++slot) {
             const uint32_t entry = pr->equipment[(size_t)slot];
@@ -473,7 +473,7 @@ void World::recalcStats(Entity& e) {
                 for (int k = 0; k < 6; ++k) gearResist[1 + k] += scaled(is->resist[k]);
             }
             if (slot == 15 && it && it->dmgMax > 0) { wMin = it->dmgMin * gearScale; wMax = it->dmgMax * gearScale; wDelay = it->delayMs; }
-            if (slot == 17 && it && it->dmgMax > 0) { rMin = it->dmgMin * gearScale; rMax = it->dmgMax * gearScale; rDelay = it->delayMs; }
+            if (slot == 17 && it && it->cls == 2 && it->dmgMax > 0) { rMin = it->dmgMin * gearScale; rMax = it->dmgMax * gearScale; rDelay = it->delayMs; }
             if (slot == 16 && it && it->dmgMax > 0 && it->cls == 2) { oMin = it->dmgMin * gearScale; oMax = it->dmgMax * gearScale; oDelay = it->delayMs; }
             if (is && slot >= 15 && slot <= 17 && it && it->cls == 2) {   // I2: primary school + secondary entries
                 const int hnd = slot - 15;

@@ -3484,7 +3484,7 @@ int kitSlotFor(uint32_t inv) {
         case 1: return 0; case 2: return 1; case 3: return 2; case 4: return 3; case 5: case 20: return 4;
         case 6: return 5; case 7: return 6; case 8: return 7; case 9: return 8; case 10: return 9; case 11: return 10;
         case 12: return 12; case 13: case 17: case 21: return 15; case 14: case 22: case 23: return 16;
-        case 15: case 25: case 26: return 17; case 16: return 14; case 19: return 18;
+        case 15: case 25: case 26: case 28: return 17; case 16: return 14; case 19: return 18;
         default: return -1;
     }
 }

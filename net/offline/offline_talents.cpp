@@ -342,6 +342,11 @@ uint8_t World::canEquip(uint32_t itemEntry) const {
     if (it->requiredLevel > player_->level) return 1;
     if (!useSpellEngine()) return 0;
     const CharacterProfile& pr = profiles_[0];
+    // a relic fits only its own class, even if the data's class mask is loose: libram paladin, idol druid, totem shaman
+    if (it->inventoryType == 28) {
+        const uint8_t want = it->subclass == 7 ? 2 : it->subclass == 8 ? 11 : it->subclass == 9 ? 7 : 0;
+        if (!want || pr.cls != want) return 2;
+    }
     if (const ItemStats* is = data_->itemStat(itemEntry)) {
         const uint32_t cm = is->allowableClass & 0x7FF, rm = is->allowableRace & 0xFF;
         if (cm && cm != 0x7FF && pr.cls && !(cm & (1u << (pr.cls - 1)))) return 2;

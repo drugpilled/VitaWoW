@@ -8,6 +8,37 @@ with this file, this file is newer.
 Owner's rule (2026-12-17): the only acceptable gaps are holiday events, multiplayer-only features and custom in-house
 features. Everything else on this page is work, except what the owner has explicitly **skipped** (section 2).
 
+## The list: behaviour that differs from vMaNGOS
+
+Only things a player or the world would see behave differently. Nothing here is a test, an audit-coverage note, a device check,
+or about companions (companions are in-house and not a parity target). Accepted (battlegrounds, AQ war-effort quests,
+holidays, in-house features, converter-data rows) and skipped by the owner (pathfinding, zone sky models) are not on it.
+
+1. Shakes O'Breen escort (Death From Below, 667): no naga waves.
+2. Captured Arko'narin escort (5203): no transformation, Jaedenar ambush or Spirit of Trey (the waypoints are in the pack).
+3. Cork Gizelton escort (5821): no caravan, ambushes or camp; "Gizelton Caravan" (5943) is not in the pack.
+4. Plains Vision escort (Mulgore): not ported.
+5. About 100 ScriptNames with no reference in the engine (static scan, each to be confirmed): world dragons Ysondre, Lethon,
+   Emeriss, Taerar and their Shade / whelps / druids / dream fog, Naxxramas trash and doors, Scholomance ghosts, Silithus / AQ
+   mobs, and many quest NPCs and objects (names in section 3, item 6 below).
+6. AQ gate event: "A Pawn on the Eternal Board" (8519) and "Scouring the Desert" (9422): no quest, no code.
+7. "Call of Water" (2986): nothing completes it.
+8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
+9. Instances do not persist across logout or restart (doors, respawns, object state).
+10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
+11. Naxxramas slime damage (spell 28801 not in the pack); breath threshold is a fixed 2.0 yd.
+12. Objects: no chair sit action; used-object state is lost on save.
+13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
+14. Pets: autocast and react do not persist across relog; Ritual of Doom and Infernal break-free timers missing; charmed
+    creatures do not fully follow pet AI.
+15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
+    object, Ayamiss's air phase and larva path.
+16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
+17. Positive and passive auras are still exempt from diminishing returns.
+18. Spells missing from the pack behind features: Gordok ogre-suit spells 22814 / 22816, Skeram's auras 26525 / 26526.
+
+Everything below is the supporting detail and the bookkeeping behind that list. Sections 1, 4 and 5 are notes, not gaps.
+
 ## How it was checked
 
 - Built main with the host build (`g++ -std=c++20 -O1`, all of net/) and ran every host suite against `data/offline_ek.w3do`:

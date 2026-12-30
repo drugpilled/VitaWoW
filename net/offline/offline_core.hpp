@@ -988,7 +988,7 @@ struct Entity {
     uint32_t followSinceMs = 0;       // ... and when that was (0: not checking)
     float followAnchorX = 0, followAnchorY = 0, followAnchorZ = 0, followGoalX = 0, followGoalY = 0;
     float followBestDistance = 0, followAnchorYaw = 0;
-    bool playerTranslating = false, followAnchorLeading = false; // transient player input / tank formation
+    bool playerTranslating = false; // transient player input
     bool playerAirborne = false;   // #203: the player's last movement packet had the jump / falling flag
     bool followAnchorValid = false, followSettled = false;
     uint32_t followRetryMs = 0;

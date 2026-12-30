@@ -242,7 +242,7 @@ void formationSlot(const World& w, const Entity& bot, float* x, float* y) {
         return;
     }
     if (role == (uint8_t)Role::Tank) {
-        tankFollowOffsets(p->playerTranslating,back,side); // right when idle
+        tankFollowOffsets(back,side); // always the player's right (#395)
     }
     else if (role == (uint8_t)Role::Healer) { back = 7.5f; side = 2.0f; }
     else if (bot.botIndex == 2) { back = 6.0f; side = -3.5f; }
@@ -385,14 +385,17 @@ void followSlot(World& w, Entity& bot, uint32_t nowMs) {
     if (!pl) { bot.moving = false; return; }
     const float dPl = dist2d(bot.x, bot.y, pl->x, pl->y);
     const bool tank = bot.botRole == (uint8_t)Role::Tank && bot.botIndex < kRaidAlly0;
+    // The tank's slot is beside the player, so it tracks closely (1 yd): a stale
+    // goal would leave it behind, then sprinting through the player to catch up.
+    // The others keep the looser 3 yd anchor that stops formation jitter.
     const bool changed = !bot.followAnchorValid ||
-        (tank && tankFollowChanged(bot.followAnchorLeading,pl->playerTranslating,bot.followAnchorYaw,pl->o)) ||
-        dist2d(pl->x, pl->y, bot.followAnchorX, bot.followAnchorY) > 3.0f ||
+        (tank && tankFollowChanged(bot.followAnchorYaw,pl->o)) ||
+        dist2d(pl->x, pl->y, bot.followAnchorX, bot.followAnchorY) > (tank ? 1.0f : 3.0f) ||
         std::fabs(pl->z - bot.followAnchorZ) > 3.0f;
     if (changed) {
         bot.followAnchorValid = true;
         bot.followAnchorX = pl->x; bot.followAnchorY = pl->y; bot.followAnchorZ = pl->z;
-        bot.followAnchorLeading=pl->playerTranslating;bot.followAnchorYaw=pl->o;
+        bot.followAnchorYaw=pl->o;
         formationSlot(w, bot, &bot.followGoalX, &bot.followGoalY);
         bot.followSettled = false;
         bot.followSinceMs = bot.followRetryMs = 0;
@@ -405,7 +408,7 @@ void followSlot(World& w, Entity& bot, uint32_t nowMs) {
         bot.followSinceMs = 0; bot.followSettled = true;
         return;
     }
-    if (d <= 2.0f || (bot.followSettled && dPl < 14.0f)) {
+    if (d <= (tank ? 0.8f : 2.0f) || (bot.followSettled && dPl < 14.0f)) {
         bot.moving = false;
         bot.followSettled = true; bot.followSinceMs = 0;
         return;
@@ -429,7 +432,7 @@ void followSlot(World& w, Entity& bot, uint32_t nowMs) {
         return;
     }
     if (!bot.moving || dist2d(bot.moveX, bot.moveY, fx, fy) > 0.5f)
-        w.moveEntity(bot, fx, fy, nowMs, 1.5f);
+        w.moveEntity(bot, fx, fy, nowMs, tank ? 0.5f : 1.5f);
 }
 
 void orderMoveToTarget(World& w, Entity& bot, const Entity* target, uint32_t nowMs) {

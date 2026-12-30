@@ -746,9 +746,11 @@ int main(int argc, char** argv) {
             formationSlot(world,*tank,&x,&y);
             CHECK(std::fabs(x-pl->x)<0.01f&&std::fabs(y-pl->y+4.5f)<0.01f,"idle tank is on right");
             pl->playerTranslating=true;formationSlot(world,*tank,&x,&y);
-            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"moving tank retains lead");
+            CHECK(std::fabs(x-pl->x)<0.01f&&std::fabs(y-pl->y+4.5f)<0.01f,"moving tank stays on right, never front-centre (#395)");
             pl->playerTranslating=false;pl->o=1.57079633f;formationSlot(world,*tank,&x,&y);
-            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"idle right rotates with player");
+            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"right slot rotates with player");
+            pl->playerTranslating=true;formationSlot(world,*tank,&x,&y);
+            CHECK(std::fabs(x-pl->x-4.5f)<0.01f&&std::fabs(y-pl->y)<0.01f,"moving right slot rotates with player");
             pl->o=yaw;
         } else CHECK(false,"tank formation fixture exists");
     }

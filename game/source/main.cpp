@@ -5845,7 +5845,11 @@ int main() {
             if (inside != hlodInside) { hlodInside = inside; perf::event("horizon: %s", inside ? "off (inside a building)" : "on"); }
             const float sw = (loginUi || inside || (rs.gpuTestOff & kGtHlodOff)) ? 0.0f : lodfade::horizonSwitch((float)padCfg.hlod, cam.drawDist);
             rs.hlodSwitch = sw;
-            const hlod::FrameInfo hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
+            hlod::FrameInfo hf;
+            {
+                perf::Scope timed(perf::kHorizon);   // (its own column: it was part of prepare's unexplained time)
+                hf = hlod::frame(cam.pos, reach, sw, streamerReadyTiles(), rs);
+            }
             fc.hlodBlocks = hf.blocks; fc.hlodHidden = hf.hidden; fc.hlodTris = hf.tris + hf.cardTris; fc.hlodTiles = hf.tiles; fc.hlodKB = hf.bytes / 1024;
             {   // WoWVita: building groups in sight (draw distance) that were not drawn last frame, and why (every 5 s while any is
                 // missing, and when it ends) - plus whether the ground tiles around the camera are in

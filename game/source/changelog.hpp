@@ -8,10 +8,10 @@
 // run the update script <name>.", or "Full reconvert needed."
 struct ChangelogEntry { const char* title; const char* body; };
 static constexpr ChangelogEntry kChangelog[] = {
+    {"Lighter grass", "Grassy places should run faster. The grass looks the same. No reconvert needed."},
     {"Creatures fade out", "Creatures, players and objects that leave view now fade away instead of vanishing. No reconvert needed."},
     {"Trees and buildings stay put", "Trees no longer pop in and out in the distance, and buildings, rocks and fences no longer vanish for a moment. No reconvert needed."},
     {"Smoother fading up close", "Helmets and weapons now fade in and out together with whoever wears them, and small objects and glowing things no longer flicker when their detail changes. No reconvert needed."},
     {"No more empty ring in the distance", "Scenery no longer disappears in a ring around you when the game shortens the view in busy places, or all at once in doorways. No reconvert needed."},
-    {"Smoother when a lot is on screen", "Busy places should run faster: towns, thick forests, big fights. What you see is unchanged. No reconvert needed."},
 };
 static_assert(sizeof(kChangelog)/sizeof(kChangelog[0]) == 5, "Keep the five latest updates");

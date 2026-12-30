@@ -44,6 +44,7 @@
 #include "fx_order.hpp"
 #include "perflog.hpp"
 #include "static_batch.hpp"
+#include "grass_batch.hpp"
 #include "char_light.hpp"
 
 namespace {
@@ -1302,6 +1303,16 @@ static std::vector<ActiveBatch> g_activeBatches;
 static bool g_batchesSorted = false;
 static int g_staticBuildsLeft = 0;
 static uint32_t g_staticBytes = 0;
+// The frame's clumps in shared buffers (grass_batch.hpp): a ring, as the GPU may still read the frames before. A clump that
+// cannot take part (or finds no room) is drawn on its own, from g_grassInst.
+constexpr uint32_t kGrassVerts = 16384, kGrassIdx = 49152;
+constexpr int kGrassBuffers = 4;
+static W3dModelVertex* g_grassV[kGrassBuffers];
+static uint16_t* g_grassI[kGrassBuffers];
+static gbatch::Builder g_grassBuilder;
+static std::vector<gbatch::Draw> g_grassDraws;
+static int g_grassRing = 0, g_grassNow = 0;   // (the buffer to fill next; the one this frame's draws read)
+static float g_grassOrigin[3];
 
 static bool staticPlan(Tile* t) {
     if (t->sstate == 1 && t->sinstances == t->instances.size()) return true;
@@ -2083,6 +2094,67 @@ void drawModels(const Camera& cam, const C3D_Mtx& view, const RenderSettings& rs
                 ++fc.sbDrawsBl[bi];
             }
         }
+    }
+    // the grass gathered into shared buffers: the solid clumps in the opaque pass, each opacity step of the fading ones in the other
+    bool grassState = false;
+    float grassUnlit = -1;
+    for (const gbatch::Draw& d : g_grassDraws) {
+        if ((d.level == gbatch::kLevels) == blendedPass) continue;
+        if ((g_gtOff & kGtAlphaKey) && d.blend == W3D_BLEND_ALPHAKEY) continue;
+        if (!grassState) {
+            grassState = true;
+            bindProgram(g_modelSh);
+            C3D_SetAttrInfo(&g_modelAttr);
+            C3D_TexEnvOpRgb(env, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR, GPU_TEVOP_RGB_SRC_COLOR);
+            C3D_DirtyTexEnv(env);
+            resetStages(fogStage(2));
+            setFogUniform(*g_boundModelSh, rs.fog, true);
+            setUvIdentity();
+            mvsLight(kSun[0], kSun[1], kSun[2], 0);   // (world space: the clumps are turned already)
+            C3D_Mtx mv;
+            camRelative(&mv, view, g_grassOrigin, cam.pos);
+            mvsMV(mv);
+            C3D_BufInfo* buf = C3D_GetBufInfo();
+            BufInfo_Init(buf);
+            BufInfo_Add(buf, g_grassV[g_grassNow], sizeof(W3dModelVertex), 3, 0x210);
+            mvsScale(gbatch::kUnit, gbatch::kUnit, gbatch::kUnit, W3D_MODEL_UV_SCALE);
+            mvsOffset(0, 0, 0, 0);
+        }
+        setModelBlend(d.blend, d.flags & W3D_SUBF_TWO_SIDED, rs.modelsNoCull);
+        setPartFog(*g_boundModelSh, rs.fog, d.blend, d.flags);
+        const bool fading = d.level < gbatch::kLevels;
+        if (fading) {
+            C3D_AlphaTest(d.blend == W3D_BLEND_ALPHAKEY, GPU_GREATER, 0x08);
+            C3D_AlphaBlend(GPU_BLEND_ADD, GPU_BLEND_ADD, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA, GPU_SRC_ALPHA, GPU_ONE_MINUS_SRC_ALPHA);
+        }
+        const bool wantConst = fading && d.blend == W3D_BLEND_OPAQUE;
+        const u32 want = fading ? (0x00FFFFFFu | (u32)(d.level * 255 / gbatch::kLevels) << 24) : 0xFFFFFFFFu;
+        if (wantConst != tintAlphaConst || want != tintNow) {
+            tintAlphaConst = wantConst;
+            tintNow = want;
+            if (wantConst) {
+                C3D_TexEnvSrc(tintEnv, C3D_RGB, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                C3D_TexEnvFunc(tintEnv, C3D_RGB, GPU_MODULATE);
+                C3D_TexEnvSrc(tintEnv, C3D_Alpha, GPU_CONSTANT, GPU_CONSTANT, GPU_CONSTANT);
+                C3D_TexEnvFunc(tintEnv, C3D_Alpha, GPU_REPLACE);
+            } else {
+                C3D_TexEnvSrc(tintEnv, C3D_Both, GPU_PREVIOUS, GPU_CONSTANT, GPU_PRIMARY_COLOR);
+                C3D_TexEnvFunc(tintEnv, C3D_Both, GPU_MODULATE);
+            }
+            C3D_TexEnvColor(tintEnv, want);
+            C3D_DirtyTexEnv(tintEnv);
+        }
+        const float unlit = (d.flags & W3D_SUBF_UNLIT) ? 1.0f : 0.0f;
+        if (unlit != grassUnlit) {
+            setModelLight(*g_boundModelSh, outdoorLight(), unlit);
+            setModelGlow(*g_boundModelSh, 0);
+            grassUnlit = unlit;
+        }
+        bc.bind(0, d.tex ? (GpuTex*)d.tex : streamerWhiteTexture(), fc);
+        drawFlush();
+        C3D_DrawElements(GPU_TRIANGLES, d.count, C3D_UNSIGNED_SHORT, g_grassI[g_grassNow] + d.first);
+        ++fc.drawCalls;
+        fc.tris += d.count / 3;
     }
     C3D_AlphaTest(false, GPU_ALWAYS, 0);
     C3D_DepthTest(true, GPU_GREATER, GPU_WRITE_ALL);
@@ -3343,6 +3415,10 @@ void rendererInit() {
     AttrInfo_AddLoader(&g_fxAttr, 2, GPU_UNSIGNED_BYTE, 4);
     g_pose.reserve(256);
     buildFx();
+    for (int i = 0; i < kGrassBuffers; ++i) {   // (no memory: the clumps are drawn one by one)
+        g_grassV[i] = (W3dModelVertex*)linearMemAlign(sizeof(W3dModelVertex) * kGrassVerts, 16);
+        g_grassI[i] = (uint16_t*)linearAlloc(sizeof(uint16_t) * kGrassIdx);
+    }
     buildSky();
     buildMarker();
     buildRing();
@@ -3375,6 +3451,13 @@ void rendererShutdown() {
     for (int b = 0; b < 3; ++b) if (g_celBuf[b]) { linearFree(g_celBuf[b]); g_celBuf[b] = nullptr; }
     if (g_skyI) linearFree(g_skyI);
     if (g_markerV) linearFree(g_markerV);
+    for (int i = 0; i < kGrassBuffers; ++i) {
+        if (g_grassV[i]) linearFree(g_grassV[i]);
+        if (g_grassI[i]) linearFree(g_grassI[i]);
+        g_grassV[i] = nullptr;
+        g_grassI[i] = nullptr;
+    }
+    g_grassDraws.clear();
 }
 
 static float g_iod = 0;
@@ -3529,6 +3612,31 @@ static void sunInModel(const float rot[3], float out[3]) {
 // WoWVita: ground effects (grass clumps, flowers) - the GRAS entry of a tile (w3d_grass.h) says which effect each 8 x 8 cell has;
 // the clumps are placed by a hash (the same every time), kept per chunk once built, and only the ones near the camera are drawn.
 static std::vector<Instance> g_grassInst;
+static bool grassGather(const Tile::GClump& g, float fade) {
+    Model* m = g.m;
+    if (!g_grassV[g_grassRing] || !g_grassI[g_grassRing]) return false;
+    if (m->grassBatch < 0) m->grassBatch = !m->meshHidden && !m->fx && !m->fxAnim.a && !m->uva && gbatch::eligible(m->blob, m->size) ? 1 : 0;
+    if (!m->grassBatch) return false;
+    const int level = gbatch::levelOf(fade);
+    if (!level) return true;   // too faint to leave a pixel
+    static std::vector<uintptr_t> keys;
+    keys.resize(m->h->submeshCount);
+    for (uint32_t s = 0; s < m->h->submeshCount; ++s)
+        keys[s] = (uintptr_t)(m->subs[s].tex >= m->tex.size() ? streamerWhiteTexture() : m->tex[m->subs[s].tex]);
+    const auto& yaw = draws::grassYaw(g.yaw);
+    return g_grassBuilder.add(m->blob, keys.data(), g.pos, yaw.c, yaw.s, g.scale, level);
+}
+static void grassFinish() {
+    g_grassDraws.clear();
+    if (!g_grassBuilder.indices()) return;
+    W3dModelVertex* v = g_grassV[g_grassRing];
+    uint16_t* idx = g_grassI[g_grassRing];
+    g_grassBuilder.finish(v, idx, g_grassDraws);
+    GSPGPU_FlushDataCache(v, g_grassBuilder.verts() * sizeof(W3dModelVertex));
+    GSPGPU_FlushDataCache(idx, g_grassBuilder.indices() * sizeof(uint16_t));
+    g_grassNow = g_grassRing;
+    g_grassRing = (g_grassRing + 1) % kGrassBuffers;
+}
 static uint32_t g_gdChunks = 0, g_gdCells = 0, g_gdNoModel = 0, g_gdNoGround = 0, g_gdPlaced = 0;   // (the grass diagnostic)
 static uint32_t g_grassHash(uint32_t a, uint32_t b, uint32_t c) {
     uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA6Bu ^ (c + 0x165667B1u) * 0xC2B2AE35u;
@@ -3580,6 +3688,8 @@ static void grassBuildChunk(Tile* t, int ci) {
 }
 static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     g_grassInst.clear();
+    g_grassDraws.clear();
+    fc.grassDrawn = 0;
     if (rs.grass <= 0 || rs.underwater) return;
     // Density (rs.grass: Low/Medium/High) and render distance (rs.grassDist: Near/Medium/Far/Max) are separate settings now;
     // density still decides how much of what's in range is kept (keep, thinned by the clump's hashed "keep" value) and the
@@ -3651,8 +3761,16 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
     }
     grassDrawnLast.clear();
     for (const Cand& c : cands) grassDrawnLast.insert(c.g);
+    for (int k = 0; k < 3; ++k) g_grassOrigin[k] = floorf(fr.cam[k] / 16.0f) * 16.0f;   // (moves in steps: positions round the same way)
+    g_grassBuilder.begin(g_grassOrigin, kGrassVerts, kGrassIdx);
+    uint32_t gathered = 0;
     for (const Cand& c : cands) {
         const Tile::GClump& g = *c.g;
+        if (grassGather(g, c.fade)) {
+            ++gathered;
+            if (c.fade < 1.0f) ++fc.fading;
+            continue;
+        }
         Instance in{};
         in.model = g.m;
         memcpy(in.pos, g.pos, sizeof in.pos);
@@ -3671,12 +3789,13 @@ static void collectGrass(const Frustum& fr, const RenderSettings& rs, FrameCount
         in.model->visible.push_back(&in);
         if (in.fade < 1.0f) ++fc.fading;
     }
-    fc.grassDrawn = (uint32_t)g_grassInst.size();
+    grassFinish();
+    fc.grassDrawn = gathered + (uint32_t)g_grassInst.size();
 }
-static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita diagnostic: every 10 s in perf_events.txt
+static void grassDiag(const RenderSettings& rs, uint64_t nowMs, uint32_t drawn) {   // WoWVita diagnostic: every 10 s in perf_events.txt
     static uint64_t next = 0;
     static uint32_t maxDrawn = 0;
-    maxDrawn = std::max(maxDrawn, (uint32_t)g_grassInst.size());
+    maxDrawn = std::max(maxDrawn, drawn);
     if (nowMs < next) return;
     if (next) {
         uint32_t tiles = 0, withGrass = 0, clumps = 0;
@@ -3693,7 +3812,7 @@ static void grassDiag(const RenderSettings& rs, uint64_t nowMs) {   // WoWVita d
 static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc, const std::vector<SceneModel>* effects) {
     collectModels(fr, rs, fc);   // doodads (if enabled) and buildings
     collectGrass(fr, rs, fc);
-    grassDiag(rs, g_nowMs);
+    grassDiag(rs, g_nowMs, fc.grassDrawn);
     g_effInst.clear();
     if (effects) {
         g_effInst.reserve(effects->size());
@@ -3741,6 +3860,7 @@ static void collectAll(const Frustum& fr, const RenderSettings& rs, FrameCounter
 static void clearVisible() {   // per-frame instance pointers: tiles / models may be freed before the next frame
     for (Model* m : g_activeModels) { m->visible.clear(); m->fadeCount = 0; }
     g_activeModels.clear();
+    g_grassDraws.clear();
     g_activeBatches.clear();   // 6.44: points into tiles that may be freed before the next frame (and the login scene draws none)
     g_mvReady = false;
 }

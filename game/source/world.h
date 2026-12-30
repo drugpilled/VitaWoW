@@ -126,6 +126,7 @@ struct Model {
     bool foliage = false;            // 6.84: a doodad with alpha-keyed crown cards that has lighter levels: they come on nearer (w3d_lod_for_foliage)
     float lodErr[2] = {0, 0};        // 6.47: yards LOD 1 / 2 lie from the full mesh (WMO groups of new packs; 0 = the radius rule)
     uint32_t drawableMs = 0;         // stage 6.11: when it became drawable (kFadeMs of fading in start there), streamerNowMs() clock
+    int8_t grassBatch = -1;          // as a grass clump: may its draws be gathered (grass_batch.hpp; -1: not looked yet)
     uint32_t fadeCount = 0;          // stage 6.11: its visible instances that are fading this frame (renderer, per frame)
     bool texturesReady() const;
 };

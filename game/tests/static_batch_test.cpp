@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "static_batch.hpp"
+#include "grass_batch.hpp"
 #include "w3d_doodad_light.h"
 #include "draw_ranges.hpp"
 #include "spatial_visits.hpp"
@@ -213,7 +214,48 @@ static void testDrawRanges() {
     std::printf("4096 synthetic groups: %u joins, %u empty passes\n", joins, skipped);
 }
 
+// The frame's grass clumps in shared buffers (grass_batch.hpp).
+static void grassTest() {
+    const std::vector<uint8_t> blob = model(2, false);
+    check(gbatch::eligible(blob.data(), (uint32_t)blob.size()), "grass: model taken");
+    const std::vector<uint8_t> glass = model(2, false, W3D_BLEND_ALPHA);
+    check(!gbatch::eligible(glass.data(), (uint32_t)glass.size()), "grass: blended part not taken");
+    check(gbatch::levelOf(1.0f) == gbatch::kLevels && gbatch::levelOf(0.0f) == 0 && gbatch::levelOf(0.5f) == gbatch::kLevels / 2,
+          "grass: opacity steps");
+    gbatch::Builder b;
+    const float origin[3] = {96, 32, 0}, a[3] = {100, 40, 2}, c[3] = {90, 30, 1};
+    const uintptr_t keys[2] = {11, 22};
+    b.begin(origin, 1000, 1000);
+    check(b.add(blob.data(), keys, a, 0.0f, 1.0f, 2.0f, gbatch::kLevels / 2), "grass: fading clump");   // a quarter turn
+    check(b.add(blob.data(), keys, c, 1.0f, 0.0f, 1.0f, gbatch::kLevels), "grass: solid clump");
+    check(b.indices() == 48 && b.verts() > 0, "grass: room counted");
+    std::vector<W3dModelVertex> v(b.verts());
+    std::vector<uint16_t> idx(b.indices());
+    std::vector<gbatch::Draw> d;
+    b.finish(v.data(), idx.data(), d);
+    check(d.size() == 4 && d[0].level == gbatch::kLevels && d[1].level == gbatch::kLevels && d[2].level == gbatch::kLevels / 2,
+          "grass: one draw per texture and step, solid first");
+    uint32_t n = 0;
+    bool inRange = true;
+    for (const auto& x : d) { check(x.first == n, "grass: draws follow one another"); n += x.count; }
+    for (uint16_t i : idx) inRange = inRange && i < v.size();
+    check(n == 48 && inRange, "grass: indices");
+    // the model's corner (1, 1, 0.5) of the quad grid: solid clump unturned at c, fading one a quarter turn, twice the size, at a
+    auto has = [&](float x, float y, float z) {
+        for (const W3dModelVertex& q : v)
+            if (fabsf(q.x * gbatch::kUnit + origin[0] - x) < 0.01f && fabsf(q.y * gbatch::kUnit + origin[1] - y) < 0.01f &&
+                fabsf(q.z * gbatch::kUnit + origin[2] - z) < 0.01f) return true;
+        return false;
+    };
+    check(has(c[0] + 1, c[1] + 1, c[2] + 0.5f), "grass: placed");
+    check(has(a[0] - 2, a[1] + 2, a[2] + 1), "grass: turned and scaled");
+    b.begin(origin, 1000, 30);
+    check(b.add(blob.data(), keys, a, 1.0f, 0.0f, 1.0f, 3) && !b.add(blob.data(), keys, c, 1.0f, 0.0f, 1.0f, 3) && b.indices() == 24,
+          "grass: full buffers refuse the clump whole");
+}
+
 int main() {
+    grassTest();
     testDrawRanges();
     testVisits();
     check(sbatch::bucketOf(0.5f) == 0 && sbatch::bucketOf(2.0f) == 1 && sbatch::bucketOf(8.0f) == 2 && sbatch::bucketOf(20.0f) == -1, "size classes");

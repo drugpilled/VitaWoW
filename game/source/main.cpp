@@ -5185,6 +5185,7 @@ int main() {
             hi.questBlips = &qBlips;
             hi.questKillEntries = &qKills;
             hi.dim = padCfg.dimHud;
+            hi.screenChat = padCfg.screenChat;
             hi.chatBubbles = padCfg.chatBubbles;   // 6.67
             hi.npcNames = padCfg.npcNames;         // WoWVita: NPC/mob nameplates
             hi.selfVisible = !walk || camDist >= 0.8f;   // 6.89: our own bubble over our head, or at the top in first person

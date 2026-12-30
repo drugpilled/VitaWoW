@@ -84,6 +84,7 @@ struct PadConfig {
     bool bigText = false;
     bool darkMode = false;            // WoWVita: dark UI theme (pad.txt 'darkmode'; missing key = classic gold)             // chat and lists on the touch screen in the bigger font
     bool chatBubbles = true;          // 6.67: say / yell / party lines in a bubble over the speaker
+    bool screenChat = false;          // WoWVita: the latest chat messages on the left of the world (pad.txt 'screenchat')
     bool dimHud = true;               // the top HUD fades out of combat
     bool autoTabs = true;             // combat -> the Combat tab, after it -> the Map tab (unless a tab is pinned)
     int musicVol = 5, sfxVol = 8, ambVol = 5;   // sound volumes 0..10 (Settings, Graphics & sound page)

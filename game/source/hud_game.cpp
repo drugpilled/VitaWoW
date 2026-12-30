@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "charsheet.hpp"
+#include "chat_color.hpp"
 #include "minimap_zoom.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
@@ -824,6 +825,58 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
     l.textRight(kHudW - 12, kHudH - lh - 4, b, c.durabilityPct < 25 ? kRed : kGrey);
 }
 
+// WoWVita: the on-screen chat (Settings > Interface): the latest messages of the Chat tab's "All", at most five, whole
+// (wrapped), the newest at the bottom, just above the D-pad cluster - the durability figure's height, on the other side.
+// Everything is in HUD units, so the text and the block grow and shrink with the HUD's size. Each message fades out by
+// itself. The pet and party frames come first: older messages go where the frames reach down, and the whole chat when
+// there is no room worth having. The texts are made only when something they depend on changed, not per frame.
+static void drawScreenChat(HudList& l, const HudInput& in) {
+    constexpr int kMessages = 5, kMaxRows = 8, kMinRows = 3, kWidth = 160;
+    constexpr uint32_t kShownMs = 30000, kFadeMs = 3000;
+    const w3n::GameSession& g = *in.game;
+    if (g.chat.empty() || (int32_t)(in.nowMs - g.chat.back().ms) >= (int32_t)(kShownMs + kFadeMs)) return;
+    const int lh = HudList::lineHeight();
+    int bottom = kHudH - 73;
+    if (in.l2r2 == 0) bottom -= (int)(19.0f * hudTouchScale() / hudScale());   // over the L2 touch button, where there is one
+    const int framesEnd = g_partyBtn[2] ? g_partyBtn[1] + g_partyBtn[3] : kZoomY + 17;
+    const int room = std::min(kMaxRows, (bottom - framesEnd) / lh);
+    if (room < kMinRows) return;
+
+    struct Key {
+        const w3n::GameSession* game; uint64_t self; uint32_t count, lastMs, names, creatures; size_t size; int lang, room;
+        bool operator==(const Key&) const = default;
+    };
+    struct Row { std::string text; uint8_t type; uint32_t ms; };
+    static Key made{};
+    static std::vector<Row> rows;   // newest first
+    const Key key{&g, g.objects.self(), g.chatCount, g.chat.back().ms, g.objects.stats.nameAnswers, g.objects.stats.creatureAnswers,
+                  g.chat.size(), ui::g_lang, room};
+    if (!(key == made)) {
+        made = key;
+        rows.clear();
+        int messages = 0;
+        for (auto it = g.chat.rbegin(); it != g.chat.rend() && messages < kMessages; ++it, ++messages) {
+            std::vector<std::string> w = HudList::wrap(ui::trText(w3n::stripWowCodes(g.lineText(*it))), kWidth);
+            if ((int)(rows.size() + w.size()) > room) {
+                if (messages) break;   // an older message shows whole or not at all
+                w.resize((size_t)room);   // the newest alone is longer than the block: its beginning
+                w.back() = HudList::fit(w.back() + "...", kWidth);
+            }
+            for (size_t k = w.size(); k-- > 0;) rows.push_back({std::move(w[k]), it->type, it->ms});
+        }
+    }
+    const int savedFade = l.fade;
+    int y = bottom;
+    for (const Row& r : rows) {
+        y -= lh;
+        const int32_t left = (int32_t)(kShownMs + kFadeMs) - (int32_t)(in.nowMs - r.ms);
+        if (left <= 0) break;   // (the ones above are older)
+        l.fade = left >= (int32_t)kFadeMs ? 255 : left * 255 / (int32_t)kFadeMs;   // (not dimmed at rest like the frames)
+        l.text(6, y, r.text, ui::chatColor(r.type));
+    }
+    l.fade = savedFade;
+}
+
 void hudBuildGame(HudList& l, const HudInput& in) {
     l.clear();
     if (in.wardrobePreview) {
@@ -1190,6 +1243,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
     partyStack(l, in, 1, kFrameY + (int)(100 * kFrameScale) + 22);
+    if (in.screenChat) drawScreenChat(l, in);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);

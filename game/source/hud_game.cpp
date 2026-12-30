@@ -137,7 +137,7 @@ struct FrameGeo {
 };
 
 // A filled circle of 1-pixel rows; with a picture, the picture cut round (the portrait), mirrored when flipU.
-void disc(HudList& l, float cx, float cy, float r, uint32_t color, const ui::Image* im = nullptr, bool flipU = false) {
+void discRows(HudList& l, float cx, float cy, float r, uint32_t color, const ui::Image* im, bool flipU) {
     for (int y = (int)floorf(cy - r); y < (int)ceilf(cy + r); ++y) {
         const float yc = (float)y + 0.5f - cy;
         if (fabsf(yc) >= r) continue;
@@ -150,6 +150,14 @@ void disc(HudList& l, float cx, float cy, float r, uint32_t color, const ui::Ima
         if (flipU) { u0 = 1 - u0; u1 = 1 - u1; }
         l.imagePart(x0, y, x1 - x0, 1, *im, u0, v0, u1, v1, color);
     }
+}
+
+void disc(HudList& l, float cx, float cy, float r, uint32_t color, const ui::Image* im = nullptr, bool flipU = false) {
+    HudList::ShapeKey k;
+    k.x = cx; k.y = cy; k.r = r; k.color = color;
+    k.kind = (uint16_t)(2 | (im ? 4 : 0) | (flipU ? 8 : 0) | (im && im->ok() ? 16 : 0));
+    if (im) { k.tex = im->tex; k.ix = im->x; k.iy = im->y; k.iw = im->w; k.ih = im->h; }
+    l.kept(k, [&] { discRows(l, cx, cy, r, color, im, flipU); });
 }
 
 // The level's colour against ours, like the original's GetDifficultyColor (1.12): red 5+ above, orange 3+, yellow within 2,
@@ -572,13 +580,19 @@ static float miniCy() { return 4 + kMiniR; }
 static int miniBottom(const HudInput& in) { return in.minimap ? (int)(4 + 2 * kMiniR) + (in.zoneName.empty() ? 4 : 14) : 0; }
 
 // a filled disc in half-pixel rows (smooth edge on the HD screen)
-static void discF(HudList& l, float cx, float cy, float r, uint32_t color) {
+static void discFRows(HudList& l, float cx, float cy, float r, uint32_t color) {
     for (float y = cy - r; y < cy + r; y += 0.5f) {
         const float yc = y + 0.25f - cy;
         if (fabsf(yc) >= r) continue;
         const float hw = sqrtf(r * r - yc * yc);
         l.quadF(cx - hw, y, cx + hw, y + 0.5f, 0, 0, 0, 0, color, ui::kTexNone, kHudFlat);
     }
+}
+
+static void discF(HudList& l, float cx, float cy, float r, uint32_t color) {
+    HudList::ShapeKey k;
+    k.x = cx; k.y = cy; k.r = r; k.color = color; k.kind = 1;
+    l.kept(k, [&] { discFRows(l, cx, cy, r, color); });
 }
 
 static void drawMinimap(HudList& l, const HudInput& in, float px, float py) {

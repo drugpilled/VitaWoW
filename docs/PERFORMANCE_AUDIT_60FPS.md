@@ -34,10 +34,13 @@ Two facts shape the whole list:
 
 ### Can it be 10x?
 
-Not for the whole frame, on this evidence. 10x would mean Goldshire's 61.7 ms becoming 6 ms, and Goldshire's HUD alone
-takes 6.5. Single steps can plausibly become 5 to 10 times cheaper (B1, B2, B5), and those are ranked high for that
-reason. 60 FPS needs 2.2x to 3.7x. If someone has a specific 10x idea, check it against the table above: it has to
-remove work from the big rows.
+**Not known.** The table shows what each part costs today, not how little it could cost, so it proves no floor and rules
+nothing out. What is known: 60 FPS needs 2.2x to 3.7x, and the estimates in section 2 add up to about 1.4x to 2.4x before
+the big items of group D.
+
+The floor has to be measured (A4): the same view with one part switched off at a time, then with all of them off, plus the
+graphics chip's own time. What remains with everything off is the floor of the present engine; the difference made by each
+part is the most that part can ever give back. This section is to be rewritten with those numbers.
 
 ## 2. What the list adds up to
 
@@ -68,7 +71,7 @@ comparing pictures before and after.
 
 | Rank | Item | Gain | Risk | Cost | Reconvert |
 |---|---|---|---|---|---|
-| 1 | A1 Measure the graphics chip; A2 split the unknown timers | none itself | low | S | no |
+| 1 | A1 Measure the graphics chip; A2 split the unknown timers; A4 the floor test | none itself | low | S | no |
 | 2 | B1 Skip far objects in groups | 1.5 to 5 | low | M | no |
 | 3 | B2 Cheaper horizon bookkeeping | 0.5 to 3 | low | S to M | no |
 | 4 | B3 Keep the HUD between frames | 2.5 to 4.5 | low to medium | M | no |
@@ -100,6 +103,11 @@ lists, indoor check). `input` mixes button reading with texture uploads. *Risk:*
 **A3. A repeatable benchmark in the repository.** Counts draws and main-thread instructions for a fixed set of views on a
 PC, so a slowdown is caught before a nightly. *Risk:* none for players. *Trade-off:* it cannot measure the Vita driver or
 threads; a Vita run is still the judge.
+
+**A4. The floor test.** A profiler stage that stands still in each city and switches off world drawing, HUD, creatures and
+the offline server in turn, then all together. *Expected:* no FPS; replaces the estimates here with measured upper limits
+and answers the 10x question. *Risk:* low, runs only when asked for. *Trade-off:* the profiler run takes a few minutes
+longer.
 
 ### B. Every frame, same picture
 

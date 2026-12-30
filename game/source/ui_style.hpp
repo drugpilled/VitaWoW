@@ -64,6 +64,9 @@ std::string trText(const std::string& en);   // known server / session lines in 
 inline uint32_t kBg = hudRgba(14, 11, 8), kBgLight = hudRgba(30, 24, 17), kPanel = hudRgba(22, 18, 13, 240);
 inline uint32_t kRow = hudRgba(36, 29, 20, 220), kRowAlt = hudRgba(28, 23, 16, 220), kRowSel = hudRgba(78, 60, 22, 240);
 inline uint32_t kFrame = hudRgba(176, 140, 64), kFrameDim = hudRgba(96, 78, 40);
+// Tint for the gold window-frame artwork (dialog/panel 9-slice): white keeps it gold; dark mode
+// multiplies it down to steel grey, keeping the frame's shape and shading, only the colour changes.
+inline uint32_t kFrameArtTint = hudRgba(255, 255, 255);
 inline uint32_t kGold = hudRgba(255, 209, 0), kText = hudRgba(238, 232, 214), kGrey = hudRgba(150, 146, 136);
 inline uint32_t kYellow = hudRgba(255, 230, 60);
 // Quest marks (! and ?) and the titles of quests on offer: gold in every theme, because grey already means "not yet" there.

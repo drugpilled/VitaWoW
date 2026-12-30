@@ -2833,6 +2833,13 @@ public:
     bool restDirty_ = false;                                    // the rest fields to send
     bool drunkDirty_ = false;                                   // remainders 22 (F11): PLAYER_BYTES_3 to send
     bool waterBreathing() const;
+    // T3 (envdr): Unit::GetCollisionHeight - the head height Player::UpdateTerainEnvironmentFlags tests the liquid level
+    // against (UNDERWATER = level > z + collision height). vMaNGOS reads CreatureModelData.CollisionHeight (a DBC column the
+    // pack does not carry); the fallback it uses for a model without one is 2.0.
+    float collisionHeightOf(const Entity& e) const;
+    // T3 (envdr): the Naxxramas slime (liquid entry 21, LiquidTypeEntry.SpellId 28801): in or under the surface (not walking
+    // on it) keeps the Slime aura on the player, out of it (or dead) removes it. Plain slime (entry 4) does no damage upstream.
+    void naxxSlimeTick(Entity& e, bool inSlime, uint32_t nowMs);
     uint32_t breathIntervalMs() const;
     void stripOutdoorAuras(uint32_t nowMs);   // T4: indoors removes SPELL_ATTR_ONLY_OUTDOORS auras
     // T3: the Feign Death mirror bar (MirrorTimer::FEIGNDEATH): the longest feign aura's spell,

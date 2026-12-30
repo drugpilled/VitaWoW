@@ -5441,9 +5441,12 @@ void OfflineSession::environmentTick(uint32_t nowMs) {
     const uint8_t kind = liquid ? (lf & 0x03) : 0xFF;
     const bool water = liquid && (kind == 0 || kind == 1);
     const uint32_t breathMax = world_.breathIntervalMs();
-    const bool under = alive && !ghost_ && liquid && lvl - p->z > 2.0f && breathMax > 0;   // T3: any liquid drowns
+    const bool under = alive && !ghost_ && liquid && lvl > p->z + world_.collisionHeightOf(*p) && breathMax > 0;   // T3: any liquid drowns
     const bool deep = liquid && water && (lf & 0x04) && !onShip_ && !p->flying && g_realm.drowning && (p->alive() || ghost_);
     const bool lava = alive && !ghost_ && liquid && kind == 2 && lvl > p->z - 0.1f;
+    // Naxxramas slime (liquid entry 21; the converter writes the Construct Quarter's slime as kind 3 on map 533): the Slime
+    // aura (28801) while on or under the surface - Player::UpdateTerainEnvironmentFlags casts it, the environmental timer is not used
+    world_.naxxSlimeTick(*p, alive && !ghost_ && liquid && kind == 3 && mapId_ == 533 && lvl - p->z >= 0.1f, nowMs);
     auto timer = [&](Mirror& m, uint32_t type, bool on, uint32_t maxMs, bool stopWhenOff, auto pulse) {
         if (on) {
             if (!m.active) { m.active = true; if (m.ms == 0 || m.ms > maxMs) m.ms = maxMs; sendMirror(type, m.ms, maxMs, -1); }

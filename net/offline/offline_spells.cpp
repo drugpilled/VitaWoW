@@ -2914,7 +2914,10 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     // and a reflected Polymorph/Hammer of Justice diminishes like any other.
     uint8_t drGroup = 0, drLevelUsed = 0;
     bool drCounted = false, drCounts = false, drCuts = false;
-    if (data_ && !(s.attributes & ATTR_PASSIVE) && !isPositiveSpell(s)) {
+    // envdr (item 17): the group is picked by mechanic alone and upstream has no positive/passive exemption - Spell::DoTarget
+    // counts and ApplyDiminishingToDuration cuts for any aura spell whose mechanic maps to a group; what keeps a buff out
+    // is the friendly-caster rule below (never cut, unless reflected) and duration -1 (no cut, never immune)
+    if (data_) {
         auto drGroupOf = [&](const SpellInfo& x) -> uint8_t {
             // groups in vMaNGOS DiminishingGroup order
             enum { DR_NONE, DR_CONTROL_STUN, DR_TRIGGER_STUN, DR_SLEEP, DR_CONTROL_ROOT, DR_TRIGGER_ROOT,
@@ -2958,7 +2961,8 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
         const bool allTargets = g == 1 || g == 2 || g == 9;   // control/trigger stun, Kidney Shot
         auto likePlayer = [&](const Entity& e) {
             if (e.self || e.bot) return true;
-            if (e.petOwner) if (const Entity* o = entity(e.petOwner)) return o->self || o->bot;
+            // Object::IsLikePlayer: a controlled Pet (hunter / warlock pet) of a player - not a guardian or a totem
+            if (e.petOwner && e.petKind == 1) if (const Entity* o = entity(e.petOwner)) return o->self || o->bot;
             return false;
         };
         // remainders 25 (F9): LIMITONLY (17: Hamstring, warlock curses) is DRTYPE_NONE upstream
@@ -2976,7 +2980,9 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
             } else {
                 if (!ts.drActive[g] && ts.drResetMs[g] && nowMs > ts.drResetMs[g]) ts.drLevel[g] = 0;
                 drLevelUsed = ts.drLevel[g];
-                if (drCuts && drLevelUsed >= 3) return;   // fully diminished: immune (a friendly/non-cutting cast still lands)
+                // fully diminished: immune (a friendly/non-cutting cast still lands, and so does a duration -1 one:
+                // ApplyDiminishingToDuration only runs for duration > 0)
+                if (drCuts && drLevelUsed >= 3 && data_->durationMs(s, caster.level) > 0) return;
             }
         }
     }
@@ -3294,6 +3300,9 @@ void World::addEngineAura(Entity& caster, Entity& target, const SpellInfo& s, in
     }
     if (drGroup && drCounts && !drCounted) {   // F9: this application counts toward the next one's level
         ts.drLevel[drGroup] = (uint8_t)std::min(3, drLevelUsed + 1);
+        // IncrDiminishing makes the entry (hitTime = now) at the first hit; with no aura of the group up the 15 s clock runs
+        // from there (an aura leaving restarts it)
+        if (!ts.drActive[drGroup] && drLevelUsed == 0) ts.drResetMs[drGroup] = nowMs + 15000;
         ts.drStampSpell = s.id; ts.drStampCaster = caster.guid; ts.drStampMs = nowMs;
         ts.drStampGroup = drGroup; ts.drStampLevel = drLevelUsed;
     }

@@ -212,6 +212,18 @@ bool World::voidFall(float z, uint32_t nowMs) {
     return true;
 }
 
+float World::collisionHeightOf(const Entity&) const {
+    return 2.0f;   // Unit::UpdateModelData's fallback (m_modelCollisionHeight = 2.f); the model table is not in the pack
+}
+
+void World::naxxSlimeTick(Entity& e, bool inSlime, uint32_t nowMs) {
+    constexpr uint32_t SPELL_SLIME = 28801;   // LiquidTypeEntry 21's SpellId (TerrainManager::TerrainManager)
+    const bool has = hasAuraFrom(e, SPELL_SLIME);
+    if (inSlime && e.alive()) {
+        if (!has) castSpell(e, SPELL_SLIME, e.guid, nullptr, nowMs, true);   // CastSpell(this, SpellId, true)
+    } else if (has) removeAurasOf(e, SPELL_SLIME, nowMs);
+}
+
 bool World::waterBreathing() const {
     return player_ && hasAuraType(spellStateIf(*player_), 82);   // SPELL_AURA_WATER_BREATHING
 }
@@ -298,7 +310,7 @@ void World::companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs)
     bot.envPrevX = bot.x; bot.envPrevY = bot.y; bot.envPrevZ = bot.z; bot.envPrevSet = true;
     if (!g_realm.drowning || bot.flying || bot.tramRide) return;
     const uint32_t breathMax = breathIntervalMs(bot);
-    const bool under = liquid && lvl - bot.z > 2.0f && breathMax > 0;
+    const bool under = liquid && lvl > bot.z + collisionHeightOf(bot) && breathMax > 0;
     const bool deep = liquid && water && (lf & 0x04);
     const bool lava = liquid && kind == 2 && lvl > bot.z - 0.1f;
     const uint32_t lvlRand = (uint32_t)std::max(1, (int)bot.level - 1);

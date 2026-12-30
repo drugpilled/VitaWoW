@@ -32,7 +32,6 @@
 #include "collision_retry.hpp"
 #include "collision_reserve.hpp"
 #include "terrain_guard.hpp"
-#include "los_terrain.hpp"
 #include "terrain_sweep.hpp"
 #include "w3d_doodad_light.h"
 #include "w3d_ground.h"
@@ -4487,33 +4486,11 @@ bool streamerWallsClear(float x1, float y1, float z1, float x2, float y2, float 
     return true;
 }
 
-// WoWVita: line of sight for the offline server (vMaNGOS IsWithinLOS: vmaps). The terrain along the segment (a hill between
-// the two) and the collision of buildings in the tiles it crosses; where nothing is loaded the answer is "yes" (as a
-// server without vmaps answers).
+// WoWVita: line of sight for the offline server, as vMaNGOS has it (Map::isInLineOfSight: the vmaps, which hold buildings
+// and objects but not the ground, and M2 doodads left out): a hill between two units does not block. Where nothing is loaded
+// the answer is "yes", as a server without vmaps answers.
 bool streamerLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2) {
-    // The buildings' walls first: cheap beside the ground's part (which looks for a floor at every sample under a roof),
-    // and either of the two alone blocks the line.
-    if (!streamerWallsClear(x1, y1, z1, x2, y2, z2)) return false;
-    const float dx = x2 - x1, dy = y2 - y1, dz = z2 - z1;
-    const float len = std::sqrt(dx * dx + dy * dy);
-    const int steps = los_terrain::sampleSteps(len);
-    for (int s = 1; s < steps; ++s) {   // the ground: sampled every 2 yards (not the ends: where the two stand)
-        const float f = (float)s / (float)steps;
-        const float sx = x1 + dx * f, sy = y1 + dy * f, eye = z1 + dz * f;
-        float g;
-        bool hole = false;
-        if (!streamerGroundHeightEx(sx, sy, &g, &hole)) continue;
-        // In a cave or building the terrain overhead is the roof over a building floor, not a hill
-        // between the two: counting it blocked every shot and aggro check beyond point blank in
-        // caves (#270/#271). The building's own collision below still blocks real walls.
-        // Asked only where the ground does stand in the way: the floor search is up to nine collision
-        // queries, and running it at every sample of every sight line made crowded places crawl (#358).
-        if (los_terrain::sampleBlocks(g, eye, hole, [&] {
-                Tile* t = tileAt(sx, sy);
-                return t && t->coll && buildingFloorNear(t->coll, sx, sy, eye - 1.6f);
-            })) return false;
-    }
-    return true;
+    return streamerWallsClear(x1, y1, z1, x2, y2, z2);
 }
 
 bool streamerCeilingAbove(float wx, float wy, float zFrom, float* ceil) {

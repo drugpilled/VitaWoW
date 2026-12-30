@@ -1,3 +1,4 @@
+#include "navwalk.h"
 #include "login.hpp"
 #include "offline/offline_options.hpp"
 
@@ -32,6 +33,15 @@ static std::string offlineSavePath() { return savepaths::versionFile("profile_li
 static std::string offlineSavePath() { return savepaths::versionFile("profile.w3d"); }
 #endif
 static std::string offlineModelPath() { return savepaths::versionFile("party.w3nn"); }
+// The walking maps in memory now, handed to the path search before the world steps.
+static void syncNavTiles() {
+    static uint32_t ids[32], sizes[32];
+    static const uint8_t* blobs[32];
+    static navwalk::TileBlob tiles[32];
+    const size_t n = streamerNavTiles(ids, blobs, sizes, 32);
+    for (size_t i = 0; i < n; ++i) tiles[i] = {ids[i], blobs[i], sizes[i]};
+    navwalk::setTiles(tiles, n);
+}
 static const char* kOfflineTracePath = "sdmc:/3ds/w3dproto/offline_trace.txt";
 static const char* kOfflineAutoPath = "sdmc:/3ds/w3dproto/offline_start.txt";
 static const char* kOfflineBuildTag = "offline-2026-11-17-b";
@@ -612,6 +622,14 @@ bool LoginFlow::startOffline() {
         const w3n::offline::SimCost::Timer timed(offlineSession_.world().cost, w3n::offline::SimCost::Sight);
         return streamerLineOfSight(x1, y1, z1, x2, y2, z2);
     };
+    // the walking map (NAVM): where creatures walk, as the vanilla server's movement maps have it
+    offlineSession_.world().pathFn = [](const float from[3], const float to[3], std::vector<std::array<float, 3>>& out, bool* complete) {
+        static std::vector<navwalk::Point> way;
+        if (!navwalk::findPath({from[0], from[1], from[2]}, {to[0], to[1], to[2]}, way, complete)) return false;
+        out.clear();
+        for (const navwalk::Point& p : way) out.push_back({p.x, p.y, p.z});
+        return true;
+    };
     offlineSession_.world().wallFn = [this](float fx, float fy, float z, float* tx, float* ty) {
         const w3n::offline::SimCost::Timer timed(offlineSession_.world().cost, w3n::offline::SimCost::Walls);
         return streamerCollideMove(fx, fy, z, tx, ty);
@@ -725,6 +743,7 @@ bool LoginFlow::startOffline() {
     offlineTrace("startOffline: model=%d", offlinePolicyLoaded_ ? 1 : 0);
     w3n::offline::setNeuralPolicy(offlinePolicyLoaded_ ? &offlinePolicy_ : nullptr);
     offline_ = true;
+    streamerSetNavWanted(true);
     phase_ = Phase::CharSelect;
     busy_ = Busy::None;
     pending_ = Pending::None;
@@ -774,6 +793,8 @@ void LoginFlow::leaveOffline() {
     w3n::offline::setNeuralPolicy(nullptr);
     offlinePolicyLoaded_ = false;
     offline_ = false;
+    streamerSetNavWanted(false);
+    navwalk::clear();
     world_.offlineSetCharacters(std::vector<w3n::Character>());
     phase_ = Phase::Menu;
     wait_.clear();
@@ -1043,7 +1064,10 @@ void LoginFlow::networkOffline() {
         case Phase::InWorld: {
             // Fixed-step simulation, bot director, packets and (optionally) the tiny policy.
             const uint64_t t0 = svcGetSystemTick();
-            if (!prof::off(prof::kOffServer)) offlineSession_.update(sessionMs());   // (the floor test stands without it for a few seconds)
+            if (!prof::off(prof::kOffServer)) {
+                syncNavTiles();   // (what a path may cross: the tiles in memory now)
+                offlineSession_.update(sessionMs());
+            }   // (the floor test stands without it for a few seconds)
             const uint64_t dt = svcGetSystemTick() - t0;
             offlineSimTicks_ += dt;
             if (dt > offlineSimMaxTicks_) offlineSimMaxTicks_ = dt;

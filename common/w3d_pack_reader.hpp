@@ -94,19 +94,20 @@ inline bool packInfoSane(const W3dPackInfo& info) {
         if (info.reserved[0] == 0 || !w3dRevisionSane(info.reserved[0]) ||
             info.dataRevision != info.reserved[0] + 1)
             return false;
-        if ((info.part == W3D_UPDATE_CREATURES || info.part == W3D_UPDATE_WATER || info.part == W3D_UPDATE_SPELLS) && info.partCount != 1) return false;
+        if ((info.part == W3D_UPDATE_CREATURES || info.part == W3D_UPDATE_WATER || info.part == W3D_UPDATE_SPELLS || info.part == W3D_UPDATE_NAV) && info.partCount != 1) return false;
         if ((info.part == W3D_UPDATE_GRASS || info.part == W3D_UPDATE_PLANTS) && info.partCount != 2) return false;
-        if (info.part > W3D_UPDATE_SPELLS) return false;
+        if (info.part > W3D_UPDATE_NAV) return false;
         if (info.part == W3D_UPDATE_NONE && info.partCount != 0) return false;
     }
     return true;
 }
 
 // Files in one update category's set: the grass and plants updates are a map+common pair, creatures,
-// water and spells a single common file. A pair applies and credits its revision only whole.
+// water and spells a single common file, the walking map a single map file. A pair applies and credits its revision only whole.
 inline uint32_t w3dUpdateSetSize(uint32_t category) {
     return category == W3D_UPDATE_GRASS || category == W3D_UPDATE_PLANTS ? 2
-         : category == W3D_UPDATE_CREATURES || category == W3D_UPDATE_WATER || category == W3D_UPDATE_SPELLS ? 1 : 0;
+         : category == W3D_UPDATE_CREATURES || category == W3D_UPDATE_WATER || category == W3D_UPDATE_SPELLS ||
+           category == W3D_UPDATE_NAV ? 1 : 0;
 }
 // The entry types a category may replace, per slot: a small update presented as one category
 // must not replace terrain, collision or anything else wholesale. PINF is the pack's own
@@ -114,6 +115,7 @@ inline uint32_t w3dUpdateSetSize(uint32_t category) {
 inline bool w3dUpdateEntryAllowed(uint32_t category, bool mapSlot, uint32_t type) {
     if (category == W3D_UPDATE_CREATURES) return !mapSlot && type == W3D_ENTRY_CREATURE;
     if (category == W3D_UPDATE_WATER) return !mapSlot && type == W3D_ENTRY_WATER_LIGHT;
+    if (category == W3D_UPDATE_NAV) return mapSlot && type == W3D_ENTRY_NAV;
     if (category == W3D_UPDATE_SPELLS)
         return !mapSlot && (type == W3D_ENTRY_SPELLFX || type == W3D_ENTRY_MODEL || type == W3D_ENTRY_TEXTURE);
     if (category == W3D_UPDATE_GRASS || category == W3D_UPDATE_PLANTS)

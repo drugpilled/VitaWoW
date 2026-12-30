@@ -2,9 +2,15 @@
 // asset pool. Map packs (map<ID>.w3dp) hold their tiles only; textures, models, buildings, creatures, players and
 // items are written once into common.w3dp (+ common1.w3dp ... when the pool passes the FAT32 limit). The files share
 // a buildId (PINF entries): the 3DS refuses a map pack whose pool is from another conversion.
+#include "navmesh.h"
+#include "w3d_collision_integrity.h"
+#include "w3d_ground.h"
+#include "w3d_pack_reader.hpp"
 #include "conv.h"
 #include "w3d_pack_reader.hpp"   // w3dFileSize64 (packs pass 2 GiB)
 
+#include <functional>
+#include <thread>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -229,6 +235,118 @@ int convertUpdateGrass(const Options& o, const DataDir& data, const AllOptions& 
 // the revision 26 grass files stay and this set lies over them.
 int convertUpdatePlants(const Options& o, const DataDir& data, const AllOptions& ao, uint32_t fromRevision) {
     return convertGrassOverlays({"update-plants", "plants", W3D_UPDATE_PLANTS, W3D_UPDATE_PLANTS_TO_REVISION, false}, o, data, ao, fromRevision);
+}
+
+// ---------------------------------------------------------------- the walking map (w3d_nav.h)
+using TileRead = std::function<bool(uint32_t type, uint32_t id, std::vector<uint8_t>& out)>;
+
+// Every tile's NAVM from the collision and ground of the tile and its neighbours, into 'out'. Returns the tiles made.
+static size_t emitNav(const std::vector<uint32_t>& ids, const TileRead& read, uint32_t mapId, const char* name, PackWriter& out) {
+    auto checked = [&](uint32_t type, uint32_t id, std::vector<uint8_t>& blob) {
+        if (!read(type, id, blob)) return false;
+        const bool ok = type == W3D_ENTRY_GROUND ? w3d_ground_valid(blob.data(), (uint32_t)blob.size())
+                                                 : w3d_integrity::collision(blob.data(), blob.size(), id) == w3d_integrity::Error::None;
+        if (!ok) blob.clear();
+        return ok;
+    };
+    struct Tile { uint32_t id; float x, y; };
+    std::map<std::pair<long, long>, Tile> grid;
+    for (uint32_t id : ids) {
+        std::vector<uint8_t> blob;
+        float x = 0, y = 0;
+        if (checked(W3D_ENTRY_GROUND, id, blob)) {
+            const auto* h = reinterpret_cast<const W3dGroundHeader*>(blob.data());
+            x = h->origin[0]; y = h->origin[1];
+        } else if (checked(W3D_ENTRY_COLLISION, id, blob)) {
+            const auto* h = reinterpret_cast<const W3dCollHeader*>(blob.data());
+            x = h->origin[0]; y = h->origin[1];
+        } else continue;
+        grid[{std::lround(x / W3D_GROUND_TILE_SIZE), std::lround(y / W3D_GROUND_TILE_SIZE)}] = {id, x, y};
+    }
+    const unsigned threads = std::max(1u, std::thread::hardware_concurrency());
+    size_t made = 0, k = 0;
+    for (const auto& [at, tile] : grid) {
+        progress(true, "walking map: map %u %s, tile %zu/%zu", mapId, name, ++k, grid.size());
+        std::vector<std::vector<uint8_t>> blobs;
+        std::vector<NavSource> around;
+        blobs.reserve(18);
+        for (long dy = -1; dy <= 1; ++dy)
+            for (long dx = -1; dx <= 1; ++dx) {
+                const auto it = grid.find({at.first + dx, at.second + dy});
+                if (it == grid.end()) continue;
+                NavSource src;
+                std::vector<uint8_t> coll, ground;
+                if (checked(W3D_ENTRY_COLLISION, it->second.id, coll)) { blobs.push_back(std::move(coll)); src.coll = blobs.back().data(); }
+                if (checked(W3D_ENTRY_GROUND, it->second.id, ground)) { blobs.push_back(std::move(ground)); src.ground = blobs.back().data(); }
+                around.push_back(src);
+            }
+        std::vector<uint8_t> nav = buildNavTile(around, tile.x, tile.y, mapId <= 1, threads);
+        if (!nav.empty() && out.add(W3D_ENTRY_NAV, tile.id, std::move(nav))) ++made;
+    }
+    return made;
+}
+
+// w3dconv --update-nav: the small reconvert for revision 30. The walking map is made from the converted map packs
+// themselves (their ground and collision), so it matches them exactly and needs no game client: one
+// map<ID>u-nav.w3dp a map, laid over that map's pack.
+int convertUpdateNav(const std::string& packs, const AllOptions& ao, uint32_t fromRevision) {
+    std::string folder = ao.folder.empty() ? std::string(".") : ao.folder;
+    if (folder.back() != '/' && folder.back() != '\\') folder += '/';
+    std::string in = packs.empty() ? std::string(".") : packs;
+    if (in.back() != '/' && in.back() != '\\') in += '/';
+    size_t files = 0, tiles = 0;
+    for (uint32_t id = 0; id < 1000; ++id) {
+        if (ao.skip.count(id) || (!ao.maps.empty() && !ao.maps.count(id))) continue;
+        const std::string path = in + "map" + std::to_string(id) + ".w3dp";
+        if (!std::filesystem::exists(path)) continue;
+        std::vector<W3dEntry> index;
+        W3dPackInfo pi{};
+        char err[256]{};
+        if (!readPackIndex(path.c_str(), index, &pi, err, sizeof err)) { std::fprintf(stderr, "--update-nav: %s\n", err); return 2; }
+        if (pi.kind != W3D_PACK_MAP || w3d_pack_game_version(&pi) != W3D_GAME_CLASSIC) continue;
+        if (pi.dataRevision >= W3D_UPDATE_NAV_TO_REVISION) {
+            std::printf("  map %u: already has its walking map, skipped\n", id);
+            continue;
+        }
+        FILE* f = std::fopen(path.c_str(), "rb");
+        if (!f) { std::fprintf(stderr, "--update-nav: cannot open %s\n", path.c_str()); return 2; }
+        std::map<std::pair<uint32_t, uint32_t>, W3dEntry> entries;
+        std::vector<uint32_t> ids;
+        for (const W3dEntry& e : index) {
+            if (e.type != W3D_ENTRY_GROUND && e.type != W3D_ENTRY_COLLISION) continue;
+            if (!entries.count({W3D_ENTRY_GROUND, e.id}) && !entries.count({W3D_ENTRY_COLLISION, e.id})) ids.push_back(e.id);
+            entries[{e.type, e.id}] = e;
+        }
+        PackWriter mp;
+        W3dPackInfo mi{};
+        mi.buildId = pi.buildId;
+        mi.kind = W3D_PACK_UPDATE;
+        mi.part = W3D_UPDATE_NAV;
+        mi.partCount = 1;
+        mi.mapId = id;
+        mi.dataRevision = W3D_UPDATE_NAV_TO_REVISION;
+        mi.reserved[0] = fromRevision;
+        mi.reserved[1] = W3D_GAME_CLASSIC;
+        mp.setInfo(mi);
+        const std::string file = folder + "map" + std::to_string(id) + "u-nav.w3dp";
+        if (!mp.setSpillPath(file + ".spill")) std::fprintf(stderr, "note: cannot create %s.spill\n", file.c_str());
+        const size_t made = emitNav(ids, [&](uint32_t type, uint32_t tile, std::vector<uint8_t>& out) {
+            const auto it = entries.find({type, tile});
+            if (it == entries.end()) return false;
+            out.resize(it->second.size);
+            return w3dSeek64(f, it->second.offset) && std::fread(out.data(), 1, out.size(), f) == out.size();
+        }, id, "", mp);
+        std::fclose(f);
+        if (!made) continue;
+        if (!mp.write(file)) { std::fprintf(stderr, "cannot write %s\n", file.c_str()); return 3; }
+        std::printf("  map %u: walking map of %zu tiles -> %s\n", id, made, file.c_str());
+        ++files;
+        tiles += made;
+    }
+    if (!files) { std::fprintf(stderr, "--update-nav: no converted map packs (map<ID>.w3dp) in %s\n", in.c_str()); return 4; }
+    std::printf("update-nav: %zu file(s), %zu tiles; updates revision %u data to revision %u (copy ALL map*u-nav.w3dp files next to common.w3dp)\n",
+                files, tiles, fromRevision, (unsigned)W3D_UPDATE_NAV_TO_REVISION);
+    return 0;
 }
 
 // A small reconvert that is one file for every map: commonu-<slot>.w3dp, stamped with its category and its one revision step.
@@ -594,6 +712,15 @@ int convertAll(const Options& oIn, const DataDir& data, const AllOptions& ao, Ui
         }
         trace("map %u (%s): collision", id, dir.c_str());
         emitCollision(m, mp, st);
+        if (o.gameVersion == W3D_GAME_CLASSIC) {
+            trace("map %u (%s): walking map", id, dir.c_str());
+            std::vector<uint32_t> ids = mp.ids(W3D_ENTRY_COLLISION);
+            for (uint32_t t : mp.ids(W3D_ENTRY_GROUND))
+                if (std::find(ids.begin(), ids.end(), t) == ids.end()) ids.push_back(t);
+            const size_t made = emitNav(ids, [&](uint32_t type, uint32_t tile, std::vector<uint8_t>& out) { return mp.get(type, tile, out); },
+                                        id, dir.c_str(), mp);
+            std::printf("  map %u (%s): walking map of %zu tiles\n", id, dir.c_str(), made);
+        }
         trace("map %u (%s): liquids", id, dir.c_str());
         emitLiquids(m, &data, mp, st);
         trace("map %u (%s): far ground", id, dir.c_str());

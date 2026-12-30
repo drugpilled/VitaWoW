@@ -16,6 +16,7 @@
 #include "w3d_collision.h"
 #include "w3d_liquid.h"
 #include "w3d_ground.h"
+#include "w3d_nav.h"
 #include "w3d_fx.h"
 #include "w3d_water_light.h"
 #include <unordered_set>
@@ -113,6 +114,22 @@ bool PackWriter::add(uint32_t type, uint32_t id, std::vector<uint8_t> blob) {
     return true;
 }
 
+std::vector<uint32_t> PackWriter::ids(uint32_t type) const {
+    std::vector<uint32_t> out;
+    for (const auto& it : items_)
+        if (it.type == type) out.push_back(it.id);
+    return out;
+}
+
+bool PackWriter::get(uint32_t type, uint32_t id, std::vector<uint8_t>& out) const {
+    for (const auto& it : items_)
+        if (it.type == type && it.id == id) {
+            out.resize(it.size);
+            return readAt(it.off, out.data(), it.size);
+        }
+    return false;
+}
+
 bool PackWriter::readAt(uint64_t off, void* dst, size_t n) const {
     if (spill_) {
         if (std::fflush(spill_) != 0) return false;
@@ -146,7 +163,7 @@ std::vector<const PackWriter::Item*> PackWriter::fileOrder() const {
     // Order: terrain, placements, models, textures — the client reads in file
     // order, so the small structural entries come first.
     std::vector<const Item*> order;
-    const uint32_t known[] = {W3D_ENTRY_PACKINFO, W3D_ENTRY_TERRAIN, W3D_ENTRY_PLACEMENT, W3D_ENTRY_WATER, W3D_ENTRY_LIQUID, W3D_ENTRY_GROUND, W3D_ENTRY_COLLISION, W3D_ENTRY_MODEL,
+    const uint32_t known[] = {W3D_ENTRY_PACKINFO, W3D_ENTRY_TERRAIN, W3D_ENTRY_PLACEMENT, W3D_ENTRY_WATER, W3D_ENTRY_LIQUID, W3D_ENTRY_GROUND, W3D_ENTRY_COLLISION, W3D_ENTRY_NAV, W3D_ENTRY_MODEL,
                               W3D_ENTRY_DISPLAY, W3D_ENTRY_CHARACTER, W3D_ENTRY_ITEM, W3D_ENTRY_CREATURE, W3D_ENTRY_TEXTURE,
                               W3D_ENTRY_CHARIMG};
     for (uint32_t t : known)
@@ -438,6 +455,7 @@ const char* typeName(uint32_t t) {
         case W3D_ENTRY_PACKINFO: return "PINF";
         case W3D_ENTRY_COLLISION: return "COLL";
         case W3D_ENTRY_GROUND: return "GRND";
+        case W3D_ENTRY_NAV: return "NAVM";
         case W3D_ENTRY_CREATURE: return "CMDL";
         case W3D_ENTRY_DISPLAY: return "CDSP";
         case W3D_ENTRY_CHARACTER: return "CHRS";
@@ -509,7 +527,7 @@ int printPackInfo(const std::string& path) {
                     pi.reserved[1] == W3D_GAME_LEGACY ? " (untagged legacy pack)" : "");
         if (pi.kind == W3D_PACK_UPDATE)
             std::printf(" (%s update, applies on exactly revision %u data, credits revision %u)",
-                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : pi.part == W3D_UPDATE_WATER ? "water" : pi.part == W3D_UPDATE_SPELLS ? "spells" : "pre-category",
+                        pi.part == W3D_UPDATE_CREATURES ? "creatures" : pi.part == W3D_UPDATE_GRASS ? "grass" : pi.part == W3D_UPDATE_PLANTS ? "plants" : pi.part == W3D_UPDATE_WATER ? "water" : pi.part == W3D_UPDATE_SPELLS ? "spells" : pi.part == W3D_UPDATE_NAV ? "walking map" : "pre-category",
                         pi.reserved[0], pi.dataRevision);
         std::printf("\n");
         if (pi.kind == W3D_PACK_MAP || pi.kind == W3D_PACK_POOL) {
@@ -589,7 +607,7 @@ int printPackInfo(const std::string& path) {
                              e.type == W3D_ENTRY_SPELLFX || e.type == W3D_ENTRY_GROUND || e.type == W3D_ENTRY_COLLISION ||
                              e.type == W3D_ENTRY_CREATURE || e.type == W3D_ENTRY_DISPLAY || e.type == W3D_ENTRY_CHARACTER ||
                              e.type == W3D_ENTRY_CHARIMG || e.type == W3D_ENTRY_ITEM || e.type == W3D_ENTRY_GLUE ||
-                             e.type == W3D_ENTRY_LOCAL_LIGHT || e.type == W3D_ENTRY_PLACEMENT || e.type == W3D_ENTRY_WATER_LIGHT;
+                             e.type == W3D_ENTRY_LOCAL_LIGHT || e.type == W3D_ENTRY_PLACEMENT || e.type == W3D_ENTRY_WATER_LIGHT || e.type == W3D_ENTRY_NAV;
         if (!inspect) continue;
         const uint8_t* p = readBlob(e);
         if (!p) return fail(e.size > kMaxBlob ? "entry too large to validate" : "entry cannot be read");
@@ -741,6 +759,8 @@ int printPackInfo(const std::string& path) {
             }
             std::printf("  spell fx: %zu auras, %zu channels, level-up %s, loot sparkle %s\n", states, channels,
                         h.levelUp != W3D_SFX_NONE ? "yes" : "no", h.loot != W3D_SFX_NONE ? "yes" : "no");
+        } else if (e.type == W3D_ENTRY_NAV) {
+            if (!w3d_nav_valid(p, e.size)) return fail("walking map layout out of bounds");
         } else if (e.type == W3D_ENTRY_GROUND) {
             if (w3d_integrity::ground(p, e.size, e.id) != w3d_integrity::Error::None) return fail("ground range / tile");
             if (!byKey.count({W3D_ENTRY_TERRAIN, e.id})) return fail("ground without terrain tile");

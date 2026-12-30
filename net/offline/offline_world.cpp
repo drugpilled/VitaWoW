@@ -2768,7 +2768,7 @@ void World::step(uint32_t nowMs) {
         lastStepMs_ += kSimStepMs;
         now_ = lastStepMs_;
         ++tick_;
-        pathSearches_ = 0;
+        pathSearches_ = 0; navSearches_ = 0;
         // Deterministic pool order: index order.
         for (Entity& e : pool_) tickEntity(e, now_, e.self);
         for (Entity* b : bots_) if (b) companionEnvironmentTick(*b, now_, kSimStepMs);   // remainders 24 (T3): breath / fatigue / lava / falls

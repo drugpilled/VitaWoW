@@ -40,6 +40,7 @@ add_custom_target(shaders DEPENDS ${SHBIN_HEADERS})
 file(GLOB GAME_SOURCES ${ROOT}/game/source/*.cpp)
 file(GLOB NET_SOURCES ${ROOT}/net/*.cpp ${ROOT}/net/offline/*.cpp)   # net/offline: the offline world core (upstream 0.9)
 file(GLOB MATHS_SOURCES ${COMPAT}/src/maths/*.c)
+file(GLOB DETOUR_SOURCES ${ROOT}/extern/recastnavigation/Detour/Source/*.cpp)   # paths over the walking map (zlib licence)
 set(COMPAT_SOURCES
   ${COMPAT}/src/c3d_gl.cpp ${COMPAT}/src/ctru_common.cpp ${COMPAT}/src/ndsp.cpp ${COMPAT}/src/paths.cpp
   ${COMPAT}/src/layout.cpp ${COMPAT}/src/console.cpp ${COMPAT}/src/gxm_replay.cpp ${COMPAT}/src/gxm_direct.cpp)
@@ -53,7 +54,7 @@ else()
   set(EXE wowvita_pc)
 endif()
 
-add_executable(${EXE} ${GAME_SOURCES} ${NET_SOURCES} ${COMPAT_SOURCES} ${MATHS_SOURCES})
+add_executable(${EXE} ${GAME_SOURCES} ${NET_SOURCES} ${COMPAT_SOURCES} ${MATHS_SOURCES} ${DETOUR_SOURCES})
 add_dependencies(${EXE} shaders)
 # vita-elf-create needs ~4 KB of room between the end of the code segment and the data segment (placed at the next 64 KB
 # boundary); when a build's code ends within that last 4 KB it fails ("Cannot allocate 4064 bytes for SCE data ... segment 1
@@ -63,7 +64,8 @@ if(W3D_TEXT_PAD GREATER 0)
   file(WRITE ${CMAKE_BINARY_DIR}/text_pad.c "__attribute__((used, section(\".text.w3dpad\"))) const unsigned char w3d_text_pad[${W3D_TEXT_PAD}] = {1};\n")
   target_sources(${EXE} PRIVATE ${CMAKE_BINARY_DIR}/text_pad.c)
 endif()
-target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common)
+target_include_directories(${EXE} PRIVATE ${COMPAT}/include ${GEN} ${ROOT}/game/source ${ROOT}/net ${ROOT}/common
+                           ${ROOT}/extern/recastnavigation/Detour/Include)
 # faster world streaming: glued reads + a second IO worker sharing the descriptors (game/source/streamer.cpp)
 target_compile_definitions(${EXE} PRIVATE W3D_IO_FAST=1)
 # the CI run number (vita.yml passes it): in the VPK's name and the first lines of perf_events.txt

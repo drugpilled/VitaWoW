@@ -2112,9 +2112,18 @@ static bool pathStepOpen(const World& w, const Entity& e, float x, float y) {
 
 void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     const bool creature = e.objType == 3 && !e.bot && !e.self && !e.petOwner;
-    // where to: decided four times a second (line of sight costs: the terrain and the buildings in between)
     ChaseState& cs = chase_[e.guid];
-    if (nowMs >= cs.nextMs || cs.target != t.guid) {
+    const float bx = e.x, by = e.y;
+    bool walked = false;
+    if (pathFn && !e.flying) {   // with a walking map, as vMaNGOS chases: the path to where the target is; sight only matters in reach
+        if (cs.target != t.guid) { cs.target = t.guid; cs.nav = NavFollow(); cs.seenNextMs = 0; cs.nextMs = 0; }
+        const bool inReach = std::hypot(t.x - e.x, t.y - e.y) <= reach;
+        if (inReach && nowMs >= cs.seenNextMs) { cs.seenNextMs = nowMs + 250; cs.seen = lineOfSight(e, t); }
+        if (inReach && cs.seen) { moveToward(e, t.x, t.y, nowMs, reach); walked = true; }
+        else walked = navStep(e, t.x, t.y, t.z, cs.nav, nowMs, 0.05f);
+    }
+    // where to without one: decided four times a second (line of sight costs: the buildings in between)
+    if (!walked && (nowMs >= cs.nextMs || cs.target != t.guid)) {
         cs.nextMs = nowMs + 250;
         cs.target = t.guid;
         cs.direct = cs.seen = lineOfSight(e, t);
@@ -2146,9 +2155,10 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
             if (!found) cs.direct = true;   // (nothing better: straight on, the walls slide it)
         }
     }
-    if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
-    const float bx = e.x, by = e.y;
-    moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    if (!walked) {
+        if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
+        moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    }
     if (!creature) return;
     // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
     // whether its path reaches the victim; offline the proxy is a chase making no progress while
@@ -2174,6 +2184,7 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
 void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, float stopAt) {
     WalkState& w = walk_[e.guid];
     if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
+    if (pathFn && !e.flying && std::hypot(tx - e.x, ty - e.y) > stopAt && navStep(e, tx, ty, tz, w.nav, nowMs, stopAt)) return;
     const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
     if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
     if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathBudgetOk(nowMs)) {
@@ -2186,6 +2197,35 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
                         w.at + 1 < w.path.size() ? w.path[w.at + 1].second : ty)) ++w.at;
     if (w.at < w.path.size()) moveToward(e, w.path[w.at].first, w.path[w.at].second, nowMs, 0.5f);
     else moveToward(e, tx, ty, nowMs, stopAt);   // (no way found: straight on, the walls slide it)
+}
+
+bool World::navStep(Entity& e, float tx, float ty, float tz, NavFollow& nf, uint32_t nowMs, float stopAt) {
+    if (nowMs < nf.noMapMs) return false;
+    const bool moved = std::hypot(tx - nf.tx, ty - nf.ty) > 1.0f;
+    // the path is walked and ends short of the target (the way is shut, or the smoothing stopped early): search from here
+    const auto shortOf = [&] { return std::hypot(nf.path.back()[0] - tx, nf.path.back()[1] - ty) > 1.5f; };
+    if ((nf.path.empty() || moved || (nf.at >= nf.path.size() && shortOf())) && nowMs >= nf.nextMs && navSearches_ < 8) {
+        const SimCost::Timer timed(cost, SimCost::Paths);
+        ++navSearches_;
+        const float from[3] = {e.x, e.y, e.z}, to[3] = {tx, ty, tz};
+        if (!pathFn(from, to, nf.path, &nf.complete)) {
+            nf.path.clear();
+            nf.noMapMs = nowMs + 1000;
+            return false;
+        }
+        // (ChaseMovementGenerator's check timer; a search that leads nowhere is not repeated for a second)
+        const bool nowhere = nf.path.size() < 2 || std::hypot(nf.path.back()[0] - e.x, nf.path.back()[1] - e.y) < 1.0f;
+        nf.nextMs = nowMs + (nowhere ? 1000 : 100);
+        nf.tx = tx; nf.ty = ty;
+        nf.at = 1;   // (the first point is where it stands)
+    }
+    if (nf.path.empty()) return false;   // (no search this step: move as without a map)
+    const float step = e.speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
+    while (nf.at < nf.path.size() && std::hypot(nf.path[nf.at][0] - e.x, nf.path[nf.at][1] - e.y) < std::max(0.6f, step)) ++nf.at;
+    if (nf.at < nf.path.size()) moveToward(e, nf.path[nf.at][0], nf.path[nf.at][1], nowMs, 0.05f);
+    else if (nf.complete && !shortOf()) moveToward(e, tx, ty, nowMs, stopAt);
+    else { e.moving = false; e.netMoveSpeed = 0; }   // (the way ends here: as far as it can get)
+    return true;
 }
 
 // batch G: A* on a 2 yd grid around the two points (up to 32 yd out), the steps between cells checked with the client's

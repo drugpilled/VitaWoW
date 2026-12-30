@@ -35,12 +35,16 @@ if(W3D_STORMLIB)
 endif()
 
 file(GLOB MESHOPT_SRC ${meshoptimizer_SOURCE_DIR}/src/*.cpp)
+# Recast/Detour (zlib licence, vendored): the walking map, as the vanilla server builds it (src/navmesh.cpp)
+set(RECAST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../extern/recastnavigation)
+file(GLOB RECAST_SRC ${RECAST_DIR}/Recast/Source/*.cpp ${RECAST_DIR}/Detour/Source/*.cpp)
 
 # Converter core as a static library: the tool and the tests link it.
 add_library(w3dcore STATIC
-  src/pack.cpp src/mpq.cpp src/texture.cpp src/model.cpp src/terrain.cpp src/grass.cpp src/synthetic.cpp src/wmo.cpp
+  src/pack.cpp src/navmesh.cpp src/mpq.cpp src/texture.cpp src/model.cpp src/terrain.cpp src/grass.cpp src/synthetic.cpp src/wmo.cpp
   src/creature_model.cpp src/creatures.cpp src/items.cpp src/spells.cpp src/spelltext.cpp src/progress.cpp src/ui.cpp src/ui_font.cpp src/texts.cpp src/sound.cpp src/dungeon.cpp src/liquid.cpp src/all.cpp src/crashguard.cpp src/glue.cpp src/spellfx.cpp src/skybox.cpp src/water_light.cpp src/farlod.cpp src/farobj.cpp src/m2_fix.cpp src/modern_adt.cpp src/forever_data.cpp src/casc_source.cpp
   ${MESHOPT_SRC}
+  ${RECAST_SRC}
   ${rgetc1_SOURCE_DIR}/rg_etc1.cpp
   ${wowee_SOURCE_DIR}/src/pipeline/adt_loader.cpp
   ${wowee_SOURCE_DIR}/src/pipeline/adt_alpha.cpp
@@ -55,6 +59,8 @@ target_include_directories(w3dcore PUBLIC
   ${CMAKE_CURRENT_SOURCE_DIR}/extern/minimp3
   ${glm_SOURCE_DIR}
   ${meshoptimizer_SOURCE_DIR}/src
+  ${RECAST_DIR}/Recast/Include
+  ${RECAST_DIR}/Detour/Include
   ${rgetc1_SOURCE_DIR}
   ${CMAKE_CURRENT_SOURCE_DIR}/extern/stb
   ${wowee_SOURCE_DIR}/include)

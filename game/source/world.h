@@ -519,6 +519,8 @@ void streamerSetBoost(bool on);
 // 6.37: false on the login screens - no world tiles are read (the ones loaded are released): the glue scene gets the card and
 // the VRAM to itself. ensureMap and the world switch it back on.
 void streamerSetWorldWanted(bool on);
+void streamerSetNavWanted(bool on);   // the offline world is on: tiles loaded from now bring their walking map
+size_t streamerNavTiles(uint32_t* ids, const uint8_t** blobs, uint32_t* sizes, size_t max);   // those in memory
 // Physics interest is independent of the camera. nullptr disables it.
 void streamerSetCollisionAnchor(const float* feet);
 // Ready tiles for rendering.

@@ -608,14 +608,19 @@ bool LoginFlow::startOffline() {
         return true;
     };
     // batch A: line of sight and walls from the game's collision (where it is loaded; elsewhere: in sight, no walls)
-    offlineSession_.world().losFn = [](float x1, float y1, float z1, float x2, float y2, float z2) {
+    offlineSession_.world().losFn = [this](float x1, float y1, float z1, float x2, float y2, float z2) {
+        const w3n::offline::SimCost::Timer timed(offlineSession_.world().cost, w3n::offline::SimCost::Sight);
         return streamerLineOfSight(x1, y1, z1, x2, y2, z2);
     };
-    offlineSession_.world().wallFn = [](float fx, float fy, float z, float* tx, float* ty) {
+    offlineSession_.world().wallFn = [this](float fx, float fy, float z, float* tx, float* ty) {
+        const w3n::offline::SimCost::Timer timed(offlineSession_.world().cost, w3n::offline::SimCost::Walls);
         return streamerCollideMove(fx, fy, z, tx, ty);
     };
     // units walk on the game's ground (floors of buildings and terrain), not at the height they were spawned at
+    static w3n::offline::SimCost* floorCost = nullptr;   // (the query is a plain function: it cannot carry this)
+    floorCost = &offlineSession_.world().cost;
     offlineSession_.setGroundQuery([](float x, float y, float z, float* out) {
+        const w3n::offline::SimCost::Timer timed(*floorCost, w3n::offline::SimCost::Floor);
         float g = 0;
         bool onF = false, held = false;
         if (!streamerFloorHeight(x, y, z + 1.0f, &g, &onF, &held) || held) return false;
@@ -1054,11 +1059,12 @@ void LoginFlow::networkOffline() {
                 perf::event("offline: %u frames, sim avg %.2f ms max %.2f ms | %u packets in / %u out | %d entities | policy %d",
                             offlineFrames_, avg, mx, offlineSession_.stats.packetsIn, offlineSession_.stats.packetsOut, used,
                             offlinePolicyLoaded_ ? 1 : 0);
-                {   // where it went (ms in all over those frames, the longest single call, calls); sight and paths are inside creatures, those inside step
+                {   // where it went (ms in all over those frames, the longest single call, calls); creatures are inside step; sight, paths,
+                    // walls (collision tests) and floor searches lie mostly inside creatures, and overlap (a path asks the walls)
                     auto& k = offlineSession_.world().cost;
                     using C = w3n::offline::SimCost;
-                    static const char* const kName[C::Parts] = {"step", "creatures", "sight", "paths", "companions"};
-                    char line[256];
+                    static const char* const kName[C::Parts] = {"step", "creatures", "sight", "paths", "companions", "walls", "floor"};
+                    char line[384];
                     int at = 0;
                     for (int i = 0; i < C::Parts && at < (int)sizeof line - 1; ++i)
                         at += snprintf(line + at, sizeof line - at, "%s%s %.1f (max %.1f, %u)", i ? " | " : "", kName[i], k.us[i] / 1000.0, k.worst[i] / 1000.0, k.n[i]);

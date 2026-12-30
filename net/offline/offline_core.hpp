@@ -1395,7 +1395,7 @@ uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth
 // ---------------------------------------------------------------- the world
 // WoWVita: where the simulation's time goes, in microseconds since the last take (the perf log's "offline parts" line).
 struct SimCost {
-    enum Part { Step, Creatures, Sight, Paths, Companions, Parts };
+    enum Part { Step, Creatures, Sight, Paths, Companions, Walls, Floor, Parts };
     uint32_t us[Parts] = {}, n[Parts] = {}, worst[Parts] = {};
     struct Timer {
         SimCost& c;

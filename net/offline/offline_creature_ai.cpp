@@ -2082,7 +2082,6 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek) {
 
 // ---- batch A: line of sight and chasing around what stands between (vMaNGOS: vmaps LOS, mmaps paths)
 bool World::lineOfSight(const Entity& a, const Entity& b) const {
-    const SimCost::Timer timed(cost, SimCost::Sight);
     if (!losFn || &a == &b) return true;
     if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) < 2.0f) return true;
     return losFn(a.x, a.y, a.z + 1.6f, b.x, b.y, b.z + 1.6f);
@@ -2250,9 +2249,9 @@ std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z
                 const int nx = x + dx, ny = y + dy;
                 if (nx < 0 || ny < 0 || nx >= kN || ny >= kN || closed[(size_t)idx(nx, ny)]) continue;
                 const auto there = pos(nx, ny);
-                if (!pass(here.first, here.second, there.first, there.second)) continue;
+                // (the walls are asked only when this step would be a shorter way there: that test is the dear part)
                 const float ng = g[(size_t)c] + ((dx && dy) ? 1.414f : 1.0f);
-                if (ng < g[(size_t)idx(nx, ny)]) {
+                if (ng < g[(size_t)idx(nx, ny)] && pass(here.first, here.second, there.first, there.second)) {
                     g[(size_t)idx(nx, ny)] = ng;
                     from[(size_t)idx(nx, ny)] = c;
                     open.push_back({ng + h(nx, ny), idx(nx, ny)});

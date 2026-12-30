@@ -19,6 +19,7 @@
 #include <array>
 #include <deque>
 #include <functional>
+#include <limits>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -738,6 +739,9 @@ struct WorldData {
     struct ScriptTarget { uint8_t type = 1; uint32_t entry = 0, condition = 0; };
     std::unordered_map<uint32_t, std::vector<ScriptTarget>> scriptTargets;
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> staticFlags;   // CSTF: creature_template static_flags1 / 2
+    std::unordered_map<uint32_t, uint8_t> inhabit;   // INHB: creature_template inhabit_type (1 walk, 2 swim, 4 fly) where it is not the default 3
+    bool haveInhabit = false;                        // (a pack without INHB: every creature keeps the table default, walk + swim)
+    uint8_t inhabitType(uint32_t entry) const { auto it = inhabit.find(entry); return it == inhabit.end() ? 3 : it->second; }
     uint32_t staticFlags2(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.second; }
     uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
@@ -1407,6 +1411,13 @@ public:
     std::function<bool(float fromX, float fromY, float zFeet, float* toX, float* toY)> wallFn;
     bool lineOfSight(const Entity& a, const Entity& b) const;   // vMaNGOS IsWithinLOSInMap (eyes 1.6 yd up)
     void chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach);   // straight when it sees it, else the target's trail
+    // INHB (creature_template inhabit_type): what a creature can move through. 1 walk, 2 swim, 4 fly; players and companions walk + swim,
+    // a pet always swims and never flies (Creature::CanSwim / CanFly), a creature of a pack without INHB keeps the table default 3.
+    uint8_t inhabitOf(const Entity& e) const;
+    bool verticalMover(const Entity& e) const;   // a flyer, or a water-only swimmer: its reach and chase are in three dimensions
+    bool deepWaterAt(float x, float y, float z) const;   // TerrainInfo::IsSwimmable: water deeper than 1.5 yd under a unit at z
+    bool inWaterAt(float x, float y, float z) const;     // WorldObject::IsInWater: the feet under a liquid surface
+    bool accessibleFor(const Entity& who, const Entity& creature) const;   // Unit::IsInAccessablePlaceFor
     void recordTrail(const Entity& e);                                  // the party's footsteps (for chasers)
     void trailsClearForTest() { for (Trail& t : trails_) t = Trail(); }
     struct Trail { float x[32], y[32], z[32]; int n = 0, head = 0; };
@@ -3546,7 +3557,10 @@ private:
     uint64_t tickCount() const { return tick_; }
     void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
     void heldMovement(Entity& e, const UnitSpellState& st, uint32_t nowMs);   // feared / confused: vMaNGOS Fleeing / ConfusedMovementGenerator
-    void applyGround(Entity& e);
+    // 'from' (x, y, z of the step's start) turns on a creature's capability limits: a step onto ground steeper than the walkers' 50 degrees,
+    // a walk-only creature into deep water, a water-only one out of it is refused (false, nothing written; the caller puts it back).
+    bool applyGround(Entity& e, const float* from = nullptr);
+    float pursueZ_ = std::numeric_limits<float>::quiet_NaN();   // the height a flyer / swimmer's next moveToward climbs or sinks to (NaN: none)
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);

@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "INHB")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -1876,6 +1876,26 @@ def build_disabled_spawns(tables, sec, report):
     return cr, go
 
 
+def build_inhabit(templates, crea_entries):
+    """INHB: creature_template inhabit_type (INHABIT_GROUND 1 / WATER 2 / AIR 4): u32 n, then n x {u32 entry, u8 mask} of the
+    creatures whose mask is not the table default 3. A mask outside 1..7 is what vMaNGOS ObjectMgr::LoadCreatureTemplates
+    repairs to INHABIT_ANYWHERE (7), so that is what is stored."""
+    b = Bin(); rows = []
+    for e in sorted(crea_entries):
+        t = templates.get(e)
+        if not t:
+            continue
+        m = int(num(g(t, "inhabit_type", default=3)))
+        if m <= 0 or m > 7:
+            m = 7
+        if m != 3:
+            rows.append((e, m))
+    b.u32(len(rows))
+    for e, m in rows:
+        b.u32(e); b.u8(m)
+    return b.b
+
+
 def build_equipment(tables, crea_entries, guids, sec, report):
     """CEQP: creature weapons (vMaNGOS creature_equip_template / Creature::LoadEquipment / SetVirtualItem).
     u32 n, then (u32 equipment id, u8 n, then (u16 probability, 3 x (u32 display, u32 info0, u32 info1))): info0 is the
@@ -3495,6 +3515,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     sfb.u32(len(sfr))
     for e, f1, f2 in sfr: sfb.u32(e); sfb.u32(f1); sfb.u32(f2)
     sec["CSTF"] = sfb.b
+    sec["INHB"] = build_inhabit(templates, crea_entries)
     build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
     build_disabled_spawns(tables, sec, report)
     build_quest_xp(tables, sec, report)

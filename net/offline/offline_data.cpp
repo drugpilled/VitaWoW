@@ -91,7 +91,7 @@ bool knownSection(uint32_t tag) {
         case fourcc("CEQI"): case fourcc("CSTF"): case fourcc("SSTG"): case fourcc("CHSP"): case fourcc("PTRN"): case fourcc("DOOR"): case fourcc("LGRP"): case fourcc("LCND"):
         case fourcc("IRTG"): case fourcc("PNGN"): case fourcc("TGRT"): case fourcc("QRSP"): case fourcc("EXBX"): case fourcc("TAVN"): case fourcc("RPRP"): case fourcc("PAUR"):
         case fourcc("CLST"): case fourcc("CMUL"): case fourcc("THRT"): case fourcc("ISET"): case fourcc("ITM2"): case fourcc("QLOT"): case fourcc("BOTS"): case fourcc("HOST"):
-        case fourcc("VEND"):
+        case fourcc("VEND"): case fourcc("INHB"):
             return true;
         default: return false;
     }
@@ -1924,6 +1924,14 @@ bool loadWorldDataBuffer(const uint8_t* data, size_t size, WorldData& out, std::
                 const uint32_t n = b.u32();
                 if (b.bad || n > 500000) { ok = false; break; }
                 for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(), f1 = b.u32(), f2 = b.u32(); out.staticFlags[e] = {f1, f2}; }
+                ok = !b.bad;
+                break;
+            }
+            case fourcc("INHB"): {   // creature_template inhabit_type (1 walk, 2 swim, 4 fly) of the creatures whose mask is not 3
+                const uint32_t n = b.u32();
+                if (b.bad || n > 500000) { ok = false; break; }
+                for (uint32_t i = 0; i < n && !b.bad; ++i) { const uint32_t e = b.u32(); const uint8_t m = b.u8(); if (!b.bad && m >= 1 && m <= 7) out.inhabit[e] = m; }
+                out.haveInhabit = !b.bad;
                 ok = !b.bad;
                 break;
             }

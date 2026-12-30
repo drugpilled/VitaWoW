@@ -344,6 +344,10 @@ bool World::inMeleeRange(const Entity& a, const Entity& b) const {
     if ((a.entry == 15369 || b.entry == 15369) && kd_.ayaUp) return false;   // (Ayamiss in the air: out of reach - Kalimdor dungeons)
     // Companion swings must not hit through floors between tactical decisions.
     if (a.bot && (std::fabs(a.z - b.z) > 4.0f || !lineOfSight(a, b))) return false;
+    if ((a.objType == 3 && verticalMover(a)) || (b.objType == 3 && verticalMover(b))) {   // INHB: a flyer or a fish reaches in three dimensions
+        const float dz = a.z - b.z;
+        return std::sqrt(dist2d(a.x, a.y, b.x, b.y) * dist2d(a.x, a.y, b.x, b.y) + dz * dz) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
+    }
     return dist2d(a.x, a.y, b.x, b.y) <= kMeleeReach + a.boundingRadius + b.boundingRadius;
 }
 
@@ -633,13 +637,77 @@ void World::updateThreatDecay(uint32_t nowMs) {
 }
 
 // ---------------------------------------------------------------- position
-void World::applyGround(Entity& e) {
-    if (e.flying || e.scriptFly || e.tramRide) return;
+// ---- INHB: what a creature can move through (vMaNGOS Creature::CanWalk / CanSwim / CanFly from creature_template inhabit_type)
+uint8_t World::inhabitOf(const Entity& e) const {
+    if (e.objType != 3 || e.bot || e.self || !data_ || !data_->haveInhabit) return 3;
+    uint8_t m = data_->inhabitType(e.entry);
+    if (e.petOwner) { m = (uint8_t)((m | 2) & ~4); m |= 1; }   // (a pet always swims, never flies; and it follows on foot)
+    return m;
+}
+
+bool World::verticalMover(const Entity& e) const {
+    if (!data_ || !data_->haveInhabit) return false;
+    const uint8_t m = inhabitOf(e);
+    return (m & 4) || (m == 2);
+}
+
+// WorldObject::IsInWater: under the surface of any liquid (water, ocean, magma, slime)
+bool World::inWaterAt(float x, float y, float z) const {
+    float level = 0;
+    uint8_t flags = 0xFF;
+    return liquidInfo && liquidInfo(x, y, z + 2.0f, &level, &flags) && flags != 0xFF && z <= level;
+}
+
+// TerrainInfo::IsSwimmable (radius 1.5): water, and more than 1.5 yd of it above the bottom. The game's ground query gives no
+// ground under deep water (login.cpp: swimmers stay at the surface), so liquid with no ground below counts as deep.
+bool World::deepWaterAt(float x, float y, float z) const {
+    float level = 0;
+    uint8_t flags = 0xFF;
+    if (!liquidInfo || !liquidInfo(x, y, z + 2.0f, &level, &flags) || flags == 0xFF || (flags & 0x03) > 1) return false;
+    if (z > level + 0.6f) return false;   // (JUMP_HEIGHT: a bridge over it is not swimming)
+    float ground = 0;
+    if (groundFn_ && groundFn_(x, y, z, &ground)) return level - ground > 1.5f;
+    return true;
+}
+
+// Unit::IsInAccessablePlaceFor: a target in the water is for a creature that can swim, any other for one that walks or flies
+bool World::accessibleFor(const Entity& who, const Entity& c) const {
+    if (!data_ || !data_->haveInhabit || c.objType != 3 || c.bot) return true;
+    const uint8_t m = inhabitOf(c);
+    if (who.flying) return true;
+    return inWaterAt(who.x, who.y, who.z) ? (m & 2) != 0 : (m & 5) != 0;
+}
+
+bool World::applyGround(Entity& e, const float* from) {
+    if (e.flying || e.scriptFly || e.tramRide) return true;
     // (the game's ground: units keep their feet on it as they walk - without it a follower kept the height it started at and
     // floated or sank as the land rose and fell)
-    if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return;
+    if (std::fabs(e.x - e.groundQx) < 0.4f && std::fabs(e.y - e.groundQy) < 0.4f) return true;
+    const bool creature = e.objType == 3 && !e.bot && !e.self;
+    const uint8_t caps = creature ? inhabitOf(e) : 3;
     float groundZ = e.z;
     const bool haveGround = groundFn_ && groundFn_(e.x, e.y, e.z, &groundZ);
+    // A flyer (INHABIT_AIR) keeps its height: no snap to the ground, only never under it (UpdateAllowedPositionZ). A climb or dive to
+    // a goal height (pursueZ_) has already been taken by moveToward.
+    if (creature && (caps & 4) && !e.petOwner) {
+        if (haveGround && e.z < groundZ) e.z = groundZ;
+        e.groundQx = e.x; e.groundQy = e.y;
+        return true;
+    }
+    // Capability limits of a step (from != null: a creature's own walking): vMaNGOS's navmesh keeps a walker off slopes steeper than
+    // the player's climb (NAV_STEEP_SLOPES; 50 degrees here, the client's W3D_WALK_MAX_SLOPE_DEG) and off the water it cannot swim in
+    // (NAV_WATER only for CanSwim), and a water-only creature to the water (NAV_GROUND only for CanWalk).
+    if (from && creature) {
+        if (haveGround && (caps & 1)) {
+            const float run = std::hypot(e.x - e.groundQx, e.y - e.groundQy), rise = groundZ - e.z;
+            if (run > 0.05f && run < 20.0f && rise > 0.6f && rise / run > 1.19175359f) return false;   // tan(50 degrees)
+        }
+        if (liquidInfo && (!(caps & 2) || !(caps & 5))) {
+            const bool toDeep = deepWaterAt(e.x, e.y, from[2]);
+            if (!(caps & 2) && toDeep && !deepWaterAt(from[0], from[1], from[2])) return false;     // cannot swim: not into deep water
+            if (!(caps & 1) && !toDeep && deepWaterAt(from[0], from[1], from[2])) return false;     // water only: the shoreline
+        }
+    }
     // Swimming (PARITY_GAPS swim row, the part the pack already carries): a swim-capable unit - static
     // CAN_SWIM / AQUATIC / AMPHIBIOUS from CSTF, a pet (Creature::CanSwim: pets always), a companion -
     // floats with its feet 1.45 yd under the surface (W3D_SWIM_DEPTH, the player's own float line)
@@ -649,20 +717,27 @@ void World::applyGround(Entity& e) {
     // is the client's own swim physics and is never lifted here. Magma/slime do not float anyone.
     if (!e.self && liquidInfo) {
         const uint32_t sf1 = data_ ? data_->staticFlags1(e.entry) : 0;
-        const bool canSwim = e.bot || e.petOwner || (sf1 & 0x100C0000u) != 0;
+        const bool canSwim = (e.bot || e.petOwner || (sf1 & 0x100C0000u) != 0) && (caps & 2);
         float level = 0;
         uint8_t flags = 0xFF;
         if (canSwim && liquidInfo(e.x, e.y, e.z + 2.0f, &level, &flags) && flags != 0xFF && (flags & 0x03) <= 1) {
             const float swimZ = level - 1.45f;
+            if (!std::isnan(pursueZ_) && e.z <= level + 0.5f) {   // vertical pursuit: it keeps the depth it has climbed or dived to, inside the water
+                e.z = std::min(e.z, swimZ);
+                if (haveGround && e.z < groundZ) e.z = groundZ;
+                e.groundQx = e.x; e.groundQy = e.y;
+                return true;
+            }
             if (e.z >= swimZ - 2.0f && e.z <= level + 0.5f && (!haveGround || swimZ > groundZ)) {
                 e.z = swimZ;
                 e.groundQx = e.x; e.groundQy = e.y;
-                return;
+                return true;
             }
-            if (haveGround && swimZ > groundZ) return;   // deep water, below the band: keep depth, do not sink to the bottom
+            if (haveGround && swimZ > groundZ) return true;   // deep water, below the band: keep depth, do not sink to the bottom
         }
     }
     if (haveGround) { e.z = groundZ; e.groundQx = e.x; e.groundQy = e.y; }
+    return true;
 }
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {
@@ -691,7 +766,11 @@ void World::placeEntity(Entity& e, float x, float y, float z) {
 
 void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt) {
     const float dx = tx - e.x, dy = ty - e.y;
-    const float d = std::sqrt(dx * dx + dy * dy);
+    const float d2 = std::sqrt(dx * dx + dy * dy);
+    // a flyer or swimmer's goal height (vertical pursuit): the way is three-dimensional
+    const bool goalZ = !std::isnan(pursueZ_) && e.objType == 3 && !e.bot && !e.self;
+    const float dz = goalZ ? pursueZ_ - e.z : 0.0f;
+    const float d = goalZ ? std::sqrt(d2 * d2 + dz * dz) : d2;
     if (d <= stopAt || d < 0.01f) { e.moving = false; e.netMoveSpeed = 0; return; }
     float speed = e.speed;
     // Unit::UpdateSpeed(MOVE_RUN): a hurt creature slows down (not a pet, a world boss or NO_WOUNDED_SLOWDOWN 0x40)
@@ -704,6 +783,8 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float step = speed * ((float)kSimStepMs / 1000.0f) * stepMul_;
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
+    const float ox = e.x, oy = e.y, oz = e.z;
+    if (goalZ) e.z += dz * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
     e.netMoveSpeed = speed;
     e.netMoveRun = speed >= 4.5f;
@@ -712,7 +793,12 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     e.o = angleTo(e.x, e.y, tx, ty);
     e.moving = true;
     (void)nowMs;
-    applyGround(e);
+    const float from[3] = {ox, oy, oz};
+    if (!applyGround(e, e.objType == 3 && !e.bot && !e.self && !e.tramRide ? from : nullptr)) {   // INHB: a step it cannot take
+        e.x = ox; e.y = oy; e.z = oz;
+        e.moving = false;
+        e.netMoveSpeed = 0;
+    }
 }
 
 // ---------------------------------------------------------------- combat actions

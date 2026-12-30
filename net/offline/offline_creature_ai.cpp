@@ -2148,7 +2148,12 @@ void World::chaseTo(Entity& e, Entity& t, uint32_t nowMs, float reach) {
     }
     if (cs.direct) { cs.x = t.x; cs.y = t.y; cs.path.clear(); }
     const float bx = e.x, by = e.y;
+    // INHB vertical pursuit: a flyer climbs or dives to its target's height, a swimmer follows it up and down inside the water
+    // (UpdateAllowedPositionZ keeps it between the bottom and the surface; applyGround holds the band)
+    if (creature && verticalMover(e)) pursueZ_ = t.z;
+    else if (creature && data_ && data_->haveInhabit && (inhabitOf(e) & 2) && cs.direct && std::fabs(t.z - e.z) > 0.6f && inWaterAt(e.x, e.y, e.z) && inWaterAt(t.x, t.y, t.z)) pursueZ_ = t.z;
     moveToward(e, cs.x, cs.y, nowMs, cs.direct ? reach : 0.5f);
+    pursueZ_ = std::numeric_limits<float>::quiet_NaN();
     if (!creature) return;
     // parity audit N6: unreachable target (Creature::Update). Upstream asks the chase generator
     // whether its path reaches the victim; offline the proxy is a chase making no progress while
@@ -2175,6 +2180,8 @@ void World::moveAround(Entity& e, float tx, float ty, float tz, uint32_t nowMs, 
     WalkState& w = walk_[e.guid];
     if (std::hypot(w.tx - tx, w.ty - ty) > 0.5f) { w = WalkState(); w.tx = tx; w.ty = ty; }   // a new goal: a new way
     const bool sees = !losFn || losFn(e.x, e.y, e.z + 1.6f, tx, ty, tz + 1.6f);
+    if (verticalMover(e) && e.objType == 3) pursueZ_ = tz;   // (a flyer going home or fleeing flies to the height too)
+    struct ClearZ { float& z; ~ClearZ() { z = std::numeric_limits<float>::quiet_NaN(); } } clearZ{pursueZ_};
     if (sees || !wallFn) { w.path.clear(); w.at = 0; moveToward(e, tx, ty, nowMs, stopAt); return; }
     if ((nowMs >= w.pathMs || w.at >= w.path.size()) && pathBudgetOk(nowMs)) {
         w.path = timedFindPath(e.x, e.y, e.z, tx, ty, nowMs);
@@ -2772,7 +2779,10 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
         }
         const WaypointNode& n = (*b.path)[(size_t)b.wp % b.path->size()];
         if (runPath) e.pathRunUntilMs = nowMs + 300;   // (see World::tick: a runner on its path is not thinned out when far)
-        if (stepTo(n.x, n.y, runPath ? run : walk, 0.3f)) {
+        if (verticalMover(e)) pursueZ_ = n.z;   // (a flyer flies the node's height)
+        const bool nodeDone = stepTo(n.x, n.y, runPath ? run : walk, 0.3f);
+        pursueZ_ = std::numeric_limits<float>::quiet_NaN();
+        if (nodeDone) {
             // parity audit N7: orientation 100 means face travel direction; a real orientation (0
             // included) applies only at a node with a delay (WaypointMovementGenerator::StartMove).
             if (n.waitMs && n.o != 100.0f) e.o = n.o;
@@ -3103,7 +3113,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
                 const bool hostile = hostileTowards(e, *p);
                 if (h.ev->p[0] == 0 || (h.ev->p[0] == 1 && hostile) || (h.ev->p[0] == 2 && !hostile)) aiProcessEvent(e, b, h, p, nowMs);
             }
-            if (passive || !hostileTowards(e, *p) || std::fabs(e.z - p->z) > kZAttackRange) return;
+            if (passive || !hostileTowards(e, *p) || (std::fabs(e.z - p->z) > kZAttackRange && !(data_ && data_->haveInhabit && (inhabitOf(e) & 4))) || !accessibleFor(*p, e)) return;   // (INHB: CanFly skips the height test; IsInAccessablePlaceFor)
             float range = attackDistance(e, *p);
             // boss_fankriss MoveInLineOfSight: an extremely large aggro radius - a player (not a companion)
             // within 100 yd in line of sight is attacked, unless feigning death (SPELL_AURA_FEIGN_DEATH 66)
@@ -3193,7 +3203,7 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         const float ty = t->y + std::sin(t->o + b.chaseAngle) * b.chaseDist;
         if (dist2(e.x, e.y, tx, ty) > 0.5f * 0.5f) moveToward(e, tx, ty, nowMs, 0.5f);
         else e.moving = false;
-    } else if ((!st2 || !st2->rooted) && b.combatMovement && (dist2(e.x, e.y, t->x, t->y) > meleeReachOf(e, *t) || unseen))
+    } else if ((!st2 || !st2->rooted) && b.combatMovement && ((verticalMover(e) ? dist3e(e, *t) : dist2(e.x, e.y, t->x, t->y)) > meleeReachOf(e, *t) || unseen))
         chaseTo(e, *t, nowMs, std::max(1.0f, e.combatReach + t->boundingRadius) * 0.9f);   // (batch A: round walls)
     else
         e.moving = false;   // (in reach, rooted, or a ranged caster holding its place)

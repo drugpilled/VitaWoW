@@ -5,6 +5,7 @@
 
 #include "char_light.hpp"
 #include "furniture_light.hpp"
+#include "helper_models.hpp"
 
 static int bad = 0;
 static void check(bool ok, const char* what) {
@@ -121,6 +122,10 @@ int main() {
         check(furnitureInDaylight(sails, black), "the sails at Booty Bay's entrance take the daylight");
         check(!furnitureInDaylight(sails, lit) && !furnitureInDaylight(sails, soft), "not where they have a light of their own");
         check(!furnitureInDaylight(w3d_fnv1a("world/generic/passivedoodads/furniture/containers/sack01.m2"), black), "black furniture of a dark room stays dark");
+    }
+    {   // the walking helper under the auctioneers is never drawn, the furniture beside it is
+        check(helperModel(w3d_fnv1a("WORLD\\KHAZMODAN\\IRONFORGE\\PASSIVEDOODADS\\AUCTIONHOUSE\\AUCTIONEERCOLLISION.m2")), "the auctioneers' walking helper is hidden");
+        check(!helperModel(w3d_fnv1a("world/generic/passivedoodads/barrel/barrel01.m2")), "a barrel is drawn");
     }
     std::printf("CHAR LIGHT: %s\n", bad ? "FAIL" : "PASS");
     return bad != 0;

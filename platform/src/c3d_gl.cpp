@@ -222,6 +222,9 @@ std::atomic<float> g_gpuMs{0};
 std::atomic<int> g_replayStep{0};   // 1..3: the frame replay is on its way
 gxmreplay::Result g_replay;
 std::atomic<bool> g_glTiming{false};   // (the game sets it, the drawing thread reads it)
+// A switch read at every draw: relaxed. The plain read of an atomic is a full memory barrier on the Vita, which waits for
+// every write on its way to memory; a draw made some thirty of them.
+inline bool isOn(const std::atomic<bool>& b) { return b.load(std::memory_order_relaxed); }
 
 // glBindBuffer without the repeats (a draw binds a handful of buffers; 0xFFFFFFFF: not known)
 GLuint g_arrayBuf = 0xFFFFFFFF, g_elemBuf = 0xFFFFFFFF;
@@ -236,7 +239,7 @@ double nowMs();
 // time spent in a part of the draw path, added to *acc (only while the profiler asks)
 struct PartTimer {
     double* acc; double t0;
-    explicit PartTimer(double* a) : acc(g_glTiming ? a : nullptr), t0(g_glTiming ? nowMs() : 0.0) { if (acc) g_gl.timerCalls += 2; }
+    explicit PartTimer(double* a) : acc(isOn(g_glTiming) ? a : nullptr), t0(acc ? nowMs() : 0.0) { if (acc) g_gl.timerCalls += 2; }
     ~PartTimer() { if (acc) *acc += nowMs() - t0; }
 };
 
@@ -710,7 +713,9 @@ struct Program {
     u32 lastConst[6] = {};
     bool constValid = false;
     float lastFlip[6] = {9, 9, 9, 9, 9, 9};
-    float lastMisc = -1, lastBuf[4] = {-1, -1, -1, -1};
+    int lastRef = 0;
+    u32 lastBuf = 0, constVer = 0;   // constVer: the g_envVer the stage colours were sent for
+    bool refValid = false, bufValid = false;
     u32 texMask = 0;          // texture units sampled
 };
 std::unordered_map<std::string, Program> g_programs;
@@ -862,6 +867,17 @@ struct State : DrawState {
     // timing
     std::atomic<float> drawMs{0};
 } S;
+
+// Counted up when the part of S changes: what was worked out from it still holds while the number is the same.
+u32 g_envVer = 1, g_opsVer = 1;   // the TEV stages; the depth, cull and blend set-up (not the program and the textures)
+// (all of the state is made of whole words)
+inline bool sameWords(const void* a, const void* b, size_t bytes) {
+    const u32 *x = (const u32*)a, *y = (const u32*)b;
+    u32 d = 0;
+    for (size_t i = 0, n = bytes / 4; i < n; ++i) d |= x[i] ^ y[i];
+    return !d;
+}
+static_assert(sizeof(DrawOps) % 4 == 0 && sizeof(C3D_AttrInfo) % 4 == 0 && sizeof(C3D_TexEnv) % 4 == 0, "compared as words");
 
 u64 nowUs() {
     return svcGetSystemTick() * 1000000ull / SYSCLOCK_ARM11;
@@ -1109,8 +1125,11 @@ struct StageCache {
     C3D_TexEnv env[6]{};
     TevKey key{};
     bool valid = false;
+    u32 ver = 0;
     bool refresh() {
         const u8 alpha = S.alphaTest ? (u8)S.alphaFunc : (u8)GPU_ALWAYS;
+        if (valid && ver == g_envVer && alpha == key.alphaFunc) return false;
+        ver = g_envVer;
         if (valid && alpha == key.alphaFunc && !memcmp(env, S.env, sizeof env)) return false;
         memcpy(env, S.env, sizeof env);
         fillTevKey(key);
@@ -1271,6 +1290,7 @@ struct GlShadow {
     u32 attribEnabled = 0;
     GLuint boundTex[3] = {};
     int activeUnit = -1;
+    u32 opsVer = 0;   // the g_opsVer applyFragmentOps last ran for (0: something was set by hand since)
 } G;
 
 void setCap(GLenum cap, bool on, int& shadow) {
@@ -1280,6 +1300,8 @@ void setCap(GLenum cap, bool on, int& shadow) {
 }
 
 void applyFragmentOps() {
+    if (G.opsVer == g_opsVer) return;
+    G.opsVer = g_opsVer;
     // depth
     const bool depthWrite = (S.writeMask & GPU_WRITE_DEPTH) != 0;
     const bool test = S.depthTest || depthWrite;   // PICA writes depth with the test off; GL needs it on (ALWAYS)
@@ -1514,25 +1536,29 @@ bool prepareDraw(u32 vertices) {
     if (G.program != p->prog) { glUseProgram(p->prog); G.program = p->prog; ++g_gl.programSwitches; }
     submitVertexConstants(*p);
     // fragment uniforms
-    u32 consts[6];
-    for (int i = 0; i < 6; ++i) consts[i] = S.env[i].color;
-    if (!p->constValid || memcmp(consts, p->lastConst, sizeof consts)) {
-        float k[24];
-        for (int i = 0; i < 6; ++i) colorToVec(consts[i], k + i * 4);
-        if (p->uConst >= 0) { glUniform4fv(p->uConst, 6, k); ++g_gl.uniformCalls; }
-        memcpy(p->lastConst, consts, sizeof consts);
-        p->constValid = true;
+    if (p->constVer != g_envVer) {
+        p->constVer = g_envVer;
+        u32 consts[6];
+        for (int i = 0; i < 6; ++i) consts[i] = S.env[i].color;
+        if (!p->constValid || memcmp(consts, p->lastConst, sizeof consts)) {
+            float k[24];
+            for (int i = 0; i < 6; ++i) colorToVec(consts[i], k + i * 4);
+            if (p->uConst >= 0) { glUniform4fv(p->uConst, 6, k); ++g_gl.uniformCalls; }
+            memcpy(p->lastConst, consts, sizeof consts);
+            p->constValid = true;
+        }
     }
-    float bufc[4];
-    colorToVec(S.envBufColor, bufc);
-    if (memcmp(bufc, p->lastBuf, sizeof bufc)) {
+    if (!p->bufValid || S.envBufColor != p->lastBuf) {
+        float bufc[4];
+        colorToVec(S.envBufColor, bufc);
         if (p->uBuf >= 0) { glUniform4fv(p->uBuf, 1, bufc); ++g_gl.uniformCalls; }
-        memcpy(p->lastBuf, bufc, sizeof bufc);
+        p->lastBuf = S.envBufColor;
+        p->bufValid = true;
     }
-    const float ref = S.alphaRef / 255.0f;
-    if (p->lastMisc != ref) {
-        if (p->uMisc >= 0) glUniform4f(p->uMisc, ref, 0, 0, 0);
-        p->lastMisc = ref;
+    if (!p->refValid || p->lastRef != S.alphaRef) {
+        if (p->uMisc >= 0) glUniform4f(p->uMisc, S.alphaRef / 255.0f, 0, 0, 0);
+        p->lastRef = S.alphaRef;
+        p->refValid = true;
     }
     float flip[6];
     {
@@ -2038,8 +2064,14 @@ void writeDraw(GPU_Primitive_t primitive, int kind, int count, int first, const 
         c->checkSum = drawSum(F.buf.buffers, bufs, kind, first, indices, count);
     }
 }
+void drawAtOnce(GPU_Primitive_t primitive, int kind, int count, int first, const void* indices);
 void recordDraw(GPU_Primitive_t primitive, int kind, int count, int first, const void* indices) {
     if (!g_frontTarget) return;
+    if (!threaded() && !g_late) {   // nobody to hand it to (the Vita): the queue would only be a detour through cold memory
+        g_sentAny = false;          // (a thread started later is sent everything once)
+        drawAtOnce(primitive, kind, count, first, indices);
+        return;
+    }
     writeDraw(primitive, kind, count, first, indices);
     submit();
 }
@@ -2289,6 +2321,7 @@ static void wardrobeViewport(int x, int y, int w, int h, int canvasW, int canvas
     glScissor(left, bottom, right - left, top - bottom);
     glDepthMask(GL_TRUE);
     G.depthMask = 1;
+    G.opsVer = 0;
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 
@@ -2314,8 +2347,9 @@ inline uint32_t primTris(GPU_Primitive_t primitive, int n) {
 }  // namespace
 
 static void drawArraysNow(GPU_Primitive_t primitive, int first, int size) {
-    const double t0 = g_glTiming ? nowMs() : 0.0;
-    if (g_glTiming) g_gl.timerCalls += 2;
+    const bool timing = isOn(g_glTiming);
+    const double t0 = timing ? nowMs() : 0.0;
+    if (timing) g_gl.timerCalls += 2;
     if (size > 0 && prepareDraw((u32)(first + size))) {
         {
             PartTimer pt(&g_gl.driverMs);
@@ -2324,15 +2358,16 @@ static void drawArraysNow(GPU_Primitive_t primitive, int first, int size) {
         ++g_gl.draws;
         g_gl.tris += primTris(primitive, size);
     }
-    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
+    if (timing) g_gl.drawMs += nowMs() - t0;
 }
 
 static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices);
 static void drawElementsNow(GPU_Primitive_t primitive, int count, int type, const void* indices) {
-    const double t0 = g_glTiming ? nowMs() : 0.0;
-    if (g_glTiming) g_gl.timerCalls += 2;
+    const bool timing = isOn(g_glTiming);
+    const double t0 = timing ? nowMs() : 0.0;
+    if (timing) g_gl.timerCalls += 2;
     drawElementsImpl(primitive, count, type, indices);
-    if (g_glTiming) g_gl.drawMs += nowMs() - t0;
+    if (timing) g_gl.drawMs += nowMs() - t0;
 }
 
 static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, const void* indices) {
@@ -2367,10 +2402,10 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
 }
 
 void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
-    if (size > 0 && !g_noDraws) recordDraw(primitive, 0, size, first, nullptr);
+    if (size > 0 && !isOn(g_noDraws)) recordDraw(primitive, 0, size, first, nullptr);
 }
 void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
-    if (count > 0 && !g_noDraws) recordDraw(primitive, type == C3D_UNSIGNED_SHORT ? 2 : 1, count, 0, indices);
+    if (count > 0 && !isOn(g_noDraws)) recordDraw(primitive, type == C3D_UNSIGNED_SHORT ? 2 : 1, count, 0, indices);
 }
 
 // WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
@@ -2765,12 +2800,14 @@ static void clearTarget(Target* t, C3D_ClearBits clearBits, u32 clearColor, u32 
                      (clearColor & 0xFF) / 255.0f);
         glColorMask(1, 1, 1, 1);
         G.colorMask = 0xF;
+        G.opsVer = 0;
         bits |= GL_COLOR_BUFFER_BIT;
     }
     if ((clearBits & C3D_CLEAR_DEPTH) && t->depth) {
         glClearDepthf((clearDepth & 0xFFFFFF) / 16777215.0f);
         glDepthMask(GL_TRUE);
         G.depthMask = 1;
+        G.opsVer = 0;
         bits |= GL_DEPTH_BUFFER_BIT;
 #if defined(__vita__)
         glClearStencil(0);
@@ -3038,9 +3075,9 @@ void takeState(const DrawCmd& c) {   // what changed since the draw before
         g_regsFirst = std::min(g_regsFirst, (int)c.regFirst);
         g_regsEnd = std::max(g_regsEnd, c.regFirst + c.regCount);
     }
-    if (c.parts & kPartOps) take((void*)(DrawOps*)&S, sizeof(DrawOps));
+    if (c.parts & kPartOps) { take((void*)(DrawOps*)&S, sizeof(DrawOps)); ++g_opsVer; }
     if (c.parts & kPartAttr) take(&S.attr, sizeof S.attr);
-    if (c.parts & kPartEnv) take(S.env, sizeof S.env);
+    if (c.parts & kPartEnv) { take(S.env, sizeof S.env); ++g_envVer; }
 }
 void drawNow(const DrawCmd& c) {
     takeState(c);
@@ -3055,10 +3092,37 @@ void drawNow(const DrawCmd& c) {
     else drawArraysNow(prim, c.first, c.count);
 }
 
+// The same as a record written and carried out, without the record: what the game set goes straight to S.
+void drawAtOnce(GPU_Primitive_t primitive, int kind, int count, int first, const void* indices) {
+    const DrawOps &f = F;
+    DrawOps &s = S;
+    if (!sameWords(&f, &s, sizeof(DrawOps))) {
+        constexpr size_t from = offsetof(DrawOps, alphaMode), to = offsetof(DrawOps, texData);
+        if (memcmp((const u8*)&f + from, (const u8*)&s + from, to - from)) ++g_opsVer;
+        memcpy((void*)&s, (const void*)&f, sizeof(DrawOps));
+    }
+    if (!sameWords(&F.attr, &S.attr, sizeof F.attr)) memcpy(&S.attr, &F.attr, sizeof F.attr);
+    if (!sameWords(F.env, S.env, sizeof F.env)) { memcpy(S.env, F.env, sizeof F.env); ++g_envVer; }
+    S.buf.bufCount = F.buf.bufCount;
+    for (int i = 0; i < F.buf.bufCount; ++i) S.buf.buffers[i] = F.buf.buffers[i];
+    constexpr int vs = GPU_VERTEX_SHADER;
+    const int r0 = C3D_FVFirst[vs], r1 = std::min(C3D_FVEnd[vs], C3D_FVUNIF_COUNT);
+    C3D_FVFirst[vs] = C3D_FVUNIF_COUNT;
+    C3D_FVEnd[vs] = 0;
+    if (r1 > r0) {
+        memcpy(&g_regs[r0], &C3D_FVUnif[vs][r0], (size_t)(r1 - r0) * sizeof(C3D_FVec));
+        g_regsFirst = std::min(g_regsFirst, r0);
+        g_regsEnd = std::max(g_regsEnd, r1);
+    }
+    if (isOn(g_noPixels)) glViewport(0, 0, 1, 1);
+    if (kind) drawElementsNow(primitive, count, kind == 2 ? C3D_UNSIGNED_SHORT : C3D_UNSIGNED_BYTE, indices);
+    else drawArraysNow(primitive, first, count);
+}
+
 void carryOut(const CommandHead* c) {
     switch (c->op) {
         case kOpDraw: {
-            const bool cut = g_noPixels;
+            const bool cut = isOn(g_noPixels);
             if (cut) glViewport(0, 0, 1, 1);   // (everything lands on one pixel; the scissor instead made a Vita's frame twice as long)
             drawNow(*(const DrawCmd*)c);       // (the next target bound sets its own viewport again)
             break;

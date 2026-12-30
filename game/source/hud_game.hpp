@@ -76,6 +76,7 @@ struct HudInput {
     const std::vector<QuestBlip>* questBlips = nullptr;
     const std::vector<uint32_t>* questKillEntries = nullptr;   // creature entries that satisfy a tracked kill objective
     bool chatBubbles = true;              // 6.67: say / yell / party lines in a bubble over the speaker
+    bool screenChat = false;              // WoWVita: the latest five chat lines on the left, level with the durability figure
     bool npcNames = true;                 // WoWVita: NPC/mob nameplates shown (off: target/aim/interact unit only)
     bool dim = true;                      // UI stage 2: frames fade out of combat
     bool showStats = false;               // 5.35e: FPS and ping at the bottom centre

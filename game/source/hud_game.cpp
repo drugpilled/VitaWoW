@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "charsheet.hpp"
+#include "chat_color.hpp"
 #include "minimap_zoom.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
@@ -824,6 +825,41 @@ static void drawCharSheet(HudList& l, const HudInput& in) {
     l.textRight(kHudW - 12, kHudH - lh - 4, b, c.durabilityPct < 25 ? kRed : kGrey);
 }
 
+// WoWVita: the on-screen chat (Settings > Interface): the latest five lines of the Chat tab's "All", one row each, the
+// newest at the bottom, just above the D-pad cluster - the durability figure's height, on the other side. The texts are
+// made only when something they depend on changed (a new line, an answered name, the language, the width), not per frame.
+static void drawScreenChat(HudList& l, const HudInput& in) {
+    constexpr size_t kLines = 5;
+    const w3n::GameSession& g = *in.game;
+    if (g.chat.empty()) return;
+    struct Key {
+        const w3n::GameSession* game; uint64_t self; uint32_t count, lastMs, names, creatures; size_t size; int lang, width;
+        bool operator==(const Key&) const = default;
+    };
+    struct Row { std::string text; uint8_t type; };
+    static Key made{};
+    static std::vector<Row> rows;   // oldest first
+    const int width = std::max(116, kHudW * 29 / 100);
+    const Key key{&g, g.objects.self(), g.chatCount, g.chat.back().ms, g.objects.stats.nameAnswers, g.objects.stats.creatureAnswers,
+                  g.chat.size(), ui::g_lang, width};
+    if (!(key == made)) {
+        made = key;
+        rows.clear();
+        for (size_t i = g.chat.size() - std::min(kLines, g.chat.size()); i < g.chat.size(); ++i)
+            rows.push_back({HudList::fit(ui::trText(w3n::stripWowCodes(g.lineText(g.chat[i]))), width), g.chat[i].type});
+    }
+    const int lh = HudList::lineHeight();
+    int bottom = kHudH - 73;
+    if (in.l2r2 == 0) bottom -= (int)(19.0f * hudTouchScale() / hudScale());   // over the L2 touch button, where there is one
+    int x = 6, y = bottom - (int)rows.size() * lh;
+    // the pet and party frames come down the same side: beside them when they reach this far
+    if (g_partyBtn[2] && g_partyBtn[1] + g_partyBtn[3] > y) x += kPfW + 2;
+    const int savedFade = l.fade;
+    l.fade = 255;   // (readable at rest too: the frames dim, messages do not)
+    for (const Row& r : rows) { l.text(x, y, r.text, ui::chatColor(r.type)); y += lh; }
+    l.fade = savedFade;
+}
+
 void hudBuildGame(HudList& l, const HudInput& in) {
     l.clear();
     if (in.wardrobePreview) {
@@ -1190,6 +1226,7 @@ void hudBuildGame(HudList& l, const HudInput& in) {
     }
     // UI stage 13: the pet (hunter, warlock) under the player frame
     partyStack(l, in, 1, kFrameY + (int)(100 * kFrameScale) + 22);
+    if (in.screenChat) drawScreenChat(l, in);
     if (tgt) {
         unitFrame(l, in, *tgt, false, kTargetFrameX, kFrameY);
         const int tx = kTargetFrameX + 2, tw = (int)(150 * kFrameScale);

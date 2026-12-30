@@ -286,6 +286,19 @@ int main() {
         old.load("/tmp/w3d_pad_test2.txt");
         CHECK(!old.enlargedWindows, "old pad.txt without bigwindows stays off (#184)");
     }
+    {   // on-screen chat persists in pad.txt (default off, round trip, missing key stays off)
+        PadConfig d;
+        CHECK(!d.screenChat, "on-screen chat off by default");
+        w.screenChat = true;
+        w.save("/tmp/w3d_pad_test.txt");
+        PadConfig q;
+        q.load("/tmp/w3d_pad_test.txt");
+        CHECK(q.screenChat, "screenchat round trip");
+        if (FILE* fp = fopen("/tmp/w3d_pad_test2.txt", "w")) { fputs("bigtext 1\n", fp); fclose(fp); }
+        PadConfig old;
+        old.load("/tmp/w3d_pad_test2.txt");
+        CHECK(!old.screenChat, "old pad.txt without screenchat stays off");
+    }
     {   // dark mode persists in pad.txt (default off = classic gold, round trip, missing key stays off)
         PadConfig d;
         CHECK(!d.darkMode, "dark mode off by default");

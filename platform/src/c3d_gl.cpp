@@ -3059,9 +3059,8 @@ void carryOut(const CommandHead* c) {
     switch (c->op) {
         case kOpDraw: {
             const bool cut = g_noPixels;
-            if (cut) { glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 1, 1); }
-            drawNow(*(const DrawCmd*)c);
-            if (cut) glDisable(GL_SCISSOR_TEST);
+            if (cut) glViewport(0, 0, 1, 1);   // (everything lands on one pixel; the scissor instead made a Vita's frame twice as long)
+            drawNow(*(const DrawCmd*)c);       // (the next target bound sets its own viewport again)
             break;
         }
         case kOpDrawOn: {

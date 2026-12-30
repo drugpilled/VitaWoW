@@ -32,15 +32,34 @@ Two facts shape the whole list:
   Tirisfal the frame waits 5 ms on average for the last picture to finish, a sign that the chip can be the limit
   outdoors. A plan for 60 needs that number first (A1).
 
-### Can it be 10x?
+### The floor, measured
 
-**Not known.** The table shows what each part costs today, not how little it could cost, so it proves no floor and rules
-nothing out. What is known: 60 FPS needs 2.2x to 3.7x, and the estimates in section 2 add up to about 1.4x to 2.4x before
-the big items of group D.
+Ace's Vita, b2492, `.dbg profiler floor`, 2026-12-30. One spot and one direction a city, so the "everything" row is not
+the same view as the table above. Milliseconds of work a frame:
 
-The floor has to be measured (A4): the same view with one part switched off at a time, then with all of them off, plus the
-graphics chip's own time. What remains with everything off is the floor of the present engine; the difference made by each
-part is the most that part can ever give back. This section is to be rewritten with those numbers.
+| | Goldshire | Stormwind | Ironforge | Undercity | Orgrimmar |
+|---|---|---|---|---|---|
+| Everything on | 47.0 | 43.3 | 31.2 | 49.8 | 43.6 |
+| **Graphics chip, on its own** | **33.7** | **20.6** | **11.1** | **14.7** | **18.1** |
+| No draw calls sent | 25.1 | 21.9 | 14.9 | 24.5 | 20.0 |
+| No world | 16.3 | 14.6 | 11.7 | 17.3 | 16.4 |
+| No creatures | 40.3 | 34.3 | 22.9 | 36.9 | 34.8 |
+| No HUD | 40.2 | 34.1 | 23.7 | 42.0 | 36.2 |
+| No offline server | 44.9 | 39.6 | 29.0 | 45.2 | 40.5 |
+| All of it off | 5.5 | 5.3 | 2.9 | 4.5 | 4.7 |
+
+What this shows:
+
+- **The chip limits the frame as well.** Processor and chip work side by side, so a frame lasts as long as the slower
+  one. As the picture is drawn today the chip allows about 30 FPS in Goldshire, 49 in Stormwind and 55 in Orgrimmar,
+  however fast the code gets. Ironforge and Undercity fit 60.
+- **10x from faster code alone is ruled out for the picture as drawn today:** the chip caps the gain at 1.4x (Goldshire),
+  2.1x (Stormwind), 2.8x (Ironforge), 3.4x (Undercity) and 2.4x (Orgrimmar). How much cheaper the same picture can be
+  made for the chip is not known.
+- **Sending draw calls is the largest part:** 16 to 25 ms. Creatures are 7 to 13, the HUD 7 to 9, the server 2 to 5. The
+  parts overlap and do not add up.
+- Even with free draw calls only Ironforge fits 16.7 ms. The other parts have to shrink too.
+- The "no pixels" step of that run is not usable: its method made the frame longer.
 
 ## 2. What the list adds up to
 
@@ -108,6 +127,13 @@ threads; a Vita run is still the judge.
 the offline server in turn, then all together. *Expected:* no FPS; replaces the estimates here with measured upper limits
 and answers the 10x question. *Risk:* low, runs only when asked for. *Trade-off:* the profiler run takes a few minutes
 longer.
+
+**A5. Why the chip needs so long.** Split its time by kind of draw (ground, solid, see-through, HUD, shadow, final copy) and
+by corners against pixels. Goldshire's 33.7 ms stands out; its grass is the first suspect, untested. Candidates that keep
+the picture: no discard in shaders that do not need it, solid things near to far, fewer layers of see-through grass,
+simpler shaders with the same result, no extra full-screen copy. *Expected:* needed for 60 in Goldshire, Stormwind and
+Orgrimmar; amount unknown. *Risk:* low to measure, medium to change. *Trade-off:* none intended; every change is
+compared picture by picture.
 
 ### B. Every frame, same picture
 

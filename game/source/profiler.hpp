@@ -11,7 +11,7 @@ namespace prof {
 bool active();                 // a run is on
 bool flying();                 // ... and the character is in its flight (through walls: not a camera a player has)
 bool off(uint32_t part);        // the floor test has this part of the frame switched off (prof::Off, profiler_core.hpp)
-void request(const char* settings, bool fast = false, bool floor = false, bool replay = false);   // start (the settings line is logged first); offline only
+void request(const char* settings, bool fast = false, int test = 0);   // test: Tour::start   // start (the settings line is logged first); offline only
 void stop();                   // end the run early (the report of the stage so far is written)
 
 // the main loop, once a frame (before the movement): the character's place and what the loading screen says; what to do about it

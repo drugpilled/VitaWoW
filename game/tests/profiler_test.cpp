@@ -65,7 +65,7 @@ int main() {
     }
     {   // the floor test: every step in every place, each settled first, nothing left off at the end
         prof::Tour t;
-        t.start(true);
+        t.start(1);
         std::vector<std::string> measured;
         bool fin = false, loading = false, settledFirst = true, prevSettle = false, wrong = false;
         double left = 0;
@@ -91,7 +91,7 @@ int main() {
     }
     {   // the replay: two steps a place
         prof::Tour t;
-        t.start(false, true);
+        t.start(2);
         int replays = 0, measured = 0;
         bool fin = false;
         for (int i = 0; i < 100000 && !fin; ++i) {

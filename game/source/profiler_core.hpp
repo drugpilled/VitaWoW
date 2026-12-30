@@ -263,12 +263,12 @@ constexpr Leg kLegs[] = {
 };
 constexpr int kLegCount = (int)(sizeof kLegs / sizeof *kLegs);
 // `.dbg profiler floor`: what a part of the frame can give back at most. Standing still, looking one way, with parts switched off in turn.
-enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64, kReplay = 128 };
+enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64, kReplay = 128,
+                      kOffGround = 256, kOffSolid = 512, kOffSeeThrough = 1024, kOffRays = 2048, kOffShadows = 4096 };
 struct FloorStep { const char* label; uint32_t off; };
 constexpr FloorStep kFloorSteps[] = {
     {"everything", 0},
     {"everything, GPU timed", kGpuTimed},
-    {"no pixels, GPU timed", kGpuTimed | kOffPixels},
     {"no draw calls", kOffDraws},
     {"no HUD", kOffHud},
     {"no server", kOffServer},
@@ -279,6 +279,20 @@ constexpr FloorStep kFloorSteps[] = {
 // `.dbg profiler replay`: one frame of each place drawn again without the game or the GL library (gxm_replay.hpp)
 constexpr FloorStep kReplaySteps[] = {{"everything", 0}, {"replay", kReplay}};
 constexpr int kReplayStepCount = (int)(sizeof kReplaySteps / sizeof *kReplaySteps);
+// `.dbg profiler gpu`: the graphics chip's time with one kind of drawing left out
+constexpr FloorStep kGpuSteps[] = {
+    {"everything", kGpuTimed},
+    {"no pixels", kGpuTimed | kOffPixels},
+    {"no ground", kGpuTimed | kOffGround},
+    {"no solid buildings and objects", kGpuTimed | kOffSolid},
+    {"no see-through things", kGpuTimed | kOffSeeThrough},
+    {"no creatures", kGpuTimed | kOffCreatures},
+    {"no ground shadows", kGpuTimed | kOffShadows},
+    {"no sun rays", kGpuTimed | kOffRays},
+    {"no HUD", kGpuTimed | kOffHud},
+    {"no world", kGpuTimed | kOffWorld},
+};
+constexpr int kGpuStepCount = (int)(sizeof kGpuSteps / sizeof *kGpuSteps);
 constexpr int kFloorStepCount = (int)(sizeof kFloorSteps / sizeof *kFloorSteps);
 constexpr double kFloorArrive = 10.0, kFloorSettle = 2.0, kFloorSeconds = 5.0;   // after the teleport, after a switch (not measured), measured
 constexpr double kLookSeconds = 20.0;   // once around, standing
@@ -308,7 +322,8 @@ public:
     };
 
     bool active() const { return st_ != St::Idle; }
-    void start(bool floor = false, bool replay = false) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = floor || replay; steps_ = replay ? kReplaySteps : kFloorSteps; stepCount_ = replay ? kReplayStepCount : kFloorStepCount; }
+    // test: 0 the flight, 1 floor, 2 replay, 3 gpu
+    void start(int test = 0) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = test != 0; steps_ = test == 3 ? kGpuSteps : test == 2 ? kReplaySteps : kFloorSteps; stepCount_ = test == 3 ? kGpuStepCount : test == 2 ? kReplayStepCount : kFloorStepCount; }
     void stop() { st_ = St::Idle; }
     int leg() const { return leg_; }
 

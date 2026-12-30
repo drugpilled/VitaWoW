@@ -3726,7 +3726,7 @@ int main() {
                         snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
-                        prof::request(st, game->profilerFast, game->profilerFloor, game->profilerReplay);
+                        prof::request(st, game->profilerFast, game->profilerTest);
                         game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
@@ -6030,7 +6030,7 @@ int main() {
                 } else {
 #if defined(W3D_COMPAT)
                     // WoWVita: the ground shadows' mask (its own target, before the screen's: one switch a frame)
-                    if (!loginUi && !stereo && !prof::off(prof::kOffWorld)) {
+                    if (!loginUi && !stereo && !prof::off(prof::kOffWorld | prof::kOffShadows)) {
                         static int shadowsWas = -1;
                         static uint32_t shadowsLogMs = 0;
                         shadows::build(padCfg.shadows, cam, g_shadowSun, creatures);
@@ -6069,7 +6069,7 @@ int main() {
                     for (int k = 0; k < 3; ++k) g_rays.camPos[k] = cam.pos[k];
                     g_rays.yaw = cam.yaw;
                     g_rays.pitch = cam.pitch;
-                    const bool raysNow = !prof::off(prof::kOffWorld) && !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
+                    const bool raysNow = !prof::off(prof::kOffWorld | prof::kOffRays) && !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
                     rendererSetSkyMask(raysNow);
                     {
                         static int raysWas = -1;

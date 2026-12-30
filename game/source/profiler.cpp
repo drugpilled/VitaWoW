@@ -94,13 +94,14 @@ bool active() { return g_on; }
 bool flying() { return g_on && g_flying; }
 bool off(uint32_t part) { return (g_off & part) != 0; }
 
-void request(const char* settings, bool fast, bool floor, bool replay) {
+void request(const char* settings, bool fast, int test) {
     if (g_on) return;
     g_on = true;
     perf::setEnabled(true);
-    g_floor = floor || replay;
-    if (replay) perf::event("PROFILER RUN START (`.dbg profiler replay`): one frame of each place drawn again without the game; the FLOOR lines are the result");
-    else if (floor) perf::event("PROFILER RUN START (`.dbg profiler floor`): standing in each place with parts of the frame switched off in turn; the FLOOR lines are the result");
+    g_floor = test != 0;
+    if (test == 3) perf::event("PROFILER RUN START (`.dbg profiler gpu`): the graphics chip's time with one kind of drawing left out in turn; the FLOOR lines are the result");
+    else if (test == 2) perf::event("PROFILER RUN START (`.dbg profiler replay`): one frame of each place drawn again without the game; the FLOOR lines are the result");
+    else if (test == 1) perf::event("PROFILER RUN START (`.dbg profiler floor`): standing in each place with parts of the frame switched off in turn; the FLOOR lines are the result");
     else perf::event("PROFILER RUN START (`.dbg profiler test`): Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar, each a look around on foot, then a flight at %.0f yd/s; auto-detail off", (double)kTourSpeed);
     perf::event("PROFILER settings: %s", settings ? settings : "");
     g_fast = fast;
@@ -112,7 +113,7 @@ void request(const char* settings, bool fast, bool floor, bool replay) {
     { int on = 0; compatDrawThread(&on, &g_drawBusy, &g_drawWaited); }
     g_timerCalls = compatGlTimerCalls();
     g_stats = Stats();
-    g_tour.start(floor, replay);
+    g_tour.start(test);
 }
 
 void stop() {
@@ -140,6 +141,7 @@ Steer update(double dt, bool loading, const float pos[3], bool groundOk, float g
     if (o.stageBegan) {
         flushStage();
         flushFloor();
+        readGl(&g_gl);   // (a stage that is not measured lies in between: its draws are not this one's)
         stageHits = compatCleanViewHits(); stageViews = g_gl.views;
         if (o.settling) g_stats = Stats();   // (not measured: textures and models are still coming or going)
         else g_stats.begin(o.stageLabel, o.stageMap);

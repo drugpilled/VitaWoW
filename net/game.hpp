@@ -614,6 +614,7 @@ public:
     int profilerPart = 0;   // `cities` 1, `wild` 2, else everywhere
     std::string lightsDbg;   // lighting phase 4: `.dbg lights ...` arguments (the main loop takes and clears them; "" = none)
     bool lightsDbgRequest = false;
+    int drawDirectRequest = -1;   // `.dbg drawdirect on|off|check` (1, 0, 2; 3: only say how it stands)
     int drawThreadRequest = -1;   // `.dbg drawthread on|off` (1, 0; 2: only say how it stands)
     bool cpuDbgRequest = false;   // `.dbg cpu` (the main loop answers from the affinity manager)
     bool dbgFly = false, dbgNoclip = false;   // .dbg fly / .dbg noclip (offline test mode, client side)

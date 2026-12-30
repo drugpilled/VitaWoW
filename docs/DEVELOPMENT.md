@@ -61,6 +61,16 @@ late as that rule allows and logs at the end how many draws had their vertices o
 **Off on the Vita for now**: `std::mutex` does nothing there (libstdc++ sees no `pthread_cancel` in the program), and
 `std::condition_variable` crashes. Use `pthread_mutex_init` / `pthread_cond_init` as `ctru_common.cpp` does for events.
 
+**Draws past the GL library.** vitaGL works every draw out from nothing; the chip's own calls are a fifth of that time. So for
+each kind of draw (shaders, blending, vertex layout, primitive) `c3d_direct.hpp` watches what vitaGL tells the chip
+(`gxm_direct.hpp`; the calls pass through the linker's `--wrap`, `gxm_replay.cpp`), and makes the later draws of that kind itself.
+One in 512 still goes through vitaGL and is compared; a kind that differs stays there and is logged. vitaGL does not know about
+these draws, so buffers and textures are never overwritten in place and are deleted six frames late.
+`.dbg drawdirect on|off|check` (check: vitaGL makes every draw, each one is compared).
+On a PC: `-DW3D_GXM_MOCK=1` builds against a pretend vitaGL and chip (`game/tests/gxm_mock.cpp`), which draws only from what the
+chip was told and reports freed or overwritten memory. `W3D_MOCK_MODE=0|1|2` off, on, check; `W3D_MOCK_FROM=n` shows nothing
+before frame n (faster). The `gxm mock:` lines must say 0 refused, 0 errors.
+
 ### Converter
 
 ```

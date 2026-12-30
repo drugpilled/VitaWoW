@@ -1441,6 +1441,7 @@ extern "C" int compatEagerUploads(float budgetMs);
 extern "C" void compatFinishFrame(void);
 extern "C" void compatDrawThread(int* on, double* busyMs, double* waitedMs);
 extern "C" void compatDrawThreadSerial(int on);
+extern "C" bool compatDirect(int on, uint32_t* direct, uint32_t* kinds, uint32_t* refused);
 extern "C" float compatMemAskMs();
 extern "C" int compatPrewarmShaders(float budgetMs, uint32_t* builtTotal);
 extern "C" void compatGpuWork(uint32_t* compiled, uint32_t* cached, uint32_t* failedLoads, float* compileMs, float* cacheMs,
@@ -3799,6 +3800,14 @@ int main() {
                     }
                 }
 #if defined(W3D_COMPAT)
+                if (game->drawDirectRequest >= 0) {   // WoWVita: `.dbg drawdirect on|off|check` - to compare, and to rule it out
+                    uint32_t direct = 0, kinds = 0, refused = 0;
+                    const bool on = compatDirect(game->drawDirectRequest > 2 ? -1 : game->drawDirectRequest, &direct, &kinds, &refused);
+                    game->drawDirectRequest = -1;
+                    char ln[200];
+                    snprintf(ln, sizeof ln, ".dbg: drawing straight to the graphics chip is %s (%u draws so far, %u kinds, %u of them left to the library)", on ? "on" : "off", (unsigned)direct, (unsigned)kinds, (unsigned)refused);
+                    game->addSystem(ln, netMs);
+                }
                 if (game->drawThreadRequest >= 0) {   // WoWVita: `.dbg drawthread on|off` - to compare, and to rule it out
                     if (game->drawThreadRequest < 2) compatDrawThreadSerial(game->drawThreadRequest == 0);
                     game->drawThreadRequest = -1;

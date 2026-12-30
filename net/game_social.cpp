@@ -188,7 +188,7 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
     if (!offline && (dbgCmd || dev.rfind(".devtreat", 0) == 0 || dev.rfind("/devtreat", 0) == 0)) {
         const bool localDiag = text.rfind(".dbg terraintest", 0) == 0 || text.rfind(".dbg terrainstats", 0) == 0 ||
                                text.rfind(".dbg collisiondump", 0) == 0 || text.rfind(".dbg profiler", 0) == 0 ||
-                               text.rfind(".dbg charlight", 0) == 0 || text.rfind(".dbg cpu", 0) == 0 || text.rfind(".dbg drawthread", 0) == 0 ||
+                               text.rfind(".dbg charlight", 0) == 0 || text.rfind(".dbg cpu", 0) == 0 || text.rfind(".dbg drawthread", 0) == 0 || text.rfind(".dbg drawdirect", 0) == 0 ||
                                text.rfind(".dbg lights", 0) == 0;
         if (!localDiag) {
             addSystem(".dbg commands work only in the offline world; nothing was sent.", nowMs);
@@ -222,6 +222,10 @@ void GameSession::sendChat(uint8_t type, const std::string& text, const std::str
     }
     if (text.rfind(".dbg drawthread", 0) == 0) {   // the drawing on its own thread, or the main thread waiting for every draw
         drawThreadRequest = text.find(" off") != std::string::npos ? 0 : text.find(" on") != std::string::npos ? 1 : 2;
+        return;
+    }
+    if (text.rfind(".dbg drawdirect", 0) == 0) {   // draws handed to the graphics chip without the GL library
+        drawDirectRequest = text.find(" off") != std::string::npos ? 0 : text.find(" on") != std::string::npos ? 1 : text.find(" check") != std::string::npos ? 2 : 3;
         return;
     }
     if (text.rfind(".dbg cpu", 0) == 0) {   // fourth-core diagnostics: the client's own (the main loop answers)

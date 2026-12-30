@@ -262,6 +262,22 @@ constexpr Leg kLegs[] = {
     {"Orgrimmar", "orgrimmar", 1, 1629.4f, -4373.4f, 60.0f, 3.0f, false, 40.0f},
 };
 constexpr int kLegCount = (int)(sizeof kLegs / sizeof *kLegs);
+// `.dbg profiler floor`: what a part of the frame can give back at most. Standing still, looking one way, with parts switched off in turn.
+enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64 };
+struct FloorStep { const char* label; uint32_t off; };
+constexpr FloorStep kFloorSteps[] = {
+    {"everything", 0},
+    {"everything, GPU timed", kGpuTimed},
+    {"no pixels, GPU timed", kGpuTimed | kOffPixels},
+    {"no draw calls", kOffDraws},
+    {"no HUD", kOffHud},
+    {"no server", kOffServer},
+    {"no world", kOffWorld},
+    {"no creatures", kOffCreatures},
+    {"nothing", kOffDraws | kOffWorld | kOffHud | kOffCreatures | kOffServer},
+};
+constexpr int kFloorStepCount = (int)(sizeof kFloorSteps / sizeof *kFloorSteps);
+constexpr double kFloorArrive = 10.0, kFloorSettle = 2.0, kFloorSeconds = 5.0;   // after the teleport, after a switch (not measured), measured
 constexpr double kLookSeconds = 20.0;   // once around, standing
 constexpr float kTourSpeed = 20.0f;   // yd/s along the loop
 
@@ -283,11 +299,13 @@ public:
         std::string stageLabel;
         int stageMap = 0;
         bool finished = false;        // the tour is over (once)
+        uint32_t off = 0;             // Off bits: what is switched off this frame (the floor test)
+        bool settling = false;        // stageBegan: a stage that is not measured
         std::string note;             // something to log (a skipped leg)
     };
 
     bool active() const { return st_ != St::Idle; }
-    void start() { st_ = St::Next; leg_ = -1; started_ = false; }
+    void start(bool floor = false) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = floor; }
     void stop() { st_ = St::Idle; }
     int leg() const { return leg_; }
 
@@ -319,12 +337,32 @@ public:
                 // loading started and ended -> there; no loading screen within 8 s (the same spot, say): go on
                 if ((sawLoading_ && !in.loading && t_ > 0.5) || (!sawLoading_ && t_ > 8.0) || t_ > 60.0) {
                     const Leg& L = kLegs[leg_];
+                    if (floor_) { st_ = St::Floor; t_ = 0; step_ = -1; wait_ = kFloorArrive; settle_ = true; o.stageBegan = o.settling = true; o.stageLabel = std::string("settle ") + L.label; o.stageMap = (int)L.map; break; }
                     st_ = St::Look;
                     t_ = 0;
                     o.stageBegan = true;
                     o.stageLabel = std::string("look ") + L.label;
                     o.stageMap = (int)L.map;
                 }
+                break;
+            }
+            case St::Floor: {
+                t_ += dt;
+                o.look = true;
+                if (t_ >= wait_) {
+                    t_ = 0;
+                    if (settle_ && step_ >= 0) { settle_ = false; wait_ = kFloorSeconds; }
+                    else {
+                        if (++step_ >= kFloorStepCount) { o.look = false; st_ = St::Next; break; }
+                        settle_ = true; wait_ = kFloorSettle;
+                    }
+                    const Leg& L = kLegs[leg_];
+                    o.stageBegan = true;
+                    o.settling = settle_;
+                    o.stageLabel = std::string(settle_ ? "settle " : "floor ") + L.label + ": " + kFloorSteps[step_].label;
+                    o.stageMap = (int)L.map;
+                }
+                o.off = step_ >= 0 ? kFloorSteps[step_].off : 0;
                 break;
             }
             case St::Look: {
@@ -372,9 +410,11 @@ public:
     }
 
 private:
-    enum class St { Idle, Next, WaitLoad, Look, Fly } st_ = St::Idle;
+    enum class St { Idle, Next, WaitLoad, Look, Fly, Floor } st_ = St::Idle;
     int leg_ = -1;
-    bool started_ = false, sawLoading_ = false;
+    bool started_ = false, sawLoading_ = false, floor_ = false, settle_ = false;
+    int step_ = -1;
+    double wait_ = 0;
     double t_ = 0;
     float arrivalZ_ = 0, theta0_ = 0;
 };

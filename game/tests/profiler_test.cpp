@@ -63,6 +63,32 @@ int main() {
         for (const auto& l : st.finish(nm)) all += l + "\n";
         CHECK(all.find("fits 16.7 ms in 75% of the frames | work ms p50 13.4 p90 23.4") != std::string::npos, "frames whose work fits 60 FPS, though all were shown at 30");
     }
+    {   // the floor test: every step in every place, each settled first, nothing left off at the end
+        prof::Tour t;
+        t.start(true);
+        std::vector<std::string> measured;
+        bool fin = false, loading = false, settledFirst = true, prevSettle = false, wrong = false;
+        double left = 0;
+        uint32_t last = 0;
+        for (int i = 0; i < 100000 && !fin; ++i) {
+            prof::Tour::In in;
+            in.loading = loading; in.mapMask = 3;
+            const auto o = t.update(1.0 / 30.0, in);
+            if (o.chat) { loading = true; left = 3; }
+            if (loading && (left -= 1.0 / 30.0) <= 0) loading = false;
+            if (o.stageBegan && !o.chat) {
+                if (!o.settling) { measured.push_back(o.stageLabel); settledFirst = settledFirst && prevSettle; }
+                prevSettle = o.settling;
+            }
+            if (o.fly) wrong = true;
+            if (o.chat && o.off) wrong = true;
+            last = o.off;
+            fin = o.finished;
+        }
+        CHECK(fin && last == 0 && !wrong, "the floor test ends with everything on again, on foot");
+        CHECK((int)measured.size() == prof::kLegCount * prof::kFloorStepCount && settledFirst, "every step measured in every place after settling (%d)", (int)measured.size());
+        CHECK(measured.front() == "floor Goldshire: everything" && measured.back() == "floor Orgrimmar: nothing", "from everything to nothing");
+    }
     {   // the tour, all maps present: stages in order, the character kept on the loop
         prof::Tour t;
         t.start();

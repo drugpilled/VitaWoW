@@ -211,6 +211,8 @@ struct GlCounters {
     double drawMs = 0, viewMs = 0, texMs = 0, driverMs = 0;   // (the parts of drawMs; profiler only)
 };
 GlCounters g_gl;
+std::atomic<bool> g_noDraws{false}, g_noPixels{false}, g_timeGpu{false};   // the floor test (compatFloorTest)
+std::atomic<float> g_gpuMs{0};
 std::atomic<bool> g_glTiming{false};   // (the game sets it, the drawing thread reads it)
 
 // glBindBuffer without the repeats (a draw binds a handful of buffers; 0xFFFFFFFF: not known)
@@ -2357,10 +2359,10 @@ static void drawElementsImpl(GPU_Primitive_t primitive, int count, int type, con
 }
 
 void C3D_DrawArrays(GPU_Primitive_t primitive, int first, int size) {
-    if (size > 0) recordDraw(primitive, 0, size, first, nullptr);
+    if (size > 0 && !g_noDraws) recordDraw(primitive, 0, size, first, nullptr);
 }
 void C3D_DrawElements(GPU_Primitive_t primitive, int count, int type, const void* indices) {
-    if (count > 0) recordDraw(primitive, type == C3D_UNSIGNED_SHORT ? 2 : 1, count, 0, indices);
+    if (count > 0 && !g_noDraws) recordDraw(primitive, type == C3D_UNSIGNED_SHORT ? 2 : 1, count, 0, indices);
 }
 
 // WoWVita profiler: the counters above since the start (the caller takes differences) and the switch for the drawMs timing.
@@ -2372,6 +2374,12 @@ extern "C" void compatGlStats(uint32_t* draws, uint32_t* tris, uint32_t* program
     *bufferViews = c.bufferViews; *bufferUploads = c.bufferUploads; *bufferUploadBytes = c.bufferUploadBytes;
     *texBindCalls = c.texBindCalls; *drawMs = c.drawMs; *viewMs = c.viewMs; *texMs = c.texMs; *driverMs = c.driverMs;
 }
+extern "C" void compatFloorTest(int noDraws, int noPixels, int timeGpu) {   // (`.dbg profiler floor`)
+    g_noDraws = noDraws != 0;
+    g_noPixels = noPixels != 0;
+    g_timeGpu = timeGpu != 0;
+}
+extern "C" float compatGpuMs() { return g_gpuMs; }
 extern "C" void compatGlTiming(int on) { g_glTiming = on != 0; }
 extern "C" uint32_t compatCleanViewHits() { std::lock_guard<std::mutex> lk(g_seenLock); return g_cleanSeen; }
 extern "C" uint32_t compatGlTimerCalls() { std::lock_guard<std::mutex> lk(g_seenLock); return g_glSeen.timerCalls; }
@@ -3031,7 +3039,13 @@ void drawNow(const DrawCmd& c) {
 
 void carryOut(const CommandHead* c) {
     switch (c->op) {
-        case kOpDraw: drawNow(*(const DrawCmd*)c); break;
+        case kOpDraw: {
+            const bool cut = g_noPixels;
+            if (cut) { glEnable(GL_SCISSOR_TEST); glScissor(0, 0, 1, 1); }
+            drawNow(*(const DrawCmd*)c);
+            if (cut) glDisable(GL_SCISSOR_TEST);
+            break;
+        }
         case kOpDrawOn: {
             Target* t = ((const TargetCmd*)c)->target;
             S.drawOn = t;
@@ -3055,6 +3069,10 @@ void carryOut(const CommandHead* c) {
         case kOpFrameEnd: {
             const u64 t0 = nowUs();
             compose(((const FrameEndCmd*)c)->info);
+            if (g_timeGpu) {   // the scene went to the graphics chip when compose() left its target: until the chip is done with it all
+                glFinish();
+                g_gpuMs = (nowUs() - t0) / 1000.0f;
+            }
             for (Target* t : g_targets) t->drawn = false;
             S.drawOn = nullptr;
             busyUntilNow();

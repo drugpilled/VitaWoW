@@ -15,6 +15,8 @@
 #include "../../common/save_paths.h"
 #include "glue_data.hpp"
 #include "perflog.hpp"
+#include "profiler.hpp"
+#include "profiler_core.hpp"
 #include "ui_style.hpp"
 #include "world.h"
 
@@ -1036,7 +1038,7 @@ void LoginFlow::networkOffline() {
         case Phase::InWorld: {
             // Fixed-step simulation, bot director, packets and (optionally) the tiny policy.
             const uint64_t t0 = svcGetSystemTick();
-            offlineSession_.update(sessionMs());
+            if (!prof::off(prof::kOffServer)) offlineSession_.update(sessionMs());   // (the floor test stands without it for a few seconds)
             const uint64_t dt = svcGetSystemTick() - t0;
             offlineSimTicks_ += dt;
             if (dt > offlineSimMaxTicks_) offlineSimMaxTicks_ = dt;

@@ -26,19 +26,19 @@ screen; pictures compared. Nothing here has been checked on a Vita yet.
 
 ### Still open, ranked
 
-1. **Units past the crowd limit** (40 near, 30 far) appear and vanish without a fade.
-2. **A unit the server removes** (despawn, leaving the server's sight) vanishes at once.
-3. **Ground detail levels** (40 and 140 yd) swap without hysteresis or morph.
-4. **Loading fade-in** starts when the model is ready, not when first seen; a late model near the camera is a 500 ms fade.
-5. **At the moment a tile finishes loading**, some stand-in scenery 200 yd or farther can still change in one step (what the
-   detector still reports).
-6. **Occlusion** (rooms, portals, visibility cells) stays all-or-nothing by design; a wrong answer there shows as a pop.
+1. **Ground detail levels** (40 and 140 yd) swap at once. Left as is: a third-party 1.12.1 rebuild reports the original client also
+   swaps to a coarser mesh by distance (about 100 yd, [benilla issue 608](https://github.com/benilla-dev/benilla/issues/608), title
+   only read), and nothing found shows it blends. Ace's call: no need where vanilla does not.
+2. **Loading fade-in** starts when the model is ready, not when first seen; a late model near the camera is a 500 ms fade.
+3. **Occlusion** (rooms, portals, visibility cells) stays all-or-nothing by design; a wrong answer there shows as a pop.
+
+Fixed in the second pass: units that leave the list (despawn, out of the server's sight, crowd limit) fade out over 400 ms, and a
+tile's stand-ins stay until its objects are listed.
 
 ### Parity with 1.12
 
 Not established. Neither this repository nor the reference client shows what the 1.12.1 client did for fading objects, units or
-detail levels, and a web search added nothing usable. Items 1 and 2 above would be the ones to compare by watching the original
-client; until then "parity" here means every kind of thing behaves consistently: it fades where it can, and never leaves a gap.
+detail levels, and a web search added nothing usable. The unit fade-out would be worth comparing by watching the original client; until then "parity" here means every kind of thing behaves consistently: it fades where it can, and never leaves a gap.
 
 ## First audit: why pop-in was still visible
 

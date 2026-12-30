@@ -246,6 +246,20 @@ main thread and locks have not worked there (E1). *Trade-off:* harder to debug.
 **D4. More of `prepare` on the second worker.** Poses and ground checks already run there. *Expected:* 1 to 3 ms after B1
 and B2. *Risk:* medium to high, same reason. *Trade-off:* only worth it if B1 and B2 leave enough to move.
 
+### From OpenSK-Vita 1.4 (Ace, 2026-12-30)
+
+A native Vita engine for Skyrim ([release](https://github.com/j-w-i/OpenSK-Vita/releases/tag/v1.4.0)). Read: its release notes,
+front page and [governor pull request](https://github.com/j-w-i/OpenSK-Vita/pull/100), and its author's comment. Its source was
+not read. Its author names three things: drawing with SceGxm directly, moving as much work as possible into the conversion on the
+PC, and a governor that drops mesh and texture detail under load.
+
+| Idea | Here | Next step | A player would see it |
+|---|---|---|---|
+| SceGxm directly | draws go straight to the chip once vitaGL has shown how | state changes and uniforms still go through vitaGL | no |
+| P1. Precompute in the converter: merge scenery per cell and material (today built on the console or drawn one by one), order it for the chip | about 850 draws a frame, 7 to 12 ms | count, per place, the draws a merged cell would save; then the pack format | no (needs a reconvert) |
+| P2. Governor that lowers detail before it shortens distance: coarser mesh levels and smaller texture levels under load, given back smoothly | auto-detail shortens object and draw distance | build as a switch, off, and compare on the Vita | yes: needs Ace's approval before it is on |
+| Their governor hides objects under a size on screen, restores by a share of the gap, and waits while drawing calls are expensive | our restore is a fixed pace | take the pacing rules into P2 | no |
+
 ## 5. Existing problems found on the way
 
 | | Problem | Effect | Risk of leaving it |

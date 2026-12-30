@@ -104,7 +104,7 @@ lists, indoor check). `input` mixes button reading with texture uploads. *Risk:*
 PC, so a slowdown is caught before a nightly. *Risk:* none for players. *Trade-off:* it cannot measure the Vita driver or
 threads; a Vita run is still the judge.
 
-**A4. The floor test.** A profiler stage that stands still in each city and switches off world drawing, HUD, creatures and
+**A4. The floor test** (built, not yet run on a Vita: `.dbg profiler floor`). It stands still in each city and switches off world drawing, HUD, creatures and
 the offline server in turn, then all together. *Expected:* no FPS; replaces the estimates here with measured upper limits
 and answers the 10x question. *Risk:* low, runs only when asked for. *Trade-off:* the profiler run takes a few minutes
 longer.

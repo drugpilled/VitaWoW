@@ -8,6 +8,10 @@ These are mandatory for every commit and pull request, whoever makes it. CI enfo
    updates an entry in `game/source/changelog.hpp` in the same push or pull request: newest first, exactly five entries
    (drop the oldest). A change players never see (refactor, test or tool fix) puts a line
    `Changelog: none (<why>)` in its commit message instead.
+   Entries are for players, about the player experience only, and short: what changed for them,
+   e.g. "the bug which did X is gone". No internals, mechanisms, commands, file names or
+   developer detail. A highly technical or developer-only change gets no entry at all -
+   `Changelog: none (<why>)` - never a litany explaining it to players.
 2. **"Data outdated, please reconvert".** Data revisions are per game version. Any change to what the converter
    writes (converter/src, common/w3d_format.h) raises both constants of the affected version's pair in
    `common/w3d_format.h` - classic: `W3D_CLASSIC_DATA_REVISION` / `W3D_CLASSIC_MIN_DATA_REVISION`; Wrath:

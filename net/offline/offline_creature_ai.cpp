@@ -2082,6 +2082,7 @@ bool World::fleeForAssistance(Entity& e, Brain& b, uint32_t nowMs, bool seek) {
 
 // ---- batch A: line of sight and chasing around what stands between (vMaNGOS: vmaps LOS, mmaps paths)
 bool World::lineOfSight(const Entity& a, const Entity& b) const {
+    const SimCost::Timer timed(cost, SimCost::Sight);
     if (!losFn || &a == &b) return true;
     if (std::fabs(a.x - b.x) + std::fabs(a.y - b.y) < 2.0f) return true;
     return losFn(a.x, a.y, a.z + 1.6f, b.x, b.y, b.z + 1.6f);
@@ -2205,6 +2206,7 @@ std::vector<std::pair<float, float>> World::timedFindPath(float sx, float sy, fl
 }
 
 std::vector<std::pair<float, float>> World::findPath(float sx, float sy, float z, float tx, float ty) const {
+    const SimCost::Timer timed(cost, SimCost::Paths);
     std::vector<std::pair<float, float>> out;
     if (!wallFn) return out;
     constexpr float kCell = 2.0f;
@@ -2819,6 +2821,7 @@ void World::aiIdleMovement(Entity& e, Brain& b, uint32_t nowMs) {
 
 // ---------------------------------------------------------------- the tick
 void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
+    const SimCost::Timer timed(cost, SimCost::Creatures);
     Brain& b = brain(e, nowMs);
     if (!e.used) return;
     if (e.entry == 620 && !chickenResetAt_.empty()) tickChicken(e, nowMs);

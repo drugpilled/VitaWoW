@@ -15,6 +15,7 @@
 // death/respawn. No line of sight, no vmaps, no pathfinding around geometry, no full spell fidelity.
 #pragma once
 
+#include <chrono>
 #include <algorithm>
 #include <array>
 #include <deque>
@@ -1392,6 +1393,24 @@ bool companionProfile(const WorldData& w, uint8_t cls, Role role, uint8_t race, 
 uint32_t companionHireCost(int nth, uint16_t level);              // copper; nth = 0 for the first companion
 
 // ---------------------------------------------------------------- the world
+// WoWVita: where the simulation's time goes, in microseconds since the last take (the perf log's "offline parts" line).
+struct SimCost {
+    enum Part { Step, Creatures, Sight, Paths, Companions, Parts };
+    uint32_t us[Parts] = {}, n[Parts] = {}, worst[Parts] = {};
+    struct Timer {
+        SimCost& c;
+        Part p;
+        std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+        Timer(SimCost& cost, Part part) : c(cost), p(part) {}
+        ~Timer() {
+            const uint32_t d = (uint32_t)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+            c.us[p] += d;
+            ++c.n[p];
+            if (d > c.worst[p]) c.worst[p] = d;
+        }
+    };
+};
+
 class World {
 public:
     void setData(const WorldData* d) { data_ = d; }
@@ -2790,6 +2809,7 @@ public:
     std::vector<SavedAura> savedAuras(const Entity& e) const;
     std::vector<SavedCooldown> savedCooldowns(const Entity& e, int64_t unixNow) const;
     std::vector<std::string> diag;   // one-line diagnostics the session drains into the run log (perf_events.txt)
+    mutable SimCost cost;
     void restoreAuras(Entity& e, const std::vector<SavedAura>& v, uint32_t nowMs, int64_t secondsAway);         // level stats, base health / mana from the pack's tables
     // ---- WoWVita step 3 (offline_talents.cpp): skills, talents, the attack table, spell modifiers, procs, gear rules
     struct SkillValue { uint16_t value = 0, max = 0; };

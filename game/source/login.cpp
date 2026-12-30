@@ -1054,6 +1054,17 @@ void LoginFlow::networkOffline() {
                 perf::event("offline: %u frames, sim avg %.2f ms max %.2f ms | %u packets in / %u out | %d entities | policy %d",
                             offlineFrames_, avg, mx, offlineSession_.stats.packetsIn, offlineSession_.stats.packetsOut, used,
                             offlinePolicyLoaded_ ? 1 : 0);
+                {   // where it went (ms in all over those frames, the longest single call, calls); sight and paths are inside creatures, those inside step
+                    auto& k = offlineSession_.world().cost;
+                    using C = w3n::offline::SimCost;
+                    static const char* const kName[C::Parts] = {"step", "creatures", "sight", "paths", "companions"};
+                    char line[256];
+                    int at = 0;
+                    for (int i = 0; i < C::Parts && at < (int)sizeof line - 1; ++i)
+                        at += snprintf(line + at, sizeof line - at, "%s%s %.1f (max %.1f, %u)", i ? " | " : "", kName[i], k.us[i] / 1000.0, k.worst[i] / 1000.0, k.n[i]);
+                    perf::event("offline parts: %s", line);
+                    k = C();
+                }
                 offlineSimTicks_ = offlineSimMaxTicks_ = 0;
                 offlineFrames_ = 0;
                 offlineReportMs_ = sessionMs();

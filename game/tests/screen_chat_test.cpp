@@ -104,48 +104,84 @@ int main(int argc, char** argv) {
         c.png(dir + "/screen_chat_" + name + ".png");
     };
 
+    const float lh = (float)HudList::lineHeight();
+    auto rowsOf = [&](const Box& b) { return (int)lroundf((b.y1 - b.y0) / lh); };
+    auto scaleTo = [&](float k) { hudSetScale(k); hudSetTouchScale(k); };
+    auto party = [&](int n) {
+        s.party.inGroup = n > 0;
+        s.party.members.clear();
+        for (int i = 0; i < n; ++i) {
+            PartyMember m;
+            m.guid = 100u + (unsigned)i; m.name = "Companion"; m.status = 1;
+            s.party.members.push_back(m);
+        }
+    };
+
     CHECK(added(in).empty(), "no messages: nothing drawn");
-    say(s, Chat::Say, "Old", "this line is the seventh from the end");
-    say(s, Chat::Say, "Old", "this line is the sixth from the end");
-    say(s, Chat::ChannelNotice, "", "Joined Channel: [2. LocalDefense - The Barrens]");
+    for (int i = 0; i < 7; ++i) say(s, Chat::Say, "Old", "hi");
+    CHECK(rowsOf(boxOf(added(in))) == 5, "five short messages of seven (%d rows)", rowsOf(boxOf(added(in))));
+
+    // the block keeps its place and grows with the HUD
+    s.chat.clear();
     say(s, Chat::Guild, "Morga", "anyone for Wailing Caverns tonight?");
     say(s, Chat::Whisper, "Ponuno", "hi");
     say(s, Chat::Loot, "", "You receive loot: |cffffffff|Hitem:769:0:0:0|h[Chunk of Boar Meat]|h|r.");
-    say(s, Chat::System, "", "Discovered The Rolling Plains: 85 experience gained and a very long tail");
-
-    const float lh = (float)HudList::lineHeight();
-    for (float scale : {1.0f, 0.75f, 0.6f, 1.2f}) {
-        hudSetScale(scale); hudSetTouchScale(scale);
+    say(s, Chat::System, "", "Discovered The Rolling Plains: 85 experience gained");
+    float w1 = 0;
+    for (float k : {1.0f, 0.75f, 0.6f, 1.2f}) {
+        scaleTo(k);
         const Box b = boxOf(added(in));
-        CHECK(b.y1 <= hudH() - 71 && b.y1 > hudH() - 73 - lh, "scale %.2f: ends just above the D-pad cluster (%.1f of %d)", scale, b.y1, hudH());
-        CHECK(b.y0 >= hudH() - 73 - 5 * lh - 1 && b.y0 < hudH() - 73 - 4 * lh, "scale %.2f: five rows (%.1f)", scale, b.y0);
-        CHECK(b.x0 >= 0 && b.x1 <= hudW() * 0.38f, "scale %.2f: stays on the left (%.1f of %d)", scale, b.x1, hudW());
+        if (k == 1.0f) w1 = b.x1 - b.x0;
+        CHECK(b.y1 <= hudH() - 71 && b.y1 > hudH() - 73 - lh, "scale %.2f: ends just above the D-pad cluster (%.1f of %d)", k, b.y1, hudH());
+        CHECK(b.x0 >= 0 && b.x1 <= hudW() * 0.51f, "scale %.2f: stays on the left (%.1f of %d)", k, b.x1, hudW());
+        CHECK(fabsf((b.x1 - b.x0) - w1) < 0.6f, "scale %.2f: the same block in HUD units, so it scales with the HUD", k);
     }
-    hudSetScale(0.75f); hudSetTouchScale(0.75f);
+    scaleTo(0.75f);
     shot("alone");
-
     const std::vector<HudQuad> before = added(in);
     CHECK(same(before, added(in)), "the same lines draw the same");
-    {   // the two oldest lines are not among the shown
-        const std::string t = s.chat[1].text;
-        s.chat[1].text = "changed"; ++s.chatCount;
-        CHECK(same(before, added(in)), "only the latest five are shown");
-        s.chat[1].text = t;
-    }
-    say(s, Chat::Party, "Morga", "ready");
-    CHECK(!same(before, added(in)), "a new line shows at once");
 
-    // companions: their frames come down the left side, the chat moves beside them
-    hudSetScale(1.0f); hudSetTouchScale(1.0f);
-    const float alone = boxOf(added(in)).x0;
-    s.party.inGroup = true;
-    for (int i = 0; i < 4; ++i) {
-        PartyMember m;
-        m.guid = 100u + (unsigned)i; m.name = "Companion"; m.status = 1;
-        s.party.members.push_back(m);
-    }
-    CHECK(alone < 12 && boxOf(added(in)).x0 > 104, "beside the party frames (%.1f)", boxOf(added(in)).x0);
+    // fading: whole for half a minute, then gone within three seconds
+    in.nowMs = 1000 + 29000;
+    CHECK(same(before, added(in)), "not faded after 29 s");
+    in.nowMs = 1000 + 31500;
+    const std::vector<HudQuad> half = added(in);
+    CHECK(half.size() == before.size() && (half[1].color >> 24) < (before[1].color >> 24), "fading after 31.5 s");
+    in.nowMs = 1000 + 33000;
+    CHECK(added(in).empty(), "gone after 33 s");
+    in.nowMs = 1000;
+
+    // a long message is wrapped, not cut; one longer than the whole block keeps its beginning
+    s.chat.clear();
+    say(s, Chat::Party, "Morga", "meet at the entrance, bring water and a few potions, we go in together");
+    CHECK(rowsOf(boxOf(added(in))) >= 3, "a long message takes several rows (%d)", rowsOf(boxOf(added(in))));
+    say(s, Chat::Party, "Morga", std::string(400, 'x').c_str());
+    CHECK(rowsOf(boxOf(added(in))) == 8, "never more than eight rows (%d)", rowsOf(boxOf(added(in))));
+
+    // the frames win: never an overlap at any size and party, and no chat at all when there is no room
+    s.chat.clear();
+    say(s, Chat::Guild, "Morga", "anyone for Wailing Caverns tonight? we still need a healer");
+    say(s, Chat::Say, "Ponuno", "hello there");
+    say(s, Chat::Party, "Morga", "ready when you are");
+    for (float k : {0.6f, 0.75f, 0.9f, 1.0f, 1.2f})
+        for (int n = 0; n <= 4; ++n) {
+            scaleTo(k);
+            party(n);
+            const std::vector<HudQuad> q = added(in);   // (also lays the frames out: g_partyBtn)
+            uint64_t who = 0;
+            int end = 0;   // the lowest point of the frames and their fold button
+            for (int y = 0; y < hudH(); ++y) if (hudPartyTap(40, y, &who) == 1) end = y;
+            CHECK(!n || end > 0, "the party frames are there");
+            CHECK(q.empty() || boxOf(q).y0 > end, "scale %.2f, %d companions: no overlap (%.1f, frames to %d)", k, n, boxOf(q).y0, end);
+            if (n == 0) CHECK(!q.empty(), "scale %.2f alone: shown", k);
+            if (k == 1.0f && n == 4) CHECK(q.empty(), "a full party at 100%%: no chat");
+            if (k == 0.6f && n == 4) CHECK(!q.empty(), "a full party at 60%%: there is room");
+        }
+    scaleTo(0.75f); party(2);
     shot("party");
+    scaleTo(1.0f); party(4);
+    shot("party_full");
+    party(0);
 
     // the settings page: every language's page is drawn for looking at, the button toggles the setting
     PadConfig cfg;

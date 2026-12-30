@@ -97,8 +97,7 @@ converter (`.github/workflows/converter.yml`, branch `builds-converter`).
 - Scene taps count on release and only if the finger stayed within ~28 px; a second finger cancels the touch until all
   fingers are up (`layout.cpp`, `platform_vita.cpp`). The old two-finger layout switch is gone: the layout is a setting
   (`pad.txt` key `layout`).
-- L2 / R2 (`pad.txt` key `l2r2`): 0 the on-screen buttons over the bars, 1 the rear touchpad (left / right half, the top
-  and bottom 12 % and a middle band ignored), 2 L / R (`compat::applyL2R2`).
+- L2 / R2 (`pad.txt` key `l2r2`): 0 the on-screen buttons over the bars, 1 the rear touchpad (left / right half; the whole pad counts, no dead bands - #391), 2 L / R (`compat::applyL2R2`).
 - `perf_events.txt` starts with the build number and the controls settings and logs every scene tap (`input:` lines).
 
 ## Vita packs: DXT textures (WoWVita fork)

@@ -715,12 +715,13 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
             uint64_t caster = r.packedGuid();
             uint32_t spell = r.u32();
             if (r.bad) return true;
+            bool triggered = false;   // CAST_FLAG_TRIGGERED (#382): the server set it off (a proc), nobody cast it by hand
             {   // 1.12: u16 cast flags, u8 hits, u64 hit[], u8 misses, (u64, u8 reason)[], targets
                 WorldSound w;
                 w.kind = WorldSound::SpellGo;
                 w.src = caster;
                 w.spell = spell;
-                r.u16();
+                triggered = (r.u16() & 0x0001) != 0 && !r.bad;
                 uint8_t n = r.u8();
                 for (uint8_t i = 0; i < n && !r.bad; ++i) {
                     uint64_t t = r.u64();
@@ -728,7 +729,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 }
                 worldSound(w);
                 r.bad = false;
-                if (WorldObject* o = objects.find(caster)) {   // the release animation
+                if (WorldObject* o = triggered ? nullptr : objects.find(caster)) {   // the release animation (a proc has none)
                     o->castGoMs = nowMs ? nowMs : 1;
                     o->castGoSpell = spell;
                     o->castGoDirected = false;
@@ -759,7 +760,7 @@ bool GameSession::handleSpells(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 if (castItem && castItem != caster)
                     if (const WorldObject* it = objects.find(castItem)) itemEntry = it->entry();
                 startCooldown(spell, itemEntry, nowMs);
-                if (!itemEntry) gcdEnd_ = nowMs + kGlobalCooldownMs;   // (items: potions, bandages do not start the GCD)
+                if (!itemEntry && !triggered) gcdEnd_ = nowMs + kGlobalCooldownMs;   // (items: potions, bandages do not start the GCD; nor does a proc)
             }
             return true;
         }

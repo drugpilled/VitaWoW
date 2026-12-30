@@ -138,7 +138,7 @@ private:
     void sendPlayerName(uint64_t guid);
     void sendItemQuery(uint32_t entry);
     void sendSpellStart(const Entity& caster, uint32_t spell, uint64_t target, uint32_t castMs, uint8_t school);
-    void sendSpellGo(const Entity& caster, uint32_t spell, uint64_t target, uint8_t school);
+    void sendSpellGo(const Entity& caster, uint32_t spell, uint64_t target, uint8_t school, bool triggered = false);
     void sendCastFailed(const Entity& caster, uint32_t spell, uint8_t reason);
 
     // ---- client packet handlers

@@ -1993,7 +1993,11 @@ void World::executeSpell(Entity& caster, const SpellInfo& s, uint64_t targetGuid
                 if ((st.auras[ai].effMask & (1 << ak)) && st.auras[ai].type[ak] == 148) { removeEngineAura(caster, ai, false, nowMs); ak = 3; }
     }
     Entity* target = targetGuid ? entity(targetGuid) : nullptr;
-    emit(SimEvent::CastFinished, caster.guid, targetGuid, s.id, 0, (uint8_t)s.school);
+    // vMaNGOS Spell::IsNeedSendToClient (#382): a spell the server set off itself with nothing to show (Defensive State
+    // 5302 after a dodge, parry or block, Lightning Shield's damage ...) is never told to the client. One with a
+    // visual is, marked as triggered (flags 1): the player did not cast it by hand.
+    if (!triggered || s.visual || s.speed > 0 || isChanneled(s))
+        emit(SimEvent::CastFinished, caster.guid, targetGuid, s.id, 0, (uint8_t)s.school, triggered && caster.self ? 1 : 0);
     // Spell::cast: the proc event of a cast's end (PROC_EX_CAST_END - Elemental Focus), whatever the cast then does to its target
     const bool trapEffect = s.family == 9 && (s.familyFlags & 0x1Cull);
     uint32_t procAtk = 0, procVic = 0;

@@ -188,6 +188,43 @@ static int issues49Tests(const WorldData& data) {
         h.run(1000);
         CHECK(m->victim == vw->guid, "and the mob turns on the Voidwalker");
     }
+    {
+        printf("\n== issue 382: no casting of our own while only auto-attacking ==\n");
+        removeSave("/tmp/w3d_offline_spells/i382.w3d");
+        auto hb = std::make_unique<Harness>(); Harness& h = *hb; h.party = false;
+        CharCreateInfo ci; ci.name = "Swinger"; ci.race = 2; ci.cls = 1;   // an orc warrior: dodges, parries and blocks
+        if (!h.start(data, "/tmp/w3d_offline_spells/i382.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); Entity* p = w.player(); h.run(3000);
+        w.testUnkillable_ = true;
+        Entity* m = nullptr; float bd = 1e9f;
+        for (int i = 0; i < kMaxEntities; ++i) {
+            Entity* e = w.byIndex(i);
+            if (!e || !e->used || e->objType != 3 || !e->alive() || !w.canAttack(*p, *e)) continue;
+            const float d = std::hypot(e->x - p->x, e->y - p->y);
+            if (d < bd) { bd = d; m = e; }
+        }
+        CHECK(m, "something to fight");
+        if (!m) return 1;
+        goTo(h, m);
+        m->hp = m->maxHp = 1000000;
+        auto goMs = [&] { const WorldObject* o = h.gs.objects.find(p->guid); return o ? o->castGoMs : 0u; };
+        const uint32_t casts0 = h.gs.spellCount, go0 = goMs();
+        h.gs.setTarget(m->guid, h.now);
+        h.gs.castSpell(kSpellAttack, h.now);
+        bool gcd = false, defended = false;
+        for (int i = 0; i < 300; ++i) { h.run(100); gcd |= h.gs.gcdLeftMs(h.now) != 0; defended |= h.now < w.spellState(*p).reactiveEnd[1]; }
+        CHECK(m->hp < 1000000 && defended, "30 s of swings, with a dodge, parry or block among them");
+        CHECK(h.gs.spellCount == casts0 && goMs() == go0 && !gcd, "no spell, no casting gesture, no global cooldown (%u casts)", h.gs.spellCount - casts0);
+        // a proc with a visual (Flametongue Attack) shows its effect, but is still no cast of ours
+        const SpellInfo* ft = data.spellInfo(10444);
+        CHECK(ft && ft->visual, "Flametongue Attack has a visual");
+        w.castSpell(*p, 10444, m->guid, nullptr, h.now, true, 0); h.run(100);
+        CHECK(h.gs.spellCount == casts0 + 1 && goMs() == go0 && !h.gs.gcdLeftMs(h.now), "a visible proc: told to the client, no gesture, no global cooldown");
+        // and a real cast still does both
+        w.learnSpell(6673, false); p->power = 1000;
+        const uint8_t r = w.castSpell(*p, 6673, p->guid, nullptr, h.now, false, 0); h.run(100);
+        CHECK(r == 0 && goMs() != go0 && h.gs.gcdLeftMs(h.now), "Battle Shout (cast %u) still has its gesture and global cooldown", r);
+    }
     printf("\n%d failure(s)\n", fails);
     return fails ? 1 : 0;
 }

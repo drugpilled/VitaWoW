@@ -78,6 +78,7 @@ jobs:
           "$RUNNER_TEMP/perf/static_batch_test"
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_command_ring.sh
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_box_cull.sh
+          TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_range_cull.sh
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_wmo_portals.sh
           g++ -std=c++17 -O1 -Wall -Wextra -Iplatform/src game/tests/dirty_view_range_test.cpp -o "$RUNNER_TEMP/perf/dirty_view_range_test"
           "$RUNNER_TEMP/perf/dirty_view_range_test"

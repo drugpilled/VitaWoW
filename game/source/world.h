@@ -315,6 +315,7 @@ struct Tile {
         bool ready = false;
     };
     std::vector<Chunk> chunks;
+    std::vector<float> reach;        // x, y, z, radius of every instance (range_cull.hpp), filled chunk by chunk as they get ready
     // Stage 6.11: a building is a run of neighbouring placements with one turn and scale (a WMO's groups); it is shown whole - when every
     // group that is not an interior is drawable - or, if one lags, kBldgWaitMs after the first one was.
     struct Bldg {

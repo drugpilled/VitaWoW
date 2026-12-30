@@ -1,5 +1,6 @@
 #include "water_color.hpp"
 #include "box_cull.hpp"
+#include "range_cull.hpp"
 #include "w3d_doodad_light.h"
 // render.cpp — sky, terrain, doodads and water for all streamed tiles.
 //
@@ -1480,7 +1481,7 @@ static void staticDecide(Tile* t, Tile::StaticGroup& g, const Frustum& fr, const
 }
 
 // WoWVita diagnostic (grass / small doodads never seen): per 10 s, the small doodads (< 4 yd) that reach the renderer, by where they stop
-struct SmallDoodadDiag { uint32_t seen = 0, far = 0, off = 0, drawn = 0, inCulledChunks = 0; uint32_t nextMs = 0; };
+struct SmallDoodadDiag { uint32_t quick = 0, seen = 0, far = 0, off = 0, drawn = 0, inCulledChunks = 0; uint32_t nextMs = 0; };
 static SmallDoodadDiag g_sd;
 
 static inline void collectInstance(Tile* t, Instance& in, const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
@@ -1653,14 +1654,23 @@ static void chunkRadii(Tile* t, Tile::Chunk& ch) {
         else if (m->building) { c.hasB = true; c.maxRb = std::max(c.maxRb, in.radius); }
         else { c.hasD = true; c.maxRd = std::max(c.maxRd, in.radius); }
     }
+    // their positions and radii side by side for the quick distance test; a building's rule is its own, and so is a failed model's
+    if (t->reach.size() != 4 * t->instances.size()) t->reach.resize(4 * t->instances.size());
+    for (uint32_t i = ch.begin; i < ch.end; ++i) {
+        const Instance& in = t->instances[i];
+        const Model* m = in.model;
+        float* e = &t->reach[4 * i];
+        for (int k = 0; k < 3; ++k) e[k] = in.pos[k];
+        e[3] = m->h && !m->interior && !m->building && in.radius > 0 ? in.radius : rangecull::kAlways;
+    }
     c.ready = true;
     ch = c;
 }
 
 void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& fc) {
     if (g_nowMs >= g_sd.nextMs) {   // WoWVita diagnostic: the small doodads, every 10 s (perf_events.txt)
-        if (g_sd.nextMs) perf::event("small doodads (< 4 yd) in 10 s: reached the renderer %u, too far %u, outside the view %u, drawn %u; instances in culled chunks %u", g_sd.seen, g_sd.far, g_sd.off, g_sd.drawn, g_sd.inCulledChunks);
-        g_sd.seen = g_sd.far = g_sd.off = g_sd.drawn = g_sd.inCulledChunks = 0;
+        if (g_sd.nextMs) perf::event("small doodads (< 4 yd) in 10 s: reached the renderer %u, too far %u, outside the view %u, drawn %u; of any size: passed over by distance %u, in culled chunks %u", g_sd.seen, g_sd.far, g_sd.off, g_sd.drawn, g_sd.quick, g_sd.inCulledChunks);
+        g_sd.quick = g_sd.seen = g_sd.far = g_sd.off = g_sd.drawn = g_sd.inCulledChunks = 0;
         g_sd.nextMs = g_nowMs + 10000;
     }
     ++g_portalFrame;
@@ -1703,7 +1713,21 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
                 if (!fr.sphere(ch.center, ch.half + r)) { ++fc.chunksCulled; g_sd.inCulledChunks += ch.end - ch.begin; continue; }
             }
             ++fc.chunksTested;
-            for (uint32_t i = ch.begin; i < ch.end; ++i) { t->instances[i].animMs = g_nowMs; collectInstance(t, t->instances[i], fr, rs, fc); }
+            if (!ch.ready) {
+                for (uint32_t i = ch.begin; i < ch.end; ++i) { t->instances[i].animMs = g_nowMs; collectInstance(t, t->instances[i], fr, rs, fc); }
+                continue;
+            }
+            // most of a chunk's small objects are past their own range: found out without reading them
+            static std::vector<uint32_t> inReach;
+            const uint32_t count = ch.end - ch.begin;
+            if (inReach.size() < count) inReach.resize(count);
+            const uint32_t kept = rangecull::near(&t->reach[4 * ch.begin], count, fr.cam, 40.0f, rs.doodadRange, ch.begin, inReach.data());
+            g_sd.quick += count - kept;
+            for (uint32_t k = 0; k < kept; ++k) {
+                Instance& in = t->instances[inReach[k]];
+                in.animMs = g_nowMs;
+                collectInstance(t, in, fr, rs, fc);
+            }
         }
     }
 }

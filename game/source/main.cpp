@@ -64,6 +64,7 @@
 #include "shadows.hpp"
 #include "crash.hpp"
 #include "profiler.hpp"
+#include "profiler_core.hpp"
 #include "perflog.hpp"
 #include "../../platform/include/cpu_affinity.h"   // WoWVita: optional fourth CPU core (CapUnlocker)
 #include "pvs.hpp"
@@ -3725,7 +3726,7 @@ int main() {
                         snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
-                        prof::request(st, game->profilerFast);
+                        prof::request(st, game->profilerFast, game->profilerFloor);
                         game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
                     }
                 }
@@ -4855,7 +4856,8 @@ int main() {
             const bool selfVisible = !walk || camDist >= 0.8f;   // free camera or third person
             g_farRange = std::max(kCreatureRange, std::min(cam.drawDist, kFarRange));   // stage 6.12
             creatureView.fadeIn = padCfg.fadeIn;
-            collectCreatures(*game, netMs, cam.pos, true, seen);   // ourselves always: the portrait needs the model
+            if (prof::off(prof::kOffCreatures)) seen.clear();
+            else collectCreatures(*game, netMs, cam.pos, true, seen);   // ourselves always: the portrait needs the model
             gs0 = svcGetSystemTick();
             gameSplit[1] = ticksToMs(gs0 - gs1);
             creatureView.update(seen, netMs, creatures);
@@ -4994,7 +4996,7 @@ int main() {
 #endif
         }
         // --- top-screen HUD: unit frames, minimap, name plates, cast bar, chat
-        if (online && !bench.running) {
+        if (online && !bench.running && !prof::off(prof::kOffHud)) {
             HudInput hi;
             hi.game = game;
             hi.nowMs = netMs;
@@ -5888,7 +5890,7 @@ int main() {
             combinedModels.insert(combinedModels.end(),buildingModels.begin(),buildingModels.end());
             sceneModels=&combinedModels;
         }
-        if (!loginUi) rendererPrepare(cam, rs, fc, sceneModels, &creatures);
+        if (!loginUi && !prof::off(prof::kOffWorld)) rendererPrepare(cam, rs, fc, sceneModels, &creatures);
         perf::mark("C3D_FrameBegin (waiting for the GPU)");
         perf::lap(perf::kPrepare);
 #if defined(W3D_COMPAT)
@@ -6028,7 +6030,7 @@ int main() {
                 } else {
 #if defined(W3D_COMPAT)
                     // WoWVita: the ground shadows' mask (its own target, before the screen's: one switch a frame)
-                    if (!loginUi && !stereo) {
+                    if (!loginUi && !stereo && !prof::off(prof::kOffWorld)) {
                         static int shadowsWas = -1;
                         static uint32_t shadowsLogMs = 0;
                         shadows::build(padCfg.shadows, cam, g_shadowSun, creatures);
@@ -6067,7 +6069,7 @@ int main() {
                     for (int k = 0; k < 3; ++k) g_rays.camPos[k] = cam.pos[k];
                     g_rays.yaw = cam.yaw;
                     g_rays.pitch = cam.pitch;
-                    const bool raysNow = !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
+                    const bool raysNow = !prof::off(prof::kOffWorld) && !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
                     rendererSetSkyMask(raysNow);
                     {
                         static int raysWas = -1;
@@ -6077,7 +6079,7 @@ int main() {
                                         g_rays.strength, g_rays.sunDir[0], g_rays.sunDir[1], g_rays.sunDir[2]);
                         }
                     }
-                    rendererDraw(fsrOn ? fsrScene::target() : t, cam, rs, fc, &markers, &creatures, sceneModels);
+                    if (!prof::off(prof::kOffWorld)) rendererDraw(fsrOn ? fsrScene::target() : t, cam, rs, fc, &markers, &creatures, sceneModels);
                     if (raysNow) {
                         perf::mark("god rays");
                         godrays::draw(t, g_rays);

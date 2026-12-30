@@ -1,5 +1,7 @@
 # VitaWoW — 3× hitch-reduction implementation checklist
 
+Superseded for the 60 FPS goal by [PERFORMANCE_AUDIT_60FPS.md](PERFORMANCE_AUDIT_60FPS.md), which has the Vita measurements. Kept for its hitch goals.
+
 **Target:** At least 3× fewer gameplay frames longer than 50 ms per minute in high-density locations, **without major visual sacrifice**. Secondary criteria: reduce frames >100 ms, improve p99 frame time, keep correct authored indoor and outdoor lighting, and avoid raising typical frame time or memory exhaustion. This is a living engineering checklist, not a list of verified bottlenecks or an FPS guarantee.
 
 **Status legend:** `[x]` source change implemented; `[ ]` pending; `[?]` measurement/investigation required. Every optimization affecting visible output requires image or hardware comparison. Existing protections must not be silently disabled.

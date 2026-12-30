@@ -1,5 +1,7 @@
 # VitaWoW hitch-reduction baseline and optimization plan
 
+Superseded for the 60 FPS goal by [PERFORMANCE_AUDIT_60FPS.md](PERFORMANCE_AUDIT_60FPS.md), which has the Vita measurements. Kept for its hitch goals.
+
 Status: baseline instrumentation added; **no Vita benchmark results yet**. Goal: >=3x fewer gameplay frames over 50 ms per minute in busy cities, without material visual loss.
 
 ## Reproducible baseline

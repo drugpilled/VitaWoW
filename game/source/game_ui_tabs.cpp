@@ -13,6 +13,7 @@
 #include "game_ui.hpp"
 #include "game_ui_gear.hpp"
 #include "buttons.hpp"
+#include "chat_color.hpp"
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
@@ -38,26 +39,6 @@ uint32_t reactionColor(const w3n::GameSession& g, const w3n::WorldObject& o) {
     if (r == w3n::Rank::Unfriendly) return kOrange;
     if (r == w3n::Rank::Neutral) return kYellow;
     return kGreen;
-}
-
-uint32_t chatColor(uint8_t type) {
-    using namespace w3n;
-    switch (type) {
-        case Chat::Yell: case Chat::MonsterYell: case Chat::RaidWarning: return hudRgba(255, 64, 64);
-        case Chat::Whisper: case Chat::WhisperInform: case Chat::MonsterWhisper: return hudRgba(255, 128, 255);
-        case Chat::Party: return hudRgba(170, 170, 255);
-        case Chat::Raid: case Chat::RaidLeader: return hudRgba(255, 127, 0);
-        case Chat::Guild: return hudRgba(64, 255, 64);
-        case Chat::Officer: return hudRgba(64, 192, 64);
-        case Chat::System: return kYellow;
-        case Chat::Channel: return hudRgba(255, 192, 192);
-        case Chat::ChannelNotice: return hudRgba(255, 170, 170);
-        case Chat::Afk: case Chat::Dnd: case Chat::Ignored: return hudRgba(255, 128, 255);
-        case Chat::Emote: case Chat::TextEmote: case Chat::MonsterEmote: return hudRgba(255, 128, 64);
-        case Chat::Local: return kCyan;
-        case Chat::Loot: return hudRgba(0, 170, 0);
-        default: return kText;
-    }
 }
 
 // Chat tabs: 0 all, 1 say (and other nearby speech), 2 group, 3 guild, 4 whispers, 5 channels, 6 system / combat / loot
@@ -694,7 +675,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
             }
             return 0;
         };
-        for (size_t k = w.size(); k-- > 0 && (int)lines.size() < want;) lines.push_back({chatColor(l.type), (k ? "  " : "") + w[k], itemOfRow(w[k])});
+        for (size_t k = w.size(); k-- > 0 && (int)lines.size() < want;) lines.push_back({ui::chatColor(l.type), (k ? "  " : "") + w[k], itemOfRow(w[k])});
     }
     if (!cacheHit) {
         chatCache_ = lines;
@@ -1953,10 +1934,11 @@ void GameUi::drawSettings(const Input& in) {
         y += 19;
 #if defined(W3D_COMPAT)
         // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
-        label(tr("Show", "Показывать"));   // each button toggles; lit = shown
-        opt(120, 64, tr("Quests", "Квесты"), c.questTracker, 62);
-        opt(186, 64, tr("Minimap", "Карта"), c.minimap, 254);
-        opt(252, 64, "FPS", c.showStats, 182);
+        label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
+        opt(120, 48, tr("Quests", "Квесты"), c.questTracker, 62);
+        opt(170, 58, tr("Minimap", "Карта"), c.minimap, 254);
+        opt(230, 42, tr("Chat", "Чат"), c.screenChat, 285);   // the latest five chat lines on the left
+        opt(274, 42, "FPS", c.showStats, 182);
         y += 19;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);

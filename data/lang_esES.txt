@@ -893,7 +893,7 @@ Search: all	Buscar: todo
 Sent: 	Enviado: 
 Shadows / sky	Sombras / cielo
 Sharp	Nítido
-Show	Mostrar
+Show on screen	En pantalla
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En un jugador se marca tu objetivo actual: Foco = lo matan primero, CC = lo dejan en paz.
 Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo un jugador. Iluminado = cambiado respecto al vMaNGOS estándar. Guardado en offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Faltan algunos archivos de datos (duraciones de hechizos / vuelos / barcos / cerraduras). Ejecuta updates/update-texts-r29-vita.cmd de nuevo.

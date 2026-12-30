@@ -1,5 +1,5 @@
 // profiler_core.hpp - the platform-free half of the profiler (`.dbg profiler test`): per-stage frame statistics with a plain-text
-// report, and the scripted tour (Goldshire, Stormwind, Ironforge, Undercity, Orgrimmar): in each place the character first stands where
+// report, and the scripted tour (five cities and towns, then a jungle, a plain, a forest, a cave and a dungeon): in each place the character first stands where
 // it arrived and looks once around ("look": the player's own camera, among the crowd), then flies a loop ("fly": through walls and
 // floors, so the draw path under load rather than a view a player has).
 // The frames are measured. No 3DS / Vita code here: game/tests/profiler_test.cpp checks it on the PC.
@@ -246,7 +246,7 @@ private:
 // ------------------------------------------------------------------ the tour
 struct Leg {
     const char* label;      // the stage name
-    const char* place;      // `.dbg tele <place>`
+    const char* place;      // `.dbg tele <place>` (a name, or x y z map)
     uint32_t map;
     float cx, cy, radius;   // the loop's middle and radius (yd)
     float zOff;             // the flight height above the ground (followGround) or above where the teleport put us
@@ -260,15 +260,22 @@ constexpr Leg kLegs[] = {
     {"Ironforge", "ironforge", 0, -4981.3f, -881.5f, 45.0f, 3.0f, false, 40.0f},
     {"Undercity", "undercity", 0, 1584.1f, 242.0f, 40.0f, 2.0f, false, 40.0f},
     {"Orgrimmar", "orgrimmar", 1, 1629.4f, -4373.4f, 60.0f, 3.0f, false, 40.0f},
+    // outside the cities: jungle, open plain, forest, a cave, a dungeon (each spot stands where the world has a creature standing)
+    {"Stranglethorn", "-11617.4 -48.0 12.0 0", 0, -11617.4f, -48.0f, 90.0f, 6.0f, true, 40.0f},
+    {"Barrens", "-416.9 -2614.4 96.6 1", 1, -416.9f, -2614.4f, 120.0f, 6.0f, true, 40.0f},
+    {"Ashenvale", "2717.9 -369.6 108.8 1", 1, 2717.9f, -369.6f, 90.0f, 6.0f, true, 40.0f},
+    {"Fargodeep Mine", "-9821.1 181.4 23.4 0", 0, -9821.1f, 181.4f, 14.0f, 1.5f, false, 25.0f},
+    {"Deadmines", "-72.5 -370.2 56.4 36", 36, -72.5f, -370.2f, 25.0f, 1.5f, false, 25.0f},
 };
+constexpr int kCityLegs = 5;   // the first ones; `.dbg profiler ... cities` / `wild` take one part of the list
 constexpr int kLegCount = (int)(sizeof kLegs / sizeof *kLegs);
 // `.dbg profiler floor`: what a part of the frame can give back at most. Standing still, looking one way, with parts switched off in turn.
-enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64 };
+enum Off : uint32_t { kOffDraws = 1, kOffWorld = 2, kOffHud = 4, kOffCreatures = 8, kOffServer = 16, kGpuTimed = 32, kOffPixels = 64, kReplay = 128,
+                      kOffGround = 256, kOffSolid = 512, kOffSeeThrough = 1024, kOffRays = 2048, kOffShadows = 4096 };
 struct FloorStep { const char* label; uint32_t off; };
 constexpr FloorStep kFloorSteps[] = {
     {"everything", 0},
     {"everything, GPU timed", kGpuTimed},
-    {"no pixels, GPU timed", kGpuTimed | kOffPixels},
     {"no draw calls", kOffDraws},
     {"no HUD", kOffHud},
     {"no server", kOffServer},
@@ -276,6 +283,23 @@ constexpr FloorStep kFloorSteps[] = {
     {"no creatures", kOffCreatures},
     {"nothing", kOffDraws | kOffWorld | kOffHud | kOffCreatures | kOffServer},
 };
+// `.dbg profiler replay`: one frame of each place drawn again without the game or the GL library (gxm_replay.hpp)
+constexpr FloorStep kReplaySteps[] = {{"everything", 0}, {"replay", kReplay}};
+constexpr int kReplayStepCount = (int)(sizeof kReplaySteps / sizeof *kReplaySteps);
+// `.dbg profiler gpu`: the graphics chip's time with one kind of drawing left out
+constexpr FloorStep kGpuSteps[] = {
+    {"everything", kGpuTimed},
+    {"no pixels", kGpuTimed | kOffPixels},
+    {"no ground", kGpuTimed | kOffGround},
+    {"no solid buildings and objects", kGpuTimed | kOffSolid},
+    {"no see-through things", kGpuTimed | kOffSeeThrough},
+    {"no creatures", kGpuTimed | kOffCreatures},
+    {"no ground shadows", kGpuTimed | kOffShadows},
+    {"no sun rays", kGpuTimed | kOffRays},
+    {"no HUD", kGpuTimed | kOffHud},
+    {"no world", kGpuTimed | kOffWorld},
+};
+constexpr int kGpuStepCount = (int)(sizeof kGpuSteps / sizeof *kGpuSteps);
 constexpr int kFloorStepCount = (int)(sizeof kFloorSteps / sizeof *kFloorSteps);
 constexpr double kFloorArrive = 10.0, kFloorSettle = 2.0, kFloorSeconds = 5.0;   // after the teleport, after a switch (not measured), measured
 constexpr double kLookSeconds = 20.0;   // once around, standing
@@ -288,7 +312,7 @@ public:
         float x = 0, y = 0, z = 0;   // where the character is
         bool groundOk = false;       // groundZ is the terrain's height here
         float groundZ = 0;
-        uint32_t mapMask = 1;        // bit n: a pack for map n exists
+        uint32_t legMask = ~0u;      // bit n: the pack for kLegs[n] is there
     };
     struct Out {
         const char* chat = nullptr;   // send this chat line (`.dbg tele goldshire`)
@@ -305,7 +329,8 @@ public:
     };
 
     bool active() const { return st_ != St::Idle; }
-    void start(bool floor = false) { st_ = St::Next; leg_ = -1; started_ = false; floor_ = floor; }
+    // test: 0 the flight, 1 floor, 2 replay, 3 gpu; part: 0 everywhere, 1 the cities, 2 outside them
+    void start(int test = 0, int part = 0) { st_ = St::Next; leg_ = part == 2 ? kCityLegs - 1 : -1; end_ = part == 1 ? kCityLegs : kLegCount; started_ = false; floor_ = test != 0; steps_ = test == 3 ? kGpuSteps : test == 2 ? kReplaySteps : kFloorSteps; stepCount_ = test == 3 ? kGpuStepCount : test == 2 ? kReplayStepCount : kFloorStepCount; }
     void stop() { st_ = St::Idle; }
     int leg() const { return leg_; }
 
@@ -316,11 +341,11 @@ public:
             case St::Next: {
                 ++leg_;
                 // legs without a pack for their map are left out
-                while (leg_ < kLegCount && !(in.mapMask & (1u << kLegs[leg_].map))) {
+                while (leg_ < end_ && !(in.legMask & (1u << leg_))) {
                     o.note += std::string(o.note.empty() ? "" : "; ") + "skipped " + kLegs[leg_].label + " (no pack for map " + std::to_string(kLegs[leg_].map) + ")";
                     ++leg_;
                 }
-                if (leg_ >= kLegCount) { st_ = St::Idle; o.finished = true; break; }
+                if (leg_ >= end_) { st_ = St::Idle; o.finished = true; break; }
                 const Leg& L = kLegs[leg_];
                 o.chat = L.place;
                 o.stageBegan = true;
@@ -353,16 +378,16 @@ public:
                     t_ = 0;
                     if (settle_ && step_ >= 0) { settle_ = false; wait_ = kFloorSeconds; }
                     else {
-                        if (++step_ >= kFloorStepCount) { o.look = false; st_ = St::Next; break; }
+                        if (++step_ >= stepCount_) { o.look = false; st_ = St::Next; break; }
                         settle_ = true; wait_ = kFloorSettle;
                     }
                     const Leg& L = kLegs[leg_];
                     o.stageBegan = true;
                     o.settling = settle_;
-                    o.stageLabel = std::string(settle_ ? "settle " : "floor ") + L.label + ": " + kFloorSteps[step_].label;
+                    o.stageLabel = std::string(settle_ ? "settle " : "floor ") + L.label + ": " + steps_[step_].label;
                     o.stageMap = (int)L.map;
                 }
-                o.off = step_ >= 0 ? kFloorSteps[step_].off : 0;
+                o.off = step_ >= 0 ? steps_[step_].off : 0;
                 break;
             }
             case St::Look: {
@@ -411,9 +436,10 @@ public:
 
 private:
     enum class St { Idle, Next, WaitLoad, Look, Fly, Floor } st_ = St::Idle;
-    int leg_ = -1;
+    int leg_ = -1, end_ = kLegCount;
     bool started_ = false, sawLoading_ = false, floor_ = false, settle_ = false;
-    int step_ = -1;
+    const FloorStep* steps_ = kFloorSteps;
+    int step_ = -1, stepCount_ = kFloorStepCount;
     double wait_ = 0;
     double t_ = 0;
     float arrivalZ_ = 0, theta0_ = 0;

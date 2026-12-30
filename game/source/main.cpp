@@ -2098,7 +2098,7 @@ int main() {
     float profSpeed = 0, profZ = 0;   // WoWVita: `.dbg profiler test` - the tour flies the character (profiler.hpp)
     int lightDbgMode = 0;   // lighting phase 4: `.dbg lights markers` (1) / `radius` (2) over the scene
     std::vector<HudLightMarker> lightMarkers;
-    uint32_t profMask = 1;
+    uint32_t profMask = ~0u;
     float loadElapsed = 0, loadShown = 0;
     auto beginLoading = [&](uint32_t mapId, bool alreadyClosed) {
         portal.setPicture(ui::assets().loadingScreen(mapId));
@@ -3704,10 +3704,11 @@ int main() {
                         charYaw = fy;
                     }
                 }
-                // WoWVita: `.dbg profiler test` - a measured flight over Goldshire, Undercity and Orgrimmar (profiler.hpp)
+                // WoWVita: `.dbg profiler test` - a measured flight through the places of prof::kLegs (profiler.hpp)
                 profSpeed = 0;
                 if (game->profilerStop) {
                     game->profilerStop = false;
+                    if (prof::active()) game->sendChat(0, ".dbg god release", "", netMs);
                     prof::stop();
                     game->dbgFly = game->dbgNoclip = false;
                 }
@@ -3716,18 +3717,21 @@ int main() {
                     if (!g_login.offlineWorld()) {
                         game->addSystem(".dbg: the profiler flight is for the offline world", netMs);
                     } else if (!prof::active()) {
-                        profMask = 1;
-                        for (uint32_t pm = 1; pm < 4; ++pm) {   // which maps have a pack (a leg without one is left out)
+                        profMask = 0;
+                        for (int li = 0; li < prof::kLegCount; ++li) {   // which places have a pack (one without is left out)
+                            const uint32_t pm = prof::kLegs[li].map;
+                            if (!pm) { profMask |= 1u << li; continue; }
                             char pp[128];
                             snprintf(pp, sizeof pp, "%s/map%lu.w3dp", g_packDir.c_str(), (unsigned long)pm);
-                            if (FILE* pf = fopen(pp, "rb")) { profMask |= 1u << pm; fclose(pf); }
+                            if (FILE* pf = fopen(pp, "rb")) { profMask |= 1u << li; fclose(pf); }
                         }
                         char st[320];
-                        snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), maps with a pack: 0x%x",
+                        snprintf(st, sizeof st, "draw distance %.0f (setting %.0f), doodad range %.1f, effects %d, grass %d, fog %d, doodads %d, pace %d, auto-detail setting %d (off for the run), places with a pack: 0x%x",
                                  cam.drawDist, kDrawDists[distIdx], rs.doodadRange, rs.effects, rs.grass, (int)rs.fog, (int)rs.doodads, padCfg.pace,
                                  (int)padCfg.autoDetail, (unsigned)profMask);
-                        prof::request(st, game->profilerFast, game->profilerFloor);
-                        game->addSystem(".dbg: profiler: flying over Goldshire, Stormwind, Ironforge, Undercity and Orgrimmar (about 6 minutes, including loading); the report goes into perf_events.txt", netMs);
+                        prof::request(st, game->profilerFast, game->profilerTest, game->profilerPart);
+                        game->sendChat(0, ".dbg god hold", "", netMs);
+                        game->addSystem(".dbg: profiler: running through the cities, open country, a cave and a dungeon; nothing can hurt you meanwhile, and you come back here at the end. The report goes into perf_events.txt", netMs);
                     }
                 }
 #if defined(W3D_COMPAT)
@@ -3863,6 +3867,7 @@ int main() {
                     }
                     if (ps.finished) {
                         game->dbgFly = game->dbgNoclip = false;
+                        game->sendChat(0, ".dbg god release", "", netMs);
                         game->addSystem(".dbg: profiler done - the report is in perf_events.txt", netMs);
                     }
                 }
@@ -6030,7 +6035,7 @@ int main() {
                 } else {
 #if defined(W3D_COMPAT)
                     // WoWVita: the ground shadows' mask (its own target, before the screen's: one switch a frame)
-                    if (!loginUi && !stereo && !prof::off(prof::kOffWorld)) {
+                    if (!loginUi && !stereo && !prof::off(prof::kOffWorld | prof::kOffShadows)) {
                         static int shadowsWas = -1;
                         static uint32_t shadowsLogMs = 0;
                         shadows::build(padCfg.shadows, cam, g_shadowSun, creatures);
@@ -6069,7 +6074,7 @@ int main() {
                     for (int k = 0; k < 3; ++k) g_rays.camPos[k] = cam.pos[k];
                     g_rays.yaw = cam.yaw;
                     g_rays.pitch = cam.pitch;
-                    const bool raysNow = !prof::off(prof::kOffWorld) && !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
+                    const bool raysNow = !prof::off(prof::kOffWorld | prof::kOffRays) && !fsrOn && !stereo && !rs.underwater && !rendererCameraInside() && godrays::wanted(g_rays);
                     rendererSetSkyMask(raysNow);
                     {
                         static int raysWas = -1;

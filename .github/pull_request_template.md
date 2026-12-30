@@ -30,7 +30,7 @@
 
 ## Release rules (mandatory)
 
-- [ ] **Changelog:** player-visible change, and `game/source/changelog.hpp` has a new or updated entry (newest first, five entries)
+- [ ] **Changelog:** player-visible change, and `game/source/changelog.hpp` has a new or updated entry (newest first, five entries), short and about the player experience only - no internals or developer detail
 - [ ] **No player-visible effect:** every such commit has a `Changelog: none (<why>)` line, or the PR has the `no-player-impact` label
 - [ ] **Converted data changed:** that version's revision pair is raised in `common/w3d_format.h` — classic: `W3D_CLASSIC_DATA_REVISION`/`W3D_CLASSIC_MIN_DATA_REVISION`; Wrath: `W3D_WRATH_DATA_REVISION`/`W3D_WRATH_MIN_DATA_REVISION`. (The unversioned `W3D_DATA_REVISION` names are classic aliases — never raise those for Wrath.)
 - [ ] **Converter touched, output unchanged:** every such commit has a `Reconvert: not needed (<why>)` line, or the PR has the `no-reconvert` label

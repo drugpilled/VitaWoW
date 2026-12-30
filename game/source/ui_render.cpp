@@ -232,8 +232,7 @@ Tex* resolve(uint16_t id) {
     if (i >= a.packTextures()) return nullptr;
     if (g_tex.size() < a.packTextures()) g_tex.resize(a.packTextures());
     Tex& t = g_tex[i];
-    t.lastFrame = g_frame;
-    t.lastMs = osGetTime();
+    if (t.lastFrame != g_frame) { t.lastFrame = g_frame; t.lastMs = osGetTime(); }   // (the clock is a system call on the Vita)
     if (t.ok) return &t;
     if (t.failed || t.pending || (t.retryMs && osGetTime() < t.retryMs)) return nullptr;
     int w = 0, h = 0;
@@ -421,26 +420,35 @@ void uiDraw(const HudList& list, int width, int height) {
     static std::vector<uibatch::Quad> qs;
     static std::vector<const HudQuad*> qsrc;
     static std::vector<Tex*> qtex;
-    static std::vector<uibatch::Batch> groups;
+    static uibatch::Plan plans[2];   // the HUD and the touch buttons are drawn one after the other: a plan each
+    static uint32_t planFrame = 0;
+    static int planAt = 0;
+    if (planFrame != g_frame) { planFrame = g_frame; planAt = 0; }
+    uibatch::Plan& plan = plans[planAt++ & 1];
     batches.clear(); qs.clear(); qsrc.clear(); qtex.clear();
     const int start = g_used;
     int room = kMaxQuads - g_used;
+    uint16_t lastId = 0;
+    Tex* lastTex = nullptr;
+    bool haveLast = false;   // a line of text is one picture many times over: looked up once
     for (const HudQuad& q : list.q) {
         if ((int)qs.size() >= room) { g_stats.overflow += (uint32_t)(list.q.size() - (size_t)(&q - list.q.data())); break; }
         Tex* t = nullptr;
         if (q.mode != kHudFlat) {
-            t = resolve(q.tex);
+            if (!haveLast || q.tex != lastId) { lastTex = resolve(q.tex); lastId = q.tex; haveLast = true; }
+            t = lastTex;
             if (!t) continue;   // missing picture: nothing rather than garbage
         }
         qs.push_back({q.x0, q.y0, q.x1, q.y1, q.mode, t, q.mode == kHudFlat});
         qsrc.push_back(&q);
         qtex.push_back(t);
     }
-    uibatch::assign(qs.data(), (int)qs.size(), groups);
-    for (const uibatch::Batch& gr : groups) {
-        batches.push_back({g_used, (int)gr.quads.size(), gr.mode, gr.flat ? nullptr : qtex[(size_t)gr.quads[0]]});
-        for (int qi : gr.quads) {
-            const HudQuad& q = *qsrc[(size_t)qi];
+    uibatch::assign(qs.data(), (int)qs.size(), plan);
+    for (const uibatch::Batch& gr : plan.batches) {
+        const int* order = plan.order.data() + gr.first;
+        batches.push_back({g_used, gr.count, gr.mode, gr.flat ? nullptr : qtex[(size_t)order[0]]});
+        for (int k = 0; k < gr.count; ++k) {
+            const HudQuad& q = *qsrc[(size_t)order[k]];
             UiVertex* o = g_v + (size_t)g_used * 6;
             const uint8_t r = q.color & 0xFF, g = (q.color >> 8) & 0xFF, b = (q.color >> 16) & 0xFF, a = q.color >> 24;
             auto vert = [&](UiVertex& v, int x, int y, int u, int vv) { v = {(int16_t)x, (int16_t)y, (int16_t)u, (int16_t)vv, r, g, b, a}; };

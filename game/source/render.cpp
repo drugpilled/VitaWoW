@@ -1,6 +1,8 @@
 #include "water_color.hpp"
 #include "box_cull.hpp"
 #include "range_cull.hpp"
+#include "profiler.hpp"
+#include "profiler_core.hpp"
 #include "w3d_doodad_light.h"
 // render.cpp — sky, terrain, doodads and water for all streamed tiles.
 //
@@ -1721,7 +1723,8 @@ void collectModels(const Frustum& fr, const RenderSettings& rs, FrameCounters& f
             static std::vector<uint32_t> inReach;
             const uint32_t count = ch.end - ch.begin;
             if (inReach.size() < count) inReach.resize(count);
-            const uint32_t kept = rangecull::near(&t->reach[4 * ch.begin], count, fr.cam, 40.0f, rs.doodadRange, ch.begin, inReach.data());
+            const float grace = g_fadeOn ? 1.15f : 1.0f;   // (one still dissolving past its range is drawn: collectInstance)
+            const uint32_t kept = rangecull::near(&t->reach[4 * ch.begin], count, fr.cam, 40.0f * grace, rs.doodadRange * grace, ch.begin, inReach.data());
             g_sd.quick += count - kept;
             for (uint32_t k = 0; k < kept; ++k) {
                 Instance& in = t->instances[inReach[k]];
@@ -3847,14 +3850,14 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     if (g_skyMask) compatAlphaMode(2);   // ... the world writes 0
 #endif
     pass(FrameCounters::kSky);
-    if (!(g_gtOff & kGtTerrain)) drawTerrain(cam, view, fr, rs, fc);
+    if (!(g_gtOff & kGtTerrain) && !prof::off(prof::kOffGround)) drawTerrain(cam, view, fr, rs, fc);
     pass(FrameCounters::kTerrain);
     if (rs.gpuKick) gpuKick(fc);   // stage 6.3: the GPU draws the sky and the ground while the models are sorted out
     agePoints(rs);
     if (!g_prepared) collectAll(fr, rs, fc, effects);   // (stage 6.4: normally done by rendererPrepare)
     pass(FrameCounters::kCollect);
     perf::mark("draw: opaque models");
-    drawModels(cam, view, rs, false, fc);
+    if (!prof::off(prof::kOffSolid)) drawModels(cam, view, rs, false, fc);
     pass(FrameCounters::kOpaque);
     if (rs.gpuKick) gpuKick(fc);   // ... and the opaque models while units, water, the transparent and the HUD are built
     if (markers) drawMarkers(cam, view, fr, rs, *markers, fc);
@@ -3863,7 +3866,7 @@ void rendererDraw(C3D_RenderTarget* target, const Camera& cam, const RenderSetti
     if (creatures && rs.creatures) drawCreatures(cam, view, fr, rs, *creatures, fc);
     pass(FrameCounters::kCreatures);
     perf::mark("draw: water / transparent");
-    const bool alphaOn = !(g_gtOff & kGtAlpha);   // 6.46: the GPU test - no water, no transparent pass, no particles
+    const bool alphaOn = !(g_gtOff & kGtAlpha) && !prof::off(prof::kOffSeeThrough);   // 6.46: the GPU test - no water, no transparent pass, no particles
     if (alphaOn) drawWater(cam, view, fr, rs, fc);
     pass(FrameCounters::kWater);
     if (alphaOn) drawModels(cam, view, rs, true, fc);

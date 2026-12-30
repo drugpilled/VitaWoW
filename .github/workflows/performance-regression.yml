@@ -8,6 +8,8 @@ on:
       - 'game/source/static_batch*'
       - 'game/source/streamer.cpp'
       - 'platform/src/c3d_gl.cpp'
+      - 'platform/src/gxm_replay*'
+      - 'game/tests/gxm_replay_test.cpp'
       - 'platform/src/command_ring.hpp'
       - 'game/tests/command_ring_test.cpp'
       - 'game/tests/run_command_ring.sh'
@@ -31,6 +33,8 @@ on:
   pull_request:
     paths:
       - 'platform/src/c3d_gl.cpp'
+      - 'platform/src/gxm_replay*'
+      - 'game/tests/gxm_replay_test.cpp'
       - 'platform/src/command_ring.hpp'
       - 'game/tests/command_ring_test.cpp'
       - 'game/tests/run_command_ring.sh'
@@ -79,6 +83,7 @@ jobs:
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_command_ring.sh
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_box_cull.sh
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_range_cull.sh
+          TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_gxm_replay.sh
           TMPDIR="$RUNNER_TEMP/perf" bash game/tests/run_wmo_portals.sh
           g++ -std=c++17 -O1 -Wall -Wextra -Iplatform/src game/tests/dirty_view_range_test.cpp -o "$RUNNER_TEMP/perf/dirty_view_range_test"
           "$RUNNER_TEMP/perf/dirty_view_range_test"

@@ -65,14 +65,14 @@ int main() {
     }
     {   // the floor test: every step in every place, each settled first, nothing left off at the end
         prof::Tour t;
-        t.start(true);
+        t.start(1);
         std::vector<std::string> measured;
         bool fin = false, loading = false, settledFirst = true, prevSettle = false, wrong = false;
         double left = 0;
         uint32_t last = 0;
         for (int i = 0; i < 100000 && !fin; ++i) {
             prof::Tour::In in;
-            in.loading = loading; in.mapMask = 3;
+            in.loading = loading;
             const auto o = t.update(1.0 / 30.0, in);
             if (o.chat) { loading = true; left = 3; }
             if (loading && (left -= 1.0 / 30.0) <= 0) loading = false;
@@ -87,7 +87,21 @@ int main() {
         }
         CHECK(fin && last == 0 && !wrong, "the floor test ends with everything on again, on foot");
         CHECK((int)measured.size() == prof::kLegCount * prof::kFloorStepCount && settledFirst, "every step measured in every place after settling (%d)", (int)measured.size());
-        CHECK(measured.front() == "floor Goldshire: everything" && measured.back() == "floor Orgrimmar: nothing", "from everything to nothing");
+        CHECK(measured.front() == "floor Goldshire: everything" && measured.back() == "floor Deadmines: nothing", "from everything to nothing");
+    }
+    {   // the replay: two steps a place
+        prof::Tour t;
+        t.start(2);
+        int replays = 0, measured = 0;
+        bool fin = false;
+        for (int i = 0; i < 100000 && !fin; ++i) {
+            prof::Tour::In in;
+           
+            const auto o = t.update(1.0 / 30.0, in);
+            if (o.stageBegan && !o.settling && !o.chat) { ++measured; replays += (o.off & prof::kReplay) != 0; }
+            fin = o.finished;
+        }
+        CHECK(fin && replays == prof::kLegCount && measured == 2 * prof::kLegCount, "one replay in every place");
     }
     {   // the tour, all maps present: stages in order, the character kept on the loop
         prof::Tour t;
@@ -102,7 +116,7 @@ int main() {
         std::string teleTo;
         while (!fin && ticks++ < 200000) {
             prof::Tour::In in;
-            in.loading = loading; in.x = x; in.y = y; in.z = z; in.groundOk = true; in.groundZ = 30.0f; in.mapMask = 3;
+            in.loading = loading; in.x = x; in.y = y; in.z = z; in.groundOk = true; in.groundZ = 30.0f;
             const double dt = 1.0 / 30.0;
             const auto o = t.update(dt, in);
             tt += dt;
@@ -125,14 +139,14 @@ int main() {
             fin = o.finished;
         }
         CHECK(fin, "the tour finishes (%.0f s)", tt);
-        CHECK(stages.size() == 15, "fifteen stages (%zu)", stages.size());
-        bool order = stages.size() == 15;
+        CHECK((int)stages.size() == 3 * prof::kLegCount, "three stages a place (%zu)", stages.size());
+        bool order = (int)stages.size() == 3 * prof::kLegCount;
         for (size_t i = 0; order && i < stages.size(); ++i)
             order = stages[i] == std::string(i % 3 == 0 ? "load " : i % 3 == 1 ? "look " : "fly ") + prof::kLegs[i / 3].label;
         CHECK(order, "in each place: load, look, fly");
-        CHECK(std::fabs(turned - 5 * 6.2832) < 0.5, "looks once around in each place (%.1f rad)", turned);
+        CHECK(std::fabs(turned - prof::kLegCount * 6.2832) < 0.5, "looks once around in each place (%.1f rad)", turned);
         CHECK(maxOff < 1.0, "the flight stays within 30%% of the radius (%.1f yd over)", maxOff);
-        CHECK(tt > 200 && tt < 350, "about 5 minutes (%.0f s)", tt);
+        CHECK(tt > 400 && tt < 650, "about 10 minutes (%.0f s)", tt);
     }
     {   // no pack for map 1: Orgrimmar is left out, with a note
         prof::Tour t;
@@ -143,7 +157,7 @@ int main() {
         double ll = 0;
         for (int i = 0; i < 100000 && !fin; ++i) {
             prof::Tour::In in;
-            in.loading = loading; in.mapMask = 1;
+            in.loading = loading; in.legMask = 0; for (int i = 0; i < prof::kLegCount; ++i) if (!prof::kLegs[i].map) in.legMask |= 1u << i;
             const auto o = t.update(1.0 / 30.0, in);
             notes += o.note;
             if (o.stageBegan) stages.push_back(o.stageLabel);
@@ -151,8 +165,21 @@ int main() {
             if (loading) { ll -= 1.0 / 30.0; if (ll <= 0) loading = false; }
             fin = o.finished;
         }
-        CHECK(fin && stages.size() == 12, "twelve stages without map 1 (%zu)", stages.size());
+        CHECK(fin && stages.size() == 18, "only the places of map 0 without the other packs (%zu)", stages.size());
         CHECK(notes.find("skipped Orgrimmar") != std::string::npos, "a note about the skipped leg");
+    }
+    for (int part = 1; part <= 2; ++part) {   // one half of the places
+        prof::Tour t;
+        t.start(2, part);
+        std::vector<std::string> loads;
+        bool fin = false;
+        for (int i = 0; i < 100000 && !fin; ++i) {
+            const auto o = t.update(1.0 / 30.0, prof::Tour::In());
+            if (o.chat) loads.push_back(o.stageLabel);
+            fin = o.finished;
+        }
+        CHECK(fin && loads.size() == 5 && loads.front() == (part == 1 ? "load Goldshire" : "load Stranglethorn") && loads.back() == (part == 1 ? "load Orgrimmar" : "load Deadmines"),
+              "one half of the places (%s)", part == 1 ? "cities" : "wild");
     }
     printf(fails ? "PROFILER TEST: %d FAILED\n" : "PROFILER TEST: ok\n", fails);
     return fails ? 1 : 0;

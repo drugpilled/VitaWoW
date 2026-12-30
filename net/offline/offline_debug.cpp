@@ -42,7 +42,7 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
     const std::string cmd = tok.empty() ? "help" : lower(tok[0]);
     char b[200];
     if (cmd == "help") {
-        say("profiler test | profiler fast (a measured flight over Goldshire, Undercity, Orgrimmar; report in perf_events.txt) | profiler floor (what each part of the frame costs at most) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
+        say("profiler test | profiler fast (a measured flight through cities, open country, a cave and a dungeon; add cities or wild for one half; report in perf_events.txt) | profiler floor (what each part of the frame costs at most) | profiler replay (one frame drawn again without the game) | profiler gpu (what the graphics chip needs its time for) | profiler stop | pos | tele <place> | places | speed N | fly | noclip | tele x y z [map] | goto <creature name> | level N | money GOLD | item <id|name> [n] | learn <spell id>");
         say("questobj2 [quest id | title] (one quest and its objects; default Milly's Harvest) | questobj [type] [n] (quest objects of every type around you, with their quests in the log) | skill (max all) | rep <faction> [n] | mount | fall <yd> | home | kit (bags, food, potions, your spells' reagents)");
         say("learnall (every trainer spell of your class for your level) | cd (clear cooldowns) | heal | god (toggle) | spellname <id> | dialoguetest | ammotest | ahtest | jobtest <profession>|all");
         say("lights (local light catalog: counts, memory, load status) | lights near (nearest active light: type, RGB, intensity, attenuation, groups) | lights furniture (how the 5 nearest placements are lit) | lights markers | lights radius | lights off");
@@ -1114,6 +1114,18 @@ void OfflineSession::debugCommand(const std::string& args, uint32_t nowMs) {
         if (p->powerType != 1) p->power = (int32_t)p->maxPower;
         sendSelfFields();
         say("full health and power");
+    } else if (cmd == "god" && tok.size() >= 2 && lower(tok[1]) == "hold") {   // the profiler's run: nothing can hurt you until it lets go
+        if (!godHold_) { heldMap_ = mapId_; heldPos_[0] = p->x; heldPos_[1] = p->y; heldPos_[2] = p->z; }
+        godHold_ = true;
+        world_.setPlayerInvulnerable(true);
+        if (p->alive()) p->hp = (int32_t)p->maxHp;
+        sendSelfFields();
+    } else if (cmd == "god" && tok.size() >= 2 && lower(tok[1]) == "release") {   // back where it began (not into the guards of the last city)
+        if (!godHold_) return;
+        transferTo(heldMap_, heldPos_[0], heldPos_[1], heldPos_[2], p->o, nowMs, 0, nullptr);
+        godHold_ = false;
+        world_.setPlayerInvulnerable(godMode_);
+        say(godMode_ ? "back where you were (god mode stays on)" : "back where you were, god mode off again");
     } else if (cmd == "god") {
         godMode_ = !godMode_;
         world_.setPlayerInvulnerable(godMode_);

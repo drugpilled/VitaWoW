@@ -54,6 +54,10 @@ inline int suitable(const w3n::ItemInfo& i, uint8_t cls, uint16_t level) {
         else if ((int)i.subclass > best) return 1;
     }
     if (i.cls == 4 && i.subclass == 6 && !(cls == 1 || cls == 2 || cls == 7)) return 1;
+    if (i.inventoryType == 28) {   // libram / idol / totem: only its own class
+        const uint8_t want = i.subclass == 7 ? 2 : i.subclass == 8 ? 11 : i.subclass == 9 ? 7 : 0;
+        if (!want || cls != want) return 1;
+    }
     return 0;
 }
 

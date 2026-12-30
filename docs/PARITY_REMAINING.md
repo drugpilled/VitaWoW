@@ -1,0 +1,186 @@
+# Parity: what is left (verified against main, 2026-12-30)
+
+This is the single list of every known remaining difference between the offline world and vMaNGOS 1.12. It was
+rebuilt from the code, the shipped pack and the tests of main at `68592a5`, not copied from older notes. The long
+per-row detail stays in docs/PARITY_GAPS.md (rows) and docs/PARITY_AUDIT.md (system audit); where those two disagree
+with this file, this file is newer.
+
+Owner's rule (2026-12-17): the only acceptable gaps are holiday events, multiplayer-only features and custom in-house
+features. Everything else on this page is work, except what the owner has explicitly **skipped** (section 2).
+
+## How it was checked
+
+- Built main with the host build (`g++ -std=c++20 -O1`, all of net/) and ran every host suite against `data/offline_ek.w3do`:
+  GAPS, AUDIT, PARITY, AURAS, SCRIPTS, EKDUNGEONS, KDUNGEONS, ITEMS, AI, PETS, RAID, NAXX, AQ, BWL, TRAM, MAIL, DUR, PROF,
+  HOLIDAYS. Not run: BANK and the sound / glue tests, the Vita build, and anything that needs the converter's texts files
+  (the host pack has no spellidx / skills / locks / taxi data).
+- Loaded the shipped pack with the engine's own loader and probed it (maps, quests, spells, creatures, objects, sections).
+- Exported a fresh pack from the vMaNGOS dump (`/tmp` scratch, not committed) and diffed its quest exclusion report against
+  the shipped pack.
+- Scanned every `ScriptName` in the dump against the engine sources.
+- Nothing was run on a Vita. Every "device check" below is still owed.
+
+## 1. Test state of main (host)
+
+| Suite | Result |
+|---|---|
+| AI, AQ, AURAS, BWL, DUR, EKDUNGEONS, HOLIDAYS, ITEMS, KDUNGEONS, MAIL, NAXX, PARITY, PETS, PROF, RAID, SCRIPTS, TRAM | No failing check. |
+| GAPS | **2 checks fail.** "its leader leaves: the formation is disbanded" (the test expects the whole group gone after the leader leaves; remainders 16 added leader succession, so the test or the rule needs a decision) and "a creature's Lightning Shield hurts who hits it" (0 damage, 0 logs for entry 61; cause not investigated). |
+| AUDIT | **Crashes (SIGSEGV)** right after "Ossirian pulled, tornadoes up" in `parityAuditTestsG03b`, in the remainders-55 block. Reproducible, also with the tornado message arguments removed, so the crash is in the checks that follow, not in the message. Everything after Ossirian in that suite did not run, so Onyxia's egg pits, Vaelastrasz and later blocks are unverified on this build. |
+
+The two older flaky checks ("at 70 % she lands", "Polarity Shift") did not fail in this run.
+
+## 2. Accepted and skipped (not work)
+
+**Accepted by the owner's rule**
+
+- Multiplayer only: meeting stones / LFG (script command 36), the auction economy with other players, duels and Mind Control
+  against players, battlegrounds (30 Warsong, 489, 529 Arathi / Alterac: no maps, no quests: 66 Alterac, 8 Arathi and 3
+  Warsong quest ids stay out), social-aggro realm config. The Alterac / Arathi / Warsong quests, the AQ war-effort
+  contribution quests (zone -365: 8530, 8617, 8793, 8794, 8796, 8797) are realm-wide contribution events.
+- Holiday events: the calendar, seasonal spawns and quests run offline from the console clock (GEVT, 23 events); what
+  stays out is the holiday scripts not ported (city fireworks, Riggle Bassbait's fishing contest announcement, Kwee's vote,
+  firecracker / cheer / music objects).
+- In-house: companions, raid allies, export / import, old-save migrations, `Time.DayLength`, equip refusal texts, the talent
+  reset prompt, the Vita aspect ratio.
+- Converter data (not code): spellidx, skills, locks, taxi, transports, safelocs, talents come from the converter on the device.
+
+**Skipped by the owner on 2026-12-18**
+
+- Navigation meshes / pathfinding: chase, charge and blink path search, cliff-edge stops, NOPATH, fleeing along paths, the
+  grid A* budget. Rows in PARITY_GAPS that name a navmesh (`chaseTo`, `findPath` / `timedFindPath`, charge / leap, the fear
+  row) stay as they are and are not worked.
+- Zone sky models (LightSkybox).
+
+## 3. Open: gameplay logic
+
+Each line says what is missing and where the detail lives.
+
+**Escorts and world scripts (vMaNGOS ScriptDev C++ with no port)**
+
+1. Shakes O'Breen, "Death From Below" (667, Arathi Highlands): the naga waves every 20 s. No code anywhere (the pack has his
+   one-point path only).
+2. Captured Arko'narin, "Rescue OOX / Jaedenar" (5203, Felwood): the pack has his 112 waypoints, but none of his script
+   (transform to Arko'narin at point 40, Jaedenar Legionnaire ambush at 41, Spirit of Trey at 105, cage and chest use,
+   Strength spell). Also absent from the pack: creatures 11141 (Spirit of Trey) and 11018 (Arko'narin) and spell 18163.
+3. Cork Gizelton, "Gizelton Caravan" (5821 / 5943, Desolace): the pack has Cork's 282 waypoints and quest 5821, nothing else:
+   no caravan, no Rigger Gizelton quest (5943 is one of the quests the exporter leaves out), no ambushes, camp or vendor.
+4. Plains Vision (Mulgore, `npc_plains_vision`): not ported.
+5. The generic escort lacks the extractor hooks listed in the Q5 row of PARITY_AUDIT (pause / unpause, WaypointStart
+   timers, conditional / random actions, summon count and duration, distance setters, instant-respawn / loop-path flags,
+   gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers). The extractor
+   `tools/offline_data/extract_escorts.py` also only recognises `struct X : public npc_escortAI`, so nine scripts declared
+   without `public` (Arko'narin, Cork, Shakes, Dughal, both Windsors, Tobias, Stitches, Selkin) are missing from ESC2.
+6. Other ScriptNames with no reference in the engine (a static scan by entry id and name, so a hit does not prove a gap and a
+   miss may be handled generically; each needs a one-line check): world bosses `boss_dragon_of_nightmare` (Ysondre,
+   Lethon, Emeriss, Taerar and Shade of Taerar `npc_shade_of_taerar`, their corrupted whelps / dream fog / demented druids /
+   spirit shades: 14887-14890, 14022-14025, 15224, 15260, 15261, 15302); Naxxramas trash (`mob_diseased_maggot`,
+   `mob_rotting_maggot`, `npc_unstable_corpse`, `npc_reanimated_corpse`, `npc_scholomance_student`, `npc_pallid_horror`,
+   `spirit_of_naxxramas_ai`, `spell_anchor`, `go_anub_door`, `go_sapphiron_birth`, `go_suppression`); Scholomance ghosts
+   (`mob_restless_soul`, `mob_freed_soul`, `mobs_spectral_ghostly_citizen`, `npc_spectral_projection`); Silithus / AQ
+   (`mob_qiraji_mindslayer`, `mob_HiveRegal_HunterKiller`, `npc_resonating_Crystal`, `go_silithyste`, `go_scarab_gong`,
+   `npc_creeping_doom`, `npc_aqwar_ch_attack`); quest and town NPCs (`LazyPeons`, `TotemGlebe`, `mob_annora`,
+   `mob_yenniku`, `npc_Balinda`-class, `npc_cannonball_runner`, `npc_death_talon_Captain` / `Seether`, `npc_enraged_foulweald`,
+   `npc_goblin_bomb_dispenser`, `npc_goblin_land_mine`, `npc_gnomish_battle_chicken`, `npc_henze_faulk`, `npc_narm_faulk`,
+   `npc_jinxed_voodoo_pile`, `npc_mission_possible_but_not_probable`, `npc_oozeling_jubjub`, `npc_pats_hellfire_guy`,
+   `npc_screecher_spirit`, `npc_shahram`, `npc_threshwackonator`, `npc_steam_tonk`, `npc_tonk_mine`, `npc_caravan_mule`,
+   `npc_guard_didier`, `npc_emerald_dragon_whelp`, `mob_craftsman_omarion`, `dark_touched_warriorAI`); objects
+   (`go_beached_quest`, `go_bells`, `go_containment_coffer`, `go_corrupted_plant`, `go_dusty_rug`, `go_forged_seal` /
+   `go_unforged_seal`, `go_foulweald_totem_mound`, `go_helcular_s_grave`, `go_mark_of_detonation`, `go_panther_cage`,
+   `go_putrid_shroom`, `go_sandworm_base`, `go_scarlet_cannon`, `go_arathi_cannon_fire`, `go_supply_crate`,
+   `go_transpolyporter`, `go_door_lever_dm`, `go_herod_lever`, `go_bay_of_storms`, `go_elemental_invasion_rift_*`).
+   Battleground and event scripts in the same scan are accepted (Alterac `npc_AV_*`, `npc_DrekThar` and friends,
+   `npc_worldboss_*_av`, Lunar / Darkmoon / fireworks objects, `npc_riggle_bassbait`, the Scourge Invasion set
+   `scourge_invasion_*`).
+
+**Quests not in the pack** (the exporter's own exclusion report, checked against the dump; 301 quest ids are left out; 208 of
+them are placeholders (`<UNUSED>`, `<NYI>`, tests), battlegrounds, or have no giver or ender spawned in the dump at all, so
+they cannot be done on vMaNGOS either). The ones that are real content:
+
+7. 5943 "Gizelton Caravan" (the Rigger Gizelton quest, needs item 3 above).
+8. 8519 "A Pawn on the Eternal Board" (the Anachronos gate event after Crystalline Tear) and 9422 "Scouring the Desert":
+   the Ahn'Qiraj opening event, no code and no quest.
+9. 2986 "Call of Water" (Narm Skychaser has it, no ender relation: completed by an event no script here provides).
+10. The Scourge Invasion quests (zone -368, 23 ids: 9085, 9153, 9154, 9247, 9260-9265, 9292, 9295, 9299-9304, 9310, 9341, 9343)
+    and the Naxxramas-era "Argent Dawn" turn-ins (9094, 9317-9321, 9333-9337): an event of limited time; the owner should say
+    whether it counts as a holiday event. Until then it is open.
+11. iCoke promotion vouchers (8021-8026, 9273, 9353), test quests (7681, 7682, 8274), "Anthion's Parting Words" 9030 (a stray
+    duplicate; the 16 real ones are in): no giver spawns in the dump, nothing to do.
+
+**Engine and systems (from the PARITY_AUDIT rows still marked Outstanding)**
+
+12. Instances (T6): no persistent instance save across logout / restart (respawns, doors, object state; a dungeon is still
+    fully reset by the 30-minute rule), no encounter-in-progress zoning block, exact ghost inner-entrance landing (the pack's
+    parent field is 0).
+13. Transports (T2): jumping / falling off a moving deck, multi-level deck collision, tram and ship walls, schedule drift
+    against the client, mounting aboard; Deeprun Tram timing (PARITY_GAPS "Deeprun Tram").
+14. Environment (T3): breath threshold is a fixed 2.0 yd (no per-form collision height); one liquid surface per cell;
+    Naxxramas slime (spell 28801 is absent from the pack, and no LiquidType spell is carried).
+15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
+    pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
+16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
+    distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
+17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options, NPC pause while talking,
+    battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
+    the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
+    combat / ghost checks (needs a click-range check on the device).
+18. Pets (P1-P4): react / autocast persistence across dismiss and relog; default autocast states per demon spell; Ritual of
+    Doom / Infernal enslavement break-free timers (script not available); a saved pet's generated name is not kept across a
+    dismiss and resummon in one session; Eyes of the Beast control depth; charmed-creature PetAI parity beyond follow, disable,
+    target picks and bar orders.
+19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
+    to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
+    behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
+    (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
+    upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
+    Q, R, T, P, D).
+20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): swim height, water-only shoreline stopping, liquid and
+    slope restrictions, vertical pursuit. Not pathfinding in itself, so it stays open; it overlaps the skipped navmesh work,
+    so the owner may want to fold it into the skip.
+21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
+    creatures pin their grid) is not modelled; the pack has no such field.
+22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
+    them), item honor-rank and weapon-proficiency checks not in the pack, aura 191 / positive-aura DR exemption ("Not done:
+    positive/passive auras still exempt", F9), Charge path details owned by the skipped navmesh.
+23. Weather: indoor muffling of rain sound has no usable indoor signal.
+24. Social aggro (`callAssistance`): stock vMaNGOS values are used; Microbot's realm config is unknown, so parity with that
+    particular server cannot be confirmed from here. Compare on the server by pulling one of two neighbouring creatures.
+25. Auction house bot numbers and companion AI priorities are guesses (the originals are not public). Companion rotations are in-house.
+
+## 4. Open: pack and converter data
+
+The 2026-12-27 bundle rebuild (`e27ce1f`) landed most of what the older notes call "lands with the next pack rebuild". The
+pack now carries QGRT, TGRT, ATRG, RSVN, PNGN, PETL (21,739 bytes), BTSN, CSTF and the rest; maps 449 and 450 (hasMap is
+true; 30, 489, 529 are not, as accepted); quests 2969, 7622, 7632 and the Deeprun Tram quests; the Sun spells and
+templates 24065, 25039, 25681, 12038, 9435, 18951, 19502, 25228, 15112, 7785, 16236 (eye stalk), 14337 and the object
+templates 179512, 178404, 177749, 180647. Still absent from the pack (checked):
+
+| Item | Used by |
+|---|---|
+| spells 22814, 22816 (Gordok ogre-suit learn spells) | Knot Thimblejack's suit recipe (taught directly meanwhile) |
+| spell 28801 (Naxxramas slime) | environmental damage |
+| spells 26525, 26526 (Skeram's heal-mod and immunity auras) | Skeram's True Fulfillment |
+| spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
+| `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
+| `INHB` (creature inhabit type) | capability-aware movement (item 20) |
+| battlemaster entries | accepted (battlegrounds) |
+
+Not re-verified one by one: the other ids the older rows name ("rides EK_SPELLS / EK_TEXTS for the rebuild"); the ones probed
+are in the pack. Texts (broadcast ids) were not probed. The reconvert rule applies to any future change that alters converted data.
+
+## 5. Device checks still owed
+
+None have been run since the audit started; the list is in docs/PARITY_AUDIT.md ("Device checks for the owner") and the
+per-row notes (click range against the 5 yd rule, falling companions, WMO interior credit, a hall entrance, boats and
+trams aboard, the Vita draw of pet and transport details, trainer / buyback / speed / equip / food / cooldown checks).
+
+## 6. Corrections made to the older docs on 2026-12-30
+
+- The "Still to fix" list of 2026-12-18 was stale: taxi path ids, curves and SEND_TAXI details are done, the Deeprun Tram
+  progress was audited, weather sounds exist, and mail / hunter pet / durability / fear rows are done. It is replaced by
+  sections 2 to 4.
+- PARITY_AUDIT T7 said Champions' Hall and the Hall of Legends refuse until a pack rebuild; the rebuild landed and both
+  answer `hasMap`.
+- Rows in PARITY_GAPS and PARITY_AUDIT that say a pack section or spell "lands with the bundle rebuild" are marked with the
+  result of the check above.
+- docs/ENGINE_PARITY_AUDIT.md and docs/QUEST_ENCOUNTER_AUDIT.md were snapshots of 2026-12-17; they now point here.

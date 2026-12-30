@@ -1,5 +1,11 @@
 # Quest and encounter audit — 2026-12-17
 
+> **Superseded 2026-12-30.** This is the 2026-12-17 snapshot. The quests it lists as unknown are settled: Freedom for All
+> Creatures, Balance of Light and Shadow, the Ancient Leaf, the Deeprun Tram quests, Stormwind Rendezvous, Ysida's chain and the
+> Anthion / Saving the Best for Last chains are in the pack; still not in the pack are A Pawn on the Eternal Board and the AQ
+> war-effort quests, Gizelton Caravan (5943) and the Scourge Invasion set. Remaining quest and encounter work is in
+> docs/PARITY_REMAINING.md (sections 3 and 4).
+
 Target: main at 32587d2. Source inspection, not a fresh playthrough or test run. Implemented means runtime code found, not complete parity or verified pack inclusion.
 
 | Historical gap | Current evidence | Remaining |

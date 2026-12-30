@@ -1,5 +1,10 @@
 # Engine and world pack reconciliation — 2026-12-17
 
+> **Superseded 2026-12-30.** This is the 2026-12-17 snapshot. Since then aura interrupts (all flags), AI target types 9 / 15 / 22-24,
+> mail binding, hunter pet passives, durability, spell crit / power, fear movement and the taxi path ids were done; the pack was
+> rebuilt on 2026-12-27 (Freedom for All Creatures, quests 7622 / 7632 and maps 449 / 450 are in). The current list is
+> docs/PARITY_REMAINING.md.
+
 Read-only audit of production source and committed data. No tests run.
 
 ## World pack

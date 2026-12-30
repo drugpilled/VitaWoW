@@ -1,11 +1,15 @@
 #pragma once
 #include <cmath>
 namespace w3n::offline {
-inline void tankFollowOffsets(bool translating,float& back,float& side) {
-    back=translating?-4.5f:0.0f;
-    side=translating?0.0f:-4.5f;
+// The tank's follow slot is always at the player's right, moving or not (#395):
+// leading front-centre while translating made it run into the player, then shuffle
+// right on stopping, and at a slow walk it never left the centre line at all.
+inline void tankFollowOffsets(float& back,float& side) {
+    back=0.0f;
+    side=-4.5f;
 }
-inline bool tankFollowChanged(bool wasLeading,bool translating,float oldYaw,float yaw) {
-    return wasLeading!=translating || (!translating&&std::cos(yaw-oldYaw)<0.866f);
+// A new slot is due when the player has turned enough that "right" has moved.
+inline bool tankFollowChanged(float oldYaw,float yaw) {
+    return std::cos(yaw-oldYaw)<0.866f;
 }
 }

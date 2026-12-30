@@ -54,14 +54,11 @@ int main(){
     check(!npc_grounding::stillRescue(10,7,true,10.5f,true,false,z),"terrain inside the narrow query needs no rescue");
     check(!npc_grounding::stillRescue(10,7,true,11,false,false,z),"unverified terrain does not rescue");
     float back=0,side=0;
-    w3n::offline::tankFollowOffsets(false,back,side);
-    check(back==0&&side==-4.5f,"idle tank to the right");
-    w3n::offline::tankFollowOffsets(true,back,side);
-    check(back==-4.5f&&side==0,"moving tank leads");
-    check(w3n::offline::tankFollowChanged(true,false,0,0),"stopping invalidates formation even without displacement");
-    check(w3n::offline::tankFollowChanged(false,true,0,0),"moving again invalidates idle formation");
-    check(w3n::offline::tankFollowChanged(false,false,0,1.0f),"stationary turn reanchors right slot");
-    check(!w3n::offline::tankFollowChanged(false,false,0,0.1f),"small turns do not cause jitter");
+    w3n::offline::tankFollowOffsets(back,side);
+    check(back==0&&side==-4.5f,"tank slot is always to the right, moving or not");
+    check(w3n::offline::tankFollowChanged(0,1.0f),"turn reanchors right slot");
+    check(!w3n::offline::tankFollowChanged(0,0.1f),"small turns do not cause jitter");
+    check(!w3n::offline::tankFollowChanged(0,0),"no turn keeps the slot");
     // Mounted NPCs ground like unmounted ones (mountDisplay is not an input):
     // only airborne/transport/seated states are excluded.
     check(npc_grounding::eligible(false,false,false,false,false,false,0),"mounted NPC is grounded");

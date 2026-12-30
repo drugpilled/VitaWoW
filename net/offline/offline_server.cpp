@@ -3420,13 +3420,13 @@ void OfflineSession::sendSpellStart(const Entity& caster, uint32_t spell, uint64
     send(SMSG_SPELL_START, w.b);
 }
 
-void OfflineSession::sendSpellGo(const Entity& caster, uint32_t spell, uint64_t target, uint8_t school) {
+void OfflineSession::sendSpellGo(const Entity& caster, uint32_t spell, uint64_t target, uint8_t school, bool triggered) {
     (void)school;
     Writer w;
     w.packedGuid(0);
     w.packedGuid(caster.guid);
     w.u32(spell);
-    w.u16(0);            // cast flags
+    w.u16(triggered ? 0x0001 : 0);   // cast flags: CAST_FLAG_TRIGGERED
     if (target && target != caster.guid) {
         w.u8(1);
         w.u64(target);
@@ -6908,7 +6908,7 @@ void OfflineSession::dispatchEvents(uint32_t nowMs) {
                 if (trace && (e.spell == 75 || e.spell == 2764 || e.spell == 5019 || e.spell == 3018))   // (the bow animation: did the shot's SPELL_GO go out?)
                     trace("ranged go: " + std::string(a->self ? "player" : a->bot ? "companion" : "unit") + " spell " + std::to_string(e.spell) + " ranged item " +
                           std::to_string(world_.profileOf(*a).equipment[17]));
-                sendSpellGo(*a, e.spell, e.b, e.school);
+                sendSpellGo(*a, e.spell, e.b, e.school, (e.flags & 1) != 0);
                 break;
             }
             case SimEvent::CastFailed: {

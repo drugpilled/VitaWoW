@@ -286,6 +286,13 @@ reconvert.
 | 12 | Offline world data as ready-made binary | text files read again at each entry, about 16 s (C3) | loading time | most of the 16 s | yes (`records`) | same |
 | 13 | Files laid out in the order they are read | pack order by kind | stutter, loading | unknown; their memory card pays about 3 ms per separate read | yes (`pakorder`) | same |
 
+Row 1, first half tried on the console side and dropped: groups that sit partly in their fading range drawn merged too
+(members in view picked out by a per-frame index list, one draw per fade step). On the PC test tour it saved only 1 to 5
+draws a frame: the groups are small (4.5 objects on average) and the fade steps split them into nearly as many draws as
+before. The 380 to 50-220 estimate above is therefore not reachable from the loading side as built; the converter version
+has not been measured. Larger objects (12 yd and up) are 70 to 190 of the single draws in open country and are not merged
+at all.
+
 Already done by our converter: distant scenery (horizon), mesh detail levels for models and creatures, vertex-cache order for
 models, compressed textures, baked room light on furniture, building collision.
 

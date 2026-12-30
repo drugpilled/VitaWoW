@@ -771,15 +771,22 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             if (andorov) aiStartGeneric(*andorov, 154710, andorov, nowMs);
         }
     }
-    // Kurinnaxx (boss_kurinnaxx, remainders 37): Mortal Wound / Wide Slash /
-    // Thrash timers in the extracted list already match upstream; the Sand
-    // Trap cast in it (26524) is a script effect with no engine script, so
-    // it landed as a no-op next to the hand-run trap below - stripped, the
-    // hand trap is the spell. Its target is a random attacker (upstream
-    // SelectAttackingTarget), not any raid member. The 30 % Enrage was a
-    // synthesised health event with no emote; hand-run it with EMOTE_FRENZY.
+    // Kurinnaxx (boss_kurinnaxx, remainders 37, parity encounters): Mortal Wound / Wide Slash / Thrash timers in the
+    // extracted list already match upstream. The Sand Trap (26524) is a spell script: Spell effect 0 drops the real
+    // Sand Trap object (180647, a type-6 trap: armed after 4 s, 15 yd round, its spell 25656 sprung once on a player
+    // in range, then gone) under a random attacker, and the boss's CleanSandTrap timer deletes the closest one 5 s
+    // after the cast if nobody sprang it. The object is the generic trap of World::tickWorldTraps now - the
+    // hand-run 3 yd check and its own trap list are gone. The 30 % Enrage is hand-run with EMOTE_FRENZY.
     if (Entity* k = boss(15348)) {
         kdStripExtracted(*k, 26524, nowMs);
+        for (const KDungeon::Trap& tr : kd_.sandTraps)   // m_uiCleanSandTrap_Timer (it ticks without a victim too)
+            if (tr.until && nowMs >= tr.until) {
+                Entity* closest = nullptr; float best = 90.0f;   // DEFAULT_VISIBILITY_DISTANCE
+                for (Entity& g : goPool_)
+                    if (g.used && g.entry == 180647) { const float d = std::hypot(g.x - k->x, g.y - k->y); if (d < best) { best = d; closest = &g; } }
+                if (closest) closest->despawnMs = nowMs + 1;   // SendObjectDeSpawnAnim, Delete
+            }
+        kd_.sandTraps.erase(std::remove_if(kd_.sandTraps.begin(), kd_.sandTraps.end(), [&](const KDungeon::Trap& t) { return nowMs >= t.until; }), kd_.sandTraps.end());
         if (k->victim) {
             if (!kd_.kurTrapAt) kd_.kurTrapAt = nowMs + 8000;
             if (nowMs >= kd_.kurTrapAt) {
@@ -787,21 +794,11 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 std::vector<Entity*> cand;
                 for (int t = 0; t < k->threatCount; ++t)
                     if (Entity* x = entity(k->threat[t].who); x && x->alive()) cand.push_back(x);
-                Entity* t = cand.empty() ? entity(k->victim) : cand[rng_.below((uint32_t)cand.size())];
-                if (t && t->alive()) {
-                    Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 5000, nowMs);
-                    kd_.sandTraps.push_back({g ? g->guid : 0, nowMs + 500, nowMs + 5000, t->x, t->y, t->z});
+                if (!cand.empty()) {   // SelectAttackingTarget(RANDOM, 0): no target, no trap (the timer still rearms: the cast landed)
+                    Entity* t = cand[rng_.below((uint32_t)cand.size())];
+                    Entity* g = summonObject(180647, t->x, t->y, t->z, 0, 0, nowMs);
+                    kd_.sandTraps.push_back({g ? g->guid : 0, 0, nowMs + 5000, t->x, t->y, t->z});
                 }
-            }
-            for (auto& tr : kd_.sandTraps) {
-                Entity* g = tr.go ? gameObject(tr.go) : nullptr;
-                if ((tr.go && (!g || !g->used)) || !tr.armAt || nowMs < tr.armAt) continue;
-                const float tx = g ? g->x : tr.x, ty = g ? g->y : tr.y;
-                std::vector<Entity*> who;
-                if (player_ && player_->alive()) who.push_back(player_);
-                for (Entity* b : bots_) if (b && b->alive()) who.push_back(b);
-                for (Entity* w : who)
-                    if (std::hypot(w->x - tx, w->y - ty) < 3.0f) { castSpell(*k, 25656, w->guid, nullptr, nowMs, true, 0); tr.armAt = 0; break; }
             }
             if (!kd_.kurEnraged && k->maxHp && (int64_t)k->hp * 10 <= (int64_t)k->maxHp * 3) {
                 if (aiTryCast(*k, k, 26527, 0x20u, 100, nowMs) == 0) {   // CF_AURA_NOT_PRESENT
@@ -811,7 +808,6 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             }
         } else if (!k->threatCount && !brain(*k, nowMs).inCombat) { kd_.kurTrapAt = 0; kd_.kurEnraged = false; }   // Reset
     } else { kd_.kurTrapAt = 0; kd_.kurEnraged = false; }
-    kd_.sandTraps.erase(std::remove_if(kd_.sandTraps.begin(), kd_.sandTraps.end(), [&](const KDungeon::Trap& t) { return nowMs >= t.until; }), kd_.sandTraps.end());
     // Moam (boss_moam, remainders 37): Arcane Eruption at 25000 mana; every
     // 90 s three Mana Fiends and stone (Energize) until full, 90 s, or the
     // fiends are dead. Trample / Double Attack / Drain Mana were extracted
@@ -1016,8 +1012,10 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         // phases - Poison Stinger is air-only, Lash/Thrash ground-only, Stinger Spray
         // both; the port owns them now and strips the extracted copies
         for (uint32_t sp : {25749u, 25748u, 3391u, 25852u, 25725u}) kdStripExtracted(*a, sp, nowMs);   // remainders 55: Paralyze too (a second one, no larva, no threat hold)
+        if (!kd_.ayaGround && a->alive()) a->scriptFly = true;   // Reset: SetFly(true), SetWalk(false) - she hovers from her spawn
         if (a->victim) {
             if (!kd_.ayaParalyzeAt) {
+                kd_.ayaRelocAt = nowMs + 5000; kd_.ayaRelocated = false; kd_.ayaZ0 = a->z;   // m_uiRelocate_Timer
                 kd_.ayaParalyzeAt = nowMs + 10000; kd_.ayaSwarmAt = nowMs + 60000;
                 kd_.ayaStingAt = nowMs + 5000; kd_.ayaSprayAt = nowMs + 10000;
                 kd_.ayaLashAt = nowMs + 15000; kd_.ayaThrashAt = nowMs + 10000;
@@ -1048,10 +1046,19 @@ void World::tickRuinsAQ(uint32_t nowMs) {
             Brain& b = brain(*a, nowMs);
             if (!kd_.ayaGround) {
                 b.combatMovement = false; b.meleeAttack = false;
-                kd_.ayaUp = true;   // (in the air: out of melee reach - inMeleeRange)
+                if (!kd_.ayaRelocated && nowMs >= kd_.ayaRelocAt) {
+                    // MovePoint + MonsterMove to (x, y, z + 20): she rises straight up and hangs there (the client is told
+                    // by the next standing packet, which carries her height and the flying flag)
+                    kd_.ayaRelocated = true;
+                    a->z = kd_.ayaZ0 + 20.0f;
+                    a->netFlySent = !a->scriptFly;
+                }
+                kd_.ayaUp = kd_.ayaRelocated;   // (in the air: out of melee reach - inMeleeRange)
                 if (a->maxHp && a->hp <= (int32_t)(a->maxHp * 7 / 10)) {
                     kd_.ayaGround = true; kd_.ayaUp = false;
                     b.combatMovement = true; b.meleeAttack = true;
+                    // SetCombatMovement(true) + MoveChase: she comes down to her victim and fights on foot
+                    if (kd_.ayaRelocated) { a->scriptFly = false; a->z = kd_.ayaZ0; a->groundQx = a->groundQy = -1.0e9f; applyGround(*a); a->netFlySent = true; }
                     a->threatCount = 0;
                     if (Entity* v = raidVictim()) sendAt(*a, *v);
                 }
@@ -1079,8 +1086,8 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                         }
                     const float* lp = kLarva[rng_.below(2)];
                     if (Entity* l = summonCreature(15555, lp[0], lp[1], lp[2], 0, 15000, nowMs)) {
-                        l->reactState = 0;
-                        kd_.larvae.push_back({l->guid, t->guid, 0});
+                        l->reactState = 0;   // (SetCombatMovement(false): it only walks the path, then bites the held player)
+                        kd_.larvae.push_back({l->guid, t->guid, 0, nowMs + 2000, false});   // Active = 2000
                     }
                     kd_.ayaParalyzeAt = nowMs + 15000;
                 }
@@ -1094,6 +1101,8 @@ void World::tickRuinsAQ(uint32_t nowMs) {
                 kd_.ayaSwarmAt = 0;
                 kd_.ayaGround = kd_.ayaFrenzy = kd_.ayaUp = false;
                 kd_.ayaSacGuid = 0; kd_.ayaSacThreat = 0;
+                if (kd_.ayaRelocated) { a->z = kd_.ayaZ0; a->scriptFly = true; a->netFlySent = false; }   // home again, hovering
+                kd_.ayaRelocated = false; kd_.ayaRelocAt = 0;
                 for (uint64_t g : kd_.ayaSwarmers)   // Reset despawns swarmers and larvae
                     if (Entity* sw = entity(g); sw && sw->alive()) sw->despawnMs = nowMs + 1;
                 kd_.ayaSwarmers.clear();
@@ -1120,10 +1129,19 @@ void World::tickRuinsAQ(uint32_t nowMs) {
         Entity* l = entity(L.guid);
         Entity* v = entity(L.victim);
         if (!l || !l->alive() || !v || !v->alive() || !hasAuraFrom(*v, 25725)) { kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue; }
+        if (nowMs < L.activeAt) { ++i; continue; }   // mob_zara_larva Active: 2 s before it does anything
         Brain& b = brain(*l, nowMs);
         if (!b.idleMoving) {
-            if (L.wp < 4) { b.idleMoving = true; b.idleX = kLarvaMove[L.wp][0]; b.idleY = kLarvaMove[L.wp][1]; ++L.wp; }
-            else { castSpell(*l, 25721, v->guid, nullptr, nowMs, true, 0); kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue; }
+            if (L.wp < 4) {   // MonsterMove along LarvaMove, at the walk, the climb to each point's own height
+                b.idleMoving = true; b.idleX = kLarvaMove[L.wp][0]; b.idleY = kLarvaMove[L.wp][1];
+                b.idleZ = kLarvaMove[L.wp][2]; b.idleHasZ = true; b.runMode = 0;
+                l->moveX = b.idleX; l->moveY = b.idleY;
+                ++L.wp;
+            } else {   // at the altar: AttackStart on the held player (threat 5000000000), then Feed on it
+                if (!L.engaged) { L.engaged = true; l->reactState = 2; sendAt(*l, *v); addThreat(*l, v->guid, 1000000000); }
+                castSpell(*l, 25721, v->guid, nullptr, nowMs, true, 0);
+                kd_.larvae.erase(kd_.larvae.begin() + (long)i); continue;
+            }
         }
         ++i;
     }

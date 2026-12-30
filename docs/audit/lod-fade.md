@@ -1,6 +1,9 @@
 # LOD fade in/out audit — why pop-in is still visible
 
-Sheet only, no fixes. Audited at `68592a53`. Grades: **proven** = read in code/data,
+Audited at `68592a53`. Fixes 1, 2, 3, 5 and 6 from the ranked list were then implemented
+(doodad dissolve with eased state, LOD hysteresis + cross-fade, building/horizon dissolve,
+grass cap hysteresis, corpse/transport far fade; unit cap hysteresis already existed).
+Terrain LOD morph (7) and load fade-in on first sight (8) remain open. Grades: **proven** = read in code/data,
 **inferred** = follows from the code but not measured, **device-only** = needs a Vita
 (or real Classic) to settle. Plain version first: **most pop-in is not a missing
 fade-in. It is hard distance cutoffs with no fade-out at all, in front of the fog.**

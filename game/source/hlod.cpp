@@ -355,7 +355,10 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
             const float gz = std::max({0.0f, B.bmin[2] - cam[2], cam[2] - B.bmax[2]});
             const float d = sqrtf(gx * gx + gy * gy + gz * gz);
             if (d > reach) continue;
-            if (t && d < switchDist) continue;   // near: the real buildings (a tile not loaded: its mesh even near - not a hole)
+            // The dissolve band (lod_fade.hpp): the mesh fades in over 48 yd centred on the switch while the
+            // real buildings fade out over it (their opacity is 1 - this alpha, via Tile::hlodAlpha).
+            const float alpha = !t ? 1.0f : rs.fadeIn ? lodfade::horizonTarget(d, switchDist, 48.0f) : (d < switchDist ? 0.0f : 1.0f);
+            if (t && alpha <= 0.0f) continue;   // near: the real buildings (a tile not loaded: its mesh even near - not a hole)
             // WoWVita: a member reaching far out of its block (Lordaeron's walls and gate belong to the Undercity WMO, whose
             // groups sit in blocks hundreds of yards away) keeps the whole block real while any of it is within the switch:
             // its flat-coloured stand-in stood right in front of the gate
@@ -370,7 +373,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                     if (r <= 0 && x.model && x.model->h) r = x.model->h->radius * x.scale;
                     if (r <= 0) continue;
                     const float dx = x.pos[0] - cam[0], dy = x.pos[1] - cam[1], dz = x.pos[2] - cam[2];
-                    memberNear = sqrtf(dx * dx + dy * dy + dz * dz) - r < switchDist;
+                    memberNear = sqrtf(dx * dx + dy * dy + dz * dz) - r < switchDist - 24.0f;   // (solidly real: no dissolve for this block)
                 }
                 if (memberNear) { ++fi.nearByMember; continue; }
             }
@@ -379,7 +382,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                 if (fi.nearTx < 0 || d < fi.nearDist) { fi.nearTx = (int8_t)ht.tx; fi.nearTy = (int8_t)ht.ty; fi.nearDist = d; }
             }
             const int bi = B.by * W3D_HLOD_BLOCKS + B.bx;
-            if (mapped) t->hlodFar[bi] = stamp;
+            if (mapped) { t->hlodFar[bi] = stamp; t->hlodAlpha[bi] = alpha; }
             // the PVS: a covered tile's block whose members cannot be seen from here is not drawn at all
             if (rs.pvsOn && mapped && t->pvsStamp == rs.pvsStamp && d <= rs.pvsMaxDist) {
                 bool any = false;
@@ -406,6 +409,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                             r2 += 0.25f * (B.bmax[k] - B.bmin[k]) * (B.bmax[k] - B.bmin[k]);
                         }
                         cd.radius = sqrtf(r2);
+                        cd.alpha = alpha;
                         g_cardDraws.push_back(cd);
                         fi.cardTris += cd.count / 3;
                     }
@@ -421,6 +425,7 @@ FrameInfo frame(const float cam[3], float reach, float switchDist, const std::ve
                 r2 += 0.25f * (B.bmax[k] - B.bmin[k]) * (B.bmax[k] - B.bmin[k]);
             }
             dr.radius = sqrtf(r2);
+            dr.alpha = alpha;
             g_draws.push_back(dr);
             ++fi.blocks;
             fi.tris += dr.count / 3;

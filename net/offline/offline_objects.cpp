@@ -190,6 +190,7 @@ void World::updateGoActivation(uint32_t nowMs, bool initial) {
             auto m = goSpawnState_.find(currentMap());
             if (m != goSpawnState_.end()) { auto st = m->second.find(c.idx); if (st != m->second.end()) { e.goState = st->second; scriptState = true; } }
         }
+        if (aqGateObject(e.entry) && aqGateOpen() && !aqScene_.active) { e.goState = 0; scriptState = true; }   // parity/aqgate: the Scarab Gong rung - the gate stays open
         if (scriptState) { e.goHomeState = e.goState; e.goLootState = 0; e.goCooldownMs = 0; e.goFlags &= ~0x01u; }
         e.dead = true;   // (the loot code's "a corpse may be looted")
         goActive_[c.idx] = 1;

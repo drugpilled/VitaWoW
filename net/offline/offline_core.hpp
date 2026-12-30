@@ -2954,6 +2954,44 @@ public:
     void kindalBegin(Entity& kindal, uint32_t nowMs);
     void kindalCleanup(uint32_t nowMs);   // the follow ended without the sprites finishing: they settle
     void tickKindal(uint32_t nowMs);
+    // parity/aqgate: the Ahn'Qiraj gate events (silithus.cpp npc_anachronos_the_ancient, scarab_gong) - offline_aqgate.cpp.
+    // 8519 accepted at the Crystalline Tear runs Anachronos' scene on timers (aqScene_); the first turn-in of Bang a Gong!
+    // (8743) opens the gate (aqGong_) and counts in the saved variable VAR_WE_GONG_BANG_TIMES - one or more: the gate is open.
+    struct AqGateScene {
+        bool active = false, aqOpen = true, done = false;   // aqOpen: the gate was open before the scene (AQ_RESET gives it back)
+        uint32_t stage = 0, nextAt = 0, blockUntil = 0;    // nextAt 0: waits for a movement to arrive
+        uint64_t anachronos = 0, fandral = 0, merithra = 0, caelestrasz = 0, arygos = 0, player = 0, barrier = 0, runes = 0, roots = 0;
+        float x = 0, y = 0;
+        std::vector<uint64_t> army;
+        struct Move { uint64_t guid; float x, y, z; int point; };
+        std::vector<Move> moves;
+    } aqScene_;
+    struct AqGong { bool active = false; uint32_t nextAt = 0; int step = 0; uint64_t gong = 0, barrier = 0, runes = 0, roots = 0; } aqGong_;
+    static bool aqGateObject(uint32_t entry);
+    bool aqGateOpen() const;
+    void aqGateQuestAccepted(uint32_t id, uint64_t giver, uint32_t nowMs);
+    void aqGateQuestRewarded(uint32_t id, uint64_t ender, uint32_t nowMs);
+    void tickAqGate(uint32_t nowMs);
+    Entity* aqGateGo(uint32_t entry, float x, float y, float range);
+    void aqGateSetVisible(Entity& go, bool on);
+    void aqGateSetState(Entity& go, uint8_t state);
+    void aqGateAnimate(Entity* go, int phase);
+    void aqGateSetup(int phase);
+    void aqGateMove(Entity& e, float x, float y, float z, int point, bool walk);
+    void aqGateStand(Entity& e, uint8_t state);
+    void aqGateFlags(Entity& e, uint32_t add, uint32_t remove);
+    void aqGateDespawn(Entity& e, uint32_t afterMs, uint32_t nowMs);
+    void aqGateSummonArmy(uint32_t nowMs);
+    void aqGateUnsummonArmy(uint32_t nowMs);
+    void aqGateCastOnEnemies(uint32_t spell, uint32_t nowMs);
+    void aqGateTimeStopArmy(uint32_t nowMs);
+    void aqGateAbort(uint32_t nowMs);
+    void aqGateTriggerPos(float& x, float& y, float& z);
+    void aqGateSendDragon(Entity* d, uint32_t nowMs);
+    void aqGateFly(Entity* d, uint32_t nowMs, float flightX, float flightY, float flightZ, uint32_t despawnMs);
+    void aqGateArrived(Entity& e, int point, uint32_t nowMs);
+    void aqGateStage(uint32_t nowMs);
+    void aqSay(Entity& e, int32_t text, Entity* target);
     struct GrenkaEvent { bool active = false, fled = false; uint64_t grenka = 0, player = 0; uint32_t nextMs = 0; int wave = 0; std::vector<uint64_t> harpies; } grenka_;
     struct GhostMagnet {
         uint64_t go = 0; uint32_t untilMs = 0, nextMs = 0; int left = 0;

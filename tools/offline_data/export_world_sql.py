@@ -299,12 +299,15 @@ ITEM_SCRIPT_TEXTS = set(range(4438, 4446)) | {6327, 9055, 6314, 6301, 6306}
 # offline_kalimdor.cpp), so the quests are admitted below: 2969/7622 join event_done, and Vartrus
 # joins the spawned set for the giver/ender gate. The shipped pack is unchanged until the bundle
 # rebuild; this is format-compatible and reconvert-no.
-EPIC_EVENT_QUESTS = {2969, 7622, 7632}   # admitted in pack4: their events are ported (see above)
-EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526}
+EPIC_EVENT_QUESTS = {2969, 7622, 7632, 8519}   # admitted in pack4: their events are ported (see above); 8519: A Pawn on the Eternal Board (parity/aqgate)
+EPIC_EVENT_CREATURES = {7997, 14484, 14485, 14486, 14489, 14503, 14524, 14525, 14526,
+                        15381, 15382, 15423, 15414, 15421, 15422, 15424, 15454,   # parity/aqgate: the gate scene (silithus.cpp npc_anachronos_the_ancient):
+                        15410, 15411, 15412, 15413}                               # Anachronos, Fandral, the armies, the trigger, the four dragon-form models
 EPIC_EVENT_TEXTS = {4079, 4080, 4081, 5285, 4122, 4123, 4124, 4125,
-                    9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728}
-EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127}
-EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699}
+                    9648, 9649, 9650, 9652, 9653, 9654, 9655, 9680, 9682, 9683, 9712, 9713, 9714, 9715, 9728} | set(range(10901, 10936)) | {11427}   # (10901-10935: the AQ gate scene; 11427: the Scarab Gong's world announcement)
+EPIC_EVENT_SPELLS = {11981, 23072, 23073, 23107, 23108, 23119, 23127,
+                     25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25166, 25159, 25167, 25182, 17131}   # (parity/aqgate: the gate scene's transforms, wakes, Time Stop)
+EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699, 180604}   # (180604: Merithra's Wake, the green fog of the AQ gate scene)
 
 KALIMDOR_HOOKS = [
     {"quests": [5126], "script": "npc_lorax", "text": "Talk to me, demon.", "type": "gossip"},

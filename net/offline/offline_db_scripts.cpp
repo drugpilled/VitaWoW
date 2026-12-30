@@ -347,6 +347,7 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 19, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_ACCEPT
     followerQuestAccepted(id, g, nowMs);   // (Kalimdor audit: a follower)
     ekQuestAccepted(id, g, nowMs);         // (the Eastern Kingdoms audit: Bartleby, Dashel Stonefist ...)
+    aqGateQuestAccepted(id, giver, nowMs);   // (parity/aqgate: the Crystalline Tear's scene)
     if (g && g->objType == 3 && g->alive()) {
         auto it = data_->escorts.find(g->entry);
         if (it != data_->escorts.end())
@@ -361,6 +362,7 @@ void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     if (const QuestHooks* h = data_->hooksOf(id); h && h->complete) runDbScript(kScriptQuestEnd, h->complete, g, player_, nowMs);
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 20, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_COMPLETE
     ekQuestRewarded(id, g, nowMs);   // (EK audit: Unbagwa's gorillas ...)
+    aqGateQuestRewarded(id, ender, nowMs);   // (parity/aqgate: the Scarab Gong opens the gate)
     kdQuestRewarded(id, g, nowMs);   // (remainders 52: Knot Thimblejack freed, the broken trap fixed)
     // batch F: the quest's reward letter (Player::RewardQuest: RewMailTemplateId, its items, after RewMailDelaySecs)
     if (auto qm = data_->questMail.find(id); qm != data_->questMail.end()) {

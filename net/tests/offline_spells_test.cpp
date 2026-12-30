@@ -115,6 +115,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_issues49_test.hpp"
 #include "offline_holiday_test.hpp"
 #include "offline_bank_test.hpp"
+#include "parity_aqgate_test.hpp"
 int main(int argc, char** argv) {
     {   // Wardrobe lifecycle: use the real client packet dispatcher, without needing a world pack.
         // G10: wardrobe opcodes are offline-only and the window opens only
@@ -408,6 +409,7 @@ int main(int argc, char** argv) {
         return fails ? 1 : 0;
     }
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
+    if (getenv("ONLY_AQGATE")) return parity_aqgate_tests(data);
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_CITYSPEED")) return citySpeedTests(data);

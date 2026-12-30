@@ -2785,6 +2785,7 @@ void World::step(uint32_t nowMs) {
         if (!followers_.empty()) tickFollowers(now_);
         tickEkQuests(now_);   // EK audit
         if (grenka_.active || !magnets_.empty() || kindal_.active) tickKalimdorSummons(now_);
+        if (aqScene_.active || !aqScene_.moves.empty() || aqGong_.active) tickAqGate(now_);   // parity/aqgate: the Ahn'Qiraj gate events
         if (omen_.guid) tickOmen(now_);   // WoWVita: the Lunar Festival's Omen (offline_events.cpp)
         ++steps;
     }

@@ -107,6 +107,7 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
     return false;
 }
 #include "offline_gaps_test.hpp"
+#include "parity_callwater_test.hpp"
 #include "offline_audit_test.hpp"
 #include "offline_ah_test.hpp"
 #include "offline_city_speed_test.hpp"
@@ -408,6 +409,7 @@ int main(int argc, char** argv) {
         return fails ? 1 : 0;
     }
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
+    if (getenv("ONLY_CALLWATER")) return parity_callwater_tests(data);
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_CITYSPEED")) return citySpeedTests(data);

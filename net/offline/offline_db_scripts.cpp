@@ -358,7 +358,8 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
 void World::questRewarded(uint32_t id, uint64_t ender, uint32_t nowMs) {
     if (!data_ || !player_) return;
     Entity* g = ender ? entity(ender) : nullptr;
-    if (const QuestHooks* h = data_->hooksOf(id); h && h->complete) runDbScript(kScriptQuestEnd, h->complete, g, player_, nowMs);
+    const bool scriptSkipped = klQuestRewardedPre(id, g, nowMs);   // (the C++ QuestRewarded of the ender: true skips the database script)
+    if (const QuestHooks* h = data_->hooksOf(id); h && h->complete && !scriptSkipped) runDbScript(kScriptQuestEnd, h->complete, g, player_, nowMs);
     if (g && g->objType == 3 && g->alive()) { heardQuest_ = id; aiEventsOf(*g, brain(*g, nowMs), 20, player_, nowMs); heardQuest_ = 0; }   // EventAI: QUEST_COMPLETE
     ekQuestRewarded(id, g, nowMs);   // (EK audit: Unbagwa's gorillas ...)
     kdQuestRewarded(id, g, nowMs);   // (remainders 52: Knot Thimblejack freed, the broken trap fixed)

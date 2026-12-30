@@ -213,6 +213,24 @@ World::FollowerRun* World::followerOf(uint64_t guid) {
     return nullptr;
 }
 
+// QuestComplete_npc_terenthis (darkshore.cpp): handing in Escape Through Force / Stealth (994 / 995) to Terenthis summons
+// Sentinel Selarin (TEMPSUMMON_TIMED_COMBAT_OR_DEAD_DESPAWN, 2 min, running) and lets the quest_end_script walk and
+// speak him; one already within 40 yd (or a summon that fails) skips the script. How Big a Threat? (985): the script
+// (Grimclaw) is skipped while one stands within 40 yd. True: the database script is not started.
+bool World::klQuestRewardedPre(uint32_t quest, Entity* ender, uint32_t nowMs) {
+    if (!ender || ender->objType != 3 || ender->entry != 3693) return false;   // npc_terenthis only
+    if (quest == 994 || quest == 995) {
+        if (nearestAlive(3694, ender->x, ender->y, 40.0f)) return true;
+        Entity* sel = summonCreature(3694, 6409.01f, 381.597f, 13.7997f, 1.0f, 0, nowMs);
+        if (!sel) return true;
+        sel->summoner = ender->guid; sel->summonType = 9; sel->summonLifeMs = 120000;
+        Brain& b = brain(*sel, nowMs); b.runMode = 1; b.pathRun = true;   // SetWalk(false)
+        return false;
+    }
+    if (quest == 985) return nearestAlive(3695, ender->x, ender->y, 40.0f) != nullptr;
+    return false;
+}
+
 void World::followerQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs) {
     if (!giver || giver->objType != 3 || !giver->alive() || !player_ || followerOf(giver->guid)) return;
     for (const FollowerDef& d : kFollowers) {

@@ -2030,6 +2030,7 @@ public:
     void tickBlackrockSpire(uint32_t nowMs);
     // Eastern Kingdoms quest events (offline_ek_quests.cpp)
     void ekQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);
+    bool klQuestRewardedPre(uint32_t quest, Entity* ender, uint32_t nowMs);   // callwater: QuestComplete_npc_terenthis (Selarin); true = skip the quest_end_script
     void kdQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs);   // remainders 52: Knot freed / the broken trap fixed (instance_dire_maul)
     void tickEkQuests(uint32_t nowMs);
     void ekQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);

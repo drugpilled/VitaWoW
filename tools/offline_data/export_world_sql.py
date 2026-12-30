@@ -239,6 +239,13 @@ EK_SUMMONS = {10268, 15041, 16095, 10516, 10387, 10441, 10536, 10461, 6575, 4295
               14515, 15101, 14986, 15112, 14987,   # remainders 36: Arlokk (gong), her prowlers, Jin'do's shade/totems (15112 absent from the shipped pack)
               15009, 15010,   # remainders 51: the witch doctor's voodoo spirit and frogs
               15082, 15083, 15084, 15085, 15163}   # remainders 57: Edge of Madness bosses + Nightmare Illusion (mojo-summoned, no spawn rows)
+# callwater: Sentinel Selarin (3694) has no spawn: the QuestRewarded script of Terenthis (darkshore.cpp, npc_terenthis) summons him
+# when Escape Through Force / Stealth (994 / 995) is handed in; he gives Trek to Ashenvale (990).
+QUEST_SUMMONED_GIVERS = {3694}
+# callwater: quests the database leaves without any ender. vMaNGOS offers them all the same (Narm Skychaser, Call of Water 2986:
+# nothing, no script, no C++ ever completes or turns it in; it sits in the log "complete" and blocks Call of Water 1530
+# through its breadcrumb link until abandoned), so the pack offers it as vMaNGOS does.
+NO_ENDER_QUESTS = {2986}
 EK_OBJECTS = {177526, 141979, 175584, 175571, 164820, 164821, 164822, 164823, 164824, 164825}   # summoned objects
 # Curing the Sick (6124 Alliance / 6129 Horde): Apply Salve turns a Sickly Deer/Gazelle into the cured
 # entry (npc_sickly_critter, offline_ek_quests.cpp) and that entry is the quest's objective, but the
@@ -2041,6 +2048,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
                                       16427, 16428, 16429, 16441, 16775, 16776, 16777, 16778) if e in templates)   # Naxxramas's summons   # AQ's summons   # C'Thun's tentacles   # Razorgore's troops   # Nefarian's bones, totems, infernals   # Ramstein, the Postmaster, Ouro, the Eye
     summon_entries.update(e for e in (8138, 14500, 14482, 14483, 14502, 14506, 14504, 4825, 4978, 4815, 4977, 3636, 5755, 5762, 5763, 3654, 7349, 7351, 7355, 7333, 7329, 7335, 7356, 7789, 7787, 7788, 8876, 8877, 7275, 7796, 7286, 7276, 14353, 11460, 15527, 15514, 15521, 15555, 15546, 15428) if e in templates)   # Kalimdor dungeons' events
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
+    summon_entries.update(e for e in QUEST_SUMMONED_GIVERS if e in templates)   # callwater: Sentinel Selarin (Terenthis's quest completion summons him)
     summon_entries.update(e for e in EPIC_EVENT_CREATURES if e in templates)   # pack2: Kindal's darters, Eris's event, the Ancients
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in CURED_CRITTERS if e in templates)   # Curing the Sick: the cured entry is the objective (see CURED_CRITTERS)
@@ -2429,6 +2437,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
     spawned.update(EK_SUMMONS)   # (Eastern Kingdoms dungeons: their summons give and take quests, and count as kills)
+    spawned.update(QUEST_SUMMONED_GIVERS)   # callwater: Sentinel Selarin gives Trek to Ashenvale (990) once Escape Through Force / Stealth is handed in
     spawned.add(14524)   # pack4: Vartrus the Ancient, summoned by at_irontree_wood - he takes The Ancient Leaf (7632) and gives its follow-ups
     spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
@@ -2601,7 +2610,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     for qid in sorted(qrows_all):
         q = qrows_all[qid]
         _cur_q[0] = qid
-        if (qid not in givers and qid not in go_givers and qid not in item_givers) or (qid not in enders and qid not in go_enders):
+        if (qid not in givers and qid not in go_givers and qid not in item_givers) or (qid not in enders and qid not in go_enders and qid not in NO_ENDER_QUESTS):
             if debug_item_src is not None:
                 print("  QDBG giver quest %d %s giver %d ender %d" % (qid, g(q, "Title", default=""), int(qid in givers or qid in go_givers), int(qid in enders or qid in go_enders)))
             skip("giver or ender not on this map")

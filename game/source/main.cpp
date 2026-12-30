@@ -3587,6 +3587,9 @@ int main() {
                 groundedFor = 0;
                 safeValid = false;
                 g_unstuckRequest = false; // never reuse a last-safe point from a different arrival
+                // WoWVita: the spell effects' table is read behind the loading screen (in the first frame of the world it was
+                // a 1 to 2.5 s stall). Once a map: load() answers at once after the first time.
+                if (rs.effects > 0) spellView.load();
                 static uint32_t lastArrivalLog = 0;
                 if (netMs - lastArrivalLog >= 3000) {
                     lastArrivalLog = netMs;

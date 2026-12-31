@@ -2036,7 +2036,7 @@ static const Pair kExactOffline[] = {
     {"Holidays", "Праздники"},
     {"Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time", "Зимний Покров, Тыквовин, Ярмарка Новолуния ... приходят и уходят по дате и времени консоли"},
     {"Party Management", "Управление отрядом"},
-    {"Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.", "Лёгкое: реликвии новичкам. Строгое: обычное снаряжение. Только новичкам."},
+    {"Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.", "Лёгкое: реликвии новичкам, ремонт спутников 1/4. Строгое: обычное снаряжение, ремонт 1/2."},
     {"Gear wears on death and in combat; repairs cost", "Снаряжение изнашивается при смерти и в бою; ремонт стоит денег"},
     {"Hardcore", "Строгое"},
     {"Casual", "Лёгкое"},

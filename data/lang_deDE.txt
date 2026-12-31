@@ -215,7 +215,6 @@ Crowds	Kreaturen
 World objects	Weltobjekte
 Fade in: on	Einblenden: ein
 Fade in: off	Einblenden: aus
-Particles	Partikel
 Low	Niedrig
 High	Hoch
 Top screen	Oberer Bildschirm
@@ -898,13 +897,13 @@ Shadows / sky	Schatten / Himmel
 Sharp	Scharf
 Show on screen	Auf dem Bildschirm
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	Im Einzelspieler wird dein aktuelles Ziel markiert: Fokus = sie töten es zuerst, CC = sie lassen es in Ruhe.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Nur Einzelspieler. Markiert = gegenüber Standard-vMaNGOS geändert. Gespeichert in offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Nur Einzelspieler. Markiert = gegenüber dem Standard geändert. Gespeichert in offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Einige Datendateien fehlen (Zauberdauern / Flüge / Schiffe / Schlösser). Führe updates/update-texts-r29-vita.cmd erneut aus.
 Speak to a Transmogrifier to save or apply.	Sprich mit einem Transmogrifizierer, um zu speichern oder anzuwenden.
 Split	Teilen
 Split:	Teilen:
 Sta	Ausd.
-Stock vMaNGOS rules	Standard-vMaNGOS-Regeln
+Reset to defaults	Auf Standard zurücksetzen
 Str	Stä.
 Suitable for 	Geeignet für 
 Sun	Sonne
@@ -2797,7 +2796,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben 
 Holidays	Feiertage
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Schlotternächte, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
 Party Management	Gruppenverwaltung
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Locker: mitwachsende Erbstücke für Neue. Streng: normale Ausrüstung zum Verbessern. Nur für Neue.
+Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Locker: mitwachsende Erbstücke für Neue, Begleiter-Reparaturen 1/4. Streng: normale Ausrüstung, Reparaturen 1/2.
 Gear wears on death and in combat; repairs cost	Ausrüstung verschleißt bei Tod und im Kampf; Reparaturen kosten
 Hardcore	Streng
 Casual	Locker
@@ -2988,7 +2987,7 @@ Density	Dichte
 Density: none	Dichte: keine
 Btn	Knöpfe
 Folded	Faltleiste
-Stock vMaNGOS rules? The conf file's grid settings reset too.	Standard-vMaNGOS-Regeln? Die Raster-Einstellungen der conf-Datei werden auch zurückgesetzt.
+Reset all rules to the defaults? The conf file's grid settings reset too.	Alle Regeln auf den Standard zurücksetzen? Die Raster-Einstellungen der conf-Datei werden auch zurückgesetzt.
 Distance	Entfernung
 Lighting / fog	Licht / Nebel
 Sky	Himmel
@@ -3004,7 +3003,7 @@ Perf log: off	Perf-Log: aus
 Dark mode	Dunkelmodus
 Shown	Angezeigt
 Hidden	Versteckt
-Small scenery	Kleine Objekte
+Scenery	Objekte
 List text size	Listentextgröße
 NPC names	NPC-Namen
 No NPC names	Keine NPC-Namen
@@ -3055,5 +3054,5 @@ Auto: on	Auto: an
 Auto: off	Auto: aus
 Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurück, Quadrat Info
 : 	: 
- (lit = changed from stock)	 (leuchtend = nicht Standard)
+ (lit = not the default)	 (leuchtend = nicht Standard)
 Auto-run on/off (1 s, alone, no window)	Autolauf an/aus (1 s, allein, kein Fenster)

@@ -82,6 +82,20 @@ int main(int argc, char** argv) {
             CHECK(std::fabs(l - 1.0f) < 1e-4f && b.strength >= 0.0f && b.strength <= 1.0f, "unit direction at %.1f", h);
         }
     }
+    // Noon (Lighting): the shown hour is midday whatever the clock says, so the
+    // sky, fog, sun, moon and night glow all hold at noon, not just the light
+    {
+        CHECK(sky::displayHour(true, 0.0f) == 0.0f && sky::displayHour(true, 23.5f) == 23.5f, "day/night: the clock's hour");
+        for (float h : {0.0f, 5.0f, 18.5f, 23.9f})
+            CHECK(sky::displayHour(false, h) == 12.0f, "noon at %.1f", h);
+        const float shown = sky::displayHour(false, 0.0f);   // midnight on the clock
+        CHECK(sky::sun(shown).strength == 1.0f && sky::moon(shown).strength == 0.0f, "noon: sun up, no moon");
+        CHECK(sky::nightGlow(shown) == 0.0f, "noon: no night glow");
+        sky::Colors noonC, midC;
+        CHECK(t.colors(0, 0, 0, shown, &noonC) && t.colors(0, 0, 0, 12.0f, &midC) &&
+              near3(noonC.top, midC.top.r, midC.top.g, midC.top.b, 0.01f) &&
+              near3(noonC.fog, midC.fog.r, midC.fog.g, midC.fog.b, 0.01f), "noon: sky and fog are midday's");
+    }
     // 6.62: the spirit world's grade
     {
         const sky::Rgb blue{70, 120, 200};

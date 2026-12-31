@@ -215,7 +215,6 @@ Crowds	Créatures
 World objects	Objets du monde
 Fade in: on	Fondu : activé
 Fade in: off	Fondu : désactivé
-Particles	Particules
 Low	Basse
 High	Haute
 Top screen	Écran supérieur
@@ -898,13 +897,13 @@ Shadows / sky	Ombres / ciel
 Sharp	Net
 Show on screen	À l'écran
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En solo, votre cible actuelle est marquée : Focalisation = ils la tuent d'abord, CC = ils la laissent tranquille.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au vMaNGOS d'origine. Enregistré dans offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au réglage par défaut. Enregistré dans offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez updates/update-texts-r29-vita.cmd.
 Speak to a Transmogrifier to save or apply.	Parlez à un transmogrificateur pour enregistrer ou appliquer.
 Split	Diviser
 Split:	Diviser :
 Sta	End.
-Stock vMaNGOS rules	Règles vMaNGOS d'origine
+Reset to defaults	Réinitialiser par défaut
 Str	For.
 Suitable for 	Convient à 
 Sun	Soleil
@@ -2797,7 +2796,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid re
 Holidays	Fêtes
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'hiver, Sanssaint, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Souple : héritages évolutifs pour les recrues. Stricte : équipement ordinaire à améliorer. Recrues seulement.
+Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Souple : héritages évolutifs pour les recrues, réparations des compagnons 1/4. Stricte : équipement ordinaire, réparations 1/2.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
 Hardcore	Stricte
 Casual	Souple
@@ -2988,7 +2987,7 @@ Density	Densité
 Density: none	Densité : aucune
 Btn	Boutons
 Folded	Barre pliée
-Stock vMaNGOS rules? The conf file's grid settings reset too.	Règles vMaNGOS d'origine ? Les réglages de grille du fichier conf sont aussi réinitialisés.
+Reset all rules to the defaults? The conf file's grid settings reset too.	Réinitialiser toutes les règles par défaut ? Les réglages de grille du fichier conf sont aussi réinitialisés.
 Distance	Distance
 Lighting / fog	Lumière / brouillard
 Sky	Ciel
@@ -3004,7 +3003,7 @@ Perf log: off	Journal perf. : désactivé
 Dark mode	Mode sombre
 Shown	Affichés
 Hidden	Masqués
-Small scenery	Petits objets
+Scenery	Objets
 List text size	Taille du texte des listes
 NPC names	Noms PNJ
 No NPC names	Sans noms PNJ
@@ -3055,5 +3054,5 @@ Auto: on	Auto : activé
 Auto: off	Auto : désactivé
 Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, Carré infos
 : 	 : 
- (lit = changed from stock)	 (allumé = modifié)
+ (lit = not the default)	 (allumé = hors défaut)
 Auto-run on/off (1 s, alone, no window)	Course auto oui/non (1 s, seul, sans fenêtre)

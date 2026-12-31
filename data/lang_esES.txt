@@ -215,7 +215,6 @@ Crowds	Criaturas
 World objects	Objetos del mundo
 Fade in: on	Aparición: activada
 Fade in: off	Aparición: desactivada
-Particles	Partículas
 Low	Baja
 High	Alta
 Top screen	Pantalla superior
@@ -898,13 +897,13 @@ Shadows / sky	Sombras / cielo
 Sharp	Nítido
 Show on screen	En pantalla
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En un jugador se marca tu objetivo actual: Foco = lo matan primero, CC = lo dejan en paz.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo un jugador. Iluminado = cambiado respecto al vMaNGOS estándar. Guardado en offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Solo un jugador. Iluminado = cambiado respecto al valor predeterminado. Guardado en offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Faltan algunos archivos de datos (duraciones de hechizos / vuelos / barcos / cerraduras). Ejecuta updates/update-texts-r29-vita.cmd de nuevo.
 Speak to a Transmogrifier to save or apply.	Habla con un transfigurador para guardar o aplicar.
 Split	Dividir
 Split:	Dividir:
 Sta	Agu.
-Stock vMaNGOS rules	Reglas estándar de vMaNGOS
+Reset to defaults	Valores predeterminados
 Str	Fue.
 Suitable for 	Adecuado para 
 Sun	Sol
@@ -2797,7 +2796,7 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Los jefes de banda 
 Holidays	Festividades
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Festival de Invierno, Halloween, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
 Party Management	Gestión de grupo
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Relajada: objetos de herencia que escalan para los nuevos. Estricta: equipo ordinario para mejorar. Solo los nuevos.
+Casual: scaling heirlooms for new hires, companion repairs 1/4. Hardcore: ordinary gear, repairs 1/2.	Relajada: herencia escalable para los nuevos, reparaciones de compañeros 1/4. Estricta: equipo ordinario, reparaciones 1/2.
 Gear wears on death and in combat; repairs cost	El equipo se desgasta al morir y en combate; las reparaciones cuestan
 Hardcore	Estricta
 Casual	Relajada
@@ -2988,7 +2987,7 @@ Density	Densidad
 Density: none	Densidad: ninguna
 Btn	Botones
 Folded	Barra pleg.
-Stock vMaNGOS rules? The conf file's grid settings reset too.	¿Reglas estándar de vMaNGOS? Los ajustes de cuadrícula del archivo conf también se restablecen.
+Reset all rules to the defaults? The conf file's grid settings reset too.	¿Restablecer todas las reglas a los valores predeterminados? Los ajustes de cuadrícula del archivo conf también se restablecen.
 Distance	Distancia
 Lighting / fog	Luz / niebla
 Sky	Cielo
@@ -3004,7 +3003,7 @@ Perf log: off	Registro perf.: desactivado
 Dark mode	Modo oscuro
 Shown	Visibles
 Hidden	Ocultos
-Small scenery	Objetos pequeños
+Scenery	Objetos
 List text size	Tamaño texto listas
 NPC names	Nombres PNJ
 No NPC names	Sin nombres PNJ
@@ -3055,5 +3054,5 @@ Auto: on	Auto: activado
 Auto: off	Auto: desactivado
 Triangle: D-pad + enter, back, Square info	Triángulo: cruceta + confirmar, atrás, Cuadrado info
 : 	: 
- (lit = changed from stock)	 (iluminado = cambiado)
+ (lit = not the default)	 (iluminado = no predeterminado)
 Auto-run on/off (1 s, alone, no window)	Correr auto sí/no (1 s, solo, sin ventana)

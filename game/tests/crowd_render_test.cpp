@@ -95,9 +95,57 @@ static void testRanked() {
     puts("ranked crowd selection: hysteresis, nearest first, true partition passed");
 }
 
+// The Settings limit is a total across the near/far partitions: 40 means 40 drawn
+// in all (not 40 near + 30 far, which made 40 and All the same), and All is the
+// collection maximum (40 near + 30 far = 70), so it cuts nothing here.
+static void testTotal() {
+    crowd::Ranking ranking;
+    // a full collection: 40 near (d2 = 1..40) and 30 far (past the 110 yd range): cap 40
+    std::vector<float> d;
+    for (int i = 1; i <= 40; ++i) d.push_back((float)i);
+    for (int i = 1; i <= 30; ++i) d.push_back(110.0f * 110.0f + (float)i);
+    auto dist = [&](size_t i) { return d[i]; };
+    auto rank = [&](size_t i) { return d[i]; };
+    std::vector<size_t> got;
+    assert(ranking.buildTotal(d.size(), dist, rank, 110, 40));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert(got.size() == 40);   // in total, not per partition
+    for (size_t i = 0; i < 40; ++i) assert(got[i] == i);   // the nearest 40, all near here
+    // All (70): nothing to cut, the caller keeps every collected creature
+    assert(!ranking.buildTotal(d.size(), dist, rank, 110, 70));
+    // a mixed crowd: the nearest 10 across both partitions, near group emitted first
+    const float mix[12] = {1, 4, 9, 16, 25, 36, 110.0f*110.0f+1, 110.0f*110.0f+2, 2, 3, 5, 6};
+    // indices 6,7 are far; by rank the far pair is last, so 10 keeps the ten near ones
+    got.clear();
+    assert(ranking.buildTotal(12, [&](size_t i) { return mix[i]; }, [&](size_t i) { return mix[i]; }, 110, 10));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert(got.size() == 10);
+    for (size_t i : got) assert(i != 6 && i != 7);
+    // hysteresis still applies across the total: a far unit drawn last frame (rank
+    // discounted) can hold its place over a nearer-ranked near unit at the cutoff
+    const float two[3] = {100.0f * 100.0f, 101.0f * 101.0f, 120.0f * 120.0f};   // near, near, far
+    got.clear();
+    assert(ranking.buildTotal(3, [&](size_t i) { return two[i]; },
+                              [&](size_t i) { return crowd::rankDistance(two[i], i == 2); }, 110, 2));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert((got == std::vector<size_t>{0, 2}));   // near group first, then the far keeper
+    // ourselves and our mount are inside the total, first as ever
+    const uint64_t self = 99;
+    std::vector<float> d4(12, 4.0f);
+    d4[10] = 25.0f; d4[11] = 25.0f;
+    got.clear();
+    assert(ranking.buildTotal(d4.size(), [&](size_t i) { return d4[i]; },
+                              [&](size_t i) { return crowd::rankUnit(d4[i], i == 10 ? self : i == 11 ? 0 : i + 1, i == 11 ? self : 0, self, false); },
+                              110, 10));
+    ranking.emit([&](size_t i) { got.push_back(i); });
+    assert(got.size() == 10 && got[0] == 11 && got[1] == 10);
+    puts("crowd total cap: 10/20/40 in all, All keeps the collection maximum");
+}
+
 int main() {
     testRanking();
     testRanked();
+    testTotal();
     std::mt19937 rand(1683);
     W3dCreatureTex tex[4]{};
     tex[2].kind = W3D_CTEX_CAPE;

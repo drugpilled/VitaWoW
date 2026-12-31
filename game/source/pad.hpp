@@ -83,13 +83,13 @@ struct PadConfig {
     int lang = 0;                     // language: 0 English, 1 Russian, 2 Spanish, 3 German, 4 French, 5 Portuguese (BR); the settings switch also picks the converted-data language (save_paths.h)
     int drawDist = 1;                 // index into the draw distances (main.cpp kDrawDists)
     int horizon = 0;                  // 6.34b: the ground and far buildings past the draw distance: 0 off, 1 to 800 yd, 2 to 1200 yd
-    int crowd = 2;                    // creatures drawn at most: 0 = 10, 1 = 20, 2 = 40, 3 = all
+    int crowd = 2;                    // creatures drawn at most in total: 0 = 10, 1 = 20, 2 = 40, 3 = all collected (70)
     int topMode = 0;                  // top screen: 0 normal 400x240, 1 wide 800x240, 2 stereoscopic 3D (the slider)
     int fsr = 0;                      // 7.27: 0 off, 1 sharp (1:1), 2 320, 3 240, 4 200 logical internal width
                                       // (the scene is drawn lower and upscaled by the PICA TEV; wide doubles it)
-    bool doodads = true;              // small world objects (trees, rocks, furniture)
+    bool doodads = true;              // scenery: every world object (trees, rocks, furniture), buildings stay
     bool showStats = false;          // 5.35e: FPS and ping, small, at the bottom centre of the top screen
-    int effects = 2;                  // stage 5.32: particles and lamp glows: 0 off, 1 low, 2 high
+    int effects = 2;                  // particles, lamp glows and spell effects: 0 off (all), 1 few, 2 many
     bool bigText = false;
     bool darkMode = false;            // WoWVita: dark UI theme (pad.txt 'darkmode'; missing key = classic gold)             // chat and lists on the touch screen in the bigger font
     bool chatBubbles = true;          // 6.67: say / yell / party lines in a bubble over the speaker
@@ -113,7 +113,7 @@ struct PadConfig {
     float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; preserved as above)
     bool skyModels = false;          // WoWVita: draw the zone's sky models (pad.txt 'skymodels 1'; off: the gradient and the in-house clouds)
     float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; preserved as above)
-    bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
+    bool dayLight = true;            // WoWVita: true = day/night by the hour; false = Noon (sky, sun, fog, water and light at midday; pad.txt 'daylight')
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;

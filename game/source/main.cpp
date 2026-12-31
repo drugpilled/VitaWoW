@@ -5489,11 +5489,10 @@ int main() {
                                                    [&](const CreatureInstance& c) { return c.guid && c.guid == want[0]; }),
                                     creatures.end());
             }
-            {   // the Settings tab's crowd limit: the nearest N creatures
-                static const size_t kCrowd[4] = {10, 20, 40, 1000};
+            {   // the Settings tab's crowd limit: the nearest N creatures in total, near and far together
+                // (All = everything collection gathered: kMaxCreatures near + kMaxFar far, more than 40)
+                static const size_t kCrowd[4] = {10, 20, 40, kMaxCreatures + kMaxFar};
                 size_t cap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
-                // stage 6.12: the cap counts the units animated on their own (within kCreatureRange); the far ones, posed
-                // together and lighter, have a cap of their own (the same, at most kMaxFar)
                 static crowd::Ranking ranking;
                 static std::vector<CreatureInstance> keep;
                 static std::unordered_set<uint64_t> keptLast;   // #325: hysteresis, as in collectCreatures
@@ -5509,7 +5508,7 @@ int main() {
                     return crowd::rankUnit(distance(i), creatures[i].guid, creatures[i].riderGuid, game->selfGuid(),
                                            guid && keptLast.count(guid));
                 };
-                if (ranking.buildRanked(creatures.size(), distance, rank, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
+                if (ranking.buildTotal(creatures.size(), distance, rank, kCreatureRange, cap)) {
                     keep.clear();
                     ranking.emit([&](size_t i) { keep.push_back(creatures[i]); });
                     creatures.swap(keep);
@@ -5898,6 +5897,7 @@ int main() {
                     float h = ownDayHour();   // (the Day length option, else the realm's clock)
                     if (h < 0.0f) h = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
                     if (h < 0.0f) h = 12.0f;
+                    h = sky::displayHour(padCfg.dayLight, h);   // Noon: the sun and moon hold at midday too
                     const sky::Body sn = sky::sun(h), mn = sky::moon(h);
                     rendererSetCelestial(sn.dir, sn.strength * (1.0f - 0.85f * ghostAmt), mn.dir, mn.strength * (1.0f - 0.5f * ghostAmt));
                     for (int k = 0; k < 3; ++k) g_rays.sunDir[k] = sn.dir[k];
@@ -5950,6 +5950,7 @@ int main() {
                     bool serverClockOn = serverClock;
                     if (padCfg.dayOwn > 0.0f) { hour = ownDayHour(); serverClockOn = true; }   // WoWVita: my own day length (Options)
                     if (!serverClockOn) hour = 12.0f;   // the server has not said yet
+                    hour = sky::displayHour(padCfg.dayLight, hour);   // Noon: sky, fog, water and glare at midday too
                     // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
                     // change blends over about 20 s, entering a zone jumps (the packet's 'instant')
                     static float wxStorm = 0.0f, wxAmount = 0.0f;
@@ -5994,10 +5995,8 @@ int main() {
                         rendererSetCloudCover(cover);
                     }
                     const bool skyKnown = skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm);
-                    {   // the water's own colours of the hour (day light off: noon's)
-                        sky::Colors noon;
-                        const bool atNoon = !padCfg.dayLight && skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], 12.0f, &noon, wxStorm);
-                        const sky::Colors& w = atNoon ? noon : sc;
+                    {   // the water's own colours of the hour shown (Noon: midday's, as sc already is)
+                        const sky::Colors& w = sc;
                         water::Hour wh{};
                         for (int c = 0; c < W3D_WC_COUNT; ++c) {
                             const float rgb[3] = {w.water[c].r, w.water[c].g, w.water[c].b};
@@ -6052,7 +6051,7 @@ int main() {
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {
                             skyHourShown = hour;
-                            perf::event("sky: hour %.1f (%s)", hour, padCfg.skyHour >= 0.0f ? "pad.txt skyhour" : serverClock ? "server clock" : "no server clock yet");
+                            perf::event("sky: hour %.1f (%s)", hour, !padCfg.dayLight ? "noon setting" : padCfg.skyHour >= 0.0f ? "pad.txt skyhour" : serverClock ? "server clock" : "no server clock yet");
                         }
                     }
                 }
@@ -6870,7 +6869,7 @@ int main() {
             pc.underwater = rs.underwater;
             pc.effects = rs.effects;
             {
-                static const int kCrowd[4] = {10, 20, 40, 1000};
+                static const int kCrowd[4] = {10, 20, 40, (int)(kMaxCreatures + kMaxFar)};   // All: the collection maximum
                 pc.crowdCap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
             }
             pc.topMode = topModeNow;

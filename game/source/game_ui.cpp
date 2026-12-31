@@ -2350,11 +2350,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::SocialAggro: break; // Retired realm option.
-        case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
+        case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to the defaults), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
-            if (arg < 0 && !confirmed_) {   // every rule back to stock, beside the paging button: ask first
-                confirm(tr("Stock vMaNGOS rules? The conf file's grid settings reset too.",
-                           "Стандарт vMaNGOS? Настройки сетки из файла тоже сбросятся."), Act::Realm, -1);
+            if (arg < 0 && !confirmed_) {   // every rule back to the defaults, beside the paging button: ask first
+                confirm(tr("Reset all rules to the defaults? The conf file's grid settings reset too.",
+                           "Сбросить все правила к умолчанию? Настройки сетки из файла тоже сбросятся."), Act::Realm, -1);
                 break;
             }
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }

@@ -2013,11 +2013,11 @@ void GameUi::drawSettings(const Input& in) {
         const char* cr[4] = {"10", "20", "40", tr("All creatures", "Все существа")};   // its own key: "All" alone agrees with other nouns in translation
         for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
         y += rs;
-        label(tr("Small scenery", "Мелкие объекты"));   // doodads: the small props, not the world itself
+        label(tr("Scenery", "Объекты мира"));   // every doodad, large ones too; buildings and ground stay
         opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), true, 90);   // label states the state: always lit
         opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), true, 205);   // stage 6.11
         y += rs;
-        label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
+        label(tr("Effects", "Эффекты"));   // flames, smoke, lamp glows and spell effects: Off is all of them
         const char* fxn[3] = {tr("Off", "Выкл"), tr("Few", "Мало"), tr("Many", "Много")};   // a count, not a quality: Low/High agree with other nouns
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, fxn[i], c.effects == i, 170 + i);
         y += rs;
@@ -2258,9 +2258,9 @@ void GameUi::drawRealm() {
     // the lit legend stays on the page whichever rule was touched last
     const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + tr(": ", ": ") +
                                             trText(w3n::offline::realmOptionHelp(sel)) +
-                                            tr(" (lit = changed from stock)", " (подсвечено - изменено)")
-                                      : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
-                                                       "Только одиночная игра. Подсвечено - изменено. Файл offline_realm.conf."));
+                                            tr(" (lit = not the default)", " (подсвечено: не по умолчанию)")
+                                      : std::string(tr("Single player only. Lit = changed from the default. Saved in offline_realm.conf.",
+                                                       "Только одиночная игра. Подсвечено: не по умолчанию. Файл offline_realm.conf."));
     // Scaled down a little so three lines fit above the buttons: at full size the
     // longest help (Party Management, in every language) lost its last line.
     for (const std::string& l : HudList::wrap(help, (kTouchW - 8) * 5 / 4, Font::Small)) {
@@ -2268,7 +2268,7 @@ void GameUi::drawRealm() {
         list_.textScaled(4, y, l, kGrey, 0.8f, false, Font::Small);
         y += 8;
     }
-    btn(2, kTabY - 24, 156, 22, tr("Stock vMaNGOS rules", "Стандарт vMaNGOS"), Act::Realm, -1, Style::Normal, Font::Small);
+    btn(2, kTabY - 24, 156, 22, tr("Reset to defaults", "Правила по умолчанию"), Act::Realm, -1, Style::Normal, Font::Small);
     if (pages > 1) {
         char b[32];
         snprintf(b, sizeof b, "%s %d/%d", tr("More", "Ещё"), realmPage_ + 1, pages);

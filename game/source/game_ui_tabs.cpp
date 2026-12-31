@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <algorithm>
+#include <initializer_list>
 
 #include "game_ui.hpp"
 #include "game_ui_gear.hpp"
@@ -17,7 +18,7 @@
 #include "text.hpp"
 #include "ui_style.hpp"
 #include "offline/offline_options.hpp"
-#include "../../platform/include/cpu_affinity.h"   // WoWVita: fourth CPU core status (Settings > Navigation / more)
+#include "../../platform/include/cpu_affinity.h"   // WoWVita: fourth CPU core status (Settings > Graphics > More)
 
 using namespace ui;
 
@@ -25,6 +26,14 @@ const char* gameUiPhrase(int i);
 const char* equipSlotShort(uint8_t slot);   // defined below (the enchant picker); the use-on-item picker uses it too
 
 namespace {
+
+// The identity a queued press must match (Button::guid) when it is more than
+// one number, as in game_ui_windows.cpp.
+uint64_t stampId(uint64_t a, uint64_t b, uint64_t c = 0, uint64_t d = 0) {
+    uint64_t h = 1469598103934665603ull;
+    for (uint64_t v : {a, b, c, d}) { h ^= v + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull; }
+    return h;
+}
 
 float dist3(const float a[3], const float b[3]) {
     float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
@@ -112,7 +121,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
             list_.textFit(cx + 1, cy, pm.name, cw - 3, dead ? kGrey : kText, false, Font::Small);
             if (!dead && v.maxHp) list_.bar(cx + 1, cy + ch - 3, cw - 3, 2, (float)v.hp / v.maxHp, hudRgba(30, 200, 30));
             rows_.push_back(pm.guid);
-            region(cx, cy, cw - 1, ch - 1, Act::TargetUnit, (int)rows_.size() - 1);
+            region(cx, cy, cw - 1, ch - 1, Act::TargetUnit, (int)rows_.size() - 1).guid = pm.guid;
             ++k;
         }
         y += ((k + 2) / 3) * ch + 2;
@@ -136,7 +145,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
             if (v.maxPower) list_.rect(L + 3, y + 20, (int)((LW - 6) * (float)v.power / v.maxPower), 2, powerColor(v.powerType));
         }
         rows_.push_back(pm.guid);
-        region(L, y, LW, 24, Act::TargetUnit, (int)rows_.size() - 1);
+        region(L, y, LW, 24, Act::TargetUnit, (int)rows_.size() - 1).guid = pm.guid;
         y += 26;
     }
     // nearby units by distance
@@ -164,7 +173,7 @@ void GameUi::drawCombat(w3n::GameSession& g, const Input& in) {
         float f = o.maxHealth() ? (float)o.health() / o.maxHealth() : 0;
         list_.rect(L + 3, y + 14, (int)((LW - 6) * f), 4, o.dead() ? kGrey : hudRgba(30, 190, 30));
         rows_.push_back(o.guid);
-        region(L, y, LW, 22, Act::TargetUnit, (int)rows_.size() - 1);
+        region(L, y, LW, 22, Act::TargetUnit, (int)rows_.size() - 1).guid = o.guid;   // queued identity
         y += 24;
     }
     if (rows_.empty()) list_.text(L + 4, kTop + 20, tr("Nobody around.", "Рядом никого."), kGrey);
@@ -713,6 +722,8 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
     btn(230, by, 42, 22, "▲", Act::ChatScroll, 3, chatScroll_ < maxScroll ? Style::Normal : Style::Disabled);
     btn(274, by, 42, 22, "▼", Act::ChatScroll, -3, chatScroll_ > 0 ? Style::Normal : Style::Disabled);
     if (phrases_) {   // quick phrases over the lines
+        const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
+        region(20, kTop + 22, kTouchW - 40, 128, Act::ModalBlock, 2);   // the covered area first: gaps tap no chat link under it
         window(20, kTop + 22, kTouchW - 40, 128, true);
         // two pages: phrases, and (the animation stage) emotes (CMSG_TEXT_EMOTE) with sitting down / standing up
         btn(28, kTop + 27, 80, 18, tr("Phrases", "Фразы"), Act::EmotePick, 2000, phrasePage_ == 0 ? Style::ToggleOn : Style::Toggle, Font::Small);
@@ -751,6 +762,7 @@ void GameUi::drawChat(w3n::GameSession& g, const Input& in) {
                     Act::EmotePick, toggle && down ? 999 : kEm[i].id, Style::Normal, Font::Small);
             }
         }
+        for (size_t i = firstButton; i < buttons_.size(); ++i) buttons_[i].phrases = true;
     }
 }
 
@@ -844,7 +856,8 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         for (const w3n::GameSession::BagSpace& s : spaces) {
             char b[24];
             snprintf(b, sizeof b, "%s %u", s.bag == w3n::kBagSelf ? tr("Pack", "Рюкз") : (std::string("B") + std::to_string(s.bag - w3n::kSlotBagFirst + 1)).c_str(), (unsigned)s.freeSlots);
-            btn(x, by, w - 2, 22, b, Act::MoveTo, (int)s.bag, s.bag == sel->bag || s.freeSlots == 0 ? Style::Disabled : Style::Normal, Font::Small);
+            btn(x, by, w - 2, 22, b, Act::MoveTo, (int)s.bag, s.bag == sel->bag || s.freeSlots == 0 ? Style::Disabled : Style::Normal, Font::Small).guid =
+                sel->guid;   // queued identity: the item it moves (the bag is the arg)
             x += w;
         }
         btn(kTouchW - 42, by, 40, 22, tr("Back", "Назад"), Act::MoveItem, 0, Style::Normal, Font::Small);
@@ -862,23 +875,23 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
         x += 34;
         btn(x, by, 22, 22, "+", Act::SplitStep, 1, Style::Normal, Font::Small); x += 24;
         btn(x, by, 26, 22, "+10", Act::SplitStep, 10, Style::Normal, Font::Small); x += 28;
-        btn(x, by, 36, 22, "OK", Act::SplitDo, 0, Style::Primary, Font::Small); x += 38;
+        btn(x, by, 36, 22, "OK", Act::SplitDo, 0, Style::Primary, Font::Small).guid = sel->guid; x += 38;   // the stack it splits
         btn(x, by, 40, 22, tr("Back", "Назад"), Act::SplitItem, 0, Style::Normal, Font::Small);
         return;
     }
     if (sel && info && info->usable()) {
-        btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small); x += 46;
-        btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 46;
+        btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small).guid = sel->guid; x += 46;   // queued identity: the item it acts on
+        btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small).guid = sel->guid; x += 46;   // queued identity: the item it binds
     } else if (sel && info && info->openable() && !info->lockId) {
         btn(x, by, 44, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 46;
     }
     if (sel && info && info->readable() && !info->usable()) {   // WoWVita: books and letters
         btn(x, by, 44, 22, tr("Read", "Читать"), Act::ReadItem, 0, Style::Primary, Font::Small); x += 46;
     }
-    if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small); x += 48; }
+    if (sel && info && info->equippable()) { btn(x, by, 46, 22, tr("Equip", "Надеть"), Act::Equip, 0, Style::Normal, Font::Small).guid = sel->guid; x += 48; }
     if (canMove) { btn(x, by, 40, 22, tr("Move", "Пер."), Act::MoveItem, 0, Style::Normal, Font::Small); x += 42; }
     if (sel && sel->count > 1 && !sel->equipped() && !sel->isBagSlot()) { btn(x, by, 40, 22, tr("Split", "Разд."), Act::SplitItem, 0, Style::Normal, Font::Small); x += 42; }
-    if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small);
+    if (sel) btn(x, by, 36, 22, tr("Del", "Удал."), Act::Destroy, 0, Style::Danger, Font::Small).guid = sel->guid;
     if (pages > 1) pager(by, page_, pages);
     else {
         char b[32];
@@ -1138,7 +1151,8 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
         }
     }
     const bool can = rank < maxr && g.talentPoints() > 0;
-    btn(ix + 6, kTabY - 30, iw - 12, 24, tr("Learn", "Изучить"), Act::TalentLearn, 0, can ? Style::Primary : Style::Disabled);
+    btn(ix + 6, kTabY - 30, iw - 12, 24, tr("Learn", "Изучить"), Act::TalentLearn, 0, can ? Style::Primary : Style::Disabled).guid =
+        stampId(sel->id, (uint64_t)rank, rank < maxr ? sel->rankSpell[rank] : 0);   // this talent's next rank, not the selection
 }
 
 // ------------------------------------------------------------------ Skills (6.19): weapon skills, professions, languages ... like the original's page
@@ -1338,8 +1352,9 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
     const int x0 = arrows ? 20 : 2, areaW = arrows ? kTouchW - 40 : kTouchW - 4;
     const int chipW = areaW / shown;
     if (arrows) {
-        btn(2, kTop + 22, 16, 18, "<", Act::CraftChips, craftChipOff_ - 1, craftChipOff_ > 0 ? Style::Toggle : Style::Toggle, Font::Small);
-        btn(kTouchW - 18, kTop + 22, 16, 18, ">", Act::CraftChips, craftChipOff_ + 1, Style::Toggle, Font::Small);
+        btn(2, kTop + 22, 16, 18, "<", Act::CraftChips, craftChipOff_ - 1, craftChipOff_ > 0 ? Style::Toggle : Style::Disabled, Font::Small);
+        btn(kTouchW - 18, kTop + 22, 16, 18, ">", Act::CraftChips, craftChipOff_ + 1,
+            craftChipOff_ < nLines - shown ? Style::Toggle : Style::Disabled, Font::Small);
     }
     for (int i = 0; i < nLines; ++i) {
         const bool on = lines[(size_t)i].id == craftSkill_;
@@ -1468,10 +1483,12 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
         btn(2, by, 90, 22, b, Act::CraftStop, 0, Style::Danger, Font::Small);
     } else {
         btn(2, by, 62, 22, sel && sel->kind == 1 ? tr("Enchant", "Зачаровать") : tr("Create", "Создать"), Act::CraftMake, 0,
-            can && (most > 0 || (sel && sel->kind == 1)) ? Style::Primary : Style::Disabled, Font::Small);
+            can && (most > 0 || (sel && sel->kind == 1)) ? Style::Primary : Style::Disabled, Font::Small).guid =
+            sel ? stampId(sel->spell, sel->kind, sel->item) : 0;   // this recipe, not the selection
         if (sel && sel->kind == 0) {
             snprintf(b, sizeof b, "%s %u", tr("All", "Все"), (unsigned)(most < 999 ? most : 999));
-            btn(66, by, 66, 22, b, Act::CraftAll, 0, can && most > 1 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(66, by, 66, 22, b, Act::CraftAll, 0, can && most > 1 ? Style::Normal : Style::Disabled, Font::Small).guid =
+                stampId(sel->spell, sel->item, most);   // this recipe, this many (the number shown)
         }
     }
     btn(136, by, 88, 22, tr("Have mats", "Есть реагенты"), Act::CraftHaveMats, 0, craftHaveMats_ ? Style::ToggleOn : Style::Toggle, Font::Small);   // 6.90
@@ -1617,7 +1634,7 @@ void GameUi::drawQuestLog(w3n::GameSession& g, const Input& in) {
         list_.textFit(17, y + 3, trText(g.questTitle(e.id)), 230, c, false, Font::Normal);
         std::string st = e.failed ? tr("failed", "провал") : e.complete ? tr("done", "готово") : q && q->level ? "[" + std::to_string(q->level) + "]" : "";
         list_.textRight(kTouchW - 6, y + 6, st, e.failed ? kRed : e.complete ? kGreen : kGrey, false);
-        region(2, y, kTouchW - 4, 23, Act::LogSelect, r);
+        region(2, y, kTouchW - 4, 23, Act::LogSelect, r).guid = e.id;   // queued identity: the quest, not the row
     }
     pager(by, page_, pages);
     (void)in;
@@ -1665,7 +1682,7 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             snprintf(b, sizeof b, "L%u", (unsigned)v.level);
             list_.text(170, y + 3, b, kGold, false);
             if (v.maxHp) list_.bar(200, y + 8, 110, 5, (float)v.hp / v.maxHp, hudRgba(30, 200, 30));
-            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, (int)i);
+            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, (int)i).guid = pm.guid;   // queued identity
         }
         int x = 2;
         if (!in.offline) { btn(x, by, 84, 22, tr("Invite", "Пригласить"), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 86; }
@@ -1678,13 +1695,20 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
                 for (int role = 0; role < 4; ++role) {
                     const char* roles[] = {"Tank", "Heal", "Melee", "Ranged"};
                     const char* rolesRu[] = {"Танк", "Лекарь", "Ближн.", "Дальн."};
-                    btn(x, by, 58, 22, tr(roles[role], rolesRu[role]), Act::CompSetRole, role, Style::Normal, Font::Small); x += 60;
+                    btn(x, by, 58, 22, tr(roles[role], rolesRu[role]), Act::CompSetRole, role, Style::Normal, Font::Small).guid =
+                        g.party.members[socialSel_].guid;   // queued identity: whose role
+                    x += 60;
                 }
             } else {
-            btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 56;
+            btn(x, by, 54, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                g.party.members[socialSel_].guid;   // queued identity: who it acts on, not the row
+            x += 56;
             if (g.isLeader()) {
-                btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small); x += 48;
-                btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small);
+                btn(x, by, 46, 22, tr("Kick", "Искл."), Act::GroupKick, socialSel_, Style::Danger, Font::Small).guid =
+                    g.party.members[socialSel_].guid;
+                x += 48;
+                btn(x, by, 50, 22, tr("Leader", "Лидер"), Act::GroupPromote, socialSel_, Style::Normal, Font::Small).guid =
+                    g.party.members[socialSel_].guid;
             }
             }
         }
@@ -1721,11 +1745,13 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             list_.text(140, y + 5, b, m.online ? kText : kGrey, false);
             std::string rank = m.rank < g.guild.ranks.size() ? g.guild.ranks[m.rank] : std::string();
             list_.textRight(kTouchW - 6, y + 5, m.online ? rank : tr("offline", "не в сети"), kGrey, false);
-            region(2, y, kTouchW - 4, 22, Act::SocialPick, i);
+            region(2, y, kTouchW - 4, 22, Act::SocialPick, i).guid = m.guid;   // queued identity
         }
         int x = 2;
         if (socialSel_ >= 0 && socialSel_ < (int)g.guild.members.size() && g.guild.members[socialSel_].online) {
-            btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 58;
+            btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                g.guild.members[socialSel_].guid;   // queued identity
+            x += 58;
         }
         btn(x, by, 70, 22, tr("Invite", "Пригл."), Act::GroupInvite, 0, Style::Normal, Font::Small); x += 72;
         btn(x, by, 60, 22, tr("Leave", "Выйти"), Act::GroupLeave, 0, Style::Danger, Font::Small);
@@ -1749,13 +1775,18 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
             } else {
                 list_.text(150, y + 5, tr("offline", "не в сети"), kGrey, false);
             }
-            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i);
+            region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i).guid = f.guid;   // queued identity
         }
         int x = 2;
         btn(x, by, 70, 22, tr("Add", "Добавить"), Act::FriendAdd, 0, Style::Normal, Font::Small); x += 72;
         if (socialSel_ >= 0 && socialSel_ < (int)g.friends.size()) {
-            if (g.friends[socialSel_].online()) { btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small); x += 58; }
-            btn(x, by, 62, 22, tr("Remove", "Удалить"), Act::FriendRemove, socialSel_, Style::Danger, Font::Small);
+            if (g.friends[socialSel_].online()) {
+                btn(x, by, 56, 22, tr("Whisper", "Шёпот"), Act::Whisper, socialSel_, Style::Normal, Font::Small).guid =
+                    g.friends[socialSel_].guid;   // queued identity
+                x += 58;
+            }
+            btn(x, by, 62, 22, tr("Remove", "Удалить"), Act::FriendRemove, socialSel_, Style::Danger, Font::Small).guid =
+                g.friends[socialSel_].guid;
         }
         pager(by, page_, pages);
         return;
@@ -1770,61 +1801,121 @@ void GameUi::drawSocial(w3n::GameSession& g, const Input& in) {
         int y = row(k, socialSel_ == i);
         std::string nm = g.playerName(g.ignored[i], in.nowMs);
         list_.textFit(6, y + 3, nm.empty() ? "..." : nm, 200, kText, false, Font::Normal);
-        region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i);
+        region(2, y, kTouchW - 4, rowH - 2, Act::SocialPick, i).guid = g.ignored[i];   // queued identity
     }
     btn(2, by, 70, 22, tr("Add", "Добавить"), Act::IgnoreAdd, 0, Style::Normal, Font::Small);
-    if (socialSel_ >= 0 && socialSel_ < (int)g.ignored.size()) btn(74, by, 70, 22, tr("Remove", "Убрать"), Act::IgnoreRemove, socialSel_, Style::Danger, Font::Small);
+    if (socialSel_ >= 0 && socialSel_ < (int)g.ignored.size())
+        btn(74, by, 70, 22, tr("Remove", "Убрать"), Act::IgnoreRemove, socialSel_, Style::Danger, Font::Small).guid =
+            g.ignored[socialSel_];   // queued identity
     pager(by, page_, pages);
 }
 
 // ------------------------------------------------------------------ Settings: controls, graphics, interface
 void GameUi::drawSettings(const Input& in) {
-    const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
-                            tr("FSR", "FSR"), tr("Realm", "Реалм")};
+    // WoWVita: five tabs - Controls, Audio, Graphics (two pages), Interface, Realm - plus the
+    // read-only Controls overview page. Page ids: 0 Controls, 1 Audio, 2 Graphics, 3 Interface,
+    // 4 Realm, 5 Graphics page 2, 6 Controls overview. The tab is not saved (it resets to
+    // Controls), so no saved index needs remapping. The 3DS build keeps its old pages:
+    // 0 Controls, 1 Graphics (with the volumes), 2 Interface, 3 FSR, 4 Realm.
 #if defined(W3D_COMPAT)
-    const int nTabs = 5;   // WoWVita: no FSR page (the world is drawn at the Vita's own resolution): a World page instead
-    names[3] = tr("World", "Мир");
-    if (subSettings_ > 5) subSettings_ = 0;
+    const char* names[5] = {tr("Controls", "Управление"), tr("Audio", "Звук"), tr("Graphics", "Графика"),
+                            tr("Interface", "Интерфейс"), tr("Realm", "Мир")};
+    if (subSettings_ < 0 || subSettings_ > 6) subSettings_ = 0;
 #else
-    const int nTabs = 5;
+    const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
+                            tr("FSR", "FSR"), tr("Realm", "Мир")};
+    if (subSettings_ < 0 || subSettings_ > 4) subSettings_ = 0;
 #endif
-    for (int i = 0; i < nTabs; ++i)
-        btn(2 + i * (320 / nTabs), kTop + 2, 320 / nTabs - 2, 18, names[i], Act::SubView, i, (subSettings_ == i || (i == 2 && subSettings_ == 5)) ? Style::ToggleOn : Style::Toggle, Font::Small);
+    const int nTabs = 5;
+    // WoWVita: a row of buttons shares its width by label length, so a long translated
+    // label gets room from a short neighbour instead of being cut (btn() shrinks what
+    // still does not fit). The sub-tabs use it too: equal fifths cut the Russian names.
+    struct RowBtn { const char* t; bool on; int arg; };
+    auto rowBtns = [&](int x, int yy, int total, int hh, Act act, std::initializer_list<RowBtn> bs) {
+        int need = 0;
+        for (const RowBtn& b : bs) need += HudList::width(b.t, Font::Small) + 10;
+        const int usable = total - 2 * ((int)bs.size() - 1);
+        int cx = x, i = 0;
+        for (const RowBtn& b : bs) {
+            const int w = ++i == (int)bs.size() ? x + total - cx
+                          : std::max(18, usable * (HudList::width(b.t, Font::Small) + 10) / std::max(need, 1));
+            btn(cx, yy, w, hh, b.t, act, b.arg, b.on ? Style::ToggleOn : Style::Toggle, Font::Small);
+            cx += w + 2;
+        }
+    };
+    {
+        RowBtn tabs[5];
+        for (int i = 0; i < nTabs; ++i) {
+            const bool on = subSettings_ == i
+#if defined(W3D_COMPAT)
+                            || (i == 2 && subSettings_ == 5) || (i == 0 && subSettings_ == 6)
+#endif
+                ;
+            tabs[i] = {names[i], on, i};
+        }
+        rowBtns(2, kTop + 2, 316, 18, Act::SubView, {tabs[0], tabs[1], tabs[2], tabs[3], tabs[4]});
+    }
+    if (focusOn_ && focusY_ == kTop + 11)   // pad focus on a sub-tab: centre it on the tab as drawn
+        if (const Button* b = hit(focusX_, focusY_); b && b->act == Act::SubView && b->arg < 5) focusX_ = b->cx();
     if (subSettings_ == 4) { drawRealm(); return; }   // WoWVita: the single-player realm's rules
     if (!in.cfg) return;
     const PadConfig& c = *in.cfg;
     int y = kTop + 24;
-    auto label = [&](const char* t) { list_.textFit(6, y + 4, t, 110, kText, false); };
+    auto label = [&](const char* t) {   // a long translated row name shrinks into its column, never cut
+        const int tw = HudList::width(t, Font::Small);
+        if (tw <= 110) list_.text(6, y + 4, t, kText, false, Font::Small);
+        else list_.textScaled(6, y + 4, t, kText, 110.0f / (float)tw, false, Font::Small);
+    };
     const int bh = 19;
+    // Lit means one thing: this is the state in force. A choice row lights the chosen
+    // value; a single button whose label states its current state ("Noon", "No weather",
+    // "Dim: off") is always lit, like a one-button choice row - unlit read as greyed out,
+    // and a negative label unlit was a double negative. A button that only names the
+    // feature ("Compass", "Minimap") lights when the feature is on/shown.
     auto opt = [&](int x, int w, const char* t, bool on, int arg) { btn(x, y, w, bh, t, Act::Setting, arg, on ? Style::ToggleOn : Style::Toggle, Font::Small); };
-    char b[16];
-    // WoWVita: seven rows (with Tap portrait) have to clear the Debug page / Quit buttons under them: 19 px a row on this page
-#if defined(W3D_COMPAT)
-    const int rs = subSettings_ == 0 ? 19 : 21;
-    if (subSettings_ == 0) y -= 2;
-#else
-    const int rs = 21;
-#endif
+    auto optRow = [&](int x, int total, std::initializer_list<RowBtn> bs) { rowBtns(x, y, total, bh, Act::Setting, bs); };
+    // a note/value that does not fit its space shrinks whole instead of ending in ".." or
+    // running under the neighbouring button (the language note, the fourth-core note, Bar %)
+    auto textShrink = [&](int x, int yy, const std::string& t, int maxW, uint32_t col, bool centred, bool shadow = false,
+                          float maxK = 1.0f) {
+        const int tw = HudList::width(t, Font::Small);
+        if (tw <= maxW && maxK >= 1.0f) {
+            if (centred) list_.textCentered(x, yy, t, col, shadow, Font::Small);
+            else list_.text(x, yy, t, col, shadow, Font::Small);
+        } else {
+            const float k = std::min(maxK, (float)maxW / (float)std::max(tw, 1));
+            list_.textScaled(centred ? x - (int)(tw * k) / 2 : x,
+                             yy + (int)((1.0f - k) * (float)HudList::lineHeight(Font::Small) / 2.0f),
+                             t, col, k, shadow, Font::Small);
+        }
+    };
+    char b[32];
+    // 19px rows on both builds: at 21 the non-Vita pages ran under the tab bar
+    // (Interface's ninth row, Graphics' ambience volume, both past kTabY).
+    const int rs = 19;
     if (subSettings_ == 0) {
 #if !defined(W3D_COMPAT)
+        y -= 3;   // Scheme plus the rows below (and the Old scheme's notes) clear Debug / Quit
         label(tr("Scheme", "Схема"));
         opt(120, 96, "Forever", c.scheme == PadScheme::New3DS, 0);   // WoWVita: the 3DS schemes keep their old names
         opt(220, 96, "Classic", c.scheme == PadScheme::Old3DS, 1);
         y += rs;
         if (c.scheme == PadScheme::Old3DS) {   // 7.23: the Old 3DS D-pad is always the hotbar (X changes the set)
+            // Two short note lines in 16px, shrunk whole to the column (never cut): the
+            // run / face / hold rows below stay live under this scheme, so they stay shown.
             label(tr("D-pad", "Крестовина"));
-            list_.textFit(120, y + 1, btnText(tr("{X}: tap set, hold target menu", "{X}: тап — сет, удержание — меню цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            list_.textFit(120, y + 10, btnText(tr("{Y}: hold look (D-pad zoom), tap clear target",
-                                          "{Y}: удержание — обзор (крестовина — зум), тап — сброс цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            list_.textFit(120, y + 19, btnText(tr("{L} + {Y}: aim the target ring", "{L} + {Y}: прицел кольцом цели")).c_str(),
-                          250, kGrey, false, Font::Small);
-            y += 30;
-        } else
+            textShrink(120, y, btnText(tr("{X}: tap set, hold target menu", "{X}: тап — сет, меню цели")), 196, kGrey, false, false, 0.85f);
+            textShrink(120, y + 8, btnText(tr("{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring",
+                                              "{Y}: обзор (зум), сброс цели; {L} + {Y}: прицел")),
+                       196, kGrey, false, false, 0.85f);
+            y += 16;
+        }
 #endif
         {
-            label(tr("Run from", "Бег от"));
+#if defined(W3D_COMPAT)
+            y -= 3;   // seven rows clear the Controls overview button pinned below
+#endif
+            label(tr("Start running at", "Бег от"));
             opt(120, 62, "0.3", fabsf(c.runThreshold - 0.3f) < 0.05f, 10);
             opt(186, 62, "0.5", fabsf(c.runThreshold - 0.5f) < 0.05f, 11);
             opt(252, 62, "0.7", fabsf(c.runThreshold - 0.7f) < 0.05f, 12);
@@ -1833,79 +1924,212 @@ void GameUi::drawSettings(const Input& in) {
             opt(120, 96, tr("On", "Вкл"), c.faceMovement, 20);
             opt(220, 96, tr("Off", "Выкл"), !c.faceMovement, 21);
             y += rs;
-            label(btnText("{ZL} / {ZR}").c_str());
+            label(btnText(tr("{ZL} / {ZR} + rear", "{ZL} / {ZR} + задн. панель")).c_str());   // hold-vs-toggle governs every key section, rear included
             opt(120, 96, tr("Hold", "Удерживать"), !c.toggleModifiers, 30);
             opt(220, 96, tr("Toggle", "Переключать"), c.toggleModifiers, 31);
             y += rs;
         }
         label(tr("Camera", "Камера"));
-        // (#339: Follow shares the Camera row - a new row would slide under Debug/Quit; lit = camera follow on)
-        opt(120, 62, tr("Follow", "Следом"), c.cameraFollow, 284);   // 284: 283 is dark mode (Interface page)
-        opt(186, 62, tr("Invert Y", "Инверсия Y"), c.invertY, 40);
+        // (#339: Follow shares the Camera row; lit = camera follow on)
+        optRow(120, 128, {{tr("Follow", "Следом"), c.cameraFollow, 284},   // 284: 283 is dark mode (Interface page)
+                          {tr("Invert Y", "Инверсия Y"), c.invertY, 40}});
         btn(252, y, 20, 19, "-", Act::Setting, 50, Style::Normal);
         snprintf(b, sizeof b, "%.1f", c.camSpeed);
         list_.textCentered(284, y + 4, b, kText);
         btn(296, y, 20, 19, "+", Act::Setting, 51, Style::Normal);
         y += rs;
         label(tr("Ground spells", "Спеллы на землю"));   // UI stage 10
-        opt(120, 96, tr("Aim", "Прицел"), c.groundCast == 0, 190);
+        opt(120, 96, tr("Aim", "Целиться"), c.groundCast == 0, 190);
         opt(220, 96, tr("At target", "В цель"), c.groundCast == 1, 191);
 #if defined(W3D_COMPAT)
         y += rs;
         label(tr("Touch taps", "Тапы"));   // WoWVita: a tap on your own portrait targets you; a tap on nothing clears the target
-        opt(120, 96, tr("Portrait: self", "Портрет: себя"), c.tapPortrait, 255);
-        opt(220, 96, tr("Empty: clear", "Пусто: сброс"), c.tapClear, 256);
-#endif
-        // (SELECT + ◀/▶ turns the tabs: no room for that line since the ground spells' row)
-#if defined(W3D_COMPAT)
+        optRow(120, 196, {{tr("Portrait: self", "Портрет: себя"), c.tapPortrait, 255},
+                          {tr("Empty: clear", "Пусто: сброс"), c.tapClear, 256}});
         y += rs;
         // WoWVita (#267): the rear touchpad's quadrants are two key sections, each with its own toggle:
         // top L2/R2 (purple), bottom L3/R3 (cyan). Controls, not Interface.
         label(tr("Back touch", "Задняя панель"));
-        opt(120, 64, c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
-            c.companionKeys, 277);
-        opt(186, 64, c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
-            c.l3r3Keys, 282);
+        optRow(120, 196, {{c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
+                           true, 277},   // label states the state: always lit (see opt)
+                          {c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
+                           true, 282}});
+        btn(2, kTabY - 20, 314, 19, tr("Controls overview", "Обзор управления"), Act::SubView, 6, Style::Normal, Font::Small);
 #endif
+#if defined(W3D_COMPAT)
+    } else if (subSettings_ == 6) {
+        // Read-only: what every input does (the README's Controls table, in game).
+        const char* rows[][2] = {
+            {tr("Left stick", "Левый стик"), tr("Move (light push: walk)", "Движение (слабо: шаг)")},
+            {tr("Right stick", "Правый стик"), tr("Camera", "Камера")},
+            {tr("D-pad", "Крестовина"), tr("Action bar slots", "Слоты панели действий")},
+            {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},   // always Cross/Circle: the enter-button swap is absorbed by the pad mapping
+            {tr("Circle", "Круг"), tr("Cancel; in a window: back / close", "Отмена; в окне: назад / закрыть")},
+            {tr("Square", "Квадрат"), tr("Interact / talk / loot / attack", "Действие / говорить / добыча / атака")},
+            {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off (1 s, alone, no window)", "Автобег вкл/выкл (1 с, один, без окна)")},
+            {tr("Triangle", "Треугольник"), tr("Tap: cycle enemies, hold: clear target", "Тап: враги по кругу, держать: сброс цели")},
+            {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
+            {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},
+            {tr("Rear pad bottom", "Задняя панель снизу"), tr("L3 / R3 keys (if enabled)", "Клавиши L3 / R3 (если включены)")},
+            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели / последнее окно; + крестовина: вкладки")},
+            {"START", tr("Main menu", "Главное меню")},
+            {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled, no window)", "Вы сами; пусто: сброс (каждый, если вкл, без окна)")},
+            {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, back, Square info", "Треугольник: крестовина + ввод, назад, Квадрат инфо")},   // enter is Circle and back is Cross on Japanese systems
+        };
+        y -= 2;
+        for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching;
+                                       // each cell shrinks to its column whole (a long translation is
+                                       // smaller, never cut with "..")
+            const float k0 = std::min(0.75f, 106.0f / std::max(1, HudList::width(r[0], Font::Small)));
+            const float k1 = std::min(0.75f, 204.0f / std::max(1, HudList::width(r[1], Font::Small)));
+            list_.textScaled(6, y, r[0], kGold, k0, false, Font::Small);
+            list_.textScaled(114, y, r[1], kText, k1, false, Font::Small);
+            y += 8;
+        }
+        btn(2, kTabY - 20, 314, 19, tr("< Controls", "< Управление"), Act::SubView, 0, Style::Normal, Font::Small);
     } else if (subSettings_ == 1) {
-        y -= 4;   // 8 rows (stage 5.32)
+        y += 6;   // three volume rows, room to breathe
+        const char* vn[3] = {tr("Music", "Музыка"), tr("Sound effects", "Звуковые эффекты"), tr("Ambience", "Окружение")};
+        const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};
+        for (int i = 0; i < 3; ++i) {
+            label(vn[i]);
+            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, vv[i] > 0 ? Style::Normal : Style::Disabled);
+            list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
+            snprintf(b, sizeof b, "%d", vv[i]);
+            textShrink(257, y + 3, vv[i] ? b : tr("muted", "без звука"), 54, kText, true, true);   // a zero volume is muted, not "off" (the off-hand slot's word in some tables)
+            btn(286, y, 30, bh, "+", Act::Setting, 141 + i * 10, vv[i] < 10 ? Style::Normal : Style::Disabled);
+            y += 26;
+        }
+#endif
+    } else if (subSettings_ ==
+#if defined(W3D_COMPAT)
+               2   // Graphics page 1 (Audio is 1)
+#else
+               1   // Graphics (Interface is 2: claiming it here too made Horizon unreachable)
+#endif
+              ) {
+        y -= 3;   // seven rows clear the More button pinned below
         label(tr("Draw distance", "Дальность"));
         const char* d[4] = {tr("Near", "Близко"), tr("Normal", "Норм."), tr("Far", "Далеко"), tr("Max", "Макс.")};
-        for (int i = 0; i < 4; ++i) opt(120 + i * 39, 37, d[i], c.drawDist == i, 70 + i);
-        opt(120 + 4 * 39, 37, tr("Auto", "Авто"), c.autoDetail, 75);   // 6.72: shorter by itself in heavy scenes
-        y += 20;
+        optRow(120, 196, {{d[0], c.drawDist == 0, 70}, {d[1], c.drawDist == 1, 71}, {d[2], c.drawDist == 2, 72},
+                          {d[3], c.drawDist == 3, 73},
+                          {c.autoDetail ? tr("Auto: on", "Авто: вкл") : tr("Auto: off", "Авто: выкл"), true, 75}});   // 6.72: a separate toggle beside the distance choice, labelled as one (Normal + Auto both lit read as two choices)
+        y += rs;
+#if defined(W3D_COMPAT)
+        label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
+        const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
+        for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
+        y += rs;
+#endif
         label(tr("Crowds", "Толпы"));
-        const char* cr[4] = {"10", "20", "40", tr("All", "Все")};
-        for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
-        y += 20;
-        label(tr("World objects", "Объекты мира"));
-        opt(120, 96, tr("On", "Вкл"), c.doodads, 90);
-        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Плавно: вкл") : tr("Fade in: off", "Плавно: выкл"), c.fadeIn, 205);   // stage 6.11
-        y += 20;
-        label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
-        const char* fxn[3] = {tr("Off", "Выкл"), tr("Low", "Мало"), tr("High", "Много")};
+        // shared width by label: fixed 47px quarters cut "All creatures" in five of six languages,
+        // while the numbers need almost none of theirs
+        optRow(120, 196, {{"10", c.crowd == 0, 80}, {"20", c.crowd == 1, 81}, {"40", c.crowd == 2, 82},
+                          {tr("All creatures", "Все существа"), c.crowd == 3, 83}});   // its own key: "All" alone agrees with other nouns in translation
+        y += rs;
+        label(tr("Scenery", "Объекты мира"));   // every doodad, large ones too; buildings and ground stay
+        opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), true, 90);   // label states the state: always lit
+        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), true, 205);   // stage 6.11
+        y += rs;
+        label(tr("Effects", "Эффекты"));   // flames, smoke, lamp glows and spell effects: Off is all of them
+        const char* fxn[3] = {tr("Off", "Выкл"), tr("Few", "Мало"), tr("Many", "Много")};   // a count, not a quality: Low/High agree with other nouns
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, fxn[i], c.effects == i, 170 + i);
-        y += 20;
-#if !defined(W3D_COMPAT)
+        y += rs;
+#if defined(W3D_COMPAT)
+        label(tr("Shadows", "Тени"));
+        const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
+        optRow(120, 196, {{sq[0], c.shadows == 0, 286}, {sq[1], c.shadows == 1, 287},
+                          {sq[2], c.shadows == 2, 288}, {sq[3], c.shadows == 3, 289}});
+        y += rs;
+        label(tr("Grass", "Трава"));   // density and distance, each cycles
+        {
+            char gl[32], gd2[32];
+            if (c.grass == 0) std::snprintf(gl, sizeof gl, "%s", tr("Density: none", "Плотность: нет"));   // not "Density No": Off is a yes/no answer elsewhere
+            else std::snprintf(gl, sizeof gl, "%s %s", tr("Density", "Плотность"), sq[std::clamp(c.grass, 0, 3)]);
+            const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
+            std::snprintf(gd2, sizeof gd2, "%s %s", tr("Distance", "Дальность"), gd[std::clamp(c.grassDist, 0, 3)]);
+            optRow(120, 196, {{gl, true, 273}, {gd2, c.grass > 0, 269}});   // distance is moot with no grass: unlit then
+        }
+        btn(2, kTabY - 20, 314, 19, tr("More >", "Ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
+#else
         label(tr("Top screen", "Верх. экран"));
         opt(120, 62, tr("Normal", "Обычный"), c.topMode == 0, 95);
         opt(184, 62, "800x240", c.topMode == 1, 96);
         opt(248, 62, "3D", c.topMode == 2, 97);
-        y += 20;
-#endif
-        const char* vn[3] = {tr("Music", "Музыка"), tr("Effects", "Эффекты"), tr("Ambience", "Окружение")};
+        y += rs;
+        const char* vn[3] = {tr("Music", "Музыка"), tr("Sound effects", "Звуковые эффекты"), tr("Ambience", "Окружение")};   // volumes, not the visual Effects row above
         const int vv[3] = {c.musicVol, c.sfxVol, c.ambVol};
         for (int i = 0; i < 3; ++i) {
             label(vn[i]);
-            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, Style::Normal);
+            btn(120, y, 30, bh, "-", Act::Setting, 140 + i * 10, vv[i] > 0 ? Style::Normal : Style::Disabled);
             list_.bar(154, y + 6, 74, 7, vv[i] / 10.0f, kGold, hudRgba(0, 0, 0, 140));
             snprintf(b, sizeof b, "%d", vv[i]);
-            list_.textCentered(243, y + 3, vv[i] ? b : tr("off", "выкл"), kText);
-            btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, Style::Normal);
+            textShrink(243, y + 3, vv[i] ? b : tr("muted", "без звука"), 28, kText, true, true);
+            btn(258, y, 30, bh, "+", Act::Setting, 141 + i * 10, vv[i] < 10 ? Style::Normal : Style::Disabled);
             y += 19;
         }
-    } else if (subSettings_ == 2) {
-        y -= 4;   // 8 rows (6.34b: the horizon); WoWVita: 19px rows so the last (Companions / names) clears the pinned Navigation button
+#endif
+#if defined(W3D_COMPAT)
+    } else if (subSettings_ == 5) {
+        y -= 3;   // seven rows clear the Back button pinned below
+        label(tr("My day length", "Длина моего дня"));   // my own day, in real hours (the Realm page has the realm's)
+        {
+            char dl[32];
+            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День мира"));
+            else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальное время"));
+            else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
+            opt(120, 196, dl, c.dayLight, 268);   // moot at Noon: unlit, like grass distance with no grass
+        }
+        y += rs;
+        label(tr("Lighting / fog", "Свет / туман"));   // day and night on the world; the zone's own fog for the hour
+        opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), true, 262);
+        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный туман"), true, 263);
+        y += rs;
+        label(tr("Sky", "Небо"));   // weather, sun glare, god rays
+        optRow(120, 196, {{c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), true, 265},
+                          {c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), true, 266},
+                          {c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), true, 267}});
+        y += rs;
+        label(tr("Far buildings", "Дальние здания"));   // city buildings hidden behind others are not drawn; far buildings as one light mesh
+        opt(120, 96, c.pvs ? tr("Hide hidden: on", "Скрывать: вкл") : tr("Hide hidden: off", "Скрывать: выкл"), true, 260);
+        opt(220, 96, c.hlod ? tr("One mesh: on", "Один меш: вкл") : tr("One mesh: off", "Один меш: выкл"), true, 261);
+        y += rs;
+        label(tr("Performance", "Производительность"));
+        opt(120, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free pace", "Свободный темп"),
+            true, 204);   // frame pacing: off -> 30 -> auto ("Free pace" is a state)
+        opt(220, 96, c.perfLog ? tr("Perf log: on", "Лог: вкл") : tr("Perf log: off", "Лог: выкл"), true, 202);
+        y += rs;
+        // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
+        // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
+        label(tr("Fourth core", "4-е ядро"));
+        const compat::cpu::Status cs = compat::cpu::status();
+        opt(120, 196, c.fourthCore ? tr("Fourth CPU core: on", "4-е ядро CPU: вкл") : tr("Fourth CPU core: off", "4-е ядро CPU: выкл"),
+            !c.fourthCore || cs.available || !cs.probed, 278);   // on but CapUnlocker absent: not in force, unlit (the note says why)
+        y += rs;
+        {
+            const char* note = cs.utilized ? tr("Active: background work also runs on core 3.", "Активно: фоновая работа также на ядре 3.")
+                               : c.fourthCore && cs.probed && !cs.available
+                                   ? tr("CapUnlocker not detected: using three cores.", "CapUnlocker не найден: работают три ядра.")
+                               : cs.available && c.fourthCore ? tr("CapUnlocker detected. On: starting on core 3.", "CapUnlocker найден. Вкл: запуск на ядре 3.")
+                               : cs.available ? tr("CapUnlocker detected. Off: three cores.", "CapUnlocker найден. Выкл: три ядра.")
+                                              : tr("Needs the CapUnlocker plugin; optional.", "Нужен плагин CapUnlocker; необязательно.");
+            textShrink(6, y + 4, note, 308, kGrey, false);
+        }
+        btn(2, kTabY - 20, 314, 19, tr("< Graphics", "< Графика"), Act::SubView, 2, Style::Normal, Font::Small);
+#endif
+    } else if (subSettings_ ==
+#if defined(W3D_COMPAT)
+               3
+#else
+               2
+#endif
+              ) {
+        // Vita: eight rows at 19px fill the page exactly (no pinned button on this page).
+        // Non-Vita's eight rows end with Horizon: start 3px up so it clears the tab bar.
+#if !defined(W3D_COMPAT)
+        y -= 3;
+#endif
         label(tr("Language", "Язык"));
         {   // One switch for interface + converted data: tap to cycle. A language whose
             // converted data is not installed is UI-only — the button is unlit and the
@@ -1913,155 +2137,88 @@ void GameUi::drawSettings(const Input& in) {
             // converted language is picked but not running yet, the note says restart:
             // the interface switches at once, the game data at the next start.
             const std::string locale = ui::languageCode(c.lang);
+            const std::vector<std::string> installed = datapaths::installedLanguages();
             bool converted = false;
-            for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
-            opt(120, 118, ui::languageName(c.lang), converted, 100);
-            const char* note = !converted ? tr("UI only: not converted", "Только интерфейс: нет данных")
+            for (const std::string& l : installed) converted |= l == locale;
+            opt(120, 92, ui::languageName(c.lang), true, 100);   // the chosen language, always lit: unlit read as greyed out; the note beside it carries UI-only/restart
+            // An old conversion names no language (empty list): its data may already be
+            // this language, so "UI only" would mislabel it - say what is known instead.
+            const char* note = installed.empty() ? tr("Old conversion", "Старая конвертация")
+                               : !converted ? tr("UI only", "Только UI")
                                : datapaths::pendingLanguage() == locale &&
                                          datapaths::currentLanguage() != locale
-                                   ? tr("Game data: restart", "Данные игры: перезапуск")
+                                   ? tr("Restart needed", "Нужен перезапуск")
                                    : datapaths::currentLanguage() != locale
-                                         ? tr("Game data: other", "Данные игры: другой язык")
+                                         ? tr("Other data", "Другие данные")
                                          : "";
-            if (*note) list_.textFit(242, y + 4, note, 74, kGrey, false, Font::Small);
+            if (*note) textShrink(216, y + 4, note, 100, kGrey, false);
         }
-        y += 19;
-        label(tr("Text size", "Размер текста"));
-        opt(120, 64, tr("Normal", "Обычный"), !c.bigText, 110);
-        opt(186, 64, tr("Large", "Крупный"), c.bigText, 110);
-        opt(252, 64, c.darkMode ? tr("Dark mode: on", "Тёмная тема: вкл") : tr("Dark mode: off", "Тёмная тема: выкл"), c.darkMode, 283);   // WoWVita: dark steel UI chrome instead of gold
-        y += 19;
-        label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
-        opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120);
-        opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), c.chatBubbles, 121);   // 6.67
-        y += 19;
-        label(tr("Auto tabs", "Автовкладки"));
-        opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
+        y += rs;
+        label(tr("Dark mode", "Тёмная тема"));
+        opt(120, 96, tr("On", "Вкл"), c.darkMode, 292);   // WoWVita: dark steel UI chrome instead of gold
+        opt(220, 96, tr("Off", "Выкл"), !c.darkMode, 293);
+        y += rs;
+        label(tr("List text size", "Размер текста списков"));   // the list rows, not every text
+        opt(120, 96, tr("Normal", "Обычный"), !c.bigText, 290);
+        opt(220, 96, tr("Large", "Крупный"), c.bigText, 291);
+        y += rs;
 #if defined(W3D_COMPAT)
-        btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
-        snprintf(b, sizeof b, "%s %d%%", tr("Bar", "Полоса"), c.barOpacity);
-        list_.textCentered(263, y + 4, b, kText);
-        btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
-#endif
-        y += 19;
-#if defined(W3D_COMPAT)
-        // WoWVita: the quest tracker and FPS share a row (each button toggles), the HUD's size gets its own
-        label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
-        opt(120, 48, tr("Quests", "Квесты"), c.questTracker, 62);
-        opt(170, 58, tr("Minimap", "Карта"), c.minimap, 254);
-        opt(230, 42, tr("Chat", "Чат"), c.screenChat, 285);   // the latest five chat lines on the left
-        opt(274, 42, "FPS", c.showStats, 182);
-        y += 19;
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
-        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.uiScale * 100));
-        list_.textCentered(169, y + 4, b, kText);
+        snprintf(b, sizeof b, "HUD %d%%", (int)lroundf(c.uiScale * 100));   // each stepper says which size it is
+        textShrink(168, y + 4, b, 44, kText, true, true);   // clear of the + button at 194
         btn(194, y, 24, bh, "+", Act::Setting, 251, Style::Normal);
         btn(222, y, 24, bh, "-", Act::Setting, 252, Style::Normal);
-        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.touchScale * 100));
-        list_.textCentered(271, y + 4, b, kText);
+        snprintf(b, sizeof b, "%s %d%%", tr("Btn", "Кнопки"), (int)lroundf(c.touchScale * 100));
+        textShrink(270, y + 4, b, 42, kText, true, true);   // clear of the + button at 294
         btn(294, y, 24, bh, "+", Act::Setting, 253, Style::Normal);
-        y += 19;
+        y += rs;
+        label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
+        optRow(120, 196, {{c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), true, 120},
+                          {c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), true, 121}});   // 6.67
+        y += rs;
+        label(tr("Auto tabs", "Автовкладки"));
+        opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);   // the state in force, lit either way
+        btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
+        snprintf(b, sizeof b, "%s %d%%", tr("Folded", "Свёрнуто"), c.barOpacity);   // the folded window's bar: how solid it stays
+        textShrink(262, y + 4, b, 46, kText, true, true);   // the gap between its steppers, clear of + at 290
+        btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
+        y += rs;
+        // WoWVita: the quest tracker, minimap, on-screen chat and FPS share a row (each button toggles)
+        label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
+        optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62}, {tr("Minimap", "Миникарта"), c.minimap, 254},
+                          {tr("Chat", "Чат"), c.screenChat, 285},   // the latest five chat lines on the left
+                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}});   // it shows the ping too
+        y += rs;
+        label(tr("Marks", "Метки"));   // compass, quest marker, nameplates, companion icons/faces
+        optRow(120, 196, {{tr("Compass", "Компас"), c.compass, 275},
+                          {c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без указателя"),
+                           c.compass, 276},   // moot without the compass itself: unlit until Compass is on
+                          {c.npcNames ? tr("NPC names", "Имена NPC") : tr("No NPC names", "Без имён NPC"), true, 279},   // WoWVita: NPC/mob nameplates, not players
+                          {c.companionClassIcons ? tr("Icons", "Классы") : tr("Faces", "Портреты"),
+                           true, 274}});   // "Faces" is a state, not an off switch
 #else
-        label(tr("Quest on top", "Квест сверху"));
-        opt(120, 96, tr("On", "Вкл"), c.questTracker, 60);
-        opt(220, 96, tr("Off", "Выкл"), !c.questTracker, 61);
-        y += 19;
-        label(tr("FPS / ping", "FPS / пинг"));   // 5.35e: small, at the bottom of the top screen
-        opt(120, 96, tr("On", "Вкл"), c.showStats, 180);
-        opt(220, 96, tr("Off", "Выкл"), !c.showStats, 181);
-        y += 19;
-#endif
-#if defined(W3D_COMPAT)
-        // WoWVita: no "GPU early" (a 3DS-only gain; on the Vita a mid-frame flush that only costs time - see main.cpp)
-        label(tr("Companions / names", "Спутники / имена"));
-        opt(120, 96, c.companionClassIcons ? tr("Class icons", "Классы") : tr("Portraits", "Портреты"), c.companionClassIcons, 274);
-        opt(220, 96, c.npcNames ? tr("NPC names: on", "Имена NPC: вкл") : tr("NPC names: off", "Имена NPC: выкл"), c.npcNames, 279);   // WoWVita
-        btn(2, kTabY - 20, 314, 19, tr("Navigation / more >", "Навигация / ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
-#else
+        label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
+        opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), true, 120);
+        opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), true, 121);   // 6.67
+        y += rs;
+        label(tr("Auto tabs", "Автовкладки"));
+        opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);
+        y += rs;
+        // Quest tracker and FPS / ping share a row (each button toggles, lit = shown, as
+        // on the Vita page): nine rows do not fit above the tab bar even at 19px.
+        label(tr("Show on screen", "На экране"));
+        optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62},
+                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}});   // 5.35e: small, at the bottom of the top screen
+        y += rs;
         label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));
-        opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
-        opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), c.gpuKick, 203);
-        opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);   // 6.71
-#endif
-#if !defined(W3D_COMPAT)   // (WoWVita: on the World page - this one ran past the tabs)
-        y += 19;   // WoWVita: seven rows at 19px so the last clears the pinned Navigation button belowy += 19;
+        opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), true, 202);
+        opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), true, 203);
+        opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), true, 204);   // 6.71
+        y += rs;
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
         for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
-#endif
-#if defined(W3D_COMPAT)
-    } else if (subSettings_ == 5) {
-        label(tr("Navigation", "Навигация"));
-        opt(120, 96, tr("Compass", "Компас"), c.compass, 275);
-        opt(220, 96, tr("Quest direction", "Цель квеста"), c.compassQuest, 276);
-        y += 26;
-        list_.textFit(6, y, tr("Compass follows camera; quest marker uses first pinned quest.", "Компас следует за камерой; цель первого квеста."), 308, kGrey, false, Font::Small);
-        y += 26;
-        label(tr("Log / Frame", "Лог / Кадр"));
-        opt(120, 96, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
-        opt(220, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);
-        y += 26;
-        // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
-        // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
-        label(tr("Fourth core", "4-е ядро"));
-        opt(120, 196, c.fourthCore ? tr("Fourth CPU core: on", "4-е ядро CPU: вкл") : tr("Fourth CPU core: off", "4-е ядро CPU: выкл"),
-            c.fourthCore, 278);
-        {
-            const compat::cpu::Status cs = compat::cpu::status();
-            const char* note = cs.utilized ? tr("Active: background work also runs on core 3.", "Активно: фоновая работа также на ядре 3.")
-                               : c.fourthCore && cs.probed && !cs.available
-                                   ? tr("CapUnlocker not detected: using three cores.", "CapUnlocker не найден: работают три ядра.")
-                               : cs.available ? tr("CapUnlocker detected. Off: three cores.", "CapUnlocker найден. Выкл: три ядра.")
-                                              : tr("Needs the CapUnlocker plugin; optional.", "Нужен плагин CapUnlocker; необязательно.");
-            list_.textFit(120, y + 21, note, 196, kGrey, false, Font::Small);
-        }
-        btn(2, kTabY - 20, 314, 19, tr("< Interface", "< Интерфейс"), Act::SubView, 2, Style::Normal, Font::Small);
-    } else if (subSettings_ == 3) {   // WoWVita: the World page - the far scenery and the speed-up files
-        label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
-        const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
-        for (int i = 0; i < 3; ++i) opt(120 + i * 65, 62, hz[i], c.horizon == i, 210 + i);
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
-        label(tr("Lists / meshes", "Списки / меш"));   // map.pvs: city buildings hidden behind others are not drawn; map.hlod: far buildings and big trees as one light mesh each
-        {
-            char l1[32], l2[32];
-            std::snprintf(l1, sizeof l1, "%s %s", tr("City", "Города"), c.pvs ? tr("On", "Вкл") : tr("Off", "Выкл"));
-            std::snprintf(l2, sizeof l2, "%s %s", tr("Far", "Дальние"), c.hlod ? tr("On", "Вкл") : tr("Off", "Выкл"));
-            opt(120, 96, l1, c.pvs, 260);
-            opt(220, 96, l2, c.hlod != 0, 261);
-        }
-        y += 20;
-        label(tr("Light / fog", "Свет / туман"));   // WoWVita: day and night on the world; the zone's own fog for the hour
-        opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
-        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный"), c.zoneFog, 263);
-        y += 20;   // (seven rows and the note: 24 px a row ran past the tabs)
-        label(tr("Shadows / sky", "Тени / небо"));   // WoWVita: shadow quality (cycles); weather on / off
-        const char* sq[4] = {tr("Off", "Выкл"), tr("Low", "Низк."), tr("Medium", "Средн."), tr("High", "Выс.")};
-        opt(120, 96, sq[std::clamp(c.shadows, 0, 3)], c.shadows != 0, 264);
-        opt(220, 96, c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265);   // WoWVita
-        y += 20;
-        label(tr("Grass / day", "Трава / день"));   // WoWVita: ground effects density (cycles: Off, Low, Medium, High); the realm's day (online: the server's) or my own, in real hours
-        {
-            char gl[32], dl[32];
-            std::snprintf(gl, sizeof gl, "%s %s", tr("Grass", "Трава"), sq[std::clamp(c.grass, 0, 3)]);
-            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День сервера"));
-            else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
-            else std::snprintf(dl, sizeof dl, "%g h day", (double)c.dayOwn);
-            opt(120, 96, gl, c.grass != 0, 273);
-            opt(220, 96, dl, c.dayOwn > 0.0f, 268);
-        }
-        y += 20;
-        label(tr("Grass distance", "Дальн. травы"));   // WoWVita: how far grass clumps are built and drawn, apart from their density above
-        {
-            const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
-            opt(120, 96, gd[std::clamp(c.grassDist, 0, 3)], c.grass != 0, 269);
-        }
-        y += 20;
-        label(tr("Sun", "Солнце"));   // WoWVita: the glare, the god rays
-        opt(120, 96, c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266);
-        opt(220, 96, c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267);
-        y += 21;
-        list_.textFit(6, y, tr("City lists / far meshes: from make-horizon-and-pvs.cmd", "Города / дальние: из make-horizon-and-pvs.cmd"), 308, kGrey, false, Font::Small);
 #endif
     } else {
         y -= 4;
@@ -2069,65 +2226,68 @@ void GameUi::drawSettings(const Input& in) {
         const char* fm[5] = {tr("Off", "Выкл"), tr("Sharp", "Резк."), "320", "240", "200"};
         for (int i = 0; i < 5; ++i) opt(120 + i * 39, 39, fm[i], c.fsr == i, 220 + i);
         y += 20;
+        // Notes shrink whole to their column instead of ending in ".." (textFit cut them).
         label(tr("Output", "Выход"));
-        list_.textFit(120, y + 2, c.topMode == 1 ? "800x240 (wide)" : c.topMode == 2 ? "400x240 (3D)" : "400x240", 190, kText, false);
+        textShrink(120, y + 2, c.topMode == 1 ? "800x240 (wide)" : c.topMode == 2 ? "400x240 (3D)" : "400x240", 190, kText, false);
         y += 20;
         label(tr("Wide mode", "Широкий"));
-        list_.textFit(120, y + 2, tr("uses 2x the internal width", "удваивает внутр. ширину"), 190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("uses 2x the internal width", "удваивает внутр. ширину"), 190, kGrey, false);
         y += 20;
         label(tr("What it is", "Что это"));
-        list_.textFit(120, y + 2, tr("PICA TEV 3-tap upscale, not AMD FSR", "PICA TEV 3-tap апскейл, не AMD FSR"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("PICA TEV 3-tap upscale, not AMD FSR", "PICA TEV 3-tap апскейл, не AMD FSR"), 190, kGrey, false);
         y += 20;
-        list_.textFit(120, y + 2, tr("HUD and UI stay at the output size", "HUD и UI — в разрешении экрана"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("HUD and UI stay at the output size", "HUD и UI — в разрешении экрана"), 190, kGrey, false);
         y += 20;
-        list_.textFit(120, y + 2, tr("Changes on the fly, no restart", "Меняется на лету, без перезапуска"),
-                      190, kGrey, false, Font::Small);
+        textShrink(120, y + 2, tr("Changes on the fly, no restart", "Меняется на лету, без перезапуска"), 190, kGrey, false);
     }
-    // 8 rows on Graphics since the particles (stage 5.32), 7 on Interface since the perf log (stage 6), the FSR page
-    // (7.27) has its own tabs: Debug / Quit stay on the Controls page and in START
+#if !defined(W3D_COMPAT)
+    // Debug / Quit stay on the Controls page and in START (the Vita page has the overview there)
     if (subSettings_ != 0) return;
-#if defined(W3D_COMPAT)
-    const int by = kTabY - 20, bh2 = 20;   // (the seventh Controls row is above them)
-#else
     const int by = kTabY - 24, bh2 = 22;
-#endif
     btn(2, by, 156, bh2, tr("Debug page", "Отладка"), Act::MenuItem, 8, Style::Normal, Font::Small);
     btn(162, by, 154, bh2, tr("Quit", "Выход"), Act::MenuItem, 9, Style::Danger, Font::Small);
+#endif
 }
 
 // WoWVita: Settings > Realm - the single-player rules, like a server owner's mangosd.conf (offline_realm.conf).
 // Two columns of switches / rates; a tap steps the value (and saves), the line below explains the last one touched.
 void GameUi::drawRealm() {
-    int y = kTop + 24;
+    w3n::offline::realmEnsureLoaded();   // before offline ever started this page showed defaults, and one tap saved them over the conf
+    int y = kTop + 22;   // two px up: the three help lines below clear the buttons
     const int n = w3n::offline::realmOptionCount();
     constexpr int kPerPage = 10;   // (two columns of five: the rest on the next page - the tabs are below)
     const int pages = (n + kPerPage - 1) / kPerPage;
-    if (realmPage_ >= pages) realmPage_ = 0;
+    if (realmPage_ < 0 || realmPage_ >= pages) realmPage_ = 0;
     const int colW = 157, bh = 19;
     for (int k = 0; k < kPerPage; ++k) {
         const int i = realmPage_ * kPerPage + k;
         if (i >= n) break;
         const int col = k % 2, row = k / 2;
         const int x = 2 + col * (colW + 2), yy = y + row * (bh + 1);
+        std::string val = trText(w3n::offline::realmOptionValue(i));
+        if (val.size() > 2 && val.compare(val.size() - 2, 2, " h") == 0)
+            val = val.substr(0, val.size() - 1) + tr("h", "ч");   // the hour suffix in this language, not a Latin h
         char b[128];
-        snprintf(b, sizeof b, "%s: %s", trText(w3n::offline::realmOptionName(i)).c_str(),
-                 trText(w3n::offline::realmOptionValue(i)).c_str());
+        snprintf(b, sizeof b, "%s%s%s", trText(w3n::offline::realmOptionName(i)).c_str(), tr(": ", ": "), val.c_str());   // French puts a space before the colon (lang file)
         const bool def = w3n::offline::realmOptionIsDefault(i);
         btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
     }
     y += (kPerPage / 2) * (bh + 1) + 2;
     const int sel = realmSel_ >= 0 && realmSel_ < n ? realmSel_ : -1;
-    const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + ": " + trText(w3n::offline::realmOptionHelp(sel))
-                                      : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
-                                                       "Только одиночная игра. Подсвечено - изменено. Файл offline_realm.conf."));
-    for (const std::string& l : HudList::wrap(help, kTouchW - 8, Font::Small)) {
-        if (y > kTabY - 36) break;
-        list_.text(4, y, l, kGrey, false, Font::Small);
-        y += HudList::lineHeight(Font::Small);
+    // the lit legend stays on the page whichever rule was touched last
+    const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + tr(": ", ": ") +
+                                            trText(w3n::offline::realmOptionHelp(sel)) +
+                                            tr(" (lit = not the default)", " (подсвечено: не по умолчанию)")
+                                      : std::string(tr("Single player only. Lit = changed from the default. Saved in offline_realm.conf.",
+                                                       "Только одиночная игра. Подсвечено: не по умолчанию. Файл offline_realm.conf."));
+    // Scaled down a little so three lines fit above the buttons: at full size the
+    // longest help (Party Management, in every language) lost its last line.
+    for (const std::string& l : HudList::wrap(help, (kTouchW - 8) * 5 / 4, Font::Small)) {
+        if (y > kTabY - 36) break;   // the last help line ends above the buttons at kTabY - 24
+        list_.textScaled(4, y, l, kGrey, 0.8f, false, Font::Small);
+        y += 8;
     }
-    btn(2, kTabY - 24, 156, 22, tr("Stock vMaNGOS rules", "Стандарт vMaNGOS"), Act::Realm, -1, Style::Normal, Font::Small);
+    btn(2, kTabY - 24, 156, 22, tr("Reset to defaults", "Правила по умолчанию"), Act::Realm, -1, Style::Normal, Font::Small);
     if (pages > 1) {
         char b[32];
         snprintf(b, sizeof b, "%s %d/%d", tr("More", "Ещё"), realmPage_ + 1, pages);
@@ -2413,6 +2573,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 25;
         if (showOfflineSettings) {   // single-player settings
             // WoWVita: durability (gear wears on death and in combat, repairs cost money) - right away
+            w3n::offline::realmEnsureLoaded();
             const bool du = w3n::offline::g_durability;
             btn(2, y, 150, 20, du ? tr("Durability: on", "Прочность: вкл") : tr("Durability: off", "Прочность: выкл"),
                 Act::Durability, 0, du ? Style::ToggleOn : Style::Toggle, Font::Small);
@@ -2450,8 +2611,10 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         g.requestCompanionGear(compGearGuid_, in.nowMs);
     }
     // the switcher: < portrait  Name - Lv. N Class >
-    btn(2, rowY, 24, 16, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small);
-    btn(kTouchW - 26, rowY, 24, 16, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small);
+    btn(2, rowY, 24, 16, "<", Act::CompGearMember, (current + n - 1) % n, Style::Normal, Font::Small).guid =
+        g.party.members[(size_t)((current + n - 1) % n)].guid;   // the companion it switches to, not the row
+    btn(kTouchW - 26, rowY, 24, 16, ">", Act::CompGearMember, (current + 1) % n, Style::Normal, Font::Small).guid =
+        g.party.members[(size_t)((current + 1) % n)].guid;
     if (g.companionGear.guid != compGearGuid_) {
         list_.textCentered(kTouchW / 2, rowY + 3, g.party.members[(size_t)current].name, kGold, true, Font::Small);
         list_.text(8, rowY + 40, tr("Loading companion gear...", "Загрузка снаряжения..."), kGrey, true, Font::Small);
@@ -2553,6 +2716,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
                 if (gear.lockedSlots & (1u << sl)) list_.text(x + 1, y + 1, "*", kGold, false, Font::Small);
                 Button& hit = region(x, y, cs, cs, Act::CompGearSlot, sl);
                 hit.infoKind = (gear.heirloomMask & (1u << sl)) ? 6 : 1; hit.infoId = entry;
+                hit.guid = stampId(gear.guid, (uint64_t)(sl + 1), entry);   // this companion's slot, wearing this
             }
         // totals
         uint32_t armor = 0; int st[8] = {0};
@@ -2574,7 +2738,7 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         // the bag
         list_.text(5, top + 2, tr("Pouch", "Сумка"), kText, true, Font::Small);
         list_.textRight(150, top + 2, std::to_string(gear.bag.size()) + " / " + std::to_string((int)gear.bagCap), kGrey, true, Font::Small);
-        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small);
+        btn(84, top + 14, 64, 14, tr("Change Bag", "Сменить"), Act::CompGearGive, 1, Style::Normal, Font::Small).guid = gear.guid;
         const int cols = 6, cell = 22, stepX = 24, perPage = 12;
         const int bagRowStep = roomy ? 26 : 25;
         const int pageY = top + paneH - 12;
@@ -2603,8 +2767,8 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             }
         }
         if (pages > 1) {
-            btn(4, pageY, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
-            btn(126, pageY, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            btn(4, pageY, 22, 11, "<", Act::CompGearScroll, -1, compGearScroll_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(126, pageY, 22, 11, ">", Act::CompGearScroll, 1, compGearScroll_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
             list_.textCentered(76, pageY + 1, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
         }
         list_.text(158, top + 2, tr("SELECTED ITEM", "ВЫБРАНО"), kGrey, true, Font::Small);
@@ -2653,10 +2817,11 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
             if (idx == selRow) list_.outline(156, y, 160, 19, kGold);
             Button& hit = region(156, y, 160, 19, Act::CompGearItem, idx);
             hit.infoKind = c.heirloom ? 6 : 1; hit.infoId = c.entry;
+            hit.guid = stampId(gear.guid, c.entry, (uint64_t)(c.arg + 1), (c.inBag ? 1 : 0) | (c.heirloom ? 2 : 0));
         }
         if (pages > 1) {
-            btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, Style::Normal, Font::Small);
-            btn(292, top + 57, 22, 11, ">", Act::CompGearScroll, 1, Style::Normal, Font::Small);
+            btn(158, top + 57, 22, 11, "<", Act::CompGearScroll, -1, compGearScroll_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(292, top + 57, 22, 11, ">", Act::CompGearScroll, 1, compGearScroll_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
             list_.textCentered(236, top + 58, std::to_string(compGearScroll_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
         }
         if (pick) {
@@ -2692,21 +2857,29 @@ void GameUi::drawCompanionGear(w3n::GameSession& g, const Input& in) {
         }
     }
 
-    // the action row
+    // the action row: every button stamped with the companion and the exact
+    // slot / pick it acts on, so a queued press drops instead of equipping,
+    // taking or locking whatever a redraw put in its place
     const int by = top + paneH + 4;
+    const uint64_t pickStamp = pick ? stampId(gear.guid, pick->entry, (uint64_t)(pick->arg + 1),
+                                              (pick->inBag ? 1 : 0) | (pick->heirloom ? 2 : 0) |
+                                                  ((uint64_t)(compGearSlot_ + 1) << 8))
+                                    : stampId(gear.guid, 0);
     if (compGearView_ == 0) {
         btn(2, by, 76, 20, gear.autoGear ? tr("AutoGear [ON]", "Автоэкип [ВКЛ]") : tr("AutoGear [OFF]", "Автоэкип [ВЫКЛ]"), Act::CompGearAuto, 0,
-            gear.autoGear ? Style::Primary : Style::Normal, Font::Small);
+            gear.autoGear ? Style::Primary : Style::Normal, Font::Small).guid = stampId(gear.guid, gear.autoGear ? 1 : 0);
         const bool canLock = compGearSlot_ >= 0 && compGearSlot_ < 19;
         const bool canUnequip = canLock && gear.equipment[(size_t)compGearSlot_];
         btn(80, by, 76, 20, canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? tr("Unlock Slot", "Открыть слот") : tr("Lock Slot", "Закрыть слот"),
-            Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small);
-        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canUnequip ? Style::Normal : Style::Disabled, Font::Small);
-        btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+            Act::CompGearLock, 0, canLock ? Style::Normal : Style::Disabled, Font::Small).guid =
+            stampId(gear.guid, (uint64_t)(compGearSlot_ + 1), canLock && (gear.lockedSlots & (1u << compGearSlot_)) ? 1 : 0);
+        btn(158, by, 76, 20, tr("Unequip", "Снять"), Act::CompGearTake, 0, canUnequip ? Style::Normal : Style::Disabled, Font::Small).guid =
+            stampId(gear.guid, (uint64_t)(compGearSlot_ + 1), canUnequip ? gear.equipment[(size_t)compGearSlot_] : 0);
+        btn(236, by, 82, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small).guid = pickStamp;
     } else {
-        btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small);
-        btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small);
-        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small);
+        btn(2, by, 90, 20, tr("Give Items", "Отдать"), Act::CompGearGive, 0, Style::Normal, Font::Small).guid = gear.guid;
+        btn(96, by, 106, 20, tr("Take Item", "Забрать"), Act::CompGearTake, 0, pick ? Style::Normal : Style::Disabled, Font::Small).guid = pickStamp;
+        btn(206, by, 112, 20, tr("Equip Item", "Надеть"), Act::CompGearEquip, 0, pick ? Style::Primary : Style::Disabled, Font::Small).guid = pickStamp;
     }
 }
 
@@ -2746,8 +2919,8 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
             list_.outline(x, y, cell, cell, kFrameDim);
         }
     }
-    btn(4, pageY, 22, 11, "<", Act::CompGivePage, -1, Style::Normal, Font::Small);
-    btn(126, pageY, 22, 11, ">", Act::CompGivePage, 1, Style::Normal, Font::Small);
+    btn(4, pageY, 22, 11, "<", Act::CompGivePage, -1, compGivePage_ > 0 ? Style::Normal : Style::Disabled, Font::Small);
+    btn(126, pageY, 22, 11, ">", Act::CompGivePage, 1, compGivePage_ + 1 < pages ? Style::Normal : Style::Disabled, Font::Small);
     list_.textCentered(76, pageY + 1, std::to_string(compGivePage_ + 1) + " / " + std::to_string(pages), kGrey, true, Font::Small);
 
     const w3n::InvItem* sel = nullptr;
@@ -2775,15 +2948,17 @@ void GameUi::drawGiveItems(w3n::GameSession& g, const Input& in) {
         list_.textFit(160, top + 70, cap, 156, kGrey, true, Font::Small);
         if (!compChangeBag_) {
         list_.text(160, qtyY + 4, tr("Quantity:", "Кол-во:"), kText, true, Font::Small);
-        btn(226, qtyY, 20, 16, "-", Act::CompGiveQty, -1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        btn(226, qtyY, 20, 16, "-", Act::CompGiveQty, -1, compGiveQty_ > 1 ? Style::Normal : Style::Disabled, Font::Small);
         list_.textCentered(262, qtyY + 4, std::to_string(compGiveQty_), kText, true, Font::Small);
-        btn(278, qtyY, 20, 16, "+", Act::CompGiveQty, 1, have > 1 ? Style::Normal : Style::Disabled, Font::Small);
+        btn(278, qtyY, 20, 16, "+", Act::CompGiveQty, 1, compGiveQty_ < have ? Style::Normal : Style::Disabled, Font::Small);
         }
     } else list_.text(160, top + 16, tr("Tap an item.", "Выберите предмет."), kGrey, true, Font::Small);
     btn(2, top + paneH + 4, 150, 20, tr("Cancel", "Отмена"), Act::CompGiveClose, 0, Style::Normal, Font::Small);
     const auto* selectedInfo = sel ? g.itemInfo(sel->entry) : nullptr;
     const bool canTransfer = sel && (!compChangeBag_ || (selectedInfo && gear.bag.size() <= std::min<unsigned>(20, selectedInfo->containerSlots)));
-    btn(166, top + paneH + 4, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small);
+    btn(166, top + paneH + 4, 152, 20, compChangeBag_ ? tr("Change Bag", "Сменить") : tr("Transfer Item", "Передать"), Act::CompGiveGo, 0, canTransfer ? Style::Primary : Style::Disabled, Font::Small).guid =
+        sel ? stampId(gear.guid, sel->guid, (uint64_t)compGiveQty_, compChangeBag_ ? 1 : 0) : stampId(gear.guid, 0);
+        // this companion, this stack, this many: a queued Transfer drops if any moved
 }
 
 
@@ -2887,16 +3062,26 @@ void GameUi::drawWardrobe(w3n::GameSession& g, const Input& in) {
     // the actions
     const int by = kTabY - 26;
     const bool near = !in.offline || wv.nearNpc;
-    const std::string saveCost = w3n::moneyText(g.wardrobeCost(lookDraft_, true));
-    const std::string applyCost = w3n::moneyText(g.wardrobeCost(lookDraft_, false));
+    const uint32_t savePrice = g.wardrobeCost(lookDraft_, true);
+    const uint32_t applyPrice = g.wardrobeCost(lookDraft_, false);
+    const std::string saveCost = w3n::moneyText(savePrice);
+    const std::string applyCost = w3n::moneyText(applyPrice);
+    // the outfit these buttons act on, folded whole: a queued Save / Apply / Clear
+    // drops if the target, preset, draft or price moved under it
+    uint64_t draftStamp = stampId(lookTarget_, (uint64_t)(lookPreset_ + 1), wv.used, wv.revision);
+    for (uint32_t e : lookDraft_) draftStamp = stampId(draftStamp, e);
     char b[64];
     snprintf(b, sizeof b, "%s %d (%s)", tr("Save", "Сохр."), lookPreset_ + 1, saveCost.c_str());
-    btn(2, by, 76, 18, b, Act::LookSave, 0, near ? Style::Primary : Style::Disabled, Font::Small);
+    btn(2, by, 76, 18, b, Act::LookSave, 0, near && savePrice <= g.money() ? Style::Primary : Style::Disabled, Font::Small).guid =
+        stampId(draftStamp, savePrice);
     snprintf(b, sizeof b, "%s %d (%s)", tr("Apply", "Надеть"), lookPreset_ + 1, applyCost.c_str());
-    btn(80, by, 76, 18, b, Act::LookApply, 0, near && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_] ? Style::Primary : Style::Disabled, Font::Small);
-    btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small);
+    btn(80, by, 76, 18, b, Act::LookApply, 0,
+        near && applyPrice <= g.money() && lookTarget_ && (wv.used & (1u << lookPreset_)) && lookDraft_ == wv.outfits[(size_t)lookPreset_]
+            ? Style::Primary : Style::Disabled, Font::Small).guid = stampId(draftStamp, applyPrice, 1);
+    btn(158, by, 80, 18, tr("Real gear", "Свои вещи"), Act::LookClear, 0, near ? Style::Normal : Style::Disabled, Font::Small).guid =
+        stampId(lookTarget_, wv.revision, 2);
     const char* msg = !near ? tr("Speak to a Transmogrifier to save or apply.", "Нужен Трансмогрификатор.") :
-                      wv.status == 1 ? tr("Not enough gold.", "Не хватает золота.") :
+                      wv.status == 1 || savePrice > g.money() || applyPrice > g.money() ? tr("Not enough gold.", "Не хватает золота.") :
                       wv.status == 3 ? tr("That outfit has a piece you have not unlocked.", "Не открытая вещь в наборе.") :
                       wv.status == 4 ? tr("That target cannot wear an outfit.", "Эта цель недоступна.") :
                       (wv.used & (1u << lookPreset_)) && lookDraft_ != wv.outfits[(size_t)lookPreset_] ? tr("Save changes before applying.", "Сохраните изменения.") : "";

@@ -607,6 +607,110 @@ int main() {
         datapaths::setChosenData(kDataRoot, "classic", "");
     }
 
+    {
+        // BoundedLineReader: a file exactly at the byte cap is whole, not truncated;
+        // a lone UTF-16 surrogate eats neither the next character nor its newline
+        const std::string rp = "save_paths_reader_tmp.txt";
+        check(writeFile(rp, "ab\ncd"), "reader fixture");
+        FILE* rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader exact(rf, 5, 10);
+        char lb[64];
+        check(exact.next(lb, sizeof lb) && std::string(lb) == "ab\n", "exact-cap first line");
+        check(exact.next(lb, sizeof lb) && std::string(lb) == "cd", "exact-cap last line without newline kept");
+        check(!exact.next(lb, sizeof lb), "exact-cap EOF");
+        std::fclose(rf);
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader over(rf, 4, 10);
+        check(over.next(lb, sizeof lb) && std::string(lb) == "ab\n", "over-cap first line");
+        check(!over.next(lb, sizeof lb), "past the cap: partial line dropped");
+        std::fclose(rf);
+        std::string u16 = "\xFF\xFE";
+        auto unit = [&](unsigned u) { u16 += (char)(u & 0xFF); u16 += (char)(u >> 8); };
+        unit(0xD800); unit('A'); unit('\n'); unit('b'); unit(0xDC00); unit('c');
+        { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "lone surrogate fixture"); std::fwrite(u16.data(), 1, u16.size(), wf); std::fclose(wf); }
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader sur(rf, 1024, 10);
+        check(sur.next(lb, sizeof lb) && std::string(lb) == "?A\n", "lone high surrogate: next char and newline survive");
+        check(sur.next(lb, sizeof lb) && std::string(lb) == "b?c", "lone low surrogate: neighbours survive");
+        std::fclose(rf);
+        // UTF-16 without a BOM whose first characters are non-ASCII (a Russian
+        // note) still decodes, both byte orders; plain UTF-8 Russian stays plain
+        for (int be = 0; be <= 1; ++be) {
+            std::string nb;
+            auto put = [&](unsigned u) {
+                if (be) { nb += (char)(u >> 8); nb += (char)(u & 0xFF); }
+                else { nb += (char)(u & 0xFF); nb += (char)(u >> 8); }
+            };
+            for (unsigned u : {0x0416u, 0x0443u, 0x043Au, 0x0020u, 0x043Du, 0x043Eu, 0x0442u, 0x0430u, 0x000Au})
+                put(u);
+            for (const char* q = "dist 3\n"; *q; ++q) put((unsigned char)*q);
+            { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "no-BOM UTF-16 fixture");
+              std::fwrite(nb.data(), 1, nb.size(), wf); std::fclose(wf); }
+            rf = std::fopen(rp.c_str(), "rb");
+            BoundedLineReader nr(rf, 4096, 10);
+            std::string line;
+            check(nr.nextLine(line) && line.find("\xD0\x96") != std::string::npos,
+                  "UTF-16 no BOM, non-ASCII first: note decodes");
+            check(nr.nextLine(line) && line == "dist 3\n", "UTF-16 no BOM: the key line after it reads");
+            std::fclose(rf);
+        }
+        check(writeFile(rp, "\xD0\x96\xD1\x83\xD0\xBA \xD0\xBD\xD0\xBE\xD1\x82\xD0\xB0\ndist 3\n"),
+              "plain UTF-8 fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader pr(rf, 4096, 10);
+        std::string line;
+        check(pr.nextLine(line) && line.find("\xD0\x96") != std::string::npos, "plain UTF-8 Russian stays plain");
+        check(pr.nextLine(line) && line == "dist 3\n", "plain UTF-8: key line reads");
+        std::fclose(rf);
+        // a line longer than the old 511-char login.cfg buffer reads whole
+        check(writeFile(rp, (std::string(511, 'a') + "\nprotocol=8junk\n").c_str()), "long line fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader lr(rf, 4096, 10);
+        check(lr.nextLine(line) && line.size() == 512, "511-char line reads whole, newline included");
+        check(lr.nextLine(line) && line == "protocol=8junk\n", "the line after it is its own line");
+        std::fclose(rf);
+        // tab-separated plain text is not UTF-16 (the tab is not a high byte),
+        // and drainTail returns everything past the caps, probed byte included
+        check(writeFile(rp, "music\t7\nsfx\t3\nambience\t2\ndist\t3\n"), "tab-separated fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader tr(rf, 4096, 10);
+        check(tr.nextLine(line) && line == "music\t7\n", "tab-separated line reads plain");
+        check(tr.nextLine(line) && line == "sfx\t3\n", "tab-separated second line reads plain");
+        std::fclose(rf);
+        check(writeFile(rp, "0123456789abcdef"), "drain fixture");
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader dr(rf, 4, 10);
+        check(!dr.nextLine(line) && dr.byteCapped() && line == "0123", "byte cap stops parsing mid-line");
+        check(line + dr.drainTail() == "0123456789abcdef", "drainTail keeps the rest whole");
+        std::fclose(rf);
+        // UTF-16 at the cap: mid-unit and mid-surrogate-pair splits rejoin in the
+        // tail instead of shifting every pair / garbling the character
+        {
+            std::string u = "\xFF\xFE";
+            auto put = [&](unsigned x) { u += (char)(x & 0xFF); u += (char)(x >> 8); };
+            for (unsigned x : {(unsigned)'a', (unsigned)'b', (unsigned)'\n', (unsigned)'c', (unsigned)'d', (unsigned)'\n'}) put(x);
+            { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "UTF-16 cap fixture");
+              std::fwrite(u.data(), 1, u.size(), wf); std::fclose(wf); }
+            rf = std::fopen(rp.c_str(), "rb");
+            BoundedLineReader mid(rf, 9, 10);   // cap lands between c's two bytes
+            check(mid.nextLine(line) && line == "ab\n", "UTF-16 cap: first line whole");
+            check(!mid.nextLine(line) && mid.byteCapped(), "UTF-16 cap: mid-unit stops parsing");
+            check(line + mid.drainTail() == "cd\n", "UTF-16 cap: tail pairs do not shift");
+            std::fclose(rf);
+            u = "\xFF\xFE";
+            put('a'); put(0xD83D); put(0xDE00); put('\n'); put('b');
+            { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "UTF-16 surrogate cap fixture");
+              std::fwrite(u.data(), 1, u.size(), wf); std::fclose(wf); }
+            for (size_t cap : {(size_t)6, (size_t)7}) {   // cap after the high half / inside the low half
+                rf = std::fopen(rp.c_str(), "rb");
+                BoundedLineReader sp(rf, cap, 10);
+                check(!sp.nextLine(line) && sp.byteCapped() && line == "a", "UTF-16 surrogate cap: partial line");
+                check(line + sp.drainTail() == "a\xF0\x9F\x98\x80\nb", "UTF-16 surrogate cap: pair rejoins whole");
+                std::fclose(rf);
+            }
+        }
+        remove(rp.c_str());
+    }
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;
 }

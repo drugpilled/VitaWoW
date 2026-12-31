@@ -600,6 +600,11 @@ int main(int argc, char** argv) {
         check("preference long token unrecognised",
               gamever::parsePreference("classicclassicclassicclassicclassicclassic", 42, &bad) == 0 && bad);
         check("preference blanks only unrecognised", gamever::parsePreference("  \n", 3, &bad) == 0 && bad);
+        const char nulTail[] = "classic\0junk";
+        check("preference NUL tail unrecognised", gamever::parsePreference(nulTail, sizeof nulTail - 1, &bad) == 0 && bad);
+        const char utf16Junk[] = "\xFF\xFEc\0l\0a\0s\0s\0i\0c\0\xE9\x00";
+        check("preference UTF-16 non-ASCII tail unrecognised",
+              gamever::parsePreference(utf16Junk, sizeof utf16Junk - 1, &bad) == 0 && bad);
         // Quick-test packs (findPack's fallback list, incl. wrath/synth.w3dp and the
         // bundled synth): duplicates are all candidates in canonical order, so a test
         // pack that fails at open falls through to the next copy, bundled last.

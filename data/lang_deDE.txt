@@ -39,6 +39,7 @@ Remove 	Entfernen
  from friends?	 von Freunden?
 Leave your guild?	Gilde verlassen?
 Buy a bank bag slot?	Einen Banktaschen-Slot kaufen?
+Buy a bank bag slot for %s?	Einen Banktaschen-Slot für %s kaufen?
 You have no pet	Du hast keinen Begleiter
 Pet's name (2-12 letters)	Name des Haustiers (2–12 Buchstaben)
 Abandon the pet FOR GOOD? It cannot be called back.	Begleiter ENDGÜLTIG aufgeben? Er kann nicht zurückgerufen werden.
@@ -54,7 +55,8 @@ Buy out	Auskaufen
 Bid	Bieten
 Starting bid, copper	Startgebot: Kupfer
 Buyout, copper (0 = none)	Buyout, Kupfer (0 = keine)
-Cancel this auction? The deposit is lost.	Auktion abbrechen? Die Kaution ist verloren.
+Cancel the auction of %s? The deposit is lost.	Auktion von %s abbrechen? Die Kaution ist verloren.
+Deposit %s	Kaution %s
 Tap one of your items first	Tippen Sie zuerst auf einen Ihrer Artikel
 All six slots are used	Alle sechs Slots werden genutzt
 Copper to give	Kupfer zu geben
@@ -94,6 +96,7 @@ Mobs	Mobs
 Quests	Quests
 Mail!	Post!
 All	Alle
+All creatures	Alle Kreaturen
 Group	Gruppe
 Whisp.	Whip.
 Chan.	Chan.
@@ -189,48 +192,48 @@ offline	offline
 No friends yet.	Noch keine Freunde.
 Add	Hinzufügen
 Nobody is ignored.	Niemand wird ignoriert.
-Controls	Kontrollen
+Controls	Steuerung
 Graphics/sound	Grafik/Sound
-Interface	Schnittstelle
+Interface	Oberfläche
 Scheme	Schema
 Run from	Lauf von
-Face movement	Gesichtsbewegung
+Face movement	In Laufrichtung
 On	Ein
-Off	Nebenhand
-Hold	Halt
+Off	Aus
+Hold	Halten
 Toggle	Umschalten
 Camera	Kamera
-Invert Y	Y umkehren
+Invert Y	Y invert.
 Ground spells	Bodenzauber
-Aim	Ziel
+Aim	Zielen
 At target	Am Ziel
 Draw distance	Sichtweite
 Near	Nah
 Normal	Normal
 Far	Weit
 Max	Max.
-Auto	Automatisch
-Crowds	Massen
+Auto	Auto
+Crowds	Kreaturen
 World objects	Weltobjekte
 Fade in: on	Einblenden: ein
 Fade in: off	Einblenden: aus
-Particles	Partikel
 Low	Niedrig
 High	Hoch
 Top screen	Oberer Bildschirm
 Music	Musik
 Effects	Effekte
-Ambience	Umgebung
+Ambience	Umgebungsgeräusche
 off	aus
+muted	stumm
 Language	Sprache
 Text size	Textgröße
 Large	Groß
-Dim HUD / bubbles	Dunkles HUD / Blasen
-Dim: on	Dimmen: an
-Dim: off	Dimmen: aus
+Dim HUD / bubbles	HUD abdunkeln / Blasen
+Dim: on	Abdunkeln: an
+Dim: off	Abdunkeln: aus
 Bubbles: on	Blasen: an
 Bubbles: off	Blasen: aus
-Auto tabs	Automatische Registerkarten
+Auto tabs	Auto-Tabs
 Quest on top	Quest oben
 FPS / ping	FPS / Ping
 Log / GPU / Frame	Protokoll / GPU / Frame
@@ -238,17 +241,17 @@ Log	Protokoll
 no log	kein Protokoll
 GPU early	GPU früh
 GPU end	GPU-Ende
-Auto 60/30	Automatisch 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Konstant 30
-Free	Kostenlos
+Free	Frei
 Horizon	Horizont
 Debug page	Debug-Seite
-Quit	Hör auf
+Quit	Beenden
 Chat	Chat
 Spells	Zauber
 Buffs	Effekte
 Settings	Optionen
-Free camera	Kostenlose Kamera
+Free camera	Freie Kamera
 Pet	Haustier
 Characters	Charaktere
 Close	Schließen
@@ -263,7 +266,7 @@ Trade	Handel
 Add friend	Freund hinzufügen
 Guild invite	Gildeneinladung
 Inspect	Inspizieren
-Follow	Folgen Sie
+Follow	Folgen
 Duel	Duell
 Stop following	Hör auf zu folgen
 Out of range	Außerhalb der Reichweite
@@ -353,6 +356,11 @@ Buy	Kaufen
 Sell	Verkaufen
 Buyback	Rückkauf
 Repair	Reparieren
+Repair mine (worn+bags)	Meine reparieren (getragen+Taschen)
+Repair mine (worn+bags): none	Meine reparieren (getragen+Taschen): nichts
+Repair mine (worn+bags) up to	Meine reparieren (getragen+Taschen) bis
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Reparaturpreis unbekannt: vielleicht nur manche Gegenstände, für alles Geld. Reparieren?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Reparatur bis %s ist mehr als du hast: vielleicht nur manche Gegenstände, für alles. Reparieren?
 This vendor has nothing to sell.	Dieser Verkäufer hat nichts zu verkaufen.
 Buy 5	Kaufen Sie 5
 tap an item	Tippen Sie auf ein Element
@@ -455,13 +463,13 @@ Server	Server
 Account Name	Kontoname
 Account Password	Passwort
 Login	Anmelden
-Realm Selection	Realm-Auswahl
-Realm Name	Realm-Name
+Realm Selection	Welt-Auswahl
+Realm Name	Weltname
 Type	Typ
 Chars	Zeichen
 Population	Bevölkerung
-No realms	Keine Realms
-Change Realm	Realm wechseln
+No realms	Keine Welten
+Change Realm	Welt wechseln
 No characters	Keine Charaktere
 Create New Character	Neuen Charakter erstellen
 Enter World	Welt betreten
@@ -482,7 +490,7 @@ on	auf
 D-pad, A: the top screen	D-Pad, A: der obere Bildschirm
 The password is never saved	Das Passwort wird nie gespeichert
  chars	 Zeichen
-No characters on this realm yet	Noch keine Charaktere auf diesem Realm
+No characters on this realm yet	Noch keine Charaktere in dieser Welt
 Race	Rennen
 Class	Klasse
 Racial traits	Rasseneigenschaften
@@ -740,7 +748,7 @@ Spells: hold Y to look, tap Y to chat	Zauber: Y halten zum Schauen, Y tippen: Ch
 , tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, tippe auf einen Befehl, dann auf eine Zelle (die Reiter oben wechseln die Ebene) oder drücke eine Taste.
 : press a button for 	: drücke eine Taste für 
 < Back	< Zurück
-< Interface	< Interface
+< Interface	< Oberfläche
 < Prev	< Zurück
 AVAILABLE	VERFÜGBAR
 Active: background work also runs on core 3.	Aktiv: Hintergrundarbeit läuft auch auf Kern 3.
@@ -758,7 +766,7 @@ AutoGear [OFF]	AutoAusrüstung [AUS]
 AutoGear [ON]	AutoAusrüstung [AN]
 Back touch	Rückseiten-Touchpad
 Bag to bags	Tasche in die Taschen
-Bar	Leiste
+Window	Fenster
 Blue+	Blau+
 Both	Beide
 CC	CC
@@ -812,13 +820,13 @@ Gear management is available in single player.	Ausrüstungsverwaltung ist im Ein
 Give Items	Gegenstände geben
 Give...	Geben...
 Glare	Blendung
-God rays	Lichtstrahlen
+God rays	Strahlen
 Graphics	Grafik
 Grass	Gras
 Grass / day	Gras / Tag
 Grass distance	Grasdistanz
 Green+	Grün+
-HUD / buttons	HUD / Tasten
+HUD / buttons	HUD / Knöpfe
 HUD and UI stay at the output size	HUD und UI bleiben in Ausgabegröße
 Hold the minimap to close	Halte die Minikarte gedrückt, um zu schließen
 INVENTORY	INVENTAR
@@ -879,8 +887,16 @@ Read	Lesen
 Reading	Lesen
 Real clock	Echte Uhr
 Real gear	Echte Ausrüstung
-Realm	Realm
-Realm's day	Realm-Tag
+Realm	Welt
+Realm's day	Tag der Welt
+%g h day	%g Std./Tag
+%g h	%g Std.
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Die Sprachwahl konnte nicht gespeichert werden.
+Could not save the realm rules.	Die Weltregeln konnten nicht gespeichert werden.
+Old conversion	Alte Konvertierung
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Alle Regeln auf Standard zurücksetzen? Die Rastereinstellungen der Konfigurationsdatei und der alte AutoGear-Schalter der Begleiter werden auch zurückgesetzt.
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
 Reset all your dungeons?	Alle deine Dungeons zurücksetzen?
@@ -895,13 +911,13 @@ Shadows / sky	Schatten / Himmel
 Sharp	Scharf
 Show on screen	Auf dem Bildschirm
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	Im Einzelspieler wird dein aktuelles Ziel markiert: Fokus = sie töten es zuerst, CC = sie lassen es in Ruhe.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Nur Einzelspieler. Beleuchtet = gegenüber Standard-vMaNGOS geändert. Gespeichert in offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Nur Einzelspieler. Markiert = gegenüber dem Standard geändert. Gespeichert in offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Einige Datendateien fehlen (Zauberdauern / Flüge / Schiffe / Schlösser). Führe updates/update-texts-r29-vita.cmd erneut aus.
 Speak to a Transmogrifier to save or apply.	Sprich mit einem Transmogrifizierer, um zu speichern oder anzuwenden.
 Split	Teilen
 Split:	Teilen:
 Sta	Ausd.
-Stock vMaNGOS rules	Standard-vMaNGOS-Regeln
+Reset to defaults	Auf Standard zurücksetzen
 Str	Stä.
 Suitable for 	Geeignet für 
 Sun	Sonne
@@ -925,7 +941,7 @@ Upgrade for party	Verbesserung für die Gruppe
 Use target	Ziel verwenden
 Weather	Wetter
 What it is	Was es ist
-Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Wer: Kommen, Bleiben, Bewegen und Pause gelten nur für diese. Angriff / Pull: dein Ziel. Anheuern beim Gastwirt.
+Who: come, stay, move and pause go to those only. Attack / pull: your target. Hire at an innkeeper.	Wer: Kommen, Bleiben, Bewegen und Pausieren gelten nur für die Gewählten. Angriff / Pull: dein Ziel. Anheuern beim Gastwirt.
 Wide mode	Breitbildmodus
 Wrath of the Lich King is already running, and will run next time you start the game.	Wrath of the Lich King läuft bereits und wird beim nächsten Spielstart laufen.
 Wrath of the Lich King will run next time you start the game.\nRestart to switch.	Wrath of the Lich King wird beim nächsten Spielstart laufen.\nStarte neu, um zu wechseln.
@@ -947,6 +963,7 @@ uses 2x the internal width	nutzt die doppelte interne Breite
 {X}: tap set, hold target menu	{X}: tippen Set, halten Zielmenü
 {Y}: enter a name	{Y}: Namen eingeben
 {Y}: hold look (D-pad zoom), tap clear target	{Y}: halten Umschauen (Steuerkreuz-Zoom), tippen Ziel löschen
+{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring	{Y}: halten Umschauen (Zoom), tippen Ziel löschen; {L} + {Y}: Zielring
 %s %s heals %s for %s.	%s %s heilt %s um %s.
 %s %s hits %s for %s.	%s %s trifft %s für %s.
 %s (%s absorbed)	%s (%s absorbiert)
@@ -1219,7 +1236,7 @@ Off Hand	Schildhand
 Offline: /export (save this character for the offline mode), /dbg help (offline test commands: fly noclip speed tele skill rep mount fall home kit)	Offline: /export (diesen Charakter für den Offline-Modus speichern), /dbg help (Offline-Testbefehle: fly noclip speed tele skill rep mount fall home kit)
 One-Hand	Einhändig
 Only ammo can go there	Dort kann nur Munition hin
-Only players who have characters on this realm may create here	Nur Spieler, die Charaktere auf diesem Realm haben, können hier welche erstellen
+Only players who have characters on this realm may create here	Nur Spieler, die Charaktere in dieser Welt haben, können hier welche erstellen
 Only the dead can speak to a spirit healer	Nur die Toten können mit einem Geisterheiler sprechen
 Only the party leader can reset the dungeons.	Nur der Gruppenanführer kann die Instanzen zurücksetzen.
 Pet: 	Begleiter: 
@@ -1465,7 +1482,7 @@ You cannot carry that	Das kannst du nicht tragen
 You cannot chat right now: your chat is restricted.	Du kannst jetzt nicht chatten: Dein Chat ist eingeschränkt.
 You cannot dual-wield	Du kannst nicht mit zwei Waffen kämpfen
 You cannot equip another bag of that type	Du kannst keine weitere Tasche dieses Typs anlegen
-You cannot have characters of both factions on a PvP realm	Du kannst auf einem PvP-Realm keine Charaktere beider Fraktionen haben
+You cannot have characters of both factions on a PvP realm	Du kannst keine Charaktere beider Fraktionen in einer PvP-Welt haben
 You cannot ignore yourself	Du kannst dich nicht selbst ignorieren
 You cannot rename this pet	Du kannst diesen Begleiter nicht umbenennen
 You cannot send mail to yourself	Du kannst dir selbst keine Post senden
@@ -1610,7 +1627,7 @@ account suspended	Konto gesperrt
 already logging in	Anmeldung läuft bereits
 already online	bereits online
 auth failed	Authentifizierung fehlgeschlagen
-bad realm address	falsche Realm-Adresse
+bad realm address	falsche Welt-Adresse
 bad server address	falsche Serveradresse
 bad server proof	falscher Servernachweis
 banned	gebannt
@@ -1628,7 +1645,7 @@ login refused: 	Anmeldung abgelehnt:
 login refused: %s	Anmeldung abgelehnt: %s
 no game time	keine Spielzeit
 no random source	keine Zufallsquelle
-realm unavailable	Realm nicht verfügbar
+realm unavailable	Welt nicht verfügbar
 refused	abgelehnt
 rejected	zurückgewiesen
 release {Y}: take target	{Y} loslassen: Ziel übernehmen
@@ -1641,12 +1658,12 @@ suspended	gesperrt
 system error	Systemfehler
 the account needs a PIN/authenticator, not supported yet	das Konto braucht eine PIN/einen Authenticator, noch nicht unterstützt
 the login server does not answer (%s s)	der Anmeldeserver antwortet nicht (%s s)
-the realm does not answer (%s s)	der Realm antwortet nicht (%s s)
+the realm does not answer (%s s)	die Welt antwortet nicht (%s s)
 timed out waiting for the login server	Zeitüberschreitung beim Warten auf den Anmeldeserver
 timed out waiting for the world server	Zeitüberschreitung beim Warten auf den Weltserver
 unexpected reply to logon challenge	unerwartete Antwort auf die Anmeldeherausforderung
 unexpected reply to logon proof	unerwartete Antwort auf den Anmeldenachweis
-unexpected reply to realm list	unerwartete Antwort auf die Realm-Liste
+unexpected reply to realm list	unerwartete Antwort auf die Weltliste
 unknown account	unbekanntes Konto
 version mismatch	Versionskonflikt
 world server refused: 	Weltserver abgelehnt: 
@@ -1657,9 +1674,9 @@ your target	dein Ziel
 {B} yourself  {A} assist  {X} next	{B} du selbst  {A} unterstützen  {X} nächster
 {Y}: Release Spirit	{Y}: Geist freigeben
  (installed only)	 (nur installierte)
-UI only: not converted	Nur Oberfläche: nicht konvertiert
-Game data: restart	Spieldaten: Neustart
-Game data: other	Spieldaten: andere Sprache
+UI only	Nur UI
+Restart needed	Neustart nötig
+Other data	Andere Daten
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Gut, Waffen raus.
 Face me!	Stell dich mir!
@@ -2675,7 +2692,7 @@ Companions: .z add <class> [tank|healer|mdps|rdps] [spec] [male|female]	Gefährt
 Companions: target the companion to dismiss first.	Gefährten: Zielt zuerst auf den zu entlassenden Gefährten.
 Companions: none. Hire one at an innkeeper or with .z add <class> <role>.	Gefährten: keine. Heuert einen bei einem Gastwirt an oder mit .z add <class> <role>.
 Companions (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Orders take a role or class: .z stay healer, .z come not tank. In a raid they reach the raid's allies too; .z lockouts lists your raid lockouts.	Gefährten (.z): start, stop, pull, aoe, come, stay, comestay, move, follow, unfollow, pause [sec], unpause, set <role>, focusmark, ccmark, clear, toggle aoe, add <class> <role>, remove, who. Befehle nehmen eine Rolle oder Klasse: .z stay healer, .z come not tank. In einem Raid erreichen sie auch die Verbündeten des Raids; .z lockouts listet eure Raid-Sperren auf.
-Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Reich).
+Raid lockouts are off (Settings > Realm).	Raid-Sperren sind aus (Einstellungen > Welt).
 No raid lockouts.	Keine Raid-Sperren.
 Companions: single player has no other players to give them to.	Gefährten: Einzelspieler hat keine anderen Spieler, denen man sie geben könnte.
 Companions: done.	Gefährten: erledigt.
@@ -2755,10 +2772,10 @@ Multiplies the experience for killing creatures	Multipliziert die Erfahrung für
 XP from quests	EP von Quests
 Multiplies the experience quests give	Multipliziert die Erfahrung, die Quests geben
 Item drops	Gegenstandsdrops
-Multiplies the chance of each item dropping	Multipliziert die Chance, dass jeder Gegenstand fällt
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multipliziert Beute ohne Gruppe (Kills, Truhen, Taschen, Sammeln, Questbeute); Gruppenanteile gleich, solange Beutegruppen an sind
 Money drops	Gelddrops
-Multiplies the money creatures drop	Multipliziert das Geld, das Kreaturen fallen lassen
-Respawn time	Wiederbelebungszeit
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multipliziert Beutegeld (Kills, Truhen, Taschendiebstahl) und Questgold auf Max-Level; Questgeld gleich
+Respawn time	Respawn-Zeit
 x0.5 = creatures come back twice as fast	x0.5 = Kreaturen kommen doppelt so schnell zurück
 Group XP	Gruppen-EP
 Companions share kill XP like a group; off: full solo XP	Gefährten teilen Tötungs-EP wie eine Gruppe; aus: volle Solo-EP
@@ -2766,9 +2783,9 @@ Companion pets	Gefährten-Haustiere
 Hunters and warlocks keep a pet, shamans drop totems	Jäger und Hexenmeister behalten ein Haustier, Schamanen stellen Totems auf
 Auction house market	Auktionshausmarkt
 Stocked auction houses that buy your fairly priced auctions	Bestückte Auktionshäuser, die eure fair bepreisten Auktionen kaufen
-Market refresh	Marktauffrischung
+Market refresh	Markt-Aktualisierung
 Hours of play between auction house restocks (and sales)	Spielstunden zwischen Auktionshaus-Auffüllungen (und Verkäufen)
-Companion crowd control	Gefährten-Massenkontrolle
+Companion crowd control	Gefährten-CC
 Companions sheep, shackle, banish or trap a second enemy	Gefährten verwandeln, fesseln, verbannen oder fangen einen zweiten Feind
 Res. sickness	Wiederbelebungskrankheit
 Spirit healer resurrection weakens you (level 11+)	Wiederbelebung durch Geistheiler schwächt euch (Stufe 11+)
@@ -2780,23 +2797,23 @@ Set bonuses	Setboni
 Wearing enough of an item set gives its bonus	Genug von einem Gegenstandsset zu tragen gibt seinen Bonus
 Loot groups	Beutegruppen
 One item of a loot group per kill; off: each rolls alone	Ein Gegenstand einer Beutegruppe pro Tötung; aus: jeder würfelt allein
-XP exploring	EP erkunden
+XP exploring	Erkundungs-EP
 Multiplies the experience for discovering places	Multipliziert die Erfahrung für das Entdecken von Orten
 Rested XP	Ausgeruhte EP
 How fast rest builds up (inns, capitals, logged out); x0 = none	Wie schnell Ruhe sich aufbaut (Gasthäuser, Hauptstädte, ausgeloggt); x0 = keine
-Molten Core runes	Geschmolzener Kern Runen
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
+Molten Core runes	Runen des Geschmolzenen Kerns
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomus kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
 Day length	Tageslänge
-Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Reich)
+Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie eine Welt)
 Raid lockouts	Raid-Sperren
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben tot, bis der Raid zurückgesetzt wird (7 / 5 / 3 Tage)
 Holidays	Feiertage
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Hallow's End, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Schlotternächte, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
 Party Management	Gruppenverwaltung
-Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: Neue Anheuerungen bekommen skalierende Gefährten-Erbstücke. Hardcore: gewöhnliche Stufenausrüstung zum Aufrüsten. Änderungen betreffen nur neu angeheuerte Gefährten.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Locker: Erbstücke für Neue, Reparaturen 1/4. Streng: normale Ausrüstung für Neue, Reparaturen 1/2.
 Gear wears on death and in combat; repairs cost	Ausrüstung verschleißt bei Tod und im Kampf; Reparaturen kosten
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Streng
+Casual	Locker
 warrior	Krieger
 paladin	Paladin
 hunter	Jäger
@@ -2938,15 +2955,15 @@ To fight from range (ranged damage). - %s	Um aus der Ferne zu kämpfen (Fernkamp
 %s - level %s %s %s, %s: %s, %s%% health	%s - Stufe %s %s %s, %s: %s, %s%% Gesundheit
 %s - level %s %s, %s: %s, %s%% health	%s - Stufe %s %s, %s: %s, %s%% Gesundheit
 Party: %s of %s	Gruppe: %s von %s
-Party: %s of %s; next hire %s	Gruppe: %s von %s; nächste Anheuerung %s
+Party: %s of %s; next hire %s	Gruppe: %s von %s; nächster Begleiter %s
 Party: %s of %s. %s: done - return to an innkeeper.	Gruppe: %s von %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
-Party: %s of %s; next hire %s. %s: done - return to an innkeeper.	Gruppe: %s von %s; nächste Anheuerung %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
+Party: %s of %s; next hire %s. %s: done - return to an innkeeper.	Gruppe: %s von %s; nächster Begleiter %s. %s: erledigt - kehrt zu einem Gastwirt zurück.
 Party: %s of %s. The Basics: all done.	Gruppe: %s von %s. Die Grundlagen: alle erledigt.
-Party: %s of %s; next hire %s. The Basics: all done.	Gruppe: %s von %s; nächste Anheuerung %s. Die Grundlagen: alle erledigt.
+Party: %s of %s; next hire %s. The Basics: all done.	Gruppe: %s von %s; nächster Begleiter %s. Die Grundlagen: alle erledigt.
 Party: %s of %s. Next: %s	Gruppe: %s von %s. Als Nächstes: %s
-Party: %s of %s; next hire %s. Next: %s	Gruppe: %s von %s; nächste Anheuerung %s. Als Nächstes: %s
+Party: %s of %s; next hire %s. Next: %s	Gruppe: %s von %s; nächster Begleiter %s. Als Nächstes: %s
 Party: %s of %s. %s: %s	Gruppe: %s von %s. %s: %s
-Party: %s of %s; next hire %s. %s: %s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s
+Party: %s of %s; next hire %s. %s: %s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s
 %s returns your item	%s gibt euren Gegenstand zurück
 Adventurers looking for work pass through every inn, %s. Hire one and they will follow you, fight beside you and heal you.	Abenteurer, die Arbeit suchen, kommen durch jedes Gasthaus, %s. Heuert einen an, und sie werden euch folgen, an eurer Seite kämpfen und euch heilen.
 Talk to me and choose a class and a role, or use Social > Allies > Hire while you stand near an innkeeper. The first one costs next to nothing.	Sprecht mit mir und wählt eine Klasse und eine Rolle, oder benutzt Sozial > Verbündete > Anheuern, während ihr nahe einem Gastwirt steht. Der erste kostet fast nichts.
@@ -2960,9 +2977,9 @@ Enemy marked: %s/%s	Feind markiert: %s/%s
 Enemies defeated with two companions: %s/%s	Feinde mit zwei Gefährten besiegt: %s/%s
 Enemies defeated with three companions: %s/%s	Feinde mit drei Gefährten besiegt: %s/%s
 Party: %s of %s. %s: %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s
-Party: %s of %s; next hire %s. %s: %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s. %s: %s %s/%s, %s %s/%s
-Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächste Anheuerung %s. %s: %s %s/%s, %s %s/%s
+Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Gruppe: %s von %s; nächster Begleiter %s. %s: %s %s/%s, %s %s/%s
 Dark mode: on	Dunkelmodus: an
 Dark mode: off	Dunkelmodus: aus
 That account name is not valid.	Dieser Kontoname ist ungültig.
@@ -2972,3 +2989,86 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	Der Haupt-Offline-Spielstand war unlesbar, daher wurde eine ältere Sicherungskopie wiederhergestellt. Fortschritt seit dieser Sicherung kann fehlen.
 Your offline progress could not be saved (	Euer Offline-Fortschritt konnte nicht gespeichert werden (
 ). Progress since the last successful save may be lost; check the SD card.	). Fortschritt seit dem letzten erfolgreichen Speichern kann verloren sein; prüft die SD-Karte.
+Audio	Audio
+Sound effects	Klangeffekte
+Start running at	Laufen ab
+Controls overview	Steuerungsübersicht
+< Controls	< Steuerung
+More >	Mehr >
+< Graphics	< Grafik
+Shadows	Schatten
+Density	Dichte
+Density: none	Dichte: keine
+Btn	Knöpfe
+Folded	Faltleiste
+Distance	Entfernung
+Lighting / fog	Licht / Nebel
+Sky	Himmel
+Far buildings	Ferne Gebäude
+Hide hidden: on	Verbergen: an
+Hide hidden: off	Verbergen: aus
+One mesh: on	Ein Mesh: an
+One mesh: off	Ein Mesh: aus
+Performance	Leistung
+Free pace	Freies Tempo
+Perf log: on	Perf-Log: an
+Perf log: off	Perf-Log: aus
+Dark mode	Dunkelmodus
+Shown	Angezeigt
+Hidden	Versteckt
+Scenery	Objekte
+List text size	Listentextgröße
+NPC names	NPC-Namen
+No NPC names	Keine NPC-Namen
+My day length	Meine Tageslänge
+Few	Wenig
+Many	Viel
+Triangle: D-pad + enter, Square: info	Dreieck: Steuerkreuz + Eingabe, Quadrat: Info
+Yourself; empty: clear (if on, no window)	Selbst; leer: löschen (falls an, kein Fenster)
+Dim HUD	HUD abdunkeln
+Quest dir.	Quest-Ziel
+No quest dir.	Kein Pfeil
+Names	Namen
+No names	Keine Namen
+Icons	Symbole
+Faces	Porträts
+Left stick	Linker Stick
+Move (light push: walk)	Bewegen (leicht: gehen)
+Right stick	Rechter Stick
+Action bar slots	Aktionsleistenplätze
+Cross	Kreuz
+Jump (hold: swim up)	Springen (halten: hochschwimmen)
+Circle	Kreis
+Square	Quadrat
+Interact / talk / loot / attack	Interagieren / reden / Beute / Angriff
+Hold Square	Quadrat halten
+Auto-run on/off (1 s, alone)	Autolauf an/aus (1 s, allein)
+Triangle	Dreieck
+Tap: cycle enemies, hold: clear target	Tippen: Feinde wechseln, halten: Ziel löschen
+Extra action-bar sets	Weitere Aktionsleisten
+Rear pad top	Rückseite oben
+L2 / R2 keys (if enabled)	L2/R2-Tasten (falls an)
+Rear pad bottom	Rückseite unten
+L3 / R3 keys (if enabled)	L3/R3-Tasten (falls an)
+Target menu; SELECT + D-pad: switch tab	Zielmenü; SELECT + Steuerkreuz: Tabs
+Main menu	Hauptmenü
+Tap creature	Kreatur tippen
+Target it; tap again to interact	Ziel; nochmal tippen: interagieren
+Tap portrait	Porträt tippen
+Target yourself	Selbst als Ziel
+Window open	Fenster offen
+Triangle, then D-pad + Cross	Dreieck, dann Steuerkreuz + Kreuz
+Target menu or last window; + D-pad: tabs	Zielmenü oder letztes Fenster; + Steuerkreuz: Tabs
+Target yourself; empty: clear (each if enabled, no window)	Selbst als Ziel; leer: löschen (je falls aktiv, kein Fenster)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite
+Cancel; in a window: back / close	Abbrechen; im Fenster: zurück / schließen
+Auto: on	Auto: an
+Auto: off	Auto: aus
+Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurück, Quadrat Info
+: 	: 
+ (lit = not the default)	 (leuchtend = nicht Standard)
+Auto-run on/off (1 s, alone, no window)	Autolauf an/aus (1 s, allein, kein Fenster)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Preis des Bank-Slots unbekannt: Er kann mehr kosten als erwartet. Einen Banktaschen-Slot kaufen?
+Buy a stable slot for %s?	Einen Stallplatz für %s kaufen?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Preis des Stallplatzes unbekannt: Er kann mehr kosten als erwartet. Einen Stallplatz kaufen?

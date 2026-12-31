@@ -52,9 +52,19 @@ quest chains and every other difference from vMaNGOS are work to finish. Re-tria
 
 **Realm rules.** Where the server owner's choice decides (or Microbot's setup is unknown), single player has a rule
 instead of a guess: Settings > Realm (offline_realm.conf, key = value like mangosd.conf). The defaults are stock
-vMaNGOS: Social aggro, Durability, Rate.XP.Kill / Quest, Rate.Drop.Item / Money, Rate.Respawn, Group.XP (companions
-share kill XP like a group), Companion.AutoGear, Companion.Pets, DeathSickness, Guards.Help, Critters.Flee, ItemSets,
-Loot.Groups, Rate.XP.Explore, Rate.Rest, Damage.Fall, Drowning.
+vMaNGOS: Durability, Rate.XP.Kill / Quest / Explore, Rate.Drop.Item / Money, Rate.Respawn (clamped to the page's
+x0.25-x2), Group.XP (companions share kill XP like a group), Companion.Pets, Companion.CrowdControl,
+AuctionHouseBot / AuctionHouse.Refresh, DeathSickness, Guards.Help, Critters.Flee, ItemSets, Loot.Groups,
+Rate.Rest, Raid.MCRunes, Time.DayLength, Raid.Lockouts, Holidays, Party.Hardcore, and the conf-only grid keys
+(GridUnload, GridCleanUpDelay, Visibility.Distance.Continents / .Instances; the stock reset resets those too).
+Social aggro, fall damage, drowning and raid allies / size are not rules: those keys are
+ignored, and the behaviour is always stock. The old realm-wide Companion.AutoGear is not a
+rule either, but it is read and written back: it only carries over into each companion's own
+AutoGear setting when an older save is first loaded (the stock reset resets it too).
+Hand edits survive a save whole: unreadable lines, unknown keys, comments and lines past
+255 chars are written back as written, a UTF-16 file with or without a BOM reads and its
+notes come back as text, switch words (on/off/yes/no) count only on switch keys, and
+small values write as plain decimals, never scientific notation.
 
 
 **Parity sweep 4** (not in the list before): quests now teach / cast their reward spells (RewSpell / RewSpellCast: Defensive

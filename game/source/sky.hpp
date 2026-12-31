@@ -113,6 +113,9 @@ inline float liquidLightShare(float now, float noon) {
 // well above it (the moon is also dimmed by daylight). The sun rises in the east (6:00), is highest at noon, tilted a little to the
 // south, and sets in the west (18:00); the moon is on the opposite side of the day.
 struct Body { float dir[3]; float strength; };
+// The hour the world is shown at: the clock's, or noon all day when the Lighting
+// setting says Noon (sky, sun, moon, fog and water follow it, not just the light).
+inline float displayHour(bool dayLight, float hour) { return dayLight ? hour : 12.0f; }
 Body sun(float hour);
 Body moon(float hour);
 // How brightly the windows that glow at night (F_SIDN materials) do at this hour, 0..1: from dusk to dawn, an hour's change at each end.

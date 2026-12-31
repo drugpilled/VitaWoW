@@ -39,6 +39,7 @@ Remove 	Supprimer
  from friends?	 des amis ?
 Leave your guild?	Quitter votre guilde ?
 Buy a bank bag slot?	Acheter un emplacement pour sac bancaire ?
+Buy a bank bag slot for %s?	Acheter un emplacement pour sac bancaire pour %s ?
 You have no pet	Vous n'avez pas d'animal
 Pet's name (2-12 letters)	Nom de l'animal (2 à 12 lettres)
 Abandon the pet FOR GOOD? It cannot be called back.	Abandonner l'animal POUR TOUJOURS ? Il ne pourra pas revenir.
@@ -54,7 +55,8 @@ Buy out	Rachat
 Bid	Enchérir
 Starting bid, copper	Enchère de départ, cuivre
 Buyout, copper (0 = none)	Rachat, cuivre (0 = aucun)
-Cancel this auction? The deposit is lost.	Annuler cette enchère ? La caution est perdue.
+Cancel the auction of %s? The deposit is lost.	Annuler l'enchère de %s ? La caution est perdue.
+Deposit %s	Caution %s
 Tap one of your items first	Appuyez d'abord sur l'un de vos éléments
 All six slots are used	Les six emplacements sont utilisés
 Copper to give	Cuivre à donner
@@ -94,6 +96,7 @@ Mobs	Foules
 Quests	Quêtes
 Mail!	Courrier !
 All	Tous
+All creatures	Toutes les créatures
 Group	Groupe
 Whisp.	Fouet.
 Chan.	Chan.
@@ -189,20 +192,20 @@ offline	hors ligne
 No friends yet.	Pas encore d'amis.
 Add	Ajouter
 Nobody is ignored.	Personne n'est ignoré.
-Controls	Contrôles
+Controls	Commandes
 Graphics/sound	Graphiques/son
 Interface	Interface
 Scheme	Schéma
 Run from	Fuir de
-Face movement	Mouvement du visage
+Face movement	Se tourner en bougeant
 On	Oui
-Off	Main gauche
+Off	Non
 Hold	Tenir
 Toggle	Basculer
 Camera	Caméra
 Invert Y	Inverser Y
 Ground spells	Sorts au sol
-Aim	Objectif
+Aim	Viser
 At target	À la cible
 Draw distance	Distance d’affichage
 Near	Près
@@ -210,45 +213,45 @@ Normal	Normal
 Far	Loin
 Max	Max.
 Auto	Auto
-Crowds	Foules
+Crowds	Créatures
 World objects	Objets du monde
-Fade in: on	Fondu entrant : activé
-Fade in: off	Fondu entrant : désactivé
-Particles	Particules
-Low	Bas
-High	Haut
+Fade in: on	Fondu : activé
+Fade in: off	Fondu : désactivé
+Low	Basse
+High	Haute
 Top screen	Écran supérieur
 Music	Musique
 Effects	Effets
 Ambience	Ambiance
-off	éteint
+off	désactivé
+muted	muet
 Language	Langue
 Text size	Taille du texte
 Large	Grand
-Dim HUD / bubbles	Faible HUD / bulles
-Dim: on	Faible : activé
-Dim: off	Faible : éteint
+Dim HUD / bubbles	HUD atténué / bulles
+Dim: on	Atténué : activé
+Dim: off	Atténué : désactivé
 Bubbles: on	Bulles : activées
-Bubbles: off	Bulles : désactivées
-Auto tabs	Onglets automatiques
-Quest on top	Quête au sommet
+Bubbles: off	Bulles : désactivées
+Auto tabs	Onglets auto
+Quest on top	Quêtes en haut
 FPS / ping	FPS/ping
 Log / GPU / Frame	Journal/GPU/Frame
 Log	Journal
 no log	pas de journal
 GPU early	GPU tôt
 GPU end	Fin du GPU
-Auto 60/30	Automatique 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Stable 30
-Free	Gratuit
+Free	Libre
 Horizon	Horizon
 Debug page	Page de débogage
 Quit	Quitter
-Chat	Discussion
+Chat	Chat
 Spells	Sorts
 Buffs	Effets
 Settings	Options
-Free camera	Caméra gratuite
+Free camera	Caméra libre
 Pet	Animal de compagnie
 Characters	Personnages
 Close	Fermer
@@ -353,6 +356,11 @@ Buy	Acheter
 Sell	Vendre
 Buyback	Rachat
 Repair	Réparer
+Repair mine (worn+bags)	Réparer les miens (portés+sacs)
+Repair mine (worn+bags): none	Réparer les miens (portés+sacs) : rien
+Repair mine (worn+bags) up to	Réparer les miens (portés+sacs) jusqu'à
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Prix de réparation inconnu : seuls certains objets, pour tout votre argent. Réparer ?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Réparer jusqu'à %s dépasse votre argent : seuls certains objets, pour tout. Réparer ?
 This vendor has nothing to sell.	Ce vendeur n'a rien à vendre.
 Buy 5	Achetez-en 5
 tap an item	appuyez sur un élément
@@ -443,7 +451,7 @@ Buy a slot	Acheter un emplacement
 PvP	PvP
 RP	PR
 RP PvP	JcJ RP
-Medium	Moyen
+Medium	Moyenne
 Skin Color	Couleur de la peau
 Face	Visage
 Hair Style	Coiffure
@@ -744,21 +752,21 @@ Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
 < Prev	< Préc.
 AVAILABLE	DISPONIBLE
 Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
-All ranks: off	Tous les rangs : non
-All ranks: on	Tous les rangs : oui
+All ranks: off	Tous les rangs : désactivés
+All ranks: on	Tous les rangs : activés
 Allies	Alliés
 Ammo	Munitions
 Any	Tout
 Any type	Tout type
 AoE now	AoE maintenant
-AoE on/off	AoE oui/non
+AoE on/off	AoE activé/désactivé
 Apply	Appliquer
 Assigning companion keys: keep holding 	Assignation des touches de compagnons : maintenez 
 AutoGear [OFF]	Équip. auto [NON]
 AutoGear [ON]	Équip. auto [OUI]
 Back touch	Pavé tactile arrière
 Bag to bags	Sac vers les sacs
-Bar	Barre
+Window	Fenêtre
 Blue+	Bleu+
 Both	Les deux
 CC	CC
@@ -789,8 +797,8 @@ Compass	Boussole
 Compass follows camera; quest marker uses first pinned quest.	La boussole suit la caméra ; le marqueur utilise la première quête épinglée.
 Could not save the game version choice.	Impossible d'enregistrer le choix de version du jeu.
 Day/night	Jour/nuit
-Durability: off	Durabilité : non
-Durability: on	Durabilité : oui
+Durability: off	Durabilité : désactivée
+Durability: on	Durabilité : activée
 EQUIPMENT	ÉQUIPEMENT
 EQUIPPED	ÉQUIPÉ
 Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Touche de compagnon vide : maintenez L2 / R2 sur la page des ordres (ou Discussion > Plus > Émotes), touchez-en une, appuyez sur un bouton
@@ -802,8 +810,8 @@ Explore	Explorer
 FSR	FSR
 Focus	Focalisation
 Focus it	Le focaliser
-Fourth CPU core: off	Quatrième cœur CPU : non
-Fourth CPU core: on	Quatrième cœur CPU : oui
+Fourth CPU core: off	Quatrième cœur CPU : désactivé
+Fourth CPU core: on	Quatrième cœur CPU : activé
 Fourth core	Quatrième cœur
 GIVE AND EQUIP	DONNER ET ÉQUIPER
 GIVE ITEMS TO 	DONNER DES OBJETS À 
@@ -811,8 +819,8 @@ Gear	Équipement
 Gear management is available in single player.	La gestion de l'équipement est disponible en solo.
 Give Items	Donner des objets
 Give...	Donner...
-Glare	Éblouissement
-God rays	Rayons de lumière
+Glare	Éclat
+God rays	Rayons
 Graphics	Graphismes
 Grass	Herbe
 Grass / day	Herbe / jour
@@ -826,10 +834,10 @@ Imported from online: 	Importé depuis le jeu en ligne :
 Instant	Instantané
 Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
-L2/R2 keys: off	Touches L2/R2 : non
-L2/R2 keys: on	Touches L2/R2 : oui
-L3/R3 keys: off	Touches L3/R3 : non
-L3/R3 keys: on	Touches L3/R3 : oui
+L2/R2 keys: off	L2/R2 : désactivées
+L2/R2 keys: on	L2/R2 : activées
+L3/R3 keys: off	L3/R3 : désactivées
+L3/R3 keys: on	L3/R3 : activées
 Leave it (CC)	Le laisser (CC)
 Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
 Level too low	Niveau trop bas
@@ -846,8 +854,8 @@ Minimap	Minicarte
 Minimap zoom	Zoom de la minicarte
 Move	Déplacer
 Move to:	Déplacer vers :
-NPC names: off	Noms des PNJ : non
-NPC names: on	Noms des PNJ : oui
+NPC names: off	Noms des PNJ : désactivés
+NPC names: on	Noms des PNJ : activés
 Navigation	Navigation
 Navigation / more >	Navigation / plus >
 Needs the CapUnlocker plugin; optional.	Nécessite le plugin CapUnlocker ; facultatif.
@@ -855,7 +863,7 @@ Next >	Suivant >
 No active companions.	Aucun compagnon actif.
 No character	Aucun personnage
 No character selected.	Aucun personnage sélectionné.
-No glare	Sans éblouissement
+No glare	Sans éclat
 No rays	Sans rayons
 No spell descriptions: copy spelldesc.bin from the converter's output next to your packs (ux0:data/wowvita/classic/).	Aucune description de sort : copiez spelldesc.bin depuis la sortie du convertisseur à côté de vos packs (ux0:data/wowvita/classic/).
 No weather	Sans météo
@@ -881,6 +889,14 @@ Real clock	Horloge réelle
 Real gear	Équipement réel
 Realm	Royaume
 Realm's day	Jour du royaume
+%g h day	%g h/jour
+%g h	%g h
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Impossible d'enregistrer le choix de langue.
+Could not save the realm rules.	Impossible d'enregistrer les règles du royaume.
+Old conversion	Ancienne conversion
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Réinitialiser toutes les règles par défaut ? Les réglages de grille du fichier et l'ancien interrupteur AutoGear des compagnons sont aussi réinitialisés.
 Requires level 	Nécessite le niveau 
 Reset all talents for 	Réinitialiser tous les talents pour 
 Reset all your dungeons?	Réinitialiser tous vos donjons ?
@@ -895,13 +911,13 @@ Shadows / sky	Ombres / ciel
 Sharp	Net
 Show on screen	À l'écran
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	En solo, votre cible actuelle est marquée : Focalisation = ils la tuent d'abord, CC = ils la laissent tranquille.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au vMaNGOS d'origine. Enregistré dans offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Solo uniquement. Allumé = modifié par rapport au réglage par défaut. Enregistré dans offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Certains fichiers de données manquent (durées de sorts / vols / bateaux / serrures). Relancez updates/update-texts-r29-vita.cmd.
 Speak to a Transmogrifier to save or apply.	Parlez à un transmogrificateur pour enregistrer ou appliquer.
 Split	Diviser
 Split:	Diviser :
 Sta	End.
-Stock vMaNGOS rules	Règles vMaNGOS d'origine
+Reset to defaults	Réinitialiser par défaut
 Str	For.
 Suitable for 	Convient à 
 Sun	Soleil
@@ -916,7 +932,7 @@ That outfit has a piece you have not unlocked.	Cette tenue contient une pièce q
 That target cannot wear an outfit.	Cette cible ne peut pas porter de tenue.
 The offline character could not enter the world.	Le personnage hors ligne n'a pas pu entrer dans le monde.
 The offline save was unreadable; a new profile was started (profile.w3d.corrupt kept).	La sauvegarde hors ligne était illisible ; un nouveau profil a été commencé (profile.w3d.corrupt conservé).
-Touch taps	Touches tactiles
+Touch taps	Toucher l'écran
 Transfer Item	Transférer l'objet
 Unequip	Déséquiper
 Unlock Slot	Déverrouiller l'emplacement
@@ -947,6 +963,7 @@ uses 2x the internal width	utilise 2x la largeur interne
 {X}: tap set, hold target menu	{X} : toucher ensemble, maintenir menu de cible
 {Y}: enter a name	{Y} : entrer un nom
 {Y}: hold look (D-pad zoom), tap clear target	{Y} : maintenir regarder (zoom croix directionnelle), toucher effacer la cible
+{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring	{Y} : maintenir regarder (zoom), toucher effacer ; {L} + {Y} : anneau de visée
 %s %s heals %s for %s.	%s %s soigne %s pour %s.
 %s %s hits %s for %s.	%s %s touche %s pour %s.
 %s (%s absorbed)	%s (%s absorbé)
@@ -1657,9 +1674,9 @@ your target	votre cible
 {B} yourself  {A} assist  {X} next	{B} vous-même  {A} assister  {X} suivant
 {Y}: Release Spirit	{Y} : Libérer l'esprit
  (installed only)	 (installées uniquement)
-UI only: not converted	Interface seule : non convertie
-Game data: restart	Données du jeu : redémarrer
-Game data: other	Données du jeu : autre langue
+UI only	UI seule
+Restart needed	Redémarrage requis
+Other data	Autres données
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bon, les armes dehors.
 Face me!	Affronte-moi !
@@ -2750,25 +2767,25 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Faites cela et je vous en confierai un second.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Avec deux dans votre dos, vous devez leur dire ce qui compte. Marquez un ennemi pour eux - Alliés > Marques > Concentrez-vous dessus, ou .z focusmark - et ils le tuent en premier.
 Mark one, then show me you can lead two.	Marquez-en un, puis montrez-moi que vous pouvez en mener deux.
-XP from kills	XP des tués
+XP from kills	XP par ennemi tué
 Multiplies the experience for killing creatures	Multiplie l'expérience pour tuer des créatures
 XP from quests	XP des quêtes
 Multiplies the experience quests give	Multiplie l'expérience que donnent les quêtes
 Item drops	Butin d'objets
-Multiplies the chance of each item dropping	Multiplie la chance que chaque objet tombe
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multiplie le butin hors groupe (tués, coffres, poches, récolte, quête) ; parts de groupe égales si Groupes de butin est activé
 Money drops	Butin d'argent
-Multiplies the money creatures drop	Multiplie l'argent que les créatures laissent tomber
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplie l'argent de butin (tués, coffres, vol à la tire) et l'or de quête au niveau max ; argent de quête égal
 Respawn time	Temps de réapparition
 x0.5 = creatures come back twice as fast	x0.5 = les créatures reviennent deux fois plus vite
 Group XP	XP de groupe
-Companions share kill XP like a group; off: full solo XP	Les compagnons partagent l'XP de tué comme un groupe ; désactivé : XP solo complète
+Companions share kill XP like a group; off: full solo XP	Les compagnons partagent l'XP des ennemis tués comme un groupe ; sinon, XP solo complète
 Companion pets	Familiers de compagnons
 Hunters and warlocks keep a pet, shamans drop totems	Chasseurs et démonistes gardent un familier, les chamans posent des totems
 Auction house market	Marché de l'hôtel des ventes
 Stocked auction houses that buy your fairly priced auctions	Hôtels des ventes approvisionnés qui achètent vos enchères à prix juste
 Market refresh	Actualisation du marché
 Hours of play between auction house restocks (and sales)	Heures de jeu entre les réapprovisionnements de l'hôtel des ventes (et les ventes)
-Companion crowd control	Contrôle de foule des compagnons
+Companion crowd control	Contrôle de foule allié
 Companions sheep, shackle, banish or trap a second enemy	Les compagnons métamorphosent, enchaînent, bannissent ou piègent un deuxième ennemi
 Res. sickness	Maladie de résurrection
 Spirit healer resurrection weakens you (level 11+)	La résurrection du guérisseur spirituel vous affaiblit (niveau 11+)
@@ -2779,24 +2796,24 @@ A hurt critter runs instead of standing there	Une bestiole blessée court au lie
 Set bonuses	Bonus d'ensemble
 Wearing enough of an item set gives its bonus	Porter assez d'un ensemble d'objets donne son bonus
 Loot groups	Groupes de butin
-One item of a loot group per kill; off: each rolls alone	Un objet d'un groupe de butin par tué ; désactivé : chacun lance seul
+One item of a loot group per kill; off: each rolls alone	Un objet d'un groupe de butin par ennemi tué ; sinon, chacun lance seul
 XP exploring	XP d'exploration
 Multiplies the experience for discovering places	Multiplie l'expérience pour découvrir des endroits
 Rested XP	XP reposée
 How fast rest builds up (inns, capitals, logged out); x0 = none	À quelle vitesse le repos s'accumule (auberges, capitales, déconnecté) ; x0 = aucun
 Molten Core runes	Runes du Cœur de Magma
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo ne vient qu'une fois les sept runes éteintes avec de la Quintessence Aqual
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Chambellan ne vient qu'une fois les sept runes éteintes avec de la Quintessence aqueuse
 Day length	Durée du jour
 Real hours one day and night take (24 = the real clock, like a realm)	Heures réelles qu'un jour et une nuit prennent (24 = l'horloge réelle, comme un royaume)
 Raid lockouts	Verrouillages de raid
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid restent morts jusqu'à ce que le raid se réinitialise (7 / 5 / 3 jours)
 Holidays	Fêtes
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'Hiver, Hallow's End, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'hiver, Sanssaint, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
-Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual : les nouvelles recrues obtiennent des héritages de compagnon évolutifs. Hardcore : équipement de niveau ordinaire à améliorer. Les changements n'affectent que les compagnons nouvellement engagés.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Souple : héritages pour les recrues, réparations 1/4. Stricte : équipement ordinaire pour les recrues, réparations 1/2.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Stricte
+Casual	Souple
 warrior	guerrier
 paladin	paladin
 hunter	chasseur
@@ -2963,8 +2980,8 @@ Party: %s of %s. %s: %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s, %s %s/%s
-Dark mode: on	Mode sombre : oui
-Dark mode: off	Mode sombre : non
+Dark mode: on	Mode sombre : activé
+Dark mode: off	Mode sombre : désactivé
 That account name is not valid.	Ce nom de compte n'est pas valide.
 That server address is not valid.	Cette adresse de serveur n'est pas valide.
 Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Votre sauvegarde hors ligne a été créée par une version plus récente du jeu, cette version ne peut donc pas l'ouvrir. La sauvegarde n'a pas été modifiée ; mettez le jeu à jour pour continuer à y jouer.
@@ -2972,3 +2989,86 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	La sauvegarde hors ligne principale était illisible, une ancienne copie de sauvegarde a donc été restaurée. La progression depuis cette copie peut être manquante.
 Your offline progress could not be saved (	Votre progression hors ligne n'a pas pu être enregistrée (
 ). Progress since the last successful save may be lost; check the SD card.	). La progression depuis la dernière sauvegarde réussie peut être perdue ; vérifiez la carte SD.
+Audio	Audio
+Sound effects	Effets sonores
+Start running at	Courir à partir de
+Controls overview	Aperçu des commandes
+< Controls	< Commandes
+More >	Plus >
+< Graphics	< Graphismes
+Shadows	Ombres
+Density	Densité
+Density: none	Densité : aucune
+Btn	Boutons
+Folded	Barre pliée
+Distance	Distance
+Lighting / fog	Lumière / brouillard
+Sky	Ciel
+Far buildings	Bâtiments lointains
+Hide hidden: on	Masquage : activé
+Hide hidden: off	Masquage : désactivé
+One mesh: on	1 maillage : activé
+One mesh: off	1 maillage : désactivé
+Performance	Performances
+Free pace	Rythme libre
+Perf log: on	Journal perf. : activé
+Perf log: off	Journal perf. : désactivé
+Dark mode	Mode sombre
+Shown	Affichés
+Hidden	Masqués
+Scenery	Objets
+List text size	Taille du texte des listes
+NPC names	Noms PNJ
+No NPC names	Sans noms PNJ
+My day length	Ma durée du jour
+Few	Peu
+Many	Beaucoup
+Triangle: D-pad + enter, Square: info	Triangle : croix + entrée, Carré : infos
+Yourself; empty: clear (if on, no window)	Vous ; vide : effacer (si activé, sans fenêtre)
+Dim HUD	HUD atténué
+Quest dir.	Dir. quête
+No quest dir.	Sans dir.
+Names	Noms
+No names	Sans noms
+Icons	Icônes
+Faces	Portraits
+Left stick	Stick gauche
+Move (light push: walk)	Bouger (doux : marcher)
+Right stick	Stick droit
+Action bar slots	Emplacements de la barre
+Cross	Croix
+Jump (hold: swim up)	Sauter (tenir : nager vers le haut)
+Circle	Cercle
+Square	Carré
+Interact / talk / loot / attack	Interagir / parler / butin / attaquer
+Hold Square	Tenir Carré
+Auto-run on/off (1 s, alone)	Course auto activée/désactivée (1 s, seul)
+Triangle	Triangle
+Tap: cycle enemies, hold: clear target	Toucher : ennemis en boucle, tenir : effacer la cible
+Extra action-bar sets	Barres supplémentaires
+Rear pad top	Arrière haut
+L2 / R2 keys (if enabled)	Touches L2/R2 (si activées)
+Rear pad bottom	Arrière bas
+L3 / R3 keys (if enabled)	Touches L3/R3 (si activées)
+Target menu; SELECT + D-pad: switch tab	Menu cible ; SELECT + croix directionnelle : onglets
+Main menu	Menu principal
+Tap creature	Toucher une créature
+Target it; tap again to interact	Cible ; retoucher : interagir
+Tap portrait	Toucher le portrait
+Target yourself	Cible : vous
+Window open	Fenêtre ouverte
+Triangle, then D-pad + Cross	Triangle, puis croix directionnelle + Croix
+Target menu or last window; + D-pad: tabs	Menu cible ou dernière fenêtre ; + croix : onglets
+Target yourself; empty: clear (each if enabled, no window)	Cible : vous ; vide : effacer (chacun si activé, sans fenêtre)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
+Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer
+Auto: on	Auto : activé
+Auto: off	Auto : désactivé
+Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, Carré infos
+: 	 : 
+ (lit = not the default)	 (allumé = hors défaut)
+Auto-run on/off (1 s, alone, no window)	Course auto oui/non (1 s, seul, sans fenêtre)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Prix de l'emplacement bancaire inconnu : il peut coûter plus que prévu. Acheter un emplacement pour sac bancaire ?
+Buy a stable slot for %s?	Acheter une place d'écurie pour %s ?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Prix de la place d'écurie inconnu : elle peut coûter plus que prévu. Acheter une place d'écurie ?

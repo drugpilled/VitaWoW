@@ -20,6 +20,7 @@ struct SoundReq {
                                  // 0xFFFFFFFF: loop until stopped (the weather)
     uint32_t fadeMs = 0;         // ramp this voice in (a start) or out then stop it (a stop) over this long; 0: at once
     float gain = 1.0f;           // volume factor (own footsteps are quiet)
+    bool ambience = false;       // follows the Ambience volume, not Effects (the weather loop)
     const char* event = nullptr; // a built-in / sfx.w3ds event instead of a world sound (audio::play): our own spell with no data
     const char* what = "";       // for the tests / the debug page: "impact", "wound", "death", "aggro", "step", ...
 };

@@ -40,6 +40,7 @@ Remove 	Remover
  from friends?	 dos amigos?
 Leave your guild?	Sair da sua guilda?
 Buy a bank bag slot?	Comprar um espaço de bolsa no banco?
+Buy a bank bag slot for %s?	Comprar um espaço de bolsa no banco por %s?
 You have no pet	Você não tem mascote
 Pet's name (2-12 letters)	Nome do mascote (2-12 letras)
 Abandon the pet FOR GOOD? It cannot be called back.	Abandonar o mascote PARA SEMPRE? Ele não poderá ser chamado de volta.
@@ -55,7 +56,8 @@ Buy out	Comprar já
 Bid	Dar lance
 Starting bid, copper	Lance inicial, cobre
 Buyout, copper (0 = none)	Compra imediata, cobre (0 = nenhuma)
-Cancel this auction? The deposit is lost.	Cancelar este leilão? O depósito será perdido.
+Cancel the auction of %s? The deposit is lost.	Cancelar o leilão de %s? O depósito será perdido.
+Deposit %s	Depósito %s
 Tap one of your items first	Toque primeiro em um dos seus itens
 All six slots are used	Todos os seis espaços estão ocupados
 Copper to give	Cobre para dar
@@ -95,6 +97,7 @@ Mobs	Mobs
 Quests	Missões
 Mail!	Correio!
 All	Todos
+All creatures	Todas as criaturas
 Group	Grupo
 Whisp.	Suss.
 Chan.	Canal
@@ -196,8 +199,8 @@ Interface	Interface
 Scheme	Esquema
 Run from	Correr a partir de
 Face movement	Virar para o movimento
-On	Ligado
-Off	Desligado
+On	Sim
+Off	Não
 Hold	Segurar
 Toggle	Alternar
 Camera	Câmera
@@ -211,30 +214,30 @@ Normal	Normal
 Far	Longe
 Max	Máx.
 Auto	Auto
-Crowds	Multidões
+Crowds	Criaturas
 World objects	Objetos do mundo
-Fade in: on	Aparecer suave: ligado
-Fade in: off	Aparecer suave: desligado
-Particles	Partículas
-Low	Baixo
-High	Alto
+Fade in: on	Aparecer: ligado
+Fade in: off	Aparecer: desligado
+Low	Baixa
+High	Alta
 Top screen	Tela superior
 Music	Música
 Effects	Efeitos
 Ambience	Ambiente
 off	desligado
+muted	mudo
 Language	Idioma
 Text size	Tamanho do texto
 Large	Grande
-Dim HUD / bubbles	HUD/balões escuros
-Dim: on	Escuro: ligado
-Dim: off	Escuro: desligado
+Dim HUD / bubbles	HUD/balões tênues
+Dim: on	Escurecer: ligado
+Dim: off	Escurecer: desligado
 Bubbles: on	Balões: ligados
 Bubbles: off	Balões: desligados
-Auto tabs	Abas automáticas
-Quest on top	Missão no topo
+Auto tabs	Abas auto
+Quest on top	Missões em cima
 FPS / ping	FPS / ping
-Log / GPU / Frame	Registro / GPU / Quadro
+Log / GPU / Frame	Registro / GPU / Ritmo
 Log	Registro
 no log	sem registro
 GPU early	GPU cedo
@@ -245,7 +248,7 @@ Free	Livre
 Horizon	Horizonte
 Debug page	Página de depuração
 Quit	Sair
-Chat	Bate-papo
+Chat	Chat
 Spells	Feitiços
 Buffs	Benefícios
 Settings	Opções
@@ -354,6 +357,11 @@ Buy	Comprar
 Sell	Vender
 Buyback	Recomprar
 Repair	Reparar
+Repair mine (worn+bags)	Reparar os meus (vestidos+bolsas)
+Repair mine (worn+bags): none	Reparar os meus (vestidos+bolsas): nada
+Repair mine (worn+bags) up to	Reparar os meus (vestidos+bolsas) até
+Repair price unknown: it may fix only some items, spending what you have. Repair?	Preço do reparo desconhecido: pode consertar só alguns itens, gastando o que você tem. Reparar?
+Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?	Reparar até %s é mais do que você tem: pode consertar só alguns itens, gastando tudo. Reparar?
 This vendor has nothing to sell.	Este vendedor não tem nada para vender.
 Buy 5	Comprar 5
 tap an item	toque em um item
@@ -444,7 +452,7 @@ Buy a slot	Comprar um espaço
 PvP	JxJ
 RP	RP
 RP PvP	RP JxJ
-Medium	Médio
+Medium	Média
 Skin Color	Cor da pele
 Face	Rosto
 Hair Style	Estilo de cabelo
@@ -745,8 +753,8 @@ Spells: hold Y to look, tap Y to chat	Feitiços: segure Y para olhar, toque Y pa
 < Prev	< Anterior
 AVAILABLE	DISPONÍVEL
 Active: background work also runs on core 3.	Ativo: o trabalho em segundo plano também roda no núcleo 3.
-All ranks: off	Todos os níveis: não
-All ranks: on	Todos os níveis: sim
+All ranks: off	Níveis: desligados
+All ranks: on	Níveis: ligados
 Allies	Aliados
 Ammo	Munição
 Any	Tudo
@@ -757,9 +765,9 @@ Apply	Aplicar
 Assigning companion keys: keep holding 	Atribuindo teclas de companheiros: continue segurando 
 AutoGear [OFF]	Equip. auto [NÃO]
 AutoGear [ON]	Equip. auto [SIM]
-Back touch	Painel de toque traseiro
+Back touch	Painel traseiro
 Bag to bags	Bolsa para as bolsas
-Bar	Barra
+Window	Janela
 Blue+	Azul+
 Both	Ambos
 CC	CC
@@ -790,8 +798,8 @@ Compass	Bússola
 Compass follows camera; quest marker uses first pinned quest.	A bússola segue a câmera; o marcador usa a primeira missão fixada.
 Could not save the game version choice.	Não foi possível salvar a escolha da versão do jogo.
 Day/night	Dia/noite
-Durability: off	Durabilidade: não
-Durability: on	Durabilidade: sim
+Durability: off	Durabilidade: desligada
+Durability: on	Durabilidade: ligada
 EQUIPMENT	EQUIPAMENTO
 EQUIPPED	EQUIPADO
 Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Tecla de companheiro vazia: segure L2 / R2 na página de ordens (ou Bate-papo > Mais > Emotes), toque em uma e pressione um botão
@@ -803,8 +811,8 @@ Explore	Explorar
 FSR	FSR
 Focus	Foco
 Focus it	Focar nele
-Fourth CPU core: off	Quarto núcleo da CPU: não
-Fourth CPU core: on	Quarto núcleo da CPU: sim
+Fourth CPU core: off	4º núcleo: desligado
+Fourth CPU core: on	4º núcleo: ligado
 Fourth core	Quarto núcleo
 GIVE AND EQUIP	DAR E EQUIPAR
 GIVE ITEMS TO 	DAR ITENS PARA 
@@ -827,10 +835,10 @@ Imported from online: 	Importado do online:
 Instant	Instantâneo
 Internal width	Largura interna
 Its bag is full.	A bolsa dele está cheia.
-L2/R2 keys: off	Teclas L2/R2: não
-L2/R2 keys: on	Teclas L2/R2: sim
-L3/R3 keys: off	Teclas L3/R3: não
-L3/R3 keys: on	Teclas L3/R3: sim
+L2/R2 keys: off	L2/R2: desligadas
+L2/R2 keys: on	L2/R2: ligadas
+L3/R3 keys: off	L3/R3: desligadas
+L3/R3 keys: on	L3/R3: ligadas
 Leave it (CC)	Deixar (CC)
 Left stick: aim | {A}: cast	Analógico esquerdo: mirar | {A}: conjurar
 Level too low	Nível muito baixo
@@ -847,8 +855,8 @@ Minimap	Minimapa
 Minimap zoom	Zoom do minimapa
 Move	Mover
 Move to:	Mover para:
-NPC names: off	Nomes de NPC: não
-NPC names: on	Nomes de NPC: sim
+NPC names: off	NPC: desligados
+NPC names: on	NPC: ligados
 Navigation	Navegação
 Navigation / more >	Navegação / mais >
 Needs the CapUnlocker plugin; optional.	Precisa do plugin CapUnlocker; opcional.
@@ -882,6 +890,14 @@ Real clock	Relógio real
 Real gear	Equipamento real
 Realm	Reino
 Realm's day	Dia do reino
+%g h day	%g h/dia
+%g h	%g h
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Não foi possível salvar a escolha de idioma.
+Could not save the realm rules.	Não foi possível salvar as regras do reino.
+Old conversion	Conversão antiga
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Redefinir todas as regras para o padrão? As configurações de grade do arquivo e o antigo interruptor AutoGear dos companheiros também são redefinidos.
 Requires level 	Requer nível 
 Reset all talents for 	Redefinir todos os talentos por 
 Reset all your dungeons?	Redefinir todas as suas masmorras?
@@ -896,13 +912,13 @@ Shadows / sky	Sombras / céu
 Sharp	Nítido
 Show on screen	Na tela
 Single player marks your current target: Focus = they kill it first, CC = they leave it alone.	No modo solo, seu alvo atual é marcado: Foco = eles o matam primeiro, CC = eles o deixam em paz.
-Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.	Apenas modo solo. Aceso = alterado em relação ao vMaNGOS padrão. Salvo em offline_realm.conf.
+Single player only. Lit = changed from the default. Saved in offline_realm.conf.	Apenas modo solo. Aceso = alterado em relação ao padrão. Salvo em offline_realm.conf.
 Some data files are missing (spell durations / flights / ships / locks). Run updates/update-texts-r29-vita.cmd again.	Faltam alguns arquivos de dados (durações de feitiços / voos / navios / fechaduras). Execute updates/update-texts-r29-vita.cmd novamente.
 Speak to a Transmogrifier to save or apply.	Fale com um transmogrificador para salvar ou aplicar.
 Split	Dividir
 Split:	Dividir:
 Sta	Vig.
-Stock vMaNGOS rules	Regras padrão do vMaNGOS
+Reset to defaults	Restaurar padrões
 Str	For.
 Suitable for 	Adequado para 
 Sun	Sol
@@ -948,6 +964,7 @@ uses 2x the internal width	usa 2x a largura interna
 {X}: tap set, hold target menu	{X}: tocar conjunto, segurar menu do alvo
 {Y}: enter a name	{Y}: inserir um nome
 {Y}: hold look (D-pad zoom), tap clear target	{Y}: segurar olhar (zoom no direcional), tocar limpar alvo
+{Y}: hold look (zoom), tap clear; {L} + {Y}: aim ring	{Y}: segurar olhar (zoom), tocar limpar; {L} + {Y}: anel de mira
 %s %s heals %s for %s.	%s %s cura %s em %s.
 %s %s hits %s for %s.	%s %s acerta %s por %s.
 %s (%s absorbed)	%s (%s absorvido)
@@ -1658,9 +1675,9 @@ your target	seu alvo
 {B} yourself  {A} assist  {X} next	{B} você mesmo  {A} ajudar  {X} próximo
 {Y}: Release Spirit	{Y}: Liberar Espírito
  (installed only)	 (somente instalados)
-UI only: not converted	Só interface: não convertido
-Game data: restart	Dados do jogo: reinicie
-Game data: other	Dados do jogo: outro idioma
+UI only	Só UI
+Restart needed	Reinício necessário
+Other data	Outros dados
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Certo, armas para fora.
 Face me!	Enfrente-me!
@@ -2751,25 +2768,25 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Faça isso e confiarei um segundo a você.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Com dois nas suas costas você deve dizer a eles o que importa. Marque um inimigo para eles - Aliados > Marcas > Foque nele, ou .z focusmark - e eles o matam primeiro.
 Mark one, then show me you can lead two.	Marque um, depois mostre-me que pode liderar dois.
-XP from kills	XP de mortes
+XP from kills	XP por abates
 Multiplies the experience for killing creatures	Multiplica a experiência por matar criaturas
 XP from quests	XP de missões
 Multiplies the experience quests give	Multiplica a experiência que missões dão
 Item drops	Saque de itens
-Multiplies the chance of each item dropping	Multiplica a chance de cada item cair
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged while Loot groups is on	Multiplica saque sem grupo (mortes, baús, bolsos, coleta, missão); cotas de grupo iguais com Grupos de saque ligado
 Money drops	Saque de dinheiro
-Multiplies the money creatures drop	Multiplica o dinheiro que criaturas derrubam
-Respawn time	Tempo de renascimento
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplica dinheiro de saque (mortes, baús, furto) e ouro de missão no nível máx.; dinheiro de missão igual
+Respawn time	Tempo de reaparecimento
 x0.5 = creatures come back twice as fast	x0.5 = criaturas voltam duas vezes mais rápido
 Group XP	XP de grupo
-Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de morte como um grupo; desligado: XP solo completa
+Companions share kill XP like a group; off: full solo XP	Companheiros compartilham XP de abates como um grupo; se não, XP solo completa
 Companion pets	Mascotes de companheiros
 Hunters and warlocks keep a pet, shamans drop totems	Caçadores e bruxos mantêm um mascote, xamãs colocam totens
 Auction house market	Mercado da casa de leilões
 Stocked auction houses that buy your fairly priced auctions	Casas de leilões abastecidas que compram seus leilões com preço justo
 Market refresh	Atualização do mercado
 Hours of play between auction house restocks (and sales)	Horas de jogo entre reabastecimentos da casa de leilões (e vendas)
-Companion crowd control	Controle de multidão de companheiros
+Companion crowd control	Controle de multidão aliado
 Companions sheep, shackle, banish or trap a second enemy	Companheiros transformam em ovelha, acorrentam, banem ou prendem um segundo inimigo
 Res. sickness	Doença de ressurreição
 Spirit healer resurrection weakens you (level 11+)	Ressurreição do curandeiro espiritual enfraquece você (nível 11+)
@@ -2780,24 +2797,24 @@ A hurt critter runs instead of standing there	Um bichinho ferido corre em vez de
 Set bonuses	Bônus de conjunto
 Wearing enough of an item set gives its bonus	Usar o suficiente de um conjunto de itens dá seu bônus
 Loot groups	Grupos de saque
-One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por morte; desligado: cada um rola sozinho
+One item of a loot group per kill; off: each rolls alone	Um item de um grupo de saque por abate; se não, cada um rola sozinho
 XP exploring	XP explorando
 Multiplies the experience for discovering places	Multiplica a experiência por descobrir lugares
 Rested XP	XP descansada
 How fast rest builds up (inns, capitals, logged out); x0 = none	Quão rápido o descanso se acumula (estalagens, capitais, desconectado); x0 = nenhum
 Molten Core runes	Runas do Núcleo Derretido
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo só vem depois que as sete runas são apagadas com Quintessência Aqual
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Mordomo só vem depois que as sete runas são apagadas com Quintessência aquática
 Day length	Duração do dia
 Real hours one day and night take (24 = the real clock, like a realm)	Horas reais que um dia e uma noite levam (24 = o relógio real, como um reino)
 Raid lockouts	Bloqueios de raide
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide permanecem mortos até o raide reiniciar (7 / 5 / 3 dias)
-Holidays	Feriados
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Hallow's End, a Feira de Negraluna ... vêm e vão pela data e hora do console
+Holidays	Eventos festivos
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Noturnália, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
-Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: novas contratações ganham relíquias de companheiro escaláveis. Hardcore: equipamento de nível comum para melhorar. Mudanças só afetam companheiros recém-contratados.
+Casual: heirlooms for new hires, repairs 1/4. Hardcore: ordinary gear for new hires, repairs 1/2.	Leve: heranças para os novos, reparos 1/4. Estrita: equipamento comum para os novos, reparos 1/2.
 Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Estrita
+Casual	Leve
 warrior	guerreiro
 paladin	paladino
 hunter	caçador
@@ -2964,8 +2981,8 @@ Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s, %s %s/%s
-Dark mode: on	Modo escuro: sim
-Dark mode: off	Modo escuro: não
+Dark mode: on	Modo escuro: ligado
+Dark mode: off	Modo escuro: desligado
 That account name is not valid.	Esse nome de conta não é válido.
 That server address is not valid.	Esse endereço de servidor não é válido.
 Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Seu salvamento offline foi feito por uma versão mais nova do jogo, então esta versão não pode abri-lo. O salvamento não foi alterado; atualize o jogo para continuar jogando.
@@ -2973,3 +2990,86 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	O salvamento offline principal estava ilegível, então uma cópia de backup mais antiga foi restaurada. O progresso desde esse backup pode estar faltando.
 Your offline progress could not be saved (	Seu progresso offline não pôde ser salvo (
 ). Progress since the last successful save may be lost; check the SD card.	). O progresso desde o último salvamento bem-sucedido pode ser perdido; verifique o cartão SD.
+Audio	Áudio
+Sound effects	Efeitos sonoros
+Start running at	Correr a partir de
+Controls overview	Visão geral dos controles
+< Controls	< Controles
+More >	Mais >
+< Graphics	< Gráficos
+Shadows	Sombras
+Density	Densidade
+Density: none	Densidade: nenhuma
+Btn	Botões
+Folded	Barra dobr.
+Distance	Distância
+Lighting / fog	Luz / névoa
+Sky	Céu
+Far buildings	Prédios distantes
+Hide hidden: on	Ocultar: ligado
+Hide hidden: off	Ocultar: desligado
+One mesh: on	Uma malha: ligada
+One mesh: off	Uma malha: desligada
+Performance	Desempenho
+Free pace	Ritmo livre
+Perf log: on	Log perf.: ligado
+Perf log: off	Log perf.: desligado
+Dark mode	Modo escuro
+Shown	Visíveis
+Hidden	Ocultos
+Scenery	Objetos
+List text size	Tamanho do texto das listas
+NPC names	Nomes de NPC
+No NPC names	Sem nomes de NPC
+My day length	Minha duração do dia
+Few	Poucos
+Many	Muitos
+Triangle: D-pad + enter, Square: info	Triângulo: direcional + entrar, Quadrado: info
+Yourself; empty: clear (if on, no window)	Você; vazio: tirar (se ativo, sem janela)
+Dim HUD	HUD tênue
+Quest dir.	Dir. missão
+No quest dir.	Sem dir.
+Names	Nomes
+No names	Sem nomes
+Icons	Ícones
+Faces	Retratos
+Left stick	Analógico esquerdo
+Move (light push: walk)	Mover (leve: andar)
+Right stick	Analógico direito
+Action bar slots	Espaços da barra
+Cross	Xis
+Jump (hold: swim up)	Pular (segurar: nadar para cima)
+Circle	Círculo
+Square	Quadrado
+Interact / talk / loot / attack	Interagir / falar / saque / atacar
+Hold Square	Segurar Quadrado
+Auto-run on/off (1 s, alone)	Corrida auto sim/não (1 s, sozinho)
+Triangle	Triângulo
+Tap: cycle enemies, hold: clear target	Toque: alternar inimigos, segurar: tirar o alvo
+Extra action-bar sets	Barras extras
+Rear pad top	Painel traseiro cima
+L2 / R2 keys (if enabled)	Teclas L2/R2 (se ativas)
+Rear pad bottom	Painel traseiro baixo
+L3 / R3 keys (if enabled)	Teclas L3/R3 (se ativas)
+Target menu; SELECT + D-pad: switch tab	Menu do alvo; SELECT + direcional: abas
+Main menu	Menu principal
+Tap creature	Tocar criatura
+Target it; tap again to interact	Alvo; tocar de novo: interagir
+Tap portrait	Tocar retrato
+Target yourself	Alvo: você
+Window open	Janela aberta
+Triangle, then D-pad + Cross	Triângulo, depois direcional + Xis
+Target menu or last window; + D-pad: tabs	Menu do alvo ou última janela; + direcional: abas
+Target yourself; empty: clear (each if enabled, no window)	Alvo: você; vazio: tirar o alvo (se ativados, sem janela)
+CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
+{ZL} / {ZR} + rear	{ZL} / {ZR} + painel traseiro
+Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar
+Auto: on	Auto: ligado
+Auto: off	Auto: desligado
+Triangle: D-pad + enter, back, Square info	Triângulo: direcional + confirmar, voltar, Quadrado info
+: 	: 
+ (lit = not the default)	 (aceso = fora do padrão)
+Auto-run on/off (1 s, alone, no window)	Corrida auto liga/desliga (1 s, sozinho, sem janela)
+Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?	Preço do espaço no banco desconhecido: pode custar mais do que o esperado. Comprar um espaço de bolsa no banco?
+Buy a stable slot for %s?	Comprar um espaço no estábulo por %s?
+Stable slot price unknown: it may cost more than you expect. Buy a stable slot?	Preço do espaço no estábulo desconhecido: pode custar mais do que o esperado. Comprar um espaço no estábulo?

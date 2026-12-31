@@ -71,79 +71,131 @@ void LoginFlow::init() {
     remove(kOfflineTracePath);
     offlineTrace("boot %s build %d", kOfflineBuildTag, (int)W3D_BUILD_NUM);
     savepaths::recoverAtomicWrite(cfgPath());
-    auto readConfig = [&](FILE* f) {
-        // First occurrence of each key wins and every value is validated/capped:
+    preservedCfg_.clear();
+    // Seen state lives across the destination and any legacy read: the legacy file
+    // only fills what the destination never validly said, never overrides it.
+    bool seenProtocol = false, seenClient = false, seenLog = false;
+    bool haveServer = false, haveAccount = false, haveRealm = false, haveRealmAddr = false, haveChar = false;
+    bool emptyServer = false, emptyAccount = false, emptyRealm = false, emptyRealmAddr = false, emptyChar = false;
+    auto readConfig = [&](FILE* f, bool legacy) {
+        // First valid occurrence of each key wins and every value is validated/capped:
         // a realm or character name a server supplied can never add a later
         // server=/account= line that overrides the player's own (and a hand-edited
         // or corrupted file cannot smuggle an unbounded or malformed value in).
-        bool any = false;
-        bool seenServer = false, seenAccount = false, seenRealm = false, seenRealmAddr = false,
-             seenChar = false, seenProtocol = false, seenClient = false, seenLog = false;
-        char line[512];
+        // Unknown keys, comments, duplicates and unreadable lines are preserved
+        // verbatim through a save (after the generated lines, where first-wins
+        // keeps a preserved duplicate inert), like pad.txt and the realm conf.
+        auto keepLine = [&](const std::string& l) {
+            if (legacy) return;   // the legacy file's notes stay with it; only its values fill gaps
+            preservedCfg_ += l;
+            if (l.empty() || l.back() != '\n') preservedCfg_ += '\n';
+        };
+        // A whole integer as written: "8junk" is not protocol 8, "1junk" is not log on.
+        auto wholeInt = [](const std::string& v, long& out) {
+            size_t i = 0;
+            bool neg = false;
+            if (i < v.size() && (v[i] == '+' || v[i] == '-')) { neg = v[i] == '-'; ++i; }
+            if (i >= v.size()) return false;
+            long n = 0;
+            for (; i < v.size(); ++i) {
+                if (v[i] < '0' || v[i] > '9') return false;
+                if (n < 100000000L) n = n * 10 + (v[i] - '0');
+            }
+            out = neg ? -n : n;
+            return true;
+        };
+        // Whole lines, however long (the byte/line caps still bound what is parsed;
+        // drainTail preserves the rest): values are validated/capped below, so a
+        // long line can only be a long note or a value that fails validation.
+        std::string s;
         savepaths::BoundedLineReader reader(f, 64 * 1024, 1024);
-        while (reader.next(line, sizeof line)) {
-            std::string s(line);
-            if (s.empty() || s.back() != '\n') {
-                // An overlong line (or a last line without newline): if more of it
-                // follows, discard the whole line so a fragment is never parsed
-                // as a different key.
-                if (!feof(f)) {
-                    int ch;
-                    while ((ch = fgetc(f)) != EOF && ch != '\n') {}
-                    continue;
+        while (reader.nextLine(s)) {
+            const std::string rawLine(s);
+            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
+            // Hand shapes read the same: "server = host", "SERVER=host",
+            // "\"server\" = \"host\"", "server host", a trailing comment.
+            size_t b = s.find_first_not_of(" \t\"");
+            if (b == std::string::npos || s[b] == '#' || s[b] == ';') { keepLine(rawLine); continue; }
+            size_t kend = b;
+            while (kend < s.size() && s[kend] != '=' && s[kend] != ' ' && s[kend] != '\t' && s[kend] != '"') ++kend;
+            std::string k = s.substr(b, kend - b);
+            for (char& c : k) c = (char)tolower((unsigned char)c);
+            size_t vb = s.find_first_not_of(" \t=\"", kend);
+            std::string v = vb == std::string::npos ? std::string() : s.substr(vb);
+            while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '"')) v.pop_back();
+            std::string comment;
+            if (k != "realm" && k != "character") {   // a name may hold '#'; the rest may not
+                const size_t hash = v.find_first_of("#;");
+                if (hash != std::string::npos) {
+                    comment = v.substr(hash);
+                    v = v.substr(0, hash);
+                    while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '"')) v.pop_back();
                 }
             }
-            while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
-            size_t eq = s.find('=');
-            if (eq == std::string::npos) continue;
-            std::string k = s.substr(0, eq), v = s.substr(eq + 1);
-            while (!v.empty() && v.back() == ' ') v.pop_back();
+            bool known = true, applied = false;
             if (k == "server") {
-                any = true;
-                if (!seenServer && identity::validHostPort(v, 3724)) server_ = v;
-                seenServer = true;
+                if (v.empty()) { if (!legacy) { emptyServer = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
+                else if (!haveServer && !emptyServer && identity::validHostPort(v, 3724)) { server_ = v; haveServer = applied = true; }
             } else if (k == "account") {
-                any = true;
-                if (!seenAccount && identity::validAccount(v)) account_ = v;
-                seenAccount = true;
+                if (v.empty()) { if (!legacy) { emptyAccount = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
+                else if (!haveAccount && !emptyAccount && identity::validAccount(v)) { account_ = v; haveAccount = applied = true; }
             } else if (k == "protocol") {
-                if (!seenProtocol) protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
-                seenProtocol = true;
+                // Only an applied line counts as seen (here and client/log below):
+                // a junk line is kept whole but neither forces the default nor
+                // blocks a later valid line, in the destination or a legacy file.
+                long n = 0;
+                if (!seenProtocol && wholeInt(v, n)) { protocol_ = n == 8 ? 8 : 3; seenProtocol = applied = true; }
             } else if (k == "client") {   // 6.58
-                if (!seenClient) turtle_ = v == "turtle";
-                seenClient = true;
+                if (!seenClient && (v == "turtle" || v == "vanilla")) { turtle_ = v == "turtle"; seenClient = applied = true; }
             } else if (k == "log") {
-                if (!seenLog) logOn_ = atoi(v.c_str()) != 0;
-                seenLog = true;
+                long n = 0;
+                if (!seenLog && wholeInt(v, n)) { logOn_ = n != 0; seenLog = applied = true; }
             } else if (k == "realm") {
-                any = true;
-                if (!seenRealm) lastRealm_ = identity::sanitizeDisplayName(v, identity::kMaxRealmNameBytes);
-                seenRealm = true;
+                if (v.empty()) { if (!legacy) { emptyRealm = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
+                else if (!haveRealm && !emptyRealm) {
+                    std::string clean = identity::sanitizeDisplayName(v, identity::kMaxRealmNameBytes);
+                    if (!clean.empty()) { lastRealm_ = clean; haveRealm = applied = true; }
+                }
             } else if (k == "realm_address") {
                 std::string canonical;
-                if (!seenRealmAddr && identity::canonicalHostPort(v, 8085, canonical)) lastRealmAddress_ = canonical;
-                seenRealmAddr = true;
+                if (v.empty()) { if (!legacy) { emptyRealmAddr = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
+                else if (!haveRealmAddr && !emptyRealmAddr && identity::canonicalHostPort(v, 8085, canonical)) {
+                    lastRealmAddress_ = canonical; haveRealmAddr = applied = true;
+                }
             } else if (k == "character") {
-                any = true;
-                if (!seenChar) lastChar_ = identity::sanitizeDisplayName(v, identity::kMaxCharacterNameBytes);
-                seenChar = true;
-            }
+                if (v.empty()) { if (!legacy) { emptyChar = applied = true; } }   // legacy empty: no identity, a later legacy value still fills the gap
+                else if (!haveChar && !emptyChar) {
+                    std::string clean = identity::sanitizeDisplayName(v, identity::kMaxCharacterNameBytes);
+                    if (!clean.empty()) { lastChar_ = clean; haveChar = applied = true; }
+                }
+            } else known = false;
+            if (!known || !applied) keepLine(rawLine);   // unknown / duplicate / unreadable: kept whole, inert after the generated lines
+            else if (!comment.empty()) keepLine(comment + "\n");
+        }
+        if (!legacy) {
+            if (reader.byteCapped()) preservedCfg_ += s;   // the partial line at the cap, then the rest whole
+            preservedCfg_ += reader.drainTail();
         }
         fclose(f);
-        return any;
+        return haveServer || haveAccount || haveRealm || haveChar;
     };
     bool haveConfig = false;
-    if (FILE* f = fopen(cfgPath().c_str(), "r")) haveConfig = readConfig(f);
+    if (!savepaths::pathIsDirectory(cfgPath()))
+        if (FILE* f = fopen(cfgPath().c_str(), "r")) haveConfig = readConfig(f, false);
     if (!haveConfig && savepaths::runningClassic()) {
-        // The destination is missing, empty or corrupt while a legacy login.cfg still
-        // holds the player's server/account: read that instead of defaults, so the first
-        // saveConfig() copies real values across rather than sealing a failed migration
-        // with blanks. Classic only: flat/root files are classic's, never a Wrath run's.
-        FILE* f = fopen(savepaths::saveFile("login.cfg").c_str(), "r");
-        if (!f) f = fopen("sdmc:/3ds/w3dproto/login.cfg", "r");
-        if (f) {
-            perf::event("login.cfg read from its legacy location; migration will retry next start");
-            readConfig(f);
+        // The destination is missing, a folder, empty or holds no usable identity
+        // while a legacy login.cfg still holds the player's server/account: fill
+        // the gaps from it instead of defaults, so the first saveConfig() copies
+        // real values across rather than sealing a failed migration with blanks.
+        // Flat first, then the root, until one yields an identity. Classic only:
+        // flat/root files are classic's, never a Wrath run's.
+        for (const std::string& legacyPath : {savepaths::saveFile("login.cfg"),
+                                              std::string("sdmc:/3ds/w3dproto/login.cfg")}) {
+            if (savepaths::pathIsDirectory(legacyPath)) continue;
+            if (FILE* f = fopen(legacyPath.c_str(), "r")) {
+                perf::event("login.cfg read from its legacy location; migration will retry next start");
+                if (readConfig(f, true)) break;
+            }
         }
     }
     texts_.load(gluePath().c_str());   // optional: the game's own texts, clothes of new characters, zone names
@@ -194,7 +246,7 @@ void LoginFlow::saveConfig() {
                        "\nlog=" + (logOn_ ? "1" : "0") +
                        "\nrealm=" + lastRealm_ +
                        "\nrealm_address=" + lastRealmAddress_ +
-                       "\ncharacter=" + lastChar_ + "\n";
+                       "\ncharacter=" + lastChar_ + "\n" + preservedCfg_;
     if (!savepaths::writeFileAtomic(cfgPath(), text))
         perf::event("login.cfg could not be written; previous settings kept");
 }
@@ -1157,7 +1209,7 @@ void LoginFlow::fillModel() {
     // a ptBR pick still shows as ptBR while setLanguage clamps its table load (merge point).
     if (language_ >= 0 && ui::g_lang != std::min(language_, ui::kLangCount - 1)) { language_ = -1; languageCode_.clear(); }
     model_.language = language_ >= 0 ? language_ : ui::g_lang;
-    model_.languageCode = languageCode_.empty() ? datapaths::currentLanguage() : languageCode_;
+    model_.languageCode = languageCode_.empty() ? ui::languageCode(model_.language) : languageCode_;   // the picker is the UI language; the data language may differ (UI-only pick)
     model_.languages = languageOptions_;
     if (phase_ == Phase::CharCreate) {   // the choices of the chosen race / sex, from its CHRS entry
         const uint8_t* blob = nullptr;

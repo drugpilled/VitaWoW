@@ -39,6 +39,11 @@ static void clipCheck(snd::SfxBank& bank, const char* ev, double hz, double secs
 int main(int argc, char** argv) {
     if (argc < 2) { std::puts("usage: sound_test <sound dir>"); return 2; }
     const std::string dir = argv[1];
+    // narration follows the louder of music / effects, with no floor: both muted is silent
+    CHECK(snd::narrationGain(0.0f, 0.0f, 1.0f) == 0.0f, "narration silent when music and effects are muted");
+    CHECK(std::fabs(snd::narrationGain(0.2f, 0.0f, 1.0f) - 0.2f) < 1e-6f, "narration at a quiet music volume, no floor");
+    CHECK(std::fabs(snd::narrationGain(0.0f, 0.5f, 1.0f) - 0.5f) < 1e-6f, "narration carried by the effects volume");
+    CHECK(std::fabs(snd::narrationGain(0.8f, 0.3f, 0.5f) - 0.4f) < 1e-6f, "narration scaled by the file volume");
     snd::SfxBank bank;
     CHECK(bank.load((dir + "/sfx.w3ds").c_str()), "sfx.w3ds");
     clipCheck(bank, "click", 1000, 0.2);      // PCM16 44.1 kHz

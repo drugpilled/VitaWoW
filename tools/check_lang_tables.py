@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Language table completeness: every tr("en", "ru") key in game/source and net, and every
+"""Language table completeness: every tr("en", "ru") / trFormat("en", "ru", ...) key in
+game/source and net, every realm option name/help/value shown through trText (the table in
+net/offline/offline_options.cpp), and every
 English key registered for trText in the built-in Russian tables (the kExact / kTemplate /
 kPrefix / kExactOffline / kTemplateOffline Pair arrays in game/source/ui_style.cpp), must have an entry
 in each bundled interface table (data/lang_deDE.txt, lang_esES.txt, lang_frFR.txt, lang_ptBR.txt),
@@ -185,7 +187,7 @@ def extract_keys():
     for path in files:
         toks = tokenize(open(path, encoding='utf-8').read())
         for idx, (kind, val, line) in enumerate(toks):
-            if kind != 'id' or val != 'tr':
+            if kind != 'id' or val not in ('tr', 'trFormat'):
                 continue
             if idx and toks[idx - 1][1] == '.':
                 continue
@@ -223,7 +225,14 @@ def extract_keys():
                     trtext_counts[val] += 1
                     i += 2
                 i += 1
-    return tr_keys, trtext_keys, trtext_counts, nonliteral
+    # Realm rows are shown through trText(realmOptionName/Help/Value(i)): the name and
+    # help literals of the offline_options table, plus the value shapes it formats.
+    realm_keys = {'On', 'Off', 'Hardcore', 'Casual', '%g h', 'x%g'}
+    src = open(os.path.join(ROOT, 'net/offline/offline_options.cpp'), encoding='utf-8').read()
+    for m in re.finditer(r'\{"(?:[^"\\]|\\.)*",\s*"((?:[^"\\]|\\.)*)",\s*"((?:[^"\\]|\\.)*)",\s*&', src):
+        realm_keys.add(decode_escapes(m.group(1)))
+        realm_keys.add(decode_escapes(m.group(2)))
+    return tr_keys, trtext_keys, trtext_counts, nonliteral, realm_keys
 
 
 def unescape(s):
@@ -249,9 +258,10 @@ def specs(s):
 
 
 def main():
-    tr_keys, trtext_keys, trtext_counts, nonliteral = extract_keys()
-    wanted = set(tr_keys) | set(trtext_keys)
-    print(f'tr() literal keys: {len(tr_keys)}; trText table keys: {len(trtext_keys)} '
+    tr_keys, trtext_keys, trtext_counts, nonliteral, realm_keys = extract_keys()
+    wanted = set(tr_keys) | set(trtext_keys) | realm_keys
+    print(f'tr()/trFormat() literal keys: {len(tr_keys)}; realm trText keys: {len(realm_keys)}; '
+          f'trText table keys: {len(trtext_keys)} '
           f'({", ".join(f"{name} {count}" for name, count in trtext_counts.items())}); '
           f'union: {len(wanted)}; non-literal tr() calls (array-fed, not extracted): {nonliteral}')
     errors = []
@@ -284,6 +294,7 @@ def main():
         missing = wanted - set(table)
         for key in sorted(missing):
             where = (f'{tr_keys[key][0]}:{tr_keys[key][1]}' if key in tr_keys
+                     else 'net/offline/offline_options.cpp realm table' if key in realm_keys
                      else f'ui_style.cpp trText table line {trtext_keys[key]}')
             errors.append(f'{lang}: missing {esc(key)!r} (from {where})')
         print(f'{lang}: {len(table)} entries, {len(wanted & set(table))}/{len(wanted)} required keys, '

@@ -189,7 +189,7 @@ int main(int argc, char** argv) {
     float pos[3] = {0, 0, 0};
     GameUi ui;
     GameUi::Input ui_in{0, false, 0, 0, pos, 0.0f, 1000, "Testone", nullptr, &cfg, &bars};
-    ui.tab_ = GameUi::Tab::Settings; ui.subSettings_ = 2;
+    ui.tab_ = GameUi::Tab::Settings; ui.subSettings_ = 3;   // Interface
     for (int lang = 0; lang < 2; ++lang) {
         cfg.lang = lang;
         ui_in.nowMs += 300;

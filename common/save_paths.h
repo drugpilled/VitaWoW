@@ -56,15 +56,126 @@ struct BoundedLineReader {
     size_t bytesLeft;
     int linesLeft;
     BoundedLineReader(FILE* file, size_t maxBytes, int maxLines) : f(file), bytesLeft(maxBytes), linesLeft(maxLines) {}
+    // A Windows editor's UTF-16 save (either byte order) reads as the same lines: without
+    // this every key hid behind NUL bytes, the defaults showed, and the next save sealed
+    // the loss. A UTF-8 BOM is skipped too. Decoded to UTF-8; the caps count source bytes.
+    int enc_ = 0;          // 0 undecided, 1 plain/UTF-8, 2 UTF-16LE, 3 UTF-16BE
+    int pend_[8] = {};
+    int pendN_ = 0, pendPos_ = 0;
+    int pendUnit_ = -1;    // a UTF-16 unit read past a lone high surrogate: it is the next character, not eaten
+    int rawPend_[512] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
+    int rawPendN_ = 0, rawPendPos_ = 0;
+    bool capped_ = false, eof_ = false, draining_ = false;
+    int capStash_ = -1;     // a byte consumed at the cap (half a UTF-16 unit): drainTail replays it first, or every tail pair shifts and garbles
+    int capStashUnit_ = -1; // a high surrogate read at the cap: drainTail pairs it with its low half instead of two '?'s
+    int raw() {
+        if (draining_ && capStash_ >= 0) { const int c = capStash_; capStash_ = -1; return c; }
+        if (rawPendPos_ < rawPendN_) return rawPend_[rawPendPos_++];
+        if (eof_) return EOF;
+        if (!bytesLeft && !draining_) {   // exactly at the cap: EOF there is a whole file, not a truncated one
+            const int probe = fgetc(f);
+            if (probe == EOF) { eof_ = true; return EOF; }
+            capped_ = true;
+            rawPend_[0] = probe; rawPendN_ = 1; rawPendPos_ = 0;   // drainTail still owes this byte
+            return EOF;
+        }
+        const int ch = fgetc(f);
+        if (ch == EOF) eof_ = true;
+        else --bytesLeft;
+        return ch;
+    }
+    void push(int ch) { if (ch != EOF && pendN_ < 8) pend_[pendN_++] = ch; }
+    int unit() {   // one UTF-16 code unit, or EOF
+        if (pendUnit_ >= 0) { const int u = pendUnit_; pendUnit_ = -1; return u; }
+        const int a = raw(), b = raw();
+        if (a == EOF || b == EOF) {
+            // Half a unit at the cap, either half consumed (the probe byte can
+            // land in b): the tail owes it, first, or every pair shifts.
+            if (capped_ && !draining_ && (a != EOF || b != EOF)) capStash_ = a != EOF ? a : b;
+            return EOF;
+        }
+        return enc_ == 2 ? a | (b << 8) : (a << 8) | b;
+    }
+    int decoded() {
+        if (pendPos_ < pendN_) return pend_[pendPos_++];
+        pendN_ = pendPos_ = 0;
+        if (!enc_) {
+            // Peek at the first pairs: a UTF-16 save without a BOM (some editors write
+            // one) has a NUL beside every ASCII byte, all on the same side. The first
+            // characters need not be ASCII, though - a note in Russian/Greek/etc.
+            // first has neither byte NUL - so peek far enough to reach its spaces,
+            // its newline or the first key, and count the small high bytes those
+            // scripts share (Cyrillic U+04xx, Greek U+03xx) on one side too. Plain
+            // text has no NULs and no such run, so it cannot be mistaken for it;
+            // the peeked bytes go back through raw() and decode like a BOM'd file,
+            // and preserved lines are written back as UTF-8 text, whole.
+            int peek[512], pn = 0;
+            while (pn < 512 && bytesLeft) { const int c = raw(); if (c == EOF) break; peek[pn++] = c; }   // never peek past the cap: that probe alone marked the file truncated
+            if (pn >= 2 && peek[0] == 0xFF && peek[1] == 0xFE) { enc_ = 2; rawPendN_ = pn - 2; }
+            else if (pn >= 2 && peek[0] == 0xFE && peek[1] == 0xFF) { enc_ = 3; rawPendN_ = pn - 2; }
+            else if (pn >= 3 && peek[0] == 0xEF && peek[1] == 0xBB && peek[2] == 0xBF) { enc_ = 1; rawPendN_ = pn - 3; }
+            else {
+                int leAscii = 0, beAscii = 0, leHigh = 0, beHigh = 0;
+                auto ascii = [](int c) { return c == '\t' || c == '\n' || c == '\r' || (c >= 0x20 && c < 0x7F); };
+                for (int i = 0; i + 1 < pn; i += 2) {
+                    if (ascii(peek[i]) && !peek[i + 1]) ++leAscii;
+                    else if (!peek[i] && ascii(peek[i + 1])) ++beAscii;
+                    // A tab/newline beside a printable byte is plain tab-separated text,
+                    // not a UTF-16 high byte (U+09xx/U+0Axx/U+0Dxx): counting it misread
+                    // a tab-separated config as UTF-16 and every key hid behind NULs.
+                    auto high = [](int c) { return c >= 1 && c <= 0x0F && c != '\t' && c != '\n' && c != '\r'; };
+                    if (peek[i] >= 0x20 && high(peek[i + 1])) ++leHigh;
+                    if (high(peek[i]) && peek[i + 1] >= 0x20) ++beHigh;
+                }
+                enc_ = leAscii && !beAscii ? 2 : beAscii && !leAscii ? 3
+                     : leHigh >= 4 && !beHigh ? 2 : beHigh >= 4 && !leHigh ? 3 : 1;
+                rawPendN_ = pn;
+            }
+            const int skip = pn - rawPendN_;
+            for (int i = 0; i < rawPendN_; ++i) rawPend_[i] = peek[skip + i];
+            rawPendPos_ = 0;
+            if (enc_ == 1) return raw();
+        }
+        if (enc_ == 1) return raw();
+        int cp;
+        if (draining_ && capStashUnit_ >= 0) { cp = capStashUnit_; capStashUnit_ = -1; }
+        else cp = unit();
+        if (cp == EOF) return EOF;
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            const int lo = unit();
+            if (lo >= 0xDC00 && lo <= 0xDFFF) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            else if (lo == EOF && capped_ && !draining_) { capStashUnit_ = cp; return EOF; }   // pair split by the cap: drainTail rejoins it
+            else { if (lo != EOF) pendUnit_ = lo; cp = '?'; }   // lone surrogate: the next unit (a newline included) survives
+        } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = '?';
+        if (cp < 0x80) return cp;
+        if (cp < 0x800) { push(0xC0 | (cp >> 6)); push(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) { push(0xE0 | (cp >> 12)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
+        else { push(0xF0 | (cp >> 18)); push(0x80 | ((cp >> 12) & 0x3F)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
+        return decoded();
+    }
+    // A whole line, however long (a hand note past 255 chars is still the player's
+    // line: the fixed-buffer next() skipped it, and the next save sealed the loss).
+    bool nextLine(std::string& out) {
+        if (linesLeft <= 0) return false;
+        out.clear();
+        bool any = false;
+        int ch;
+        while ((ch = decoded()) != EOF) {
+            any = true;
+            out += (char)ch;
+            if (ch == '\n') break;
+        }
+        if (capped_ || !any) return false;
+        --linesLeft;
+        return true;
+    }
     bool next(char* buf, size_t cap) {
         while (linesLeft > 0) {
             size_t n = 0;
             bool over = false, any = false;
             int ch;
-            while ((ch = fgetc(f)) != EOF) {
+            while ((ch = decoded()) != EOF) {
                 any = true;
-                if (!bytesLeft) return false;   // past the cap: stop, settings read so far stand
-                --bytesLeft;
                 if (ch == '\n') {
                     if (n + 1 < cap) buf[n++] = '\n';
                     break;
@@ -72,6 +183,7 @@ struct BoundedLineReader {
                 if (n + 1 < cap) buf[n++] = (char)ch;
                 else over = true;
             }
+            if (capped_) return false;   // past the cap mid-line: the partial line is not a setting
             if (!any) return false;
             --linesLeft;
             if (over) continue;
@@ -79,6 +191,18 @@ struct BoundedLineReader {
             return true;
         }
         return false;
+    }
+    bool byteCapped() const { return capped_; }
+    // Everything past the caps, decoded the same way, for the caller to preserve
+    // verbatim: the caps bound what is parsed, never what a save may keep. Without
+    // this a file past the byte/line cap lost its tail to the first save. Bounded
+    // only against a pathological file (8 MiB of decoded text).
+    std::string drainTail(size_t maxOut = 8u << 20) {
+        draining_ = true;
+        std::string out;
+        int ch;
+        while (out.size() < maxOut && (ch = decoded()) != EOF) out += (char)ch;
+        return out;
     }
 };
 

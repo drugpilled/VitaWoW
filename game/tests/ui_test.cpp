@@ -321,8 +321,115 @@ static int itemSetRegression(const std::string& dir) {
     return fail ? 1 : 0;
 }
 
+// Identity vs view signature split: view changes (phrase page, chat destination,
+// map zoom, a mail page turn) must not bump focusGen (a queued repeatable press
+// survives them) nor yank the focus while its button identity stays under it,
+// while a row swapped by the page turn re-lands the focus and carries a guid
+// stamp a queued press can drop on. Identity changes still bump.
+static int sigRegression() {
+    Rig q;
+    int fail = 0, checks = 0;
+    auto check = [&](bool pass, const char* msg) {
+        ++checks; if (!pass) ++fail;
+        printf("%s %s\n", pass ? "PASS" : "FAIL", msg);
+    };
+    q.in = GameUi::Input{0, false, 0, 0, q.pos, 0, 100, "Testone", nullptr, &q.cfg, &q.bars};
+    auto button = [&](GameUi::Act act, int arg) -> const GameUi::Button* {
+        q.scratch();
+        for (const auto& b : q.ui.buttons()) if (b.act == act && (arg < 0 || b.arg == arg)) return &b;
+        return nullptr;
+    };
+    check(GameUi::repeatableAct(GameUi::Act::SplitStep) && GameUi::repeatableAct(GameUi::Act::PageNext) &&
+          GameUi::repeatableAct(GameUi::Act::MapZoom) && !GameUi::repeatableAct(GameUi::Act::Setting) &&
+          !GameUi::repeatableAct(GameUi::Act::VendorBuy) && !GameUi::repeatableAct(GameUi::Act::ConfirmYes) &&
+          !GameUi::repeatableAct(GameUi::Act::SkillHeader), "held-Cross repeat allowlist is steppers/pagers/scrolls only");
+    check(GameUi::argFollowsView(GameUi::Act::MapZoom) && GameUi::argFollowsView(GameUi::Act::BookNext) &&
+          !GameUi::argFollowsView(GameUi::Act::MailPick) && !GameUi::argFollowsView(GameUi::Act::VendorPick),
+          "arg-follows-view only where the arg is derived from view state");
+
+    // Chat: opening the phrases overlay is identity (bumps); turning its page and
+    // cycling the chat destination are view (no bump, focus stays on its button).
+    q.ui.openTab(GameUi::Tab::Chat);
+    q.scratch();
+    q.ui.setFocus(true);
+    q.scratch();
+    uint32_t gen = q.ui.focusGen();
+    check(q.tap(GameUi::Act::ChatPhrases), "phrases overlay opens");
+    q.scratch();
+    check(q.ui.focusGen() != gen, "overlay opening bumps the generation (identity)");
+    const GameUi::Button* phrase = button(GameUi::Act::PhrasePick, 0);
+    check(phrase && phrase->guid != 0, "phrase row carries a guid stamp");
+    gen = q.ui.focusGen();
+    const int fx = q.ui.focusX(), fy = q.ui.focusY();
+    check(q.tap(GameUi::Act::EmotePick, 2001), "phrase page turns to emotes");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "phrase page turn does not bump the generation (view)");
+    check(q.ui.focusX() == fx && q.ui.focusY() == fy, "focus stays while its button identity stays");
+    check(q.tap(GameUi::Act::EmotePick, 2000), "phrase page turns back");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "phrase page turn back does not bump either");
+    check(q.tap(GameUi::Act::ChatPhrases), "phrases overlay closes");
+    q.scratch();
+    gen = q.ui.focusGen();
+    check(q.tap(GameUi::Act::ChatDest, 0), "chat destination cycles");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "chat destination does not bump the generation (view)");
+    check(q.tap(GameUi::Act::ChatChannel, 1), "chat channel filter picks");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "chat channel filter does not bump the generation (view)");
+
+    // Map zoom: view, and its arg follows the zoom (queued/focus match by act+spot).
+    q.ui.openTab(GameUi::Tab::Map);
+    q.scratch();
+    gen = q.ui.focusGen();
+    check(q.tap(GameUi::Act::MapZoom, 2), "map zooms in");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "map zoom does not bump the generation (view)");
+
+    // Mail: rows carry the letter's stamp; a page turn swaps the row under the
+    // focus, so the focus re-lands on the first row - without a generation bump,
+    // and the swapped row's stamp differs (a queued press on it drops).
+    q.s.mail.open = true;
+    q.s.mail.listed = true;
+    q.s.mail.box = 0xABC;
+    for (int i = 0; i < 12; ++i) {
+        MailEntry m;
+        m.id = 1000 + i;
+        m.subject = "Letter " + std::to_string(i);
+        q.s.mail.mails.push_back(m);
+    }
+    q.upd(q.in);   // settle the window identity (windowNpc) before measuring view changes
+    q.scratch();
+    q.ui.setFocus(false);
+    q.ui.setFocus(true);
+    q.scratch();
+    const GameUi::Button* row0 = button(GameUi::Act::MailPick, 0);
+    check(row0 && row0->guid != 0, "mail row carries a guid stamp");
+    const uint64_t stamp0 = row0 ? row0->guid : 0;
+    const int row0Y = row0 ? row0->cy() : -1;
+    q.ui.focusMove(0, 1);   // down to the second letter
+    q.scratch();
+    check(q.ui.focusY() > row0Y, "focus moved to the second mail row");
+    gen = q.ui.focusGen();
+    check(q.tap(GameUi::Act::PageNext, 0), "mail page turns");
+    q.scratch();
+    check(q.ui.focusGen() == gen, "mail page turn does not bump the generation (view)");
+    check(q.ui.focusY() == row0Y, "focus re-lands on the first row when its row was swapped");
+    const GameUi::Button* row5 = button(GameUi::Act::MailPick, 5);
+    check(row5 && row5->guid != 0 && row5->guid != stamp0, "swapped mail row carries a different stamp");
+    // Identity still bumps: a new letter arriving changes the content rows.
+    MailEntry extra;
+    extra.id = 2000;
+    extra.subject = "New";
+    q.s.mail.mails.push_back(extra);
+    q.scratch();
+    check(q.ui.focusGen() != gen, "mail content change bumps the generation (identity)");
+    printf("SIG SPLIT: %d checks, %d failed\n", checks, fail);
+    return fail ? 1 : 0;
+}
+
 int main(int argc, char** argv) {
-    if (argc == 3 && std::string(argv[1]) == "--itemsets") return itemSetRegression(argv[2]);
+    if (argc == 3 && std::string(argv[1]) == "--itemsets") return itemSetRegression(argv[2]) || sigRegression();
     if (argc < 4) return 2;
     if (const char* pack = getenv("W3D_UI_PACK")) {   // the screenshots with a converted interface pack
         char err[96];

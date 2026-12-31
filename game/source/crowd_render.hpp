@@ -78,6 +78,23 @@ struct Ranking {
         if (farUnits.size()>farCap) farUnits.resize(farCap);
         return true;
     }
+    // The Settings crowd limit is a total: the nearest 'total' across both partitions
+    // (10 / 20 / 40 drawn in all, not that many near plus that many far again).
+    // 'All' needs no call here: collection already caps near + far (40 + 30), so it
+    // stays distinct from 40. False: nothing to cut, the caller keeps its order.
+    template<class Distance, class Rank>
+    bool buildTotal(size_t count, Distance distance, Rank rank, float range, size_t total) {
+        nearUnits.clear();
+        farUnits.clear();
+        if (count <= total) return false;
+        scratch.clear();
+        for (size_t i = 0; i < count; ++i) scratch.push_back({rank(i), i});
+        std::stable_sort(scratch.begin(), scratch.end(), less);   // ties keep input order: no flicker
+        scratch.resize(total);
+        const float limit = range * range;
+        for (auto r : scratch) (distance(r.index) <= limit ? nearUnits : farUnits).push_back(r);
+        return true;
+    }
     template<class Emit> void emit(Emit add) const {
         for (auto r : nearUnits) add(r.index);
         for (auto r : farUnits) add(r.index);

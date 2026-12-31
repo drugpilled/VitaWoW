@@ -215,15 +215,18 @@ inline uint32_t parsePreference(const char* data, size_t size, bool* unrecognise
     if (size >= 2 && (((unsigned char)data[0] == 0xFF && (unsigned char)data[1] == 0xFE) ||
                       ((unsigned char)data[0] == 0xFE && (unsigned char)data[1] == 0xFF))) {
         const bool littleEndian = (unsigned char)data[0] == 0xFF;
-        for (size_t i = 2; i + 1 < size && n + 1 < sizeof token; i += 2) {
+        bool junk = false;
+        for (size_t i = 2; i + 1 < size; i += 2) {
             const unsigned char lo = (unsigned char)data[littleEndian ? i : i + 1];
             const unsigned char hi = (unsigned char)data[littleEndian ? i + 1 : i];
-            if (hi != 0) break;   // not an ASCII word: unrecognised below
+            if (hi != 0 || lo == 0) { junk = n > 0; break; }   // "classic" + a non-ASCII/NUL tail is not the exact word
             const char c = (char)lo;
             if (!n && blank(c)) continue;
             if (blank(c)) break;
+            if (n + 1 >= sizeof token) { junk = true; break; }   // cut short by the buffer: not the exact word
             token[n++] = c;
         }
+        if (junk) n = 0;
     } else {
         size_t i = 0;
         if (size >= 3 && (unsigned char)data[0] == 0xEF && (unsigned char)data[1] == 0xBB &&
@@ -231,9 +234,9 @@ inline uint32_t parsePreference(const char* data, size_t size, bool* unrecognise
             i = 3;   // UTF-8 BOM
         while (i < size && blank(data[i])) ++i;
         while (i < size && !blank(data[i]) && data[i] && n + 1 < sizeof token) token[n++] = data[i++];
-        // A token cut short by the buffer, or one holding NULs (UTF-16 without a BOM),
-        // is not the exact word: leave it unrecognised rather than guessing.
-        if (i < size && !blank(data[i]) && data[i]) n = 0;
+        // A token cut short by the buffer, or one ending at a NUL (UTF-16 without a
+        // BOM, or "classic\0junk"), is not the exact word: unrecognised, not guessed.
+        if (i < size && !blank(data[i])) n = 0;
     }
     token[n] = 0;
     if (!strcmp(token, "classic")) return W3D_GAME_CLASSIC;

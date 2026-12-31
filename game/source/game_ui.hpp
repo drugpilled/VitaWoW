@@ -140,10 +140,20 @@ public:
     uint64_t aimed() const { return aim_; }          // unit under the C-Stick ring (L/R held), 0 = none
     int shownSet() const { return shownSet_; }       // hotbar set on the bars
     bool binding() const { return bindArmed_; }
+    bool backButtonUp(const w3n::GameSession& g) const;   // a "< ..." back button on the page as it stands now (not a stale draw)
     // WoWVita: the hotkey tier the assignment window shows (1 L1/R1 gold, 2 L2/R2 purple, 3 L3/R3 cyan);
     // its tabs switch it in the window, an active section switches it too
     int bindTier() const { return bindTier_; }
     bool dragging() const { return drag_.active; }
+    bool cancelPending() const { return drag_.active || bindArmed_ || place_.on || card_; }   // Circle cancels this before it closes a window
+    // A picker/list opened over a tab: an automatic tab turn waits for it instead of
+    // leaving it to surface, stale, when the player comes back to that tab.
+    bool substateOpen() const {
+        return phrases_ || moveOpen_ || splitOpen_ || useOnPick_ || craftPick_ || lootPick_ >= 0 ||
+               compGiveOpen_ || petFeedList_;
+    }
+    void cancelPress();   // a finger still down taps nothing (Circle closed its window from outside)
+    void cancelSynthPress();   // a made-up press / drag is gone whole (a modal notice owns the screen: no release leaks under it)
 
     enum class Act : uint8_t {
         Tab, Release, Reclaim, ResAccept, ResDecline, HealerYes, HealerNo, HealerTalk, LootItem, LootMoney, LootAll, LootClose,
@@ -200,6 +210,10 @@ public:
         LookTarget, LookPreset, LookSlot, LookPick, LookPage, LookSave, LookApply, LookClear,   // Transmog: the wardrobe page
         BindTier,   // WoWVita: the assignment window's tier tab (arg 1 L1/R1, 2 L2/R2, 3 L3/R3)
         CompCell,   // WoWVita: a rear section's cell in the assignment window (arg = companion slot 0..47)
+        ModalBlock, // WoWVita: a modal window's covered area (arg 1 assignment, 2 phrases): registered first
+                    // under the window's own buttons, so a tap in its gaps/title hits this no-op instead of
+                    // the page underneath; never focusable, and it covers only the window - the header and
+                    // tab bar stay tappable while binding, as intended
     };
     // A tap region of the last draw (pixels). Long press shows info (kind 1 item entry / inventory index, 2 spell,
     // 3 aura spell); drag carries a spell (dragKind 1) or an item entry (2) to a hotbar slot.
@@ -209,8 +223,10 @@ public:
         int arg;
         uint8_t infoKind = 0, dragKind = 0;   // info: 1 item entry, 2 spell, 3 aura, 4 a carried item (guid)
         uint32_t infoId = 0, dragId = 0;
-        uint64_t guid = 0;
+        uint64_t guid = 0;   // queued-press identity: who/what it acts on (a guid, a mail/quest id, a slot count, or a folded item+money stamp)
         bool back = false;   // WoWVita: a "Back" button (the pad's cancel presses it)
+        bool picker = false;   // WoWVita: registered by the hotkey assignment window (its cells, tier tabs, Cancel)
+        bool phrases = false;  // WoWVita: registered by the chat quick-phrases window (its pages and rows)
         int cx() const { return x + w / 2; }
         int cy() const { return y + h / 2; }
     };
@@ -222,7 +238,37 @@ public:
     void focusMove(int dx, int dy);   // to the nearest button that way
     bool focusSnap();                 // keeps the focus on a button after a redraw; false: no button at all
     int focusX() const { return focusX_; }
+    uint32_t focusGen() const { return focusGen_; }   // bumps when the page identity under the focus changes (a queued press must not fire on the new page); view state (page/scroll/stepper/filter) does not bump it
+    // Acts whose arg is derived from the view state, so the same button carries a
+    // different arg after its own press (MapZoom's absolute zoom, BookNext's line
+    // count, a member cycle's next index): a queued press / the focus matches such
+    // a button by act and spot, not by arg. Direction lives in the spot (the + and
+    // - buttons are different places), so this cannot turn one intent into another.
+    static bool argFollowsView(Act act) {
+        switch (act) {
+            case Act::MapZoom: case Act::MapUnits: case Act::MapQuests: case Act::CraftChips:
+            case Act::BookNext: case Act::BookPrev: case Act::CompGearMember: case Act::LookTarget:
+                return true;
+            default: return false;
+        }
+    }
+    // Acts a held Cross may repeat: steppers, pagers and scrolls only - a fixed
+    // direction per button, no toggle, no purchase, no answer. Anything that
+    // flips state (a setting, a fold, a filter) or spends is deliberately absent.
+    static bool repeatableAct(Act act) {
+        switch (act) {
+            case Act::SplitStep: case Act::CompGiveQty: case Act::PageNext: case Act::PagePrev:
+            case Act::VendorCompPage: case Act::CompGivePage: case Act::LookPage: case Act::CompGearScroll:
+            case Act::ChatScroll: case Act::QuestScroll: case Act::ItemTipScroll: case Act::CraftChips:
+            case Act::MapZoom: case Act::BookNext: case Act::BookPrev:
+                return true;
+            default: return false;
+        }
+    }
     int focusY() const { return focusY_; }
+    // Who/what the open yes/no question is about (0: none up): a different target
+    // under the same Confirm panel is a new arrival, never the question on screen.
+    uint64_t confirmIdentity() const { return open_ == Panel::Confirm ? confirmKey_ : 0; }
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
     void useSlot(w3n::GameSession& g, const Input& in, int slot, Output& out);
@@ -242,8 +288,11 @@ public:
 private:
     // ---- drawing helpers (game_ui_widgets.cpp)
     enum class Style : uint8_t { Normal, Primary, Danger, Toggle, ToggleOn, Disabled, Flat };
-    void btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st = Style::Normal,
-             ui::Font f = ui::Font::Normal);
+    // Returns the registered region, so a caller can stamp the identity a queued press
+    // must match (Button::guid) on it. A Disabled button registers nothing - taps and
+    // focus pass it by as before - and returns a scratch button instead.
+    Button& btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st = Style::Normal,
+                ui::Font f = ui::Font::Normal);
     Button& region(int x, int y, int w, int h, Act act, int arg);
     void window(int x, int y, int w, int h, bool dialog = false);
     void iconBox(int x, int y, int size, const ui::Image& icon, const std::string& name, uint32_t border, bool dim = false);
@@ -315,6 +364,10 @@ private:
     void setTab(Tab t);
     void autoTabs(w3n::GameSession& g, const Input& in);
     void confirm(const std::string& question, Act act, int arg, uint64_t key = 0);
+    // The live target a confirm act would hit right now, folded to one key (0: the
+    // act has no target beyond its question). Asked when the question opens and
+    // again on Yes: a changed target cancels instead of acting on its successor.
+    uint64_t confirmTargetKey(const w3n::GameSession& g, Act act, int arg) const;
     uint64_t cycleUnits(const w3n::GameSession& g, const Input& in, bool enemies, int dir = 1) const;
     uint64_t aimUnit(const w3n::GameSession& g, const Input& in, float yaw, bool enemies) const;
     void faceTarget(const w3n::GameSession& g, const Input& in, Output& out) const;
@@ -392,10 +445,33 @@ private:
     const ActionLayout* barsView_ = nullptr;   // the hotbars for drawing (set by update / draw)
     std::vector<uint64_t> rows_;      // guid per nearby row (TargetUnit arg)
     std::vector<Button> buttons_;     // tap regions of the last draw
+    Button disabledBtn_{};            // btn()'s return for Style::Disabled (never in buttons_)
     bool gamePage_ = true, dirty_ = true;
     bool focusOn_ = false;   // WoWVita: menu buttons
+    bool focusStale_ = false;   // the page under the focus changed: re-land on its first button at the next draw
     int focusX_ = 0, focusY_ = 0;
+    uint32_t focusGen_ = 0;
+    uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays/content)
+    uint64_t viewSig_ = 0;      // identity + view state as last drawn (page/scroll/stepper/filter: redraws, never re-lands or drops a queued press by itself)
+    uint64_t backSig_ = 0;      // identity + view, ignoring the active set/section (backButtonUp)
+    bool focusSigInit_ = false;
+    Button focusBtn_{};         // the focused button as last drawn/moved to: a view change keeps the focus only if this identity is still under it
+    bool focusBtnValid_ = false;
     bool focusable(const Button& b) const;
+    void rememberFocus();       // focusBtn_ := the button under the focus (invalid when stale/off/none)
+    // Signature of the page under the buttons, in three strengths:
+    //  - identity (selection=false, view=false): the page itself (panel/tab/sub-page/
+    //    overlay/NPC/content rows and money). Only this bumps focusGen_ / re-lands
+    //    the focus, so a queued press survives the view changes its own predecessors
+    //    made (a split stepper, a page turn, a scroll, a filter) and is then judged
+    //    by the button identity at its aim.
+    //  - identity + view (view=true): for the redraw gate and backButtonUp.
+    //  - full (selection=true): identity + view + which row is picked. A finger
+    //    press still cancels if any of it moves under the finger.
+    uint64_t pageSignature(const w3n::GameSession& g, bool selection = true, bool ignoreSet = false, bool view = false) const;   // ignoreSet: a shoulder/rear section joining does not stale the page (Circle+set still goes back)
+    Panel drawnPanel_ = Panel::Tabs;   // the panel the buttons were last drawn for (tab-bar focus stays out of modal panels)
+    bool focusFirst();   // land on the page's safe default, else its first content button; false: none focusable
+    const Button* safeFocusButton() const;   // the harmless landing (No / Decline / Pass / the current Settings sub-tab), if drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
     int compPage_ = 0, compFilter_ = 0, compClass_ = 0, compRole_ = 0, compSpec_ = -1;
@@ -433,6 +509,9 @@ private:
     Tab tab_ = Tab::Map;
     bool pinned_ = false;
     bool wasInCombat_ = false;
+    int autoTabPending_ = -1;   // an auto-tab switch blocked by pin/off/an NPC window: applied when the way is clear
+    bool deathPending_ = false; // the death switch, likewise
+    bool autoApplying_ = false; // setTab from auto-tabs itself (a manual turn clears the pending switches)
     uint8_t deathKey_ = 0;   // 6.82: what of the death UI was up last frame (dead / a resurrection offer / the spirit healer's question)
     void deathTab(w3n::GameSession& g, const Input& in);   // 6.82: shows the Combat tab when one of them appears
     Panel open_ = Panel::Tabs;        // Menu / Context / Settings / tooltips when one is open
@@ -540,13 +619,19 @@ private:
     Act confirmAct_ = Act::ClosePanel;
     uint64_t wipeAsked_ = 0;   // WoWVita: the trainer whose talent reset we already asked about
     int confirmArg_ = 0;
+    uint64_t confirmKey_ = 0;      // the target the question was asked about (or its text's fingerprint)
+    bool confirmBound_ = false;    // confirmKey_ names a live target Yes must re-check, not just the text
+    uint32_t updateCount_ = 0;     // update() calls so far: a question's arrival frame is its own
+    uint32_t confirmBorn_ = 0;     // the updateCount_ the open question arrived in (Square/Circle that frame answer nothing)
     Panel confirmReturn_ = Panel::Tabs;
     bool confirmed_ = false;           // doAction runs the confirmed action (no second question)
     // touch: the button under the finger, long press, drag
     struct Press {
         bool active = false, moved = false, longFired = false, onButton = false, scrolling = false, inScroll = false;
+        bool cancelled = false;   // Circle / a page change cancelled this press: dead until the finger lifts (no drag restart, no tap on release)
         int x0 = 0, y0 = 0, x = 0, y = 0;
         uint32_t startMs = 0;
+        uint64_t sig = 0;   // pageSignature at press-down: a page change mid-press cancels the tap
         Button button{};
     } press_;
     struct Drag {

@@ -135,6 +135,7 @@ private:
     const std::vector<GlueLanguageOption>* languageOptions_ = nullptr;   // see setLanguageOptions
     bool classicData_ = true, wrathData_ = false;
     bool logOn_ = false;           // login.cfg "log=1": record packets to session.w3dl
+    std::string preservedCfg_;     // unknown keys / comments / duplicates from login.cfg, written back verbatim
     bool offline_ = false;         // the Offline local session is active
     w3n::offline::OfflineSession offlineSession_;
     w3n::offline::WorldData offlineData_;

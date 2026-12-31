@@ -18,14 +18,18 @@ void setVolumes(int music, int sfx, int ambience);  // 0..10 each
 void setPlace(uint32_t map, float x, float y, bool inWorld, uint32_t musicArea = 0);
 // World sounds (world.w3ds, by SoundEntries id): positioned against the listener (our character, the camera's
 // facing). self: our own sound, centred. tag: a precast loop that stopTag(tag) ends early.
+// ambience: the weather loop - the Ambience volume instead of Effects. A playing
+// voice's mix follows its slider live, and a loop starts even muted (silent until
+// unmuted) rather than never starting.
 void setListener(float x, float y, float z, float yaw);
 void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag = 0, float gain = 1.0f,
-            uint32_t loopMs = 0, uint32_t fadeMs = 0);   // fadeMs: ramp this voice in over that long
+            uint32_t loopMs = 0, uint32_t fadeMs = 0, bool ambience = false);   // fadeMs: ramp this voice in over that long
 void stopTag(uint64_t tag, uint32_t fadeMs = 0);        // fadeMs: ramp it out over that long, then stop it
 const char* soundsTxt();                            // sounds.txt next to world.w3ds (for SoundWorld::load)
 const char* status();                               // one line for the debug page
 uint32_t area();                                    // the area id the player is in (0 unknown)
-// 7.04: an intro cinematic's narration (a file of sound/music/, from cinematics.txt) on the music voice, at once and once;
+// 7.04: an intro cinematic's narration (a file of sound/music/, from cinematics.txt) on the music voice, at once and once,
+// at the louder of the music / effects volumes (both muted: silent);
 // nullptr / "" stops it (the zone music comes back). cinematicSoundDone: it played out (or none is playing).
 void playCinematic(const char* musicFile, int volume100 = 100);
 bool cinematicSoundDone();

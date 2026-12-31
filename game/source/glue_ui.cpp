@@ -24,6 +24,7 @@ constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u <<
                    kDUp = 1u << 6, kDDown = 1u << 7, kR = 1u << 8, kL = 1u << 9, kX = 1u << 10, kY = 1u << 11,
                    kCRight = 1u << 28, kCLeft = 1u << 29, kCUp = 1u << 30, kCDown = 1u << 31;
 constexpr uint32_t kLeft = kDLeft | kCLeft, kRight = kDRight | kCRight, kUp = kDUp | kCUp, kDown = kDDown | kCDown;
+constexpr uint32_t kDir = kLeft | kRight | kUp | kDown;
 
 constexpr uint32_t kGlueText = hudRgba(255, 255, 255), kGlueDim = hudRgba(170, 170, 170);
 constexpr uint32_t kAllianceBlue = hudRgba(90, 150, 255), kHordeRed = hudRgba(230, 60, 50);
@@ -300,7 +301,31 @@ GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     return w.act;
 }
 
-GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
+GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
+    // Chord arbitration, once at the input entry, so no screen can read a simultaneous
+    // press as the more dangerous half of it (the A / B bits are confirm / back after
+    // the pad's optional swap, whatever the physical buttons are):
+    // - Back wins outright: with B down, every other button and any tap that frame is
+    //   dropped. Confirm + Back on the delete question cancels it, never deletes;
+    //   accept + Back on the realm list cancels; Enter / Start / X + Back on character
+    //   select and accept + Back on creation go back; on login (B alone does nothing)
+    //   the chord does nothing instead of activating or quitting.
+    // - A direction plus any action button (confirm, Start, X, Y, Select) or a tap
+    //   moves only: the focus / selection / look row / language picker steps, and
+    //   nothing is activated that frame -- neither the widget just moved onto nor the
+    //   one moved off. The player presses the action again on its own to use it.
+    // - Opposite directions in one frame cancel each other instead of one winning.
+    // Held buttons are untouched: L / R still turn the character during any of this.
+    GlueInput in = raw;
+    if (in.down & kB) {
+        in.down = kB;
+        in.touchDown = false;
+    } else if (in.down & kDir) {
+        in.down &= kDir;
+        in.touchDown = false;
+        if ((in.down & kUp) && (in.down & kDown)) in.down &= ~(kUp | kDown);
+        if ((in.down & kLeft) && (in.down & kRight)) in.down &= ~(kLeft | kRight);
+    }
     blink_ += in.dt;
     if (!screenSeen_ || m.screen != screen_) {   // a new screen: its default focus, the lists from the top
         screen_ = m.screen;
@@ -311,10 +336,27 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         listScroll_ = 0;
         top_.clear();
         bottom_.clear();
+        lastMessage_ = m.message;   // this frame is already dropped: a dialog arriving with the screen is seen after its build
+        lastWait_ = m.wait;
+        lastWaitFixed_ = m.waitFixed;
         ++rev_;
         return GlueAction::None;   // widgets of this screen exist after its first build
     }
-    if (m.message != lastMessage_ || m.wait != lastWait_) { lastMessage_ = m.message; lastWait_ = m.wait; ++rev_; }
+    // A message / wait dialog is answered only once seen: on the frame it arrives (or a
+    // new message replaces the old, or a fixed wait becomes cancellable) A / B and any
+    // tap are dropped - the press was meant for the screen underneath, and the tap's
+    // widgets are still that screen's (the dialog builds after this update). A wait
+    // whose text merely changes keeps its seen Cancel.
+    const bool messageArrived = !m.message.empty() && m.message != lastMessage_;
+    const bool waitArrived = m.message.empty() && !m.wait.empty() &&
+                             (lastWait_.empty() || !lastMessage_.empty() || (lastWaitFixed_ && !m.waitFixed));
+    if (m.message != lastMessage_ || m.wait != lastWait_ || m.waitFixed != lastWaitFixed_) {
+        lastMessage_ = m.message; lastWait_ = m.wait; lastWaitFixed_ = m.waitFixed; ++rev_;
+    }
+    if (messageArrived || waitArrived) {
+        in.down &= ~(kA | kB);
+        in.touchDown = false;
+    }
     if (changelogOpen_) {
         if (!m.message.empty() || !m.wait.empty()) { changelogOpen_ = false; ++rev_; }
         else {
@@ -346,11 +388,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         if (in.held & kL) modelYaw += in.dt * 2.2f;
         if (in.held & kR) modelYaw -= in.dt * 2.2f;
     }
-    // dialogs take every button
+    // dialogs take every button; answering one forgets its text, so the same words
+    // arriving again next frame are a new dialog, not the one just answered
     if (!m.message.empty()) {
-        if (in.down & (kA | kB)) { ++rev_; return GlueAction::DismissMessage; }
+        if (in.down & (kA | kB)) { lastMessage_.clear(); ++rev_; return GlueAction::DismissMessage; }
     } else if (!m.wait.empty()) {
-        if ((in.down & (kA | kB)) && !m.waitFixed) { ++rev_; return GlueAction::CancelWait; }
+        if ((in.down & (kA | kB)) && !m.waitFixed) { lastWait_.clear(); ++rev_; return GlueAction::CancelWait; }
     } else if (confirmDelete_) {
         if (in.down & kA) { confirmDelete_ = false; ++rev_; return GlueAction::DeleteCharacter; }
         if (in.down & kB) { confirmDelete_ = false; ++rev_; }
@@ -387,7 +430,10 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
                 }
                 if ((in.down & (kA | kStart)) && nChars) { ++rev_; return GlueAction::EnterWorld; }
                 if (in.down & kX) { ++rev_; return GlueAction::CreateNew; }
-                if ((in.down & kY) && nChars) { confirmDelete_ = true; ++rev_; }
+                // Y is one meaning per frame: it arms the delete question, and a tap
+                // pressed with it is dropped - the tap must not answer (Delete) a
+                // question that was not on screen when the finger went down
+                if ((in.down & kY) && nChars) { confirmDelete_ = true; in.touchDown = false; ++rev_; }
                 if (in.down & kSelect) { ++rev_; return m.offline ? GlueAction::Explore : GlueAction::ChangeRealm; }
                 if (in.down & kB) { ++rev_; return GlueAction::Back; }
                 break;
@@ -404,9 +450,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
                     else if (in.down & kRight) moveFocus(1, 0);
                 }
                 if ((in.down & kA) && cur) return activate(*cur, m);
+                // X is one meaning per frame: randomize, and a Y / Start pressed with it is
+                // dropped (pressed again alone it edits / accepts) - never accept or edit
+                // a look that was randomized in the same frame, unseen
                 if (in.down & kX) randomize(m);
-                if (in.down & kY) return GlueAction::EditName;
-                if (in.down & kStart) return GlueAction::CreateAccept;
+                else if (in.down & kY) return GlueAction::EditName;
+                else if (in.down & kStart) return GlueAction::CreateAccept;
                 if (in.down & kB) return GlueAction::CreateBack;
                 break;
             }
@@ -417,7 +466,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
         dragY_ = in.ty;
         dragScroll_ = infoScroll_;
         for (const Widget& w : bottom_)
-            if (inside(in.tx, in.ty, w.x, w.y, w.w, w.h)) return activate(w, m);
+            if (inside(in.tx, in.ty, w.x, w.y, w.w, w.h)) {
+                const GlueAction a = activate(w, m);
+                if (a == GlueAction::DismissMessage) lastMessage_.clear();
+                if (a == GlueAction::CancelWait) lastWait_.clear();
+                return a;
+            }
     } else if (in.touching && dragY_ >= 0 && m.screen == GlueScreen::CharCreate) {   // drag the description
         const int s = std::clamp(dragScroll_ + (dragY_ - in.ty), 0, std::max(0, infoHeight_));
         if (s != infoScroll_) { infoScroll_ = s; ++rev_; }

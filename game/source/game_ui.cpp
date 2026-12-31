@@ -56,9 +56,14 @@ bool lootableOrNpc(const w3n::WorldObject& o) {
 // the login announcement follows the picked language's glue.txt then). A language
 // that is not converted is UI-only: setChosenLanguage refuses it, the saved
 // converted-data pick is left alone, and the settings row says so.
-void applyLanguageChoice(int lang) {
+// True when the language's converted data is installed but saving the pick failed
+// (a UI-only pick is refused on purpose and is not a failure).
+bool applyLanguageChoice(int lang) {
     ui::setLanguage(lang);
-    datapaths::setChosenLanguage(ui::languageCode(lang));
+    const std::string locale = ui::languageCode(lang);
+    bool installed = false;
+    for (const std::string& l : datapaths::installedLanguages()) installed |= l == locale;
+    return installed && !datapaths::setChosenLanguage(locale);
 }
 
 const char* kPhrasesEn[] = {"Hello!", "Thanks!", "Need help?", "Ready.", "Wait a moment.", "Follow me.", "Good game!", "Bye!"};
@@ -67,6 +72,13 @@ const char* kPhrasesRu[] = {"Привет!", "Спасибо!", "Нужна по
 }  // namespace
 
 const char* gameUiPhrase(int i) { return ui::tr(kPhrasesEn[i & 7], kPhrasesRu[i & 7]); }
+
+bool GameUi::backButtonUp(const w3n::GameSession& g) const {
+    if (focusSigInit_ && pageSignature(g, false, true, true) != backSig_) return false;   // stale draw (identity or view moved): its back button is gone
+    for (const Button& b : buttons_)
+        if (b.back && hit(b.cx(), b.cy()) == &b) return true;
+    return false;
+}
 
 void GameUi::reset() {
     rows_.clear();
@@ -77,6 +89,7 @@ void GameUi::reset() {
     tab_ = Tab::Map;
     pinned_ = false;
     wasInCombat_ = false;
+    autoTabPending_ = -1; deathPending_ = false;
     open_ = Panel::Tabs;
     selected_ = page_ = 0;
     selTapped_ = false;
@@ -105,6 +118,38 @@ void GameUi::reset() {
     kb_ = Kb();
     kbReturn_ = Panel::Tabs;
     chatDest_ = "s";
+    // Relog: nothing of the last character's page follows - focus, pickers, selections,
+    // sub-pages and overlays all start where a fresh login starts.
+    focusOn_ = focusStale_ = false; focusX_ = focusY_ = 0; ++focusGen_; focusSigInit_ = false;
+    pickerCells_.clear(); place_ = Place(); card_ = false;
+    compPage_ = compFilter_ = compClass_ = compRole_ = 0; compSpec_ = -1;
+    compGearView_ = compGearScroll_ = 0; compGearSel_ = -1; compPickArg_ = -1;
+    compPickInBag_ = compPickHeirloom_ = compGearReturn_ = compGiveOpen_ = false;
+    compGiveSel_ = -1; compGivePage_ = 0; compGiveQty_ = 1; lootPick_ = -1; lootAsked_ = 0;
+    companionSent_.clear(); companionMenuReported_ = false; compChangeBag_ = false;
+    lookDraft_.fill(0); lookSlot_ = lookPreset_ = lookPage_ = 0; lookTarget_ = 0; wardrobeSeen_ = 0;
+    bookLine_ = 0; bookPage_ = 0; lastDrawMs_ = 0;
+    autoApplying_ = false; deathKey_ = 0; splitOpen_ = moveOpen_ = false; splitCount_ = 1;
+    shownSet_ = 0; bindWhat_ = ActionSlot(); useOnFrom_ = w3n::InvItem();
+    itemTipScroll_ = 0; infoEntry_ = infoSpell_ = 0; infoItem_ = w3n::InvItem();
+    infoReturn_ = confirmReturn_ = Panel::Tabs; buffSel_ = 0; trainerAll_ = false;
+    compassQuest_ = 0; hint_.clear(); hintMs_ = 0; bagFilter_ = -1;
+    realmSel_ = -1; realmPage_ = 0; chatCache_.clear(); chatCacheCount_ = chatCacheNames_ = chatCacheItems_ = 0xFFFFFFFFu;
+    chatCacheSize_ = 0; chatCacheChannel_ = chatCacheScroll_ = chatCacheFont_ = chatCacheLang_ = -1;
+    mapCu_ = mapCv_ = 0.5f; mapShown_ = nullptr; mapUnits_ = false; mapQuests_ = true;
+    skillSel_ = 0; skillFolded_ = 0; craftChipOff_ = 0; craftSkill_ = craftSel_ = 0;
+    craftCastMs_ = craftLastMs_ = 0; craftLeft_ = 0; craftPick_ = craftHaveMats_ = false;
+    confirmText_.clear(); confirmAct_ = Act::ClosePanel; confirmArg_ = 0; confirmed_ = false; wipeAsked_ = 0;
+    confirmKey_ = 0; confirmBound_ = false; confirmBorn_ = 0;
+    qsOn_ = false; qsAcc_ = 0; auctionHours_ = 1; auctionCat_ = auctionSub_ = 0;
+    petSel_ = feedSel_ = stableSel_ = -1; petFeedList_ = false; petFeedShown_.clear();
+    inspect_ = 0; gamePage_ = true;
+    phrasePage_ = 0; clicked_ = false; soundTab_ = soundPanel_ = 0xFF; soundTarget_ = 0; soundLevel_ = 0;
+    compResizeAvailable_ = false; qsX_ = qsY_ = qsW_ = qsH_ = 0;
+    mapU0_ = mapV0_ = 0; mapSpan_ = 1; mapRectX_ = mapRectY_ = 0; mapRectW_ = mapRectH_ = 1;
+    qareas_.clear(); barsView_ = nullptr; gameSess_ = nullptr; focusSig_ = 0; drawnPanel_ = Panel::Tabs;
+    weaponIcon_[0] = weaponIcon_[1] = ui::Image();
+    for (uint64_t& v : lootSingle_) v = 0;
 }
 
 GameUi::Panel GameUi::panel(const w3n::GameSession& g) const {
@@ -138,7 +183,10 @@ std::vector<GameUi::Tab> GameUi::tabOrder() const {
 
 void GameUi::setTab(Tab t) {
     if (compPage_ == 4) compPage_ = 0; // wardrobe must be reopened by its NPC
+    if (!autoApplying_) { autoTabPending_ = -1; deathPending_ = false; }   // a manual turn wins over a pending automatic one
     if (t != tab_) {
+        if (press_.active) press_.cancelled = true;   // the finger's button is on the old tab
+        ++focusGen_;
         selected_ = page_ = 0;
         selTapped_ = false;
         chatScroll_ = 0;
@@ -148,7 +196,9 @@ void GameUi::setTab(Tab t) {
         splitOpen_ = false;
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
         useOnPick_ = false; useOnSpell_ = 0;
+        craftPick_ = false; lootPick_ = -1; compGiveOpen_ = false; petFeedList_ = false;   // no picker residue on the next visit
         drag_ = Drag();
+        if (focusOn_) focusStale_ = true;   // the old spot is some other button on the new tab
     }
     if (t == Tab::Gear) { tab_ = Tab::Bags; subBags_ = 1; }
     else {
@@ -160,32 +210,145 @@ void GameUi::setTab(Tab t) {
 }
 
 void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
-    (void)in;
     const uint8_t key = (uint8_t)((g.life() == w3n::Life::Dead ? 1 : 0) | (g.resurrectOffer.active ? 2 : 0) | (g.spiritHealerConfirm ? 4 : 0));
     const uint8_t fresh = (uint8_t)(key & ~deathKey_);
     deathKey_ = key;
-    if (fresh && !pinned_ && tab_ != Tab::Combat) setTab(Tab::Combat);   // a death, an offer, a question: where they are answered
+    if (!key || (in.cfg && !in.cfg->autoTabs)) deathPending_ = false;   // alive again, or Auto tabs off is a preference, not a block: nothing pending
+    else if (fresh) deathPending_ = true;
+    // a death, an offer, a question: where they are answered. The pin blocks it, but the
+    // edge is not eaten: unpinning while still dead still lands on the death page. Auto
+    // tabs off is a preference, not a block: turning it on later does not retro-fire.
+    // ...but never under another panel (vendor, keyboard, a roll...) or over a bind/drag/
+    // card/ground spell: setTab would cancel those unseen. The switch stays pending and
+    // lands when the way is clear (a manual turn still wins and clears it).
+    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && !cancelPending() && !substateOpen() &&
+        (panel(g) == Panel::Tabs || panel(g) == Panel::Death)) {
+        deathPending_ = false;
+        if (tab_ != Tab::Combat) { autoApplying_ = true; setTab(Tab::Combat); autoApplying_ = false; }
+    }
 }
 
 void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
     if (!g.wipeNpc) wipeAsked_ = 0;
-    else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm) {
+    else if (g.wipeNpc != wipeAsked_ && open_ != Panel::Confirm && !kb_.on) {   // under the keyboard it would be asked unseen and latched: wait, unlatched
         wipeAsked_ = g.wipeNpc;   // WoWVita: the class trainer's talent reset waits for a yes (online)
-        confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0);
+        confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0,
+                confirmTargetKey(g, Act::TalentWipe, 0));
     }
     const bool combat = g.inCombat();
-    if (combat == wasInCombat_) return;
-    wasInCombat_ = combat;
-    if (pinned_ || (in.cfg && !in.cfg->autoTabs) || panel(g) != Panel::Tabs) return;
-    if (combat && tab_ != Tab::Combat) setTab(Tab::Combat);
-    else if (!combat && tab_ == Tab::Combat) setTab(Tab::Map);
+    if (combat != wasInCombat_) {
+        wasInCombat_ = combat;
+        // the edge is remembered, not eaten, when the way is blocked (pinned, Auto tabs
+        // off, an NPC window up): when it clears, the tab the edge wanted is applied,
+        // unless a manual turn in between already chose (setTab clears the pending switch)
+        if (combat && tab_ != Tab::Combat) autoTabPending_ = (int)Tab::Combat;
+        else if (!combat && tab_ == Tab::Combat) autoTabPending_ = (int)Tab::Map;
+        else autoTabPending_ = -1;
+    }
+    if (in.cfg && !in.cfg->autoTabs) autoTabPending_ = -1;   // off is a preference: turning it on later does not retro-fire an old edge
+    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs && !cancelPending() && !substateOpen()) {
+        const Tab want = (Tab)autoTabPending_;
+        autoTabPending_ = -1;
+        if (want != tab_) { autoApplying_ = true; setTab(want); autoApplying_ = false; }
+    }
+}
+
+namespace {
+// One folded identity from the numbers that name a confirm's target: never 0, and
+// never a bare small id another act could share.
+uint64_t confirmFold(uint64_t seed, uint64_t v) {
+    uint64_t h = seed ^ 0x9e3779b97f4a7c15ull;
+    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+    return h | (1ull << 63);
+}
+}  // namespace
+
+uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) const {
+    const uint64_t seed = (uint64_t)act + 256ull * (uint64_t)(arg + 2);
+    auto key2 = [&](uint64_t a, uint64_t b) { return confirmFold(confirmFold(seed, a), b); };
+    switch (act) {
+        case Act::AuctionBid: case Act::AuctionBuyout: {
+            if (auctionSel_ < 0 || auctionSel_ >= (int)g.auction.results.size()) return key2(0, 0);
+            const w3n::AuctionItem& a = g.auction.results[auctionSel_];
+            return key2(a.id, act == Act::AuctionBuyout ? a.buyout : a.nextBid());
+        }
+        case Act::AuctionCancel:
+            return arg >= 0 && arg < (int)g.auction.owned.size()
+                       ? confirmFold(key2(g.auction.owned[arg].id, g.auction.owned[arg].item), g.auction.owned[arg].count)
+                       : key2(0, 0);
+        case Act::FriendRemove:
+            return arg >= 0 && arg < (int)g.friends.size() ? key2(g.friends[arg].guid, 0) : key2(0, 0);
+        case Act::MailDelete: {
+            if (mailSel_ < 0 || mailSel_ >= (int)g.mail.mails.size()) return key2(0, 0);
+            const w3n::MailEntry& m = g.mail.mails[mailSel_];
+            return confirmFold(key2(m.id, m.item), (uint64_t)m.money << 32 | m.itemCount);
+        }
+        case Act::BankBuySlot: return confirmFold(key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc), g.bankBagSlotPrice());
+        case Act::StableBuy: return confirmFold(key2((uint64_t)g.stable.slots + 1, g.stable.npc), g.stableSlotPrice());
+        case Act::VendorRepair:   // this smith, this quoted price, this purse: Yes re-checks all three
+            return confirmFold(key2(g.vendor.npc, (uint64_t)(g.repairAllCost() + 1)), g.money());
+        case Act::Destroy: {
+            const std::vector<w3n::InvItem> items = listed(g);
+            if (selected_ < 0 || selected_ >= (int)items.size()) return key2(0, 0);
+            const w3n::InvItem& it = items[selected_];
+            return confirmFold(key2(it.guid, it.entry), it.count);
+        }
+        case Act::VendorSell: {
+            const std::vector<w3n::InvItem> items = sellable(g);
+            if (vendorSel_ < 0 || vendorSel_ >= (int)items.size()) return key2(0, 0);
+            const w3n::InvItem& it = items[vendorSel_];
+            return confirmFold(key2(it.guid, it.entry), g.sellValue(it));
+        }
+        case Act::VendorSellJunk: {
+            uint64_t h = seed;
+            for (const w3n::InvItem& it : sellable(g)) {
+                const w3n::ItemInfo* ji = g.itemInfoIfKnown(it.entry);
+                if (ji && !ji->missing && ji->quality == 0 && g.sellValue(it))
+                    h = confirmFold(confirmFold(h, it.guid), g.sellValue(it));
+            }
+            return h | (1ull << 63);
+        }
+        case Act::VendorCompPay: {
+            auto quote = [&](uint64_t guid) -> uint64_t {
+                for (const auto& q : g.companionRepairQuotes) if (q.first == guid) return q.second;
+                return 0;
+            };
+            if (arg == -1) {
+                uint64_t h = key2(0, quote(0));
+                for (const auto& m : g.party.members) h = confirmFold(h, m.guid);
+                return h;
+            }
+            return arg >= 0 && arg < (int)g.party.members.size()
+                       ? key2(g.party.members[arg].guid, quote(g.party.members[arg].guid)) : key2(0, 0);
+        }
+        case Act::TalentWipe: return key2(g.wipeNpc, g.wipeCost);
+        case Act::SkillAbandon: return key2(skillSel_, 0);
+        case Act::LogAbandon: {
+            const std::vector<w3n::QuestLogEntry> log = g.questLog();
+            return logSel_ >= 0 && logSel_ < (int)log.size() ? key2(log[logSel_].id, log[logSel_].slot) : key2(0, 0);
+        }
+        case Act::PetDismiss: return key2(g.pet.guid, g.petCanAbandon() ? 1 : 0);
+        case Act::GroupLeave: return key2(g.guild.id, (uint64_t)subSocial_);
+        default: return 0;   // no target beyond the question itself (quit, reset, ...)
+    }
 }
 
 void GameUi::confirm(const std::string& question, Act act, int arg, uint64_t key) {
-    (void)key;
+    if (press_.active) press_.cancelled = true;   // the finger that asked must not answer on release
     confirmText_ = question;
     confirmAct_ = act;
     confirmArg_ = arg;
+    // Bound to its target: the caller's key (confirmTargetKey) when it has one, else
+    // the question's own fingerprint - either way another question under this panel
+    // is another identity, and a queued Yes/No for the old one drops.
+    confirmBound_ = key != 0;
+    confirmKey_ = key;
+    if (!confirmKey_) {
+        uint64_t h = confirmFold((uint64_t)act, (uint64_t)(arg + 2));
+        for (unsigned char c : question) h = confirmFold(h, c);
+        confirmKey_ = h;
+    }
+    confirmBorn_ = updateCount_;   // Square/Circle this same update answer nothing unseen
     if (open_ != Panel::Confirm) confirmReturn_ = open_;
     open_ = Panel::Confirm;
     dirty_ = true;
@@ -574,7 +737,13 @@ void GameUi::dropOnSlot(const Input& in, int slot, Output& out) {
 }
 
 void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
+    // Cover first, as Circle has it: a drag / item card over a modal answers
+    // nothing under it - Square cancels the drag or closes the card, and only
+    // the next press reaches the invite / question / loot it was covering.
+    if (drag_.active) { if (press_.active) press_.cancelled = true; drag_ = Drag(); dirty_ = true; return; }
+    if (card_) { card_ = false; dirty_ = true; return; }
     const Panel p = panel(g);
+    if (p == Panel::Roll || p == Panel::Keyboard) return;   // the roll/keyboard keeps the button
     const bool new3ds = in.cfg && in.cfg->scheme == PadScheme::New3DS;
     if (place_.on) { confirmPlace(g, in, out); return; }   // UI stage 10: cast the ground spell at the ring
     if (p == Panel::Loot) { g.takeAllLoot(in.nowMs); return; }
@@ -586,7 +755,7 @@ void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
         else g.answerGuildInvite(true, in.nowMs);
         return;
     }
-    if (p == Panel::Confirm) { doAction(g, in, Act::ConfirmYes, 0, out); return; }
+    if (p == Panel::Confirm) { if (confirmBorn_ != updateCount_) doAction(g, in, Act::ConfirmYes, 0, out); return; }   // not on its arrival frame: unseen
     if (p == Panel::Trade) {
         if (g.trade.phase == w3n::TradeState::Phase::Asked) g.answerTrade(true, in.nowMs);
         else if (g.trade.open()) g.acceptTrade(in.nowMs);
@@ -681,20 +850,32 @@ void GameUi::teleportPick(w3n::GameSession& g, uint32_t now) {
 }
 
 void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
+    if (press_.active) press_.cancelled = true;   // dead until the finger lifts: a cancelled drag must not restart, a cancelled bind must not re-arm on release
     if (drag_.active) { drag_ = Drag(); dirty_ = true; return; }
     if (bindArmed_) { bindArmed_ = false; hint("Binding cancelled", in.nowMs); return; }
     if (place_.on) { place_.on = false; dirty_ = true; return; }   // UI stage 10: the ground spell is not cast
     if (card_) { card_ = false; dirty_ = true; return; }   // 6.91: the item's mini window
     const Panel p = panel(g);
-    if (p == Panel::Confirm) { open_ = confirmReturn_; return; }
-    if (p == Panel::Menu || p == Panel::Context || p == Panel::ItemInfo || p == Panel::SpellInfo || p == Panel::Buffs ||
-        p == Panel::Inspect) {
+    if (phrases_ && !(p == Panel::Tabs && tab_ == Tab::Chat)) phrases_ = false;   // stale under a modal: clear it, Circle still closes what is drawn
+    if (p == Panel::Death || p == Panel::Roll || p == Panel::Keyboard) return;   // nothing to cancel: not the target, not the attack
+    if (p == Panel::Confirm) { if (confirmBorn_ != updateCount_) open_ = confirmReturn_; return; }   // Circle likewise: no unseen No
+    if (p == Panel::ItemInfo || p == Panel::SpellInfo) {   // back to what it covered, not always the tabs
+        open_ = (infoReturn_ == Panel::ItemInfo || infoReturn_ == Panel::SpellInfo) ? Panel::Tabs : infoReturn_;
+        return;
+    }
+    if (p == Panel::Menu || p == Panel::Context || p == Panel::Buffs || p == Panel::Inspect) {
         open_ = Panel::Tabs;
         return;
     }
     if (p == Panel::Pet) { if (petFeedList_) petFeedList_ = false; else open_ = Panel::Tabs; return; }
     if (p == Panel::Stable) { g.closeStable(); return; }
+    // sub-states go back one level, not out of the window/tab under them
     if (phrases_) { phrases_ = false; return; }
+    if (moveOpen_ || splitOpen_) { moveOpen_ = splitOpen_ = false; return; }
+    if (useOnPick_) { useOnPick_ = false; useOnSpell_ = 0; return; }
+    if (craftPick_) { craftPick_ = false; page_ = 0; return; }
+    if (lootPick_ >= 0) { lootPick_ = -1; return; }
+    if (compGiveOpen_) { compGiveOpen_ = false; compGiveSel_ = -1; return; }
     if (p == Panel::Loot) { g.closeLoot(in.nowMs); return; }
     if (p == Panel::Quest) { g.closeQuestDialog(in.nowMs); return; }
     if (p == Panel::Invite) {
@@ -792,11 +973,28 @@ void GameUi::showInfo(w3n::GameSession& g, const Button& b) {
     dirty_ = true;
 }
 
+void GameUi::cancelPress() {
+    if (press_.active) press_.cancelled = true;
+    drag_ = Drag();
+    dirty_ = true;
+}
+
+void GameUi::cancelSynthPress() {
+    if (press_.active || drag_.active) dirty_ = true;
+    press_ = Press();
+    drag_ = Drag();
+}
+
 void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
     constexpr uint32_t kLongMs = 500;
     if (in.touched) {
         press_ = Press();
         press_.active = true;
+        press_.sig = pageSignature(g);
+        // the page changed since the buttons were drawn (an NPC window, a roll, death
+        // arriving by itself): this press's buttons are stale, so it taps nothing and
+        // the redraw catches up - never the button that used to sit there
+        if (focusSigInit_ && pageSignature(g, false) != focusSig_) press_.cancelled = true;
         press_.x0 = press_.x = in.touchX;
         press_.y0 = press_.y = in.touchY;
         press_.startMs = in.nowMs;
@@ -806,6 +1004,15 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         if (b) { press_.button = *b; press_.onButton = true; }
         press_.inScroll = qsOn_ && in.touchX >= qsX_ && in.touchX < qsX_ + qsW_ && in.touchY >= qsY_ && in.touchY < qsY_ + qsH_;   // 6.94
         qsAcc_ = 0;
+        dirty_ = true;
+    } else if (press_.active && press_.cancelled && in.touchHeld && !in.touchUp) {
+        press_.x = in.touchX;   // follow the finger, do nothing with it
+        press_.y = in.touchY;
+    } else if (press_.active && in.touchHeld && !in.touchUp &&
+               !drag_.active && !press_.scrolling && !press_.longFired && press_.sig != pageSignature(g)) {
+        press_.cancelled = true;   // the page changed under the finger: no drag, long-press or scroll from the stale button
+        press_.x = in.touchX;
+        press_.y = in.touchY;
         dirty_ = true;
     } else if (press_.active && in.touchHeld && !in.touchUp) {
         const int prevX = press_.x, prevY = press_.y;
@@ -859,7 +1066,10 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         }
     }
     if (press_.active && in.touchUp) {
-        if (drag_.active) {
+        if (press_.cancelled || (!drag_.active && press_.sig != pageSignature(g))) {
+            /* cancelled mid-press, or the page changed under the finger: the release taps nothing */
+        }
+        else if (drag_.active) {
             if (drag_.hoverSlot >= 0) dropOnSlot(in, drag_.hoverSlot, out);
             drag_ = Drag();
         } else if (press_.onButton && !press_.longFired && !press_.scrolling) {   // (6.94: a scroll of the text is not a tap)
@@ -875,6 +1085,7 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
 }
 
 GameUi::Output GameUi::update(w3n::GameSession& g, const Input& in, bool walking) {
+    ++updateCount_;
     compResizeAvailable_ = companionResizeAvailable(in.offline);
     clicked_ = false;
     syncWatch(g, in);
@@ -1270,6 +1481,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     // the last enemy we had selected (New 3DS: R + B)
     if (const w3n::WorldObject* t = g.objects.find(g.target()))
         if (g.enemyLike(*t)) lastHostile_ = g.target();
+    if (phrases_ && (panel(g) != Panel::Tabs || tab_ != Tab::Chat)) phrases_ = false;   // a modal replaced the chat: no stale phrases eating nav / Circle
     touch(g, in, out);
     deathTab(g, in);
     autoTabs(g, in);
@@ -1301,9 +1513,16 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         }
         shownSection_ = section;
     }
-    if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; dirty_ = true; }
+    // The menu overlays live on the tabs: turning a tab, opening the target menu or the
+    // START menu under an NPC window / confirm / death page / keyboard would change
+    // something invisible that surfaces later. Those panels keep the keys to themselves.
+    const Panel pnlNow = panel(g);
+    const bool menuPanel = pnlNow == Panel::Tabs || pnlNow == Panel::Menu || pnlNow == Panel::Context ||
+                           pnlNow == Panel::Buffs || pnlNow == Panel::Pet || pnlNow == Panel::Inspect ||
+                           pnlNow == Panel::ItemInfo || pnlNow == Panel::SpellInfo;
+    if (p && p->menu && menuPanel && !cancelPending()) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }   // not over a bind/drag/card/ground spell
     if (p && p->freeCamera) out.freeCamera = true;
-    if (p && p->tabDelta) {   // SELECT + D-pad left / right
+    if (p && p->tabDelta && menuPanel && !cancelPending()) {   // SELECT + D-pad left / right (not under a card/bind/drag/ground spell)
         std::vector<Tab> order = tabOrder();
         Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
         int k = 0;
@@ -1315,37 +1534,55 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     }
     if (!walking || !p) return out;
     const Panel pnl = panel(g);
-    if (p->jump) {
-        // Old 3DS: B closes the window; nobody jumps while dead
-        if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
+    if (p->jump && bindArmed_) { refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); out.blockJump = true; dirty_ = true; }
+    else if (p->jump) {
+        // Old 3DS: B closes the window; nobody jumps while dead. Cover first, as
+        // Circle/Square have it: B under a drag / item card cancels that, and
+        // declines or closes nothing it was covering.
+        if (!new3ds && drag_.active) { if (press_.active) press_.cancelled = true; drag_ = Drag(); out.blockJump = true; }
+        else if (!new3ds && card_) { card_ = false; out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Wardrobe) { g.closeWardrobe(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Gossip) { g.closeGossip(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Quest) { g.closeQuestDialog(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Vendor) { g.closeVendor(); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Trainer) { g.closeTrainer(); out.blockJump = true; }
-        else if (!new3ds && pnl == Panel::Invite) { g.answerGroupInvite(false, in.nowMs); out.blockJump = true; }
+        else if (!new3ds && pnl == Panel::Invite) {
+            // whichever question is up, as Circle declines it: a duel, a group
+            // invite, or a guild invite (the group answer alone left the other
+            // two standing)
+            if (g.duel.challenged || g.duel.asked) g.answerDuel(false, in.nowMs);
+            else if (!g.groupInviteFrom.empty()) g.answerGroupInvite(false, in.nowMs);
+            else g.answerGuildInvite(false, in.nowMs);
+            out.blockJump = true;
+        }
         if (life == w3n::Life::Dead) out.blockJump = true;
         dirty_ = true;
     }
     if (p->cancel) {
-        // WoWVita: a window with a Back button goes back (as tapping it) - only with nothing else to cancel first
+        // WoWVita: a window with a Back button goes back (as tapping it) - only with nothing else to cancel first,
+        // and only when that button belongs to the page as it stands: a back button from a stale draw
+        // (the panel changed under it) must not fire its old action on the new page.
         const Button* back = nullptr;
-        if (!drag_.active && !bindArmed_ && !place_.on && !card_ && !kb_.on)
+        if (!drag_.active && !bindArmed_ && !place_.on && !card_ && !kb_.on && backButtonUp(g))
             for (const Button& b : buttons_)
                 if (b.back && hit(b.cx(), b.cy()) == &b) { back = &b; break; }
         if (back) { const Act a = back->act; const int arg = back->arg; doAction(g, in, a, arg, out); }
         else cancelAction(g, in);
         dirty_ = true;
     }
-    if (p->interact) { interactAction(g, in, out); dirty_ = true; }
-    if (p->context) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; dirty_ = true; }
+    if (p->interact && bindArmed_) { refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); dirty_ = true; }
+    else if (p->interact) { interactAction(g, in, out); dirty_ = true; }
+    if (p->context && menuPanel && !cancelPending()) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }
     if (p->chat) openChat(g, in, out);
     if (p->nextTarget) {
         uint64_t t = g.pickTarget(in.pos, in.yaw, 50.0f, g.target(), in.nowMs);
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }
-    if (p->clearTarget) { g.setTarget(0, in.nowMs); aim_ = 0; dirty_ = true; }   // 7.26: Old 3DS Y tap
+    if (p->clearTarget && bindArmed_) {   // Triangle held into an armed bind: fixed, not a target clear
+        refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); dirty_ = true;
+    } else if (p->clearTarget) { g.setTarget(0, in.nowMs); aim_ = 0; dirty_ = true; }   // 7.26: Old 3DS Y tap
     if (p->toggleAttack || p->attack) { pressSpell(g, w3n::kSpellAttack, in, out); dirty_ = true; }
     if (p->pageDelta && in.bars) {
         in.bars->turnPage(p->pageDelta);
@@ -1379,13 +1616,16 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         else if (!g.party.inGroup) { uint64_t t = cycleUnits(g, in, false); if (t) g.setTarget(t, in.nowMs); }
         dirty_ = true;
     }
-    if (p->cycle) {
+    if (p->cycle && bindArmed_ && p->mode == PadOut::None) {   // bare Triangle while binding: fixed, not next enemy
+        refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs);
+        dirty_ = true;
+    } else if (p->cycle) {
         uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend, p->cycleDir);
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;
     }
-    if (p->slot >= 0) useSlot(g, in, p->slot, out);
-    if (p->compSlot >= 0) useCompanionKey(g, in, p->compSlot, out);
+    if (p->slot >= 0 && !p->cancel) useSlot(g, in, p->slot, out);   // Circle + D-pad: the cancel, not the slot too
+    if (p->compSlot >= 0 && !p->cancel) useCompanionKey(g, in, p->compSlot, out);
     return out;
 }
 
@@ -1481,7 +1721,16 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
     const uint32_t now = in.nowMs;
     dirty_ = true;
     switch (act) {
-        case Act::Tab:   // a tab pressed over an NPC window: the window closes and the tab opens (it only changed the tab underneath before)
+        case Act::Tab: {   // a tab pressed over an NPC window: the window closes and the tab opens (it only changed the tab underneath before)
+            // A modal panel owns the screen until it is answered or closed its own way:
+            // a tab tap under it is ignored, never a switch of the tab underneath (and
+            // never an implicit cancel - declining an invite, passing a roll or dropping
+            // a trade by tapping a tab would be its own surprise).
+            const Panel mp = panel(g);
+            if (mp == Panel::Confirm || mp == Panel::Invite || mp == Panel::Roll || mp == Panel::Trade ||
+                mp == Panel::Loot || mp == Panel::Book || mp == Panel::Keyboard || mp == Panel::Binder ||
+                mp == Panel::Death || mp == Panel::ItemInfo || mp == Panel::SpellInfo || mp == Panel::Wardrobe)
+                break;
             for (int i = 0; i < 3; ++i) {
                 const Panel pp = panel(g);
                 if (pp != Panel::Gossip && pp != Panel::Vendor && pp != Panel::Trainer && pp != Panel::Quest && pp != Panel::Bank &&
@@ -1490,6 +1739,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             setTab((Tab)arg);
             break;
+        }
         case Act::Enlarge:
             // One switch controls the large layout for every hotbar page and its submenus.
             // #184: it is a saved preference (pad.txt 'bigwindows'), not session state, so it
@@ -1499,7 +1749,9 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
-        case Act::SubView:
+        case Act::SubView: {
+            const bool bagChip = tab_ == Tab::Bags && arg == 10;   // the bag filter is view, not a sub-page: its repeats queue and the focus stays
+            if (!bagChip) ++focusGen_;   // a new sub-page: a queued press from the old one must not fire here
             bindArmed_ = false;
             useOnPick_ = false; useOnSpell_ = 0;
             if (tab_ == Tab::Bags && arg == 10) cycleBagFilter(g);   // 6.95: the bag chip
@@ -1509,15 +1761,29 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 subSocial_ = arg; socialSel_ = -1; page_ = 0;
                 if (!in.offline && arg == 1) g.requestGuildRoster(now);
                 if (!in.offline && arg >= 2 && !g.friendsSeen) g.requestFriendList(now);
-            } else if (tab_ == Tab::Settings) subSettings_ = arg;
+            } else if (tab_ == Tab::Settings) {
+                subSettings_ = arg;
+                if (focusOn_) {   // land on the new page's sub-tab: the pinned More / overview
+                                  // button and the "< ..." back button share one rect, so keeping
+                                  // the old focus spot put it on the inverse action
+                    const int t = arg == 5 ? 2 : arg == 6 ? 0 : arg;
+                    if (t >= 0 && t < 5) { focusX_ = 2 + t * (320 / 5) + (320 / 5 - 2) / 2; focusY_ = kTop + 2 + 9; }
+                }
+            }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
+            if (focusOn_ && tab_ != Tab::Settings && !bagChip) focusStale_ = true;   // Settings lands on its sub-tab above
+            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g, false); viewSig_ = pageSignature(g, false, false, true); backSig_ = pageSignature(g, false, true, true); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
             break;
+        }
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);
             break;
         case Act::CancelCast: g.cancelCast(now); break;
         case Act::ConfirmYes: {
             open_ = confirmReturn_ == Panel::Confirm ? Panel::Tabs : confirmReturn_;
+            // The question was about one target: if the selection/list/price moved
+            // under it, Yes cancels instead of acting on whatever took its place.
+            if (confirmBound_ && confirmTargetKey(g, confirmAct_, confirmArg_) != confirmKey_) break;
             confirmed_ = true;
             doAction(g, in, confirmAct_, confirmArg_, out);
             confirmed_ = false;
@@ -1572,7 +1838,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (vendorSel_ < 0 || vendorSel_ >= (int)items.size()) break;
             const w3n::ItemInfo* info = g.itemInfoIfKnown(items[vendorSel_].entry);
             if (info && info->quality >= 3 && !confirmed_) {   // rare and better: ask first
-                confirm(std::string(tr("Sell ", "Продать ")) + g.itemName(items[vendorSel_].entry) + "?", Act::VendorSell, 0);
+                confirm(std::string(tr("Sell ", "Продать ")) + g.itemName(items[vendorSel_].entry) + "?", Act::VendorSell, 0, confirmTargetKey(g, Act::VendorSell, 0));
                 break;
             }
             g.sellItem(items[vendorSel_], now);
@@ -1592,7 +1858,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 char b[96];
                 snprintf(b, sizeof b, "%s %u (%u%s %u%s %u%s)?", tr("Sell grey items:", "Продать хлам:"), (unsigned)junk.size(),
                          (unsigned)(total / 10000), "g", (unsigned)(total / 100 % 100), "s", (unsigned)(total % 100), "c");
-                confirm(b, Act::VendorSellJunk, 0);
+                confirm(b, Act::VendorSellJunk, 0, confirmTargetKey(g, Act::VendorSellJunk, 0));
                 break;
             }
             for (const w3n::InvItem& it : junk) g.sellItem(it, now);
@@ -1604,7 +1870,24 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (vendorSel_ >= 0 && vendorSel_ < (int)bb.size()) { g.buybackItem(bb[vendorSel_], now); vendorSel_ = -1; }
             break;
         }
-        case Act::VendorRepair: g.repairAll(now); break;
+        case Act::VendorRepair: {
+            // Repair-all pays item by item until the money runs out, so a quote
+            // past the purse (or no quote at all) must never spend silently on
+            // a partial repair: ask, saying so. A reputation discount can only
+            // lower the "up to" quote, so this stays a question, not a refusal.
+            const int64_t cost = g.repairAllCost();
+            if (!confirmed_ && (cost < 0 || cost > (int64_t)g.money())) {
+                confirm(cost < 0 ? std::string(tr("Repair price unknown: it may fix only some items, spending what you have. Repair?",
+                                                  "Цена ремонта неизвестна: починят лишь часть вещей, потратив ваши деньги. Ремонтировать?"))
+                                 : ui::trFormat("Repair up to %s is more than you have: it may fix only some items, spending it all. Repair?",
+                                                "Ремонт до %s дороже ваших денег: починят лишь часть вещей, потратив всё. Ремонтировать?",
+                                                {w3n::moneyText((uint32_t)cost).c_str()}),
+                        Act::VendorRepair, 0, confirmTargetKey(g, Act::VendorRepair, 0));
+                break;
+            }
+            g.repairAll(now);
+            break;
+        }
         case Act::VendorCompRepair:
             if (!in.offline) break;
             vendorMode_ = arg ? 3 : 0; vendorPage_ = 0;
@@ -1617,7 +1900,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::VendorCompPage: vendorPage_ = std::max(0, vendorPage_ + arg); break;
         case Act::VendorCompPay:
             if (!in.offline) break;
-            if (!confirmed_) { confirm(tr("Repair equipped companion gear?", "Отремонтировать снаряжение спутников?"), Act::VendorCompPay, arg); break; }
+            if (!confirmed_) { confirm(tr("Repair equipped companion gear?", "Отремонтировать снаряжение спутников?"), Act::VendorCompPay, arg, confirmTargetKey(g, Act::VendorCompPay, arg)); break; }
             if (arg == -1) g.companionRepair(0, true, now);
             else if (arg >= 0 && arg < (int)g.party.members.size()) g.companionRepair(g.party.members[arg].guid, true, now);
             g.companionRepairQuotes.clear();
@@ -1628,7 +1911,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::TrainerPick: trainerSel_ = arg; break;
         case Act::TrainerTrain: if (trainerSel_ >= 0) g.trainSpell((size_t)trainerSel_, now); break;
         case Act::TrainerClose: g.closeTrainer(); break;
-        case Act::TrainerFilter: trainerAll_ = !trainerAll_; page_ = 0; break;
+        case Act::TrainerFilter: trainerAll_ = !trainerAll_; page_ = 0; trainerSel_ = -1; break;   // the filter may hide the pick: Train must not teach it unseen
         case Act::BinderYes: g.acceptBinder(now); break;
         case Act::BinderNo: g.binderConfirm = 0; break;
         case Act::InfoBack: open_ = (infoReturn_ == Panel::ItemInfo || infoReturn_ == Panel::SpellInfo) ? Panel::Tabs : infoReturn_; break;
@@ -1678,9 +1961,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::AmmoPick:
-            tab_ = Tab::Bags; subBags_ = 0; bagFilter_ = -1;
+            setTab(Tab::Bags);   // through setTab: a bind/drag/picker/focus generation must not ride along unseen
+            subBags_ = 0; bagFilter_ = -1;
             selected_ = page_ = 0; selTapped_ = false;
             moveOpen_ = splitOpen_ = false;
+            dirty_ = true;
             break;
         case Act::AmmoClear: g.setAmmo(0, now); break;
         case Act::ItemCard: openCard((uint32_t)arg); break;   // 6.91
@@ -1726,7 +2011,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (!sl || sl->category != 11) break;
             if (!confirmed_) {
                 confirm(std::string(tr("Unlearn ", "Забыть навык «")) + sl->name + tr("? Its progress is lost.", "»? Прогресс будет потерян."),
-                        Act::SkillAbandon, 0);
+                        Act::SkillAbandon, 0, confirmTargetKey(g, Act::SkillAbandon, 0));
                 break;
             }
             g.unlearnSkill(skillSel_, now);
@@ -1755,7 +2040,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (logSel_ < 0 || logSel_ >= (int)log.size()) break;
             const w3n::QuestLogEntry& e = log[logSel_];
             if (!confirmed_) {
-                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + ui::trText(g.questTitle(e.id)) + tr("\"?", "»?"), Act::LogAbandon, 0);
+                confirm(std::string(tr("Abandon \"", "Отказаться от «")) + ui::trText(g.questTitle(e.id)) + tr("\"?", "»?"), Act::LogAbandon, 0, confirmTargetKey(g, Act::LogAbandon, 0));
                 break;
             }
             g.abandonQuest(e.slot, now);
@@ -1793,13 +2078,22 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             splitOpen_ = false;
             break;
         case Act::PagePrev:
-            if (panel(g) == Panel::Vendor) vendorPage_ = std::max(0, vendorPage_ - 1);
-            else page_ = std::max(0, page_ - 1);
+        case Act::PageNext: {
+            const int d = act == Act::PageNext ? 1 : -1;
+            const Panel pp = panel(g);
+            if (pp == Panel::Vendor) { vendorPage_ = std::max(0, vendorPage_ + d); vendorSel_ = -1; }
+            else {
+                page_ = std::max(0, page_ + d);
+                // the action buttons must not act on a selection the page turn hid
+                if (pp == Panel::Trainer) trainerSel_ = -1;
+                else if (pp == Panel::Bank) { bankSel_ = -1; bankBagSel_ = -1; }
+                else if (pp == Panel::Taxi) taxiSel_ = -1;   // Fly must not fly to the hidden destination
+                else if (pp == Panel::Trade) tradeSel_ = -1;   // Offer must not offer the hidden item
+                else if (pp == Panel::Auction) { auctionSel_ = -1; auctionSellItem_ = -1; }   // Bid / Cancel / Create likewise
+                else if (pp == Panel::Tabs && tab_ == Tab::Social) socialSel_ = -1;
+            }
             break;
-        case Act::PageNext:
-            if (panel(g) == Panel::Vendor) ++vendorPage_;
-            else ++page_;
-            break;
+        }
         case Act::BarCell: useSlot(g, in, arg, out); break;
         case Act::CompCell: bindCompCell(g, in, arg, out); break;   // WoWVita: a rear tier's cell in the window
         case Act::BindTier:   // WoWVita: the assignment window's tier tab (a greyed tier has no region)
@@ -1914,8 +2208,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 30: in.cfg->toggleModifiers = false; break;
                 case 31: in.cfg->toggleModifiers = true; break;
                 case 40: in.cfg->invertY = !in.cfg->invertY; break;
-                case 50: in.cfg->camSpeed = std::max(0.6f, in.cfg->camSpeed - 0.3f); break;
-                case 51: in.cfg->camSpeed = std::min(4.5f, in.cfg->camSpeed + 0.3f); break;
+                case 50: if (in.cfg->camSpeed > 0.6f) in.cfg->camSpeed = std::max(0.6f, in.cfg->camSpeed - 0.3f); break;   // a hand-edited value past the end stays, never jumps back
+                case 51: if (in.cfg->camSpeed < 4.5f) in.cfg->camSpeed = std::min(4.5f, in.cfg->camSpeed + 0.3f); break;
                 case 60: in.cfg->questTracker = true; break;
                 case 61: in.cfg->questTracker = false; break;
                 case 190: in.cfg->groundCast = 0; break;
@@ -1932,22 +2226,25 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 75: in.cfg->autoDetail = !in.cfg->autoDetail; break;   // 6.72 (main.cpp reads it every frame)
                 case 210: case 211: case 212: in.cfg->horizon = arg - 210; out.graphicsChanged = true; break;   // 6.34b
                 case 260: in.cfg->pvs = !in.cfg->pvs; out.graphicsChanged = true; break;               // WoWVita
-                case 261: in.cfg->hlod = in.cfg->hlod ? 0 : 160; out.graphicsChanged = true; break;   // WoWVita
+                case 261:   // WoWVita: One mesh off/on keeps the distance it had (a hand-edited 'hlod' included)
+                    if (in.cfg->hlod) { in.cfg->hlodOn = in.cfg->hlod; in.cfg->hlod = 0; }
+                    else in.cfg->hlod = in.cfg->hlodOn >= 80 && in.cfg->hlodOn <= 600 ? in.cfg->hlodOn : 160;
+                    out.graphicsChanged = true; break;
                 case 262: in.cfg->dayLight = !in.cfg->dayLight; break;   // WoWVita (main.cpp reads both every frame)
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
                 case 273: in.cfg->grass = (in.cfg->grass + 1) % 4; break;   // WoWVita: grass density
-                case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; break;   // WoWVita: grass render distance (separate from density)
+                case 269: in.cfg->grassDist = (in.cfg->grassDist + 1) % 4; if (!in.cfg->grass) in.cfg->grass = 1; break;   // WoWVita: grass distance; with density none it would cycle invisibly, so grass comes on low
                 case 266: in.cfg->glare = !in.cfg->glare; break;       // WoWVita
                 case 272: g_unstuckRequest = true; break;   // WoWVita: main.cpp moves the character to the last solid ground (or up)
                 case 274: in.cfg->companionClassIcons = !in.cfg->companionClassIcons; break;
-                case 270: in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
-                case 271: in.cfg->barOpacity = std::min(100, in.cfg->barOpacity + 5); break;
+                case 270: if (in.cfg->barOpacity > 25) in.cfg->barOpacity = std::max(25, in.cfg->barOpacity - 5); break;   // WoWVita: the folded window's bar
+                case 271: if (in.cfg->barOpacity < 100) in.cfg->barOpacity = std::min(100, in.cfg->barOpacity + 5); break;
                 case 267: in.cfg->godRays = !in.cfg->godRays; break;   // WoWVita
                 case 268: {   // WoWVita: my own day length (real hours): realm's -> 24 h (the real clock) -> 12 -> 6 -> 4 -> 3 -> 2 -> 1 -> 0.5 -> realm's
-                    static const float kOwn[] = {0.0f, 24.0f, 12.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.0f, 0.5f};
-                    int k = 0;
-                    for (int j = 0; j < 9; ++j) if (std::fabs(kOwn[j] - in.cfg->dayOwn) < 0.01f) k = j;
-                    in.cfg->dayOwn = kOwn[(k + 1) % 9];
+                    static const float kOwn[] = {24.0f, 12.0f, 6.0f, 4.0f, 3.0f, 2.0f, 1.0f, 0.5f, 0.0f};
+                    float next = 24.0f;   // realm's day -> 24 -> ... -> 0.5 -> realm's; a hand-edited value steps to the next shorter
+                    for (float v : kOwn) if (v < in.cfg->dayOwn - 0.01f) { next = v; break; }
+                    in.cfg->dayOwn = next;
                     break;
                 }
                 case 265: in.cfg->weather = !in.cfg->weather; break;   // WoWVita
@@ -1957,10 +2254,18 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 62: in.cfg->questTracker = !in.cfg->questTracker; break;      // WoWVita: toggles
                 case 182: in.cfg->showStats = !in.cfg->showStats; break;
                 case 275: in.cfg->compass = !in.cfg->compass; break;
-                case 276: in.cfg->compassQuest = !in.cfg->compassQuest; break;
+                case 276:   // quest direction: with no compass it would toggle invisibly
+                    if (!in.cfg->compass) { in.cfg->compass = true; in.cfg->compassQuest = true; }
+                    else in.cfg->compassQuest = !in.cfg->compassQuest;
+                    break;
                 case 277: in.cfg->companionKeys = !in.cfg->companionKeys; break;   // WoWVita (#267): L2 / R2 key section
                 case 282: in.cfg->l3r3Keys = !in.cfg->l3r3Keys; break;             // WoWVita (#267): L3 / R3 key section
                 case 283: in.cfg->darkMode = !in.cfg->darkMode; ui::setDarkMode(in.cfg->darkMode); break;   // WoWVita: dark mode, applies at once
+                case 286: case 287: case 288: case 289: in.cfg->shadows = arg - 286; break;   // shadow quality, picked directly
+                case 290: in.cfg->bigText = false; break;
+                case 291: in.cfg->bigText = true; break;
+                case 292: in.cfg->darkMode = true; ui::setDarkMode(true); break;
+                case 293: in.cfg->darkMode = false; ui::setDarkMode(false); break;
                 case 285: in.cfg->screenChat = !in.cfg->screenChat; break;         // WoWVita: on-screen chat
                 case 284: in.cfg->cameraFollow = !in.cfg->cameraFollow; break;     // WoWVita (#339): camera behind the character (284: 283 is dark mode)
                 case 278: in.cfg->fourthCore = !in.cfg->fourthCore; break;   // WoWVita: fourth CPU core (main.cpp applies it live)
@@ -1969,15 +2274,21 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 254: in.cfg->minimap = !in.cfg->minimap; break;   // WoWVita
                 case 256: in.cfg->tapClear = !in.cfg->tapClear; break;   // WoWVita: a tap on empty space clears the target
                 case 255: in.cfg->tapPortrait = !in.cfg->tapPortrait; break;   // WoWVita: a tap on your portrait targets you
-                case 250: in.cfg->uiScale = std::max(0.6f, roundf(in.cfg->uiScale * 10 - 1) / 10); break;   // WoWVita: UI scale
-                case 251: in.cfg->uiScale = std::min(1.2f, roundf(in.cfg->uiScale * 10 + 1) / 10); break;
-                case 252: in.cfg->touchScale = std::max(0.8f, roundf(in.cfg->touchScale * 10 - 1) / 10); break;   // WoWVita: buttons
-                case 253: in.cfg->touchScale = std::min(1.3f, roundf(in.cfg->touchScale * 10 + 1) / 10); break;
+                // WoWVita: UI scale / buttons. Step to the next tenth that way: rounding
+                // skipped the end value when stepping back in from a hand-edited value
+                // just past it (0.59 + went to 0.7, never showing 0.6).
+                case 250: if (in.cfg->uiScale > 0.6f) in.cfg->uiScale = std::max(0.6f, (ceilf(in.cfg->uiScale * 10 - 0.001f) - 1) / 10); break;
+                case 251: if (in.cfg->uiScale < 1.2f) in.cfg->uiScale = std::min(1.2f, (floorf(in.cfg->uiScale * 10 + 0.001f) + 1) / 10); break;
+                case 252: if (in.cfg->touchScale > 0.8f) in.cfg->touchScale = std::max(0.8f, (ceilf(in.cfg->touchScale * 10 - 0.001f) - 1) / 10); break;
+                case 253: if (in.cfg->touchScale < 1.3f) in.cfg->touchScale = std::min(1.3f, (floorf(in.cfg->touchScale * 10 + 0.001f) + 1) / 10); break;
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;
-                case 100: in.cfg->lang = (in.cfg->lang + 1) % ui::kLangCount; applyLanguageChoice(in.cfg->lang); break;
-            case 101: case 102: case 103: case 104: case 105: in.cfg->lang = arg - 100; applyLanguageChoice(in.cfg->lang); break;
+                case 100: case 101: case 102: case 103: case 104: case 105:
+                    in.cfg->lang = arg == 100 ? (in.cfg->lang + 1) % ui::kLangCount : arg - 100;
+                    if (applyLanguageChoice(in.cfg->lang))
+                        hint(tr("Could not save the language choice.", "Не удалось сохранить выбор языка."), now);
+                    break;
                 case 110: in.cfg->bigText = !in.cfg->bigText; break;
                 case 120: in.cfg->dimHud = !in.cfg->dimHud; break;
                 case 121: in.cfg->chatBubbles = !in.cfg->chatBubbles; break;
@@ -2190,16 +2501,24 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::SocialAggro: break; // Retired realm option.
-        case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
+        case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to the defaults), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
+            if (arg < 0 && !confirmed_) {   // every rule back to the defaults, beside the paging button: ask first
+                confirm(tr("Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.",
+                           "Сбросить все правила к умолчанию? Настройки сетки из файла и старый переключатель AutoGear спутников тоже сбросятся."), Act::Realm, -1);
+                break;
+            }
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }
             else { w3n::offline::realmOptionCycle(arg, +1); realmSel_ = arg; }
-            w3n::offline::realmSave();
+            if (!w3n::offline::realmSave())
+                hint(tr("Could not save the realm rules.", "Не удалось сохранить правила мира."), now);
             break;
         }
         case Act::Durability: {   // WoWVita: gear wear on / off, at once
+            w3n::offline::realmEnsureLoaded();
             w3n::offline::g_durability = !w3n::offline::g_durability;
-            w3n::offline::realmSave();
+            if (!w3n::offline::realmSave())
+                hint(tr("Could not save the realm rules.", "Не удалось сохранить правила мира."), now);
             companionSent_ = w3n::offline::g_durability ? tr("durability on: gear wears, repair at an anvil", "прочность вкл")
                                                         : tr("durability off: gear never wears", "прочность выкл");
             break;
@@ -2231,7 +2550,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             else if (act == Act::Equip) g.equipItem(it, now);
             else if (act == Act::Unequip) g.unequipItem(it, now);
             else if (!confirmed_) confirm(std::string(tr("Destroy ", "Уничтожить ")) + g.itemName(it.entry) +
-                                          (it.count > 1 ? " x" + std::to_string(it.count) : std::string()) + "?", Act::Destroy, 0);
+                                          (it.count > 1 ? " x" + std::to_string(it.count) : std::string()) + "?", Act::Destroy, 0, confirmTargetKey(g, Act::Destroy, 0));
             else g.destroyItem(it, now);
             break;
         }
@@ -2357,7 +2676,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::FriendRemove:
             if (arg >= 0 && arg < (int)g.friends.size()) {
-                if (!confirmed_) { confirm(std::string(tr("Remove ", "Удалить ")) + g.playerName(g.friends[arg].guid, now) + tr(" from friends?", " из друзей?"), Act::FriendRemove, arg); break; }
+                if (!confirmed_) { confirm(std::string(tr("Remove ", "Удалить ")) + g.playerName(g.friends[arg].guid, now) + tr(" from friends?", " из друзей?"), Act::FriendRemove, arg, confirmTargetKey(g, Act::FriendRemove, arg)); break; }
                 g.removeFriend(g.friends[arg].guid, now);
                 socialSel_ = -1;
             }
@@ -2378,7 +2697,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::GroupLeave:
             if (subSocial_ == 1) {
-                if (!confirmed_) { confirm(tr("Leave your guild?", "Покинуть гильдию?"), Act::GroupLeave, 0); break; }
+                if (!confirmed_) { confirm(tr("Leave your guild?", "Покинуть гильдию?"), Act::GroupLeave, 0, confirmTargetKey(g, Act::GroupLeave, 0)); break; }
                 g.leaveGuild(now);
             } else {
                 g.leaveGroup(now);
@@ -2429,7 +2748,15 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::BankBuySlot:
-            if (!confirmed_) { confirm(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?"), Act::BankBuySlot, 0); break; }
+            if (!confirmed_) {
+                const uint32_t price = g.bankBagSlotPrice();
+                confirm(price ? ui::trFormat("Buy a bank bag slot for %s?", "Купить ячейку для сумки в банке за %s?",
+                                         {w3n::moneyText(price).c_str()})
+                              : std::string(tr("Bank slot price unknown: it may cost more than you expect. Buy a bank bag slot?",
+                                               "Цена ячейки в банке неизвестна: может стоить дороже, чем вы думаете. Купить ячейку?")),
+                        Act::BankBuySlot, 0, confirmTargetKey(g, Act::BankBuySlot, 0));
+                break;
+            }
             g.buyBankSlot(now);
             break;
         case Act::BankClose: g.closeBank(); break;
@@ -2474,7 +2801,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (!confirmed_) {
                 confirm(g.petCanAbandon() ? tr("Abandon the pet FOR GOOD? It cannot be called back.", "Бросить питомца НАВСЕГДА? Его не вернуть.")
                                           : tr("Dismiss the pet?", "Отпустить питомца?"),
-                        Act::PetDismiss, 0);
+                        Act::PetDismiss, 0, confirmTargetKey(g, Act::PetDismiss, 0));
                 break;
             }
             g.petDismiss(now);
@@ -2536,7 +2863,19 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             for (const w3n::StabledPet& p : g.stable.pets)
                 if ((int)p.slot == stableSel_) { g.unstablePet(p, now); stableSel_ = -1; break; }
             break;
-        case Act::StableBuy: g.buyStableSlot(now); break;
+        case Act::StableBuy: {
+            if (!confirmed_) {
+                const uint32_t price = g.stableSlotPrice();
+                confirm(price ? ui::trFormat("Buy a stable slot for %s?", "Купить место в стойле за %s?",
+                                         {w3n::moneyText(price).c_str()})
+                              : std::string(tr("Stable slot price unknown: it may cost more than you expect. Buy a stable slot?",
+                                               "Цена места в стойле неизвестна: может стоить дороже, чем вы думаете. Купить место?")),
+                        Act::StableBuy, 0, confirmTargetKey(g, Act::StableBuy, 0));
+                break;
+            }
+            g.buyStableSlot(now);
+            break;
+        }
         case Act::StableClose: g.closeStable(); break;
         // ---- mail (UI stage 6)
         case Act::MailPick: {
@@ -2553,7 +2892,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             if (mailSel_ >= 0 && mailSel_ < (int)g.mail.mails.size()) {
                 const w3n::MailEntry& m = g.mail.mails[mailSel_];
                 if ((m.item || m.money) && !confirmed_) {
-                    confirm(tr("Delete the letter with what is attached?", "Удалить письмо вместе с вложением?"), Act::MailDelete, 0);
+                    confirm(tr("Delete the letter with what is attached?", "Удалить письмо вместе с вложением?"), Act::MailDelete, 0, confirmTargetKey(g, Act::MailDelete, 0));
                     break;
                 }
                 g.deleteMail(m.id, now);
@@ -2620,7 +2959,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 char b[160];
                 snprintf(b, sizeof b, "%s %s %s?", act == Act::AuctionBuyout ? tr("Buy out", "Выкупить") : tr("Bid", "Ставка"),
                          g.itemName(a.item).c_str(), w3n::moneyText(price).c_str());
-                confirm(b, act, arg);
+                confirm(b, act, arg, confirmTargetKey(g, act, arg));
                 break;
             }
             g.bidAuction(a, price, now);
@@ -2647,7 +2986,13 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::AuctionCancel:
             if (arg >= 0 && arg < (int)g.auction.owned.size()) {
-                if (!confirmed_) { confirm(tr("Cancel this auction? The deposit is lost.", "Снять лот? Залог не вернётся."), Act::AuctionCancel, arg); break; }
+                if (!confirmed_) {   // name the lot (and its count): the deposit is lost, so Yes must say whose
+                    const w3n::AuctionItem& a = g.auction.owned[arg];
+                    const std::string what = g.itemName(a.item) + (a.count > 1 ? " x" + std::to_string(a.count) : std::string());
+                    confirm(ui::trFormat("Cancel the auction of %s? The deposit is lost.", "Снять лот %s? Залог не вернётся.", {what.c_str()}),
+                            Act::AuctionCancel, arg, confirmTargetKey(g, Act::AuctionCancel, arg));
+                    break;
+                }
                 g.cancelAuction(g.auction.owned[arg].id, now);
             }
             break;
@@ -2668,8 +3013,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::TradeClear: g.clearTradeItem(arg, now); break;
         case Act::TradeGold: {
+            const uint64_t partner = g.trade.with;   // the keyboard outlives the window: gold for this partner only, never the next trade's
             askText(in, tr("Copper to give", "Сколько меди отдать"), g.trade.mine.gold ? std::to_string(g.trade.mine.gold) : "", true,
-                    [](w3n::GameSession& gg, uint32_t n, const std::string& v) { gg.offerTradeGold((uint32_t)strtoul(v.c_str(), nullptr, 10), n); });
+                    [partner](w3n::GameSession& gg, uint32_t n, const std::string& v) {
+                        if (gg.trade.open() && gg.trade.with == partner)
+                            gg.offerTradeGold((uint32_t)strtoul(v.c_str(), nullptr, 10), n);
+                    });
             break;
         }
         case Act::TradeAccept: g.acceptTrade(now); break;

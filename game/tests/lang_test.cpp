@@ -63,6 +63,9 @@ int main(int argc, char** argv) {
     CHECK(ui::kLangCount == 6 && ui::kLangPortuguese == 5, "ptBR index");
     CHECK(!strcmp(ui::languageCode(5), "ptBR"), "ptBR code (%s)", ui::languageCode(5));
     CHECK(!strcmp(ui::languageName(5), "Português (BR)"), "ptBR name (%s)", ui::languageName(5));
+    CHECK(ui::languageIndex("deDE") == 3 && ui::languageIndex("ptBR") == 5 && ui::languageIndex("xxXX") == -1 &&
+          ui::languageIndex("") == -1 && ui::languageIndex(nullptr) == -1,
+          "locale code -> index (the first-run seed)");
     ui::setLanguage(5);
     CHECK(ui::g_lang == 5, "setLanguage keeps ptBR even with no table file here");
     CHECK(!strcmp(ui::tr("Bags", "Сумки"), "Bags"), "no ptBR table -> English fallback");

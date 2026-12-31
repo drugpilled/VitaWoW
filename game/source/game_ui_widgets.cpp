@@ -79,6 +79,97 @@ std::string GameUi::spellLabel(const w3n::GameSession& g, uint32_t spell) const 
 
 GameUi::Button& GameUi::region(int x, int y, int w, int h, Act act, int arg) {
     Button b{x, y, w, h, act, arg};
+    // Queued-press identity for arg-only rows, stamped here so every tab/window
+    // gets it without each draw site remembering: view state (a page turn, a
+    // filter, a fold) no longer bumps the generation, so a press queued on a row
+    // must drop by identity when another row takes its spot - arg alone repeats
+    // (a phrase index, a mail/auction row) or names a slot whose contents moved.
+    // A caller that knows a better identity (an item guid, a money stamp) still
+    // overwrites this on the returned button. Steppers/pagers/filters are never
+    // stamped with the state they change: their queued repeats must survive it.
+    auto fold = [](uint64_t a, uint64_t v) {   // a nonzero stamp, never a bare small id another act could share
+        uint64_t h = 0x9e3779b97f4a7c15ull ^ a;
+        h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
+        return h | (1ull << 63);
+    };
+    const w3n::GameSession* g = gameSess_;
+    switch (act) {
+        case Act::PhrasePick: {   // the destination it will speak to, captured at the draw:
+            // a queued destination change (or a new whisper target / channel in the
+            // slot) drops the phrase instead of sending it somewhere unseen
+            uint64_t h = fold((uint64_t)act, (uint64_t)(phrasePage_ + 1));
+            for (char c : chatDest_) h = fold(h, (unsigned char)c);
+            if (g && chatDest_ == "w")
+                for (char c : whisperTarget(*g)) h = fold(h, (unsigned char)c);
+            else if (g && chatDest_.size() >= 2 && chatDest_[0] == 'c') {
+                const size_t n = (size_t)atoi(chatDest_.c_str() + 1);
+                if (n >= 1 && n <= g->channelSlots().size())
+                    for (char c : g->channelSlots()[n - 1]) h = fold(h, (unsigned char)c);
+            }
+            b.guid = h;
+            break;
+        }
+        case Act::ChannelSay: case Act::ChannelList: case Act::ChannelLeave:
+            // the channel in that slot at the draw, not whoever takes the slot later
+            if (g && arg >= 1 && (size_t)arg <= g->channelSlots().size()) {
+                uint64_t h = fold((uint64_t)act, (uint64_t)arg);
+                for (char c : g->channelSlots()[(size_t)arg - 1]) h = fold(h, (unsigned char)c);
+                b.guid = h;
+            }
+            break;
+        case Act::MailPick:
+            if (g && arg >= 0 && arg < (int)g->mail.mails.size()) b.guid = fold((uint64_t)act, g->mail.mails[arg].id);
+            break;
+        case Act::AuctionPick:
+            if (g) {
+                const auto& rows = auctionMode_ == 1 ? g->auction.owned : g->auction.results;
+                if (arg >= 0 && arg < (int)rows.size()) b.guid = fold((uint64_t)act, rows[arg].id);
+            }
+            break;
+        case Act::QuestPick:
+            if (g && arg >= 0 && arg < (int)g->questDialog.list.size()) b.guid = fold((uint64_t)act, g->questDialog.list[arg].id);
+            break;
+        case Act::GossipQuest:
+            if (g && arg >= 0 && arg < (int)g->gossip.quests.size()) b.guid = fold(g->gossip.npc, g->gossip.quests[arg].id);
+            break;
+        case Act::GossipOption:
+            if (g && arg >= 0 && arg < (int)g->gossip.options.size()) {
+                uint64_t h = fold(g->gossip.npc, g->gossip.options[arg].index);
+                for (char c : g->gossip.options[arg].text) h = fold(h, (unsigned char)c);
+                b.guid = h;
+            }
+            break;
+        case Act::LootItem:
+            if (g && arg >= 0 && arg < (int)g->lootWindow.items.size())
+                b.guid = fold(g->lootWindow.guid, (uint64_t)g->lootWindow.items[arg].slot << 32 | g->lootWindow.items[arg].itemId);
+            break;
+        case Act::PetFeedPick:
+            if (arg >= 0 && arg < (int)petFeedShown_.size()) b.guid = fold((uint64_t)act, petFeedShown_[arg]);
+            break;
+        case Act::CompGiveItem:   // arg is bag<<8|slot: the item in that slot, not the slot
+            if (g)
+                for (const w3n::InvItem& it : g->inventory())
+                    if (((it.bag << 8) | it.slot) == arg) { b.guid = it.guid; break; }
+            break;
+        case Act::LootPickGo:
+            if (g && arg >= 0 && arg < (int)g->companionGearCache.size()) b.guid = g->companionGearCache[arg].guid;
+            break;
+        case Act::Companion:   // the order, the Who filter it goes to, and the target it acts on
+            if (g) b.guid = fold(fold((uint64_t)act, (uint64_t)(arg + 1) + 64 * (uint64_t)(compFilter_ + 1)), g->target());
+            break;
+        case Act::CompMark:   // the mark, on the target it was shown for
+            if (g) b.guid = fold(fold((uint64_t)act, (uint64_t)(arg + 1)), g->target());
+            break;
+        case Act::CompHire: case Act::CompSetRole:   // the class / role / spec picked, and who a set-role acts on
+            b.guid = fold((uint64_t)act, (uint64_t)(arg + 1) + 64 * (uint64_t)(compClass_ + 1) +
+                                             4096 * (uint64_t)(compRole_ + 1) + 262144 * (uint64_t)(compSpec_ + 2) +
+                                             16777216ull * (uint64_t)(socialSel_ + 1));
+            break;
+        case Act::LookPick:   // the appearance, into the slot it was shown for (arg 0: bare)
+            b.guid = fold((uint64_t)act, (uint64_t)(arg + 1) + (1ull << 32) * (uint64_t)(lookSlot_ + 1));
+            break;
+        default: break;
+    }
     buttons_.push_back(b);
     return buttons_.back();
 }
@@ -96,7 +187,7 @@ void GameUi::window(int x, int y, int w, int h, bool dialog) {
     }
 }
 
-void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st, Font f) {
+GameUi::Button& GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, int arg, Style st, Font f) {
     const bool pressed = press_.active && press_.onButton && press_.button.act == act && press_.button.arg == arg &&
                          press_.button.x == x && press_.button.y == y;
     uint32_t text = kText;
@@ -141,14 +232,34 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
             break;
     }
     if (!label.empty()) {
-        std::string t = HudList::fit(label, w - 6, f);
-        list_.textCentered(x + w / 2, y + (h - HudList::lineHeight(f)) / 2 + (pressed ? 1 : 0), t, text, true, f);
+        const int tw = HudList::width(label, f);
+        const int ty = y + (h - HudList::lineHeight(f)) / 2 + (pressed ? 1 : 0);
+        if (tw <= w - 6) {
+            list_.textCentered(x + w / 2, ty, label, text, true, f);
+        } else {
+            // WoWVita: a long (translated) label shrinks to fit whole instead of being cut
+            // with ".." - on a Realm rule that hid the value itself. Only a label still too
+            // long at the smallest readable scale is cut.
+            const float raw = (float)(w - 6) / (float)tw;
+            const float k = std::max(0.65f, raw);
+            // Unclamped, the whole label fits by construction: budget it at its own width.
+            // (w - 6) / k in float can land a hair under tw, and truncating that to tw - 1
+            // made fit() cut the last character and add ".." to a label that fit whole.
+            // Clamped at the smallest readable scale, ceil so the budget is not a pixel short.
+            const std::string t = HudList::fit(label, raw >= 0.65f ? tw : (int)ceilf((float)(w - 6) / k), f);
+            list_.textScaled(x + (w - (int)(HudList::width(t, f) * k)) / 2,
+                             ty + (int)((1.0f - k) * (float)HudList::lineHeight(f) / 2.0f), t, text, k, true, f);
+        }
     }
-    if (st != Style::Disabled) {
-        Button& rb = region(x, y, w, h, act, arg);
-        // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
-        if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад")) rb.back = true;
+    if (st == Style::Disabled) {   // shown, not tappable: no region, and the caller stamps a scratch button
+        disabledBtn_ = Button{x, y, w, h, act, arg};
+        return disabledBtn_;
     }
+    Button& rb = region(x, y, w, h, act, arg);
+    // WoWVita: a window's Back button - Circle presses it (the pad's cancel) instead of closing the window
+    if (label == tr("Back", "Назад") || label == tr("< Back", "< Назад") ||
+        label == tr("< Controls", "< Управление") || label == tr("< Graphics", "< Графика")) rb.back = true;
+    return rb;
 }
 
 void GameUi::iconBox(int x, int y, int size, const ui::Image& icon, const std::string& name, uint32_t border, bool dim) {
@@ -257,7 +368,7 @@ std::vector<GameUi::Tab> tabOrderStatic() {
 void GameUi::tabBar() {
     static const char* kIcon[8] = {"tab_combat", "tab_map", "tab_bags", "tab_spells", "tab_quests", "tab_chat", "tab_social", "tab_settings"};
     const char* labels[8] = {tr("Fight", "Бой"), tr("Map", "Карта"), tr("Bags", "Сумки"), tr("Spells", "Книга"),
-                             tr("Quests", "Квесты"), tr("Chat", "Чат"), tr("Social", "Люди"), tr("Setup", "Опции")};
+                             tr("Quests", "Квесты"), tr("Chat", "Чат"), tr("Social", "Люди"), tr("Setup", "Настройки")};
     std::vector<Tab> order = tabOrderStatic();
     const Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
     list_.rect(0, kTabY, kTouchW, kTabH, kBg);
@@ -278,7 +389,14 @@ void GameUi::tabBar() {
             ui::nextCodepoint(l, j);
             list_.textCentered(x + 20, y + 9, l.substr(0, j), on ? kGold : kGrey, true, Font::Large);
         }
-        list_.textCentered(x + 20, y + 33, labels[i], on ? kGold : kGrey, true, Font::Small);
+        {   // a long translated tab name shrinks into its 40 px instead of overlapping its neighbours
+            const int tw = HudList::width(labels[i], Font::Small);
+            if (tw <= 38) list_.textCentered(x + 20, y + 33, labels[i], on ? kGold : kGrey, true, Font::Small);
+            else {
+                const float k = 38.0f / (float)tw;
+                list_.textScaled(x + (40 - (int)(tw * k)) / 2, y + 33, labels[i], on ? kGold : kGrey, k, true, Font::Small);
+            }
+        }
         region(x, y, 40, kTabH, Act::Tab, (int)order[i]);
     }
 }
@@ -314,6 +432,8 @@ std::string GameUi::actionName(w3n::GameSession& g, const ActionSlot& a) const {
 // each) - so binding to another tier needs no section held. A rear tier whose section is switched
 // off in Settings stays greyed and untappable. The Old 3DS scheme has no tiers: its four X sets only.
 void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
+    const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
+    region(2, kTop + 1, kTouchW - 4, kContentH - 2, Act::ModalBlock, 1);   // the covered area first: gaps/title tap nothing under it
     const ActionLayout* bars = barsView_;
     const bool old = in.cfg && in.cfg->scheme == PadScheme::Old3DS;   // 7.21: X cycles the sets, the face buttons are fixed
     if (old || !tierEnabled(in, bindTier_)) bindTier_ = 1;
@@ -389,6 +509,7 @@ void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
                        : old ? tr("Tap a D-pad cell (X changes the set)", "Нажмите ячейку крестовины (X меняет набор)")
                              : tr("Tap a cell or press the button", "Нажмите ячейку или кнопку"),
                        kGrey);
+    for (size_t i = firstButton; i < buttons_.size(); ++i) buttons_[i].picker = true;
 }
 
 std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
@@ -490,8 +611,8 @@ void GameUi::drawPanel(w3n::GameSession& g, const Input& in) {
             window(20, kTop + 30, kTouchW - 40, 110, true);
             list_.textCentered(kTouchW / 2, kTop + 50, tr("Do you want to make this inn", "Сделать эту таверну"), kText, true, Font::Normal);
             list_.textCentered(kTouchW / 2, kTop + 68, tr("your new home?", "вашим домом?"), kText, true, Font::Normal);
-            btn(36, kTop + 100, 116, 28, tr("Yes", "Да"), Act::BinderYes, 0, Style::Primary);
-            btn(168, kTop + 100, 116, 28, tr("No", "Нет"), Act::BinderNo, 0, Style::Normal);
+            btn(36, kTop + 100, 116, 28, tr("Yes", "Да"), Act::BinderYes, 0, Style::Primary).guid = g.binderConfirm;   // this innkeeper, not the next
+            btn(168, kTop + 100, 116, 28, tr("No", "Нет"), Act::BinderNo, 0, Style::Normal).guid = g.binderConfirm;
             break;
         case Panel::Book: drawBook(g, in); break;   // WoWVita
         case Panel::Menu: drawMenu(g); break;
@@ -519,7 +640,11 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     (void)fps;
     (void)latencyMs;
     if (!gamePage_) return false;
-    if (!dirty_ && g.chatCount == lastChat_ && in.nowMs - lastDrawMs_ < 250) return false;
+    // The 250 ms gate never keeps stale buttons: a page that changed by itself (an NPC
+    // window, a roll, death - or just its view: a scroll, a stepper) redraws at once,
+    // however fresh the last draw is.
+    if (!dirty_ && g.chatCount == lastChat_ && in.nowMs - lastDrawMs_ < 250 &&
+        (!focusSigInit_ || pageSignature(g, false, false, true) == viewSig_)) return false;
     dirty_ = false;
     lastChat_ = g.chatCount;
     lastDrawMs_ = in.nowMs;
@@ -537,6 +662,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     qsOn_ = false;   // 6.94: the quest windows set it when they draw
     list_.rect(0, 0, kTouchW, kTouchH, kBg);
     const Panel p = panel(g);
+    drawnPanel_ = p;
     header(g, panelTitle(g, p));
     list_.clip(0, kTop, kTouchW, kContentH);
     drawPanel(g, in);
@@ -555,21 +681,272 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         list_.fade = 210;
         iconBox(drag_.x - 16, drag_.y - 34, 32, im, nm, kGold);
         list_.fade = 255;
-    } else if (press_.active && press_.onButton && press_.button.act != Act::Tab) {
+    } else if (press_.active && press_.onButton && press_.button.act != Act::Tab && press_.button.act != Act::ModalBlock) {
         const Button& b = press_.button;   // a thin highlight on what the finger is on
         list_.outline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, hudAlpha(kGold, 200));
     }
-    if (focusOn_)   // WoWVita: menu buttons - the focused button, a double gold frame
-        if (const Button* b = hit(focusX_, focusY_)) {
+    {   // Identity vs view (pageSignature): only an identity change re-lands the focus
+        // and bumps the generation, so a queued press from the old page never fires on
+        // the new one. A view change (the page turn / scroll / stepper / filter a
+        // queued press's own predecessors just made) keeps the generation - the queued
+        // press is judged by the button identity at its aim - and keeps the focus
+        // where it is while that same button is still under it; a different button
+        // there re-lands the focus (no generation bump: the queue is not stale, the
+        // highlight just must not silently become another row).
+        const uint64_t sig = pageSignature(g, false);   // identity, not selection or view
+        const uint64_t vsig = pageSignature(g, false, false, true);
+        if (focusSigInit_ && sig != focusSig_) { if (focusOn_) focusStale_ = true; ++focusGen_; }
+        else if (focusSigInit_ && vsig != viewSig_ && focusOn_ && !focusStale_ && focusBtnValid_) {
+            const Button* b = hit(focusX_, focusY_);
+            const bool same = b && b->act == focusBtn_.act &&
+                              (b->arg == focusBtn_.arg || argFollowsView(b->act)) &&
+                              b->infoKind == focusBtn_.infoKind && b->dragKind == focusBtn_.dragKind &&
+                              b->infoId == focusBtn_.infoId && b->dragId == focusBtn_.dragId &&
+                              b->guid == focusBtn_.guid && b->back == focusBtn_.back;
+            if (!same) focusStale_ = true;
+        }
+        focusSig_ = sig;
+        viewSig_ = vsig;
+        backSig_ = pageSignature(g, false, true, true);
+        focusSigInit_ = true;
+    }
+    if (focusOn_ && focusStale_) focusStale_ = !focusFirst();   // the page changed: re-land, or stay stale while nothing is focusable (the old spot is not a focus)
+    rememberFocus();
+    if (focusOn_ && !focusStale_)   // WoWVita: menu buttons - the focused button, a double gold frame
+        if (const Button* b = hit(focusX_, focusY_); b && focusable(*b)) {
             list_.outline(b->x - 2, b->y - 2, b->w + 4, b->h + 4, kGold);
             list_.outline(b->x - 1, b->y - 1, b->w + 2, b->h + 2, hudAlpha(kGold, 160));
         }
     return true;
 }
 
+// The signature of the page the buttons belong to (strengths in game_ui.hpp).
+// Identity: panel/tab/sub-pages/overlays, whose window it is, and the content rows
+// and money under the spots - a change means a press captured on the old page is
+// stale (an NPC window opening by itself, a confirm, a card, another stock list).
+// View: how that same page is being looked at - its page, scroll, stepper counts,
+// filters, folds, zoom, keyboard shift/page, chat destination. A view change is
+// what a repeatable press itself does, so it must neither drop the presses queued
+// behind it nor yank the focus: those presses are judged by button identity, and
+// arg-only rows carry a guid stamp (region()) so a row swapped by a page turn or
+// filter still drops. Selection: which row is picked, full strength only.
+uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool ignoreSet, bool view) const {
+    const bool vw = selection || view;   // view state mixes in at view/full strength, never into identity
+    uint64_t sig = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
+    auto mixStr = [&](const std::string& s) {   // a whole name, not just its length: another sender of the same length is another page
+        mix((uint64_t)s.size());
+        for (char c : s) mix((uint64_t)(unsigned char)c);
+    };
+    mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
+    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));   // Settings sub-page too: a finger held over its change taps nothing (SubView re-lands focus itself)
+    mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
+                   32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
+    mix((uint64_t)(bindTier_ + (ignoreSet ? 0 : 8 * shownSet_ + 64 * shownCompSet_)));   // the picker tier/set under the focus
+    mix((card_ ? 1 : 0) | (bindArmed_ ? 2 : 0) | (drag_.active ? 4 : 0) | (phrases_ ? 8 : 0) |
+        (kb_.on ? 16 : 0) | (petFeedList_ ? 32 : 0) | (moveOpen_ ? 64 : 0) | (splitOpen_ ? 128 : 0) |
+        (useOnPick_ ? 256 : 0) | (craftPick_ ? 512 : 0) | (lootPick_ >= 0 ? 1024 : 0) | (compGiveOpen_ ? 2048 : 0));
+    if (vw) {
+        mix((uint64_t)(page_ + 4096 * (bagFilter_ + 1) + 32768 * chatChannel_));
+        mix((uint64_t)(4096 * vendorPage_ + 2097152 * questScroll_));
+    }
+    if (selection) {
+        mix((uint64_t)(selected_ + 64 * (socialSel_ + 1) + 4096 * (talentSel_ + 1) + 262144 * (vendorSel_ + 1)));
+        mix((uint64_t)((realmSel_ + 1) + 64 * (rewardPick_ + 1)));
+    }
+    mix(questKey_); mix(windowNpc_); mix(infoEntry_); mix(infoSpell_);
+    mix((uint64_t)confirmAct_ + 256 * (uint64_t)(confirmArg_ + 1));
+    mix(confirmKey_);   // who/what the question is about, not just which act it runs
+    if (open_ == Panel::Confirm) mixStr(confirmText_);
+    if (vw) mix((uint64_t)compFilter_ + 8 * (uint64_t)compClass_ + 64 * (uint64_t)compRole_ + 512 * (uint64_t)(compSpec_ + 1));   // companion filters: view
+    mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1));
+    if (selection) mix((uint64_t)(compGearSel_ + 1));
+    mix(mapPickMap_); mix(mapPickArea_);
+    if (selection) mix(skillSel_);
+    // The rest of what decides what sits under a spot (omitted before: a press captured
+    // on one of these pages fired on the next - another NPC's window, another roll,
+    // a different selection/page of the same panel).
+    if (vw) mix((uint64_t)(compGearScroll_ + 1) + 4096 * (uint64_t)compGivePage_ + 262144 * (uint64_t)compGiveQty_);
+    if (selection) mix((uint64_t)(compGiveSel_ + 1) + 4096 * (uint64_t)(compPickArg_ + 1));   // compPickArg follows the picked row: selection, not identity
+    mix((compPickInBag_ ? 1 : 0) | (compPickHeirloom_ ? 2 : 0) | (compGearReturn_ ? 4 : 0) | (place_.on ? 64 : 0));
+    if (vw) mix((trainerAll_ ? 8 : 0) | (craftHaveMats_ ? 16 : 0) | (pinned_ ? 32 : 0));   // filters/pin: view
+    // Wardrobe target/slot/page/preset/draft are selections the player just made:
+    // identity here yanked the pad focus to the first button after every pick.
+    // The wardrobe's content (targets/items, below) is the page identity.
+    if (selection) {
+        mix(lookTarget_); mix((uint64_t)lookSlot_ + 64 * (uint64_t)lookPage_ + 4096 * (uint64_t)lookPreset_);
+        for (uint32_t v : lookDraft_) mix(v);
+    }
+    if (vw) {
+        mix((uint64_t)bookPage_ + 4096 * (uint64_t)bookLine_ + 262144 * (uint64_t)chatScroll_ +
+            16777216 * (uint64_t)mapZoom_);
+        mix(skillFolded_);
+        mix((uint64_t)craftChipOff_ + 64 * (uint64_t)craftLeft_ + 4096 * (uint64_t)splitCount_);
+        mix((uint64_t)auctionCat_ + 4096 * (uint64_t)auctionSub_ + 262144 * (uint64_t)auctionHours_);
+    }
+    mix(craftSkill_);
+    if (selection) mix(craftSel_);
+    mix(ignoreSet ? 0 : 262144 * (uint64_t)shownSection_ + 16777216 * (uint64_t)shownSet_ + 1073741824ull * (uint64_t)shownCompSet_);
+    if (selection) {
+        mix((uint64_t)(bankSel_ + 1) + 64 * (uint64_t)(bankBagSel_ + 1) + 4096 * (uint64_t)(taxiSel_ + 1) +
+            262144 * (uint64_t)(mailSel_ + 1) + 16777216 * (uint64_t)(auctionSel_ + 1));
+        mix((uint64_t)(auctionSellItem_ + 1) + 64 * (uint64_t)(tradeSel_ + 1));
+        mix((uint64_t)(petSel_ + 1) + 64 * (uint64_t)(feedSel_ + 1) + 4096 * (uint64_t)(stableSel_ + 1) +
+            262144 * (uint64_t)(trainerSel_ + 1) + 16777216 * (uint64_t)(logSel_ + 1));
+        mix(buffSel_);
+    }
+    mix(inspect_); mix(useOnSpell_); mix((uint64_t)deathKey_);
+    if (vw) mix((uint64_t)itemTipScroll_);
+    mix((uint64_t)infoReturn_ + 16 * (uint64_t)confirmReturn_ + 256 * (uint64_t)kbReturn_);
+    // The session's windows themselves: the same panel at another NPC / corpse / roll /
+    // invite / trade partner is another page.
+    mix(g.vendor.npc); mix(g.trainer.npc); mix(g.gossip.npc); mix((uint64_t)g.gossip.textId);
+    mix(g.lootWindow.guid); mix((uint64_t)g.lootWindow.items.size());
+    mix((uint64_t)g.lootRolls.size());
+    if (!g.lootRolls.empty()) { mix(g.lootRolls[0].looted); mix(g.lootRolls[0].itemId); mix(g.lootRolls[0].slot); }
+    mix(g.bank.npc); mix(g.taxi.npc); mix(g.mail.box); mix(g.auction.npc); mix(g.stable.npc);
+    mix(g.wardrobe.npc); mix(g.wardrobe.revision);
+    if (vw) mix(g.book.page);   // turning a book's page is view: Next repeats
+    mix(g.trade.with); mix((uint64_t)g.trade.phase);
+    mix(g.binderConfirm);   // whose inn the question is about: another innkeeper is another page
+    mix(g.duel.arbiter); mix(g.duel.opponent);
+    mix((g.duel.challenged ? 1 : 0) | (g.duel.asked ? 2 : 0));   // theirs to accept vs ours to cancel: not the same question
+    if (g.duel.challenged || g.duel.asked) mixStr(g.duel.opponentName);
+    mixStr(g.groupInviteFrom); mixStr(g.guildInviteFrom); mixStr(g.guildInviteName);
+    // A resurrection offer is who offers it (and whether it sickens), not just that one
+    // is up: deathKey_'s bit alone let a queued Accept land on the next offerer, and
+    // the same for the spirit healer waiting on a yes.
+    mix(g.resurrectOffer.active ? g.resurrectOffer.from : 0);
+    mix(g.resurrectOffer.active && g.resurrectOffer.sickness ? 1 : 0);
+    if (g.resurrectOffer.active) mixStr(g.resurrectOffer.name);
+    mix(g.spiritHealerConfirm);
+    mix(g.questDialog.npc); mix(g.questDialog.quest); mix((uint64_t)g.questDialog.kind);
+    // Identity the signature used to omit: another bind / picker target / content
+    // list under the same panel is another page, and a press or queued press
+    // captured on the old one must not fire on it. The keyboard's shift/caps/page,
+    // the phrase page, the chat destination, the mail attachment pick and the map
+    // pan/toggles are view instead: the press that changes them repeats, and a
+    // queued key/row is judged by its own arg/stamp on the new layout.
+    mix(kb_.numbers ? 1 : 0);   // which keyboard was asked for is identity; its shift/page below is view
+    if (vw) {
+        mix((uint64_t)phrasePage_ + 16 * (kb_.shift ? 1 : 0) + 32 * (kb_.caps ? 1 : 0) + 64 * (uint64_t)kb_.page);
+        for (char c : chatDest_) mix((uint64_t)(unsigned char)c);
+        mix((uint64_t)(mailItem_ + 1));
+        mix((uint64_t)(mapCu_ * 4096) + 8192 * (uint64_t)(mapCv_ * 4096) +
+            (mapPanned_ ? 1ull << 40 : 0) + (mapUnits_ ? 1ull << 41 : 0) + (mapQuests_ ? 1ull << 42 : 0));
+    }
+    mix((uint64_t)bindWhat_.type + 256 * (uint64_t)bindWhat_.id);
+    mix(useOnFrom_.guid); mix(useOnFrom_.entry); mix(infoItem_.guid); mix(infoItem_.entry);
+    mix(vendorNpc_); mix(compassQuest_);
+    mix((compChangeBag_ ? 1 : 0) | (compResizeAvailable_ ? 2 : 0) | (bigText_ ? 4 : 0) | (windowEnlarged_ ? 8 : 0));
+    if (panel(g) == Panel::Context) mix(g.target());   // the context menu is the target's; elsewhere a target change is a selection, not a new page
+    for (const auto& r : g.lootRolls) { mix(r.looted); mix(r.itemId); mix(r.slot); }
+    mix((uint64_t)g.gossip.options.size() + 64 * (uint64_t)g.gossip.quests.size());
+    mix((uint64_t)g.vendor.items.size()); mix((uint64_t)g.trainer.spells.size());
+    mix((uint64_t)g.questDialog.list.size() + 64 * (uint64_t)g.questDialog.choices.size() +
+        4096 * (uint64_t)g.questDialog.rewards.size() + 262144 * (uint64_t)g.questDialog.required.size() +
+        (g.questDialog.completable ? 1ull << 40 : 0));
+    mix((uint64_t)g.mail.mails.size()); mix((uint64_t)g.auction.results.size() + 64 * (uint64_t)g.auction.owned.size());
+    mix((uint64_t)g.stable.pets.size()); mix(g.pet.guid); mix((uint64_t)g.pet.spells.size());
+    for (const auto& it : g.trade.myItems) mix(it.guid);
+    // Dynamic rows themselves, not just their counts: a queued press captures
+    // act/arg (often a row index), so a list whose rows changed under the same
+    // size - another vendor stock, mail, auction page, gossip menu - is another
+    // page, and the queued press must drop instead of pressing the new row.
+    // Gated to their own panel: background churn (nearby units come and go,
+    // mail arrives, a roster refreshes) must not yank focus in another window.
+    // Nearby/party rows carry their guid on the button itself instead.
+    const Panel pn = panel(g);
+    if (pn == Panel::Vendor || pn == Panel::Confirm)   // under a confirm too: its target rows are not gated out
+        for (const auto& it : g.vendor.items) { mix(it.slot); mix(it.entry); mix(it.price); mix(it.stock); mix(it.buyCount); }
+    if ((pn == Panel::Vendor || pn == Panel::Confirm) && vendorMode_ == 2)
+        for (const auto& it : g.buybackItems()) { mix(it.guid); mix(it.slot); mix(it.entry); mix(it.count); mix(it.price); }
+    if (pn == Panel::Vendor && vendorMode_ == 3) {   // companion repair quotes: the money on each Repair button
+        for (const auto& m : g.party.members) mix(m.guid);
+        for (const auto& q : g.companionRepairQuotes) { mix(q.first); mix(q.second); }
+    }
+    if (pn == Panel::Trainer || pn == Panel::Confirm) for (const auto& sp : g.trainer.spells) { mix(sp.spell); mix(sp.state); mix(sp.cost); }
+    if (pn == Panel::Gossip) {
+        for (const auto& o : g.gossip.options) { mix(o.index); for (char c : o.text) mix((uint64_t)(unsigned char)c); }
+        for (const auto& q : g.gossip.quests) mix(q.id);
+    }
+    if (pn == Panel::Quest) {
+        for (const auto& q : g.questDialog.list) mix(q.id);
+        for (const auto* lines : {&g.questDialog.choices, &g.questDialog.rewards, &g.questDialog.required})
+            for (const auto& l : *lines) { mix(l.item); mix(l.count); }
+    }
+    if (pn == Panel::Loot) for (const auto& it : g.lootWindow.items) { mix(it.slot); mix(it.itemId); mix(it.count); }
+    if (pn == Panel::Loot && lootPick_ >= 0) {   // the Give-and-equip picker: its loot row and the companion rows (cache) it lists
+        mix((uint64_t)(lootPick_ + 1));
+        for (const auto& v : g.companionGearCache) {
+            mix(v.guid); mix(v.status); mix(v.cls); mix(v.level);
+            for (uint32_t e : v.equipment) mix(e);
+        }
+    }
+    if (pn == Panel::Mail || pn == Panel::Confirm)   // the money on a letter too: Take / Delete queued on one amount must not land on another
+        for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); mix(m.money); mix(m.cod); mix(m.itemCount); }
+    if (pn == Panel::Auction || pn == Panel::Confirm) {   // the prices too: a bid raised under a queued Bid / Buy must drop it, not pay the new price
+        for (const auto& a : g.auction.results) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
+        for (const auto& a : g.auction.owned) { mix(a.id); mix(a.item); mix(a.bid); mix(a.buyout); mix(a.nextBid()); mix(a.count); }
+    }
+    if (pn == Panel::Stable || pn == Panel::Confirm) {
+        mix(g.stable.slots);
+        for (const auto& pet : g.stable.pets) { mix(pet.number); mix(pet.entry); mix(pet.slot); mix(pet.level); }
+    }
+    if (pn == Panel::Taxi) { mix(g.taxi.current); for (uint32_t w : g.taxi.mask) mix(w); }
+    if (pn == Panel::Wardrobe) {
+        for (const auto& t : g.wardrobe.targets) mix(t.guid);
+        for (uint32_t e : g.wardrobe.items) mix(e);
+    }
+    // The social lists and the quest log draw under Panel::Tabs on their own tabs,
+    // not under Panel::Menu: gated there, their rows could change under a queued
+    // press (arg is a row index) and the press landed on whoever took the row.
+    if ((pn == Panel::Tabs || pn == Panel::Confirm) && tab_ == Tab::Social) {
+        for (const auto& m : g.party.members) mix(m.guid);
+        for (const auto& f : g.friends) mix(f.guid);
+        for (uint64_t v : g.ignored) mix(v);
+        for (const auto& m : g.guild.members) mix(m.guid);
+    }
+    if ((pn == Panel::Tabs || pn == Panel::Confirm) && tab_ == Tab::Quests)
+        for (uint32_t v : logIds_) mix(v);
+    if (pn == Panel::Pet) {
+        for (uint32_t sp : g.pet.spells) mix(sp);
+        for (uint64_t v : petFeedShown_) mix(v);
+    }
+    if (pn == Panel::Trade) {   // the gold and who has accepted too: an Accept queued on one offer must not seal another
+        for (const auto& sl : g.trade.theirs.slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
+        for (const auto& sl : g.trade.mine.slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
+        mix(g.trade.mine.gold); mix(g.trade.theirs.gold);
+        mix((g.trade.weAccepted ? 1 : 0) | (g.trade.theyAccepted ? 2 : 0));
+    }
+    return sig;
+}
+
 // ------------------------------------------------------------------ WoWVita: menu buttons (the D-pad between tap regions)
 bool GameUi::focusable(const Button& b) const {
-    if (b.w <= 0 || b.h <= 0) return false;
+    if (b.w <= 0 || b.h <= 0 || b.act == Act::ModalBlock) return false;   // the covered area itself is never a landing
+    // While the item card is up, navigation stays on the card: D-pad focus on a button
+    // under it let Cross close the card and tap that button in one press.
+    if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;
+    // The quick-phrases window is modal for navigation the same way: it is drawn over
+    // the chat lines, and the channel tabs above it and the item links under it stayed
+    // highlightable and D-pad reachable through it. Only its own buttons take the
+    // focus while it is up (Circle closes it, as a tap on More still does).
+    if (!card_ && phrases_ && drawnPanel_ == Panel::Tabs && tab_ == Tab::Chat && !b.phrases) return false;   // only while drawn: a modal over the chat keeps its own nav
+    // The assignment window is modal for navigation too: it is drawn over the page
+    // (the spellbook, say), whose buttons stay registered underneath, and any whose
+    // centre no hotkey cell happens to cover used to stay highlightable and D-pad
+    // reachable through the window. Only the window's own buttons - the hotkey
+    // cells, its tier tabs and Cancel - take the focus while it is up.
+    if (!card_ && (bindArmed_ || drag_.active) && !b.picker) return false;
+    if (b.act == Act::Tab && drawnPanel_ != Panel::Tabs) return false;   // a modal panel keeps navigation: Down must not escape to the tab bar
+    if (b.act == Act::Pin || b.act == Act::Enlarge) return false;   // header chrome, touch only: Up from a sub-tab landed on it
     const int cx = b.cx(), cy = b.cy();
     if (cx < 0 || cy < 0 || cx >= kTouchW || cy >= kTouchH) return false;
     return hit(cx, cy) == &b;   // (not covered by an overlay drawn later, not scrolled out of a list)
@@ -578,43 +955,116 @@ bool GameUi::focusable(const Button& b) const {
 void GameUi::setFocus(bool on) {
     if (on == focusOn_) return;
     focusOn_ = on;
+    ++focusGen_;
     dirty_ = true;
-    if (on) {   // start on the first button of the window's content (top left), else the first there is
-        const Button* best = nullptr;
+    focusStale_ = on && !focusFirst();   // nothing focusable yet: stale, not the last session's spot
+    rememberFocus();
+}
+
+void GameUi::rememberFocus() {
+    const Button* b = focusOn_ && !focusStale_ ? hit(focusX_, focusY_) : nullptr;
+    focusBtnValid_ = b != nullptr;
+    if (b) focusBtn_ = *b;
+}
+
+const GameUi::Button* GameUi::safeFocusButton() const {
+    // Where a fresh landing (or a re-landing after the focused button vanished) goes:
+    // never the destructive half of a pair. Geometry alone put the focus on Yes /
+    // Accept / Need - they are drawn left of No / Decline / Pass - so one Cross
+    // pressed with the window's arrival, or after a button disappeared under the
+    // focus, answered the question the dangerous way. Settings lands on the sub-tab
+    // already open (pressing it again changes nothing), not on Controls.
+    auto find = [&](Act act, int arg) -> const Button* {
+        for (const Button& b : buttons_)
+            if (b.act == act && b.arg == arg && focusable(b)) return &b;
+        return nullptr;
+    };
+    switch (drawnPanel_) {
+        case Panel::Confirm: return find(Act::ConfirmNo, 0);
+        case Panel::Invite: return find(Act::InviteNo, 0);   // Decline, or Cancel for our own duel request
+        case Panel::Roll: return find(Act::RollVote, w3n::kRollPass);
+        case Panel::Binder: return find(Act::BinderNo, 0);
+        case Panel::Trade: return find(Act::TradeAnswer, 0);   // Decline (only the Asked page draws it)
+        case Panel::Death:
+            if (const Button* b = find(Act::ResDecline, 0)) return b;
+            return find(Act::HealerNo, 0);
+        case Panel::Tabs:
+            if (tab_ == Tab::Settings) {
+                // page ids 5/6 are Graphics page 2 / the Controls overview: their sub-tab
+                int t = subSettings_;
+#if defined(W3D_COMPAT)
+                t = t == 5 ? 2 : t == 6 ? 0 : t;
+#endif
+                if (t < 0 || t > 4) t = 0;
+                for (const Button& b : buttons_)   // the sub-tab row only: the pinned More / back
+                    if (b.act == Act::SubView && b.arg == t && b.y < kTop + 20 && focusable(b)) return &b;   // buttons share its args at the bottom
+            }
+            return nullptr;
+        default: return nullptr;
+    }
+}
+
+bool GameUi::focusFirst() {   // the safe default, else the first button of the window's content (top left), else the first there is
+    const Button* best = safeFocusButton();
+    if (!best) {
+        // The safe half is not focusable (covered, say): the destructive half is still
+        // never a landing - no default at all beats Yes / Accept / Need by geometry.
+        auto excluded = [&](const Button& b) {
+            switch (drawnPanel_) {
+                case Panel::Confirm: return b.act == Act::ConfirmYes;
+                case Panel::Invite: return b.act == Act::InviteYes;
+                case Panel::Roll: return b.act == Act::RollVote && b.arg != w3n::kRollPass;
+                case Panel::Binder: return b.act == Act::BinderYes;
+                case Panel::Trade: return b.act == Act::TradeAnswer && b.arg != 0;
+                case Panel::Death: return b.act == Act::ResAccept || b.act == Act::HealerYes;
+                case Panel::Tabs:   // Settings: another sub-tab is not the landing either (the first row is)
+                    return tab_ == Tab::Settings && b.act == Act::SubView && b.arg < 5 && b.y < kTop + 20;
+                default: return false;
+            }
+        };
         for (const Button& b : buttons_)   // (in the content: not the header's pin, not the tab bar)
-            if (focusable(b) && b.act != Act::Tab && b.y >= kTop && (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
+            if (focusable(b) && !excluded(b) && b.act != Act::Tab && b.y >= kTop &&
+                (!best || b.cy() * 4 + b.cx() < best->cy() * 4 + best->cx()))
                 best = &b;
         if (!best)
             for (const Button& b : buttons_)
-                if (focusable(b)) { best = &b; break; }
-        if (best) { focusX_ = best->cx(); focusY_ = best->cy(); }
+                if (focusable(b) && !excluded(b)) { best = &b; break; }
     }
+    if (best) { focusX_ = best->cx(); focusY_ = best->cy(); focusBtn_ = *best; focusBtnValid_ = true; }
+    return best != nullptr;
 }
 
 bool GameUi::focusSnap() {
     if (!focusOn_) return false;
+    if (focusStale_) { focusStale_ = !focusFirst(); return !focusStale_; }   // no focusable button: still stale, the old spot presses nothing
     if (const Button* b = hit(focusX_, focusY_))
         if (focusable(*b)) return true;
-    const Button* best = nullptr;
-    int bestD = 1 << 30;
-    for (const Button& b : buttons_) {
-        if (!focusable(b)) continue;
-        const int dx = b.cx() - focusX_, dy = b.cy() - focusY_;
-        const int d = dx * dx + dy * dy + (b.act == Act::Tab ? (1 << 24) : 0);   // (the window's own buttons before the tabs)
-        if (d < bestD) { bestD = d; best = &b; }
-    }
-    if (!best) return false;
-    focusX_ = best->cx();
-    focusY_ = best->cy();
+    // The focused button vanished (or was covered) within the page. Snapping to the
+    // nearest button put the focus on whatever destructive neighbour was closest -
+    // Greed beside a vanished Need, the next setting beside a vanished row - and a
+    // Cross pressed that frame fired it. Re-land on the safe default / first button
+    // instead, and report false so that frame's press aims nowhere: the next press
+    // is a deliberate one on a focus the player has seen.
+    focusStale_ = !focusFirst();
     dirty_ = true;
-    return true;
+    return false;
 }
 
 void GameUi::focusMove(int dx, int dy) {
-    if (!focusOn_) return;
+    if (!focusOn_ || !focusSnap()) return;   // stale / nothing focusable: land first, never move from the old spot
     const Button* cur = hit(focusX_, focusY_);
     const Button* best = nullptr;
     int64_t bestScore = INT64_MAX;   // (build 18: was 1L << 40 - 0 with the Vita's 32-bit long, so nothing ever won)
+    // Up/down first takes the nearest row that way, however far its buttons sit to the
+    // side: a settings page's rows start right of their labels, so from the leftmost
+    // sub-tab the first row is far sideways and a plain cone skipped every row for the
+    // full-width button (or the tab bar) at the bottom. Only with no row near does the
+    // cone decide, and left/right's cone is tighter: at a row's edge it stays put
+    // instead of jumping diagonally to a sub-tab or the tab bar. A left/right move to a
+    // button outside the current row is only for a near neighbour, too: the top
+    // settings rows sit far right of their labels, so the sub-tabs up-left passed the
+    // cone on distance alone and Left teleported diagonally to them.
+    for (int tier = 0; tier < 2 && !best; ++tier)
     for (const Button& b : buttons_) {
         if (&b == cur || !focusable(b)) continue;
         // how far that way (from the current button's edge, so a wide row's neighbours count) and how far off the line
@@ -622,18 +1072,28 @@ void GameUi::focusMove(int dx, int dy) {
         const int along = dx ? ox * dx : oy * dy;
         if (along <= 2) continue;
         int off = dx ? oy : ox;
-        if (cur) {   // a button overlapping the current one across the move counts as straight on
-            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) off = 0;
-            if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off = 0;
-        }
         if (off < 0) off = -off;
-        if (off > along) continue;   // (more to the side than that way is not "that way": the edge of a row stays put)
-        const int64_t score = (int64_t)along + (int64_t)off * 3;
+        bool sameRow = false;
+        if (cur) {   // a button overlapping the current one across the move is straight on, but
+                     // the centre distance still breaks ties: a wide button's whole next row
+                     // overlaps it, and zeroing the offset sent Down to the row's leftmost
+                     // button (the Fight tab, the first sub-tab) wherever the focus sat
+            if (dx && b.y < cur->y + cur->h && b.y + b.h > cur->y) { off /= 4; sameRow = true; }
+            if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off /= 4;
+        }
+        if (dx && cur && !sameRow && along > 48) continue;   // no far diagonal jump sideways
+        const bool nearRow = dy && along <= 56;
+        if ((tier == 0) != nearRow) continue;
+        if (!nearRow && off * (dx ? 3 : 2) > along && !(dy && cur && b.x < cur->x + cur->w && b.x + b.w > cur->x)) continue;
+        const int64_t score = nearRow ? (int64_t)off + (int64_t)along * 16   // the nearest row first, then the nearest centre in it
+                                      : (int64_t)along + (int64_t)off * 3;
         if (score < bestScore) { bestScore = score; best = &b; }
     }
     if (!best) return;
     focusX_ = best->cx();
     focusY_ = best->cy();
+    focusBtn_ = *best;
+    focusBtnValid_ = true;
     dirty_ = true;
 }
 

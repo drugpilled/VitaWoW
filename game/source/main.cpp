@@ -1430,6 +1430,8 @@ extern "C" void compatCharacterPreviewInput(int enabled);
 extern "C" void compatWardrobeViewport(int x, int y, int w, int h, int canvasW, int canvasH);
 extern "C" void compatPanelClose(void);
 extern "C" int compatPanelIsOpen(void);
+extern "C" int compatPanelPresent(void);   // open or folded away (mode 3 bar): still a window
+extern "C" int compatEnterIsCircle(void);   // Japanese systems: Circle is enter, Cross is back
 extern "C" int compatTouchDiag(char* buf, int n);   // (platform_vita.cpp: the touch panel, for the log)
 extern "C" void compatSetL2R2(int source);
 extern "C" void compatSetRearCompanion(int on);   // WoWVita: the rear touchpad's companion hotkey sets (layout.cpp)
@@ -1454,6 +1456,93 @@ static int menuAnchor(GameUi::Tab t) {
         case GameUi::Tab::Map: case GameUi::Tab::Settings: return 1;
         default: return 0;
     }
+}
+// Panels a bare Circle/Square answers (decline/cancel, accept): an invite, a duel
+// (the Invite panel), a trade, the innkeeper's binder confirm, a yes/no question,
+// and the ones Square acts on by itself - a quest dialog (accept / complete), the
+// loot window (take all) and the death page (release spirit). The loot roll joins
+// them: Circle/Square do not vote, but Need/Greed/Pass is a timed question that must
+// be seen - it auto-opens from whatever was up and SELECT reopens it folded, like
+// the rest. These must never be answered unseen - folded away, or on arrival.
+static bool answerModalPanel(GameUi::Panel p) {
+    return p == GameUi::Panel::Invite || p == GameUi::Panel::Trade || p == GameUi::Panel::Binder ||
+           p == GameUi::Panel::Confirm || p == GameUi::Panel::Quest || p == GameUi::Panel::Loot ||
+           p == GameUi::Panel::Death || p == GameUi::Panel::Roll;
+}
+// The panels START's menu may open over (game_ui.cpp's menuPanel, mirrored here so
+// navigation only leaves for a START that will actually be consumed).
+static bool menuPanelOf(GameUi::Panel p) {
+    return p == GameUi::Panel::Tabs || p == GameUi::Panel::Menu || p == GameUi::Panel::Context ||
+           p == GameUi::Panel::Buffs || p == GameUi::Panel::Pet || p == GameUi::Panel::Inspect ||
+           p == GameUi::Panel::ItemInfo || p == GameUi::Panel::SpellInfo;
+}
+// Who/what an answer-modal is about: a new inviter, challenger, trader or innkeeper
+// replacing the old one under the same panel is a new arrival, not the one on screen.
+static uint64_t answerModalSignature(const w3n::GameSession& gs, const GameUi& ui, GameUi::Panel p) {
+    uint64_t h = 1469598103934665603ull ^ (uint64_t)(uint8_t)p;
+    auto mix = [&](uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); };
+    auto mixStr = [&](const std::string& s) { for (unsigned char c : s) mix(c); mix(s.size()); };
+    mixStr(gs.groupInviteFrom);
+    mixStr(gs.guildInviteFrom);
+    mixStr(gs.guildInviteName);   // the same inviter asking into another guild is another question
+    mix(gs.duel.challenged ? 1 : 0);
+    mix(gs.duel.asked ? 2 : 0);
+    mix(gs.duel.opponent);
+    mix(gs.duel.arbiter);
+    mix((uint64_t)(uint8_t)gs.trade.phase);
+    mix(gs.trade.with);
+    // The offer itself: slots or gold swapped, or an accept landing, under the same
+    // trade panel is a new arrival - Square must not seal an offer never seen.
+    for (const w3n::TradeOffer* o : {&gs.trade.mine, &gs.trade.theirs}) {
+        mix(o->gold);
+        for (const w3n::TradeSlotView& sl : o->slots) {
+            mix(sl.entry); mix(sl.count); mix(sl.display); mix(sl.enchant); mix(sl.randomProperty);
+            mix((uint64_t)sl.durability << 32 | sl.maxDurability);
+        }
+    }
+    for (const w3n::InvItem& it : gs.trade.myItems) mix(it.guid);
+    mix((gs.trade.weAccepted ? 1 : 0) | (gs.trade.theyAccepted ? 2 : 0));
+    mix(gs.binderConfirm);
+    mix(ui.confirmIdentity());   // a new yes/no target under the Confirm panel likewise
+    // The quest Square would act on: another giver, quest or stage (list, details,
+    // request, reward) under the same Quest panel is a new arrival, as is the
+    // reward / requirement set or the Continue it would press changing.
+    mix((uint64_t)(uint8_t)gs.questDialog.kind);
+    mix(gs.questDialog.npc);
+    mix(gs.questDialog.quest);
+    mix(gs.questDialog.money);
+    mix(gs.questDialog.requiredMoney);
+    mix(gs.questDialog.rewardSpell);
+    mix(gs.questDialog.completable ? 1 : 0);
+    for (const w3n::GossipQuest& q : gs.questDialog.list) { mix(q.id); mix(q.icon); mix(q.level); }
+    for (const std::vector<w3n::QuestItemLine>* lines :
+         {&gs.questDialog.choices, &gs.questDialog.rewards, &gs.questDialog.required})
+        for (const w3n::QuestItemLine& l : *lines) { mix(l.item); mix(l.count); mix(l.displayId); }
+    // The loot Square would take all of: another corpse / chest, or its money or
+    // contents changing under the same Loot panel, is a new arrival.
+    mix(gs.lootWindow.open ? 1 : 0);
+    mix(gs.lootWindow.guid);
+    mix(gs.lootWindow.money);
+    for (const w3n::LootSlot& l : gs.lootWindow.items) {
+        mix(l.slot); mix(l.itemId); mix(l.count); mix(l.randomProp);
+    }
+    // Death itself, and what replaces it on the page: a resurrection offer or the
+    // spirit healer's question arriving is a new arrival - Square must not release
+    // the spirit (or act under the offer) on the frame any of them lands.
+    mix((uint64_t)(uint8_t)gs.life());
+    mix(gs.resurrectOffer.active ? 1 : 0);
+    mix(gs.resurrectOffer.from);
+    mixStr(gs.resurrectOffer.name);
+    mix(gs.resurrectOffer.sickness ? 1 : 0);
+    mix(gs.spiritHealerConfirm);
+    // The roll queue: another roll arriving, or the front one voted / timed out and
+    // the next taking its place, is a new question under the same Roll panel - it
+    // auto-opens again even if the last one was folded away.
+    mix((uint64_t)gs.lootRolls.size());
+    for (const w3n::LootRoll& r : gs.lootRolls) {
+        mix(r.looted); mix(r.slot); mix(r.itemId); mix(r.randomProp); mix(r.voteMask);
+    }
+    return h;
 }
 #endif
 
@@ -1954,6 +2043,12 @@ int main() {
         savepaths::recoverAtomicWrite(padPath);
         if (!padCfg.load(padPath)) padCfg.load("sdmc:/3ds/w3dproto/pad.txt");
     }
+    if (!padCfg.langFromFile) {   // first run (or a pad.txt with no language line): the converted
+                                  // data's language is the interface language too, not English
+                                  // sealed over it by the first settings save
+        const int seed = ui::languageIndex(datapaths::currentLanguage().c_str());
+        if (seed >= 0) padCfg.lang = seed;
+    }
 #if defined(W3D_COMPAT)
     compatSetBarOpacity(padCfg.barOpacity);
     compatSetL2R2(padCfg.scheme == PadScheme::Old3DS ? 0 : padCfg.l2r2);   // (Classic: L / R are its own buttons)
@@ -1961,10 +2056,13 @@ int main() {
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
+    distIdx = std::clamp(padCfg.drawDist, 0, 3);   // the saved draw distance from the first frame, not the default
+    cam.drawDist = kDrawDists[distIdx];
     rendererSetProjection(cam.drawDist);
     ui::setDarkMode(padCfg.darkMode);   // WoWVita: dark UI theme from the first frame (login/glue too)
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
+    rs.doodads = padCfg.doodads;   // small scenery as saved, from the first frame
     compat::cpu::probeFourthCore();   // WoWVita: CapUnlocker? (probe thread, read-back; changes no worker's mask)
     compat::cpu::setFourthCoreEnabled(padCfg.fourthCore);   // live-applied to registered workers; fallback is structural
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt
@@ -2131,6 +2229,7 @@ int main() {
     HudList hud;   // top-screen game HUD (stage 5.9), rebuilt every frame while online
     HudList hudTouch;   // WoWVita: the top screen's touch buttons (micro menu, L2 / R2) on their own scale
     bool clearHud = false, clearHudSelect = false;   // .clearhud: clean world view until Select
+    int worldGen = 0;   // bumps at every world entry: input statics from the last character must not follow
     // 7.04: intro cinematics (sound/cinematics.txt of w3dconv --sound): the camera flies the intro's path, the narration plays,
     // A or B skips; the server hears CMSG_COMPLETE_CINEMATIC when it ends. Without the file the intro is answered at once.
     cine::Table cineTable;
@@ -2337,17 +2436,30 @@ int main() {
 
         perf::mark("input");
 #if defined(W3D_COMPAT)
-        compatCharacterPreviewInput(!revisionWarning() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
+        compatCharacterPreviewInput(!revisionWarning() && mapProblem[0].empty() && (g_login.phase() == LoginFlow::Phase::CharSelect || g_login.phase() == LoginFlow::Phase::CharCreate));
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
-        // A Select press restores a .clearhud view and is consumed through release, so it cannot also open the target menu.
-        if (clearHud && (down & KEY_SELECT)) { clearHud = false; clearHudSelect = true; }
-        if (clearHudSelect) { down &= ~KEY_SELECT; held &= ~KEY_SELECT; }
         const bool revisionInputBlocked = revisionWarning();
+        // A loading screen, the portal swirl and a cinematic own the buttons like a
+        // modal notice: nothing reaches the game UI under them (a Circle there
+        // declined invites unseen), and anything held through them stays dead
+        // until let go and pressed again (modalDeadHeld below).
+        const bool sceneInputBlocked = g_login.online() && (loadingWorld || portal.active() || cinPlay.s);
+        const bool modalInputBlocked = revisionInputBlocked || !mapProblem[0].empty() || sceneInputBlocked;   // a notice owns the buttons: nothing leaks under it
+        // Anything held through a notice is dead until let go and pressed again, in
+        // every reader of held (login screens, wardrobe turn, free camera, the pad):
+        // zeroing the buttons under the notice alone let a held shoulder/Cross/SELECT
+        // resume the moment it was answered. A fresh press clears its own bit.
+        static u32 modalDeadHeld = 0;
+        if (modalInputBlocked) modalDeadHeld = ~0u;
+        else { modalDeadHeld &= ~down; held &= ~modalDeadHeld; }
+        // A Select press restores a .clearhud view and is consumed through release, so it cannot also open the target menu.
+        if (clearHud && !modalInputBlocked && (down & KEY_SELECT)) { clearHud = false; clearHudSelect = true; }
+        if (clearHudSelect) { down &= ~KEY_SELECT; held &= ~KEY_SELECT; }
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
-        bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !revisionInputBlocked && !clearHud;
+        bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !modalInputBlocked && !clearHud;   // a notice (revision or map) owns touch too
         hudSetScale(padCfg.uiScale);         // WoWVita: the HUD's canvas for this frame (Settings > Interface > UI scale)
         hudSetTouchScale(padCfg.touchScale); // and the touch buttons' own (Settings > Interface > Buttons)
         int touchTapX = 0, touchTapY = 0;    // the tap in the touch buttons' canvas (micro menu, L2 / R2)
@@ -2446,6 +2558,10 @@ int main() {
             down = held = 0;
         }
         const u32 padDown = down;   // 7.08: as pressed (the game below takes A / B from 'down' while walking: the intro's skip never saw them)
+        // The scene that owns the buttons (loading / portal / cinematic) consumes
+        // every press whole: padDown above is the cinematic skip's alone, so a skip
+        // press is never also a jump, a cancel or an answer under the intro.
+        if (sceneInputBlocked) down = held = 0;
         if ((down & KEY_START) && g_login.phase() == LoginFlow::Phase::Offline) break;   // flying offline: START quits
         // The login screens (stage 4; the original client's screens since stage 5.29) own both screens and the buttons
         // until the world: login, realms, the characters and their creation.
@@ -2486,6 +2602,10 @@ int main() {
             perf::event("login spawn: map %lu at %.1f %.1f %.1f, facing %.2f", (unsigned long)g_login.mapId(),
                         p[0], p[1], p[2], g_login.orientation());
             pad.reset();
+            pad.suppressHeld(hidKeysHeld());   // buttons held through the login screens are login's:
+            modalDeadHeld |= hidKeysHeld();    // dead in the world until let go and pressed again
+            ++worldGen;
+            clearHud = clearHudSelect = false;
             // Per-character UI state is keyed by scoped identity, not name alone (#151: a same-named
             // online/offline character shared hotbars). A legacy name-only file is adopted once by
             // the first character to log in, then no longer shared.
@@ -2563,7 +2683,7 @@ int main() {
         circlePosition cpRaw{}, csRaw{};
         hidCircleRead(&cpRaw);
         hidCstickRead(&csRaw);
-        if (revisionInputBlocked) { cpRaw = {}; csRaw = {}; }
+        if (modalInputBlocked) { cpRaw = {}; csRaw = {}; pad.cancelTransient(); }   // zeroing held alone read as releases (Triangle cycle, SELECT menu, aim pick) under the notice
         {   // 6.57i: a C-Stick that rests off centre (drift): its rest position is learned and taken off
             static StickCal csCal;
             int ox, oy;
@@ -2584,7 +2704,8 @@ int main() {
                 // A short tap still opens the Map tab below. The slider closes itself when a window opens,
                 // the minimap is off, or we die; combat and zone changes leave it up.
                 int sx = 0, sy = 0;
-                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !revisionInputBlocked && !clearHud;
+                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !modalInputBlocked && !clearHud &&
+                                    !(modalDeadHeld & KEY_TOUCH);   // a finger held through a notice starts no hold
                 const int hx = sx * hudW() / kHudW, hy = sy * hudH() / kHudH;
                 const bool onMini = finger && padCfg.minimap && compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
                                     hudMinimapHit(hx, hy);
@@ -2599,6 +2720,12 @@ int main() {
             // WoWVita: the hotbar sets' L2 / R2 (ZL / ZR) are touch buttons over the bars (hud_game.cpp): a tap latches
             // the button on, the next tap off - no rear touch, no finger held on the screen
             static bool latchZL = false, latchZR = false;
+            static int latchGen = -1;
+            if (latchGen != worldGen) { latchGen = worldGen; latchZL = latchZR = false; }
+            static int latchMode = -1;
+            const int latchModeNow = (padCfg.toggleModifiers ? 1 : 0) | (padCfg.scheme == PadScheme::Old3DS ? 2 : 0) | (padCfg.l2r2 << 2);
+            if (latchMode >= 0 && latchModeNow != latchMode) latchZL = latchZR = false;   // a mode switch starts unlatched
+            latchMode = latchModeNow;
             const u32 latchedBefore = (latchZL ? KEY_ZL : 0) | (latchZR ? KEY_ZR : 0);
             // (Classic has no sets on ZL / ZR; with L2 / R2 on the rear touchpad or on L / R the buttons only show the set)
             if (padCfg.scheme == PadScheme::Old3DS || padCfg.l2r2 != 0) latchZL = latchZR = false;
@@ -2631,7 +2758,11 @@ int main() {
                     if (gameUi.wardrobeOpen(gs)) gs.closeWardrobe();
                     compatPanelClose();   // a tap beside the window closes it (and does nothing else)
                 } else if (padCfg.scheme != PadScheme::Old3DS && (onZL || onZR)) {
-                    if (onZL) latchZL = !latchZL;
+                    if (padCfg.toggleModifiers) {   // Toggle: one tap, one toggle in the pad (latching here too double-toggled and stuck)
+                        latchZL = latchZR = false;
+                        down |= onZL ? KEY_ZL : KEY_ZR;
+                        held |= onZL ? KEY_ZL : KEY_ZR;
+                    } else if (onZL) latchZL = !latchZL;   // Hold: a touch button cannot be held and tapped past, so it latches
                     else latchZR = !latchZR;
                 } else if (worldTap) {
                     uint64_t partyGuid = 0;
@@ -2660,57 +2791,261 @@ int main() {
             held |= latched;
             down |= latched & ~latchedBefore;
 #endif
-            u32 upKeys = revisionInputBlocked ? 0 : hidKeysUp();
+            u32 upKeys = modalInputBlocked ? 0 : hidKeysUp() & ~modalDeadHeld;   // a release held through a notice acts nowhere
+            if (clearHudSelect && modalInputBlocked && !(hidKeysHeld() & KEY_SELECT))
+                clearHudSelect = false;   // released under the notice: the release was the notice's, and
+                                          // waiting for another one left SELECT dead for good
             if (clearHudSelect) {
                 const bool selectReleased = (upKeys & KEY_SELECT) != 0;
                 down &= ~KEY_SELECT; held &= ~KEY_SELECT; upKeys &= ~KEY_SELECT;
                 if (selectReleased) clearHudSelect = false;
             }
 #if defined(W3D_COMPAT)
+            bool modalArrivalThisFrame = false;   // an answer modal just arrived (or changed hands): see the tracker below
+            bool answerGuardThisFrame = false;    // ...so this frame's Circle/Square must not answer it unseen
             // WoWVita: menu buttons. With a window open, Triangle puts a gold frame on one of its buttons: the D-pad moves it,
             // the enter button (Cross; Circle on Japanese systems) presses it, Square holds it (the info / tooltip),
             // Circle leaves (and goes on to close the window as usual), Triangle again leaves. The keys it uses do not
             // reach the character meanwhile.
             static bool menuMode = false;
             static int synth = 0;               // a made-up touch: 1 down, 2 held, 3 up
+            static bool synthLong = false;      // Square's long press (info), not a tap
+            // A queued press keeps its own aim, page, kind and the identity of the
+            // button it was pressed on (act/arg/info/drag/guid), in order: it fires
+            // only if that same button is still under its aim on that page, so a
+            // list that changed under it drops it instead of pressing its neighbour.
+            // Triangle pressed during a made-up press queues as its own entry in
+            // that order - presses before it fire, presses after it do not press
+            // buttons once it has left navigation. Eight deep; a ninth press drops
+            // the oldest queued one, never the press just made.
+            struct QueuedPress { int x, y; uint32_t gen; bool lng; bool triangle;
+                                 int act, arg; uint8_t infoKind, dragKind; uint32_t infoId, dragId;
+                                 uint64_t guid; bool back; bool found; };
+            static QueuedPress queued[8] = {};
+            static int queuedN = 0;
+            // Held Cross repeats only the stepper/pager/scroll allowlist
+            // (GameUi::repeatableAct): the captured aim/identity/generation must
+            // still match at every repeat, so a page that changed identity, a
+            // button that vanished at its limit, or a focus that moved stops it.
+            // View changes the repeat itself makes (the page turn, the count) do
+            // not: they no longer bump the generation.
+            static QueuedPress crossRepeat{};
+            static bool crossRepeatOn = false;
+            static uint32_t crossRepeatAt = 0;
+            static int synthAtX = 0, synthAtY = 0;   // where the made-up press went down (it does not follow the focus)
             static uint32_t synthUpAt = 0, repeatAt = 0;
-            static u32 repeatKey = 0;
+            static u32 repeatOrder[4] = {0, 0, 0, 0};   // D-pad directions held, in press order (the last repeats)
+            static int navGen = -1;
+            static bool navWasMode = false;   // navigation was on at this frame's start (a rear touch that frame forms no section on the way out)
+            navWasMode = menuMode;
+            if (navGen != worldGen) {   // relog: no navigation, made-up press, queue or repeat from the last character
+                navGen = worldGen; menuMode = false; navWasMode = false; synth = 0; synthLong = false; queuedN = 0; crossRepeatOn = false;
+                repeatAt = 0; synthAtX = synthAtY = 0; synthUpAt = 0;
+                for (u32& k : repeatOrder) k = 0;
+            }
+            if (modalInputBlocked) {   // the notice owns touch, the queue, a drag and Triangle: nothing of navigation leaks under or past it
+                if (menuMode) { menuMode = false; gameUi.setFocus(false); }
+                gameUi.cancelSynthPress();
+                synth = 0; synthLong = false; queuedN = 0; repeatAt = 0; crossRepeatOn = false;
+                for (u32& k : repeatOrder) k = 0;
+            }
+            // Panel/window tracking, before navigation and the pad read this frame's
+            // buttons: a panel that changed since last frame (a server arrival, a
+            // window opened by touch, last frame's own actions) is new to the player.
+            //  - an arriving answer modal is not answered by this frame's
+            //    Circle/Square (answerGuardThisFrame, applied to the pad's output);
+            //  - the first Circle in navigation after a panel change only leaves
+            //    navigation, it does not also decline/cancel/close the new panel;
+            //  - a Triangle already held into a window opening or a panel change to
+            //    a non-Tabs panel is that window's, not a cycle/clear waiting inside
+            //    it (a fresh Triangle press still enters navigation as before).
+            static GameUi::Panel trackedPanel = GameUi::Panel::Tabs;
+            static uint64_t trackedModalSig = 0;
+            static bool trackedOpen = false;
+            static bool navCircleGuard = false;
+            static int trackedGen = -1;
+            {
+                const GameUi::Panel curPanel = gameUi.panel(gs);
+                const uint64_t curSig = answerModalSignature(gs, gameUi, curPanel);
+                const bool curOpen = compatLayoutMode() >= 2 && compatPanelIsOpen();
+                if (trackedGen != worldGen) {   // relog: the first panel seen is not an arrival
+                    trackedGen = worldGen;
+                    trackedPanel = curPanel;
+                    trackedModalSig = curSig;
+                    trackedOpen = curOpen;
+                    navCircleGuard = false;
+                } else {
+                    const bool panelChanged = curPanel != trackedPanel;
+                    // Death is the death page only on the Combat tab; on any other
+                    // tab the panel still reads Tabs, yet Square releases the spirit
+                    // - its arrival (or an offer / healer question) guards by state.
+                    const bool deathArrival = (gs.life() != w3n::Life::Alive ||
+                                               gs.resurrectOffer.active || gs.spiritHealerConfirm) &&
+                                              curSig != trackedModalSig;
+                    modalArrivalThisFrame = deathArrival ||
+                                            (answerModalPanel(curPanel) &&
+                                             (panelChanged || curSig != trackedModalSig));
+                    answerGuardThisFrame = modalArrivalThisFrame;
+                    if (panelChanged || modalArrivalThisFrame) navCircleGuard = true;
+                    if (((curOpen && !trackedOpen) || modalArrivalThisFrame ||
+                         (panelChanged && curPanel != GameUi::Panel::Tabs)) &&
+                        (hidKeysHeld() & KEY_X))
+                        pad.suppressHeld(KEY_X);
+                    trackedPanel = curPanel;
+                    trackedModalSig = curSig;
+                    trackedOpen = curOpen;
+                }
+            }
             int synthX = 0, synthY = 0, synthNow = 0;   // (synthNow: the state this frame's input shows)
             {
                 const uint32_t now = g_login.sessionMs();
+                const u32 heldRaw = held;   // before navigation strips its own keys: what an exit must leave dead
+                auto queuePush = [&](const QueuedPress& e) {
+                    if (queuedN == 8) {   // full: the oldest drops, never the press just made
+                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                        --queuedN;
+                    }
+                    queued[queuedN++] = e;
+                };
+                auto buttonAt = [&](int x, int y) -> const GameUi::Button* {
+                    const GameUi::Button* hit = nullptr;
+                    for (const auto& b : gameUi.buttons())
+                        if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) hit = &b;   // last drawn wins, as hit() has it
+                    return hit;
+                };
+                auto capturePress = [&](int x, int y, bool lng) {
+                    QueuedPress e{x, y, gameUi.focusGen(), lng, false, -1, 0, 0, 0, 0, 0, 0, false, false};
+                    if (const GameUi::Button* b = buttonAt(x, y)) {
+                        e.act = (int)b->act; e.arg = b->arg; e.infoKind = b->infoKind; e.dragKind = b->dragKind;
+                        e.infoId = b->infoId; e.dragId = b->dragId; e.guid = b->guid; e.back = b->back; e.found = true;
+                    }
+                    return e;
+                };
+                auto identityMatches = [&](const QueuedPress& e) {
+                    const GameUi::Button* b = buttonAt(e.x, e.y);
+                    if (!e.found) return b == nullptr;
+                    return b && (int)b->act == e.act &&
+                           (b->arg == e.arg || GameUi::argFollowsView((GameUi::Act)e.act)) &&   // arg derived from view (MapZoom, BookNext): same act+spot is the same intent
+                           b->infoKind == e.infoKind &&
+                           b->dragKind == e.dragKind && b->infoId == e.infoId && b->dragId == e.dragId &&
+                           b->guid == e.guid && b->back == e.back;
+                };
+                bool triangleQueued = false;
+                for (int qi = 0; qi < queuedN; ++qi) triangleQueued = triangleQueued || queued[qi].triangle;
+                // Triangle is navigation's only with nothing else claiming it: Circle
+                // pressed with it is Circle's, a set/rear section (held or toggled) or
+                // an armed bind makes it that slot, SELECT/START held makes it theirs.
+                const bool triangleNav = (down & KEY_X) && !(down & KEY_B) &&
+                    !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT | KEY_START)) &&
+                    !pad.anyToggledSection() && !gameUi.binding() &&
+                    !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)));
                 const bool windowUp = compatLayoutMode() >= 2 && compatPanelIsOpen();
                 if (!windowUp || (held & KEY_TOUCH)) {   // the window closed, or a finger: off
                     if (menuMode) {
                         menuMode = false;
                         gameUi.setFocus(false);
+                        pad.suppressHeld(heldRaw);   // held in navigation: no set/swim/slot on the way out
                         perf::event("input: menu buttons off (%s)", windowUp ? "a finger" : "the window closed");
                     }
-                    // a made-up press still down when its window closed (its own tap closed it) is let go, so the touch
-                    // screen does not stay pressed; a real finger starts its own press anyway
+                    // a made-up press still down when its window closed is let go cancelled, so it
+                    // taps nothing on the folded window; a real finger cancels it and starts its own
+                    if (synth == 1 || synth == 2) gameUi.cancelPress();
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
-                } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) &&
-                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: Triangle is its key)
+                    queuedN = 0;
+                    crossRepeatOn = false;
+                } else if ((synth != 0 || queuedN) && triangleNav && !triangleQueued) {
+                    // Not eaten, and not jumping the queue either: it toggles when the
+                    // presses before it have fired. Its same-frame partner is the
+                    // toggle's too (Cross/Square/D-pad pressed with Triangle neither
+                    // presses a button nor jumps/interacts/slots afterwards), and a
+                    // D-pad held into it repeats no further.
+                    QueuedPress e = capturePress(gameUi.focusX(), gameUi.focusY(), false);
+                    e.triangle = true;
+                    queuePush(e);
+                    triangleQueued = true;
+                    for (u32& k : repeatOrder) k = 0;
+                    const u32 chord = KEY_X | KEY_A | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
+                    down &= ~chord; held &= ~chord; upKeys &= ~chord;
+                } else if (synth == 0 && !queuedN && triangleNav) {
+                    if (menuMode) pad.suppressHeld(heldRaw);   // leaving: held buttons stay navigation's until re-pressed
                     menuMode = !menuMode;
+                    // Entering navigation on a panel already on screen is deliberate:
+                    // no Circle guard. Entering on the arrival frame itself (the press
+                    // meant cycle-target) keeps it, so Circle then only leaves again.
+                    if (menuMode && !modalArrivalThisFrame) navCircleGuard = false;
                     gameUi.setFocus(menuMode);
+                    queuedN = 0;
                     perf::event("input: menu buttons %s (%d buttons, frame at %d,%d)", menuMode ? "on" : "off",
                                 (int)gameUi.buttons().size(), gameUi.focusX(), gameUi.focusY());
-                    down &= ~KEY_X;
-                    held &= ~KEY_X;
+                    // the whole chord is the toggle's: a Cross/Square/D-pad pressed with
+                    // Triangle neither jumps/interacts nor presses the newly focused button
+                    const u32 chord = KEY_X | KEY_A | KEY_B | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
+                    down &= ~chord;
+                    held &= ~chord;
+                    upKeys &= ~chord;
                 }
-                if (menuMode && !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: the keys are its keys)
+                if (menuMode && gameUi.binding()) {   // a bind is armed: the face buttons are the bind's, navigation leaves
+                    menuMode = false;
+                    gameUi.setFocus(false);
+                    pad.suppressHeld(heldRaw);
+                    queuedN = 0;
+                    perf::event("input: menu buttons off (a bind is armed)");
+                }
+                if (!menuMode) { for (u32& k : repeatOrder) k = 0; crossRepeatOn = false; }   // repeat never survives leaving navigation (re-entry with the D-pad/Cross still held stepped/pressed by itself)
+                if (menuMode) {   // navigation owns the buttons: shoulders/rear form no set under it (pi.rear is zeroed below)
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
-                    if (down & back) {   // Circle: leave menu buttons; the key goes on (closes the window as before)
+                    if ((down & back) && !(held & (KEY_SELECT | KEY_START))) {   // Circle: leave menu buttons; the key goes on (closes the window as before). SELECT/START held + Circle is their chord, not back.
                         menuMode = false;
                         gameUi.setFocus(false);
-                        synth = 0;
+                        pad.suppressHeld(heldRaw);   // Circle's fresh press still acts; everything else held stays dead
+                        if (synth == 1 || synth == 2) { gameUi.cancelPress(); synth = 3; }   // let go cancelled: taps nothing on the way out
+                        queuedN = 0;
+                        const u32 chord = enter | KEY_X | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT |
+                                          KEY_L | KEY_R | KEY_ZL | KEY_ZR;
+                        down &= ~chord;   // enter/Square/D-pad/shoulder pressed with back do not also act (a shoulder toggled its section on the way out)
+                        held &= ~chord;
+                        upKeys &= ~chord;
+                        if (navCircleGuard) {   // first Circle after a panel change: it only leaves navigation, never also answers/closes the new panel
+                            navCircleGuard = false;
+                            down &= ~back;
+                            held &= ~back;
+                            upKeys &= ~back;
+                        }
                     } else {
-                        gameUi.focusSnap();
+                        const bool focusOk = gameUi.focusSnap();   // no focusable button: a press aims nowhere, not at the stale spot
                         const u32 dirs = KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
-                        u32 step = down & dirs;
-                        if (step) { repeatKey = step; repeatAt = now + 350; }
-                        else if ((held & repeatKey) && now >= repeatAt) { step = repeatKey; repeatAt = now + 110; }
+                        // SELECT held: the D-pad is SELECT's (tab switching), not the focus's -
+                        // eating it here left SELECT looking like a tap, so releasing it fired
+                        // the context menu instead of turning the tab
+                        const bool selectTabs = (held & KEY_SELECT) != 0;
+                        const bool startChord = (held & KEY_START) != 0;   // START held in navigation: the menu only, later presses are START's
+                        // Navigation leaves only for a START the game UI will consume
+                        // (its menu opens over menu panels only, never over a modal
+                        // panel or a card/bind/drag/ground spell): an unconsumed START
+                        // on an invite/trade/etc. must not throw navigation away.
+                        const bool startConsumed = (down & KEY_START) && menuPanelOf(gameUi.panel(gs)) &&
+                                                   !gameUi.cancelPending();
+                        if (startChord && startConsumed) { menuMode = false; gameUi.setFocus(false); pad.suppressHeld(heldRaw); queuedN = 0;
+                                          for (u32& k : repeatOrder) k = 0;
+                                          if (synth == 1 || synth == 2) { gameUi.cancelPress(); synth = 3; } }
+                        if (selectTabs || startChord || triangleQueued) for (u32& k : repeatOrder) k = 0;   // no repeat resumes after SELECT/START, or past a queued Triangle
+                        for (u32& k : repeatOrder) if (!(held & k)) k = 0;   // released: out of the order
+                        u32 step = 0;
+                        bool stepRepeat = false;   // a repeat is not a press: it must not eat a Cross/Square pressed on its frame
+                        if (!selectTabs && !startChord && !triangleQueued && (down & dirs)) {
+                            for (u32 d : {KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT})
+                                if (down & d) {
+                                    for (u32& k : repeatOrder) if (k == d) k = 0;
+                                    for (u32& k : repeatOrder) if (!k) { k = d; break; }
+                                    step = d;   // two at once: the last one moves, the other stays held for repeat
+                                }
+                            repeatAt = now + 350;
+                        } else if (!selectTabs && !startChord && !triangleQueued && now >= repeatAt) {
+                            for (int i = 3; i >= 0; --i) if (repeatOrder[i]) { step = repeatOrder[i]; break; }
+                            if (step) { repeatAt = now + 110; stepRepeat = true; }
+                        }
                         const int fx0 = gameUi.focusX(), fy0 = gameUi.focusY();
                         if (step & KEY_DUP) gameUi.focusMove(0, -1);
                         else if (step & KEY_DDOWN) gameUi.focusMove(0, 1);
@@ -2720,28 +3055,126 @@ int main() {
                             perf::event("input: menu buttons D-pad %s: %d,%d -> %d,%d (%d buttons)",
                                         (step & KEY_DUP) ? "up" : (step & KEY_DDOWN) ? "down" : (step & KEY_DLEFT) ? "left" : "right",
                                         fx0, fy0, gameUi.focusX(), gameUi.focusY(), (int)gameUi.buttons().size());
-                        if (synth == 0 && (down & (enter | KEY_Y)))
-                            perf::event("input: menu buttons %s at %d,%d", (down & KEY_Y) ? "hold" : "press", gameUi.focusX(), gameUi.focusY());
-                        if (synth == 0 && (down & (enter | KEY_Y))) {
-                            synth = 1;
-                            synthUpAt = now + ((down & KEY_Y) ? 650 : 60);   // Square: held past the 0.5 s long press
+                        // Held-Cross repeat dies on anything that re-aims or re-purposes
+                        // the hold: a D-pad step, Square, a SELECT/START chord, a queued
+                        // Triangle. (A fresh Cross press below may arm it again.)
+                        if (step || (down & KEY_Y) || selectTabs || startChord || triangleQueued) crossRepeatOn = false;
+                        // A D-pad press this frame is navigation only: enter/Square pressed
+                        // with it does not also press the button just landed on. A repeat
+                        // step is no press, though: enter/Square landing on its frame
+                        // presses the button the focus was on before the repeat moved it.
+                        // A press made while one is still down queues with its own
+                        // aim/page/identity/kind - Cross during Square's info hold and
+                        // Square during Cross alike, none eaten.
+                        if (focusOk && (!step || stepRepeat) && !selectTabs && !startChord && !triangleQueued && (down & (enter | KEY_Y))) {
+                            const int aimX = stepRepeat ? fx0 : gameUi.focusX();
+                            const int aimY = stepRepeat ? fy0 : gameUi.focusY();
+                            // Square is info only: on a button with no info (every Settings
+                            // button) a long press never fired, so releasing it pressed the
+                            // button and changed the setting instead. No info, no press.
+                            const GameUi::Button* aimBtn = buttonAt(aimX, aimY);
+                            const bool info = aimBtn && aimBtn->infoKind != 0;
+                            // Cross+Square together: the press, then the info hold behind it - neither eaten.
+                            // A press made while one is down (or queued) queues behind, in order.
+                            for (int pi2 = 0; pi2 < 2; ++pi2) {
+                                const bool lng = pi2 == 1;
+                                if (lng ? !((down & KEY_Y) && info) : !(down & enter)) continue;
+                                if (synth == 0 && !queuedN) {
+                                    perf::event("input: menu buttons %s at %d,%d", lng ? "hold" : "press", aimX, aimY);
+                                    synth = 1;
+                                    synthAtX = aimX;
+                                    synthAtY = aimY;
+                                    synthLong = lng;
+                                    synthUpAt = now + (synthLong ? 650 : 60);   // Square: held past the 0.5 s long press
+                                    // Arm held-Cross repeat only on a direct press of an
+                                    // allowlisted stepper/pager/scroll (never a queued
+                                    // press, never Square's info hold).
+                                    crossRepeatOn = !lng && aimBtn && GameUi::repeatableAct(aimBtn->act);
+                                    if (crossRepeatOn) { crossRepeat = capturePress(aimX, aimY, false); crossRepeatAt = now + 400; }
+                                } else {
+                                    queuePush(capturePress(aimX, aimY, lng));
+                                }
+                            }
                         }
-                        const u32 mine = dirs | enter | KEY_X | KEY_Y;
+                        if (!(held & enter)) crossRepeatOn = false;   // released: the next hold is a fresh press
+                        else if (crossRepeatOn && focusOk && !step && !selectTabs && !startChord && !triangleQueued &&
+                                 !(down & enter) && synth == 0 && !queuedN && now >= crossRepeatAt) {
+                            if (gameUi.focusX() != crossRepeat.x || gameUi.focusY() != crossRepeat.y ||
+                                crossRepeat.gen != gameUi.focusGen() || !identityMatches(crossRepeat)) {
+                                crossRepeatOn = false;   // focus moved, page identity changed, or the button hit its limit and vanished
+                            } else {
+                                perf::event("input: menu buttons repeat at %d,%d", crossRepeat.x, crossRepeat.y);
+                                synth = 1;
+                                synthLong = false;
+                                synthAtX = crossRepeat.x;
+                                synthAtY = crossRepeat.y;
+                                synthUpAt = now + 60;
+                                crossRepeatAt = now + 120;
+                            }
+                        }
+                        // SELECT held: every chord button reaches the pad, which marks the
+                        // chord and suppresses the button itself. Eating enter/Triangle/
+                        // Square/shoulders here left SELECT looking like a tap, so its
+                        // release fired the context menu after a chord in navigation.
+                        const u32 mine = selectTabs ? 0 : dirs | enter | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
                         down &= ~mine;
                         held &= ~mine;
                         upKeys &= ~mine;
                     }
                 }
-                if (synth) {   // the made-up touch at the focused button's centre: down, held, up
-                    synthX = gameUi.focusX();
-                    synthY = gameUi.focusY();
+                if (synth) {   // the made-up touch where it went down: down, held, up (the focus may move meanwhile)
+                    synthX = synthAtX;
+                    synthY = synthAtY;
                     synthNow = synth;
                     if (synth == 1) synth = 2;
                     else if (synth == 2 && now >= synthUpAt) synth = 3;
-                    else if (synth == 3) synth = 0;
+                    else if (synth == 3) {
+                        synth = 0;   // promotion waits a frame: this frame's release tap has not run yet,
+                        synthLong = false;   // so its page change (and focusGen bump) is still ahead - checking
+                    }                        // the queue now fired a stale press on the page the tap was about to open
+                }
+                if (synth == 0 && synthNow == 0 && queuedN) {   // the frame after the release (synthNow 3): promoting now would overwrite the release tap before it ran
+                    // A queued press fires only on the page and button it was pressed
+                    // on: stale ones drop in order, a later press on the new page
+                    // still fires. A queued Triangle toggles in its turn, whatever
+                    // page the presses before it opened, and anything queued after
+                    // it was pressed after leaving was asked for, so it goes too.
+                    while (queuedN) {
+                        if (queued[0].triangle) {
+                            if (menuMode) pad.suppressHeld(heldRaw);
+                            menuMode = !menuMode;
+                            if (menuMode && !modalArrivalThisFrame) navCircleGuard = false;   // as the direct Triangle entry above
+                            gameUi.setFocus(menuMode);
+                            queuedN = 0;
+                            perf::event("input: menu buttons %s (queued Triangle)", menuMode ? "on" : "off");
+                            break;
+                        }
+                        if (queued[0].gen != gameUi.focusGen() || !identityMatches(queued[0])) {
+                            for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                            --queuedN;
+                            continue;
+                        }
+                        if (!menuMode) { queuedN = 0; break; }
+                        synth = 1;
+                        synthLong = queued[0].lng;
+                        synthUpAt = now + (synthLong ? 650 : 60);
+                        synthAtX = queued[0].x; synthAtY = queued[0].y;
+                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                        --queuedN;
+                        synthX = synthAtX; synthY = synthAtY; synthNow = 1;
+                        synth = 2;
+                        break;
+                    }
                 }
             }
 #endif
+            {   // an armed bind owned the face/D-pad buttons: whatever is still held
+                // when it ends (bound, cancelled) is dead until pressed again, so a
+                // Cross held as a slot swims nowhere and a shoulder forms no set
+                static bool wasBinding = false;
+                if (wasBinding && !gameUi.binding()) pad.suppressHeld(held);
+                wasBinding = gameUi.binding();
+            }
             PadInput pi;
             pi.down = down;
             pi.held = held;
@@ -2755,35 +3188,177 @@ int main() {
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
 #if defined(W3D_COMPAT)
-            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) ? 0 : compatRearHeld();   // WoWVita (#267): rear key sections
+            {   // rear sections do not form under button navigation, and a rear touch held
+                // through leaving it is not a fresh press on the other side
+                static bool rearThroughNav = false;
+                static int rearGen = -1;
+                static bool rearWasBinding = false, rearWasWardrobe = false;
+                if (rearGen != worldGen) { rearGen = worldGen; rearThroughNav = true; rearWasBinding = rearWasWardrobe = false; }   // a touch held through login forms no section on entry
+                const int rawRear = compatRearHeld();
+                if (!rawRear) rearThroughNav = false;
+                const bool bindingNow = gameUi.binding(), wardrobeNow = gameUi.wardrobeOpen(gs);
+                if ((menuMode || navWasMode || modalInputBlocked || wardrobeNow) && rawRear) rearThroughNav = true;   // held through navigation (or its exit frame, a notice, the wardrobe): no fresh section on the other side
+                if (rearWasBinding && !bindingNow && rawRear) rearThroughNav = true;   // held through a bind's end likewise (a touch begun during the bind still binds its section)
+                if (rearWasWardrobe && !wardrobeNow) pad.suppressHeld(held | (hidKeysHeld() & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)));   // shoulders held through the wardrobe form no set on the way out
+                // Triangle already held when a bind arms or the wardrobe opens is that
+                // window's, not a cycle/clear waiting for its release or hold inside it
+                // (a fresh press still refuses / enters navigation as before).
+                if (((bindingNow && !rearWasBinding) || (wardrobeNow && !rearWasWardrobe)) &&
+                    (hidKeysHeld() & KEY_X))
+                    pad.suppressHeld(KEY_X);
+                rearWasBinding = bindingNow; rearWasWardrobe = wardrobeNow;
+                // SELECT + a rear quadrant in navigation is SELECT's chord: the pad must
+                // see the quadrant to mark it (it forms no section while SELECT is held),
+                // or SELECT's release fired the context menu. Navigation alone still
+                // zeroes the rear pad.
+                const bool selectRearChord = (menuMode || navWasMode) && !modalInputBlocked && !wardrobeNow &&
+                                             ((held | down | upKeys) & KEY_SELECT);
+                pi.rear = modalInputBlocked || wardrobeNow || (rearThroughNav && !selectRearChord) ? 0 : rawRear;
+            }
 #endif
-            po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
+#if defined(W3D_COMPAT)
+            {
+                const GameUi::Panel sp = gameUi.panel(gs);
+                const bool menuPanel = sp == GameUi::Panel::Tabs || sp == GameUi::Panel::Menu || sp == GameUi::Panel::Context ||
+                                       sp == GameUi::Panel::Buffs || sp == GameUi::Panel::Pet || sp == GameUi::Panel::Inspect ||
+                                       sp == GameUi::Panel::ItemInfo || sp == GameUi::Panel::SpellInfo;
+                if (compatLayoutMode() >= 2 && !compatPanelIsOpen() && menuPanel && !gameUi.cancelPending() &&
+                    (held & KEY_SELECT) && !(held & KEY_START) && (down & (KEY_DLEFT | KEY_DRIGHT)))
+                    compatPanelOpen(menuAnchor(gameUi.tab()));   // SELECT + D-pad turns tabs: show them turning
+            }
+#endif
+            {   // Square held inside a window, the keyboard or a bind/drag/card is that
+                // window's button, never auto-run; opening one also stops an auto-run.
+                // A window folded away is still a window: its panel is up, just unseen.
+                const bool squareWindow =
+#if defined(W3D_COMPAT)
+                    compatPanelPresent() ||   // folded away (Tabs included) is still a window: no auto-run under its bar
+#endif
+                    gameUi.panel(gs) != GameUi::Panel::Tabs || gameUi.binding() || gameUi.cancelPending();
+                if (squareWindow) { pi.held &= ~(u32)KEY_Y; pad.cancelAutoRun(); }
+            }
+            {   // SELECT's release does what its press meant: a press under a bind, the
+                // wardrobe or another panel, or with a window open/closed, keeps that
+                // meaning even if the window state changed while it was held.
+                static int selectOwner = 0;   // 0 none, 1 window open (context), 2 window closed (reopen), 3 another owner's
+                static int selectGen = -1;
+                if (selectGen != worldGen) { selectGen = worldGen; selectOwner = 0; }
+                if (down & KEY_SELECT) {
+                    const GameUi::Panel sp2 = gameUi.panel(gs);
+                    const bool menuPanel2 = sp2 == GameUi::Panel::Tabs || sp2 == GameUi::Panel::Menu ||
+                                            sp2 == GameUi::Panel::Context || sp2 == GameUi::Panel::Buffs ||
+                                            sp2 == GameUi::Panel::Pet || sp2 == GameUi::Panel::Inspect ||
+                                            sp2 == GameUi::Panel::ItemInfo || sp2 == GameUi::Panel::SpellInfo;
+#if defined(W3D_COMPAT)
+                    // A folded answer modal: SELECT's tap shows it (the
+                    // reopen below), it is not another owner's press.
+                    const bool modalFolded = answerModalPanel(sp2) && compatLayoutMode() >= 2 &&
+                                             !compatPanelIsOpen();
+#else
+                    const bool modalFolded = false;
+#endif
+                    selectOwner = (gameUi.binding() || gameUi.wardrobeOpen(gs) || gameUi.cancelPending() ||
+                                   (!menuPanel2 && !modalFolded)) ? 3
+#if defined(W3D_COMPAT)
+                                  : compatPanelIsOpen() ? 1 : 2;
+#else
+                                  : 1;
+#endif
+                }
+                po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
+                if (po.context) {
+#if defined(W3D_COMPAT)
+                    const bool openNow = compatPanelIsOpen();
+#else
+                    const bool openNow = true;
+#endif
+                    if (selectOwner == 3 || (selectOwner == 1 && !openNow) || (selectOwner == 2 && openNow))
+                        po.context = false;   // the press meant something else (or nothing): the release does not reinterpret it
+                }
+                if (upKeys & KEY_SELECT) selectOwner = 0;
+            }
 #if defined(W3D_COMPAT)
             // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
             static GameUi::Tab lastWinTab = GameUi::Tab::Map;   // the menu window last open (SELECT brings it back)
             static bool haveWinTab = false;
+            static int winGen = -1;
+            if (winGen != worldGen) { winGen = worldGen; haveWinTab = false; }
             if (compatLayoutMode() >= 2 && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) { lastWinTab = gameUi.tab(); haveWinTab = true; }
-            if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
-                if (!gameUi.pinned()) {   // (a pinned tab stays: the pin keeps the window up)
-                    compatPanelClose();
-                    perf::event("input: cancel closed the menu window");
-                }
+            const bool backButton = gameUi.backButtonUp(gs);   // a sub-page's "< ..." button, on the page as it stands (not a stale draw): Circle goes back one level, not out
+            // Circle in an open window is back/close even with a hotbar set active - the
+            // menu tabs and every NPC/other panel alike: the pad made it that set's Circle
+            // slot, so turn it back into the cancel here (the UI then cancels a
+            // card/drag/ground spell first, goes back, or closes the panel). The one
+            // exception is an armed bind: there Circle is the button being bound, and a
+            // bare Circle (no set) still cancels the bind. Circle's raw key is B, or A on
+            // Japanese systems; its pad slot place is 5 either way.
+            // Folded away counts the same as open (bare Circle and set Circle alike),
+            // but SELECT/START held + Circle is their chord: the raw key must not
+            // re-add the cancel the pad suppressed for it.
+            if ((compatPanelPresent() || gameUi.panel(gs) != GameUi::Panel::Tabs) && !gameUi.binding() &&
+                !(held & (KEY_SELECT | KEY_START)) &&
+                (down & (compatEnterIsCircle() ? KEY_A : KEY_B))) {
+                // whichever slot won the chord (Circle+D-pad, Circle+Triangle, a rear
+                // section's Circle): in a window Circle is back/close, and its chord
+                // partner does not also fire
+                po.slot = -1;
+                po.compSlot = -1;
+                po.cancel = true;
+            }
+            if (po.cancel && compatPanelPresent() && gameUi.panel(gs) == GameUi::Panel::Tabs && !backButton &&
+                !gameUi.cancelPending()) {   // a card / bind / drag / ground spell is cancelled first, the window stays
+                // pinned or not: the pin only stops automatic tab switching, it does not keep the window up
+                compatPanelClose();
+                gameUi.cancelPress();   // a finger still down on the closed window taps nothing when it lets go
+                perf::event("input: cancel closed the menu window");
                 po.cancel = false;
             }
-            if (po.context && haveWinTab && compatLayoutMode() >= 2 && !compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {
-                gameUi.openTab(lastWinTab);   // SELECT: the last menu you had open (with a window open it is still the context menu)
-                compatPanelOpen(menuAnchor(lastWinTab));
-                po.context = false;
-                perf::event("input: select reopened the last menu window");
+            {   // Never answer an invite/duel/trade/binder/quest/loot/death/roll unseen:
+                // folded away, or on the frame it arrives/changes hands, Circle
+                // declines nothing and Square accepts nothing. Square and the Old
+                // 3DS B (jump, there the decline/close) are guarded outright: neither
+                // cancels a cover or goes back first, so a card/drag/bind/ground
+                // spell or a back button up must not let them through to the modal
+                // underneath. Circle alone passes for those - cancelling the cover
+                // or going back answers nothing.
+                const GameUi::Panel ap = gameUi.panel(gs);
+                const bool foldedModal = compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
+                                         answerModalPanel(ap);
+                if (foldedModal || answerGuardThisFrame) {
+                    po.interact = false;
+                    if (po.slot == 7) po.slot = -1;   // the fixed interact place
+                    if (padCfg.scheme == PadScheme::Old3DS) po.jump = false;   // there jump is the decline
+                    if (!gameUi.cancelPending() && !backButton) {
+                        po.cancel = false;
+                        if (po.slot == 5) po.slot = -1;   // the fixed cancel place
+                    }
+                }
+            }
+            if (po.context && compatLayoutMode() >= 2 && !compatPanelIsOpen()) {
+                const GameUi::Panel cp = gameUi.panel(gs);
+                if (cp == GameUi::Panel::Tabs && haveWinTab) {
+                    gameUi.openTab(lastWinTab);   // SELECT: the last menu you had open (with a window open it is still the context menu)
+                    compatPanelOpen(menuAnchor(lastWinTab));
+                    po.context = false;
+                    perf::event("input: select reopened the last menu window");
+                } else if (cp == GameUi::Panel::Tabs && !haveWinTab) {
+                    po.context = false;   // no last window yet: nothing to reopen, and no context menu toggled invisibly under the folded window
+                } else if (cp == GameUi::Panel::Menu || cp == GameUi::Panel::Context || cp == GameUi::Panel::Buffs ||
+                           cp == GameUi::Panel::Pet || cp == GameUi::Panel::Inspect ||
+                           cp == GameUi::Panel::ItemInfo || cp == GameUi::Panel::SpellInfo ||
+                           answerModalPanel(cp)) {
+                    compatPanelOpen(0);   // an overlay was up but folded away: show it, do not toggle it invisibly
+                    po.context = false;
+                }
             }
 #endif
             uiIn = {down, (down & KEY_TOUCH) != 0, tp.px, tp.py, pl, charYaw, g_login.sessionMs(),
                     g_login.characterName().c_str(), &po, &padCfg, &bars};
             uiIn.compKeys = &compKeys;
             uiIn.touchHeld = (held & KEY_TOUCH) != 0;
-            uiIn.touchUp = !revisionInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
+            uiIn.touchUp = !modalInputBlocked && (hidKeysUp() & KEY_TOUCH) != 0;
 #if defined(W3D_COMPAT)
-            if (synthNow && !revisionInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
+            if (synthNow && !modalInputBlocked) {   // WoWVita: menu buttons' made-up touch (see above)
                 uiIn.touchX = synthX;
                 uiIn.touchY = synthY;
                 uiIn.touched = synthNow == 1;
@@ -2797,6 +3372,8 @@ int main() {
             {
                 static int statusAge = 0;
                 static std::string status;
+                static int statusGen = -1;
+                if (statusGen != worldGen) { statusGen = worldGen; statusAge = 0; status.clear(); }   // relog: no companion status from the last character
                 if (!uiIn.offline) status.clear();
                 else if (statusAge++ % 20 == 0) status = g_login.offlineCompanionStatus();
                 uiIn.compStatus = status;
@@ -2879,13 +3456,28 @@ int main() {
                 // the left like the original's, and closes again when the game is done with it (unless it was open before)
                 static bool autoOpened = false;
                 static GameUi::Panel lastPanel = GameUi::Panel::Tabs;
+                static uint64_t lastModalSig = 0;
                 static GameUi::Tab lastTab = GameUi::Tab::Map;
+                static int autoGen = -1;
+                if (autoGen != worldGen) { autoGen = worldGen; autoOpened = false; lastPanel = GameUi::Panel::Tabs; lastModalSig = 0; lastTab = gameUi.tab(); }
                 const GameUi::Panel p = gameUi.panel(gs);
+                const uint64_t modalSig = answerModalSignature(gs, gameUi, p);
+                // A newly arriving answer modal opens the window from
+                // whatever panel was up (folded vendor, folded tabs, another modal
+                // it replaced), not only from Tabs: it must be seen to be answered.
+                const bool modalArrival = answerModalPanel(p) &&
+                                          (p != lastPanel || modalSig != lastModalSig);
                 compatWardrobeLayout(p == GameUi::Panel::Wardrobe);
                 if (gameUi.tab() != lastTab) autoOpened = false;   // (a tab chosen in the window: it stays open)
                 lastTab = gameUi.tab();
+                // Triangle held into this panel change is the new window's, not a
+                // cycle/clear on its release or hold inside it.
+                if ((modalArrival || (p != GameUi::Panel::Tabs && p != lastPanel)) &&
+                    (hidKeysHeld() & KEY_X))
+                    pad.suppressHeld(KEY_X);
                 if (compatLayoutMode() >= 2) {
-                    if (p != GameUi::Panel::Tabs && lastPanel == GameUi::Panel::Tabs && !compatPanelIsOpen()) {
+                    if (((p != GameUi::Panel::Tabs && lastPanel == GameUi::Panel::Tabs) || modalArrival) &&
+                        !compatPanelIsOpen()) {
                         compatPanelOpen(0);
                         autoOpened = true;
                         perf::event("input: window %d opened the menu window", (int)p);
@@ -2896,6 +3488,7 @@ int main() {
                     if (!compatPanelIsOpen()) autoOpened = false;
                 }
                 lastPanel = p;
+                lastModalSig = modalSig;
             }
 #endif
             if (uiOut.placing && padCfg.scheme == PadScheme::Old3DS) { po.dir = 0; po.turn = 0; }   // the Circle Pad aims, not walks
@@ -4833,7 +5426,7 @@ int main() {
                     if (q.stop) audio::stopTag(q.tag, q.fadeMs);
                     else if (q.event && q.self) audio::play(q.event);
                     else if (q.event) audio::playEventAt(q.event, q.x, q.y, q.z, q.gain);   // #148: another unit's shot
-                    else audio::playAt(q.sound, q.x, q.y, q.z, q.self, q.tag, q.gain, q.loopMs, q.fadeMs);
+                    else audio::playAt(q.sound, q.x, q.y, q.z, q.self, q.tag, q.gain, q.loopMs, q.fadeMs, q.ambience);
                 }
                 perf::lap(perf::kSound);
                 // Eyes: x/y follow exactly, height smoothed on stairs (not in the air).
@@ -5004,11 +5597,10 @@ int main() {
                                                    [&](const CreatureInstance& c) { return c.guid && c.guid == want[0]; }),
                                     creatures.end());
             }
-            {   // the Settings tab's crowd limit: the nearest N creatures
-                static const size_t kCrowd[4] = {10, 20, 40, 1000};
+            {   // the Settings tab's crowd limit: the nearest N creatures in total, near and far together
+                // (All = everything collection gathered: kMaxCreatures near + kMaxFar far, more than 40)
+                static const size_t kCrowd[4] = {10, 20, 40, kMaxCreatures + kMaxFar};
                 size_t cap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
-                // stage 6.12: the cap counts the units animated on their own (within kCreatureRange); the far ones, posed
-                // together and lighter, have a cap of their own (the same, at most kMaxFar)
                 static crowd::Ranking ranking;
                 static std::vector<CreatureInstance> keep;
                 static std::unordered_set<uint64_t> keptLast;   // #325: hysteresis, as in collectCreatures
@@ -5024,7 +5616,7 @@ int main() {
                     return crowd::rankUnit(distance(i), creatures[i].guid, creatures[i].riderGuid, game->selfGuid(),
                                            guid && keptLast.count(guid));
                 };
-                if (ranking.buildRanked(creatures.size(), distance, rank, kCreatureRange, cap, std::min(cap,kMaxFar), false)) {
+                if (ranking.buildTotal(creatures.size(), distance, rank, kCreatureRange, cap)) {
                     keep.clear();
                     ranking.emit([&](size_t i) { keep.push_back(creatures[i]); });
                     creatures.swap(keep);
@@ -5413,6 +6005,7 @@ int main() {
                     float h = ownDayHour();   // (the Day length option, else the realm's clock)
                     if (h < 0.0f) h = padCfg.skyHour >= 0.0f ? padCfg.skyHour : game->gameHour(netMs);
                     if (h < 0.0f) h = 12.0f;
+                    h = sky::displayHour(padCfg.dayLight, h);   // Noon: the sun and moon hold at midday too
                     const sky::Body sn = sky::sun(h), mn = sky::moon(h);
                     rendererSetCelestial(sn.dir, sn.strength * (1.0f - 0.85f * ghostAmt), mn.dir, mn.strength * (1.0f - 0.5f * ghostAmt));
                     for (int k = 0; k < 3; ++k) g_rays.sunDir[k] = sn.dir[k];
@@ -5465,6 +6058,7 @@ int main() {
                     bool serverClockOn = serverClock;
                     if (padCfg.dayOwn > 0.0f) { hour = ownDayHour(); serverClockOn = true; }   // WoWVita: my own day length (Options)
                     if (!serverClockOn) hour = 12.0f;   // the server has not said yet
+                    hour = sky::displayHour(padCfg.dayLight, hour);   // Noon: sky, fog, water and glare at midday too
                     // WoWVita: the weather (SMSG_WEATHER; offline: vMaNGOS's rolls) - the storm's light and fog mixed in, the particles; a
                     // change blends over about 20 s, entering a zone jumps (the packet's 'instant')
                     static float wxStorm = 0.0f, wxAmount = 0.0f;
@@ -5509,10 +6103,8 @@ int main() {
                         rendererSetCloudCover(cover);
                     }
                     const bool skyKnown = skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], hour, &sc, wxStorm);
-                    {   // the water's own colours of the hour (day light off: noon's)
-                        sky::Colors noon;
-                        const bool atNoon = !padCfg.dayLight && skyTab.colors(cam.pos[0], cam.pos[1], cam.pos[2], 12.0f, &noon, wxStorm);
-                        const sky::Colors& w = atNoon ? noon : sc;
+                    {   // the water's own colours of the hour shown (Noon: midday's, as sc already is)
+                        const sky::Colors& w = sc;
                         water::Hour wh{};
                         for (int c = 0; c < W3D_WC_COUNT; ++c) {
                             const float rgb[3] = {w.water[c].r, w.water[c].g, w.water[c].b};
@@ -5567,7 +6159,7 @@ int main() {
                         }
                         if (std::fabs(hour - skyHourShown) > 1.0f || skyHourShown < -1.0f) {
                             skyHourShown = hour;
-                            perf::event("sky: hour %.1f (%s)", hour, padCfg.skyHour >= 0.0f ? "pad.txt skyhour" : serverClock ? "server clock" : "no server clock yet");
+                            perf::event("sky: hour %.1f (%s)", hour, !padCfg.dayLight ? "noon setting" : padCfg.skyHour >= 0.0f ? "pad.txt skyhour" : serverClock ? "server clock" : "no server clock yet");
                         }
                     }
                 }
@@ -6385,7 +6977,7 @@ int main() {
             pc.underwater = rs.underwater;
             pc.effects = rs.effects;
             {
-                static const int kCrowd[4] = {10, 20, 40, 1000};
+                static const int kCrowd[4] = {10, 20, 40, (int)(kMaxCreatures + kMaxFar)};   // All: the collection maximum
                 pc.crowdCap = kCrowd[std::clamp(padCfg.crowd, 0, 3)];
             }
             pc.topMode = topModeNow;

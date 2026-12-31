@@ -99,9 +99,34 @@ bool GameSession::loadTooltipItemSets(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
     tooltipItemSets.clear();
+    bankSlotPrices.clear(); stableSlotPrices.clear(); durCosts.clear(); durQuality.clear();
     char line[4096];
     while (fgets(line, sizeof line, f)) {
-        if ((line[0] != 'S' && line[0] != 'T') || line[1] != '\t') continue;
+        if (line[1] != '\t') continue;
+        if (line[0] == 'K' || line[0] == 'D' || line[0] == 'Q' ||
+            (line[0] == 'T' && std::count(line, line + std::strlen(line), '\t') == 2)) {
+            // Prices: K/T slot cost (bank/stable; a set's T line has many more
+            // fields), D level m0..m28 and Q id mod (repair costs).
+            char* p = line + 2;
+            auto num = [&p]() -> uint32_t {
+                char* end = p;
+                unsigned long v = std::strtoul(p, &end, 10);
+                p = end;
+                if (*p == '\t') ++p;
+                return (uint32_t)v;
+            };
+            const uint32_t id = num();
+            if (!id) continue;
+            if (line[0] == 'K') bankSlotPrices[id] = num();
+            else if (line[0] == 'T') stableSlotPrices[id] = num();
+            else if (line[0] == 'Q') durQuality[id] = std::strtof(p, nullptr);
+            else {
+                auto& m = durCosts[id];
+                for (auto& v : m) v = num();
+            }
+            continue;
+        }
+        if (line[0] != 'S' && line[0] != 'T') continue;
         char* p = line + 2;
         auto number = [&p]() -> uint32_t {
             char* end = p;
@@ -125,6 +150,42 @@ bool GameSession::loadTooltipItemSets(const char* path) {
     }
     fclose(f);
     return true;
+}
+
+uint32_t GameSession::bankBagSlotPrice() const {
+    const auto it = bankSlotPrices.find((uint32_t)bankBagSlots() + 1);
+    return it == bankSlotPrices.end() ? 0 : it->second;
+}
+
+uint32_t GameSession::stableSlotPrice() const {
+    // No table row, no price shown (like the bank's): a made-up fallback could
+    // name less than this server charges.
+    const auto it = stableSlotPrices.find((uint32_t)stable.slots + 1);
+    return it == stableSlotPrices.end() ? 0 : it->second;
+}
+
+// What Repair (worn + bags) will charge, by the same tables and rounding the
+// offline world uses (repairItem: each item separately, at least a copper).
+// A reputation discount can only lower it, so the label says "up to".
+int64_t GameSession::repairAllCost() const {
+    int64_t total = 0;
+    for (const InvItem& it : inventory()) {
+        if (!it.entry || it.isBagSlot()) continue;
+        const ItemInfo* info = itemInfoIfKnown(it.entry);
+        const uint32_t maximum = it.maxDurability ? it.maxDurability : info ? info->maxDurability : 0;
+        if (!maximum || it.durability >= maximum) continue;
+        if (!info || info->missing) return -1;
+        const auto dc = durCosts.find(info->itemLevel);
+        const auto dq = durQuality.find((info->quality + 1) * 2);
+        if (dc == durCosts.end() || dq == durQuality.end()) return -1;
+        uint32_t id = 0;
+        if (info->cls == 2) id = info->subclass;
+        else if (info->cls == 4) id = info->subclass + 21;
+        if (id >= 29) return -1;
+        const uint32_t cost = (uint32_t)((maximum - it.durability) * dc->second[id] * (double)dq->second);
+        total += std::max<uint32_t>(1, cost);
+    }
+    return total;
 }
 
 std::vector<std::string> GameSession::itemSetTooltip(const ItemInfo& info) {

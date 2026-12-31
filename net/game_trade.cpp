@@ -177,9 +177,14 @@ bool GameSession::handleTrade(uint16_t op, const Bytes& data, uint32_t nowMs) {
                 v.count = r.u32();
                 r.u32();     // wrapped
                 r.u64();     // gift creator
-                r.u32();     // enchantment
+                v.enchant = r.u32();
                 r.u64();     // creator
-                r.skip(6 * 4);   // charges, suffix factor, random property, lock id, max durability, durability
+                r.u32();     // charges
+                r.u32();     // suffix factor
+                v.randomProperty = r.u32();
+                r.u32();     // lock id
+                v.maxDurability = r.u32();
+                v.durability = r.u32();
                 if (slot < 7 && !seenSlot[slot]) { seenSlot[slot] = true; o.slots[slot] = v; }
                 else slotsOk = false;
                 if (v.entry) entries.push_back(v.entry);

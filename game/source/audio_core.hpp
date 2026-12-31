@@ -152,6 +152,29 @@ private:
     std::unordered_map<uint32_t, SpellSounds> visual_;
 };
 
+// An intro cinematic's narration gain: the louder of the music / effects volumes (it is
+// speech on the music voice, so either slider the player turned up carries it), scaled by
+// the file's own volume - and no floor under it: both muted means the narration is silent,
+// never a voice over a muted game.
+inline float narrationGain(float musicVol, float sfxVol, float fileVol) {
+    return (musicVol > sfxVol ? musicVol : sfxVol) * fileVol;
+}
+
+// A world voice's slider: the weather loop is ambience and follows the Ambience
+// volume, every other world sound the Effects volume. The mix is re-read from the
+// sliders while a voice plays (audio.cpp's thread), so moving a slider re-mixes a
+// loop already sounding instead of only the next one started.
+inline float worldVolume(bool ambience, float sfxVol, float ambVol) {
+    return ambience ? ambVol : sfxVol;
+}
+
+// Whether a world voice starts at its slider's current volume: a loop (the weather,
+// a precast) starts even muted - silent, re-mixed live - so unmuting brings it in
+// instead of it never having started; a one-shot at zero volume is simply not played.
+inline bool worldVoiceStarts(bool loop, float vol) {
+    return loop || vol > 0.0f;
+}
+
 // 3D: gains for a sound at (x, y) heard at the listener (lx, ly) facing 'yaw' (radians, world X axis = 0):
 // distance falloff between minDist and cutoff, constant-power pan. false when out of range.
 bool spatialize(float x, float y, float lx, float ly, float yaw, float minDist, float cutoff, float* left, float* right);

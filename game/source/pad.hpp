@@ -1,25 +1,34 @@
-// pad.hpp — controller schemes (stage 5.11): turns the 3DS buttons and sticks into game intents. Pure logic (only
-// the KEY_* bits of libctru), so the PC test drives it with a stub.
+// pad.hpp — controller schemes: turns the buttons and sticks into game intents. Pure logic
+// (only the KEY_* bits), so the PC test drives it with a stub. Buttons are named by their
+// places (A right, B bottom, X top, Y left; the Vita's Circle/Cross/Triangle/Square in the
+// usual layout, swapped where the system enter button is Circle - platform_vita.cpp maps
+// that before this code sees it).
 //
-// New 3DS scheme (after WoW: Forever's built-in gamepad UI, positions as on an Xbox pad):
-//   Circle Pad   move. Pushed past runThreshold = run, less = walk. Out of combat the character turns to the stick
-//                direction (face movement), in combat too; with faceMovement off the character faces the camera and the stick strafes.
-//                While L / R is held a ring with an arrow under the character shows the aim (red: enemies, green: friends).
-//   C-Stick      camera; while L or R is held it aims the target ring instead.
-//   face buttons (no modifier, fixed): B (bottom) jump, A (right) cancel, Y (left) interact / attack in combat,
-//                X (top) context menu of the target.
-//   D-pad        hotbar slots 0..3 of set 0.
-//   ZL / ZR / both   held: hotbar set 1 / 2 / 3 on the D-pad and the face buttons (8 slots each) -> 28 slots.
-//   R held       enemy mode: C-Stick aims, B last hostile target, A assist, Y attack, X / D-pad next enemy.
-//   L held       friendly mode: C-Stick aims, B yourself, A assist, X next friendly unit, D-pad party members 1-4
-//                (outside a party the D-pad also takes the next friendly unit).
-//   L+R          D-pad left/right page of the hotbars, up/down camera zoom, A centre the camera.
-//   START        menu (bottom screen), SELECT (tap) free camera, SELECT + D-pad left/right the touch screen's tabs.
-// Old 3DS scheme (stages 5.1-5.10, Old 3DS without ZL/ZR/C-Stick): Circle Pad up/down walk, left/right turn,
-//   D-pad = the hotbar: its 4 slots of the set X picked. X: tap = next set, hold = the target's menu. The camera looks
-//   with the Circle Pad while Y is held (the D-pad looks too; up/down zoom), a tap of Y is chat. L + Y held aims the
-//   target ring with the Circle Pad (release Y or L takes the aimed enemy), as L / R + C-Stick on the New 3DS. B jump,
-//   L next target, R attack, A interact, START menu.
+// Vita scheme (W3D_COMPAT, the supported one):
+//   left stick   move (past runThreshold = run, less = walk; face movement or strafe per setting).
+//   right stick  camera; while a targeting mode is held it aims the target ring instead.
+//   face buttons, no set active: Cross jump / swim up (held), Circle cancel, Square interact
+//                (held alone about a second: auto-run, never in a window), Triangle tap cycles
+//                enemies, held clears the target. Simultaneous presses have one meaning:
+//                Circle, then Cross, then Square, then the D-pad slot.
+//   D-pad        action slots 0..3 of set 0.
+//   L / R / L+R  held (or tapped, with toggle modifiers): sets 1 / 2 / 3 on D-pad + face
+//                buttons, 28 bindable slots in all. In a window Circle still goes back or
+//                closes it (main.cpp), unless a bind is armed.
+//   rear pad     optional L2/R2 (top quadrants) and L3/R3 (bottom) key sections, each its
+//                own settings toggle, hold or toggle with the same setting as the shoulders.
+//                A quadrant pressed under SELECT is SELECT's chord and forms no section.
+//   SELECT       tap: the target's context menu / reopen the last menu window. SELECT +
+//                D-pad left/right turns menu tabs. Chord buttons act for SELECT only, and
+//                stay dead while held after it lets go.
+//   START        the main menu; START+anything is START's alone, and so is anything
+//                pressed while START is held - held buttons stay dead until re-pressed.
+//   Held through navigation, a bind or a modal notice, a button is dead until it is
+//   let go and pressed again (suppressHeld / cancelTransient).
+//   Triangle with a window open and no set/section active enters button navigation
+//   (main.cpp owns that; this file only reports the intents).
+// The legacy schemes below the Vita path (New/Old 3DS layouts) are kept for the PC tests
+// and old pad.txt files; the Vita normalises them away on load.
 #pragma once
 #include <3ds.h>
 #include <stdint.h>
@@ -74,13 +83,13 @@ struct PadConfig {
     int lang = 0;                     // language: 0 English, 1 Russian, 2 Spanish, 3 German, 4 French, 5 Portuguese (BR); the settings switch also picks the converted-data language (save_paths.h)
     int drawDist = 1;                 // index into the draw distances (main.cpp kDrawDists)
     int horizon = 0;                  // 6.34b: the ground and far buildings past the draw distance: 0 off, 1 to 800 yd, 2 to 1200 yd
-    int crowd = 2;                    // creatures drawn at most: 0 = 10, 1 = 20, 2 = 40, 3 = all
+    int crowd = 2;                    // creatures drawn at most in total: 0 = 10, 1 = 20, 2 = 40, 3 = all collected (70)
     int topMode = 0;                  // top screen: 0 normal 400x240, 1 wide 800x240, 2 stereoscopic 3D (the slider)
     int fsr = 0;                      // 7.27: 0 off, 1 sharp (1:1), 2 320, 3 240, 4 200 logical internal width
                                       // (the scene is drawn lower and upscaled by the PICA TEV; wide doubles it)
-    bool doodads = true;              // small world objects (trees, rocks, furniture)
+    bool doodads = true;              // scenery: every world object (trees, rocks, furniture), buildings stay
     bool showStats = false;          // 5.35e: FPS and ping, small, at the bottom centre of the top screen
-    int effects = 2;                  // stage 5.32: particles and lamp glows: 0 off, 1 low, 2 high
+    int effects = 2;                  // particles, lamp glows and spell effects: 0 off (all), 1 few, 2 many
     bool bigText = false;
     bool darkMode = false;            // WoWVita: dark UI theme (pad.txt 'darkmode'; missing key = classic gold)             // chat and lists on the touch screen in the bigger font
     bool chatBubbles = true;          // 6.67: say / yell / party lines in a bubble over the speaker
@@ -99,11 +108,12 @@ struct PadConfig {
                                      // not flushed (fixed in 6.8): on by default again (6.9). pad.txt key 'gpuearly'.
     bool staticBatch = true;         // 6.44: small static doodads drawn merged (pad.txt 'staticbatch')
     int dbgBldg = 0;                 // 6.57e: a test - 1 no interior WMO groups at all (but the rooms the camera is in), 2 no outdoor ones,
-                                     // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; not saved)
-    float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; not saved)
+                                     // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; a hand-written
+                                     // test key is preserved verbatim on save, never added by the game - see load())
+    float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; preserved as above)
     bool skyModels = false;          // WoWVita: draw the zone's sky models (pad.txt 'skymodels 1'; off: the gradient and the in-house clouds)
-    float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; not saved)
-    bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
+    float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; preserved as above)
+    bool dayLight = true;            // WoWVita: true = day/night by the hour; false = Noon (sky, sun, fog, water and light at midday; pad.txt 'daylight')
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
     int shadows = 2;
@@ -115,6 +125,7 @@ struct PadConfig {
     bool weather = true;             // WoWVita: rain, snow and sandstorms (their light, fog and particles; pad.txt 'weather')
     bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)
+    int hlodOn = 160;                // the distance One mesh switches back on at: a hand-edited 'hlod' survives an off/on in Settings (pad.txt 'hlodon')
     bool interiorFar = true;         // 6.56d: interior WMO groups with portals from outside to the draw distance (pad.txt 'interiors';
                                      // the 6.56 key 'interiorfar' is ignored: it also drew the unreachable ones - inside-only scenery)
     bool pvs = true;                 // 6.54: the precomputed visibility (map<ID>.pvs) skips what cannot be seen (pad.txt 'pvs')
@@ -126,6 +137,8 @@ struct PadConfig {
     bool autoDetail = true;          // 6.72: the draw distance comes down by itself in heavy scenes (autodetail.hpp)
     int pace = 2;                    // 6.71: the frame pacer - 0 off (then 'vsync' as before), 1 a steady 30 FPS, 2 auto 60 / 30
     bool vsync = false;              // stage 6.4: wait for a vertical blank before every frame (frames snap to 16.7 / 33.3 ms)
+    std::string preserved;   // unknown keys / comments from the loaded file, written back verbatim on save
+    bool langFromFile = false;   // a usable 'language' line was read (else main seeds it from the converted data)
     bool load(const char* path);
     bool save(const char* path) const;
     std::string text() const;        // what save() writes (stage 6.5: written by a background thread)
@@ -201,13 +214,32 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; }
+    int rearToggledSet() const { return rearToggled_; }   // a toggled rear section: Triangle is its slot, not navigation
+    bool anyToggledSection() const { return toggled_ != 0 || rearToggled_ != 0; }
+    void cancelAutoRun() { autoRun_ = false; sqArmed_ = false; sqHeldMs_ = 0; }   // a window/keyboard opened: Square's hold is the window's now
+    // Buttons held through a stretch that owned them (button navigation, an armed bind)
+    // are dead until let go and pressed again: a shoulder held in navigation forms no
+    // set on the way out, Cross held as "enter" swims nowhere. Raw keys, as main.cpp
+    // holds them; a fresh press of a named button is its own again.
+    void suppressHeld(u32 rawKeys);
+    // A modal notice zeroes the buttons: held-state timers must not read that as releases
+    // (Triangle cycle/clear, SELECT menu, Square auto-run, an aim-mode pick) under it,
+    // and anything still held when it is answered stays dead until pressed again -
+    // a shoulder forms no set, SELECT turns no tab, Cross swims nowhere.
+    void cancelTransient() { xArmed_ = false; xMenu_ = false; xHeldMs_ = 0; sqArmed_ = false; sqDone_ = false; sqHeldMs_ = 0;
+                             autoRun_ = false; selectCombo_ = true; lastMode_ = PadOut::None; yDown_ = false; yLook_ = false;
+                             deadHeld_ = ~0u; selectSeenDown_ = false; }
+    void reset() { selectSeenDown_ = false; toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; startSuppress_ = 0; deadHeld_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     PadOut old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float dt);
     int toggled_ = 0;                 // press-to-toggle modifier state (the L1/R1 section's set bits)
     int rearPrev_ = 0;                // #267: rear quadrants held last frame (press edges)
+    int rearRawPrev_ = 0;             // rear quadrants as touched last frame, SELECT or not
+    int rearSuppress_ = 0;            // quadrants pressed under SELECT: dead until let go, no section on SELECT's release
+    bool selectRear_ = false;         // SELECT was chorded with the rear pad: no target menu on release
+    bool ascendSuppress_ = false;     // Cross went down as a chord (Circle/START/set): holding it swims nowhere
     float rearOffMs_[4] = {1e9f, 1e9f, 1e9f, 1e9f};   // how long each rear section has been untouched (grip-flicker debounce)
     int rearToggled_ = 0;             // #267: toggled rear quadrant bits (toggleModifiers on; one section at a time)
     uint32_t sectionSeq_[4] = {};     // #267: when each section was last pressed (most recent wins; 0 = never / start at zero)
@@ -216,11 +248,18 @@ private:
     bool yLook_ = false;              // Old 3DS: the Y-held look moved the camera, so its tap is not chat
     uint32_t sqHeldMs_ = 0;           // WoWVita: how long Square (Y) has been held alone: past 1 s it toggles auto run
     bool sqDone_ = false, autoRun_ = false;
+    bool sqArmed_ = false;            // Square went down alone and stayed alone: only then can its hold toggle auto run
     bool yDown_ = false;              // Old 3DS: Y was held last frame (a real tap, not a stale key-up after a pause)
     uint32_t xHeldMs_ = 0;            // Old 3DS: how long X has been held (tap = next set, hold = target menu)
     bool xMenu_ = false;              // ... this hold opened the menu, so the release does not change the set
     bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X (Triangle) went down - the next enemy on release, a 0.5 s hold clears the target
-    bool selectCombo_ = false;        // SELECT was used with the D-pad while held (no free camera on release)
+    bool selectCombo_ = false;        // SELECT was used as a chord while held (no target menu on release)
+    bool selectSeenDown_ = false;     // this SELECT press went down where the pad could see it: a release
+                                      // whose press belonged to login/a notice/a reset fires no menu
+    u32 selectSuppress_ = 0;          // chord buttons held with SELECT: dead until each is let go
+    u32 startSuppress_ = 0;           // buttons pressed/held with START: START's alone, dead until each is let go
+    u32 deadHeld_ = 0;                // buttons held through a notice/navigation/bind: dead until pressed again
+    int modeSig_ = -1;                // Hold/Toggle, scheme, L2/R2 source, rear sections: a change clears section state
     void selectKeys(const PadInput& in, PadOut& o);
     PadOut::Mode lastMode_ = PadOut::None;
 };

@@ -63,7 +63,7 @@ struct BoundedLineReader {
     int pend_[8] = {};
     int pendN_ = 0, pendPos_ = 0;
     int pendUnit_ = -1;    // a UTF-16 unit read past a lone high surrogate: it is the next character, not eaten
-    int rawPend_[16] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
+    int rawPend_[512] = {}; // bytes peeked to tell UTF-16 without a BOM from plain text
     int rawPendN_ = 0, rawPendPos_ = 0;
     bool capped_ = false, eof_ = false;
     int raw() {
@@ -91,22 +91,30 @@ struct BoundedLineReader {
         pendN_ = pendPos_ = 0;
         if (!enc_) {
             // Peek at the first pairs: a UTF-16 save without a BOM (some editors write
-            // one) is ASCII keys with a NUL beside every byte, all on the same side.
-            // Plain text has no NULs, so the pattern cannot be mistaken for it; the
-            // peeked bytes go back through raw() and decode like a BOM'd file, and
-            // preserved lines are written back as UTF-8 text, whole.
-            int peek[8], pn = 0;
-            while (pn < 8 && bytesLeft) { const int c = raw(); if (c == EOF) break; peek[pn++] = c; }   // never peek past the cap: that probe alone marked the file truncated
+            // one) has a NUL beside every ASCII byte, all on the same side. The first
+            // characters need not be ASCII, though - a note in Russian/Greek/etc.
+            // first has neither byte NUL - so peek far enough to reach its spaces,
+            // its newline or the first key, and count the small high bytes those
+            // scripts share (Cyrillic U+04xx, Greek U+03xx) on one side too. Plain
+            // text has no NULs and no such run, so it cannot be mistaken for it;
+            // the peeked bytes go back through raw() and decode like a BOM'd file,
+            // and preserved lines are written back as UTF-8 text, whole.
+            int peek[512], pn = 0;
+            while (pn < 512 && bytesLeft) { const int c = raw(); if (c == EOF) break; peek[pn++] = c; }   // never peek past the cap: that probe alone marked the file truncated
             if (pn >= 2 && peek[0] == 0xFF && peek[1] == 0xFE) { enc_ = 2; rawPendN_ = pn - 2; }
             else if (pn >= 2 && peek[0] == 0xFE && peek[1] == 0xFF) { enc_ = 3; rawPendN_ = pn - 2; }
             else if (pn >= 3 && peek[0] == 0xEF && peek[1] == 0xBB && peek[2] == 0xBF) { enc_ = 1; rawPendN_ = pn - 3; }
             else {
-                int le = 0, be = 0;
+                int leAscii = 0, beAscii = 0, leHigh = 0, beHigh = 0;
+                auto ascii = [](int c) { return c == '\t' || c == '\n' || c == '\r' || (c >= 0x20 && c < 0x7F); };
                 for (int i = 0; i + 1 < pn; i += 2) {
-                    if (peek[i] && !peek[i + 1]) ++le;
-                    else if (!peek[i] && peek[i + 1]) ++be;
+                    if (ascii(peek[i]) && !peek[i + 1]) ++leAscii;
+                    else if (!peek[i] && ascii(peek[i + 1])) ++beAscii;
+                    if (peek[i] >= 0x20 && peek[i + 1] >= 1 && peek[i + 1] <= 0x0F) ++leHigh;
+                    if (peek[i] >= 1 && peek[i] <= 0x0F && peek[i + 1] >= 0x20) ++beHigh;
                 }
-                enc_ = le && !be ? 2 : be && !le ? 3 : 1;
+                enc_ = leAscii && !beAscii ? 2 : beAscii && !leAscii ? 3
+                     : leHigh >= 4 && !beHigh ? 2 : beHigh >= 4 && !leHigh ? 3 : 1;
                 rawPendN_ = pn;
             }
             const int skip = pn - rawPendN_;

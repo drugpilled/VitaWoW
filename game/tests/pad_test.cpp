@@ -257,7 +257,85 @@ int main() {
         pmod.cancelTransient();
         q = press(pmod, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT);
         CHECK(!q.context, "modal zeroing: SELECT held into it opens no menu");
-
+        // START held: later presses are START's too, and stay dead after it lets go
+        Pad pstart;
+        press(pstart, f, 0, KEY_START);
+        q = press(pstart, f, KEY_START, KEY_B);
+        CHECK(!q.jump && !q.ascend && q.slot < 0, "Cross pressed while START held: no jump");
+        q = press(pstart, f, KEY_B, 0);
+        CHECK(!q.ascend, "Cross held past START release: still dead");
+        press(pstart, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_B);
+        CHECK(press(pstart, f, 0, KEY_B).jump, "Cross fresh after letting go: jumps again");
+        press(pstart, t, 0, KEY_START);
+        q = press(pstart, t, KEY_START, KEY_L | KEY_DUP);
+        CHECK(q.slot < 0 && pstart.toggledSet() == 0, "shoulder/D-pad while START held: no toggle, no slot");
+        press(pstart, f, 0, 0);
+        press(pstart, f, 0, KEY_START);
+        q = press(pstart, f, KEY_START | KEY_SELECT, KEY_DRIGHT);
+        CHECK(q.tabDelta == 0 && q.slot < 0, "SELECT+D-pad while START held: no tab turn");
+        q = press(pstart, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT);
+        CHECK(!q.context, "SELECT held with START: no menu on release");
+        // modal held-state: everything held through a notice is dead until re-pressed,
+        // and a fresh button beside a dead modifier acts on its own
+        Pad pheld;
+        pheld.cancelTransient();
+        press(pheld, f, 0, 0);   // the notice's zeroed frame
+        q = press(pheld, f, KEY_L | KEY_B, KEY_DUP);
+        CHECK(q.set == 0 && q.slot == 0 && !q.ascend, "shoulder/Cross held through a notice: no set, no swim, fresh D-pad is its own");
+        pheld.cancelTransient();
+        press(pheld, f, 0, 0);
+        q = press(pheld, f, KEY_SELECT, KEY_DRIGHT);
+        CHECK(q.tabDelta == 0 && q.slot == 1, "SELECT held through a notice turns no tab");
+        CHECK(!press(pheld, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_SELECT).context,
+              "SELECT held through a notice: no menu on release");
+        pheld.cancelTransient();
+        press(pheld, f, 0, 0);
+        q = press(pheld, f, KEY_START, KEY_B);
+        CHECK(q.jump && !q.menu, "START held through a notice never opened the menu and suppresses nothing");
+        // navigation/bind held-state, via suppressHeld
+        Pad pnav;
+        pnav.suppressHeld(padPlaces(KEY_B | KEY_L));
+        q = press(pnav, f, KEY_B | KEY_L, KEY_DUP);
+        CHECK(q.set == 0 && q.slot == 0 && !q.ascend, "Cross/shoulder held out of navigation: no set, no swim");
+        press(pnav, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_B);
+        q = press(pnav, f, 0, KEY_B);
+        CHECK(q.jump && q.ascend, "Cross fresh after navigation: jump and swim-up again");
+        // Cross as a set slot: no swim-up residue when the set lets go under it,
+        // held shoulder or toggled set alike
+        Pad pset;
+        q = press(pset, f, KEY_ZL, KEY_B);
+        CHECK(q.slot == 8 + 6 && !q.jump, "ZL+Cross is the set slot");
+        q = press(pset, f, KEY_B, 0);
+        CHECK(!q.ascend, "Cross held out of a held set: no swim-up residue");
+        Pad ptog;
+        press(ptog, t, 0, KEY_ZL);
+        q = press(ptog, t, 0, KEY_B);
+        CHECK(q.slot == 8 + 6, "toggled set + Cross is the set slot");
+        press(ptog, t, KEY_B, KEY_ZL);   // toggle the set off under the held Cross
+        q = press(ptog, t, KEY_B, 0);
+        CHECK(!q.ascend, "Cross held out of a toggled set: no swim-up residue");
+        // Cross as a rear-section slot, held or toggled: same
+        for (int tog = 0; tog <= 1; ++tog) {
+            PadConfig rc = tog ? t : f;
+            rc.companionKeys = true;
+            Pad prear;
+            auto rearIn = [&](int rear, u32 held, u32 down) {
+                PadInput in;
+                in.rear = rear;
+                in.held = padPlaces(held | down);
+                in.down = padPlaces(down);
+                return prear.update(in, rc, false, 0, 1.0f / 30);
+            };
+            q = rearIn(1, 0, KEY_B);
+            CHECK(q.compSlot == 6 && !q.jump, "rear section + Cross is its slot (toggle %d)", tog);
+            if (tog) rearIn(0, KEY_B, 0);   // toggled section stays on with Cross held
+            q = rearIn(0, KEY_B, 0);
+            if (tog) {   // tap the quadrant off under the held Cross, then let go
+                rearIn(1, KEY_B, 0);
+                q = rearIn(0, KEY_B, 0);
+            }
+            CHECK(!q.ascend, "Cross held out of a rear section: no swim-up residue (toggle %d)", tog);
+        }
     }
     // movement: face movement out of combat
     o = press(p, f, 0, 0, 0.0f, 1.0f);
@@ -627,6 +705,54 @@ int main() {
               once.find("# quiet please") != std::string::npos, "unknown key and comments written back");
         CHECK(k3.text() == once, "preserved lines do not duplicate on the next save");
         CHECK(k2.musicVol == 3, "the known key beside the comment still reads");
+    }
+    {   // trailing junk is not a value, underflow is still nonzero, an invalid
+        // choice and the hand-written test keys survive a save whole
+        FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("music 7banana\nsfx 1.2.3\nambience 1e\nface on banana\ntoggle 1 # fine\n"
+                   "minimap 1e-999\ndarkmode -1e-999\ndayown 1e-999\ndist 1.5\nlanguage 9.5\n"
+                   "dbgbldg 2\nweathertest 1.8\nskymodels 1\nskyhour 12.5 # noon\n", fp);
+        std::fclose(fp);
+        PadConfig v;
+        CHECK(v.load("/tmp/w3d_pad_test3.txt"), "junk/underflow pad.txt loads");
+        PadConfig defv;
+        CHECK(v.musicVol == defv.musicVol && v.sfxVol == defv.sfxVol && v.ambVol == defv.ambVol,
+              "trailing junk numbers keep the default, not the number before the junk");
+        CHECK(v.faceMovement == defv.faceMovement && v.toggleModifiers,
+              "\"on banana\" is no switch value; \"1 # fine\" still reads");
+        CHECK(v.minimap && v.darkMode, "a switch written 1e-999 / -1e-999 is on, not underflowed off");
+        CHECK(v.dayOwn > 0.24f && v.dayOwn < 0.26f, "dayown 1e-999 clamps to the shortest own day, not the realm's (%f)", v.dayOwn);
+        CHECK(v.drawDist == defv.drawDist && v.lang == defv.lang, "fractional choices ignored");
+        CHECK(v.dbgBldg == 2 && v.weatherTest > 1.79f && v.skyModels && v.skyHour > 12.49f,
+              "test keys read as written");
+        v.save("/tmp/w3d_pad_test3.txt");
+        PadConfig v2;
+        v2.load("/tmp/w3d_pad_test3.txt");
+        const std::string once = v2.text();
+        for (const char* line : {"music 7banana", "face on banana", "dist 1.5", "language 9.5",
+                                 "dbgbldg 2", "weathertest 1.8", "skymodels 1", "skyhour 12.5 # noon"})
+            CHECK(once.find(line) != std::string::npos, "line preserved whole through a save: %s", line);
+        CHECK(v2.dbgBldg == 2 && v2.skyModels && v2.skyHour > 12.49f, "test keys still in force after a save/reload");
+        v2.save("/tmp/w3d_pad_test3.txt");
+        PadConfig v3;
+        v3.load("/tmp/w3d_pad_test3.txt");
+        CHECK(v3.text() == once, "junk/invalid/test lines do not duplicate on the next save");
+        // UTF-16 without a BOM, non-ASCII first: a Russian note before the keys
+        for (int be = 0; be <= 1; ++be) {
+            fp = std::fopen("/tmp/w3d_pad_test3.txt", "wb");
+            auto unit = [&](unsigned u) {
+                if (be) { std::fputc((int)(u >> 8), fp); std::fputc((int)(u & 0xFF), fp); }
+                else { std::fputc((int)(u & 0xFF), fp); std::fputc((int)(u >> 8), fp); }
+            };
+            for (unsigned u : {0x0416u, 0x0443u, 0x043Au, 0x0020u, 0x043Du, 0x043Eu, 0x0442u, 0x0430u, 0x000Au})
+                unit(u);
+            for (const char* q = "dist 3\ndoodads off\n"; *q; ++q) unit((unsigned char)*q);
+            std::fclose(fp);
+            PadConfig u;
+            CHECK(u.load("/tmp/w3d_pad_test3.txt") && u.drawDist == 3 && !u.doodads,
+                  "UTF-16%s without a BOM, non-ASCII first, reads whole", be ? "BE" : "LE");
+            CHECK(u.text().find("\xD0\x96") != std::string::npos, "the non-ASCII note is preserved as UTF-8");
+        }
     }
     {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
         auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {

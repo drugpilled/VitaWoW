@@ -3031,9 +3031,9 @@ Auto-run on/off (1 s, alone)	Correr auto sí/no (1 s, solo)
 Triangle	Triángulo
 Tap: cycle enemies, hold: clear target	Tocar: recorrer enemigos, mantener: quitar objetivo
 Extra action-bar sets	Barras extra
-Rear pad top	Trasero arriba
+Rear pad top	Panel trasero arriba
 L2 / R2 keys (if enabled)	Teclas L2/R2 (si activas)
-Rear pad bottom	Trasero abajo
+Rear pad bottom	Panel trasero abajo
 L3 / R3 keys (if enabled)	Teclas L3/R3 (si activas)
 Target menu; SELECT + D-pad: switch tab	Menú de objetivo; SELECT + cruceta: pestañas
 Main menu	Menú principal
@@ -3043,15 +3043,15 @@ Tap portrait	Tocar retrato
 Target yourself	Objetivo: ti
 Window open	Ventana abierta
 Triangle, then D-pad + Cross	Triángulo, luego cruceta + Cruz
-Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
+Rear sections: Settings > Controls > Back touch.	Panel trasero: Ajustes > Controles > Panel táctil trasero.
 Target menu or last window; + D-pad: tabs	Menú del objetivo o última ventana; + cruceta: pestañas
 Target yourself; empty: clear (each if enabled)	Objetivo: ti; vacío: quitarlo (cada uno si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
-{ZL} / {ZR} + rear	{ZL} / {ZR} + trasero
+{ZL} / {ZR} + rear	{ZL} / {ZR} + panel trasero
 Cancel; in a window: back / close	Cancelar; en ventana: atrás / cerrar
 Auto: on	Auto: activado
 Auto: off	Auto: desactivado
 Triangle: D-pad + enter, back, Square info	Triángulo: cruceta + confirmar, atrás, Cuadrado info
 : 	: 
  (lit = changed from stock)	 (iluminado = cambiado)
-Auto-run on/off (1 s, alone, no window)	Autocorrer sí/no (1 s, solo, sin ventana)
+Auto-run on/off (1 s, alone, no window)	Correr auto sí/no (1 s, solo, sin ventana)

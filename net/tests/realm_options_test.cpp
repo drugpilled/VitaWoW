@@ -190,6 +190,28 @@ int main() {
         std::fclose(rf);
         assert(again == all);   // preserved unreadable lines do not duplicate
     }
+    {   // trailing junk is not a value; underflow is still nonzero; the older,
+        // longer generated Party Management help does not ride beside the new one
+        f = std::fopen(path, "w"); assert(f);
+        std::fputs("# mine\n"
+                   "# Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.\n"
+                   "Rate.XP.Kill=2banana\nDurability=off banana\nParty.Hardcore=1e-9999\n", f);
+        std::fclose(f);
+        realmResetDefaults();
+        assert(realmLoad(path));
+        assert(g_realm.xpKill == 1 && g_durability);   // junk kept the defaults
+        assert(g_realm.partyHardcore);   // 1e-9999 is on, not underflowed off
+        assert(realmSave(path));
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[512];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("Rate.XP.Kill=2banana") != std::string::npos);
+        assert(all.find("Durability=off banana") != std::string::npos);
+        assert(all.find("# mine") != std::string::npos);
+        assert(all.find("new hires get scaling") == std::string::npos);   // stale generated help gone
+        assert(all.find("Casual: scaling heirlooms for new hires") != std::string::npos);
+    }
     for (int be = 0; be <= 1; ++be) {
         f = std::fopen(path, "wb"); assert(f);
         const char* txt = "# mine\nDurability=0\nCompanion.AutoGear=0\n";

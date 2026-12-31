@@ -100,12 +100,22 @@ bool switchValue(const std::string& w, bool& parsed) {
 
 // The first word of a value: quotes around it are not part of it, and a tab, a comment
 // (# or ;) or a closing quote ends it - "1\t# fast", "\"on\"", "off; note" all read whole.
-std::string switchWord(const char* v) {
+// Anything else after the word ("on banana") is trailing junk: not a value as
+// written, so the caller keeps the line whole instead of sealing the rest away.
+bool trailingOk(const char* p) {
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '"') ++p;
+    return !*p || *p == '#' || *p == ';';
+}
+bool parseSwitch(const char* v, bool& out) {
     while (*v == ' ' || *v == '\t' || *v == '"') ++v;
     std::string w;
     for (; *v && *v != ' ' && *v != '\t' && *v != '\r' && *v != '\n' && *v != '#' && *v != ';' && *v != '"'; ++v)
         w += (char)std::tolower((unsigned char)*v);
-    return w;
+    bool parsed = false;
+    const bool val = switchValue(w, parsed);
+    if (!parsed || !trailingOk(v)) return false;
+    out = val;
+    return true;
 }
 
 bool fileExists(const char* p) {
@@ -116,13 +126,17 @@ bool fileExists(const char* p) {
 }  // namespace
 
 // A hand-edited number as written: a comma decimal, and an exponent past double
-// range ("1e999") is a huge number to clamp, not a non-number to drop. nan/inf
-// spelled out stay non-values.
+// range ("1e999") is a huge number to clamp, not a non-number to drop; one past
+// the small end ("1e-9999") is still nonzero as written, clamping to the nearest
+// end instead of the zero it underflows to. Trailing junk ("2banana", "1.2.3")
+// is not a value, and nan/inf spelled out stay non-values.
 bool parseNumber(const char* v, double& out) {
     std::string t(v);
+    size_t signAt = 0;
     {   // a leading comma decimal (",5" / "-,5")
         size_t i = 0;
         while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '"')) ++i;
+        signAt = i;
         if (i < t.size() && (t[i] == '+' || t[i] == '-')) ++i;
         if (i + 1 < t.size() && t[i] == ',' && std::isdigit((unsigned char)t[i + 1])) t[i] = '.';
     }
@@ -131,7 +145,8 @@ bool parseNumber(const char* v, double& out) {
     char* end = nullptr;
     errno = 0;
     const double x = std::strtod(t.c_str(), &end);
-    if (end == t.c_str()) return false;
+    if (end == t.c_str() || !trailingOk(end)) return false;
+    if (errno == ERANGE && x == 0.0) { out = signAt < t.size() && t[signAt] == '-' ? -1e-30 : 1e-30; return true; }
     if (std::isfinite(x)) { out = x; return true; }
     if (errno == ERANGE) { out = x < 0 ? -1e30 : 1e30; return true; }
     return false;
@@ -262,6 +277,11 @@ bool realmLoad(const char* path) {
             t.rfind("# Old realm-wide companion AutoGear", 0) == 0 || t.rfind("# Map grid residency", 0) == 0 ||
             t.rfind("# Visibility.Distance", 0) == 0) return true;
         for (int i = 0; i < n; ++i) if (t == std::string("# ") + table(n)[i].help) return true;
+        // Help wording an older build generated (Party Management, shortened since):
+        // stale generated text is not the player's own note, so it does not ride
+        // along beside the current help line forever.
+        if (t == "# Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. "
+                 "Changes only affect newly hired companions.") return true;
         return false;
     };
     while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
@@ -286,8 +306,8 @@ bool realmLoad(const char* path) {
                 if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
         };
         if (keyIs(key, "Companion.AutoGear")) {
-            bool parsed = false;
-            const bool val = switchValue(switchWord(v), parsed);
+            bool val = false;
+            const bool parsed = parseSwitch(v, val);
             if (parsed) { g_legacyCompanionAutoGear = val; keepTrailingComment(); }
             else keepLine(rawLine);   // unreadable: kept as written, not sealed away by the next save
             continue;
@@ -299,7 +319,8 @@ bool realmLoad(const char* path) {
             keyIs(key, "Visibility.Distance.Continents") || keyIs(key, "Visibility.Distance.Instances")) {
             bool parsed = false;
             if (keyIs(key, "GridUnload")) {   // a switch like the rest: off/on/0.0 read as written
-                const bool val = switchValue(switchWord(v), parsed);
+                bool val = false;
+                parsed = parseSwitch(v, val);
                 if (parsed) g_realm.gridUnload = val;
             } else {
                 double x = 0;
@@ -322,7 +343,8 @@ bool realmLoad(const char* path) {
             if (keyIs(key, t[i].key)) known = true;
             if (!keyIs(key, t[i].key)) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
-                const bool val = switchValue(switchWord(v), parsed);
+                bool val = false;
+                parsed = parseSwitch(v, val);
                 if (parsed) *t[i].b = val;
             }
             else {

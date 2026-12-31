@@ -69,20 +69,28 @@ void LoginFlow::init() {
         bool any = false;
         bool seenServer = false, seenAccount = false, seenRealm = false, seenRealmAddr = false,
              seenChar = false, seenProtocol = false, seenClient = false, seenLog = false;
-        char line[512];
-        savepaths::BoundedLineReader reader(f, 64 * 1024, 1024);
-        while (reader.next(line, sizeof line)) {
-            std::string s(line);
-            if (s.empty() || s.back() != '\n') {
-                // An overlong line (or a last line without newline): if more of it
-                // follows, discard the whole line so a fragment is never parsed
-                // as a different key.
-                if (!feof(f)) {
-                    int ch;
-                    while ((ch = fgetc(f)) != EOF && ch != '\n') {}
-                    continue;
-                }
+        // A whole integer as written: "8junk" is not protocol 8, "1junk" is not log on.
+        auto wholeInt = [](const std::string& v, long& out) {
+            size_t i = 0;
+            bool neg = false;
+            if (i < v.size() && (v[i] == '+' || v[i] == '-')) { neg = v[i] == '-'; ++i; }
+            if (i >= v.size()) return false;
+            long n = 0;
+            for (; i < v.size(); ++i) {
+                if (v[i] < '0' || v[i] > '9') return false;
+                if (n < 100000000L) n = n * 10 + (v[i] - '0');
             }
+            out = neg ? -n : n;
+            return true;
+        };
+        // Whole lines, however long (the byte/line caps still bound the file): a
+        // fixed 512 buffer skipped a 511-char line whole and the raw discard that
+        // followed it read past the reader's decoding and caps alike. Values are
+        // validated/capped below, so a long line can only be a long note or a
+        // value that fails validation - never a fragment parsed as another key.
+        std::string s;
+        savepaths::BoundedLineReader reader(f, 64 * 1024, 1024);
+        while (reader.nextLine(s)) {
             while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.pop_back();
             size_t eq = s.find('=');
             if (eq == std::string::npos) continue;
@@ -97,13 +105,15 @@ void LoginFlow::init() {
                 if (!seenAccount && identity::validAccount(v)) account_ = v;
                 seenAccount = true;
             } else if (k == "protocol") {
-                if (!seenProtocol) protocol_ = atoi(v.c_str()) == 8 ? 8 : 3;
+                long n = 0;
+                if (!seenProtocol) protocol_ = wholeInt(v, n) && n == 8 ? 8 : 3;
                 seenProtocol = true;
             } else if (k == "client") {   // 6.58
                 if (!seenClient) turtle_ = v == "turtle";
                 seenClient = true;
             } else if (k == "log") {
-                if (!seenLog) logOn_ = atoi(v.c_str()) != 0;
+                long n = 0;
+                if (!seenLog) logOn_ = wholeInt(v, n) && n != 0;
                 seenLog = true;
             } else if (k == "realm") {
                 any = true;

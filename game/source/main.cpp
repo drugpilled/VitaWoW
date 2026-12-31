@@ -2281,11 +2281,18 @@ int main() {
 #endif
         hidScanInput();
         u32 down = hidKeysDown(), held = hidKeysHeld();
-        // A Select press restores a .clearhud view and is consumed through release, so it cannot also open the target menu.
-        if (clearHud && (down & KEY_SELECT)) { clearHud = false; clearHudSelect = true; }
-        if (clearHudSelect) { down &= ~KEY_SELECT; held &= ~KEY_SELECT; }
         const bool revisionInputBlocked = revisionWarning();
         const bool modalInputBlocked = revisionInputBlocked || !mapProblem[0].empty();   // a notice owns the buttons: nothing leaks under it
+        // Anything held through a notice is dead until let go and pressed again, in
+        // every reader of held (login screens, wardrobe turn, free camera, the pad):
+        // zeroing the buttons under the notice alone let a held shoulder/Cross/SELECT
+        // resume the moment it was answered. A fresh press clears its own bit.
+        static u32 modalDeadHeld = 0;
+        if (modalInputBlocked) modalDeadHeld = ~0u;
+        else { modalDeadHeld &= ~down; held &= ~modalDeadHeld; }
+        // A Select press restores a .clearhud view and is consumed through release, so it cannot also open the target menu.
+        if (clearHud && !modalInputBlocked && (down & KEY_SELECT)) { clearHud = false; clearHudSelect = true; }
+        if (clearHudSelect) { down &= ~KEY_SELECT; held &= ~KEY_SELECT; }
 #if defined(W3D_COMPAT)
         int worldTapX = 0, worldTapY = 0;   // WoWVita: a tap on the scene this frame (taken every frame: none goes stale)
         bool worldTap = compatWorldTap(&worldTapX, &worldTapY) != 0 && !modalInputBlocked && !clearHud;   // a notice (revision or map) owns touch too
@@ -2527,7 +2534,8 @@ int main() {
                 // A short tap still opens the Map tab below. The slider closes itself when a window opens,
                 // the minimap is off, or we die; combat and zone changes leave it up.
                 int sx = 0, sy = 0;
-                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !modalInputBlocked && !clearHud;
+                const bool finger = compatSceneTouch(&sx, &sy) != 0 && !modalInputBlocked && !clearHud &&
+                                    !(modalDeadHeld & KEY_TOUCH);   // a finger held through a notice starts no hold
                 const int hx = sx * hudW() / kHudW, hy = sy * hudH() / kHudH;
                 const bool onMini = finger && padCfg.minimap && compatLayoutMode() >= 2 && !compatPanelIsOpen() &&
                                     hudMinimapHit(hx, hy);
@@ -2613,7 +2621,7 @@ int main() {
             held |= latched;
             down |= latched & ~latchedBefore;
 #endif
-            u32 upKeys = modalInputBlocked ? 0 : hidKeysUp();
+            u32 upKeys = modalInputBlocked ? 0 : hidKeysUp() & ~modalDeadHeld;   // a release held through a notice acts nowhere
             if (clearHudSelect) {
                 const bool selectReleased = (upKeys & KEY_SELECT) != 0;
                 down &= ~KEY_SELECT; held &= ~KEY_SELECT; upKeys &= ~KEY_SELECT;
@@ -2627,10 +2635,19 @@ int main() {
             static bool menuMode = false;
             static int synth = 0;               // a made-up touch: 1 down, 2 held, 3 up
             static bool synthLong = false;      // Square's long press (info), not a tap
-            struct QueuedPress { int x, y; uint32_t gen; bool lng; };
-            static QueuedPress queued[8] = {};  // presses made while a made-up press is still down: each keeps its own aim,
-            static int queuedN = 0;             // page and kind, in order (a second aim used to overwrite the first; two deep ate the third rapid press)
-            static bool pendingTriangle = false;   // Triangle pressed during a made-up press: toggles when it lets go
+            // A queued press keeps its own aim, page, kind and the identity of the
+            // button it was pressed on (act/arg/info/drag/guid), in order: it fires
+            // only if that same button is still under its aim on that page, so a
+            // list that changed under it drops it instead of pressing its neighbour.
+            // Triangle pressed during a made-up press queues as its own entry in
+            // that order - presses before it fire, presses after it do not press
+            // buttons once it has left navigation. Eight deep; a ninth press drops
+            // the oldest queued one, never the press just made.
+            struct QueuedPress { int x, y; uint32_t gen; bool lng; bool triangle;
+                                 int act, arg; uint8_t infoKind, dragKind; uint32_t infoId, dragId;
+                                 uint64_t guid; bool back; bool found; };
+            static QueuedPress queued[8] = {};
+            static int queuedN = 0;
             static int synthAtX = 0, synthAtY = 0;   // where the made-up press went down (it does not follow the focus)
             static uint32_t synthUpAt = 0, repeatAt = 0;
             static u32 repeatOrder[4] = {0, 0, 0, 0};   // D-pad directions held, in press order (the last repeats)
@@ -2639,23 +2656,62 @@ int main() {
             navWasMode = menuMode;
             if (navGen != worldGen) {   // relog: no navigation, made-up press, queue or repeat from the last character
                 navGen = worldGen; menuMode = false; navWasMode = false; synth = 0; synthLong = false; queuedN = 0;
-                pendingTriangle = false; repeatAt = 0; synthAtX = synthAtY = 0; synthUpAt = 0;
+                repeatAt = 0; synthAtX = synthAtY = 0; synthUpAt = 0;
                 for (u32& k : repeatOrder) k = 0;
             }
             if (modalInputBlocked) {   // the notice owns touch, the queue, a drag and Triangle: nothing of navigation leaks under or past it
                 if (menuMode) { menuMode = false; gameUi.setFocus(false); }
                 gameUi.cancelSynthPress();
-                synth = 0; synthLong = false; queuedN = 0; pendingTriangle = false; repeatAt = 0;
+                synth = 0; synthLong = false; queuedN = 0; repeatAt = 0;
                 for (u32& k : repeatOrder) k = 0;
             }
             int synthX = 0, synthY = 0, synthNow = 0;   // (synthNow: the state this frame's input shows)
             {
                 const uint32_t now = g_login.sessionMs();
+                const u32 heldRaw = held;   // before navigation strips its own keys: what an exit must leave dead
+                auto queuePush = [&](const QueuedPress& e) {
+                    if (queuedN == 8) {   // full: the oldest drops, never the press just made
+                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                        --queuedN;
+                    }
+                    queued[queuedN++] = e;
+                };
+                auto buttonAt = [&](int x, int y) -> const GameUi::Button* {
+                    const GameUi::Button* hit = nullptr;
+                    for (const auto& b : gameUi.buttons())
+                        if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) hit = &b;   // last drawn wins, as hit() has it
+                    return hit;
+                };
+                auto capturePress = [&](int x, int y, bool lng) {
+                    QueuedPress e{x, y, gameUi.focusGen(), lng, false, -1, 0, 0, 0, 0, 0, 0, false, false};
+                    if (const GameUi::Button* b = buttonAt(x, y)) {
+                        e.act = (int)b->act; e.arg = b->arg; e.infoKind = b->infoKind; e.dragKind = b->dragKind;
+                        e.infoId = b->infoId; e.dragId = b->dragId; e.guid = b->guid; e.back = b->back; e.found = true;
+                    }
+                    return e;
+                };
+                auto identityMatches = [&](const QueuedPress& e) {
+                    const GameUi::Button* b = buttonAt(e.x, e.y);
+                    if (!e.found) return b == nullptr;
+                    return b && (int)b->act == e.act && b->arg == e.arg && b->infoKind == e.infoKind &&
+                           b->dragKind == e.dragKind && b->infoId == e.infoId && b->dragId == e.dragId &&
+                           b->guid == e.guid && b->back == e.back;
+                };
+                bool triangleQueued = false;
+                for (int qi = 0; qi < queuedN; ++qi) triangleQueued = triangleQueued || queued[qi].triangle;
+                // Triangle is navigation's only with nothing else claiming it: Circle
+                // pressed with it is Circle's, a set/rear section (held or toggled) or
+                // an armed bind makes it that slot, SELECT/START held makes it theirs.
+                const bool triangleNav = (down & KEY_X) && !(down & KEY_B) &&
+                    !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT | KEY_START)) &&
+                    !pad.anyToggledSection() && !gameUi.binding() &&
+                    !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)));
                 const bool windowUp = compatLayoutMode() >= 2 && compatPanelIsOpen();
                 if (!windowUp || (held & KEY_TOUCH)) {   // the window closed, or a finger: off
                     if (menuMode) {
                         menuMode = false;
                         gameUi.setFocus(false);
+                        pad.suppressHeld(heldRaw);   // held in navigation: no set/swim/slot on the way out
                         perf::event("input: menu buttons off (%s)", windowUp ? "a finger" : "the window closed");
                     }
                     // a made-up press still down when its window closed is let go cancelled, so it
@@ -2663,17 +2719,21 @@ int main() {
                     if (synth == 1 || synth == 2) gameUi.cancelPress();
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
                     queuedN = 0;
-                    pendingTriangle = false;
-                } else if ((synth != 0 || queuedN) && (down & KEY_X) && !(down & KEY_B) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT)) &&
-                           !(down & KEY_START) && !pad.anyToggledSection() && !gameUi.binding() &&
-                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)))) {
-                    pendingTriangle = true;   // not eaten: it toggles navigation when the made-up press lets go
-                    down &= ~KEY_X; held &= ~KEY_X; upKeys &= ~KEY_X;
-                } else if (synth == 0 && !queuedN && ((down & KEY_X) || pendingTriangle) && !(down & KEY_B) &&
-                           !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT)) &&
-                           !(down & KEY_START) && !pad.anyToggledSection() && !gameUi.binding() &&
-                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)))) {   // (#267: a rear section - held or toggled - or a toggled set is active: Triangle is its slot, not navigation; START+Triangle is START's)
-                    pendingTriangle = false;
+                } else if ((synth != 0 || queuedN) && triangleNav && !triangleQueued) {
+                    // Not eaten, and not jumping the queue either: it toggles when the
+                    // presses before it have fired. Its same-frame partner is the
+                    // toggle's too (Cross/Square/D-pad pressed with Triangle neither
+                    // presses a button nor jumps/interacts/slots afterwards), and a
+                    // D-pad held into it repeats no further.
+                    QueuedPress e = capturePress(gameUi.focusX(), gameUi.focusY(), false);
+                    e.triangle = true;
+                    queuePush(e);
+                    triangleQueued = true;
+                    for (u32& k : repeatOrder) k = 0;
+                    const u32 chord = KEY_X | KEY_A | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
+                    down &= ~chord; held &= ~chord; upKeys &= ~chord;
+                } else if (synth == 0 && !queuedN && triangleNav) {
+                    if (menuMode) pad.suppressHeld(heldRaw);   // leaving: held buttons stay navigation's until re-pressed
                     menuMode = !menuMode;
                     gameUi.setFocus(menuMode);
                     queuedN = 0;
@@ -2686,10 +2746,10 @@ int main() {
                     held &= ~chord;
                     upKeys &= ~chord;
                 }
-                if (synth == 0 && !queuedN && pendingTriangle && !(down & KEY_X)) pendingTriangle = false;   // its moment passed (a set/bind took Triangle)
                 if (menuMode && gameUi.binding()) {   // a bind is armed: the face buttons are the bind's, navigation leaves
                     menuMode = false;
                     gameUi.setFocus(false);
+                    pad.suppressHeld(heldRaw);
                     queuedN = 0;
                     perf::event("input: menu buttons off (a bind is armed)");
                 }
@@ -2698,12 +2758,12 @@ int main() {
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
-                    if ((down & back) && !(held & KEY_SELECT) && !(down & KEY_START)) {   // Circle: leave menu buttons; the key goes on (closes the window as before). SELECT/START+Circle is their chord, not back.
+                    if ((down & back) && !(held & (KEY_SELECT | KEY_START))) {   // Circle: leave menu buttons; the key goes on (closes the window as before). SELECT/START held + Circle is their chord, not back.
                         menuMode = false;
                         gameUi.setFocus(false);
+                        pad.suppressHeld(heldRaw);   // Circle's fresh press still acts; everything else held stays dead
                         if (synth == 1 || synth == 2) { gameUi.cancelPress(); synth = 3; }   // let go cancelled: taps nothing on the way out
                         queuedN = 0;
-                        pendingTriangle = false;
                         const u32 chord = enter | KEY_X | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT |
                                           KEY_L | KEY_R | KEY_ZL | KEY_ZR;
                         down &= ~chord;   // enter/Square/D-pad/shoulder pressed with back do not also act (a shoulder toggled its section on the way out)
@@ -2716,14 +2776,15 @@ int main() {
                         // eating it here left SELECT looking like a tap, so releasing it fired
                         // the context menu instead of turning the tab
                         const bool selectTabs = (held & KEY_SELECT) != 0;
-                        const bool startChord = (down & KEY_START) != 0;   // START+anything in navigation: the menu only, and navigation leaves with it
-                        if (startChord) { menuMode = false; gameUi.setFocus(false); queuedN = 0; pendingTriangle = false;
+                        const bool startChord = (held & KEY_START) != 0;   // START held in navigation: the menu only, navigation leaves, later presses are START's
+                        if (startChord) { menuMode = false; gameUi.setFocus(false); pad.suppressHeld(heldRaw); queuedN = 0;
                                           for (u32& k : repeatOrder) k = 0;
                                           if (synth == 1 || synth == 2) { gameUi.cancelPress(); synth = 3; } }
-                        if (selectTabs) for (u32& k : repeatOrder) k = 0;   // no repeat resumes when SELECT is let go with the D-pad still held
+                        if (selectTabs || triangleQueued) for (u32& k : repeatOrder) k = 0;   // no repeat resumes after SELECT, or past a queued Triangle
                         for (u32& k : repeatOrder) if (!(held & k)) k = 0;   // released: out of the order
                         u32 step = 0;
-                        if (!selectTabs && !startChord && (down & dirs)) {
+                        bool stepRepeat = false;   // a repeat is not a press: it must not eat a Cross/Square pressed on its frame
+                        if (!selectTabs && !startChord && !triangleQueued && (down & dirs)) {
                             for (u32 d : {KEY_DUP, KEY_DDOWN, KEY_DLEFT, KEY_DRIGHT})
                                 if (down & d) {
                                     for (u32& k : repeatOrder) if (k == d) k = 0;
@@ -2731,9 +2792,9 @@ int main() {
                                     step = d;   // two at once: the last one moves, the other stays held for repeat
                                 }
                             repeatAt = now + 350;
-                        } else if (!selectTabs && !startChord && now >= repeatAt) {
+                        } else if (!selectTabs && !startChord && !triangleQueued && now >= repeatAt) {
                             for (int i = 3; i >= 0; --i) if (repeatOrder[i]) { step = repeatOrder[i]; break; }
-                            if (step) repeatAt = now + 110;
+                            if (step) { repeatAt = now + 110; stepRepeat = true; }
                         }
                         const int fx0 = gameUi.focusX(), fy0 = gameUi.focusY();
                         if (step & KEY_DUP) gameUi.focusMove(0, -1);
@@ -2744,37 +2805,35 @@ int main() {
                             perf::event("input: menu buttons D-pad %s: %d,%d -> %d,%d (%d buttons)",
                                         (step & KEY_DUP) ? "up" : (step & KEY_DDOWN) ? "down" : (step & KEY_DLEFT) ? "left" : "right",
                                         fx0, fy0, gameUi.focusX(), gameUi.focusY(), (int)gameUi.buttons().size());
-                        // a D-pad step this frame is navigation only: enter/Square pressed
-                        // with it does not also press the button just landed on. A press made
-                        // while one is still down queues with its own aim/page/kind - Cross
-                        // during Square's info hold and Square during Cross alike, none eaten.
-                        if (!step && !selectTabs && !startChord && (down & (enter | KEY_Y))) {
+                        // A D-pad press this frame is navigation only: enter/Square pressed
+                        // with it does not also press the button just landed on. A repeat
+                        // step is no press, though: enter/Square landing on its frame
+                        // presses the button the focus was on before the repeat moved it.
+                        // A press made while one is still down queues with its own
+                        // aim/page/identity/kind - Cross during Square's info hold and
+                        // Square during Cross alike, none eaten.
+                        if ((!step || stepRepeat) && !selectTabs && !startChord && !triangleQueued && (down & (enter | KEY_Y))) {
+                            const int aimX = stepRepeat ? fx0 : gameUi.focusX();
+                            const int aimY = stepRepeat ? fy0 : gameUi.focusY();
                             // Square is info only: on a button with no info (every Settings
                             // button) a long press never fired, so releasing it pressed the
                             // button and changed the setting instead. No info, no press.
-                            bool info = false;
-                            for (const auto& b : gameUi.buttons())
-                                if (gameUi.focusX() >= b.x && gameUi.focusX() < b.x + b.w &&
-                                    gameUi.focusY() >= b.y && gameUi.focusY() < b.y + b.h)
-                                    info = b.infoKind != 0;   // the last drawn wins, as hit() has it
+                            const GameUi::Button* aimBtn = buttonAt(aimX, aimY);
+                            const bool info = aimBtn && aimBtn->infoKind != 0;
                             // Cross+Square together: the press, then the info hold behind it - neither eaten.
                             // A press made while one is down (or queued) queues behind, in order.
                             for (int pi2 = 0; pi2 < 2; ++pi2) {
                                 const bool lng = pi2 == 1;
                                 if (lng ? !((down & KEY_Y) && info) : !(down & enter)) continue;
                                 if (synth == 0 && !queuedN) {
-                                    perf::event("input: menu buttons %s at %d,%d", lng ? "hold" : "press", gameUi.focusX(), gameUi.focusY());
+                                    perf::event("input: menu buttons %s at %d,%d", lng ? "hold" : "press", aimX, aimY);
                                     synth = 1;
-                                    synthAtX = gameUi.focusX();
-                                    synthAtY = gameUi.focusY();
+                                    synthAtX = aimX;
+                                    synthAtY = aimY;
                                     synthLong = lng;
                                     synthUpAt = now + (synthLong ? 650 : 60);   // Square: held past the 0.5 s long press
                                 } else {
-                                    if (queuedN == 8) {   // full: the newest press is the intent, the oldest drops - never eat the press just made
-                                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
-                                        --queuedN;
-                                    }
-                                    queued[queuedN++] = {gameUi.focusX(), gameUi.focusY(), gameUi.focusGen(), lng};
+                                    queuePush(capturePress(aimX, aimY, lng));
                                 }
                             }
                         }
@@ -2796,13 +2855,26 @@ int main() {
                     }                        // the queue now fired a stale press on the page the tap was about to open
                 }
                 if (synth == 0 && queuedN) {   // the frame after the release: the tap ran, the page is what it is
-                    // a queued press fires only on the page it was pressed on: stale ones drop in
-                    // order; a later press made on the new page still fires.
-                    while (queuedN && queued[0].gen != gameUi.focusGen()) {
-                        for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
-                        --queuedN;
-                    }
-                    if (queuedN && menuMode) {
+                    // A queued press fires only on the page and button it was pressed
+                    // on: stale ones drop in order, a later press on the new page
+                    // still fires. A queued Triangle toggles in its turn, whatever
+                    // page the presses before it opened, and anything queued after
+                    // it was pressed after leaving was asked for, so it goes too.
+                    while (queuedN) {
+                        if (queued[0].triangle) {
+                            if (menuMode) pad.suppressHeld(heldRaw);
+                            menuMode = !menuMode;
+                            gameUi.setFocus(menuMode);
+                            queuedN = 0;
+                            perf::event("input: menu buttons %s (queued Triangle)", menuMode ? "on" : "off");
+                            break;
+                        }
+                        if (queued[0].gen != gameUi.focusGen() || !identityMatches(queued[0])) {
+                            for (int qi = 1; qi < queuedN; ++qi) queued[qi - 1] = queued[qi];
+                            --queuedN;
+                            continue;
+                        }
+                        if (!menuMode) { queuedN = 0; break; }
                         synth = 1;
                         synthLong = queued[0].lng;
                         synthUpAt = now + (synthLong ? 650 : 60);
@@ -2811,10 +2883,18 @@ int main() {
                         --queuedN;
                         synthX = synthAtX; synthY = synthAtY; synthNow = 1;
                         synth = 2;
-                    } else queuedN = 0;
+                        break;
+                    }
                 }
             }
 #endif
+            {   // an armed bind owned the face/D-pad buttons: whatever is still held
+                // when it ends (bound, cancelled) is dead until pressed again, so a
+                // Cross held as a slot swims nowhere and a shoulder forms no set
+                static bool wasBinding = false;
+                if (wasBinding && !gameUi.binding()) pad.suppressHeld(held);
+                wasBinding = gameUi.binding();
+            }
             PadInput pi;
             pi.down = down;
             pi.held = held;
@@ -2846,7 +2926,7 @@ int main() {
                                        sp == GameUi::Panel::Buffs || sp == GameUi::Panel::Pet || sp == GameUi::Panel::Inspect ||
                                        sp == GameUi::Panel::ItemInfo || sp == GameUi::Panel::SpellInfo;
                 if (compatLayoutMode() >= 2 && !compatPanelIsOpen() && menuPanel && !gameUi.cancelPending() &&
-                    (held & KEY_SELECT) && (down & (KEY_DLEFT | KEY_DRIGHT)))
+                    (held & KEY_SELECT) && !(held & KEY_START) && (down & (KEY_DLEFT | KEY_DRIGHT)))
                     compatPanelOpen(menuAnchor(gameUi.tab()));   // SELECT + D-pad turns tabs: show them turning
             }
 #endif
@@ -2878,10 +2958,10 @@ int main() {
             // bare Circle (no set) still cancels the bind. Circle's raw key is B, or A on
             // Japanese systems; its pad slot place is 5 either way.
             // Folded away counts the same as open (bare Circle and set Circle alike),
-            // but SELECT/START+Circle is their chord: the raw key must not re-add the
-            // cancel the pad suppressed for it.
+            // but SELECT/START held + Circle is their chord: the raw key must not
+            // re-add the cancel the pad suppressed for it.
             if ((compatPanelPresent() || gameUi.panel(gs) != GameUi::Panel::Tabs) && !gameUi.binding() &&
-                !(held & KEY_SELECT) && !(down & KEY_START) &&
+                !(held & (KEY_SELECT | KEY_START)) &&
                 (down & (compatEnterIsCircle() ? KEY_A : KEY_B))) {
                 // whichever slot won the chord (Circle+D-pad, Circle+Triangle, a rear
                 // section's Circle): in a window Circle is back/close, and its chord

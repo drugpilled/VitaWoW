@@ -36,9 +36,18 @@ const char* padSetName(int set) {
 // ------------------------------------------------------------------ config file: "key value" lines
 
 namespace {
+// After a value, only blanks, a closing quote and a comment may follow: "1banana",
+// "1.2.3", "1e" and "on banana" are not values as written, so the line is kept
+// whole instead of the number being taken and the rest sealed away by a save.
+bool trailingOk(const char* p) {
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '"') ++p;
+    return !*p || *p == '#' || *p == ';';
+}
 // A hand-edited number as written: a comma decimal ("1,2" in most of the game's
 // languages), and an exponent past float range ("1e999") is a huge number to clamp,
-// not a non-number to drop for the default. Literal nan/inf stay non-values.
+// not a non-number to drop for the default. One past the small end ("1e-999") is
+// still the nonzero number written - a switch stays on, a day length clamps to its
+// shortest - not the zero strtof underflows to. Literal nan/inf stay non-values.
 bool parseValue(const char* s, float& out, bool switchWord = true) {
     while (*s == ' ' || *s == '\t' || *s == '=' || *s == '"') ++s;
     std::string t(s);
@@ -53,14 +62,18 @@ bool parseValue(const char* s, float& out, bool switchWord = true) {
     errno = 0;
     const float v = strtof(t.c_str(), &end);
     if (end != t.c_str()) {
+        if (!trailingOk(end)) return false;
+        if (errno == ERANGE && v == 0.0f) { out = t[0] == '-' ? -1e-30f : 1e-30f; return true; }   // underflow: nonzero as written
         if (isfinite(v)) { out = v; return true; }
         if (errno == ERANGE) { out = v < 0 ? -1e30f : 1e30f; return true; }   // overflow: clamp like any past-range value
         return false;
     }
     if (!switchWord) return false;   // "language on" is not a choice: only a switch key takes a switch word
     std::string w;
-    for (const char* q = s; *q && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n' && *q != '#' && *q != ';' && *q != '"'; ++q)
+    const char* q = s;
+    for (; *q && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n' && *q != '#' && *q != ';' && *q != '"'; ++q)
         w += (char)tolower((unsigned char)*q);
+    if (!trailingOk(q)) return false;
     if (w == "on" || w == "true" || w == "yes" || w == "y" || w == "t") { out = 1.0f; return true; }
     if (w == "off" || w == "false" || w == "no" || w == "n" || w == "f") { out = 0.0f; return true; }
     return false;
@@ -108,9 +121,13 @@ bool PadConfig::load(const char* path) {
     // dropped so the default silently takes its place (uiscale 2 read as 1.0, not 1.2).
     auto clampF = [](float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; };
     // An integer choice/stepper: a whole number past its range clamps, a fractional
-    // one is no choice and is ignored (layout/l2r2 always were; the rest rounded).
+    // one is no choice and is ignored (layout/l2r2 always were; the rest rounded) -
+    // and its line is kept whole below, so a save does not seal the hand edit away
+    // behind the default it fell back to.
+    bool choiceInvalid = false;
     auto setI = [&](int& dst, float v, int lo, int hi) {
         if (v == floorf(v)) dst = (int)clampF(v, (float)lo, (float)hi);
+        else choiceInvalid = true;
     };
     while (reader.nextLine(line)) {   // whole, past 255 chars too: a long note is preserved, not skipped
         const std::string rawLine(line);
@@ -144,6 +161,13 @@ bool PadConfig::load(const char* path) {
         for (const char* k : kSwitchKeys) switchKey = switchKey || !strcmp(key, k);
         if (!parseValue(s + klen, v, switchKey)) { keepLine(rawLine); continue; }   // unreadable (or a switch word on a number/choice): kept, not sealed away
         bool known = true;
+        choiceInvalid = false;
+        // The test keys (dbgbldg / weathertest / skymodels / skyhour) are hand-written
+        // only: the game never adds them to pad.txt, but a line the player wrote is
+        // preserved verbatim through a save like an unknown key, so changing an
+        // unrelated setting does not silently end their test at the next start.
+        const bool testKey = !strcmp(key, "dbgbldg") || !strcmp(key, "weathertest") ||
+                             !strcmp(key, "skymodels") || !strcmp(key, "skyhour");
         if (!strcmp(key, "scheme")) { int sc = scheme == PadScheme::Old3DS ? 1 : 0; setI(sc, v, 0, 1); scheme = sc ? PadScheme::Old3DS : PadScheme::New3DS; }
         else if (!strcmp(key, "dead")) stickDead = clampF(v, 0.02f, 0.4f);
         else if (!strcmp(key, "run")) runThreshold = clampF(v, 0.1f, 1.0f);
@@ -151,7 +175,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "face")) faceMovement = v != 0;
         else if (!strcmp(key, "camfollow")) cameraFollow = v != 0;   // WoWVita (#339): missing key (old files) stays off
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
-        else if (!strcmp(key, "l2r2")) { if (v >= 0 && v <= 2 && v == floorf(v)) l2r2 = (int)v; }   // a fractional choice is no choice   // WoWVita: a choice, not a range: out of range is ignored, not clamped to another source
+        else if (!strcmp(key, "l2r2")) { if (v >= 0 && v <= 2 && v == floorf(v)) l2r2 = (int)v; else choiceInvalid = true; }   // WoWVita: a choice, not a range: fractional/out of range is no choice, kept whole, not clamped to another source
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
@@ -160,7 +184,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
         else if (!strcmp(key, "baropacity")) setI(barOpacity, v, 25, 100);   // WoWVita
-        else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3 && v == floorf(v)) layout = (int)v; }   // WoWVita: -1 is the platform default; out of range ignored, not clamped
+        else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3 && v == floorf(v)) layout = (int)v; else choiceInvalid = true; }   // WoWVita: -1 is the platform default; fractional/out of range is no choice, kept whole
         else if (!strcmp(key, "uiscale")) uiScale = clampF(v, 0.59f, 1.21f);   // WoWVita
         else if (!strcmp(key, "compass")) compass = v != 0;
         else if (!strcmp(key, "compassquest")) compassQuest = v != 0;
@@ -205,10 +229,10 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "ghostfog")) ghostFog = clampF(v, 0.25f, 1.0f);   // 6.80
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
-        else if (!strcmp(key, "dbgbldg")) setI(dbgBldg, v, 0, 4);   // 6.57e (a test, not written back)
-        else if (!strcmp(key, "weathertest")) weatherTest = v < 0 ? -1.0f : clampF(v, 0.0f, 3.99f);   // WoWVita (a test, not written back): -1 is its off sentinel, not weather type 0
-        else if (!strcmp(key, "skymodels")) skyModels = v != 0;   // a switch like the rest: any nonzero is on (a test, not written back)
-        else if (!strcmp(key, "skyhour")) skyHour = v < 0 ? -1.0f : clampF(v, 0.0f, 23.99f);   // 6.60 (a test, not written back): -1 is its off sentinel, not midnight
+        else if (!strcmp(key, "dbgbldg")) setI(dbgBldg, v, 0, 4);   // 6.57e (a test key: preserved verbatim, above)
+        else if (!strcmp(key, "weathertest")) weatherTest = v < 0 ? -1.0f : clampF(v, 0.0f, 3.99f);   // WoWVita (a test key): -1 is its off sentinel, not weather type 0
+        else if (!strcmp(key, "skymodels")) skyModels = v != 0;   // a switch like the rest: any nonzero is on (a test key)
+        else if (!strcmp(key, "skyhour")) skyHour = v < 0 ? -1.0f : clampF(v, 0.0f, 23.99f);   // 6.60 (a test key): -1 is its off sentinel, not midnight
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
         else if (!strcmp(key, "dayown")) dayOwn = v <= 0.0f ? 0.0f : clampF(v, 0.25f, 24.0f);   // 0 = the realm's day                  // WoWVita
         else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
@@ -218,10 +242,10 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "grass")) setI(grass, v, 0, 3);       // WoWVita
         else if (!strcmp(key, "grassdist")) setI(grassDist, v, 0, 3);   // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
-        else if (!strcmp(key, "hlod")) { if (v == floorf(v)) hlod = v <= 0 ? 0 : (int)clampF(v, 80.0f, 600.0f); }   // 6.57
+        else if (!strcmp(key, "hlod")) { if (v == floorf(v)) hlod = v <= 0 ? 0 : (int)clampF(v, 80.0f, 600.0f); else choiceInvalid = true; }   // 6.57
         else if (!strcmp(key, "hlodon")) setI(hlodOn, v, 80, 600);
         else known = false;
-        if (!known) keepLine(rawLine);   // an unknown key (a newer/older build's, a hand note): written back as-is
+        if (!known || choiceInvalid || testKey) keepLine(rawLine);   // unknown / no-choice / test line: written back as-is
         else {   // a known key's trailing comment survives too, as its own line
             for (const char* q = s + klen; *q; ++q)
                 if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
@@ -309,11 +333,28 @@ u32 padPlaces(u32 k) {
     return (k & ~(u32)(KEY_A | KEY_B)) | (a ? KEY_B : 0) | (b ? KEY_A : 0);
 }
 
+void Pad::suppressHeld(u32 rawKeys) { deadHeld_ |= padPlaces(rawKeys); }
+
 PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, float camYaw, float dt) {
     PadInput in = in0;
     in.down = padPlaces(in.down);
     in.held = padPlaces(in.held);
     in.up = padPlaces(in.up);
+    // Held through a notice / navigation / an armed bind: invisible until pressed
+    // again (a fresh press clears its own bit first, so it acts normally).
+    deadHeld_ &= ~in.down;
+    in.down &= ~deadHeld_;
+    in.held &= ~deadHeld_;
+    in.up &= ~deadHeld_;
+    // START+anything is START's alone - not only on the frame START lands: a button
+    // pressed while START is held, or held into it, stays dead until it is let go,
+    // even if START is released first. (START held through a notice is deadHeld_
+    // above and suppresses nothing: it never opened the menu.)
+    if (in.held & KEY_START) startSuppress_ |= in.held & ~(u32)KEY_START;
+    in.down &= ~startSuppress_;
+    in.held &= ~startSuppress_;
+    in.up &= ~startSuppress_;
+    startSuppress_ &= in0.held ? padPlaces(in0.held) : 0;
     PadInput i = in;
     // A mode switch (Hold/Toggle, scheme, L2/R2 source, rear sections on/off) starts from no
     // section: a toggled-on set from the old mode must not survive into the new one and
@@ -323,6 +364,9 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     if (modeSig_ >= 0 && modeSig != modeSig_) {
         toggled_ = 0; rearToggled_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
         xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false;
+        deadHeld_ |= in.held & ~in.down;   // a shoulder held across the switch forms no set in the new mode
+        in.held &= ~deadHeld_;
+        i = in;
     }
     modeSig_ = modeSig;
     PadOut tabs;
@@ -365,16 +409,16 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     const float offMs[4] = {0, 0, rearOffMs_[2], rearOffMs_[3]};   // untouched time before this frame
     for (int s = 2; s <= 3; ++s)
         rearOffMs_[s] = (rearMask & (s == 2 ? 3 : 12)) ? 0.0f : rearOffMs_[s] + dt * 1000.0f;
-    const bool startDown = (i.down & KEY_START) != 0;   // START+anything is the menu only: no section toggles under it
-    int rearDown = startDown ? 0 : rearMask & ~rearPrev_;   // START+rear quadrant: the menu only, no section toggle
-    if (startDown) rearSuppress_ |= rearMask;   // and it stays dead until let go, not a fresh press after START
+    const bool startHeld = (i.held & KEY_START) != 0;   // START+anything is the menu only, on its frame or pressed later while it is held
+    int rearDown = startHeld ? 0 : rearMask & ~rearPrev_;   // START+rear quadrant: the menu only, no section toggle
+    if (startHeld) rearSuppress_ |= rearMask;   // and it stays dead until let go, not a fresh press after START
     if (in.held & KEY_SELECT) rearPrev_ = rearRaw;   // held through SELECT: not a fresh press on release
     if ((rearDown & 3) && offMs[2] < 250.0f && (rearMask & 12)) rearDown &= ~3;
     if ((rearDown & 12) && offMs[3] < 250.0f && (rearMask & 3)) rearDown &= ~12;
     if (!(in.held & KEY_SELECT)) rearPrev_ = rearMask;
     // the L1/R1 section's keys: the shoulders, and ZL/ZR however they arrive (touch buttons / rear / shoulders)
     const bool shL = (i.held & (KEY_L | KEY_ZL)) != 0, shR = (i.held & (KEY_R | KEY_ZR)) != 0;
-    const bool shDown = !startDown && (i.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;   // (i, not in: a shoulder held with SELECT is SELECT's)
+    const bool shDown = !startHeld && (i.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) != 0;   // (i, not in: a shoulder held with SELECT/START is theirs)
     if (rearOn) {
         if (shDown) sectionSeq_[1] = ++sectionClock_;
         if (rearDown & 12) sectionSeq_[3] = ++sectionClock_;
@@ -413,12 +457,21 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         xArmed_ = false;   // (a Triangle that went down before the section is not "next enemy" on its release)
     }
     // Cross held out of a chord is not swim-up: Circle+Cross cancelled, START+Cross
-    // opened the menu, a set/section joining mid-hold made Cross that set's slot.
-    // It stays dead until Cross is let go and pressed on its own.
-    if (!(i.held & KEY_B)) ascendSuppress_ = false;
-    if ((i.down & KEY_B) && (i.held & (KEY_A | KEY_START))) ascendSuppress_ = true;
-    if ((i.held & KEY_B) && ((i.down & (KEY_A | KEY_START | KEY_L | KEY_R | KEY_ZL | KEY_ZR)) || rearDownRaw))
+    // opened the menu, SELECT+Cross was SELECT's, and Cross pressed as a set/rear
+    // slot (shoulder held, a toggled set, a rear section active - compSet strips
+    // Cross from i, so this reads in) stays that slot's when the set/section lets
+    // go under it. A set/section joining mid-hold is the same. It stays dead until
+    // Cross is let go and pressed on its own; that fresh press swims again.
+    if (!(in.held & KEY_B)) ascendSuppress_ = false;
+    const bool setChord = cfg.scheme != PadScheme::Old3DS &&
+                          ((in.held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) || toggled_ != 0 || compSet != 0);
+    const bool crossChord = (in.held & (KEY_A | KEY_START | KEY_SELECT)) || setChord;
+    if ((in.down & KEY_B) && crossChord) ascendSuppress_ = true;
+    if ((in.held & KEY_B) && ((in.down & (KEY_A | KEY_START | KEY_SELECT)) ||
+                              (cfg.scheme != PadScheme::Old3DS &&
+                               ((in.down & (KEY_L | KEY_R | KEY_ZL | KEY_ZR)) || rearDownRaw || compSet != 0))))
         ascendSuppress_ = true;
+    if ((in.down & KEY_B) && !crossChord) ascendSuppress_ = false;   // pressed on its own again
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
     if (ascendSuppress_) o.ascend = false;
     if (compSet) { o.set = 0; if (cfg.toggleModifiers) toggled_ = 0; }   // the rear section is what the buttons do now

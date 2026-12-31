@@ -21,7 +21,10 @@
 //   SELECT       tap: the target's context menu / reopen the last menu window. SELECT +
 //                D-pad left/right turns menu tabs. Chord buttons act for SELECT only, and
 //                stay dead while held after it lets go.
-//   START        the main menu; START+anything is START's alone.
+//   START        the main menu; START+anything is START's alone, and so is anything
+//                pressed while START is held - held buttons stay dead until re-pressed.
+//   Held through navigation, a bind or a modal notice, a button is dead until it is
+//   let go and pressed again (suppressHeld / cancelTransient).
 //   Triangle with a window open and no set/section active enters button navigation
 //   (main.cpp owns that; this file only reports the intents).
 // The legacy schemes below the Vita path (New/Old 3DS layouts) are kept for the PC tests
@@ -105,10 +108,11 @@ struct PadConfig {
                                      // not flushed (fixed in 6.8): on by default again (6.9). pad.txt key 'gpuearly'.
     bool staticBatch = true;         // 6.44: small static doodads drawn merged (pad.txt 'staticbatch')
     int dbgBldg = 0;                 // 6.57e: a test - 1 no interior WMO groups at all (but the rooms the camera is in), 2 no outdoor ones,
-                                     // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; not saved)
-    float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; not saved)
+                                     // 3 no interior groups with portals, 4 none without (pad.txt 'dbgbldg'; a hand-written
+                                     // test key is preserved verbatim on save, never added by the game - see load())
+    float weatherTest = -1.0f;       // WoWVita: a test - type.grade (1.8 = rain at 0.8) instead of the server's (pad.txt 'weathertest'; preserved as above)
     bool skyModels = false;          // WoWVita: draw the zone's sky models (pad.txt 'skymodels 1'; off: the gradient and the in-house clouds)
-    float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; not saved)
+    float skyHour = -1.0f;           // 6.60: a test - the sky at this hour (0..24) instead of the server's (pad.txt 'skyhour'; preserved as above)
     bool dayLight = true;            // WoWVita: the world lit by the hour (Light.dbc ambient + direct light; pad.txt 'daylight')
     // WoWVita: shadow quality (pad.txt 'shadows'): 0 Off, 1 Low (soft discs under units), 2 Medium (+ tree shadows near you, coarse),
     // 3 High (+ sharp near tree shadows, far tree shadows) - each switches on as it is built
@@ -212,11 +216,19 @@ public:
     int rearToggledSet() const { return rearToggled_; }   // a toggled rear section: Triangle is its slot, not navigation
     bool anyToggledSection() const { return toggled_ != 0 || rearToggled_ != 0; }
     void cancelAutoRun() { autoRun_ = false; sqArmed_ = false; sqHeldMs_ = 0; }   // a window/keyboard opened: Square's hold is the window's now
+    // Buttons held through a stretch that owned them (button navigation, an armed bind)
+    // are dead until let go and pressed again: a shoulder held in navigation forms no
+    // set on the way out, Cross held as "enter" swims nowhere. Raw keys, as main.cpp
+    // holds them; a fresh press of a named button is its own again.
+    void suppressHeld(u32 rawKeys);
     // A modal notice zeroes the buttons: held-state timers must not read that as releases
-    // (Triangle cycle/clear, SELECT menu, Square auto-run, an aim-mode pick) under it.
-    void cancelTransient() { xArmed_ = false; xMenu_ = false; sqArmed_ = false; sqDone_ = false; sqHeldMs_ = 0;
-                             autoRun_ = false; selectCombo_ = true; lastMode_ = PadOut::None; yDown_ = false; yLook_ = false; }
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
+    // (Triangle cycle/clear, SELECT menu, Square auto-run, an aim-mode pick) under it,
+    // and anything still held when it is answered stays dead until pressed again -
+    // a shoulder forms no set, SELECT turns no tab, Cross swims nowhere.
+    void cancelTransient() { xArmed_ = false; xMenu_ = false; xHeldMs_ = 0; sqArmed_ = false; sqDone_ = false; sqHeldMs_ = 0;
+                             autoRun_ = false; selectCombo_ = true; lastMode_ = PadOut::None; yDown_ = false; yLook_ = false;
+                             deadHeld_ = ~0u; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; startSuppress_ = 0; deadHeld_ = 0; modeSig_ = -1; oldSet_ = 0; yLook_ = false; yDown_ = false; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
@@ -242,6 +254,8 @@ private:
     bool xArmed_ = false;             // WoWVita (New 3DS scheme, set 0): X (Triangle) went down - the next enemy on release, a 0.5 s hold clears the target
     bool selectCombo_ = false;        // SELECT was used as a chord while held (no target menu on release)
     u32 selectSuppress_ = 0;          // chord buttons held with SELECT: dead until each is let go
+    u32 startSuppress_ = 0;           // buttons pressed/held with START: START's alone, dead until each is let go
+    u32 deadHeld_ = 0;                // buttons held through a notice/navigation/bind: dead until pressed again
     int modeSig_ = -1;                // Hold/Toggle, scheme, L2/R2 source, rear sections: a change clears section state
     void selectKeys(const PadInput& in, PadOut& o);
     PadOut::Mode lastMode_ = PadOut::None;

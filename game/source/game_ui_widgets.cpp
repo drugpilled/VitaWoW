@@ -269,7 +269,7 @@ std::vector<GameUi::Tab> tabOrderStatic() {
 void GameUi::tabBar() {
     static const char* kIcon[8] = {"tab_combat", "tab_map", "tab_bags", "tab_spells", "tab_quests", "tab_chat", "tab_social", "tab_settings"};
     const char* labels[8] = {tr("Fight", "Бой"), tr("Map", "Карта"), tr("Bags", "Сумки"), tr("Spells", "Книга"),
-                             tr("Quests", "Квесты"), tr("Chat", "Чат"), tr("Social", "Люди"), tr("Setup", "Опции")};
+                             tr("Quests", "Квесты"), tr("Chat", "Чат"), tr("Social", "Люди"), tr("Setup", "Настройки")};
     std::vector<Tab> order = tabOrderStatic();
     const Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
     list_.rect(0, kTabY, kTouchW, kTabH, kBg);

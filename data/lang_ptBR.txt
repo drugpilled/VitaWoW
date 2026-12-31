@@ -3055,3 +3055,4 @@ Auto: off	Auto: desligado
 Triangle: D-pad + enter, back, Square info	Triângulo: direcional + confirmar, voltar, Quadrado info
 : 	: 
  (lit = changed from stock)	 (aceso = alterado)
+Auto-run on/off (1 s, alone, no window)	Corrida auto liga/desliga (1 s, sozinho, sem janela)

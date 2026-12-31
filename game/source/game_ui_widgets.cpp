@@ -597,13 +597,12 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
 // The identity of the page the buttons belong to: panel/tab/sub-pages/overlays and the
 // selections that decide what sits under a given spot. Any change means the last drawn
 // buttons (and a press captured on them) are stale: an NPC window opening by itself, a
-// confirm, a card, the keyboard, a page turn, a new selection... Settings sub-pages are
-// in too: SubView lands focus on the sub-tab, but a queued press must still not fire.
+// confirm, a card, the keyboard, a page turn, a new selection...
 uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
     uint64_t sig = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
     mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
-    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));
+    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_));   // subSettings_ out: SubView lands focus on the sub-tab and bumps the generation itself
     mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
                    32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
     mix((uint64_t)(bindTier_ + 8 * shownSet_ + 64 * shownCompSet_));   // the picker tier/set under the focus

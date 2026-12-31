@@ -602,6 +602,7 @@ void GameUi::dropOnSlot(const Input& in, int slot, Output& out) {
 
 void GameUi::interactAction(w3n::GameSession& g, const Input& in, Output& out) {
     const Panel p = panel(g);
+    if (p == Panel::Roll || p == Panel::Keyboard) return;   // the roll/keyboard keeps the button
     const bool new3ds = in.cfg && in.cfg->scheme == PadScheme::New3DS;
     if (place_.on) { confirmPlace(g, in, out); return; }   // UI stage 10: cast the ground spell at the ring
     if (p == Panel::Loot) { g.takeAllLoot(in.nowMs); return; }
@@ -1357,7 +1358,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     const bool menuPanel = pnlNow == Panel::Tabs || pnlNow == Panel::Menu || pnlNow == Panel::Context ||
                            pnlNow == Panel::Buffs || pnlNow == Panel::Pet || pnlNow == Panel::Inspect ||
                            pnlNow == Panel::ItemInfo || pnlNow == Panel::SpellInfo;
-    if (p && p->menu && menuPanel) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }
+    if (p && p->menu && menuPanel && !cancelPending()) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }   // not over a bind/drag/card/ground spell
     if (p && p->freeCamera) out.freeCamera = true;
     if (p && p->tabDelta && menuPanel && !cancelPending()) {   // SELECT + D-pad left / right (not under a card/bind/drag/ground spell)
         std::vector<Tab> order = tabOrder();
@@ -1371,7 +1372,8 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
     }
     if (!walking || !p) return out;
     const Panel pnl = panel(g);
-    if (p->jump) {
+    if (p->jump && bindArmed_) { refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); out.blockJump = true; dirty_ = true; }
+    else if (p->jump) {
         // Old 3DS: B closes the window; nobody jumps while dead
         if (!new3ds && pnl == Panel::Loot) { g.closeLoot(in.nowMs); out.blockJump = true; }
         else if (!new3ds && pnl == Panel::Wardrobe) { g.closeWardrobe(); out.blockJump = true; }
@@ -1393,7 +1395,8 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         else cancelAction(g, in);
         dirty_ = true;
     }
-    if (p->interact) { interactAction(g, in, out); dirty_ = true; }
+    if (p->interact && bindArmed_) { refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs); dirty_ = true; }
+    else if (p->interact) { interactAction(g, in, out); dirty_ = true; }
     if (p->context && menuPanel && !cancelPending()) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }
     if (p->chat) openChat(g, in, out);
     if (p->nextTarget) {
@@ -1435,7 +1438,10 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         else if (!g.party.inGroup) { uint64_t t = cycleUnits(g, in, false); if (t) g.setTarget(t, in.nowMs); }
         dirty_ = true;
     }
-    if (p->cycle) {
+    if (p->cycle && bindArmed_ && p->mode == PadOut::None) {   // bare Triangle while binding: fixed, not next enemy
+        refuse(g, tr("That button is fixed: pick another", "Эта кнопка занята: выберите другую"), in.nowMs);
+        dirty_ = true;
+    } else if (p->cycle) {
         uint64_t t = cycleUnits(g, in, p->mode != PadOut::Friend, p->cycleDir);
         if (t) g.setTarget(t, in.nowMs);
         dirty_ = true;

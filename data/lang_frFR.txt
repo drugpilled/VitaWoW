@@ -3054,3 +3054,4 @@ Auto: off	Auto : désactivé
 Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, Carré infos
 : 	 : 
  (lit = changed from stock)	 (allumé = modifié)
+Auto-run on/off (1 s, alone, no window)	Course auto oui/non (1 s, seul, sans fenêtre)

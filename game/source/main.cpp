@@ -2768,7 +2768,14 @@ int main() {
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
 #if defined(W3D_COMPAT)
-            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) || menuMode ? 0 : compatRearHeld();   // WoWVita (#267): rear key sections (not under button navigation)
+            {   // rear sections do not form under button navigation, and a rear touch held
+                // through leaving it is not a fresh press on the other side
+                static bool rearThroughNav = false;
+                const int rawRear = compatRearHeld();
+                if (!rawRear) rearThroughNav = false;
+                if (menuMode && rawRear) rearThroughNav = true;
+                pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) || rearThroughNav ? 0 : rawRear;
+            }
 #endif
 #if defined(W3D_COMPAT)
             {

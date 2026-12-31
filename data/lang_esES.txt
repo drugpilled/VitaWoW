@@ -3054,3 +3054,4 @@ Auto: off	Auto: desactivado
 Triangle: D-pad + enter, back, Square info	Triángulo: cruceta + confirmar, atrás, Cuadrado info
 : 	: 
  (lit = changed from stock)	 (iluminado = cambiado)
+Auto-run on/off (1 s, alone, no window)	Autocorrer sí/no (1 s, solo, sin ventana)

@@ -3054,3 +3054,4 @@ Auto: off	Auto: aus
 Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurück, Quadrat Info
 : 	: 
  (lit = changed from stock)	 (leuchtend = nicht Standard)
+Auto-run on/off (1 s, alone, no window)	Autolauf an/aus (1 s, allein, kein Fenster)

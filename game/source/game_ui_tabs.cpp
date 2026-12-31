@@ -1933,7 +1933,7 @@ void GameUi::drawSettings(const Input& in) {
             {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},   // always Cross/Circle: the enter-button swap is absorbed by the pad mapping
             {tr("Circle", "Круг"), tr("Cancel; in a window: back / close", "Отмена; в окне: назад / закрыть")},
             {tr("Square", "Квадрат"), tr("Interact / talk / loot / attack", "Действие / говорить / добыча / атака")},
-            {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off (1 s, alone)", "Автобег вкл/выкл (1 с, один)")},
+            {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off (1 s, alone, no window)", "Автобег вкл/выкл (1 с, один, без окна)")},
             {tr("Triangle", "Треугольник"), tr("Tap: cycle enemies, hold: clear target", "Тап: враги по кругу, держать: сброс цели")},
             {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
             {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},

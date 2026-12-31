@@ -235,6 +235,9 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     modeSig_ = modeSig;
     PadOut tabs;
     selectKeys(in, tabs);
+    if (cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys) && in.rear &&
+        (in.down & KEY_SELECT || in.up & KEY_SELECT))
+        tabs.context = false;   // SELECT with a rear section held is that section's chord, no target menu
     if (in.held & KEY_SELECT) {   // the chord buttons belong to SELECT: none of them acts on its own
         selectSuppress_ |= in.held & kSelectChord;
         xArmed_ = false;   // a Triangle held into SELECT is not "next enemy" on its release

@@ -221,7 +221,7 @@ Top screen	Écran supérieur
 Music	Musique
 Effects	Effets
 Ambience	Ambiance
-off	coupé
+off	désactivé
 Language	Langue
 Text size	Taille du texte
 Large	Grande
@@ -229,7 +229,7 @@ Dim HUD / bubbles	HUD atténué / bulles
 Dim: on	Atténué : activé
 Dim: off	Atténué : désactivé
 Bubbles: on	Bulles : activées
-Bubbles: off	Bulles : coupées
+Bubbles: off	Bulles : désactivées
 Auto tabs	Onglets auto
 Quest on top	Quête au sommet
 FPS / ping	FPS/ping
@@ -826,9 +826,9 @@ Imported from online: 	Importé depuis le jeu en ligne :
 Instant	Instantané
 Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
-L2/R2 keys: off	L2/R2 : coupées
+L2/R2 keys: off	L2/R2 : désactivées
 L2/R2 keys: on	L2/R2 : activées
-L3/R3 keys: off	L3/R3 : coupées
+L3/R3 keys: off	L3/R3 : désactivées
 L3/R3 keys: on	L3/R3 : activées
 Leave it (CC)	Le laisser (CC)
 Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
@@ -2769,7 +2769,7 @@ Auction house market	Marché de l'hôtel des ventes
 Stocked auction houses that buy your fairly priced auctions	Hôtels des ventes approvisionnés qui achètent vos enchères à prix juste
 Market refresh	Actualisation du marché
 Hours of play between auction house restocks (and sales)	Heures de jeu entre les réapprovisionnements de l'hôtel des ventes (et les ventes)
-Companion crowd control	Contrôle de foule des compagnons
+Companion crowd control	Contrôle de foule allié
 Companions sheep, shackle, banish or trap a second enemy	Les compagnons métamorphosent, enchaînent, bannissent ou piègent un deuxième ennemi
 Res. sickness	Maladie de résurrection
 Spirit healer resurrection weakens you (level 11+)	La résurrection du guérisseur spirituel vous affaiblit (niveau 11+)
@@ -2999,8 +2999,8 @@ Free pace	Rythme libre
 Perf log: on	Journal : activé
 Perf log: off	Journal : désactivé
 Dark mode	Mode sombre
-Shown	Affiché
-Hidden	Masqué
+Shown	Affichés
+Hidden	Masqués
 Small scenery	Petits objets
 List text size	Texte des listes
 NPC names	Noms PNJ

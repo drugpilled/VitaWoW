@@ -221,7 +221,7 @@ Top screen	Pantalla superior
 Music	Música
 Effects	Efectos
 Ambience	Ambiente
-off	apagado
+off	desactivado
 Language	Idioma
 Text size	Tamaño del texto
 Large	Grande
@@ -2769,7 +2769,7 @@ Auction house market	Mercado de casa de subastas
 Stocked auction houses that buy your fairly priced auctions	Casas de subastas abastecidas que compran tus subastas a precio justo
 Market refresh	Actualización del mercado
 Hours of play between auction house restocks (and sales)	Horas de juego entre reabastecimientos de la casa de subastas (y ventas)
-Companion crowd control	Control de masas de compañeros
+Companion crowd control	Control de masas aliado
 Companions sheep, shackle, banish or trap a second enemy	Los compañeros convierten en oveja, encadenan, destierran o atrapan a un segundo enemigo
 Res. sickness	Enfermedad de resurrección
 Spirit healer resurrection weakens you (level 11+)	La resurrección del sanador espiritual te debilita (nivel 11+)
@@ -2999,8 +2999,8 @@ Free pace	Ritmo libre
 Perf log: on	Registro: activado
 Perf log: off	Registro: desactivado
 Dark mode	Modo oscuro
-Shown	Visible
-Hidden	Oculto
+Shown	Visibles
+Hidden	Ocultos
 Small scenery	Objetos pequeños
 List text size	Texto de listas
 NPC names	Nombres PNJ

@@ -2042,7 +2042,7 @@ void GameUi::drawSettings(const Input& in) {
             if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День мира"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальное время"));
             else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
-            opt(120, 196, dl, true, 268);   // "Realm's day" is a state, not a disabled button
+            opt(120, 196, dl, c.dayLight, 268);   // moot at Noon: unlit, like grass distance with no grass
         }
         y += rs;
         label(tr("Lighting / fog", "Свет / туман"));   // day and night on the world; the zone's own fog for the hour
@@ -2066,11 +2066,11 @@ void GameUi::drawSettings(const Input& in) {
         // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
         // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
         label(tr("Fourth core", "4-е ядро"));
+        const compat::cpu::Status cs = compat::cpu::status();
         opt(120, 196, c.fourthCore ? tr("Fourth CPU core: on", "4-е ядро CPU: вкл") : tr("Fourth CPU core: off", "4-е ядро CPU: выкл"),
-            true, 278);
+            !c.fourthCore || cs.available || !cs.probed, 278);   // on but CapUnlocker absent: not in force, unlit (the note says why)
         y += rs;
         {
-            const compat::cpu::Status cs = compat::cpu::status();
             const char* note = cs.utilized ? tr("Active: background work also runs on core 3.", "Активно: фоновая работа также на ядре 3.")
                                : c.fourthCore && cs.probed && !cs.available
                                    ? tr("CapUnlocker not detected: using three cores.", "CapUnlocker не найден: работают три ядра.")

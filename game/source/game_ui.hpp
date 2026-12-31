@@ -221,6 +221,7 @@ public:
         uint32_t infoId = 0, dragId = 0;
         uint64_t guid = 0;
         bool back = false;   // WoWVita: a "Back" button (the pad's cancel presses it)
+        bool picker = false;   // WoWVita: registered by the hotkey assignment window (its cells, tier tabs, Cancel)
         int cx() const { return x + w / 2; }
         int cy() const { return y + h / 2; }
     };

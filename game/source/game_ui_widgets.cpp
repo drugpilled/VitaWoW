@@ -333,6 +333,7 @@ std::string GameUi::actionName(w3n::GameSession& g, const ActionSlot& a) const {
 // each) - so binding to another tier needs no section held. A rear tier whose section is switched
 // off in Settings stays greyed and untappable. The Old 3DS scheme has no tiers: its four X sets only.
 void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
+    const size_t firstButton = buttons_.size();   // everything registered below is the window's own (focusable)
     const ActionLayout* bars = barsView_;
     const bool old = in.cfg && in.cfg->scheme == PadScheme::Old3DS;   // 7.21: X cycles the sets, the face buttons are fixed
     if (old || !tierEnabled(in, bindTier_)) bindTier_ = 1;
@@ -408,6 +409,7 @@ void GameUi::crossbarPicker(w3n::GameSession& g, const Input& in) {
                        : old ? tr("Tap a D-pad cell (X changes the set)", "Нажмите ячейку крестовины (X меняет набор)")
                              : tr("Tap a cell or press the button", "Нажмите ячейку или кнопку"),
                        kGrey);
+    for (size_t i = firstButton; i < buttons_.size(); ++i) buttons_[i].picker = true;
 }
 
 std::string GameUi::panelTitle(w3n::GameSession& g, Panel p) const {
@@ -746,6 +748,12 @@ bool GameUi::focusable(const Button& b) const {
     // While the item card is up, navigation stays on the card: D-pad focus on a button
     // under it let Cross close the card and tap that button in one press.
     if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;
+    // The assignment window is modal for navigation too: it is drawn over the page
+    // (the spellbook, say), whose buttons stay registered underneath, and any whose
+    // centre no hotkey cell happens to cover used to stay highlightable and D-pad
+    // reachable through the window. Only the window's own buttons - the hotkey
+    // cells, its tier tabs and Cancel - take the focus while it is up.
+    if (!card_ && (bindArmed_ || drag_.active) && !b.picker) return false;
     if (b.act == Act::Tab && drawnPanel_ != Panel::Tabs) return false;   // a modal panel keeps navigation: Down must not escape to the tab bar
     if (b.act == Act::Pin || b.act == Act::Enlarge) return false;   // header chrome, touch only: Up from a sub-tab landed on it
     const int cx = b.cx(), cy = b.cy();

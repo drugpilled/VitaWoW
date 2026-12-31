@@ -937,6 +937,50 @@ int main(int argc, char** argv) {
             require(!ui.binding() && keys.at(24).kind == ActionSlot::Spell && keys.at(24).id == 83, "second press binds L3");
             in.pad = &held;
         }
+        // Spellbook > key assignment: the window is drawn over the spell rows, and
+        // menu-mode (Triangle) navigation must stay inside it - the rows under the
+        // hotkeys used to stay highlightable wherever no cell covered their centre.
+        {
+            GameUi::Output ob;
+            s.spellNames.add(133, "Fireball", "Rank 1");
+            s.spellNames.add(116, "Frostbolt", "Rank 1");
+            s.spellNames.add(168, "Frost Armor", "Rank 1");
+            s.spells = {133, 116, 168};
+            ui.setTab(GameUi::Tab::Spells);
+            ui.subSpells_ = 0;
+            ui.page_ = 0;
+            shot("21f_spellbook");
+            int rowsBefore = 0;
+            for (const auto& b : ui.buttons())
+                if (b.act == GameUi::Act::BindSpell) ++rowsBefore;
+            require(rowsBefore >= 3, "spellbook rows drawn under the window");
+            ui.doAction(s, in, GameUi::Act::BindSpell, 133, ob);
+            require(ui.binding(), "key assignment armed from the spellbook");
+            shot("21g_spellbook_bind_window");
+            int rows = 0, cells = 0;
+            for (const auto& b : ui.buttons()) {
+                if (b.act == GameUi::Act::BindSpell) { ++rows; require(!ui.focusable(b), "spell row under the assignment window is not focusable"); }
+                if (b.act == GameUi::Act::BarCell || b.act == GameUi::Act::CompCell) {
+                    ++cells;
+                    require(ui.focusable(b), "hotkey cell in the assignment window stays focusable");
+                }
+                require(!ui.focusable(b) || b.picker, "only the assignment window's own buttons are focusable");
+            }
+            require(rows >= 3 && cells > 0, "spell rows and hotkey cells both registered");
+            ui.setFocus(true);
+            const int dirs[4][2] = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
+            for (int step = 0; step < 40; ++step) {
+                const auto* landed = ui.hit(ui.focusX(), ui.focusY());
+                require(landed && landed->picker && ui.focusable(*landed),
+                        "menu-mode focus stays in the assignment window");
+                ui.focusMove(dirs[step % 4][0], dirs[step % 4][1]);
+            }
+            ui.setFocus(false);
+            ui.doAction(s, in, GameUi::Act::ClosePanel, 0, ob);
+            require(!ui.binding(), "cancel closes the spellbook assignment window");
+            ui.setTab(GameUi::Tab::Social);
+            ui.subSocial_ = 6;
+        }
         PadOut none;
         in.pad = &none;
         ui.companionSent_.clear();

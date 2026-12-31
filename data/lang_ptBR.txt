@@ -2770,7 +2770,7 @@ Auction house market	Mercado da casa de leilões
 Stocked auction houses that buy your fairly priced auctions	Casas de leilões abastecidas que compram seus leilões com preço justo
 Market refresh	Atualização do mercado
 Hours of play between auction house restocks (and sales)	Horas de jogo entre reabastecimentos da casa de leilões (e vendas)
-Companion crowd control	Controle de grupo dos companheiros
+Companion crowd control	Controle de multidão dos companheiros
 Companions sheep, shackle, banish or trap a second enemy	Companheiros transformam em ovelha, acorrentam, banem ou prendem um segundo inimigo
 Res. sickness	Doença de ressurreição
 Spirit healer resurrection weakens you (level 11+)	Ressurreição do curandeiro espiritual enfraquece você (nível 11+)
@@ -3050,3 +3050,6 @@ Target yourself; empty: clear (each if enabled)	Alvo: você; vazio: tirar o alvo
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + traseiro
 Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar
+Auto: on	Auto: ligado
+Auto: off	Auto: desligado
+Triangle: D-pad + enter, back, Square info	Triângulo: direcional + confirmar, voltar, Quadrado info

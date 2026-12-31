@@ -1835,6 +1835,11 @@ void GameUi::drawSettings(const Input& in) {
         else list_.textScaled(6, y + 4, t, kText, 110.0f / (float)tw, false, Font::Small);
     };
     const int bh = 19;
+    // Lit means one thing: this is the state in force. A choice row lights the chosen
+    // value; a single button whose label states its current state ("Noon", "No weather",
+    // "Dim: off") is always lit, like a one-button choice row - unlit read as greyed out,
+    // and a negative label unlit was a double negative. A button that only names the
+    // feature ("Compass", "Minimap") lights when the feature is on/shown.
     auto opt = [&](int x, int w, const char* t, bool on, int arg) { btn(x, y, w, bh, t, Act::Setting, arg, on ? Style::ToggleOn : Style::Toggle, Font::Small); };
     auto optRow = [&](int x, int total, std::initializer_list<RowBtn> bs) { rowBtns(x, y, total, bh, Act::Setting, bs); };
     // a note/value that does not fit its space shrinks whole instead of ending in ".." or
@@ -1913,9 +1918,9 @@ void GameUi::drawSettings(const Input& in) {
         // top L2/R2 (purple), bottom L3/R3 (cyan). Controls, not Interface.
         label(tr("Back touch", "Задняя панель"));
         optRow(120, 196, {{c.companionKeys ? tr("L2/R2 keys: on", "L2/R2 клавиши: вкл") : tr("L2/R2 keys: off", "L2/R2 клавиши: выкл"),
-                           c.companionKeys, 277},
+                           true, 277},   // label states the state: always lit (see opt)
                           {c.l3r3Keys ? tr("L3/R3 keys: on", "L3/R3 клавиши: вкл") : tr("L3/R3 keys: off", "L3/R3 клавиши: выкл"),
-                           c.l3r3Keys, 282}});
+                           true, 282}});
         btn(2, kTabY - 20, 314, 19, tr("Controls overview", "Обзор управления"), Act::SubView, 6, Style::Normal, Font::Small);
 #endif
 #if defined(W3D_COMPAT)
@@ -1933,11 +1938,11 @@ void GameUi::drawSettings(const Input& in) {
             {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
             {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},
             {tr("Rear pad bottom", "Задняя панель снизу"), tr("L3 / R3 keys (if enabled)", "Клавиши L3 / R3 (если включены)")},
-            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели / окно; + крестовина: вкладки")},
+            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели / последнее окно; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Yourself; empty: clear (if on, no window)", "Вы сами; пусто: сброс (если вкл, без окна)")},
-            {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, Square: info", "Треугольник: крестовина + ввод, Квадрат: инфо")},   // enter is Circle on Japanese systems
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled)", "Вы сами; пусто: сброс (каждый, если вкл, без окна)")},
+            {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, back, Square info", "Треугольник: крестовина + ввод, назад, Квадрат инфо")},   // enter is Circle and back is Cross on Japanese systems
         };
         y -= 2;
         for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching
@@ -1970,7 +1975,7 @@ void GameUi::drawSettings(const Input& in) {
         const char* d[4] = {tr("Near", "Близко"), tr("Normal", "Норм."), tr("Far", "Далеко"), tr("Max", "Макс.")};
         optRow(120, 196, {{d[0], c.drawDist == 0, 70}, {d[1], c.drawDist == 1, 71}, {d[2], c.drawDist == 2, 72},
                           {d[3], c.drawDist == 3, 73},
-                          {tr("Auto", "Авто"), c.autoDetail, 75}});   // 6.72: shorter by itself in heavy scenes
+                          {c.autoDetail ? tr("Auto: on", "Авто: вкл") : tr("Auto: off", "Авто: выкл"), true, 75}});   // 6.72: a separate toggle beside the distance choice, labelled as one (Normal + Auto both lit read as two choices)
         y += rs;
 #if defined(W3D_COMPAT)
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
@@ -1983,8 +1988,8 @@ void GameUi::drawSettings(const Input& in) {
         for (int i = 0; i < 4; ++i) opt(120 + i * 49, 47, cr[i], c.crowd == i, 80 + i);
         y += rs;
         label(tr("Small scenery", "Мелкие объекты"));   // doodads: the small props, not the world itself
-        opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), c.doodads, 90);   // a state, lit when shown (an unlit "Off" beside a lit choice-row "Off" read backwards)
-        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), c.fadeIn, 205);   // stage 6.11
+        opt(120, 96, c.doodads ? tr("Shown", "Показано") : tr("Hidden", "Скрыто"), true, 90);   // label states the state: always lit
+        opt(220, 96, c.fadeIn ? tr("Fade in: on", "Появление: вкл") : tr("Fade in: off", "Появление: выкл"), true, 205);   // stage 6.11
         y += rs;
         label(tr("Particles", "Частицы"));   // stage 5.32: flames, smoke, lamp glows
         const char* fxn[3] = {tr("Off", "Выкл"), tr("Few", "Мало"), tr("Many", "Много")};   // a count, not a quality: Low/High agree with other nouns
@@ -2003,7 +2008,7 @@ void GameUi::drawSettings(const Input& in) {
             else std::snprintf(gl, sizeof gl, "%s %s", tr("Density", "Плотность"), sq[std::clamp(c.grass, 0, 3)]);
             const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
             std::snprintf(gd2, sizeof gd2, "%s %s", tr("Distance", "Дальность"), gd[std::clamp(c.grassDist, 0, 3)]);
-            optRow(120, 196, {{gl, c.grass != 0, 273}, {gd2, c.grass != 0, 269}});
+            optRow(120, 196, {{gl, true, 273}, {gd2, true, 269}});   // both labels state their value
         }
         btn(2, kTabY - 20, 314, 19, tr("More >", "Ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
 #else
@@ -2033,32 +2038,32 @@ void GameUi::drawSettings(const Input& in) {
             if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День реалма"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальное время"));
             else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
-            opt(120, 196, dl, c.dayOwn > 0.0f, 268);
+            opt(120, 196, dl, true, 268);   // "Realm's day" is a state, not a disabled button
         }
         y += rs;
         label(tr("Lighting / fog", "Свет / туман"));   // day and night on the world; the zone's own fog for the hour
-        opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), c.dayLight, 262);
-        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный туман"), c.zoneFog, 263);
+        opt(120, 96, c.dayLight ? tr("Day/night", "День/ночь") : tr("Noon", "Полдень"), true, 262);
+        opt(220, 96, c.zoneFog ? tr("Zone fog", "Туман зоны") : tr("Plain fog", "Обычный туман"), true, 263);
         y += rs;
         label(tr("Sky", "Небо"));   // weather, sun glare, god rays
-        optRow(120, 196, {{c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), c.weather, 265},
-                          {c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), c.glare, 266},
-                          {c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), c.godRays, 267}});
+        optRow(120, 196, {{c.weather ? tr("Weather", "Погода") : tr("No weather", "Без погоды"), true, 265},
+                          {c.glare ? tr("Glare", "Блики") : tr("No glare", "Без бликов"), true, 266},
+                          {c.godRays ? tr("God rays", "Лучи") : tr("No rays", "Без лучей"), true, 267}});
         y += rs;
         label(tr("Far buildings", "Дальние здания"));   // city buildings hidden behind others are not drawn; far buildings as one light mesh
-        opt(120, 96, c.pvs ? tr("Hide hidden: on", "Скрывать: вкл") : tr("Hide hidden: off", "Скрывать: выкл"), c.pvs, 260);
-        opt(220, 96, c.hlod ? tr("One mesh: on", "Один меш: вкл") : tr("One mesh: off", "Один меш: выкл"), c.hlod != 0, 261);
+        opt(120, 96, c.pvs ? tr("Hide hidden: on", "Скрывать: вкл") : tr("Hide hidden: off", "Скрывать: выкл"), true, 260);
+        opt(220, 96, c.hlod ? tr("One mesh: on", "Один меш: вкл") : tr("One mesh: off", "Один меш: выкл"), true, 261);
         y += rs;
         label(tr("Performance", "Производительность"));
         opt(120, 96, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free pace", "Свободный темп"),
-            c.pace != 0, 204);   // frame pacing: off -> 30 -> auto
-        opt(220, 96, c.perfLog ? tr("Perf log: on", "Лог: вкл") : tr("Perf log: off", "Лог: выкл"), c.perfLog, 202);
+            true, 204);   // frame pacing: off -> 30 -> auto ("Free pace" is a state)
+        opt(220, 96, c.perfLog ? tr("Perf log: on", "Лог: вкл") : tr("Perf log: off", "Лог: выкл"), true, 202);
         y += rs;
         // WoWVita: optional fourth CPU core (CapUnlocker). The button shows the setting; the note under
         // it shows availability/activation, and warns when enabled without CapUnlocker (three-core fallback).
         label(tr("Fourth core", "4-е ядро"));
         opt(120, 196, c.fourthCore ? tr("Fourth CPU core: on", "4-е ядро CPU: вкл") : tr("Fourth CPU core: off", "4-е ядро CPU: выкл"),
-            c.fourthCore, 278);
+            true, 278);
         y += rs;
         {
             const compat::cpu::Status cs = compat::cpu::status();
@@ -2089,7 +2094,7 @@ void GameUi::drawSettings(const Input& in) {
             const std::string locale = ui::languageCode(c.lang);
             bool converted = false;
             for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
-            opt(120, 92, ui::languageName(c.lang), converted, 100);   // the note beside it gets the rest
+            opt(120, 92, ui::languageName(c.lang), true, 100);   // the chosen language, always lit: unlit read as greyed out; the note beside it carries UI-only/restart
             const char* note = !converted ? tr("UI only", "Только UI")
                                : datapaths::pendingLanguage() == locale &&
                                          datapaths::currentLanguage() != locale
@@ -2112,22 +2117,22 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
         snprintf(b, sizeof b, "HUD %d%%", (int)lroundf(c.uiScale * 100));   // each stepper says which size it is
-        textShrink(169, y + 4, b, 48, kText, true, true);
+        textShrink(168, y + 4, b, 44, kText, true, true);   // clear of the + button at 194
         btn(194, y, 24, bh, "+", Act::Setting, 251, Style::Normal);
         btn(222, y, 24, bh, "-", Act::Setting, 252, Style::Normal);
         snprintf(b, sizeof b, "%s %d%%", tr("Btn", "Кнопки"), (int)lroundf(c.touchScale * 100));
-        textShrink(271, y + 4, b, 46, kText, true, true);
+        textShrink(270, y + 4, b, 42, kText, true, true);   // clear of the + button at 294
         btn(294, y, 24, bh, "+", Act::Setting, 253, Style::Normal);
         y += rs;
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
-        optRow(120, 196, {{c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120},
-                          {c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), c.chatBubbles, 121}});   // 6.67
+        optRow(120, 196, {{c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), true, 120},
+                          {c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), true, 121}});   // 6.67
         y += rs;
         label(tr("Auto tabs", "Автовкладки"));
-        opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
+        opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);   // the state in force, lit either way
         btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
         snprintf(b, sizeof b, "%s %d%%", tr("Folded", "Свёрнутая"), c.barOpacity);   // the folded window's bar: how solid it stays
-        textShrink(263, y + 4, b, 50, kText, true, true);   // the gap between its steppers
+        textShrink(262, y + 4, b, 46, kText, true, true);   // the gap between its steppers, clear of + at 290
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
         y += rs;
         // WoWVita: the quest tracker, minimap, on-screen chat and FPS share a row (each button toggles)
@@ -2138,18 +2143,18 @@ void GameUi::drawSettings(const Input& in) {
         y += rs;
         label(tr("Marks", "Метки"));   // compass, quest marker, nameplates, companion icons/faces
         optRow(120, 196, {{tr("Compass", "Компас"), c.compass, 275},
-                          {c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без цели"),
-                           c.compass && c.compassQuest, 276},   // lit = actually shown: no compass, no quest marker
-                          {c.npcNames ? tr("NPC names", "Имена NPC") : tr("No NPC names", "Без имён NPC"), c.npcNames, 279},   // WoWVita: NPC/mob nameplates, not players
+                          {c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без указателя"),
+                           true, 276},   // label states the setting (the Compass button beside it shows whether it can appear)
+                          {c.npcNames ? tr("NPC names", "Имена NPC") : tr("No NPC names", "Без имён NPC"), true, 279},   // WoWVita: NPC/mob nameplates, not players
                           {c.companionClassIcons ? tr("Icons", "Классы") : tr("Faces", "Портреты"),
-                           c.companionClassIcons, 274}});
+                           true, 274}});   // "Faces" is a state, not an off switch
 #else
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
-        opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), c.dimHud, 120);
-        opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), c.chatBubbles, 121);   // 6.67
+        opt(120, 96, c.dimHud ? tr("Dim: on", "Туск.: вкл") : tr("Dim: off", "Туск.: выкл"), true, 120);
+        opt(220, 96, c.chatBubbles ? tr("Bubbles: on", "Облачка: вкл") : tr("Bubbles: off", "Облачка: выкл"), true, 121);   // 6.67
         y += rs;
         label(tr("Auto tabs", "Автовкладки"));
-        opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
+        opt(120, 96, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), true, 130);
         y += rs;
         label(tr("Quest on top", "Квест сверху"));
         opt(120, 96, tr("On", "Вкл"), c.questTracker, 60);
@@ -2160,9 +2165,9 @@ void GameUi::drawSettings(const Input& in) {
         opt(220, 96, tr("Off", "Выкл"), !c.showStats, 181);
         y += rs;
         label(tr("Log / GPU / Frame", "Лог / GPU / Кадр"));
-        opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), c.perfLog, 202);
-        opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), c.gpuKick, 203);
-        opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), c.pace != 0, 204);   // 6.71
+        opt(120, 64, c.perfLog ? tr("Log", "Лог") : tr("no log", "без лога"), true, 202);
+        opt(186, 64, c.gpuKick ? tr("GPU early", "GPU рано") : tr("GPU end", "GPU конец"), true, 203);
+        opt(252, 64, c.pace == 2 ? tr("Auto 60/30", "Авто 60/30") : c.pace == 1 ? tr("Steady 30", "Ровно 30") : tr("Free", "Свободно"), true, 204);   // 6.71
         y += rs;
         label(tr("Horizon", "Горизонт"));   // 6.34b: the ground and far buildings past the draw distance (costs GPU time)
         const char* hz[3] = {tr("Off", "Выкл"), "800", "1200"};
@@ -2202,7 +2207,7 @@ void GameUi::drawSettings(const Input& in) {
 // WoWVita: Settings > Realm - the single-player rules, like a server owner's mangosd.conf (offline_realm.conf).
 // Two columns of switches / rates; a tap steps the value (and saves), the line below explains the last one touched.
 void GameUi::drawRealm() {
-    int y = kTop + 24;
+    int y = kTop + 22;   // two px up: the three help lines below clear the buttons
     const int n = w3n::offline::realmOptionCount();
     constexpr int kPerPage = 10;   // (two columns of five: the rest on the next page - the tabs are below)
     const int pages = (n + kPerPage - 1) / kPerPage;
@@ -2229,7 +2234,7 @@ void GameUi::drawRealm() {
     // Scaled down a little so three lines fit above the buttons: at full size the
     // longest help (Party Management, in every language) lost its last line.
     for (const std::string& l : HudList::wrap(help, (kTouchW - 8) * 5 / 4, Font::Small)) {
-        if (y > kTabY - 32) break;
+        if (y > kTabY - 36) break;   // the last help line ends above the buttons at kTabY - 24
         list_.textScaled(4, y, l, kGrey, 0.8f, false, Font::Small);
         y += 8;
     }

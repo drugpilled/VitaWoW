@@ -191,7 +191,7 @@ Add	Hinzufügen
 Nobody is ignored.	Niemand wird ignoriert.
 Controls	Steuerung
 Graphics/sound	Grafik/Sound
-Interface	Interface
+Interface	Oberfläche
 Scheme	Schema
 Run from	Lauf von
 Face movement	In Laufrichtung
@@ -740,7 +740,7 @@ Spells: hold Y to look, tap Y to chat	Zauber: Y halten zum Schauen, Y tippen: Ch
 , tap an order, then tap a cell (the top tabs switch tiers) or press a button.	, tippe auf einen Befehl, dann auf eine Zelle (die Reiter oben wechseln die Ebene) oder drücke eine Taste.
 : press a button for 	: drücke eine Taste für 
 < Back	< Zurück
-< Interface	< Interface
+< Interface	< Oberfläche
 < Prev	< Zurück
 AVAILABLE	VERFÜGBAR
 Active: background work also runs on core 3.	Aktiv: Hintergrundarbeit läuft auch auf Kern 3.
@@ -2974,7 +2974,7 @@ The main offline save was unreadable, so an older backup copy was restored. Prog
 Your offline progress could not be saved (	Euer Offline-Fortschritt konnte nicht gespeichert werden (
 ). Progress since the last successful save may be lost; check the SD card.	). Fortschritt seit dem letzten erfolgreichen Speichern kann verloren sein; prüft die SD-Karte.
 Audio	Audio
-Sound effects	Soundeffekte
+Sound effects	Klangeffekte
 Start running at	Laufen ab
 Controls overview	Steuerungsübersicht
 < Controls	< Steuerung
@@ -3049,3 +3049,6 @@ Target yourself; empty: clear (each if enabled)	Selbst als Ziel; leer: löschen 
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite
 Cancel; in a window: back / close	Abbrechen; im Fenster: zurück / schließen
+Auto: on	Auto: an
+Auto: off	Auto: aus
+Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurück, Quadrat Info

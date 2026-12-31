@@ -210,7 +210,7 @@ Normal	Normal
 Far	Loin
 Max	Max.
 Auto	Auto
-Crowds	Foules
+Crowds	Créatures
 World objects	Objets du monde
 Fade in: on	Fondu : activé
 Fade in: off	Fondu : désactivé
@@ -2751,7 +2751,7 @@ A companion does what you tell it. Give yours an order - Social > Allies, or .z 
 Do that and I will trust you with a second one.	Faites cela et je vous en confierai un second.
 With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Avec deux dans votre dos, vous devez leur dire ce qui compte. Marquez un ennemi pour eux - Alliés > Marques > Concentrez-vous dessus, ou .z focusmark - et ils le tuent en premier.
 Mark one, then show me you can lead two.	Marquez-en un, puis montrez-moi que vous pouvez en mener deux.
-XP from kills	XP par tué
+XP from kills	XP par ennemi tué
 Multiplies the experience for killing creatures	Multiplie l'expérience pour tuer des créatures
 XP from quests	XP des quêtes
 Multiplies the experience quests give	Multiplie l'expérience que donnent les quêtes
@@ -2762,7 +2762,7 @@ Multiplies the money creatures drop	Multiplie l'argent que les créatures laisse
 Respawn time	Temps de réapparition
 x0.5 = creatures come back twice as fast	x0.5 = les créatures reviennent deux fois plus vite
 Group XP	XP de groupe
-Companions share kill XP like a group; off: full solo XP	Les compagnons partagent l'XP de tué comme un groupe ; désactivé : XP solo complète
+Companions share kill XP like a group; off: full solo XP	Les compagnons partagent l'XP des ennemis tués comme un groupe ; désactivé : XP solo complète
 Companion pets	Familiers de compagnons
 Hunters and warlocks keep a pet, shamans drop totems	Chasseurs et démonistes gardent un familier, les chamans posent des totems
 Auction house market	Marché de l'hôtel des ventes
@@ -2780,7 +2780,7 @@ A hurt critter runs instead of standing there	Une bestiole blessée court au lie
 Set bonuses	Bonus d'ensemble
 Wearing enough of an item set gives its bonus	Porter assez d'un ensemble d'objets donne son bonus
 Loot groups	Groupes de butin
-One item of a loot group per kill; off: each rolls alone	Un objet d'un groupe de butin par tué ; désactivé : chacun lance seul
+One item of a loot group per kill; off: each rolls alone	Un objet d'un groupe de butin par ennemi tué ; désactivé : chacun lance seul
 XP exploring	XP d'exploration
 Multiplies the experience for discovering places	Multiplie l'expérience pour découvrir des endroits
 Rested XP	XP reposée
@@ -2964,8 +2964,8 @@ Party: %s of %s. %s: %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s. %s : %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Groupe : %s sur %s ; prochaine recrue %s. %s : %s %s/%s, %s %s/%s
-Dark mode: on	Mode sombre : oui
-Dark mode: off	Mode sombre : non
+Dark mode: on	Mode sombre : activé
+Dark mode: off	Mode sombre : désactivé
 That account name is not valid.	Ce nom de compte n'est pas valide.
 That server address is not valid.	Cette adresse de serveur n'est pas valide.
 Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Votre sauvegarde hors ligne a été créée par une version plus récente du jeu, cette version ne peut donc pas l'ouvrir. La sauvegarde n'a pas été modifiée ; mettez le jeu à jour pour continuer à y jouer.
@@ -2990,14 +2990,14 @@ Distance	Distance
 Lighting / fog	Lumière / brouillard
 Sky	Ciel
 Far buildings	Bâtiments lointains
-Hide hidden: on	Masquer : oui
-Hide hidden: off	Masquer : non
-One mesh: on	1 maillage : oui
-One mesh: off	1 maillage : non
+Hide hidden: on	Masquage : activé
+Hide hidden: off	Masquage : désactivé
+One mesh: on	1 maillage : activé
+One mesh: off	1 maillage : désactivé
 Performance	Performances
 Free pace	Rythme libre
-Perf log: on	Journal perf : oui
-Perf log: off	Journal perf : non
+Perf log: on	Journal perf : activé
+Perf log: off	Journal perf : désactivé
 Dark mode	Mode sombre
 Shown	Affiché
 Hidden	Masqué
@@ -3027,7 +3027,7 @@ Circle	Cercle
 Square	Carré
 Interact / talk / loot / attack	Interagir / parler / butin / attaquer
 Hold Square	Tenir Carré
-Auto-run on/off (1 s, alone)	Course auto oui/non (1 s, seul)
+Auto-run on/off (1 s, alone)	Course auto activée/désactivée (1 s, seul)
 Triangle	Triangle
 Tap: cycle enemies, hold: clear target	Toucher : ennemis en boucle, tenir : effacer la cible
 Extra action-bar sets	Barres supplémentaires
@@ -3049,3 +3049,6 @@ Target yourself; empty: clear (each if enabled)	Cible : vous ; vide : effacer (c
 CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
 Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer
+Auto: on	Auto : activé
+Auto: off	Auto : désactivé
+Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, Carré infos

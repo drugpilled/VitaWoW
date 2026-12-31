@@ -2867,6 +2867,9 @@ public:
     bool fallDamage(Entity& victim, float zDiff, uint32_t nowMs);
     uint32_t breathIntervalMs(const Entity& e) const;           // 0: Water Breathing (no breath timer)
     void companionEnvironmentTick(Entity& bot, uint32_t nowMs, uint32_t dtMs);   // breath / fatigue / lava / fall, per bot
+    // remainders 11 (T3): Naxxramas slime is LiquidType 21, the one liquid entry with a SpellId
+    // (28801); inSlime casts it triggered on the player-like victim, leaving removes it
+    void naxxSlimeTick(Entity& e, bool inSlime, uint32_t nowMs);
     bool voidFall(float z, uint32_t nowMs);                     // T3: fell through the world (z < -500): half current health, then the graveyard
     uint32_t professionPointsFree() const;      // 2 - the primary professions known (PLAYER_CHARACTER_POINTS2)
     bool isPrimaryProfession(uint16_t skill) const;

@@ -71,6 +71,10 @@ struct HudList {
     int textRight(int xRight, int y, const std::string& s, uint32_t color, bool shadow = true, ui::Font f = ui::Font::Small);
     // A line that does not fit maxW loses characters at the end and gets "..": returns what was drawn.
     std::string textFit(int x, int y, const std::string& s, int maxW, uint32_t color, bool shadow = true, ui::Font f = ui::Font::Small);
+    // C'Thun's whispers: the slimy font (whisper_font.h), lines centred on cx, the block's middle at cy; shadow behind.
+    static int whisperWidth(const std::string& s);
+    static std::vector<std::string> whisperWrap(const std::string& s, int maxW);
+    void whisperText(int cx, int cy, const std::string& s, uint32_t color, int maxW);
     static int width(const std::string& s, ui::Font f = ui::Font::Small);
     static int lineHeight(ui::Font f = ui::Font::Small);
     static std::string fit(const std::string& s, int maxW, ui::Font f = ui::Font::Small);   // cut with ".."

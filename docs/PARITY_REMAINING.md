@@ -27,6 +27,10 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    "Scouring the Desert" (9422) is Silithus's outdoor PvP (OutdoorPvPSI: Silithyst; the extractor's turn-in creature 18199 is made
    by that code and has no spawn in the dump): multiplayer-only, accepted. The war-effort game events the gong starts are the
    realm-wide event (zone -365): multiplayer-only, accepted.
+   C'Thun's whispers (UpdateCThunWhisper) DONE 2026-12-31, in-house change by Ace's order: the eight lines are script texts, not
+   broadcast texts, so they live in the engine (kCthunWhispers); offline only the player hears at most three, the first 90 s in,
+   then 30-60 s apart, none once in C'Thun's chamber or after the pull / his death; shown as purple text in a slimy font (Nosifer,
+   tools/gen_whisper_font.py) in the middle of the screen, not in the chat. Test: ONLY_DUNGEONS.
 7. "Call of Water" (2986): nothing completes it.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).

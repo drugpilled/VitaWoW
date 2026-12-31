@@ -5204,6 +5204,7 @@ int main() {
                 hi.placeHint = placeHint.c_str();
             }
             hi.zoneAlpha = g_zoneBanner.alpha(netMs);
+            if (game) { hi.centerText = game->centerText.c_str(); hi.centerAlpha = game->centerAlpha(netMs); }
             hi.zoneBig = g_zoneBanner.big().c_str();
             hi.zoneSmall = g_zoneBanner.small().c_str();
             hi.charSheet = gameUi.charSheetOpen(*game);   // UI stage 14: the Equipment tab = the character window up here

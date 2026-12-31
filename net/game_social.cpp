@@ -942,7 +942,7 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             l.type = r.u8();
             l.lang = r.u32();
             switch (l.type) {
-                case Chat::MonsterWhisper: case Chat::MonsterEmote:
+                case Chat::MonsterWhisper: case Chat::MonsterEmote: case Chat::CenterText:
                     if (!readSizedName(r, l.name)) return true;
                     r.u64();   // target
                     break;
@@ -974,6 +974,11 @@ bool GameSession::handleSocial(uint16_t op, const Bytes& data, uint32_t nowMs) {
             // the original client turns them into CHAT_MSG_ADDON. OctoWoW's server addons (AIO "SAIO...", OctoRadio's
             // "now playing" JSON) whisper them to the player: they filled the chat as whispers from and to ourselves.
             if (l.lang == 0xFFFFFFFFu) { ++stats.addonMessages; return true; }
+            if (l.type == Chat::CenterText) {   // offline only: shown in the middle of the screen, never in the chat
+                centerText = sanitizeChatText(l.text, 128);
+                centerMs = nowMs;
+                return true;
+            }
             if (l.sender && l.name.empty() && l.sender != self_ && (l.sender >> 48) == 0)
                 playerName(l.sender, nowMs);   // a player not in range: queue the name query (batched)
             if (l.type == Chat::Whisper) { sound("whisper"); if (l.sender) lastWhisperGuid = l.sender; }

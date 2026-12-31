@@ -2104,6 +2104,7 @@ void World::tickDungeonEvents(uint32_t nowMs) {
                     if (Entity* t = raidVictim()) sendAt(*o, *t);
                 }
             }
+        tickCthunWhispers(nowMs);
         tickCthun(nowMs);
         tickAQ(nowMs);
     }
@@ -2228,6 +2229,31 @@ void World::cthunAreaTrigger(uint32_t id, uint32_t nowMs) {
             if (id == AT_STOMACH_GROUND && !bl.puntMs) bl.puntMs = nowMs + 3000;   // (PUNT_CAST_TIME)
             if (id == AT_STOMACH_AIR) bl.puntMs = nowMs;
         }
+}
+
+// instance_temple_of_ahnqiraj UpdateCThunWhisper: the first whisper 90 s into the raid, then one every 30-60 s; C'Thun's
+// own creature must exist and the fight must not have begun. Offline (Ace, 2026-12-31): the player alone, at most three
+// whispers paced out on the way in, none once the chamber is reached; each is purple text in the middle of the screen.
+void World::tickCthunWhispers(uint32_t nowMs) {
+    constexpr uint32_t kFirstMs = 90000, kMinMs = 30000, kMaxMs = 60000;
+    constexpr float kChamber = 90.0f;
+    if (!player_ || !player_->alive() || inst_.cthunWhispers >= 3 || inst_.cthunPulled) return;
+    // (the whole instance is "loaded" upstream: C'Thun's spawn counts although it is far from the player; DONE = he is dead)
+    if (!data_ || instData_[kMapAQ40][NPC_CTHUN] == 3) return;
+    const Spawn* sp = nullptr;
+    for (const Spawn& c : data_->spawns) if (c.entry == NPC_CTHUN && c.map == kMapAQ40) { sp = &c; break; }
+    if (!sp) return;
+    if (inst_.cthunWhisperMs == 0) { inst_.cthunWhisperMs = nowMs + kFirstMs; return; }
+    if (std::hypot(sp->x - player_->x, sp->y - player_->y) <= kChamber) { inst_.cthunWhispers = 3; return; }
+    if ((int32_t)(nowMs - inst_.cthunWhisperMs) < 0) return;
+    unsigned n = 0, pick[8];
+    for (unsigned i = 0; i < 8; ++i) if (!(inst_.cthunWhisperSeen & (1u << i))) pick[n++] = i;
+    const unsigned i = pick[rng_.below(n)];
+    inst_.cthunWhisperSeen |= 1u << i;
+    ++inst_.cthunWhispers;
+    inst_.cthunWhisperMs = nowMs + kMinMs + rng_.below(kMaxMs - kMinMs + 1);
+    emit(SimEvent::PlaySound, 0, 0, kCthunWhispers[i].sound, 0, 0, 0);
+    emit(SimEvent::CenterText, 0, 0, i, 0, 0, 0);
 }
 
 void World::tickCthun(uint32_t nowMs) {

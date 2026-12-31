@@ -6474,6 +6474,29 @@ dungeons:
             bool ouro = false;
             for (int k = 0; k < kMaxEntities; ++k) { Entity* e = w.byIndex(k); if (e && e->used && e->alive() && e->entry == 15517) ouro = true; }
             CHECK(ouro, "within 25 yd of the spawner: Ouro");
+            {   // C'Thun's whispers: at most three on the way in, paced out, none in the chamber, never in the chat
+                size_t chatBefore = h.gs.chat.size();
+                std::vector<std::string> heard; std::vector<uint32_t> at;
+                uint32_t lastMs = h.gs.centerMs; const uint32_t t0 = h.now;
+                for (int t = 0; t < 90; ++t) {
+                    safe(5000);
+                    if (!h.gs.centerText.empty() && h.gs.centerMs != lastMs) { lastMs = h.gs.centerMs; heard.push_back(h.gs.centerText); at.push_back(h.now - t0); }
+                }
+                CHECK(heard.size() == 3, "C'Thun whispers three times on the way in, no more (%zu)", heard.size());
+                bool known = true, distinct = heard.size() == 3 && heard[0] != heard[1] && heard[1] != heard[2] && heard[0] != heard[2];
+                for (const std::string& t : heard) { bool f = false; for (const CthunWhisper& c : kCthunWhispers) if (t == c.text) f = true; known = known && f; }
+                CHECK(known && distinct, "three different lines of the eight");
+                CHECK(at.size() == 3 && at[0] >= 75000 && at[1] - at[0] >= 25000 && at[2] - at[1] >= 25000, "paced out: the first after about 90 s, then 30 to 60 s apart");
+                bool inChat = false;
+                for (size_t k = chatBefore; k < h.gs.chat.size(); ++k) for (const CthunWhisper& c : kCthunWhispers) if (h.gs.chat[k].text.find(c.text) != std::string::npos) inChat = true;
+                CHECK(!inChat, "the whispers are not chat messages");
+                w.inst_.cthunWhispers = 0; w.inst_.cthunWhisperSeen = 0; w.inst_.cthunWhisperMs = h.now;
+                put(-8577.27f + 30, 1986.94f, 100.4f); safe(1500);
+                const uint32_t before = h.gs.centerMs;
+                for (int t = 0; t < 20; ++t) safe(5000);
+                CHECK(h.gs.centerMs == before && w.inst_.cthunWhispers >= 3, "none once the chamber is reached");
+                put(-9188.45f + 20, 2091.56f, -64.17f); safe(1500);
+            }
             put(-8577.27f + 30, 1986.94f, 100.4f); safe(1500);
             Entity* body = w.entity(w.inst_.cthun); Entity* eye = w.entity(w.inst_.eye);
             CHECK(body && eye && eye->entry == 15589 && (body->unitFlags & 0x2u), "the Eye of C'Thun first, the body out of reach");

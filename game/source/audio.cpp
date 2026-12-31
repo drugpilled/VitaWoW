@@ -74,7 +74,7 @@ char g_status[128] = "sound: off";
 std::string g_soundsTxt;
 // world sounds
 snd::WorldBank g_world;
-struct Req { uint32_t sound; float x, y, z; bool self, stop; uint64_t tag; float gain; uint32_t loopMs; uint32_t fadeMs; };
+struct Req { uint32_t sound; float x, y, z; bool self, stop; uint64_t tag; float gain; uint32_t loopMs; uint32_t fadeMs; bool ambience; };
 Req g_reqs[64];
 int g_reqHead = 0, g_reqTail = 0;
 float g_lx = 0, g_ly = 0, g_lz = 0, g_lyaw = 0;
@@ -84,7 +84,9 @@ std::unordered_map<uint32_t, Cached> g_cache;   // (id << 3 | variant) -> sample
 size_t g_cacheBytes = 0;
 struct WorldVoice {   // endMs: a looping precast's last moment; the fade fields ramp the mix (the weather crossfade)
     uint32_t key = 0; uint64_t tag = 0; uint32_t startMs = 0, endMs = 0; ndspWaveBuf wb;
-    float mixL = 0, mixR = 0;                    // the full-volume mix the fade scales
+    float baseL = 0, baseR = 0;                  // the mix before its slider: position, clip volume, gain
+    bool ambience = false;                       // its slider: Ambience (weather), else Effects
+    bool active = false;                         // started and not yet stopped / played out (the thread re-mixes it)
     float fadeVol = 1, fadeFrom = 1, fadeTo = 1; // where the ramp is, and its ends (fadeTo 0: stop at the end)
     uint32_t fadeStartMs = 0, fadeMs = 0;        // fadeMs 0: no ramp running
 };
@@ -131,7 +133,7 @@ const Cached* cached(uint32_t id, int k, uint32_t now) {
     return &(g_cache[key] = e);
 }
 
-void runRequest(const Req& r, uint32_t now, float sfxVol) {
+void runRequest(const Req& r, uint32_t now, float sfxVol, float ambVol) {
     if (r.stop) {
         for (int i = 0; i < kWorldChN - kWorldCh0; ++i) {
             WorldVoice& v = g_wv[i];
@@ -143,13 +145,16 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
                 v.fadeMs = r.fadeMs;
             } else {
                 ndspChnWaveBufClear(kWorldCh0 + i);
-                v.tag = 0; v.endMs = 0; v.fadeMs = 0; v.fadeVol = 1;
+                v.tag = 0; v.endMs = 0; v.fadeMs = 0; v.fadeVol = 1; v.active = false;
             }
         }
         return;
     }
     const int n = g_world.variants(r.sound);
-    if (!n || sfxVol <= 0) return;
+    const float vol = snd::worldVolume(r.ambience, sfxVol, ambVol);
+    // A loop starts even at zero volume (silent, re-mixed live): weather begun while
+    // Ambience was muted must come in on unmute, not stay unstarted until it changes.
+    if (!n || !snd::worldVoiceStarts(r.loopMs != 0, vol)) return;
     const snd::WorldClip* wc = g_world.clip(r.sound, 0);
     float l = 0.7f, rr = 0.7f;
     if (!r.self && !snd::spatialize(r.x, r.y, g_lx, g_ly, g_lyaw, wc->minDist, wc->cutoff, &l, &rr)) return;
@@ -177,17 +182,19 @@ void runRequest(const Req& r, uint32_t now, float sfxVol) {
     ndspChnSetInterp(ch, NDSP_INTERP_LINEAR);
     ndspChnSetRate(ch, (float)c->rate);
     ndspChnSetFormat(ch, NDSP_FORMAT_MONO_PCM16);
-    const float g = sfxVol * c->volume * r.gain;
-    v.mixL = l * g;
-    v.mixR = rr * g;
+    const float g = c->volume * r.gain;   // no slider baked in: the thread re-mixes from it live
+    v.baseL = l * g;
+    v.baseR = rr * g;
+    v.ambience = r.ambience;
+    v.active = true;
     v.fadeVol = r.fadeMs ? 0.0f : 1.0f;   // a faded start begins silent and ramps in (the thread steers it)
     v.fadeFrom = v.fadeVol;
     v.fadeTo = 1.0f;
     v.fadeStartMs = now;
     v.fadeMs = r.fadeMs;
     float mix[12] = {};
-    mix[0] = v.mixL * v.fadeVol;
-    mix[1] = v.mixR * v.fadeVol;
+    mix[0] = v.baseL * vol * v.fadeVol;
+    mix[1] = v.baseR * vol * v.fadeVol;
     ndspChnSetMix(ch, mix);
     memset(&v.wb, 0, sizeof v.wb);
     v.wb.data_vaddr = c->pcm;
@@ -317,21 +324,27 @@ void threadMain(void*) {
             g_reqTail = (g_reqTail + 1) % 64;
         }
         LightLock_Unlock(&g_lock);
-        for (int i = 0; i < nb; ++i) runRequest(batch[i], now, sfxVol);
+        for (int i = 0; i < nb; ++i) runRequest(batch[i], now, sfxVol, av);
         for (int i = 0; i < kWorldChN - kWorldCh0; ++i) {   // a looping precast whose stop never came; the voice fades
             WorldVoice& v = g_wv[i];
-            if (v.endMs && (int32_t)(now - v.endMs) >= 0) { ndspChnWaveBufClear(kWorldCh0 + i); v.endMs = 0; v.tag = 0; v.fadeMs = 0; }
-            if (!v.fadeMs) continue;
-            const float f = std::min(1.0f, std::max(0.0f, (float)(int32_t)(now - v.fadeStartMs) / (float)v.fadeMs));
-            v.fadeVol = v.fadeFrom + (v.fadeTo - v.fadeFrom) * f;
-            float mix[12] = {};
-            mix[0] = v.mixL * v.fadeVol;
-            mix[1] = v.mixR * v.fadeVol;
-            ndspChnSetMix(kWorldCh0 + i, mix);
-            if (f >= 1.0f) {
-                v.fadeMs = 0;
-                if (v.fadeTo <= 0.0f) { ndspChnWaveBufClear(kWorldCh0 + i); v.tag = 0; v.endMs = 0; v.fadeVol = 1; }
+            if (v.endMs && (int32_t)(now - v.endMs) >= 0) { ndspChnWaveBufClear(kWorldCh0 + i); v.endMs = 0; v.tag = 0; v.fadeMs = 0; v.active = false; }
+            if (!v.active) continue;
+            if (!v.fadeMs && !ndspChnIsPlaying(kWorldCh0 + i)) { v.active = false; continue; }   // played out
+            if (v.fadeMs) {
+                const float f = std::min(1.0f, std::max(0.0f, (float)(int32_t)(now - v.fadeStartMs) / (float)v.fadeMs));
+                v.fadeVol = v.fadeFrom + (v.fadeTo - v.fadeFrom) * f;
+                if (f >= 1.0f) {
+                    v.fadeMs = 0;
+                    if (v.fadeTo <= 0.0f) { ndspChnWaveBufClear(kWorldCh0 + i); v.tag = 0; v.endMs = 0; v.fadeVol = 1; v.active = false; continue; }
+                }
             }
+            // The slider, live: a loop begun muted sounds on unmute, and moving
+            // Ambience / Effects re-mixes what is already playing (the weather).
+            const float vol = snd::worldVolume(v.ambience, sfxVol, av);
+            float mix[12] = {};
+            mix[0] = v.baseL * vol * v.fadeVol;
+            mix[1] = v.baseR * vol * v.fadeVol;
+            ndspChnSetMix(kWorldCh0 + i, mix);
         }
         if (g_music.loaded()) {
             const time_t t = time(nullptr);
@@ -550,12 +563,12 @@ static void push(const Req& r) {
     LightEvent_Signal(&g_wake);
 }
 
-void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag, float gain, uint32_t loopMs, uint32_t fadeMs) {
+void playAt(uint32_t sound, float x, float y, float z, bool self, uint64_t tag, float gain, uint32_t loopMs, uint32_t fadeMs, bool ambience) {
     if (!sound || !g_world.loaded()) return;
-    push({sound, x, y, z, self, false, tag, gain, loopMs, fadeMs});
+    push({sound, x, y, z, self, false, tag, gain, loopMs, fadeMs, ambience});
 }
 
-void stopTag(uint64_t tag, uint32_t fadeMs) { push({0, 0, 0, 0, false, true, tag, 1.0f, 0, fadeMs}); }
+void stopTag(uint64_t tag, uint32_t fadeMs) { push({0, 0, 0, 0, false, true, tag, 1.0f, 0, fadeMs, false}); }
 
 const char* soundsTxt() { return g_soundsTxt.c_str(); }
 

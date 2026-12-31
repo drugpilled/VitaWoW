@@ -336,10 +336,27 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
         listScroll_ = 0;
         top_.clear();
         bottom_.clear();
+        lastMessage_ = m.message;   // this frame is already dropped: a dialog arriving with the screen is seen after its build
+        lastWait_ = m.wait;
+        lastWaitFixed_ = m.waitFixed;
         ++rev_;
         return GlueAction::None;   // widgets of this screen exist after its first build
     }
-    if (m.message != lastMessage_ || m.wait != lastWait_) { lastMessage_ = m.message; lastWait_ = m.wait; ++rev_; }
+    // A message / wait dialog is answered only once seen: on the frame it arrives (or a
+    // new message replaces the old, or a fixed wait becomes cancellable) A / B and any
+    // tap are dropped - the press was meant for the screen underneath, and the tap's
+    // widgets are still that screen's (the dialog builds after this update). A wait
+    // whose text merely changes keeps its seen Cancel.
+    const bool messageArrived = !m.message.empty() && m.message != lastMessage_;
+    const bool waitArrived = m.message.empty() && !m.wait.empty() &&
+                             (lastWait_.empty() || !lastMessage_.empty() || (lastWaitFixed_ && !m.waitFixed));
+    if (m.message != lastMessage_ || m.wait != lastWait_ || m.waitFixed != lastWaitFixed_) {
+        lastMessage_ = m.message; lastWait_ = m.wait; lastWaitFixed_ = m.waitFixed; ++rev_;
+    }
+    if (messageArrived || waitArrived) {
+        in.down &= ~(kA | kB);
+        in.touchDown = false;
+    }
     if (changelogOpen_) {
         if (!m.message.empty() || !m.wait.empty()) { changelogOpen_ = false; ++rev_; }
         else {
@@ -371,11 +388,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
         if (in.held & kL) modelYaw += in.dt * 2.2f;
         if (in.held & kR) modelYaw -= in.dt * 2.2f;
     }
-    // dialogs take every button
+    // dialogs take every button; answering one forgets its text, so the same words
+    // arriving again next frame are a new dialog, not the one just answered
     if (!m.message.empty()) {
-        if (in.down & (kA | kB)) { ++rev_; return GlueAction::DismissMessage; }
+        if (in.down & (kA | kB)) { lastMessage_.clear(); ++rev_; return GlueAction::DismissMessage; }
     } else if (!m.wait.empty()) {
-        if ((in.down & (kA | kB)) && !m.waitFixed) { ++rev_; return GlueAction::CancelWait; }
+        if ((in.down & (kA | kB)) && !m.waitFixed) { lastWait_.clear(); ++rev_; return GlueAction::CancelWait; }
     } else if (confirmDelete_) {
         if (in.down & kA) { confirmDelete_ = false; ++rev_; return GlueAction::DeleteCharacter; }
         if (in.down & kB) { confirmDelete_ = false; ++rev_; }
@@ -448,7 +466,12 @@ GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
         dragY_ = in.ty;
         dragScroll_ = infoScroll_;
         for (const Widget& w : bottom_)
-            if (inside(in.tx, in.ty, w.x, w.y, w.w, w.h)) return activate(w, m);
+            if (inside(in.tx, in.ty, w.x, w.y, w.w, w.h)) {
+                const GlueAction a = activate(w, m);
+                if (a == GlueAction::DismissMessage) lastMessage_.clear();
+                if (a == GlueAction::CancelWait) lastWait_.clear();
+                return a;
+            }
     } else if (in.touching && dragY_ >= 0 && m.screen == GlueScreen::CharCreate) {   // drag the description
         const int s = std::clamp(dragScroll_ + (dragY_ - in.ty), 0, std::max(0, infoHeight_));
         if (s != infoScroll_) { infoScroll_ = s; ++rev_; }

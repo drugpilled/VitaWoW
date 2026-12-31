@@ -186,4 +186,5 @@ private:
     uint32_t rev_ = 1;
     float blink_ = 0;
     std::string lastMessage_, lastWait_;
+    bool lastWaitFixed_ = false;
 };

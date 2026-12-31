@@ -90,7 +90,17 @@ static void weatherChecks() {
     s.weather.type = 1; s.weather.grade = 0.5f; s.weather.sound = 8534; s.weather.instant = true; ++s.weather.updates;
     auto a = frame(33);
     CHECK(a.size() == 1 && !a[0].stop && a[0].sound == 8534 && a[0].self && a[0].tag == SoundWorld::kWeatherTag &&
-          a[0].loopMs == 0xFFFFFFFFu && a[0].fadeMs == 0, "weather: rain starts one centred indefinite loop, no fade on entry");
+          a[0].loopMs == 0xFFFFFFFFu && a[0].fadeMs == 0 && a[0].ambience,
+          "weather: rain starts one centred indefinite loop, no fade on entry, on the Ambience slider");
+    // The slider a world voice follows, and starting muted: weather is ambience
+    // (Effects muted / Ambience up still rains, and the reverse is silent), a loop
+    // starts at zero volume so unmuting re-mixes it in, a one-shot does not start.
+    CHECK(snd::worldVolume(true, 0.0f, 0.5f) == 0.5f, "weather volume is Ambience, not Effects");
+    CHECK(snd::worldVolume(true, 0.8f, 0.0f) == 0.0f, "weather silent with Ambience muted, Effects up");
+    CHECK(snd::worldVolume(false, 0.8f, 0.0f) == 0.8f, "other world sounds stay on Effects");
+    CHECK(snd::worldVoiceStarts(true, 0.0f), "a loop starts muted (unmute brings it in)");
+    CHECK(!snd::worldVoiceStarts(false, 0.0f), "a one-shot at zero volume does not start");
+    CHECK(snd::worldVoiceStarts(false, 0.1f), "a one-shot above zero starts");
     CHECK(frame(66).empty(), "weather: the same rain does not restart");
     // the weather turns: a smooth packet crossfades old out and new in
     s.weather.sound = 8558; s.weather.instant = false; ++s.weather.updates;   // storm, heavy

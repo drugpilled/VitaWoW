@@ -1460,12 +1460,14 @@ static int menuAnchor(GameUi::Tab t) {
 // Panels a bare Circle/Square answers (decline/cancel, accept): an invite, a duel
 // (the Invite panel), a trade, the innkeeper's binder confirm, a yes/no question,
 // and the ones Square acts on by itself - a quest dialog (accept / complete), the
-// loot window (take all) and the death page (release spirit). These must never be
-// answered unseen - folded away, or on the very frame they arrive.
+// loot window (take all) and the death page (release spirit). The loot roll joins
+// them: Circle/Square do not vote, but Need/Greed/Pass is a timed question that must
+// be seen - it auto-opens from whatever was up and SELECT reopens it folded, like
+// the rest. These must never be answered unseen - folded away, or on arrival.
 static bool answerModalPanel(GameUi::Panel p) {
     return p == GameUi::Panel::Invite || p == GameUi::Panel::Trade || p == GameUi::Panel::Binder ||
            p == GameUi::Panel::Confirm || p == GameUi::Panel::Quest || p == GameUi::Panel::Loot ||
-           p == GameUi::Panel::Death;
+           p == GameUi::Panel::Death || p == GameUi::Panel::Roll;
 }
 // The panels START's menu may open over (game_ui.cpp's menuPanel, mirrored here so
 // navigation only leaves for a START that will actually be consumed).
@@ -1530,6 +1532,13 @@ static uint64_t answerModalSignature(const w3n::GameSession& gs, const GameUi& u
     mixStr(gs.resurrectOffer.name);
     mix(gs.resurrectOffer.sickness ? 1 : 0);
     mix(gs.spiritHealerConfirm);
+    // The roll queue: another roll arriving, or the front one voted / timed out and
+    // the next taking its place, is a new question under the same Roll panel - it
+    // auto-opens again even if the last one was folded away.
+    mix((uint64_t)gs.lootRolls.size());
+    for (const w3n::LootRoll& r : gs.lootRolls) {
+        mix(r.looted); mix(r.slot); mix(r.itemId); mix(r.randomProp); mix(r.voteMask);
+    }
     return h;
 }
 #endif
@@ -3301,7 +3310,7 @@ int main() {
                 perf::event("input: cancel closed the menu window");
                 po.cancel = false;
             }
-            {   // Never answer an invite/duel/trade/binder/quest/loot/death unseen:
+            {   // Never answer an invite/duel/trade/binder/quest/loot/death/roll unseen:
                 // folded away, or on the frame it arrives/changes hands, Circle
                 // declines nothing and Square accepts nothing. Square and the Old
                 // 3DS B (jump, there the decline/close) are guarded outright: neither
@@ -5414,7 +5423,7 @@ int main() {
                     if (q.stop) audio::stopTag(q.tag, q.fadeMs);
                     else if (q.event && q.self) audio::play(q.event);
                     else if (q.event) audio::playEventAt(q.event, q.x, q.y, q.z, q.gain);   // #148: another unit's shot
-                    else audio::playAt(q.sound, q.x, q.y, q.z, q.self, q.tag, q.gain, q.loopMs, q.fadeMs);
+                    else audio::playAt(q.sound, q.x, q.y, q.z, q.self, q.tag, q.gain, q.loopMs, q.fadeMs, q.ambience);
                 }
                 perf::lap(perf::kSound);
                 // Eyes: x/y follow exactly, height smoothed on stairs (not in the air).

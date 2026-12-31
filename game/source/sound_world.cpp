@@ -139,6 +139,7 @@ void SoundWorld::update(GameSession& g, const float pos[3], bool moving, bool on
                 r.tag = kWeatherTag;
                 r.loopMs = 0xFFFFFFFFu;   // until stopped
                 r.fadeMs = fade;
+                r.ambience = true;   // rain is ambience: the Ambience slider, not Effects
                 r.what = "weather";
                 out.push_back(r);
             }

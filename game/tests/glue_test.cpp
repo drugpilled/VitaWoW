@@ -265,13 +265,15 @@ int main(int argc, char** argv) {
     r.m.wait = "Connecting...";
     r.step();
     r.shot("login_wait");
-    CHECK(r.step(0, 160, 140) != GlueAction::Login);                 // the dialog is modal
+    CHECK(r.step(0, 160, 140) == GlueAction::CancelWait);            // the dialog is modal: the tap is its Cancel
+    r.step();                                                        // (the caller clears it; still up here, seen again)
     CHECK(r.step(A) == GlueAction::CancelWait);
     r.m.wait.clear();
     r.m.message = "Unable to connect. Please check your Internet connection and try again.";
     r.step();
     r.shot("login_error");
-    CHECK(r.step(0, 160, 140) != GlueAction::Login);
+    CHECK(r.step(0, 160, 140) == GlueAction::DismissMessage);        // modal: the tap is its Okay, not Login
+    r.step();
     CHECK(r.step(B) == GlueAction::DismissMessage);
     r.m.message.clear();
 
@@ -472,6 +474,53 @@ int main(int argc, char** argv) {
         CHECK(cc.step(X | START) == GlueAction::None);              // X randomizes only: never accept the unseen look
         CHECK(cc.step(START) == GlueAction::CreateAccept);          // Start alone still accepts
         CHECK(cc.step(X) == GlueAction::None);                      // X alone still randomizes
+    }
+
+    {   // A message / wait dialog is answered only once seen: A / B / a tap on its
+        // arrival frame is dropped (it was meant for the screen underneath), the
+        // same press next frame answers it.
+        Rig dg;
+        dg.settle();                                                // login screen
+        dg.m.message = "That account is banned";
+        CHECK(dg.step(A) == GlueAction::None);                      // arrival: A does not dismiss unseen
+        CHECK(dg.step(A) == GlueAction::DismissMessage);            // seen: A dismisses
+        dg.m.message = "That account is banned";                    // same words again at once: a new dialog
+        CHECK(dg.step(B) == GlueAction::None);
+        CHECK(dg.step(B) == GlueAction::DismissMessage);
+        dg.m.message.clear(); dg.step();
+        dg.m.message = "Server is down";
+        CHECK(dg.step(0, 160, 140) == GlueAction::None);            // arrival tap: not Login underneath, not Okay
+        CHECK(dg.step(0, 160, 130) == GlueAction::DismissMessage);  // seen: the Okay tap lands
+        dg.m.message = "Server is down";
+        dg.step();                                                  // seen
+        dg.m.message = "Server is still down";                      // a new message replaces the old
+        CHECK(dg.step(A) == GlueAction::None);
+        CHECK(dg.step(A) == GlueAction::DismissMessage);
+        dg.m.message.clear(); dg.step();
+        dg.m.wait = "Connecting...";
+        CHECK(dg.step(A) == GlueAction::None);                      // arrival: A does not cancel unseen
+        dg.m.wait = "Authenticating...";                            // text changes, Cancel already seen
+        CHECK(dg.step(A) == GlueAction::CancelWait);
+        dg.m.wait = "Connecting...";                                // same words again at once: a new wait
+        CHECK(dg.step(B) == GlueAction::None);
+        CHECK(dg.step(B) == GlueAction::CancelWait);
+        dg.m.wait.clear(); dg.step();
+        dg.m.wait = "Connecting...";
+        CHECK(dg.step(0, 160, 140) == GlueAction::None);            // arrival tap dropped
+        CHECK(dg.step(0, 160, 130) == GlueAction::CancelWait);      // seen: the Cancel tap lands
+        dg.m.wait.clear(); dg.step();
+        dg.m.wait = "Entering world...";
+        dg.m.waitFixed = true;
+        CHECK(dg.step(A) == GlueAction::None);                      // fixed: cannot be cancelled
+        dg.m.waitFixed = false;                                     // Cancel newly offered, unseen
+        CHECK(dg.step(A) == GlueAction::None);
+        CHECK(dg.step(A) == GlueAction::CancelWait);
+        dg.m.wait = "Connecting...";
+        dg.step();                                                  // seen
+        dg.m.wait.clear();
+        dg.m.message = "Connection lost";                           // a message replaces the wait
+        CHECK(dg.step(A) == GlueAction::None);
+        CHECK(dg.step(A) == GlueAction::DismissMessage);
     }
 
     // the start outfits and zones of glue.txt

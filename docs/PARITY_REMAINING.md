@@ -63,9 +63,23 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
     tools/offline_data/add_gossip_pois.py.)
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
-    save 46, current and stabled pets; the Infernal's break-free is done - see section 3 item 18.)
-15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
-    object, Ayamiss's air phase and larva path.
+    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
+    item 18.)
+15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
+    DONE 2026-12-31 (compared line by line against boss_arlokk / boss_hakkar / boss_jindo / boss_kurinnaxx / boss_ayamiss):
+    Valthalak was already closed (PARITY_GAPS: the Brazier of Invocation summons him, test "Valthalak"); Kurinnaxx's Sand
+    Trap (GO 180647 is in the pack) arms 4-5 s after it is put down (startDelay 4 on whole seconds), is deleted at 5 s,
+    fires on a player within 15 yd (+ bounding radius, 3D; was 3 yd at 0.5 s) and casts 25656 as an area at the trap's own
+    place; Ayamiss rises 20 yd and flies (scriptFly) five seconds into the fight and lands at 70 % (it was only out of
+    reach; the climb is one jump, vMaNGOS moves 20 yd at her speed), her Paralyze picks a random threat-list member (was a
+    raid pick) and the larva stands 2 s before it walks (the four-point path was already in); Arlokk keeps the panther's
+    +35 % damage and 1.7 scale after turning back to the troll (boss_arlokk never restores them in UpdateAI), the prowlers
+    drop their victim's threat every 2 s whether or not someone is marked and cast Sneak when they appear. Hakkar and
+    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match; his Banish
+    moves the player directly instead of casting spell 24466 (not probed whether the pack carries it).
+    **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
+    other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
+    Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
     carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
     1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
@@ -229,9 +243,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
     the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
-    to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
-    behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
-    (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
+    to ScriptDev. Known open: the Edge of Madness uses best-fit
+    behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
+    ones listed there, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
 20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime

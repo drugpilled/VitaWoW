@@ -1230,8 +1230,9 @@ void World::tickZgTrash(uint32_t nowMs) {
 // (Thrash, Ravage, Gouge wiping 80 % of the victim's threat, Whirlwind) for
 // 45 s, back to troll, vanish again 30 s later. Two prowlers every 5 s from
 // the sides of the room, at most 30 alive. Timers rearm only on a landed cast
-// and only tick in their own phase. The panther's +35 % damage compounding on
-// every vanish (upstream never restores it in troll form) is not reproduced.
+// and only tick in their own phase. The panther's +35 % damage is the default
+// range + 35 % each time (not compounding), and (as upstream) it and her 1.7
+// scale stay when she turns back to the troll, until Reset.
 void World::tickArlokk(uint32_t nowMs) {
     Entity* a = ek_.arlGuid ? entity(ek_.arlGuid) : nullptr;
     if (!a || !a->alive()) {
@@ -1245,9 +1246,10 @@ void World::tickArlokk(uint32_t nowMs) {
         if (!pr || !pr->alive()) { ek_.arlProwlers.erase(ek_.arlProwlers.begin() + (long)i); continue; }
         if (nowMs >= ek_.arlProwlers[i].second) {
             ek_.arlProwlers[i].second = nowMs + 2000;
+            // (DoModifyThreatPercent(victim, -100) runs whether or not someone is marked)
+            if (pr->victim) for (int k = 0; k < pr->threatCount; ++k)
+                if (pr->threat[k].who == pr->victim) pr->threat[k].value = pr->threat[k].temp = 0;
             if (Entity* marked = entity(ek_.arlMarked); marked && marked->alive()) {
-                if (pr->victim) for (int k = 0; k < pr->threatCount; ++k)
-                    if (pr->threat[k].who == pr->victim) pr->threat[k].value = pr->threat[k].temp = 0;
                 ekHostileTo(*pr, *marked);
                 castSpell(*pr, 22766, pr->guid, nullptr, nowMs, true, 0);   // Sneak
             }
@@ -1265,7 +1267,7 @@ void World::tickArlokk(uint32_t nowMs) {
             a->scale = 1.0f;
             if (ek_.arlDmgMax > 0) { a->dmgMin = ek_.arlDmgMin; a->dmgMax = ek_.arlDmgMax; }
             a->despawnMs = nowMs + 1;
-            ek_.arlAggro = ek_.arlPhase2 = ek_.arlVanished = false;
+            ek_.arlAggro = ek_.arlPhase2 = ek_.arlVanished = ek_.arlPanthered = false;
             ek_.arlGuid = 0; ek_.arlMarked = 0;
         }
         return;
@@ -1321,6 +1323,7 @@ void World::tickArlokk(uint32_t nowMs) {
         for (const auto& s : spots)
             if (Entity* pr = summonCreature(NPC_PROWLER, s[0], s[1], s[2], 0, 0, nowMs)) {
                 ek_.arlProwlers.push_back({pr->guid, nowMs + 2000});
+                castSpell(*pr, 22766, pr->guid, nullptr, nowMs, true, 0);   // Reset: Sneak
                 if (target) ekHostileTo(*pr, *target);
             }
     }
@@ -1347,7 +1350,7 @@ void World::tickArlokk(uint32_t nowMs) {
         if (nowMs < ek_.arlVisibleAt) return;
         // the panther: transform, scale, +35 % damage, Ambush a random attacker
         castSpell(*a, 24190, a->guid, nullptr, nowMs, false, 0);
-        a->scale = 1.7f;
+        a->scale = 1.7f; ek_.arlPanthered = true;
         emit(SimEvent::UnitField, a->guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(a->scale), 0, 0);
         a->dmgMin = ek_.arlDmgMin * 1.35f; a->dmgMax = ek_.arlDmgMax * 1.35f;
         ek_.arlThrashAt += nowMs; ek_.arlRavageAt += nowMs; ek_.arlGougeAt += nowMs; ek_.arlWwAt += nowMs;
@@ -1369,11 +1372,15 @@ void World::tickArlokk(uint32_t nowMs) {
         }
         return;
     }
-    if (ek_.arlPhase2 && nowMs >= ek_.arlTrollAt) {   // back to the troll
-        removeAurasOf(*a, 24190, nowMs);
-        a->scale = 1.0f;
+    if (ek_.arlPanthered && !ek_.arlPhase2 && !ek_.arlVanished && (a->scale < 1.69f || a->dmgMax < ek_.arlDmgMax * 1.34f)) {
+        // (the aura's removal recalculates her stats: put the panther's back)
+        a->scale = 1.7f; a->dmgMin = ek_.arlDmgMin * 1.35f; a->dmgMax = ek_.arlDmgMax * 1.35f;
         emit(SimEvent::UnitField, a->guid, 0, 4, (int32_t)std::bit_cast<uint32_t>(a->scale), 0, 0);
-        a->dmgMin = ek_.arlDmgMin; a->dmgMax = ek_.arlDmgMax;
+    }
+    if (ek_.arlPhase2 && nowMs >= ek_.arlTrollAt) {   // back to the troll
+        // the switch to troll only removes the transform: her scale (1.7) and the panther's +35 % damage stay until Reset
+        // (boss_arlokk never restores them in UpdateAI; the panther damage is the default range + 35 %, not compounding)
+        removeAurasOf(*a, 24190, nowMs);
         ek_.arlThrashAt -= nowMs; ek_.arlRavageAt -= nowMs; ek_.arlGougeAt -= nowMs; ek_.arlWwAt -= nowMs;
         ek_.arlPainAt += nowMs; ek_.arlBackAt += nowMs; ek_.arlMarkAt += nowMs;
         ek_.arlPhase2 = false;
@@ -1556,8 +1563,6 @@ void World::tickJindo(uint32_t nowMs) {
             castSpell(*t, 23198, t->guid, nullptr, nowMs, true, 0);   // Avoidance
             ek_.jinBrainAt = nowMs + (10 + rng_.below(21)) * 1000;
         }
-        // (template 15112 is absent from the shipped pack: the totem lands
-        // with the converter-bundle rebuild, the timer stays due until then)
     }
     if (nowMs >= ek_.jinWardAt) {
         bool wardUp = false;

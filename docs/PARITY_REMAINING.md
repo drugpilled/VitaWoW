@@ -46,8 +46,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 12. Objects: no chair sit action; used-object state is lost on save.
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
-    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
-    item 18.)
+    save 46, current and stabled pets; the Infernal's break-free is done - see section 3 item 18.)
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
 16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
@@ -205,10 +204,13 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
     (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
-    resummon in one session. Not a gap: Ritual of Doom / Infernal enslavement break-free timers - verified in the
-    2021-06-14 dump, the Infernal's (89) `script_name` is empty and the Doomguard's (11859) is plain `EventAI`, with no
-    break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
-    this database, enslavement ends with the Enslave Demon aura as here.
+    resummon in one session. Infernal enslavement is a gap, now closed: vMaNGOS's WarlockInfernoScript (src/scripts/spells/spell_warlock.cpp:239-257)
+    casts Enslave Demon 20882 on the summoned Infernal (MOD_CHARM, no heartbeat-resist attribute, so no early-break roll); when
+    that aura ends HandleModCharm (SpellAuras.cpp:3330-3420) restores its faction and AttackedBy + AddThreat(caster, max
+    health) turn it on the warlock. The engine now does the same at 20882's duration (World::infernalBreakFree). Enslave
+    Demon 1098 itself carries SPELL_ATTR_HEARTBEAT_RESIST: the PvE heartbeat (SpellAuras.cpp:7332-7350, a 5 s re-roll of the
+    hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
+    the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
     to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
     behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss

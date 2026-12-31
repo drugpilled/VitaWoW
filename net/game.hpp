@@ -984,6 +984,9 @@ public:
     void selectGossipQuest(size_t questIndex, uint32_t nowMs);   // a quest of the menu (stage 5.14)
     void closeGossip() { gossip = GossipMenu(); }      // 1.12 has no close packet: the window is client-side
     uint32_t gossipMenus = 0;
+    // SMSG_GOSSIP_POI: where an NPC pointed (the world map has no pin layer yet: the name is announced, the spot kept)
+    struct GossipPoi { bool set = false; uint32_t flags = 0, icon = 0, data = 0; float x = 0, y = 0; std::string name; };
+    GossipPoi gossipPoi;
 
     // ---- death and resurrection (stage 5.10)
     Life life() const;                                  // from our health and PLAYER_FLAGS_GHOST

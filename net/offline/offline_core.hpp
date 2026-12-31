@@ -311,6 +311,7 @@ struct GossipOptionDef {
     int32_t actionMenu = 0;
     uint8_t boxCoded = 0;
 };
+struct PoiDef { float x = 0, y = 0; uint32_t icon = 0, flags = 0, data = 0; std::string name; };   // points_of_interest (13c)
 struct NpcTextDef { uint32_t broadcast[8] = {}; float prob[8] = {}; };
 struct EscortAction { uint32_t point = 0; uint8_t kind = 0; uint32_t a = 0; float x = 0, y = 0, z = 0, o = 0; };   // 1 say 2 summon 3 complete 4 run 5 cast
 struct EscortDef {
@@ -740,6 +741,9 @@ struct WorldData {
     std::unordered_map<uint32_t, std::vector<ScriptTarget>> scriptTargets;
     std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> staticFlags;   // CSTF: creature_template static_flags1 / 2
     uint32_t staticFlags2(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.second; }
+    // creature_template.inhabit_type (INHB; a creature not listed is the default 3, ground and water): Creature::CanWalk / CanSwim / CanFly
+    std::unordered_map<uint32_t, uint8_t> inhabit;
+    uint8_t inhabitType(uint32_t entry) const { auto it = inhabit.find(entry); return it == inhabit.end() ? 3 : it->second; }
     uint32_t staticFlags1(uint32_t entry) const { auto it = staticFlags.find(entry); return it == staticFlags.end() ? 0 : it->second.first; }   // spell_script_target (TARGET_*_SCRIPT_NEAR_CASTER)
     std::unordered_map<uint32_t, std::array<uint32_t, 4>> charmSpells;  // batch I: creature_template spell_id1-4 (a held creature's bar)
     std::unordered_map<uint32_t, MapInfo> mapInfo;                      // map_template
@@ -786,6 +790,8 @@ struct WorldData {
     std::unordered_map<uint32_t, uint32_t> addonDisplay;                      // CADI: creature_addon.display_id by database guid
     std::unordered_map<uint32_t, std::vector<GossipOptionDef>> gossipOptions;   // by menu, in option order
     std::unordered_map<uint32_t, NpcTextDef> npcTexts;
+    std::unordered_map<uint32_t, PoiDef> pois;                               // GPOI: points_of_interest by entry
+    std::unordered_map<uint64_t, uint32_t> gossipPoi;                        // GPOI: (menu << 32 | option id) -> action_poi_id
     std::unordered_map<uint32_t, std::vector<EscortDef>> escorts;            // by creature entry
     std::unordered_map<uint32_t, QuestHooks> questHooks;
     std::vector<uint32_t> goSpawnGuid;                                       // GOBJ order -> database guid
@@ -925,6 +931,7 @@ struct Entity {
     float x = 0, y = 0, z = 0, o = 0;
     float homeX = 0, homeY = 0, homeZ = 0, homeO = 0;
     float groundQx = 1e9f, groundQy = 1e9f;   // where the ground was last asked (not every step)
+    float wetQx = 1e9f, wetQy = 1e9f, wetQdepth = 0;   // where the water depth was last asked (a ground- or water-bound creature's steps)
     float speed = 7.0f, combatReach = 1.5f, boundingRadius = 0.5f, scale = 1.0f;
 
     int32_t hp = 1, power = 0;
@@ -1056,6 +1063,7 @@ struct Entity {
     bool keepFar = false;         // (a script's walker: kept in the world however far from the player - Stitches)
     bool loadedByDbScript = false; // a DB script loaded this spawn in a resident map grid
     bool noLoot = false;          // Kalimdor audit: a script's summon that drops nothing
+    bool noXp = false;            // SetNoXP: a script's summon that gives no experience (Shakes O'Breen's naga)
     float aggroOverride = 0.0f;   // > 0: this creature's own aggro radius, not its template's (the Blackrock Spire stadium's spectators)
     bool hidden = false;          // batch I: an invisible trigger - never sent to the client, never aggroes, never a target
     bool invisHidden = false;     // hidden by its invisibility (SPELL_AURA_MOD_INVISIBILITY) the player does not detect
@@ -1088,6 +1096,7 @@ struct Entity {
     uint32_t trapArmMs = 0;            // batch D: a trap object springs from then on
     uint64_t charmedBy = 0;            // batch C2: Mind Control's caster (it fights for them)
     uint32_t charmFaction = 0;         // (its own faction meanwhile)
+    uint32_t breakFreeMs = 0;          // a warlock's Infernal: when its Enslave Demon (20882) ends and it turns on the caster
     bool comeStay = false;             // WoWVita: ".z comestay": walk to (stayX, stayY), then hold there
     float stayX = 0, stayY = 0;
 
@@ -1262,6 +1271,19 @@ constexpr int kBackpackSlots = 16, kBagStride = 36, kKeyringV = 16 + 4 * kBagStr
 constexpr uint32_t kBagFamilyKeys = 9;   // vMaNGOS BAG_FAMILY_KEYS: an enum, compared with ==, not a mask
 constexpr int kBankMain = 24, kBankBags = 6, kMaxBank = kBankMain + kBankBags * kBagStride;
 
+// Parity item 9 (save 48): one bound instance as the save keeps it (vMaNGOS `instance` row + creature_respawn /
+// gameobject_respawn): what the dungeon's script and the player's doings left until the save's reset time. All times
+// are wall-clock unix seconds (the engine's own clock restarts with every session).
+struct SavedInstance {
+    uint32_t map = 0;
+    int64_t resetAt = 0;   // the whole save is gone from here on (a dungeon: 30 min after it was left; a raid: its reset day)
+    int64_t softAt = 0;    // until here its creatures' respawn times and doors stand (a raid's trash comes back 30 min after leaving)
+    std::vector<uint32_t> done;                                   // instanceDone_: scripted bosses beaten, rune / event flags
+    std::vector<std::pair<uint32_t, uint32_t>> data;              // instData_: the script's type -> value (vMaNGOS InstanceData::Save)
+    std::vector<std::pair<uint32_t, uint8_t>> goEntry, goSpawn;   // doors and objects left in a state (by entry / by spawn index)
+    std::vector<std::pair<uint32_t, uint32_t>> respawn;           // creature spawn index -> when it comes back (unix)
+};
+
 struct CharacterProfile {
     bool used = false;
     bool isBot = false;
@@ -1359,6 +1381,13 @@ struct CharacterProfile {
 uint32_t itemBagFamily(const WorldData* d, uint32_t item);                 // item_template.BagFamily (inferred from its class when the pack has none)
 bool itemFitsBag(const WorldData* d, uint32_t bagEntry, uint32_t item);   // vMaNGOS ItemCanGoIntoBag (bagEntry 0: the backpack / a plain slot)
 uint32_t petLoyaltyStartPoints(uint8_t loyalty);   // the points a hunter pet has on reaching that loyalty level (imports)
+
+// save 47 (vMaNGOS gameobject_respawn + pool_gameobject spawned state): one used object's respawn and its pool draw
+struct SavedGoState {
+    uint32_t spawn = 0;        // index into the pack's object spawns
+    uint32_t expireUnix = 0;   // unix second its respawn is due (0: none pending)
+    uint8_t enabled = 1;       // 0: not drawn from its pool, 1: drawn (non-pool spawns: always 1)
+};
 
 // save 23 (vMaNGOS character_aura / character_spell_cooldown): the buffs and cooldowns a character comes back with
 struct SavedAura {
@@ -1948,7 +1977,9 @@ public:
         uint32_t buruArmor = 0;   // remainders 55: his template armor, restored on Reset (20000 in phase 1, 0 after)
         uint32_t buruDismemberAt = 0;
         bool ayaGround = false, ayaFrenzy = false, ayaUp = false;
-        float ayaZ = 0;
+        float ayaZ = 0;   // her ground height, kept while she hovers 20 yd above it (boss_ayamiss Relocate, scriptFly)
+        bool ayaRelocated = false;
+        uint32_t ayaRelocAt = 0;
         uint32_t ayaParalyzeAt = 0, ayaSwarmAt = 0;
         // remainders 31: Ayamiss's phase-gated stingers/lash/thrash, the Paralyze threat
         // hold-and-restore, and the swarmers' out-of-combat despawn clock
@@ -1960,7 +1991,7 @@ public:
         std::vector<uint64_t> ayaSwarmers;
         uint32_t ayaOocLast = 0;
         uint64_t ayaVictim = 0;
-        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; };
+        struct Larva { uint64_t guid = 0, victim = 0; int wp = 0; uint32_t readyAt = 0; };   // readyAt: mob_zara_larvaAI Active (2 s)
         std::vector<Larva> larvae;
         bool ossOn = false, ossStrong = true;
         uint32_t ossStrengthAt = 0;
@@ -2272,6 +2303,7 @@ public:
         uint32_t arlPainAt = 0, arlBackAt = 0, arlMarkAt = 0, arlThrashAt = 0, arlGougeAt = 0;
         uint32_t arlWwAt = 0, arlRavageAt = 0, arlVanishAt = 0, arlVisibleAt = 0, arlTrollAt = 0, arlSummonAt = 0;
         float arlDmgMin = 0, arlDmgMax = 0;
+        bool arlPanthered = false;   // she has been the panther once this fight: her +35 % damage and 1.7 scale stay (boss_arlokk)
         std::vector<std::pair<uint64_t, uint32_t>> arlProwlers;   // guid, retarget-at (mob_prowler)
         bool hakAggro = false;
         uint32_t hakSiphonAt = 0, hakCorruptAt = 0, hakInsaneAt = 0, hakBerserkAt = 0;
@@ -2432,6 +2464,9 @@ public:
     bool turned(const Entity& e) const { return e.bot && e.turnedUntilMs && now_ < e.turnedUntilMs; }
     void turnCompanion(Entity& b, uint32_t spell, uint32_t ms, uint32_t nowMs);
     void tickTurned(uint32_t nowMs);
+    const std::vector<SavedInstance>* resumeInstances = nullptr; int64_t resumeUnix = 0;   // set around reset(): the saved instances to lay down first
+    std::vector<SavedInstance> exportInstances(uint32_t nowMs, int64_t unixNow) const;   // parity item 9: what a save keeps of the instances
+    void importInstances(const std::vector<SavedInstance>& saved, uint32_t nowMs, int64_t unixNow, uint32_t curMap);
     std::vector<uint32_t> resetInstances(bool raidsToo, uint32_t nowMs);   // CMSG_RESET_INSTANCES: the maps reset
     bool instanceEntryTooMany(uint32_t map, uint32_t nowMs);   // T6: 5 distinct instances an hour (MapManager::CanPlayerEnter)
     void mcRuneUsed(Entity& go, uint32_t nowMs);
@@ -2554,6 +2589,7 @@ public:
     Entity* callHunterPet(Entity& owner, uint32_t nowMs);
     bool summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs, int32_t value = 0);   // value: a totem's health (EffectSummonTotem)
     void tickPet(Entity& p, uint32_t nowMs);
+    void infernalBreakFree(Entity& p, Entity& owner, uint32_t nowMs);   // the enslavement ended: hostile, after the warlock
     void petOwnerLeveled(Entity& owner, uint32_t nowMs);
     void petGainXp(Entity& pet, uint32_t xp);   // Pet::GivePetXP
     uint32_t petNextXp(uint32_t level) const;
@@ -2789,6 +2825,9 @@ public:
     bool engineHasAuraForTest(const Entity& e, uint32_t s) const { return hasAuraFrom(e, s); }
     bool brainHasSpellForTest(Entity& e, uint32_t s, uint32_t nowMs);   // (the extracted list a script gates)
     void moveTowardForTest(Entity& e, float tx, float ty) { moveToward(e, tx, ty, now_, 0.0f); }
+    bool inaccessibleForTest(const Entity& c, const Entity& t) const { return inaccessibleFor(c, t); }
+    void moveZTowardForTest(Entity& e, float tz) { moveZToward(e, tz); }
+    void applyGroundForTest(Entity& e) { applyGround(e); }
     void forceQuestCompleteForTest(uint32_t id) {   // (tests: every objective met - questComplete() recomputes live since parity audit Q2, so the cached flag alone no longer forces it; money/reputation objectives still read live)
         for (QuestLogEntry& e : questLog_) if (e.id == id) {
             e.complete = true; e.explored = true; e.failed = false;
@@ -3376,6 +3415,7 @@ private:
         float fleeX = 0, fleeY = 0;
         uint64_t fleeFrom = 0;   // N7: MOVEMENT fleeing runs from its target, not always the victim
         uint32_t nextIdleMove = 0;
+        uint32_t talkPauseUntil = 0;   // 13a: Creature::PauseOutOfCombatMovement (a player talked to it)
         uint32_t nextLookMs = 0;   // no second look at someone behind a wall before this (vMaNGOS AIRelocationNotifyDelay)
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
@@ -3400,6 +3440,7 @@ private:
         uint32_t lastTick = 0;
         bool pathOnce = false;       // batch B: START_WAYPOINTS without repeat, an escort's path
         bool pathRun = false;
+        bool despawnAtEnd = false;   // npc_escortAI (no player, no quest): gone when its path ends (the Plains Vision)
         uint32_t escortQuest = 0;
         int8_t defaultMove = -1;   // SET_DEFAULT_MOVEMENT (67): -1 the spawn default, 0 idle, 1 random, 2 waypoint
         float defaultWander = 0, defaultCentreX = 0, defaultCentreY = 0;   // default random: radius and centre
@@ -3485,10 +3526,30 @@ private:
     Entity* summonObject(uint32_t entry, float x, float y, float z, float o, uint32_t lifeMs, uint32_t nowMs);
     std::unordered_map<uint64_t, uint32_t> gossipOverride_;
     void startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs);
-    void endEscort(size_t i, bool success, uint32_t nowMs);
+    void endEscort(size_t i, bool success, uint32_t nowMs, bool stay = false);   // stay: the NPC is not despawned (Shakes O'Breen stays to take his quest in)
     void escortReachedEnd(Entity& npc, uint32_t nowMs);
     void escortPointReached(Entity& npc, int index, uint32_t nowMs);   // batch G: the C++ script's actions there
     void tickEscorts(uint32_t nowMs);
+    // the four escorts vMaNGOS scripts in C++ (offline_escorts.cpp): Shakes O'Breen, Captured Arko'narin, Cork Gizelton, the Plains Vision
+    bool escortsQuestAccepted(uint32_t quest, Entity* giver, uint32_t nowMs);          // true: started here, not by the generic escort
+    void escortsPointReached(Entity& npc, uint32_t pointId, uint32_t nowMs);          // the script's own actions at a waypoint
+    bool escortsOwnsSummon(const Entity& npc, uint32_t summonEntry) const;             // a summon the script above makes itself
+    bool escortsSummonWild(Entity& caster, uint32_t entry, uint32_t nowMs);            // Inducing Vision calls the Plains Vision
+    void tickEscortScripts(uint32_t nowMs);
+    void tickCork(Entity& cork, uint32_t nowMs);
+    void corkResume(Entity* player, uint32_t nowMs);
+    void corkFail(uint32_t nowMs);
+    void corkDespawn(uint32_t nowMs);
+    void corkPoint(Entity& cork, uint32_t pointId, uint32_t nowMs);
+    struct ShakesEvent { bool active = false; uint64_t shakes = 0; uint32_t nextAt = 0; int wave = 0; std::vector<uint64_t> nagas; } shakes_;
+    struct ArkoRun { bool active = false, canAttack = false; uint64_t arko = 0, trey = 0; uint32_t strikeAt = 0, cleaveAt = 0; bool fighting = false; } arko_;
+    struct CorkRun {
+        bool active = false, init = false, camp = false, waitPlayer = false, waitDepart = false, rigger = true;
+        uint64_t cork = 0, riggerG = 0, player = 0;
+        std::vector<uint64_t> caravan, enemies;   // the caravan: Cork, the kodos, Rigger (m_lCaravanGuid)
+        uint32_t initAt = 0, campAt = 0, announceAt = 0, departAt = 0;
+        int announceCount = 0;
+    } cork_;
     bool dbSpellEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, uint32_t nowMs);
     uint32_t summonCounter_ = 0;
     Brain& brain(Entity& e, uint32_t nowMs);
@@ -3619,6 +3680,11 @@ private:
     std::unordered_map<uint32_t, GoTouched> goTouched_;
     std::unordered_map<uint64_t, std::vector<uint32_t>> goQuestCredited_;   // Q2: object identity -> quest<<2|objective already credited
     void buildGoCells();
+    void pauseOutOfCombatMovement(Entity& e, uint32_t nowMs);   // 13a: NPC_MOVEMENT_PAUSE_TIME 180 s
+    void chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const;   // 12b
+    // save 47: used objects' respawn timers and pool draws on the open world (an instance resets, as upstream)
+    std::vector<SavedGoState> savedGoState(int64_t unixNow) const;
+    std::vector<SavedGoState> pendingGoState_;   // loaded, applied when its map's objects are first built
     void updateGoActivation(uint32_t nowMs, bool initial);
     void rollGoLoot(Entity& go);
     void topUpGoQuestLoot(Entity& go);
@@ -3652,6 +3718,15 @@ private:
     void moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stopAt);
     void heldMovement(Entity& e, const UnitSpellState& st, uint32_t nowMs);   // feared / confused: vMaNGOS Fleeing / ConfusedMovementGenerator
     void applyGround(Entity& e);
+    // Creature::CanWalk / CanSwim / CanFly (creature_template.inhabit_type, INHB; a pet always swims and never flies)
+    bool canWalkE(const Entity& e) const { return !data_ || e.objType != 3 || e.bot || e.self || e.petOwner || (data_->inhabitType(e.entry) & 1); }
+    bool canSwimE(const Entity& e) const { return !data_ || e.objType != 3 || e.bot || e.self || e.petOwner || (data_->inhabitType(e.entry) & 2); }
+    bool canFlyE(const Entity& e) const { return data_ && e.objType == 3 && !e.bot && !e.self && !e.petOwner && (data_->inhabitType(e.entry) & 4); }
+    float waterDepthAt(float x, float y, float z) const;   // the water's depth over the ground there (0: dry, no map data, lava / slime)
+    float creatureWaterDepth(Entity& e, float x, float y);   // the same for a creature's own step, remembered while it stays within 0.4 yd
+    bool waterBlocksStep(Entity& e, float nx, float ny);   // a ground-bound creature would wade into deep water / a water-bound one leave the water
+    bool inaccessibleFor(const Entity& c, const Entity& target) const;   // Unit::IsInAccessablePlaceFor, negated
+    void moveZToward(Entity& e, float tz);   // vertical pursuit: a flyer / swimmer climbs or sinks at its speed
     void selectCreatureTarget(Entity& e, uint32_t nowMs);
     void addAura(Entity& e, const Aura& a);
     void removeAura(Entity& e, int index);

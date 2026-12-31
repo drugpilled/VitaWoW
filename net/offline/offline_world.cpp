@@ -173,6 +173,7 @@ void World::reset(uint32_t nowMs, uint32_t seed, const CharacterProfile& player,
     // ---- creatures from the immutable spawn list: only those around the player (WoWVita: spawn grid)
     cellsFor_ = nullptr;
     nextActivationMs_ = 0;
+    if (resumeInstances) importInstances(*resumeInstances, nowMs, resumeUnix, currentMap());   // parity item 9: before the first creatures spawn
     updateActivation(nowMs, true);
     commands_ = PartyCommandState();
     emitText(SimEvent::Message, 0, "Offline world ready");
@@ -283,6 +284,7 @@ void World::spawnCreature(const Spawn& s, uint32_t nowMs, int index) {
     e.nextAbilityMs = nowMs + 1500 + rng_.below(2000);
     e.lootCount = 0;
     e.dead = false;
+    e.scriptFly = canFlyE(e);   // Creature::AIM_Initialize: SetFly(CanFly()) - a flyer keeps its spawn height
     applyGround(e);
     if (inst_.map && ekMap(inst_.map)) ekCreatureCreated(e);   // (InstanceData::OnCreatureCreate)
     if (auto it = data_->creatureSpawnSpells.find(t->entry); it != data_->creatureSpawnSpells.end())
@@ -650,11 +652,17 @@ void World::applyGround(Entity& e) {
     // is the client's own swim physics and is never lifted here. Magma/slime do not float anyone.
     if (!e.self && liquidInfo) {
         const uint32_t sf1 = data_ ? data_->staticFlags1(e.entry) : 0;
-        const bool canSwim = e.bot || e.petOwner || (sf1 & 0x100C0000u) != 0;
+        const bool waterbound = e.objType == 3 && !e.bot && !e.petOwner && data_ && !(data_->inhabitType(e.entry) & 5);   // INHABIT_WATER only
+        const bool canSwim = e.bot || e.petOwner || (sf1 & 0x100C0000u) != 0 || waterbound;
         float level = 0;
         uint8_t flags = 0xFF;
         if (canSwim && liquidInfo(e.x, e.y, e.z + 2.0f, &level, &flags) && flags != 0xFF && (flags & 0x03) <= 1) {
             const float swimZ = level - 1.45f;
+            if (waterbound && haveGround && swimZ > groundZ) {   // a swimmer moves freely between the sea floor and its float line (vertical pursuit)
+                e.z = std::min(swimZ, std::max(groundZ, e.z));
+                e.groundQx = e.x; e.groundQy = e.y;
+                return;
+            }
             if (e.z >= swimZ - 2.0f && e.z <= level + 0.5f && (!haveGround || swimZ > groundZ)) {
                 e.z = swimZ;
                 e.groundQx = e.x; e.groundQy = e.y;
@@ -664,6 +672,65 @@ void World::applyGround(Entity& e) {
         }
     }
     if (haveGround) { e.z = groundZ; e.groundQx = e.x; e.groundQy = e.y; }
+}
+
+// The water over the ground at a point: the surface (liquidInfo, water and ocean only) minus the ground (groundFn_), from the
+// feet's height. 0 where it is dry, where the map has nothing, or where the liquid is lava / slime.
+float World::waterDepthAt(float x, float y, float z) const {
+    if (!liquidInfo || !groundFn_) return 0.0f;
+    float level = 0.0f, ground = z;
+    uint8_t flags = 0xFF;
+    if (!liquidInfo(x, y, z + 2.0f, &level, &flags) || flags == 0xFF || (flags & 0x03) > 1) return 0.0f;
+    if (!groundFn_(x, y, z, &ground)) return 0.0f;
+    return std::max(0.0f, level - ground);
+}
+
+float World::creatureWaterDepth(Entity& e, float x, float y) {
+    if (std::fabs(x - e.wetQx) >= 0.4f || std::fabs(y - e.wetQy) >= 0.4f) {
+        e.wetQdepth = waterDepthAt(x, y, e.z);
+        e.wetQx = x; e.wetQy = y;
+    }
+    return e.wetQdepth;
+}
+
+// vMaNGOS walks a creature on the navmesh of what it inhabits: INHABIT_GROUND only (no CanSwim) never leaves the walkable
+// ground for water deeper than Unit::GetMinSwimDepth (1.5 yd), INHABIT_WATER only (no CanWalk, no CanFly) never leaves the
+// water. A creature that already stands in the wrong place (spawned, knocked, summoned there) may step out.
+bool World::waterBlocksStep(Entity& e, float nx, float ny) {
+    if (e.objType != 3 || e.bot || e.self || e.petOwner || e.tramRide || e.scriptFly || !data_ || !liquidInfo || !groundFn_) return false;
+    const uint8_t inh = data_->inhabitType(e.entry);
+    const bool landOnly = !(inh & 2), waterOnly = !(inh & 5);
+    if (!landOnly && !waterOnly) return false;
+    const float nextDepth = waterDepthAt(nx, ny, e.z);
+    if (landOnly) return nextDepth >= 1.5f && waterDepthAt(e.x, e.y, e.z) < 1.5f;
+    return nextDepth < 0.5f && waterDepthAt(e.x, e.y, e.z) >= 0.5f;
+}
+
+// Unit::IsInAccessablePlaceFor, negated: a target in the water is only for a creature that CanSwim, one on land only for a
+// creature that CanWalk or CanFly (so a shark ignores the shore and a wolf ignores the swimmer, whatever the range).
+// Only a creature of a restricted type asks the map at all.
+bool World::inaccessibleFor(const Entity& c, const Entity& t) const {
+    if (c.objType != 3 || c.bot || c.self || c.petOwner || !data_ || !liquidInfo || !groundFn_) return false;
+    const uint8_t inh = data_->inhabitType(c.entry);
+    const bool noSwim = !(inh & 2), noLand = !(inh & 5);
+    if (!noSwim && !noLand) return false;
+    const bool inWater = waterDepthAt(t.x, t.y, t.z) >= 0.3f;   // (Unit::IsInWater: the feet under the surface)
+    return inWater ? noSwim : noLand;
+}
+
+// A flyer (CanFly) or a swimmer chasing climbs or sinks toward the target's height at its own speed (the vMaNGOS chase
+// moves in 3D for them); the swimmer stays between the sea floor and its float line.
+void World::moveZToward(Entity& e, float tz) {
+    if (!e.scriptFly && !(e.objType == 3 && !e.bot && !e.petOwner && data_ && !(data_->inhabitType(e.entry) & 5))) return;
+    const float step = std::max(0.0f, e.speed) * ((float)kSimStepMs / 1000.0f) * stepMul_;
+    float nz = e.z + std::max(-step, std::min(step, tz - e.z));
+    if (!e.scriptFly && liquidInfo && groundFn_) {
+        float level = 0.0f, ground = nz;
+        uint8_t flags = 0xFF;
+        if (liquidInfo(e.x, e.y, e.z + 2.0f, &level, &flags) && flags != 0xFF && (flags & 0x03) <= 1 && groundFn_(e.x, e.y, e.z, &ground))
+            nz = std::max(ground, std::min(level - 1.45f, nz));
+    }
+    e.z = nz;
 }
 
 void World::setPosition(Entity& e, float x, float y, float z, float o) {
@@ -706,6 +773,11 @@ void World::moveToward(Entity& e, float tx, float ty, uint32_t nowMs, float stop
     const float k = std::min(1.0f, step / d);
     float nx = e.x + dx * k, ny = e.y + dy * k;
     if (wallFn && (e.objType == 3 || e.bot) && !e.flying) wallFn(e.x, e.y, e.z, &nx, &ny);   // (batch A: they slide along walls)
+    if (e.objType == 3 && waterBlocksStep(e, nx, ny)) {   // INHB: the shoreline - a ground creature does not wade into deep water, a fish does not beach
+        e.netMoveSpeed = 0;
+        e.moving = false;
+        return;
+    }
     e.netMoveSpeed = speed;
     e.netMoveRun = speed >= 4.5f;
     e.x = nx;
@@ -1135,6 +1207,12 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
         endDuel(&killer, &e, 0, nowMs);
         return;
     }
+    if (e.objType == 3 && canFlyE(e) && e.scriptFly && groundFn_) {   // Creature::SetDeathState: a flyer's corpse falls to the ground (FallGround)
+        float gz = e.z;
+        if (groundFn_(e.x, e.y, e.z, &gz) && gz < e.z) e.z = gz;
+        e.scriptFly = false;
+        e.groundQx = e.x; e.groundQy = e.y;
+    }
     if (e.charmedBy) charmRemoved(e, nowMs);   // (a mind-controlled creature: its own again, then dead)
     if ((e.self || e.bot) && trySelfResurrect(e, nowMs)) return;
     const bool dragonEmeriss = (e.self || e.bot) && hasAuraFrom(e, 24906), dragonMark = (e.self || e.bot) && hasAuraFrom(e, 25042);   // (the Dragons of Nightmare: what they leave on the dead)
@@ -1273,7 +1351,7 @@ void World::onDeath(Entity& e, Entity& killer, uint32_t nowMs) {
 // vMaNGOS MaNGOS::XP::Gain: (level * 5 + 45) x the level factor (gray: nothing, green: less, +5 % a level above up to 4),
 // elites x 2 (x 2.5 in a dungeon), the template's experience multiplier (the pack's xp is the minimum level's gain with it)
 uint32_t World::killXp(const Entity& e, const CreatureTemplate& t, uint32_t forLevel) const {
-    if (!player_ || !t.xp) return 0;
+    if (!player_ || !t.xp || e.noXp) return 0;
     const uint32_t pl = forLevel ? forLevel : player_->level, mob = e.level;
     auto gray = [](uint32_t l) -> uint32_t { return l <= 5 ? 0 : l <= 39 ? l - 5 - l / 10 : l - 1 - l / 5; };
     auto zd = [](uint32_t l) -> uint32_t {
@@ -1326,7 +1404,7 @@ void World::respawn(Entity& e, uint32_t nowMs) {
     e.playerDmgTaken = e.otherDmgTaken = 0; e.partyTapped = false;
     e.tmplFlags = false;      // (the template's flags again: Creature::Respawn)
     e.reactState = 2;
-    e.scriptFly = false;      // Creature::Respawn SetFly(CanFly): no CanFly in the pack, a script re-sets it
+    e.scriptFly = canFlyE(e);   // Creature::Respawn SetFly(CanFly): INHABIT_AIR, a script may change it
     e.sheathState = 1;        // (the addon sheath again when its brain re-inits, LoadCreatureAddon)
     // D4: Creature::Respawn restores the spawn's own entry (UpdateEntry when a script changed it -
     // a cured sickly critter comes back sickly, a captured bear rabid) with its faction, npc flags
@@ -2542,7 +2620,7 @@ void World::selectCreatureTarget(Entity& e, uint32_t nowMs) {
         // MOD_DETECT_RANGE (91) sits on the creature (Soothe Animal, Mind Soothe), MOD_DETECTED_RANGE (152) on the target
         const float range = std::max(0.0f, aggro + auraTypeSum(e, 91) + auraTypeSum(*p, 152));
         if (d < range && d < bestD) {
-            if (stealthHidden(e, *p, nowMs)) return;   // (Unit::CanDetectStealthOf)
+            if (stealthHidden(e, *p, nowMs) || inaccessibleFor(e, *p)) return;   // (Unit::CanDetectStealthOf; IsInAccessablePlaceFor)
             bestD = d; best = p;
         }
     };
@@ -2779,6 +2857,7 @@ void World::step(uint32_t nowMs) {
         updateThreatDecay(now_);
         tickDbScripts(now_);   // batch B: the database scripts' delayed steps, escorts
         if (!escorts_.empty()) tickEscorts(now_);
+        if (shakes_.active || arko_.active || cork_.active) tickEscortScripts(now_);   // Shakes O'Breen's naga, Arko'narin's strikes, the Gizelton Caravan
         if (inst_.map) instanceTick(now_);   // batch H: the hand-ported raid encounters
         if (affray_.active) tickQuestEvents(now_);   // batch I
         tickEnchants(now_);   // batch C2

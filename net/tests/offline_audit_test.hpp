@@ -10794,6 +10794,14 @@ static int parityAuditTestsRem31(const WorldData& data) {
         a->maxHp = 50000000; a->hp = (int32_t)a->maxHp;
         w.applyDamage(*p, *a, 1, 0, 0, h.now); safe(1000);
         CHECK(a->victim != 0 && !w.kd_.ayaGround, "Ayamiss engaged in the air");
+        const float gz = a->z;   // (her ground: the party stands there, not 20 yd under her)
+        {   // Relocate: five seconds in, 20 yd straight up, flying
+            const float z0 = a->z;
+            CHECK(!a->scriptFly, "Ayamiss starts at her spot, not yet flying");
+            w.kd_.ayaRelocAt = h.now; safe(500);
+            CHECK(a->scriptFly && a->z > z0 + 19.0f && a->z < z0 + 21.0f, "Ayamiss rises 20 yd and flies (%.1f -> %.1f)", (double)z0, (double)a->z);
+            w.kd_.ayaZ = z0;
+        }
         CHECK(!listed(*a, 25748) && !listed(*a, 25852) && !listed(*a, 3391) && !listed(*a, 25749),
               "her phase spells left the extracted list");
         w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaSprayAt = h.now + 600000;
@@ -10813,11 +10821,11 @@ static int parityAuditTestsRem31(const WorldData& data) {
         for (int i = 0; i < a->threatCount; ++i) if (a->threat[i].who == p->guid) held = a->threat[i].value;
         CHECK(held == 0, "and zeroes it while held");
         w.clearAurasForTest(*p);
-        w.setPosition(*p, a->x + 4, a->y, a->z, 0);   // back from the altar
+        w.setPosition(*p, a->x + 4, a->y, gz, 0);   // back from the altar
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         for (Entity* b : w.bots_) if (b) {   // a companion keeps her engaged while held
             b->dead = false; b->hp = (int32_t)b->maxHp;
-            w.setPosition(*b, a->x + 4, a->y, a->z, 0);
+            w.setPosition(*b, a->x + 4, a->y, gz, 0);
             w.addThreat(*a, b->guid, 500);
             a->victim = a->target = b->guid;
             break;
@@ -10830,15 +10838,16 @@ static int parityAuditTestsRem31(const WorldData& data) {
         // landed: Lash fires, Poison Stinger does not
         a->hp = (int32_t)(a->maxHp * 60 / 100); safe(1000);
         CHECK(w.kd_.ayaGround, "Ayamiss lands at 70 %%");
+        CHECK(!a->scriptFly && std::fabs(a->z - w.kd_.ayaZ) < 0.5f, "and comes down to the ground (fly %d, z %.1f, ground %.1f)", (int)a->scriptFly, (double)a->z, (double)w.kd_.ayaZ);
         a->victim = a->target = p->guid;
-        w.setPosition(*p, a->x + 4, a->y, a->z, 0);
+        w.setPosition(*p, a->x + 4, a->y, gz, 0);
         h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
         w.kd_.ayaSprayAt = w.kd_.ayaParalyzeAt = w.kd_.ayaSwarmAt = w.kd_.ayaThrashAt = h.now + 600000;
         w.kd_.ayaStingAt = h.now + 100;
         w.kd_.ayaLashAt = h.now;   // (bundle pack: her lash timer may already be future; force the loop to run)
         for (int i = 0; i < 20 && w.kd_.ayaLashAt <= h.now; ++i) {
             a->victim = a->target = p->guid;
-            w.setPosition(*p, a->x + 3, a->y, a->z, 0);
+            w.setPosition(*p, a->x + 3, a->y, gz, 0);
             h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
             w.kd_.ayaLashAt = h.now + 100; safe(500);
         }
@@ -11457,7 +11466,8 @@ static int parityAuditTestsRem36(const WorldData& data) {
         CHECK(ar->victim != 0, "and ambushes an attacker");
         w.ek_.arlTrollAt = h.now;
         safe(1000);
-        CHECK(!w.ek_.arlPhase2 && ar->scale < 1.1f, "back to the troll after the panther phase");
+        CHECK(!w.ek_.arlPhase2 && ar->scale > 1.6f && ar->dmgMax > w.ek_.arlDmgMax, "back to the troll: the panther's scale and +35 %% damage stay until Reset (as boss_arlokk)");
+        CHECK(std::fabs(ar->dmgMax - w.ek_.arlDmgMax * 1.35f) < 0.5f, "the +35 %% is on the default range, not compounding (%.1f vs %.1f)", (double)ar->dmgMax, (double)(w.ek_.arlDmgMax * 1.35f));
     } else CHECK(false, "Arlokk answers the gong");
     // Hakkar: Aspects only from living priests, Cause Insanity hands threat back
     if (Entity* hk = goBoss(14834, 309)) {
@@ -11637,10 +11647,15 @@ static int parityAuditTestsRem37(const WorldData& data) {
         w.kd_.kurTrapAt = h.now;
         safe(500);
         CHECK(!w.kd_.sandTraps.empty(), "a sand trap is placed (%zu)", w.kd_.sandTraps.size());
+        if (!w.kd_.sandTraps.empty()) {   // GO 180647: startDelay 4 s on whole seconds - armed 4-5 s on, deleted at 5 s
+            const auto& tr = w.kd_.sandTraps.back();
+            CHECK(tr.armAt > tr.until - 1100 && tr.armAt <= tr.until, "the Sand Trap arms in its last second (arm %u of %u, now %u)", tr.armAt, tr.until, h.now);
+        }
         k->hp = (int32_t)(k->maxHp / 4);   // 25 %
         safe(1500);
         CHECK(w.kd_.kurEnraged, "Enrage at 30 %%");
         CHECK(!data.spellInfo(26527) || w.engineHasAuraForTest(*k, 26527), "Enrage aura on");
+        w.evadeForTest(*k, h.now); safe(500);   // (his traps reach 15 yd now and would keep the party in his fight)
     } else CHECK(false, "Kurinnaxx is there");
     w.clearAurasForTest(*p);
     // Moam: Drain Mana drains and feeds him, stone freezes his timers,

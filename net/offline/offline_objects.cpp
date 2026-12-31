@@ -4,6 +4,7 @@
 // pool comes after its respawn time. Using one: loot, a quest credit, its quest windows, or a door / button turning.
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 #include "offline_core.hpp"
 #include "offline_options.hpp"
@@ -74,7 +75,53 @@ void World::buildGoCells() {
         for (size_t k = order.size(); k > 1; --k) std::swap(order[k - 1], order[(size_t)r.below((uint32_t)k)]);
         for (size_t k = 0; k < keep; ++k) goEnabled_[order[k]] = 1;
     }
+    if (!mapInit && !pendingGoState_.empty()) {   // save 47: what the last session left (respawn timers, pool draws)
+        const int64_t unixNow = (int64_t)std::time(nullptr);
+        std::vector<SavedGoState> keep;
+        for (const SavedGoState& s : pendingGoState_) {
+            if (s.spawn >= n) continue;
+            const GoSpawn& sp = data_->goSpawns[s.spawn];
+            if ((sp.map == 0xFFFF ? data_->mapId : sp.map) != goCellsMap_) { keep.push_back(s); continue; }
+            if (sp.pool) goEnabled_[s.spawn] = s.enabled ? 1 : 0;
+            if (s.expireUnix && (int64_t)s.expireUnix > unixNow) {
+                const int64_t left = ((int64_t)s.expireUnix - unixNow) * 1000;
+                goRespawnAt_[s.spawn] = now_ + (uint32_t)std::min<int64_t>(left, 0x7FFFFFFF);
+            }
+        }
+        pendingGoState_.swap(keep);
+    }
     goTouched_[0xFFFF0000u | (uint32_t)currentMap()] = GoTouched{};
+}
+
+std::vector<SavedGoState> World::savedGoState(int64_t unixNow) const {
+    std::vector<SavedGoState> out;
+    if (!data_) return out;
+    const size_t n = data_->goSpawns.size();
+    auto open = [&](uint32_t i) { const uint16_t m = data_->goSpawns[i].map; return !data_->isInstance(m == 0xFFFF ? data_->mapId : m); };
+    std::unordered_set<uint32_t> pools, seen;
+    if (goRespawnAt_.size() == n)
+        for (uint32_t i = 0; i < (uint32_t)n; ++i) {
+            const uint32_t at = goRespawnAt_[i];
+            if (!at || at == 0xFFFFFFFFu || at <= now_ || !open(i)) continue;
+            SavedGoState s; s.spawn = i;
+            s.expireUnix = (uint32_t)std::min<int64_t>(unixNow + (int64_t)(at - now_) / 1000 + 1, 0xFFFFFFFFll);
+            s.enabled = (data_->goSpawns[i].pool && i < goEnabled_.size()) ? goEnabled_[i] : 1;
+            out.push_back(s); seen.insert(i);
+            if (data_->goSpawns[i].pool) pools.insert(data_->goSpawns[i].pool);
+        }
+    // a pool with a used member: every member's draw, so the same ones are showing on return
+    if (!pools.empty() && goEnabled_.size() == n)
+        for (uint32_t i = 0; i < (uint32_t)n; ++i) {
+            const uint32_t p = data_->goSpawns[i].pool;
+            if (!p || !pools.count(p) || !open(i)) continue;
+            if (seen.insert(i).second) { SavedGoState s; s.spawn = i; s.enabled = goEnabled_[i]; out.push_back(s); }
+        }
+    // what is still waiting to be applied (another continent's) is kept
+    for (const SavedGoState& s : pendingGoState_) {
+        if (seen.insert(s.spawn).second) out.push_back(s);
+    }
+    if (out.size() > 20000) out.resize(20000);
+    return out;
 }
 
 void World::updateGoActivation(uint32_t nowMs, bool initial) {
@@ -280,6 +327,21 @@ uint32_t World::goDynFlags(const Entity& go) const {
     return 0;
 }
 
+// GameObject::GetClosestChairSlotPosition: the slots lie on a line across the chair, size apart; the closest to the user
+void World::chairSlot(const Entity& go, const GoTemplate& t, float ux, float uy, float& ox, float& oy) const {
+    ox = go.x; oy = go.y;
+    const uint32_t slots = t.data[0];
+    if (!slots) return;
+    float lowest = 90.0f;   // DEFAULT_VISIBILITY_DISTANCE
+    const float orth = go.o + 1.5707964f;
+    for (uint32_t i = 0; i < slots; ++i) {
+        const float rel = t.size * (float)i - t.size * (float)(slots - 1) / 2.0f;
+        const float x = go.x + rel * std::cos(orth), y = go.y + rel * std::sin(orth);
+        const float dist = d2(ux, uy, x, y);
+        if (dist <= lowest) { lowest = dist; ox = x; oy = y; }
+    }
+}
+
 World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
     if (!player_ || !go.used || go.objType != 5) return GoGone;
     if (!player_->alive()) return GoNothing;   // T5: the dead use nothing (HandleGameObjectUseOpcode)
@@ -304,6 +366,15 @@ World::GoUse World::useGameObject(Entity& go, uint32_t nowMs) {
                               (go.goType == 9 && t->data[3]) || (go.goType == kGoGoober && t->data[17]) ||
                               (go.goType == 22 && t->data[3]);
     if (!allowMounted && entityMounted(*player_)) dismount(*player_, nowMs);
+    if (go.goType == 7) {   // GAMEOBJECT_TYPE_CHAIR (12b): the player goes to the nearest slot and sits (GameObject::Use)
+        float sx, sy;
+        chairSlot(go, *t, player_->x, player_->y, sx, sy);
+        if (std::hypot(d2(sx, sy, player_->x, player_->y), go.z - player_->z) > 3.0f) return GoNothing;   // MAX_SITCHAIRUSE_DISTANCE
+        setPosition(*player_, sx, sy, go.z, go.o);
+        emit(SimEvent::Message, player_->guid, 0, 0, 0, 0, 0xFD);   // the client is put there (MSG_MOVE_TELEPORT_ACK)
+        setStandState(*player_, (uint8_t)(4 + std::min<uint32_t>(t->data[1], 2)));   // UNIT_STAND_STATE_SIT_LOW_CHAIR + chair.height
+        return GoNothing;
+    }
     auto questGate = [&](uint32_t questId) {
         return !questId || questId == 0xFFFFFFFFu ||
                (questInLog(questId) && !questComplete(questId) && !questFailed(questId));

@@ -14,10 +14,10 @@ Only things a player or the world would see behave differently. Nothing here is 
 or about companions (companions are in-house and not a parity target). Accepted (battlegrounds, AQ war-effort quests,
 holidays, in-house features, converter-data rows) and skipped by the owner (pathfinding, zone sky models) are not on it.
 
-1. Shakes O'Breen escort (Death From Below, 667): no naga waves.
-2. Captured Arko'narin escort (5203): no transformation, Jaedenar ambush or Spirit of Trey (the waypoints are in the pack).
-3. Cork Gizelton escort (5821): no caravan, ambushes or camp; "Gizelton Caravan" (5943) is not in the pack.
-4. Plains Vision escort (Mulgore): not ported.
+1. ~~Shakes O'Breen escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): yell on accept, three waves 20 s apart (raiders + sorceress, raiders, raiders + sorceress), naga yell and say before wave 3, naga despawn after 60 s, no XP or loot, quest done when wave 3 is dead; he does not walk; leaving fails it.
+2. ~~Captured Arko'narin escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): cage opens on accept, chest at point 38, change into Arko'narin at 40, three legionnaires at 41, Spirit of Trey at 105 (Arko attacks it), Mortal Strike and Cleave, aggro lines. Not ported: vMaNGOS's own UpdateEscortAI quirk; cage/chest reset when the escort ends instead of by GO respawn.
+3. ~~Cork Gizelton escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): the whole caravan loop (kodos, Rigger, camp with vendors, announcements, 6 ambushes, completion swap, despawn at the end; quests 5821 and 5943, which is now in the pack with Rigger 11626 and the Kolkar). Not ported: Kolkar Ambusher/Waylayer have no EventAI (templates and loot only); the caravan only runs while the world holds it.
+4. ~~Plains Vision escort~~ DONE 2026-12-31 (net/offline/offline_escorts.cpp, tests ONLY_ESCORTS): Inducing Vision (4981) summons it, it walks its 19-point path alone and vanishes at the end.
 5. ScriptNames with no reference in the engine: triaged in `docs/PARITY_SCRIPTS_TRIAGE.md` (131 scripts: 69 real gaps, 62 not gaps).
    DONE: the four world dragons Ysondre, Lethon, Emeriss, Taerar with their Shades of Taerar, druid spirits, spirit shades,
    dream fogs and Putrid Mushroom (`offline_dragons.cpp`, `ONLY_DRAGONS`); not modelled: the hardcoded event 66 that moves the
@@ -38,18 +38,65 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
-9. Instances do not persist across logout or restart (doors, respawns, object state).
-10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
+9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
+   + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
+   left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
+   time counts, as the vMaNGOS server clock does). A dungeon's save lasts 30 min after it was left or logged out of (the engine's
+   existing live rule, kept; vMaNGOS' is creation + 2 h, extended by loot kills); a raid's data and bosses last to its reset day,
+   its trash and doors only to the 30 min soft time. NOT kept: a fight in progress (inst_), 64-bit guids (instData64_),
+   the 5-instances-an-hour history, summoned creatures; a character logged out in a dungeon whose save expired stays at its
+   saved spot in a fresh instance (vMaNGOS puts it at the entrance). Test: ONLY_GAPS.
+10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
+    reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
+    transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
+    position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
-12. Objects: no chair sit action; used-object state is lost on save.
-13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
+12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
+    the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across
+    logout is done: respawn timers and pool draws of open-world objects persist, save 47; instances reset, as upstream. Not saved,
+    as upstream does not: a half-mined vein, an opened chest's loot, door states.)
+13. Gossip: (NPCs pause while you talk: DONE 2026-12-31, Creature::PauseOutOfCombatMovement,
+    180 s from the last hello / quest hello / list inventory / gossip select, random and waypoint movement only, not in combat, not
+    for creatures flagged NO_MOVEMENT_PAUSE; escorting NPCs are not paused (engine escorts are not generators). The battlemaster
+    hello is not ported - no battlegrounds offline. Object gossip options and map POIs: DONE 2026-12-31. Gossip menus of questgiver
+    (data3) and goober (data19) objects, plain gossip options only, as PrepareGossipMenu(GameObject); a menu with quests shows its
+    quests, not its options, here. SMSG_GOSSIP_POI is sent from the options' action_poi_id (GPOI section, 250 points); the client
+    announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
+    tools/offline_data/add_gossip_pois.py.)
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
     item 18.)
-15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
-    object, Ayamiss's air phase and larva path.
-16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
+15. Known encounter differences: ~~Valthalak, Kurinnaxx's Sand Trap object, Ayamiss's air phase and larva path, Arlokk details~~
+    DONE 2026-12-31 (compared line by line against boss_arlokk / boss_hakkar / boss_jindo / boss_kurinnaxx / boss_ayamiss):
+    Valthalak was already closed (PARITY_GAPS: the Brazier of Invocation summons him, test "Valthalak"); Kurinnaxx's Sand
+    Trap (GO 180647 is in the pack) arms 4-5 s after it is put down (startDelay 4 on whole seconds), is deleted at 5 s,
+    fires on a player within 15 yd (+ bounding radius, 3D; was 3 yd at 0.5 s) and casts 25656 as an area at the trap's own
+    place; Ayamiss rises 20 yd and flies (scriptFly) five seconds into the fight and lands at 70 % (it was only out of
+    reach; the climb is one jump, vMaNGOS moves 20 yd at her speed), her Paralyze picks a random threat-list member (was a
+    raid pick) and the larva stands 2 s before it walks (the four-point path was already in); Arlokk keeps the panther's
+    +35 % damage and 1.7 scale after turning back to the troll (boss_arlokk never restores them in UpdateAI), the prowlers
+    drop their victim's threat every 2 s whether or not someone is marked and cast Sneak when they appear. Hakkar and
+    Jin'do compared: timers, threat holds, totem / ward / shade rules and the banish interval (15-35 s) match; his Banish
+    moves the player directly instead of casting spell 24466 (not probed whether the pack carries it).
+    **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
+    other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
+    Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
+16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
+    carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
+    1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
+    (a pet always swims, never flies). Engine: (a) Unit::IsInAccessablePlaceFor - a ground-only (or flying) creature does not
+    aggro a target in the water, a water-only one none on land (both aggro paths; a flyer has no 3 yd height limit);
+    (b) a ground-only creature does not step into water deeper than 1.5 yd (GetMinSwimDepth) and a water-only one does not
+    leave the water (moveToward; one already in the wrong place may step out), so a chase ends at the shoreline and the existing
+    unreachable timer (3 s evade mode, 24 s EnterEvadeMode) takes over; (c) CanFly creatures spawn and respawn flying
+    (SetFly(CanFly)), keep their spawn height, fly straight (no walking map), pursue the target's height in the chase and on
+    the way home (melee reach is 3D for them), and a dead flyer falls to the ground (FallGround); (d) a water-only swimmer moves
+    freely between the sea floor and its float line and pursues the target's depth. Cost: liquid + ground lookups only for
+    creatures of a restricted inhabit type (ground-only ~2100 entries), cached per 0.4 yd; nothing for the default type.
+    Not ported: the slope limit (MOVE_EXCLUDE_STEEP_SLOPES) and magma/slime avoidance - they need the navmesh (skipped);
+    random flyer wander is the horizontal circle at the spawn height (no 3D random point); a flyer's spline flight packets
+    are the existing scriptFly ones; summoned creatures do not take SetFly(CanFly). Test: ONLY_MOVEMENT.
 17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
 18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
     Skeram's auras 2313 / 26525 / 26526 are in the pack (tools/offline_data/add_spells.py). Skeram's turned companion
@@ -109,19 +156,14 @@ Each line says what is missing and where the detail lives.
 
 **Escorts and world scripts (vMaNGOS ScriptDev C++ with no port)**
 
-1. Shakes O'Breen, "Death From Below" (667, Arathi Highlands): the naga waves every 20 s. No code anywhere (the pack has his
-   one-point path only).
-2. Captured Arko'narin, "Rescue OOX / Jaedenar" (5203, Felwood): the pack has his 112 waypoints, but none of his script
-   (transform to Arko'narin at point 40, Jaedenar Legionnaire ambush at 41, Spirit of Trey at 105, cage and chest use,
-   Strength spell). Also absent from the pack: creatures 11141 (Spirit of Trey) and 11018 (Arko'narin) and spell 18163.
-3. Cork Gizelton, "Gizelton Caravan" (5821 / 5943, Desolace): the pack has Cork's 282 waypoints and quest 5821, nothing else:
-   no caravan, no Rigger Gizelton quest (5943 is one of the quests the exporter leaves out), no ambushes, camp or vendor.
-4. Plains Vision (Mulgore, `npc_plains_vision`): not ported.
+1. Shakes O'Breen, "Death From Below" (667): DONE 2026-12-31, see the list above.
+2. Captured Arko'narin (5203), Cork (5821 / 5943) and Plains Vision: DONE 2026-12-31, see the list above.
 5. The generic escort lacks the extractor hooks listed in the Q5 row of PARITY_AUDIT (pause / unpause, WaypointStart
    timers, conditional / random actions, summon count and duration, distance setters, instant-respawn / loop-path flags,
    gossip-start escorts, restart after logout, the escortee waiting for turn-in, CanAssistPlayers). The extractor
-   `tools/offline_data/extract_escorts.py` also only recognises `struct X : public npc_escortAI`, so nine scripts declared
-   without `public` (Arko'narin, Cork, Shakes, Dughal, both Windsors, Tobias, Stitches, Selkin) are missing from ESC2.
+   `tools/offline_data/extract_escorts.py` now also accepts `struct X : npc_escortAI` without `public` (DONE 2026-12-31); the
+   scripts it newly finds (Dughal, both Windsors, Tobias, Stitches, Selkin, plus the four ported above) are in
+   escort_scripts.json, but only Arko'narin and Plains Vision were added to the pack's ESC2/ESCT; the others are still unported.
 6. Other ScriptNames with no reference in the engine (a static scan by entry id and name, so a hit does not prove a gap and a
    miss may be handled generically; each needs a one-line check): world bosses `boss_dragon_of_nightmare` (Ysondre,
    Lethon, Emeriss, Taerar and Shade of Taerar `npc_shade_of_taerar`, their corrupted whelps / dream fog / demented druids /
@@ -180,9 +222,9 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
-16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
+16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
-17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options, NPC pause while talking,
+17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
@@ -190,19 +232,21 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
     (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
-    resummon in one session. Not a gap: Ritual of Doom / Infernal enslavement break-free timers - verified in the
-    2021-06-14 dump, the Infernal's (89) `script_name` is empty and the Doomguard's (11859) is plain `EventAI`, with no
-    break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
-    this database, enslavement ends with the Enslave Demon aura as here.
+    resummon in one session. Infernal enslavement is a gap, now closed: vMaNGOS's WarlockInfernoScript (src/scripts/spells/spell_warlock.cpp:239-257)
+    casts Enslave Demon 20882 on the summoned Infernal (MOD_CHARM, no heartbeat-resist attribute, so no early-break roll); when
+    that aura ends HandleModCharm (SpellAuras.cpp:3330-3420) restores its faction and AttackedBy + AddThreat(caster, max
+    health) turn it on the warlock. The engine now does the same at 20882's duration (World::infernalBreakFree). Enslave
+    Demon 1098 itself carries SPELL_ATTR_HEARTBEAT_RESIST: the PvE heartbeat (SpellAuras.cpp:7332-7350, a 5 s re-roll of the
+    hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
+    the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
-    to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
-    behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss
-    (not drawn in the air, straight larva path) differ in places the rows name, Rajaxx's waves and Andorov are not scripted
+    to ScriptDev. Known open: the Edge of Madness uses best-fit
+    behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
+    ones listed there, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
-20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): swim height, water-only shoreline stopping, liquid and
-    slope restrictions, vertical pursuit. Not pathfinding in itself, so it stays open; it overlaps the skipped navmesh work,
-    so the owner may want to fold it into the skip.
+20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime
+    restrictions, which belong to the skipped navmesh work.
 21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
     creatures pin their grid) is not modelled; the pack has no such field.
 22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
@@ -225,9 +269,9 @@ Still absent from the pack (checked):
 
 | Item | Used by |
 |---|---|
-| spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
+| spell 18163, creatures 11141 and 11018 | Arko'narin (done, item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
-| `INHB` (creature inhabit type) | capability-aware movement (item 20) |
+| `INHB` (creature inhabit type) | now in the pack (item 16) |
 | battlemaster entries | accepted (battlegrounds) |
 
 Not re-verified one by one: the other ids the older rows name ("rides EK_SPELLS / EK_TEXTS for the rebuild"); the ones probed

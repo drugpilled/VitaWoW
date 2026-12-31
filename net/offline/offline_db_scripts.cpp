@@ -348,6 +348,7 @@ void World::questAccepted(uint32_t id, uint64_t giver, uint32_t nowMs) {
     followerQuestAccepted(id, g, nowMs);   // (Kalimdor audit: a follower)
     ekQuestAccepted(id, g, nowMs);         // (the Eastern Kingdoms audit: Bartleby, Dashel Stonefist ...)
     aqQuestAccepted(id, giver, nowMs);     // (Silithus: the Crystalline Tear calls Anachronos)
+    if (escortsQuestAccepted(id, g, nowMs)) return;   // (Shakes O'Breen's naga, Cork's caravan: their own start)
     if (g && g->objType == 3 && g->alive()) {
         auto it = data_->escorts.find(g->entry);
         if (it != data_->escorts.end())
@@ -574,12 +575,15 @@ void World::startEscort(Entity& npc, const EscortDef& d, uint32_t nowMs) {
 // batch G: the C++ escort script's actions at this waypoint (npc_escortAI::WaypointReached): its lines, the ambush it
 // calls, the quest done here, a run, a spell
 void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
+    if (npc.entry == 11625) { escortsPointReached(npc, (uint32_t)index, nowMs); return; }   // the Gizelton Caravan's walk: no quest run, its own script (offline_escorts.cpp)
     EscortRun* run = nullptr;
     for (EscortRun& r : escorts_) if (r.npc == npc.guid) run = &r;
     if (!run || !run->def) return;
     const EscortDef& d = *run->def;
     const uint32_t pid = index >= 0 && (size_t)index < d.pointIds.size() ? d.pointIds[(size_t)index] : (uint32_t)index;
     const uint64_t self = npc.guid;
+    escortsPointReached(npc, pid, nowMs);   // (Arko'narin's chest, her change, Trey; offline_escorts.cpp)
+    if (!entity(self)) return;
     if (kdMap(currentMap()) && kdEscortPoint(npc, pid, nowMs)) return;   // (Kalimdor dungeons: the script's own events there)
     if ((!inst_.map || ekMap(inst_.map)) && ekEscortPoint(npc, pid, nowMs)) return; // (EK quest / dungeon escort scripts)
     for (const EscortAction& a : d.actions) {
@@ -587,6 +591,7 @@ void World::escortPointReached(Entity& npc, int index, uint32_t nowMs) {
         switch (a.kind) {
             case 1: aiSay(npc, (int32_t)a.a, -1, player_); break;
             case 2: {   // an ambush: it comes for the escortee
+                if (escortsOwnsSummon(npc, a.a)) break;   // (Arko'narin's legionnaires and Trey: offline_escorts.cpp)
                 Entity* m = summonCreature(a.a, a.x, a.y, a.z, a.o, 300000, nowMs);
                 if (m) { m->victim = m->target = npc.guid; addThreat(*m, npc.guid, 10); }
                 break;
@@ -632,7 +637,7 @@ bool World::despawnUntilRespawn(Entity& e, uint32_t nowMs) {
     return true;
 }
 
-void World::endEscort(size_t i, bool success, uint32_t nowMs) {
+void World::endEscort(size_t i, bool success, uint32_t nowMs, bool stay) {
     if (i >= escorts_.size()) return;
     EscortRun r = escorts_[i];
     escorts_.erase(escorts_.begin() + (long)i);
@@ -647,7 +652,10 @@ void World::endEscort(size_t i, bool success, uint32_t nowMs) {
     npc->faction = r.faction;
     npc->npcFlags = r.npcFlags;
     npc->homeX = r.homeX; npc->homeY = r.homeY; npc->homeZ = r.homeZ; npc->homeO = r.homeO;
-    if (npc->alive()) {   // DisappearAndDie: gone until its database respawn time, then back where it
+    if (stay) {   // Shakes O'Breen: the event is over, he stays where he stands and takes his quest in
+        npc->victim = npc->target = 0;
+        npc->threatCount = 0;
+    } else if (npc->alive()) {   // DisappearAndDie: gone until its database respawn time, then back where it
                           // stood, a quest giver again (a summoned escortee returns at once, as before)
         npc->victim = npc->target = 0;
         npc->threatCount = 0;

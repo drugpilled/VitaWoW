@@ -207,6 +207,8 @@ private:
 public:
     OfflineSaveData& saveForTest() { return save_; }
     bool dbGossipSendForTest(uint64_t npc, Entity& v, uint32_t menu, uint32_t nowMs) { return dbGossipSend(npc, v, menu, true, nowMs); }
+    bool goGossipSendForTest(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs) { return goGossipSend(guid, go, menu, nowMs); }
+    bool goGossipSelectForTest(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) { return goGossipSelect(guid, go, opt, nowMs); }
     bool dbGossipSelectForTest(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs) { return dbGossipSelect(npc, v, opt, nowMs); }
     void auctionTickForTest(uint32_t elapsedMs) { auctionTick(elapsedMs); }
     AhMarket& ahMarketForTest() { return ahMarket_; }
@@ -215,6 +217,10 @@ private:
     bool dbGossipSend(uint64_t npc, Entity& v, uint32_t menu, bool force, uint32_t nowMs);
     bool dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint32_t nowMs);
     uint64_t dbGossipNpc_ = 0;
+    // 13b / 13c: a gameobject's gossip menu (goober data19, questgiver data3; only option type 0), SMSG_GOSSIP_POI
+    bool goGossipSend(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs);
+    bool goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs);
+    void sendGossipPoi(uint32_t poi);
     uint32_t dbGossipMenu_ = 0;
     std::vector<const GossipOptionDef*> dbGossipOpts_;
     std::vector<GossipOptionDef> dbGossipSynthetic_;   // Q6: flag services a DB menu lacks (no menu 0 in the pack)
@@ -365,6 +371,7 @@ public:
     std::vector<OfflineSaveData::RaidLock>& locks();
     const std::vector<OfflineSaveData::RaidLock>& locks() const;
     void applyRaidLocks(uint32_t map);
+    std::vector<SavedInstance> exportInstances();   // parity item 9: the instance saves for the roster slot (raids: their reset day)
     int64_t raidResetAt(uint32_t map, int64_t now) const;   // remainders 21: a lock's expiry, else the schedule
     void sendRaidResetWarning(uint32_t map, bool entry);    // SMSG_RAID_INSTANCE_MESSAGE
     void raidResetTick();                                   // the 3600/900/300/60 s warnings while inside

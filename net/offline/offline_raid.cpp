@@ -178,6 +178,17 @@ void OfflineSession::applyRaidLocks(uint32_t map) {
             }
 }
 
+// Parity item 9: what the save keeps of the instances. The World gathers the state; a raid's save expires at its reset
+// day (the lock's own expiry, or the next global reset), like vMaNGOS' weekly / 3 / 5 day raid reset, and not when the
+// 30 minute soft rule says; the soft time stays in softAt (trash and doors).
+std::vector<SavedInstance> OfflineSession::exportInstances() {
+    const int64_t now = (int64_t)std::time(nullptr);
+    std::vector<SavedInstance> v = world_.exportInstances(world_.nowMs(), now);
+    for (SavedInstance& s : v)
+        if (raidResetDays(s.map)) s.resetAt = raidResetAt(s.map, now);
+    return v;
+}
+
 // after the map change: the doors of the bosses under a lockout stay open
 void OfflineSession::openLockedDoors() {
     if (!data_) return;

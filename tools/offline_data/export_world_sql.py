@@ -30,7 +30,7 @@ import localized_text as _ltxt  # noqa: E402  (the LTXT section: offline texts i
 from export_offline_data import (Bin, build_sample, read_pack, split_sql_values,  # noqa: E402
                                  validate_sections, write_pack, write_report)
 
-_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
+_eod.TAGS = tuple(_eod.TAGS) + ("QRSP", "EXBX", "TAVN", "ISET", "LGRP", "CRLV", "PETX", "PETL", "PETC", "VEND", "QST2", "QLOT", "GOBJ", "QST3", "SPL2", "SCHN", "TRNR", "PSTA", "PCRE", "ITM2", "AGIR", "MAPS", "SAFF", "SPRC", "SKLA", "SKL2", "STOT", "SKIN", "FISH", "TAXI", "STPS", "TRAN", "MNTD", "TPTR", "CAI1", "SPWX", "CSPL", "EVAI", "EVSC", "BTXT", "WAYP", "CGRP", "CLNK", "CADD", "FTPL", "FACT", "OKRP", "RSPL", "QREP", "IREP", "ATTP", "MAPT", "GYZN", "ATQR", "SCR2", "COND", "WPS2", "GOSP", "BTX2", "SHOK", "ESCT", "ITM3", "ENCH", "QMAL", "ESC2", "HOOK", "MAP2", "DOOR", "PTRN", "SPWH", "CHSP", "PICK", "FGEN", "QSKL", "SSTG", "CSTF", "CSPR", "RPRP", "PAUR", "THRT", "CLST", "CMUL", "PGTX", "CEQP", "CEQI", "SPDS", "QRXP", "VND2", "GEVT", "IRSP", "WPWD", "AHC1", "CADI", "SPGR", "IRTG", "PNGN", "LCND", "QGRT", "RSVN", "ATRG", "BTSN", "WTHR", "TGRT", "GPOI", "INHB")   # pack7: BTSN/WTHR were built but unlisted, so write_pack dropped them   # WoWVita's sections (older readers skip unknown tags)
 
 WANTED = {"creature_template", "creature_equip_template", "creature", "creature_loot_template", "reference_loot_template",
           "item_template", "creature_model_info", "creature_spawn_entry", "npc_vendor", "npc_vendor_template",
@@ -63,7 +63,7 @@ WANTED = {"creature_template", "creature_equip_template", "creature", "creature_
           # gossip menus, conditions
           "event_scripts", "gossip_scripts", "quest_start_scripts", "quest_end_scripts", "spell_scripts",
           "gameobject_scripts", "creature_movement_scripts", "creature_movement_special", "script_waypoint",
-          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions",
+          "script_escort_data", "gossip_menu", "gossip_menu_option", "npc_text", "conditions", "points_of_interest",
           # batch C: what items hold (clams, sacks, lockboxes) and what disenchanting gives
           "item_loot_template", "disenchant_loot_template", "spell_enchant_charges", "spell_proc_item_enchant", "item_enchantment_template", "spell_pet_auras", "spell_threat", "item_required_target", "pet_name_generation",
           # batch G: the C++ scripts' area triggers
@@ -186,7 +186,21 @@ HANDPORTED_CASTS = {"boss_nefarian": (22539, 22686, 22687, 20691, 23364, 22992),
                     "npc_gordok_brute": (6253, 18072, 22572, 15615),   # (remainders 49: DM scripted trash rotations hand-run; their database lists are stripped at runtime)
                     "mob_cryptguards": (28991, 28969, 26350, 28747)}   # (remainders 52: Web/Acid Spit/Cleave/Enrage hand-run in offline_naxx.cpp; the extracted copies double-cast)
 QUESTLESS_ESCORTS = {"npc_disciple_of_naralex", "npc_stitches", "watcher_selkin",
-                     "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher"}   # EK BRD and Kalimdor scripted escorts
+                     "npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_tobias_seecher",   # EK BRD and Kalimdor scripted escorts
+                     "npc_plains_vision"}   # Mulgore: the vision Inducing Vision calls walks its path alone (offline_escorts.cpp)
+# The four escorts offline_escorts.cpp ports by hand (Shakes O'Breen, Captured Arko'narin, Cork Gizelton / Rigger Gizelton, the Plains
+# Vision): what they summon, what they say, and Gizelton Caravan (5943), whose giver Rigger is only ever summoned by Cork's script.
+ESCORT_PORT_CREATURES = {2983, 11018, 11141, 9862, 11626, 12976, 12977}   # + Shakes's naga, the caravan's kodos and demons (spawned or summoned already)
+ESCORT_PORT_QUESTS = {5943}   # the quest Rigger gives (QuestAccept_npc_rigger_gizelton)
+ESCORT_PORT_SUMMONED_GIVERS = {11626}
+ESCORT_PORT_TEXTS = {6372, 854, 863,   # Shakes: his yell, the naga's, his shout before the last wave
+                     7506, 7475, 7330, 7331, 7332, 7333, 7505, 7474, 7310, 7311, 7312, 7334,   # the caravan's talk
+                     6466, 6802, 6801}   # Arko'narin: Trey's accusation, her lines when she fights
+# Scripts whose lines the engine's own (older, hand-written) scripts already say: left out of ESC2 so a rebuild does not say them twice
+ESC2_ENGINE_SPEAKS = {"npc_dughal_stormwing", "npc_marshal_reginald_windsor", "npc_marshal_windsor", "npc_stitches",
+                      "npc_tobias_seecher", "watcher_selkin"}
+# Scripts whose aggro lines depend on who she fights (Arko'narin: Trey gets his own line): said by offline_escorts.cpp
+ESC2_NO_AGGRO = {"npc_captured_arkonarin"}
 # Eastern Kingdoms dungeons (offline_ek_dungeons*.cpp): the lines they say, the spells they cast, what they summon
 EK_TEXTS = {8091, 8090, 8107, 8109, 8119, 8121, 8123, 8133, 8124, 8125, 8132, 8126, 8134, 8127, 8128, 8129, 8130, 8205, 8206, 8207, 8208, 8210, 8212, 8211, 8214, 8215, 8216, 8218, 8226, 8227, 8219, 8228, 8236, 8235, 8237, 8238, 8239, 8247, 8246, 8248, 8266, 8249, 8250, 8251, 8245, 8167, 8170, 8172, 8175, 8177, 8180, 8183, 8184, 14389,   # (the Great Masquerade)
             9786, 9785, 9762, 7797, 7368, 7366, 7369, 7407, 7347, 7348, 7349, 7350, 7351, 7352, 7353, 7354, 7358, 7343, 7346, 7344, 7227, 7355, 7357, 7471, 7397, 7399, 7400, 7401, 7398, 7402, 7403, 7544, 1294, 1309, 1310, 1313, 1315, 1499, 1936, 511, 277, 278, 89, 90, 91, 92, 93, 16, 10443, 2842, 5827, 5828, 1743, 1744, 4391, 4392, 4393, 4394, 4395, 4396, 4397, 4398, 1961, 1712, 1713, 1716, 1715, 8355, 8359, 8361, 1148, 1149, 1344, 1345, 2847, 6197, 6533, 2973, 2626, 6198, 6532, 6173, 6174, 6176,
@@ -1429,6 +1443,12 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
     for r in tables.get("gossip_menu_option", []):
         opts_by.setdefault(I(g(r, "menu_id")), []).append(r)
     want = set(menu_of.values())
+    # 13b: a gameobject's gossip menu (questgiver data3, goober data19; only its plain gossip options show)
+    for r in tables.get("gameobject_template", []):
+        typ = I(g(r, "type"))
+        m = I(g(r, "data3")) if typ == 2 else I(g(r, "data19")) if typ == 10 else 0
+        if m and (m in menus_by or m in opts_by):
+            want.add(m)
     want.add(202)   # Kalimdor dungeons: the Disciple of Naralex's menu once the Fanglords are dead (SetDefaultGossipMenuId)
     for (kind, sid, r) in rows:
         if I(g(r, "command")) == 84 and I(g(r, "datalong")):
@@ -1471,6 +1491,20 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             if b:
                 texts.add(b)
     sec["GOSP"] = gb.b
+    # ---- GPOI (13c): points_of_interest the options' action_poi_id names, and which option names which
+    poi_rows = {I(g(r, "entry")): r for r in tables.get("points_of_interest", [])}
+    links = [(I(g(r, "menu_id")), I(g(r, "id")), I(g(r, "action_poi_id"))) for r in orows if I(g(r, "action_poi_id")) in poi_rows]
+    pb = Bin()
+    used_poi = sorted({p for _, _, p in links})
+    pb.u32(len(used_poi))
+    for p in used_poi:
+        r = poi_rows[p]
+        pb.u32(p); pb.f32(F(g(r, "x"))); pb.f32(F(g(r, "y"))); pb.u32(I(g(r, "icon"))); pb.u32(I(g(r, "flags"))); pb.u32(I(g(r, "data")))
+        pb.s(str(g(r, "icon_name", default="") or "")[:250])
+    pb.u32(len(links))
+    for m, i, p in links:
+        pb.u32(m); pb.u32(i); pb.u32(p)
+    sec["GPOI"] = pb.b
     # ---- SHOK: quests' start / complete scripts and spell casts; the object spawns' database guids (GOBJ order)
     hk = Bin()
     qh = [q for q in quests_out if q.get("startScript") or q.get("completeScript") or any(q.get("spellCasts", []))]
@@ -1532,8 +1566,10 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
         t = templates.get(e)
         sn = str(g(t, "script_name", default="") or "") if t else ""
         info = escj.get(sn)
-        if not info:
+        if not info or sn in ESC2_ENGINE_SPEAKS:
             continue
+        if sn in ESC2_NO_AGGRO:
+            info = dict(info, aggro=[])
         pts = sorted({I(g(r, "pointid")) for r in pts_by.get(e, [])})
         rows2.append((e, info, pts))
     e2.u32(len(rows2))
@@ -1558,6 +1594,7 @@ def build_scripts2(tables, sec, report, I, F, used_set, go_spawns, quests_out, i
             if a[0] == "say":
                 texts.add(int(a[1]))
     sec["ESC2"] = e2.b
+    texts.update(ESCORT_PORT_TEXTS)
     # ---- HOOK (batch G): event quests the C++ scripts complete - 1 an area trigger, 2 a creature's gossip option, 3 an object
     kept_q = {q["id"] for q in quests_out}
     by_script_c, by_script_g, by_script_a = {}, {}, {}
@@ -1900,6 +1937,24 @@ def build_disabled_spawns(tables, sec, report):
     return cr, go
 
 
+def build_inhabit(tables, entries, sec):
+    """INHB: creature_template.inhabit_type (1 ground, 2 water, 4 air; Creature::CanWalk / CanSwim / CanFly) of the creatures
+    in the pack, but those of the default 3 (ground and water): u32 n, then n x (u32 entry, u8 inhabit type)."""
+    templates = newest_patch(tables.get("creature_template", []), ("Entry", "entry"))
+    rows = []
+    for e in sorted(entries):
+        t = templates.get(e)
+        v = int(num(g(t, "inhabit_type", default=3))) & 7 if t else 3
+        if v != 3 and v != 0:
+            rows.append((e, v))
+    b = Bin()
+    b.u32(len(rows))
+    for e, v in rows:
+        b.u32(e); b.u8(v)
+    sec["INHB"] = b.b
+    return len(rows)
+
+
 def build_equipment(tables, crea_entries, guids, sec, report):
     """CEQP: creature weapons (vMaNGOS creature_equip_template / Creature::LoadEquipment / SetVirtualItem).
     u32 n, then (u32 equipment id, u8 n, then (u16 probability, 3 x (u32 display, u32 info0, u32 info1))): info0 is the
@@ -2067,6 +2122,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summon_entries.update(e for e in EK_SUMMONS if e in templates)   # Eastern Kingdoms dungeons' events
     summon_entries.update(e for e in EPIC_EVENT_CREATURES if e in templates)   # pack2: Kindal's darters, Eris's event, the Ancients
     summon_entries.update(e for e in AQ_GATE_CREATURES if e in templates)   # A Pawn on the Eternal Board's cast
+    summon_entries.update(e for e in ESCORT_PORT_CREATURES if e in templates)   # the four escorts (offline_escorts.cpp)
     summon_entries.update(e for e in (4490, 4100, 11876, 11560, 15625) if e in templates)   # Grenka, the Demon Spirit, Magrami Spectres, the Twilight Corrupter
     summon_entries.update(e for e in CURED_CRITTERS if e in templates)   # Curing the Sick: the cured entry is the objective (see CURED_CRITTERS)
     summon_entries.update(e for e in (15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305) if e in templates)   # Kalimdor audit: the Silithus wind stones' Templars, Dukes, Lords
@@ -2455,6 +2511,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     # event / escort quests, spell-cast and object objectives, profession and reputation quests.
     spawned = set(used)
     spawned.update(EK_SUMMONS)   # (Eastern Kingdoms dungeons: their summons give and take quests, and count as kills)
+    spawned.update(ESCORT_PORT_SUMMONED_GIVERS)   # Rigger Gizelton: summoned by Cork's script, he gives Gizelton Caravan (5943)
     spawned.add(14524)   # pack4: Vartrus the Ancient, summoned by at_irontree_wood - he takes The Ancient Leaf (7632) and gives its follow-ups
     spawned.update((15209, 15211, 15212, 15307, 15206, 15207, 15208, 15220, 15203, 15204, 15205, 15305))   # Kalimdor audit: the wind stones' summons (offline_kalimdor.cpp) - their kills count
     # batch I: a kill objective a database script credits (SCRIPT_COMMAND_KILL_CREDIT 8): its creature need not be
@@ -2597,6 +2654,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     event_done.update({4285, 4287, 4288})   # the Un'Goro pylons
     event_done.update({938, 2460})   # Mist (a follower), the Shattered Salute (a /salute)
     event_done.update(EK_EVENT_QUESTS)   # Eastern Kingdoms dungeons: quests their scripts complete (offline_ek_dungeons*.cpp)
+    event_done.update(ESCORT_PORT_QUESTS)   # Gizelton Caravan: the caravan in offline_escorts.cpp completes it at Mannoroc Coven's far side
     event_done.update(AQ_GATE_QUESTS)   # A Pawn on the Eternal Board: the scene in offline_kalimdor.cpp completes it
     event_done.update(EPIC_EVENT_QUESTS)   # pack4: Kindal's darters (2969), Eris's defence (7622), the Irontree Ancients (7632)
 
@@ -3532,6 +3590,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     sfb.u32(len(sfr))
     for e, f1, f2 in sfr: sfb.u32(e); sfb.u32(f1); sfb.u32(f2)
     sec["CSTF"] = sfb.b
+    build_inhabit(tables, crea_entries, sec)
     build_equipment(tables, crea_entries, set(getattr(build_creature_ai, "guids", set())), sec, report)
     build_disabled_spawns(tables, sec, report)
     build_quest_xp(tables, sec, report)

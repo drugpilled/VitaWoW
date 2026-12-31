@@ -50,7 +50,7 @@ for dp,_,fs in os.walk(ROOT):
             reg[name]=(ai_of.get(g.group(1)) if g else None, qa.group(1) if qa else None)
         # classes
         classes={}
-        for m in re.finditer(r'struct\s+(\w+)\s*:\s*public\s+npc_escortAI\s*\{',s):
+        for m in re.finditer(r'struct\s+(\w+)\s*:\s*(?:public\s+)?npc_escortAI\s*\{',s):
             i=m.end()-1; e=block(s,i); classes[m.group(1)]=s[i:e]
         for name,(cls,qa) in reg.items() if 'npc_escortAI' in raw else []:
             if not cls or cls not in classes: continue

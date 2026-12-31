@@ -1,0 +1,317 @@
+// Parity items 1-4: the four escorts vMaNGOS scripts in C++ (offline_escorts.cpp): Shakes O'Breen's naga, Captured Arko'narin,
+// the Gizelton Caravan, the Plains Vision. Needs the pack tools/offline_data/add_escorts.py patched:
+//   ONLY_ESCORTS=1 ./offline_spells_test data/offline_ek.w3do
+#pragma once
+#include <memory>
+#define ESC_HARNESS(h) auto h##_box = std::make_unique<Harness>(); Harness& h = *h##_box
+
+static int parityEscortTests(const WorldData& data) {
+    std::string err;
+    printf("\n== the four escorts: the pack ==\n");
+    for (uint32_t e : {2610u, 2595u, 2596u, 11016u, 11018u, 11141u, 9862u, 11625u, 11626u, 11596u, 11564u, 12976u, 12977u, 4677u, 4684u, 4676u, 2983u, 12245u, 12246u})
+        CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
+    for (uint32_t s : {18163u, 16856u, 15496u, 4981u}) CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    for (uint32_t t : {6372u, 854u, 863u, 6466u, 6802u, 6801u, 6433u, 6458u, 7506u, 7475u, 7330u, 7310u, 7333u, 7334u})
+        CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
+    const QuestDef* q5943 = data.quest(5943);
+    CHECK(q5943 != nullptr, "Gizelton Caravan (5943) is in the pack");
+    if (q5943) {
+        CHECK(std::find(q5943->givers.begin(), q5943->givers.end(), 11626u) != q5943->givers.end(), "Rigger Gizelton gives it");
+        CHECK(std::find(q5943->enders.begin(), q5943->enders.end(), 11596u) != q5943->enders.end(), "Smeed Scrabblescrew takes it in");
+    }
+    {   const auto it = data.escorts.find(2983);
+        CHECK(it != data.escorts.end() && !it->second.empty() && it->second.front().quest == 0 && it->second.front().path.size() == 19,
+              "the Plains Vision has its 19-point path (no quest)"); }
+    {   const auto it = data.escorts.find(11016);
+        CHECK(it != data.escorts.end() && !it->second.empty() && it->second.front().path.size() == 112 && it->second.front().actions.size() >= 10,
+              "Captured Arko'narin has her 112 points and the script's actions"); }
+    if (!q5943 || !data.creature(11626) || !data.escorts.count(2983)) { printf("  (this pack lacks the escorts: run add_escorts.py)\n"); return 1; }
+
+    auto count = [&](World& w, uint32_t entry) { int n = 0; for (Entity& e : w.pool_) if (e.used && e.objType == 3 && e.entry == entry && e.alive()) ++n; return n; };
+    auto kill = [&](Harness& h, World& w, Entity& m) { w.engineDamageForTest(*w.player(), m, 1000000, 0, 0, h.now, 0, false); };
+    auto firstOf = [&](World& w, uint32_t entry) -> Entity* { for (Entity& e : w.pool_) if (e.used && e.objType == 3 && e.entry == entry && e.alive()) return &e; return nullptr; };
+    auto keepPlayerNear = [&](Harness& h, World& w, const Entity& npc, float dx) {
+        Entity* p = w.player();
+        w.setPosition(*p, npc.x + dx, npc.y, npc.z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+        p->hp = (int32_t)p->maxHp;
+    };
+
+    {   // ---- Shakes O'Breen: Death From Below
+        printf("\n== Shakes O'Breen: three waves of naga, then the quest is done ==\n");
+        removeSave("/tmp/w3d_offline_spells/escorts_shakes.w3d");
+        ESC_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Cannoneer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/escorts_shakes.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 40; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        w.changeMap(0, -2090.0f, -2028.0f, 3.5f, 0, h.now); h.run(2500);
+        p = w.player();
+        Entity* sh = w.nearestOfEntry(2610, p->x, p->y, 200.0f);
+        CHECK(sh != nullptr, "Shakes O'Breen stands on the Arathi cliff");
+        if (sh) {
+            const uint64_t sg = sh->guid;
+            const float sx = sh->x, sy = sh->y;
+            p->hp = (int32_t)p->maxHp;
+            w.forceQuestForTest(667);
+            w.questAccepted(667, sg, h.now);
+            CHECK(w.escortActive(sg) && w.shakes_.active, "accepting Death From Below starts the event");
+            CHECK(sh->npcFlags == 0, "he is no quest giver while it lasts");
+            h.run(15000);
+            CHECK(std::hypot(sh->x - sx, sh->y - sy) < 1.0f, "he stays where he stands (he is paused, he does not walk)");
+            CHECK(count(w, 2595) + count(w, 2596) == 0, "no naga in the first 15 s");
+            for (int wave = 1; wave <= 3; ++wave) {
+                // the wave comes 20 s after the last one (the first 20 s after the accept)
+                for (int i = 0; i < 400 && count(w, 2595) + count(w, 2596) == 0; ++i) { keepPlayerNear(h, w, *sh, 3.0f); h.run(250); }
+                const int raiders = count(w, 2595), sorceresses = count(w, 2596);
+                CHECK(raiders == 2 && sorceresses == (wave == 2 ? 0 : 1), "wave %d: %d raiders, %d sorceress (%s)", wave, raiders, sorceresses,
+                      wave == 2 ? "two raiders" : "two raiders and a sorceress");
+                Entity* r = firstOf(w, 2595);
+                CHECK(r && r->noXp && r->noLoot, "the naga give no experience and drop nothing");
+                CHECK(r && r->victim == sg, "they come for Shakes");
+                if (wave < 3) CHECK(!w.questComplete(667), "the quest is not done after wave %d", wave);
+                std::vector<uint64_t> gs;
+                for (Entity& e : w.pool_) if (e.used && e.objType == 3 && (e.entry == 2595 || e.entry == 2596) && e.alive()) gs.push_back(e.guid);
+                for (uint64_t g : gs) if (Entity* m = w.entity(g)) kill(h, w, *m);
+                sh->hp = (int32_t)sh->maxHp;
+                h.run(500);
+            }
+            // the last wave is dead: within the 20 s timer the event ends
+            for (int i = 0; i < 120 && w.escortActive(sg); ++i) { keepPlayerNear(h, w, *sh, 3.0f); h.run(250); }
+            CHECK(!w.escortActive(sg) && !w.shakes_.active, "after the third wave the event is over");
+            CHECK(w.questComplete(667), "Death From Below is complete");
+            Entity* back = w.entity(sg);
+            CHECK(back && back->alive() && (back->npcFlags & 2) && std::hypot(back->x - sx, back->y - sy) < 3.0f,
+                  "Shakes is still there, a quest giver again, to take it in");
+            bool saidLines = false;
+            for (const auto& line : h.gs.chat) if (line.text.find("naga") != std::string::npos || line.text.find("Naga") != std::string::npos) saidLines = true;
+            CHECK(saidLines, "the lines were said (the naga's yell)");
+            // again, and this time the player walks away: the quest fails
+            w.abandonQuest(0);
+            w.forceQuestForTest(667);
+            w.questAccepted(667, sg, h.now);
+            CHECK(w.shakes_.active, "he can be asked again");
+            w.setPosition(*p, p->x + 400.0f, p->y, p->z, 0); h.gs.mover.reset(p->x, p->y, p->z, 0, h.now);
+            for (int i = 0; i < 60 && w.escortActive(sg); ++i) h.run(250);
+            CHECK(!w.escortActive(sg) && w.questFailed(667), "left behind, the event ends and the quest fails");
+        }
+    }
+
+    {   // ---- Captured Arko'narin: Rescue From Jaedenar
+        printf("\n== Captured Arko'narin: the cage, her change, the legionnaires, Trey, the quest ==\n");
+        removeSave("/tmp/w3d_offline_spells/escorts_arko.w3d");
+        ESC_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Rescuer"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/escorts_arko.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 55; w.recalcStats(*p); p->maxHp = 2000000; p->hp = 2000000;
+        w.changeMap(1, 5000.0f, -440.0f, 319.0f, 0, h.now); h.run(2500);
+        p = w.player();
+        Entity* ark = w.nearestOfEntry(11016, p->x, p->y, 200.0f);
+        CHECK(ark != nullptr, "Captured Arko'narin sits in her cage");
+        if (ark) {
+            const uint64_t ag = ark->guid;
+            h.run(1000);
+            CHECK((ark->unitFlags & 0x200u) != 0, "caged, she is immune to NPCs");
+            Entity* cage = nullptr; for (Entity& go : w.goPool_) if (go.used && go.entry == 176306) cage = &go;
+            const bool cageThere = cage != nullptr;
+            const uint8_t cageBefore = cage ? cage->goState : 0;
+            w.forceQuestForTest(5203);
+            w.questAccepted(5203, ag, h.now);
+            CHECK(w.escortActive(ag) && w.arko_.active, "accepting Rescue From Jaedenar starts her");
+            CHECK(!(ark->unitFlags & 0x200u), "she is no longer immune to NPCs");
+            if (cageThere) CHECK(cageBefore == 1 && cage->goState == 0, "the cage opens (%u -> %u)", cageBefore, cage->goState);
+            bool jumped = false;
+            bool transformed = false, sawLegion = false, sawTrey = false, treyFought = false, chestOpened = false;
+            int legionHunting = 0;
+            const uint32_t strike0 = w.arko_.strikeAt;
+            bool strikeCast = false;
+            uint32_t at40 = 0;
+            for (int i = 0; i < 7000 && w.escortActive(ag); ++i) {
+                Entity* a = w.entity(ag);
+                if (!a) break;
+                // keep the player beside her and the old mobs of the keep out of it (only the script's own fight stays)
+                for (Entity& o : w.pool_)
+                    if (o.used && o.objType == 3 && !o.self && o.alive() && o.guid != ag && !o.petOwner && !(o.summoned && (o.entry == 9862 || o.entry == 11141)) &&
+                        std::hypot(o.x - a->x, o.y - a->y) < 150) { o.victim = 0; o.threatCount = 0; o.x += 3000; o.homeX += 3000; o.y += 3000; o.homeY += 3000; }
+                keepPlayerNear(h, w, *a, -2.0f);
+                if (a->victim) { const Entity* vv = w.entity(a->victim); if (!vv || !vv->alive() || std::hypot(vv->x - a->x, vv->y - a->y) > 60.0f) { a->victim = a->target = 0; a->threatCount = 0; } }
+                a->hp = (int32_t)a->maxHp;
+                if (a->entry == 11018 && !transformed) { transformed = true; at40 = h.now; }
+                int legions = 0; for (Entity& o : w.pool_) if (o.used && o.summoned && o.entry == 9862 && o.alive()) ++legions;
+                if (legions >= 3 && !sawLegion) { sawLegion = true; for (Entity& o : w.pool_) if (o.used && o.entry == 9862 && o.alive() && (o.victim == ag)) ++legionHunting; }
+                if (sawLegion && !jumped && legions == 0 && transformed) {   // the fight is won: on to the top (the walk between is the generic escort's)
+                    jumped = true;
+                    World::Brain& bb = w.brain(*a, h.now);
+                    bb.wp = 104; bb.wpWaitUntil = h.now;
+                    w.setPosition(*a, 4877.84f, -395.5f, 349.7f, 0);
+                    keepPlayerNear(h, w, *a, -2.0f);
+                }
+                Entity* t = nullptr; for (Entity& o : w.pool_) if (o.used && o.summoned && o.entry == 11141 && o.alive()) t = &o;
+                if (t) {
+                    if (!sawTrey) sawTrey = true;
+                    if (a->victim == t->guid) { treyFought = true; kill(h, w, *t); }
+                }
+                if (legions && transformed && sawLegion && h.now > at40 + 6000 && !jumped)   // she fights them with Mortal Strike and Cleave; the rest is ours
+                    for (Entity& o : w.pool_) if (o.used && o.summoned && o.entry == 9862 && o.alive() && h.now > at40 + 15000) kill(h, w, o);
+                if (w.arko_.strikeAt != strike0) strikeCast = true;
+                for (Entity& go : w.goPool_) if (go.used && go.entry == 176225 && go.goState == 0) chestOpened = true;
+                h.run(250);
+            }
+            CHECK(chestOpened, "her equipment chest is opened");
+            CHECK(transformed, "she changes into Arko'narin when she has her equipment");
+            CHECK(sawLegion && legionHunting >= 3, "three Jaedenar legionnaires ambush her (%d come for her)", legionHunting);
+            CHECK(sawTrey, "the spirit of Trey Lightforge rises at the top");
+            CHECK(treyFought, "she fights him");
+            CHECK(strikeCast, "she strikes with Mortal Strike once she has her gear");
+            CHECK(!w.escortActive(ag), "the escort ended");
+            CHECK(w.questComplete(5203), "Rescue From Jaedenar is complete");
+        }
+    }
+
+    {   // ---- the Plains Vision
+        printf("\n== the Plains Vision: Inducing Vision calls it and it walks alone ==\n");
+        removeSave("/tmp/w3d_offline_spells/escorts_vision.w3d");
+        ESC_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Visionary"; ci.race = 6; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/escorts_vision.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        w.changeMap(1, -2237.0f, -402.0f, -9.4f, 0, h.now); h.run(2500);
+        p = w.player();
+        CHECK(count(w, 2983) == 0, "no vision before the Water of the Seers");
+        w.castSpell(*p, 4981, p->guid, nullptr, h.now, true, 0);
+        h.run(500);
+        Entity* v = firstOf(w, 2983);
+        CHECK(v != nullptr, "Inducing Vision calls the Plains Vision");
+        if (v) {
+            const uint64_t vg = v->guid;
+            CHECK(!v->petOwner, "it is no guardian following the player");
+            h.run(15000);
+            v = w.entity(vg);
+            CHECK(v && std::hypot(v->x + 2237.22f, v->y + 402.207f) < 15.0f, "after its first stop it has started down its path");
+            const float x0 = v ? v->x : 0, y0 = v ? v->y : 0;
+            h.run(30000);
+            v = w.entity(vg);
+            CHECK(v && std::hypot(v->x - x0, v->y - y0) > 10.0f, "it keeps walking (%.0f yd further)", v ? std::hypot(v->x - x0, v->y - y0) : 0.0f);
+            // (the player stays where he is: it walks on without him)
+            float lx = 0, ly = 0;
+            for (int i = 0; i < 4000 && w.entity(vg) && w.entity(vg)->used; ++i) {
+                if (Entity* e = w.entity(vg)) { lx = e->x; ly = e->y; }
+                h.run(250);
+                if (i % 40 == 0) { w.player()->hp = (int32_t)w.player()->maxHp; }
+            }
+            Entity* gone = w.entity(vg);
+            CHECK(!gone || !gone->used || !gone->alive() || gone->despawnMs, "at the end of its path it is gone");
+            CHECK(std::hypot(lx + 1516.17f, ly - 350.146f) < 15.0f, "it ended at the last point of its path (%.0f yd off)", std::hypot(lx + 1516.17f, ly - 350.146f));
+        }
+    }
+
+    {   // ---- the Gizelton Caravan
+        printf("\n== Cork Gizelton: the caravan calls for a bodyguard, is ambushed on the way and pays him ==\n");
+        removeSave("/tmp/w3d_offline_spells/escorts_cork.w3d");
+        ESC_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Bodyguard"; ci.race = 1; ci.cls = 1;
+        if (!h.start(data, "/tmp/w3d_offline_spells/escorts_cork.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(500);
+        Entity* p = w.player();
+        p->level = 40; w.recalcStats(*p); p->maxHp = 2000000; p->hp = 2000000;
+        w.changeMap(1, -1895.0f, 2450.0f, 59.8f, 0, h.now); h.run(1000);
+        p = w.player();
+        Entity* cork = w.nearestOfEntry(11625, p->x, p->y, 100.0f);
+        CHECK(cork != nullptr, "Cork Gizelton stands at the start of the caravan's round");
+        if (cork) {
+            const uint64_t cg = cork->guid;
+            h.run(4000);
+            CHECK(w.cork_.active && w.cork_.init, "his init is done");
+            CHECK(count(w, 11564) == 2 && count(w, 11626) == 1, "the caravan is out: two kodos and Rigger (%d, %d)", count(w, 11564), count(w, 11626));
+            Entity* rig = firstOf(w, 11626);
+            CHECK(rig && !(rig->npcFlags & 2) && cork->npcFlags == 0, "nobody gives a quest before the caravan calls for a bodyguard");
+            CHECK(rig && w.groupLeaderOf(*rig) == cg, "Rigger and the kodos follow Cork in formation");
+            // walk to the announcing point (14): Rigger calls out
+            for (int i = 0; i < 1200 && !w.cork_.waitPlayer; ++i) { keepPlayerNear(h, w, *cork, 10.0f); h.run(250); }
+            CHECK(w.cork_.waitPlayer, "at its waiting point it calls for a bodyguard");
+            rig = firstOf(w, 11626);
+            CHECK(rig && (rig->npcFlags & 2), "Rigger gives Gizelton Caravan now");
+            if (rig) {
+                const auto offered = w.questsOfferedBy(11626, false);
+                CHECK(std::find(offered.begin(), offered.end(), 5943u) != offered.end(), "and offers it (%zu quests)", offered.size());
+                w.forceQuestForTest(5943);
+                w.questAccepted(5943, rig->guid, h.now);
+                CHECK(w.cork_.waitDepart && !(rig->npcFlags & 2), "taking it ends the calling; ten seconds more and the caravan goes");
+                const float x0 = cork->x, y0 = cork->y;
+                h.run(5000);
+                CHECK(std::hypot(cork->x - x0, cork->y - y0) < 1.0f, "(five seconds in it still waits)");
+                h.run(8000);
+                h.run(4000);
+                CHECK(std::hypot(cork->x - x0, cork->y - y0) > 3.0f, "then it goes");
+            }
+            // on to the ambushes: each is three demons that go for the caravan, and the caravan stops until they are down
+            int ambushes = 0;
+            for (int i = 0; i < 8000 && !w.questComplete(5943) && w.cork_.active; ++i) {
+                Entity* c = w.entity(cg);
+                if (!c) break;
+                keepPlayerNear(h, w, *c, 10.0f);
+                if (!w.cork_.enemies.empty()) {
+                    bool any = false;
+                    for (uint64_t g : w.cork_.enemies) if (Entity* m = w.entity(g); m && m->alive()) any = true;
+                    if (any) {
+                        ++ambushes;
+                        if (ambushes == 1) {
+                            int n = 0, onCaravan = 0;
+                            for (uint64_t g : w.cork_.enemies) if (Entity* m = w.entity(g); m && m->alive()) { ++n; for (uint64_t cg2 : w.cork_.caravan) if (m->victim == cg2) ++onCaravan; }
+                            CHECK(n == 3 && onCaravan == 3, "the first ambush: three demons, all after the caravan (%d, %d)", n, onCaravan);
+                            const float px = c->x, py = c->y;
+                            h.run(3000);
+                            for (uint64_t g : w.cork_.caravan) if (Entity* m = w.entity(g)) m->hp = (int32_t)m->maxHp;
+                            CHECK(std::hypot(c->x - px, c->y - py) < 4.0f, "the caravan stands while they live");
+                        }
+                        std::vector<uint64_t> es = w.cork_.enemies;
+                        for (uint64_t g : es) if (Entity* m = w.entity(g); m && m->alive()) kill(h, w, *m);
+                    }
+                }
+                for (uint64_t g : w.cork_.caravan) if (Entity* m = w.entity(g)) m->hp = (int32_t)m->maxHp;
+                h.run(250);
+            }
+            CHECK(ambushes >= 3, "three ambushes on the way (%d fights)", ambushes);
+            CHECK(w.questComplete(5943), "Gizelton Caravan is complete when the caravan is past Mannoroc Coven");
+            CHECK(w.cork_.rigger == false, "now it is Cork's turn to look for a bodyguard (Bodyguard for Hire)");
+            // a kodo dies: the caravan is lost and the quest with it
+            w.abandonQuest(0);
+            CHECK(true, "(abandoned)");
+        }
+        // the failure: Rigger dies while a bodyguard escorts the caravan
+        {
+            removeSave("/tmp/w3d_offline_spells/escorts_cork2.w3d");
+            ESC_HARNESS(h2); h2.party = false;
+            CharCreateInfo ci2; ci2.name = "Failer"; ci2.race = 1; ci2.cls = 1;
+            if (!h2.start(data, "/tmp/w3d_offline_spells/escorts_cork2.w3d", err, -1, &ci2)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w2 = h2.session.world(); h2.run(500);
+            Entity* pl = w2.player();
+            pl->level = 40; w2.recalcStats(*pl); pl->maxHp = 2000000; pl->hp = 2000000;
+            w2.changeMap(1, -1895.0f, 2450.0f, 59.8f, 0, h2.now); h2.run(1000);
+            Entity* c2 = w2.nearestOfEntry(11625, w2.player()->x, w2.player()->y, 100.0f);
+            if (c2) {
+                const uint64_t cg2 = c2->guid;
+                for (int i = 0; i < 1400 && !w2.cork_.waitPlayer; ++i) { keepPlayerNear(h2, w2, *c2, 10.0f); h2.run(250); }
+                Entity* rg = firstOf(w2, 11626);
+                if (rg) {
+                    w2.forceQuestForTest(5943);
+                    w2.questAccepted(5943, rg->guid, h2.now);
+                    h2.run(12000);
+                    Entity* kodo = firstOf(w2, 11564);
+                    if (kodo) kill(h2, w2, *kodo);
+                    h2.run(1000);
+                    CHECK(!w2.cork_.active && count(w2, 11626) == 0 && count(w2, 11564) == 0, "a dead kodo ends the caravan: the rest is gone");
+                    CHECK(w2.questFailed(5943), "and the quest fails");
+                    Entity* cc = w2.entity(cg2);
+                    CHECK(!cc || !cc->alive(), "Cork leaves until his spawn comes back");
+                }
+            }
+        }
+    }
+
+    printf(fails ? "\nESCORTS TEST: %d FAILED\n" : "\nESCORTS TEST PASSED\n", fails);
+    return fails ? 1 : 0;
+}

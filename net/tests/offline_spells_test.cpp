@@ -109,6 +109,8 @@ bool hasAura(Harness& h, uint64_t guid, uint32_t spell) {
 #include "offline_gaps_test.hpp"
 #include "offline_aqgate_test.hpp"
 #include "offline_dragons_test.hpp"
+#include "offline_movement_test.hpp"
+#include "offline_escorts_test.hpp"
 #include "offline_audit_test.hpp"
 #include "offline_ah_test.hpp"
 #include "offline_city_speed_test.hpp"
@@ -396,6 +398,41 @@ int main(int argc, char** argv) {
                 CHECK(std::fabs(follower->y - before - 10.0f) < 0.5f, "companion travels with carriage");
                 m.flags = 0; m.transportGuid = 0; sendMove();
                 CHECK(!follower->tramRide, "companion detaches on disembarking");
+                {   // T2: falling on / off a moving deck (Player::UpdateFallInformationIfNeed + HandleFall)
+                    Entity* pl = w.player();
+                    auto pkt = [&](uint16_t op, uint32_t flags, uint64_t tg, float wz, float tz, uint32_t ft) {
+                        MovementInfo mi; mi.flags = flags | (tg ? (uint32_t)MoveFlag::OnTransport : 0u); mi.transportGuid = tg;
+                        mi.time = h.now; mi.x = pl->x; mi.y = pl->y; mi.z = wz; mi.o = pl->o; mi.tx = 1; mi.ty = 0; mi.tz = tz; mi.fallTime = ft;
+                        if (mi.flags & MoveFlag::Jumping) { mi.jumpZSpeed = 0; mi.jumpSin = 0; mi.jumpCos = 1; mi.jumpXYSpeed = 0; }
+                        Writer wr; writeMovementInfo(wr, mi);
+                        h.session.onClientPacket(op, wr.b, h.now); h.run(32);
+                    };
+                    const uint32_t fall = (uint32_t)MoveFlag::Jumping | (uint32_t)MoveFlag::FallingFar;
+                    auto hpLost = [&]() { return (int32_t)pl->maxHp - pl->hp; };
+                    const float z0 = pl->z;
+                    pl->hp = (int32_t)pl->maxHp;
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 40, 40, 0);   // 40 yd up the deck, by deck-local height
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 30, 30, 800);
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 5, 5, 1300);
+                    pkt(MoveOp::FallLand, 0, carriage, z0, 0, 1500);
+                    CHECK(hpLost() > 0, "falling 40 yards inside a moving deck hurts (%d)", hpLost());
+                    pl->hp = (int32_t)pl->maxHp;
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 40, 40, 0);
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 30, 30, 1300);
+                    pkt(MoveOp::FallLand, 0, 0, z0, 0, 1500);   // landed off the deck: another frame, no damage (HandleFall)
+                    CHECK(hpLost() == 0, "leaving the deck mid-fall: no damage for the mixed frames (%d)", hpLost());
+                    pkt(MoveOp::Heartbeat, fall, 0, z0 + 10, 0, 0);   // jumped off the edge: the start is the first height off the deck
+                    pkt(MoveOp::Heartbeat, fall, 0, z0 + 8, 0, 1300);
+                    pkt(MoveOp::FallLand, 0, 0, z0, 0, 1500);
+                    CHECK(hpLost() == 0, "10 yards off a deck's edge to the ground: nothing (%d)", hpLost());
+                    pkt(MoveOp::Heartbeat, fall, carriage, z0 + 40, 40, 0);   // a deck fall that ends off the deck restarts at the new frame
+                    pkt(MoveOp::Heartbeat, fall, 0, z0 + 50, 0, 600);
+                    pkt(MoveOp::Heartbeat, fall, 0, z0 + 20, 0, 1300);
+                    pkt(MoveOp::FallLand, 0, 0, z0, 0, 1500);
+                    CHECK(hpLost() > 0, "stepping off a deck and falling 50 yards to the ground hurts by the world height (%d)", hpLost());
+                    pl->hp = (int32_t)pl->maxHp;
+                    pkt(MoveOp::Heartbeat, 0, 0, z0, 0, 0);
+                }
             }
             Entity* p = w.player();
             w.setPosition(*p, 69.23f, 10.39f, -4.30f, 0);
@@ -412,6 +449,8 @@ int main(int argc, char** argv) {
     if (getenv("ONLY_GAPS")) return parityGapTests(data);
     if (getenv("ONLY_AQGATE")) return parityAqGateTests(data);
     if (getenv("ONLY_DRAGONS")) return dragonTests(data);
+    if (getenv("ONLY_MOVEMENT")) return movementTests(data);
+    if (getenv("ONLY_ESCORTS")) return parityEscortTests(data);
     if (getenv("ONLY_HOLIDAYS")) return holidayTests(data);
     if (getenv("ONLY_AUDIT")) return parityAuditTests(data);
     if (getenv("ONLY_CITYSPEED")) return citySpeedTests(data);
@@ -3997,6 +4036,37 @@ pets:
             CHECK(ok && back.roster[0].stabled[0].react == 2 && back.roster[0].stabled[0].autocast == 0x2 &&
                   back.roster[0].stabled[1].react == 1 && back.roster[0].stabled[1].autocast == 0xFF,
                   "stabled pets' stance/autocast survive, unrecorded ones default");
+        }
+        // ---- the Infernal's enslavement (WarlockInfernoScript casts Enslave Demon 20882 on it): it obeys for that aura, then
+        // HandleModCharm's removal gives it its own faction back and sets it on the warlock with its whole health pool in threat
+        {
+            removeSave("/tmp/w3d_offline_spells/infernal.w3d");
+            Harness h; h.party = false;
+            CharCreateInfo ci; ci.name = "Infernalist"; ci.race = 1; ci.cls = 9;
+            if (!h.start(data, "/tmp/w3d_offline_spells/infernal.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+            World& w = h.session.world(); Entity* p = w.player(); h.run(800);
+            p->level = 60; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+            const SpellInfo* inf = data.spellInfo(1122);
+            int ik = -1;
+            if (inf) for (int k = 0; k < 3; ++k) if (inf->effect[k] == 112) ik = k;
+            CHECK(inf && ik >= 0, "Inferno carries SUMMON_DEMON");
+            if (inf && ik >= 0) {
+                w.applyEffectForTest(*p, *inf, ik, p, h.now);
+                Entity* d = w.guardianOfForTest(*p);
+                CHECK(d && d->breakFreeMs > h.now && d->faction == p->faction, "the Infernal obeys, its enslavement running");
+                if (d) {
+                    const uint64_t g = d->guid;
+                    d->despawnMs = h.now + 3600000;
+                    d->breakFreeMs = h.now + 1;   // (the aura's end)
+                    h.run(1500);
+                    Entity* e = w.entity(g);
+                    CHECK(e && !e->petOwner && e->breakFreeMs == 0 && e->faction != p->faction, "the enslavement ends: its own faction, no master");
+                    CHECK(e && e->victim == p->guid, "the freed Infernal goes for the warlock");
+                    bool hasThreat = false;
+                    if (e) for (int i = 0; i < e->threatCount; ++i) if (e->threat[i].who == p->guid && e->threat[i].value >= (int32_t)e->maxHp / 2) hasThreat = true;
+                    CHECK(hasThreat, "with its whole health pool in threat on the warlock");
+                }
+            }
         }
         // ---- a warlock's Imp: summoned, on the client's pet bar, follows, attacks on the bar's command, the kill is ours
         {

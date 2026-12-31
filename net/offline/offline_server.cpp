@@ -1011,6 +1011,7 @@ void OfflineSession::clearSlotExtras(size_t slot) {
     save_.rosterRepSet[slot] = false;
     save_.rosterMail[slot].clear();
     save_.rosterLocks[slot].clear();
+    save_.rosterInst[slot].clear();
     save_.rosterFlight[slot].clear();
     save_.rosterAuras[slot].clear();
     save_.rosterCooldowns[slot].clear();
@@ -1053,6 +1054,7 @@ int OfflineSession::deleteCharacter(uint64_t guid) {
             save_.rosterRepSet[(size_t)k] = save_.rosterRepSet[(size_t)k + 1];
             save_.rosterMail[(size_t)k] = save_.rosterMail[(size_t)k + 1];
             save_.rosterLocks[(size_t)k] = save_.rosterLocks[(size_t)k + 1];
+            save_.rosterInst[(size_t)k] = save_.rosterInst[(size_t)k + 1];
             save_.rosterCinematicSeen[(size_t)k] = save_.rosterCinematicSeen[(size_t)k + 1];
             save_.rosterBots[(size_t)k] = save_.rosterBots[(size_t)k + 1];
             save_.rosterBotGiven[(size_t)k] = save_.rosterBotGiven[(size_t)k + 1];
@@ -1164,7 +1166,9 @@ bool OfflineSession::enterWorld(uint64_t guid, uint32_t nowMs, float pos[3], flo
     for (int i = 0; i < kMaxParty; ++i) world_.setCompanionGivenMask(i, save_.botGiven[(size_t)i]);   // (step 8: items it was given)
     world_.presetGameEvents(currentGameEvents());   // WoWVita: the holidays running now, so the first pass brings their spawns
     gameEventsNextMs_ = nowMs + 30000;
+    world_.resumeInstances = &save_.rosterInst[(size_t)std::min<int>(3, (int)save_.active)]; world_.resumeUnix = (int64_t)std::time(nullptr);   // parity item 9: the dungeons as they were left
     world_.reset(nowMs, save_.seed, save_.player, save_.bots, partyEnabled_);
+    world_.resumeInstances = nullptr;
     world_.setQuestState(save_.rosterQuests[(size_t)active], save_.rosterDone[(size_t)active]);   // WoWVita
     setupEngineCharacter(active);   // WoWVita step 2
     corpse_ = Corpse();
@@ -1235,6 +1239,7 @@ void OfflineSession::syncProfiles() {
             save_.rosterTalentResetDay[save_.active] = world_.talentResetDay;
             save_.rosterTaxi[save_.active] = world_.taxiMask;   // WoWVita step 5
             save_.rosterFlight[save_.active] = world_.flightRoute();   // batch K (empty: on the ground)
+            save_.rosterInst[save_.active] = exportInstances();   // parity item 9
             if (!data_->factionEntries.empty()) {   // WoWVita step 7
                 save_.rosterRepSet[save_.active] = true;
                 for (int i = 0; i < kRepListMax; ++i) {
@@ -1264,6 +1269,7 @@ void OfflineSession::syncProfiles() {
     // save 42: the scripts' saved variables, server-wide like vMaNGOS's database table
     save_.savedVariables.clear();
     for (const auto& [index, value] : world_.savedVariables_) save_.savedVariables[index] = value;
+    save_.goState = world_.savedGoState((int64_t)std::time(nullptr));   // save 47: used objects
     if (save_.active < 4) save_.roster[save_.active] = save_.player;
 }
 
@@ -1840,6 +1846,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                  v ? std::hypot(v->x - p->x, v->y - p->y) : -1.0f, p->x, p->y, p->z, v ? v->x : 0.0f, v ? v->y : 0.0f, v ? v->z : 0.0f);
         trace(b);
     }
+    if (v && near && v->objType == 3 && (op == CMSG_GOSSIP_HELLO || op == CMSG_QUESTGIVER_HELLO || op == CMSG_LIST_INVENTORY || op == CMSG_GOSSIP_SELECT_OPTION))
+        if (Entity* pv = world_.entity(npc)) world_.pauseOutOfCombatMovement(*pv, nowMs);   // 13a
     switch (op) {
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();
@@ -1870,6 +1878,11 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                 const WorldData::QuestHook& hk = data_->cppQuestHooks[opt - 30000];
                 Writer w; send(SMSG_GOSSIP_COMPLETE, w.b);
                 if (hk.kind == 2 && hk.id == v->entry) { world_.cppQuestHook(2, v->entry); sendQuestLog(); }
+                return;
+            }
+            if (opt >= 10000 && opt < 30000 && !v && npc == dbGossipNpc_) {   // 13b: an object's gossip option
+                Entity* g = world_.gameObject(npc);
+                if (g && std::hypot(g->x - p->x, g->y - p->y) < 15.0f) goGossipSelect(npc, *g, opt - 10000, nowMs);
                 return;
             }
             if (opt >= 10000 && opt < 30000 && v && near && npc == dbGossipNpc_) {   // batch B: a database gossip option
@@ -2329,6 +2342,7 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
     if (what == World::GoLoot || what == World::GoQuestCredit || what == World::GoToggled || what == World::GoNothing) world_.objectScripts(*go, nowMs);
     go = world_.gameObject(guid);
     if (!go) return;
+    if (t && t->type == 10 && !t->data[7] && t->data[19]) goGossipSend(guid, *go, t->data[19], nowMs);   // 13b: GameObject::Use goober gossipID
     switch (what) {
         case World::GoLoot:
             sendLootWindow(*go);
@@ -2338,6 +2352,7 @@ void OfflineSession::useObject(uint64_t guid, uint32_t nowMs) {
                 // nothing to give or take (Holly Preserver without The Hero of the Day ...): the object's own gossip text when its
                 // menu has one (a window), else a line - never the default NPC greeting, which reads as a person talking
                 uint32_t text = 0;
+                if (t && t->data[3] && goGossipSend(guid, *go, t->data[3], nowMs)) break;   // 13b: its options (a menu with only text: below)
                 if (t && t->data[3])
                     if (auto it = data_->gossipMenus.find(t->data[3]); it != data_->gossipMenus.end()) {
                         int32_t bestCond = -1;   // GetGossipTextId: highest fitting condition id
@@ -2701,9 +2716,71 @@ bool OfflineSession::dbGossipSelect(uint64_t npc, Entity& v, uint32_t opt, uint3
     }
     // a plain gossip option: actionMenu > 0 submenu, == 0 stay at this menu (no packet), < 0 close
     // and TalkedToCreature quest credit
+    if (auto pi = data_->gossipPoi.find(((uint64_t)o.menu << 32) | o.id); pi != data_->gossipPoi.end()) sendGossipPoi(pi->second);   // 13c
     if (o.actionMenu > 0) dbGossipSend(npc, v, (uint32_t)o.actionMenu, true, nowMs);
     else if (o.actionMenu < 0) { close(); world_.questCredit(v.entry, v.guid); }
     runScript();
+    sendQuestLog();
+    return true;
+}
+
+// 13c: PlayerMenu::SendPointOfInterest(poi_id): SMSG_GOSSIP_POI = flags, x, y, icon, data, name
+void OfflineSession::sendGossipPoi(uint32_t poi) {
+    auto it = data_ ? data_->pois.find(poi) : decltype(data_->pois.end())();
+    if (!data_ || it == data_->pois.end()) return;   // (upstream: a nonexistent POI is logged and ignored)
+    Writer w;
+    w.u32(it->second.flags); w.f32(it->second.x); w.f32(it->second.y); w.u32(it->second.icon); w.u32(it->second.data);
+    w.cstr(it->second.name);
+    send(0x224, w.b);
+}
+
+// 13b: Player::PrepareGossipMenu(GameObject) - only GOSSIP options show (the creature flag test does not apply); a
+// gameobject does not greet: no options and no text of its own, nothing is sent
+bool OfflineSession::goGossipSend(uint64_t guid, Entity& go, uint32_t menu, uint32_t nowMs) {
+    Entity* p = world_.player();
+    if (!p || !data_ || !menu) return false;
+    std::vector<const GossipOptionDef*> opts;
+    if (auto it = data_->gossipOptions.find(menu); it != data_->gossipOptions.end())
+        for (const GossipOptionDef& o : it->second) {
+            if (o.condition && !world_.conditionMet(o.condition, p, &go)) continue;
+            if (o.optionId != 1) continue;
+            opts.push_back(&o);
+        }
+    uint32_t text = 0, script = 0;
+    int32_t bestCond = -1;
+    if (auto it = data_->gossipMenus.find(menu); it != data_->gossipMenus.end())
+        for (const GossipMenuRow& m : it->second) {
+            if (m.condition && !world_.conditionMet(m.condition, p, &go)) continue;
+            if ((int32_t)m.condition >= bestCond) { bestCond = (int32_t)m.condition; text = m.text; script = m.script; }
+        }
+    if (opts.empty() && !(text && data_->npcTexts.count(text))) return false;
+    if (opts.size() > 15) opts.resize(15);
+    dbGossipNpc_ = guid; dbGossipMenu_ = menu; dbGossipOpts_ = opts;
+    Writer w;
+    w.u64(guid);
+    w.u32(text && data_->npcTexts.count(text) ? text : kGreetingText);
+    w.u32((uint32_t)opts.size());
+    for (size_t i = 0; i < opts.size(); ++i) {
+        w.u32(10000u + (uint32_t)i); w.u8(opts[i]->icon); w.u8(opts[i]->boxCoded);
+        const std::string& t = loc(LocSurface::GossipOption, locGossipOptionId(opts[i]->menu, opts[i]->id), LocField::Text, opts[i]->text);
+        w.cstr(t.empty() ? std::string("...") : t);
+    }
+    w.u32(0);   // (no quests)
+    send(SMSG_GOSSIP_MESSAGE, w.b);
+    if (script) world_.runDbScript(kScriptGossip, script, &go, p, nowMs);
+    return true;
+}
+
+bool OfflineSession::goGossipSelect(uint64_t guid, Entity& go, uint32_t opt, uint32_t nowMs) {
+    if (opt >= dbGossipOpts_.size()) return false;
+    const GossipOptionDef o = *dbGossipOpts_[opt];
+    Entity* p = world_.player();
+    if (!p) return false;
+    if (o.boxCoded) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); return true; }
+    if (auto pi = data_->gossipPoi.find(((uint64_t)o.menu << 32) | o.id); pi != data_->gossipPoi.end()) sendGossipPoi(pi->second);
+    if (o.actionMenu > 0) goGossipSend(guid, go, (uint32_t)o.actionMenu, nowMs);
+    else if (o.actionMenu < 0) { Writer w; send(SMSG_GOSSIP_COMPLETE, w.b); world_.questCredit(go.entry, go.guid); }
+    if (o.script) world_.runDbScript(kScriptGossip, o.script, &go, p, nowMs);
     sendQuestLog();
     return true;
 }
@@ -3590,6 +3667,11 @@ void OfflineSession::setupEngineCharacter(int active) {
     // save 42: the scripts' saved variables back into the world (an older save: none, all zero)
     world_.savedVariables_.clear();
     for (const auto& [index, value] : save_.savedVariables) world_.savedVariables_[index] = value;
+    world_.pendingGoState_ = save_.goState;   // save 47: used objects, applied as their map's objects are built
+    if (!world_.pendingGoState_.empty() && world_.goCellsFor_) {   // (the objects were built before the load: build them again with the saved state)
+        for (Entity& e : world_.goPool_) e = Entity();
+        world_.goCellsFor_ = nullptr;
+    }
     // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
     world_.initReputation();
     if (save_.rosterRepSet[(size_t)active])
@@ -4476,6 +4558,17 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         }
     }
     const bool riding = rideValid;
+    if (riding) {   // HandleMoverRelocation: aboard, the server's position is the transport's pose + the deck offset (CalculatePassengerPosition), not the client's idea of the world
+        for (size_t si = 0; si < ships_.size(); ++si) if (ships_[si].guid == m.transportGuid) {
+            TransportPose pose;
+            if (shipPose(si, nowMs, &pose) && pose.valid && pose.map == mapId_) {
+                float wpos[3], wo = 0;
+                transportToWorld(pose, m.tx, m.ty, m.tz, m.to, wpos, &wo);
+                m.x = wpos[0]; m.y = wpos[1]; m.z = wpos[2]; o = normalizeAngle(wo);
+            }
+            break;
+        }
+    }
     const bool sameRide = riding && onShip_ == m.transportGuid;
     const bool localMoved = sameRide && (std::fabs(m.tx - shipOffset_[0]) > 0.05f ||
         std::fabs(m.ty - shipOffset_[1]) > 0.05f || std::fabs(m.tz - shipOffset_[2]) > 0.5f);
@@ -4497,19 +4590,24 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     // the damage at MSG_MOVE_FALL_LAND; landing in water (START_SWIM) or a teleport hurts nothing)
     const bool fallingNow = (m.flags & ((uint32_t)MoveFlag::Jumping | (uint32_t)MoveFlag::FallingFar)) != 0;
     const float fallZ = m.transportGuid ? m.tz : m.z;   // T3: transport-local height (UpdateFallInformationIfNeed)
-    if (m.flags & ((uint32_t)MoveFlag::SafeFall | (uint32_t)MoveFlag::Hover)) falling_ = false;   // slow fall clears the fall
-    else if (fallingNow && !falling_) { falling_ = true; fallStartZ_ = std::max(fallZ, m.transportGuid ? fallZ : p->z); fallTransportGuid_ = m.transportGuid; }
-    else if (falling_ && fallingNow) {
-        if (m.transportGuid != fallTransportGuid_) { falling_ = false; }   // boarded/left mid-fall: tracking resets
-        else fallStartZ_ = std::max(fallStartZ_, fallZ);   // (still rising after the jump)
+    const bool wasFalling = falling_;
+    // Player::UpdateFallInformationIfNeed: the start is the highest height seen, and a change of transport (boarding or
+    // leaving a deck mid-fall, jumping off the edge of a moving ship) starts it afresh at this packet's height
+    if (op == MoveOp::FallLand || op == MoveOp::StartSwim ||
+        (m.flags & ((uint32_t)MoveFlag::SafeFall | (uint32_t)MoveFlag::Hover)) || !fallingNow) {
+        if (op != MoveOp::FallLand) falling_ = false;
+    } else if (!falling_ || fallStartZ_ < fallZ || m.transportGuid != fallTransportGuid_) {
+        falling_ = true; fallStartZ_ = fallZ; fallTransportGuid_ = m.transportGuid;
     }
-    if (op == MoveOp::FallLand && falling_) {
-        falling_ = false;
-        // T3: HandleFall requires the previous packet's FALLINGFAR and fallTime >= 1229 ms
-        if (!ghost_ && (fallPrevFlags_ & (uint32_t)MoveFlag::FallingFar) && m.fallTime >= 1229 &&
-            m.transportGuid == fallTransportGuid_)
+    if (op == MoveOp::FallLand) {
+        // Player::HandleFall: the previous packet had FALLINGFAR, the same transport (and the same on/off flag), fallTime >= 1229 ms
+        const bool prevOn = (fallPrevFlags_ & (uint32_t)MoveFlag::OnTransport) != 0;
+        const bool nowOn = (m.flags & (uint32_t)MoveFlag::OnTransport) != 0;
+        if (wasFalling && !ghost_ && (fallPrevFlags_ & (uint32_t)MoveFlag::FallingFar) && prevOn == nowOn &&
+            m.transportGuid == fallTransportGuid_ && m.fallTime >= 1229 && fallStartZ_ >= fallZ)
             world_.fallDamage(fallStartZ_ - fallZ, nowMs);
-    } else if (op == MoveOp::StartSwim || (!fallingNow && op != MoveOp::FallLand)) falling_ = false;
+        falling_ = false;
+    }
     fallPrevFlags_ = m.flags;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     const float turned = std::fabs(normalizeAngle(o) - p->o);
@@ -4527,10 +4625,14 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         if (b.tramRide != m.transportGuid) {
             b.tramRide = 0;
             if (tramRide && (std::hypot(b.x - p->x, b.y - p->y) > 5.0f || std::fabs(b.z - p->z) > 2.0f)) return;
-            if (shipRide && std::hypot(b.x - m.x, b.y - m.y) > 10.0f)
+            b.tramRide = m.transportGuid;
+            if (shipRide && std::hypot(b.x - m.x, b.y - m.y) > 10.0f) {
                 world_.setPosition(b, m.x + std::cos((float)slot * 1.57f) * 2.0f,
                                    m.y + std::sin((float)slot * 1.57f) * 2.0f, m.z, b.o);
-            b.tramRide = m.transportGuid;
+                b.moving = false;
+                b.netMoveState = 1;
+                return;   // placed on deck at the player's new pose: no further delta
+            }
         }
         world_.setPosition(b, b.x + m.x - p->x, b.y + m.y - p->y, b.z + m.z - p->z, b.o);
         b.moving = false;

@@ -200,11 +200,143 @@
   "run": null,
   "start": []
  },
+ "npc_captured_arkonarin": {
+  "aggro": [
+   6802,
+   6801
+  ],
+  "file": "felwood.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     6433
+    ]
+   ],
+   "104": [
+    [
+     "say",
+     6461
+    ]
+   ],
+   "105": [
+    [
+     "summon",
+     11141,
+     4844.839,
+     -395.763,
+     350.603,
+     6.25
+    ]
+   ],
+   "106": [
+    [
+     "say",
+     6463
+    ]
+   ],
+   "108": [
+    [
+     "say",
+     6468
+    ]
+   ],
+   "109": [
+    [
+     "complete",
+     5203
+    ],
+    [
+     "run",
+     1
+    ]
+   ],
+   "14": [
+    [
+     "say",
+     6456
+    ]
+   ],
+   "34": [
+    [
+     "say",
+     6457
+    ],
+    [
+     "run",
+     1
+    ]
+   ],
+   "39": [
+    [
+     "cast",
+     18163
+    ]
+   ],
+   "40": [
+    [
+     "say",
+     6458
+    ]
+   ],
+   "41": [
+    [
+     "say",
+     6460
+    ],
+    [
+     "summon",
+     9862,
+     5082.068,
+     -490.084,
+     296.856,
+     5.15
+    ],
+    [
+     "summon",
+     9862,
+     5084.135,
+     -489.187,
+     296.832,
+     5.15
+    ],
+    [
+     "summon",
+     9862,
+     5085.676,
+     -488.518,
+     296.824,
+     5.15
+    ]
+   ],
+   "43": [
+    [
+     "run",
+     0
+    ]
+   ]
+  },
+  "quests": [
+   5203
+  ],
+  "run": false,
+  "start": []
+ },
  "npc_cavalry": {
   "aggro": [],
   "file": "battleground_alterac.cpp",
   "points": {},
   "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_cork_gizelton": {
+  "aggro": [],
+  "file": "desolace.cpp",
+  "points": {},
+  "quests": [
+   5821
+  ],
   "run": null,
   "start": []
  },
@@ -428,6 +560,21 @@
     [
      "say",
      1256
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_dughal_stormwing": {
+  "aggro": [],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     5210
     ]
    ]
   },
@@ -928,6 +1075,130 @@
    5926
   ]
  },
+ "npc_marshal_reginald_windsor": {
+  "aggro": [],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     5216
+    ]
+   ],
+   "1": [
+    [
+     "say",
+     5217
+    ]
+   ],
+   "11": [
+    [
+     "say",
+     5224
+    ]
+   ],
+   "12": [
+    [
+     "say",
+     5225
+    ]
+   ],
+   "13": [
+    [
+     "say",
+     5227
+    ]
+   ],
+   "20": [
+    [
+     "say",
+     5228
+    ]
+   ],
+   "21": [
+    [
+     "say",
+     5229
+    ]
+   ],
+   "23": [
+    [
+     "say",
+     5230
+    ]
+   ],
+   "24": [
+    [
+     "say",
+     5221
+    ]
+   ],
+   "31": [
+    [
+     "say",
+     5231
+    ]
+   ],
+   "32": [
+    [
+     "say",
+     5232
+    ]
+   ],
+   "7": [
+    [
+     "say",
+     5222
+    ]
+   ],
+   "8": [
+    [
+     "say",
+     5223
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "npc_marshal_windsor": {
+  "aggro": [
+   5253,
+   5252,
+   5250
+  ],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "1": [
+    [
+     "say",
+     5205
+    ]
+   ],
+   "12": [
+    [
+     "say",
+     5214
+    ]
+   ],
+   "16": [
+    [
+     "say",
+     5215
+    ]
+   ],
+   "7": [
+    [
+     "say",
+     5207
+    ]
+   ]
+  },
+  "quests": [],
+  "run": false,
+  "start": []
+ },
  "npc_melizza_brimbuzzle": {
   "aggro": [],
   "file": "desolace.cpp",
@@ -1354,6 +1625,16 @@
   "run": false,
   "start": []
  },
+ "npc_shakes_o_breen": {
+  "aggro": [],
+  "file": "arathi_highlands.cpp",
+  "points": {},
+  "quests": [
+   667
+  ],
+  "run": false,
+  "start": []
+ },
  "npc_stinky_ignatz": {
   "aggro": [
    1630,
@@ -1401,6 +1682,14 @@
   "run": false,
   "start": []
  },
+ "npc_stitches": {
+  "aggro": [],
+  "file": "duskwood.cpp",
+  "points": {},
+  "quests": [],
+  "run": null,
+  "start": []
+ },
  "npc_tapoke_slim_jahn": {
   "aggro": [
    5827
@@ -1446,6 +1735,21 @@
   "start": [
    1189
   ]
+ },
+ "npc_tobias_seecher": {
+  "aggro": [],
+  "file": "blackrock_depths.cpp",
+  "points": {
+   "0": [
+    [
+     "say",
+     5218
+    ]
+   ]
+  },
+  "quests": [],
+  "run": null,
+  "start": []
  },
  "npc_torek": {
   "aggro": [],
@@ -1704,6 +2008,14 @@
     ]
    ]
   },
+  "quests": [],
+  "run": null,
+  "start": []
+ },
+ "watcher_selkin": {
+  "aggro": [],
+  "file": "duskwood.cpp",
+  "points": {},
   "quests": [],
   "run": null,
   "start": []

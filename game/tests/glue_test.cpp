@@ -403,6 +403,70 @@ int main(int argc, char** argv) {
     CHECK(r.step(A) == GlueAction::DismissMessage);
     r.m.message.clear();
 
+    // ------------------------------------------------------------ button chords
+    // Same-frame presses are arbitrated at the input entry: Back wins outright, and a
+    // direction plus an action button (or a tap) moves only, activating nothing.
+    {
+        Rig lg;
+        lg.settle();                                                // account field focused
+        CHECK(lg.step(B | A) == GlueAction::None);                  // Back beats confirm: no edit
+        CHECK(lg.step(B | START) == GlueAction::None);              // ... and beats Start: no quit
+        CHECK(lg.step(B, 160, 140) == GlueAction::None);            // ... and beats a tap on Login
+        CHECK(lg.step(DOWN | A) == GlueAction::None);               // moves only, activates neither field
+        CHECK(lg.step(A) == GlueAction::EditPassword);              // the move landed on the password
+        CHECK(lg.step(DOWN | START) == GlueAction::None);           // moves only, does not quit
+        CHECK(lg.step(A) == GlueAction::Login);
+        CHECK(lg.step(UP | DOWN | A) == GlueAction::None);          // opposite directions cancel
+        CHECK(lg.step(A) == GlueAction::Login);                     // focus never moved
+    }
+    {
+        Rig rl;
+        rl.m.screen = GlueScreen::RealmList;
+        rl.m.realms = &realms;
+        rl.settle();
+        CHECK(rl.step(DOWN | A) == GlueAction::None && rl.ui.realm == 1);   // moves only, no accept
+        CHECK(rl.step(A) == GlueAction::RealmAccept);
+        CHECK(rl.step(A | B) == GlueAction::RealmCancel);           // Back beats accept
+        CHECK(rl.step(DOWN | B) == GlueAction::RealmCancel && rl.ui.realm == 1);   // Back only, no move
+        CHECK(rl.step(UP | DOWN | A) == GlueAction::None && rl.ui.realm == 1);
+    }
+    {
+        Rig cs;
+        cs.m.screen = GlueScreen::CharSelect;
+        cs.m.chars = &chars;
+        cs.settle();
+        CHECK(cs.step(DOWN | A) == GlueAction::None && cs.ui.character == 1);   // moves only, no enter
+        CHECK(cs.step(A) == GlueAction::EnterWorld);
+        CHECK(cs.step(A | B) == GlueAction::Back);                  // Back beats Enter ...
+        CHECK(cs.step(START | B) == GlueAction::Back);              // ... Start ...
+        CHECK(cs.step(X | B) == GlueAction::Back);                  // ... and Create
+        CHECK(cs.step(DOWN | START) == GlueAction::None && cs.ui.character == 0);   // moves only (wraps)
+        cs.step(Y);                                                 // delete: asks first
+        CHECK(cs.step(A | B) == GlueAction::None);                  // confirm + Back cancels, never deletes
+        CHECK(cs.step(A) == GlueAction::EnterWorld);                // the question is closed
+        cs.step(Y);
+        CHECK(cs.step(DOWN | A) == GlueAction::None && cs.ui.character == 0);   // no delete, no move
+        CHECK(cs.step(B) == GlueAction::None);                      // still open: Back cancels it
+        CHECK(cs.step(A) == GlueAction::EnterWorld);
+        cs.step(Y);
+        CHECK(cs.step(B, 88, 149) == GlueAction::None);             // Back beats a tap on Okay
+        CHECK(cs.step(A) == GlueAction::EnterWorld);                // cancelled, not re-asked or deleted
+    }
+    {
+        Rig cc;
+        cc.m.screen = GlueScreen::CharCreate;
+        cc.settle();
+        cc.ui.startCreate(1, 0, cc.m);
+        cc.ui.create.name = "Newhero";
+        cc.step();
+        CHECK(cc.step(RIGHT | A) == GlueAction::None && cc.ui.create.race == 1);   // moves only
+        CHECK(cc.step(A) == GlueAction::None && cc.ui.create.race == 2);           // focus had moved
+        CHECK(cc.step(START | B) == GlueAction::CreateBack);        // Back beats accept
+        CHECK(cc.step(A | B) == GlueAction::CreateBack);            // Back beats confirm
+        CHECK(cc.step(DOWN | Y) == GlueAction::None);               // moves only, no name edit
+        CHECK(cc.step(DOWN | START) == GlueAction::None);           // moves only, no accept
+    }
+
     // the start outfits and zones of glue.txt
     uint32_t disp[19];
     uint8_t inv[19];

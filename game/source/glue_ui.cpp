@@ -24,6 +24,7 @@ constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u <<
                    kDUp = 1u << 6, kDDown = 1u << 7, kR = 1u << 8, kL = 1u << 9, kX = 1u << 10, kY = 1u << 11,
                    kCRight = 1u << 28, kCLeft = 1u << 29, kCUp = 1u << 30, kCDown = 1u << 31;
 constexpr uint32_t kLeft = kDLeft | kCLeft, kRight = kDRight | kCRight, kUp = kDUp | kCUp, kDown = kDDown | kCDown;
+constexpr uint32_t kDir = kLeft | kRight | kUp | kDown;
 
 constexpr uint32_t kGlueText = hudRgba(255, 255, 255), kGlueDim = hudRgba(170, 170, 170);
 constexpr uint32_t kAllianceBlue = hudRgba(90, 150, 255), kHordeRed = hudRgba(230, 60, 50);
@@ -300,7 +301,31 @@ GlueAction GlueUi::activate(const Widget& w, const GlueModel& m) {
     return w.act;
 }
 
-GlueAction GlueUi::update(const GlueModel& m, const GlueInput& in) {
+GlueAction GlueUi::update(const GlueModel& m, const GlueInput& raw) {
+    // Chord arbitration, once at the input entry, so no screen can read a simultaneous
+    // press as the more dangerous half of it (the A / B bits are confirm / back after
+    // the pad's optional swap, whatever the physical buttons are):
+    // - Back wins outright: with B down, every other button and any tap that frame is
+    //   dropped. Confirm + Back on the delete question cancels it, never deletes;
+    //   accept + Back on the realm list cancels; Enter / Start / X + Back on character
+    //   select and accept + Back on creation go back; on login (B alone does nothing)
+    //   the chord does nothing instead of activating or quitting.
+    // - A direction plus any action button (confirm, Start, X, Y, Select) or a tap
+    //   moves only: the focus / selection / look row / language picker steps, and
+    //   nothing is activated that frame -- neither the widget just moved onto nor the
+    //   one moved off. The player presses the action again on its own to use it.
+    // - Opposite directions in one frame cancel each other instead of one winning.
+    // Held buttons are untouched: L / R still turn the character during any of this.
+    GlueInput in = raw;
+    if (in.down & kB) {
+        in.down = kB;
+        in.touchDown = false;
+    } else if (in.down & kDir) {
+        in.down &= kDir;
+        in.touchDown = false;
+        if ((in.down & kUp) && (in.down & kDown)) in.down &= ~(kUp | kDown);
+        if ((in.down & kLeft) && (in.down & kRight)) in.down &= ~(kLeft | kRight);
+    }
     blink_ += in.dt;
     if (!screenSeen_ || m.screen != screen_) {   // a new screen: its default focus, the lists from the top
         screen_ = m.screen;

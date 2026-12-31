@@ -2134,7 +2134,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
         optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62}, {tr("Minimap", "Миникарта"), c.minimap, 254},
                           {tr("Chat", "Чат"), c.screenChat, 285},   // the latest five chat lines on the left
-                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}   // it shows the ping too});
+                          {tr("FPS / ping", "FPS / пинг"), c.showStats, 182}});   // it shows the ping too
         y += rs;
         label(tr("Marks", "Метки"));   // compass, quest marker, nameplates, companion icons/faces
         optRow(120, 196, {{tr("Compass", "Компас"), c.compass, 275},

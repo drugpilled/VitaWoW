@@ -2794,10 +2794,10 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid re
 Holidays	Fêtes
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'hiver, Sanssaint, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Casual : héritages évolutifs. Hardcore : équipement ordinaire. Recrues seulement.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Souple : héritages évolutifs. Strict : équipement ordinaire. Recrues seulement.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Strict
+Casual	Souple
 warrior	guerrier
 paladin	paladin
 hunter	chasseur
@@ -3052,3 +3052,5 @@ Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer
 Auto: on	Auto : activé
 Auto: off	Auto : désactivé
 Triangle: D-pad + enter, back, Square info	Triangle : croix + entrée, retour, Carré infos
+: 	 : 
+ (lit = changed from stock)	 (allumé = modifié)

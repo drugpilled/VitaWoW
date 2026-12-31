@@ -3011,12 +3011,12 @@ Many	Viel
 Triangle: D-pad + enter, Square: info	Dreieck: Steuerkreuz + Eingabe, Quadrat: Info
 Yourself; empty: clear (if on, no window)	Selbst; leer: löschen (falls an, kein Fenster)
 Dim HUD	HUD abdunkeln
-Quest dir.	Questziel
-No quest dir.	Kein Questziel
+Quest dir.	Quest-Ziel
+No quest dir.	Kein Ziel
 Names	Namen
 No names	Keine Namen
 Icons	Icons
-Faces	Gesichter
+Faces	Porträts
 Left stick	Linker Stick
 Move (light push: walk)	Bewegen (leicht: gehen)
 Right stick	Rechter Stick
@@ -3052,3 +3052,5 @@ Cancel; in a window: back / close	Abbrechen; im Fenster: zurück / schließen
 Auto: on	Auto: an
 Auto: off	Auto: aus
 Triangle: D-pad + enter, back, Square info	Dreieck: Steuerkreuz + Eingabe, zurück, Quadrat Info
+: 	: 
+ (lit = changed from stock)	 (leuchtend = nicht Standard)

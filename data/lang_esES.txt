@@ -3044,7 +3044,7 @@ Target yourself	Objetivo: ti
 Window open	Ventana abierta
 Triangle, then D-pad + Cross	Triángulo, luego cruceta + Cruz
 Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
-Target menu or last window; + D-pad: tabs	Menú o última ventana; + cruceta: pestañas
+Target menu or last window; + D-pad: tabs	Menú del objetivo o última ventana; + cruceta: pestañas
 Target yourself; empty: clear (each if enabled)	Objetivo: ti; vacío: quitarlo (cada uno si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + trasero
@@ -3052,3 +3052,5 @@ Cancel; in a window: back / close	Cancelar; en ventana: atrás / cerrar
 Auto: on	Auto: activado
 Auto: off	Auto: desactivado
 Triangle: D-pad + enter, back, Square info	Triángulo: cruceta + confirmar, atrás, Cuadrado info
+: 	: 
+ (lit = changed from stock)	 (iluminado = cambiado)

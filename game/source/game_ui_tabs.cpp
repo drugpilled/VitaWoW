@@ -1787,11 +1787,11 @@ void GameUi::drawSettings(const Input& in) {
     // 0 Controls, 1 Graphics (with the volumes), 2 Interface, 3 FSR, 4 Realm.
 #if defined(W3D_COMPAT)
     const char* names[5] = {tr("Controls", "Управление"), tr("Audio", "Звук"), tr("Graphics", "Графика"),
-                            tr("Interface", "Интерфейс"), tr("Realm", "Реалм")};
+                            tr("Interface", "Интерфейс"), tr("Realm", "Мир")};
     if (subSettings_ < 0 || subSettings_ > 6) subSettings_ = 0;
 #else
     const char* names[5] = {tr("Controls", "Управление"), tr("Graphics", "Графика"), tr("Interface", "Интерфейс"),
-                            tr("FSR", "FSR"), tr("Realm", "Реалм")};
+                            tr("FSR", "FSR"), tr("Realm", "Мир")};
     if (subSettings_ < 0 || subSettings_ > 4) subSettings_ = 0;
 #endif
     const int nTabs = 5;
@@ -1945,9 +1945,13 @@ void GameUi::drawSettings(const Input& in) {
             {tr("Window open", "Окно открыто"), tr("Triangle: D-pad + enter, back, Square info", "Треугольник: крестовина + ввод, назад, Квадрат инфо")},   // enter is Circle and back is Cross on Japanese systems
         };
         y -= 2;
-        for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching
-            list_.textScaled(6, y, HudList::fit(r[0], 138, Font::Small), kGold, 0.75f, false, Font::Small);
-            list_.textScaled(114, y, HudList::fit(r[1], 269, Font::Small), kText, 0.75f, false, Font::Small);
+        for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching;
+                                       // each cell shrinks to its column whole (a long translation is
+                                       // smaller, never cut with "..")
+            const float k0 = std::min(0.75f, 106.0f / std::max(1, HudList::width(r[0], Font::Small)));
+            const float k1 = std::min(0.75f, 204.0f / std::max(1, HudList::width(r[1], Font::Small)));
+            list_.textScaled(6, y, r[0], kGold, k0, false, Font::Small);
+            list_.textScaled(114, y, r[1], kText, k1, false, Font::Small);
             y += 8;
         }
         btn(2, kTabY - 20, 314, 19, tr("< Controls", "< Управление"), Act::SubView, 0, Style::Normal, Font::Small);
@@ -2008,7 +2012,7 @@ void GameUi::drawSettings(const Input& in) {
             else std::snprintf(gl, sizeof gl, "%s %s", tr("Density", "Плотность"), sq[std::clamp(c.grass, 0, 3)]);
             const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
             std::snprintf(gd2, sizeof gd2, "%s %s", tr("Distance", "Дальность"), gd[std::clamp(c.grassDist, 0, 3)]);
-            optRow(120, 196, {{gl, true, 273}, {gd2, true, 269}});   // both labels state their value
+            optRow(120, 196, {{gl, true, 273}, {gd2, c.grass > 0, 269}});   // distance is moot with no grass: unlit then
         }
         btn(2, kTabY - 20, 314, 19, tr("More >", "Ещё >"), Act::SubView, 5, Style::Normal, Font::Small);
 #else
@@ -2035,7 +2039,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("My day length", "Длина моего дня"));   // my own day, in real hours (the Realm page has the realm's)
         {
             char dl[32];
-            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День реалма"));
+            if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День мира"));
             else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальное время"));
             else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
             opt(120, 196, dl, true, 268);   // "Realm's day" is a state, not a disabled button
@@ -2144,7 +2148,7 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Marks", "Метки"));   // compass, quest marker, nameplates, companion icons/faces
         optRow(120, 196, {{tr("Compass", "Компас"), c.compass, 275},
                           {c.compassQuest ? tr("Quest dir.", "Цель квеста") : tr("No quest dir.", "Без указателя"),
-                           true, 276},   // label states the setting (the Compass button beside it shows whether it can appear)
+                           c.compass, 276},   // moot without the compass itself: unlit until Compass is on
                           {c.npcNames ? tr("NPC names", "Имена NPC") : tr("No NPC names", "Без имён NPC"), true, 279},   // WoWVita: NPC/mob nameplates, not players
                           {c.companionClassIcons ? tr("Icons", "Классы") : tr("Faces", "Портреты"),
                            true, 274}});   // "Faces" is a state, not an off switch
@@ -2222,13 +2226,16 @@ void GameUi::drawRealm() {
         if (val.size() > 2 && val.compare(val.size() - 2, 2, " h") == 0)
             val = val.substr(0, val.size() - 1) + tr("h", "ч");   // the hour suffix in this language, not a Latin h
         char b[128];
-        snprintf(b, sizeof b, "%s: %s", trText(w3n::offline::realmOptionName(i)).c_str(), val.c_str());
+        snprintf(b, sizeof b, "%s%s%s", trText(w3n::offline::realmOptionName(i)).c_str(), tr(": ", ": "), val.c_str());   // French puts a space before the colon (lang file)
         const bool def = w3n::offline::realmOptionIsDefault(i);
         btn(x, yy, colW, bh, b, Act::Realm, i, def ? Style::Toggle : Style::ToggleOn, Font::Small);
     }
     y += (kPerPage / 2) * (bh + 1) + 2;
     const int sel = realmSel_ >= 0 && realmSel_ < n ? realmSel_ : -1;
-    const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + ": " + trText(w3n::offline::realmOptionHelp(sel))
+    // the lit legend stays on the page whichever rule was touched last
+    const std::string help = sel >= 0 ? trText(w3n::offline::realmOptionName(sel)) + tr(": ", ": ") +
+                                            trText(w3n::offline::realmOptionHelp(sel)) +
+                                            tr(" (lit = changed from stock)", " (подсвечено - изменено)")
                                       : std::string(tr("Single player only. Lit = changed from stock vMaNGOS. Saved in offline_realm.conf.",
                                                        "Только одиночная игра. Подсвечено - изменено. Файл offline_realm.conf."));
     // Scaled down a little so three lines fit above the buttons: at full size the

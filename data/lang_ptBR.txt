@@ -3053,3 +3053,5 @@ Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar
 Auto: on	Auto: ligado
 Auto: off	Auto: desligado
 Triangle: D-pad + enter, back, Square info	Triângulo: direcional + confirmar, voltar, Quadrado info
+: 	: 
+ (lit = changed from stock)	 (aceso = alterado)

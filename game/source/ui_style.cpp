@@ -2025,7 +2025,7 @@ static const Pair kExactOffline[] = {
     {"Molten Core runes", "Руны Огненных Недр"},
     {"Majordomo comes only once the seven runes are doused with Aqual Quintessence", "Мажордом приходит только после того, как семь рун погашены Водной квинтэссенцией"},
     {"Day length", "Длина дня"},
-    {"Real hours one day and night take (24 = the real clock, like a realm)", "Сколько реальных часов длятся день и ночь (24 = реальное время, как на реалме)"},
+    {"Real hours one day and night take (24 = the real clock, like a realm)", "Сколько реальных часов длятся день и ночь (24 = реальное время, как в игровом мире)"},
     {"Raid lockouts", "Рейдовые блокировки"},
     {"Raid bosses stay dead until the raid resets (7 / 5 / 3 days)", "Рейдовые боссы остаются мёртвыми, пока рейд не сбросится (7 / 5 / 3 дня)"},
     {"Holidays", "Праздники"},

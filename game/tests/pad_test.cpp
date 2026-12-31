@@ -86,6 +86,7 @@ int main() {
         for (int k = 0; k < 40; ++k) o = press(pa, f, KEY_ZL | KEY_Y, 0);
         CHECK(o.dir == 0, "ZL+Square held: no auto-run");
         Pad pb;
+        press(pb, f, 0, KEY_Y);   // pressed alone, then held
         for (int k = 0; k < 40; ++k) o = press(pb, f, KEY_Y, 0);
         CHECK(o.dir == MoveFlag::Forward, "Square alone held: auto-run");
         Pad pc;
@@ -180,6 +181,41 @@ int main() {
         CHECK(q.dir == 0, "Square + D-pad held: no auto-run");
         for (int k = 0; k < 40; ++k) q = press(pq, f, KEY_Y | KEY_B, 0);
         CHECK(q.dir == 0, "Square + Cross held: no auto-run");
+    }
+    {   // simultaneous buttons have one meaning: cancel > jump > interact, Triangle/Square chords leave nothing behind
+        Pad pc;
+        PadOut q = press(pc, f, 0, KEY_A | KEY_B | KEY_Y);
+        CHECK(q.cancel && !q.jump && !q.interact, "Circle+Cross+Square: cancel only");
+        q = press(pc, f, 0, KEY_B | KEY_Y);
+        CHECK(q.jump && !q.interact, "Cross+Square: jump only");
+        press(pc, f, 0, KEY_X | KEY_B);   // Triangle+Cross
+        q = press(pc, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X);
+        CHECK(!q.cycle, "Triangle pressed with Cross: no cycle on release");
+        press(pc, f, 0, KEY_X);
+        press(pc, f, KEY_X, KEY_B);       // Cross joins the Triangle hold
+        q = press(pc, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_X);
+        CHECK(!q.cycle, "Cross joining a Triangle hold: no cycle on release");
+        q = press(pc, f, 0, KEY_START | KEY_B);
+        CHECK(q.menu && !q.jump, "START+Cross: menu only");
+        q = press(pc, f, 0, KEY_START | KEY_DUP);
+        CHECK(q.menu && q.slot < 0, "START+D-pad: menu only, no slot");
+        // SELECT let go the frame another button lands: a chord, no context menu
+        press(pc, f, 0, KEY_SELECT);
+        q = press(pc, f, KEY_B, KEY_B, 0, 0, 0, 0, false, 0, KEY_SELECT);
+        CHECK(!q.context, "SELECT released as Cross lands: no context menu");
+        // Square chord restart: held with D-pad, then alone - the timer does not restart
+        Pad psq;
+        press(psq, f, 0, KEY_Y | KEY_DUP);
+        for (int k = 0; k < 20; ++k) q = press(psq, f, KEY_Y | KEY_DUP, 0);
+        for (int k = 0; k < 60; ++k) q = press(psq, f, KEY_Y, 0);
+        CHECK(q.dir == 0, "Square chord then alone: no auto-run until re-pressed alone");
+        press(psq, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_Y);
+        press(psq, f, 0, KEY_Y);
+        for (int k = 0; k < 40; ++k) q = press(psq, f, KEY_Y, 0);
+        CHECK(q.dir == MoveFlag::Forward, "Square alone a second: auto-run");
+        psq.cancelAutoRun();
+        q = press(psq, f, 0, 0);
+        CHECK(q.dir == 0, "cancelAutoRun stops it (a window opened)");
     }
     // movement: face movement out of combat
     o = press(p, f, 0, 0, 0.0f, 1.0f);

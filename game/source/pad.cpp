@@ -201,6 +201,7 @@ void Pad::selectKeys(const PadInput& in, PadOut& o) {
         if (in.down & KEY_DLEFT) { o.tabDelta = -1; selectCombo_ = true; }
         if (in.down & KEY_DRIGHT) { o.tabDelta = 1; selectCombo_ = true; }
     }
+    if ((in.up & KEY_SELECT) && (in.down & kSelectChord)) selectCombo_ = true;   // let go as another button lands: still a chord
     // WoWVita: a tap of SELECT (no D-pad with it) opens / closes the target's menu (Triangle's old job)
     if ((in.up & KEY_SELECT) && !selectCombo_) o.context = true;
     // Stage 5.31: a tap no longer switches to the free camera (it went on by accident, the user asked for it gone).
@@ -229,7 +230,7 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
                         (cfg.l2r2 << 2) | (cfg.companionKeys ? 16 : 0) | (cfg.l3r3Keys ? 32 : 0);
     if (modeSig_ >= 0 && modeSig != modeSig_) {
         toggled_ = 0; rearToggled_ = 0; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
-        xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; autoRun_ = false;
+        xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false;
     }
     modeSig_ = modeSig;
     PadOut tabs;
@@ -306,16 +307,24 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     }
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
     if (compSet) { o.set = 0; if (cfg.toggleModifiers) toggled_ = 0; }   // the rear section is what the buttons do now
+    if (o.menu) compSlot = -1;   // START with a rear-section button: the menu only
     o.keySection = compSet ? keySection : (o.set ? 1 : 0);
     o.compSet = compSet;
     o.compSlot = compSlot;
     // WoWVita: holding Square (alone) for more than a second toggles auto run; any stick movement ends it.
     // Alone means no key section either: the shoulders arrive as ZL / ZR, and a toggled-on section
     // holds nothing down, so both have to be named or holding a bound Square slot also starts auto-run.
-    if ((i.held & KEY_Y) && !(i.held & (kSelectChord & ~(u32)KEY_Y)) && !(i.held & KEY_SELECT) && !toggled_ && !compSet) {   // alone means alone: any other button held with Square stops the timer
-        sqHeldMs_ += (uint32_t)(dt * 1000.0f);
-        if (!sqDone_ && sqHeldMs_ > 1000) { sqDone_ = true; autoRun_ = !autoRun_; }
-    } else { sqHeldMs_ = 0; sqDone_ = false; }
+    {
+        const bool alone = cfg.scheme != PadScheme::Old3DS && (i.held & KEY_Y) &&
+                           !(i.held & (kSelectChord & ~(u32)KEY_Y)) && !(i.held & KEY_SELECT) && !toggled_ && !compSet;
+        if (i.down & KEY_Y) { sqArmed_ = alone; sqHeldMs_ = 0; sqDone_ = false; }
+        if (!alone) sqArmed_ = false;   // a chord/section joined the hold: dead until Square is let go and pressed alone again
+        if (alone && sqArmed_) {
+            sqHeldMs_ += (uint32_t)(dt * 1000.0f);
+            if (!sqDone_ && sqHeldMs_ > 1000) { sqDone_ = true; autoRun_ = !autoRun_; }
+        } else sqHeldMs_ = 0;
+        if (!(i.held & KEY_Y)) { sqArmed_ = false; sqDone_ = false; }
+    }
     if (autoRun_) {
         if (o.dir != 0) autoRun_ = false;
         else { o.dir = w3n::MoveFlag::Forward; o.faceYaw = true; o.yaw = camYaw; o.walk = false; }
@@ -361,6 +370,7 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         if (!both) lastMode_ = o.mode;
     }
 
+    if (both || o.mode != PadOut::None) xArmed_ = false;   // Triangle held into L/R: its release cycles nothing
     if (both) {
         if (pressed(KEY_DLEFT)) o.pageDelta = -1;
         if (pressed(KEY_DRIGHT)) o.pageDelta = 1;
@@ -382,14 +392,18 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         for (int b = 0; b < 4 && o.slot < 0; ++b)
             if (pressed(kDpad[b])) o.slot = o.set * kPadButtons + b;
         if (o.set == 0) {
-            o.jump = pressed(KEY_B);
-            o.ascend = (in.held & KEY_B) != 0;
             o.cancel = pressed(KEY_A);
-            o.interact = pressed(KEY_Y);
+            o.jump = pressed(KEY_B) && !o.cancel;        // simultaneous face buttons: one meaning, cancel first
+            o.ascend = (in.held & KEY_B) != 0 && !o.cancel;
+            o.interact = pressed(KEY_Y) && !o.cancel && !o.jump;
             // WoWVita: Triangle - a tap takes the next enemy, held 0.5 s clears the target
-            // (the target's menu moved to SELECT)
-            if (pressed(KEY_X)) { xArmed_ = true; xHeldMs_ = 0; }
+            // (the target's menu moved to SELECT). Pressed with anything else it is that
+            // chord's button, not a tap waiting to fire on release.
+            if (pressed(KEY_X) && !(d & (KEY_A | KEY_B | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_START)))
+                { xArmed_ = true; xHeldMs_ = 0; }
         }
+        if (xArmed_ && (o.set != 0 || (d & (KEY_A | KEY_B | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_START))))
+            xArmed_ = false;   // a set or another button joined the hold: no cycle/clear residue on release
         if (xArmed_) {
             if (h & KEY_X) {
                 xHeldMs_ += (uint32_t)(dt * 1000.0f);
@@ -405,6 +419,11 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
         }
     }
     o.menu = pressed(KEY_START);
+    if (o.menu) {   // START with anything else: the menu only, no jump/slot/cancel under it
+        o.jump = o.cancel = o.interact = false;
+        o.slot = -1;
+        xArmed_ = false;
+    }
 
     // C-Stick: aim while a targeting mode is held, else the camera
     float rm = sqrtf(in.rx * in.rx + in.ry * in.ry);

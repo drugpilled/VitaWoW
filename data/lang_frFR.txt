@@ -221,7 +221,7 @@ Top screen	Écran supérieur
 Music	Musique
 Effects	Effets
 Ambience	Ambiance
-off	non
+off	coupé
 Language	Langue
 Text size	Taille du texte
 Large	Grande
@@ -229,7 +229,7 @@ Dim HUD / bubbles	HUD atténué / bulles
 Dim: on	Atténué : activé
 Dim: off	Atténué : désactivé
 Bubbles: on	Bulles : activées
-Bubbles: off	Bulles : désactivées
+Bubbles: off	Bulles : coupées
 Auto tabs	Onglets auto
 Quest on top	Quête au sommet
 FPS / ping	FPS/ping
@@ -743,7 +743,7 @@ Spells: hold Y to look, tap Y to chat	Sorts : Y pour regarder, Y pour le chat
 < Interface	< Interface
 < Prev	< Préc.
 AVAILABLE	DISPONIBLE
-Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le cœur 3.
+Active: background work also runs on core 3.	Actif : le travail en arrière-plan tourne aussi sur le coeur 3.
 All ranks: off	Tous les rangs : désactivés
 All ranks: on	Tous les rangs : activés
 Allies	Alliés
@@ -767,8 +767,8 @@ Cannot be used	Inutilisable
 Cannot be used by 	Inutilisable par 
 Cannot equip	Ne peut pas être équipé
 Cannot open the offline world: 	Impossible d'ouvrir le monde hors ligne : 
-CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois cœurs.
-CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois cœurs utilisés.
+CapUnlocker detected. Off: three cores.	CapUnlocker détecté. Désactivé : trois coeurs.
+CapUnlocker not detected: using three cores.	CapUnlocker non détecté : trois coeurs utilisés.
 Change Bag	Changer de sac
 Changes on the fly, no restart	Change à la volée, sans redémarrage
 City	Ville
@@ -802,9 +802,9 @@ Explore	Explorer
 FSR	FSR
 Focus	Focalisation
 Focus it	Le focaliser
-Fourth CPU core: off	Quatrième cœur CPU : désactivé
-Fourth CPU core: on	Quatrième cœur CPU : activé
-Fourth core	Quatrième cœur
+Fourth CPU core: off	Quatrième coeur CPU : désactivé
+Fourth CPU core: on	Quatrième coeur CPU : activé
+Fourth core	Quatrième coeur
 GIVE AND EQUIP	DONNER ET ÉQUIPER
 GIVE ITEMS TO 	DONNER DES OBJETS À 
 Gear	Équipement
@@ -826,9 +826,9 @@ Imported from online: 	Importé depuis le jeu en ligne :
 Instant	Instantané
 Internal width	Largeur interne
 Its bag is full.	Son sac est plein.
-L2/R2 keys: off	L2/R2 : désactivées
+L2/R2 keys: off	L2/R2 : coupées
 L2/R2 keys: on	L2/R2 : activées
-L3/R3 keys: off	L3/R3 : désactivées
+L3/R3 keys: off	L3/R3 : coupées
 L3/R3 keys: on	L3/R3 : activées
 Leave it (CC)	Le laisser (CC)
 Left stick: aim | {A}: cast	Stick gauche : viser | {A} : lancer
@@ -2996,12 +2996,12 @@ One mesh: on	1 maillage : activé
 One mesh: off	1 maillage : désactivé
 Performance	Performances
 Free pace	Rythme libre
-Perf log: on	Journal perf : activé
-Perf log: off	Journal perf : désactivé
+Perf log: on	Journal : activé
+Perf log: off	Journal : désactivé
 Dark mode	Mode sombre
 Shown	Affiché
 Hidden	Masqué
-Small scenery	Petit décor
+Small scenery	Petits objets
 List text size	Texte des listes
 NPC names	Noms PNJ
 No NPC names	Sans noms PNJ
@@ -3046,7 +3046,7 @@ Triangle, then D-pad + Cross	Triangle, puis croix directionnelle + Croix
 Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
 Target menu or last window; + D-pad: tabs	Menu cible ou dernière fenêtre ; + croix : onglets
 Target yourself; empty: clear (each if enabled)	Cible : vous ; vide : effacer (chacun si activé)
-CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
+CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le coeur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
 Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer
 Auto: on	Auto : activé

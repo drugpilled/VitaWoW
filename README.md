@@ -190,10 +190,10 @@ These are the standard Vita controls (without a shoulder or rear-touch modifier 
 | Right stick | Rotate the camera |
 | D-pad | Four basic action-bar slots |
 | ✕ (Cross) | Jump; hold to swim upward |
-| ○ (Circle) | Cancel; in any open window (menu or NPC) or the keyboard, go back or close it, even with an action-bar set or a rear key section active — unless a bind is armed, where Circle is the button being bound |
+| ○ (Circle) | Cancel; in any window (menu or NPC, open or folded away) or the keyboard, go back or close it, even with an action-bar set or a rear key section active — unless a bind is armed, where Circle is the button being bound |
 | □ (Square) | Interact, talk, loot or attack |
-| Hold □ alone for about 1 second | Toggle auto-run (not inside a window or the keyboard; opening one stops it); moving with the left stick cancels it |
-| △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target (with a set active — held or toggled — it is that set's slot; with a window open and no set, it enters button navigation) |
+| Hold □ alone for about 1 second | Toggle auto-run (not inside a window — folded away counts — or the keyboard; opening one stops it); moving with the left stick cancels it |
+| △ (Triangle) | Tap to cycle enemies; hold for half a second to clear the target (with a set or rear key section active — held or toggled — it is that set's slot; with a window open and none active, it enters button navigation) |
 | SELECT | With a menu window open, the target's context menu; with none, reopen the last menu window (under an NPC window, a confirmation, the death page or the keyboard it does nothing) |
 | SELECT + D-pad left/right | Previous/next menu tab (opens the window if it was closed; menu tabs only, not under an NPC window or while binding/dragging) |
 | START | Main menu (not under an NPC window) |

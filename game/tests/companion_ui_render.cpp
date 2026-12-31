@@ -287,6 +287,9 @@ int main(int argc, char** argv) {
                 require(!(a.x < b.x+b.w && b.x < a.x+a.w &&
                           a.y < b.y+b.h && b.y < a.y+a.h), "Realm button overlaps another hitbox");
             }
+            // the footer/help zone stays clear: options end above it, Stock/More below it
+            if (a.arg >= 0) require(a.y + a.h <= GameUi::kTabY - 36, "Realm option intrudes on the footer");
+            else require(a.y == GameUi::kTabY - 24, "Realm Stock/More under the footer");
             if (a.arg == -2) ++next;
             else if (a.arg == -1) ++reset;
             else {
@@ -686,7 +689,7 @@ int main(int argc, char** argv) {
             cfg.runThreshold = 0.7f; cfg.faceMovement = false; cfg.toggleModifiers = true;
             cfg.cameraFollow = true; cfg.invertY = true; cfg.camSpeed = 4.5f; cfg.groundCast = 1;
             cfg.tapPortrait = false; cfg.tapClear = true;
-            cfg.companionKeys = cfg.l3r3Keys = true;
+            cfg.companionKeys = cfg.l3r3Keys = false;   // rear keys off: the long off labels render too
             cfg.musicVol = cfg.sfxVol = cfg.ambVol = 0;
             cfg.drawDist = 3; cfg.horizon = 2; cfg.crowd = 3; cfg.doodads = false; cfg.effects = 0;
             cfg.fadeIn = false; cfg.shadows = 0; cfg.grass = 0; cfg.grassDist = 3; cfg.autoDetail = false;
@@ -722,6 +725,19 @@ int main(int argc, char** argv) {
                 noOverlap();
                 ui.realmSel_ = -1;
             }
+            // grass distance lit at every distance with grass on, unlit (moot) with it off
+            setLang(0, "");
+            ui.subSettings_ = 2;
+            for (int on = 0; on <= 1; ++on)
+                for (int d = 0; d < 4; ++d) {
+                    cfg.grass = on ? 2 : 0;
+                    cfg.grassDist = d;
+                    char nm[40];
+                    snprintf(nm, sizeof nm, "36b_grass_%s_dist%d", on ? "on" : "off", d);
+                    shot(nm);
+                    noOverlap();
+                }
+            cfg.grass = 0;
             // the flipped Realm rules save and reload under the same keys
             require(w3n::offline::realmSave("/tmp/settings_tidy_realm.conf"), "realm save");
             w3n::offline::realmResetDefaults();

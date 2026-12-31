@@ -195,8 +195,8 @@ Interface	Interfaz
 Scheme	Esquema
 Run from	Correr desde
 Face movement	Girar al moverse
-On	Sí
-Off	No
+On	Activado
+Off	Desactivado
 Hold	Mantener
 Toggle	Alternar
 Camera	Cámara
@@ -212,8 +212,8 @@ Max	Máx.
 Auto	Auto
 Crowds	Multitudes
 World objects	Objetos del mundo
-Fade in: on	Aparición: sí
-Fade in: off	Aparición: no
+Fade in: on	Aparición: activada
+Fade in: off	Aparición: desactivada
 Particles	Partículas
 Low	Baja
 High	Alta
@@ -221,15 +221,15 @@ Top screen	Pantalla superior
 Music	Música
 Effects	Efectos
 Ambience	Ambiente
-off	no
+off	apagado
 Language	Idioma
 Text size	Tamaño del texto
 Large	Grande
 Dim HUD / bubbles	HUD tenue/burbujas
-Dim: on	Tenue: sí
-Dim: off	Tenue: no
-Bubbles: on	Burbujas: sí
-Bubbles: off	Burbujas: no
+Dim: on	Atenuar: activado
+Dim: off	Atenuar: desactivado
+Bubbles: on	Burbujas: activadas
+Bubbles: off	Burbujas: desactivadas
 Auto tabs	Pestañas auto
 Quest on top	Búsqueda en la cima
 FPS / ping	FPS/ping
@@ -744,8 +744,8 @@ Spells: hold Y to look, tap Y to chat	Hechizos: mantén Y para mirar, pulsa Y: c
 < Prev	< Anterior
 AVAILABLE	DISPONIBLE
 Active: background work also runs on core 3.	Activo: el trabajo en segundo plano también se ejecuta en el núcleo 3.
-All ranks: off	Todos los rangos: no
-All ranks: on	Todos los rangos: sí
+All ranks: off	Rangos: desactivados
+All ranks: on	Rangos: activados
 Allies	Aliados
 Ammo	Munición
 Any	Todo
@@ -789,8 +789,8 @@ Compass	Brújula
 Compass follows camera; quest marker uses first pinned quest.	La brújula sigue a la cámara; el marcador usa la primera misión fijada.
 Could not save the game version choice.	No se pudo guardar la elección de versión del juego.
 Day/night	Día/noche
-Durability: off	Durabilidad: no
-Durability: on	Durabilidad: sí
+Durability: off	Durabilidad: desactivada
+Durability: on	Durabilidad: activada
 EQUIPMENT	EQUIPO
 EQUIPPED	EQUIPADO
 Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Tecla de compañero vacía: mantén L2 / R2 en la página de órdenes (o Chat > Más > Emotes), toca una y pulsa un botón
@@ -802,8 +802,8 @@ Explore	Explorar
 FSR	FSR
 Focus	Foco
 Focus it	Foco en él
-Fourth CPU core: off	Cuarto núcleo de CPU: no
-Fourth CPU core: on	Cuarto núcleo de CPU: sí
+Fourth CPU core: off	4.º núcleo: desactivado
+Fourth CPU core: on	4.º núcleo: activado
 Fourth core	Cuarto núcleo
 GIVE AND EQUIP	DAR Y EQUIPAR
 GIVE ITEMS TO 	DAR OBJETOS A 
@@ -826,10 +826,10 @@ Imported from online: 	Importado desde en línea:
 Instant	Instantáneo
 Internal width	Ancho interno
 Its bag is full.	Su bolsa está llena.
-L2/R2 keys: off	Teclas L2/R2: no
-L2/R2 keys: on	Teclas L2/R2: sí
-L3/R3 keys: off	Teclas L3/R3: no
-L3/R3 keys: on	Teclas L3/R3: sí
+L2/R2 keys: off	L2/R2: desactivadas
+L2/R2 keys: on	L2/R2: activadas
+L3/R3 keys: off	L3/R3: desactivadas
+L3/R3 keys: on	L3/R3: activadas
 Leave it (CC)	Déjalo (CC)
 Left stick: aim | {A}: cast	Stick izquierdo: apuntar | {A}: lanzar
 Level too low	Nivel demasiado bajo
@@ -846,8 +846,8 @@ Minimap	Minimapa
 Minimap zoom	Zoom del minimapa
 Move	Mover
 Move to:	Mover a:
-NPC names: off	Nombres de PNJ: no
-NPC names: on	Nombres de PNJ: sí
+NPC names: off	PNJ: desactivados
+NPC names: on	PNJ: activados
 Navigation	Navegación
 Navigation / more >	Navegación / más >
 Needs the CapUnlocker plugin; optional.	Necesita el complemento CapUnlocker; opcional.
@@ -2794,10 +2794,10 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Los jefes de banda 
 Holidays	Festividades
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Festival de Invierno, Halloween, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
 Party Management	Gestión de grupo
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Casual: reliquias escalables para nuevos. Hardcore: equipo ordinario para mejorar. Solo nuevos.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Relajado: reliquias escalables para nuevos. Estricto: equipo ordinario para mejorar. Solo nuevos.
 Gear wears on death and in combat; repairs cost	El equipo se desgasta al morir y en combate; las reparaciones cuestan
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Estricto
+Casual	Relajado
 warrior	guerrero
 paladin	paladín
 hunter	cazador
@@ -2964,8 +2964,8 @@ Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratación %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratación %s. %s: %s %s/%s, %s %s/%s
-Dark mode: on	Modo oscuro: sí
-Dark mode: off	Modo oscuro: no
+Dark mode: on	Modo oscuro: activado
+Dark mode: off	Modo oscuro: desactivado
 That account name is not valid.	Ese nombre de cuenta no es válido.
 That server address is not valid.	Esa dirección de servidor no es válida.
 Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Tu partida sin conexión fue creada por una versión más nueva del juego, así que esta versión no puede abrirla. La partida no se modificó; actualiza el juego para seguir jugándola.
@@ -2990,18 +2990,18 @@ Distance	Distancia
 Lighting / fog	Luz / niebla
 Sky	Cielo
 Far buildings	Edificios lejanos
-Hide hidden: on	Ocultar: sí
-Hide hidden: off	Ocultar: no
-One mesh: on	Una malla: sí
-One mesh: off	Una malla: no
+Hide hidden: on	Ocultar: activado
+Hide hidden: off	Ocultar: desactivado
+One mesh: on	Una malla: activada
+One mesh: off	Una malla: desactivada
 Performance	Rendimiento
 Free pace	Ritmo libre
-Perf log: on	Registro: sí
-Perf log: off	Registro: no
+Perf log: on	Registro: activado
+Perf log: off	Registro: desactivado
 Dark mode	Modo oscuro
 Shown	Visible
 Hidden	Oculto
-Small scenery	Escenario pequeño
+Small scenery	Objetos pequeños
 List text size	Texto de listas
 NPC names	Nombres PNJ
 No NPC names	Sin nombres PNJ

@@ -196,8 +196,8 @@ Interface	Interface
 Scheme	Esquema
 Run from	Correr a partir de
 Face movement	Virar para o movimento
-On	Sim
-Off	Não
+On	Ligado
+Off	Desligado
 Hold	Segurar
 Toggle	Alternar
 Camera	Câmera
@@ -213,8 +213,8 @@ Max	Máx.
 Auto	Auto
 Crowds	Multidões
 World objects	Objetos do mundo
-Fade in: on	Aparecer: sim
-Fade in: off	Aparecer: não
+Fade in: on	Aparecer: ligado
+Fade in: off	Aparecer: desligado
 Particles	Partículas
 Low	Baixa
 High	Alta
@@ -222,15 +222,15 @@ Top screen	Tela superior
 Music	Música
 Effects	Efeitos
 Ambience	Ambiente
-off	não
+off	desligado
 Language	Idioma
 Text size	Tamanho do texto
 Large	Grande
 Dim HUD / bubbles	HUD/balões tênues
-Dim: on	Tênue: sim
-Dim: off	Tênue: não
-Bubbles: on	Balões: sim
-Bubbles: off	Balões: não
+Dim: on	Escurecer: ligado
+Dim: off	Escurecer: desligado
+Bubbles: on	Balões: ligados
+Bubbles: off	Balões: desligados
 Auto tabs	Abas auto
 Quest on top	Missão no topo
 FPS / ping	FPS / ping
@@ -745,8 +745,8 @@ Spells: hold Y to look, tap Y to chat	Feitiços: segure Y para olhar, toque Y pa
 < Prev	< Anterior
 AVAILABLE	DISPONÍVEL
 Active: background work also runs on core 3.	Ativo: o trabalho em segundo plano também roda no núcleo 3.
-All ranks: off	Todos os níveis: não
-All ranks: on	Todos os níveis: sim
+All ranks: off	Níveis: desligados
+All ranks: on	Níveis: ligados
 Allies	Aliados
 Ammo	Munição
 Any	Tudo
@@ -790,8 +790,8 @@ Compass	Bússola
 Compass follows camera; quest marker uses first pinned quest.	A bússola segue a câmera; o marcador usa a primeira missão fixada.
 Could not save the game version choice.	Não foi possível salvar a escolha da versão do jogo.
 Day/night	Dia/noite
-Durability: off	Durabilidade: não
-Durability: on	Durabilidade: sim
+Durability: off	Durabilidade: desligada
+Durability: on	Durabilidade: ligada
 EQUIPMENT	EQUIPAMENTO
 EQUIPPED	EQUIPADO
 Empty companion key: hold L2 / R2 on the Orders page (or Chat > More > Emotes), tap one, press a button	Tecla de companheiro vazia: segure L2 / R2 na página de ordens (ou Bate-papo > Mais > Emotes), toque em uma e pressione um botão
@@ -803,8 +803,8 @@ Explore	Explorar
 FSR	FSR
 Focus	Foco
 Focus it	Focar nele
-Fourth CPU core: off	Quarto núcleo da CPU: não
-Fourth CPU core: on	Quarto núcleo da CPU: sim
+Fourth CPU core: off	4º núcleo: desligado
+Fourth CPU core: on	4º núcleo: ligado
 Fourth core	Quarto núcleo
 GIVE AND EQUIP	DAR E EQUIPAR
 GIVE ITEMS TO 	DAR ITENS PARA 
@@ -827,10 +827,10 @@ Imported from online: 	Importado do online:
 Instant	Instantâneo
 Internal width	Largura interna
 Its bag is full.	A bolsa dele está cheia.
-L2/R2 keys: off	Teclas L2/R2: não
-L2/R2 keys: on	Teclas L2/R2: sim
-L3/R3 keys: off	Teclas L3/R3: não
-L3/R3 keys: on	Teclas L3/R3: sim
+L2/R2 keys: off	L2/R2: desligadas
+L2/R2 keys: on	L2/R2: ligadas
+L3/R3 keys: off	L3/R3: desligadas
+L3/R3 keys: on	L3/R3: ligadas
 Leave it (CC)	Deixar (CC)
 Left stick: aim | {A}: cast	Analógico esquerdo: mirar | {A}: conjurar
 Level too low	Nível muito baixo
@@ -847,8 +847,8 @@ Minimap	Minimapa
 Minimap zoom	Zoom do minimapa
 Move	Mover
 Move to:	Mover para:
-NPC names: off	Nomes de NPC: não
-NPC names: on	Nomes de NPC: sim
+NPC names: off	NPC: desligados
+NPC names: on	NPC: ligados
 Navigation	Navegação
 Navigation / more >	Navegação / mais >
 Needs the CapUnlocker plugin; optional.	Precisa do plugin CapUnlocker; opcional.
@@ -2795,10 +2795,10 @@ Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide per
 Holidays	Eventos festivos
 Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Noturnália, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
-Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Casual: relíquias escaláveis para novos. Hardcore: equipamento comum para melhorar. Só novos.
+Casual: scaling heirlooms for new hires. Hardcore: ordinary gear to upgrade. New hires only.	Leve: relíquias escaláveis para novos. Estrito: equipamento comum para melhorar. Só novos.
 Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
-Hardcore	Hardcore
-Casual	Casual
+Hardcore	Estrito
+Casual	Leve
 warrior	guerreiro
 paladin	paladino
 hunter	caçador
@@ -2965,8 +2965,8 @@ Party: %s of %s. %s: %s %s/%s	Grupo: %s de %s. %s: %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s
 Party: %s of %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s. %s: %s %s/%s, %s %s/%s
 Party: %s of %s; next hire %s. %s: %s %s/%s, %s %s/%s	Grupo: %s de %s; próxima contratação %s. %s: %s %s/%s, %s %s/%s
-Dark mode: on	Modo escuro: sim
-Dark mode: off	Modo escuro: não
+Dark mode: on	Modo escuro: ligado
+Dark mode: off	Modo escuro: desligado
 That account name is not valid.	Esse nome de conta não é válido.
 That server address is not valid.	Esse endereço de servidor não é válido.
 Your offline save was made by a newer version of the game, so this build cannot open it. The save was left untouched; update the game to keep playing it.	Seu salvamento offline foi feito por uma versão mais nova do jogo, então esta versão não pode abri-lo. O salvamento não foi alterado; atualize o jogo para continuar jogando.
@@ -2991,18 +2991,18 @@ Distance	Distância
 Lighting / fog	Luz / névoa
 Sky	Céu
 Far buildings	Prédios distantes
-Hide hidden: on	Ocultar: sim
-Hide hidden: off	Ocultar: não
-One mesh: on	Uma malha: sim
-One mesh: off	Uma malha: não
+Hide hidden: on	Ocultar: ligado
+Hide hidden: off	Ocultar: desligado
+One mesh: on	Uma malha: ligada
+One mesh: off	Uma malha: desligada
 Performance	Desempenho
 Free pace	Ritmo livre
-Perf log: on	Log: sim
-Perf log: off	Log: não
+Perf log: on	Log: ligado
+Perf log: off	Log: desligado
 Dark mode	Modo escuro
 Shown	Visível
 Hidden	Oculto
-Small scenery	Cenário pequeno
+Small scenery	Objetos pequenos
 List text size	Texto das listas
 NPC names	Nomes de NPC
 No NPC names	Sem nomes de NPC

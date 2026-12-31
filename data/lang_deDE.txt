@@ -224,7 +224,7 @@ Ambience	Umgebung
 off	aus
 Language	Sprache
 Text size	Textgröße
-Large	Groß
+Large	Gross
 Dim HUD / bubbles	HUD abdunkeln / Blasen
 Dim: on	Abdunkeln: an
 Dim: off	Abdunkeln: aus
@@ -3001,7 +3001,7 @@ Perf log: off	Perf-Log: aus
 Dark mode	Dunkelmodus
 Shown	Angezeigt
 Hidden	Versteckt
-Small scenery	Kleine Szenerie
+Small scenery	Kleine Objekte
 List text size	Listentext
 NPC names	NPC-Namen
 No NPC names	Keine NPC-Namen
@@ -3012,7 +3012,7 @@ Triangle: D-pad + enter, Square: info	Dreieck: Steuerkreuz + Eingabe, Quadrat: I
 Yourself; empty: clear (if on, no window)	Selbst; leer: löschen (falls an, kein Fenster)
 Dim HUD	HUD abdunkeln
 Quest dir.	Quest-Ziel
-No quest dir.	Kein Ziel
+No quest dir.	Kein Pfeil
 Names	Namen
 No names	Keine Namen
 Icons	Icons

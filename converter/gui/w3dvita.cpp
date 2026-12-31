@@ -110,7 +110,7 @@ void applyLanguage() {
     setText(ID_OPEN, T("Open folder"));
     setText(ID_CANCEL, T("Cancel"));
     setText(ID_HORIZON, T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)"));
-    setText(ID_PVS, T("Also make the city visibility lists (capitals; slow, up to an hour)"));
+    setText(ID_PVS, T("Also make the visibility lists (capitals, dungeons and raids; slow)"));
     for (size_t i = 0; i < w3vita::presets().size(); ++i) {
         setText(ID_PRESET0 + (int)i, T(w3vita::presets()[i].button));
         setText(ID_WHAT0 + (int)i, T(w3vita::presets()[i].what));
@@ -526,7 +526,7 @@ void createControls() {
     }
     mk(L"BUTTON", T("Also make the horizon meshes after \"Whole game\" (far buildings, a few minutes)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_HORIZON);
     y += 24;
-    mk(L"BUTTON", T("Also make the city visibility lists (capitals; slow, up to an hour)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
+    mk(L"BUTTON", T("Also make the visibility lists (capitals, dungeons and raids; slow)").c_str(), BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_PVS);
     y += 24;
     mk(L"BUTTON", L"Uncap player model triangle count (may reduce performance)", BS_AUTOCHECKBOX | WS_TABSTOP, kM, y, gw, 20, ID_UNCAPPED_PLAYERS);
     y += 24;

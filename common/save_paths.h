@@ -62,15 +62,23 @@ struct BoundedLineReader {
     int enc_ = 0;          // 0 undecided, 1 plain/UTF-8, 2 UTF-16LE, 3 UTF-16BE
     int pend_[8] = {};
     int pendN_ = 0, pendPos_ = 0;
-    bool capped_ = false;
+    int pendUnit_ = -1;    // a UTF-16 unit read past a lone high surrogate: it is the next character, not eaten
+    bool capped_ = false, eof_ = false;
     int raw() {
-        if (!bytesLeft) { capped_ = true; return EOF; }
+        if (eof_) return EOF;
+        if (!bytesLeft) {   // exactly at the cap: EOF there is a whole file, not a truncated one
+            if (fgetc(f) == EOF) { eof_ = true; return EOF; }
+            capped_ = true;
+            return EOF;
+        }
         const int ch = fgetc(f);
-        if (ch != EOF) --bytesLeft;
+        if (ch == EOF) eof_ = true;
+        else --bytesLeft;
         return ch;
     }
     void push(int ch) { if (ch != EOF && pendN_ < 8) pend_[pendN_++] = ch; }
     int unit() {   // one UTF-16 code unit, or EOF
+        if (pendUnit_ >= 0) { const int u = pendUnit_; pendUnit_ = -1; return u; }
         const int a = raw(), b = raw();
         if (a == EOF || b == EOF) return EOF;
         return enc_ == 2 ? a | (b << 8) : (a << 8) | b;
@@ -96,7 +104,8 @@ struct BoundedLineReader {
         if (cp == EOF) return EOF;
         if (cp >= 0xD800 && cp <= 0xDBFF) {
             const int lo = unit();
-            cp = lo >= 0xDC00 && lo <= 0xDFFF ? 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00) : '?';
+            if (lo >= 0xDC00 && lo <= 0xDFFF) cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+            else { if (lo != EOF) pendUnit_ = lo; cp = '?'; }   // lone surrogate: the next unit (a newline included) survives
         } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = '?';
         if (cp < 0x80) return cp;
         if (cp < 0x800) { push(0xC0 | (cp >> 6)); push(0x80 | (cp & 0x3F)); }

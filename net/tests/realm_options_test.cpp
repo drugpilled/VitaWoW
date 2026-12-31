@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <initializer_list>
+#include <string>
 using namespace w3n::offline;
 int main() {
     const char* path = "realm_options_test.tmp";
@@ -136,6 +137,30 @@ int main() {
     const float vis = g_realm.visibilityContinents;
     assert(realmSave(path)); assert(realmLoad(path));
     assert(g_realm.visibilityContinents == vis);
+    // unknown keys and the player's comments survive a save, once; a leading comma
+    // decimal and the short switch words read like pad.txt's
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("# my realm notes\nFuture.Key = 7\nRate.XP.Kill = 1,5 # faster\n"
+               "Durability = n\nGridUnload = y\nRate.Drop.Money = ,5\n", f);
+    std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_realm.xpKill == 1.5f && !g_durability && g_realm.gridUnload && g_realm.dropMoney == 0.5f);
+    assert(realmSave(path));
+    {
+        FILE* rf = std::fopen(path, "r"); assert(rf);
+        std::string all; char buf[512];
+        while (std::fgets(buf, sizeof buf, rf)) all += buf;
+        std::fclose(rf);
+        assert(all.find("# my realm notes") != std::string::npos);
+        assert(all.find("Future.Key = 7") != std::string::npos);
+        assert(all.find("# faster") != std::string::npos);
+        assert(realmLoad(path)); assert(realmSave(path));
+        rf = std::fopen(path, "r"); assert(rf);
+        std::string again;
+        while (std::fgets(buf, sizeof buf, rf)) again += buf;
+        std::fclose(rf);
+        assert(again == all);   // preserved lines and generated comments do not duplicate
+    }
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

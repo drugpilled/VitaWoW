@@ -42,6 +42,11 @@ namespace {
 bool parseValue(const char* s, float& out) {
     while (*s == ' ' || *s == '\t' || *s == '=' || *s == '"') ++s;
     std::string t(s);
+    {   // a leading comma decimal (",5" / "-,5" = 0.5 in most of the game's languages)
+        size_t i = 0;
+        if (i < t.size() && (t[i] == '+' || t[i] == '-')) ++i;
+        if (i + 1 < t.size() && t[i] == ',' && t[i + 1] >= '0' && t[i + 1] <= '9') t[i] = '.';
+    }
     for (size_t i = 1; i + 1 < t.size(); ++i)
         if (t[i] == ',' && t[i - 1] >= '0' && t[i - 1] <= '9' && t[i + 1] >= '0' && t[i + 1] <= '9') { t[i] = '.'; break; }
     char* end = nullptr;
@@ -74,6 +79,10 @@ bool PadConfig::load(const char* path) {
     savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the settings
     FILE* f = fopen(path, "r");
     if (!f) return false;
+    preserved.clear();   // unknown keys and comments ride through a save instead of being wiped by it
+    auto keepLine = [&](const std::string& l) {
+        if (preserved.size() < 8192) { preserved += l; if (l.empty() || l.back() != '\n') preserved += '\n'; }
+    };
     // One "key value" a line, a bad line skipped: the old fscanf loop stopped at the first
     // line it could not read, so one hand-edited or torn line silently dropped every setting
     // below it (and the next save sealed the loss). nan/inf are not values either: %f read
@@ -83,8 +92,13 @@ bool PadConfig::load(const char* path) {
     // A hand-edited value past its range clamps to the nearest end, instead of being
     // dropped so the default silently takes its place (uiscale 2 read as 1.0, not 1.2).
     auto clampF = [](float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; };
-    auto clampI = [&](float v, int lo, int hi) { return (int)lroundf(clampF(v, (float)lo, (float)hi)); };
+    // An integer choice/stepper: a whole number past its range clamps, a fractional
+    // one is no choice and is ignored (layout/l2r2 always were; the rest rounded).
+    auto setI = [&](int& dst, float v, int lo, int hi) {
+        if (v == floorf(v)) dst = (int)clampF(v, (float)lo, (float)hi);
+    };
     while (reader.next(line, sizeof line)) {
+        const std::string rawLine(line);
         char* s = line;
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
             s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
@@ -98,10 +112,16 @@ bool PadConfig::load(const char* path) {
             ++klen;
         }
         key[klen] = 0;
-        if (!klen) continue;
+        if (!klen) {   // a comment (or a torn line): kept verbatim
+            const char* q = s;
+            while (*q == ' ' || *q == '\t') ++q;
+            if (*q && *q != '\r' && *q != '\n') keepLine(rawLine);
+            continue;
+        }
         float v = 0;
-        if (!parseValue(s + klen, v)) continue;
-        if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
+        if (!parseValue(s + klen, v)) { keepLine(rawLine); continue; }   // unreadable: kept, not sealed away
+        bool known = true;
+        if (!strcmp(key, "scheme")) { int sc = scheme == PadScheme::Old3DS ? 1 : 0; setI(sc, v, 0, 1); scheme = sc ? PadScheme::Old3DS : PadScheme::New3DS; }
         else if (!strcmp(key, "dead")) stickDead = clampF(v, 0.02f, 0.4f);
         else if (!strcmp(key, "run")) runThreshold = clampF(v, 0.1f, 1.0f);
         else if (!strcmp(key, "back")) backThreshold = clampF(v, 0.1f, 1.0f);
@@ -116,7 +136,7 @@ bool PadConfig::load(const char* path) {
         // (the old 'l2r2names' key is ignored: that option was removed, old files still load)
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
-        else if (!strcmp(key, "baropacity")) barOpacity = clampI(v, 25, 100);   // WoWVita
+        else if (!strcmp(key, "baropacity")) setI(barOpacity, v, 25, 100);   // WoWVita
         else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3 && v == floorf(v)) layout = (int)v; }   // WoWVita: -1 is the platform default; out of range ignored, not clamped
         else if (!strcmp(key, "uiscale")) uiScale = clampF(v, 0.59f, 1.21f);   // WoWVita
         else if (!strcmp(key, "compass")) compass = v != 0;
@@ -129,30 +149,30 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "invert")) invertY = v != 0;
         else if (!strcmp(key, "camspeed")) camSpeed = clampF(v, 0.3f, 6.0f);
         else if (!strcmp(key, "tracker")) questTracker = v != 0;
-        else if (!strcmp(key, "language")) lang = !(v > 0.0f) ? 0 : v >= 5.0f ? 5 : (int)(v + 0.5f);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR (a hand-edited "nan" reads as English, never an undefined cast)
-        else if (!strcmp(key, "dist")) drawDist = clampI(v, 0, 3);
-        else if (!strcmp(key, "horizon")) horizon = clampI(v, 0, 2);
-        else if (!strcmp(key, "crowd")) crowd = clampI(v, 0, 3);
-        else if (!strcmp(key, "topmode")) topMode = clampI(v, 0, 2);
-        else if (!strcmp(key, "fsr")) fsr = clampI(v, 0, 4);   // 7.27: off / sharp / 320 / 240 / 200
+        else if (!strcmp(key, "language")) setI(lang, v, 0, 5);   // 7.15: 0 en, 1 ru, 2 es, 3 de, 4 fr, 5 ptBR; fractional ignored, past range clamps
+        else if (!strcmp(key, "dist")) setI(drawDist, v, 0, 3);
+        else if (!strcmp(key, "horizon")) setI(horizon, v, 0, 2);
+        else if (!strcmp(key, "crowd")) setI(crowd, v, 0, 3);
+        else if (!strcmp(key, "topmode")) setI(topMode, v, 0, 2);
+        else if (!strcmp(key, "fsr")) setI(fsr, v, 0, 4);   // 7.27: off / sharp / 320 / 240 / 200
         else if (!strcmp(key, "doodads")) doodads = v != 0;
         else if (!strcmp(key, "stats")) showStats = v != 0;
-        else if (!strcmp(key, "effects")) effects = clampI(v, 0, 2);   // "nan" in a hand-edited file must not propagate
+        else if (!strcmp(key, "effects")) setI(effects, v, 0, 2);   // "nan" in a hand-edited file must not propagate
         else if (!strcmp(key, "bigtext")) bigText = v != 0;
         else if (!strcmp(key, "darkmode")) darkMode = v != 0;   // WoWVita: missing key (old files) stays classic gold
         else if (!strcmp(key, "dimhud")) dimHud = v != 0;
         else if (!strcmp(key, "bubbles")) chatBubbles = v != 0;
         else if (!strcmp(key, "screenchat")) screenChat = v != 0;   // WoWVita: missing key (old files) stays off
         else if (!strcmp(key, "autotabs")) autoTabs = v != 0;
-        else if (!strcmp(key, "music")) musicVol = clampI(v, 0, 10);
-        else if (!strcmp(key, "sfx")) sfxVol = clampI(v, 0, 10);
-        else if (!strcmp(key, "ambience")) ambVol = clampI(v, 0, 10);
-        else if (!strcmp(key, "ground")) groundCast = v >= 0.5f ? 1 : 0;
+        else if (!strcmp(key, "music")) setI(musicVol, v, 0, 10);
+        else if (!strcmp(key, "sfx")) setI(sfxVol, v, 0, 10);
+        else if (!strcmp(key, "ambience")) setI(ambVol, v, 0, 10);
+        else if (!strcmp(key, "ground")) setI(groundCast, v, 0, 1);
         else if (!strcmp(key, "perflog")) perfLog = v != 0;
         else if (!strcmp(key, "fourthcore")) fourthCore = v != 0;   // WoWVita: missing key (old files) stays off
         else if (!strcmp(key, "gpuearly")) gpuKick = v != 0;   // (6.7: a new key - 'gpukick' files start with it off)
         else if (!strcmp(key, "vsync")) vsync = v != 0;
-        else if (!strcmp(key, "pace")) pace = clampI(v, 0, 2);
+        else if (!strcmp(key, "pace")) setI(pace, v, 0, 2);
         else if (!strcmp(key, "autodetail")) autoDetail = v != 0;
         else if (!strcmp(key, "fadein")) fadeIn = v != 0;
         else if (!strcmp(key, "staticbatch")) staticBatch = v != 0;
@@ -162,21 +182,27 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "ghostfog")) ghostFog = clampF(v, 0.25f, 1.0f);   // 6.80
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
-        else if (!strcmp(key, "dbgbldg")) dbgBldg = clampI(v, 0, 4);   // 6.57e (a test, not written back)
+        else if (!strcmp(key, "dbgbldg")) setI(dbgBldg, v, 0, 4);   // 6.57e (a test, not written back)
         else if (!strcmp(key, "weathertest")) weatherTest = v < 0 ? -1.0f : clampF(v, 0.0f, 3.99f);   // WoWVita (a test, not written back): -1 is its off sentinel, not weather type 0
-        else if (!strcmp(key, "skymodels")) skyModels = v >= 0.5f;   // (a test, not written back)
+        else if (!strcmp(key, "skymodels")) skyModels = v != 0;   // a switch like the rest: any nonzero is on (a test, not written back)
         else if (!strcmp(key, "skyhour")) skyHour = v < 0 ? -1.0f : clampF(v, 0.0f, 23.99f);   // 6.60 (a test, not written back): -1 is its off sentinel, not midnight
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
         else if (!strcmp(key, "dayown")) dayOwn = v <= 0.0f ? 0.0f : clampF(v, 0.25f, 24.0f);   // 0 = the realm's day                  // WoWVita
         else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
         else if (!strcmp(key, "glare")) glare = v != 0;                             // WoWVita
         else if (!strcmp(key, "godrays")) godRays = v != 0;                         // WoWVita
-        else if (!strcmp(key, "shadows")) shadows = clampI(v, 0, 3);   // WoWVita
-        else if (!strcmp(key, "grass")) grass = clampI(v, 0, 3);       // WoWVita
-        else if (!strcmp(key, "grassdist")) grassDist = clampI(v, 0, 3);   // WoWVita
+        else if (!strcmp(key, "shadows")) setI(shadows, v, 0, 3);   // WoWVita
+        else if (!strcmp(key, "grass")) setI(grass, v, 0, 3);       // WoWVita
+        else if (!strcmp(key, "grassdist")) setI(grassDist, v, 0, 3);   // WoWVita
         else if (!strcmp(key, "zonefog")) zoneFog = v != 0;     // WoWVita
-        else if (!strcmp(key, "hlod")) hlod = v <= 0 ? 0 : clampI(v, 80, 600);   // 6.57
-        else if (!strcmp(key, "hlodon")) hlodOn = clampI(v, 80, 600);
+        else if (!strcmp(key, "hlod")) { if (v == floorf(v)) hlod = v <= 0 ? 0 : (int)clampF(v, 80.0f, 600.0f); }   // 6.57
+        else if (!strcmp(key, "hlodon")) setI(hlodOn, v, 80, 600);
+        else known = false;
+        if (!known) keepLine(rawLine);   // an unknown key (a newer/older build's, a hand note): written back as-is
+        else {   // a known key's trailing comment survives too, as its own line
+            for (const char* q = s + klen; *q; ++q)
+                if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
+        }
     }
 #if defined(W3D_COMPAT)
     scheme = PadScheme::New3DS;
@@ -206,7 +232,9 @@ std::string PadConfig::text() const {
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\nscreenchat %d\n", fourthCore ? 1 : 0, screenChat ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\ncamfollow %d\ndarkmode %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0, cameraFollow ? 1 : 0, darkMode ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);
-    return std::string(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
+    std::string out(b, (size_t)std::max(0, std::min(n, (int)sizeof b - 1)));
+    out += preserved;
+    return out;
 }
 
 bool PadConfig::save(const char* path) const {

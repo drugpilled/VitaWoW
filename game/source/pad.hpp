@@ -133,6 +133,7 @@ struct PadConfig {
     bool autoDetail = true;          // 6.72: the draw distance comes down by itself in heavy scenes (autodetail.hpp)
     int pace = 2;                    // 6.71: the frame pacer - 0 off (then 'vsync' as before), 1 a steady 30 FPS, 2 auto 60 / 30
     bool vsync = false;              // stage 6.4: wait for a vertical blank before every frame (frames snap to 16.7 / 33.3 ms)
+    std::string preserved;   // unknown keys / comments from the loaded file, written back verbatim on save
     bool load(const char* path);
     bool save(const char* path) const;
     std::string text() const;        // what save() writes (stage 6.5: written by a background thread)

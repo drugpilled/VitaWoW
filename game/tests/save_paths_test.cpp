@@ -607,6 +607,34 @@ int main() {
         datapaths::setChosenData(kDataRoot, "classic", "");
     }
 
+    {
+        // BoundedLineReader: a file exactly at the byte cap is whole, not truncated;
+        // a lone UTF-16 surrogate eats neither the next character nor its newline
+        const std::string rp = "save_paths_reader_tmp.txt";
+        check(writeFile(rp, "ab\ncd"), "reader fixture");
+        FILE* rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader exact(rf, 5, 10);
+        char lb[64];
+        check(exact.next(lb, sizeof lb) && std::string(lb) == "ab\n", "exact-cap first line");
+        check(exact.next(lb, sizeof lb) && std::string(lb) == "cd", "exact-cap last line without newline kept");
+        check(!exact.next(lb, sizeof lb), "exact-cap EOF");
+        std::fclose(rf);
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader over(rf, 4, 10);
+        check(over.next(lb, sizeof lb) && std::string(lb) == "ab\n", "over-cap first line");
+        check(!over.next(lb, sizeof lb), "past the cap: partial line dropped");
+        std::fclose(rf);
+        std::string u16 = "\xFF\xFE";
+        auto unit = [&](unsigned u) { u16 += (char)(u & 0xFF); u16 += (char)(u >> 8); };
+        unit(0xD800); unit('A'); unit('\n'); unit('b'); unit(0xDC00); unit('c');
+        { FILE* wf = std::fopen(rp.c_str(), "wb"); check(wf != nullptr, "lone surrogate fixture"); std::fwrite(u16.data(), 1, u16.size(), wf); std::fclose(wf); }
+        rf = std::fopen(rp.c_str(), "rb");
+        BoundedLineReader sur(rf, 1024, 10);
+        check(sur.next(lb, sizeof lb) && std::string(lb) == "?A\n", "lone high surrogate: next char and newline survive");
+        check(sur.next(lb, sizeof lb) && std::string(lb) == "b?c", "lone low surrogate: neighbours survive");
+        std::fclose(rf);
+        remove(rp.c_str());
+    }
     std::printf("save_paths: %u checks, %u failures\n", count, failed);
     return failed != 0;
 }

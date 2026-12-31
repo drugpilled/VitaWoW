@@ -57,8 +57,10 @@ x0.25-x2), Group.XP (companions share kill XP like a group), Companion.Pets, Com
 AuctionHouseBot / AuctionHouse.Refresh, DeathSickness, Guards.Help, Critters.Flee, ItemSets, Loot.Groups,
 Rate.Rest, Raid.MCRunes, Time.DayLength, Raid.Lockouts, Holidays, Party.Hardcore, and the conf-only grid keys
 (GridUnload, GridCleanUpDelay, Visibility.Distance.Continents / .Instances; the stock reset resets those too).
-Social aggro, fall damage, drowning, raid allies / size and the old realm-wide Companion.AutoGear are not rules:
-those keys are ignored, and the behaviour is always stock.
+Social aggro, fall damage, drowning and raid allies / size are not rules: those keys are
+ignored, and the behaviour is always stock. The old realm-wide Companion.AutoGear is not a
+rule either, but it is read and written back: it only carries over into each companion's own
+AutoGear setting when an older save is first loaded.
 
 
 **Parity sweep 4** (not in the list before): quests now teach / cast their reward spells (RewSpell / RewSpellCast: Defensive

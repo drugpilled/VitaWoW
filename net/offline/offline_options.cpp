@@ -75,8 +75,8 @@ Opt* at(int i) {
 // hand-edited "banana" reading as off. A number is read digit by digit, so a long one
 // ("00000001", past any integer type) still reads as what it says, never truncated to 0.
 bool switchValue(const std::string& w, bool& parsed) {
-    if (w == "on" || w == "true" || w == "yes") { parsed = true; return true; }
-    if (w == "off" || w == "false" || w == "no") { parsed = true; return false; }
+    if (w == "on" || w == "true" || w == "yes" || w == "y" || w == "t") { parsed = true; return true; }
+    if (w == "off" || w == "false" || w == "no" || w == "n" || w == "f") { parsed = true; return false; }
     size_t i = (w.size() > 1 && (w[0] == '+' || w[0] == '-')) ? 1 : 0;
     if (i < w.size()) {
         bool any = false, digits = false;
@@ -120,6 +120,12 @@ bool fileExists(const char* p) {
 // spelled out stay non-values.
 bool parseNumber(const char* v, double& out) {
     std::string t(v);
+    {   // a leading comma decimal (",5" / "-,5")
+        size_t i = 0;
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '"')) ++i;
+        if (i < t.size() && (t[i] == '+' || t[i] == '-')) ++i;
+        if (i + 1 < t.size() && t[i] == ',' && std::isdigit((unsigned char)t[i + 1])) t[i] = '.';
+    }
     for (size_t i = 1; i + 1 < t.size(); ++i)
         if (t[i] == ',' && std::isdigit((unsigned char)t[i - 1]) && std::isdigit((unsigned char)t[i + 1])) { t[i] = '.'; break; }
     char* end = nullptr;
@@ -149,6 +155,7 @@ std::string fmtFloat(float v) {
     return b;
 }
 bool& loadedFlag() { static bool loaded = false; return loaded; }
+std::string& preservedLines() { static std::string p; return p; }   // unknown keys / comments, written back verbatim
 
 int realmOptionCount() { int n = 0; table(n); return n; }
 const char* realmOptionName(int i) { const Opt* o = at(i); return o ? o->name : ""; }
@@ -216,6 +223,7 @@ bool realmLoad(const char* path) {
     const std::string def = savepaths::versionFile("offline_realm.conf");
     if (!path) { savepaths::migrateKnownSaveFiles(); path = def.c_str(); }   // adopt old realm rules + switch files
     realmResetDefaults();
+    preservedLines().clear();
     g_legacyCompanionAutoGear = true;
     FILE* f = std::fopen(path, "rb");
     if (!f) {   // Only the legacy durability switch still counts.
@@ -226,23 +234,48 @@ bool realmLoad(const char* path) {
     int n = 0;
     Opt* t = table(n);
     savepaths::BoundedLineReader reader(f, 256 * 1024, 8192);
+    auto keepLine = [&](const std::string& l) {
+        std::string& p = preservedLines();
+        if (p.size() < 16384) { p += l; if (l.empty() || l.back() != '\n') p += '\n'; }
+    };
+    // the comments realmSave itself writes are not preserved (they would duplicate every save)
+    auto generatedComment = [&](const std::string& l) {
+        std::string t = l;
+        while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ' || t.back() == '\t')) t.pop_back();
+        size_t b = t.find_first_not_of(" \t");
+        if (b) t = t.substr(b == std::string::npos ? t.size() : b);
+        if (t.rfind("# WoWVita single-player realm rules", 0) == 0 || t.rfind("# Switches:", 0) == 0 ||
+            t.rfind("# Old realm-wide companion AutoGear", 0) == 0 || t.rfind("# Map grid residency", 0) == 0 ||
+            t.rfind("# Visibility.Distance", 0) == 0) return true;
+        for (int i = 0; i < n; ++i) if (t == std::string("# ") + table(n)[i].help) return true;
+        return false;
+    };
     while (reader.next(line, sizeof line)) {
+        const std::string rawLine(line);
         char* s = line;
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
             s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         while (*s == ' ' || *s == '\t') ++s;
-        if (*s == '#' || *s == ';' || !*s) continue;
+        if (*s == '#' || *s == ';' || !*s || *s == '\n' || *s == '\r') {
+            if ((*s == '#' || *s == ';') && !generatedComment(rawLine)) keepLine(rawLine);   // the player's own comments survive a save
+            continue;
+        }
         char* eq = std::strchr(s, '=');
-        if (!eq) continue;
+        if (!eq) { keepLine(rawLine); continue; }   // a torn line is kept, not sealed away
         std::string key(s, (size_t)(eq - s));
         while (!key.empty() && (key.back() == ' ' || key.back() == '\t' || key.back() == '"')) key.pop_back();
         while (!key.empty() && (key.front() == ' ' || key.front() == '\t' || key.front() == '"')) key.erase(key.begin());
         char* v = eq + 1;
         while (*v == ' ' || *v == '\t' || *v == '"') ++v;
+        auto keepTrailingComment = [&]() {
+            for (const char* q = v; *q; ++q)
+                if (*q == '#' || *q == ';') { keepLine(std::string(q)); break; }
+        };
         if (keyIs(key, "Companion.AutoGear")) {
             bool parsed = false;
             const bool val = switchValue(switchWord(v), parsed);
             if (parsed) g_legacyCompanionAutoGear = val;   // a word that is not a switch value keeps the default
+            keepTrailingComment();
             continue;
         }
         // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
@@ -265,9 +298,12 @@ bool realmLoad(const char* path) {
                         g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
                 }
             }
+            keepTrailingComment();
             continue;
         }
+        bool known = false;
         for (int i = 0; i < n; ++i) {
+            if (keyIs(key, t[i].key)) known = true;
             if (!keyIs(key, t[i].key)) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
                 bool parsed = false;
@@ -292,6 +328,8 @@ bool realmLoad(const char* path) {
                 }
             }
         }
+        if (!known) keepLine(rawLine);   // an unknown key (another build's, a hand note): written back as-is
+        else keepTrailingComment();
     }
     std::fclose(f);
     return true;
@@ -328,6 +366,7 @@ bool realmSave(const char* path) {
              g_realm.gridUnload ? 1 : 0, g_realm.gridCleanUpDelayMs,
              fmtFloat(g_realm.visibilityContinents).c_str(), fmtFloat(g_realm.visibilityInstances).c_str());
     text += line;
+    text += preservedLines();
     return savepaths::writeFileAtomic(path, text);
 }
 

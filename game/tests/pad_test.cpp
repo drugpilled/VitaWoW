@@ -587,6 +587,32 @@ int main() {
         h2.load("/tmp/w3d_pad_test3.txt");
         CHECK(h2.stickDead == h.stickDead && h2.uiScale == h.uiScale,
               "hand-edited precision survives save/reload (%f)", h2.stickDead);
+        // unknown keys and comments survive a save (once, not duplicated), a leading
+        // comma decimal reads, fractional choices are ignored, switches agree
+        fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("# my notes\n; also mine\nfuturekey 7\nmusic 3 # quiet please\n"
+                   "uiscale ,9\ndist 1.5\nlanguage 2.5\ngrass 2.5\nface -1\nskymodels -1\n"
+                   "scheme 0.5\nground 0.5\n", fp);
+        std::fclose(fp);
+        PadConfig k;
+        CHECK(k.load("/tmp/w3d_pad_test3.txt"), "preserve pad.txt loads");
+        CHECK(k.uiScale > 0.89f && k.uiScale < 0.91f, "leading comma decimal reads (,9 = %f)", k.uiScale);
+        PadConfig defk;
+        CHECK(k.drawDist == defk.drawDist && k.lang == defk.lang && k.grass == defk.grass,
+              "fractional choices ignored, not rounded");
+        CHECK(k.faceMovement && k.skyModels, "a switch is on for any nonzero, every switch alike");
+        CHECK(k.scheme == defk.scheme && k.groundCast == defk.groundCast, "fractional scheme/ground ignored");
+        k.save("/tmp/w3d_pad_test3.txt");
+        PadConfig k2;
+        k2.load("/tmp/w3d_pad_test3.txt");
+        const std::string once = k2.text();
+        k2.save("/tmp/w3d_pad_test3.txt");
+        PadConfig k3;
+        k3.load("/tmp/w3d_pad_test3.txt");
+        CHECK(once.find("# my notes") != std::string::npos && once.find("futurekey 7") != std::string::npos &&
+              once.find("# quiet please") != std::string::npos, "unknown key and comments written back");
+        CHECK(k3.text() == once, "preserved lines do not duplicate on the next save");
+        CHECK(k2.musicVol == 3, "the known key beside the comment still reads");
     }
     {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
         auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {

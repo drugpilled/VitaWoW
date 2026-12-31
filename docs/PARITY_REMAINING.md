@@ -36,7 +36,14 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    all end at Islen; the exporter now supplies that ender (and the giver, for older dumps) and the pack carries the quest
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
-9. Instances do not persist across logout or restart (doors, respawns, object state).
+9. Instances persist across logout and restart: DONE 2026-12-31 (save 48, per character: SavedInstance, vMaNGOS `instance`
+   + creature_respawn rows). Kept: the script's data values (instData_), boss / event flags (instanceDone_), doors and objects
+   left in a state, dead creatures' respawn times; also while logged out inside the dungeon. Reset rule: wall clock (offline
+   time counts, as the vMaNGOS server clock does). A dungeon's save lasts 30 min after it was left or logged out of (the engine's
+   existing live rule, kept; vMaNGOS' is creation + 2 h, extended by loot kills); a raid's data and bosses last to its reset day,
+   its trash and doors only to the 30 min soft time. NOT kept: a fight in progress (inst_), 64-bit guids (instData64_),
+   the 5-instances-an-hour history, summoned creatures; a character logged out in a dungeon whose save expired stays at its
+   saved spot in a fresh instance (vMaNGOS puts it at the entrance). Test: ONLY_GAPS.
 10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
     reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
     transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship

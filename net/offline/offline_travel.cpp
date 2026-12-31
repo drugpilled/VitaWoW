@@ -649,6 +649,74 @@ bool World::instanceEntryTooMany(uint32_t map, uint32_t nowMs) {
     return instanceEnterTimes_.size() >= 5;
 }
 
+// Parity item 9 (vMaNGOS `instance` / creature_respawn / gameobject_respawn): the instances' state as the save keeps it.
+// A dungeon left (or logged out of) is saved until 30 minutes after it was left - the engine's own rule, kept - on the
+// WALL clock: offline time counts, the save is gone when you come back late. A raid's script data, bosses and flags stay
+// to its reset day (the session sets resetAt); its trash and doors stay only to the 30 minute soft time (softAt).
+std::vector<SavedInstance> World::exportInstances(uint32_t nowMs, int64_t unixNow) const {
+    std::vector<SavedInstance> out;
+    if (!data_) return out;
+    const uint32_t cur = currentMap();
+    std::set<uint32_t> maps;
+    for (const auto& [m, at] : instanceResetAt_) if (at != 0 && data_->isInstance(m)) maps.insert(m);   // (0: reset by hand)
+    if (data_->isInstance(cur)) maps.insert(cur);
+    for (uint32_t map : maps) {
+        const auto mi = data_->mapInfo.find(map);
+        const bool raid = mi != data_->mapInfo.end() && mi->second.type == 2;
+        SavedInstance s;
+        s.map = map;
+        if (map == cur) s.softAt = unixNow + 30 * 60;
+        else s.softAt = unixNow + (int64_t)(int32_t)(instanceResetAt_.at(map) - nowMs) / 1000;
+        s.resetAt = s.softAt;
+        if (!raid && s.softAt <= unixNow) continue;   // a dungeon past its reset is gone
+        if (auto it = instanceDone_.find(map); it != instanceDone_.end()) s.done = it->second;
+        if (auto it = instData_.find(map); it != instData_.end())
+            for (const auto& [t, v] : it->second) s.data.push_back({t, v});
+        std::sort(s.data.begin(), s.data.end());
+        if (s.softAt > unixNow) {
+            if (auto it = goEntryState_.find(map); it != goEntryState_.end())
+                for (const auto& [k, v] : it->second) s.goEntry.push_back({k, v});
+            if (auto it = goSpawnState_.find(map); it != goSpawnState_.end())
+                for (const auto& [k, v] : it->second) s.goSpawn.push_back({k, v});
+            std::sort(s.goEntry.begin(), s.goEntry.end()); std::sort(s.goSpawn.begin(), s.goSpawn.end());
+            std::vector<uint32_t> at(spawnRespawnAt_.size());   // per spawn: engine ms it comes back (0: alive)
+            for (size_t i = 0; i < spawnRespawnAt_.size(); ++i) at[i] = spawnRespawnAt_[i];
+            if (map == cur)   // the dead ones lying here have not gone through changeMap yet
+                for (const Entity& e : pool_) {
+                    if (!e.used || e.self || e.bot || e.playerLike || e.summoned || e.objType != 3) continue;
+                    const uint32_t idx = (uint32_t)(e.guid & 0xFFFFFF);
+                    if (idx >= 1 && idx <= at.size()) at[idx - 1] = e.dead ? std::max(e.respawnAtMs, nowMs + 5000) : 0;
+                }
+            for (size_t i = 0; i < data_->spawns.size() && i < at.size(); ++i) {
+                if (!at[i] || data_->spawns[i].map != map) continue;
+                const int32_t left = (int32_t)(at[i] - nowMs);
+                if (left <= 0) continue;
+                s.respawn.push_back({(uint32_t)i, (uint32_t)std::min<int64_t>(unixNow + left / 1000, 0xFFFFFFFFll)});
+            }
+        }
+        if (s.done.empty() && s.data.empty() && s.goEntry.empty() && s.goSpawn.empty() && s.respawn.empty()) continue;
+        out.push_back(std::move(s));
+    }
+    return out;
+}
+
+void World::importInstances(const std::vector<SavedInstance>& saved, uint32_t nowMs, int64_t unixNow, uint32_t curMap) {
+    if (!data_) return;
+    if (spawnRespawnAt_.size() != data_->spawns.size()) spawnRespawnAt_.assign(data_->spawns.size(), 0);
+    for (const SavedInstance& s : saved) {
+        if (!data_->isInstance(s.map) || s.resetAt <= unixNow) continue;   // the save has expired: a new instance
+        if (!s.done.empty()) instanceDone_[s.map] = s.done;
+        for (const auto& [t, v] : s.data) instData_[s.map][t] = v;
+        if (s.softAt <= unixNow) continue;   // (a raid's trash and doors are fresh again)
+        if (s.map != curMap) instanceResetAt_[s.map] = nowMs + (uint32_t)std::min<int64_t>((s.softAt - unixNow) * 1000, 3600000);   // (inside: set when it is left)
+        for (const auto& [k, v] : s.goEntry) goEntryState_[s.map][k] = v;
+        for (const auto& [k, v] : s.goSpawn) goSpawnState_[s.map][k] = v;
+        for (const auto& [i, at] : s.respawn)
+            if (i < spawnRespawnAt_.size() && data_->spawns[i].map == s.map && (int64_t)at > unixNow)
+                spawnRespawnAt_[i] = nowMs + (uint32_t)std::min<int64_t>(((int64_t)at - unixNow) * 1000, 0x7FFFFFFFll);
+    }
+}
+
 // batch J: CMSG_RESET_INSTANCES (vMaNGOS Player::ResetInstances): the instances left behind are new next time; not the
 // one we are in, not a raid that binds us
 std::vector<uint32_t> World::resetInstances(bool raidsToo, uint32_t nowMs) {

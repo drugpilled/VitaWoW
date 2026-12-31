@@ -2286,6 +2286,43 @@ static int parityGapTests(const WorldData& data) {
         }
     }
 
+    {   // Call of Water (2986): Narm Skychaser's breadcrumb to Islen Waterseer. vMaNGOS has no ender
+        // relation for it, so it was missing from the pack; its siblings 1528 / 1529 / 2985 end at Islen.
+        printf("\n== Call of Water (2986) ==\n");
+        removeSave("/tmp/w3d_offline_spells/gaps_callofwater.w3d");
+        GAP_HARNESS(h); h.party = false;
+        CharCreateInfo ci; ci.name = "Watercaller"; ci.race = 6; ci.cls = 7;   // Tauren shaman
+        if (!h.start(data, "/tmp/w3d_offline_spells/gaps_callofwater.w3d", err, -1, &ci)) { printf("start: %s\n", err.c_str()); return 1; }
+        World& w = h.session.world(); h.run(1500);
+        Entity* p = w.player();
+        p->level = 20; w.recalcStats(*p); p->hp = (int32_t)p->maxHp;
+        const QuestDef* q = data.quest(2986);
+        CHECK(q != nullptr, "the pack has Call of Water (2986)");
+        if (q) {
+            CHECK(std::find(q->givers.begin(), q->givers.end(), 3066u) != q->givers.end(),
+                  "Narm Skychaser (3066) gives it");
+            CHECK(std::find(q->enders.begin(), q->enders.end(), 5901u) != q->enders.end(),
+                  "Islen Waterseer (5901) ends it, like 1528 / 1529 / 2985");
+            CHECK(q->nextInChain == 1530, "and it leads to her Call of Water (1530, next %u)", q->nextInChain);
+            const auto offered = w.questsOfferedBy(3066, false);
+            CHECK(std::find(offered.begin(), offered.end(), 2986u) != offered.end(),
+                  "a level 20 Tauren shaman is offered it by Narm (%zu quests)", offered.size());
+            CHECK(w.acceptQuest(2986, h.now), "and can take it");
+            CHECK(w.questComplete(2986), "a talk-to quest: complete on arrival, no objectives");
+            const auto ended = w.questsEndedBy(5901, false);
+            CHECK(std::find(ended.begin(), ended.end(), 2986u) != ended.end(),
+                  "Islen takes it in (%zu quests in the log for her)", ended.size());
+            CHECK(w.questMarkFor(5901, false) == 7, "she shows the gold ? for it (mark %u)", w.questMarkFor(5901, false));
+            uint32_t xp = 0;
+            CHECK(w.turnInQuest(2986, 0, h.now, &xp) == 0 && xp == 780,
+                  "turning it in works and pays its 780 xp (got %u)", xp);
+            CHECK(w.questDone(2986) && !w.questInLog(2986), "and it is done, out of the log");
+            const auto next = w.questsOfferedBy(5901, false);
+            CHECK(std::find(next.begin(), next.end(), 1530u) != next.end(),
+                  "Islen then offers the next Call of Water (1530)");
+        }
+    }
+
     printf(fails ? "\nGAPS TEST: %d FAILED\n" : "\nGAPS TEST PASSED\n", fails);
     return fails ? 1 : 0;
 }

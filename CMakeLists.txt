@@ -105,6 +105,12 @@ if(VITA)
   target_compile_definitions(${EXE} PRIVATE W3D_ELF_PAD=${W3D_ELF_PAD})
   # WoWVita: -O3 on the Vita (the 3DS build's level; the game is CPU-bound there too)
   target_compile_options(${EXE} PRIVATE -mcpu=cortex-a9 -mfpu=neon -O3)
+  # Link-time optimisation: the compiler optimises across files. -DW3D_LTO=OFF builds as before, to compare.
+  option(W3D_LTO "link-time optimisation" ON)
+  if(W3D_LTO)
+    target_compile_options(${EXE} PRIVATE -flto)
+    target_link_options(${EXE} PRIVATE -flto=auto -mcpu=cortex-a9 -mfpu=neon -O3 -ffast-math -fno-finite-math-only)
+  endif()
   target_link_libraries(${EXE}
     vitaGL vitashark SceShaccCgExt mathneon taihen_stub SceShaccCg_stub SceKernelDmacMgr_stub
     SceAppMgr_stub SceAppUtil_stub SceAudio_stub SceCtrl_stub SceTouch_stub SceCommonDialog_stub SceDisplay_stub

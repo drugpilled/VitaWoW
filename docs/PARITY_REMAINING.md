@@ -43,10 +43,14 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
-12. Objects: no chair sit action. (Used-object state across logout is done: respawn timers and pool draws of open-world objects
-    persist, save 47; instances reset, as upstream. Not saved, as upstream does not: a half-mined vein, an opened chest's loot,
-    door states.)
-13. Gossip: NPCs do not pause while you talk. (Object gossip options and map POIs: DONE 2026-12-31. Gossip menus of questgiver
+12. Objects: (chair sit action DONE 2026-12-31: using a chair or bench seats you at its nearest slot, sitting low / medium / high by
+    the chair's height, and moving stands you up; GameObject::Use CHAIR, MAX_SITCHAIRUSE_DISTANCE 3 yd. Used-object state across
+    logout is done: respawn timers and pool draws of open-world objects persist, save 47; instances reset, as upstream. Not saved,
+    as upstream does not: a half-mined vein, an opened chest's loot, door states.)
+13. Gossip: (NPCs pause while you talk: DONE 2026-12-31, Creature::PauseOutOfCombatMovement,
+    180 s from the last hello / quest hello / list inventory / gossip select, random and waypoint movement only, not in combat, not
+    for creatures flagged NO_MOVEMENT_PAUSE; escorting NPCs are not paused (engine escorts are not generators). The battlemaster
+    hello is not ported - no battlegrounds offline. Object gossip options and map POIs: DONE 2026-12-31. Gossip menus of questgiver
     (data3) and goober (data19) objects, plain gossip options only, as PrepareGossipMenu(GameObject); a menu with quests shows its
     quests, not its options, here. SMSG_GOSSIP_POI is sent from the options' action_poi_id (GPOI section, 250 points); the client
     announces the place's name and keeps the spot, but the world map has no pin layer, so no marker is drawn. Pack:
@@ -200,7 +204,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
-16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; chair Sit verb and seat slots; display-box interaction
+16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
 17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, 
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,

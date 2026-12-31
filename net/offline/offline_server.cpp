@@ -1841,6 +1841,8 @@ void OfflineSession::handleVendor(uint16_t op, const Bytes& data, uint32_t nowMs
                  v ? std::hypot(v->x - p->x, v->y - p->y) : -1.0f, p->x, p->y, p->z, v ? v->x : 0.0f, v ? v->y : 0.0f, v ? v->z : 0.0f);
         trace(b);
     }
+    if (v && near && v->objType == 3 && (op == CMSG_GOSSIP_HELLO || op == CMSG_QUESTGIVER_HELLO || op == CMSG_LIST_INVENTORY || op == CMSG_GOSSIP_SELECT_OPTION))
+        if (Entity* pv = world_.entity(npc)) world_.pauseOutOfCombatMovement(*pv, nowMs);   // 13a
     switch (op) {
         case CMSG_GOSSIP_SELECT_OPTION: {   // WoWVita: the innkeeper's menu (see sendInnkeeperMenu), a quest giver's
             const uint32_t opt = r.u32();

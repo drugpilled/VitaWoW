@@ -30,5 +30,17 @@ int main() {
     used = total + MB;
     end += 2 * MB; arena += 2 * MB;
     assert(watch.freeNow(total, 703000, brk, walk) == 0);
+    // short of untouched heap but with plenty free inside it: walked every five seconds, not every second
+    used = 180 * MB;
+    assert(watch.freeNow(total, 710000, brk, walk) == 100 * MB);
+    const uint32_t settled = walks;
+    for (uint32_t ms = 710016; ms < 715000; ms += 16) watch.freeNow(total, ms, brk, walk);
+    assert(walks == settled);
+    watch.freeNow(total, 715000, brk, walk);
+    assert(walks == settled + 1);
+    // the heap's end moving brings the next walk back to a second
+    end += 8 * MB; arena += 8 * MB;
+    watch.freeNow(total, 716000, brk, walk);
+    assert(walks == settled + 2);
     std::puts("heap watch: one walk in ten minutes, growth and a full heap noticed");
 }

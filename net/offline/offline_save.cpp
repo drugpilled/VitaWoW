@@ -547,7 +547,13 @@ static void buildSaveFile(const OfflineSaveData& d, Writer& file) {
         payload.u8(pr.petReact); payload.u8(pr.petAutocast); payload.u32(pr.petStateEntry);
         for (const auto& st : pr.stabled) { payload.u8(st.react); payload.u8(st.autocast); }
     }
-    // Version 47: each roster character's instance saves (parity item 9)
+    // Version 47: used objects' respawn due times and pool draws (12a)
+    {
+        const size_t ngo = std::min<size_t>(d.goState.size(), 20000);
+        payload.u32((uint32_t)ngo);
+        for (size_t i = 0; i < ngo; ++i) { payload.u32(d.goState[i].spawn); payload.u32(d.goState[i].expireUnix); payload.u8(d.goState[i].enabled); }
+    }
+    // Version 48: each roster character's instance saves (parity item 9)
     for (int c = 0; c < 4; ++c) {
         const auto& v = d.rosterInst[(size_t)c];
         const size_t n = std::min(v.size(), kMaxInstPerChar);
@@ -1425,7 +1431,16 @@ bool loadFile(const char* path, OfflineSaveData& out, std::string& err,
             d.player.stabled = pr.stabled;
         }
     }
-    if (ver >= 47) {   // parity item 9: the instance saves (older saves: none, every dungeon starts fresh as before)
+    if (ver >= 47) {   // 12a: used objects (older saves: every object fresh)
+        const uint32_t ngo = p.u32();
+        if (ngo > 20000) { err = "malformed save payload"; return false; }
+        d.goState.clear();
+        for (uint32_t i = 0; i < ngo && !p.bad; ++i) {
+            SavedGoState g; g.spawn = p.u32(); g.expireUnix = p.u32(); g.enabled = p.u8() ? 1 : 0;
+            d.goState.push_back(g);
+        }
+    }
+    if (ver >= 48) {   // parity item 9: the instance saves (older saves: none, every dungeon starts fresh as before)
         for (int c = 0; c < 4 && !p.bad; ++c) {
             const uint8_t n = p.u8();
             for (uint8_t i = 0; i < n && !p.bad; ++i) {

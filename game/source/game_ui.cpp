@@ -152,6 +152,7 @@ void GameUi::setTab(Tab t) {
         splitOpen_ = false;
         bindArmed_ = false;   // 6.57g: a "Bind" begun in the bags must not stay over the next tab (its item's name on the crafting window)
         useOnPick_ = false; useOnSpell_ = 0;
+        craftPick_ = false; lootPick_ = -1; compGiveOpen_ = false; petFeedList_ = false;   // no picker residue on the next visit
         drag_ = Drag();
         if (focusOn_) focusStale_ = true;   // the old spot is some other button on the new tab
     }
@@ -176,7 +177,7 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
     // ...but never under another panel (vendor, keyboard, a roll...) or over a bind/drag/
     // card/ground spell: setTab would cancel those unseen. The switch stays pending and
     // lands when the way is clear (a manual turn still wins and clears it).
-    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && !cancelPending() &&
+    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && !cancelPending() && !substateOpen() &&
         (panel(g) == Panel::Tabs || panel(g) == Panel::Death)) {
         deathPending_ = false;
         if (tab_ != Tab::Combat) { autoApplying_ = true; setTab(Tab::Combat); autoApplying_ = false; }
@@ -200,7 +201,7 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
         else autoTabPending_ = -1;
     }
     if (in.cfg && !in.cfg->autoTabs) autoTabPending_ = -1;   // off is a preference: turning it on later does not retro-fire an old edge
-    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs && !cancelPending()) {
+    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs && !cancelPending() && !substateOpen()) {
         const Tab want = (Tab)autoTabPending_;
         autoTabPending_ = -1;
         if (want != tab_) { autoApplying_ = true; setTab(want); autoApplying_ = false; }
@@ -831,6 +832,12 @@ void GameUi::showInfo(w3n::GameSession& g, const Button& b) {
     dirty_ = true;
 }
 
+void GameUi::cancelPress() {
+    if (press_.active) press_.cancelled = true;
+    drag_ = Drag();
+    dirty_ = true;
+}
+
 void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
     constexpr uint32_t kLongMs = 500;
     if (in.touched) {
@@ -854,6 +861,12 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
     } else if (press_.active && press_.cancelled && in.touchHeld && !in.touchUp) {
         press_.x = in.touchX;   // follow the finger, do nothing with it
         press_.y = in.touchY;
+    } else if (press_.active && in.touchHeld && !in.touchUp &&
+               !drag_.active && !press_.scrolling && !press_.longFired && press_.sig != pageSignature(g)) {
+        press_.cancelled = true;   // the page changed under the finger: no drag, long-press or scroll from the stale button
+        press_.x = in.touchX;
+        press_.y = in.touchY;
+        dirty_ = true;
     } else if (press_.active && in.touchHeld && !in.touchUp) {
         const int prevX = press_.x, prevY = press_.y;
         const bool wasMoved = press_.moved;
@@ -1583,6 +1596,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
             if (focusOn_ && tab_ != Tab::Settings) focusStale_ = true;   // Settings lands on its sub-tab above
+            if (tab_ == Tab::Settings) { focusSig_ = pageSignature(g); focusSigInit_ = true; }   // adopted: draw must not re-land the focus SubView just placed
             break;
         case Act::TargetUnit:
             if (arg >= 0 && arg < (int)rows_.size() && rows_[arg]) g.setTarget(rows_[arg], now);

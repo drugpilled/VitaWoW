@@ -74,9 +74,9 @@ int main() {
         CHECK(press(ps, t, 0, KEY_DUP).slot == 8, "toggle: tap L1, set 1 stays after release");
         press(ps, t, 0, KEY_L);
         CHECK(press(ps, t, 0, KEY_DUP).slot == 0, "toggle: tap L1 again, set 0");
-        // Circle + D-pad in set 0: both reach the UI, which lets the cancel win (game_ui)
+        // Circle + D-pad in set 0: one meaning, the cancel; no slot rides along
         PadOut both = press(ps, t, 0, KEY_A | KEY_DUP);
-        CHECK(both.cancel && both.slot == 0, "Circle + D-pad: cancel and slot both reported");
+        CHECK(both.cancel && both.slot < 0, "Circle + D-pad: cancel only");
     }
 #endif
     {   // holding Square alone toggles auto-run; holding a bound Square slot (shoulder held, or a
@@ -216,6 +216,29 @@ int main() {
         psq.cancelAutoRun();
         q = press(psq, f, 0, 0);
         CHECK(q.dir == 0, "cancelAutoRun stops it (a window opened)");
+        // D-pad + face: the face button only, whichever it is
+        Pad pd;
+        q = press(pd, f, 0, KEY_B | KEY_DUP);
+        CHECK(q.jump && q.slot < 0, "Cross + D-pad: jump only");
+        q = press(pd, f, 0, KEY_Y | KEY_DUP);
+        CHECK(q.interact && q.slot < 0, "Square + D-pad: interact only");
+        // Circle+Cross in the water: cancel wins, and Cross held out of the chord
+        // does not start swimming up once Circle lets go
+        Pad pw;
+        q = press(pw, f, 0, KEY_A | KEY_B);
+        CHECK(q.cancel && !q.jump && !q.ascend, "Circle+Cross: cancel only");
+        q = press(pw, f, KEY_B, 0);
+        CHECK(!q.ascend, "Cross held out of Circle+Cross: no swim-up residue");
+        press(pw, f, 0, 0, 0, 0, 0, 0, false, 0, KEY_B);
+        press(pw, f, 0, KEY_B);
+        q = press(pw, f, KEY_B, 0);
+        CHECK(q.ascend, "Cross pressed on its own again: swim-up");
+        // START+Cross held out: same, no swim-up after the menu chord
+        Pad pm;
+        press(pm, f, 0, KEY_START | KEY_B);
+        q = press(pm, f, KEY_B, 0);
+        CHECK(!q.ascend, "Cross held out of START+Cross: no swim-up residue");
+
     }
     // movement: face movement out of combat
     o = press(p, f, 0, 0, 0.0f, 1.0f);
@@ -585,6 +608,45 @@ int main() {
             rearPress(px, on, 0, 0, KEY_X);
             o = rearPress(px, on, 1, 0, 0, KEY_X);
             CHECK(!o.cycle && !o.context, "Triangle released under the hold does nothing");
+        }
+
+        {   // SELECT + rear: a quadrant pressed under SELECT forms no section when
+            // SELECT lets go, and the SELECT tap opens no menu either
+            Pad ps;
+            rearPress(ps, on, 0, 0, KEY_SELECT);
+            rearPress(ps, on, 1, KEY_SELECT, 0);                    // rear lands mid-hold
+            o = rearPress(ps, on, 1, 0, 0, KEY_SELECT);             // SELECT up, rear still held
+            CHECK(!o.context && o.compSet == 0, "rear pressed under SELECT: no menu, no section on release");
+            o = rearPress(ps, on, 1, 0, KEY_DUP);
+            CHECK(o.compSet == 0 && o.slot == 0, "still-held rear quadrant stays dead until let go");
+            rearPress(ps, on, 0, 0, 0);
+            o = rearPress(ps, on, 1, 0, KEY_DUP);
+            CHECK(o.compSet == 1 && o.compSlot == 0, "rear pressed again on its own: the section forms");
+            // rear landing the frame SELECT lets go: same chord, same nothing
+            Pad pt;
+            rearPress(pt, on, 0, 0, KEY_SELECT);
+            o = rearPress(pt, on, 1, 0, 0, KEY_SELECT);
+            CHECK(!o.context && o.compSet == 0, "rear lands as SELECT lets go: no menu, no section");
+            o = rearPress(pt, on, 1, 0, KEY_DUP);
+            CHECK(o.compSet == 0 && o.slot == 0, "that quadrant stays dead until let go");
+            // rear already held when SELECT went down resumes after the tap
+            Pad pr;
+            rearPress(pr, on, 1, 0, 0);
+            rearPress(pr, on, 1, KEY_SELECT, KEY_SELECT);
+            o = rearPress(pr, on, 1, 0, 0, KEY_SELECT);
+            CHECK(!o.context && o.compSet == 1, "rear held before SELECT: section resumes, no menu");
+            // toggle mode: a rear tap wholly inside a SELECT hold toggles nothing
+            PadConfig tog = on;
+            tog.toggleModifiers = true;
+            Pad pg;
+            rearPress(pg, tog, 0, 0, KEY_SELECT);
+            rearPress(pg, tog, 1, KEY_SELECT, 0);
+            rearPress(pg, tog, 0, KEY_SELECT, 0);
+            o = rearPress(pg, tog, 0, 0, 0, KEY_SELECT);
+            CHECK(!o.context && o.compSet == 0 && !pg.anyToggledSection(),
+                  "rear tap inside SELECT: no menu, no toggled section");
+            rearPress(pg, tog, 1, 0, 0);
+            CHECK(pg.rearToggledSet() == 1 && pg.anyToggledSection(), "rear tap on its own toggles (and reports it)");
         }
         PadConfig old = on;
         old.scheme = PadScheme::Old3DS;

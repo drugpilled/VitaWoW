@@ -538,7 +538,10 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     (void)fps;
     (void)latencyMs;
     if (!gamePage_) return false;
-    if (!dirty_ && g.chatCount == lastChat_ && in.nowMs - lastDrawMs_ < 250) return false;
+    // The 250 ms gate never keeps stale buttons: a page that changed by itself (an NPC
+    // window, a roll, death) redraws at once, however fresh the last draw is.
+    if (!dirty_ && g.chatCount == lastChat_ && in.nowMs - lastDrawMs_ < 250 &&
+        (!focusSigInit_ || pageSignature(g) == focusSig_)) return false;
     dirty_ = false;
     lastChat_ = g.chatCount;
     lastDrawMs_ = in.nowMs;
@@ -581,7 +584,7 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
     {   // the page identity: any change re-lands the focus and bumps the generation, so a
         // queued press from the old page never fires on the new one (pageSignature)
         const uint64_t sig = pageSignature(g);
-        if (focusOn_ && focusSigInit_ && sig != focusSig_) { focusStale_ = true; ++focusGen_; }
+        if (focusSigInit_ && sig != focusSig_) { if (focusOn_) focusStale_ = true; ++focusGen_; }
         focusSig_ = sig;
         focusSigInit_ = true;
     }
@@ -602,7 +605,7 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
     uint64_t sig = 1469598103934665603ull;
     auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
     mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
-    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_));   // subSettings_ out: SubView lands focus on the sub-tab and bumps the generation itself
+    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));   // Settings sub-page too: a finger held over its change taps nothing (SubView re-lands focus itself)
     mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
                    32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
     mix((uint64_t)(bindTier_ + 8 * shownSet_ + 64 * shownCompSet_));   // the picker tier/set under the focus
@@ -623,6 +626,9 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
 // ------------------------------------------------------------------ WoWVita: menu buttons (the D-pad between tap regions)
 bool GameUi::focusable(const Button& b) const {
     if (b.w <= 0 || b.h <= 0) return false;
+    // While the item card is up, navigation stays on the card: D-pad focus on a button
+    // under it let Cross close the card and tap that button in one press.
+    if (card_ && b.act != Act::CardClose && b.act != Act::CardLink && b.act != Act::ItemTipScroll) return false;
     if (b.act == Act::Pin || b.act == Act::Enlarge) return false;   // header chrome, touch only: Up from a sub-tab landed on it
     const int cx = b.cx(), cy = b.cy();
     if (cx < 0 || cy < 0 || cx >= kTouchW || cy >= kTouchH) return false;

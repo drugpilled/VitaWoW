@@ -268,15 +268,18 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     const int modeSig = (cfg.toggleModifiers ? 1 : 0) | (cfg.scheme == PadScheme::Old3DS ? 2 : 0) |
                         (cfg.l2r2 << 2) | (cfg.companionKeys ? 16 : 0) | (cfg.l3r3Keys ? 32 : 0);
     if (modeSig_ >= 0 && modeSig != modeSig_) {
-        toggled_ = 0; rearToggled_ = 0; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
+        toggled_ = 0; rearToggled_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0;
         xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false;
     }
     modeSig_ = modeSig;
     PadOut tabs;
     selectKeys(in, tabs);
-    if (cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys) && in.rear &&
-        (in.down & KEY_SELECT || in.up & KEY_SELECT))
-        tabs.context = false;   // SELECT with a rear section held is that section's chord, no target menu
+    const bool rearOnCfg = cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys);
+    if (rearOnCfg && in.rear && (in.held & KEY_SELECT || in.down & KEY_SELECT)) selectRear_ = true;
+    if (rearOnCfg && in.rear && (in.up & KEY_SELECT)) selectRear_ = true;
+    if (selectRear_) tabs.context = false;   // SELECT with a rear section is that section's chord, no target menu,
+                                             // even if the rear touch let go before SELECT did
+    if (in.up & KEY_SELECT) selectRear_ = false;
     if (in.held & KEY_SELECT) {   // the chord buttons belong to SELECT: none of them acts on its own
         selectSuppress_ |= in.held & kSelectChord;
         xArmed_ = false;   // a Triangle held into SELECT is not "next enemy" on its release
@@ -291,9 +294,16 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
     // activates that section, most recent press wins, no cross-section combos; hold vs toggle follows the existing
     // toggleModifiers setting. Start at zero: nothing is active until a section key is pressed. Each rear section
     // has its own settings toggle; with both off this is exactly the old behaviour.
-    const bool rearOn = cfg.scheme != PadScheme::Old3DS && cfg.l2r2 != 1 && (cfg.companionKeys || cfg.l3r3Keys);
+    const bool rearOn = rearOnCfg;
     const int rearRaw = rearOn ? (in.rear & ((cfg.companionKeys ? 3 : 0) | (cfg.l3r3Keys ? 12 : 0))) : 0;
-    const int rearMask = (in.held & KEY_SELECT) ? 0 : rearRaw;   // SELECT + rear quadrant: no section switch
+    // A quadrant pressed while SELECT is held (or landing as SELECT lets go) is SELECT's
+    // chord: it stays dead until let go instead of forming its section the moment
+    // SELECT is released. A quadrant already held when SELECT went down resumes.
+    const int rearDownRaw = rearRaw & ~rearRawPrev_;
+    if ((in.held & KEY_SELECT) || (in.up & KEY_SELECT)) rearSuppress_ |= rearDownRaw;
+    rearSuppress_ &= rearRaw;
+    rearRawPrev_ = rearRaw;
+    const int rearMask = ((in.held & KEY_SELECT) ? 0 : rearRaw) & ~rearSuppress_;   // SELECT + rear quadrant: no section switch
     // Grip fingers rest on the bottom quadrants and their contact flickers: a section that was touched
     // a moment ago re-touching is the same grip, not a new press, so it must not steal the active
     // section back (on device that read as "L3/R3 only, top and bottom"). A deliberate switch lets
@@ -347,7 +357,15 @@ PadOut Pad::update(const PadInput& in0, const PadConfig& cfg, bool inCombat, flo
         i.up &= ~mine;
         xArmed_ = false;   // (a Triangle that went down before the section is not "next enemy" on its release)
     }
+    // Cross held out of a chord is not swim-up: Circle+Cross cancelled, START+Cross
+    // opened the menu, a set/section joining mid-hold made Cross that set's slot.
+    // It stays dead until Cross is let go and pressed on its own.
+    if (!(i.held & KEY_B)) ascendSuppress_ = false;
+    if ((i.down & KEY_B) && (i.held & (KEY_A | KEY_START))) ascendSuppress_ = true;
+    if ((i.held & KEY_B) && ((i.down & (KEY_A | KEY_START | KEY_L | KEY_R | KEY_ZL | KEY_ZR)) || rearDownRaw))
+        ascendSuppress_ = true;
     PadOut o = cfg.scheme == PadScheme::Old3DS ? old3ds(i, cfg, camYaw, dt) : new3ds(i, cfg, inCombat, camYaw, dt);
+    if (ascendSuppress_) o.ascend = false;
     if (compSet) { o.set = 0; if (cfg.toggleModifiers) toggled_ = 0; }   // the rear section is what the buttons do now
     if (o.menu) compSlot = -1;   // START with a rear-section button: the menu only
     o.keySection = compSet ? keySection : (o.set ? 1 : 0);
@@ -438,6 +456,7 @@ PadOut Pad::new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, floa
             o.jump = pressed(KEY_B) && !o.cancel;        // simultaneous face buttons: one meaning, cancel first
             o.ascend = (in.held & KEY_B) != 0 && !o.cancel;
             o.interact = pressed(KEY_Y) && !o.cancel && !o.jump;
+            if (o.cancel || o.jump || o.interact) o.slot = -1;   // D-pad + face: the face button, not both
             // WoWVita: Triangle - a tap takes the next enemy, held 0.5 s clears the target
             // (the target's menu moved to SELECT). Pressed with anything else it is that
             // chord's button, not a tap waiting to fire on release.
@@ -566,8 +585,9 @@ PadOut Pad::old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float
     o.camPitch = aim ? 0.0f : (cfg.invertY ? -lookY : lookY) * 1.2f * dt;
     o.turn = aim ? 0.0f : -turn;
     if (holdLook) return o;
-    for (int b = 0; b < 4 && o.slot < 0; ++b)   // D-pad = spells: 4 slots of the set X picked
-        if (d & kDpad[b]) o.slot = o.set * kPadButtons + b;
+    if (!o.jump && !o.interact && !o.toggleAttack && !o.nextTarget)
+        for (int b = 0; b < 4 && o.slot < 0; ++b)   // D-pad = spells: 4 slots of the set X picked (D-pad + face: the face)
+            if (d & kDpad[b]) o.slot = o.set * kPadButtons + b;
     if (in.ly > kDirCut) o.dir = w3n::MoveFlag::Forward;
     else if (in.ly < -kDirCut) o.dir = w3n::MoveFlag::Backward;
     return o;

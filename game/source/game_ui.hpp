@@ -145,6 +145,13 @@ public:
     int bindTier() const { return bindTier_; }
     bool dragging() const { return drag_.active; }
     bool cancelPending() const { return drag_.active || bindArmed_ || place_.on || card_; }   // Circle cancels this before it closes a window
+    // A picker/list opened over a tab: an automatic tab turn waits for it instead of
+    // leaving it to surface, stale, when the player comes back to that tab.
+    bool substateOpen() const {
+        return phrases_ || moveOpen_ || splitOpen_ || useOnPick_ || craftPick_ || lootPick_ >= 0 ||
+               compGiveOpen_ || petFeedList_;
+    }
+    void cancelPress();   // a finger still down taps nothing (Circle closed its window from outside)
 
     enum class Act : uint8_t {
         Tab, Release, Reclaim, ResAccept, ResDecline, HealerYes, HealerNo, HealerTalk, LootItem, LootMoney, LootAll, LootClose,

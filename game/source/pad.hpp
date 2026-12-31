@@ -1,25 +1,31 @@
-// pad.hpp — controller schemes (stage 5.11): turns the 3DS buttons and sticks into game intents. Pure logic (only
-// the KEY_* bits of libctru), so the PC test drives it with a stub.
+// pad.hpp — controller schemes: turns the buttons and sticks into game intents. Pure logic
+// (only the KEY_* bits), so the PC test drives it with a stub. Buttons are named by their
+// places (A right, B bottom, X top, Y left; the Vita's Circle/Cross/Triangle/Square in the
+// usual layout, swapped where the system enter button is Circle - platform_vita.cpp maps
+// that before this code sees it).
 //
-// New 3DS scheme (after WoW: Forever's built-in gamepad UI, positions as on an Xbox pad):
-//   Circle Pad   move. Pushed past runThreshold = run, less = walk. Out of combat the character turns to the stick
-//                direction (face movement), in combat too; with faceMovement off the character faces the camera and the stick strafes.
-//                While L / R is held a ring with an arrow under the character shows the aim (red: enemies, green: friends).
-//   C-Stick      camera; while L or R is held it aims the target ring instead.
-//   face buttons (no modifier, fixed): B (bottom) jump, A (right) cancel, Y (left) interact / attack in combat,
-//                X (top) context menu of the target.
-//   D-pad        hotbar slots 0..3 of set 0.
-//   ZL / ZR / both   held: hotbar set 1 / 2 / 3 on the D-pad and the face buttons (8 slots each) -> 28 slots.
-//   R held       enemy mode: C-Stick aims, B last hostile target, A assist, Y attack, X / D-pad next enemy.
-//   L held       friendly mode: C-Stick aims, B yourself, A assist, X next friendly unit, D-pad party members 1-4
-//                (outside a party the D-pad also takes the next friendly unit).
-//   L+R          D-pad left/right page of the hotbars, up/down camera zoom, A centre the camera.
-//   START        menu (bottom screen), SELECT (tap) free camera, SELECT + D-pad left/right the touch screen's tabs.
-// Old 3DS scheme (stages 5.1-5.10, Old 3DS without ZL/ZR/C-Stick): Circle Pad up/down walk, left/right turn,
-//   D-pad = the hotbar: its 4 slots of the set X picked. X: tap = next set, hold = the target's menu. The camera looks
-//   with the Circle Pad while Y is held (the D-pad looks too; up/down zoom), a tap of Y is chat. L + Y held aims the
-//   target ring with the Circle Pad (release Y or L takes the aimed enemy), as L / R + C-Stick on the New 3DS. B jump,
-//   L next target, R attack, A interact, START menu.
+// Vita scheme (W3D_COMPAT, the supported one):
+//   left stick   move (past runThreshold = run, less = walk; face movement or strafe per setting).
+//   right stick  camera; while a targeting mode is held it aims the target ring instead.
+//   face buttons, no set active: Cross jump / swim up (held), Circle cancel, Square interact
+//                (held alone about a second: auto-run, never in a window), Triangle tap cycles
+//                enemies, held clears the target. Simultaneous presses have one meaning:
+//                Circle, then Cross, then Square, then the D-pad slot.
+//   D-pad        action slots 0..3 of set 0.
+//   L / R / L+R  held (or tapped, with toggle modifiers): sets 1 / 2 / 3 on D-pad + face
+//                buttons, 28 bindable slots in all. In a window Circle still goes back or
+//                closes it (main.cpp), unless a bind is armed.
+//   rear pad     optional L2/R2 (top quadrants) and L3/R3 (bottom) key sections, each its
+//                own settings toggle, hold or toggle with the same setting as the shoulders.
+//                A quadrant pressed under SELECT is SELECT's chord and forms no section.
+//   SELECT       tap: the target's context menu / reopen the last menu window. SELECT +
+//                D-pad left/right turns menu tabs. Chord buttons act for SELECT only, and
+//                stay dead while held after it lets go.
+//   START        the main menu; START+anything is START's alone.
+//   Triangle with a window open and no set/section active enters button navigation
+//   (main.cpp owns that; this file only reports the intents).
+// The legacy schemes below the Vita path (New/Old 3DS layouts) are kept for the PC tests
+// and old pad.txt files; the Vita normalises them away on load.
 #pragma once
 #include <3ds.h>
 #include <stdint.h>
@@ -202,14 +208,20 @@ public:
     // camYaw: the camera's yaw; inCombat switches New 3DS face movement to strafing.
     PadOut update(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     int toggledSet() const { return toggled_; }
+    int rearToggledSet() const { return rearToggled_; }   // a toggled rear section: Triangle is its slot, not navigation
+    bool anyToggledSection() const { return toggled_ != 0 || rearToggled_ != 0; }
     void cancelAutoRun() { autoRun_ = false; sqArmed_ = false; sqHeldMs_ = 0; }   // a window/keyboard opened: Square's hold is the window's now
-    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; }
+    void reset() { toggled_ = 0; lastMode_ = PadOut::None; selectCombo_ = false; xHeldMs_ = 0; xMenu_ = false; xArmed_ = false; sqHeldMs_ = 0; sqDone_ = false; sqArmed_ = false; autoRun_ = false; rearPrev_ = 0; rearRawPrev_ = 0; rearSuppress_ = 0; selectRear_ = false; ascendSuppress_ = false; rearToggled_ = 0; rearOffMs_[0] = rearOffMs_[1] = rearOffMs_[2] = rearOffMs_[3] = 1e9f; sectionSeq_[0] = sectionSeq_[1] = sectionSeq_[2] = sectionSeq_[3] = 0; sectionClock_ = 0; selectSuppress_ = 0; modeSig_ = -1; }
 
 private:
     PadOut new3ds(const PadInput& in, const PadConfig& cfg, bool inCombat, float camYaw, float dt);
     PadOut old3ds(const PadInput& in, const PadConfig& cfg, float camYaw, float dt);
     int toggled_ = 0;                 // press-to-toggle modifier state (the L1/R1 section's set bits)
     int rearPrev_ = 0;                // #267: rear quadrants held last frame (press edges)
+    int rearRawPrev_ = 0;             // rear quadrants as touched last frame, SELECT or not
+    int rearSuppress_ = 0;            // quadrants pressed under SELECT: dead until let go, no section on SELECT's release
+    bool selectRear_ = false;         // SELECT was chorded with the rear pad: no target menu on release
+    bool ascendSuppress_ = false;     // Cross went down as a chord (Circle/START/set): holding it swims nowhere
     float rearOffMs_[4] = {1e9f, 1e9f, 1e9f, 1e9f};   // how long each rear section has been untouched (grip-flicker debounce)
     int rearToggled_ = 0;             // #267: toggled rear quadrant bits (toggleModifiers on; one section at a time)
     uint32_t sectionSeq_[4] = {};     // #267: when each section was last pressed (most recent wins; 0 = never / start at zero)

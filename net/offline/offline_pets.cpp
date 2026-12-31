@@ -641,6 +641,10 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
                 if (sm && (s.id == 1122 || s.id == 24670)) {
                     castSpell(*sm, 22707, sm->guid, nullptr, nowMs, true);
                     castSpell(*sm, 22703, 0, nullptr, nowMs, true);
+                    // WarlockInfernoScript casts Enslave Demon 20882 (MOD_CHARM, no heartbeat flag) on it: it obeys for that
+                    // aura's duration, then HandleModCharm's removal restores its faction and sets it on the caster
+                    if (const SpellInfo* es = data_ ? data_->spellInfo(20882) : nullptr)
+                        if (const int32_t d = data_->durationMs(*es, caster.level); d > 0) sm->breakFreeMs = nowMs + (uint32_t)d;
                 }
             }
             return true;
@@ -669,10 +673,32 @@ bool World::summonEffect(Entity& caster, const SpellInfo& s, int k, Entity* t, u
     }
 }
 
+// Aura::HandleModCharm (removal) for a creature a warlock held with Enslave Demon: its own faction back, charm info gone,
+// and AttackedBy + AddThreat(caster, max health) - the demon turns on the warlock. A summoned Infernal's enslavement is the
+// 20882 cast by WarlockInfernoScript (no heartbeat-resist flag, so only its duration ends it). The creature then fights on
+// as any hostile summon: it stays out its own despawn timer.
+void World::infernalBreakFree(Entity& p, Entity& owner, uint32_t nowMs) {
+    p.breakFreeMs = 0;
+    p.petOwner = 0; p.owner = 0; p.petKind = 0;
+    p.petReact = 0; p.petCommand = 0; p.petStaySet = false; p.petDisabled = false;
+    if (data_) if (const CreatureTemplate* t = data_->creature(p.entry)) p.faction = t->faction;
+    p.victim = p.target = 0; p.threatCount = 0; p.moving = false;
+    for (int i = 0; i < 4; ++i) p.petSpells[i] = 0;
+    p.petAutocast = 0;
+    emit(SimEvent::UnitField, p.guid, 0, 35, (int32_t)p.faction, 0, 0);   // UNIT_FIELD_FACTIONTEMPLATE
+    if (owner.alive() && canAttack(p, owner)) {
+        addThreat(p, owner.guid, (int32_t)p.maxHp);
+        p.victim = p.target = owner.guid;
+    }
+    emit(SimEvent::ThreatChanged, p.guid, 0, 0, 0);
+    (void)nowMs;
+}
+
 // ---- PetAI / TotemAI
 void World::tickPet(Entity& p, uint32_t nowMs) {
     Entity* owner = entity(p.petOwner);
     if (!owner || (!owner->alive() && p.petKind != 1)) { despawnSummon(p, nowMs); return; }   // (totems, guardians: with the owner)
+    if (p.breakFreeMs && nowMs >= p.breakFreeMs) { infernalBreakFree(p, *owner, nowMs); return; }
     if (p.despawnMs && nowMs >= p.despawnMs) { despawnSummon(p, nowMs); return; }
     // remainders 24 (P4): Pet::Update - a pet (controlled, guardian or mini; not a totem)
     // more than 120 yd from its owner is unsummoned, PET_SAVE_REAGENTS: the summon spell's

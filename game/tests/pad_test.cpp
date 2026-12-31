@@ -166,7 +166,11 @@ int main() {
     }
     {   // a mode switch clears toggled sections; Square held with another button is not alone
         Pad pm;
-        press(pm, t, 0, KEY_L);   // Toggle: set 1 on
+#if defined(W3D_COMPAT)
+        press(pm, t, 0, KEY_L);   // Toggle: set 1 on (the Vita's L1 is a set key)
+#else
+        press(pm, t, 0, KEY_ZL);   // Toggle: set 1 on (off the Vita, L is the friendly mode)
+#endif
         CHECK(press(pm, t, 0, KEY_DUP).slot == 8, "toggle set on before the switch");
         press(pm, f, 0, 0);       // Hold mode for a frame
         CHECK(press(pm, t, 0, KEY_DUP).slot == 0, "mode switch: toggled set does not survive");
@@ -444,9 +448,31 @@ int main() {
         std::fclose(f);
         PadConfig b;
         b.load("/tmp/w3d_pad_test3.txt");
-        CHECK(b.l2r2 == 0 && b.layout == -1, "out of range ignored");
+        CHECK(b.l2r2 == 0 && b.layout == -1, "out of range ignored, not clamped to another choice");
+        FILE* g = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("l2r2 -1\nlayout -2\n", g);
+        std::fclose(g);
+        PadConfig neg;
+        neg.load("/tmp/w3d_pad_test3.txt");
+        CHECK(neg.l2r2 == 0 && neg.layout == -1, "negative l2r2/layout ignored");
+        FILE* h = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("layout -1\nl2r2 1\n", h);
+        std::fclose(h);
+        PadConfig sentinel;
+        sentinel.layout = 2;
+        sentinel.load("/tmp/w3d_pad_test3.txt");
+        CHECK(sentinel.layout == -1 && sentinel.l2r2 == 1, "layout -1 is the platform default, and reads back");
     }
 #endif
+    {   // a BOM and "key=value" hand edits read like the file the game writes
+        FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "wb");
+        std::fputs("\xEF\xBB\xBF" "dist=3\ndoodads=0\nmusic 7\n", fp);
+        std::fclose(fp);
+        PadConfig bom;
+        CHECK(bom.load("/tmp/w3d_pad_test3.txt"), "load BOM pad.txt");
+        CHECK(bom.drawDist == 3 && !bom.doodads && bom.musicVol == 7,
+              "BOM first key and key=value read (dist %d doodads %d music %d)", bom.drawDist, (int)bom.doodads, bom.musicVol);
+    }
     {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
         auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {
             PadInput in;

@@ -47,12 +47,19 @@ bool PadConfig::load(const char* path) {
     auto clampF = [](float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; };
     auto clampI = [&](float v, int lo, int hi) { return (int)clampF(v, (float)lo, (float)hi); };
     while (reader.next(line, sizeof line)) {
+        char* s = line;
+        if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
+            s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         char key[32];
         char* end = nullptr;
-        if (sscanf(line, "%31s", key) != 1) continue;
-        const char* num = line;
-        while (*num == ' ' || *num == '\t') ++num;
-        while (*num && *num != ' ' && *num != '\t') ++num;
+        // "key value" or "key=value": a hand edit in either shape reads the same
+        int klen = 0;
+        while (s[klen] == ' ' || s[klen] == '\t') ++s;
+        while (s[klen] && s[klen] != ' ' && s[klen] != '\t' && s[klen] != '=' && klen < 31) { key[klen] = s[klen]; ++klen; }
+        key[klen] = 0;
+        if (!klen) continue;
+        const char* num = s + klen;
+        while (*num == ' ' || *num == '\t' || *num == '=') ++num;
         const float v = strtof(num, &end);
         if (end == num || !isfinite(v)) continue;
         if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
@@ -62,7 +69,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "face")) faceMovement = v != 0;
         else if (!strcmp(key, "camfollow")) cameraFollow = v != 0;   // WoWVita (#339): missing key (old files) stays off
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
-        else if (!strcmp(key, "l2r2")) l2r2 = clampI(v, 0, 2);          // WoWVita
+        else if (!strcmp(key, "l2r2")) { if (v >= 0 && v <= 2) l2r2 = (int)v; }   // WoWVita: a choice, not a range: out of range is ignored, not clamped to another source
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
@@ -71,7 +78,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
         else if (!strcmp(key, "baropacity")) barOpacity = clampI(v, 25, 100);   // WoWVita
-        else if (!strcmp(key, "layout")) layout = clampI(v, 0, 3);      // WoWVita
+        else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3) layout = (int)v; }   // WoWVita: -1 is the platform default; out of range ignored, not clamped
         else if (!strcmp(key, "uiscale")) uiScale = clampF(v, 0.59f, 1.21f);   // WoWVita
         else if (!strcmp(key, "compass")) compass = v != 0;
         else if (!strcmp(key, "compassquest")) compassQuest = v != 0;

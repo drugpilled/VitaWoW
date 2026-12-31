@@ -71,15 +71,32 @@ Opt* at(int i) {
 
 // A switch word: 1 / 0 (any number), on / off, true / false, yes / no (any case). Anything
 // else is not a value: parsed stays false and the caller keeps the default, instead of a
-// hand-edited "banana" reading as off.
-bool switchValue(const char* w, bool& parsed) {
-    if (!std::strcmp(w, "on") || !std::strcmp(w, "true") || !std::strcmp(w, "yes")) { parsed = true; return true; }
-    if (!std::strcmp(w, "off") || !std::strcmp(w, "false") || !std::strcmp(w, "no")) { parsed = true; return false; }
-    char* end = nullptr;
-    const long x = std::strtol(w, &end, 10);
-    if (end != w && end && !*end) { parsed = true; return x != 0; }
+// hand-edited "banana" reading as off. A number is read digit by digit, so a long one
+// ("00000001", past any integer type) still reads as what it says, never truncated to 0.
+bool switchValue(const std::string& w, bool& parsed) {
+    if (w == "on" || w == "true" || w == "yes") { parsed = true; return true; }
+    if (w == "off" || w == "false" || w == "no") { parsed = true; return false; }
+    size_t i = (w.size() > 1 && (w[0] == '+' || w[0] == '-')) ? 1 : 0;
+    if (i < w.size()) {
+        bool any = false;
+        for (; i < w.size(); ++i) {
+            if (w[i] < '0' || w[i] > '9') break;
+            any = any || w[i] != '0';
+        }
+        if (i == w.size()) { parsed = true; return any; }
+    }
     parsed = false;
     return false;
+}
+
+// The first word of a value: quotes around it are not part of it, and a tab, a comment
+// (# or ;) or a closing quote ends it - "1\t# fast", "\"on\"", "off; note" all read whole.
+std::string switchWord(const char* v) {
+    while (*v == ' ' || *v == '\t' || *v == '"') ++v;
+    std::string w;
+    for (; *v && *v != ' ' && *v != '\t' && *v != '\r' && *v != '\n' && *v != '#' && *v != ';' && *v != '"'; ++v)
+        w += (char)std::tolower((unsigned char)*v);
+    return w;
 }
 
 bool fileExists(const char* p) {
@@ -161,19 +178,20 @@ bool realmLoad(const char* path) {
     savepaths::BoundedLineReader reader(f, 256 * 1024, 8192);
     while (reader.next(line, sizeof line)) {
         char* s = line;
+        if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
+            s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         while (*s == ' ' || *s == '\t') ++s;
         if (*s == '#' || *s == ';' || !*s) continue;
         char* eq = std::strchr(s, '=');
         if (!eq) continue;
         std::string key(s, (size_t)(eq - s));
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t' || key.back() == '"')) key.pop_back();
+        while (!key.empty() && (key.front() == ' ' || key.front() == '\t' || key.front() == '"')) key.erase(key.begin());
         char* v = eq + 1;
         while (*v == ' ' || *v == '\t' || *v == '"') ++v;
         if (key == "Companion.AutoGear") {
-            char w[8] = {};
-            for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
             bool parsed = false;
-            const bool val = switchValue(w, parsed);
+            const bool val = switchValue(switchWord(v), parsed);
             if (parsed) g_legacyCompanionAutoGear = val;   // a word that is not a switch value keeps the default
             continue;
         }
@@ -198,10 +216,8 @@ bool realmLoad(const char* path) {
         for (int i = 0; i < n; ++i) {
             if (key != t[i].key) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
-                char w[8] = {};
-                for (int c = 0; c < 7 && v[c] && v[c] != '\n' && v[c] != '\r' && v[c] != ' '; ++c) w[c] = (char)std::tolower((unsigned char)v[c]);
                 bool parsed = false;
-                const bool val = switchValue(w, parsed);
+                const bool val = switchValue(switchWord(v), parsed);
                 if (parsed) *t[i].b = val;
             }
             else {

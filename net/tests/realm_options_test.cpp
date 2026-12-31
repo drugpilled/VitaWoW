@@ -90,6 +90,20 @@ int main() {
     assert(realmLoad(path));
     assert(g_realm.xpKill == 2 && g_realm.respawn == 0.25f && g_realm.dayLength == 24 && g_realm.auctionRefresh == 0.5f);
     assert(g_durability && !g_realm.groupXp && g_realm.companionPets && g_realm.deathSickness);
+    // hand-edited shapes: a BOM, tabs, comments and quotes around a switch word, a
+    // semicolon note, a quoted key, and numbers too long for any integer type
+    f = std::fopen(path, "wb"); assert(f);
+    std::fputs("\xEF\xBB\xBF" "Durability = 0\t# off for now\n"
+               "Group.XP = \"off\"\n"
+               "Companion.Pets = no; the note\n"
+               "\"DeathSickness\" = 00000001\n"
+               "Guards.Help = 00000000\n"
+               "Critters.Flee = 99999999999999999999999\n"
+               "ItemSets = -0000001\n"
+               "Loot.Groups = OFF # shouty\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    assert(!g_durability && !g_realm.groupXp && !g_realm.companionPets && g_realm.deathSickness &&
+           !g_realm.guardsHelp && g_realm.crittersFlee && g_realm.itemSets && !g_realm.lootGroups);
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

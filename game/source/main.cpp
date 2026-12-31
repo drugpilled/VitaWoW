@@ -1896,10 +1896,13 @@ int main() {
     if (padCfg.layout >= 0) compatLayoutSet(padCfg.layout);
 #endif
     rendererSetHorizon(kHorizons[std::clamp(padCfg.horizon, 0, 2)]);   // 6.34b
+    distIdx = std::clamp(padCfg.drawDist, 0, 3);   // the saved draw distance from the first frame, not the default
+    cam.drawDist = kDrawDists[distIdx];
     rendererSetProjection(cam.drawDist);
     ui::setDarkMode(padCfg.darkMode);   // WoWVita: dark UI theme from the first frame (login/glue too)
     ui::setLanguage(padCfg.lang);   // 6.20: the language from the first frame on (the main menu too); 7.15: loads lang_<code>.txt
     rs.effects = padCfg.effects;
+    rs.doodads = padCfg.doodads;   // small scenery as saved, from the first frame
     compat::cpu::probeFourthCore();   // WoWVita: CapUnlocker? (probe thread, read-back; changes no worker's mask)
     compat::cpu::setFourthCoreEnabled(padCfg.fourthCore);   // live-applied to registered workers; fallback is structural
     perf::init(kOutDir, padCfg.perfLog);   // stage 6: perf.csv (a row a second) + perf_events.txt

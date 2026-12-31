@@ -1326,9 +1326,17 @@ struct CharacterProfile {
     bool petRenamed = false;              // P1 (save 41): renamed once, even to the template/family name
     uint32_t petResetCost = 0;            // P1 (save 41): last pet-training reset cost/time (vMaNGOS escalating cost)
     uint32_t petResetTime = 0;
+    // remainders 14 (save 46): the current pet's stance and autocast toggles, kept across
+    // dismiss and relog. petStateEntry is the pet they belong to (a different demon summoned
+    // next starts from the defaults, not the last one's orders); petAutocast 0xFF means
+    // "never recorded" (an old save, a fresh pet), so petLearnSpells' defaults stand.
+    uint8_t petReact = 1;                 // passive / defensive / aggressive
+    uint8_t petAutocast = 0xFF;           // bit per pet-bar spell slot, or 0xFF for the defaults
+    uint32_t petStateEntry = 0;
     struct StabledPet { uint32_t entry = 0, level = 0, xp = 0, happiness = 0; uint8_t loyalty = 0, hpPct = 100; int32_t loyaltyPts = 0; std::string name;
                         bool trained = false; std::vector<uint32_t> taught; int32_t tpUsed = 0;
-                        bool renamed = false; uint32_t resetCost = 0, resetTime = 0; };
+                        bool renamed = false; uint32_t resetCost = 0, resetTime = 0;
+                        uint8_t react = 1, autocast = 0xFF; };   // remainders 14 (save 46), as above
     std::array<StabledPet, 2> stabled{};
     std::array<BagItem, kMaxBank> bank{};   // the bank: its 24 slots and the bank bags' (a stored item's 'slot': 0..23, 24 + 36 * bag + s)
     uint8_t bankCount = 0;

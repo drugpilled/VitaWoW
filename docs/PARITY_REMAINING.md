@@ -38,8 +38,9 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 11. Naxxramas slime damage (spell 28801 not in the pack); breath threshold is a fixed 2.0 yd.
 12. Objects: no chair sit action; used-object state is lost on save.
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
-14. Pets: autocast and react do not persist across relog; Ritual of Doom and Infernal break-free timers missing; charmed
-    creatures do not fully follow pet AI.
+14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
+    save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
+    item 18.)
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
 16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
@@ -171,10 +172,14 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
     the full has-flag field set, gender for NPC targets, vendor menu types, coded-option entry, interaction distance and
     combat / ghost checks (needs a click-range check on the device).
-18. Pets (P1-P4): react / autocast persistence across dismiss and relog; default autocast states per demon spell; Ritual of
-    Doom / Infernal enslavement break-free timers (script not available); a saved pet's generated name is not kept across a
-    dismiss and resummon in one session; Eyes of the Beast control depth; charmed-creature PetAI parity beyond follow, disable,
-    target picks and bar orders.
+18. Pets (P1-P4): default autocast states per demon spell; Eyes of the Beast control depth; charmed-creature PetAI parity
+    beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
+    relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
+    (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
+    resummon in one session. Not a gap: Ritual of Doom / Infernal enslavement break-free timers - verified in the
+    2021-06-14 dump, the Infernal's (89) `script_name` is empty and the Doomguard's (11859) is plain `EventAI`, with no
+    break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
+    this database, enslavement ends with the Enslave Demon aura as here.
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
     to ScriptDev. Known open: Valthalak has only the DB spawn and EventAI (no trigger in the core), the Edge of Madness uses best-fit
     behaviour (upstream is deactivated and contradicts itself), Arlokk / Hakkar / Jin'do / Kurinnaxx's Sand Trap object and Ayamiss

@@ -332,13 +332,14 @@ uint32_t rasterTri(Target& t, const View& v, const float a[3], const float b[3],
             if (hidden) continue;
         }
         const float ia = 1.0f / area;
+        const double X = std::max(fabsf((float)x0), fabsf((float)x1)) + 1.0, ad = fabs((double)ia);
+        const double b0 = ((double)sy[i1] - sy[i2]) * ia, b1 = ((double)sy[i2] - sy[i0]) * ia;
         for (int y = y0; y <= y1; ++y) {
             const float py = (float)y + 0.5f;
             // 6.54e: only the part of the row inside the three edges (w = a + b px along the row; the margin covers the float sums below)
-            const double X = std::max(fabsf((float)x0), fabsf((float)x1)) + 1.0, ad = fabs((double)ia);
             const double d1 = (double)sy[i1] - py, d2 = (double)sy[i2] - py, d0 = (double)sy[i0] - py;
-            const double a0 = ((double)sx[i1] * d2 - (double)sx[i2] * d1) * ia, b0 = ((double)sy[i1] - sy[i2]) * ia;
-            const double a1 = ((double)sx[i2] * d0 - (double)sx[i0] * d2) * ia, b1 = ((double)sy[i2] - sy[i0]) * ia;
+            const double a0 = ((double)sx[i1] * d2 - (double)sx[i2] * d1) * ia;
+            const double a1 = ((double)sx[i2] * d0 - (double)sx[i0] * d2) * ia;
             const double e0 = kFloatErr * ad * ((fabs(sx[i1]) + X) * fabs(d2) + (fabs(sx[i2]) + X) * fabs(d1)) + 1e-6;
             const double e1 = kFloatErr * ad * ((fabs(sx[i2]) + X) * fabs(d0) + (fabs(sx[i0]) + X) * fabs(d2)) + 1e-6;
             int xs = x0, xe = x1;

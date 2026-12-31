@@ -883,6 +883,13 @@ Real gear	Équipement réel
 Realm	Royaume
 Realm's day	Jour du royaume
 %g h day	%g h/jour
+%g h	%g h
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Impossible d'enregistrer le choix de langue.
+Could not save the realm rules.	Impossible d'enregistrer les règles du royaume.
+Old conversion	Ancienne conversion
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Réinitialiser toutes les règles par défaut ? Les réglages de grille du fichier et l'ancien interrupteur AutoGear des compagnons sont aussi réinitialisés.
 Requires level 	Nécessite le niveau 
 Reset all talents for 	Réinitialiser tous les talents pour 
 Reset all your dungeons?	Réinitialiser tous vos donjons ?
@@ -2987,7 +2994,6 @@ Density	Densité
 Density: none	Densité : aucune
 Btn	Boutons
 Folded	Barre pliée
-Reset all rules to the defaults? The conf file's grid settings reset too.	Réinitialiser toutes les règles par défaut ? Les réglages de grille du fichier conf sont aussi réinitialisés.
 Distance	Distance
 Lighting / fog	Lumière / brouillard
 Sky	Ciel

@@ -883,6 +883,13 @@ Real gear	Echte Ausrüstung
 Realm	Welt
 Realm's day	Tag der Welt
 %g h day	%g Std./Tag
+%g h	%g Std.
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Die Sprachwahl konnte nicht gespeichert werden.
+Could not save the realm rules.	Die Weltregeln konnten nicht gespeichert werden.
+Old conversion	Alte Konvertierung
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Alle Regeln auf Standard zurücksetzen? Die Rastereinstellungen der Konfigurationsdatei und der alte AutoGear-Schalter der Begleiter werden auch zurückgesetzt.
 Requires level 	Erfordert Stufe 
 Reset all talents for 	Alle Talente zurücksetzen für 
 Reset all your dungeons?	Alle deine Dungeons zurücksetzen?
@@ -2987,7 +2994,6 @@ Density	Dichte
 Density: none	Dichte: keine
 Btn	Knöpfe
 Folded	Faltleiste
-Reset all rules to the defaults? The conf file's grid settings reset too.	Alle Regeln auf den Standard zurücksetzen? Die Raster-Einstellungen der conf-Datei werden auch zurückgesetzt.
 Distance	Entfernung
 Lighting / fog	Licht / Nebel
 Sky	Himmel

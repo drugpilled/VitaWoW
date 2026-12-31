@@ -835,6 +835,13 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
             for (const auto& l : *lines) { mix(l.item); mix(l.count); }
     }
     if (pn == Panel::Loot) for (const auto& it : g.lootWindow.items) { mix(it.slot); mix(it.itemId); mix(it.count); }
+    if (pn == Panel::Loot && lootPick_ >= 0) {   // the Give-and-equip picker: its loot row and the companion rows (cache) it lists
+        mix((uint64_t)(lootPick_ + 1));
+        for (const auto& v : g.companionGearCache) {
+            mix(v.guid); mix(v.status); mix(v.cls); mix(v.level);
+            for (uint32_t e : v.equipment) mix(e);
+        }
+    }
     if (pn == Panel::Mail || pn == Panel::Confirm)   // the money on a letter too: Take / Delete queued on one amount must not land on another
         for (const auto& m : g.mail.mails) { mix(m.id); mix(m.sender); mix(m.item); mix(m.money); mix(m.cod); mix(m.itemCount); }
     if (pn == Panel::Auction || pn == Panel::Confirm) {   // the prices too: a bid raised under a queued Bid / Buy must drop it, not pay the new price
@@ -866,8 +873,8 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
         for (uint64_t v : petFeedShown_) mix(v);
     }
     if (pn == Panel::Trade) {   // the gold and who has accepted too: an Accept queued on one offer must not seal another
-        for (const auto& sl : g.trade.theirs.slots) { mix(sl.entry); mix(sl.count); }
-        for (const auto& sl : g.trade.mine.slots) { mix(sl.entry); mix(sl.count); }
+        for (const auto& sl : g.trade.theirs.slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
+        for (const auto& sl : g.trade.mine.slots) { mix(sl.entry); mix(sl.count); mix(sl.display); }
         mix(g.trade.mine.gold); mix(g.trade.theirs.gold);
         mix((g.trade.weAccepted ? 1 : 0) | (g.trade.theyAccepted ? 2 : 0));
     }

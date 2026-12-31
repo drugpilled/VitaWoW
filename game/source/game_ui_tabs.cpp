@@ -873,7 +873,7 @@ void GameUi::drawItems(w3n::GameSession& g, const Input& in) {
     }
     if (sel && info && info->usable()) {
         btn(x, by, 44, 22, tr("Use", "Исп."), Act::Use, 0, Style::Primary, Font::Small).guid = sel->guid; x += 46;   // queued identity: the item it acts on
-        btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small); x += 46;
+        btn(x, by, 44, 22, tr("Bind", "Кнопка"), Act::BindItem, 0, Style::Normal, Font::Small).guid = sel->guid; x += 46;   // queued identity: the item it binds
     } else if (sel && info && info->openable() && !info->lockId) {
         btn(x, by, 44, 22, tr("Open", "Откр."), Act::OpenItem, 0, Style::Primary, Font::Small); x += 46;
     }
@@ -2125,10 +2125,14 @@ void GameUi::drawSettings(const Input& in) {
             // converted language is picked but not running yet, the note says restart:
             // the interface switches at once, the game data at the next start.
             const std::string locale = ui::languageCode(c.lang);
+            const std::vector<std::string> installed = datapaths::installedLanguages();
             bool converted = false;
-            for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
+            for (const std::string& l : installed) converted |= l == locale;
             opt(120, 92, ui::languageName(c.lang), true, 100);   // the chosen language, always lit: unlit read as greyed out; the note beside it carries UI-only/restart
-            const char* note = !converted ? tr("UI only", "Только UI")
+            // An old conversion names no language (empty list): its data may already be
+            // this language, so "UI only" would mislabel it - say what is known instead.
+            const char* note = installed.empty() ? tr("Old conversion", "Старая конвертация")
+                               : !converted ? tr("UI only", "Только UI")
                                : datapaths::pendingLanguage() == locale &&
                                          datapaths::currentLanguage() != locale
                                    ? tr("Restart needed", "Нужен перезапуск")

@@ -56,9 +56,14 @@ bool lootableOrNpc(const w3n::WorldObject& o) {
 // the login announcement follows the picked language's glue.txt then). A language
 // that is not converted is UI-only: setChosenLanguage refuses it, the saved
 // converted-data pick is left alone, and the settings row says so.
-void applyLanguageChoice(int lang) {
+// True when the language's converted data is installed but saving the pick failed
+// (a UI-only pick is refused on purpose and is not a failure).
+bool applyLanguageChoice(int lang) {
     ui::setLanguage(lang);
-    datapaths::setChosenLanguage(ui::languageCode(lang));
+    const std::string locale = ui::languageCode(lang);
+    bool installed = false;
+    for (const std::string& l : datapaths::installedLanguages()) installed |= l == locale;
+    return installed && !datapaths::setChosenLanguage(locale);
 }
 
 const char* kPhrasesEn[] = {"Hello!", "Thanks!", "Need help?", "Ready.", "Wait a moment.", "Follow me.", "Good game!", "Bye!"};
@@ -2229,8 +2234,11 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 220: case 221: case 222: case 223: case 224: in.cfg->fsr = arg - 220; out.graphicsChanged = true; break;   // 7.27
                 case 90: in.cfg->doodads = !in.cfg->doodads; out.graphicsChanged = true; break;
                 case 170: case 171: case 172: in.cfg->effects = arg - 170; out.graphicsChanged = true; break;
-                case 100: in.cfg->lang = (in.cfg->lang + 1) % ui::kLangCount; applyLanguageChoice(in.cfg->lang); break;
-            case 101: case 102: case 103: case 104: case 105: in.cfg->lang = arg - 100; applyLanguageChoice(in.cfg->lang); break;
+                case 100: case 101: case 102: case 103: case 104: case 105:
+                    in.cfg->lang = arg == 100 ? (in.cfg->lang + 1) % ui::kLangCount : arg - 100;
+                    if (applyLanguageChoice(in.cfg->lang))
+                        hint(tr("Could not save the language choice.", "Не удалось сохранить выбор языка."), now);
+                    break;
                 case 110: in.cfg->bigText = !in.cfg->bigText; break;
                 case 120: in.cfg->dimHud = !in.cfg->dimHud; break;
                 case 121: in.cfg->chatBubbles = !in.cfg->chatBubbles; break;
@@ -2446,19 +2454,21 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to the defaults), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
             if (arg < 0 && !confirmed_) {   // every rule back to the defaults, beside the paging button: ask first
-                confirm(tr("Reset all rules to the defaults? The conf file's grid settings reset too.",
-                           "Сбросить все правила к умолчанию? Настройки сетки из файла тоже сбросятся."), Act::Realm, -1);
+                confirm(tr("Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.",
+                           "Сбросить все правила к умолчанию? Настройки сетки из файла и старый переключатель AutoGear спутников тоже сбросятся."), Act::Realm, -1);
                 break;
             }
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }
             else { w3n::offline::realmOptionCycle(arg, +1); realmSel_ = arg; }
-            w3n::offline::realmSave();
+            if (!w3n::offline::realmSave())
+                hint(tr("Could not save the realm rules.", "Не удалось сохранить правила мира."), now);
             break;
         }
         case Act::Durability: {   // WoWVita: gear wear on / off, at once
             w3n::offline::realmEnsureLoaded();
             w3n::offline::g_durability = !w3n::offline::g_durability;
-            w3n::offline::realmSave();
+            if (!w3n::offline::realmSave())
+                hint(tr("Could not save the realm rules.", "Не удалось сохранить правила мира."), now);
             companionSent_ = w3n::offline::g_durability ? tr("durability on: gear wears, repair at an anvil", "прочность вкл")
                                                         : tr("durability off: gear never wears", "прочность выкл");
             break;
@@ -2927,8 +2937,12 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         }
         case Act::TradeClear: g.clearTradeItem(arg, now); break;
         case Act::TradeGold: {
+            const uint64_t partner = g.trade.with;   // the keyboard outlives the window: gold for this partner only, never the next trade's
             askText(in, tr("Copper to give", "Сколько меди отдать"), g.trade.mine.gold ? std::to_string(g.trade.mine.gold) : "", true,
-                    [](w3n::GameSession& gg, uint32_t n, const std::string& v) { gg.offerTradeGold((uint32_t)strtoul(v.c_str(), nullptr, 10), n); });
+                    [partner](w3n::GameSession& gg, uint32_t n, const std::string& v) {
+                        if (gg.trade.open() && gg.trade.with == partner)
+                            gg.offerTradeGold((uint32_t)strtoul(v.c_str(), nullptr, 10), n);
+                    });
             break;
         }
         case Act::TradeAccept: g.acceptTrade(now); break;

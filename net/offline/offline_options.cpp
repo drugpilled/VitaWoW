@@ -103,13 +103,13 @@ bool switchValue(const std::string& w, bool& parsed) {
 // Anything else after the word ("on banana") is trailing junk: not a value as
 // written, so the caller keeps the line whole instead of sealing the rest away.
 bool trailingOk(const char* p) {
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '"') ++p;
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == '"' || *p == '\'') ++p;
     return !*p || *p == '#' || *p == ';';
 }
 bool parseSwitch(const char* v, bool& out) {
-    while (*v == ' ' || *v == '\t' || *v == '"') ++v;
+    while (*v == ' ' || *v == '\t' || *v == '"' || *v == '\'') ++v;
     std::string w;
-    for (; *v && *v != ' ' && *v != '\t' && *v != '\r' && *v != '\n' && *v != '#' && *v != ';' && *v != '"'; ++v)
+    for (; *v && *v != ' ' && *v != '\t' && *v != '\r' && *v != '\n' && *v != '#' && *v != ';' && *v != '"' && *v != '\''; ++v)
         w += (char)std::tolower((unsigned char)*v);
     bool parsed = false;
     const bool val = switchValue(w, parsed);
@@ -132,6 +132,11 @@ bool fileExists(const char* p) {
 // is not a value, and nan/inf spelled out stay non-values.
 bool parseNumber(const char* v, double& out) {
     std::string t(v);
+    {   // quotes around the number are not part of it ("1,5" / '2' read as written)
+        size_t i = 0;
+        while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '"' || t[i] == '\'')) ++i;
+        t.erase(0, i);
+    }
     size_t signAt = 0;
     {   // a leading comma decimal (",5" / "-,5")
         size_t i = 0;

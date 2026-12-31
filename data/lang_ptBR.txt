@@ -884,6 +884,13 @@ Real gear	Equipamento real
 Realm	Reino
 Realm's day	Dia do reino
 %g h day	%g h/dia
+%g h	%g h
+x%g	x%g
+x%d	x%d
+Could not save the language choice.	Não foi possível salvar a escolha de idioma.
+Could not save the realm rules.	Não foi possível salvar as regras do reino.
+Old conversion	Conversão antiga
+Reset all rules to the defaults? The conf file's grid settings and the old companion AutoGear switch reset too.	Redefinir todas as regras para o padrão? As configurações de grade do arquivo e o antigo interruptor AutoGear dos companheiros também são redefinidos.
 Requires level 	Requer nível 
 Reset all talents for 	Redefinir todos os talentos por 
 Reset all your dungeons?	Redefinir todas as suas masmorras?
@@ -2988,7 +2995,6 @@ Density	Densidade
 Density: none	Densidade: nenhuma
 Btn	Botões
 Folded	Barra dobr.
-Reset all rules to the defaults? The conf file's grid settings reset too.	Restaurar todas as regras aos padrões? Os ajustes de grade do arquivo conf também são redefinidos.
 Distance	Distância
 Lighting / fog	Luz / névoa
 Sky	Céu
@@ -3009,8 +3015,8 @@ List text size	Tamanho do texto das listas
 NPC names	Nomes de NPC
 No NPC names	Sem nomes de NPC
 My day length	Minha duração do dia
-Few	Poucas
-Many	Muitas
+Few	Poucos
+Many	Muitos
 Triangle: D-pad + enter, Square: info	Triângulo: direcional + entrar, Quadrado: info
 Yourself; empty: clear (if on, no window)	Você; vazio: tirar (se ativo, sem janela)
 Dim HUD	HUD tênue

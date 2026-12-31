@@ -207,7 +207,8 @@ void GameUi::drawLootPicker(w3n::GameSession& g) {
         list_.textFit(14, y + 3, v.name + " - " + className(v.cls), 150, kText, true, Font::Small);
         char b[32]; snprintf(b, sizeof b, "%+d%%", pct);
         list_.text(14, y + 13, b, kGreen, true, Font::Small);
-        btn(kTouchW - 94, y + 2, 80, 20, tr("Equip", "Надеть"), Act::LootPickGo, (int)(&v - &g.companionGearCache[0]), Style::Primary, Font::Small);
+        btn(kTouchW - 94, y + 2, 80, 20, tr("Equip", "Надеть"), Act::LootPickGo, (int)(&v - &g.companionGearCache[0]), Style::Primary, Font::Small).guid =
+            stampId(v.guid, g.lootWindow.guid, (uint64_t)s.slot << 32 | s.itemId, (uint64_t)(pct + 1000));   // this companion, this loot, this gain
         y += 26;
     }
     btn(10, kTabY - 28, kTouchW - 20, 24, tr("Cancel", "Отмена"), Act::LootPickClose, 0, Style::Normal);
@@ -1185,14 +1186,22 @@ void GameUi::drawAuction(w3n::GameSession& g, const Input& in) {
 // ------------------------------------------------------------------ trade with a player
 void GameUi::drawTrade(w3n::GameSession& g, const Input& in) {
     const w3n::TradeState& t = g.trade;
+    // Queued-press identity for Accept: this partner, this exact offer (items as
+    // displayed, gold, who has accepted) - never a changed offer under the press.
+    uint64_t offerStamp = stampId(t.with, (uint64_t)t.phase);
+    for (const w3n::TradeOffer* o : {&t.mine, &t.theirs}) {
+        for (const auto& sl : o->slots) offerStamp = stampId(offerStamp, sl.entry, sl.count, sl.display);
+        offerStamp = stampId(offerStamp, o->gold);
+    }
+    offerStamp = stampId(offerStamp, (t.weAccepted ? 1 : 0) | (t.theyAccepted ? 2 : 0));
     std::string who = g.playerName(t.with, in.nowMs);
     if (who.empty()) who = tr("someone", "игрок");
     if (t.phase == w3n::TradeState::Phase::Asked) {
         window(20, kTop + 30, kTouchW - 40, 110, true);
         list_.textCentered(kTouchW / 2, kTop + 48, who, kGold, true, Font::Large);
         list_.textCentered(kTouchW / 2, kTop + 72, tr("wants to trade with you.", "хочет обменяться с вами."), kText, true, Font::Normal);
-        btn(36, kTop + 100, 116, 28, tr("Accept", "Принять"), Act::TradeAnswer, 1, Style::Primary);
-        btn(168, kTop + 100, 116, 28, tr("Decline", "Отказать"), Act::TradeAnswer, 0, Style::Normal);
+        btn(36, kTop + 100, 116, 28, tr("Accept", "Принять"), Act::TradeAnswer, 1, Style::Primary).guid = offerStamp;
+        btn(168, kTop + 100, 116, 28, tr("Decline", "Отказать"), Act::TradeAnswer, 0, Style::Normal).guid = offerStamp;
         return;
     }
     if (t.phase == w3n::TradeState::Phase::Proposed) {
@@ -1253,9 +1262,9 @@ void GameUi::drawTrade(w3n::GameSession& g, const Input& in) {
     const int by = kTabY - 24;
     btn(2, by, 74, 22, tr("Offer", "Предложить"), Act::TradeOffer, 0, tradeSel_ >= 0 ? Style::Normal : Style::Disabled, Font::Small).guid =
         tradeSel_ >= 0 && tradeSel_ < (int)items.size() ? items[tradeSel_].guid : 0;   // queued identity: the item it offers
-    btn(80, by, 64, 22, tr("Gold", "Деньги"), Act::TradeGold, 0, Style::Normal, Font::Small);
+    btn(80, by, 64, 22, tr("Gold", "Деньги"), Act::TradeGold, 0, Style::Normal, Font::Small).guid = offerStamp;
     btn(148, by, 84, 22, t.weAccepted ? tr("Accepted", "Принято") : tr("Accept", "Принять"), Act::TradeAccept, 0,
-        t.weAccepted ? Style::ToggleOn : Style::Primary, Font::Small);
+        t.weAccepted ? Style::ToggleOn : Style::Primary, Font::Small).guid = offerStamp;
     btn(236, by, 80, 22, tr("Cancel", "Отмена"), Act::TradeCancel, 0, Style::Danger, Font::Small);
 }
 

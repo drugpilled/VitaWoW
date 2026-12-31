@@ -126,6 +126,13 @@ int main() {
     assert(!g_durability && !g_realm.groupXp && g_realm.companionPets && !g_realm.gridUnload);
     assert(g_realm.xpKill == 1.5f && g_realm.respawn == 2.0f && g_realm.dayLength == 0.25f);
     assert(g_realm.visibilityContinents > 532 && g_realm.gridCleanUpDelayMs == 2147483647u);
+    // quoted numbers read as written, comma decimal and conf-only keys included
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Rate.XP.Kill = \"1,5\"\nRate.Drop.Money = '0,5'\nGridCleanUpDelay = \"90000\"\n"
+               "Visibility.Distance.Continents = \"90,5\" # quoted\nGroup.XP = 'off'\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    assert(g_realm.xpKill == 1.5f && g_realm.dropMoney == 0.5f && !g_realm.groupXp);
+    assert(g_realm.gridCleanUpDelayMs == 90000u && g_realm.visibilityContinents == 90.5f);
     // a UTF-16 conf (a Windows editor's save, either byte order) reads whole
     for (int be = 0; be <= 1; ++be) {
         f = std::fopen(path, "wb"); assert(f);

@@ -43,7 +43,7 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
 15. Known encounter differences: Valthalak, Edge of Madness (best-fit), Arlokk / Hakkar / Jin'do details, Kurinnaxx's Sand Trap
     object, Ayamiss's air phase and larva path.
 16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
-17. Positive and passive auras are still exempt from diminishing returns.
+17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
 18. Spells missing from the pack behind features: Gordok ogre-suit spells 22814 / 22816, Skeram's auras 26525 / 26526.
 
 Everything below is the supporting detail and the bookkeeping behind that list. Sections 1, 4 and 5 are notes, not gaps.

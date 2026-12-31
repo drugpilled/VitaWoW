@@ -141,8 +141,19 @@ void GameUi::btn(int x, int y, int w, int h, const std::string& label, Act act, 
             break;
     }
     if (!label.empty()) {
-        std::string t = HudList::fit(label, w - 6, f);
-        list_.textCentered(x + w / 2, y + (h - HudList::lineHeight(f)) / 2 + (pressed ? 1 : 0), t, text, true, f);
+        const int tw = HudList::width(label, f);
+        const int ty = y + (h - HudList::lineHeight(f)) / 2 + (pressed ? 1 : 0);
+        if (tw <= w - 6) {
+            list_.textCentered(x + w / 2, ty, label, text, true, f);
+        } else {
+            // WoWVita: a long (translated) label shrinks to fit whole instead of being cut
+            // with ".." - on a Realm rule that hid the value itself. Only a label still too
+            // long at the smallest readable scale is cut.
+            const float k = std::max(0.65f, (float)(w - 6) / (float)tw);
+            const std::string t = HudList::fit(label, (int)((w - 6) / k), f);
+            list_.textScaled(x + (w - (int)(HudList::width(t, f) * k)) / 2,
+                             ty + (int)((1.0f - k) * (float)HudList::lineHeight(f) / 2.0f), t, text, k, true, f);
+        }
     }
     if (st != Style::Disabled) {
         Button& rb = region(x, y, w, h, act, arg);
@@ -278,7 +289,14 @@ void GameUi::tabBar() {
             ui::nextCodepoint(l, j);
             list_.textCentered(x + 20, y + 9, l.substr(0, j), on ? kGold : kGrey, true, Font::Large);
         }
-        list_.textCentered(x + 20, y + 33, labels[i], on ? kGold : kGrey, true, Font::Small);
+        {   // a long translated tab name shrinks into its 40 px instead of overlapping its neighbours
+            const int tw = HudList::width(labels[i], Font::Small);
+            if (tw <= 38) list_.textCentered(x + 20, y + 33, labels[i], on ? kGold : kGrey, true, Font::Small);
+            else {
+                const float k = 38.0f / (float)tw;
+                list_.textScaled(x + (40 - (int)(tw * k)) / 2, y + 33, labels[i], on ? kGold : kGrey, k, true, Font::Small);
+            }
+        }
         region(x, y, 40, kTabH, Act::Tab, (int)order[i]);
     }
 }

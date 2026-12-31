@@ -445,7 +445,12 @@ int main(int argc, char** argv) {
         require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
                 "settings values survive save/reload");
         cfg.darkMode = false;
-        // every language: all six page renders (never overlap); en/ru are built in, the rest load their table
+        // every language: every page render, Realm's three included, with the toggles
+        // flipped from their defaults too (the "No weather" / "No names" wordings only
+        // appear then); buttons never overlap. en/ru are built in, the rest load their table
+        cfg.weather = cfg.glare = cfg.godRays = cfg.compassQuest = cfg.npcNames = false;
+        cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = true;
+        cfg.tapPortrait = cfg.doodads = cfg.fadeIn = false;
         for (const auto& [lang, file, tag] : {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
                                               std::tuple{2, "data/lang_esES.txt", "es"},
                                               std::tuple{3, "data/lang_deDE.txt", "de"},
@@ -454,8 +459,9 @@ int main(int argc, char** argv) {
             cfg.lang = lang;   // draw() re-applies cfg.lang every frame
             ::ui::setLanguage(lang);
             ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
-            for (int page : {0, 1, 2, 5, 3, 6}) {
-                ui.subSettings_ = page;
+            for (int page : {0, 1, 2, 5, 3, 6, 4, 14, 24}) {   // 4/14/24: Realm pages 1-3
+                ui.subSettings_ = page % 10;
+                if (page >= 4 && page % 10 == 4) ui.realmPage_ = page / 10;
                 char nm[32];
                 snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
                 shot(nm);
@@ -471,7 +477,11 @@ int main(int argc, char** argv) {
         }
         cfg.lang = 0;
         ::ui::setLanguage(0);
+        cfg.weather = cfg.glare = cfg.godRays = cfg.compassQuest = cfg.npcNames = true;
+        cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = false;
+        cfg.tapPortrait = cfg.doodads = cfg.fadeIn = true;
         ui.subSettings_ = 0;
+        ui.realmPage_ = 0;
     }
 #endif
     {   // WoWVita: L2 / R2 (rear touchpad) companion keys - assigned on the Orders page while held, then used

@@ -382,23 +382,26 @@ int main(int argc, char** argv) {
         require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
                 "settings values survive save/reload");
         cfg.darkMode = false;
-        // longest labels: German page renders (labels fit or truncate, never overlap)
-        cfg.lang = 3;   // draw() re-applies cfg.lang every frame
-        ::ui::setLanguage(3);
-        ::ui::loadLanguageTable("data/lang_deDE.txt");   // after setLanguage: it clears the table first
-        for (int page : {0, 1, 2, 5, 3, 6}) {
-            ui.subSettings_ = page;
-            char nm[32];
-            snprintf(nm, sizeof nm, "35_settings_de_p%d", page);
-            shot(nm);
-            const auto& bs = ui.buttons();
-            for (size_t i = 0; i < bs.size(); ++i)
-                for (size_t j = i + 1; j < bs.size(); ++j) {
-                    const auto& a = bs[i];
-                    const auto& b = bs[j];
-                    require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
-                            "German settings buttons overlap");
-                }
+        // longest labels: German and French page renders (never overlap)
+        for (const auto& [lang, file, tag] : {std::tuple{3, "data/lang_deDE.txt", "de"},
+                                              std::tuple{4, "data/lang_frFR.txt", "fr"}}) {
+            cfg.lang = lang;   // draw() re-applies cfg.lang every frame
+            ::ui::setLanguage(lang);
+            ::ui::loadLanguageTable(file);   // after setLanguage: it clears the table first
+            for (int page : {0, 1, 2, 5, 3, 6}) {
+                ui.subSettings_ = page;
+                char nm[32];
+                snprintf(nm, sizeof nm, "35_settings_%s_p%d", tag, page);
+                shot(nm);
+                const auto& bs = ui.buttons();
+                for (size_t i = 0; i < bs.size(); ++i)
+                    for (size_t j = i + 1; j < bs.size(); ++j) {
+                        const auto& a = bs[i];
+                        const auto& b = bs[j];
+                        require(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h),
+                                "translated settings buttons overlap");
+                    }
+            }
         }
         cfg.lang = 0;
         ::ui::setLanguage(0);

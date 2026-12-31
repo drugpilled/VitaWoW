@@ -196,7 +196,7 @@ Scheme	Esquema
 Run from	Correr desde
 Face movement	Movimiento de la cara
 On	Sí
-Off	Secundaria
+Off	No
 Hold	Espera
 Toggle	Alternar
 Camera	Cámara
@@ -212,8 +212,8 @@ Max	Máx.
 Auto	Automático
 Crowds	Multitudes
 World objects	Objetos del mundo
-Fade in: on	Aparición gradual: activado
-Fade in: off	Fundido de aparición: desactivado
+Fade in: on	Fundido: sí
+Fade in: off	Fundido: no
 Particles	Partículas
 Low	Bajo
 High	Alto
@@ -230,7 +230,7 @@ Dim: on	Oscuro: encendido
 Dim: off	Tenue: apagado
 Bubbles: on	Burbujas: encendidas
 Bubbles: off	Burbujas: apagadas
-Auto tabs	Pestañas automáticas
+Auto tabs	Pestañas auto
 Quest on top	Búsqueda en la cima
 FPS / ping	FPS/ping
 Log / GPU / Frame	Registro / GPU / Marco
@@ -238,7 +238,7 @@ Log	Iniciar sesión
 no log	sin registro
 GPU early	GPU temprano
 GPU end	Extremo de la GPU
-Auto 60/30	Automático 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Constante 30
 Free	Gratis
 Horizon	Horizonte
@@ -1657,9 +1657,9 @@ your target	tu objetivo
 {B} yourself  {A} assist  {X} next	{B} tú mismo  {A} asistir  {X} siguiente
 {Y}: Release Spirit	{Y}: Liberar espíritu
  (installed only)	 (solo instalados)
-UI only: not converted	Solo interfaz: sin convertir
-Game data: restart	Datos del juego: reinicia
-Game data: other	Datos del juego: otro idioma
+UI only	Solo UI
+Restart needed	Reinicia
+Other data	Otros datos
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bien, armas fuera.
 Face me!	¡Enfréntate a mí!
@@ -2985,8 +2985,8 @@ Distance	Distancia
 Lighting / fog	Luz / niebla
 Sky	Cielo
 Far buildings	Edificios lejanos
-Hide hidden: on	Ocultar ocultos: sí
-Hide hidden: off	Ocultar ocultos: no
+Hide hidden: on	Ocultos: sí
+Hide hidden: off	Ocultos: no
 One mesh: on	Una malla: sí
 One mesh: off	Una malla: no
 Performance	Rendimiento

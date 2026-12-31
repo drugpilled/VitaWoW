@@ -196,11 +196,11 @@ Scheme	Schema
 Run from	Lauf von
 Face movement	Gesichtsbewegung
 On	Ein
-Off	Nebenhand
+Off	Aus
 Hold	Halt
 Toggle	Umschalten
 Camera	Kamera
-Invert Y	Y umkehren
+Invert Y	Y invert.
 Ground spells	Bodenzauber
 Aim	Ziel
 At target	Am Ziel
@@ -230,7 +230,7 @@ Dim: on	Dimmen: an
 Dim: off	Dimmen: aus
 Bubbles: on	Blasen: an
 Bubbles: off	Blasen: aus
-Auto tabs	Automatische Registerkarten
+Auto tabs	Auto-Tabs
 Quest on top	Quest oben
 FPS / ping	FPS / Ping
 Log / GPU / Frame	Protokoll / GPU / Frame
@@ -238,7 +238,7 @@ Log	Protokoll
 no log	kein Protokoll
 GPU early	GPU früh
 GPU end	GPU-Ende
-Auto 60/30	Automatisch 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Konstant 30
 Free	Kostenlos
 Horizon	Horizont
@@ -263,7 +263,7 @@ Trade	Handel
 Add friend	Freund hinzufügen
 Guild invite	Gildeneinladung
 Inspect	Inspizieren
-Follow	Folgen Sie
+Follow	Folgen
 Duel	Duell
 Stop following	Hör auf zu folgen
 Out of range	Außerhalb der Reichweite
@@ -1657,9 +1657,9 @@ your target	dein Ziel
 {B} yourself  {A} assist  {X} next	{B} du selbst  {A} unterstützen  {X} nächster
 {Y}: Release Spirit	{Y}: Geist freigeben
  (installed only)	 (nur installierte)
-UI only: not converted	Nur Oberfläche: nicht konvertiert
-Game data: restart	Spieldaten: Neustart
-Game data: other	Spieldaten: andere Sprache
+UI only	Nur UI
+Restart needed	Neustart nötig
+Other data	Andere Daten
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Gut, Waffen raus.
 Face me!	Stell dich mir!
@@ -2999,7 +2999,7 @@ Quest dir.	Questziel
 No quest dir.	Kein Questziel
 Names	Name
 No names	Keine Namen
-Icons	Symbol
+Icons	Icons
 Faces	Bild
 Left stick	Linker Stick
 Move (light push: walk)	Bewegen (leicht: gehen)

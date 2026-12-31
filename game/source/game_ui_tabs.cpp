@@ -2047,12 +2047,12 @@ void GameUi::drawSettings(const Input& in) {
             bool converted = false;
             for (const std::string& l : datapaths::installedLanguages()) converted |= l == locale;
             opt(120, 118, ui::languageName(c.lang), converted, 100);
-            const char* note = !converted ? tr("UI only: not converted", "Только интерфейс: нет данных")
+            const char* note = !converted ? tr("UI only", "Только UI")
                                : datapaths::pendingLanguage() == locale &&
                                          datapaths::currentLanguage() != locale
-                                   ? tr("Game data: restart", "Данные игры: перезапуск")
+                                   ? tr("Restart needed", "Нужен перезапуск")
                                    : datapaths::currentLanguage() != locale
-                                         ? tr("Game data: other", "Данные игры: другой язык")
+                                         ? tr("Other data", "Другие данные")
                                          : "";
             if (*note) list_.textFit(242, y + 4, note, 74, kGrey, false, Font::Small);
         }

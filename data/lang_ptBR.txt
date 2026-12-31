@@ -213,8 +213,8 @@ Max	Máx.
 Auto	Auto
 Crowds	Multidões
 World objects	Objetos do mundo
-Fade in: on	Aparecer suave: ligado
-Fade in: off	Aparecer suave: desligado
+Fade in: on	Suave: sim
+Fade in: off	Suave: não
 Particles	Partículas
 Low	Baixo
 High	Alto
@@ -231,7 +231,7 @@ Dim: on	Escuro: ligado
 Dim: off	Escuro: desligado
 Bubbles: on	Balões: ligados
 Bubbles: off	Balões: desligados
-Auto tabs	Abas automáticas
+Auto tabs	Abas auto
 Quest on top	Missão no topo
 FPS / ping	FPS / ping
 Log / GPU / Frame	Registro / GPU / Quadro
@@ -245,7 +245,7 @@ Free	Livre
 Horizon	Horizonte
 Debug page	Página de depuração
 Quit	Sair
-Chat	Bate-papo
+Chat	Chat
 Spells	Feitiços
 Buffs	Benefícios
 Settings	Opções
@@ -1658,9 +1658,9 @@ your target	seu alvo
 {B} yourself  {A} assist  {X} next	{B} você mesmo  {A} ajudar  {X} próximo
 {Y}: Release Spirit	{Y}: Liberar Espírito
  (installed only)	 (somente instalados)
-UI only: not converted	Só interface: não convertido
-Game data: restart	Dados do jogo: reinicie
-Game data: other	Dados do jogo: outro idioma
+UI only	Só UI
+Restart needed	Reinicie
+Other data	Outros dados
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Certo, armas para fora.
 Face me!	Enfrente-me!
@@ -2986,14 +2986,14 @@ Distance	Distância
 Lighting / fog	Luz / névoa
 Sky	Céu
 Far buildings	Prédios distantes
-Hide hidden: on	Ocultar ocultos: sim
-Hide hidden: off	Ocultar ocultos: não
+Hide hidden: on	Ocultos: sim
+Hide hidden: off	Ocultos: não
 One mesh: on	Uma malha: sim
 One mesh: off	Uma malha: não
 Performance	Desempenho
 Free pace	Ritmo livre
-Perf log: on	Log de desempenho: sim
-Perf log: off	Log de desempenho: não
+Perf log: on	Log: sim
+Perf log: off	Log: não
 Dark mode	Modo escuro
 Dim HUD	HUD escuro
 Quest dir.	Direção

@@ -219,7 +219,8 @@ void World::tickAQ(uint32_t nowMs) {
     };
     if (Entity* sk = aqBossNear(NPC_SKERAM, 150.0f)) {
         // boss_skeram CancelFulfillment: the previous victim loses the control and its three
-        // companion auras (haste 2313, heal-mod 26525, immunity 26526)
+        // companion auras (2313 cast speed / resistance / run speed, 26525 healing done,
+        // 26526 root / snare / stun immunity)
         auto cancelFulfillment = [&] {
             if (Entity* prev = a.skControlled ? entity(a.skControlled) : nullptr) {
                 if (UnitSpellState* st = spellStateIfMutable(*prev))
@@ -237,7 +238,8 @@ void World::tickAQ(uint32_t nowMs) {
             if (a.skControlled) cancelFulfillment();
         } else {
             // True Fulfillment: the nearest companion within 40 yd turns on the group for 20 s,
-            // hasted, heal-proof and immune; the timer rearms only on a landed cast
+            // casting instantly, running faster, healing far stronger and immune to roots,
+            // snares and stuns; the timer rearms only on a landed cast
             if (!a.skTF) a.skTF = nowMs + 10000 + rng_.below(5001);
             else if (nowMs >= a.skTF) {
                 Entity* best = nullptr; float bd = 40.0f;

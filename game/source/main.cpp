@@ -2621,6 +2621,7 @@ int main() {
             static int synth = 0;               // a made-up touch: 1 down, 2 held, 3 up
             static bool synthLong = false;      // Square's long press (info), not a tap
             static int queuedPress = 0;         // Cross again while a made-up press is still down: not dropped
+            static int queuedAtX = 0, queuedAtY = 0;   // where the queued press was aimed (the focus then, not the first press's spot)
             static int synthAtX = 0, synthAtY = 0;   // where the made-up press went down (it does not follow the focus)
             static uint32_t queuedGen = 0;      // the page the queued press was made on
             static uint32_t synthUpAt = 0, repeatAt = 0;
@@ -2639,7 +2640,8 @@ int main() {
                     // screen does not stay pressed; a real finger starts its own press anyway
                     synth = (!windowUp && (synth == 1 || synth == 2)) ? 3 : 0;
                 } else if (synth == 0 && (down & KEY_X) && !(held & (KEY_L | KEY_R | KEY_ZL | KEY_ZR | KEY_SELECT)) &&
-                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: Triangle is its key)
+                           !pad.toggledSet() && !gameUi.binding() &&
+                           !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section or a toggled set is active: Triangle is its slot, not navigation)
                     menuMode = !menuMode;
                     gameUi.setFocus(menuMode);
                     queuedPress = 0;
@@ -2652,7 +2654,13 @@ int main() {
                     held &= ~chord;
                     upKeys &= ~chord;
                 }
-                if (menuMode && !((padCfg.companionKeys && (compatRearHeld() & 3)) || (padCfg.l3r3Keys && (compatRearHeld() & 12)) || po.compSet)) {   // (#267: a rear section is active: the keys are its keys)
+                if (menuMode && gameUi.binding()) {   // a bind is armed: the face buttons are the bind's, navigation leaves
+                    menuMode = false;
+                    gameUi.setFocus(false);
+                    queuedPress = 0;
+                    perf::event("input: menu buttons off (a bind is armed)");
+                }
+                if (menuMode) {   // navigation owns the buttons: shoulders/rear form no set under it (pi.rear is zeroed below)
                     if (down & (KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT | KEY_CPAD_UP | KEY_CPAD_DOWN))
                         perf::event("input: menu buttons keys down 0x%08x held 0x%08x", (unsigned)down, (unsigned)held);
                     const u32 enter = KEY_A, back = KEY_B;   // (platform_vita.cpp maps the system's enter button to A)
@@ -2661,7 +2669,7 @@ int main() {
                         gameUi.setFocus(false);
                         synth = 0;
                         queuedPress = 0;
-                        const u32 chord = enter | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
+                        const u32 chord = enter | KEY_X | KEY_Y | KEY_DUP | KEY_DDOWN | KEY_DLEFT | KEY_DRIGHT;
                         down &= ~chord;   // enter/Square/D-pad pressed with back do not also act
                         held &= ~chord;
                         upKeys &= ~chord;
@@ -2699,8 +2707,8 @@ int main() {
                         // a D-pad step this frame is navigation only: enter/Square pressed
                         // with it does not also press the button just landed on
                         if (!step && !selectTabs && synth != 0 && !synthLong && (down & enter) && queuedPress < 2) {
-                            if (!queuedPress) queuedGen = gameUi.focusGen();
-                            ++queuedPress;   // a fast second Cross
+                            if (!queuedPress) { queuedGen = gameUi.focusGen(); queuedAtX = gameUi.focusX(); queuedAtY = gameUi.focusY(); }
+                            ++queuedPress;   // a fast second Cross, aimed where the focus is now
                         }
                         if (!step && !selectTabs && synth == 0 && (down & (enter | KEY_Y))) {   // SELECT + enter/Square is SELECT's chord, not a press
                             // Square is info only: on a button with no info (every Settings
@@ -2720,7 +2728,7 @@ int main() {
                                 synthUpAt = now + (synthLong ? 650 : 60);   // Square: held past the 0.5 s long press
                             }
                         }
-                        const u32 mine = (selectTabs ? 0 : dirs) | enter | KEY_X | KEY_Y;
+                        const u32 mine = (selectTabs ? 0 : dirs) | enter | KEY_X | KEY_Y | KEY_L | KEY_R | KEY_ZL | KEY_ZR;
                         down &= ~mine;
                         held &= ~mine;
                         upKeys &= ~mine;
@@ -2738,7 +2746,10 @@ int main() {
                         // the queued Cross fires only on the page it was pressed on: if the
                         // first press opened a sub-page/window, the second is dropped, not
                         // spent on whatever button now sits under the spot
-                        if (queuedPress && menuMode && queuedGen == gameUi.focusGen()) { --queuedPress; synth = 1; synthUpAt = now + 60; }
+                        if (queuedPress && menuMode && queuedGen == gameUi.focusGen()) {
+                            --queuedPress; synth = 1; synthUpAt = now + 60;
+                            synthAtX = queuedAtX; synthAtY = queuedAtY;
+                        }
                         else queuedPress = 0;
                     }
                 }
@@ -2757,7 +2768,7 @@ int main() {
             pi.rx = std::clamp(csRaw.dx / 156.0f, -1.0f, 1.0f);
             pi.ry = std::clamp(csRaw.dy / 156.0f, -1.0f, 1.0f);
 #if defined(W3D_COMPAT)
-            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) ? 0 : compatRearHeld();   // WoWVita (#267): rear key sections
+            pi.rear = revisionInputBlocked || gameUi.wardrobeOpen(gs) || menuMode ? 0 : compatRearHeld();   // WoWVita (#267): rear key sections (not under button navigation)
 #endif
 #if defined(W3D_COMPAT)
             {
@@ -2770,6 +2781,15 @@ int main() {
                     compatPanelOpen(menuAnchor(gameUi.tab()));   // SELECT + D-pad turns tabs: show them turning
             }
 #endif
+            {   // Square held inside a window, the keyboard or a bind/drag/card is that
+                // window's button, never auto-run; opening one also stops an auto-run
+                const bool squareWindow =
+#if defined(W3D_COMPAT)
+                    compatPanelIsOpen() ||
+#endif
+                    gameUi.panel(gs) == GameUi::Panel::Keyboard || gameUi.binding() || gameUi.cancelPending();
+                if (squareWindow) { pi.held &= ~(u32)KEY_Y; pad.cancelAutoRun(); }
+            }
             po = pad.update(pi, padCfg, gs.inCombat(), cam.yaw, dt);
 #if defined(W3D_COMPAT)
             // the pad's cancel closes an open menu window first (modes 2 / 3; an NPC window closes the game's own way)
@@ -2785,9 +2805,13 @@ int main() {
             // exception is an armed bind: there Circle is the button being bound, and a
             // bare Circle (no set) still cancels the bind. Circle's raw key is B, or A on
             // Japanese systems; its pad slot place is 5 either way.
-            if (compatPanelIsOpen() && !gameUi.binding() && po.slot >= 0 && po.set != 0 &&
-                (down & (compatEnterIsCircle() ? KEY_A : KEY_B)) && po.slot % 8 == 5) {
+            if ((compatPanelIsOpen() || gameUi.panel(gs) == GameUi::Panel::Keyboard) && !gameUi.binding() &&
+                (down & (compatEnterIsCircle() ? KEY_A : KEY_B))) {
+                // whichever slot won the chord (Circle+D-pad, Circle+Triangle, a rear
+                // section's Circle): in a window Circle is back/close, and its chord
+                // partner does not also fire
                 po.slot = -1;
+                po.compSlot = -1;
                 po.cancel = true;
             }
             if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs && !backButton &&

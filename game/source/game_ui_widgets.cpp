@@ -578,21 +578,9 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
         const Button& b = press_.button;   // a thin highlight on what the finger is on
         list_.outline(b.x - 1, b.y - 1, b.w + 2, b.h + 2, hudAlpha(kGold, 200));
     }
-    {   // the page identity: any change of panel/tab/sub-page/overlay re-lands the focus
-        // (not only tab turns and the two menus - an NPC window opening, a confirm, a card,
-        // the keyboard, a vendor mode... all move what sits under the old spot) and bumps
-        // the generation, so a queued press from the old page never fires on the new one.
-        // Settings sub-pages are left out: SubView lands on the sub-tab itself.
-        uint64_t sig = 1469598103934665603ull;
-        auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
-        mix((uint64_t)p); mix((uint64_t)tab_); mix((uint64_t)open_);
-        mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_));
-        mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
-                       32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
-        mix((uint64_t)(bindTier_ + 8 * shownSet_ + 64 * shownCompSet_));   // the picker tier/set under the focus
-        mix((card_ ? 1 : 0) | (bindArmed_ ? 2 : 0) | (drag_.active ? 4 : 0) | (phrases_ ? 8 : 0) |
-            (kb_.on ? 16 : 0) | (petFeedList_ ? 32 : 0) | (moveOpen_ ? 64 : 0) | (splitOpen_ ? 128 : 0) |
-            (useOnPick_ ? 256 : 0) | (craftPick_ ? 512 : 0) | (lootPick_ >= 0 ? 1024 : 0) | (compGiveOpen_ ? 2048 : 0));
+    {   // the page identity: any change re-lands the focus and bumps the generation, so a
+        // queued press from the old page never fires on the new one (pageSignature)
+        const uint64_t sig = pageSignature(g);
         if (focusOn_ && focusSigInit_ && sig != focusSig_) { focusStale_ = true; ++focusGen_; }
         focusSig_ = sig;
         focusSigInit_ = true;
@@ -604,6 +592,33 @@ bool GameUi::draw(w3n::GameSession& g, const Input& in, float fps, uint32_t late
             list_.outline(b->x - 1, b->y - 1, b->w + 2, b->h + 2, hudAlpha(kGold, 160));
         }
     return true;
+}
+
+// The identity of the page the buttons belong to: panel/tab/sub-pages/overlays and the
+// selections that decide what sits under a given spot. Any change means the last drawn
+// buttons (and a press captured on them) are stale: an NPC window opening by itself, a
+// confirm, a card, the keyboard, a page turn, a new selection... Settings sub-pages are
+// in too: SubView lands focus on the sub-tab, but a queued press must still not fire.
+uint64_t GameUi::pageSignature(const w3n::GameSession& g) const {
+    uint64_t sig = 1469598103934665603ull;
+    auto mix = [&](uint64_t v) { sig ^= v + 0x9e3779b97f4a7c15ull; sig *= 1099511628211ull; };
+    mix((uint64_t)panel(g)); mix((uint64_t)tab_); mix((uint64_t)open_);
+    mix((uint64_t)(subBags_ + 8 * subSpells_ + 64 * subSocial_ + 512 * logView_ + 4096 * subSettings_));
+    mix((uint64_t)(compPage_ + 8 * realmPage_ + 64 * vendorMode_ + 512 * mailView_ + 4096 * auctionMode_ +
+                   32768 * bankMode_ + 262144 * talentTree_ + 2097152 * mapMode_ + 16777216 * compGearView_));
+    mix((uint64_t)(bindTier_ + 8 * shownSet_ + 64 * shownCompSet_));   // the picker tier/set under the focus
+    mix((card_ ? 1 : 0) | (bindArmed_ ? 2 : 0) | (drag_.active ? 4 : 0) | (phrases_ ? 8 : 0) |
+        (kb_.on ? 16 : 0) | (petFeedList_ ? 32 : 0) | (moveOpen_ ? 64 : 0) | (splitOpen_ ? 128 : 0) |
+        (useOnPick_ ? 256 : 0) | (craftPick_ ? 512 : 0) | (lootPick_ >= 0 ? 1024 : 0) | (compGiveOpen_ ? 2048 : 0));
+    mix((uint64_t)(page_ + 64 * selected_ + 4096 * (bagFilter_ + 1) + 32768 * chatChannel_ + 262144 * (socialSel_ + 1)));
+    mix((uint64_t)(talentSel_ + 1) + 64 * (vendorSel_ + 1) + 4096 * vendorPage_ + 32768 * (realmSel_ + 1) +
+        262144 * (rewardPick_ + 1) + 2097152 * questScroll_);
+    mix(questKey_); mix(windowNpc_); mix(infoEntry_); mix(infoSpell_);
+    mix((uint64_t)confirmAct_ + 256 * (uint64_t)(confirmArg_ + 1));
+    mix((uint64_t)compFilter_ + 8 * (uint64_t)compClass_ + 64 * (uint64_t)compRole_ + 512 * (uint64_t)(compSpec_ + 1));
+    mix(compGearGuid_); mix((uint64_t)(compGearSlot_ + 1) + 64 * (uint64_t)(compGearSel_ + 1));
+    mix(mapPickMap_); mix(mapPickArea_); mix(skillSel_);
+    return sig;
 }
 
 // ------------------------------------------------------------------ WoWVita: menu buttons (the D-pad between tap regions)

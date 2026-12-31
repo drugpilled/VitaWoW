@@ -402,6 +402,7 @@ private:
     uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays)
     bool focusSigInit_ = false;
     bool focusable(const Button& b) const;
+    uint64_t pageSignature(const w3n::GameSession& g) const;   // identity of the page under the buttons (focus/press staleness)
     void focusFirst();   // land on the first content button of the page as drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
     int bookLine_ = 0;
@@ -558,6 +559,7 @@ private:
         bool cancelled = false;   // Circle / a page change cancelled this press: dead until the finger lifts (no drag restart, no tap on release)
         int x0 = 0, y0 = 0, x = 0, y = 0;
         uint32_t startMs = 0;
+        uint64_t sig = 0;   // pageSignature at press-down: a page change mid-press cancels the tap
         Button button{};
     } press_;
     struct Drag {

@@ -170,10 +170,14 @@ void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
     deathKey_ = key;
     if (!key || (in.cfg && !in.cfg->autoTabs)) deathPending_ = false;   // alive again, or Auto tabs off is a preference, not a block: nothing pending
     else if (fresh) deathPending_ = true;
-    // a death, an offer, a question: where they are answered. Pinned / Auto tabs off blocks
-    // it, but the edge is not eaten: unpinning (or turning Auto tabs on) while still dead
-    // still lands on the death page.
-    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs)) {
+    // a death, an offer, a question: where they are answered. The pin blocks it, but the
+    // edge is not eaten: unpinning while still dead still lands on the death page. Auto
+    // tabs off is a preference, not a block: turning it on later does not retro-fire.
+    // ...but never under another panel (vendor, keyboard, a roll...) or over a bind/drag/
+    // card/ground spell: setTab would cancel those unseen. The switch stays pending and
+    // lands when the way is clear (a manual turn still wins and clears it).
+    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && !cancelPending() &&
+        (panel(g) == Panel::Tabs || panel(g) == Panel::Death)) {
         deathPending_ = false;
         if (tab_ != Tab::Combat) { autoApplying_ = true; setTab(Tab::Combat); autoApplying_ = false; }
     }
@@ -196,7 +200,7 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
         else autoTabPending_ = -1;
     }
     if (in.cfg && !in.cfg->autoTabs) autoTabPending_ = -1;   // off is a preference: turning it on later does not retro-fire an old edge
-    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs) {
+    if (autoTabPending_ >= 0 && !pinned_ && panel(g) == Panel::Tabs && !cancelPending()) {
         const Tab want = (Tab)autoTabPending_;
         autoTabPending_ = -1;
         if (want != tab_) { autoApplying_ = true; setTab(want); autoApplying_ = false; }
@@ -710,15 +714,25 @@ void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
     if (place_.on) { place_.on = false; dirty_ = true; return; }   // UI stage 10: the ground spell is not cast
     if (card_) { card_ = false; dirty_ = true; return; }   // 6.91: the item's mini window
     const Panel p = panel(g);
+    if (p == Panel::Death || p == Panel::Roll || p == Panel::Keyboard) return;   // nothing to cancel: not the target, not the attack
     if (p == Panel::Confirm) { open_ = confirmReturn_; return; }
-    if (p == Panel::Menu || p == Panel::Context || p == Panel::ItemInfo || p == Panel::SpellInfo || p == Panel::Buffs ||
-        p == Panel::Inspect) {
+    if (p == Panel::ItemInfo || p == Panel::SpellInfo) {   // back to what it covered, not always the tabs
+        open_ = (infoReturn_ == Panel::ItemInfo || infoReturn_ == Panel::SpellInfo) ? Panel::Tabs : infoReturn_;
+        return;
+    }
+    if (p == Panel::Menu || p == Panel::Context || p == Panel::Buffs || p == Panel::Inspect) {
         open_ = Panel::Tabs;
         return;
     }
     if (p == Panel::Pet) { if (petFeedList_) petFeedList_ = false; else open_ = Panel::Tabs; return; }
     if (p == Panel::Stable) { g.closeStable(); return; }
+    // sub-states go back one level, not out of the window/tab under them
     if (phrases_) { phrases_ = false; return; }
+    if (moveOpen_ || splitOpen_) { moveOpen_ = splitOpen_ = false; return; }
+    if (useOnPick_) { useOnPick_ = false; useOnSpell_ = 0; return; }
+    if (craftPick_) { craftPick_ = false; page_ = 0; return; }
+    if (lootPick_ >= 0) { lootPick_ = -1; return; }
+    if (compGiveOpen_) { compGiveOpen_ = false; compGiveSel_ = -1; return; }
     if (p == Panel::Loot) { g.closeLoot(in.nowMs); return; }
     if (p == Panel::Quest) { g.closeQuestDialog(in.nowMs); return; }
     if (p == Panel::Invite) {
@@ -821,6 +835,11 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
     if (in.touched) {
         press_ = Press();
         press_.active = true;
+        press_.sig = pageSignature(g);
+        // the page changed since the buttons were drawn (an NPC window, a roll, death
+        // arriving by itself): this press's buttons are stale, so it taps nothing and
+        // the redraw catches up - never the button that used to sit there
+        if (focusSigInit_ && press_.sig != focusSig_) press_.cancelled = true;
         press_.x0 = press_.x = in.touchX;
         press_.y0 = press_.y = in.touchY;
         press_.startMs = in.nowMs;
@@ -886,7 +905,9 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         }
     }
     if (press_.active && in.touchUp) {
-        if (press_.cancelled) { /* cancelled mid-press: the release taps nothing */ }
+        if (press_.cancelled || (!drag_.active && press_.sig != pageSignature(g))) {
+            /* cancelled mid-press, or the page changed under the finger: the release taps nothing */
+        }
         else if (drag_.active) {
             if (drag_.hoverSlot >= 0) dropOnSlot(in, drag_.hoverSlot, out);
             drag_ = Drag();

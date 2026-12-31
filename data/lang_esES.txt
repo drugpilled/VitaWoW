@@ -196,7 +196,7 @@ Scheme	Esquema
 Run from	Correr desde
 Face movement	Movimiento de la cara
 On	Sí
-Off	Secundaria
+Off	No
 Hold	Espera
 Toggle	Alternar
 Camera	Cámara
@@ -212,8 +212,8 @@ Max	Máx.
 Auto	Automático
 Crowds	Multitudes
 World objects	Objetos del mundo
-Fade in: on	Aparición gradual: activado
-Fade in: off	Fundido de aparición: desactivado
+Fade in: on	Fundido: sí
+Fade in: off	Fundido: no
 Particles	Partículas
 Low	Bajo
 High	Alto
@@ -230,7 +230,7 @@ Dim: on	Oscuro: encendido
 Dim: off	Tenue: apagado
 Bubbles: on	Burbujas: encendidas
 Bubbles: off	Burbujas: apagadas
-Auto tabs	Pestañas automáticas
+Auto tabs	Pestañas auto
 Quest on top	Búsqueda en la cima
 FPS / ping	FPS/ping
 Log / GPU / Frame	Registro / GPU / Marco
@@ -238,7 +238,7 @@ Log	Iniciar sesión
 no log	sin registro
 GPU early	GPU temprano
 GPU end	Extremo de la GPU
-Auto 60/30	Automático 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Constante 30
 Free	Gratis
 Horizon	Horizonte
@@ -1657,9 +1657,9 @@ your target	tu objetivo
 {B} yourself  {A} assist  {X} next	{B} tú mismo  {A} asistir  {X} siguiente
 {Y}: Release Spirit	{Y}: Liberar espíritu
  (installed only)	 (solo instalados)
-UI only: not converted	Solo interfaz: sin convertir
-Game data: restart	Datos del juego: reinicia
-Game data: other	Datos del juego: otro idioma
+UI only	Solo UI
+Restart needed	Reinicia
+Other data	Otros datos
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Bien, armas fuera.
 Face me!	¡Enfréntate a mí!
@@ -2972,3 +2972,60 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	La partida sin conexión principal era ilegible, así que se restauró una copia de seguridad anterior. Puede faltar el progreso desde esa copia.
 Your offline progress could not be saved (	Tu progreso sin conexión no pudo guardarse (
 ). Progress since the last successful save may be lost; check the SD card.	). Puede perderse el progreso desde el último guardado correcto; revisa la tarjeta SD.
+Audio	Audio
+Sound effects	Efectos de sonido
+Start running at	Correr desde
+Controls overview	Resumen de controles
+< Controls	< Controles
+More >	Más >
+< Graphics	< Gráficos
+Shadows	Sombras
+Density	Densidad
+Distance	Distancia
+Lighting / fog	Luz / niebla
+Sky	Cielo
+Far buildings	Edificios lejanos
+Hide hidden: on	Ocultos: sí
+Hide hidden: off	Ocultos: no
+One mesh: on	Una malla: sí
+One mesh: off	Una malla: no
+Performance	Rendimiento
+Free pace	Ritmo libre
+Perf log: on	Registro: sí
+Perf log: off	Registro: no
+Dark mode	Modo oscuro
+Dim HUD	Atenuar HUD
+Quest dir.	Dirección
+No quest dir.	Sin dirección
+Names	Nombres
+No names	Sin nombres
+Icons	Iconos
+Faces	Caras
+Left stick	Stick izquierdo
+Move (light push: walk)	Moverse (suave: caminar)
+Right stick	Stick derecho
+Action bar slots	Ranuras de la barra
+Cross	Cruz
+Jump (hold: swim up)	Saltar (mantener: nadar)
+Circle	Círculo
+Square	Cuadrado
+Interact / talk / loot / attack	Interactuar / hablar / botín / atacar
+Hold Square	Mantener Cuadrado
+Auto-run on/off	Correr auto sí/no
+Triangle	Triángulo
+Tap: cycle enemies, hold: clear target	Tocar: enemigos, mantener: limpiar objetivo
+Extra action-bar sets	Barras extra
+Rear pad top	Trasero arriba
+L2 / R2 keys (if enabled)	Teclas L2/R2 (si activas)
+Rear pad bottom	Trasero abajo
+L3 / R3 keys (if enabled)	Teclas L3/R3 (si activas)
+Target menu; SELECT + D-pad: switch tab	Menú de objetivo; SELECT + cruceta: pestañas
+Main menu	Menú principal
+Tap creature	Tocar criatura
+Target it; tap again to interact	Objetivo; tocar otra vez: interactuar
+Tap portrait	Tocar retrato
+Target yourself	Objetivo: tú
+Window open	Ventana abierta
+Triangle: button navigation	Triángulo: navegación por botones
+Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
+Target menu; + D-pad: switch tab	Menú de objetivo; + cruceta: pestañas

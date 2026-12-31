@@ -191,16 +191,16 @@ Add	Hinzufügen
 Nobody is ignored.	Niemand wird ignoriert.
 Controls	Kontrollen
 Graphics/sound	Grafik/Sound
-Interface	Schnittstelle
+Interface	Anzeige
 Scheme	Schema
 Run from	Lauf von
 Face movement	Gesichtsbewegung
 On	Ein
-Off	Nebenhand
+Off	Aus
 Hold	Halt
 Toggle	Umschalten
 Camera	Kamera
-Invert Y	Y umkehren
+Invert Y	Y invert.
 Ground spells	Bodenzauber
 Aim	Ziel
 At target	Am Ziel
@@ -209,7 +209,7 @@ Near	Nah
 Normal	Normal
 Far	Weit
 Max	Max.
-Auto	Automatisch
+Auto	Auto
 Crowds	Massen
 World objects	Weltobjekte
 Fade in: on	Einblenden: ein
@@ -230,7 +230,7 @@ Dim: on	Dimmen: an
 Dim: off	Dimmen: aus
 Bubbles: on	Blasen: an
 Bubbles: off	Blasen: aus
-Auto tabs	Automatische Registerkarten
+Auto tabs	Auto-Tabs
 Quest on top	Quest oben
 FPS / ping	FPS / Ping
 Log / GPU / Frame	Protokoll / GPU / Frame
@@ -238,7 +238,7 @@ Log	Protokoll
 no log	kein Protokoll
 GPU early	GPU früh
 GPU end	GPU-Ende
-Auto 60/30	Automatisch 60/30
+Auto 60/30	Auto 60/30
 Steady 30	Konstant 30
 Free	Kostenlos
 Horizon	Horizont
@@ -263,7 +263,7 @@ Trade	Handel
 Add friend	Freund hinzufügen
 Guild invite	Gildeneinladung
 Inspect	Inspizieren
-Follow	Folgen Sie
+Follow	Folgen
 Duel	Duell
 Stop following	Hör auf zu folgen
 Out of range	Außerhalb der Reichweite
@@ -812,7 +812,7 @@ Gear management is available in single player.	Ausrüstungsverwaltung ist im Ein
 Give Items	Gegenstände geben
 Give...	Geben...
 Glare	Blendung
-God rays	Lichtstrahlen
+God rays	Strahlen
 Graphics	Grafik
 Grass	Gras
 Grass / day	Gras / Tag
@@ -1657,9 +1657,9 @@ your target	dein Ziel
 {B} yourself  {A} assist  {X} next	{B} du selbst  {A} unterstützen  {X} nächster
 {Y}: Release Spirit	{Y}: Geist freigeben
  (installed only)	 (nur installierte)
-UI only: not converted	Nur Oberfläche: nicht konvertiert
-Game data: restart	Spieldaten: Neustart
-Game data: other	Spieldaten: andere Sprache
+UI only	Nur UI
+Restart needed	Neustart nötig
+Other data	Andere Daten
 # Machine-translated companion dialogue + offline lines below; native-speaker review needed. Lines without a tab are ignored by the loader.
 Right, weapons out.	Gut, Waffen raus.
 Face me!	Stell dich mir!
@@ -2972,3 +2972,60 @@ The offline save could not be read right now (SD card full, removed or busy). No
 The main offline save was unreadable, so an older backup copy was restored. Progress since that backup may be missing.	Der Haupt-Offline-Spielstand war unlesbar, daher wurde eine ältere Sicherungskopie wiederhergestellt. Fortschritt seit dieser Sicherung kann fehlen.
 Your offline progress could not be saved (	Euer Offline-Fortschritt konnte nicht gespeichert werden (
 ). Progress since the last successful save may be lost; check the SD card.	). Fortschritt seit dem letzten erfolgreichen Speichern kann verloren sein; prüft die SD-Karte.
+Audio	Audio
+Sound effects	Soundeffekte
+Start running at	Laufen ab
+Controls overview	Steuerungsübersicht
+< Controls	< Steuerung
+More >	Mehr >
+< Graphics	< Grafik
+Shadows	Schatten
+Density	Dichte
+Distance	Entfernung
+Lighting / fog	Licht / Nebel
+Sky	Himmel
+Far buildings	Ferne Gebäude
+Hide hidden: on	Versteckt: an
+Hide hidden: off	Versteckt: aus
+One mesh: on	Ein Mesh: an
+One mesh: off	Ein Mesh: aus
+Performance	Leistung
+Free pace	Freies Tempo
+Perf log: on	Perf-Log: an
+Perf log: off	Perf-Log: aus
+Dark mode	Dunkelmodus
+Dim HUD	HUD abdunkeln
+Quest dir.	Questziel
+No quest dir.	Kein Questziel
+Names	Name
+No names	Keine Namen
+Icons	Icons
+Faces	Bild
+Left stick	Linker Stick
+Move (light push: walk)	Bewegen (leicht: gehen)
+Right stick	Rechter Stick
+Action bar slots	Aktionsleistenplätze
+Cross	Kreuz
+Jump (hold: swim up)	Springen (halten: hochschwimmen)
+Circle	Kreis
+Square	Quadrat
+Interact / talk / loot / attack	Interagieren / reden / Beute / Angriff
+Hold Square	Quadrat halten
+Auto-run on/off	Autolauf an/aus
+Triangle	Dreieck
+Tap: cycle enemies, hold: clear target	Tippen: Feinde wechseln, halten: Ziel löschen
+Extra action-bar sets	Weitere Aktionsleisten
+Rear pad top	Rückseite oben
+L2 / R2 keys (if enabled)	L2/R2-Tasten (falls an)
+Rear pad bottom	Rückseite unten
+L3 / R3 keys (if enabled)	L3/R3-Tasten (falls an)
+Target menu; SELECT + D-pad: switch tab	Zielmenü; SELECT + Kreuz: Tabs
+Main menu	Hauptmenü
+Tap creature	Kreatur tippen
+Target it; tap again to interact	Ziel; nochmal tippen: interagieren
+Tap portrait	Porträt tippen
+Target yourself	Selbst als Ziel
+Window open	Fenster offen
+Triangle: button navigation	Dreieck: Schaltflächen-Navigation
+Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
+Target menu; + D-pad: switch tab	Zielmenü; + Kreuz: Tabs

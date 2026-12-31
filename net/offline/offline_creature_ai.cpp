@@ -2990,7 +2990,15 @@ void World::tickCreatureAI(Entity& e, uint32_t nowMs) {
         aiUpdateEvents(e, b, diff, e.victim != 0, nowMs);   // parity audit N8: timers run through a script move
         if (!e.used || !e.alive()) return;
         if (leashAndCallChecks()) return;   // parity audit N3 (remainders 13): leash_range/CallForHelp run through a script move too
-        if (b.scriptMove == 1) { moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f); if (!e.moving) b.scriptMove = 2; }
+        if (b.scriptMove == 1) {
+            const float d0 = std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY));
+            moveToward(e, b.scriptX, b.scriptY, nowMs, 0.5f);
+            if (b.scriptHasZ) {   // MovePoint to a height: climb / sink as it goes (a flyer, scriptFly set: no ground snap)
+                const float d1 = std::sqrt(dist2(e.x, e.y, b.scriptX, b.scriptY));
+                e.z = !e.moving || d0 <= 0.01f ? b.scriptZ : e.z + (b.scriptZ - e.z) * std::min(1.0f, 1.0f - d1 / d0);
+            }
+            if (!e.moving) b.scriptMove = 2;
+        }
         else e.moving = false;
         return;
     }

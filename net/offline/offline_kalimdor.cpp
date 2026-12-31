@@ -803,15 +803,16 @@ void World::tickKalimdorSummons(uint32_t nowMs) {
 //   end a stage (the dragons running to the quest trigger, the walks to the gate and the scepter) are waited for.
 //   Bang a Gong! (8743, scarab_gongAI): the first turn-in rings the gong for the realm and opens the gate - roots, runes
 //   (5 s later), barrier (8 s later). Offline there is no realm to be first on, so the turn-in always opens it, and the
-//   gate stays open (questDone(8743): see aqGateObjectSpawned). The announcement to the world (broadcast text 11427) and the
-//   war-effort game events the gong starts are the realm-wide event (multiplayer), not here. 9422 (Scouring the Desert) is
-//   Silithus's outdoor PvP and is not in the pack. In-house: the dragons do not fly (they run and go 20 s later), Merithra's
-//   Wake (a fog object) is not shown, and the gate objects hide and show by the client's destroy / create.
+//   gate stays open (questDone(8743): see aqGateObjectSpawned). The war-effort game events the gong starts are the realm-wide
+//   event (multiplayer), not here. 9422 (Scouring the Desert) is
+//   Silithus's outdoor PvP and is not in the pack. The announcement (broadcast text 11427) is shown to the one player. In-house:
+//   the gate objects hide and show by the client's destroy / create.
 namespace {
 constexpr uint32_t NPC_MERITHRA = 15378, NPC_CAELESTRASZ = 15379, NPC_ARYGOS = 15380, NPC_ANACHRONOS = 15381,
                    NPC_ANACHRONOS_TRIGGER = 15454, NPC_FANDRAL = 15382, NPC_KALDOREI = 15423, NPC_QI_WASP = 15414,
                    NPC_QI_DRONE = 15421, NPC_QI_TANK = 15422, NPC_CONQUEROR = 15424;
-constexpr uint32_t GO_AQ_BARRIER = 176146, GO_AQ_ROOTS = 176147, GO_AQ_RUNES = 176148, GO_TEAR = 180633, GO_GONG = 180717;
+constexpr uint32_t GO_AQ_BARRIER = 176146, GO_AQ_ROOTS = 176147, GO_AQ_RUNES = 176148, GO_TEAR = 180633, GO_GONG = 180717, GO_MERITHRA_WAKE = 180604;
+constexpr int32_t TEXT_CHAMPION = 11427;
 constexpr uint32_t QUEST_PAWN = 8519, QUEST_BANG_A_GONG = 8743, ITEM_SCEPTER = 20738;
 constexpr uint32_t SPELL_GREEN = 25105, SPELL_RED = 25106, SPELL_BLUE = 25107, SPELL_BRONZE = 25108, SPELL_WAKE = 25145,
                    SPELL_WAKE_VISUAL = 25172, SPELL_VENGEANCE = 25149, SPELL_VENGEANCE_VISUAL = 25168, SPELL_MOLTEN_RAIN = 25150,
@@ -955,10 +956,21 @@ void World::aqSceneStage(uint32_t nowMs) {
         e->aiNoMelee = true;
     };
     auto flagsOn = [&](Entity* e, uint32_t f) { if (e) { e->unitFlags |= f; emit(SimEvent::UnitField, e->guid, 0, 46, (int32_t)e->unitFlags, 0, 0); } };
-    auto flyAway = [&](Entity* e) { if (!e) return; walkTo(e, kMove[0], true); e->despawnMs = nowMs + 20000; };   // ForcedDespawn(20000)
+    auto fly = [&](Entity* e, const Pt& p) {   // SetFly(true), MovePoint to the height
+        if (!e) return;
+        e->scriptFly = true;
+        walkTo(e, p, true);
+        Brain& b = brain(*e, nowMs);
+        b.scriptHasZ = true; b.scriptZ = p.z;
+    };
+    auto flyAway = [&](Entity* e) { if (!e) return; fly(e, kMove[0]); e->despawnMs = nowMs + 20000; };   // ForcedDespawn(20000)
     auto armyCast = [&](uint32_t spell, bool conquerorsOnly) {   // DoCastTriggerSpellOnEnemies
         for (uint64_t g : aqg_.army)
-            if (Entity* q = get(g); q && q->entry != NPC_KALDOREI && (!conquerorsOnly || q->entry == NPC_CONQUEROR)) cast(q, spell);
+            if (Entity* q = get(g); q && q->entry != NPC_KALDOREI && (!conquerorsOnly || q->entry == NPC_CONQUEROR)) {
+                cast(q, spell);
+                if (spell == SPELL_WAKE_VISUAL && data_ && data_->gameObject(GO_MERITHRA_WAKE))   // SummonGameObject: the green fog, 25 s
+                    summonObject(GO_MERITHRA_WAKE, q->x, q->y, q->z, 0, 25000, nowMs);
+            }
     };
     auto toTrigger = [&](Entity* d, uint8_t waitFor) {   // send a dragon to the attack point
         if (!d) { aqg_.at = nowMs + 1000; return; }
@@ -1091,7 +1103,7 @@ void World::aqSceneStage(uint32_t nowMs) {
         case 53: emit(SimEvent::Emote, ana->guid, 0, EMOTE_LIFTOFF, 0, 0, 0); next = 1000; break;
         case 54:   // he flies off and is gone 5 s later
             ana->despawnMs = nowMs + 5000;
-            walkTo(ana, kMove[9], true);
+            fly(ana, kMove[9]);
             aqSceneEnd(nowMs);
             return;
         default: aqSceneEnd(nowMs); return;
@@ -1186,6 +1198,7 @@ void World::aqQuestRewarded(uint32_t quest, Entity* ender, uint32_t nowMs) {
     if (aqg_.active) aqSceneAbort(nowMs);
     for (const Entity& o : goPool_)
         if (o.used && o.entry == GO_AQ_BARRIER && o.goState == 0) return;
+    aiSay(*ender, TEXT_CHAMPION, -1, player_);   // SendBroadcastTextToWorld: the champion is announced
     aqGong_ = AqGong();
     aqGong_.active = true;
     aqGong_.gong = ender->guid;

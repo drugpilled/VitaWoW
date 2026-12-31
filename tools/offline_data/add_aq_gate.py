@@ -5,6 +5,7 @@
 * the scene's lines (BTX2) from the same export,
 * the creature templates the scene summons - Anachronos the Ancient, Fandral Staghelm, the Kaldorei Infantry, the Qiraji
   Wasp / Drone / Tank and the Anubisath Conqueror (add_creatures.py),
+* Merithra's Wake (the object template only) and the champion's announcement text,
 * the spells the dragons cast (add_spells.py: transforms, Wake, Vengeance, Molten Rain, Time Stop, Prismatic Barrier, Glyph of
   Warding, Call Ancients, Shatter Hammer).
     python3 add_aq_gate.py data/offline_ek.w3do --cand candidate.w3do --sql mangos.sql --out data/offline_ek.w3do
@@ -23,6 +24,7 @@ sys.path.insert(0, HERE)
 import export_world_sql as ews  # noqa: E402
 from export_offline_data import MAGIC, read_pack  # noqa: E402
 from merge_quests import text_rows, u32  # noqa: E402
+from add_objects import parse_gobj, write_gobj  # noqa: E402
 
 
 def run(*args):
@@ -58,6 +60,14 @@ def main():
         if missing:
             print("texts not in the candidate:", missing)
         base["BTX2"] = struct.pack("<I", u32(base["BTX2"]) + len(add)) + base["BTX2"][4:] + b"".join(add)
+        # Merithra's Wake: the object's template only (the scene summons it; there is no spawn)
+        bt, bs, bp, bl, bq = parse_gobj(base["GOBJ"])
+        ct = parse_gobj(cand["GOBJ"])[0]
+        new_go = [e for e in sorted(ews.AQ_GATE_OBJECTS) if e not in bt and e in ct]
+        for e in new_go:
+            bt[e] = ct[e]
+        if new_go:
+            base["GOBJ"] = write_gobj(bt, bs, bp, bl, bq)
         offset = 12 + 16 * len(base)
         table, payload = bytearray(), bytearray()
         for tag, raw in base.items():
@@ -69,7 +79,7 @@ def main():
             f.write(MAGIC + struct.pack("<HHI", version, 0, len(base)) + table + payload)
         _, check = read_pack(a.out)
         assert check == base
-        print(f"{a.out}: texts +{len(add)}")
+        print(f"{a.out}: texts +{len(add)}, object templates +{len(new_go)}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     return 0

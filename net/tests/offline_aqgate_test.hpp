@@ -16,6 +16,8 @@ static int parityAqGateTests(const WorldData& data) {
         CHECK(data.creature(e) != nullptr, "creature %u is in the pack", e);
     for (uint32_t t : {10909u, 10935u, 10901u, 10930u}) CHECK(data.texts.count(t) != 0, "text %u is in the pack", t);
     for (uint32_t s : {25105u, 25107u, 25106u, 25145u, 25149u, 25150u, 25158u, 25170u}) CHECK(data.spellInfo(s) != nullptr, "spell %u is in the pack", s);
+    CHECK(data.gameObject(180604) != nullptr, "Merithra's Wake is in the pack");
+    CHECK(data.texts.count(11427) != 0, "the champion's announcement is in the pack");
     CHECK(data.quest(9422) == nullptr, "Scouring the Desert (Silithus outdoor PvP) stays out");
     if (!data.quest(8519) || !data.creature(15381)) { printf("  (this pack lacks the scene: run add_aq_gate.py)\n"); return 1; }
 
@@ -74,6 +76,14 @@ static int parityAqGateTests(const WorldData& data) {
         CHECK(toStage(h, w, 12, 90000), "Merithra turns on the army (stage %u)", w.aqg_.stage);
         Entity* mer = w.entity(w.aqg_.merithra);
         CHECK(mer && mer->displayId != 0 && w.spellState(*mer).auraCount > 0, "Merithra has taken her dragon form (aura count %d)", mer ? w.spellState(*mer).auraCount : -1);
+        CHECK(toStage(h, w, 14, 30000), "the Wake is cast on the army (stage %u)", w.aqg_.stage);
+        int wakes = 0;
+        for (Entity& o : w.goPool_) if (o.used && o.entry == 180604) ++wakes;
+        CHECK(wakes == 3, "Merithra's Wake lies on each of the three conquerors (%d)", wakes);
+        CHECK(toStage(h, w, 15, 30000), "Merithra takes off (stage %u)", w.aqg_.stage);
+        h.run(4000);
+        mer = w.entity(w.aqg_.merithra);
+        CHECK(mer && mer->scriptFly && mer->z > 8.0f, "she flies: climbing (z %.1f)", mer ? mer->z : -1.f);
         CHECK(toStage(h, w, 21, 90000), "past the three dragons' attacks (stage %u)", w.aqg_.stage);
         barrier = w.gameObject(bg);
         CHECK(barrier && !barrier->hidden, "the gate is shown again, ready to close");
@@ -136,6 +146,8 @@ static int parityAqGateTests(const WorldData& data) {
         CHECK(w.questDone(8743), "Bang a Gong! is handed in");
         w.questRewarded(8743, gong->guid, h.now);
         CHECK(w.aqGong_.active, "the gate opening starts");
+        h.run(100);
+        CHECK(chatHas(h, "Champion of the Bronze Dragonflight"), "the champion is announced");
         h.run(1500);
         CHECK(obj(w, kRoots) && obj(w, kRoots)->goState == 0 && obj(w, kRunes)->goState == 1, "the roots are first");
         h.run(5500);

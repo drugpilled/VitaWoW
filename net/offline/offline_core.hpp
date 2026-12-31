@@ -3305,7 +3305,8 @@ private:
         int wanderSteps = 0;   // parity audit N7: RandomMovementGenerator consecutive legs before its 4-10 s pause
         bool idleMoving = false;
         uint8_t scriptMove = 0;   // WoWVita EK dungeons: a script moves it (1: to scriptX/Y, then holds; 2: holding) - no fight meanwhile
-        float scriptX = 0, scriptY = 0;
+        float scriptX = 0, scriptY = 0, scriptZ = 0;
+        bool scriptHasZ = false;   // the scripted move also climbs / sinks to scriptZ (a flyer: with scriptFly)
         float idleX = 0, idleY = 0;
         float idleZ = 0; bool idleHasZ = false;   // N9 remainders 17: MOVE_TO's destination height
         float moveSpeed = 0;      // MOVE_TO travel time / movement options (0: the usual run or walk)

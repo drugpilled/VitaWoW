@@ -311,7 +311,8 @@ EPIC_EVENT_OBJECTS = {179693, 179694, 179695, 179696, 179698, 179699}
 AQ_GATE_QUESTS = {8519}
 AQ_GATE_CREATURES = {15381, 15382, 15423, 15414, 15421, 15422, 15424}
 AQ_GATE_TEXTS = {10909, 10910, 10911, 10913, 10914, 10912, 10908, 10903, 10904, 10901, 10907, 10902, 10915, 10916, 10917, 10930,
-                 10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935}
+                 10920, 10921, 10922, 10923, 10924, 10925, 10926, 10927, 10928, 10929, 10931, 10932, 10933, 10934, 10935, 11427}
+AQ_GATE_OBJECTS = {180604}   # Merithra's Wake, the fog the dragon leaves on the conquerors
 AQ_GATE_SPELLS = {25105, 25106, 25107, 25108, 25145, 25172, 25149, 25168, 25150, 25169, 25170, 25158, 25171, 25159, 25166, 25167, 25182}
 
 KALIMDOR_HOOKS = [
@@ -2340,6 +2341,7 @@ def build(tables, factions, map_id, report, player_faction=1, maps=None, transla
     summoned |= EK_OBJECTS
     summoned |= engine_summoned_objects()   # what a hand-ported script summons by number (the Ghost Magnet's aura 177749 was missing: no spawn, no spell)
     summoned |= EPIC_EVENT_OBJECTS   # pack2: Eris's light / death posts / slain peasants
+    summoned |= AQ_GATE_OBJECTS   # Merithra's Wake
     summoned.update(int(num(g(r, "entry"))) for r in tables.get("transports", []))   # (step 5: ships and zeppelins)
     for r in tables.get("spell_template", []):
         for k in (1, 2, 3):

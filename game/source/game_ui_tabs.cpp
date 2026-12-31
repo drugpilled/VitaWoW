@@ -27,6 +27,14 @@ const char* equipSlotShort(uint8_t slot);   // defined below (the enchant picker
 
 namespace {
 
+// The identity a queued press must match (Button::guid) when it is more than
+// one number, as in game_ui_windows.cpp.
+uint64_t stampId(uint64_t a, uint64_t b, uint64_t c = 0, uint64_t d = 0) {
+    uint64_t h = 1469598103934665603ull;
+    for (uint64_t v : {a, b, c, d}) { h ^= v + 0x9e3779b97f4a7c15ull; h *= 1099511628211ull; }
+    return h;
+}
+
 float dist3(const float a[3], const float b[3]) {
     float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
     return sqrtf(dx * dx + dy * dy + dz * dz);
@@ -1143,7 +1151,8 @@ void GameUi::drawTalents(w3n::GameSession& g, const Input& in) {
         }
     }
     const bool can = rank < maxr && g.talentPoints() > 0;
-    btn(ix + 6, kTabY - 30, iw - 12, 24, tr("Learn", "Изучить"), Act::TalentLearn, 0, can ? Style::Primary : Style::Disabled);
+    btn(ix + 6, kTabY - 30, iw - 12, 24, tr("Learn", "Изучить"), Act::TalentLearn, 0, can ? Style::Primary : Style::Disabled).guid =
+        stampId(sel->id, (uint64_t)rank, rank < maxr ? sel->rankSpell[rank] : 0);   // this talent's next rank, not the selection
 }
 
 // ------------------------------------------------------------------ Skills (6.19): weapon skills, professions, languages ... like the original's page
@@ -1473,10 +1482,12 @@ void GameUi::drawCraft(w3n::GameSession& g, const Input& in) {
         btn(2, by, 90, 22, b, Act::CraftStop, 0, Style::Danger, Font::Small);
     } else {
         btn(2, by, 62, 22, sel && sel->kind == 1 ? tr("Enchant", "Зачаровать") : tr("Create", "Создать"), Act::CraftMake, 0,
-            can && (most > 0 || (sel && sel->kind == 1)) ? Style::Primary : Style::Disabled, Font::Small);
+            can && (most > 0 || (sel && sel->kind == 1)) ? Style::Primary : Style::Disabled, Font::Small).guid =
+            sel ? stampId(sel->spell, sel->kind, sel->item) : 0;   // this recipe, not the selection
         if (sel && sel->kind == 0) {
             snprintf(b, sizeof b, "%s %u", tr("All", "Все"), (unsigned)(most < 999 ? most : 999));
-            btn(66, by, 66, 22, b, Act::CraftAll, 0, can && most > 1 ? Style::Normal : Style::Disabled, Font::Small);
+            btn(66, by, 66, 22, b, Act::CraftAll, 0, can && most > 1 ? Style::Normal : Style::Disabled, Font::Small).guid =
+                stampId(sel->spell, sel->item, most);   // this recipe, this many (the number shown)
         }
     }
     btn(136, by, 88, 22, tr("Have mats", "Есть реагенты"), Act::CraftHaveMats, 0, craftHaveMats_ ? Style::ToggleOn : Style::Toggle, Font::Small);   // 6.90

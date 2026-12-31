@@ -820,6 +820,8 @@ uint64_t GameUi::pageSignature(const w3n::GameSession& g, bool selection, bool i
     const Panel pn = panel(g);
     if (pn == Panel::Vendor || pn == Panel::Confirm)   // under a confirm too: its target rows are not gated out
         for (const auto& it : g.vendor.items) { mix(it.slot); mix(it.entry); mix(it.price); mix(it.stock); mix(it.buyCount); }
+    if ((pn == Panel::Vendor || pn == Panel::Confirm) && vendorMode_ == 2)
+        for (const auto& it : g.buybackItems()) { mix(it.guid); mix(it.slot); mix(it.entry); mix(it.count); mix(it.price); }
     if (pn == Panel::Vendor && vendorMode_ == 3) {   // companion repair quotes: the money on each Repair button
         for (const auto& m : g.party.members) mix(m.guid);
         for (const auto& q : g.companionRepairQuotes) { mix(q.first); mix(q.second); }

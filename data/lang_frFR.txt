@@ -39,6 +39,7 @@ Remove 	Supprimer
  from friends?	 des amis ?
 Leave your guild?	Quitter votre guilde ?
 Buy a bank bag slot?	Acheter un emplacement pour sac bancaire ?
+Buy a bank bag slot for %s?	Acheter un emplacement pour sac bancaire pour %s ?
 You have no pet	Vous n'avez pas d'animal
 Pet's name (2-12 letters)	Nom de l'animal (2 à 12 lettres)
 Abandon the pet FOR GOOD? It cannot be called back.	Abandonner l'animal POUR TOUJOURS ? Il ne pourra pas revenir.
@@ -354,6 +355,9 @@ Buy	Acheter
 Sell	Vendre
 Buyback	Rachat
 Repair	Réparer
+Repair mine (worn+bags)	Réparer les miens (portés+sacs)
+Repair mine (worn+bags): none	Réparer les miens (portés+sacs) : rien
+Repair mine (worn+bags) up to	Réparer les miens (portés+sacs) jusqu'à
 This vendor has nothing to sell.	Ce vendeur n'a rien à vendre.
 Buy 5	Achetez-en 5
 tap an item	appuyez sur un élément
@@ -2765,9 +2769,9 @@ Multiplies the experience for killing creatures	Multiplie l'expérience pour tue
 XP from quests	XP des quêtes
 Multiplies the experience quests give	Multiplie l'expérience que donnent les quêtes
 Item drops	Butin d'objets
-Multiplies the chance of each item dropping	Multiplie la chance que chaque objet tombe
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multiplie le butin hors groupe (tués, coffres, poches, récolte, quête) ; parts de groupe égales
 Money drops	Butin d'argent
-Multiplies the money creatures drop	Multiplie l'argent que les créatures laissent tomber
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplie l'argent de butin (tués, coffres, vol à la tire) et l'or de quête au niveau max ; argent de quête égal
 Respawn time	Temps de réapparition
 x0.5 = creatures come back twice as fast	x0.5 = les créatures reviennent deux fois plus vite
 Group XP	XP de groupe

@@ -1299,6 +1299,18 @@ int main(int argc, char** argv) {
                 require(b != nullptr, "money button drawn");
                 return b->guid;
             };
+            auto glyphsIn = [&](GameUi::Act act, const char* label) {
+                const GameUi::Button* b = btnOf(act);
+                require(b != nullptr, "priced button drawn");
+                int glyphs = 0, want = 0;
+                for (const char* c = label; *c; ++c) if (*c != ' ') ++want;
+                for (const auto& q : ui.screen().q) {
+                    if (q.mode != kHudAlpha) continue;
+                    const int cx = (q.x0 + q.x1) / (2 * kHudSub), cy = (q.y0 + q.y1) / (2 * kHudSub);
+                    if (cx >= b->x && cx < b->x + b->w && cy >= b->y && cy < b->y + b->h) ++glyphs;
+                }
+                require(glyphs == 2 * want, "button label drawn whole, price included");
+            };
             WorldObject* me = s.objects.find(selfGuid);
             me->fields.resize(UF::PLAYER_FIELD_INV_SLOT_HEAD + 2u * kSlotBankBagEnd + 8, 0);
             auto putGuid = [&](uint32_t slot, uint64_t g) {
@@ -1314,6 +1326,24 @@ int main(int argc, char** argv) {
                 if (container) o.fields[UF::CONTAINER_FIELD_NUM_SLOTS] = 6;
                 s.objects.objs_[g] = o;
             };
+            {   // safelocs prices parse beside the item sets (a set's T line is not a stable price)
+                const std::string path = dir + "/safelocs_test.txt";
+                FILE* f = fopen(path.c_str(), "wb");
+                require(f != nullptr, "safelocs scratch file");
+                fputs("K\t3\t10000\nT\t2\t5000\n", f);
+                fputs("S\t2", f);
+                for (int i = 0; i < 18; ++i) fputs("\t0", f);
+                fputs("\nT\t2\t9101", f);
+                for (int i = 0; i < 16; ++i) fputs("\t0", f);
+                fputs("\tTest Set\nD\t38", f);
+                for (int i = 0; i < 29; ++i) fprintf(f, "\t%d", i == 25 ? 10 : 0);
+                fputs("\nQ\t6\t1.0000\n", f);
+                fclose(f);
+                require(s.loadTooltipItemSets(path.c_str()), "safelocs loaded");
+                require(s.bankSlotPrices[3] == 10000 && s.stableSlotPrices[2] == 5000 &&
+                        s.durCosts[38][25] == 10 && s.durQuality[6] == 1.0f &&
+                        s.tooltipItemSets[2].members[0] == 9101, "safelocs price tables parsed");
+            }
             addItem(s, 9110, "Test Bag", 1, 18, 0);
             // bags: Use / Equip / Destroy / Split / Move carry the selected item
             s.items_[9104].spellId[0] = 12345;   // the elixir is usable
@@ -1343,11 +1373,13 @@ int main(int argc, char** argv) {
             addObj(602, 9110, 1, true);
             putGuid(kSlotBackpackFirst + 7, 602);   // a bag in the backpack to put in a bank slot
             me->fields[UF::PLAYER_BYTES_2] = 2u << 16;   // two bank bag slots bought
+            s.bankSlotPrices[3] = 10000;   // the next slot: 1g
             s.bank.open = true; s.bank.npc = 0xBA11;
             ui.bankMode_ = 0; ui.bankSel_ = 0; ui.bankBagSel_ = -1; ui.page_ = 0;
             shot("21t_bank_withdraw");
             require(stampOf(GameUi::Act::BankWithdraw) == 601, "BankWithdraw carries the item it takes out");
-            require(stampOf(GameUi::Act::BankBuySlot) == 3, "BankBuySlot carries how many slots are bought");
+            require(stampOf(GameUi::Act::BankBuySlot) != 0, "BankBuySlot carries its slot and price");
+            glyphsIn(GameUi::Act::BankBuySlot, "Buy bag slot 1g 0s 0c");
             ui.bankMode_ = 1; ui.bankSel_ = 0; ui.page_ = 0;
             shot("21u_bank_deposit");
             require(stampOf(GameUi::Act::BankDeposit) == 501, "BankDeposit carries the item it puts in");
@@ -1519,6 +1551,46 @@ int main(int argc, char** argv) {
                 shot("21zj7_companion_repair_price");
                 require(stampOf(GameUi::Act::VendorCompPay) != repairStamp, "companion Repair's stamp follows the quote");
                 s.companionRepairQuotes.clear(); s.party.members = savedParty;
+                // own repair: scope and price on the button, stamp follows the price
+                s.items_[9101].cls = 4; s.items_[9101].subclass = 4;
+                s.durCosts[38][25] = 10; s.durQuality[6] = 1.0f;
+                WorldObject* worn = s.objects.find(501);
+                worn->fields.resize(64, 0);
+                worn->fields[UF::ITEM_FIELD_DURABILITY] = 90;
+                worn->fields[UF::ITEM_FIELD_MAXDURABILITY] = 100;
+                ui.vendorMode_ = 0; ui.vendorSel_ = -1;
+                shot("21zj8_repair_mine");
+                const uint64_t ownRepairStamp = stampOf(GameUi::Act::VendorRepair);
+                glyphsIn(GameUi::Act::VendorRepair, "Repair mine (worn+bags) up to 1s 0c");
+                worn->fields[UF::ITEM_FIELD_DURABILITY] = 80;
+                shot("21zj9_repair_mine_price");
+                require(stampOf(GameUi::Act::VendorRepair) != ownRepairStamp, "own Repair's stamp follows its price");
+                worn->fields[UF::ITEM_FIELD_DURABILITY] = 0;
+                worn->fields[UF::ITEM_FIELD_MAXDURABILITY] = 0;
+                s.items_[9101].cls = 0; s.items_[9101].subclass = 0;
+                // buyback twins: same entry/count/price, different guid and slot
+                addObj(701, 9106, 2, false); addObj(702, 9106, 2, false);
+                auto putBuyback = [&](int i, uint64_t g) {
+                    me->fields[0x270 + 2 * i] = (uint32_t)g;
+                    me->fields[0x270 + 2 * i + 1] = (uint32_t)(g >> 32);
+                    me->fields[0x4CA + i] = g ? 300 : 0;
+                };
+                putBuyback(0, 701); putBuyback(1, 702);
+                ui.vendorMode_ = 2; ui.vendorSel_ = 0; ui.vendorPage_ = 0;
+                shot("21zj10_buyback_twins");
+                uint64_t rowStamps[2] = {0, 0};
+                for (const auto& b : ui.buttons())
+                    if (b.act == GameUi::Act::VendorPick && b.arg >= 0 && b.arg < 2) rowStamps[b.arg] = b.guid;
+                require(rowStamps[0] && rowStamps[1] && rowStamps[0] != rowStamps[1],
+                        "buyback twin rows carry different stamps");
+                require(stampOf(GameUi::Act::VendorBuyback) == rowStamps[0], "Buy back carries its row's stamp");
+                const uint64_t buybackSig = ui.pageSignature(s, false);
+                putBuyback(1, 703);
+                require(ui.pageSignature(s, false) != buybackSig, "a buyback row changing is a new page");
+                putBuyback(1, 0); putBuyback(2, 702);
+                require(ui.pageSignature(s, false) != buybackSig, "a buyback row moving slot is a new page");
+                putBuyback(0, 0); putBuyback(2, 0);
+                s.objects.objs_.erase(701); s.objects.objs_.erase(702);
                 s.vendor.open = false; s.vendor.npc = 0; s.vendor.items.clear(); s.vendor.canRepair = false;
                 ui.vendorMode_ = 0; ui.vendorSel_ = -1;
             }
@@ -1548,16 +1620,69 @@ int main(int argc, char** argv) {
             {
                 StabledPet cur; cur.number = 11; cur.entry = 9102; cur.level = 40; cur.slot = 1; cur.name = "Cur";
                 StabledPet kept; kept.number = 12; kept.entry = 9102; kept.level = 39; kept.slot = 2; kept.name = "Kept";
+                s.stableSlotPrices[2] = 5000;   // the next slot: 50s
                 s.stable.open = true; s.stable.npc = 0x57A; s.stable.slots = 1; s.stable.pets = {cur, kept};
                 ui.stableSel_ = 2;
                 shot("21zm_stable");
                 const uint64_t unstableStamp = stampOf(GameUi::Act::StableUnstable);
                 require(unstableStamp != 0 && stampOf(GameUi::Act::StableStable) != 0 &&
-                        stampOf(GameUi::Act::StableBuy) == 2, "stable buttons carry their pet / slot stamps");
+                        stampOf(GameUi::Act::StableBuy) != 0, "stable buttons carry their pet / slot stamps");
+                glyphsIn(GameUi::Act::StableBuy, "Buy a slot 50s 0c");
                 s.stable.pets[1].number = 13;
                 shot("21zm2_stable_pet");
                 require(stampOf(GameUi::Act::StableUnstable) != unstableStamp, "Take out's stamp follows the pet");
+                s.stable.slots = 2;   // the maximum: no slot left to buy
+                shot("21zm3_stable_full");
+                require(btnOf(GameUi::Act::StableBuy) == nullptr, "Buy a slot hidden at the maximum");
                 s.stable.open = false; s.stable.npc = 0; s.stable.pets.clear(); ui.stableSel_ = -1;
+            }
+            {
+                // craft Create / All and talent Learn carry what they act on
+                WorldObject* me2 = s.objects.find(selfGuid);
+                me2->fields[UF::PLAYER_SKILL_INFO_1_1] = 171;
+                me2->fields[UF::PLAYER_SKILL_INFO_1_1 + 1] = 100 | (300u << 16);
+                Recipe r1; r1.skill = 171; r1.spell = 7001; r1.item = 9106; r1.reagents = {{9106, 1}};
+                Recipe r2; r2.skill = 171; r2.spell = 7002; r2.item = 9106; r2.reagents = {{9106, 2}};
+                s.recipes.add(r1); s.recipes.add(r2);
+                s.spells = {7001, 7002};
+                ui.setTab(GameUi::Tab::Spells); ui.subSpells_ = 3;
+                ui.craftSkill_ = 171; ui.craftSel_ = 7001; ui.craftPick_ = false; ui.craftLeft_ = 0; ui.page_ = 0;
+                shot("21zm4_craft");
+                const uint64_t createStamp = stampOf(GameUi::Act::CraftMake);
+                const uint64_t allStamp = stampOf(GameUi::Act::CraftAll);
+                require(createStamp && allStamp && createStamp != allStamp, "Create / All carry stamps");
+                ui.craftSel_ = 7002;
+                shot("21zm5_craft_recipe");
+                require(stampOf(GameUi::Act::CraftMake) != createStamp &&
+                        stampOf(GameUi::Act::CraftAll) != allStamp, "Create / All stamps follow the recipe");
+                ui.craftSel_ = 7001;
+                s.objects.find(506)->fields[UF::ITEM_FIELD_STACK_COUNT] = 10;   // fewer reagents: All 10, not 12
+                shot("21zm6_craft_all_count");
+                require(stampOf(GameUi::Act::CraftMake) == createStamp &&
+                        stampOf(GameUi::Act::CraftAll) != allStamp, "All's stamp follows the count shown");
+                s.objects.find(506)->fields[UF::ITEM_FIELD_STACK_COUNT] = 12;
+                me2->fields[UF::PLAYER_SKILL_INFO_1_1] = 0;
+                me2->fields[UF::PLAYER_SKILL_INFO_1_1 + 1] = 0;
+                TalentTree tree; tree.id = 1; tree.classMask = 1; tree.name = "Arms";
+                Talent t1; t1.id = 11; t1.tree = 1; t1.col = 0; t1.rankSpell[0] = 7101; t1.rankSpell[1] = 7102;
+                Talent t2; t2.id = 12; t2.tree = 1; t2.col = 1; t2.rankSpell[0] = 7111;
+                s.talents.add(tree); s.talents.add(t1); s.talents.add(t2);
+                me2->fields[UF::UNIT_BYTES_0] = 1u << 8;   // warrior
+                me2->fields[1102] = 1;   // one talent point
+                s.spells.clear();
+                ui.subSpells_ = 1; ui.talentTree_ = 0; ui.talentSel_ = 11; ui.page_ = 0;
+                shot("21zm7_talent");
+                const uint64_t learnStamp = stampOf(GameUi::Act::TalentLearn);
+                require(learnStamp != 0, "Learn carries a stamp");
+                ui.talentSel_ = 12;
+                shot("21zm8_talent_other");
+                require(stampOf(GameUi::Act::TalentLearn) != learnStamp, "Learn's stamp follows the talent");
+                ui.talentSel_ = 11; s.spells = {7101};   // rank 1 known: Learn now means rank 2
+                shot("21zm9_talent_rank");
+                require(stampOf(GameUi::Act::TalentLearn) != learnStamp, "Learn's stamp follows the rank");
+                s.spells.clear();
+                me2->fields[UF::UNIT_BYTES_0] = 0; me2->fields[1102] = 0;
+                ui.setTab(GameUi::Tab::Social); ui.subSocial_ = 6;
             }
             {
                 // loot Equip for the single companion it would improve
@@ -1647,6 +1772,7 @@ int main(int argc, char** argv) {
                 s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 2u << 16;
                 ui.doAction(s, in, GameUi::Act::BankBuySlot, 0, to);
                 require(ui.panel(s) == GameUi::Panel::Confirm, "buying a bank slot asks first");
+                require(ui.confirmText_ == "Buy a bank bag slot for 1g 0s 0c?", "the question shows the price");
                 s.objects.find(selfGuid)->fields[UF::PLAYER_BYTES_2] = 3u << 16;
                 yes();
                 require(sent == 3, "Yes after the slot count moved buys nothing");

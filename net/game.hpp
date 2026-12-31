@@ -1010,7 +1010,15 @@ public:
         uint32_t skill = 0, skillRank = 0;
     };
     std::unordered_map<uint32_t, TooltipItemSet> tooltipItemSets;
+    // safelocs.txt price tables (same load): bank/stable slot prices and the
+    // durability repair costs, so the buttons can show what they will charge.
+    std::unordered_map<uint32_t, uint32_t> bankSlotPrices, stableSlotPrices;
+    std::unordered_map<uint32_t, std::array<uint32_t, 29>> durCosts;
+    std::unordered_map<uint32_t, float> durQuality;
     bool loadTooltipItemSets(const char* path);
+    uint32_t bankBagSlotPrice() const;    // the next bank bag slot; 0 = not in the tables
+    uint32_t stableSlotPrice() const;     // the next stable slot (the offline fallback when no table)
+    int64_t repairAllCost() const;        // worn + bags, before any reputation discount; -1 = cannot tell
     std::vector<std::string> itemSetTooltip(const ItemInfo& info);
     SpellNames spellNames;
     std::vector<uint32_t> spells;                     // spell book, server order (passives included)

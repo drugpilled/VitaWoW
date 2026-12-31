@@ -39,6 +39,7 @@ Remove 	Quitar
  from friends?	 de amigos?
 Leave your guild?	¿Abandonar tu hermandad?
 Buy a bank bag slot?	¿Comprar una ranura para bolsa bancaria?
+Buy a bank bag slot for %s?	¿Comprar una ranura para bolsa bancaria por %s?
 You have no pet	No tienes mascota
 Pet's name (2-12 letters)	Nombre de la mascota (2-12 letras)
 Abandon the pet FOR GOOD? It cannot be called back.	¿Abandonar la mascota PARA SIEMPRE? No podrá volver.
@@ -354,6 +355,9 @@ Buy	Comprar
 Sell	Vender
 Buyback	Recompra
 Repair	Reparar
+Repair mine (worn+bags)	Reparar lo mío (puesto+bolsas)
+Repair mine (worn+bags): none	Reparar lo mío (puesto+bolsas): nada
+Repair mine (worn+bags) up to	Reparar lo mío (puesto+bolsas) hasta
 This vendor has nothing to sell.	Este vendedor no tiene nada que vender.
 Buy 5	Compra 5
 tap an item	toca un elemento
@@ -2765,9 +2769,9 @@ Multiplies the experience for killing creatures	Multiplica la experiencia por ma
 XP from quests	XP por misiones
 Multiplies the experience quests give	Multiplica la experiencia que dan las misiones
 Item drops	Botín de objetos
-Multiplies the chance of each item dropping	Multiplica la probabilidad de que cada objeto caiga
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multiplica botín sin grupo (muertes, cofres, bolsillos, recolección, misión); cuotas de grupo iguales
 Money drops	Botín de dinero
-Multiplies the money creatures drop	Multiplica el dinero que sueltan las criaturas
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multiplica dinero de botín (muertes, cofres, carterismo) y oro de misión a nivel máx.; dinero de misión igual
 Respawn time	Tiempo de reaparición
 x0.5 = creatures come back twice as fast	x0.5 = las criaturas vuelven el doble de rápido
 Group XP	XP de grupo

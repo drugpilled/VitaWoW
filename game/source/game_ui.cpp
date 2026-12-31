@@ -281,7 +281,7 @@ uint64_t GameUi::confirmTargetKey(const w3n::GameSession& g, Act act, int arg) c
             const w3n::MailEntry& m = g.mail.mails[mailSel_];
             return confirmFold(key2(m.id, m.item), (uint64_t)m.money << 32 | m.itemCount);
         }
-        case Act::BankBuySlot: return key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc);
+        case Act::BankBuySlot: return confirmFold(key2((uint64_t)g.bankBagSlots() + 1, g.bank.npc), g.bankBagSlotPrice());
         case Act::Destroy: {
             const std::vector<w3n::InvItem> items = listed(g);
             if (selected_ < 0 || selected_ >= (int)items.size()) return key2(0, 0);
@@ -2715,7 +2715,14 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::BankBuySlot:
-            if (!confirmed_) { confirm(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?"), Act::BankBuySlot, 0, confirmTargetKey(g, Act::BankBuySlot, 0)); break; }
+            if (!confirmed_) {
+                const uint32_t price = g.bankBagSlotPrice();
+                confirm(price ? ui::trFormat("Buy a bank bag slot for %s?", "Купить ячейку для сумки в банке за %s?",
+                                         {w3n::moneyText(price).c_str()})
+                              : std::string(tr("Buy a bank bag slot?", "Купить ячейку для сумки в банке?")),
+                        Act::BankBuySlot, 0, confirmTargetKey(g, Act::BankBuySlot, 0));
+                break;
+            }
             g.buyBankSlot(now);
             break;
         case Act::BankClose: g.closeBank(); break;

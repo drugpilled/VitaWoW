@@ -39,6 +39,7 @@ Remove 	Entfernen
  from friends?	 von Freunden?
 Leave your guild?	Gilde verlassen?
 Buy a bank bag slot?	Einen Banktaschen-Slot kaufen?
+Buy a bank bag slot for %s?	Einen Banktaschen-Slot für %s kaufen?
 You have no pet	Du hast keinen Begleiter
 Pet's name (2-12 letters)	Name des Haustiers (2–12 Buchstaben)
 Abandon the pet FOR GOOD? It cannot be called back.	Begleiter ENDGÜLTIG aufgeben? Er kann nicht zurückgerufen werden.
@@ -354,6 +355,9 @@ Buy	Kaufen
 Sell	Verkaufen
 Buyback	Rückkauf
 Repair	Reparieren
+Repair mine (worn+bags)	Meine reparieren (getragen+Taschen)
+Repair mine (worn+bags): none	Meine reparieren (getragen+Taschen): nichts
+Repair mine (worn+bags) up to	Meine reparieren (getragen+Taschen) bis
 This vendor has nothing to sell.	Dieser Verkäufer hat nichts zu verkaufen.
 Buy 5	Kaufen Sie 5
 tap an item	Tippen Sie auf ein Element
@@ -2765,9 +2769,9 @@ Multiplies the experience for killing creatures	Multipliziert die Erfahrung für
 XP from quests	EP von Quests
 Multiplies the experience quests give	Multipliziert die Erfahrung, die Quests geben
 Item drops	Gegenstandsdrops
-Multiplies the chance of each item dropping	Multipliziert die Chance, dass jeder Gegenstand fällt
+Multiplies ungrouped loot chances (kills, chests, pockets, gathering, quest drops); group shares unchanged	Multipliziert Beute ohne Gruppe (Kills, Truhen, Taschen, Sammeln, Questbeute); Gruppenanteile gleich
 Money drops	Gelddrops
-Multiplies the money creatures drop	Multipliziert das Geld, das Kreaturen fallen lassen
+Multiplies loot money (kills, chests, pickpocketing) and max-level quest gold; quest money rewards unchanged	Multipliziert Beutegeld (Kills, Truhen, Taschendiebstahl) und Questgold auf Max-Level; Questgeld gleich
 Respawn time	Respawn-Zeit
 x0.5 = creatures come back twice as fast	x0.5 = Kreaturen kommen doppelt so schnell zurück
 Group XP	Gruppen-EP

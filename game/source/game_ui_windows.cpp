@@ -332,12 +332,22 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
     }
     const char* modes[3] = {tr("Buy", "Купить"), tr("Sell", "Продать"), tr("Buyback", "Выкуп")};
     for (int m = 0; m < 3; ++m) btn(2 + m * 66, kTop + 2, 64, 19, modes[m], Act::VendorMode, m, vendorMode_ == m ? Style::ToggleOn : Style::Toggle, Font::Small);
-    if (v.canRepair && in.offline) {
-        btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small).guid = v.npc;
-        btn(2, kTop + 24, kTouchW - 4, 19, tr("Repair Companions", "Ремонт спутников"), Act::VendorCompRepair, 1, Style::Normal, Font::Small);
-    } else if (v.canRepair) btn(202, kTop + 2, 60, 19, tr("Repair", "Ремонт"), Act::VendorRepair, 0, Style::Normal, Font::Small).guid = v.npc;
+    if (v.canRepair) {
+        // Own repair says its scope and price (worn + bags, not the bank or the
+        // companions; "up to" because a reputation discount can only lower it).
+        const int64_t cost = g.repairAllCost();
+        const std::string label = cost < 0 ? std::string(tr("Repair mine (worn+bags)", "Ремонт свой (надетое+сумки)"))
+                                : cost == 0 ? std::string(tr("Repair mine (worn+bags): none", "Ремонт свой (надетое+сумки): нечего"))
+                                            : std::string(tr("Repair mine (worn+bags) up to", "Ремонт свой (надетое+сумки) до")) + " " +
+                                                  w3n::moneyText((uint32_t)cost);
+        btn(2, kTop + 24, in.offline ? 196 : kTouchW - 4, 19, label, Act::VendorRepair, 0,
+            cost == 0 ? Style::Disabled : Style::Normal, Font::Small).guid =
+            stampId(v.npc, (uint64_t)(cost + 1));   // queued identity: this smith at this price
+        if (in.offline)
+            btn(202, kTop + 24, kTouchW - 204, 19, tr("Repair Companions", "Ремонт спутников"), Act::VendorCompRepair, 1, Style::Normal, Font::Small);
+    }
     btn(kTouchW - 52, kTop + 2, 50, 19, "✕", Act::VendorClose, 0, Style::Normal, Font::Small);
-    const int rows = in.offline && v.canRepair ? 4 : 5, top = kTop + (in.offline && v.canRepair ? 46 : 24), rowH = 25, by = kTabY - 24;
+    const int rows = v.canRepair ? 4 : 5, top = kTop + (v.canRepair ? 46 : 24), rowH = 25, by = kTabY - 24;
     auto pageOf = [&](int n) {
         int pages = std::max(1, (n + rows - 1) / rows);
         vendorPage_ = std::min(vendorPage_, pages - 1);
@@ -424,9 +434,11 @@ void GameUi::drawVendor(w3n::GameSession& g, const Input& in) {
         const int count = (int)bb.size();
         pageOf(count);
         if (!count) list_.text(10, top + 6, tr("Nothing sold here yet.", "Вы ещё ничего не продали."), kGrey, true, Font::Normal);
-        for (int r = 0; r < rows && r < count; ++r) rowBox(r, r, bb[r].entry, bb[r].count, bb[r].price, bb[r].price > g.money(), "", true, stampId(bb[r].entry, bb[r].count, bb[r].price));
+        for (int r = 0; r < rows && r < count; ++r) rowBox(r, r, bb[r].entry, bb[r].count, bb[r].price, bb[r].price > g.money(), "", true,
+                                                          stampId(bb[r].guid, bb[r].slot, bb[r].entry, (uint64_t)bb[r].count << 32 | bb[r].price));
         if (vendorSel_ >= 0) btn(2, by, 90, 22, tr("Buy back", "Выкупить"), Act::VendorBuyback, 0, Style::Primary, Font::Small).guid =
-            stampId(bb[vendorSel_].entry, bb[vendorSel_].count, bb[vendorSel_].price);
+            stampId(bb[vendorSel_].guid, bb[vendorSel_].slot, bb[vendorSel_].entry,
+                    (uint64_t)bb[vendorSel_].count << 32 | bb[vendorSel_].price);   // this item in this slot, not a twin
         else list_.text(6, by + 6, tr("tap an item to buy it back", "выберите, что выкупить"), kGrey);
     }
 }
@@ -866,9 +878,13 @@ void GameUi::drawBank(w3n::GameSession& g, const Input& in) {
         btn(2, by, 100, 22, bankMode_ == 0 ? tr("To the bags", "В сумки") : tr("To the bank", "В банк"),
             bankMode_ == 0 ? Act::BankWithdraw : Act::BankDeposit, 0, Style::Primary, Font::Small).guid =
             items[bankSel_].guid;   // queued identity: the item it moves, not the row it sits in
-    if (g.bankBagSlots() < 6)   // queued identity: how many slots are bought (the next one's price is another press)
-        btn(106, by, 104, 22, tr("Buy bag slot", "Купить ячейку"), Act::BankBuySlot, 0, Style::Normal, Font::Small).guid =
-            (uint64_t)g.bankBagSlots() + 1;
+    if (g.bankBagSlots() < 6) {   // the next slot's price on the button, and in its stamp
+        const uint32_t price = g.bankBagSlotPrice();
+        btn(106, by, 104, 22, std::string(tr("Buy bag slot", "Купить ячейку")) +
+                                  (price ? " " + w3n::moneyText(price) : std::string()),
+            Act::BankBuySlot, 0, Style::Normal, Font::Small).guid =
+            stampId((uint64_t)g.bankBagSlots() + 1, price);
+    }
     pager(by, page_, pages);
 }
 
@@ -1428,6 +1444,8 @@ void GameUi::drawStable(w3n::GameSession& g, const Input& in) {
     }
     if (haveCurrent) btn(2, by, 100, 22, tr("Stable it", "Сдать в стойло"), Act::StableStable, 0, Style::Normal, Font::Small).guid = currentPet;
     if (stableSel_ > 1) btn(106, by, 100, 22, haveCurrent ? tr("Swap", "Обменять") : tr("Take out", "Забрать"), Act::StableUnstable, 0, Style::Primary, Font::Small).guid = pickedPet;
-    btn(210, by, 104, 22, tr("Buy a slot", "Купить место"), Act::StableBuy, 0, Style::Normal, Font::Small).guid =
-        (uint64_t)st.slots + 1;   // queued identity: how many slots are bought (the next one's price is another press)
+    if (st.slots < 2)   // at the maximum there is no slot to buy: no button
+        btn(210, by, 104, 22, std::string(tr("Buy a slot", "Купить место")) + " " + w3n::moneyText(g.stableSlotPrice()),
+            Act::StableBuy, 0, Style::Normal, Font::Small).guid =
+            stampId((uint64_t)st.slots + 1, g.stableSlotPrice());   // this slot at this price
 }

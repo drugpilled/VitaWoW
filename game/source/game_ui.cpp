@@ -77,6 +77,7 @@ void GameUi::reset() {
     tab_ = Tab::Map;
     pinned_ = false;
     wasInCombat_ = false;
+    autoTabPending_ = -1; deathPending_ = false;
     open_ = Panel::Tabs;
     selected_ = page_ = 0;
     selTapped_ = false;
@@ -138,7 +139,10 @@ std::vector<GameUi::Tab> GameUi::tabOrder() const {
 
 void GameUi::setTab(Tab t) {
     if (compPage_ == 4) compPage_ = 0; // wardrobe must be reopened by its NPC
+    if (!autoApplying_) { autoTabPending_ = -1; deathPending_ = false; }   // a manual turn wins over a pending automatic one
     if (t != tab_) {
+        if (press_.active) press_.cancelled = true;   // the finger's button is on the old tab
+        ++focusGen_;
         selected_ = page_ = 0;
         selTapped_ = false;
         chatScroll_ = 0;
@@ -161,11 +165,18 @@ void GameUi::setTab(Tab t) {
 }
 
 void GameUi::deathTab(w3n::GameSession& g, const Input& in) {
-    (void)in;
     const uint8_t key = (uint8_t)((g.life() == w3n::Life::Dead ? 1 : 0) | (g.resurrectOffer.active ? 2 : 0) | (g.spiritHealerConfirm ? 4 : 0));
     const uint8_t fresh = (uint8_t)(key & ~deathKey_);
     deathKey_ = key;
-    if (fresh && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && tab_ != Tab::Combat) setTab(Tab::Combat);   // a death, an offer, a question: where they are answered (Auto tabs off: stay put)
+    if (!key) deathPending_ = false;   // alive again: nothing pending
+    else if (fresh) deathPending_ = true;
+    // a death, an offer, a question: where they are answered. Pinned / Auto tabs off blocks
+    // it, but the edge is not eaten: unpinning (or turning Auto tabs on) while still dead
+    // still lands on the death page.
+    if (deathPending_ && !pinned_ && !(in.cfg && !in.cfg->autoTabs)) {
+        deathPending_ = false;
+        if (tab_ != Tab::Combat) { autoApplying_ = true; setTab(Tab::Combat); autoApplying_ = false; }
+    }
 }
 
 void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
@@ -175,15 +186,25 @@ void GameUi::autoTabs(w3n::GameSession& g, const Input& in) {
         confirm(std::string(tr("Reset all talents for ", "Сбросить таланты за ")) + w3n::moneyText(g.wipeCost) + "?", Act::TalentWipe, 0);
     }
     const bool combat = g.inCombat();
-    if (combat == wasInCombat_) return;
-    wasInCombat_ = combat;
-    if (pinned_ || (in.cfg && !in.cfg->autoTabs) || panel(g) != Panel::Tabs) return;
-    if (combat && tab_ != Tab::Combat) setTab(Tab::Combat);
-    else if (!combat && tab_ == Tab::Combat) setTab(Tab::Map);
+    if (combat != wasInCombat_) {
+        wasInCombat_ = combat;
+        // the edge is remembered, not eaten, when the way is blocked (pinned, Auto tabs
+        // off, an NPC window up): when it clears, the tab the edge wanted is applied,
+        // unless a manual turn in between already chose (setTab clears the pending switch)
+        if (combat && tab_ != Tab::Combat) autoTabPending_ = (int)Tab::Combat;
+        else if (!combat && tab_ == Tab::Combat) autoTabPending_ = (int)Tab::Map;
+        else autoTabPending_ = -1;
+    }
+    if (autoTabPending_ >= 0 && !pinned_ && !(in.cfg && !in.cfg->autoTabs) && panel(g) == Panel::Tabs) {
+        const Tab want = (Tab)autoTabPending_;
+        autoTabPending_ = -1;
+        if (want != tab_) { autoApplying_ = true; setTab(want); autoApplying_ = false; }
+    }
 }
 
 void GameUi::confirm(const std::string& question, Act act, int arg, uint64_t key) {
     (void)key;
+    if (press_.active) press_.cancelled = true;   // the finger that asked must not answer on release
     confirmText_ = question;
     confirmAct_ = act;
     confirmArg_ = arg;
@@ -682,6 +703,7 @@ void GameUi::teleportPick(w3n::GameSession& g, uint32_t now) {
 }
 
 void GameUi::cancelAction(w3n::GameSession& g, const Input& in) {
+    if (press_.active) press_.cancelled = true;   // dead until the finger lifts: a cancelled drag must not restart, a cancelled bind must not re-arm on release
     if (drag_.active) { drag_ = Drag(); dirty_ = true; return; }
     if (bindArmed_) { bindArmed_ = false; hint("Binding cancelled", in.nowMs); return; }
     if (place_.on) { place_.on = false; dirty_ = true; return; }   // UI stage 10: the ground spell is not cast
@@ -808,6 +830,9 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         press_.inScroll = qsOn_ && in.touchX >= qsX_ && in.touchX < qsX_ + qsW_ && in.touchY >= qsY_ && in.touchY < qsY_ + qsH_;   // 6.94
         qsAcc_ = 0;
         dirty_ = true;
+    } else if (press_.active && press_.cancelled && in.touchHeld && !in.touchUp) {
+        press_.x = in.touchX;   // follow the finger, do nothing with it
+        press_.y = in.touchY;
     } else if (press_.active && in.touchHeld && !in.touchUp) {
         const int prevX = press_.x, prevY = press_.y;
         const bool wasMoved = press_.moved;
@@ -860,7 +885,8 @@ void GameUi::touch(w3n::GameSession& g, const Input& in, Output& out) {
         }
     }
     if (press_.active && in.touchUp) {
-        if (drag_.active) {
+        if (press_.cancelled) { /* cancelled mid-press: the release taps nothing */ }
+        else if (drag_.active) {
             if (drag_.hoverSlot >= 0) dropOnSlot(in, drag_.hoverSlot, out);
             drag_ = Drag();
         } else if (press_.onButton && !press_.longFired && !press_.scrolling) {   // (6.94: a scroll of the text is not a tap)
@@ -1302,9 +1328,16 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         }
         shownSection_ = section;
     }
-    if (p && p->menu) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; dirty_ = true; }
+    // The menu overlays live on the tabs: turning a tab, opening the target menu or the
+    // START menu under an NPC window / confirm / death page / keyboard would change
+    // something invisible that surfaces later. Those panels keep the keys to themselves.
+    const Panel pnlNow = panel(g);
+    const bool menuPanel = pnlNow == Panel::Tabs || pnlNow == Panel::Menu || pnlNow == Panel::Context ||
+                           pnlNow == Panel::Buffs || pnlNow == Panel::Pet || pnlNow == Panel::Inspect ||
+                           pnlNow == Panel::ItemInfo || pnlNow == Panel::SpellInfo;
+    if (p && p->menu && menuPanel) { open_ = open_ == Panel::Menu ? Panel::Tabs : Panel::Menu; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }
     if (p && p->freeCamera) out.freeCamera = true;
-    if (p && p->tabDelta) {   // SELECT + D-pad left / right
+    if (p && p->tabDelta && menuPanel && !cancelPending()) {   // SELECT + D-pad left / right (not under a card/bind/drag/ground spell)
         std::vector<Tab> order = tabOrder();
         Tab cur = tab_ == Tab::Gear ? Tab::Bags : tab_;
         int k = 0;
@@ -1339,7 +1372,7 @@ GameUi::Output GameUi::updateInner(w3n::GameSession& g, const Input& in, bool wa
         dirty_ = true;
     }
     if (p->interact) { interactAction(g, in, out); dirty_ = true; }
-    if (p->context) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; if (focusOn_) focusStale_ = true; dirty_ = true; }
+    if (p->context && menuPanel && !cancelPending()) { open_ = open_ == Panel::Context ? Panel::Tabs : Panel::Context; if (focusOn_) focusStale_ = true; ++focusGen_; dirty_ = true; }
     if (p->chat) openChat(g, in, out);
     if (p->nextTarget) {
         uint64_t t = g.pickTarget(in.pos, in.yaw, 50.0f, g.target(), in.nowMs);
@@ -1501,6 +1534,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Pin: pinned_ = !pinned_; hint(pinned_ ? tr("Tab pinned: no automatic switching", "Вкладка закреплена: без автопереключения")
                                                      : tr("Tabs switch with combat again", "Вкладки снова переключаются по бою"), now); break;
         case Act::SubView:
+            ++focusGen_;   // a new sub-page: a queued press from the old one must not fire here
             bindArmed_ = false;
             useOnPick_ = false; useOnSpell_ = 0;
             if (tab_ == Tab::Bags && arg == 10) cycleBagFilter(g);   // 6.95: the bag chip

@@ -223,6 +223,7 @@ public:
     void focusMove(int dx, int dy);   // to the nearest button that way
     bool focusSnap();                 // keeps the focus on a button after a redraw; false: no button at all
     int focusX() const { return focusX_; }
+    uint32_t focusGen() const { return focusGen_; }   // bumps when the page under the focus changes (a queued press must not fire on the new page)
     int focusY() const { return focusY_; }
     // Runs a hotbar slot (pad addressing): spell with soft targeting, item from the bags, fixed set-0 action.
     void useItemFaced(w3n::GameSession& g, const w3n::InvItem& it, const Input& in, Output& out);
@@ -397,6 +398,9 @@ private:
     bool focusOn_ = false;   // WoWVita: menu buttons
     bool focusStale_ = false;   // the page under the focus changed: re-land on its first button at the next draw
     int focusX_ = 0, focusY_ = 0;
+    uint32_t focusGen_ = 0;
+    uint64_t focusSig_ = 0;     // the page identity as last drawn (panel/tab/sub-pages/overlays)
+    bool focusSigInit_ = false;
     bool focusable(const Button& b) const;
     void focusFirst();   // land on the first content button of the page as drawn
     void drawBook(w3n::GameSession& g, const Input& in);   // WoWVita: reading
@@ -436,6 +440,9 @@ private:
     Tab tab_ = Tab::Map;
     bool pinned_ = false;
     bool wasInCombat_ = false;
+    int autoTabPending_ = -1;   // an auto-tab switch blocked by pin/off/an NPC window: applied when the way is clear
+    bool deathPending_ = false; // the death switch, likewise
+    bool autoApplying_ = false; // setTab from auto-tabs itself (a manual turn clears the pending switches)
     uint8_t deathKey_ = 0;   // 6.82: what of the death UI was up last frame (dead / a resurrection offer / the spirit healer's question)
     void deathTab(w3n::GameSession& g, const Input& in);   // 6.82: shows the Combat tab when one of them appears
     Panel open_ = Panel::Tabs;        // Menu / Context / Settings / tooltips when one is open
@@ -548,6 +555,7 @@ private:
     // touch: the button under the finger, long press, drag
     struct Press {
         bool active = false, moved = false, longFired = false, onButton = false, scrolling = false, inScroll = false;
+        bool cancelled = false;   // Circle / a page change cancelled this press: dead until the finger lifts (no drag restart, no tap on release)
         int x0 = 0, y0 = 0, x = 0, y = 0;
         uint32_t startMs = 0;
         Button button{};

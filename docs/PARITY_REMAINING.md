@@ -37,10 +37,15 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
    (tools/offline_data/add_call_of_water.py). Test: ONLY_GAPS.
 8. Scourge Invasion at level 60 (owner's decision), the six low-level quests (9260-9265) cut: not built (detail in section 3, item 10).
 9. Instances do not persist across logout or restart (doors, respawns, object state).
-10. Transports: falling off a moving deck, multi-level deck collision, tram and ship walls.
+10. Transports: multi-level deck collision, tram and ship walls (client collision data from the converter: a fix is a
+    reconvert, a decision for Ace). DONE 2026-12-31: falling on / off a moving deck (UpdateFallInformationIfNeed: a change of
+    transport restarts the fall at that packet's height, HandleFall's on-transport and start-height checks) and the ship
+    position taken from the ship's pose + deck offset on every movement packet (HandleMoverRelocation).
 11. Breath threshold is a fixed 2.0 yd. (Naxxramas slime damage is done: spell 28801 is in the pack and standing in
     the slime applies it, removed on leaving.)
-12. Objects: no chair sit action; used-object state is lost on save.
+12. Objects: no chair sit action. (Used-object state across logout is done: respawn timers and pool draws of open-world objects
+    persist, save 47; instances reset, as upstream. Not saved, as upstream does not: a half-mined vein, an opened chest's loot,
+    door states.)
 13. Gossip: no map POIs, no object gossip options, NPCs do not pause while you talk.
 14. Pets: charmed creatures do not fully follow pet AI. (Autocast and react now persist across dismiss and relog,
     save 46, current and stabled pets; Ritual of Doom / Infernal break-free timers are not a gap - see section 3
@@ -60,7 +65,21 @@ holidays, in-house features, converter-data rows) and skipped by the owner (path
     **Still open:** the Edge of Madness (best-fit; vMaNGOS's SpawnRandomBoss is deactivated and its fragments contradict each
     other, nothing to port), Arlokk's SetInCombatWithZone on aggro and the prowlers' 15 s out-of-combat despawn, the
     Ayamiss climb as a timed move (needs no converter, only a ramped z in the movement packet).
-16. Creature swim, shoreline, slope and vertical-pursuit movement (needs creature inhabit types, absent from the pack).
+16. ~~Creature swim, shoreline, slope and vertical-pursuit movement~~ DONE 2026-12-31 for inhabit types (slope not ported). The pack
+    carries INHB (creature_template.inhabit_type, tools/offline_data/add_inhabit_types.py, also written by a full export;
+    1806 creatures off the default 3; no reconvert), read into WorldData::inhabit, with Creature::CanWalk / CanSwim / CanFly
+    (a pet always swims, never flies). Engine: (a) Unit::IsInAccessablePlaceFor - a ground-only (or flying) creature does not
+    aggro a target in the water, a water-only one none on land (both aggro paths; a flyer has no 3 yd height limit);
+    (b) a ground-only creature does not step into water deeper than 1.5 yd (GetMinSwimDepth) and a water-only one does not
+    leave the water (moveToward; one already in the wrong place may step out), so a chase ends at the shoreline and the existing
+    unreachable timer (3 s evade mode, 24 s EnterEvadeMode) takes over; (c) CanFly creatures spawn and respawn flying
+    (SetFly(CanFly)), keep their spawn height, fly straight (no walking map), pursue the target's height in the chase and on
+    the way home (melee reach is 3D for them), and a dead flyer falls to the ground (FallGround); (d) a water-only swimmer moves
+    freely between the sea floor and its float line and pursues the target's depth. Cost: liquid + ground lookups only for
+    creatures of a restricted inhabit type (ground-only ~2100 entries), cached per 0.4 yd; nothing for the default type.
+    Not ported: the slope limit (MOVE_EXCLUDE_STEEP_SLOPES) and magma/slime avoidance - they need the navmesh (skipped);
+    random flyer wander is the horizontal circle at the spawn height (no 3D random point); a flyer's spline flight packets
+    are the existing scriptFly ones; summoned creatures do not take SetFly(CanFly). Test: ONLY_MOVEMENT.
 17. ~~Positive and passive auras are still exempt from diminishing returns.~~ DONE 2026-12-31: verified against vMaNGOS - Spell::DoTarget assigns the group by mechanic alone (GetDiminishingReturnsGroup) with no IsPositiveSpell/IsPassiveSpell gate, so a cast positive aura counts (a costume's polymorph mechanic counts on the wearer; the friendly cast itself is still never shortened) and only the Unit::AddAura paths (passives, form/pet auras, area copies) carry no group. No passive spell in the pack has a diminishing group at all, and the 14 positive ones are costumes, Dropped Weapon, Stoned and War Stomp (whose stun is a triggered spell), so no player-visible duration changes. Test: remainders-17 block in ONLY_AUDIT.
 18. ~~Spells missing from the pack behind features~~ DONE 2026-12-31: Gordok ogre-suit learn spells 22814 / 22816 and
     Skeram's auras 2313 / 26525 / 26526 are in the pack (tools/offline_data/add_spells.py). Skeram's turned companion
@@ -191,7 +210,7 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     keeps only the kind, so map 533 is what tells the Naxxramas entry from generic slime), removed on leaving.
 15. Triggers (T4): server-side validation of trigger geometry (quest and teleport trigger shapes are client-side only in the
     pack); ghost parent-chain beyond MC-in-BRD and BWL-in-UBRS; WMO interior area credit unverified.
-16. Objects (T5): touched state is session-only (not in the save); chair Sit verb and seat slots; display-box interaction
+16. Objects (T5): touched state (loot, half-mined) is session-only, as upstream; chair Sit verb and seat slots; display-box interaction
     distance and LOS (no bounds in the pack); `script_name`, use-requirement, pool delay and chance not packed.
 17. Gossip and quest windows (Q6): menu-0 defaults, `npc_gossip`, POI, object gossip options, NPC pause while talking,
     battlemaster options (accepted with the battlegrounds), condition types cant-path / instance-script / last-waypoint,
@@ -201,19 +220,21 @@ they cannot be done on vMaNGOS either). The ones that are real content:
     beyond follow, disable, target picks and bar orders. Done (remainders 14): react / autocast persist across dismiss and
     relog for the current pet (tagged by entry, so a different demon starts from the defaults) and both stable slots
     (save 46; older saves load defensive with default autocast), and a demon's generated name is kept across a dismiss and
-    resummon in one session. Not a gap: Ritual of Doom / Infernal enslavement break-free timers - verified in the
-    2021-06-14 dump, the Infernal's (89) `script_name` is empty and the Doomguard's (11859) is plain `EventAI`, with no
-    break-free script anywhere in the dump, and the vMaNGOS checkout carries only `sql/`; upstream has no such timer in
-    this database, enslavement ends with the Enslave Demon aura as here.
+    resummon in one session. Infernal enslavement is a gap, now closed: vMaNGOS's WarlockInfernoScript (src/scripts/spells/spell_warlock.cpp:239-257)
+    casts Enslave Demon 20882 on the summoned Infernal (MOD_CHARM, no heartbeat-resist attribute, so no early-break roll); when
+    that aura ends HandleModCharm (SpellAuras.cpp:3330-3420) restores its faction and AttackedBy + AddThreat(caster, max
+    health) turn it on the warlock. The engine now does the same at 20882's duration (World::infernalBreakFree). Enslave
+    Demon 1098 itself carries SPELL_ATTR_HEARTBEAT_RESIST: the PvE heartbeat (SpellAuras.cpp:7332-7350, a 5 s re-roll of the
+    hit chance) was already ported. Ritual of Doom's Doomguard (18541, SUMMON_DEMON) has no OnSummon script upstream, and
+    the Infernal (89) / Doomguard (11859) have no script_name (the Doomguard's ai_name is EventAI: one Cripple event).
 19. Dungeons and raids (D1-D4): the audit sampled boss by boss and fixed what differed, it did not prove every encounter equal
     to ScriptDev. Known open: the Edge of Madness uses best-fit
     behaviour (upstream is deactivated and contradicts itself); the encounter differences of item 15 are closed except the
     ones listed there, Rajaxx's waves and Andorov are not scripted
     upstream either. Spell-by-spell and item-by-item parity was never audited (the audit covers categories: C, F, N, I, S,
     Q, R, T, P, D).
-20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): swim height, water-only shoreline stopping, liquid and
-    slope restrictions, vertical pursuit. Not pathfinding in itself, so it stays open; it overlaps the skipped navmesh work,
-    so the owner may want to fold it into the skip.
+20. Capability-aware movement (rows "INHB" and "applyGround/moveToward"): done with item 16 except the slope and magma / slime
+    restrictions, which belong to the skipped navmesh work.
 21. Script command 91 (`LOAD_CREATURE_SPAWN`): the active-object unload lock (SPAWN_FLAG_ACTIVE / formations / large-AOI
     creatures pin their grid) is not modelled; the pack has no such field.
 22. `Spell` details the rows still carry: one stored charge counter per item instead of per spell slot (no pack item mixes
@@ -238,7 +259,7 @@ Still absent from the pack (checked):
 |---|---|
 | spell 18163, creatures 11141 and 11018 | Arko'narin (item 2 above) |
 | `ESC2` actions for 11016, 11625, 2610 | the three escorts above |
-| `INHB` (creature inhabit type) | capability-aware movement (item 20) |
+| `INHB` (creature inhabit type) | now in the pack (item 16) |
 | battlemaster entries | accepted (battlegrounds) |
 
 Not re-verified one by one: the other ids the older rows name ("rides EK_SPELLS / EK_TEXTS for the rebuild"); the ones probed

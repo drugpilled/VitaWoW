@@ -1264,6 +1264,7 @@ void OfflineSession::syncProfiles() {
     // save 42: the scripts' saved variables, server-wide like vMaNGOS's database table
     save_.savedVariables.clear();
     for (const auto& [index, value] : world_.savedVariables_) save_.savedVariables[index] = value;
+    save_.goState = world_.savedGoState((int64_t)std::time(nullptr));   // save 47: used objects
     if (save_.active < 4) save_.roster[save_.active] = save_.player;
 }
 
@@ -3590,6 +3591,11 @@ void OfflineSession::setupEngineCharacter(int active) {
     // save 42: the scripts' saved variables back into the world (an older save: none, all zero)
     world_.savedVariables_.clear();
     for (const auto& [index, value] : save_.savedVariables) world_.savedVariables_[index] = value;
+    world_.pendingGoState_ = save_.goState;   // save 47: used objects, applied as their map's objects are built
+    if (!world_.pendingGoState_.empty() && world_.goCellsFor_) {   // (the objects were built before the load: build them again with the saved state)
+        for (Entity& e : world_.goPool_) e = Entity();
+        world_.goCellsFor_ = nullptr;
+    }
     // WoWVita step 7: reputation (a new or older character: ReputationMgr::Initialize; then the saved standings)
     world_.initReputation();
     if (save_.rosterRepSet[(size_t)active])
@@ -4476,6 +4482,17 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         }
     }
     const bool riding = rideValid;
+    if (riding) {   // HandleMoverRelocation: aboard, the server's position is the transport's pose + the deck offset (CalculatePassengerPosition), not the client's idea of the world
+        for (size_t si = 0; si < ships_.size(); ++si) if (ships_[si].guid == m.transportGuid) {
+            TransportPose pose;
+            if (shipPose(si, nowMs, &pose) && pose.valid && pose.map == mapId_) {
+                float wpos[3], wo = 0;
+                transportToWorld(pose, m.tx, m.ty, m.tz, m.to, wpos, &wo);
+                m.x = wpos[0]; m.y = wpos[1]; m.z = wpos[2]; o = normalizeAngle(wo);
+            }
+            break;
+        }
+    }
     const bool sameRide = riding && onShip_ == m.transportGuid;
     const bool localMoved = sameRide && (std::fabs(m.tx - shipOffset_[0]) > 0.05f ||
         std::fabs(m.ty - shipOffset_[1]) > 0.05f || std::fabs(m.tz - shipOffset_[2]) > 0.5f);
@@ -4497,19 +4514,24 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
     // the damage at MSG_MOVE_FALL_LAND; landing in water (START_SWIM) or a teleport hurts nothing)
     const bool fallingNow = (m.flags & ((uint32_t)MoveFlag::Jumping | (uint32_t)MoveFlag::FallingFar)) != 0;
     const float fallZ = m.transportGuid ? m.tz : m.z;   // T3: transport-local height (UpdateFallInformationIfNeed)
-    if (m.flags & ((uint32_t)MoveFlag::SafeFall | (uint32_t)MoveFlag::Hover)) falling_ = false;   // slow fall clears the fall
-    else if (fallingNow && !falling_) { falling_ = true; fallStartZ_ = std::max(fallZ, m.transportGuid ? fallZ : p->z); fallTransportGuid_ = m.transportGuid; }
-    else if (falling_ && fallingNow) {
-        if (m.transportGuid != fallTransportGuid_) { falling_ = false; }   // boarded/left mid-fall: tracking resets
-        else fallStartZ_ = std::max(fallStartZ_, fallZ);   // (still rising after the jump)
+    const bool wasFalling = falling_;
+    // Player::UpdateFallInformationIfNeed: the start is the highest height seen, and a change of transport (boarding or
+    // leaving a deck mid-fall, jumping off the edge of a moving ship) starts it afresh at this packet's height
+    if (op == MoveOp::FallLand || op == MoveOp::StartSwim ||
+        (m.flags & ((uint32_t)MoveFlag::SafeFall | (uint32_t)MoveFlag::Hover)) || !fallingNow) {
+        if (op != MoveOp::FallLand) falling_ = false;
+    } else if (!falling_ || fallStartZ_ < fallZ || m.transportGuid != fallTransportGuid_) {
+        falling_ = true; fallStartZ_ = fallZ; fallTransportGuid_ = m.transportGuid;
     }
-    if (op == MoveOp::FallLand && falling_) {
-        falling_ = false;
-        // T3: HandleFall requires the previous packet's FALLINGFAR and fallTime >= 1229 ms
-        if (!ghost_ && (fallPrevFlags_ & (uint32_t)MoveFlag::FallingFar) && m.fallTime >= 1229 &&
-            m.transportGuid == fallTransportGuid_)
+    if (op == MoveOp::FallLand) {
+        // Player::HandleFall: the previous packet had FALLINGFAR, the same transport (and the same on/off flag), fallTime >= 1229 ms
+        const bool prevOn = (fallPrevFlags_ & (uint32_t)MoveFlag::OnTransport) != 0;
+        const bool nowOn = (m.flags & (uint32_t)MoveFlag::OnTransport) != 0;
+        if (wasFalling && !ghost_ && (fallPrevFlags_ & (uint32_t)MoveFlag::FallingFar) && prevOn == nowOn &&
+            m.transportGuid == fallTransportGuid_ && m.fallTime >= 1229 && fallStartZ_ >= fallZ)
             world_.fallDamage(fallStartZ_ - fallZ, nowMs);
-    } else if (op == MoveOp::StartSwim || (!fallingNow && op != MoveOp::FallLand)) falling_ = false;
+        falling_ = false;
+    }
     fallPrevFlags_ = m.flags;
     const bool moved = std::fabs(m.x - p->x) > 0.05f || std::fabs(m.y - p->y) > 0.05f || std::fabs(m.z - p->z) > 0.5f;
     const float turned = std::fabs(normalizeAngle(o) - p->o);
@@ -4527,10 +4549,14 @@ void OfflineSession::handleMovement(const Bytes& data, uint32_t nowMs, uint16_t 
         if (b.tramRide != m.transportGuid) {
             b.tramRide = 0;
             if (tramRide && (std::hypot(b.x - p->x, b.y - p->y) > 5.0f || std::fabs(b.z - p->z) > 2.0f)) return;
-            if (shipRide && std::hypot(b.x - m.x, b.y - m.y) > 10.0f)
+            b.tramRide = m.transportGuid;
+            if (shipRide && std::hypot(b.x - m.x, b.y - m.y) > 10.0f) {
                 world_.setPosition(b, m.x + std::cos((float)slot * 1.57f) * 2.0f,
                                    m.y + std::sin((float)slot * 1.57f) * 2.0f, m.z, b.o);
-            b.tramRide = m.transportGuid;
+                b.moving = false;
+                b.netMoveState = 1;
+                return;   // placed on deck at the player's new pose: no further delta
+            }
         }
         world_.setPosition(b, b.x + m.x - p->x, b.y + m.y - p->y, b.z + m.z - p->z, b.o);
         b.moving = false;

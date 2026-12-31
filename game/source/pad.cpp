@@ -1,6 +1,8 @@
 #include "pad.hpp"
 #include "buttons.hpp"
 
+#include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +34,42 @@ const char* padSetName(int set) {
 }
 
 // ------------------------------------------------------------------ config file: "key value" lines
+
+namespace {
+// A hand-edited number as written: a comma decimal ("1,2" in most of the game's
+// languages), and an exponent past float range ("1e999") is a huge number to clamp,
+// not a non-number to drop for the default. Literal nan/inf stay non-values.
+bool parseValue(const char* s, float& out) {
+    while (*s == ' ' || *s == '\t' || *s == '=' || *s == '"') ++s;
+    std::string t(s);
+    for (size_t i = 1; i + 1 < t.size(); ++i)
+        if (t[i] == ',' && t[i - 1] >= '0' && t[i - 1] <= '9' && t[i + 1] >= '0' && t[i + 1] <= '9') { t[i] = '.'; break; }
+    char* end = nullptr;
+    errno = 0;
+    const float v = strtof(t.c_str(), &end);
+    if (end != t.c_str()) {
+        if (isfinite(v)) { out = v; return true; }
+        if (errno == ERANGE) { out = v < 0 ? -1e30f : 1e30f; return true; }   // overflow: clamp like any past-range value
+        return false;
+    }
+    std::string w;
+    for (const char* q = s; *q && *q != ' ' && *q != '\t' && *q != '\r' && *q != '\n' && *q != '#' && *q != ';' && *q != '"'; ++q)
+        w += (char)tolower((unsigned char)*q);
+    if (w == "on" || w == "true" || w == "yes" || w == "y" || w == "t") { out = 1.0f; return true; }
+    if (w == "off" || w == "false" || w == "no" || w == "n" || w == "f") { out = 0.0f; return true; }
+    return false;
+}
+// The shortest decimal that reads back as the same float: a hand-edited 0.123456
+// survives a save instead of being rounded to the two places the file used to keep.
+std::string fmtFloat(float v) {
+    char b[64];
+    for (int prec = 1; prec <= 9; ++prec) {
+        snprintf(b, sizeof b, "%.*g", prec, (double)v);
+        if (strtof(b, nullptr) == v) break;
+    }
+    return b;
+}
+}  // namespace
 bool PadConfig::load(const char* path) {
     savepaths::recoverAtomicWrite(path);   // power died mid-write: the stepped-aside copy is the settings
     FILE* f = fopen(path, "r");
@@ -45,23 +83,24 @@ bool PadConfig::load(const char* path) {
     // A hand-edited value past its range clamps to the nearest end, instead of being
     // dropped so the default silently takes its place (uiscale 2 read as 1.0, not 1.2).
     auto clampF = [](float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; };
-    auto clampI = [&](float v, int lo, int hi) { return (int)clampF(v, (float)lo, (float)hi); };
+    auto clampI = [&](float v, int lo, int hi) { return (int)lroundf(clampF(v, (float)lo, (float)hi)); };
     while (reader.next(line, sizeof line)) {
         char* s = line;
         if ((unsigned char)s[0] == 0xEF && (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
             s += 3;   // a UTF-8 BOM (a Windows editor's save) is not part of the first key
         char key[32];
-        char* end = nullptr;
-        // "key value" or "key=value": a hand edit in either shape reads the same
+        // "key value" or "key=value", quoted or shouty, a switch word or a number:
+        // a hand edit in any of those shapes reads the same
         int klen = 0;
-        while (s[klen] == ' ' || s[klen] == '\t') ++s;
-        while (s[klen] && s[klen] != ' ' && s[klen] != '\t' && s[klen] != '=' && klen < 31) { key[klen] = s[klen]; ++klen; }
+        while (*s == ' ' || *s == '\t' || *s == '"') ++s;
+        while (s[klen] && s[klen] != ' ' && s[klen] != '\t' && s[klen] != '=' && s[klen] != '"' && klen < 31) {
+            key[klen] = (char)tolower((unsigned char)s[klen]);
+            ++klen;
+        }
         key[klen] = 0;
         if (!klen) continue;
-        const char* num = s + klen;
-        while (*num == ' ' || *num == '\t' || *num == '=') ++num;
-        const float v = strtof(num, &end);
-        if (end == num || !isfinite(v)) continue;
+        float v = 0;
+        if (!parseValue(s + klen, v)) continue;
         if (!strcmp(key, "scheme")) scheme = v >= 0.5f ? PadScheme::Old3DS : PadScheme::New3DS;
         else if (!strcmp(key, "dead")) stickDead = clampF(v, 0.02f, 0.4f);
         else if (!strcmp(key, "run")) runThreshold = clampF(v, 0.1f, 1.0f);
@@ -69,7 +108,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "face")) faceMovement = v != 0;
         else if (!strcmp(key, "camfollow")) cameraFollow = v != 0;   // WoWVita (#339): missing key (old files) stays off
         else if (!strcmp(key, "toggle")) toggleModifiers = v != 0;
-        else if (!strcmp(key, "l2r2")) { if (v >= 0 && v <= 2) l2r2 = (int)v; }   // WoWVita: a choice, not a range: out of range is ignored, not clamped to another source
+        else if (!strcmp(key, "l2r2")) { if (v >= 0 && v <= 2 && v == floorf(v)) l2r2 = (int)v; }   // a fractional choice is no choice   // WoWVita: a choice, not a range: out of range is ignored, not clamped to another source
         else if (!strcmp(key, "companionclassicons")) companionClassIcons = v != 0;
         else if (!strcmp(key, "companionkeys")) companionKeys = v != 0;   // WoWVita (#267): L2 / R2 key section (old key, same meaning)
         else if (!strcmp(key, "l3r3keys")) l3r3Keys = v != 0;             // WoWVita (#267): L3 / R3 key section; missing key (old files) stays off
@@ -78,7 +117,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "bigwindows")) enlargedWindows = v != 0;   // WoWVita (#184): missing key (old files) stays off
         else if (!strcmp(key, "spellranks")) spellAllRanks = v != 0;      // WoWVita (#175): missing key keeps all ranks
         else if (!strcmp(key, "baropacity")) barOpacity = clampI(v, 25, 100);   // WoWVita
-        else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3) layout = (int)v; }   // WoWVita: -1 is the platform default; out of range ignored, not clamped
+        else if (!strcmp(key, "layout")) { if (v >= -1 && v <= 3 && v == floorf(v)) layout = (int)v; }   // WoWVita: -1 is the platform default; out of range ignored, not clamped
         else if (!strcmp(key, "uiscale")) uiScale = clampF(v, 0.59f, 1.21f);   // WoWVita
         else if (!strcmp(key, "compass")) compass = v != 0;
         else if (!strcmp(key, "compassquest")) compassQuest = v != 0;
@@ -98,7 +137,7 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "fsr")) fsr = clampI(v, 0, 4);   // 7.27: off / sharp / 320 / 240 / 200
         else if (!strcmp(key, "doodads")) doodads = v != 0;
         else if (!strcmp(key, "stats")) showStats = v != 0;
-        else if (!strcmp(key, "effects")) effects = !(v > 0) ? 0 : v > 2 ? 2 : v;   // "nan" in a hand-edited file must not propagate
+        else if (!strcmp(key, "effects")) effects = clampI(v, 0, 2);   // "nan" in a hand-edited file must not propagate
         else if (!strcmp(key, "bigtext")) bigText = v != 0;
         else if (!strcmp(key, "darkmode")) darkMode = v != 0;   // WoWVita: missing key (old files) stays classic gold
         else if (!strcmp(key, "dimhud")) dimHud = v != 0;
@@ -124,9 +163,9 @@ bool PadConfig::load(const char* path) {
         else if (!strcmp(key, "pvs")) pvs = v != 0;   // 6.54
         else if (!strcmp(key, "interiors")) interiorFar = v != 0;   // 6.56d
         else if (!strcmp(key, "dbgbldg")) dbgBldg = clampI(v, 0, 4);   // 6.57e (a test, not written back)
-        else if (!strcmp(key, "weathertest")) weatherTest = clampF(v, 0.0f, 3.99f);   // WoWVita (a test, not written back): clamps like every other value
+        else if (!strcmp(key, "weathertest")) weatherTest = v < 0 ? -1.0f : clampF(v, 0.0f, 3.99f);   // WoWVita (a test, not written back): -1 is its off sentinel, not weather type 0
         else if (!strcmp(key, "skymodels")) skyModels = v >= 0.5f;   // (a test, not written back)
-        else if (!strcmp(key, "skyhour")) skyHour = clampF(v, 0.0f, 23.99f);   // 6.60 (a test, not written back): clamps like every other value
+        else if (!strcmp(key, "skyhour")) skyHour = v < 0 ? -1.0f : clampF(v, 0.0f, 23.99f);   // 6.60 (a test, not written back): -1 is its off sentinel, not midnight
         else if (!strcmp(key, "daylight")) dayLight = v != 0;                      // WoWVita
         else if (!strcmp(key, "dayown")) dayOwn = v <= 0.0f ? 0.0f : clampF(v, 0.25f, 24.0f);   // 0 = the realm's day                  // WoWVita
         else if (!strcmp(key, "weather")) weather = v != 0;                         // WoWVita
@@ -150,20 +189,20 @@ bool PadConfig::load(const char* path) {
 
 std::string PadConfig::text() const {
     char b[2048];
-    int n = snprintf(b, sizeof b, "scheme %d\ndead %.2f\nrun %.2f\nback %.2f\nface %d\ntoggle %d\ninvert %d\ncamspeed %.2f\ntracker %d\n",
-            scheme == PadScheme::Old3DS ? 1 : 0, stickDead, runThreshold, backThreshold, faceMovement ? 1 : 0,
-            toggleModifiers ? 1 : 0, invertY ? 1 : 0, camSpeed, questTracker ? 1 : 0);
+    int n = snprintf(b, sizeof b, "scheme %d\ndead %s\nrun %s\nback %s\nface %d\ntoggle %d\ninvert %d\ncamspeed %s\ntracker %d\n",
+            scheme == PadScheme::Old3DS ? 1 : 0, fmtFloat(stickDead).c_str(), fmtFloat(runThreshold).c_str(), fmtFloat(backThreshold).c_str(), faceMovement ? 1 : 0,
+            toggleModifiers ? 1 : 0, invertY ? 1 : 0, fmtFloat(camSpeed).c_str(), questTracker ? 1 : 0);
     n += snprintf(b + n, sizeof b - (size_t)n, "language %d\ndist %d\ncrowd %d\ndoodads %d\nbigtext %d\ndimhud %d\nautotabs %d\nbubbles %d\n", lang, drawDist, crowd, doodads ? 1 : 0,
             bigText ? 1 : 0, dimHud ? 1 : 0, autoTabs ? 1 : 0, chatBubbles ? 1 : 0);
-    n += snprintf(b + n, sizeof b - (size_t)n, "music %d\nsfx %d\nambience %d\ntopmode %d\nfsr %d\neffects %d\nstats %d\nground %d\nperflog %d\ngpuearly %d\nvsync %d\nfadein %d\nhorizon %d\nstaticbatch %d\nlodpx %.2f\ndoodadrange %.1f\ndoodadwide %.2f\npvs %d\ninteriors %d\nhlod %d\n", musicVol, sfxVol,
+    n += snprintf(b + n, sizeof b - (size_t)n, "music %d\nsfx %d\nambience %d\ntopmode %d\nfsr %d\neffects %d\nstats %d\nground %d\nperflog %d\ngpuearly %d\nvsync %d\nfadein %d\nhorizon %d\nstaticbatch %d\nlodpx %s\ndoodadrange %s\ndoodadwide %s\npvs %d\ninteriors %d\nhlod %d\n", musicVol, sfxVol,
             ambVol, topMode, fsr, effects, showStats ? 1 : 0, groundCast, perfLog ? 1 : 0, gpuKick ? 1 : 0, vsync ? 1 : 0, fadeIn ? 1 : 0, horizon,
-            staticBatch ? 1 : 0, lodPixels, doodadRange, doodadWide, pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
+            staticBatch ? 1 : 0, fmtFloat(lodPixels).c_str(), fmtFloat(doodadRange).c_str(), fmtFloat(doodadWide).c_str(), pvs ? 1 : 0, interiorFar ? 1 : 0, hlod);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "grass %d\ngrassdist %d\n", grass, grassDist);   // WoWVita
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %.2f\n", pace, autoDetail ? 1 : 0, ghostFog);   // 6.71
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %.2f\ntouchscale %.2f\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %g\n", l2r2, uiScale, touchScale, minimap ? 1 : 0,
-                                             dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, (double)dayOwn);   // WoWVita
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "pace %d\nautodetail %d\nghostfog %s\n", pace, autoDetail ? 1 : 0, fmtFloat(ghostFog).c_str());   // 6.71
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "l2r2 %d\nuiscale %s\ntouchscale %s\nminimap %d\ndaylight %d\nzonefog %d\nshadows %d\nweather %d\nglare %d\ngodrays %d\ndayown %s\n", l2r2, fmtFloat(uiScale).c_str(), fmtFloat(touchScale).c_str(), minimap ? 1 : 0,
+                                             dayLight ? 1 : 0, zoneFog ? 1 : 0, shadows, weather ? 1 : 0, glare ? 1 : 0, godRays ? 1 : 0, fmtFloat(dayOwn).c_str());   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "companionclassicons %d\ncompanionkeys %d\nl3r3keys %d\nbaropacity %d\ntapportrait %d\ntapclear %d\n", companionClassIcons ? 1 : 0, companionKeys ? 1 : 0, l3r3Keys ? 1 : 0, barOpacity, tapPortrait ? 1 : 0, tapClear ? 1 : 0);
-    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %.2f\nhlodon %d\n", compass ? 1 : 0, compassQuest ? 1 : 0, (double)minimapZoom, hlodOn);
+    if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "compass %d\ncompassquest %d\nminizoom %s\nhlodon %d\n", compass ? 1 : 0, compassQuest ? 1 : 0, fmtFloat(minimapZoom).c_str(), hlodOn);
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "fourthcore %d\nscreenchat %d\n", fourthCore ? 1 : 0, screenChat ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b) n += snprintf(b + n, sizeof b - (size_t)n, "npcnames %d\nspellranks %d\nbigwindows %d\ncamfollow %d\ndarkmode %d\n", npcNames ? 1 : 0, spellAllRanks ? 1 : 0, enlargedWindows ? 1 : 0, cameraFollow ? 1 : 0, darkMode ? 1 : 0);   // WoWVita
     if (n < (int)sizeof b && layout >= 0) n += snprintf(b + n, sizeof b - (size_t)n, "layout %d\n", layout);

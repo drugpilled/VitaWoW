@@ -2211,6 +2211,7 @@ void GameUi::drawSettings(const Input& in) {
 // WoWVita: Settings > Realm - the single-player rules, like a server owner's mangosd.conf (offline_realm.conf).
 // Two columns of switches / rates; a tap steps the value (and saves), the line below explains the last one touched.
 void GameUi::drawRealm() {
+    w3n::offline::realmEnsureLoaded();   // before offline ever started this page showed defaults, and one tap saved them over the conf
     int y = kTop + 22;   // two px up: the three help lines below clear the buttons
     const int n = w3n::offline::realmOptionCount();
     constexpr int kPerPage = 10;   // (two columns of five: the rest on the next page - the tabs are below)
@@ -2531,6 +2532,7 @@ void GameUi::drawCompanions(w3n::GameSession& g, const Input& in) {
         y += 25;
         if (showOfflineSettings) {   // single-player settings
             // WoWVita: durability (gear wears on death and in combat, repairs cost money) - right away
+            w3n::offline::realmEnsureLoaded();
             const bool du = w3n::offline::g_durability;
             btn(2, y, 150, 20, du ? tr("Durability: on", "Прочность: вкл") : tr("Durability: off", "Прочность: выкл"),
                 Act::Durability, 0, du ? Style::ToggleOn : Style::Toggle, Font::Small);

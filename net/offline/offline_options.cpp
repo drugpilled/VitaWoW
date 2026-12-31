@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cctype>
+#include <cerrno>
 #include <cstring>
 #include <string>
 
@@ -78,12 +79,20 @@ bool switchValue(const std::string& w, bool& parsed) {
     if (w == "off" || w == "false" || w == "no") { parsed = true; return false; }
     size_t i = (w.size() > 1 && (w[0] == '+' || w[0] == '-')) ? 1 : 0;
     if (i < w.size()) {
-        bool any = false;
-        for (; i < w.size(); ++i) {
-            if (w[i] < '0' || w[i] > '9') break;
-            any = any || w[i] != '0';
+        bool any = false, digits = false;
+        for (; i < w.size() && w[i] >= '0' && w[i] <= '9'; ++i) { digits = true; any = any || w[i] != '0'; }
+        if (i < w.size() && (w[i] == '.' || w[i] == ',')) {   // "0.0" / "0,0" is off, "0.5" on
+            ++i;
+            for (; i < w.size() && w[i] >= '0' && w[i] <= '9'; ++i) { digits = true; any = any || w[i] != '0'; }
         }
-        if (i == w.size()) { parsed = true; return any; }
+        if (digits && i < w.size() && (w[i] == 'e' || w[i] == 'E')) {
+            size_t j = i + 1;
+            if (j < w.size() && (w[j] == '+' || w[j] == '-')) ++j;
+            bool expDigits = false;
+            for (; j < w.size() && w[j] >= '0' && w[j] <= '9'; ++j) expDigits = true;
+            if (expDigits) i = j;
+        }
+        if (digits && i == w.size()) { parsed = true; return any; }
     }
     parsed = false;
     return false;
@@ -106,6 +115,41 @@ bool fileExists(const char* p) {
 
 }  // namespace
 
+// A hand-edited number as written: a comma decimal, and an exponent past double
+// range ("1e999") is a huge number to clamp, not a non-number to drop. nan/inf
+// spelled out stay non-values.
+bool parseNumber(const char* v, double& out) {
+    std::string t(v);
+    for (size_t i = 1; i + 1 < t.size(); ++i)
+        if (t[i] == ',' && std::isdigit((unsigned char)t[i - 1]) && std::isdigit((unsigned char)t[i + 1])) { t[i] = '.'; break; }
+    char* end = nullptr;
+    errno = 0;
+    const double x = std::strtod(t.c_str(), &end);
+    if (end == t.c_str()) return false;
+    if (std::isfinite(x)) { out = x; return true; }
+    if (errno == ERANGE) { out = x < 0 ? -1e30 : 1e30; return true; }
+    return false;
+}
+bool keyIs(const std::string& key, const char* want) {
+    size_t n = 0;
+    while (want[n]) ++n;
+    if (key.size() != n) return false;
+    for (size_t i = 0; i < n; ++i)
+        if (std::tolower((unsigned char)key[i]) != std::tolower((unsigned char)want[i])) return false;
+    return true;
+}
+// The shortest decimal that reads back as the same float, so a hand-edited
+// visibility distance survives a save at the precision it was written.
+std::string fmtFloat(float v) {
+    char b[64];
+    for (int prec = 1; prec <= 9; ++prec) {
+        std::snprintf(b, sizeof b, "%.*g", prec, (double)v);
+        if (std::strtof(b, nullptr) == v) break;
+    }
+    return b;
+}
+bool& loadedFlag() { static bool loaded = false; return loaded; }
+
 int realmOptionCount() { int n = 0; table(n); return n; }
 const char* realmOptionName(int i) { const Opt* o = at(i); return o ? o->name : ""; }
 const char* realmOptionHelp(int i) { const Opt* o = at(i); return o ? o->help : ""; }
@@ -125,7 +169,12 @@ bool realmOptionIsDefault(int i) {
     return o->b ? *o->b == o->defB : std::fabs(*o->f - o->defF) < 0.001f;
 }
 
+void realmEnsureLoaded() {
+    if (!loadedFlag()) realmLoad();
+}
+
 void realmOptionCycle(int i, int dir) {
+    realmEnsureLoaded();   // a tap before offline ever started steps the saved rule, not the default over the whole conf
     Opt* o = at(i);
     if (!o) return;
     if (o->b) { *o->b = !*o->b; return; }
@@ -145,6 +194,7 @@ void realmOptionCycle(int i, int dir) {
 }
 
 void realmResetDefaults() {
+    loadedFlag() = true;   // stock on purpose: ensure-loaded must not reload the conf over it
     g_socialAggro = true;
     g_realm.fallDamage = true;
     g_realm.drowning = true;
@@ -189,7 +239,7 @@ bool realmLoad(const char* path) {
         while (!key.empty() && (key.front() == ' ' || key.front() == '\t' || key.front() == '"')) key.erase(key.begin());
         char* v = eq + 1;
         while (*v == ' ' || *v == '\t' || *v == '"') ++v;
-        if (key == "Companion.AutoGear") {
+        if (keyIs(key, "Companion.AutoGear")) {
             bool parsed = false;
             const bool val = switchValue(switchWord(v), parsed);
             if (parsed) g_legacyCompanionAutoGear = val;   // a word that is not a switch value keeps the default
@@ -198,34 +248,38 @@ bool realmLoad(const char* path) {
         // Map grid residency (vMaNGOS mangosd.conf keys, conf-only): GridUnload, GridCleanUpDelay (ms,
         // stock 300000, vMaNGOS clamps it to at least MIN_GRID_DELAY 60000), Visibility.Distance.* (the
         // grid activation distance, clamped like vMaNGOS to [45, a grid's width]).
-        if (key == "GridUnload" || key == "GridCleanUpDelay" ||
-            key == "Visibility.Distance.Continents" || key == "Visibility.Distance.Instances") {
-            char* end = nullptr;
-            const double x = std::strtod(v, &end);
-            if (end != v && std::isfinite(x)) {
-                if (key == "GridUnload") g_realm.gridUnload = x != 0;
-                else if (key == "GridCleanUpDelay")   // clamped before the cast: a huge hand-edited value overflowed it
-                    g_realm.gridCleanUpDelayMs = (uint32_t)std::min(2147483647.0, std::max(60000.0, x));
-                else if (key == "Visibility.Distance.Continents")
-                    g_realm.visibilityContinents = (float)std::min(532.33, std::max(45.0, x));
-                else
-                    g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
+        if (keyIs(key, "GridUnload") || keyIs(key, "GridCleanUpDelay") ||
+            keyIs(key, "Visibility.Distance.Continents") || keyIs(key, "Visibility.Distance.Instances")) {
+            if (keyIs(key, "GridUnload")) {   // a switch like the rest: off/on/0.0 read as written
+                bool parsed = false;
+                const bool val = switchValue(switchWord(v), parsed);
+                if (parsed) g_realm.gridUnload = val;
+            } else {
+                double x = 0;
+                if (parseNumber(v, x)) {
+                    if (keyIs(key, "GridCleanUpDelay"))   // clamped before the cast: a huge hand-edited value overflowed it
+                        g_realm.gridCleanUpDelayMs = (uint32_t)std::llround(std::min(2147483647.0, std::max(60000.0, x)));
+                    else if (keyIs(key, "Visibility.Distance.Continents"))
+                        g_realm.visibilityContinents = (float)std::min(532.33, std::max(45.0, x));
+                    else
+                        g_realm.visibilityInstances = (float)std::min(532.33, std::max(45.0, x));
+                }
             }
             continue;
         }
         for (int i = 0; i < n; ++i) {
-            if (key != t[i].key) continue;
+            if (!keyIs(key, t[i].key)) continue;
             if (t[i].b) {   // 1 / 0, on / off, true / false, yes / no (any case); anything else keeps the default
                 bool parsed = false;
                 const bool val = switchValue(switchWord(v), parsed);
                 if (parsed) *t[i].b = val;
             }
             else {
-                char* end = nullptr;
-                const float x = std::strtof(v, &end);
+                double xd = 0;
                 // a value that is not a number keeps the default: atof read "banana" as 0,
                 // silently zeroing a rate (no XP, instant respawns) on a hand-edited line
-                if (end != v && std::isfinite(x)) {
+                if (parseNumber(v, xd)) {
+                    const float x = (float)xd;
                     // past the range clamps to the nearest end (then the per-choice clamps
                     // below), instead of dropping to the default: 1000 read as the page's
                     // maximum, -5 as its minimum, not as stock
@@ -244,6 +298,7 @@ bool realmLoad(const char* path) {
 }
 
 bool realmSave(const char* path) {
+    if (!path) realmEnsureLoaded();   // never write defaults over a conf nobody read yet
     const std::string def = savepaths::versionFile("offline_realm.conf");
     if (!path) { savepaths::ensureVersionSaveDir(); path = def.c_str(); }
     std::string text =
@@ -262,16 +317,16 @@ bool realmSave(const char* path) {
             const bool rate = t[i].choices == kRates || t[i].choices == kRest;
             const float value = *t[i].f;
             const float shown = t[i].choices == kRespawn ? std::min(2.0f, std::max(0.25f, value)) : value;
-            snprintf(line, sizeof line, "%s = %g\n\n", t[i].key, (double)(rate && shown > 2.0f ? 2.0f : shown));
+            snprintf(line, sizeof line, "%s = %s\n\n", t[i].key, fmtFloat(rate && shown > 2.0f ? 2.0f : shown).c_str());
         }
         text += line;
     }
     text += "# Map grid residency (vMaNGOS GridUnload / GridCleanUpDelay in ms, minimum 60000 /\n"
             "# Visibility.Distance.Continents / .Instances, the grid activation distance in yards).\n";
     snprintf(line, sizeof line, "GridUnload = %d\nGridCleanUpDelay = %u\n"
-             "Visibility.Distance.Continents = %g\nVisibility.Distance.Instances = %g\n",
+             "Visibility.Distance.Continents = %s\nVisibility.Distance.Instances = %s\n",
              g_realm.gridUnload ? 1 : 0, g_realm.gridCleanUpDelayMs,
-             (double)g_realm.visibilityContinents, (double)g_realm.visibilityInstances);
+             fmtFloat(g_realm.visibilityContinents).c_str(), fmtFloat(g_realm.visibilityInstances).c_str());
     text += line;
     return savepaths::writeFileAtomic(path, text);
 }

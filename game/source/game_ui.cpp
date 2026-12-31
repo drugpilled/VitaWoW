@@ -2289,6 +2289,7 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
             break;
         }
         case Act::Durability: {   // WoWVita: gear wear on / off, at once
+            w3n::offline::realmEnsureLoaded();
             w3n::offline::g_durability = !w3n::offline::g_durability;
             w3n::offline::realmSave();
             companionSent_ = w3n::offline::g_durability ? tr("durability on: gear wears, repair at an anvil", "прочность вкл")

@@ -56,15 +56,61 @@ struct BoundedLineReader {
     size_t bytesLeft;
     int linesLeft;
     BoundedLineReader(FILE* file, size_t maxBytes, int maxLines) : f(file), bytesLeft(maxBytes), linesLeft(maxLines) {}
+    // A Windows editor's UTF-16 save (either byte order) reads as the same lines: without
+    // this every key hid behind NUL bytes, the defaults showed, and the next save sealed
+    // the loss. A UTF-8 BOM is skipped too. Decoded to UTF-8; the caps count source bytes.
+    int enc_ = 0;          // 0 undecided, 1 plain/UTF-8, 2 UTF-16LE, 3 UTF-16BE
+    int pend_[8] = {};
+    int pendN_ = 0, pendPos_ = 0;
+    bool capped_ = false;
+    int raw() {
+        if (!bytesLeft) { capped_ = true; return EOF; }
+        const int ch = fgetc(f);
+        if (ch != EOF) --bytesLeft;
+        return ch;
+    }
+    void push(int ch) { if (ch != EOF && pendN_ < 8) pend_[pendN_++] = ch; }
+    int unit() {   // one UTF-16 code unit, or EOF
+        const int a = raw(), b = raw();
+        if (a == EOF || b == EOF) return EOF;
+        return enc_ == 2 ? a | (b << 8) : (a << 8) | b;
+    }
+    int decoded() {
+        if (pendPos_ < pendN_) return pend_[pendPos_++];
+        pendN_ = pendPos_ = 0;
+        if (!enc_) {
+            const int a = raw(), b = raw();
+            if (a == 0xFF && b == 0xFE) enc_ = 2;
+            else if (a == 0xFE && b == 0xFF) enc_ = 3;
+            else {
+                enc_ = 1;
+                if (a == 0xEF && b == 0xBB) {
+                    const int c = raw();
+                    if (c != 0xBF) { push(a); push(b); push(c); }
+                } else { push(a); push(b); }
+                return decoded();
+            }
+        }
+        if (enc_ == 1) return raw();
+        int cp = unit();
+        if (cp == EOF) return EOF;
+        if (cp >= 0xD800 && cp <= 0xDBFF) {
+            const int lo = unit();
+            cp = lo >= 0xDC00 && lo <= 0xDFFF ? 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00) : '?';
+        } else if (cp >= 0xDC00 && cp <= 0xDFFF) cp = '?';
+        if (cp < 0x80) return cp;
+        if (cp < 0x800) { push(0xC0 | (cp >> 6)); push(0x80 | (cp & 0x3F)); }
+        else if (cp < 0x10000) { push(0xE0 | (cp >> 12)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
+        else { push(0xF0 | (cp >> 18)); push(0x80 | ((cp >> 12) & 0x3F)); push(0x80 | ((cp >> 6) & 0x3F)); push(0x80 | (cp & 0x3F)); }
+        return decoded();
+    }
     bool next(char* buf, size_t cap) {
         while (linesLeft > 0) {
             size_t n = 0;
             bool over = false, any = false;
             int ch;
-            while ((ch = fgetc(f)) != EOF) {
+            while ((ch = decoded()) != EOF) {
                 any = true;
-                if (!bytesLeft) return false;   // past the cap: stop, settings read so far stand
-                --bytesLeft;
                 if (ch == '\n') {
                     if (n + 1 < cap) buf[n++] = '\n';
                     break;
@@ -72,6 +118,7 @@ struct BoundedLineReader {
                 if (n + 1 < cap) buf[n++] = (char)ch;
                 else over = true;
             }
+            if (capped_) return false;   // past the cap mid-line: the partial line is not a setting
             if (!any) return false;
             --linesLeft;
             if (over) continue;

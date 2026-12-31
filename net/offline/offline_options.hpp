@@ -66,6 +66,7 @@ const char* realmOptionValue(int i);   // "On" / "Off" / "x2" ...
 bool realmOptionIsDefault(int i);
 void realmOptionCycle(int i, int dir);  // +1 next value, -1 previous
 void realmResetDefaults();
+void realmEnsureLoaded();   // read the conf once, before the Realm page shows or a tap saves over it
 bool realmLoad(const char* path = nullptr);   // false: no file (the defaults, and the old switch files)
 bool realmSave(const char* path = nullptr);
 

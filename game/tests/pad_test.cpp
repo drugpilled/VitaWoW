@@ -509,6 +509,43 @@ int main() {
         CHECK(bom.drawDist == 3 && !bom.doodads && bom.musicVol == 7,
               "BOM first key and key=value read (dist %d doodads %d music %d)", bom.drawDist, (int)bom.doodads, bom.musicVol);
     }
+    {   // hand-edited shapes: UTF-16, switch words, quotes, shouty keys, comma
+        // decimals, overflowing exponents, the -1 test sentinels, fractional choices
+        auto writeUtf16 = [](const char* path, const char* txt, bool be) {
+            FILE* fp = std::fopen(path, "wb");
+            std::fputc(be ? 0xFE : 0xFF, fp); std::fputc(be ? 0xFF : 0xFE, fp);
+            for (const char* q = txt; *q; ++q) {
+                if (be) std::fputc(0, fp);
+                std::fputc(*q, fp);
+                if (!be) std::fputc(0, fp);
+            }
+            std::fclose(fp);
+        };
+        for (int be = 0; be <= 1; ++be) {
+            writeUtf16("/tmp/w3d_pad_test3.txt", "dist 3\ndoodads off\nmusic 7\n", be);
+            PadConfig u;
+            CHECK(u.load("/tmp/w3d_pad_test3.txt") && u.drawDist == 3 && !u.doodads && u.musicVol == 7,
+                  "UTF-16%s pad.txt reads whole", be ? "BE" : "LE");
+        }
+        FILE* fp = std::fopen("/tmp/w3d_pad_test3.txt", "w");
+        std::fputs("\"FACE\" = \"off\"\nToggle YES\nminimap=false\nuiscale 1,2\nmusic 1e999\n"
+                   "sfx -1e999\nweathertest -1\nskyhour -1\nlayout 1.5\nl2r2 1.5\ndead 0.123456\n", fp);
+        std::fclose(fp);
+        PadConfig h;
+        CHECK(h.load("/tmp/w3d_pad_test3.txt"), "hand-edited pad.txt loads");
+        CHECK(!h.faceMovement && h.toggleModifiers && !h.minimap, "switch words, quotes and case read");
+        CHECK(h.uiScale > 1.19f && h.musicVol == 10 && h.sfxVol == 0,
+              "comma decimal and overflowing exponents clamp (uiscale %f music %d sfx %d)", h.uiScale, h.musicVol, h.sfxVol);
+        CHECK(h.weatherTest == -1.0f && h.skyHour == -1.0f, "-1 stays the test keys' off sentinel");
+#if !defined(W3D_COMPAT)
+        CHECK(h.layout == -1 && h.l2r2 == 0, "a fractional layout/l2r2 choice is ignored, not truncated");
+#endif
+        h.save("/tmp/w3d_pad_test3.txt");
+        PadConfig h2;
+        h2.load("/tmp/w3d_pad_test3.txt");
+        CHECK(h2.stickDead == h.stickDead && h2.uiScale == h.uiScale,
+              "hand-edited precision survives save/reload (%f)", h2.stickDead);
+    }
     {   // WoWVita: the rear touchpad's L2 / R2 companion sets - a hold that always wins over the hotbar sets
         auto rearPress = [](Pad& p, const PadConfig& c, int rear, u32 held, u32 down, u32 up = 0) {
             PadInput in;

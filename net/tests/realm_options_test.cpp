@@ -104,6 +104,38 @@ int main() {
     assert(realmLoad(path));
     assert(!g_durability && !g_realm.groupXp && !g_realm.companionPets && g_realm.deathSickness &&
            !g_realm.guardsHelp && g_realm.crittersFlee && g_realm.itemSets && !g_realm.lootGroups);
+
+    // switch words as written: 0.0 / 0,0 off, GridUnload takes words, comma decimals,
+    // an overflowing exponent clamps instead of dropping to the default, keys any case
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("durability=0.0\nGroup.XP=0,0\nCompanion.Pets=1.0\nGridUnload=off\n"
+               "Rate.XP.Kill=1,5\nRate.Respawn=1e999\nTime.DayLength=-1e999\n"
+               "Visibility.Distance.Continents=1e999\nGridCleanUpDelay=1e999\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    assert(!g_durability && !g_realm.groupXp && g_realm.companionPets && !g_realm.gridUnload);
+    assert(g_realm.xpKill == 1.5f && g_realm.respawn == 2.0f && g_realm.dayLength == 0.25f);
+    assert(g_realm.visibilityContinents > 532 && g_realm.gridCleanUpDelayMs == 2147483647u);
+    // a UTF-16 conf (a Windows editor's save, either byte order) reads whole
+    for (int be = 0; be <= 1; ++be) {
+        f = std::fopen(path, "wb"); assert(f);
+        const char* txt = "Durability=0\nRate.XP.Kill=1.5\nGridUnload=no\n";
+        std::fputc(be ? 0xFE : 0xFF, f); std::fputc(be ? 0xFF : 0xFE, f);
+        for (const char* q = txt; *q; ++q) {
+            if (be) std::fputc(0, f);
+            std::fputc(*q, f);
+            if (!be) std::fputc(0, f);
+        }
+        std::fclose(f);
+        assert(realmLoad(path));
+        assert(!g_durability && g_realm.xpKill == 1.5f && !g_realm.gridUnload);
+    }
+    // precision: a hand-edited visibility distance survives save/reload as written
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Visibility.Distance.Continents=123.456\n", f); std::fclose(f);
+    assert(realmLoad(path));
+    const float vis = g_realm.visibilityContinents;
+    assert(realmSave(path)); assert(realmLoad(path));
+    assert(g_realm.visibilityContinents == vis);
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

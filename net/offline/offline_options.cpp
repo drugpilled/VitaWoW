@@ -197,6 +197,7 @@ bool realmLoad(const char* path) {
                     *t[i].f = rate && x > 2.0f ? 2.0f : x;
                     if (t[i].choices == kAhRefresh) *t[i].f = std::min(12.0f, std::max(0.5f, *t[i].f));
                     if (t[i].choices == kDayLength) *t[i].f = std::min(24.0f, std::max(0.25f, *t[i].f));
+                    if (t[i].choices == kRespawn) *t[i].f = std::min(2.0f, std::max(0.25f, *t[i].f));   // the page's own range: 0 was instant respawns, 100 near-empty zones
                 }
             }
         }
@@ -223,7 +224,8 @@ bool realmSave(const char* path) {
         else {
             const bool rate = t[i].choices == kRates || t[i].choices == kRest;
             const float value = *t[i].f;
-            snprintf(line, sizeof line, "%s = %g\n\n", t[i].key, (double)(rate && value > 2.0f ? 2.0f : value));
+            const float shown = t[i].choices == kRespawn ? std::min(2.0f, std::max(0.25f, value)) : value;
+            snprintf(line, sizeof line, "%s = %g\n\n", t[i].key, (double)(rate && shown > 2.0f ? 2.0f : shown));
         }
         text += line;
     }

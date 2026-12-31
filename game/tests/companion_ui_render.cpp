@@ -557,12 +557,25 @@ int main(int argc, char** argv) {
         require(reloaded.darkMode && reloaded.shadows == 3 && reloaded.musicVol == 7 && reloaded.compass,
                 "settings values survive save/reload");
         cfg.darkMode = false;
+        // One mesh off/on keeps a hand-edited distance, across save/reload too
+        cfg.hlod = 300;
+        ui.doAction(s, in, GameUi::Act::Setting, 261, so);
+        require(cfg.hlod == 0 && cfg.hlodOn == 300, "One mesh off remembers its distance");
+        { const std::string t = cfg.text(); FILE* f = fopen("/tmp/settings_tidy_pad.txt", "wb");
+          require(f != nullptr, "temp save"); fwrite(t.data(), 1, t.size(), f); fclose(f); }
+        PadConfig hlodReloaded;
+        require(hlodReloaded.load("/tmp/settings_tidy_pad.txt") && hlodReloaded.hlod == 0 && hlodReloaded.hlodOn == 300,
+                "the remembered One mesh distance survives save/reload");
+        ui.doAction(s, in, GameUi::Act::Setting, 261, so);
+        require(cfg.hlod == 300, "One mesh back on at the hand-edited distance");
+        cfg.hlod = 160; cfg.hlodOn = 160;
         // every language: every page render, Realm's three included, with the toggles
         // flipped from their defaults too (the "No weather" / "No names" wordings only
         // appear then); buttons never overlap. en/ru are built in, the rest load their table
         cfg.weather = cfg.glare = cfg.godRays = cfg.compassQuest = cfg.npcNames = false;
         cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = true;
         cfg.tapPortrait = cfg.doodads = cfg.fadeIn = false;
+        cfg.grass = 0;   // "Density: none" in every language, never "Density No"
         for (const auto& [lang, file, tag] : {std::tuple{0, "", "en"}, std::tuple{1, "", "ru"},
                                               std::tuple{2, "data/lang_esES.txt", "es"},
                                               std::tuple{3, "data/lang_deDE.txt", "de"},
@@ -594,6 +607,7 @@ int main(int argc, char** argv) {
         cfg.weather = cfg.glare = cfg.godRays = cfg.compassQuest = cfg.npcNames = true;
         cfg.companionKeys = cfg.l3r3Keys = cfg.tapClear = false;
         cfg.tapPortrait = cfg.doodads = cfg.fadeIn = true;
+        cfg.grass = 2;
         ui.subSettings_ = 0;
         ui.realmPage_ = 0;
     }

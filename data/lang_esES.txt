@@ -212,8 +212,8 @@ Max	Máx.
 Auto	Auto
 Crowds	Multitudes
 World objects	Objetos del mundo
-Fade in: on	Fundido: sí
-Fade in: off	Fundido: no
+Fade in: on	Aparición: sí
+Fade in: off	Aparición: no
 Particles	Partículas
 Low	Baja
 High	Alta
@@ -2747,10 +2747,10 @@ Enemies defeated with a companion	Enemigos derrotados con un compañero
 Enemy marked	Enemigo marcado
 Enemies defeated with two companions	Enemigos derrotados con dos compañeros
 Enemies defeated with three companions	Enemigos derrotados con tres compañeros
-A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then win a few fights together.	Un compañero hace lo que le decís. Dad al vuestro una orden - Social > Aliados, o .z come, .z stay, .z move - y luego ganad algunas luchas juntos.
-Do that and I will trust you with a second one.	Haced eso y os confiaré un segundo.
-With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Con dos a vuestra espalda debéis decirles qué importa. Marcad a un enemigo para ellos - Aliados > Marcas > Enfocadlo, o .z focusmark - y lo matan primero.
-Mark one, then show me you can lead two.	Marcad uno, luego mostradme que podéis liderar a dos.
+A companion does what you tell it. Give yours an order - Social > Allies, or .z come, .z stay, .z move - and then win a few fights together.	Un compañero hace lo que le dices. Dale una orden al tuyo - Social > Aliados, o .z come, .z stay, .z move - y luego gana algunas luchas juntos.
+Do that and I will trust you with a second one.	Haz eso y te confiaré un segundo.
+With two at your back you must tell them what matters. Mark an enemy for them - Allies > Marks > Focus it, or .z focusmark - and they kill it first.	Con dos a tu espalda debes decirles qué importa. Marca a un enemigo para ellos - Aliados > Marcas > Enfócalo, o .z focusmark - y lo matan primero.
+Mark one, then show me you can lead two.	Marca uno, luego muéstrame que puedes liderar a dos.
 XP from kills	XP por bajas
 Multiplies the experience for killing creatures	Multiplica la experiencia por matar criaturas
 XP from quests	XP por misiones
@@ -2766,15 +2766,15 @@ Companions share kill XP like a group; off: full solo XP	Los compañeros compart
 Companion pets	Mascotas de compañeros
 Hunters and warlocks keep a pet, shamans drop totems	Cazadores y brujos mantienen una mascota, los chamanes ponen tótems
 Auction house market	Mercado de casa de subastas
-Stocked auction houses that buy your fairly priced auctions	Casas de subastas abastecidas que compran vuestras subastas a precio justo
+Stocked auction houses that buy your fairly priced auctions	Casas de subastas abastecidas que compran tus subastas a precio justo
 Market refresh	Actualización del mercado
 Hours of play between auction house restocks (and sales)	Horas de juego entre reabastecimientos de la casa de subastas (y ventas)
 Companion crowd control	Control de masas de compañeros
 Companions sheep, shackle, banish or trap a second enemy	Los compañeros convierten en oveja, encadenan, destierran o atrapan a un segundo enemigo
 Res. sickness	Enfermedad de resurrección
-Spirit healer resurrection weakens you (level 11+)	La resurrección del sanador espiritual os debilita (nivel 11+)
+Spirit healer resurrection weakens you (level 11+)	La resurrección del sanador espiritual te debilita (nivel 11+)
 Guards help	Ayuda de guardias
-Guards attack hostile mobs that attack you	Los guardias atacan a los enemigos hostiles que os atacan
+Guards attack hostile mobs that attack you	Los guardias atacan a los enemigos hostiles que te atacan
 Critters flee	Las alimañas huyen
 A hurt critter runs instead of standing there	Una alimaña herida corre en lugar de quedarse ahí
 Set bonuses	Bonificaciones de conjunto
@@ -2786,13 +2786,13 @@ Multiplies the experience for discovering places	Multiplica la experiencia por d
 Rested XP	XP descansada
 How fast rest builds up (inns, capitals, logged out); x0 = none	Qué tan rápido se acumula el descanso (posadas, capitales, desconectado); x0 = ninguno
 Molten Core runes	Runas del Núcleo de Magma
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo viene solo una vez que las siete runas se apagan con Quintaesencia Aqual
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Mayordomo viene solo una vez que las siete runas se apagan con Quintaesencia acuática
 Day length	Duración del día
 Real hours one day and night take (24 = the real clock, like a realm)	Horas reales que toman un día y una noche (24 = el reloj real, como un reino)
 Raid lockouts	Bloqueos de banda
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Los jefes de banda permanecen muertos hasta que la banda se reinicia (7 / 5 / 3 días)
 Holidays	Festividades
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Velo de Invierno, Hallow's End, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Festival de Invierno, Halloween, la Feria de la Luna Negra ... vienen y van según la fecha y hora de la consola
 Party Management	Gestión de grupo
 Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: las nuevas contrataciones obtienen reliquias de compañero escalables. Hardcore: equipo de nivel ordinario para mejorar. Los cambios solo afectan a compañeros recién contratados.
 Gear wears on death and in combat; repairs cost	El equipo se desgasta al morir y en combate; las reparaciones cuestan
@@ -2982,6 +2982,10 @@ More >	Más >
 < Graphics	< Gráficos
 Shadows	Sombras
 Density	Densidad
+Density: none	Densidad: ninguna
+Btn	Botones
+Folded	Plegada
+Stock vMaNGOS rules? The conf file's grid settings reset too.	¿Reglas estándar de vMaNGOS? Los ajustes de cuadrícula del archivo conf también se restablecen.
 Distance	Distancia
 Lighting / fog	Luz / niebla
 Sky	Cielo
@@ -3012,9 +3016,9 @@ Circle	Círculo
 Square	Cuadrado
 Interact / talk / loot / attack	Interactuar / hablar / botín / atacar
 Hold Square	Mantener Cuadrado
-Auto-run on/off	Correr auto sí/no
+Auto-run on/off (1 s, alone)	Correr auto sí/no (1 s, solo)
 Triangle	Triángulo
-Tap: cycle enemies, hold: clear target	Tocar: recorrer enemigos, mantener: limpiar objetivo
+Tap: cycle enemies, hold: clear target	Tocar: recorrer enemigos, mantener: quitar objetivo
 Extra action-bar sets	Barras extra
 Rear pad top	Trasero arriba
 L2 / R2 keys (if enabled)	Teclas L2/R2 (si activas)
@@ -3025,12 +3029,12 @@ Main menu	Menú principal
 Tap creature	Tocar criatura
 Target it; tap again to interact	Objetivo; tocar otra vez: interactuar
 Tap portrait	Tocar retrato
-Target yourself	Objetivo: tú
+Target yourself	Objetivo: ti
 Window open	Ventana abierta
-Triangle: navigate, Cross: press	Triángulo: navegar, Cruz: pulsar
+Triangle, then D-pad + Cross	Triángulo, luego cruceta + Cruz
 Rear sections: Settings > Controls > Back touch.	Trasero: Ajustes > Controles > Panel trasero.
-Target menu; + D-pad: switch tab	Menú de objetivo; + cruceta: pestañas
-Target yourself; empty: clear (if enabled)	Objetivo: tú; vacío: borrar (si está activado)
+Target menu or last window; + D-pad: tabs	Objetivo o última ventana; + cruceta: pestañas
+Target yourself; empty: clear (each if enabled)	Objetivo: ti; vacío: quitarlo (cada uno si está activado)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Activado: iniciando en el núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + trasero
-Cancel; in a window: leave	Cancelar; en ventana: salir
+Cancel; in a window: back / close	Cancelar; en ventana: atrás / cerrar

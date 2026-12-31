@@ -115,6 +115,7 @@ struct PadConfig {
     bool weather = true;             // WoWVita: rain, snow and sandstorms (their light, fog and particles; pad.txt 'weather')
     bool zoneFog = true;             // WoWVita: the zone's own fog distance for the hour (Light.dbc floats; pad.txt 'zonefog')
     int hlod = 160;                  // 6.57: the horizon's switch distance (yd): blocks farther are drawn as one mesh (pad.txt 'hlod', 0 off)
+    int hlodOn = 160;                // the distance One mesh switches back on at: a hand-edited 'hlod' survives an off/on in Settings (pad.txt 'hlodon')
     bool interiorFar = true;         // 6.56d: interior WMO groups with portals from outside to the draw distance (pad.txt 'interiors';
                                      // the 6.56 key 'interiorfar' is ignored: it also drew the unreachable ones - inside-only scenery)
     bool pvs = true;                 // 6.54: the precomputed visibility (map<ID>.pvs) skips what cannot be seen (pad.txt 'pvs')

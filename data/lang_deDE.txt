@@ -2786,13 +2786,13 @@ Multiplies the experience for discovering places	Multipliziert die Erfahrung fü
 Rested XP	Ausgeruhte EP
 How fast rest builds up (inns, capitals, logged out); x0 = none	Wie schnell Ruhe sich aufbaut (Gasthäuser, Hauptstädte, ausgeloggt); x0 = keine
 Molten Core runes	Runen des Geschmolzenen Kerns
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomus kommt erst, wenn die sieben Runen mit Aqual-Quintessenz gelöscht sind
 Day length	Tageslänge
 Real hours one day and night take (24 = the real clock, like a realm)	Echte Stunden, die ein Tag und eine Nacht dauern (24 = die echte Uhr, wie ein Reich)
 Raid lockouts	Raid-Sperren
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Raid-Bosse bleiben tot, bis der Raid zurückgesetzt wird (7 / 5 / 3 Tage)
 Holidays	Feiertage
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Hallow's End, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Winterhauch, Schlotternächte, der Dunkelmond-Jahrmarkt ... kommen und gehen nach Datum und Uhrzeit der Konsole
 Party Management	Gruppenverwaltung
 Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: Neue Anheuerungen bekommen skalierende Gefährten-Erbstücke. Hardcore: gewöhnliche Stufenausrüstung zum Aufrüsten. Änderungen betreffen nur neu angeheuerte Gefährten.
 Gear wears on death and in combat; repairs cost	Ausrüstung verschleißt bei Tod und im Kampf; Reparaturen kosten
@@ -2982,6 +2982,10 @@ More >	Mehr >
 < Graphics	< Grafik
 Shadows	Schatten
 Density	Dichte
+Density: none	Dichte: keine
+Btn	Knöpfe
+Folded	Gefaltet
+Stock vMaNGOS rules? The conf file's grid settings reset too.	Standard-vMaNGOS-Regeln? Die Raster-Einstellungen der conf-Datei werden auch zurückgesetzt.
 Distance	Entfernung
 Lighting / fog	Licht / Nebel
 Sky	Himmel
@@ -3012,7 +3016,7 @@ Circle	Kreis
 Square	Quadrat
 Interact / talk / loot / attack	Interagieren / reden / Beute / Angriff
 Hold Square	Quadrat halten
-Auto-run on/off	Autolauf an/aus
+Auto-run on/off (1 s, alone)	Autolauf an/aus (1 s, allein)
 Triangle	Dreieck
 Tap: cycle enemies, hold: clear target	Tippen: Feinde wechseln, halten: Ziel löschen
 Extra action-bar sets	Weitere Aktionsleisten
@@ -3027,10 +3031,10 @@ Target it; tap again to interact	Ziel; nochmal tippen: interagieren
 Tap portrait	Porträt tippen
 Target yourself	Selbst als Ziel
 Window open	Fenster offen
-Triangle: navigate, Cross: press	Dreieck: navigieren, Kreuz: drücken
+Triangle, then D-pad + Cross	Dreieck, dann Steuerkreuz + Kreuz
 Rear sections: Settings > Controls > Back touch.	Rückseiten: Einstellungen > Steuerung > Rückseite.
-Target menu; + D-pad: switch tab	Zielmenü; + Steuerkreuz: Tabs
-Target yourself; empty: clear (if enabled)	Selbst als Ziel; leer: löschen (falls aktiv)
+Target menu or last window; + D-pad: tabs	Zielmenü oder letztes Fenster; + Steuerkreuz: Tabs
+Target yourself; empty: clear (each if enabled)	Selbst als Ziel; leer: löschen (je falls aktiv)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker erkannt. An: Start auf Kern 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + Rückseite
-Cancel; in a window: leave	Abbrechen; im Fenster: verlassen
+Cancel; in a window: back / close	Abbrechen; im Fenster: zurück / schließen

@@ -1926,18 +1926,18 @@ void GameUi::drawSettings(const Input& in) {
             {tr("Right stick", "Правый стик"), tr("Camera", "Камера")},
             {tr("D-pad", "Крестовина"), tr("Action bar slots", "Слоты панели действий")},
             {tr("Cross", "Крест"), tr("Jump (hold: swim up)", "Прыжок (держать: плыть вверх)")},   // always Cross/Circle: the enter-button swap is absorbed by the pad mapping
-            {tr("Circle", "Круг"), tr("Cancel; in a window: leave", "Отмена; в окне: выйти")},
+            {tr("Circle", "Круг"), tr("Cancel; in a window: back / close", "Отмена; в окне: назад / закрыть")},
             {tr("Square", "Квадрат"), tr("Interact / talk / loot / attack", "Действие / говорить / добыча / атака")},
-            {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off", "Автобег вкл/выкл")},
+            {tr("Hold Square", "Держать Квадрат"), tr("Auto-run on/off (1 s, alone)", "Автобег вкл/выкл (1 с, один)")},
             {tr("Triangle", "Треугольник"), tr("Tap: cycle enemies, hold: clear target", "Тап: враги по кругу, держать: сброс цели")},
             {"L1 / R1 / L1+R1", tr("Extra action-bar sets", "Дополнительные наборы панели")},
             {tr("Rear pad top", "Задняя панель сверху"), tr("L2 / R2 keys (if enabled)", "Клавиши L2 / R2 (если включены)")},
             {tr("Rear pad bottom", "Задняя панель снизу"), tr("L3 / R3 keys (if enabled)", "Клавиши L3 / R3 (если включены)")},
-            {"SELECT", tr("Target menu; + D-pad: switch tab", "Меню цели; + крестовина: вкладки")},
+            {"SELECT", tr("Target menu or last window; + D-pad: tabs", "Меню цели или последнее окно; + крестовина: вкладки")},
             {"START", tr("Main menu", "Главное меню")},
             {tr("Tap creature", "Тап по существу"), tr("Target it; tap again to interact", "Цель; ещё тап — действие")},
-            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (if enabled)", "Цель — вы сами; пусто: сброс (если включено)")},
-            {tr("Window open", "Окно открыто"), tr("Triangle: navigate, Cross: press", "Треугольник: навигация, Крест: нажать")},
+            {tr("Tap portrait", "Тап по портрету"), tr("Target yourself; empty: clear (each if enabled)", "Цель — вы сами; пусто: сброс (каждое, если включено)")},
+            {tr("Window open", "Окно открыто"), tr("Triangle, then D-pad + Cross", "Треугольник, затем крестовина + Крест")},
         };
         y -= 2;
         for (const auto& r : rows) {   // scaled down: 16 rows fit above the Back button without touching
@@ -1999,7 +1999,8 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Grass", "Трава"));   // density and distance, each cycles
         {
             char gl[32], gd2[32];
-            std::snprintf(gl, sizeof gl, "%s %s", tr("Density", "Плотность"), sq[std::clamp(c.grass, 0, 3)]);
+            if (c.grass == 0) std::snprintf(gl, sizeof gl, "%s", tr("Density: none", "Плотность: нет"));   // not "Density No": Off is a yes/no answer elsewhere
+            else std::snprintf(gl, sizeof gl, "%s %s", tr("Density", "Плотность"), sq[std::clamp(c.grass, 0, 3)]);
             const char* gd[4] = {tr("Near", "Близко"), tr("Medium", "Средне"), tr("Far", "Далеко"), tr("Max", "Макс.")};
             std::snprintf(gd2, sizeof gd2, "%s %s", tr("Distance", "Дальность"), gd[std::clamp(c.grassDist, 0, 3)]);
             optRow(120, 196, {{gl, c.grass != 0, 273}, {gd2, c.grass != 0, 269}});
@@ -2030,7 +2031,7 @@ void GameUi::drawSettings(const Input& in) {
         {
             char dl[32];
             if (c.dayOwn <= 0.0f) std::snprintf(dl, sizeof dl, "%s", tr("Realm's day", "День реалма"));
-            else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальн."));
+            else if (c.dayOwn >= 23.99f) std::snprintf(dl, sizeof dl, "%s", tr("Real clock", "Реальное время"));
             else std::snprintf(dl, sizeof dl, "%s", trFormat("%g h day", "%g ч/сутки", {(double)c.dayOwn}).c_str());
             opt(120, 196, dl, c.dayOwn > 0.0f, 268);
         }
@@ -2110,12 +2111,12 @@ void GameUi::drawSettings(const Input& in) {
 #if defined(W3D_COMPAT)
         label(tr("HUD / buttons", "HUD / кнопки"));   // the HUD's size, and the touch buttons' apart from it
         btn(120, y, 24, bh, "-", Act::Setting, 250, Style::Normal);
-        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.uiScale * 100));
-        list_.textCentered(169, y + 4, b, kText);
+        snprintf(b, sizeof b, "HUD %d%%", (int)lroundf(c.uiScale * 100));   // each stepper says which size it is
+        textShrink(169, y + 4, b, 48, kText, true, true);
         btn(194, y, 24, bh, "+", Act::Setting, 251, Style::Normal);
         btn(222, y, 24, bh, "-", Act::Setting, 252, Style::Normal);
-        snprintf(b, sizeof b, "%d%%", (int)lroundf(c.touchScale * 100));
-        list_.textCentered(271, y + 4, b, kText);
+        snprintf(b, sizeof b, "%s %d%%", tr("Btn", "Кнопки"), (int)lroundf(c.touchScale * 100));
+        textShrink(271, y + 4, b, 46, kText, true, true);
         btn(294, y, 24, bh, "+", Act::Setting, 253, Style::Normal);
         y += rs;
         label(tr("Dim HUD / bubbles", "Тусклый HUD / облачка"));
@@ -2125,13 +2126,13 @@ void GameUi::drawSettings(const Input& in) {
         label(tr("Auto tabs", "Автовкладки"));
         opt(120, 90, c.autoTabs ? tr("On", "Вкл") : tr("Off", "Выкл"), c.autoTabs, 130);
         btn(214, y, 24, bh, "-", Act::Setting, 270, Style::Normal);   // the folded window's bar: how solid it stays
-        snprintf(b, sizeof b, "%s %d%%", tr("Window", "Окно"), c.barOpacity);   // the folded window's bar, not the action bar
+        snprintf(b, sizeof b, "%s %d%%", tr("Folded", "Свёрнутая"), c.barOpacity);   // the folded window's bar: how solid it stays
         textShrink(263, y + 4, b, 50, kText, true, true);   // the gap between its steppers
         btn(290, y, 24, bh, "+", Act::Setting, 271, Style::Normal);
         y += rs;
         // WoWVita: the quest tracker, minimap, on-screen chat and FPS share a row (each button toggles)
         label(tr("Show on screen", "На экране"));   // each button toggles; lit = shown
-        optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62}, {tr("Minimap", "Карта"), c.minimap, 254},
+        optRow(120, 196, {{tr("Quests", "Квесты"), c.questTracker, 62}, {tr("Minimap", "Миникарта"), c.minimap, 254},
                           {tr("Chat", "Чат"), c.screenChat, 285},   // the latest five chat lines on the left
                           {"FPS", c.showStats, 182}});
         y += rs;

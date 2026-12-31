@@ -229,8 +229,8 @@ Large	Grande
 Dim HUD / bubbles	HUD/balões tênues
 Dim: on	Tênue: sim
 Dim: off	Tênue: não
-Bubbles: on	Balões: ligados
-Bubbles: off	Balões: desligados
+Bubbles: on	Balões: sim
+Bubbles: off	Balões: não
 Auto tabs	Abas auto
 Quest on top	Missão no topo
 FPS / ping	FPS / ping
@@ -2787,13 +2787,13 @@ Multiplies the experience for discovering places	Multiplica a experiência por d
 Rested XP	XP descansada
 How fast rest builds up (inns, capitals, logged out); x0 = none	Quão rápido o descanso se acumula (estalagens, capitais, desconectado); x0 = nenhum
 Molten Core runes	Runas do Núcleo Derretido
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo só vem depois que as sete runas são apagadas com Quintessência Aqual
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Mordomo só vem depois que as sete runas são apagadas com Quintessência aquática
 Day length	Duração do dia
 Real hours one day and night take (24 = the real clock, like a realm)	Horas reais que um dia e uma noite levam (24 = o relógio real, como um reino)
 Raid lockouts	Bloqueios de raide
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Chefes de raide permanecem mortos até o raide reiniciar (7 / 5 / 3 dias)
 Holidays	Eventos festivos
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Hallow's End, a Feira de Negraluna ... vêm e vão pela data e hora do console
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Véu de Inverno, Noturnália, a Feira de Negraluna ... vêm e vão pela data e hora do console
 Party Management	Gestão de grupo
 Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual: novas contratações ganham relíquias de companheiro escaláveis. Hardcore: equipamento de nível comum para melhorar. Mudanças só afetam companheiros recém-contratados.
 Gear wears on death and in combat; repairs cost	Equipamento desgasta na morte e em combate; reparos custam
@@ -2983,6 +2983,10 @@ More >	Mais >
 < Graphics	< Gráficos
 Shadows	Sombras
 Density	Densidade
+Density: none	Densidade: nenhuma
+Btn	Botões
+Folded	Dobrada
+Stock vMaNGOS rules? The conf file's grid settings reset too.	Regras padrão do vMaNGOS? Os ajustes de grade do arquivo conf também são redefinidos.
 Distance	Distância
 Lighting / fog	Luz / névoa
 Sky	Céu
@@ -2996,7 +3000,7 @@ Free pace	Ritmo livre
 Perf log: on	Log: sim
 Perf log: off	Log: não
 Dark mode	Modo escuro
-Dim HUD	HUD escuro
+Dim HUD	HUD tênue
 Quest dir.	Dir. missão
 No quest dir.	Sem dir.
 Names	Nomes
@@ -3013,9 +3017,9 @@ Circle	Círculo
 Square	Quadrado
 Interact / talk / loot / attack	Interagir / falar / saque / atacar
 Hold Square	Segurar Quadrado
-Auto-run on/off	Corrida auto sim/não
+Auto-run on/off (1 s, alone)	Corrida auto sim/não (1 s, sozinho)
 Triangle	Triângulo
-Tap: cycle enemies, hold: clear target	Toque: alternar inimigos, segurar: limpar alvo
+Tap: cycle enemies, hold: clear target	Toque: alternar inimigos, segurar: tirar o alvo
 Extra action-bar sets	Barras extras
 Rear pad top	Traseiro cima
 L2 / R2 keys (if enabled)	Teclas L2/R2 (se ativas)
@@ -3028,10 +3032,10 @@ Target it; tap again to interact	Alvo; tocar de novo: interagir
 Tap portrait	Tocar retrato
 Target yourself	Alvo: você
 Window open	Janela aberta
-Triangle: navigate, Cross: press	Triângulo: navegar, Xis: pressionar
+Triangle, then D-pad + Cross	Triângulo, depois direcional + Xis
 Rear sections: Settings > Controls > Back touch.	Traseiro: Configurações > Controles > Painel traseiro.
-Target menu; + D-pad: switch tab	Menu do alvo; + direcional: abas
-Target yourself; empty: clear (if enabled)	Você como alvo; vazio: limpar (se ativado)
+Target menu or last window; + D-pad: tabs	Menu do alvo ou última janela; + direcional: abas
+Target yourself; empty: clear (each if enabled)	Alvo: você; vazio: tirar o alvo (se ativados)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker detectado. Ligado: iniciando no núcleo 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + traseiro
-Cancel; in a window: leave	Cancelar; numa janela: sair
+Cancel; in a window: back / close	Cancelar; numa janela: voltar / fechar

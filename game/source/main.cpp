@@ -2700,10 +2700,9 @@ int main() {
             bool backButton = false;   // a sub-page's "< ..." button: Circle goes back one level, not out
             for (const auto& b : gameUi.buttons()) if (b.back) backButton = true;
             if (po.cancel && compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs && !backButton) {
-                if (!gameUi.pinned()) {   // (a pinned tab stays: the pin keeps the window up)
-                    compatPanelClose();
-                    perf::event("input: cancel closed the menu window");
-                }
+                // pinned or not: the pin only stops automatic tab switching, it does not keep the window up
+                compatPanelClose();
+                perf::event("input: cancel closed the menu window");
                 po.cancel = false;
             }
             if (po.context && haveWinTab && compatLayoutMode() >= 2 && !compatPanelIsOpen() && gameUi.panel(gs) == GameUi::Panel::Tabs) {

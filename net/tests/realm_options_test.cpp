@@ -75,6 +75,13 @@ int main() {
             assert(g_realm.respawn == 0.5f);
         }
     }
+    // a hand-edited respawn rate clamps to the page's range, like the hour values
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Rate.Respawn=100\n", f); std::fclose(f);
+    assert(realmLoad(path)); assert(g_realm.respawn == 2.0f);
+    f = std::fopen(path, "w"); assert(f);
+    std::fputs("Rate.Respawn=0\n", f); std::fclose(f);
+    assert(realmLoad(path)); assert(g_realm.respawn == 0.25f);
     std::remove(path);
     realmResetDefaults();
     assert(g_realm.gridUnload && g_realm.gridCleanUpDelayMs == 300000 && g_realm.visibilityContinents == 100);

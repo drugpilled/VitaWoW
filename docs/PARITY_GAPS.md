@@ -52,9 +52,13 @@ quest chains and every other difference from vMaNGOS are work to finish. Re-tria
 
 **Realm rules.** Where the server owner's choice decides (or Microbot's setup is unknown), single player has a rule
 instead of a guess: Settings > Realm (offline_realm.conf, key = value like mangosd.conf). The defaults are stock
-vMaNGOS: Social aggro, Durability, Rate.XP.Kill / Quest, Rate.Drop.Item / Money, Rate.Respawn, Group.XP (companions
-share kill XP like a group), Companion.AutoGear, Companion.Pets, DeathSickness, Guards.Help, Critters.Flee, ItemSets,
-Loot.Groups, Rate.XP.Explore, Rate.Rest, Damage.Fall, Drowning.
+vMaNGOS: Durability, Rate.XP.Kill / Quest / Explore, Rate.Drop.Item / Money, Rate.Respawn (clamped to the page's
+x0.25-x2), Group.XP (companions share kill XP like a group), Companion.Pets, Companion.CrowdControl,
+AuctionHouseBot / AuctionHouse.Refresh, DeathSickness, Guards.Help, Critters.Flee, ItemSets, Loot.Groups,
+Rate.Rest, Raid.MCRunes, Time.DayLength, Raid.Lockouts, Holidays, Party.Hardcore, and the conf-only grid keys
+(GridUnload, GridCleanUpDelay, Visibility.Distance.Continents / .Instances; the stock reset resets those too).
+Social aggro, fall damage, drowning, raid allies / size and the old realm-wide Companion.AutoGear are not rules:
+those keys are ignored, and the behaviour is always stock.
 
 
 **Parity sweep 4** (not in the list before): quests now teach / cast their reward spells (RewSpell / RewSpellCast: Defensive

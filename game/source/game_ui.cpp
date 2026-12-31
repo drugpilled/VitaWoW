@@ -1940,7 +1940,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 case 75: in.cfg->autoDetail = !in.cfg->autoDetail; break;   // 6.72 (main.cpp reads it every frame)
                 case 210: case 211: case 212: in.cfg->horizon = arg - 210; out.graphicsChanged = true; break;   // 6.34b
                 case 260: in.cfg->pvs = !in.cfg->pvs; out.graphicsChanged = true; break;               // WoWVita
-                case 261: in.cfg->hlod = in.cfg->hlod ? 0 : 160; out.graphicsChanged = true; break;   // WoWVita
+                case 261:   // WoWVita: One mesh off/on keeps the distance it had (a hand-edited 'hlod' included)
+                    if (in.cfg->hlod) { in.cfg->hlodOn = in.cfg->hlod; in.cfg->hlod = 0; }
+                    else in.cfg->hlod = in.cfg->hlodOn >= 80 && in.cfg->hlodOn <= 600 ? in.cfg->hlodOn : 160;
+                    out.graphicsChanged = true; break;
                 case 262: in.cfg->dayLight = !in.cfg->dayLight; break;   // WoWVita (main.cpp reads both every frame)
                 case 263: in.cfg->zoneFog = !in.cfg->zoneFog; break;
                 case 273: in.cfg->grass = (in.cfg->grass + 1) % 4; break;   // WoWVita: grass density
@@ -2209,7 +2212,8 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
             if (arg < 0 && !confirmed_) {   // every rule back to stock, beside the paging button: ask first
-                confirm(std::string(tr("Stock vMaNGOS rules", "Стандарт vMaNGOS")) + "?", Act::Realm, -1);
+                confirm(tr("Stock vMaNGOS rules? The conf file's grid settings reset too.",
+                           "Стандарт vMaNGOS? Настройки сетки из файла тоже сбросятся."), Act::Realm, -1);
                 break;
             }
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }

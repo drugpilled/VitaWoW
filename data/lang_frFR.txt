@@ -2786,13 +2786,13 @@ Multiplies the experience for discovering places	Multiplie l'expérience pour d�
 Rested XP	XP reposée
 How fast rest builds up (inns, capitals, logged out); x0 = none	À quelle vitesse le repos s'accumule (auberges, capitales, déconnecté) ; x0 = aucun
 Molten Core runes	Runes du Cœur de Magma
-Majordomo comes only once the seven runes are doused with Aqual Quintessence	Majordomo ne vient qu'une fois les sept runes éteintes avec de la Quintessence Aqual
+Majordomo comes only once the seven runes are doused with Aqual Quintessence	Chambellan ne vient qu'une fois les sept runes éteintes avec de la Quintessence aqueuse
 Day length	Durée du jour
 Real hours one day and night take (24 = the real clock, like a realm)	Heures réelles qu'un jour et une nuit prennent (24 = l'horloge réelle, comme un royaume)
 Raid lockouts	Verrouillages de raid
 Raid bosses stay dead until the raid resets (7 / 5 / 3 days)	Les boss de raid restent morts jusqu'à ce que le raid se réinitialise (7 / 5 / 3 jours)
 Holidays	Fêtes
-Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'Hiver, Hallow's End, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
+Winter Veil, Hallow's End, the Darkmoon Faire ... come and go by the console's date and time	Voile d'hiver, Sanssaint, la Foire de Sombrelune ... vont et viennent selon la date et l'heure de la console
 Party Management	Gestion de groupe
 Casual: new hires get scaling companion heirlooms. Hardcore: ordinary level gear to upgrade. Changes only affect newly hired companions.	Casual : héritages de compagnon évolutifs pour les nouvelles recrues. Hardcore : équipement ordinaire à améliorer. N'affecte que les nouveaux compagnons.
 Gear wears on death and in combat; repairs cost	L'équipement s'use à la mort et au combat ; les réparations coûtent
@@ -2982,6 +2982,10 @@ More >	Plus >
 < Graphics	< Graphismes
 Shadows	Ombres
 Density	Densité
+Density: none	Densité : aucune
+Btn	Boutons
+Folded	Repliée
+Stock vMaNGOS rules? The conf file's grid settings reset too.	Règles vMaNGOS d'origine ? Les réglages de grille du fichier conf sont aussi réinitialisés.
 Distance	Distance
 Lighting / fog	Lumière / brouillard
 Sky	Ciel
@@ -3012,7 +3016,7 @@ Circle	Cercle
 Square	Carré
 Interact / talk / loot / attack	Interagir / parler / butin / attaquer
 Hold Square	Tenir Carré
-Auto-run on/off	Course auto oui/non
+Auto-run on/off (1 s, alone)	Course auto oui/non (1 s, seul)
 Triangle	Triangle
 Tap: cycle enemies, hold: clear target	Toucher : ennemis en boucle, tenir : effacer la cible
 Extra action-bar sets	Barres supplémentaires
@@ -3027,10 +3031,10 @@ Target it; tap again to interact	Cible ; retoucher : interagir
 Tap portrait	Toucher le portrait
 Target yourself	Cible : vous
 Window open	Fenêtre ouverte
-Triangle: navigate, Cross: press	Triangle : naviguer, Croix : appuyer
+Triangle, then D-pad + Cross	Triangle, puis croix directionnelle + Croix
 Rear sections: Settings > Controls > Back touch.	Arrière : Réglages > Commandes > Panneau arrière.
-Target menu; + D-pad: switch tab	Menu cible ; + croix directionnelle : onglets
-Target yourself; empty: clear (if enabled)	Cible : vous ; vide : effacer (si activé)
+Target menu or last window; + D-pad: tabs	Menu cible ou dernière fenêtre ; + croix : onglets
+Target yourself; empty: clear (each if enabled)	Cible : vous ; vide : effacer (chacun si activé)
 CapUnlocker detected. On: starting on core 3.	CapUnlocker détecté. Activé : démarrage sur le cœur 3.
 {ZL} / {ZR} + rear	{ZL} / {ZR} + arrière
-Cancel; in a window: leave	Annuler ; dans une fenêtre : quitter
+Cancel; in a window: back / close	Annuler ; dans une fenêtre : retour / fermer

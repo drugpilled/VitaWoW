@@ -37,6 +37,7 @@
 #include "../../platform/src/panel_chrome.hpp"   // the frame/bar the platform draws around the window
 #undef private
 #undef protected
+#include "offline/offline_options.hpp"
 
 void uiWriteFileAsync(const char* path, const std::string& data) {
     if (FILE* f = fopen(path, "wb")) { fwrite(data.data(), 1, data.size(), f); fclose(f); }
@@ -352,6 +353,68 @@ int main(int argc, char** argv) {
         ui.subSettings_ = 99;   // a stale page id falls back to Controls, never a blank page
         shot("34_settings_stale_page");
         require(ui.subSettings_ == 0, "stale settings page resets to Controls");
+        // pad navigation order: Triangle lands on the first sub-tab, and Down from there
+        // enters the first row on every page (it used to skip every row for the pinned
+        // bottom button, or the tab bar on Audio / Interface); Left at a row's left
+        // edge stays instead of teleporting diagonally to a tab
+        for (int page : {0, 1, 2, 5, 3, 4}) {
+            ui.subSettings_ = page;
+            if (page == 4) ui.realmPage_ = 0;
+            char nm[40];
+            snprintf(nm, sizeof nm, "34f_settings_focus_order_p%d", page);
+            shot(nm);
+            ui.setFocus(true);
+            const auto* start = ui.hit(ui.focusX(), ui.focusY());
+            require(start && start->act == GameUi::Act::SubView && start->arg == 0,
+                    "Triangle lands on the first settings sub-tab");
+            ui.focusMove(0, 1);
+            const auto* down = ui.hit(ui.focusX(), ui.focusY());
+            require(down && down->y > start->y && down->y < GameUi::kTabY - 40,
+                    "Down from the first sub-tab enters the first row, not the bottom button or tab bar");
+            ui.setFocus(false);
+        }
+        ui.subSettings_ = 0;
+        shot("34g_settings_focus_left_edge");
+        ui.setFocus(true);
+        for (const auto& b : ui.buttons())
+            if (b.act == GameUi::Act::Setting && b.arg == 190) { ui.focusX_ = b.cx(); ui.focusY_ = b.cy(); }
+        const int edgeX = ui.focusX(), edgeY = ui.focusY();
+        ui.focusMove(-1, 0);
+        require(ui.focusX() == edgeX && ui.focusY() == edgeY, "Left at a settings row's edge stays put");
+        // opening a sub-page while pad-navigating lands on its sub-tab, so a second
+        // Cross cannot press the "< ..." back button now under the old focus spot
+        GameUi::Output fo;
+        ui.doAction(s, in, GameUi::Act::SubView, 6, fo);
+        shot("34h_settings_overview_focus");
+        const auto* landed = ui.hit(ui.focusX(), ui.focusY());
+        require(ui.subSettings_ == 6 && landed && landed->act == GameUi::Act::SubView && landed->arg == 0,
+                "overview opens with focus on the Controls sub-tab, not the back button");
+        ui.doAction(s, in, GameUi::Act::SubView, 2, fo);
+        ui.doAction(s, in, GameUi::Act::SubView, 5, fo);
+        shot("34i_settings_graphics2_focus");
+        landed = ui.hit(ui.focusX(), ui.focusY());
+        require(ui.subSettings_ == 5 && landed && landed->act == GameUi::Act::SubView && landed->arg == 2,
+                "Graphics page 2 opens with focus on the Graphics sub-tab, not the back button");
+        ui.setFocus(false);
+        ui.subSettings_ = 0;
+        // the Realm stock reset asks first: it sits beside the paging button, and one
+        // stray tap used to wipe every custom rule at once
+        {
+            GameUi::Output ro;
+            w3n::offline::realmOptionCycle(1, +1);
+            require(!w3n::offline::realmOptionIsDefault(1), "a realm rule changed");
+            ui.subSettings_ = 4;
+            ui.doAction(s, in, GameUi::Act::Realm, -1, ro);
+            require(!w3n::offline::realmOptionIsDefault(1), "stock reset waits for confirmation");
+            shot("34j_settings_realm_stock_confirm");
+            ui.doAction(s, in, GameUi::Act::ConfirmNo, 0, ro);
+            require(!w3n::offline::realmOptionIsDefault(1), "declining keeps the custom rules");
+            ui.doAction(s, in, GameUi::Act::Realm, -1, ro);
+            ui.doAction(s, in, GameUi::Act::ConfirmYes, 0, ro);
+            require(w3n::offline::realmOptionIsDefault(1), "confirming restores stock rules");
+            ui.subSettings_ = 0;
+            ui.realmPage_ = 0;
+        }
         // direct picks set the value (pressing the lit choice again must not flip it)
         GameUi::Output so;
         ui.doAction(s, in, GameUi::Act::Setting, 292, so);

@@ -615,6 +615,13 @@ void GameUi::focusMove(int dx, int dy) {
     const Button* cur = hit(focusX_, focusY_);
     const Button* best = nullptr;
     int64_t bestScore = INT64_MAX;   // (build 18: was 1L << 40 - 0 with the Vita's 32-bit long, so nothing ever won)
+    // Up/down first takes the nearest row that way, however far its buttons sit to the
+    // side: a settings page's rows start right of their labels, so from the leftmost
+    // sub-tab the first row is far sideways and a plain cone skipped every row for the
+    // full-width button (or the tab bar) at the bottom. Only with no row near does the
+    // cone decide, and left/right's cone is tighter: at a row's edge it stays put
+    // instead of jumping diagonally to a sub-tab or the tab bar.
+    for (int tier = 0; tier < 2 && !best; ++tier)
     for (const Button& b : buttons_) {
         if (&b == cur || !focusable(b)) continue;
         // how far that way (from the current button's edge, so a wide row's neighbours count) and how far off the line
@@ -627,8 +634,11 @@ void GameUi::focusMove(int dx, int dy) {
             if (dy && b.x < cur->x + cur->w && b.x + b.w > cur->x) off = 0;
         }
         if (off < 0) off = -off;
-        if (off > along) continue;   // (more to the side than that way is not "that way": the edge of a row stays put)
-        const int64_t score = (int64_t)along + (int64_t)off * 3;
+        const bool nearRow = dy && along <= 56;
+        if ((tier == 0) != nearRow) continue;
+        if (!nearRow && off * (dx ? 3 : 2) > along) continue;
+        const int64_t score = nearRow ? (int64_t)off + (int64_t)along * 4
+                                      : (int64_t)along + (int64_t)off * 3;
         if (score < bestScore) { bestScore = score; best = &b; }
     }
     if (!best) return;

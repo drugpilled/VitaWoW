@@ -1509,7 +1509,15 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
                 subSocial_ = arg; socialSel_ = -1; page_ = 0;
                 if (!in.offline && arg == 1) g.requestGuildRoster(now);
                 if (!in.offline && arg >= 2 && !g.friendsSeen) g.requestFriendList(now);
-            } else if (tab_ == Tab::Settings) subSettings_ = arg;
+            } else if (tab_ == Tab::Settings) {
+                subSettings_ = arg;
+                if (focusOn_) {   // land on the new page's sub-tab: the pinned More / overview
+                                  // button and the "< ..." back button share one rect, so keeping
+                                  // the old focus spot put it on the inverse action
+                    const int t = arg == 5 ? 2 : arg == 6 ? 0 : arg;
+                    if (t >= 0 && t < 5) { focusX_ = 2 + t * (320 / 5) + (320 / 5 - 2) / 2; focusY_ = kTop + 2 + 9; }
+                }
+            }
             else if (tab_ == Tab::Quests) { logView_ = arg; page_ = 0; }
             break;
         case Act::TargetUnit:
@@ -2197,6 +2205,10 @@ void GameUi::doAction(w3n::GameSession& g, const Input& in, Act act, int arg, Ou
         case Act::SocialAggro: break; // Retired realm option.
         case Act::Realm: {   // WoWVita: Settings > Realm - step a rule (or all back to stock), at once, and keep it
             if (arg == -2) { ++realmPage_; realmSel_ = -1; break; }   // the next page (it wraps)
+            if (arg < 0 && !confirmed_) {   // every rule back to stock, beside the paging button: ask first
+                confirm(std::string(tr("Stock vMaNGOS rules", "Стандарт vMaNGOS")) + "?", Act::Realm, -1);
+                break;
+            }
             if (arg < 0) { w3n::offline::realmResetDefaults(); realmSel_ = -1; }
             else { w3n::offline::realmOptionCycle(arg, +1); realmSel_ = arg; }
             w3n::offline::realmSave();

@@ -167,8 +167,8 @@ bool realmLoad(const char* path) {
             const double x = std::strtod(v, &end);
             if (end != v && std::isfinite(x)) {
                 if (key == "GridUnload") g_realm.gridUnload = x != 0;
-                else if (key == "GridCleanUpDelay")
-                    g_realm.gridCleanUpDelayMs = (uint32_t)std::max(60000.0, x);
+                else if (key == "GridCleanUpDelay")   // clamped before the cast: a huge hand-edited value overflowed it
+                    g_realm.gridCleanUpDelayMs = (uint32_t)std::min(2147483647.0, std::max(60000.0, x));
                 else if (key == "Visibility.Distance.Continents")
                     g_realm.visibilityContinents = (float)std::min(532.33, std::max(45.0, x));
                 else
